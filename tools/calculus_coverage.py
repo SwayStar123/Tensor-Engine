@@ -176,10 +176,9 @@ class Evidence:
                 self.record(source(p) if isinstance(p, graph.Op) else p, self.uncertain, f"possible dispatch {code.co_qualname}:{caller.f_lineno}")
             return value
         return patch.object(Primitive, "__getattribute__", read), patch.object(graph.Op, "__getattribute__", read)
-
     def profile(self, frame, event, result):
         code = frame.f_code
-        if event not in ("call", "return") or code.co_name not in watched and id(code) not in self.calls: return
+        if event not in ("call", "return") or code.co_name not in watched and id(code) not in self.calls and code is not Primitive.forward.__code__: return
         local = frame.f_locals
         if event == "return" and code in scan_codes: self.effects |= bool(result or local.get("groups"))
         elif code is frontend.stacks_as_cat.__code__ and event == "call" and self.export is None:
@@ -200,24 +199,30 @@ class Evidence:
         elif event == "return" and result is not None and code is Primitive._rules.__code__:
             self.selected[source(local["op"])] = result
             if result.source is None: self.record(source(local["op"]), self.hand, f"RuleSet {result.name}: hand")
-        elif event == "return" and result is not None and code is base.semantics.forward.__code__:
-            key, rs = source(local["op"]), local["rs"]
-            if self.selected.get(key) is rs and rs.source: self.record(key, self.terms, f"RuleSet {rs.name}: {rs.source}")
-        elif event == "return" and result is not None and code is read_step and frame.f_back.f_code is linear_step.step_rule.__code__:
-            self.pending[frame.f_back.f_back] = result
-        elif event == "return" and code is Primitive.first_step.__code__ and result is not None and self.pending.pop(frame, None) is result:
-            self.record(source(local["op"]), self.steps, "defn.linear_step")
+        elif code in (Primitive.forward.__code__, Primitive.first_step.__code__):
+            if event == "call": self.pending[frame] = (source(local["op"]), tuple(local["xs"]), None)
+            else:
+                key, _, seen = self.pending.pop(frame)
+                if result is None or (seen != tuple(result) if code is Primitive.forward.__code__ else seen is not result): self.uncertain.add(key)
+        elif event == "return" and result is not None and code in (base.semantics.forward.__code__, read_step):
+            caller = frame.f_back
+            while caller and caller not in self.pending: caller = caller.f_back
+            if not caller: return
+            key, xs, _ = self.pending[caller]
+            if key != source(local["op"]) or xs != tuple(local["xs"]): self.uncertain.add(key)
+            self.pending[caller] = key, xs, result if code is read_step else tuple(result)
+            if code is read_step: self.record(key, self.steps, "defn.linear_step")
+            elif self.selected.get(key) is (rs := local["rs"]) and rs.source: self.record(key, self.terms, f"RuleSet {rs.name}: {rs.source}")
         elif event == "call" and (hook := self.calls.get(id(code))):
             _, args, kwargs, _ = inspect.getargvalues(frame)
             receiver, *values = (*local.values(), *local.get(args, ()), *local.get(kwargs, {}).values())
             ops = {o for o in values if isinstance(o, graph.Op) and of(o) is receiver}
             for o in ops: self.record(source(o), self.hand if len(ops) == 1 else self.uncertain, f"hook {hook}")
             if (node := local.get("node")) in self.sites: self.record(node, self.hand, f"hook {hook}")
-
     def optimizer(self, frame, event, result):
         if event != "return": return
-        if frame in self.pending:
-            key, role, name, value = self.pending.pop(frame)
+        if saved := self.pending.pop(frame, None):
+            key, role, name, value = saved
             if value is not (result[0] if role == first and isinstance(result, tuple) else result): raise NoProbe("discarded transform")
             self.transforms[key][role] = name
             if role == first: self.responses[key] = value
@@ -227,7 +232,6 @@ class Evidence:
         if caller and (role := roles[caller.f_code]):
             param = (caller.f_locals["self"].op if role == first else caller.f_locals["r"]).param
             self.pending[caller] = (param.name, transform), role, frame.f_code.co_qualname, result
-
     def report_op(self, op, status, reason, frames):
         origin, rules, members = {}, {}, defaultdict(list)
         complete = set() if self.effects else (self.terms & self.steps) - self.uncertain
@@ -258,8 +262,7 @@ class Evidence:
         return {**row, "class": status or credit, "reason": reason or why[credit]}
 
 def coefficients(evidence, make, optimizer, lr=1., betas=torch_optim.DEFAULT_BETAS):
-    traced = te.trace(make, lambda m: (torch.randn(BATCH, m.left.in_features),), WIDTHS, {"x": "BF"},
-                      objective=te.MSE, use_export=True)
+    traced = te.trace(make, lambda m: (torch.randn(BATCH, m.left.in_features),), WIDTHS, {"x": "BF"}, objective=te.MSE, use_export=True)
     d = te.derive_for(traced.graph, optimizer)
     evidence.info["derivation"] = te.format_stated(d.stated)
     if d.unsound or d.violations or d.issues: raise NoProbe(str((d.unsound, d.violations, d.issues)))
@@ -270,10 +273,9 @@ def coefficients(evidence, make, optimizer, lr=1., betas=torch_optim.DEFAULT_BET
         rule = rule_for(rules, name, p.trainable)
         status = (Status.UNREACHED if name in d.unreached else Status.UNSTEPPED if name in d.unstepped
                   else Status.STEPPED if p.trainable else Status.FROZEN)
-        stepped = status is Status.STEPPED
+        stepped, result = status is Status.STEPPED, d.params.get(name)
         if rule.param != name or rule.status is not status or (name in updates) != stepped or rule.update != updates.get(name):
             raise NoProbe(f"{name}: inconsistent update status or descriptor")
-        result = d.params.get(name)
         damped = stepped and optimizer.has_eps(result.param, result.geometry)
         fields = ((rule.multiplier, True), (rule.init_std, result is not None and result.sigma is not None),
                   (rule.eps, damped), (rule.lr, stepped), (rule.weight_decay, stepped),
@@ -347,7 +349,6 @@ def measure(target):
     return {**evidence.info, "class": status, "reason": reason, "rules": rules}
 
 def control():
-    # Supply the abstract base defaults for unary coordinatewise terms in this disposable worker only.
     class Term(Primitive):
         kind, defn, rule_set, assumes, sums = "control", Scale.defn, Scale.rule_set, Scale.assumes, Scale.sums
         sums_operands = unit_constant = False
@@ -388,8 +389,7 @@ def main():
     print(MEANING, "Engine descriptors:", ", ".join(descriptors))
     groups = defaultdict(list)
     for name, row in (ops | opts).items():
-        status = row.get("worst", row["class"])
-        if status in ("refused", "crash", "tool_error"):
+        if (status := row.get("worst", row["class"])) in ("refused", "crash", "tool_error"):
             message = row["reason"]
             for site in row.get("export", {}): message = message.removesuffix(" at " + site)
             groups[status, message].append(name)
