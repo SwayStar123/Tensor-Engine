@@ -40,7 +40,8 @@ def run : Parser String := do
   let some ls := t.term.nodes.findSome? (fun n => match n with
     | .input j ls => if i = j then some ls else none
     | _ => none) | return "_"
-  if axes.isEmpty || !axes.all ls.contains || !decide axes.Nodup then return "_"
+  -- No axes: the port itself is a row offset, free to vary on all its labels.
+  if !axes.all ls.contains || !decide axes.Nodup then return "_"
   return answer t (some ⟨i,ls,axes⟩)
 
 end TensorEngine.Core.RowApi

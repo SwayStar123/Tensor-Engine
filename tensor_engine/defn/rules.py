@@ -19,7 +19,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..assumptions import Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
-from . import contractions, program, structure, term
+from . import contractions, memo, program, structure, term
 from .canonical import canonical
 from .mask import Inverted
 from .program import Reading, dims, require
@@ -272,13 +272,14 @@ class _Ratio(Reading):
     def representative(self):
         from .bounds import ratio
         row = ratio(self.source)
-        require(row and not row.sink and len(row.axes) == 1, self.source, "a certified translation of the actual logits")
+        require(row and row.sink is self.resource and len(row.axes) == 1, self.source,
+                "a certified translation of the actual logits")
         logits, (axis,) = row.logits, row.axes
         operand, = self.operands
         if operand.source is not logits:
             operand = replace(operand, original=logits)
-        stable = term.softmax(logits, axis)
-        return Reading(stable, (operand,), self.build)
+        stable = term.softmax(logits, axis, sink=row.sink)
+        return Reading(stable, (operand,), self.build, resource=row.sink)
 
 
 def _contraction(t, product, visit):
@@ -352,15 +353,17 @@ def _coordinate(t, visit):
         x, axes = row.logits, row.axes
         require(len(axes) == 1, t, "a joint feature softmax over these axes")
         axis, = axes
-        if axis.sort == term.KEY:
+
+        def build(g, name, factor, a):
             if row.sink is not None:
-                return Reading(t, (visit(x),), lambda g, n, k, a: g.sink_softmax(a, n, sink=n, mask="none"),
-                               resource=row.sink, premises=(POSITIVE_MASS, SMOOTH_ROWS))
-            return _Ratio(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"),
-                          premises=(POSITIVE_MASS, SMOOTH_ROWS))
-        require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
-        return _Ratio(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n),
-                      premises=(POSITIVE_MASS, SMOOTH_ROWS))
+                require(row.sink.start is term.Start.DRAW, t, "a supported extra logit start")
+                return g.sink_softmax(a, name, sink=name, mask="none")
+            if axis.sort == term.KEY:
+                return g.softmax(a, name, mask="none")
+            require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
+            return g.feature_softmax(a, axis.dim, name)
+
+        return _Ratio(t, (visit(x),), build, resource=row.sink, premises=(POSITIVE_MASS, SMOOTH_ROWS))
     match t.fn, t.args:
         case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
             from ..primitives.act import executed
@@ -455,6 +458,7 @@ def _peer_source(t):
     return t
 
 
+@memo.scope()
 def read(t: term.Term) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     known, sources = {}, {}

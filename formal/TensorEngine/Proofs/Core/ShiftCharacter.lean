@@ -123,6 +123,12 @@ lemma binary_sound (f : Fn) (ha : Law d a x u) (hb : Law d b y v) (hx : r.Mem x)
   · simp only [Law, Fn.apply, Rat.cast_sub] at ha hb ⊢
     rw [ha,hb]
     ring
+  · split
+    · next h =>
+      subst h
+      simp only [Law, Fn.apply] at ha hb ⊢
+      rw [ha, hb, add_mul]
+    · trivial
   · exact product_sound ha hb hx hy
   · exact quotient_sound ha hb hy
 

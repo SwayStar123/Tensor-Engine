@@ -48,6 +48,7 @@ def binary (f : Fn) (a b : Character) (x y : Option Rat) : Character :=
   match f, a, b with
   | .add, .offset q, .offset r => .offset (q+r)
   | .sub, .offset q, .offset r => .offset (q-r)
+  | .add, .factor q, .factor r => if q = r then .factor q else .unknown
   | .mul, _, _ => product a b x y
   | .div, _, _ => quotient a b y
   | _, _, _ => .unknown

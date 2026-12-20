@@ -61,8 +61,11 @@ def one (a : Form) : Fn → Option Form
   | .neg => some (scale a (-1))
   | _ => none
 
+def plus (a b : Form) : Form :=
+  if a = .lit 0 then b else if b = .lit 0 then a else comm .plus a b
+
 def two (a b : Form) : Fn → Option Form
-  | .add => some (comm .plus a b)
+  | .add => some (plus a b)
   | .sub => some (comm .plus a (scale b (-1)))
   | .mul => some (times a b)
   | .div => some (times a (inverse b))

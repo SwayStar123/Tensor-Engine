@@ -303,19 +303,22 @@ def _selected(define, normalized, compound):
             s = t.co("sigmoid", a)
         w = t.co("mul", t.Sel(s.labels, s, member, 2), s)
         if normalized:
-            w = t.co("div", w, t.co("add", t.Const((), 0.), t.red("sum", (member,), w)))
+            den = t.red("sum", (member,), w)
+            w = t.co("div", w, den if normalized == "exact" else t.co("add", t.Const((), 0.), den))
         out = t.ein((t.B, t.P, feature), v, w)
         if normalized:
             out = t.co("mul", t.Const((), 2.), out)
         y = g.define(t.Defn(out), [scores, values], "probe")
     else:
         from tensor_engine import Mono
-        y = g.route(scores, values, n, Mono(), "probe", top_base_size=2, normalize=normalized,
+        y = g.route(scores, values, n, Mono(), "probe", top_base_size=2, normalize=bool(normalized),
                     base_scale=2. if normalized else 1.)
     return _coefficients(g, y, define and compound is True)
 
 
-@pytest.mark.parametrize("normalized,compound", [(False, False), (True, False), (False, True), (False, "sigmoid")])
+@pytest.mark.parametrize("normalized,compound", [
+    (False, False), (True, False), ("exact", False), (False, True), (False, "sigmoid"),
+])
 def test_respelled_selected_sum(normalized, compound):
     assert _selected(True, normalized, compound) == _selected(False, normalized, compound)
 
@@ -335,7 +338,7 @@ def test_agrees_requires_core_for_nonidentical_arithmetic(monkeypatch):
     assert not agrees(cell, t.co("mul", x, t.Const((), 2.)), op)
 
 
-@pytest.mark.parametrize("sink", [False, True])
+@pytest.mark.parametrize("sink", [False, True, "reverse_sum", "reverse_peak", "mean"])
 def test_key_row_coefficients(sink):
     def build(define):
         g, x, _ = _graph()
@@ -347,6 +350,24 @@ def test_key_row_coefficients(sink):
             head = t.feature(heads)
             z = t.Input((t.B, t.P, axis, head), 0)
             out = t.softmax(z, axis, sink=t.Param((head,)) if sink else None)
+            if sink is True:
+                for start in (t.Start.ONES, t.Start.INVERSE_DEPTH):
+                    bad = t.softmax(z, axis, sink=t.Param((head,), start=start))
+                    with pytest.raises(DerivationError, match="start"):
+                        g.define(t.Defn(bad), [scores], "bad")
+            if sink == "reverse_sum":
+                mass, den = out.args
+                out = t.co("div", mass, t.co("add", *den.args[::-1]))
+            if sink in ("reverse_peak", "mean"):
+                p = t.Param((head,))
+                peak = t.co("max", p, t.red("max", (axis,), z))
+                shift = t.Stop(peak) if sink == "reverse_peak" else t.red("mean", (axis,), z)
+                mass, extra = (t.co("exp", t.co("sub", a, shift)) for a in (z, p))
+                out = t.co("div", mass, t.co("add", t.red("sum", (axis,), mass), extra))
+                wrong_sign = t.co("exp", t.co("add", p, shift))
+                bad = t.co("div", mass, t.co("add", t.red("sum", (axis,), mass), wrong_sign))
+                with pytest.raises(DerivationError, match="coordinatewise|translation"):
+                    g.define(t.Defn(bad), [scores], "bad")
             wrong = t.Input((t.B, t.P, head, axis), 0)
             with pytest.raises(DerivationError, match="physical input axis"):
                 g.define(t.Defn(t.softmax(wrong, axis)), [scores], "wrong")
@@ -396,6 +417,7 @@ def test_uncertified_selector_reordering_refuses(monkeypatch):
     with pytest.raises(DerivationError, match="same computation"):
         g.define(t.Defn(out), [s, v], "probe")
 
+
 def test_live_max_ties_have_the_same_pullback():
     op, x, z = inputs()
     z = torch.ones_like(z, requires_grad=True)
@@ -406,3 +428,63 @@ def test_live_max_ties_have_the_same_pullback():
     actual, = torch.autograd.grad(y, z, seed)
     expected, = torch.autograd.grad(z.softmax(-1), z, seed)
     torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+def test_nonfinite_literals_do_not_enter_real_certificates(value):
+    op, x, _ = inputs()
+    bad = t.Const((), value)
+    assert not core.row_facts(op, t.Defn(t.co("mul", t.Const((), 0.), bad)))
+    assert not core.row_facts(op, t.Defn(_probabilities(t.co("add", x, bad))))
+    g, h, x = _graph()
+    with pytest.raises(DerivationError, match="finite"):
+        g.define(t.Defn(_probabilities(t.co("add", x, bad))), [h], "bad")
+
+
+def test_recenter_checks_the_declared_statistic():
+    from dataclasses import replace
+    from tensor_engine.graph import Reduction
+    g, h, x = _graph()
+    mass, total = _probabilities(x).args
+    for dims in [(g.dim("other", base_size=3),), h.dims]:
+        out = t.co("div", mass, replace(total, statistic=Reduction(dims)))
+        if dims == h.dims:
+            assert g.define(t.Defn(out), [h], "clean").dims == h.dims
+        else:
+            with pytest.raises(DerivationError, match="statistic|coordinatewise|labelled"):
+                g.define(t.Defn(out), [h], "bad")
+
+
+def test_shared_row_offsets_are_checked_once_per_edge(monkeypatch):
+    from tensor_engine.defn import rules
+    _, _, x = _graph()
+    axis = x.labels[-1]
+    z = x
+    for _ in range(1100):
+        z = t.co("sub", z, t.Stop(t.red("max", (axis,), z)))
+    rows = [_probabilities(t.co("mul", z, t.Const((), i))) for i in range(2, 26)]
+    out = rows[0]
+    for row in rows[1:]:
+        out = t.co("add", out, row)
+    submitted = 0
+    original = core.row_facts
+
+    def counted(op, definition, *args):
+        nonlocal submitted
+        submitted += len(t.walk(definition.out))
+        return original(op, definition, *args)
+
+    monkeypatch.setattr(core, "row_facts", counted)
+    result = rules.read(out)
+    assert submitted <= 3 * len(t.walk(out))
+    stack = [result]
+    scales = []
+    while stack:
+        cell = stack.pop()
+        if cell.node.fn == "add":
+            stack.extend(cell.operands)
+        else:
+            logits, = cell.operands
+            assert logits.node.fn == "mul" and isinstance(logits.node.args[0], t.Input)
+            scales.append(logits.node.args[1].value)
+    assert sorted(scales) == list(range(2, 26))

@@ -517,10 +517,12 @@ formal/TensorEngine/Core/Program.lean
 formal/TensorEngine/Core/Projection.lean
 formal/TensorEngine/Core/Protocol.lean
 formal/TensorEngine/Core/Queries.lean
+formal/TensorEngine/Core/Range.lean
 formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/ReadsDemand.lean
+formal/TensorEngine/Core/RowApi.lean
 formal/TensorEngine/Core/Scalar.lean
 formal/TensorEngine/Core/ScalarAffine.lean
 formal/TensorEngine/Core/ScalarApi.lean
@@ -546,6 +548,7 @@ formal/TensorEngine/Core/SeparableApi.lean
 formal/TensorEngine/Core/Series.lean
 formal/TensorEngine/Core/Sha256.lean
 formal/TensorEngine/Core/Shift.lean
+formal/TensorEngine/Core/ShiftCharacter.lean
 formal/TensorEngine/Core/SignLog.lean
 formal/TensorEngine/Core/SignLogApi.lean
 formal/TensorEngine/Core/SliceParity.lean
@@ -1632,6 +1635,7 @@ formal/TensorEngine/Proofs/Core/ProgramMeasurable.lean
 formal/TensorEngine/Proofs/Core/Projection.lean
 formal/TensorEngine/Proofs/Core/Protocol.lean
 formal/TensorEngine/Proofs/Core/Prune.lean
+formal/TensorEngine/Proofs/Core/Range.lean
 formal/TensorEngine/Proofs/Core/Rank.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean
@@ -1667,6 +1671,7 @@ formal/TensorEngine/Proofs/Core/Separable.lean
 formal/TensorEngine/Proofs/Core/Series.lean
 formal/TensorEngine/Proofs/Core/Share.lean
 formal/TensorEngine/Proofs/Core/Shift.lean
+formal/TensorEngine/Proofs/Core/ShiftCharacter.lean
 formal/TensorEngine/Proofs/Core/SignLog.lean
 formal/TensorEngine/Proofs/Core/SliceParity.lean
 formal/TensorEngine/Proofs/Core/Slices.lean
@@ -5096,6 +5101,7 @@ tests/test_defn_axes.py
 tests/test_defn_canonical.py
 tests/test_defn_premises.py
 tests/test_defn_reads.py
+tests/test_defn_row_facts.py
 tests/test_defn_rows.py
 tests/test_defn_rules.py
 tests/test_defn_scalar_map.py

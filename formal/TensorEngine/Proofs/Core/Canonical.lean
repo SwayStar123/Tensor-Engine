@@ -94,10 +94,20 @@ lemma one_ok {f : Fn} {a z : Form} (h : one a f = some z) :
     | exact root_inv _
     | simp [scale_ok, times_ok, literal, double, single, Fn.apply, Fn.partial, ofNat_real, two_mul, add_mul]
 
+lemma plus_ok (a b : Form) :
+    denote e d (plus a b) = double .add (denote e d a) (denote e d b) := by
+  unfold plus
+  split_ifs with h k
+  · subst a
+    simp [denote, double, Fn.apply, Fn.partial, literal]
+  · subst b
+    simp [denote, double, Fn.apply, Fn.partial, literal]
+  · exact comm_ok _ _ .plus _ _
+
 lemma two_ok {f : Fn} {a b z : Form} (h : two a b f = some z) :
     denote e d z = double f (denote e d a) (denote e d b) := by
   cases f <;> simp [two] at h <;> subst z
-  all_goals simp [comm_ok, opFn, times_ok, scale_ok, inverse_ok, recip, literal, double, Fn.apply, Fn.partial,
+  all_goals simp [plus_ok, comm_ok, opFn, times_ok, scale_ok, inverse_ok, recip, literal, double, Fn.apply, Fn.partial,
     sub_eq_add_neg]
   constructor <;> funext c <;> simp only [div_eq_mul_inv]
   ring

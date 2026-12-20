@@ -10,10 +10,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from .. import core
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
-from . import contractions, term
+from . import contractions, memo, term
 from .correspondence import agrees, labelled, placed, reduction_axes
 
 if TYPE_CHECKING:
@@ -56,8 +57,10 @@ class Reading:
     def representative(self):
         return self
 
+    @memo.scope()
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
+            require(core.finite_literal(leaf), leaf, "finite scalar literals for a real-valued definition")
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
         values = {}
         resources = set()

@@ -179,16 +179,23 @@ def agrees(cell, actual, op):
 
 
 def _local(node, ports, leaves=None):
-    if node not in ports:
-        if isinstance(node, term.Input) and leaves:
-            ports[node] = leaves.get((node.index, node.labels, node.one_hot))
-            return ports[node]
-        if isinstance(node, (term.Input, term.Param)):
-            return None
-        for child in term.children(node, auxiliary=True):
-            if _local(child, ports, leaves) is None:
+    """Postorder substitution stops at the supplied ports, even on deep shared prefixes."""
+    stack = [(node, False)]
+    while stack:
+        x, done = stack.pop()
+        if x in ports:
+            continue
+        if isinstance(x, term.Input) and leaves:
+            ports[x] = leaves.get((x.index, x.labels, x.one_hot))
+            if ports[x] is None:
                 return None
-        ports[node] = rebuild(node, ports)
+        elif isinstance(x, (term.Input, term.Param)):
+            return None
+        elif done:
+            ports[x] = rebuild(x, ports)
+        else:
+            stack.append((x, True))
+            stack.extend((a, False) for a in term.children(x, auxiliary=True))
     return ports[node]
 
 

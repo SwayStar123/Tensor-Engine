@@ -16,6 +16,7 @@ rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import math
 import operator
 import os
 import sys
@@ -23,6 +24,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import lru_cache, wraps
+from numbers import Real
 from pathlib import Path
 
 from .assumptions import Stated, Structure
@@ -411,6 +413,13 @@ class RowFact:
     simplex: tuple
 
 
+def finite_literal(node):
+    """The valued wire would otherwise encode a non-real scalar as a free real buffer."""
+    from .defn import term
+    return (not isinstance(node, term.Const) or not isinstance(node.value, Real)
+            or isinstance(node.value, (int, Fraction)) or math.isfinite(node.value))
+
+
 @verified(lambda op, defn, port=None, axes=(): {})
 def row_facts(op, defn, port=None, axes=()) -> dict:
     """Exact-real facts per Defn node, optionally translating one port along axes.
@@ -418,6 +427,8 @@ def row_facts(op, defn, port=None, axes=()) -> dict:
     the VJP, smooth live nodes. Not a floating-point safety or uniform-floor test."""
     from .defn import reads, term
 
+    if not all(map(finite_literal, term.walk(defn.out))):
+        return {}
     wire, labels = reads.valued(op, defn, "row.facts")
     ids = {lab: i for i, lab in enumerate(labels)}
     over = [ids.get(lab) for axis in axes for lab in axis.packed or (axis,)]

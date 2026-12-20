@@ -13,7 +13,7 @@ from .. import core
 from ..activations import ACTIVATIONS
 from ..graph import total_size
 from . import term
-from .memo import dependent, fact, term_for
+from .memo import dependent, fact, table, term_for
 from .scalar import _function, _list, _nonempty, _number
 
 
@@ -203,52 +203,68 @@ def _exponent(mass):
     return None
 
 
-def _offset(x):
-    """Propose a translated port. A malformed or non-row reduction is not a cancellation."""
-    if x.fn not in ("add", "sub"):
+def _translations(x):
+    """Propose additive ports; the character on the valued wire certifies the difference."""
+    if isinstance(x, term.Co) and x.attr is None and len(x.args) == 2:
+        if x.fn in ("sub", "add"):
+            yield x.args
+        if x.fn == "add":
+            yield x.args[::-1]
+
+
+def _edge(x):
+    """One logit edge, either adding a row or transporting an earlier translation."""
+    from .canonical import number
+    if not isinstance(x, term.Co) or x.attr is not None or len(x.args) != 2:
         return None
-    for a, b in (x.args, x.args[::-1]) if x.fn == "add" else (x.args,):
+    for a, b in _translations(x):
         row = b.arg if isinstance(b, term.Stop) else b
         if isinstance(row, term.Red) and row.arg is a:
             return a, b
+    children = [a for a in x.args if number(a) is None]
+    if len(children) == 1 and children[0].labels == x.labels:
+        return children[0], None
     return None
 
 
-@fact
 def _translation(z, axes):
-    """Only propose cuts; shift_sound certifies each intervening scalar map on its actual wire."""
-    from .canonical import number, rebuild
+    """Only propose cuts. shift_sound checks each local wire; rewrite_row consumes the composed row path."""
+    from .canonical import rebuild
     from .correspondence import _local
-    path, cuts = [], {}
-    x = outside = z
-    while isinstance(x, term.Co) and x.attr is None and len(x.args) == 2:
-        if pair := _offset(x):
-            source, offset = pair
-            if source.labels != x.labels or not set(offset.labels) <= set(x.labels).difference(axes):
-                return None
-            if x is not outside:
-                # A row translation at the cut must still be a row translation at the next addition.
-                segment = _local(outside, {x: term.Input(x.labels, 0)})
-                action = _character(segment, axes)
-                if action is None or action.value != action.held or action.value.kind not in ("shifted", "invariant"):
-                    return None
-            path.append(x)
-            cuts[x] = source
-            outside = x = source
-            continue
-        if any(isinstance(a, term.Stop) for a in x.args):
-            return None
-        children = [a for a in x.args if number(a) is None]
-        if len(children) != 1 or children[0].labels != x.labels:
+    known = table((_translation, axes))
+    path = []
+    x = z
+    while x not in known:
+        edge = _edge(x)
+        if edge is None:
+            known[x] = None if isinstance(x, term.Co) and any(isinstance(a, term.Stop) for a in x.args) else x
             break
-        path.append(x)
-        x = children[0]
-    if not cuts:
-        return z, z
-    stripped = {outside: outside}
-    for node in reversed(path[:path.index(next(reversed(cuts)))+1]):
-        stripped[node] = stripped[cuts[node]] if node in cuts else rebuild(node, stripped)
-    return outside, stripped[z]
+        a, b = edge
+        path.append((x, a, b))
+        x = a
+    for x, a, b in reversed(path):
+        stripped = known[a]
+        if stripped is None or b is None and stripped is a:
+            known[x] = stripped if stripped is None else x
+            continue
+        if b is not None and (a.labels != x.labels or not set(b.labels) <= set(a.labels).difference(axes)):
+            known[x] = None
+            continue
+        action = _character(_local(x, {a: term.Input(a.labels, 0)}), axes)
+        if action is None or not all(c.kind in ("shifted", "invariant") for c in (action.value, action.held)):
+            known[x] = None
+            continue
+        known[x] = stripped if b is not None else rebuild(x, {a: stripped})
+    return known[z]
+
+
+def _declared(x):
+    """A cut cannot erase contradictory statistic metadata absent from the valued wire."""
+    from .normalise import statistic
+    from .correspondence import labelled
+    if isinstance(x, term.Red):
+        return labelled(x) and (x.statistic is None or x.statistic == statistic(replace(x, statistic=None)))
+    return not isinstance(x, term.Co) or x.attr is None
 
 
 def _port(labels):
@@ -263,7 +279,7 @@ def _character(out, axes):
     from .reads import SORTS
     if (out is None or any(l.sort not in SORTS or l.packed or l.sort == term.FEATURE and l.dim is None
                            for l in out.labels)
-            or not all(map(labelled, term.walk(out)))):
+            or not all(labelled(x) and _declared(x) for x in term.walk(out))):
         return None
     slot = _port(out.labels)
     return core.row_facts(Op("", (slot,), slot), term.Defn(out), 0, axes).get(out)
@@ -295,56 +311,45 @@ def ratio(t):
     if extra is not None:
         return _extra_slot(t, z, total, extra)
     axes = total.over
-    if not (proposal := _translation(z, axes)):
+    if not _certificate(_local(t, {z: term.Input(z.labels, 0)}), axes):
         return None
-    source, logits = proposal
-    port = term.Input(source.labels, 0)
-    if not _certificate(_local(t, {source: port}), axes):
-        return None
-    # rewrite_row: the same stop-free context consumes either logit plus an arbitrary row path
-    # (including the frozen offset of the stable representative) or just the logit.
-    if z is not source and not _certificate(_local(t, {z: port}), axes):
-        return None
-    return Ratio(logits, axes)
+    logits = _translation(z, axes)
+    return Ratio(logits, axes) if logits is not None else None
 
 
 def _extra_slot(t, z, total, extra):
-    """An extra slot is not a simplex on the keys. Scalar.row binds the common maximum and the sink."""
-    from .correspondence import _local, labelled
-    from .rows import row
+    """Cut the same offset from both masses. It need not be a maximum, nor a particular spelling."""
+    from .correspondence import _local
     from ..graph import Op, Param
     if len(total.over) != 1 or total.over[0].sort != term.KEY:
         return None
-    if not isinstance(z, term.Co) or len(z.args) != 2:
-        return None
-    logits, offset = z.args
-    slots = [n for n in term.walk(extra) if isinstance(n, term.Param)]
-    if len(slots) != 1 or not logits.labels == t.labels or set(offset.labels).intersection(total.over):
-        return None
-    sink, = slots
-    if sink.differential is not None:
-        return None
-    slot = _port(logits.labels)
-    # Scalar.row checks the shared maximum, its axis and the extra parameter on the combined term.
-    den = replace(t.args[1], args=(total, extra))
-    ports = {logits: term.Input(logits.labels, 0), sink: sink}
-    local = _local(replace(t, args=(total.arg, den)), ports)
-    if local is None or not all(map(labelled, term.walk(local))):
-        return None
-    param = Param("sink", _port(sink.labels).dims, zero_init=True)
-    op = Op("", (slot,), slot, param)
-    definition = term.Defn(local)
-    support = row(op, definition)
-    if support is None or support.axis != total.over[0] or support.direct != ports[logits].index:
-        return None
-    facts = core.row_facts(op, definition, ports[logits].index, total.over)
-    if not facts:
-        return None
-    keys, added = facts[ports[total.arg]], facts[ports[extra]]
-    # Translating keys alone must scale only their mass, not the sink. Neither mass may vanish.
-    if (keys.lo == added.lo == (0, True) and keys.held == core.Shift("scaled", 1)
-            and added.held == facts[ports[offset]].held == core.Shift("invariant")):
-        return Ratio(logits, total.over, sink)
+    for logits, offset in _translations(z):
+        if logits.labels != t.labels or not set(offset.labels) <= set(t.labels).difference(total.over):
+            continue
+        for sink, other in _translations(_exponent(extra)):
+            if (other is not offset or not isinstance(sink, term.Param) or sink.differential is not None
+                    or not set(sink.labels) <= set(t.labels).difference(total.over)):
+                continue
+            slot = _port(logits.labels)
+            param = Param("extra", _port(sink.labels).dims, zero_init=True)
+            ports = {logits: term.Input(logits.labels, 0), sink: sink}
+            local = _local(t, ports.copy())
+            if local is None or any(isinstance(n, term.Draw) or not _declared(n) for n in term.walk(local)):
+                continue
+            # Check eligibility and the actual combined program before introducing the offset port.
+            if not core.row_facts(Op("", (slot,), slot, param), term.Defn(local), 0, total.over):
+                continue
+            ports[offset] = term.Input(offset.labels, 1)
+            context = _local(t, ports)
+            op = Op("", (slot, _port(offset.labels)), slot, param)
+            facts = core.row_facts(op, term.Defn(context), 1, ())
+            if not facts:
+                continue
+            keys, added, out = facts[ports[total.arg]], facts[ports[extra]], facts[context]
+            # rewrite_row with empty axes on the offset port: arbitrary live or held row paths cancel.
+            if (keys.lo == added.lo == (0, True) and keys.value == added.value
+                    and keys.value.kind == "scaled" and out.value == out.held == core.Shift("invariant")):
+                return Ratio(logits, total.over, sink)
     return None
 
 

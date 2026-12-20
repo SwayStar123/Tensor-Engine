@@ -42,6 +42,8 @@ def _measure(weight, axis):
     floor = None
     if normalized := own_sum(weight):
         weight, total, floor = normalized
+        if floor is None:
+            floor = term.Const((), 0.)
         if total.over != (axis,) or not isinstance(floor, term.Const) or floor.labels:
             return None
     if not isinstance(weight, term.Co) or weight.fn != "mul" or weight.attr is not None:
