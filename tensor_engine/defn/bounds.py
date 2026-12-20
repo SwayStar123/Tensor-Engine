@@ -320,15 +320,14 @@ def ratio(t):
 def _offset_step(x):
     """Check one edge of an erased expression, with already defined operands as free real ports."""
     from ..graph import Op
-    from .canonical import number, rebuild
+    from .canonical import rebuild
     from .scalar import scalar
-    if isinstance(x, term.Const):
-        return number(x) is not None
+    # No erased literal arithmetic without a floating-intermediate witness.
     if not isinstance(x, (term.Stop, term.Red, term.Co)) or not _declared(x):
         return False
     ports = {}
     for arg in x.operands:
-        if arg not in ports and number(arg) is None:
+        if arg not in ports:
             ports[arg] = term.Input(arg.labels, len(ports))
     node = rebuild(x, ports) if ports else x
     op = Op("", tuple(_port(a.labels) for a in ports), _port(node.labels))

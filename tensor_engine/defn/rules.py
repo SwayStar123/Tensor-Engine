@@ -256,8 +256,8 @@ def identity():
 
 POSITIVE_MASS = Stated(
     "positive mass in floating-point exponential rows",
-    "Each row retains finite positive total mass and rounding (including underflow of individual entries) "
-    "does not change the predicted scales of weights or gradients.")
+    "Source and emitted rows retain finite positive total mass. Rounding (including underflow of individual "
+    "entries) preserves selected indices, including at ties, and the predicted scales of weights and gradients.")
 
 
 SMOOTH_ROWS = Stated(

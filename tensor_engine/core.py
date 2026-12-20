@@ -443,6 +443,9 @@ def row_facts(op, defn, port=None, axes=()) -> dict:
     the VJP, smooth live nodes. Not a floating-point safety or uniform-floor test."""
     from .defn import reads, term
 
+    from .primitives.base import MASKED, visible_keys
+    if any((r := visible_keys(x)) and r.hidden == MASKED for x in op.inputs):
+        return {}
     if not all(map(finite_literal, term.walk(defn.out))):
         return {}
     wire, labels = reads.valued(op, defn, "row.facts")

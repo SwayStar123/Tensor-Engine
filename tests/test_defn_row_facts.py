@@ -176,7 +176,7 @@ def _coefficients(g, y, mass=True):
     d = derive_for(g, ADAM)
     assert not d.unsettled and not d.issues and not d.unsound
     if mass:
-        assert any("positive mass" in s.name for s in d.stated)
+        assert any("positive mass" in s.name and "selected indices" in s.statement for s in d.stated)
         assert any("smooth live exponential rows" == s.name for s in d.stated)
     from tensor_engine.primitives.base import default_start, parameter_law
     laws = {op.param.name: (default_start(op), parameter_law(op)) for op in g.ops if op.param is not None}
@@ -397,12 +397,16 @@ def test_rows_require_the_query_prefix_on_the_exact_score_port(monkeypatch):
         visible = t.Pred((target, key), ("<=", key, target))
         logits = t.Co(z.labels, "where", (visible, z, t.Const((), -float("inf"))))
         return t.softmax(logits, key)
-    assert _rows(op, masked(t.P))
+    clean = masked(t.P)
+    assert _rows(op, clean)
+    from tensor_engine.defn.bounds import ratio as certified
+    a = certified(clean).logits
+    mean = t.red("mean", (key,), a)
+    assert not _rows(op, ratio(t.co("exp", t.co("sub", a, mean)), (key,)))
     assert not _rows(op, masked(t.B))
     assert not _rows(op, masked(feature))
     monkeypatch.setattr(core, "_LIB", None)
     assert not _rows(op, masked(t.P))
-    from tensor_engine.defn.bounds import ratio as certified
     assert certified(t.softmax(z, key, sink=t.Param((feature,)))) is None
 
 
@@ -436,7 +440,7 @@ def test_live_max_ties_have_the_same_pullback():
 def test_nonfinite_literals_do_not_enter_real_certificates(value):
     op, x, _ = inputs()
     bad = t.Const((), value)
-    assert not core.row_facts(op, t.Defn(t.co("mul", t.Const((), 0.), bad)))
+    assert not core.row_facts(op, t.Defn(t.co("mul", t.Const((), 0.), t.co("add", x, bad))))
     assert not core.row_facts(op, t.Defn(_probabilities(t.co("add", x, bad))))
     g, h, x = _graph()
     with pytest.raises(DerivationError, match="finite"):
@@ -510,8 +514,11 @@ def test_only_defined_offsets_can_be_erased(monkeypatch, distinct):
     axis = t.Label("key", t.KEY)
     x = t.Input((t.B, t.P, axis), 0)
 
+    shared = t.Param(())
+
     def row(shift, logits=x):
-        mass, extra = (t.co("exp", t.co("sub", a, shift)) for a in (logits, t.Param(())))
+        p = shared if distinct else t.Param(())
+        mass, extra = (t.co("exp", t.co("sub", a, shift)) for a in (logits, p))
         return t.co("div", mass, t.co("add", t.red("sum", (axis,), mass), extra))
 
     one = t.Const((), 1.)
@@ -521,14 +528,18 @@ def test_only_defined_offsets_can_be_erased(monkeypatch, distinct):
         assert bounds.ratio(row(offset)) is None
     # No positive-log domain rule in the scalar safety guard yet.
     assert bounds.ratio(row(t.co("log", one))) is None
-    for offset in (t.co("div", one, one), t.co("sqrt", one)):
-        assert bounds.ratio(row(offset)).sink is not None
+    # Even finite fixed arithmetic lacks a floating-intermediate certificate; do not erase it.
+    for offset in (t.co("exp", t.Const((), 1000.)), t.co("div", one, t.Const((), 1e-320)),
+                   t.co("mul", t.Const((), 1e200), t.Const((), 1e200)), t.co("exp", t.Const((), 0.)),
+                   t.co("div", one, one), t.co("sqrt", one)):
+        assert bounds.ratio(row(offset)) is None
+    assert bounds.ratio(row(t.red("mean", (axis,), x))).sink is not None
     op, a, _ = inputs()
     table = t.Const(a.labels[-1:], [0., float("nan"), 1.])
-    assert not core.row_facts(op, t.Defn(t.co("mul", t.Const((), 0.), table)))
+    assert not core.row_facts(op, t.Defn(t.co("mul", t.Const((), 0.), t.co("add", a, table))))
     assert not core.row_facts(op, t.Defn(_probabilities(t.co("add", a, bad[-1]))))
 
-    shift = one if distinct else t.red("mean", (axis,), x)
+    shift = shared if distinct else t.red("mean", (axis,), x)
     for _ in range(64):
         shift = t.co("tanh", shift)
     out = row(shift)
@@ -549,7 +560,8 @@ def test_only_defined_offsets_can_be_erased(monkeypatch, distinct):
 
 
 def test_recorded_buffers_must_be_real():
-    op, _, _ = inputs()
+    from tensor_engine.graph import Op, Tensor
+    op = Op("", (), Tensor("product", ()))
     for data, valid in [(float("nan"), False), ([float("inf")], False), ([1., 2.], True)]:
         buf = t.Buf((), recorded=data)
         product = t.co("mul", t.Const((), 0.), buf)
@@ -574,4 +586,60 @@ def test_masked_rows_require_execution_correspondence(extra):
     with pytest.raises(DerivationError, match="same computation|masked"):
         g.define(t.Defn(bad), [scores], "bad")
     clean = t.softmax(z, axis, sink=p)
-    assert g.define(t.Defn(clean), [scores], "weights").dims == scores.dims
+    weights = g.define(t.Defn(clean), [scores], "weights")
+    assert weights.dims == scores.dims
+    assert not core.row_facts(weights.producer, t.Defn(clean), 0, (axis,))
+
+
+def test_padded_logits_require_the_actual_row_support_certificate():
+    from tensor_engine.defn import bounds, init
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import Base, EXACT
+    g = Graph()
+    d, wide, block = (g.dim(name, base_size=size) for name, size in (("d", 2), ("wide", 4), ("block", 2)))
+    x = g.input("x", d, encoding="dense")
+    v, z = (g.linear(x, wide, name) for name in ("v", "z"))
+    op = g.pool(v, z, block, "pool", overlap=True, out=d, bias=False).producer
+    clean = of(op).defn(op).out
+    weights, values = clean.arg.args
+    logits = bounds.ratio(weights).logits
+    mean = t.red("mean", clean.over, logits)
+    bad = ratio(t.co("exp", t.co("sub", logits, mean)), clean.over)
+    out = t.red("sum", clean.over, t.co("mul", bad, values))
+    ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size, ratios={})
+    xs = [torch.ones((1, 4, 4), dtype=DT)] * 2
+    bases = [Base(1., EXACT)] * 2
+    assert interpret(t.Defn(clean), op, xs, None, ctx).isfinite().all()
+    assert interpret(t.Defn(out), op, xs, None, ctx).isnan().any()
+    assert init.base_value(None, op, clean, bases, g) is not None
+    assert init.base_value(None, op, out, bases, g) is None
+
+
+@pytest.mark.parametrize("cutoff", [-0.4999999403953552, -0.4])
+def test_rewritten_selection_needs_float_order_preservation(cutoff):
+    from tensor_engine.primitives import of
+    g = Graph()
+    n, d = g.dim("n", base_size=4), g.dim("d", base_size=1)
+    s = g.input("scores", n, encoding="dense")
+    v = g.input("values", (n, d), encoding="dense")
+    m, f = t.features(v.dims)
+    x = t.Input((t.B, t.P, m), 0)
+    p = _probabilities(x)
+    w = t.co("mul", t.Sel(p.labels, p, m, 2), p)
+    out = t.ein((t.B, t.P, f), t.Input((*x.labels, f), 1), w)
+    op = g.define(t.Defn(out), [s, v], "probe").producer
+    ctx = SimpleNamespace(dtype=torch.float32, buffer=None, ratios={}, factor=lambda op: 1., size=lambda d: d.base_size)
+    logits = torch.tensor([[[cutoff, -0.5, 0.5, -1.]]], dtype=ctx.dtype)
+    values = torch.tensor([[[[1.], [10.], [20.], [30.]]]], dtype=ctx.dtype, requires_grad=True)
+    source = interpret(t.Defn(out), op, [logits, values], None, ctx)
+    scores = op.inputs[0].producer
+    stable = of(scores).defn(scores).executes_as([logits], None, ctx)
+    emitted = of(op).defn(op).executes_as([stable, values], None, ctx)
+    a, b = (torch.autograd.grad(y.sum(), values)[0] for y in (source, emitted))
+    assert any("selected indices" in s.statement for s in g.stated)
+    if cutoff == -0.4:
+        torch.testing.assert_close(source, emitted)
+        torch.testing.assert_close(a, b)
+    else:
+        assert not torch.equal(a != 0, b != 0)
+        assert not torch.allclose(source, emitted)

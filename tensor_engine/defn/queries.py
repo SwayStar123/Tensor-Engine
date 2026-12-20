@@ -306,7 +306,10 @@ def _rows(op, y):
     if not (result := ratio(y)) or result.sink is not None or len(result.axes) != 1:
         return False
     axis, = result.axes
-    definition = t.Defn(t.softmax(result.logits, axis))
+    from ..core import finite_literal
+    # A masked logit is outside the real translation theorem. Bind its original support and shift.
+    real = all(map(finite_literal, t.walk(result.logits)))
+    definition = t.Defn(t.softmax(result.logits, axis) if real else y)
     support = row(op, definition)
     return (support is not None and support.direct is not None and result.axes == (support.axis,)
             and not keys(op, definition).empty
