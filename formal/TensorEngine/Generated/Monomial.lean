@@ -41,7 +41,7 @@ def monomial_lower_identity : Prop :=
 
 /-- For any coupling, s_i = ‖X_i‖₂ positive and finite, U_i = |X_i|/s_i, real powers k_i (X_i nonzero a.s. for k_i < 0), M = Π |X_i|^k_i, S = Π s_i^k_i and Z = Π U_i^k_i. ‖M‖₂ = S ‖Z‖₂. At every N > 0 with l_i N^α_i ≤ s_i ≤ u_i N^α_i, l_i > 0, H_i bounding the norms of monomial_upper and the joint event of monomial_lower, ‖M‖₂ lies between N^(Σ k_i α_i) times Π min(l_i^k_i,u_i^k_i) times the event multiplier and that power times Π max(l_i^k_i,u_i^k_i) Π H_i. Fixed arity, powers and uniform constants give the exponent; the scaling identity adds the powered exponents k_i α_i to an initial partial sum β (start at zero).
     Used by: dependent elementwise scaling (accumulate the powered input exponents).
-    Read by (generated): defn.rules.forward. -/
+    Read by (generated): primitives.mul.Mul.rule_set.forward. -/
 def monomial_exponent_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (X : Fin n → Ω → ℝ) (k : Fin n → ℝ)

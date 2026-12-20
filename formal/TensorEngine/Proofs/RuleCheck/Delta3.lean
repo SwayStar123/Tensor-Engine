@@ -103,7 +103,7 @@ theorem delta_gain_eq (op : OpInfo) (hk : op.kind = "gain") (x : Exp) (xr : List
   by_cases hp : ctx.channel = "prop" <;>
   cases σ <;> cases mu <;> cases gr <;> cases dx <;>
     simp [delta, hk, hp, nth, need, Gen.gain, GAIN_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
-      sumOpt, keep, emitAll_run] <;> rfl
+      sumOpt, keep, emit_run, List.append_assoc] <;> rfl
 
 /-- `delta` of a gain: claims.GAIN_DELTA, (x + dx)(w + dw) - x w = dx w + x dw + dx dw with w = w0 + G (init part
     sigma, grown part): ms ≤ K (qw qdx + qmu qx + qG qdx), the grown part's term routed away in the prop channel

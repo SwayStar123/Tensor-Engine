@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, fields, is_dataclass, replace
 from enum import Enum, auto
+from fractions import Fraction
 from functools import cache
 
 from .. import rulelang as r
@@ -49,9 +50,10 @@ class Transfer:
 
     def rule_set(self, name, forward_homogeneity=None, *, source=None):
         """The declaration alone doesn't make a hand transfer an instruction selected by read."""
-        return r.RuleSet(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
-                         forward_homogeneity=forward_homogeneity, reads_logits=self.reads_logits,
-                         ranks=self.ranks, source=source, state_direction=self.state_direction)
+        program_type = ProductRules if self.joint is JointCapture.DIFFUSE_PRODUCT else r.RuleSet
+        return program_type(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
+                            forward_homogeneity=forward_homogeneity, reads_logits=self.reads_logits,
+                            ranks=self.ranks, source=source, state_direction=self.state_direction)
 
 
 @dataclass(frozen=True, eq=False)
@@ -98,7 +100,7 @@ def _binary(fn, a, b):
     if fn in ("add", "sub"):
         # A sum of paths is bounded by their maximum, even when a path occurs with both signs.
         parameter = _join(a.parameter, b.parameter)
-        if fn == "sub" or a.parameter is not None or b.parameter is not None and b.change is not r.UPDATE:
+        if fn == "sub" or isinstance(a.pull, _Pull) or isinstance(b.pull, _Pull):
             pull = _Pull((a, b), lambda g: (g, g))
             # Keep signed paths separate until addition. The upper bound must reach divisors too.
             value = (Cat(a.value, b.value) if fn == "sub" else
@@ -122,12 +124,9 @@ def _binary(fn, a, b):
     if b.change is r.UPDATE:
         # Distribute over paths before applying a claim: crossing two lists of terms duplicates both.
         sigma, mu, grown = Var("sigma"), Var("mu"), Var("grown")
-        if isinstance(a.value, Cat):
-            change = Cat(present("GAIN_DELTA", sigma=sigma, dx=a.change),
-                         present("GAIN_DELTA", mu=mu, x=a.value),
-                         present("GAIN_DELTA", grown=grown, dx=a.change))
-        else:
-            change = present("GAIN_DELTA", sigma=sigma, dx=a.change, mu=mu, x=a.value, grown=grown)
+        change = Cat(present("GAIN_DELTA", sigma=sigma, dx=a.change),
+                     present("GAIN_DELTA", mu=mu, x=a.value),
+                     present("GAIN_DELTA", grown=grown, dx=a.change))
         action = Acting(change, init=(0,), grown=(2,), decorrelates=b.draw)
         assumptions += (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
         if b.draw:
@@ -136,6 +135,9 @@ def _binary(fn, a, b):
                         _Pull((a,), lambda g: (claim("GAIN_BACKWARD", g=g, sigma=SIGMA),)), assumptions,
                         _join(_times(a.parameter, SIGMA), broadcast(_single(a.value))))
 
+    # A moment reply is about the two immediate graph ports, never an internal product.
+    if not isinstance(a.value, r.Input) or not isinstance(b.value, r.Input):
+        raise DerivationError("need a separate graph instruction for each product with its own ports")
     value = claim("MUL_FORWARD", a=a.value, b=b.value)
     change = present("MUL_DELTA", a=a.value, da=a.change, b=b.value, db=b.change)
 
@@ -254,14 +256,25 @@ def _port(i):
     return Transfer(r.Input(i), r.Change(i), lambda g: ((i, g),))
 
 
+def parameter_interval(ix, stored, target):
+    if (stored.sort != term.FEATURE or target.sort != term.FEATURE or stored.dim is None
+            or target.dim is None or stored.dim.size != target.dim.size):
+        return False
+    match ix.lo, ix.hi:
+        case ("round", _, left), ("round", _, right) if all(isinstance(v, (int, Fraction)) for v in (left, right)):
+            return (0 <= -left < 1 + right <= 1 and
+                    ix == term.Aff(stored, target, lo=("round", stored, left), hi=("round", stored, right)))
+    return False
+
+
 def broadcast_parameter(b):
     """Broadcast one entry, possibly from a same-scale crop or a fixed row table."""
     match b:
         case term.Param():
             return True
-        case term.Move(ix=term.Aff(tap=None, stride=1, kernel=1), args=(term.Param(labels=(stored,)),),
-                       labels=(target,)):
-            return stored.dim.size == target.dim.size
+        case term.Move(ix=term.Aff() as ix, args=(term.Param(labels=(stored,)),), labels=(target,)):
+            # An injective interval on the stored axis, with no padding or replication.
+            return parameter_interval(ix, stored, target)
         case term.Ein(args=(term.Pred(pred=("=", row, ("table", _, q, k))),
                             term.Param(labels=(first, *suffix)))):
             return (row == first and not row.dim.size.powers and q.sort == term.POSITION and k.sort == term.KEY
@@ -398,6 +411,8 @@ def _coordinate(t, visit, local):
                 require(args[1].table, t, "a certified nonzero denominator and inverse moments at both endpoints")
             if not local and fn != "div":
                 return program.arithmetic(t, args)
+            require(not local or all(arg.build is None for arg in args), t,
+                    "separate graph ports for instruction producers")
             x, y = (arg.transfer for arg in args)
             require(x is not None and y is not None, t, "local pointwise operands")
             if fn == "mul" and y is _constant(ONE_):
@@ -496,6 +511,8 @@ def read(t: term.Term, *, local=False) -> Reading:
     tables = _tables(t)
 
     def visit(node):
+        if local and node in known and isinstance(node, term.Co) and node not in tables:
+            require(False, node, "a separate graph instruction for a shared expression")
         if node not in known:
             cell = (Reading(node, transfer=_constant(ONE_), table=True) if node in tables else
                     _instruction(node, lambda x: visit(_peer_source(x)), local))
@@ -510,6 +527,11 @@ def read(t: term.Term, *, local=False) -> Reading:
     if local and bounded:
         require(result.transfer is not None and result.transfer.stated is _fixed_stated, t,
                 "a multiplier contract for the whole fixed expression")
+        result = replace(result, table=True)
+    if local:
+        require(all(cell.transfer is None or cell.transfer.joint is not JointCapture.DIFFUSE_PRODUCT
+                    for node, cell in known.items() if node is not t), t,
+                "a separate graph instruction for each product with its own ports")
     if carriers:
         result = replace(result, carriers=frozenset(carriers))
     if local and result.build is None:
@@ -542,8 +564,6 @@ def declare(name, result, forward_homogeneity=None):
 def _export(name, result, forward_homogeneity):
     from ..primitives.base import Primitive
     rules = result.rule_set(name, forward_homogeneity, source=result.pull.__module__)
-    if result.joint is JointCapture.DIFFUSE_PRODUCT:
-        _PRODUCTS.add(rules)
     return rules, result.assumes, result.stated or Primitive.own_stated
 
 
@@ -567,24 +587,37 @@ def _program_id(declared, transfer):
     return intern(declared), intern(proposed)
 
 
+class ProductRules(r.RuleSet):
+    """Two forward readings of the same ports. Static replay only knows the independence law."""
+
+    @property
+    def joint_value(self):
+        left, right = (value for _, value in self.forward.args)
+        return claim("MONOMIAL_EXPONENT", partial=left, factor=right)
+
+    def claims(self, direction=None, lean=False):
+        names = super().claims(direction, lean)
+        return names + (self.joint_value.name,) if not lean and direction in (None, "forward") else names
+
+
 def forward(declared, op, xs, p, ctx):
-    """Graph-free symbolic reads use the declared conditional claim. At evaluation
-    the core can discharge it; otherwise read the same exponent under joint bounds.
-    This alternative is not an independence certificate for static Lean replay.
-    """
-    from .. import claims, core, measurable
+    """Select the conditional rule-language reading on the graph being evaluated, outside op memoisation."""
+    from .. import core, measurable
     from ..assumptions import INDEPENDENT_FACTORS
     from ..rulelang import semantics
-    if declared in _PRODUCTS and hasattr(ctx, "graph"):
+    if isinstance(declared, ProductRules) and hasattr(ctx, "graph"):
         bound = ctx.graph.tensors.get(op.output.name) is op.output
         facts = measurable.analyse(ctx.graph).moments if bound and core.available() else {}
         if facts.get(op.output.name) != INDEPENDENT_FACTORS.name:
-            left, right = xs
-            return claims.MONOMIAL_EXPONENT.exponent(partial=left, factor=right)
+            declared = replace(declared, forward=declared.joint_value)
     return semantics.forward(declared, op, xs, p, ctx)
 
 
-_PRODUCTS = set()
+def executed(op, primitive, *, requested=None):
+    """Keep the exact term binding in scope while checking opaque fixed-table sources."""
+    from . import memo
+    with memo.scope():
+        return instantiate(op, memo.term_for(primitive, op).out, primitive.rule_set, requested=requested)
 
 
 def instantiate(op, out, declared, *, requested=None):
@@ -603,6 +636,10 @@ def instantiate(op, out, declared, *, requested=None):
             require(pointwise.copies(op, axes) is not None, out,
                     "a bound extent for the peer broadcast")
     cell = read(out, local=True)
+    if cell.table:
+        from ..primitives import of
+        from .memo import term_for
+        require(out is term_for(of(op), op).out, out, "the executed multiplier including its table and inverse")
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
             out, "one local instruction with the op's actual input ports")

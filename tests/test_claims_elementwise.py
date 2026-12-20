@@ -1130,3 +1130,17 @@ def test_exact_structural_claims_state_what_their_lean_proves():
     `concat_forward` is exact for k parts, so its Lean states k parts."""
     assert "Injective" not in RESHAPE_FORWARD.lean_identity
     assert "concatParts" in CONCAT_FORWARD.lean_identity
+
+
+def test_action_distributes_over_nested_signed_producers():
+    from tensor_engine.defn import rules as reader, term as t
+    from tensor_engine.rulelang import semantics
+    x, y, z = (t.Input((), i) for i in range(3))
+    added = t.co("add", x, y)
+    for operand, count in [(added, 2), (t.co("sub", added, z), 3)]:
+        program = reader.read(t.co("mul", operand, t.Param(())), local=True).transfer.rule_set("action")
+        p = rules.ParamScales(SIGMA, MU, MU)
+        terms = semantics.delta(program, LERP_OP, [X, Y, G], [DX, DY, G], p, _Ctx())
+        reference = [GAIN_DELTA.exponent(sigma=SIGMA, dx=dx, mu=MU, x=v, grown=MU)
+                     for v, dx in [(X, DX), (Y, DY), (G, G)][:count]]
+        assert terms == [term for component in zip(*reference) for term in component]

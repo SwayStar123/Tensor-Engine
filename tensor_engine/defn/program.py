@@ -85,7 +85,10 @@ class Reading:
                 resources.add(cell.resource)
                 product = t.args[0] if isinstance(t, term.Co) and isinstance(t.args[1], term.Fac) else t
                 if isinstance(cell.resource, term.Param) and not isinstance(product, term.Ein):
-                    axes = parameter_axes(xs[0].dims, dims(cell.resource), name)
+                    try:
+                        axes = parameter_axes(xs[0].dims, dims(cell.resource), name)
+                    except ValueError as error:
+                        raise DerivationError(f"{name}: need parameter axes in the operand's physical order") from error
                     features = tuple(l for l in cell.operands[0].node.labels if l.sort == term.FEATURE)
                     labels = cell.operands[0].node.labels
                     require((not axes or labels[-len(features):] == features)
@@ -113,8 +116,8 @@ class Reading:
                 wire = replace(cell, operands=tuple(operands))
             require(op.inputs == xs and y.dims == dims(t) and agrees(wire, actual, op),
                     t, "the same computation and labelled axes in the expanded definition")
-            from .rules import instantiate
-            instantiate(op, definition.out, of(op).rule_set, requested=cell)
+            from .rules import executed
+            executed(op, of(op), requested=cell)
             values[cell] = y
             return y
 

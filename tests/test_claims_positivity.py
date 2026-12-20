@@ -917,16 +917,49 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
         # upper claim itself also states the lower bound (gain_forward, concat_forward, act_bounded_forward, ...)
         if source in CLAIMS and detail != source:
             assert term < len(CLAIMS[source].terms), f"a lower bound of {source}, which has no term {term}"
-            reading = CLAIMS[source].terms[term]
-            if key == ("lerp", "forward", "add_bound", 1, "sigma+x1"):
-                # The second summand is itself a gain; compare the fully substituted coefficients.
-                ((argument, coefficient),) = reading
-                assert argument == "b"
-                reading = tuple((name, coefficient * power) for name, power in GAIN_FORWARD.terms[0])
-            assert reading in lower.terms or not lower.terms, (key, detail)
+            if lower.terms:
+                program = primitives.PRIMITIVES[kind].rule_set
+                _check_lower_term(program, direction, source, term, lower)
     else:
         assert len(detail) > 10, f"upper_only needs a reason: {key}"
         assert "part ii" not in detail
+
+
+def _check_lower_term(program, direction, source, term, lower):
+    """Compare coefficients in the lower claim's coordinates, substituting nested claim arguments."""
+    from tensor_engine import claims, rulelang as r
+
+    def substitute(reading, args):
+        from itertools import product
+        parts = []
+        for name, coefficient in reading:
+            nested = args.get(name)
+            if isinstance(nested, r.Claim):
+                paths = [path for t in getattr(claims, nested.name).terms
+                         for path in substitute(t, dict(nested.args))]
+                parts.append([tuple((k, coefficient * v) for k, v in path) for path in paths])
+            else:
+                parts.append([((name, coefficient),)])
+        return [sum(choice, ()) for choice in product(*parts)]
+
+    reading = CLAIMS[source].terms[term]
+    if reading in lower.terms:
+        return
+    roots = dict(program.roots())[direction]
+    calls = [node for root in roots for node in r.walk(root) if isinstance(node, r.Claim)
+             and getattr(claims, node.name) is CLAIMS[source] and set(dict(reading)) <= dict(node.args).keys()]
+    assert calls and all(set(substitute(reading, dict(node.args))) <= set(lower.terms) for node in calls), source
+
+
+def test_nested_lower_reading_checks_the_substituted_coefficient():
+    from dataclasses import replace
+    from tensor_engine import rulelang as r
+    from tensor_engine.claims import ADD_BOUND
+    program = primitives.PRIMITIVES["lerp"].rule_set
+    _check_lower_term(program, "forward", ADD_BOUND.name, 1, LERP_LOWER)
+    wrong = replace(program, forward=r.present("ADD_BOUND", b=r.Input(1)))
+    with pytest.raises(AssertionError):
+        _check_lower_term(wrong, "forward", ADD_BOUND.name, 1, LERP_LOWER)
 
 
 def test_attains_counts_match_the_named_statuses():

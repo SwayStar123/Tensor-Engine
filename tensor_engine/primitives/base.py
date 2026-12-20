@@ -1029,10 +1029,10 @@ class Primitive:
             raise NotImplementedError(self.kind)
         if declared.source is None:
             return declared
-        from ..defn.rules import instantiate
+        from ..defn.rules import executed
         memo = scoped_memo("term exponent rules", declared)
         if op not in memo:
-            memo[op] = instantiate(op, term_for(self, op).out, declared)
+            memo[op] = executed(op, self)
         return memo[op]
 
     def runs_rule_set(self, direction: str) -> bool:

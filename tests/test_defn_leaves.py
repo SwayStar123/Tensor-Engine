@@ -278,16 +278,32 @@ def test_hand_rule_requires_both_adjoint_paths():
         rules.instantiate(op, actual, wrong, requested=requested)
 
 
-def test_shared_subexpressions_join_adjoint_paths_before_recursing():
-    x = t.Input((), 0)
+def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
+    from tensor_engine.rulelang import semantics
+    from tensor_engine import Assumptions
+    from types import SimpleNamespace
+    g, inputs, (x,) = _graph(False)
     for _ in range(20):
         x = co("add", x, x)
-    transfer = rules.read(x, local=True).transfer
-    program = transfer.rule_set("diamond")
-    gradient, = program.backward
-    assert isinstance(gradient, rules.MaxOf)
-    actual, proposed = rules._program_id(program, transfer)
-    assert actual == proposed
+    with pytest.raises(DerivationError, match="shared expression"):
+        rules.read(x, local=True)
+    before = len(g.ops)
+    y = g.define(t.Defn(x), inputs, "diamond")
+    evaluate = semantics.evaluate
+    visits = []
+
+    def count(node, env):
+        visits.append(node)
+        return evaluate(node, env)
+
+    monkeypatch.setattr(semantics, "evaluate", count)
+    ctx = SimpleNamespace(assumptions=Assumptions())
+    values = {inputs[0]: Mono()}
+    for op in g.ops[before:]:
+        terms = of(op).forward(op, [values[v] for v in op.inputs], None, ctx)
+        assert len(terms) == 2 and terms[0] == terms[1]
+        values[op.output] = terms[0]
+    assert values[y] == values[inputs[0]] and len(visits) == 3 * 20
 
 
 def test_parameter_start_is_not_changed_by_the_consumer():
@@ -398,6 +414,8 @@ def test_gain_builder_declares_its_initialization():
     op = g.gain(x, "w", x.dims).producer
     leaf, = [a for a in t.walk(of(op).defn(op).out) if isinstance(a, t.Param)]
     assert leaf.start == t.Start.ONES and parameter_law(op) == "const"
+    with pytest.raises(TypeError, match="start"):
+        g.gain(x, "wrong", x.dims, start=t.Start.INVERSE_DEPTH)
 
 
 @pytest.mark.parametrize("fn", ["add", "sub", "shared"])
@@ -411,3 +429,58 @@ def test_scalar_parameter_storage(fn):
     _execute([x], g.ops[start:], expected[fn])
     p, = [op.param for op in g.ops[start:] if op.param is not None]
     assert p.shape == () and p.init_use.has_copies
+
+
+def test_unrelated_parameter_axes_refuse_without_allocating():
+    g, inputs, (x,) = _graph(False)
+    before = len(g.ops)
+    w = t.Param((t.feature(g.dim("unrelated", width=1)),))
+    with pytest.raises(DerivationError, match="axis|axes"):
+        g.define(t.Defn(co("add", x, w)), inputs, "wrong")
+    assert len(g.ops) == before and set(g.params) == {"lift"}
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_scale_contract_binds_the_executed_divisor(native, monkeypatch):
+    from tensor_engine.defn import memo
+    g, (x,), _ = _graph(False)
+    op = g.scale(x, Mono(), "scale").producer
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    with memo.scope():
+        p = of(op)
+        actual = memo.term_for(p, op).out
+        assert rules.instantiate(op, actual, p.rule_set) is p.rule_set
+        for v in (0., float("nan"), 2.):
+            extra = t.Const((), v, table=t.Table(None))
+            candidate = co("mul", co("div", actual.args[0], extra), t.Fac())
+            with pytest.raises(DerivationError, match="executed multiplier"):
+                rules.instantiate(op, candidate, p.rule_set)
+
+
+def test_parameter_crop_is_an_injective_interval_not_padding():
+    from dataclasses import replace
+    from fractions import Fraction
+    g, (x,), _ = _graph(False)
+    stored = g.dim("stored", width=1, base_size=16)
+    op = g.bias(x, "shift", x.dims, param_dims=(stored,), param_slice=(Fraction(0), Fraction(1, 2))).producer
+    p = of(op)
+    actual = p.defn(op).out
+    a, crop = actual.args
+    assert rules.instantiate(op, actual, p.rule_set) is p.rule_set
+    for changes in (dict(lo=1, hi=-1), dict(lo=1), dict(mode="replicate"), dict(fill=1.), dict(stride=2)):
+        moved = replace(crop, ix=replace(crop.ix, **changes))
+        with pytest.raises(DerivationError):
+            rules.instantiate(op, co("add", a, moved), p.rule_set)
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_compound_product_needs_separate_graph_ports(native, monkeypatch):
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    a, b, c = (t.Input((), i) for i in range(3))
+    for other in (b, c):
+        expr = co("mul", co("add", a, b), other)
+        with pytest.raises(DerivationError, match="product.*port"):
+            rules.read(expr, local=True)
+        assert rules.read(expr).build is not None
