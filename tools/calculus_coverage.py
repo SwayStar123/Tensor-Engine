@@ -3,7 +3,6 @@ import dis, functools, inspect, itertools, json, math, multiprocessing as mp, op
 from collections import Counter, defaultdict
 from pathlib import Path
 from unittest.mock import patch
-
 import torch
 import tensor_engine as te
 from tensor_engine import assumptions, certificate, core, errors, frontend, graph, own_rows, primitives, provenance, rules, torch_optim, verification
@@ -21,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[1]
 BATCH, WIDTHS = 3, (8, 16)
 MEANING = "ATen derived = derived from the term with no hand rule, not certificate-checked."
 ORDER = ("derived", "hand", "no_probe", "refused", "crash", "tool_error")
-
 class NoProbe(Exception): pass
 
 def universe():
@@ -75,12 +73,10 @@ class Sandwich(torch.nn.Module):
         values = {"x": project(self.left, self.shape)}
         if self.matrix: values["matrix"] = self.matrix.weight
         if self.peer:
-            values["peers"] = [values["x"], project(self.peer, self.other)]
-            values["peer"] = values["peers"][-1]
+            values["peer"] = project(self.peer, self.other)
+            values["peers"] = [values["x"], values["peer"]]
         return [values.get(a, a) if isinstance(a, str) else a for a in self.args]
-
     def probe_site(self, args): return self.fn(*args, **self.kwargs)
-
     def forward(self, x):
         y = self.probe_site(self.operands(x))
         y = y[0] if self.unpack else y
@@ -122,7 +118,6 @@ def probe(op, info):
                 return make, fn
             except NoProbe as error: reason = str(error)
     raise NoProbe(reason)
-
 # Audited metadata, registry and graph-wide bookkeeping readers; all other kind reads default to unresolved.
 scans = (own_rows.own_rows, keymask.derived_diagonals, route.refresh_routed_support)
 scan_codes = {f.__code__ for f in scans}
@@ -134,16 +129,16 @@ audited = {id(c) for f in readers for c in (f.__code__, *f.__code__.co_consts) i
 aliases = (graph.Graph._op, frontend._Builder.alias_layout, base._pair_sources, base._reached, measurable._sweep,
            graph.Graph._scale_reads, certificate.node_fields, certificate._valued, structure.op_position_moves, structure.keeps_span,
            input_set._reads, roles.summed_writes, rules.forward, solve._eps_crossovers, index_maps._key_floors,
-           base.count_rate_stated, onset._singular_kinks, capture.input_laws, bounds.known_scale)
+           base.count_rate_stated, onset._singular_kinks, capture.input_laws, bounds.known_scale,
+           provenance.summed_reads, roles._skip_branch, verification.verified, rules.ranked, rules.operands, attainment.Symbolic.run)
 registry = {id(c) for f in aliases for c in (f.__code__, *f.__code__.co_consts) if inspect.iscode(c)}
 @functools.cache
 def direct(code):
     instructions = (i for i in dis.get_instructions(code, show_caches=True) if i.opname != "EXTENDED_ARG")
-    return {a.offset for a, b in itertools.pairwise(instructions) if b.opname == "LOAD_ATTR"
-            and not b.argval.startswith("_") and (hasattr(Primitive, b.argval) or b.argval in Primitive.__annotations__)}
-visit = frontend._Builder.visit.__code__
+    return {a.offset for a, b in itertools.pairwise(instructions) if b.opname == "LOAD_ATTR" and b.arg & 1 and hasattr(Primitive, b.argval)}
+visit, read_step = frontend._Builder.visit.__code__, linear_step._read.__code__
 watched = {f.__code__.co_name for f in (*scans, frontend._Builder.visit, frontend._Builder.run, frontend.stacks_as_cat,
-                                        frontend.inherit_meta, Primitive._rules, linear_step.step_rule)}
+                                        frontend.inherit_meta, Primitive._rules, Primitive.first_step, linear_step._read, base.semantics.forward)}
 entry, eps, first = (f.__code__.co_name for f in (Transform.entry, Transform.eps, Transform.first_step))
 
 def live_nodes(graph):
@@ -157,6 +152,7 @@ def source(op): return op.output.source if getattr(getattr(op, "output", None), 
 class Evidence:
     def __init__(self):
         hooks, self.info, self.roles = hook_names(Primitive, PRIMITIVES), {}, defaultdict(dict)
+        self.pending, self.responses, self.selected = {}, {}, {}
         for role, f in ((entry, Chain.step_entry), (eps, Chain.eps), (first, _Entry.response)):
             for t in STOCK_TRANSFORMS: self.roles[id(getattr(t, role).__code__)][f.__code__] = role
         self.calls = {id(f.__code__): k for p in PRIMITIVES.values() for k in hooks
@@ -168,7 +164,6 @@ class Evidence:
     def record(self, key, group, detail):
         group.add(key)
         self.rules[key].add(detail)
-
     def attributes(self):
         def read(p, key):
             value = object.__getattribute__(p, key)
@@ -178,8 +173,7 @@ class Evidence:
                     if parent.f_code is self.profile.__code__ or id(parent.f_code) in registry or parent.f_lasti in direct(parent.f_code): return value
                 if code is attainment.Unattained.gaps.__code__ and caller.f_locals["kind"] != value: return value
                 if code is attainment.InitStructure._charging.__code__ and caller.f_locals["key"][0] != value: return value
-                self.record(source(p) if isinstance(p, graph.Op) else p, self.uncertain,
-                            f"possible dispatch {code.co_qualname}:{caller.f_lineno}")
+                self.record(source(p) if isinstance(p, graph.Op) else p, self.uncertain, f"possible dispatch {code.co_qualname}:{caller.f_lineno}")
             return value
         return patch.object(Primitive, "__getattribute__", read), patch.object(graph.Op, "__getattribute__", read)
 
@@ -189,12 +183,10 @@ class Evidence:
         local = frame.f_locals
         if event == "return" and code in scan_codes: self.effects |= bool(result or local.get("groups"))
         elif code is frontend.stacks_as_cat.__code__ and event == "call" and self.export is None:
-            self.export = local["gm"].graph
-            marker = f"in {Sandwich.probe_site.__name__}"
+            self.export, marker = local["gm"].graph, f"in {Sandwich.probe_site.__name__}"
             self.sites = {n: n.name for n in live_nodes(self.export) if marker in (n.stack_trace or "")}
             self.targets = {n.name: n.target for n in self.sites}
-            self.replacements = any(isinstance(v, torch.Tensor) for n in self.sites
-                                    if torch.Tag.core in getattr(n.target, "tags", ())
+            self.replacements = any(isinstance(v, torch.Tensor) for n in self.sites if torch.Tag.core in getattr(n.target, "tags", ())
                                     for v in torch.utils._pytree.tree_leaves(n.meta.get("example_value")))
         elif code is frontend.inherit_meta.__code__ and event == "return" and local["node"] in self.sites:
             self.sites.update(dict.fromkeys(local["created"], self.sites[local["node"]]))
@@ -206,9 +198,14 @@ class Evidence:
             if event == "call": self.start = len(ops)
             else: self.nodes[node].extend(ops[self.start:])
         elif event == "return" and result is not None and code is Primitive._rules.__code__:
-            self.record(source(local["op"]), self.hand if result.source is None else self.terms,
-                        f"RuleSet {result.name}: {result.source or 'hand'}")
-        elif event == "return" and result is not None and code is linear_step.step_rule.__code__:
+            self.selected[source(local["op"])] = result
+            if result.source is None: self.record(source(local["op"]), self.hand, f"RuleSet {result.name}: hand")
+        elif event == "return" and result is not None and code is base.semantics.forward.__code__:
+            key, rs = source(local["op"]), local["rs"]
+            if self.selected.get(key) is rs and rs.source: self.record(key, self.terms, f"RuleSet {rs.name}: {rs.source}")
+        elif event == "return" and result is not None and code is read_step and frame.f_back.f_code is linear_step.step_rule.__code__:
+            self.pending[frame.f_back.f_back] = result
+        elif event == "return" and code is Primitive.first_step.__code__ and result is not None and self.pending.pop(frame, None) is result:
             self.record(source(local["op"]), self.steps, "defn.linear_step")
         elif event == "call" and (hook := self.calls.get(id(code))):
             _, args, kwargs, _ = inspect.getargvalues(frame)
@@ -218,13 +215,18 @@ class Evidence:
             if (node := local.get("node")) in self.sites: self.record(node, self.hand, f"hook {hook}")
 
     def optimizer(self, frame, event, result):
-        if event != "call" or not (roles := self.roles.get(id(frame.f_code))): return
-        transform = next((v for v in frame.f_locals.values() if isinstance(v, Transform)), None)
-        caller = frame.f_back
+        if event != "return": return
+        if frame in self.pending:
+            key, role, name, value = self.pending.pop(frame)
+            if value is not (result[0] if role == first and isinstance(result, tuple) else result): raise NoProbe("discarded transform")
+            self.transforms[key][role] = name
+            if role == first: self.responses[key] = value
+        if not (roles := self.roles.get(id(frame.f_code))): return
+        transform, caller = next((v for v in frame.f_locals.values() if isinstance(v, Transform)), None), frame.f_back
         while caller and caller.f_code not in roles: caller = caller.f_back
         if caller and (role := roles[caller.f_code]):
             param = (caller.f_locals["self"].op if role == first else caller.f_locals["r"]).param
-            self.transforms[param.name, transform][role] = frame.f_code.co_qualname
+            self.pending[caller] = (param.name, transform), role, frame.f_code.co_qualname, result
 
     def report_op(self, op, status, reason, frames):
         origin, rules, members = {}, {}, defaultdict(list)
@@ -242,10 +244,9 @@ class Evidence:
         parts = {s: max(members[s], key=ORDER.index, default="no_probe") for s in self.targets}
         failed = None
         for frame in frames:
-            local = frame.f_locals
-            node = local["n1"] if frame.f_code is visit else local.get("node")
+            node = frame.f_locals["n1"] if frame.f_code is visit else frame.f_locals.get("node")
             if isinstance(node, torch.fx.Node): failed = self.sites.get(node)
-            elif isinstance(o := local.get("op"), graph.Op) and getattr(o, "output", None) is not None: failed = origin.get(source(o))
+            elif isinstance(o := frame.f_locals.get("op"), graph.Op) and getattr(o, "output", None) is not None: failed = origin.get(source(o))
         if failed in parts: parts[failed] = status
         elif status == "refused": status, reason = "no_probe", f"unattributed to probe site: {reason}"
         credit = max(parts.values(), key=ORDER.index, default="no_probe")
@@ -261,7 +262,7 @@ def coefficients(evidence, make, optimizer, lr=1., betas=torch_optim.DEFAULT_BET
                       objective=te.MSE, use_export=True)
     d = te.derive_for(traced.graph, optimizer)
     evidence.info["derivation"] = te.format_stated(d.stated)
-    if d.unsound or d.violations or d.issues: raise NoProbe(str(d.unsound or d.violations or d.issues))
+    if d.unsound or d.violations or d.issues: raise NoProbe(str((d.unsound, d.violations, d.issues)))
     rules, updates = te.parameterize(d, optimizer), update_descriptors(optimizer, d.params)
     evidence.info.update(coefficients=te.format_stated(qualified_stated(rules)),
                          assumes={k: te.format_stated(r.assumes) for k, r in rules.items()})
@@ -279,8 +280,7 @@ def coefficients(evidence, make, optimizer, lr=1., betas=torch_optim.DEFAULT_BET
                   (rule.one_minus_beta1, stepped), (rule.one_minus_beta2, stepped))
         if any(not isinstance(value, (te.Mono, te.Envelope)) if required else value is not None for value, required in fields):
             raise NoProbe(f"{name}: inconsistent update coefficients")
-    expected = {(name, t) for name, (t, *_) in updates.items()}
-    shape = Shape(traced.base_sizes, traced.ratios(traced.bases), {})
+    expected, shape = {(n, u[0]) for n, u in updates.items()}, Shape(traced.base_sizes, traced.ratios(traced.bases), {})
     step = step_constants(GraphModel(traced.graph, d, rules, shape), optimizer, batch=BATCH, betas=betas,
                           base_lr=lr, data=assumptions.DataLaw(gaussian_target_rms=1.))
     if isinstance(step, StepConstants): evidence.info["first_step"] = te.format_stated(step.stated)
@@ -295,7 +295,7 @@ def coefficients(evidence, make, optimizer, lr=1., betas=torch_optim.DEFAULT_BET
                    or not all(map(math.isfinite, (p.lr, p.gain, p.step_fro, p.response.gain, p.response.fro)))
                    for key, p in step.params.items())):
         raise NoProbe("missing or inconsistent parameter first-step predictions")
-    return traced, rules, expected
+    return traced, rules, expected, step
 
 def run_optimizer(stock, evidence):
     transform = next((t for t in STOCK_TRANSFORMS if getattr(torch.optim, t.stock) is stock), None)
@@ -304,7 +304,7 @@ def run_optimizer(stock, evidence):
     defaults = stock(model.parameters()).defaults
     lr, epsilon, decay = defaults["lr"], defaults.get("eps"), defaults.get("weight_decay")
     betas = defaults.get("betas", (0., 0.))  # No clocks: require the stock renderer to confirm this witness.
-    traced, rules, expected = coefficients(evidence, build, optimizer, lr, betas)
+    traced, rules, expected, step = coefficients(evidence, build, optimizer, lr, betas)
     params = dict(model.named_parameters())
     traced.apply_multipliers(model, rules, traced.bases)
     groups = traced.param_groups(model, rules, traced.bases, lr, epsilon, optimizer, decay,
@@ -313,10 +313,10 @@ def run_optimizer(stock, evidence):
     if (len(bound) != len(params) or {g["name"] for g in bound} != params.keys()
             or any(len(g["params"]) != 1 or g["params"][0] is not params[g["name"]] for g in bound)):
         raise NoProbe("optimizer groups do not match model parameters")
-    if any(g["stock"] != transform.stock for g in bound) or any(t != transform for _, t in expected):
-        return "unmapped", "rendered update has no matching stock binding"
+    if any(g["stock"] != transform.stock for g in bound) or any(t != transform for _, t in expected): return "unmapped", "stock mismatch"
     if any(not defaults.items() <= g.items() for g in bound): raise NoProbe("stock groups differ from defaults")
-    if any(not {entry, first, eps} <= evidence.transforms[k].keys() for k in expected): raise NoProbe("incomplete transform attribution")
+    if any(not {entry, first, eps} <= evidence.transforms[k].keys() or step.params[k[0], 0].response is not evidence.responses.get(k)
+           for k in expected): raise NoProbe("incomplete transform attribution")
     return "derived", optimizer.name
 
 def measure(target):
