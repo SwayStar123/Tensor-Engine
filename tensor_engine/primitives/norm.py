@@ -126,6 +126,8 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     the labels the statistic reduces and one label per executed axis. The kernel reduces exactly the reduction's
     executed axes (`Reduction.executed`): a named axis that does not hold its extent refuses, as does a recorded rank
     the layout does not fit."""
+    if not reduction.extents:  # An empty tuple means all axes to torch, none to Red.
+        raise ValueError(f"{name}: normalisation requires at least one reduced axis")
     features, layout = term.features(x.dims), x.physical_layout
     rank = reduction.rank
     if reduction.axes is None:

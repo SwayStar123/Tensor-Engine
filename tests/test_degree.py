@@ -433,3 +433,26 @@ def test_broadcasts_project_each_physical_axis_of_a_label_independently():
     ratio = t.Defn(products[0])
     assert core.ray(op, ratio, 0, ())
     assert not core.ray(op, ratio, 0, (p,))  # Other carriers may expand this fibre.
+
+
+def test_a_norm_needs_a_nonempty_set_of_reduced_axes():
+    from tensor_engine.graph import Reduction
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    scalar = g.input("scalar", (), encoding="dense")
+    for source, over in [(x, Reduction.of(g, (), "empty")), (scalar, None)]:
+        with pytest.raises(ValueError, match="at least one reduced axis"):
+            g.norm(source, "bad", gain=False, over=over, eps=0.)
+    op = g.norm(x, "ok", gain=False, over=(d,), eps=0.).producer
+    p = of(op)
+    definition = p.defn(op)
+    data = torch.ones((1, 2, 2), dtype=CTX.dtype)
+    changed = data.clone()
+    changed[:, 0] *= 2
+    assert core.ray(op, definition, 0, definition.out.labels[:-1])
+    expected = p.run(op, [data], None, CTX)
+    for row in (data, changed):
+        torch.testing.assert_close(p.run(op, [row], None, CTX), expected)
+        torch.testing.assert_close(interpret(definition, op, [row], None, CTX), expected)

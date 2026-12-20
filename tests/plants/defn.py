@@ -418,7 +418,7 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           # a reduction naming axes of no recorded rank, or an axis that does not hold the extent it names (the
           # kernel reduces exactly the named axes), has no labelling
           "tensor_engine.primitives.norm:_labels": guards(_norm, (), [
-              ("ef", True, "e"), ("ef", "split", "f", None, None), ("ef", "split", "f", None, 4),
+              ("ef", True, "", ()), ("ef", True, "e"), ("ef", "split", "f", None, None), ("ef", "split", "f", None, 4),
               ("ef", "split", "f", None, 6),
               # rank 1 below (batch, g.counts.seq, e, f): g.counts.seq, the one size-1 entry, drops one axis at most
               ("ef", True, "f", None, 1, "f")]),
