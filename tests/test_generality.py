@@ -44,7 +44,7 @@ from tensor_engine.solve import RayLimit, Violation, _exact_rows, solve_log, una
 from tensor_engine.sde import Exposure
 from tensor_engine.roles import GEOMETRY_FIELDS, parameter_roles
 from tensor_engine.provenance import memoized, zero_set
-from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_ops import Context
 from tensor_engine.verification import BRIDGES, Level, charged, credited, statuses
 from tensor_engine.torch_optim import EngineOptimizer, layout_item, stored_layout
@@ -523,6 +523,13 @@ def example(probe, inputs, ratio=1, dtype=torch.float64):
             for name, value, a, b in zip(projections, boundaries, left, right, strict=True):
                 torch.testing.assert_close(value, projections[name], msg=f"wrong projected value at {name}")
                 torch.testing.assert_close(a, b, msg=f"wrong projected adjoint at {name}")
+            labels = torch.arange(actual.numel() // actual.size(-1)).reshape(actual.shape[:-1]) % actual.size(-1)
+            loss = loss_fn([actual], labels)
+            oracle = -expected.log_softmax(-1).gather(-1, labels.unsqueeze(-1)).mean()
+            torch.testing.assert_close(loss, oracle, msg="cross-entropy loss")
+            for a, b in zip(adjoints(loss, [actual, data, *original.values()], None),
+                            adjoints(oracle, [expected, reference_data, *snapshot.values()], None), strict=True):
+                torch.testing.assert_close(a, b, msg="cross-entropy pullback")
             grads = torch.autograd.grad(actual, [data, *original.values()], upstream)
             expected_grads = torch.autograd.grad(expected, [reference_data, *snapshot.values()], upstream)
             for a, b in zip(grads, expected_grads, strict=True):
@@ -707,6 +714,7 @@ def check_indices(c):
                 assert leaf.label == c.label and leaf.weights == c.weights and leaf.pin_values == c.pin_values
                 assert leaf.objectives == ([] if leaf.infeasible else c.objectives), "wrong search objectives"
                 check_indices(leaf)
+                assert not leaf.frozen and not leaf.loss, "unexpected leaf tags"
             else:
                 branch = reasons + [c.disjunction_whys[i] for i in node.split]
                 pending.extend((child, branch) for child in node.children)
@@ -727,6 +735,8 @@ def certificate(result, request=None):
     assert len(result.certificates) == 1
     c, = result.certificates
     check_indices(c)
+    if isinstance(c, Certificate):
+        assert not c.frozen and not c.loss, "unexpected ordinary certificate tags"
     assert len(c.whys) == len(c.rows) and all(c.whys), "missing certificate row reasons"
     assert c.label == "width" and c.weights == {"width": 1}
     assert c.point and c.rows and c.objectives and len(set(c.names)) == len(c.names)
@@ -850,6 +860,20 @@ def check_pruning(result, calls):
                      f"fixed={int(bool(call.fixed_point))}"), reply
 
 
+def check_fixture(result, request):
+    for graph in (result.graph, result.source):
+        assert graph is not None
+        logits, = graph.loss_inputs
+        assert logits is graph.tensors["W_out"] and graph.return_inputs == [logits]
+        assert graph.objectives == {logits: CROSS_ENTROPY}, "wrong classifier objective"
+    assert not result.given_inits and not result.pretraining and result.derived_with == ((), {}), "supplied init"
+    assert not result.held_check and not result.held_maximal
+    expected = {Var(kind, key) for key, p in result.source.params.items()
+                for kind in ("sigma", "mu") if kind != "sigma" or not p.zero_init}
+    assert not request.pinned and Counter(request.order) == Counter(expected), "expected unrestricted objectives"
+    assert request.loss == ("W_out",), "wrong loss variables"
+
+
 def derive_with_request(graph):
     def derive():
         nonlocal result
@@ -867,6 +891,7 @@ def derive_with_request(graph):
         calls = sc.capture(derive, returned_only=True)
     call, = calls
     request = copy.deepcopy(replace(call, desiderata=call.requested, fixed_point=None))
+    check_fixture(result, request)
     check_pruning(result, calls)
     certificate(result, request)
     return result, request
@@ -878,6 +903,10 @@ def derive_checked(graph):
 
 def coefficients(result, rules=None, rendered=None, request=None):
     certificate(result, request)
+    if request is not None:
+        check_fixture(result, request)
+    assert result.eps_sized == ADAM and not result.eps_unsettled, "unsettled Adam epsilon"
+    assert not result.capped_shares and not result.proof_forms_capped and not result.under_read, "unexpected share fallback"
     assert not result.coupled, "unexpected coupling in a single-axis solve"
     assert not result.joint_optimality_unchecked, "unchecked joint optimality"
     assert result.reads is not None and result.exempt is not None
@@ -2435,6 +2464,31 @@ def test_reference_layouts():
         run("linear_transpose", probe, True)
 
 
+def test_unrestricted_classifier():
+    probe = RESPELLINGS["abs_twice"]
+    assert run("abs_twice", probe, True) is None
+    for change in (None, dict(law="value"), dict(batch="sum")):
+        def altered(graph, optimizer, derive=derive_for):
+            if "probe_0" in graph.tensors:  # double abs, not the single shipped op
+                if change is None:
+                    return derive(graph, optimizer, init={"W_in": Mono(), "W_out": Mono.of(width=-1)})
+                logits, = graph.loss_inputs
+                graph.objectives[logits] = replace(CROSS_ENTROPY, **change)
+            return derive(graph, optimizer)
+
+        reason = "supplied init" if change is None else "wrong classifier objective"
+        with patch(__name__ + ".derive_for", altered), pytest.raises(AssertionError, match=reason):
+            run("abs_twice", probe, True)
+
+    def wrong_seed(*args):
+        loss = loss_fn_saved(*args)
+        return 2 * loss - loss.detach()
+
+    loss_fn_saved = loss_fn
+    with patch(__name__ + ".loss_fn", wrong_seed), pytest.raises(AssertionError, match="cross-entropy pullback"):
+        run("abs_twice", probe, True)
+
+
 def test_invalid_answers():
     probe = RESPELLINGS["rms_user"]
     g, inputs, finish = surround(probe.layout)
@@ -2545,8 +2599,14 @@ def test_invalid_answers():
         different = derive_for(complete(RESPELLINGS["abs_twice"].reference(other, *ports)), ADAM)
     request = log.of(different).calls[-1]
     certificate(different, request)
+    for field in ("eps_unsettled", "capped_shares", "under_read", "proof_forms_capped"):
+        with pytest.raises(AssertionError, match="unsettled Adam|share fallback"):
+            coefficients(replace(different, **{field: ("fallback",)}))
     ordinary, = different.certificates
     assert isinstance(ordinary, Certificate) and not request.desiderata
+    for field in ("frozen", "loss"):
+        with pytest.raises(AssertionError, match="ordinary certificate tags"):
+            certificate(replace(different, certificates=(replace(ordinary, **{field: [0]}),)), request)
     for changes in (dict(base_row_count=len(ordinary.rows) + 1), dict(levels=[Fraction(-1)])):
         with pytest.raises(AssertionError, match="ordinary certificate extension"):
             certificate(replace(different, certificates=(replace(ordinary, **changes),)), request)
@@ -2556,6 +2616,12 @@ def test_invalid_answers():
     wrong_level = replace(cert, levels=[q + 1 for q in cert.levels])
     with pytest.raises(AssertionError):
         certificate(replace(result, certificates=(wrong_level,)))
+
+    _, captured = derive_with_request(other)
+    for altered in (replace(captured, order=captured.order[:-1]),
+                    replace(captured, pinned={captured.order[0]: Fraction(0)})):
+        with pytest.raises(AssertionError, match="unrestricted objectives"):
+            check_fixture(different, altered)
 
     for fault in ("omit", "relax", "substitute", "boundary"):
         def unrelated(call, analyse=uniqueness.analyse):
