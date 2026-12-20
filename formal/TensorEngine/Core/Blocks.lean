@@ -110,6 +110,37 @@ def covers (marked good : Array Bool) (edges : List (Nat × Nat)) :=
   (List.range marked.size).all (fun i => !(marked[i]?.getD false) || good[i]?.getD false) &&
   edges.all (fun e => marked[e.1]?.getD false == marked[e.2]?.getD false)
 
+/-- Directed dataflow, in either topological order. Edges to parameter
+    vertices distinguish separate uses from an actual shared allocation.
+    A gate restricts paths to e.g. certified zeros. -/
+structure Vertex where
+  seed : Bool
+  gate : Bool
+  prev : List Nat
+
+abbrev ReachTable := Array (Bool × Bool)
+
+def entry (st : ReachTable) (i : Nat) := st[i]?.getD (false,false)
+
+def mark (st : ReachTable) (x : Vertex) :=
+  let strict := x.gate && x.prev.any (fun i => (entry st i).1)
+  (x.gate && x.seed || strict, strict)
+
+def reach (rows : List Vertex) : ReachTable :=
+  rows.foldl (fun st x => st.push (mark st x)) #[]
+
+def ordered (rows : List Vertex) : Bool :=
+  rows.zipIdx.all fun (x,i) => x.prev.all (· < i)
+
+def reachable : Parser String := do
+  let mut rows := #[]
+  for _ in [:← nat] do
+    rows := rows.push (Vertex.mk (← flag) (← flag) (← ids))
+  if !(← get).isEmpty then throw "trailing input"
+  if !ordered rows.toList then return "?"
+  return " ".intercalate ((reach rows.toList).toList.map fun (hit,strict) =>
+    ScalarApi.bit hit ++ ScalarApi.bit strict)
+
 def component : Parser String := do
   let marked ← repeatP flag (← nat)
   let good ← repeatP flag (← nat)
@@ -296,6 +327,7 @@ inductive Image
   | plus (i j : Nat)
   | times (i j : Nat)
   | positive (i : Nat)
+  | fitsAxis (i width : Nat)
   | quotient (i j : Nat)
   | gather (source : Nat) (indices : List Int)
   | slice (i : Nat) (lo hi step : Option Int)
@@ -314,7 +346,7 @@ def spanOf (n : Nat) (lo hi step : Option Int) := (Reads.sliceLen n lo hi step).
 def Image.length (x : Image) (st : Array (Option Length)) : Option Length :=
   let get := getLength st
   match x with
-  | .unknown | .require .. | .positive _ => none
+  | .unknown | .require .. | .positive _ | .fitsAxis .. => none
   | .literal n => some (n, none)
   | .atom i => some (1, some i)
   | .gather _ ids => some (ids.length, none)
@@ -341,6 +373,7 @@ def Image.length (x : Image) (st : Array (Option Length)) : Option Length :=
 def Image.ok (x : Image) (st : Array (Option Length)) :=
   match x with
   | .require i j => (getLength st i).isSome && getLength st i == getLength st j
+  | .fitsAxis i width => width == 1 || getLength st i == some (width, none)
   | .positive i =>
     match getLength st i with
     | some (n, none) => n != 0
@@ -367,6 +400,7 @@ def parseImage : Parser Image := do
   | "+" => return .plus (← nat) (← nat)
   | "*" => return .times (← nat) (← nat)
   | "p" => return .positive (← nat)
+  | "f" => return .fitsAxis (← nat) (← nat)
   | "/" => return .quotient (← nat) (← nat)
   | "g" =>
     let source ← nat

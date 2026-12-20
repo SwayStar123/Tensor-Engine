@@ -194,6 +194,15 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None, 
     return ok
 
 
+class _BoundCounts:
+    """Verified literal results of shared bound expressions. A changed
+    physical binding invalidates only expressions depending on that label."""
+
+    def __init__(self):
+        self.frame = {}
+        self.checked = CountMemo(term.Label)
+
+
 def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime):
     """Project physical occurrence references and count expressions, not
     their lengths. A Mod without an extent references its actual operand,
@@ -204,6 +213,10 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
         return True
     from .memo import table
     from ..physical_layout import fixed_extent
+    from ..graph import count_value
+    shared = table(_BoundCounts).setdefault(index, _BoundCounts())
+    predicted, pending_proofs = CountMemo(term.Label), CountMemo(term.Label)
+    literals = {}
     program, frames, latest, static = ["?"], {}, {}, {}
     certified, proposed = table(_images), {}
     abstract, atoms, dynamic = {}, {}, CountMemo(term.Label)
@@ -226,6 +239,8 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
             return 0
         if tag not in atoms:
             atoms[tag] = emit(tag)
+            if isinstance(value, int):
+                literals[atoms[tag]] = int(value)
         return atoms[tag]
 
     def optional(n):
@@ -236,7 +251,7 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
             return 0
         return emit(f"s {source} " + " ".join(map(optional, bounds)))
 
-    queried, dirty = {}, set()
+    queried, dirty = {}, set(shared.frame)
 
     def remember(frame):
         # The next operand may restore a binding overwritten by an
@@ -250,9 +265,23 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
         slots = dynamic if bound else static
         if bound and dirty:
             for label in dirty:
-                if queried.get(label) != latest[label]:
+                current = latest.get(label)
+                if queried.get(label) != current:
                     dynamic.rebind(label)
-                    queried[label] = latest[label]
+                    queried[label] = current
+                value = literals.get(current)
+                if value != shared.frame.get(label):
+                    # A reused subexpression is a leaf in this local
+                    # program. Invalidate its consumers on a binding change.
+                    evicted = shared.checked.rebind(label)
+                    dynamic.evict(evicted)
+                    pending_proofs.evict(evicted)
+                    pending_proofs.rebind(label)
+                    predicted.rebind(label)
+                    if value is None:
+                        shared.frame.pop(label, None)
+                    else:
+                        shared.frame[label] = value
             dirty.clear()
         if operand and isinstance(root, tuple):
             # An input length can be arbitrary. Use the same variable for
@@ -268,13 +297,18 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
             if id(x) in slots:
                 continue
             identity = (index, index.key(x)) if isinstance(x, tuple) else None
-            if identity in certified:
+            if bound and id(x) in shared.checked:
+                pending_proofs.register(x)
+                slot = atom(shared.checked[id(x)][1])
+            elif identity in certified:
                 slot = atom(certified[identity])
             elif not bound and identity is not None and identity[1] in abstract:
                 slot = abstract[identity[1]]
             elif isinstance(x, term.Label):
                 if bound and x in latest:
                     slot = latest[x]
+                    shared.checked.register(x)
+                    pending_proofs.register(x)
                 elif x.extent == "infer":
                     slot = atom(x.dim)
                 else:
@@ -289,11 +323,15 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                 if runtime is None or len(x) != 3 or type(x[2]) is not int:
                     slot = 0
                 else:
-                    ranks, used = runtime
-                    rank = ranks.get(x[1], 0)
-                    used.add((x[1], rank))
-                    emit(f"g {atom(rank)} 1 {x[2]}")
-                    slot = atom(x)
+                    layouts, used = runtime
+                    shape = layouts.get(x[1], ())
+                    used.add((x[1], len(shape)))
+                    emit(f"g {atom(len(shape))} 1 {x[2]}")
+                    try:
+                        declared = shape[x[2]]
+                    except IndexError:
+                        declared = None  # the submitted gather cannot pass
+                    slot = atom(declared if isinstance(declared, (int, Dim)) else x)
             elif not isinstance(x, tuple) or x[0] == "input":
                 slot = atom(x)
             else:
@@ -325,6 +363,17 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                     if type(value) is int:
                         emit(f"= {slot} {atom(value)}")
                         proposed[identity] = value
+                    elif bound:
+                        # Only actual, known label lengths can witness a
+                        # closed value. Lean checks the proposed equality.
+                        try:
+                            value = count_value(x, lambda v: shared.frame.get(v) if isinstance(v, term.Label) else None,
+                                                _memo=predicted)
+                        except (ArithmeticError, ValueError):
+                            value = None
+                        if type(value) is int:
+                            emit(f"= {slot} {atom(value)}")
+                            pending_proofs[id(x)] = x, value
             slots[id(x)] = x, slot
         return slots[id(root)][1]
 
@@ -398,6 +447,13 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                         source[lab] = count(lab, bound=True)
                         emit(f"= {source[lab]} {source[lab]}")
                         required = True
+                # expand aligns the last table dimension with the last
+                # bound slot, not necessarily a surviving output slot.
+                if len(shape) > len(node.labels):
+                    return False
+                for n, lab in zip(reversed(shape), reversed(node.labels)):
+                    emit(f"f {source[lab]} {n}")
+                    required = True
         if isinstance(node, term.Move):
             # _move rebinds the first physical operand before every map,
             # even a Cat whose output drops the original part label.
@@ -443,6 +499,8 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
     if core.ask(f"blocks.images {sequence(program)}") != "true":
         return False
     certified.update(proposed)
+    for key, entry in pending_proofs.items():
+        shared.checked[key] = entry
     return True
 
 
@@ -591,6 +649,46 @@ def _dependencies(graph):
             for source in (op.inputs if op.param is None else (*op.inputs, op.param.name))]
 
 
+@dependent
+def _vertices(graph, length, reverse):
+    """Parameter names are separate vertices from tensor objects. A shared
+    parameter contributes one edge per use, including repeated uses."""
+    vertices = [*graph.params, *(t for t in graph.tensors.values() if t.producer is None),
+                *(op.output for op in graph.ops)]
+    if reverse:
+        vertices.reverse()
+    ids = {x: i for i, x in enumerate(vertices)}
+    rows = {x: [] for x in vertices}
+    for target, source in _dependencies(graph):
+        if reverse:
+            target, source = source, target
+        rows[target].append(ids[source])
+    return tuple((x, sequence(links)) for x, links in rows.items())
+
+
+def _reachable(graph, seeds, *, reverse=False, strict=False, gates=None):
+    """A gated reachability proof in dataflow order or its transpose.
+    A non-topological graph supplies no negative reachability fact."""
+    if not seeds:
+        return frozenset()
+    if not core.available():
+        return None
+    rows = _vertices(graph, len(graph.ops), reverse)
+    wire = sequence(f"{int(x in seeds)} {int(gates is None or x in gates)} {links}" for x, links in rows)
+    verdict = core.ask(f"blocks.reach {wire}")
+    if verdict == "?":
+        return None
+    return frozenset(x for (x, _), bits in zip(rows, verdict.split(), strict=True) if bits[int(strict)] == "1")
+
+
+def downstream_parameters(graph):
+    """Tensors with a parameter-bearing consumer on a nonempty downstream path."""
+    if not core.available():
+        return None
+    seeds = {op.output for op in graph.ops if op.param is not None}
+    return _reachable(graph, seeds, reverse=True, strict=True)
+
+
 def _connected(pairs, seeds):
     """Propose a closed set; only the checked proposal can enable a mask."""
     edges = defaultdict(list)
@@ -711,7 +809,7 @@ def _guarded_region(graph, readers):
     from ..primitives import of
     if not readers:
         return set(), set(), frozenset()
-    ranks = {t.name: len(t.physical_layout) for t in graph.tensors.values()
+    layouts = {t.name: t.physical_layout for t in graph.tensors.values()
              if t.producer is None and t.physical_layout is not None}
     references = defaultdict(set)
     edges = _dependencies(graph)
@@ -735,7 +833,7 @@ def _guarded_region(graph, readers):
             attached = [*op.output.dims, *(dim for x in op.inputs for dim in x.dims),
                         *(op.param.shape if op.param is not None else ())]
             # Include dimensions occurring only inside movement counts.
-            if (not _images(op, d, dimensions, dimensions=attached, runtime=(ranks, references[op.output]))
+            if (not _images(op, d, dimensions, dimensions=attached, runtime=(layouts, references[op.output]))
                     or "parameter_map" in op.attrs):
                 # A recorded view exposes its axes but not a uniform range proof.
                 missing.add(op.output)
@@ -888,24 +986,16 @@ def _plans(graph, native, length):
     # Real arithmetic is required on the whole component, but only
     # propagate masks on paths into or out of a checked reader. A sibling
     # sharing a graph input has neither its operands nor its cotangent.
-    before = {op.output for op in forward if op.output in seen}
-    after = before.copy()
-    if before:
-        for op in reversed(graph.ops):
-            if op.output in before:
-                before.update(op.inputs)
-        for op in graph.ops:
-            if any(t in after for t in op.inputs):
-                after.add(op.output)
-    # Include the other operands of a downstream product, not parameters
-    # on independent branches which merely share an upstream tensor.
-    active, params = after.copy(), set()
-    for op in reversed(graph.ops):
-        if op.output in active:
-            active.update(op.inputs)
-            if op.param is not None:
-                params.add(op.param.name)
-    region = (frozenset(t.name for t in before | after if t in seen), frozenset(params & seen))
+    seeds = {op.output for op in forward if op.output in seen}
+    before = _reachable(graph, seeds, reverse=True)
+    after = _reachable(graph, seeds)
+    active = _reachable(graph, after, reverse=True)
+    if before is None or after is None or active is None:
+        seen = set()
+        region = frozenset(), frozenset()
+    else:
+        region = (frozenset(t.name for t in before | after if not isinstance(t, str)),
+                  frozenset(graph.params.keys() & active))
     return Plan(found, pending, {op: v for op, v in forward.items() if op.output in seen},
                 {op: peer for op, peer in found.items() if op.output in seen}, region, runtime)
 
@@ -934,11 +1024,11 @@ class Bindings(NamedTuple):
     requires_rebind: bool = False
     portable: bool = False
 
-    def accepts(self, current):
+    def accepts(self, current, effective):
         if self.requires_rebind:
             return False
         if self.portable:
-            return current is None or not current.checks.joins
+            return effective is None or not effective.checks.joins
         return current in (self.solved, self.source)
 
 
@@ -974,16 +1064,11 @@ def boundary(graph, *, retain_absence=False):
     # Runtime obligations belong to the solved graph, even if the source
     # also contains unreachable consumers or parameter uses.
     joins = {*pairs, *pairs.values(), *(op for pair, _ in forward.values() for op in pair)}
-    carrier = _connected(_dependencies(graph), (op.output for op in forward)) if forward else ()
+    carrier = _connected(_dependencies(graph), (op.output for op in forward)) if forward else set()
     # Only parameters supplying a checked layout or carrier have storage
     # obligations. A shared allocation is identified by its parameter name.
-    inputs = {op.output for op in joins}
-    parameters = set()
-    for op in reversed(graph.ops):
-        if op.output in inputs or op.output in carrier:
-            inputs.update(op.inputs)
-            if op.param is not None:
-                parameters.add(op.param.name)
+    sources = _reachable(graph, carrier | {op.output for op in joins}, reverse=True)
+    parameters = graph.params.keys() if sources is None else graph.params.keys() & sources
     checks = ExecutionChecks(frozenset(op.output.name for op in joins),
                              frozenset(op.output.name for op in graph.ops if op.output in carrier),
                              frozenset(parameters), runtime)
@@ -1075,16 +1160,9 @@ def _qualified_region(graph, length):
         return tensors, params
     # A conditional zero can also remove an edge of a sibling loss.
     # Include consumers of those actual masks, not every user of their source.
-    visible = set(dead)
-    for op in graph.ops:
-        if any(t.name in visible for t in op.inputs):
-            visible.add(op.output.name)
-    extra = set()
-    for op in reversed(graph.ops):
-        if op.output.name in visible:
-            visible.update(t.name for t in op.inputs)
-            if op.param is not None:
-                extra.add(op.param.name)
+    visible = _reachable(graph, {graph.tensors[t] for t in dead})
+    active = _reachable(graph, visible, reverse=True)
+    extra = graph.params.keys() if active is None else active & graph.params.keys()
     return tensors | dead, params | extra
 
 
@@ -1094,13 +1172,10 @@ def _permanent(graph, length):
     from ..onset import _zeros, zero_params
     frozen = zero_params(graph) - {p for p, param in graph.params.items() if param.trainable}
     zeros = _zeros(graph, {p: p in frozen for p in graph.params})
-    dead = {t for t in _current(graph).region[0] if zeros[t]}
-    # Follow the same certified zero through every consumer of that value.
-    # Do not import unrelated zeros from branches sharing only a live input.
-    for op in graph.ops:
-        if zeros[op.output.name] and any(t.name in dead for t in op.inputs):
-            dead.add(op.output.name)
-    return frozenset(dead)
+    seeds = {graph.tensors[name] for name in _current(graph).region[0]}
+    gates = {t for t in graph.tensors.values() if zeros[t.name]}
+    dead = _reachable(graph, seeds, gates=gates)
+    return frozenset(t.name for t in dead) if dead is not None else frozenset()
 
 
 @reading()
@@ -1247,6 +1322,11 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
         with reading(fresh=not executing), torch._C._DisableFuncTorch():
             retained = any(b.solved is not None or b.source is not None for b in keys.values())
             current = boundary(graph, retain_absence=retained)
+            effective = current
+            if any(b.portable and not b.requires_rebind for b in keys.values()):
+                live = graph.reaching()
+                if live is not graph:
+                    effective = boundary(live)
             solved = [b.solved.checks for b in keys.values() if b.solved is not None]
             if not keys and current is not None:
                 # A plain empty dict can be a copy of parameter-free rules.
@@ -1257,7 +1337,7 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
             parameters = frozenset().union(*(c.parameters for c in solved))
             runtime = frozenset().union(*(c.runtime for c in solved))
             available = {op.output.name for op in graph.ops if op.output.name in joins and _join(op) is not None}
-        invalid = (any(not b.accepts(current) for b in keys.values()) or
+        invalid = (any(not b.accepts(current, effective) for b in keys.values()) or
                    joins != available or not carrier.issubset(graph.tensors))
         checks = ExecutionChecks(joins, carrier, parameters, runtime) if joins else None
     mismatched = next((name for name, r in rules.items() if r.param != name), None)
@@ -1310,12 +1390,22 @@ def check_parameters(graph, params, names, ratios, transposed, base, required):
             raise DerivationError(f"{name}: parameter storage does not establish the concat evidence")
 
 
-def check_runtime(checks, shapes):
+def check_runtime(checks, shapes, graph=None):
     """Bind the ranks used for runtime input-axis references."""
     from ..errors import DerivationError
     if checks and checks.runtime:
-        expected = sequence(rank for _, rank in checks.runtime)
-        actual = sequence(len(shapes.get(name, ())) for name, _ in checks.runtime)
+        declared, concrete = [], []
+        for name, rank in checks.runtime:
+            shape = shapes.get(name, ())
+            declared.append(rank)
+            concrete.append(len(shape))
+            if graph is not None:
+                for d in graph.tensors[name].physical_layout:
+                    n = d.extent if isinstance(d, Dim) else d
+                    declared.append(n + 1 if isinstance(n, int) else 0)
+                concrete.extend(n + 1 for n in shape)
+        expected = sequence(declared)
+        actual = sequence(concrete)
         if core.ask(f"blocks.frame {expected} {actual}") != "true":
             raise DerivationError("runtime input rank contradicts concat evidence")
 

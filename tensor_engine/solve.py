@@ -4945,10 +4945,9 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> frozenset:
     index = consumers(graph, len(graph.ops))
     losses = set(graph.loss_inputs)
     uses = Counter(op.param.name for op in graph.ops if op.param is not None)
-    later_params = set()
-    for reader in reversed(graph.ops):
-        if reader.param is not None or reader.output in later_params:
-            later_params.update(reader.inputs)
+    later_params = adjoint_blocks.downstream_parameters(graph)
+    if later_params is None:
+        return frozenset()  # no proof that an update cannot occur downstream
     paired = adjoint_blocks.peers(graph)
     for op in concats:
         if op in paired:   # a block restriction, not a premise about a weight's updates

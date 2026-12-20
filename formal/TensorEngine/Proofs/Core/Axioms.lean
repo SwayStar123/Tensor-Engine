@@ -95,6 +95,7 @@ namespace TensorEngine.Core
 #print axioms Blocks.rangePass_sound
 #print axioms Blocks.realEntries_sound
 #print axioms Blocks.divisor_sound
+#print axioms Blocks.reach_sound
 #print axioms Blocks.covers_sound
 #print axioms Blocks.project_sound
 #print axioms Blocks.alike_sound

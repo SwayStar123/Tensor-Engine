@@ -11,7 +11,7 @@ namespace TensorEngine.Core.Blocks
 /-- A count DAG read in physical occurrence order. The unmeasured
     instruction can stand for an arbitrary extent at this position. -/
 def Image.eval (axis : Nat → Nat) (v : Array Nat) (unknown : Nat) : Image → Nat
-  | .unknown | .require .. | .positive _ => unknown
+  | .unknown | .require .. | .positive _ | .fitsAxis .. => unknown
   | .literal n => n
   | .atom i => axis i
   | .gather _ ids => (ids.map (fun _ => ())).length
@@ -86,6 +86,7 @@ private theorem image_step {axis st v} (h : Accurate axis st v)
 def Image.consistent (v : Array Nat) : Image → Prop
   | .require i j => v[i]?.getD 0 = v[j]?.getD 0
   | .positive i => 0 < v[i]?.getD 0
+  | .fitsAxis i width => width = 1 ∨ width = v[i]?.getD 0
   | .slice _ _ _ step => step.getD 1 ≠ 0
   | .gather i ids => ∀ k ∈ ids,
       let n : Int := v[i]?.getD 0
@@ -114,6 +115,11 @@ theorem images_sound {xs} (ok : images #[] xs) (axis unknown : Nat → Nat) :
       rw [Matches]
       constructor
       · cases x <;> try trivial
+        case fitsAxis i width =>
+          simp only [Image.ok, Bool.or_eq_true, beq_iff_eq] at accepted
+          rcases accepted with rfl | eq
+          · exact Or.inl rfl
+          exact Or.inr (by simp [h.2 _ _ eq, interpretLength])
         case positive i =>
           simp only [Image.ok] at accepted
           split at accepted
@@ -162,6 +168,73 @@ theorem storage_sound {stored axes declared} (ok : storage stored axes declared)
   simp only [storage, Bool.and_eq_true, beq_iff_eq] at ok
   have eq := congrArg (List.map (Option.map build)) ok.2
   exact ⟨ok.1.1, ok.1.2, by simpa [List.map_map, Function.comp_def] using eq⟩
+
+/-- A seed or a nonempty chain from a seed, passing every vertex's
+    gate. The strict result excludes a length-zero witness. -/
+inductive Reached (rows : List Vertex) : Nat → Prop
+  | start {i x} : rows[i]? = some x → x.gate → x.seed → Reached rows i
+  | follow {i j x} : rows[i]? = some x → x.gate → j ∈ x.prev → Reached rows j → Reached rows i
+
+def StrictReach (rows : List Vertex) (i : Nat) :=
+  ∃ x, rows[i]? = some x ∧ x.gate ∧ ∃ j ∈ x.prev, Reached rows j
+
+private theorem mark_sound {rows : List Vertex} {i x} (row : rows[i]? = some x)
+    {st : ReachTable} (prev : ∀ j ∈ x.prev, (entry st j).1 ↔ Reached rows j) :
+    ((mark st x).1 ↔ Reached rows i) ∧ ((mark st x).2 ↔ StrictReach rows i) := by
+  have strict : (mark st x).2 ↔ StrictReach rows i := by
+    simp only [mark, Bool.and_eq_true, List.any_eq_true, StrictReach, row, Option.some.injEq,
+      exists_eq_left']
+    exact and_congr_right fun _ => exists_congr fun j => and_congr_right fun hj => prev j hj
+  refine ⟨?_,strict⟩
+  have hm : (mark st x).1 ↔ x.gate ∧ x.seed ∨ StrictReach rows i := by
+    rw [← strict]
+    simp only [mark, Bool.or_eq_true, Bool.and_eq_true]
+  rw [hm]
+  constructor
+  · rintro (⟨g,s⟩ | ⟨y,r,g,j,m,h⟩)
+    · exact .start row g s
+    exact .follow r g m h
+  intro hi
+  cases hi with
+  | start r g s =>
+    rw [row] at r
+    cases r
+    exact Or.inl ⟨g,s⟩
+  | follow r g m h => exact Or.inr ⟨_,r,g,_,m,h⟩
+
+theorem reach_sound {rows : List Vertex} (ok : ordered rows) :
+    ∀ i < rows.length, ((entry (reach rows) i).1 ↔ Reached rows i) ∧
+                        ((entry (reach rows) i).2 ↔ StrictReach rows i) := by
+  have before : ∀ (i : Nat) (x : Vertex), rows[i]? = some x → ∀ j ∈ x.prev, j < i := by
+    intro i x row
+    have mem : (x,i) ∈ rows.zipIdx := by
+      exact List.mem_zipIdx_iff_getElem?.mpr row
+    simpa [List.all_eq_true] using (List.all_eq_true.mp ok (x,i) mem)
+  suffices go : ∀ pre post : List Vertex, rows = pre ++ post →
+      (reach pre).size = pre.length ∧ ∀ i < pre.length,
+        ((entry (reach pre) i).1 ↔ Reached rows i) ∧
+        ((entry (reach pre) i).2 ↔ StrictReach rows i) by
+    exact (go rows [] (by simp)).2
+  intro pre
+  induction pre using List.reverseRecOn with
+  | nil => simp [reach]
+  | append_singleton pre x ih =>
+    intro post same
+    have splitAt : rows = pre ++ x :: post := by simpa using same
+    obtain ⟨sz,old⟩ := ih (x :: post) splitAt
+    have row : rows[pre.length]? = some x := by simp [splitAt]
+    have eq : reach (pre ++ [x]) = (reach pre).push (mark (reach pre) x) := by
+      simp [reach, List.foldl_append]
+    rw [eq]
+    refine ⟨by simp [sz],fun i hi => ?_⟩
+    simp only [List.length_append, List.length_cons, List.length_nil] at hi
+    unfold entry
+    rw [Array.getElem?_push,sz]
+    split
+    · rename_i h
+      subst i
+      exact mark_sound row fun j hj => (old j (before _ _ row j hj)).1
+    exact old i (by omega)
 
 /-- A fixed table's broadcast result on compatible carriers. -/
 def expanded : List Nat → List Nat → List Nat

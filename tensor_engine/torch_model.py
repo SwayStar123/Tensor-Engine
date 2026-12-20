@@ -622,7 +622,7 @@ class GraphModel(torch.nn.Module):
             value = value.to(dtype) if value.is_floating_point() else value
             values[inp] = value
             self._runtime_shapes[inp.name] = tuple(value.shape)
-        check_runtime(self._block_checks, self._runtime_shapes)
+        check_runtime(self._block_checks, self._runtime_shapes, self.graph)
         self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
         return [values[t] for t in self.graph.loss_inputs], recorded
 

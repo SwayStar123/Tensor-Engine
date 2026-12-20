@@ -1673,16 +1673,19 @@ def test_parameter_free_execution_preserves_the_derivation_checks():
 def test_a_fully_pruned_pair_has_no_solved_execution_obligations():
     from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.torch_bridge import param_groups
+    from tensor_engine.rules_data import export_rules, load_rules
     g, _ = _two_blocks()
     g.loss(g.tensors["W"], MSE)
     d = te.derive_for(g, te.ADAM)
     rules = te.parameterize(d, te.ADAM)
     # Even a solved graph with no joins needs its own identity when the source has candidates.
     assert d.source_block_boundary is not None and not d.block_boundary.checks.joins
+    loaded = load_rules(export_rules(d, rules, optimizer=te.ADAM, base_sizes={})).rules
     for graph in (g, d.graph):
-        model = GraphModel(graph, d, rules, Shape({k: d.base_size for k, d in graph.dims.items()}, {}, {}))
-        assert not model._block_checks
-        assert model(None, inputs={"x": torch.ones(1, 1, 2)})[0][0].shape == (1, 1, 2)
+        for use in (rules, loaded):
+            model = GraphModel(graph, d, use, Shape({k: d.base_size for k, d in graph.dims.items()}, {}, {}))
+            assert not model._block_checks
+            assert model(None, inputs={"x": torch.ones(1, 1, 2)})[0][0].shape == (1, 1, 2)
 
     g.loss(g.tensors["Z"], MSE)
     changed = g.reaching()
@@ -3318,7 +3321,7 @@ def test_arithmetic_extents_reach_the_gather_execution_check():
             apply(n)
 
 
-@pytest.mark.parametrize("axis", [2, 7])
+@pytest.mark.parametrize("axis", [1, 2, 7])
 def test_labelled_constants_resolve_runtime_extents_before_expansion(monkeypatch, axis):
     from tensor_engine.defn import blocks
     from tensor_engine.onset import gradient_free
@@ -3346,7 +3349,8 @@ def test_labelled_constants_resolve_runtime_extents_before_expansion(monkeypatch
     if axis == 2:
         torch.testing.assert_close(interpret(view(u.producer), u.producer, [data], None, ctx), data)
     else:
-        with pytest.raises(IndexError):
+        # Axis one exists but is too short for the two-entry table.
+        with pytest.raises(RuntimeError if axis == 1 else IndexError):
             interpret(view(u.producer), u.producer, [data], None, ctx)
     d = te.derive_for(g, te.ADAM)
     rule = te.parameterize(d, te.ADAM)["W"]
@@ -3355,7 +3359,7 @@ def test_labelled_constants_resolve_runtime_extents_before_expansion(monkeypatch
         assert ("x", 3) in d.block_boundary.checks.runtime
 
 
-@pytest.mark.parametrize("shared", [False, True, "fresh"])
+@pytest.mark.parametrize("shared", [False, True, "fresh", "suffix"])
 def test_movement_count_evidence_is_shared_across_consumers(monkeypatch, shared):
     from tensor_engine.defn import blocks
     from unittest.mock import patch
@@ -3375,12 +3379,13 @@ def test_movement_count_evidence_is_shared_across_consumers(monkeypatch, shared)
         for _ in range(n):
             size = ("floordiv", ("add", size, size), 2)
 
-        def make():
-            return t.Defn(t.move(labels, t.Mod(labels[-1], labels[-1], shift=size), t.Input(labels, 0)))
+        def make(op):
+            shift = ("add", size, int(op.output.name[4:])) if shared == "suffix" else size
+            return t.Defn(t.move(labels, t.Mod(labels[-1], labels[-1], shift=shift), t.Input(labels, 0)))
 
-        d = make()
+        d = make(xs[0].producer)
         with monkeypatch.context() as edit, patch.object(core, "ask", wraps=core.ask) as calls:
-            edit.setattr(prim, "defn", lambda op: d if shared is True else make())
+            edit.setattr(prim, "defn", lambda op: d if shared is True else make(op))
             assert blocks.guarded(g)[a.producer] is b.producer
         return sum(int(c.args[0].split()[1]) for c in calls.call_args_list if c.args[0].startswith("blocks.images "))
 

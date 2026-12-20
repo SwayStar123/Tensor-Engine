@@ -668,7 +668,7 @@ class LimitModel:
             if len(axes) != x.ndim:
                 raise ValueError(f"input {t.name!r}: TP physical rank {x.ndim} does not match axes {axes}")
             values[(t.name, 0)] = Node.leaf(Series.of(x), axes, tuple(x.shape), t.name)
-        check_runtime(checks, self._runtime_shapes)
+        check_runtime(checks, self._runtime_shapes, self.source)
         self._batch = {k: v.ids if isinstance(v, LookupInput) else v.value.coef(0) for k, v in values.items()}
         self._same_batch = None
         if step == 0:

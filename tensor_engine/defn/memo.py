@@ -191,15 +191,20 @@ class CountMemo(dict):
         super().__setitem__(key, entry)
 
     def rebind(self, label):
-        todo = list(self.occurrences.pop(label, ()))
+        return self.evict(self.occurrences.pop(label, ()))
+
+    def evict(self, keys):
+        todo, changed = list(keys), set()
         while todo:
             key = todo.pop()
             if key in self.live:
                 self.live.remove(key)
+                changed.add(key)
                 self.pop(key, None)
                 # Recomputing a count reinstalls these edges. A later
                 # rebind must not walk its already evicted ancestors.
                 todo.extend(self.parents.pop(key, ()))
+        return changed
 
 
 def map_tuples(root, leaf, *, terminal=None, memo=None):
@@ -242,7 +247,11 @@ class TupleIndex:
             value = pending.pop()
             if id(value) in self.nodes:
                 continue
-            if isinstance(value, tuple):
+            if isinstance(value, slice):
+                # Slices are not hashable on Python 3.11. Keep their type
+                # distinct from an extent tuple with the same components.
+                key = (slice, value.start, value.stop, value.step)
+            elif isinstance(value, tuple):
                 missing = [v for v in value if id(v) not in self.nodes]
                 if missing:
                     pending.extend([value, *missing])
