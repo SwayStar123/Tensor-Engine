@@ -1,15 +1,17 @@
-"""Structural equality of a lowering, one wire at a time.
+"""Correspondence of a lowering, one wire at a time.
 
 The local inputs of the emitted term are holes bound to the exact operand subterms already checked.
 Local labels may be renamed, but their occurrences, physical order and incidences cannot change.
 """
 from __future__ import annotations
 
-from dataclasses import fields
+from dataclasses import fields, replace
 
+from .. import core
 from ..exponents import ONE
 from ..graph import Dim
 from . import term
+from .canonical import number, rebuild
 from .mask import Inverted
 
 
@@ -24,7 +26,7 @@ def _frames(ix):
 def _axis(a, b):
     return (isinstance(b, term.Label) and a.sort == b.sort and a.dim == b.dim
             and (b.count is None or b.count == a.count) and (b.extent == "infer" or b.extent == a.extent)
-            and not a.packed and not b.packed)
+            and (b.width is None or b.width == (a.width or 1)) and not a.packed and not b.packed)
 
 
 def placed(x, t):
@@ -35,9 +37,19 @@ def placed(x, t):
     return all(_axis(a, b) for a, b in zip(axes, t.labels, strict=True))
 
 
+def reduction_axes(x):
+    return tuple(x.arg.labels.index(l) for l in x.over)
+
+
+def _metadata(x):
+    """Use the primitive's statistic for feature runs and bind axes in the checked physical order."""
+    from .normalise import statistic
+    return replace(x, statistic=statistic(x), axes=x.axes or reduction_axes(x))
+
+
 def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
-    source = cell.node
+    source = cell.source
     # A sum builder always emits its (possibly unit) multiplier.
     if (isinstance(source, (term.Ein, term.Red)) and isinstance(actual, term.Co) and actual.fn == "mul"
             and isinstance(actual.args[1], term.Fac) and op.factor == ONE and "base_factor" not in op.attrs):
@@ -72,16 +84,16 @@ def agrees(cell, actual, op):
             seen.add((a, b))
             if isinstance(a, term.Slot):
                 return slots.setdefault(a, b) is b
+            # Empty slots declare fresh storage; only pre-bound slots constrain its allocation.
             if isinstance(a, term.Param):
                 return ((not b.slots or a.slots == b.slots)
                         and (a.differential is None) == (b.differential is None)
                         and (a.differential is None or same(a.differential, b.differential)))
-            if isinstance(a, term.Co) and a.fn == "mul" and isinstance(b.args[0], term.Fac):
-                return a.fn == b.fn and a.attr == b.attr and same(a.args, b.args[::-1])
-            if isinstance(a, term.Ein) and isinstance(b.args[0], term.Param):
-                return same(a.args, b.args[::-1])
+            if isinstance(a, term.Red):
+                a, b = _metadata(a), _metadata(b)
+            # Labels were unified above; names describe sums, not their execution.
             return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a)
-                       if f.name not in ("labels", "name", "axes"))
+                       if f.name not in ("labels", "name"))
         if isinstance(a, Inverted):
             return a.factor is None and a == b
         if isinstance(a, term.ScaledCount) and isinstance(b, int):
@@ -95,7 +107,89 @@ def agrees(cell, actual, op):
             return type(a) is type(b) and all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
         return not callable(a) and not callable(b) and a == b
 
-    return same(actual, source)
+    if same(actual, source):
+        return True
+    if not core.available():
+        return False
+
+    labels.clear()
+    inverse.clear()
+    if not same(actual.labels, source.labels):
+        return False
+    ports = {}
+    weight = None
+    for node in term.walk(actual):
+        if isinstance(node, term.Input):
+            operand = cell.operands[node.index].source
+            if (not same(node.labels, operand.labels) or node.one_hot != (
+                    isinstance(operand, term.Input) and operand.one_hot)):
+                return False
+            ports[operand] = replace(node, labels=operand.labels)
+        if isinstance(node, term.Param):
+            if weight is not None or not isinstance(cell.resource, term.Param):
+                return False
+            weight = node
+    if len(ports) != len(cell.operands):
+        return False
+    # Fresh weights have no storage order until binding. Address the same entries in the allocated order.
+    if weight is not None:
+        w = cell.resource
+        if w.slots and w.slots != weight.slots or any(l not in labels for l in weight.labels):
+            return False
+        order = tuple(labels[l] for l in weight.labels)
+        if w.labels != order:
+            written = tuple(l for l in order if l in source.labels)
+            read = tuple(l for l in order if l not in source.labels)
+            if w.slots or not read or order != written + read or w.labels != read + written:
+                return False
+        ports[w] = replace(w, labels=order)
+    # TermEval has one node per input; independent reads of the same local port share its address.
+    leaves = {(x.index, x.labels, x.one_hot): y for x, y in ports.items() if isinstance(x, term.Input)}
+    local = _local(source, ports, leaves)
+    if local is None:
+        return False
+    # A fixed scale's literal is carried by the execution context, not the Fac instruction.
+    if "base_factor" in op.attrs and op.factor == ONE:
+        actual = _local(actual, {x: term.Const((), op.attrs["base_factor"]) if isinstance(x, term.Fac) else x
+                                 for x in term.walk(actual)
+                                 if isinstance(x, (term.Input, term.Fac))})
+    return _verified(op, actual, local, labels)
+
+
+def _local(node, ports, leaves=None):
+    if node not in ports:
+        if isinstance(node, term.Input) and leaves:
+            ports[node] = leaves.get((node.index, node.labels, node.one_hot))
+            return ports[node]
+        if isinstance(node, (term.Input, term.Param)):
+            return None
+        for child in term.children(node, auxiliary=True):
+            if _local(child, ports, leaves) is None:
+                return None
+        ports[node] = rebuild(node, ports)
+    return ports[node]
+
+
+def _verified(op, actual, local, labels):
+    from .reads import valued
+    if actual is None or not all(map(labelled, term.walk(actual))):
+        return False
+    for root, axes in ((actual, labels), (local, set(labels.values()))):
+        for x in term.walk(root):
+            if (not isinstance(x, (term.Input, term.Param, term.Co, term.Red, term.Ein)) and number(x) is None
+                    or any(l not in axes for l in x.labels)
+                    or isinstance(x, term.Co) and x.attr is not None
+                    or isinstance(x, term.Red) and x.first is not None):
+                return False
+    # The value wire omits statistic declarations: compare them before encoding.
+    statistics = {(x.how, tuple(labels[l] for l in x.over), _metadata(x).statistic)
+                  for x in term.walk(actual) if isinstance(x, term.Red)}
+    if any((x.how, x.over, x.statistic) not in statistics for x in term.walk(local)
+           if isinstance(x, term.Red) and x.statistic is not None):
+        return False
+    a, _ = valued(op, term.Defn(actual), "", axes=labels)
+    b, _ = valued(op, term.Defn(local), "", axes=labels.values())
+    return core.equivalent(a, b)
 
 
 def labelled(t):
@@ -107,7 +201,7 @@ def labelled(t):
     if isinstance(t, term.Red):
         if len(set(t.over)) != len(t.over) or not set(t.over) <= set(t.arg.labels):
             return False
-        if t.axes and tuple(t.arg.labels.index(l) for l in t.over) != t.axes:
+        if t.axes and reduction_axes(t) != t.axes:
             return False
         return t.labels == term.red(t.how, t.over, t.arg, groups=t.groups).labels
     if isinstance(t, term.Sel):

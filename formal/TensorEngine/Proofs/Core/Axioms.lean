@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
+import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Fold
@@ -79,6 +80,7 @@ namespace TensorEngine.Core
 #print axioms InitMoment.spread_sound
 #print axioms InitMoment.budget_sound
 #print axioms Alternating.check_sound
+#print axioms Term.Canonical.equivalent_sound
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads
 #print axioms Premises.scan_sound

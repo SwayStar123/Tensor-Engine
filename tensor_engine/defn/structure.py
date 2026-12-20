@@ -205,23 +205,24 @@ def projection(out):
 
 @fact
 def core(t):
-    """(u, s, eps, clamped) of ``t`` = u / sqrt(s + eps) (``eps`` a `Const`) or u / max(sqrt s, eps) (``eps`` the
-    clamp's floor, 0 unclamped), ``s`` a `Red` of sq(u) on the same node u; mul and add operands in either order."""
+    """A value times its inverse root statistic, or divided by a clamped root."""
     if not _is(t, "mul", "div"):
         return None
-    for u, root in (t.args,) if t.fn == "div" else (t.args, t.args[::-1]):
-        eps = 0.0
-        if t.fn == "div" and _is(root, "clamp"):
-            root, eps = root.args[0], root.attr
-        if not (_is(root, "sqrt", "sqrt0") if t.fn == "div" else _is(root, "rsqrt")):
-            continue
-        s = root.args[0]
-        if _statistic(s, u):
-            return u, s, eps, True
-        if t.fn == "mul" and _is(s, "add"):
-            for square, added in (s.args, s.args[::-1]):
-                if isinstance(added, Const) and _statistic(square, u):
-                    return u, square, added, False
+    u, root = t.args
+    eps = 0.
+    if t.fn == "div":
+        if not _is(root, "clamp") or not _is(root.args[0], "sqrt", "sqrt0"):
+            return None
+        root, eps = root.args[0], root.attr
+    elif not _is(root, "rsqrt"):
+        return None
+    s = root.args[0]
+    if _statistic(s, u):
+        return u, s, eps, True
+    if t.fn == "mul" and _is(s, "add"):
+        square, added = s.args
+        if isinstance(added, Const) and _statistic(square, u):
+            return u, square, added, False
     return None
 
 

@@ -470,6 +470,7 @@ formal/TensorEngine/Core/Api.lean
 formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/AxisImage.lean
 formal/TensorEngine/Core/Box.lean
+formal/TensorEngine/Core/Canonical.lean
 formal/TensorEngine/Core/Carries.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
@@ -1555,6 +1556,7 @@ formal/TensorEngine/Proofs/Core/Alternating.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/AxisImage.lean
 formal/TensorEngine/Proofs/Core/Box.lean
+formal/TensorEngine/Proofs/Core/Canonical.lean
 formal/TensorEngine/Proofs/Core/Carries.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
@@ -4531,6 +4533,7 @@ tensor_engine/defn/accumulate.py
 tensor_engine/defn/alternating.py
 tensor_engine/defn/bases.py
 tensor_engine/defn/bounds.py
+tensor_engine/defn/canonical.py
 tensor_engine/defn/constants.py
 tensor_engine/defn/contract_premises.py
 tensor_engine/defn/contractions.py
@@ -5090,6 +5093,7 @@ tests/test_damping_observation.py
 tests/test_decay_reading.py
 tests/test_defn.py
 tests/test_defn_axes.py
+tests/test_defn_canonical.py
 tests/test_defn_premises.py
 tests/test_defn_reads.py
 tests/test_defn_rows.py

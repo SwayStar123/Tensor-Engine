@@ -440,3 +440,13 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
                                                             [(Mono.of(batch=1),)]),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
           "tensor_engine.primitives.linear:MatrixUse.defn": guards(_linear, (2,), [(1,)])}
+
+
+def _product(leaf):
+    from tensor_engine.defn.canonical import canonical
+    return canonical(term.co("mul", leaf(), leaf())).fn == "sq"
+
+
+PLANTS["tensor_engine.defn.canonical:same_factor"] = Plant(
+    lambda: _product(lambda: term.Draw((), None)),
+    lambda: _product(lambda: term.Input((), 0)))
