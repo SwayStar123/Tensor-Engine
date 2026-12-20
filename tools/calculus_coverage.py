@@ -201,7 +201,7 @@ class Evidence:
         self.transforms, self.info = defaultdict(dict), {}
         self.visiting = self.fn = None
         self.expected, self.outputs = set(), set()
-        self.replacements = False
+        self.stock_check = self.replacements = False
 
     def record(self, name, rule):
         self.rules[name].add(rule)
@@ -230,7 +230,7 @@ class Evidence:
             yield
 
     def profile(self, frame, event, result):
-        if event not in ("call", "return") or frame.f_code.co_name not in watched and frame.f_code is not delegate:
+        if event not in ("call", "return") or frame.f_code.co_name not in watched:
             return
         code, local = frame.f_code, frame.f_locals
         if code is frontend._fx_trace.__code__ and event == "return" and result is not None and not self.targets:
@@ -263,16 +263,19 @@ class Evidence:
             self.steps.add(name)
         elif event == "call":
             owner = local.get("self")
-            role = local.get("name") if code is delegate else code.co_name
+            role = code.co_name
             if role in ("entry", "eps", "first_step") and isinstance(owner, Transform):
                 caller = frame.f_back
+                while caller.f_code is delegate:
+                    owner, caller = caller.f_locals["self"], caller.f_back
                 if caller.f_code in (Chain.step_entry.__code__, Chain.eps.__code__, _Entry.response.__code__):
                     param = (caller.f_locals["self"].op if role == "first_step" else caller.f_locals["r"]).param
                     self.transforms[param.name, owner][role] = code.co_qualname
             if hook := overrides.get((code, type(owner))):
-                name = local["op"].output.name if "op" in local else self.visiting
-                if name:
-                    self.record(name, f"hook {hook}")
+                if isinstance(op := local.get("op"), Op):
+                    self.record(op.output.name, f"hook {hook}")
+                elif isinstance(node := local.get("node"), torch.fx.Node) and middle(node):
+                    self.record(self.sites.get(node, node.name), f"hook {hook}")
 
     def verdict(self, site):
         names = self.nodes[site]
@@ -303,6 +306,8 @@ class Evidence:
                     status = "decomposed"
         why = {"derived": "term/transform", "hand": "hand rule or hook", "no_probe": "incomplete rule attribution"}
         result = {**row, "class": status or credit, "reason": reason or why[credit], "rules": rules}
+        if self.stock_check and status:
+            result["engine"] = {**result, "class": credit, "reason": why[credit]}
         if stock and "descriptor" in row and row["stock_binding"] == "unmapped":
             return {"class": "unmapped", "reason": "public descriptor only", "rules": {}, "engine": result}
         return result
@@ -334,17 +339,22 @@ def run(build, stock, evidence):
                    base_lr=lr, data=DataLaw(gaussian_target_rms=1.))
     if stock:
         evidence.expected = {(name, r.update[0]) for name, r in rules.items()}
-        if transform and any(r.stock != transform.stock for r in rules.values()):
-            return "unmapped", "rendered update has no matching stock binding"
         traced.apply_multipliers(model, rules, traced.bases)
         eps = defaults.get("eps")
         if isinstance(eps, tuple):  # first damping component; None means the parameter dtype's epsilon
             eps = torch.finfo(model.left.weight.dtype).eps if eps[0] is None else eps[0]
-        groups = traced.param_groups(model, rules, traced.bases, lr, eps, optimizer, defaults.get("weight_decay"),
-                                     reference=traced.bases, base_betas=betas)
-        rendered = engine.EngineOptimizer(groups).param_groups
+        def groups(bound):
+            return traced.param_groups(model, rules, traced.bases, lr, eps, optimizer, defaults.get("weight_decay"),
+                                       reference=traced.bases, base_betas=betas, stock=bound)
+        rendered = engine.EngineOptimizer(groups(False)).param_groups
         if {(g["name"], g["transform"]) for g in rendered} != evidence.expected:
             raise NoProbe("executed and derived parameter updates differ")
+        if transform:
+            evidence.stock_check = True
+            bound = groups(True)
+            if {g["name"] for g in bound} != rules.keys() or any(g["stock"] != transform.stock for g in bound):
+                return "unmapped", "rendered update has no matching stock binding"
+            stock(bound)
     else:
         names = set().union(*evidence.nodes.values())
         emitted = [o for o in traced.graph.ops if o.output.name in names]
@@ -400,7 +410,7 @@ def main():
     ops = {str(op): measure(op) for op in universe()}
     opts = {cls.__name__: measure(stock=cls) for cls in sorted(optimizers, key=lambda c: c.__name__)}
     discrete = Counter(r["class"] for r in ops.values() if r.get("nondifferentiable"))
-    disconnected = sum(r.get("disconnected", False) for r in ops.values() if r.get("nondifferentiable"))
+    connectivity = Counter(r.get("disconnected") for r in ops.values() if r.get("nondifferentiable"))
     descriptors = {key: r.get("engine", r) for key, r in opts.items()}
     kinds = sorted({k for row in ops.values() for k in row.get("kinds", ())})
     data = dict(master=sha, head=git("rev-parse", "HEAD"), torch=torch.__version__, verified_core=core.available(),
@@ -412,10 +422,11 @@ def main():
     path.write_text(json.dumps(data, indent=2) + "\n")
     print(f"core ATen: {summary(ops)} | optimizers: {summary(opts, ('unmapped',))} | "
           f"engine descriptors: {summary(descriptors, ('unmapped',))} | non-differentiable: {discrete.total()} "
-          f"(disconnected {disconnected}, refused {discrete['refused']}, no_probe {discrete['no_probe']}) | "
+          f"(disconnected {connectivity[True]}, connected {connectivity[False]}, unknown {connectivity[None]}; "
+          f"refused {discrete['refused']}, no_probe {discrete['no_probe']}) | "
           f"primitive kinds handled: {len(kinds)} / {len(PRIMITIVES)}")
     groups = defaultdict(list)
-    for name, row in (ops | descriptors).items():
+    for name, row in (ops | {k: descriptors[k] if v["class"] == "unmapped" else v for k, v in opts.items()}).items():
         status = row["worst"] if row["class"] == "decomposed" else row["class"]
         if status in ("refused", "crash"):
             message = row["reason"]
