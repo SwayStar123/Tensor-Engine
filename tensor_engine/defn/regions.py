@@ -210,7 +210,7 @@ class _Quadrature(gauss_quad.Program):
             self.inverse[len(self.bits)] = max(1, den - num + 1)
             cost = max(-60, num - den + 1)
         elif op == "x":
-            cost = 5  # widest unit grid is inside [-32,32]
+            cost = 4  # expectations uses radii 12 and 16; the perturbation grid uses 12
         elif op == "p":
             cost = 1
         elif op == "pi":
