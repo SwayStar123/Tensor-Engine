@@ -52,6 +52,10 @@ def _prediction(op):
     return predict(op)
 
 
+# A chart certifies exponents, not a first-step joint moment of x and its gate.
+PREDICTION_REFUSALS = {"pointwise": "no moment law for dependent operands"}
+
+
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
 def test_every_primitive_defines_the_required_rules(kind, sample_ops):
     primitive = primitives.PRIMITIVES[kind]
@@ -67,10 +71,9 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
             assert primitive.defines(name)
         elif getattr(type(primitive), name) is getattr(Primitive, name):
             assert op is not None, f"{kind} does not define {name}"     # derived from its term, which needs a sample
-            if name == "predict" and kind == "pointwise":
-                # A chart certifies exponents, not a first-step joint moment of x and its gate.
+            if name == "predict" and (reason := PREDICTION_REFUSALS.get(kind)):
                 from tensor_engine.errors import FirstStepRefused
-                with pytest.raises(FirstStepRefused, match="no moment law for dependent operands"):
+                with pytest.raises(FirstStepRefused, match=reason):
                     _prediction(op)
             elif name == "predict":
                 rms, rho = _prediction(op)

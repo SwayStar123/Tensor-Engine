@@ -634,10 +634,11 @@ def test_constant_folding_and_literal_casts_preserve_nonzero_moments(dtype):
     def gap(q, scale=256):
         return co("mul", c(scale), co("mul", c(scale), co("sub", co("mul", x, c(q)), x)))
 
-    for expr in (root(2**-13), gap(1 + 2**-25)):
+    # The smaller exactly representable gap also lacks a robust slope under per-node perturbations.
+    for expr in (root(2**-13), gap(1 + 2**-25), gap(1 + 2**-7, 64)):
         with pytest.raises(DerivationError, match="precision"):
             g.define(t.Defn(expr), [a], "unsafe")
-    for name, expr, multiplier in (("root", root(.5), .5), ("gap", gap(1 + 2**-7, 64), 32.)):
+    for name, expr, multiplier in (("root", root(.5), .5), ("gap", gap(1.25, 8), 16.)):
         op = g.define(t.Defn(expr), [a], name).producer
         z = torch.ones(1, 1, 8, dtype=dtype, requires_grad=True)
         from types import SimpleNamespace
@@ -681,3 +682,46 @@ def test_input_dependent_cancellation_needs_robust_unit_moments():
         actual = of(op).defn(op).executes_as([z], None, SimpleNamespace(dtype=dtype))
         torch.testing.assert_close(actual, z.square())
         torch.testing.assert_close(torch.autograd.grad(actual.sum(), z)[0], 2*z)
+
+
+def test_a_singleton_reduction_can_pin_the_input_to_both_roots():
+    from tensor_engine.onset import onset
+
+    def graph(count):
+        g = Graph()
+        h = g.input("x", g.dim("feature", base_size=count), encoding="dense")
+        a = g.norm(h, "unit", gain=False, kind="l2", clamp=True, eps=0.)
+        x = t.Input((t.B, t.P, *t.features(a.dims)), 0)
+        y = g.define(t.Defn(co("sub", co("sq", x), c(1))), [a], "center")
+        g.loss(g.linear(y, g.dim("out"), "last"))
+        return g
+
+    assert onset(graph(4)).update["last"] == 1
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(graph(1))
+
+
+def test_underflow_in_reverse_order_cannot_certify_a_live_gradient():
+    from types import SimpleNamespace
+    from tensor_engine.defn.run import interpret
+    g, h, x = _lift()
+    a = g.act(h, "relu", "positive")
+
+    def scaled(factors):
+        out = x
+        for q in factors:
+            out = co("mul", out, c(q))
+        return t.Defn(out)
+
+    z = torch.ones(1, 1, 8, dtype=torch.float16, requires_grad=True)
+    ctx = SimpleNamespace(dtype=z.dtype)
+    bad = scaled((128, 128, 2**-13, 2**-13))
+    actual = interpret(bad, None, [z], None, ctx)
+    torch.testing.assert_close(actual, z * 2**-12)
+    torch.testing.assert_close(torch.autograd.grad(actual.sum(), z)[0], torch.zeros_like(z))
+    with pytest.raises(DerivationError, match="precision"):
+        g.define(bad, [a], "underflow")
+    op = g.define(scaled((.25,) * 6), [a], "safe").producer
+    safe = of(op).defn(op).executes_as([z], None, ctx)
+    torch.testing.assert_close(safe, actual)
+    torch.testing.assert_close(torch.autograd.grad(safe.sum(), z)[0], torch.full_like(z, 2**-12))

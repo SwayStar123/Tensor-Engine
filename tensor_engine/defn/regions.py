@@ -180,7 +180,9 @@ def _profile(out, tangent, positive, negative):
         if rounded is out:
             continue
         slope = diff.scalar(rounded)
-        require(slope is not None and core.chart_profile(rounded, slope, positive, negative) == result,
+        reply = core.chart_profile(rounded, slope, positive, negative) if slope is not None else None
+        # The unit regime consumes no asymptotic witnesses, only domain and moment certificates.
+        require(reply is not None and (reply == result or result.mode == "unit"),
                 out, f"the same certified scalar profile at {dtype} precision")
         _unit((rounded, slope), side, dtype)
     return result
@@ -224,7 +226,7 @@ class _Quadrature(gauss_quad.Program):
                 # tanh uses exp(-2x); sine doubles angles, erf uses a squared argument.
                 require(cost <= (7 if op == "erf" else 16), self.out, "an elementary argument within the quadrature budget")
                 if op == "exp":
-                    cost = 2 << max(0, cost)
+                    cost = 2 << max(0, math.ceil(cost))
                 elif op in ("sin", "softplus"):
                     cost = max(1, cost + 1)
                 else:
@@ -253,7 +255,10 @@ def _moments(pair, side, perturb):
         else:
             slot = _instruction(b, n, *(slots[a] for a in n.args))
             if perturb:
+                # This affine perturbation grows max(1, |x|) by at most 2^(1/64).
+                cost = max(0, b.bits[slot]) + 1/64
                 slot = b.add(b.mul(slot, noise(1, Fraction(1, 256))), noise(0, Fraction(1, 2**25)))
+                b.bits[slot] = cost
             slots[n] = slot
     squares = [b.sq(slots[a]) for a in pair]
     if perturb:

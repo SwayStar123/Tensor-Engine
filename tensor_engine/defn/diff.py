@@ -282,13 +282,21 @@ def _scalar_partial(t, i):
 
 
 def scalar(out: Co):
-    """Unit tangent of a single-coordinate program: no axis alignment, contraction or broadcast."""
-    ds = {}
-    for t in walk(out):
-        d = _literal(1) if isinstance(t, Input) else None
+    """Unit pullback of a single-coordinate program, in reverse accumulation order."""
+    nodes = walk(out)
+    active = set()
+    for t in nodes:
+        if isinstance(t, Input) or any(a in active for a in t.operands):
+            active.add(t)
+    ds = {out: _literal(1)}
+    result = None
+    for t in reversed(nodes):
+        if t not in ds:
+            continue
+        if isinstance(t, Input):
+            result = _plus(result, ds[t])
         if isinstance(t, Co):
             for i, a in enumerate(t.args):
-                if ds[a] is not None and (p := _scalar_partial(t, i)) is not None:
-                    d = _plus(d, co("mul", ds[a], p))
-        ds[t] = d
-    return ds[out]
+                if a in active and (p := _scalar_partial(t, i)) is not None:
+                    ds[a] = _plus(ds.get(a), co("mul", ds[t], p))
+    return result
