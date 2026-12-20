@@ -62,7 +62,7 @@ def _execution(g, h, y, reference):
     torch.testing.assert_close(torch.autograd.grad(actual.sum(), x)[0], grad)
     if CHART_LAW in of(y.producer).stated(y.producer):
         slope = diff.scalar(of(y.producer).defn(y.producer).out)
-        torch.testing.assert_close(interpret(t.Defn(slope), y.producer, [x], None, ctx), grad)
+        torch.testing.assert_close(interpret(t.Defn(slope), y.producer, [x], None, ctx).expand_as(x), grad)
 
 
 @pytest.mark.parametrize("expr,reference,named", [
@@ -292,3 +292,32 @@ def test_coefficient_budget_precedes_expansion():
         assert core.chart(out, 1) is None
         with pytest.raises(DerivationError, match="budget"):
             g.define(t.Defn(out), [h], "oversized")
+
+
+def test_the_executed_activation_table_is_checked_after_caching(monkeypatch):
+    from tensor_engine import torch_ops
+    from tests.test_claims_elementwise import _Ctx
+    g, h, x = _lift()
+    op = g.define(t.Defn(co("mul", x, co("sigmoid", x))), [h], "gate").producer
+    assert rules.forward(op, [Mono()], None, _Ctx()) == [Mono()]
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "sigmoid", torch.square)
+    with pytest.raises(DerivationError, match="replacement of sigmoid"):
+        rules.forward(op, [Mono()], None, _Ctx())
+
+
+def test_quadrature_budget_is_separate_from_sparse_chart_size():
+    g, h, x = _lift()
+    power = co("pow", x, c(2**18))
+    assert core.chart(power, 1).degree == 2**18
+    repeated = x
+    for _ in range(18):
+        repeated = co("sq", repeated)
+    for expr in (power, repeated, co("exp", co("mul", x, c(2**24)))):
+        with pytest.raises(DerivationError, match="quadrature budget"):
+            g.define(t.Defn(expr), [h], "oversized")
+
+
+def test_nested_bad_arity_precedes_canonicalization():
+    g, h, x = _lift()
+    with pytest.raises(DerivationError, match="arity"):
+        g.define(t.Defn(co("add", x, co("mul", x))), [h], "bad")

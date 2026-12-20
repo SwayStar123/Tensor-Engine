@@ -5,7 +5,7 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core, gauss_quad, rulelang as r
-from ..activations import ACTIVATIONS
+from ..activations import ACTIVATIONS, resolve
 from ..assumptions import CHART_LAW
 from ..errors import DerivationError
 from . import diff, term
@@ -15,6 +15,17 @@ from .program import require
 
 # Charts and quadrature contracts cover the shipped functions, not replacements under their names.
 _REGISTERED = dict(ACTIVATIONS)
+
+
+_ARITY = {**dict.fromkeys(("add", "sub", "mul", "div", "pow", "max", "min"), 2),
+          **dict.fromkeys((*_REGISTERED, "identity", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "reciprocal", "cos"), 1)}
+
+
+def validate_arity(out):
+    """Check scalar ports before any proposal or reader can unpack them."""
+    for n in term.walk(out):
+        if isinstance(n, term.Co) and n.fn in _ARITY:
+            require(len(n.args) == _ARITY[n.fn], n, "the scalar constructor's arity")
 
 
 def cuts(out):
@@ -71,12 +82,16 @@ def transfer(x):
 
 
 def profile(out, x):
+    from .. import torch_ops
     from ..param_geometry import is_lookup_input
     from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling
     require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a scalar region")
     require(not is_lookup_input(x), out, "a dense input law rather than lookup ids")
     for key in _registered_keys(out):
-        require(ACTIVATIONS.get(key) is _REGISTERED[key], out, f"a chart certificate for the replacement of {key}")
+        leaf = _REGISTERED[key]
+        require(ACTIVATIONS.get(key) is leaf and torch_ops.ACTIVATIONS.get(key) is resolve(leaf.torch),
+                out, f"a chart certificate for the replacement of {key}")
+        require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
     return _profile(out, entry_floor(x) in (POSITIVE, NONNEGATIVE), entry_ceiling(x) == NONPOSITIVE)
 
 
@@ -87,12 +102,6 @@ def _registered_keys(out):
 
 @lru_cache(maxsize=512)
 def _profile(out, positive, negative):
-    for n in term.walk(out):
-        if isinstance(n, term.Co):
-            binary = n.fn in ("add", "sub", "mul", "div", "pow", "max", "min")
-            require(len(n.args) == 1 + binary, n, "the scalar constructor's arity")
-            if n.fn in _REGISTERED:
-                require(not _REGISTERED[n.fn].program_excess, n, "an exact quadrature program for every leaf")
     tangent = diff.scalar(out)
     require(tangent is not None, out, "a nonzero derivative certificate")
     result = core.chart_profile(out, tangent, positive, negative)
@@ -106,13 +115,25 @@ def _unit(pair, side):
     """Certify strictly positive moments, not a floating sample of a possibly cancelling expression."""
     b = gauss_quad.Program()
     x = b.var() if side is None else b.rat(side)
-    slots = {}
+    slots, costs = {}, {}
     for n in term.walk(term.Ein((), pair))[:-1]:
         if isinstance(n, term.Input):
+            costs[n] = 6
             slots[n] = x
         elif (q := number(n)) is not None:
+            costs[n] = max(1, q.numerator.bit_length() - q.denominator.bit_length() + 2)
             slots[n] = b.rat(q)
         else:
+            # Resource estimate only: count repeated products even on sparse monomials.
+            cost = 1 + sum(costs[a] for a in n.args)
+            if n.fn == "sq":
+                cost *= 2
+            if n.fn == "pow":
+                cost *= abs(number(n.args[1]).numerator)
+            if n.fn == "exp":
+                cost = 1 << min(16, cost)
+            costs[n] = cost
+            require(cost <= 4096, n, "a smaller scalar program within the quadrature budget")
             slots[n] = _instruction(b, n, *(slots[a] for a in n.args))
     try:
         bounds = gauss_quad.expectations(b, [b.sq(slots[a]) for a in pair], sizes=lambda _: (1, 1), tolerance=1e-3)

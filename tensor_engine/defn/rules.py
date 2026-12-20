@@ -430,6 +430,8 @@ def _peer_source(t):
 
 def read(t: term.Term, *, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
+    from . import regions
+    regions.validate_arity(t)
     known, sources = {}, {}
     # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
     if not any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in term.walk(t)):
@@ -438,7 +440,6 @@ def read(t: term.Term, *, declared=None) -> Reading:
         sources[proposal] = t
         t = proposal
 
-    from . import regions
     cuts = regions.cuts(t)
 
     chart = summary(regions.transfer, 1)
