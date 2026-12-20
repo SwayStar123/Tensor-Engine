@@ -13,7 +13,7 @@ from ..exponents import Mono, mono_max, representation
 from ..graph import Dim
 from . import diff, layout, normalise, reads, scalar, term
 from .evidence import sequence
-from .memo import (CountMemo, IdentityKey, TupleIndex, data_pass, dependent, fact, per_pass, reading, revision, scope, snapshot,
+from .memo import (CountMemo, Frame, IdentityKey, TupleIndex, data_pass, dependent, fact, per_pass, reading, revision, scope, snapshot,
                    table_key, term_for, watch)
 from .run import spread_axes
 
@@ -186,13 +186,7 @@ def _view_ids(out, index):
 class _Prefix(NamedTuple):
     frame: dict
     uses: IdentityKey | None
-    parent: _Prefix | None
-
-    def previous(self, label):
-        here = self
-        while here is not None and label not in here.frame:
-            here = here.parent
-        return None if here is None else here.frame[label]
+    history: Frame
 
 
 @fact
@@ -401,7 +395,7 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
                     shared.checked.register(x)
                 if bound and x in latest:
                     slot = latest[x]
-                elif bound and prefix is not None and (saved := prefix.previous(x)) is not None:
+                elif bound and prefix is not None and (saved := prefix.history.get(x)) is not None:
                     slot = reuse(saved)
                 elif x.extent == "infer":
                     slot = atom(x.dim)
@@ -629,7 +623,10 @@ def _compile_images(op, definition, index, shapes, inferred, dimensions, runtime
     if checkpoints is not None:
         for node in nodes:
             frame = {lab: lengths[slot] for lab, slot in frames[node].items()}
-            prefix = checkpoints[views[node]] = _Prefix(frame, dependencies.get(node), prefix)
+            history = Frame(prefix.history if prefix is not None else None)
+            for lab, token in frame.items():
+                history[lab] = token
+            prefix = checkpoints[views[node]] = _Prefix(frame, dependencies.get(node), history)
     for x, slot, _ in static.values():
         if isinstance(x, tuple) and lengths[slot] != "?":
             certified[index, index.key(x)] = lengths[slot]
@@ -654,8 +651,9 @@ def _wire(join, out, sizes, shapes=None, *, resolve=None):
     if not all(isinstance(a, term.Input) for a in out.args):
         return None
     local = {}
-    if shapes is None:
-        shapes = _shapes(join)
+    if resolve is None:
+        logical = _shapes(join) if shapes is None else shapes
+        shapes = [logical[x] for x in join.inputs]
     index = sizes.setdefault(TupleIndex, TupleIndex())
 
     def width(d):
@@ -664,8 +662,7 @@ def _wire(join, out, sizes, shapes=None, *, resolve=None):
         return index.key(d.extent if isinstance(d, Dim) and d.extent is not None else d)
 
     def placement(a, part):
-        x = join.inputs[a.index]
-        extent = shapes[x]
+        extent = shapes[a.index]
         if extent is None or None in extent or any(n != 1 for _, n in spread_axes(len(extent), a.labels)):
             return None
         # A physical permutation may have put a position in a logical feature slot.
@@ -1339,6 +1336,11 @@ class Boundary(NamedTuple):
     checks: ExecutionChecks
 
 
+def requires_evidence(solved):
+    """Only applications that used a checked partition need the live graph."""
+    return solved is not None and bool(solved.checks.joins)
+
+
 class Bindings(NamedTuple):
     solved: Boundary | None
     source: Boundary | None
@@ -1349,7 +1351,7 @@ class Bindings(NamedTuple):
         if self.requires_rebind:
             return False
         if self.portable:
-            return effective is None or not effective.checks.joins
+            return not requires_evidence(effective)
         return current in (self.solved, self.source)
 
 
@@ -1505,6 +1507,27 @@ def permanent(graph):
 
 
 @reading()
+def stationary(graph):
+    """Zero outputs, plus readers proved fixed with *all* trainable
+    parameters moving. A trainable zero start is not a permanent zero."""
+    dead = permanent(graph)
+    if not dead:
+        return dead
+    return dead | _fixed_readers(graph, dead, len(graph.ops))
+
+
+@dependent
+def _fixed_readers(graph, dead, length):
+    from ..onset import _step_changes, zero_params
+    moving = {name for name, param in graph.params.items() if param.trainable}
+    frozen = zero_params(graph) - moving
+    endpoint = {name: name in dead for name in graph.tensors}
+    changes = _step_changes(graph, {name: name in frozen for name in graph.params}, endpoint, endpoint, moving)
+    return frozenset(op.output.name for op, binding in readers(graph).items()
+                     if still(binding, changes, endpoint, endpoint))
+
+
+@reading()
 def cuts(graph, inactive):
     """Do not reuse proved cuts if the native core is no longer available."""
     revision()
@@ -1635,7 +1658,7 @@ def check_rules(graph, rules, derivation=None, *, executing=False, ratios=None):
     if not keys and (graph is None or rules):
         return None
     if graph is None:
-        invalid = any(b.requires_rebind or b.solved is not None or b.source is not None for b in keys.values())
+        invalid = any(b.requires_rebind or requires_evidence(b.solved) for b in keys.values())
         checks = None
     else:
         import torch
@@ -1816,7 +1839,9 @@ def check_execution(op, xs, weight, checks, size, factor):
             if core.ask(f"blocks.frame {expected} {actual}") != "true":
                 raise DerivationError(f"{op.output.name}: executed input shape contradicts concat range evidence")
     if op.output.name in checks.joins:
-        frames = {t: tuple(x.shape) for t, x in zip(op.inputs, xs, strict=True)}
+        # A tensor can occur more than once. Bind every actual operand
+        # at its slot, even in a direct execute call with different sizes.
+        frames = [tuple(x.shape) for _, x in zip(op.inputs, xs, strict=True)]
         if _wire(op, _join(op), {}, frames, resolve=size) is None:
             raise DerivationError(f"{op.output.name}: executed input shape contradicts concat evidence")
 

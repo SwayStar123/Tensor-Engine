@@ -437,7 +437,7 @@ class Derivation(DesiderataReport):
     graph: Graph
     assumptions: Assumptions
     params: dict[str, ParamResult]
-    forward: dict[str, Mono]
+    forward: dict[str, Mono | None]   # a phase reading can carry exact zeros
     delta: dict[str, Mono | None]      # total change per step
     own: dict[str, Mono | None]        # change caused by parameter updates (shared or local channel)
     grad: dict[str, Mono | None]
@@ -2067,6 +2067,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
 
     block_readers = adjoint_blocks.readers(graph)
     permanent = adjoint_blocks.permanent(graph)
+    stationary = adjoint_blocks.stationary(graph)
     unit = set(graph.unit_tensors)
     checked = adjoint_blocks.region(graph)[0] if unit else ()
     for op in graph.ops:
@@ -2172,7 +2173,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             delta_before = len(used)
             operand_xs = [fwd[t] for t in rules.operands(op)]
             terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
-            if out.name in permanent:
+            if out.name in stationary:
                 terms = {c: [] for c in CHANNELS}
             ctx.frozen = ctx.used_known
         # The desiderata are lower bounds: none rests on a claim reading that is not attained (`attainment.Unattained`).
@@ -2243,7 +2244,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         # (and for a parameter feeding an identity stream's start, in both builds: `carried_of`)
         if (with_desiderata or out in seeds) and not _in_stream(op):
             at_exact = terms
-            if out.name not in permanent and None not in exact_inputs:
+            if out.name not in stationary and None not in exact_inputs:
                 # the same rule with positive reads exact: its minimums are the main build's (negative reads already
                 # take `divisors`), and its rows are the main rows with an upper bound F replaced by a smaller value
                 # (not `_scratch`: it shares the main build's minimums, adding none)
@@ -2322,7 +2323,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # (without desiderata only the presence of an alternative is read: the upper-bound terms, not the exact ones)
             own_terms = terms if at_exact is None else at_exact
             change_terms_of[out] = [term for c in CHANNELS for term in own_terms[c]]
-            attained_terms_of[out] = own_terms if whole or out.name in permanent else _attained_change(
+            attained_terms_of[out] = own_terms if whole or out.name in stationary else _attained_change(
                 readings, op, operand_xs, change, live, frozen, partial, _carries_attained(op, unattained),
                 name not in weak_params, claims_ok, a, known, ctx,
                 exact if (with_desiderata or out in seeds) and None not in exact_inputs else None)
@@ -10694,7 +10695,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     stream_ops = []         # (stream, writes, the change read) of each stream op
     zero = {t: False for t in fwd}
     block_readers = adjoint_blocks.readers(graph)
-    permanent = adjoint_blocks.permanent(graph)
+    # External injections and held changes need not arise from parameter motion.
+    stationary = adjoint_blocks.permanent(graph) if injected or held else adjoint_blocks.stationary(graph)
     unit = set(graph.unit_tensors)
     checked = adjoint_blocks.region(graph)[0] if unit else ()
     for op in graph.ops:
@@ -10757,7 +10759,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                  and not (_in_stream(op) and graph.stream_of(out).name in summed)
                  and (_in_stream(op) or not _role_gaps(_delta_readings(unattained, op, change, params,
                                                                        ctx.assumptions))))
-        if out.name in permanent:
+        if out.name in stationary:
             terms = {c: [] for c in CHANNELS}
             whole = True
         if injected and out in injected:

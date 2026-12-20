@@ -256,27 +256,6 @@ def _windows(ix, source):
     return tuple(result)
 
 
-class _Frame:
-    """Persistent label bindings. A movement owns only its writes;
-    counts may still read names dropped several movements ago."""
-
-    def __init__(self, base=None, initial=None):
-        self.base = base
-        self.local = initial if initial is not None else {}
-
-    def get(self, lab, default=None):
-        frame = self
-        while frame is not None and lab not in frame.local:
-            frame = frame.base
-        return default if frame is None else frame.local[lab]
-
-    def __contains__(self, lab):
-        return self.get(lab) is not None
-
-    def __getitem__(self, lab):
-        return self.get(lab)
-
-
 def _move(op, defn, layouts):
     """A verified storage layout, leaving selections without an established position extent unplaced."""
     out = defn.out
@@ -284,7 +263,7 @@ def _move(op, defn, layouts):
         return _join(op, out, layouts)
     if len(op.inputs) != 1:
         return None
-    from .memo import CountMemo, TupleIndex, table
+    from .memo import CountMemo, Frame, TupleIndex, table
     cache = table(_move)
     index = cache.setdefault(TupleIndex, TupleIndex())
     source = term.view_source(out)
@@ -306,12 +285,14 @@ def _move(op, defn, layouts):
         initial = _source(sources[0].labels, layouts[0])
     if initial is None:
         return None
-    axes = _Frame(previous, initial)
+    axes = Frame(previous)
+    for lab, sizes in initial.items():
+        axes[lab] = sizes
     memo, bound = cache.setdefault(previous, (CountMemo(term.Label), {}))
     dirty = bound.keys() | initial.keys()
 
     def assign(lab, sizes):
-        axes.local[lab] = sizes
+        axes[lab] = sizes
         dirty.add(lab)
 
     def extent(expr):
@@ -363,7 +344,7 @@ def _move(op, defn, layouts):
                 assign(ix.window, windows)
         if prefixes is not None:
             prefixes[t] = axes
-            axes = _Frame(axes)
+            axes = Frame(axes)
     layout = []
     for lab in out.labels:
         if isinstance(lab.extent, tuple) and lab.extent[0] == "resize" and lab.sort != term.POSITION:

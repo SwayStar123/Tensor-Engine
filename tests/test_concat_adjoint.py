@@ -1933,6 +1933,7 @@ def test_unresolved_addition_of_joins_remains_portable():
     import json
     from tensor_engine.defn import blocks
     from tensor_engine.rules_data import export_rules, load_rules
+    from tensor_engine.torch_bridge import param_groups
     from tensor_engine.torch_model import GraphModel, Shape
     g = te.Graph()
     p, j = g.dim("p", base_size=2), g.dim("j", base_size=4)
@@ -1951,6 +1952,10 @@ def test_unresolved_addition_of_joins_remains_portable():
     model.load_state_dict(original.state_dict())
     values = {"x": torch.ones(1, 1, 2)}
     torch.testing.assert_close(original(None, inputs=values)[0][0], model(None, inputs=values)[0][0])
+    params = {name: torch.nn.Parameter(torch.ones(2, 2)) for name in rules}
+    for supplied in (rules, loaded):
+        groups = param_groups(params, supplied, {}, .01, 1e-8, base_betas=(.9, .999), stock=True)
+        assert {id(row["params"][0]) for row in groups} == set(map(id, params.values()))
 
 
 def test_a_pickled_binding_preserves_live_and_stale_graph_checks():
@@ -4364,10 +4369,19 @@ def test_renamed_position_prefixes_preserve_history_without_replaying_the_path(m
         g.loss(g.mix(a, b, j, "read"), MSE)
         with monkeypatch.context() as edit, patch.object(layout, "_extent", wraps=layout._extent) as visits:
             edit.setattr(prim, "defn", roots.__getitem__)
+            hashes = 0
+            original = t.Label.__hash__
+
+            def counted(label):
+                nonlocal hashes
+                hashes += 1
+                return original(label)
+
+            edit.setattr(t.Label, "__hash__", counted)
             with patch.object(core, "ask", wraps=core.ask) as calls:
                 assert blocks.peers(g)[a.producer] is b.producer
         wire = sum(int(c.args[0].split()[1]) for c in calls.call_args_list if c.args[0].startswith("blocks.images "))
-        return visits.call_count, wire
+        return visits.call_count, wire, hashes
 
     for a, b, c in zip(*map(cost, (8, 16, 24))):
         assert 0 < b - a == c - b
@@ -4412,3 +4426,55 @@ def test_transport_precision_is_bound_at_forward_and_group_application(disjoint)
     limit = LimitModel(g, d, rules, te.ADAM, base, virtual=2, sample=2)
     with pytest.raises(LimitRefusal, match="along features"):
         limit.forward(torch.ones(1, 1, dtype=torch.long), inputs={"x": data})
+
+
+def test_each_repeated_concat_operand_must_match_its_own_declared_cut():
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 6, 3))]
+    w = g.linear(g.input("x", p, encoding="dense"), p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    a = g.concat([w]*3, (j,), "A")
+    b = g.concat([v]*3, (j, r), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    model = GraphModel(g, d, rules, Shape({k: v.base_size for k, v in g.dims.items()}, {}, {}))
+
+    def apply(widths):
+        return model.execute(a.producer, [torch.ones(1, 1, n) for n in widths], 0)
+
+    assert apply((2, 2, 2)).shape == (1, 1, 6)
+    for widths in ((1, 3, 2), (2, 3, 1)):
+        with pytest.raises(DerivationError, match="executed input shape"):
+            apply(widths)
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_a_nonzero_output_can_be_stationary_when_every_moving_block_has_a_zero_peer(live):
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    w = g.linear(x, p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    a = g.concat([x, w], (j,), "A")
+    b = g.concat([v, v if live else g.zero(v)], (j, r), "B")
+    y = g.mix(a, b, j, "y")
+    g.loss(w, MSE)
+    g.loss(y, MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    model = GraphModel(g, d, rules, Shape({k: v.base_size for k, v in g.dims.items()}, {}, {}))
+
+    def at(value):
+        with torch.no_grad():
+            model.params["W__0"].fill_(value)
+            return model(None, inputs={"x": torch.ones(1, 1, 2), "v": torch.ones(1, 1, 2, 3)})[0][1]
+
+    assert at(1.).count_nonzero() and bool((at(1.) - at(2.)).count_nonzero()) == live
+    assert (onset(g).change["y"] is not None) == live
+    expected = te.Mono() if live else None
+    assert d.delta["y"] == d.attained_delta["y"] == init_reading(d).delta["y"] == expected
+    assert all(step["y"] == expected for step in orders(d, te.ADAM).delta)
+    assert ("non-lazy tensor at y" in {s.name for s in d.stated}) == live

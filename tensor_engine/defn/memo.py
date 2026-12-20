@@ -1,6 +1,6 @@
 """Structural computations have no claim log. Share them even when a rule must run rather than replay."""
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import Context, ContextVar
 from functools import wraps
 import sys
 
@@ -161,6 +161,33 @@ def invalidate(owner=None, key=None):
         state.keys.clear()
         state.objects.clear()
         state.alive.clear()
+
+
+class Frame:
+    """Persistent label bindings using the standard library's immutable
+    context map. Copying a prefix takes constant time; neither a hit
+    nor a miss walks the chain of preceding writes. These contexts are
+    private: the only code run inside one is a single binding update."""
+
+    def __init__(self, base=None):
+        self.keys = {} if base is None else base.keys
+        self.values = Context() if base is None else base.values.copy()
+
+    def __setitem__(self, lab, value):
+        key = self.keys.get(lab)
+        if key is None:
+            key = self.keys[lab] = ContextVar("axis")
+        self.values.run(key.set, value)
+
+    def get(self, lab, default=None):
+        key = self.keys.get(lab)
+        return self.values.get(key, default) if key is not None else default
+
+    def __contains__(self, lab):
+        return self.get(lab) is not None
+
+    def __getitem__(self, lab):
+        return self.values[self.keys[lab]]
 
 
 class CountMemo(dict):

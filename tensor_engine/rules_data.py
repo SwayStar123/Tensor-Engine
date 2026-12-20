@@ -686,7 +686,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     # Portable data cannot reconstruct the live graph or its registered
     # factories. Never silently apply a graph-dependent cut after loading.
     solved = (derivation.phase_solution or derivation).block_boundary
-    bound = solved is not None and bool(solved.checks.joins)
+    from .defn.blocks import requires_evidence
+    bound = requires_evidence(solved)
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes, "requires_block_evidence": bound, **domains,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
