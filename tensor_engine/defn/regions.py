@@ -26,15 +26,25 @@ _ARITY = {
 }
 
 
-def validate_arity(out):
+# Correspondence descends through a term, fields and argument tuples with generator frames.
+MAX_DEPTH = 64
+
+
+def validate_inputs(out):
     """Check scalar ports before any proposal or reader can unpack them."""
-    depth = {}
+    depth, literal_bits = {}, {}
     for n in term.walk(out, auxiliary=True):
+        if (q := number(n)) is not None:
+            # The proposal prints exact rationals; scalar readers convert them to binary64.
+            literal_bits[n] = max(q.numerator.bit_length(), q.denominator.bit_length())
         if isinstance(n, term.Co):
+            if n.fn in ("mul", "div", "neg", "reciprocal"):
+                literal_bits[n] = sum(literal_bits.get(a, 0) for a in n.args)
             if n.fn in _ARITY:
                 require(len(n.args) == _ARITY[n.fn], n, "the scalar constructor's arity")
             depth[n] = 1 + max((depth.get(a, 0) for a in n.args), default=0)
-            require(depth[n] <= 256, n, "shallower scalar nesting for recursive extraction")
+            require(depth[n] <= MAX_DEPTH, n, "shallower scalar nesting for recursive extraction")
+        require(literal_bits.get(n, 0) <= 1023, n, "a scalar literal within the execution budget")
 
 
 def cuts(out):
@@ -96,24 +106,26 @@ def profile(out, x):
     from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling
     require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a scalar region")
     require(not is_lookup_input(x), out, "a dense input law rather than lookup ids")
-    for key in _registered_keys(out):
+    tangent, keys = _programs(out)
+    for key in keys:
         leaf = _REGISTERED[key]
         require(ACTIVATIONS.get(key) is leaf and
                 (torch_ops is None or torch_ops.ACTIVATIONS.get(key) is resolve(leaf.torch)),
                 out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
-    return _profile(out, entry_floor(x) in (POSITIVE, NONNEGATIVE), entry_ceiling(x) == NONPOSITIVE)
+    return _profile(out, tangent, entry_floor(x) in (POSITIVE, NONNEGATIVE), entry_ceiling(x) == NONPOSITIVE)
 
 
 @lru_cache(maxsize=512)
-def _registered_keys(out):
-    return {n.fn for n in term.walk(out) if isinstance(n, term.Co) and n.fn in _REGISTERED}
-
-
-@lru_cache(maxsize=512)
-def _profile(out, positive, negative):
+def _programs(out):
     tangent = diff.scalar(out)
     require(tangent is not None, out, "a nonzero derivative certificate")
+    nodes = term.walk(term.Ein((), (out, tangent)))
+    return tangent, frozenset(n.fn for n in nodes if isinstance(n, term.Co) and n.fn in _REGISTERED)
+
+
+@lru_cache(maxsize=512)
+def _profile(out, tangent, positive, negative):
     result = core.chart_profile(out, tangent, positive, negative)
     require(result is not None, out,
             "a value and derivative in the verified scalar chart calculus with certified domain and within the term budget")

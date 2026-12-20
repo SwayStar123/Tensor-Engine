@@ -1,6 +1,10 @@
 """A maximal univariate coordinate expression, including its original execution order."""
+from dataclasses import replace
+from types import SimpleNamespace
+
 from .. import provenance
 from ..defn import regions, rules, term
+from ..defn.canonical import rebuild
 from ..defn.run import interpret
 from .base import Dependence, Primitive, Sums
 
@@ -16,7 +20,20 @@ class Pointwise(Primitive):
 
     def defn(self, op):
         out = op.attrs["region"]
-        return term.Defn(out, lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx), origins=(0,))
+
+        def execute(xs, w, ctx):
+            expr = out
+            if ctx is None:
+                # Uniform onset executes a single coordinate in each tensor dtype.
+                x, = xs
+                ctx = SimpleNamespace(dtype=x.dtype)
+                scalar = {}
+                for node in term.walk(out):
+                    scalar[node] = replace(rebuild(node, scalar), labels=())
+                expr = scalar[out]
+            return interpret(term.Defn(expr), op, xs, w, ctx)
+
+        return term.Defn(out, execute, origins=(0,))
 
     def carried(self, op):
         return op.inputs

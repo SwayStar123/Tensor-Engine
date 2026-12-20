@@ -383,3 +383,56 @@ def test_fixed_count_mean_preserves_the_region_source():
     y = g.define(t.Defn(t.red("mean", (t.P,), co("sq", x))), [h], "power_mean")
     _execution(g, h, y, lambda a: a.square().mean(1))
     _coefficients(g, y)
+
+
+def test_uniform_region_onset_matches_the_named_offset():
+    from tensor_engine.onset import onset
+
+    def shifted(defined):
+        g = Graph()
+        vocab, n = g.dim("vocab"), g.dim("hidden", width=1)
+        h = g.linear(g.linear(g.input("x", vocab), n, "embed"), n, "first", zero_init=True)
+        x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+        y = g.define(t.Defn(co("add", x, c(1))), [h], "off") if defined else g.offset(h, "off", value=1.)
+        g.loss(g.linear(g.act(y, "relu", "h"), vocab, "last"))
+        assert onset(g).update == {"embed": 2, "first": 1, "last": 1}
+        params = parameterize(derive_for(g, ADAM), ADAM)
+        assert set(params) == {"embed", "first", "last"} and all(not r.refused for r in params.values())
+        return {k: (r.init_std, r.multiplier, r.lr) for k, r in params.items()}
+
+    assert shifted(True) == shifted(False)
+
+
+def test_tangent_registry_checked_even_on_a_cached_profile(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.test_claims_elementwise import _Ctx
+    g, h, x = _lift()
+    a = g.act(h, "relu", "positive")
+    flat = t.Defn(co("cos", co("sub", x, c(1))))
+    with pytest.raises(DerivationError, match="positive derivative"):
+        g.define(flat, [a], "flat")
+    op = g.define(t.Defn(co("cos", x)), [a], "live").producer
+    assert rules.forward(op, [Mono()], None, _Ctx()) == [Mono()]
+    monkeypatch.setitem(ACTIVATIONS, "sin", ACTIVATIONS["sigmoid"])
+    with pytest.raises(DerivationError, match="replacement of sin"):
+        rules.forward(op, [Mono()], None, _Ctx())
+    with pytest.raises(DerivationError, match="replacement of sin"):
+        g.define(flat, [a], "flat")
+
+
+def test_scalar_literals_checked_before_decimal_formatting_or_float_conversion():
+    g, h, x = _lift()
+    for q in (2**1100, 2**15000, Fraction(1, 2**15000)):
+        with pytest.raises(DerivationError, match="literal"):
+            g.define(t.Defn(co("add", co("sq", x), c(q))), [h], "oversized")
+    _coefficients(g, g.define(t.Defn(co("add", co("sq", x), c(8))), [h], "small"))
+
+
+def test_scalar_nesting_boundary():
+    from tensor_engine.defn.regions import MAX_DEPTH
+    g, h, x = _lift()
+    for _ in range(MAX_DEPTH):
+        x = co("identity", x)
+    with pytest.raises(DerivationError, match="nesting"):
+        g.define(t.Defn(co("identity", x)), [h], "deep")
+    _coefficients(g, g.define(t.Defn(x), [h], "ok"))
