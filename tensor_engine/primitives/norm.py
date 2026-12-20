@@ -333,7 +333,11 @@ class Norm(Primitive):
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         if channel_axis is not None:
             attrs["channel_axis"] = channel_axis
-        return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
+        y = graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
+        # A normalisation never places its input's unknown axes.
+        if term.placement(x) is None:
+            y.placement = None
+        return y
 
     def capture_law(self, op, laws, scales):
         # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
@@ -349,8 +353,8 @@ class Norm(Primitive):
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
         x, = op.inputs
-        if op.attrs["over"].axes is not None and term.placement(x) is None:
-            # Named axes can specify a kernel but cannot witness their own physical roles.
+        if term.placement(x) is None:
+            # A reduction can specify a kernel but cannot witness its own physical roles.
             return [passes(out)] * (1 + (op.param is not None))
         position_wise = not couples_slots(op)
         if op.attrs["norm_kind"] != "layer":
@@ -934,8 +938,8 @@ def _normalise(op, x, w, ctx, eps=None):
     """The executor's normalisation of ``x`` (without its gain unless ``w``); ``eps``: instead of the op's."""
     from .. import torch_ops
     reduction = op.attrs["over"]
-    if reduction.axes is not None and x.dim() != reduction.rank:
-        raise ValueError(f"{op.output.name}: reduction over {reduction.axes} requires rank {reduction.rank}, "
+    if reduction.rank is not None and x.dim() != reduction.rank:
+        raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {reduction.rank}, "
                          f"got {x.dim()}")
     out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
                          kind=op.attrs["norm_kind"], clamp=op.attrs.get("clamp", False),

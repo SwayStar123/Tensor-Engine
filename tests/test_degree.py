@@ -513,7 +513,7 @@ def test_a_mixed_feature_is_not_the_equal_sized_position_axis():
     torch.testing.assert_close(torch.autograd.grad(y.sum(), weights)[0], torch.zeros_like(weights))
 
 
-def test_explicit_reduction_does_not_supply_its_own_position_witness():
+def test_unplaced_reductions_do_not_supply_their_own_position_witness():
     from tensor_engine.graph import Reduction
     from tensor_engine.primitives.base import SCALE
 
@@ -522,5 +522,30 @@ def test_explicit_reduction_does_not_supply_its_own_position_witness():
     x = g.input("x", d, encoding="dense")
     x.layout = None
     over = Reduction.of(g, (d,), "stat", executed=((1,), 3))
-    op = g.norm(x, "probe", gain=False, over=over, eps=0.).producer
-    assert SCALE not in of(op).invariance(op, frozenset(), [set()])[0]
+    permuted = g.reshape(x, (d,), "permute", order=(0, 2, 1))
+    first = g.norm(x, "first", gain=False, over=over, eps=0.)
+    second = g.norm(first, "second", gain=False, over=over, eps=0.)
+    trailing = g.norm(permuted, "trailing", gain=False, eps=0.)
+    for y in (first, second, trailing):
+        assert t.placement(y) is None
+        op = y.producer
+        assert SCALE not in of(op).invariance(op, frozenset(), [set()])[0]
+
+
+def test_omitting_a_position_cannot_move_a_trailing_statistic():
+    from tensor_engine.graph import Reduction
+
+    g = Graph()
+    d = g.dim("features", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    h = g.reshape(x, (d,), "transpose", order=(0, 2, 1))
+    over = Reduction.of(g, (d,), "stat", rank=2)
+    op = g.norm(h, "probe", over=over, gain=False, eps=0.).producer
+    data = torch.tensor([[[2., 1.], [2., 1.]]], dtype=CTX.dtype)
+    with pytest.raises(ValueError, match="requires rank 2"):
+        of(op).run(op, [data], None, CTX)
+    flat = data[:, :, 0]
+    torch.testing.assert_close(of(op).run(op, [flat], None, CTX), interpret(of(op).defn(op), op, [flat], None, CTX))
+    explicit = Reduction.of(g, (d,), "stat", executed=((1,), 3))
+    ok = g.norm(h, "placed", over=explicit, gain=False, eps=0.).producer
+    torch.testing.assert_close(of(ok).run(ok, [data], None, CTX), interpret(of(ok).defn(ok), ok, [data], None, CTX))
