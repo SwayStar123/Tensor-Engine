@@ -731,8 +731,8 @@ STRUCTURAL = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
-    **{('lerp', 'forward', source, 0, role): {"orthogonal ends": _flipped}
-       for source, role in (('passthrough', 'x0'), ('gain_forward', 'sigma+x1'))},
+    **{('lerp', 'forward', source, index, role): {"orthogonal ends": _flipped}
+       for source, index, role in (('add_bound', 0, 'x0'), ('add_bound', 1, 'sigma+x1'), ('gain_forward', 0, 'sigma+x1'))},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -1095,7 +1095,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: coherent term needs sum_c x_c not to cancel (assumption)',
     ('gain', 'param_activation', 'gain_param_gradient', 1, 'x0'): 'exact',
     # ----- lerp -----
-    ('lerp', 'forward', 'passthrough', 0, 'x0'): 'lower: lerp_lower',
+    ('lerp', 'forward', 'add_bound', 0, 'x0'): 'lower: lerp_lower',
+    ('lerp', 'forward', 'add_bound', 1, 'sigma+x1'): 'lower: lerp_lower',
+    ('lerp', 'forward', 'add_bound', 1, 'sigma+x0'):
+        'upper_only: sigma + a can cancel the direct path',
     ('lerp', 'forward', 'gain_forward', 0, 'sigma+x1'): 'lower: lerp_lower',
     ('lerp', 'forward', 'gain_forward', 0, 'sigma+x0'):
         'upper_only: sigma + a is an artefact of (1 - w) a = a - w a, never the attained term (R4)',

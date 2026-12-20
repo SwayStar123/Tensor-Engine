@@ -19,11 +19,18 @@ def _read(build):
     return derive_for(g, ADAM)
 
 
-def test_product_needs_unconditional_independence():
+def test_product_selects_the_law_at_the_actual_coupling():
+    from tensor_engine.claims import MONOMIAL_EXPONENT
+    from tensor_engine.certificate import _premise_lines
+    # A shared source now uses joint bounds instead of assuming independence.
     shared = _read(lambda g, x, a, h: g.mul(a, g.linear(x, h, "B"), "product"))
     assert "mul_forward" in verification.verified(shared).uncredited
-    assert INDEPENDENT_FACTORS in shared.stated
-    assert INDEPENDENT_FACTORS in shared.op_stated["product"]
+    assert "monomial_exponent" in verification.verified(shared).uncredited
+    assert INDEPENDENT_FACTORS not in shared.stated
+    assert set(MONOMIAL_EXPONENT.rests) <= set(shared.op_stated["product"])
+    lines = set(_premise_lines(shared))
+    for premise in MONOMIAL_EXPONENT.rests:
+        assert f"stated {premise.name.replace(' ', '%20')} product" in lines
     # Fixed position ids, unlike x, add no common random input to the two projections.
     apart = _read(lambda g, x, a, h: g.mul(a, g.linear(g.input("p", x.dims, "position_index"), h, "B"), "product"))
     assert any(d.name == INDEPENDENT_FACTORS.name and d.outcome == "derived" for d in apart.decided)

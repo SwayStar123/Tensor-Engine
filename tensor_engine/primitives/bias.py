@@ -113,7 +113,7 @@ class Bias(AddedParameter):
         """Add a learned vector, optionally backed by a slice of shared storage. ``uses``: its hard uses per entry of
         ``x`` outside the broadcast feature dims (a trace's batch x positions; `Graph._parameter_uses` adds those).
         ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
-        expected = graph._suffix(x, dims)
+        expected = () if dims == () else graph._suffix(x, dims)
         pointwise.parameter_labels(x, expected, channel_axis, name=param_name or name)
         stored = expected if param_dims is None else param_dims
         if (param_dims is None) != (param_slice is None):

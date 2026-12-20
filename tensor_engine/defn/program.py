@@ -42,6 +42,8 @@ class Reading:
     original: term.Term | None = None
     negative: int | None = None
     table: bool = False
+    materialize: bool = False
+    carriers: frozenset = frozenset()
     domain: Callable | None = None
 
     @property
@@ -53,7 +55,7 @@ class Reading:
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
             if isinstance(leaf, term.Param):
                 require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
-        expanded = _carriers(self.source)
+        expanded = _carriers(self.source, self.carriers)
         if expanded is not self.source:
             from .rules import read
             return read(expanded).bind(graph, inputs, name, factor)
@@ -130,13 +132,13 @@ class Reading:
             raise
 
 
-def _carriers(root):
+def _carriers(root, draws):
     """Allocate storage used on several edges once. Broadcast on a zero with the output layout."""
     from collections import Counter
     from .canonical import rebuild
     nodes = term.walk(root)
     uses = Counter(a for x in nodes for a in term.children(x) if isinstance(a, term.Param))
-    needed = {a for a, count in uses.items() if count > 1}
+    needed = {a for a, count in uses.items() if count > 1 or a in draws}
     for x in nodes:
         if isinstance(x, term.Co):
             needed.update(a for a in x.args if isinstance(a, term.Param)
@@ -198,9 +200,11 @@ def arithmetic(t, args):
         if resource is not None:
             if fn == "add":
                 require(leaf.start == term.Start.DRAW, leaf, "a non-draw additive initialization law")
-                return g.bias(x, name, dims(leaf), zero_init=False)
-            require(leaf.start in (term.Start.DRAW, term.Start.ONES), leaf, "a diagonal initialization law")
-            return g.gain(x, name, dims(leaf), start=leaf.start)
+                axes = dims(leaf)
+                require(not axes or x.dims[-len(axes):] == axes, leaf, "a storage law for non-trailing bias axes")
+                return g.bias(x, name, axes, zero_init=False)
+            require(leaf.start == term.Start.ONES, leaf, "a diagonal initialization law")
+            return g.gain(x, name, dims(leaf))
         if isinstance(leaf, term.Fac):
             require(fn == "mul", t, "a multiplicative use of the output factor")
             return g.scale(x, factor, name)
@@ -210,7 +214,9 @@ def arithmetic(t, args):
             return g.offset(x, name, value=leaf.value)
         return g.scale(x, ONE, name, base_factor=leaf.value)
 
-    return Reading(t, operands, build, edge(fn, leaf if inline else None), resource, negative=signed_port)
+    materialize = resource is not None and fn == "mul" and resource.start == term.Start.DRAW
+    return Reading(t, operands, build, edge(fn, leaf if inline else None), resource,
+                   negative=signed_port, materialize=materialize)
 
 
 def activation(fn):

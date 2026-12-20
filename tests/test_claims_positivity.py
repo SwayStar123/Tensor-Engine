@@ -183,7 +183,7 @@ def test_lerp_and_mul_lower_claims_match_the_rules():
     ops = {op.output.name: op for op in g.ops}
     A, B = Mono.of(width=F(1, 5)), Mono.of(width=F(-1, 3))
     rule = rules.forward(ops["mix"], [A, B], rules.ParamScales(SIGMA, None), _Ctx())
-    # The skip is a passthrough and the weighted end now uses GAIN_FORWARD's argument x.
+    # The skip reads the sum bound and the weighted end now uses GAIN_FORWARD's argument x.
     assert LERP_LOWER.terms == LERP_FORWARD.terms[:1] + GAIN_FORWARD.terms
     assert all(ATTAINS[key] == "lower: lerp_lower" for key in LERP_KEYS)
     assert LERP_LOWER.exponent(a=A, x=B, sigma=SIGMA) == rule[:2]
@@ -917,7 +917,13 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
         # upper claim itself also states the lower bound (gain_forward, concat_forward, act_bounded_forward, ...)
         if source in CLAIMS and detail != source:
             assert term < len(CLAIMS[source].terms), f"a lower bound of {source}, which has no term {term}"
-            assert CLAIMS[source].terms[term] in lower.terms or not lower.terms, (key, detail)
+            reading = CLAIMS[source].terms[term]
+            if key == ("lerp", "forward", "add_bound", 1, "sigma+x1"):
+                # The second summand is itself a gain; compare the fully substituted coefficients.
+                ((argument, coefficient),) = reading
+                assert argument == "b"
+                reading = tuple((name, coefficient * power) for name, power in GAIN_FORWARD.terms[0])
+            assert reading in lower.terms or not lower.terms, (key, detail)
     else:
         assert len(detail) > 10, f"upper_only needs a reason: {key}"
         assert "part ii" not in detail
@@ -1171,7 +1177,8 @@ def test_the_step_action_is_charged_where_the_change_rule_reads_it(structure):
     assert (ATTAINED_STEP_ACTION.name in {reading.name for reading in init.charged()}) == bool(read)
 
 
-LERP_KEYS = (("lerp", "forward", "passthrough", 0, "x0"), ("lerp", "forward", "gain_forward", 0, "sigma+x1"))
+LERP_KEYS = (("lerp", "forward", "add_bound", 0, "x0"), ("lerp", "forward", "add_bound", 1, "sigma+x1"),
+             ("lerp", "forward", "gain_forward", 0, "sigma+x1"))
 
 
 def _lerp_reads(ends, frozen=None):

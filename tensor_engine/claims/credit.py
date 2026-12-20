@@ -112,6 +112,7 @@ BRIDGES = {
     'max_norm_step': 'rule',
     'mlp_init_rate': 'rule',
     'mlp_init_rate_homogeneous': 'rule',
+    'monomial_exponent': 'conditional',
     'mul_backward': 'conditional',
     'mul_delta': 'rule',
     'mul_forward': 'conditional',

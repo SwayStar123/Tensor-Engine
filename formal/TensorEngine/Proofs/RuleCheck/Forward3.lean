@@ -243,13 +243,13 @@ theorem forward_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind =
     (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qw) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qa N + qw N * qb N + qw N * qa N)) :
     ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, GAIN_FORWARD] at h
+  simp [forwardPrim, hk, nth, need, Claim.present, Claim.exponent, Claim.termValue, ADD_BOUND, GAIN_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   obtain ⟨na, nb, nw⟩ := h0
   have h₁ := upper_const_mul ha K na
   have h₂ := upper_const_mul (upper_mul hw hb nw nb) K (nonneg_mul nw nb)
   have h₃ := upper_const_mul (upper_mul hw ha nw na) K (nonneg_mul nw na)
-  refine ⟨_, rfl, upper_max2 hr (upper_max2 hr h₁ (upper_of_val_eq h₂ (by simp))
+  refine ⟨_, rfl, upper_max2 hr (upper_max2 hr (upper_of_val_eq h₁ (by simp)) (upper_of_val_eq h₂ (by simp))
     (q := fun N => max K 0 * qa N + max K 0 * (qw N * qb N)) (fun _ _ => le_rfl))
     (upper_of_val_eq h₃ (by simp)) ?_⟩
   intro N hN

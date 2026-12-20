@@ -92,17 +92,18 @@ def _backward(paths) -> tuple | r.Each:
 
 
 @cache
-def _binary(fn, a, b, independent=False):
+def _binary(fn, a, b):
     """Compose in one rule environment. No port of a child instruction escapes its scope."""
-    from .. import claims
-
     assumptions = tuple(dict.fromkeys(a.assumes + b.assumes))
     if fn in ("add", "sub"):
         # A sum of paths is bounded by their maximum, even when a path occurs with both signs.
         parameter = _join(a.parameter, b.parameter)
         if fn == "sub" or a.parameter is not None or b.parameter is not None and b.change is not r.UPDATE:
             pull = _Pull((a, b), lambda g: (g, g))
-            return Transfer(Cat(a.value, b.value), Cat(a.change, b.change), pull, assumptions, parameter)
+            # Keep signed paths separate until addition. The upper bound must reach divisors too.
+            value = (Cat(a.value, b.value) if fn == "sub" else
+                     Cat(present("ADD_BOUND", a=a.value), present("ADD_BOUND", b=b.value)))
+            return Transfer(value, Cat(a.change, b.change), pull, assumptions, parameter)
 
         pull = _Pull((a, b), lambda g: (claim("ADD_BACKWARD", g=g),) * 2)
         value = claim("ADD_FORWARD", a=a.value, b=b.value)
@@ -122,16 +123,10 @@ def _binary(fn, a, b, independent=False):
         # Distribute over paths before applying a claim: crossing two lists of terms duplicates both.
         sigma, mu, grown = Var("sigma"), Var("mu"), Var("grown")
         if isinstance(a.value, Cat):
-            # Value reads of the stored update and the parameter adjoint follow port order.
-            entries = a.value.parts
-            if all(isinstance(v, r.Input) for v in entries):
-                entries = sorted(entries, key=lambda v: v.index)
-            values = Cat(*entries)
             change = Cat(present("GAIN_DELTA", sigma=sigma, dx=a.change),
-                         present("GAIN_DELTA", mu=mu, x=values),
+                         present("GAIN_DELTA", mu=mu, x=a.value),
                          present("GAIN_DELTA", grown=grown, dx=a.change))
         else:
-            values = a.value
             change = present("GAIN_DELTA", sigma=sigma, dx=a.change, mu=mu, x=a.value, grown=grown)
         action = Acting(change, init=(0,), grown=(2,), decorrelates=b.draw)
         assumptions += (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
@@ -139,18 +134,14 @@ def _binary(fn, a, b, independent=False):
             assumptions += (DRAW_ACTION,)
         return Transfer(claim("GAIN_FORWARD", sigma=SIGMA, x=a.value), action,
                         _Pull((a,), lambda g: (claim("GAIN_BACKWARD", g=g, sigma=SIGMA),)), assumptions,
-                        _join(_times(a.parameter, SIGMA), broadcast(_single(values))))
+                        _join(_times(a.parameter, SIGMA), broadcast(_single(a.value))))
 
-    def product(x, y):
-        reading = claim("MONOMIAL_EXPONENT", partial=x, factor=y)
-        return r.Under(getattr(claims, reading.name).rests, reading)
-
-    value = claim("MUL_FORWARD", a=a.value, b=b.value) if independent else product(a.value, b.value)
+    value = claim("MUL_FORWARD", a=a.value, b=b.value)
     change = present("MUL_DELTA", a=a.value, da=a.change, b=b.value, db=b.change)
 
     def adjoint(g):
         for other in (b.value, a.value):
-            yield claim("MUL_BACKWARD", g=g, other=other) if independent else product(g, other)
+            yield claim("MUL_BACKWARD", g=g, other=other)
 
     parameter = _join(_times(a.parameter, b.value), _times(b.parameter, a.value))
     return Transfer(value, change, _Pull((a, b), adjoint), assumptions + (PRODUCT_CHANGE_MOMENTS,), parameter,
@@ -373,7 +364,7 @@ def _fold(t, visit):
                    summary(fold.through, 2))
 
 
-def _coordinate(t, visit, local, independent):
+def _coordinate(t, visit, local):
     from . import normalise, selection
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
@@ -411,16 +402,16 @@ def _coordinate(t, visit, local, independent):
             require(x is not None and y is not None, t, "local pointwise operands")
             if fn == "mul" and y is _constant(ONE_):
                 require(args[1].table, t, "a fixed multiplier contract for the whole table")
-            return Reading(t, args, transfer=_binary(fn, x, y, independent=independent and fn == "mul"))
+            return Reading(t, args, transfer=_binary(fn, x, y))
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
-def _instruction(t, visit, local, independent):
+def _instruction(t, visit, local):
     match t:
         case term.Input():
             return Reading(t, transfer=_port(t.index))
         case term.Co():
-            return _coordinate(t, visit, local, independent)
+            return _coordinate(t, visit, local)
         case term.Rec():
             from .scan import rank_one, unroll
             transition = rank_one(t)
@@ -492,9 +483,11 @@ def _tables(root):
     return tables
 
 
-def read(t: term.Term, *, local=False, independent=True) -> Reading:
+def read(t: term.Term, *, local=False) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     known, sources = {}, {}
+    carriers = set()
+    bounded = set()
     # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
     if not any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in term.walk(t)):
         proposal = canonical(t, sources=sources, port=_peer_source)
@@ -505,11 +498,20 @@ def read(t: term.Term, *, local=False, independent=True) -> Reading:
     def visit(node):
         if node not in known:
             cell = (Reading(node, transfer=_constant(ONE_), table=True) if node in tables else
-                    _instruction(node, lambda x: visit(_peer_source(x)), local, independent))
+                    _instruction(node, lambda x: visit(_peer_source(x)), local))
+            if cell.materialize:
+                carriers.add(cell.resource)
+            if isinstance(node, term.Co) and node.fn in ("mul", "div") and any(x in tables for x in node.args):
+                bounded.add(node)
             original = sources.get(node, node)
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
     result = visit(t)
+    if local and bounded:
+        require(result.transfer is not None and result.transfer.stated is _fixed_stated, t,
+                "a multiplier contract for the whole fixed expression")
+    if carriers:
+        result = replace(result, carriers=frozenset(carriers))
     if local and result.build is None:
         ports = {x.index: cell for x, cell in known.items() if isinstance(x, term.Input)}
         result = replace(result, operands=tuple(ports[i] for i in sorted(ports)))
@@ -519,12 +521,12 @@ def read(t: term.Term, *, local=False, independent=True) -> Reading:
 def edge(fn, leaf):
     """The graph's ports after lowering: a negative edge is a scale, a scalar multiplier lives in Fac."""
     if isinstance(leaf, term.Param):
-        other = _weight(term.Start.ONES if fn == "mul" else term.Start.DRAW)
+        other = _weight(leaf.start)
     elif isinstance(leaf, (term.Fac, term.Const, term.Buf)):
         other = _constant(r.K if fn == "mul" else ONE_)
     else:
         other = _port(1)
-    return _binary(fn, _port(0), other, independent=fn == "mul")
+    return _binary(fn, _port(0), other)
 
 
 def arithmetic(name, expression, *leaves):
@@ -565,19 +567,21 @@ def _program_id(declared, transfer):
     return intern(declared), intern(proposed)
 
 
-def forward_rules(declared, op, ctx):
-    """Only graph-bound evaluations can discharge a forward product's moment premise."""
-    from .. import core, measurable
+def forward(declared, op, xs, p, ctx):
+    """Graph-free symbolic reads use the declared conditional claim. At evaluation
+    the core can discharge it; otherwise read the same exponent under joint bounds.
+    This alternative is not an independence certificate for static Lean replay.
+    """
+    from .. import claims, core, measurable
     from ..assumptions import INDEPENDENT_FACTORS
-    from ..primitives import of
-    from ..primitives.base import term_for
-    if declared not in _PRODUCTS or not hasattr(ctx, "graph"):
-        return declared
-    if core.available() and measurable.analyse(ctx.graph).moments.get(op.output.name) == INDEPENDENT_FACTORS.name:
-        return declared
-    out = term_for(of(op), op).out
-    transfer = read(out, local=True, independent=False).transfer
-    return declare(declared.name, transfer)[0]
+    from ..rulelang import semantics
+    if declared in _PRODUCTS and hasattr(ctx, "graph"):
+        bound = ctx.graph.tensors.get(op.output.name) is op.output
+        facts = measurable.analyse(ctx.graph).moments if bound and core.available() else {}
+        if facts.get(op.output.name) != INDEPENDENT_FACTORS.name:
+            left, right = xs
+            return claims.MONOMIAL_EXPONENT.exponent(partial=left, factor=right)
+    return semantics.forward(declared, op, xs, p, ctx)
 
 
 _PRODUCTS = set()

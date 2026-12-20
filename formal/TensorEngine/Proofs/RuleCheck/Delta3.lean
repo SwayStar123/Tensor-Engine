@@ -142,8 +142,8 @@ theorem delta_lerp_eq (op : OpInfo) (hk : op.kind = "lerp") (a b : Exp) (xr : Li
       modify fun s => { s with emits := s.emits ++
         (if ctx.channel = "prop_grown" then keep [termOf [σ, db], termOf [σ, da]] else []).map (fun e => ("prop", e)) ++
         (if ctx.channel = "prop" then keep [termOf [gr, db], termOf [gr, da]] else []).map fun e => ("prop_grown", e) }
-      pure (keep [termOf [da], if ctx.channel = "prop_grown" then none else termOf [σ, db],
-        if ctx.channel = "prop_grown" then none else termOf [σ, da], termOf [mu, some a], termOf [mu, some b],
+      pure (keep [da, if ctx.channel = "prop_grown" then none else termOf [σ, db],
+        if ctx.channel = "prop_grown" then none else termOf [σ, da], termOf [mu, some b], termOf [mu, some a],
         if ctx.channel = "prop" then none else termOf [gr, db], if ctx.channel = "prop" then none else termOf [gr, da]])) := by
   refine StateT.ext fun s => ?_
   by_cases hp : ctx.channel = "prop"
@@ -191,14 +191,14 @@ theorem delta_lerp_sound (op : OpInfo) (hk : op.kind = "lerp") (a b : Exp) (xr :
     split_ifs
     · exact le_refl 0
     · exact nq N hN
-  refine upperSum_keep_of (.cons ⟨optScale_termOf1 hda, nda⟩
+  refine upperSum_keep_of (.cons ⟨hda, nda⟩
     (.cons ⟨opt _ (optScale_termOf2 hw hdb nw ndb), nopt _ (nonneg_mul nw ndb)⟩
     (.cons ⟨opt _ (optScale_termOf2 hw hda nw nda), nopt _ (nonneg_mul nw nda)⟩
-    (.cons ⟨optScale_termOf2 hmu (show OptScale A r qa (some a) from ha) nmu na, nonneg_mul nmu na⟩
     (.cons ⟨optScale_termOf2 hmu (show OptScale A r qb (some b) from hb) nmu nb, nonneg_mul nmu nb⟩
+    (.cons ⟨optScale_termOf2 hmu (show OptScale A r qa (some a) from ha) nmu na, nonneg_mul nmu na⟩
     (.cons ⟨opt _ (optScale_termOf2 hG hdb nG ndb), nopt _ (nonneg_mul nG ndb)⟩
     (.cons ⟨opt _ (optScale_termOf2 hG hda nG nda), nopt _ (nonneg_mul nG nda)⟩ .nil)))))))
-    K fun N hN => by simpa [add_assoc] using hid N hN
+    K fun N hN => by simpa [add_assoc, add_comm, add_left_comm] using hid N hN
 
 /-- The bilinear change through `_product_delta` (claims.MUL_DELTA), each term shifted by the sum's gain `g`:
     ms ≤ K · G · (qda qb + qa qdb + qda qdb) with G of scale g (an absent factor is a zero quantity). -/

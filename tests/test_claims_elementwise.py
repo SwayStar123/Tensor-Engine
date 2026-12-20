@@ -244,8 +244,10 @@ def test_claim_exponent_equals_rule_delta():
         assert got == [t for t in want if t is not None]
     q = rules.ParamScales(SIGMA, MU, grown)
     got = rules.delta(LERP_OP, [X, Y], [DX, DY], q, ctx)
-    assert got == LERP_DELTA.exponent(da=DX, db=DY, sigma=SIGMA, mu=MU, a=X, b=Y, grown=grown)
-    assert rules.delta(LERP_OP, [X, Y], [DX, None], q, ctx) == [DX, SIGMA + DX, MU + X, MU + Y, grown + DX]
+    # The update now follows the subtraction's operand order (end, start), like both map actions.
+    expected = LERP_DELTA.exponent(da=DX, db=DY, sigma=SIGMA, mu=MU, a=X, b=Y, grown=grown)
+    assert got == [expected[i] for i in (0, 1, 2, 4, 3, 5, 6)]
+    assert rules.delta(LERP_OP, [X, Y], [DX, None], q, ctx) == [DX, SIGMA + DX, MU + Y, MU + X, grown + DX]
     # a frozen channel (no live update): only the input changes, through the init and grown parts of the weight
     frozen = rules.ParamScales(SIGMA, None, grown)
     assert rules.delta(LERP_OP, [X, Y], [DX, DY], frozen, ctx) == [DX, SIGMA + DY, SIGMA + DX, grown + DY, grown + DX]
@@ -518,7 +520,7 @@ def test_lerp_claims_drive_the_rule(monkeypatch):
     assert rules.backward(LERP_OP, [X, Y], G, p, None, TRAINING) == [G, G + SIGMA * 2]
     patch_claim(monkeypatch, rules, "GAIN_DELTA", _scaled(GAIN_DELTA, 1, "mu", 2))
     got = rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())
-    assert got[3:5] == [MU * 2 + X, MU * 2 + Y]
+    assert got[3:5] == [MU * 2 + Y, MU * 2 + X]
     patch_claim(monkeypatch, rules, "GAIN_DELTA", _scaled(GAIN_DELTA, 2, "dx", 2))
     assert rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())[5:] == [MU + DY * 2, MU + DX * 2]
 

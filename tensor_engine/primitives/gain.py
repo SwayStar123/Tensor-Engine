@@ -52,15 +52,13 @@ class Gain(Primitive):
 
     @staticmethod
     def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None,
-             *, channel_axis: int | None = None, start: term.Start = term.Start.ONES) -> Tensor:
+             *, channel_axis: int | None = None) -> Tensor:
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
         are the dims of x the parameter varies along (any subset, possibly empty for a scalar).
         ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
         pointwise.parameter_labels(x, dims, channel_axis, name=param_name or name)
         attrs = {} if channel_axis is None else {"channel_axis": channel_axis}
         p = graph._param(param_name or name, dims, shared=param_name is not None)
-        if p.init_use is None and p.init_law is None and start == term.Start.DRAW:
-            p.init_law = "normal"
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name), **attrs)
 

@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, parameterize
-from tensor_engine.assumptions import INDEPENDENT_FACTORS, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS
+from tensor_engine.assumptions import DRAW_ACTION, INDEPENDENT_FACTORS, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS
 from tensor_engine.claims import MONOMIAL_EXPONENT
 from tensor_engine.defn import rules, term as t
 from tensor_engine.defn.term import co
@@ -43,6 +43,11 @@ def _execute(xs, ops, reference):
         torch.testing.assert_close(a, b)
 
 
+def _drawn_gain(g, x, name, dims):
+    w = g.bias(g.zero(x, "carrier"), "draw", dims, zero_init=False)
+    return g.mul(x, w, name)
+
+
 def _reweighted(g, x):
     w = g.bias(g.zero(x, "carrier"), "w", x.dims, zero_init=False)
     left = g.offset(g.scale(w, Mono(), "negative", base_factor=-1.), "left", value=1.)
@@ -64,57 +69,60 @@ def _coefficients(g, y):
         for k, p in g.params.items()]
 
 
-@pytest.mark.parametrize("branches,formula,reference,build", [
+WIRE = "the same computation and labelled axes"
+SCALE = "a certified nonzero constant scale"
+
+
+@pytest.mark.parametrize("branches,formula,reference,build,fallback", [
     (True, lambda a, b, w: co("mul", a, co("tanh", b)), lambda a, b: a * b.tanh(),
-     lambda g, a, b: g.mul(a, g.act(b, "tanh", "gate"), "probe")),
+     lambda g, a, b: g.mul(a, g.act(b, "tanh", "gate"), "probe"), None),
     (True, lambda a, b, w: co("add", a, co("mul", co("sigmoid", a), b)), lambda a, b: a + a.sigmoid() * b,
-     lambda g, a, b: g.add(a, g.mul(g.act(a, "sigmoid", "gate"), b, "write"), "probe")),
+     lambda g, a, b: g.add(a, g.mul(g.act(a, "sigmoid", "gate"), b, "write"), "probe"), WIRE),
     (True, lambda a, b, w: co("add", co("gelu", a), co("tanh", b)),
      lambda a, b: torch.nn.functional.gelu(a) + b.tanh(),
-     lambda g, a, b: g.add(g.act(a, "gelu", "l"), g.act(b, "tanh", "r"), "probe")),
+     lambda g, a, b: g.add(g.act(a, "gelu", "l"), g.act(b, "tanh", "r"), "probe"), WIRE),
     (False, lambda x, w: co("add", x, co("mul", w, co("tanh", x))), lambda x, w: x + w * x.tanh(),
-     lambda g, x: g.add(x, g.gain(g.act(x, "tanh", "v"), "weight", x.dims, start=t.Start.DRAW), "probe")),
+     lambda g, x: g.add(x, _drawn_gain(g, g.act(x, "tanh", "v"), "weight", x.dims), "probe"), WIRE),
     (False, lambda x, w: co("add", co("mul", x, co("sub", t.Const((), 1), w)), co("mul", w, co("tanh", x))),
-     lambda x, w: torch.lerp(x, x.tanh(), w), _reweighted),
+     lambda x, w: torch.lerp(x, x.tanh(), w), _reweighted, WIRE),
     (False, lambda x, w: co("mul", co("add", x, t.Param(w.labels)), w), lambda x, b, w: (x + b) * w,
-     lambda g, x: g.gain(g.bias(x, "b", zero_init=False), "probe", x.dims, start=t.Start.DRAW)),
+     lambda g, x: _drawn_gain(g, g.bias(x, "b", zero_init=False), "probe", x.dims), None),
     (True, lambda a, b, w: co("add", co("mul", co("sub", b, a), w), a), lambda a, b, w: a + w * (b - a),
-     lambda g, a, b: g.lerp(a, b, "probe", "w", a.dims)),
+     lambda g, a, b: g.lerp(a, b, "probe", "w", a.dims), SCALE),
     (False, lambda x, w: co("mul", t.Const((), 3.), co("mul", x, w)), lambda x, w: 3 * x * w,
-     lambda g, x: g.scale(g.gain(x, "w", x.dims, start=t.Start.DRAW), Mono(), "probe", base_factor=3.)),
+     lambda g, x: g.scale(_drawn_gain(g, x, "w", x.dims), Mono(), "probe", base_factor=3.), SCALE),
     (False, lambda x, w: co("sub", x, co("sigmoid", x)), lambda x: x - x.sigmoid(),
-     lambda g, x: _difference(g, x, g.act(x, "sigmoid", "s"))),
+     lambda g, x: _difference(g, x, g.act(x, "sigmoid", "s")), SCALE),
     (True, lambda a, b, w: co("mul", a, co("tanh", co("sub", a, b))), lambda a, b: a * (a - b).tanh(),
-     lambda g, a, b: g.mul(a, g.act(_difference(g, a, b), "tanh", "gate"), "probe")),
+     lambda g, a, b: g.mul(a, g.act(_difference(g, a, b), "tanh", "gate"), "probe"), SCALE),
     (False, lambda x, w: co("add", t.Const((), 2.), co("mul", co("tanh", x), w)), lambda x, w: 2 + w * x.tanh(),
-     lambda g, x: g.offset(g.gain(g.act(x, "tanh", "t"), "w", x.dims, start=t.Start.DRAW), "probe", value=2.)),
-    (False, lambda x, w: co("mul", t.Param(()), x), lambda x, w: w * x, lambda g, x: g.gain(x, "probe", (), start=t.Start.DRAW)),
+     lambda g, x: g.offset(_drawn_gain(g, g.act(x, "tanh", "t"), "w", x.dims), "probe", value=2.), SCALE),
+    (False, lambda x, w: co("mul", t.Param(()), x), lambda x, w: w * x, lambda g, x: _drawn_gain(g, x, "probe", ()), WIRE),
     (False, lambda x, w: co("div", x, t.Const((), 4)), lambda x: x / 4,
-     lambda g, x: g.scale(x, Mono(), "probe", base_factor=.25)),
+     lambda g, x: g.scale(x, Mono(), "probe", base_factor=.25), SCALE),
     (True, lambda a, b, w: co("sub", a, co("mul", co("sub", a, b), w)), lambda a, b, w: a - (a - b) * w,
-     lambda g, a, b: g.lerp(a, b, "probe", "w", a.dims)),
+     lambda g, a, b: g.lerp(a, b, "probe", "w", a.dims), SCALE),
     (False, lambda x, w: co("sub", x, t.Const((), -2.)), lambda x: x + 2,
-     lambda g, x: g.offset(x, "probe", value=2.)),
+     lambda g, x: g.offset(x, "probe", value=2.), SCALE),
     (False, lambda x, w: co("mul", co("sigmoid", x), x), lambda x: x.sigmoid() * x,
-     lambda g, x: g.act(x, "silu", "probe")),
+     lambda g, x: g.act(x, "silu", "probe"), WIRE),
 ], ids=["glu_tanh", "gated_residual", "parallel_act", "scaled_residual", "lerp_rewritten",
         "bias_before_gain", "difference_first", "constant_outside", "sigmoid_correction",
         "contrast_gate", "offset_gate", "gain_swapped", "quarter_div", "reversed_difference",
         "subtract_negative", "silu_as_product"])
 @pytest.mark.parametrize("native", [True, False])
-def test_pointwise_coefficients(branches, formula, reference, build, native, monkeypatch):
+def test_pointwise_coefficients(branches, formula, reference, build, fallback, native, monkeypatch):
     if not native:
         monkeypatch.setattr(core, "_LIB", None)
     g, xs, ports = _graph(branches)
     start = len(g.ops)
     out = formula(*ports, t.Param(ports[0].labels[-1:]))
-    try:
-        y = g.define(t.Defn(out), xs, "probe")
-    except DerivationError as error:
-        if native or not any(msg in str(error) for msg in ("same computation", "certified nonzero constant")):
-            raise
-        assert set(g.params) == ({"lift", "a", "b"} if branches else {"lift"})
+    if not native and fallback:
+        with pytest.raises(DerivationError, match=fallback):
+            g.define(t.Defn(out), xs, "probe")
+        assert len(g.ops) == start and set(g.params) == ({"lift", "a", "b"} if branches else {"lift"})
         return
+    y = g.define(t.Defn(out), xs, "probe")
     _execute(xs, g.ops[start:], reference)
     ref, inputs, _ = _graph(branches)
     assert _coefficients(g, y) == _coefficients(ref, build(ref, *inputs))
@@ -200,22 +208,37 @@ def test_fused_action_proof_requires_the_composed_program():
         rules.instantiate(op, expression("add"), declared)
 
 
-def test_leaf_premises_without_core(monkeypatch):
+@pytest.mark.parametrize("native", [False, True])
+def test_leaf_premises(native, monkeypatch):
     g, (a, b), _ = _graph(True)
     ops = [g.gain(a, "gain", a.dims), g.bias(a, "bias", a.dims), g.offset(a, "offset", value=2.),
            g.scale(a, Mono(), "scale"), g.lerp(a, b, "blend", "w", a.dims)]
-    monkeypatch.setattr(core, "_LIB", None)
-    for y in ops:
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    # f862425a54's statements, plus the two explicit hypotheses on a drawn action.
+    bounded = (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
+    expected = [bounded, (), (), () if native else (MULTIPLIER_SCALE_BOUNDS,), (*bounded, DRAW_ACTION)]
+    for y, premises in zip(ops, expected, strict=True):
         op = y.producer
         p = of(op)
         assert rules.instantiate(op, p.defn(op).out, p.rule_set) is p.rule_set
-        assert not p.decided(op)
-    gain, _, _, scale, blend = (y.producer for y in ops)
-    assert MULTIPLIER_SCALE_BOUNDS in of(scale).stated(scale)
-    assert of(gain).assumes == (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
-    assert MULTIPLIER_SCALE_BOUNDS in of(blend).stated(blend)
-    assert not of(ops[1].producer).assumes and not of(ops[2].producer).assumes
-    assert all(PRODUCT_CHANGE_MOMENTS in of(op).stated(op) for op in (gain, blend))
+        assert p.stated(op) == premises
+        if not native:
+            assert not p.decided(op)
+
+
+def test_signed_merge_does_not_make_a_divisor_exact():
+    from tensor_engine.claims.attainment import Unattained, InitStructure
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine import rules as scales, Assumptions
+    from tensor_engine.onset import zero_at_init
+    g, xs, _ = _graph(True)
+    op = g.lerp(*xs, "out", "weight", xs[0].dims).producer
+    init = InitStructure(g, *zero_at_init(g, set()), Assumptions())
+    with claims_used() as used:
+        of(op).forward(op, [Mono(), Mono()], scales.ParamScales(Mono(), None), None)
+    # The -w*a path can cancel a; its bound must mark consumers upper-only.
+    assert Unattained(g, lambda: init).inputs(op, used, "forward") == {0, 1}
 
 
 def test_product_selection_is_not_frozen_by_a_prior_rule_read(monkeypatch):
@@ -277,7 +300,8 @@ def test_parameter_start_is_not_changed_by_the_consumer():
                     g.define(definition, xs, "refused")
             else:
                 op = g.define(definition, xs, start.name).producer
-                assert parameter_law(op) == ("normal" if start == t.Start.DRAW else "const")
+                stored = next(o for o in g.ops if o.param and o.output.name.startswith(start.name))
+                assert parameter_law(stored) == ("normal" if start == t.Start.DRAW else "const")
 
 
 def test_registered_table_division_has_the_certified_reciprocal_scale():
@@ -347,3 +371,43 @@ def test_unbounded_fixed_factors_cannot_claim_a_registered_table(monkeypatch, na
                   t.Const((), lambda ctx: 1., scale=Mono.of(width=1))):
         with pytest.raises(DerivationError):
             rules.instantiate(op, co("mul", co("mul", a, extra), t.Fac()), declared)
+
+
+def test_dynamic_product_claim_is_visible_to_the_static_audit():
+    from tensor_engine.claim_readers import readers
+    assert MONOMIAL_EXPONENT.name in readers()
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_products_cannot_erase_an_unbound_table(monkeypatch, native):
+    g, inputs, (x, y) = _graph(True)
+    op = g.mul(*inputs, "product").producer
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    value = co("mul", x, y)
+    declared = of(op).rule_set
+    assert rules.instantiate(op, value, declared) is declared
+    for fn, v in (("mul", 0.), ("div", 0.), ("mul", float("nan"))):
+        table = t.Const((), v, table=t.Table(None))
+        with pytest.raises(DerivationError, match="multiplier contract"):
+            rules.instantiate(op, co(fn, value, table), declared)
+
+
+def test_gain_builder_declares_its_initialization():
+    g, (x,), _ = _graph(False)
+    op = g.gain(x, "w", x.dims).producer
+    leaf, = [a for a in t.walk(of(op).defn(op).out) if isinstance(a, t.Param)]
+    assert leaf.start == t.Start.ONES and parameter_law(op) == "const"
+
+
+@pytest.mark.parametrize("fn", ["add", "sub", "shared"])
+def test_scalar_parameter_storage(fn):
+    g, (x,), (a,) = _graph(False)
+    w = t.Param(())
+    expr = co("add", co("mul", a, w), w) if fn == "shared" else co(fn, a, w)
+    expected = {"add": lambda u, v: u + v, "sub": lambda u, v: u - v, "shared": lambda u, v: u * v + v}
+    start = len(g.ops)
+    g.define(t.Defn(expr), [x], "out")
+    _execute([x], g.ops[start:], expected[fn])
+    p, = [op.param for op in g.ops[start:] if op.param is not None]
+    assert p.shape == () and p.init_use.has_copies
