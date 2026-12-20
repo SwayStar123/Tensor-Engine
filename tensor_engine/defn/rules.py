@@ -260,6 +260,12 @@ POSITIVE_MASS = Stated(
     "entries) preserves the predicted scales of weights and gradients.")
 
 
+SELECTION_LAYOUT = Stated(
+    "common runtime position extents",
+    "The supplied score and value tensors have identical runtime leading shapes before the member axis. "
+    "Matching growth rates alone do not suffice: the gather and its adjoint do not broadcast positions.")
+
+
 SELECTION_ORDER = Stated(
     "floating-point ranking correspondence",
     "Rounding preserves the selected indices, including at cutoff ties, and the scales of scores, "
@@ -411,7 +417,7 @@ def _instruction(t, visit):
     if parts := selection.selected_sum(t):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
-                       domain=lambda op: selection.applies(op, parts), premises=(SELECTION_ORDER,))
+                       domain=lambda op: selection.applies(op, parts), premises=(SELECTION_LAYOUT, SELECTION_ORDER))
     match t:
         case term.Input():
             return Reading(t)

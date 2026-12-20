@@ -169,12 +169,14 @@ def test_shared_squaring_widens_before_the_endpoint_needs_billions_of_bits():
     torch.testing.assert_close(y, torch.ones_like(z) / z.shape[-1])
 
 
-def _coefficients(g, y, mass=True):
+def _coefficients(g, y, mass=True, selected=False):
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.objectives import CROSS_ENTROPY
     g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert not d.unsettled and not d.issues and not d.unsound
+    if selected:
+        assert any("identical runtime leading shapes" in s.statement for s in d.stated)
     if mass:
         assert any("positive mass" in s.name for s in d.stated)
         assert any("smooth live exponential rows" == s.name for s in d.stated)
@@ -317,7 +319,7 @@ def _selected(define, normalized, compound):
         from tensor_engine import Mono
         y = g.route(scores, values, n, Mono(), "probe", top_base_size=2, normalize=bool(normalized),
                     base_scale=2. if normalized else 1.)
-    return _coefficients(g, y, define and compound is True)
+    return _coefficients(g, y, define and compound is True, selected=define)
 
 
 @pytest.mark.parametrize("normalized,compound", [
