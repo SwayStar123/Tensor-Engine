@@ -138,6 +138,53 @@ def proved() -> dict[str, tuple[str, ...]]:
     return {op: tuple(theorems) for op, *theorems in (line.split() for line in ask("proved").split("\n"))}
 
 
+@dataclass(frozen=True)
+class DegreeProfile:
+    """At scale c, factor out c**degree and evaluate on the original inputs, multiplying each add's
+    left and right terms by c**left and c**right (pairs indexed in term.walk order)."""
+    degree: Fraction
+    shifts: tuple[tuple[Fraction, Fraction], ...]
+
+
+@dataclass(frozen=True)
+class FloorDegree:
+    """Two exact factorizations, not a homogeneity claim: extract the signal or the constant at each floor."""
+    signal: DegreeProfile
+    dominant: DegreeProfile
+
+
+@dataclass(frozen=True)
+class Degrees:
+    inputs: tuple[Fraction | FloorDegree | None, ...]
+    parameter: Fraction | FloorDegree | None
+
+
+@verified(lambda op, defn: None)
+def degrees(op, defn) -> Degrees | None:
+    """Positive homogeneity of the term's value, one slot at a time; parameter occurrences scale together.
+    None per undecided slot, or for the whole query without the verified core."""
+    from .defn.reads import valued
+
+    wire, _ = valued(op, defn, "degrees")
+    tokens = iter(ask(wire).split())
+
+    def number():
+        return Fraction(int(next(tokens), 0), int(next(tokens), 0))
+
+    def profile():
+        d = number()
+        shifts = tuple((number(), number()) for _ in range(int(next(tokens))))
+        return DegreeProfile(d, shifts)
+
+    def slot():
+        token = next(tokens)
+        if token == "floor":
+            return FloorDegree(profile(), profile())
+        return None if token == "_" else Fraction(int(token, 0), int(next(tokens), 0))
+
+    return Degrees(tuple(slot() for _ in op.inputs), slot())
+
+
 def _name(axis: str) -> str:
     if not axis:
         raise CoreError("an empty axis name has no token")

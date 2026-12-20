@@ -1474,6 +1474,43 @@ NONZERO_NORM_ROWS = Stated(
     "Every normalising denominator is positive: with zero epsilon every row has nonzero energy, after "
     "centering for a centred norm (no constant row).")
 
+SPHERE_DOMAIN = Stated(
+    "sphere domain",
+    "The tested rows lie in the stated nonzero positive cone, with the claimed degree-zero action. "
+    "For backward the cone is open and the unit profile is differentiable at the tested direction.")
+
+SPHERE_PROFILE_BOUNDS = Stated(
+    "sphere profile bounds",
+    "After extracting the positive scale, profile RMS on the tested directions lies in [b,B] "
+    "with positive width-uniform endpoints (the upper estimate uses only B).")
+
+SPHERE_CHORD = Stated(
+    "sphere chord",
+    "On the tested pairs the profile change is at most J times the direction chord in RMS, "
+    "with J bounded uniformly in width.")
+
+SPHERE_SEPARATION = Stated(
+    "sphere separation",
+    "On the tested pairs the profile change is at least j times the direction chord in RMS, "
+    "with j bounded away from zero uniformly in width.")
+
+TANGENTIAL_GAINS = Stated(
+    "tangential gains",
+    "The positive singular values of the unit profile differential in the RMS metrics lie in [c,C], "
+    "with positive width-uniform endpoints. For a scalar gauge control its unit value and obliqueness.")
+
+SURVIVING_SHARE = Stated(
+    "surviving share",
+    "Projection onto the image of the profile differential retains at least a width-uniform positive "
+    "fraction of the incoming cotangent's squared RMS, pointwise.")
+
+POWER_FLOOR = Stated(
+    "power floor",
+    "The multiplier is exactly (q^d + epsilon)^(-1/d) for fixed d > 0, epsilon > 0 and a positive "
+    "degree-one gauge off zero, extended by zero. Derivatives use differentiability of q at tested "
+    "nonzero rows or continuity at zero. Change bounds use the gauge Lipschitz constant G and value "
+    "cap M, and angular estimates also the tested lower radius m and chord bound L.")
+
 BALANCED_ROW_ENERGY = Stated(
     "balanced row energy",
     "Each row read at unit RMS has nonzero energy at the last normalisation (columns when balancing out): "

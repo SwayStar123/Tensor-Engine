@@ -63,11 +63,11 @@ def valued(op: Op, defn: term.Defn, query="term", *, axes=()) -> tuple[str, tupl
     return _wire(op, defn, query, None, True, axes)
 
 
-def _value(t, label) -> str:
+def _value(t, label, *, value_only=False) -> str:
     """A node's value data: a leaf's source (a scalar constant exactly), a reduction's kind, a zero-padded affine move's
     tap order, a predicate's expression (``label``: a label's wire index); `_` for none."""
     if isinstance(t, term.Param):
-        return "p" if t.differential is None else "_"
+        return "p" if value_only or t.differential is None else "_"
     if isinstance(t, term.Fac):
         return "f"
     if (isinstance(t, term.Const) and isinstance(t.value, (int, float, Fraction)) and not isinstance(t.value, bool)
@@ -75,7 +75,8 @@ def _value(t, label) -> str:
         return f"c {core._fraction(Fraction(t.value))}"
     if isinstance(t, (term.Const, term.Buf)):
         return "b"
-    if isinstance(t, term.Red) and t.groups == 1 and (t.how in ("sum", "mean") or t.how == "max" and t.first is None):
+    if (isinstance(t, term.Red) and (value_only or t.groups == 1)
+            and (t.how in ("sum", "mean") or t.how == "max" and t.first is None)):
         return t.how
     if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.mode == "zeros" and t.ix.fill == 0:
         return f"aff {int(t.ix.reverse)}"
@@ -142,7 +143,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
     ids = {id(t): k for k, t in enumerate(nodes)}
 
     def ls(labs) -> str:
-        labs = tuple(u for lab in labs for u in lab.packed or (lab,))
+        if query != "degrees":  # Value indexing uses the physical (possibly packed) axis.
+            labs = tuple(u for lab in labs for u in lab.packed or (lab,))
         return " ".join([str(len(labs)), *(str(labels.setdefault(lab, len(labels))) for lab in labs)])
 
     def ns(ts) -> str:
@@ -230,6 +232,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if (isinstance(t, term.Const) and not t.labels and isinstance(t.value, float)
                 and math.isinf(t.value) and t.value < 0):
             return "masked"
+        if query == "degrees" and isinstance(t, (term.Const, term.Buf)):
+            return f"leaf {own}"
         if isinstance(t, term.Const) and t.like is not None:
             return f"shape {own} {ids[id(t.like)]}"
         if isinstance(t, (term.Const, term.Buf)) and any(l.sort in (term.POSITION, term.KEY) for l in t.labels):
@@ -261,9 +265,11 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if isinstance(t, term.Sel):
             return f"sel {own} {labels.setdefault(t.along, len(labels))} {ids[id(t.arg)]}"
         if isinstance(t, term.Move):
+            if query == "degrees" and isinstance(t.ix, term.Cat):
+                return f"cat {own} {ns(t.args)}"
             return f"move {own} {len(t.args)} {movement(t)}"
         if isinstance(t, term.Rec):
-            if t.reverse:
+            if t.reverse and query != "degrees":
                 raise DerivationError("cannot issue forward reads for a reversed recurrence")
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
         raise TypeError(f"{op.kind}: no read encoding of {type(t).__name__}")
@@ -275,8 +281,6 @@ def _wire(op, defn, query, tiles, values, axes=()):
         pairs = zip(t.dims, feature_labels(t, labs))
         slots = (f"{core._name(d.name)} {labels.setdefault(lab, len(labels))}" for d, lab in pairs)
         return " ".join([str(len(t.dims)), *slots])
-    xs = [dims(x, leaves[i].labels) if i in leaves else "0" for i, x in enumerate(op.inputs)]
-    y = dims(op.output, defn.out.labels)
 
     scales = {}
 
@@ -291,6 +295,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
             unit = op.counts.multiples.get(extent.name, 1)
             if unit > 1:
                 extent = ("mul", unit, ("floordiv", extent, unit))
+        if query == "degrees":
+            return f"{SORTS.get(lab.sort, 'e')} {base} {scale} {size(extent)}"
         if tiles and lab == tiles[0]:
             cells = sorted(tiles[1])
             data = " ".join(core._fraction(q) for cell in cells for q in cell)
@@ -320,6 +326,22 @@ def _wire(op, defn, query, tiles, values, axes=()):
                              "_" if cap is None else str(cap)])
         return f"{SORTS[lab.sort]} {base} {scale} {size(extent)}"
 
+    def index(lab):
+        return labels.setdefault(lab, len(labels))
+
+    if query == "degrees":
+        # Value-only: no graph-axis correspondence or key masks. Include the
+        # product and grouped reductions outside the reverse-mode vocabulary.
+        vals = [_value(t, index, value_only=True) for t in nodes]
+        extra = [f"pad {core._name(t.ix.mode)}" if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) else
+                 "const" if isinstance(t, term.Const) else
+                 "group" if isinstance(t, term.Red) and t.groups != 1 else
+                 "prod" if isinstance(t, term.Red) and t.how == "prod" else "_" for t in nodes]
+        return " ".join([query, str(len(op.inputs)), str(len(labels)), *map(label, labels),
+                         str(len(nodes)), *body, *vals, *extra]), tuple(labels)
+
+    xs = [dims(x, leaves[i].labels) if i in leaves else "0" for i, x in enumerate(op.inputs)]
+    y = dims(op.output, defn.out.labels)
     masks = []
     for i, leaf in leaves.items():
         if not any(l.sort == term.POSITION for l in leaf.labels):
@@ -330,8 +352,6 @@ def _wire(op, defn, query, tiles, values, axes=()):
                 shown = visible_keys(op.inputs[i])
                 if shown is not None:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
-    def index(lab):
-        return labels.setdefault(lab, len(labels))
     vals = [str(len(nodes)), *(_value(t, index) for t in nodes)] if values else []
     if query in ("fold", "fold.history"):
         # A Bc's executed multiplicity is its own expression, not its label's extent.

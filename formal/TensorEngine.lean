@@ -8,6 +8,7 @@ import TensorEngine.Proofs.Core.CertAxioms
 import TensorEngine.Axioms.Sums
 import TensorEngine.Axioms.Linear
 import TensorEngine.Axioms.Norm
+import TensorEngine.Axioms.Sphere
 import TensorEngine.Axioms.Attention
 import TensorEngine.Axioms.Elementwise
 import TensorEngine.Axioms.Updates

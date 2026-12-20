@@ -370,9 +370,11 @@ def restrictedArguments (env : Environment) (moduleOf : ModuleOf) (type : Expr) 
 /-- A conclusion's head constant (- for none); `Eq@restricted` for an equation between predicates or between functions
     on a restricted domain (`Set.restrict`), which holds only where that domain does. -/
 def conclusionHead (env : Environment) (moduleOf : ModuleOf) (body : Expr) : MetaM String := do
-  if body.isAppOfArity ``Eq 3 && ((← predicateLike (body.getArg! 0)) ||
-      (← restrictedArguments env moduleOf (body.getArg! 0))) then
-    return "Eq@restricted"
+  -- Keep the monadic calls inside the guard: a let-bound conclusion has no application arguments.
+  if body.isAppOfArity ``Eq 3 then
+    let type := body.getArg! 0
+    if (← predicateLike type) || (← restrictedArguments env moduleOf type) then
+      return "Eq@restricted"
   return (body.getAppFn.constName?.map toString).getD "-"
 
 /-- The indexes a statement quantifies over but some conclusion in their scope never uses: the binder is then only
