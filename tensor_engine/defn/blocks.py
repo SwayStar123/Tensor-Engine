@@ -92,6 +92,10 @@ def _shapes(join):
                 known[t] = None
                 continue
             if d is not None:
+                if not _images(d, index):
+                    invalid.add(t)
+                    known[t] = None
+                    continue
                 inputs = [known[x] for x in op.inputs]
                 inferred = layout.output_layout(op, d, inputs) if None not in inputs else None
                 if inferred is not None:
@@ -117,12 +121,60 @@ def _shapes(join):
     return known
 
 
+def _total(out):
+    axes = out.ix.axes or (out.ix.out,) * len(out.args)
+    cuts = sequence(label.dim.extent if label.dim and label.dim.extent else 0 for label in axes)
+    width = out.ix.out.dim
+    return core.ask(f"blocks.total {width.extent if width and width.extent else 0} {cuts}") == "true"
+
+
+def _images(definition, index):
+    """Match feature bindings to the executor's actual index-map image.
+    Unknown inferred radices and affine windows have no such witness."""
+    def code(x):
+        if isinstance(x, term.Label):
+            x = x.dim if x.extent == "infer" else x.extent
+        if isinstance(x, Dim):
+            x = x.extent if x.extent is not None else x
+        return index.key(x) + 1 if isinstance(x, (int, Dim)) else 0
+
+    def dimensions(ix):
+        if isinstance(ix, term.Bc):
+            yield ix.axis, ix.extent
+        elif isinstance(ix, term.Mod):
+            yield ix.out, ix.axis if ix.extent is None else ix.extent
+        elif isinstance(ix, term.Radix):
+            yield from zip(ix.outs, ix.extents or ix.outs, strict=True)
+        elif isinstance(ix, term.Aff):
+            yield ix.window, None
+            if ix.tap is not None:
+                yield ix.tap, None
+
+    expected, actual = [], []
+    for node in term.walk(definition.out):
+        if not isinstance(node, term.Move):
+            continue
+        ix = node.ix
+        if isinstance(ix, term.Gat) and ix.out is not None and ix.out.sort == term.FEATURE:
+            # Tuple length counts occurrences, including repeats. Slice
+            # length needs the actual input extent; don't guess it.
+            length = len(ix.ids) if isinstance(ix.ids, tuple) else 0
+            width = ix.out.dim.extent if ix.out.dim else None
+            if core.ask(f"blocks.total {width or 0} 1 {length}") != "true":
+                return False
+        for label, size in dimensions(ix):
+            if label.sort == term.FEATURE:
+                if label.dim is None:
+                    return False
+                expected.append(code(label.dim))
+                actual.append(code(size))
+    return not expected or core.ask(f"blocks.frame {sequence(expected)} {sequence(actual)}") == "true"
+
+
 def _assembled(join, out, sizes, shapes):
     if out.ix.out.dim is None or _wire(join, out, sizes, shapes) is None:
         return False
-    axes = out.ix.axes or (out.ix.out,) * len(out.args)
-    cuts = sequence(label.dim.extent or 0 for label in axes)
-    return core.ask(f"blocks.total {out.ix.out.dim.extent or 0} {cuts}") == "true"
+    return _total(out)
 
 
 def _wire(join, out, sizes, shapes=None):
@@ -294,12 +346,19 @@ def _tables(op, nodes, result):
     """Check the actual table broadcast before trusting an inferred physical layout."""
     ports = {node.labels: op.inputs[node.index] for node in nodes if isinstance(node, term.Input)}
     for node in nodes:
-        if isinstance(node, term.Const) and (node.table is not None or
-                not callable(node.value) and not isinstance(node.value, Real)):
+        if isinstance(node, term.Const) and callable(node.value):
+            # Neither a callable's magnitude nor its result shape is
+            # inferred by invoking it. A scalar has no broadcast slots.
+            yield not node.labels and node.table is None, False
+            continue
+        if isinstance(node, term.Const) and (node.table is not None or not isinstance(node.value, Real)):
             value = node.value
         elif isinstance(node, term.Buf) and (node.table is not None or node.recorded is not None):
             # A recorded buffer is the source of a runtime selection, not its executed shape.
             yield False, False
+            continue
+        elif isinstance(node, term.Buf):
+            yield True, False
             continue
         else:
             continue
@@ -359,6 +418,7 @@ def _guarded_region(graph, readers):
     _, tables = snapshot([op.attrs for op in graph.ops if op.output in needed])
     watch(tables)
     unplaced, missing = set(), set()
+    dimensions = TupleIndex()
     levels = {}
     for op in graph.ops:
         if op.output not in needed:
@@ -369,6 +429,10 @@ def _guarded_region(graph, readers):
                 unplaced.add(op.output)
                 missing.add(op.output)
                 continue
+            if not _images(d, dimensions):
+                missing.add(op.output)
+            if (joined := _feature_join(d)) is not None and not _total(joined):
+                missing.add(op.output)
             for fits, bounded in _tables(op, term.walk(d.out, auxiliary=True), d.out.labels):
                 if not fits:
                     unplaced.add(op.output)

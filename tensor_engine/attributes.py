@@ -2,19 +2,35 @@
 from .defn.memo import invalidate, read
 
 
-def _owned(x, tuples=None):
-    if type(x) is dict:
-        return _Nested(x)
-    if type(x) is list:
-        return EditableList(map(_owned, x))
-    if type(x) is tuple:
-        # Count expressions are DAGs: preserve sharing while taking ownership.
-        if tuples is None:
-            tuples = {}
-        if id(x) not in tuples:
-            tuples[id(x)] = tuple(_owned(v, tuples) for v in x)
-        return tuples[id(x)]
-    return x
+def _owned(x):
+    """Own mutable containers and preserve shared count DAGs without recursive descent."""
+    if type(x) not in (dict, list, tuple):
+        return x
+    known, pending, active = {}, [(x, False)], set()
+    while pending:
+        v, returning = pending.pop()
+        if id(v) in known:
+            continue
+        if type(v) not in (dict, list, tuple):
+            known[id(v)] = v
+            continue
+        children = v.values() if type(v) is dict else v
+        if not returning:
+            if id(v) in active:
+                raise ValueError("graph attributes cannot contain a cycle")
+            active.add(id(v))
+            pending.append((v, True))
+            pending.extend((c, False) for c in children if id(c) not in known)
+            continue
+        active.remove(id(v))
+        if type(v) is dict:
+            obj = _Nested()
+            for k, item in v.items():
+                dict.__setitem__(obj, k, known[id(item)])
+        else:
+            obj = (tuple if type(v) is tuple else EditableList)(known[id(c)] for c in children)
+        known[id(v)] = obj
+    return known[id(x)]
 
 
 def _edit(method):

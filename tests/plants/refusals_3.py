@@ -922,6 +922,13 @@ def _traced_clip():
     return clip(False)[1].graph
 
 
+def _owned_attribute(cycle):
+    from tensor_engine.attributes import Attributes
+    row = []
+    row.append(row if cycle else (1, 2))
+    return Attributes({"row": row})
+
+
 def _frozen_blocks(edit):
     from tests.test_concat_adjoint import _two_blocks
     from tensor_engine.objectives import MSE
@@ -1045,6 +1052,7 @@ DERIVE = {
         ("mlp", [("_known", _changing())])], DerivationError),
         *guards(_derive_with, (), [([_FAILED_CHECK],), ([_FAILED_CHECK], True)],
                 (solve.CertificateValidationError, solve._UnverifiedInits))),
+    "tensor_engine.attributes:_owned": guards(_owned_attribute, (False,), [(True,)]),
     "tensor_engine.defn.blocks:keep": Plant(
         lambda: blocks.keep([[1, -1]]), lambda: blocks.keep([[1]]), raises=onset.NoLimit, core=True),
     "tensor_engine.defn.blocks:check_binding": tuple(

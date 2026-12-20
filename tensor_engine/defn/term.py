@@ -26,7 +26,7 @@ from weakref import WeakValueDictionary
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
-from .memo import TupleIndex, fact, table
+from .memo import fact
 from ..exponents import ONE, Mono, is_mono
 from ..graph import Dim, Reduction
 
@@ -45,9 +45,6 @@ class _Extent:
     def __hash__(self):
         return self.code
 
-    def __reduce__(self):
-        return _extent_key, (self.value,)
-
 
 _extents = WeakValueDictionary()
 _extent_lock = RLock()
@@ -61,8 +58,50 @@ def _intern(parts):
         return node
 
 
-def _extent_key(value):
-    return table(_extent_key).setdefault(_Extent, TupleIndex(_intern)).canonical(value)
+class _BoundExtent:
+    """A live raw count node and its interned key. Retain the identity
+    handles for its children only while a label uses this DAG."""
+    __slots__ = ("children", "key", "raw", "__weakref__")
+
+    def __init__(self, value, children):
+        self.raw = value
+        self.children = children
+        self.key = _intern(tuple(x.key if isinstance(x, _BoundExtent) else x for x in children))
+
+    @property
+    def value(self):
+        return self.key.value
+
+    def __hash__(self):
+        return hash(self.key)
+
+    def __eq__(self, other):
+        return isinstance(other, _BoundExtent) and self.key is other.key
+
+    def __reduce__(self):
+        return _bind_extent, (self.raw,)
+
+
+_prefixes = WeakValueDictionary()
+
+
+def _bind_extent(value):
+    with _extent_lock:
+        live, pending = {}, [value]
+        while pending:
+            x = pending.pop()
+            if id(x) in live:
+                continue
+            if (cached := _prefixes.get(id(x))) is not None:
+                live[id(x)] = cached
+                continue
+            missing = [v for v in x if isinstance(v, tuple) and id(v) not in live]
+            if missing:
+                pending.extend([x, *missing])
+                continue
+            children = tuple(live[id(v)] if isinstance(v, tuple) else v for v in x)
+            live[id(x)] = _prefixes[id(x)] = _BoundExtent(x, children)
+        return live[id(value)]
 
 
 @dataclass(frozen=True)
@@ -80,7 +119,7 @@ class Label:
     def __post_init__(self):
         # Equality still includes the whole extent. Avoid unfolding count DAGs
         # on each hash or when comparing independently constructed labels.
-        key = _extent_key(self.extent) if isinstance(self.extent, tuple) else self.extent
+        key = _bind_extent(self.extent) if isinstance(self.extent, tuple) else self.extent
         object.__setattr__(self, "_extent", key)
 
     @property

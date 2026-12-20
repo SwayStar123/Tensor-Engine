@@ -144,8 +144,7 @@ def invalidate(owner=None, key=None):
 class TupleIndex:
     """Intern immutable count-expression DAGs without hashing their unfolded trees."""
 
-    def __init__(self, make=tuple):
-        self.make = make
+    def __init__(self):
         self.ids = {}
         self.nodes = {}
         self.values = []
@@ -169,7 +168,7 @@ class TupleIndex:
                 key = value
             slot = self.ids.setdefault(key, len(self.ids))
             if slot == len(self.values):
-                self.values.append(self.make(tuple(self.values[k] for k in key)) if isinstance(value, tuple) else value)
+                self.values.append(tuple(self.values[k] for k in key) if isinstance(value, tuple) else value)
             self.nodes[id(value)] = value, slot
         return self.nodes[id(root)][1]
 
@@ -195,13 +194,16 @@ def snapshot(records, *, syntax=False):
     from fractions import Fraction
     import numpy as np
     torch = sys.modules.get("torch")
-    nodes, slots, tables = [], {}, []
+    nodes, slots, tables, queue = [], {}, [], []
 
     def node(value):
-        if id(value) in slots:
-            return slots[id(value)]
-        k = slots[id(value)] = len(nodes)
-        nodes.append(None)
+        if id(value) not in slots:
+            slots[id(value)] = len(queue)
+            queue.append(value)
+        return slots[id(value)]
+
+    node(records)
+    for value in queue:  # each child is queued once, independent of graph depth
         if isinstance(value, dict):
             key = tuple((node(a), node(b)) for a, b in value.items())
         elif isinstance(value, (tuple, list)):
@@ -223,10 +225,7 @@ def snapshot(records, *, syntax=False):
             tables.append(handle)
         else:
             key = IdentityKey(value)
-        nodes[k] = type(value), key
-        return k
-
-    node(records)
+        nodes.append((type(value), key))
     return tuple(nodes), tuple(tables)
 
 

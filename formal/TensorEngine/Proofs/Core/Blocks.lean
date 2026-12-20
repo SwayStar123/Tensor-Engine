@@ -471,6 +471,14 @@ theorem agrees_sound {xs ys} (ok : agrees xs ys) :
         exact (ok.1.resolve_left nz).symm
       | succ i => exact slots i k h nz
 
+/-- Use a single checked extent for a fixed gather. Repeated and
+    reordered indices count once per output slot, not once per source. -/
+theorem gather_sound {width count} (ok : assembled width [count])
+    {α β : Type} (src : α → β) (indices : List α) (length : indices.length = count) :
+    (indices.map src).length = width := by
+  simp only [assembled, Bool.and_eq_true, beq_iff_eq, List.sum_cons, List.sum_nil, add_zero] at ok
+  rw [List.length_map, length, ok.2]
+
 /-- Row-major Cat on the joined label. Coordinates outside the shape
     go to a sentinel slot; tensors are zero-extended there. -/
 def locate : List Nat → Nat → Nat × Nat

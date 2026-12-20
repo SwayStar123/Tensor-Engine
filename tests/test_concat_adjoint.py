@@ -1885,7 +1885,9 @@ def test_ray_and_rendered_rules_reject_the_same_stale_evidence(monkeypatch, edit
         assert str(raised.value) == str(why)
 
 
-def test_overlapping_label_roots_share_their_structural_keys():
+@pytest.mark.parametrize("scoped", [False, True])
+def test_overlapping_label_roots_share_their_structural_keys(scoped):
+    from contextlib import nullcontext
     from dataclasses import replace
 
     class Counted(int):
@@ -1898,7 +1900,7 @@ def test_overlapping_label_roots_share_their_structural_keys():
     def chain(n):
         size = Counted(1)
         labels = []
-        with rule_memo.scope():
+        with rule_memo.scope() if scoped else nullcontext():
             for i in range(n):
                 size = ("add", size, Counted(i + 1))
                 labels.append(replace(t.P, extent=size))
@@ -2117,7 +2119,8 @@ def test_a_fixed_slice_folds_a_shared_extent_once():
 
 
 @pytest.mark.parametrize("offset", [2., 60000.])
-def test_constant_arithmetic_must_fit_the_numerical_carrier(offset):
+@pytest.mark.parametrize("callback", [False, True])
+def test_constant_arithmetic_must_fit_the_numerical_carrier(monkeypatch, offset, callback):
     from tensor_engine.defn import blocks
     g = te.Graph()
     p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (2, 4, 3))]
@@ -2125,6 +2128,16 @@ def test_constant_arithmetic_must_fit_the_numerical_carrier(offset):
     v = g.input("v", (p, r), encoding="dense")
     z = g.zero(v)
     shifted = g.offset(g.offset(z, "one", value=offset), "two", value=offset)
+    if callback:
+        from dataclasses import replace
+        prim = primitives.of(shifted.producer)
+        original = prim.defn
+
+        def factory(op):
+            d = original(op)
+            return replace(d, out=t.co("add", d.out.args[0], t.Const((), lambda ctx: offset, scale=te.Mono())))
+
+        monkeypatch.setattr(prim, "defn", factory)
     a = g.concat([g.zero(w), w], (j,), "A")
     b = g.concat([shifted, z], (j, r), "B")
     g.loss(g.mix(a, b, j, "y"), MSE)
@@ -2135,9 +2148,12 @@ def test_constant_arithmetic_must_fit_the_numerical_carrier(offset):
     rule = te.parameterize(d, te.ADAM)["W"]
     if offset == 2:
         assert not output.count_nonzero() and not grad.count_nonzero()
-        assert "y" in blocks.permanent(g) and rule.lr is None
     else:
         assert output.isnan().all() and grad.isnan().all()
+    if not callback and offset == 2:
+        assert "y" in blocks.permanent(g) and rule.lr is None
+    else:
+        # A callback has no certified range even when it happens to evaluate to 2.
         assert "y" not in blocks.permanent(g) and rule.lr is not None and blocks.DOMAIN in rule.assumes
 
 
@@ -2266,3 +2282,77 @@ def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():
 
     a, b, c = map(cost, (16, 32, 48))
     assert 0 < b - a == c - b  # equal increments in DAG size add equal work
+
+
+@pytest.mark.parametrize("indices", [(0,), (0, 0)])
+def test_feature_gather_cardinality_binds_the_actual_cuts(monkeypatch, indices):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (1, 1+len(indices), 3))]
+    x = g.linear(g.input("src", p, encoding="dense"), p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    xx, vv = g.reshape(x, (p,), "xx"), g.reshape(v, (p, r), "vv")
+    prim = primitives.of(xx.producer)
+    original = prim.defn
+
+    def gather(op):
+        d = original(op)
+        labels = d.out.labels
+        axis = labels[2]
+        node = t.move(labels, t.Gat(axis, axis, indices), t.Input(labels, 0))
+        return t.Defn(node, lambda xs, w, ctx: interpret(t.Defn(node), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", gather)
+    a = g.concat([xx, g.zero(x)], (j,), "A")
+    b = g.concat([g.zero(v), vv], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    vals = {"W": torch.ones(1, 1, 1, requires_grad=True), "v": torch.ones(1, 1, 1, 3)}
+    out, grad = _executed_reader(g, vals)
+    singleton = len(indices) == 1
+    assert out.sum() == grad.item() == (0 if singleton else 3)
+    assert ("W" in gradient_free(g)) == singleton
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert (rule.lr is None) == singleton
+    if not singleton:
+        assert blocks.UNRESOLVED in rule.assumes
+
+
+@pytest.mark.parametrize("declared", [1, 16])
+def test_a_contraction_needs_the_actual_cat_total_before_any_connected_freeze(declared):
+    from tensor_engine.defn import blocks
+    g, dead = _two_blocks()
+    p, r = g.dims["p"], g.dims["r"]
+    h = g.input("h", p, encoding="dense")
+    big = g.offset(g.zero(g.tensors["Z"], "zero2"), "big", value=4096.)
+    j = g.dim("j2", base_size=declared)
+    a = g.concat([h]*8, (j,), "aa")
+    b = g.concat([big]*8, (j, r), "bb")
+    o = g.mix(a, b, j, "o")
+    g.loss(g.mul(dead, o, "result"), MSE)
+    vals = {"h": torch.ones(1, 1, 2, dtype=torch.float16), "W": torch.ones(1, 1, 2, dtype=torch.float16,
+            requires_grad=True), "Z": torch.ones(1, 1, 2, 3, dtype=torch.float16)}
+    ctx = SimpleNamespace(dtype=torch.float16, factor=lambda _: 1., size=lambda d: d.extent)
+    for op in g.ops:
+        if op.output.name not in vals:
+            vals[op.output.name] = primitives.of(op).defn(op).executes_as([vals[t.name] for t in op.inputs], None, ctx)
+    grad, = torch.autograd.grad(vals["result"].square().sum(), vals["W"])
+    assert vals["o"].isinf().all() and vals["result"].isnan().all() and grad.isnan().all()
+    assert not blocks.guarded(g)
+    assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"].lr is not None
+
+
+def test_attribute_ownership_and_evidence_do_not_recurse_with_extent_depth():
+    from tensor_engine.attributes import Attributes
+    from tensor_engine.defn import blocks, memo
+    expr = 1
+    for _ in range(1200):
+        expr = ("add", expr, 1)
+    stored = Attributes({"physical_shape": expr})["physical_shape"]
+    assert te.graph.count_value(stored, lambda _: 0) == 1201
+    assert len(memo.snapshot(stored)[0]) == 1202
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    x = g.tensors["x"]
+    x.layout = ("batch", expr, *x.dims)
+    assert blocks.boundary(g) is not None
