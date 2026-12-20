@@ -79,7 +79,7 @@ def _value(t, label, *, value_only=False) -> str:
         return "p" if value_only or t.differential is None else "_"
     if isinstance(t, term.Fac):
         return "f"
-    if isinstance(t, term.Const) and _literal(t.value):
+    if type(t) is term.Const and _literal(t.value):
         return f"c {core._fraction(Fraction(t.value))}"
     if isinstance(t, (term.Const, term.Buf)):
         return "b"
@@ -146,7 +146,8 @@ def boundary(axis, fraction):
 
 
 # The wire describes these exact constructors, not subclasses with different evaluation or shapes.
-_VALUE_NODES = {term.Input, term.Param, term.Const, term.Fac, term.Buf, term.Pred, term.Draw, term.Sel,
+# Coordinate predicates need their own broadcast map if a prior instruction resized a label.
+_VALUE_NODES = {term.Input, term.Param, term.Const, term.Fac, term.Buf, term.Draw, term.Sel,
                 term.Co, term.Red, term.Move, term.Ein, term.Stop}
 _BUILTINS = ACTIVATIONS.copy()
 
@@ -283,9 +284,14 @@ def _wire(op, defn, query, tiles, values, axes=()):
 
     def node(t) -> str:
         own = ls(t.labels)
+        if values and isinstance(t, term.Const) and type(t) is not term.Const:
+            return f"opaque {own} 0"
         if query == "degrees" and type(t) not in _VALUE_NODES:
             return f"opaque {own} 0"
         if isinstance(t, term.Input):
+            # Env.input has one coordinate representation per slot, not one per read.
+            if query == "degrees" and t.labels != leaves[t.index].labels:
+                return f"opaque {own} 0"
             return f"in {t.index} {own}"
         if isinstance(t, term.Slot):
             return f"slot {own}"
@@ -344,8 +350,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
         raise TypeError(f"{op.kind}: no read encoding of {type(t).__name__}")
 
-    body = [node(t) for t in nodes]
     leaves = _inputs(defn)
+    body = [node(t) for t in nodes]
 
     def dims(t, labs) -> str:
         pairs = zip(t.dims, feature_labels(t, labs))
@@ -400,7 +406,7 @@ def _wire(op, defn, query, tiles, values, axes=()):
     if query == "degrees":
         # Value-only: no graph-axis correspondence or key masks. Include the
         # product and grouped reductions outside the reverse-mode vocabulary.
-        vals = [_value(t, index, value_only=True) for t in nodes]
+        vals = [_value(t, index, value_only=True) if type(t) in _VALUE_NODES else "_" for t in nodes]
         extra = [f"pad {core._name(t.ix.mode)}" if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) else
                  "const" if isinstance(t, term.Const) else
                  "group" if isinstance(t, term.Red) and t.groups != 1 else

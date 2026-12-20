@@ -388,3 +388,27 @@ def test_singleton_gather_broadcasts_its_only_read():
     out = t.Defn(t.co("add", x, one))
     torch.testing.assert_close(interpret(out, op, [X], None, CTX), X + X[:, 1:2])
     check(op, out, [X], (1,))
+
+
+def test_a_coordinate_table_on_a_resized_grid_has_no_broadcast_proof():
+    op, x = unary()
+    f = x.labels[1]
+    one = t.move(x.labels, t.Gat(f, f, (1,)), x)
+    unit = t.co("div", one, one)
+    out = t.Defn(t.co("mul", x, t.co("add", unit, t.coord(f))))
+    torch.testing.assert_close(interpret(out, op, [X], None, CTX), X)
+    assert core.degrees(op, out).inputs == (None,)
+
+
+def test_one_slot_cannot_supply_two_incompatible_coordinate_maps():
+    op, x = unary()
+    f = x.labels[1]
+    p, q, r, s = (t.Label(k, t.POSITION, width=n) for k, n in zip("pqrs", (2, 1, 1, 2)))
+    a = t.Input((t.B, p, q, f), 0)
+    b = t.Input((t.B, r, s, f), 0)
+    data = torch.ones((1, 2, 2, 2, X.size(-1)), dtype=CTX.dtype)
+    data[0, 1, 0, 0] = -1.
+    out = t.Defn(t.co("mul", a, b))
+    actual = interpret(out, op, [data], None, CTX)
+    assert actual[0, 0, 1, 0, 0, 1, 0, 0] == -1.
+    assert core.degrees(op, out).inputs == (None,)

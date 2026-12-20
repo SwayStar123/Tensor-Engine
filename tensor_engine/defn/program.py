@@ -54,6 +54,9 @@ class Reading:
 
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
+            # A folded constant must use Const.resolve, not a subclass's executor.
+            require(not isinstance(leaf, term.Const) or type(leaf) is term.Const, leaf,
+                    "the declared constant resolution law")
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
         values = {}
         resources = set()

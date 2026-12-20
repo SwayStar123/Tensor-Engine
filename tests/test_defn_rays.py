@@ -122,3 +122,22 @@ def test_missing_group_partition_refuses_coefficients(split, groups, centres):
     reason = "ungrouped trailing feature statistic" if groups == centres else "coordinatewise value, finite-change"
     with pytest.raises(DerivationError, match=reason):
         _coefficients(g, g.define(source, [h], "probe"))
+
+
+def test_a_folded_floor_requires_the_declared_constant_executor():
+    class Offset(t.Const):
+        def resolve(self, ctx):
+            return self.value + 1.
+
+    g, h, x = _problem()
+    s = red("mean", x.labels[2:], co("sq", x))
+
+    def normalise(floor):
+        eps = co("mul", floor, c(1.))
+        return t.Defn(co("mul", x, co("rsqrt", co("add", s, eps))))
+
+    with pytest.raises(DerivationError, match="constant"):
+        g.define(normalise(Offset((), 0.)), [h], "probe")
+    ref, z, _ = _problem()
+    y = ref.norm(z, "probe", gain=False, eps=0.)
+    assert _coefficients(g, g.define(normalise(c(0.)), [h], "probe")) == _coefficients(ref, y)
