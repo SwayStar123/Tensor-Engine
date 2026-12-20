@@ -1492,7 +1492,8 @@ CHART_LAW = Stated(
     "On-domain values and slopes: squared-normalized-multiplier weighted law with bounded 2*growth moment "
     "and fixed mass on a supported annulus. Unit second moments converge to positive multiples of the certified "
     "Gaussian (signed unit atom for one-sided inputs) moments, with tail and inverse-moment control. "
-    "Changes obey FTC; weighted signed secants have comparable RMS to weighted slopes at the larger scale.",
+    "Changes obey FTC; weighted signed secants have comparable RMS to weighted slopes at the larger scale. "
+    "Execution rounding preserves these comparisons; no additional structural cancellations at onset.",
 )
 
 

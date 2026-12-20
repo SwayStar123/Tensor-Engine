@@ -555,3 +555,36 @@ def test_copy_symmetry_can_create_a_constant_without_constant_inputs():
     assert onset(graph(False)).update["last"] == 1
     with pytest.raises(DerivationError, match="uniform-input onset"):
         onset(graph(True))
+
+
+def test_repeated_and_independent_singleton_logit_sources():
+    from tensor_engine.onset import onset
+
+    def graph(reuse):
+        g, h, _ = _lift()
+        one, pair = g.dim("one", base_size=1), g.dim("pair", base_size=2)
+        a = g.linear(h, one, "single")
+        b = a if reuse else g.linear(h, one, "other")
+        logits = g.concat([a, b], (pair,), "parts")
+        p = g.feature_softmax(logits, pair, "prob")
+        x = t.Input((t.B, t.P, *t.features(p.dims)), 0)
+        y = g.define(t.Defn(co("sub", x, c(.5))), [p], "center")
+        g.loss(g.linear(y, g.dim("out"), "last"))
+        return g
+
+    assert onset(graph(False)).update["last"] == 1
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(graph(True))
+
+
+def test_literal_conversion_must_preserve_the_chart_program():
+    g, h, x = _lift()
+
+    def shifted(n):
+        return t.Defn(co("mul", x, co("sub", c(n + 1), c(n))))
+
+    with pytest.raises(DerivationError, match="binary64"):
+        g.define(shifted(2**53), [h], "rounded")
+    y = g.define(shifted(16), [h], "exact")
+    _execution(g, h, y, lambda a: a)
+    _coefficients(g, y)

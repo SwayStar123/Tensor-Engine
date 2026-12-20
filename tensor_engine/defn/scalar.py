@@ -457,10 +457,9 @@ def uniform(op, defn, values):
     # Overwrite on every visit: the live zero flags can change between onset steps.
     if not core.available():
         return None
-    from .copy import broadcasts
     paths = uniform_paths()
-    paths[op.output] = bool(broadcasts(op, defn)) or any(
-        v is not None or paths.get(t, t.producer is not None) for t, v in zip(op.inputs, values))
+    paths[op.output] = any(v is not None or paths.get(t, t.producer is not None)
+                           for t, v in zip(op.inputs, values))
     from .structure import added
     from .entrywise import program
     t = defn.out

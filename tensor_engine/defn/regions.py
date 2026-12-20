@@ -118,6 +118,9 @@ def profile(out, x):
 
 @lru_cache(maxsize=512)
 def _programs(out):
+    for n in term.walk(out):
+        if (q := number(n)) is not None:
+            require(q == float(q), n, "a literal represented exactly by the binary64 reference executor")
     tangent = diff.scalar(out)
     require(tangent is not None, out, "a nonzero derivative certificate")
     nodes = term.walk(term.Ein((), (out, tangent)))

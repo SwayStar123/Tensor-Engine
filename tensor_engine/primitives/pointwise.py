@@ -7,7 +7,17 @@ from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import Dependence, Primitive, Sums
+from .base import Dependence, Primitive, Sums, _upstream, scoped_memo
+
+
+def _copy_path(source):
+    """Stop at a proved copy: its reduction can be constant even for varying inputs."""
+    from . import of
+    known = scoped_memo("region copy paths")
+    for op in _upstream(source, known):
+        known[op] = any(known.get(t.producer, False) for t in op.inputs) or bool(
+            of(op).copy_flow(op, [frozenset()] * len(op.inputs), shared=False))
+    return known.get(source.producer, False)
 
 
 class Pointwise(Primitive):
@@ -45,7 +55,7 @@ class Pointwise(Primitive):
         if x is not None:
             ok = value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0]))
         else:
-            ok = not scalar.uniform_paths().get(source, source.producer is not None)
+            ok = not scalar.uniform_paths().get(source, source.producer is not None) and not _copy_path(source)
         require(ok, op.attrs["region"], "a uniform-input onset certificate for the value and derivative")
         return value
 
