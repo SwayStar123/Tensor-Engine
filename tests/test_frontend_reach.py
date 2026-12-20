@@ -5,17 +5,16 @@ import math
 import operator
 import re
 from fractions import Fraction
-from types import SimpleNamespace
 
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import (_canonical_norms, _check_graph, _exact_record, _record, _symbolic_trace,
                                     node_block, trace)
 from tensor_engine.fx_rewrites import (canonical_activations, explicit_equation, narrows_as_slices, stacks_as_cat,
@@ -2411,12 +2410,37 @@ def test_a_narrow_with_a_traced_bound_is_a_slice_from_a_literal_start(start, len
     torch.testing.assert_close(narrows_as_slices(gm)(x, 3), x[1:4])
 
 
-@pytest.mark.parametrize("axis, layout", [(1, ("batch", ("add", 4, 3), "f")), (-2, ("batch", ("add", 4, 3), "f")),
-                                          (2, None), (3, None), (-4, None)])
-def test_a_position_concat_layout_reads_its_physical_axis(axis, layout):
-    """The parts' extents add along the executed axis, negative as torch.cat takes it; the feature axis or one beyond
-    the layout has none."""
-    part = lambda extent: SimpleNamespace(physical_layout=("batch", extent, "f"))  # noqa: E731
-    op = SimpleNamespace(attrs={"along": "positions", "physical_axis": axis}, inputs=[part(4), part(3)],
-                         output=SimpleNamespace(dims=("f",)))
-    assert Concat().output_layout(op) == layout
+@pytest.mark.parametrize("axis", [1, -2, 2, 3, -4])
+def test_a_position_concat_layout_reads_its_physical_axis(axis):
+    """The parts' extents add along the executed axis, negative as torch.cat takes it; the feature axis has none, and
+    an axis beyond the layout is refused, as torch.cat refuses it."""
+    g = Graph()
+    f = g.dim("f")
+    x = g.input("x", f)
+    parts = [g.slice(x, (f,), f"part{i}", position_index=(1, s)) for i, s in enumerate((slice(0, 4), slice(4, 7)))]
+    if axis in (3, -4):
+        with pytest.raises(DerivationError, match="axis .* is beyond its parts' 3 axes"):
+            g.concat(parts, (f,), "cat", along="positions", physical_axis=axis)
+        return
+    op = g.concat(parts, (f,), "cat", along="positions", physical_axis=axis).producer
+    joined = ("batch", ("add", *(part.physical_layout[1] for part in parts)), f)
+    assert Concat().output_layout(op) == (joined if axis in (1, -2) else None)
+
+
+_TRAILING_NORMS = {"layer_norm": lambda y: F.layer_norm(y, y.shape[-1:]),
+                   "rms_norm": lambda y: F.rms_norm(y, y.shape[-1:]), "normalize": lambda y: F.normalize(y, dim=-1)}
+
+
+@pytest.mark.parametrize("norm", list(_TRAILING_NORMS))
+def test_a_trailing_norm_of_flattened_tokens_gets_the_rules_of_the_unflattened_norm(norm):
+    """A norm over rows of tokens flattened into the batch (a metadata-only view) reduces its stored tensor's trailing
+    axis, so it derives the rules of the same norm over the (batch, positions, features) tokens."""
+    def body(flat):
+        def run(self, y):
+            b, t, d = y.shape
+            return _TRAILING_NORMS[norm](y.reshape(-1, d) if flat else y).view(b, t, d)
+        return run
+    rules = [parameterize(derive_for(_trace(body(flat), objective=CROSS_ENTROPY).graph, ADAM), ADAM)
+             for flat in (True, False)]
+    fields = lambda r: {k: [str(getattr(rule, f)) for f in COMPARED] for k, rule in r.items()}  # noqa: E731
+    assert fields(rules[0]) == fields(rules[1])

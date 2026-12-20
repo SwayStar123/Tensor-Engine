@@ -470,12 +470,13 @@ def upstream_tails_graph() -> Graph:
 
 def selections_graph() -> Graph:
     """Selections of every index-map kind `defn.structure.repeats_positions` decides: an integer, a range, distinct
-    and repeated indices, a mask, and no table; each is a `reshape` op with `slice`, read through `select_forward`."""
+    and repeated indices, and no table (a mask enters as its table, `frontend._mask_positions`); each is a `reshape` op
+    with `slice`, read through `select_forward`."""
     g = Graph()
     width, out = g.dim("width", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "tanh", "act")
     index = {"one": (1, 0), "range": (1, slice(0, 2)), "distinct": (1, [0, 2]), "repeated": (1, [0, 0, 2]),
-             "mask": (1, [True, False, True, False]), "unrecorded": None}
+             "unrecorded": None}
     parts = [g.slice(h, (width,), name, position_index=selector) for name, selector in index.items()]
     for k, part in enumerate(parts):
         g.loss(g.linear(part, out, f"W_{k}"))
@@ -1111,13 +1112,14 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
     query = rf.query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
                              "ops": ",".join(encoded) or "-"})
-    converged = updated == streams_in
-    final = streams_in if converged else updated
+    # a pass from no change that repeats at its result skips the confirming pass the Lean model runs (`ctx.repeats`)
+    confirmed = ctx.repeats and updated != streams_in
+    converged = confirmed or updated == streams_in
     vals = ";".join("~".join([rf.mono(fwd[t]), *(rf.opt(change[t][c]) for c in rules.CHANGE_CHANNELS)])
                     for t in order) or "-"
     streams = "|".join(f"{rf.token(k)}>{rf.opt(v[rules.Channel.PROP])}~{rf.opt(v[rules.Channel.PROP_GROWN])}"
-                       for k, v in final.items()) or "-"
-    return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
+                       for k, v in updated.items()) or "-"
+    return query, ("sweep", f"ok iters={len(calls) + int(confirmed)} conv={int(converged)} vals={vals} streams={streams}")
 
 
 def _sweep_queries(args, calls=None) -> list[tuple[str, tuple]]:

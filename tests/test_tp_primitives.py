@@ -3393,7 +3393,7 @@ def test_pairwise_integer_position_selection_removes_its_axis_and_matches_the_ex
 def test_pairwise_reshape_refuses_a_moved_position_axis():
     from tensor_engine.primitives import of
 
-    op, model, node = reshape_on_pairwise_scores(order=(0, 2, 1))
+    op, model, node = reshape_on_pairwise_scores(order=(0, 2, 1, 3))
     with pytest.raises(LimitRefusal, match="moving pairwise position axes"):
         of(op).limit(op, model, [node], 0, "mapped")
 

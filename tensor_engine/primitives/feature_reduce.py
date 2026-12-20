@@ -7,7 +7,7 @@ from typing import Literal, get_args
 
 from .. import provenance, rules
 from ..assumptions import Stated
-from ..errors import FirstStepRefused, UnlinkedAxes
+from ..errors import UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import term
@@ -206,9 +206,6 @@ class FeatureReduce(Primitive):
         if scale:
             y = term.co("mul", y, term.Const((), scale, scale=ONE))      # the declared count over the executed one
         return term.Defn(y, execute)
-
-    def first_step(self, op, xs, y, sc):
-        raise FirstStepRefused(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
         # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s

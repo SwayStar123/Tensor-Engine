@@ -1,7 +1,8 @@
-"""Bit-exact mirror of formal/TensorEngine/Core/Program.lean (less its sin and softplus, which no integrand reads)
-and .../Window/Check/Integrands.lean: straight-line programs read at output slots, their interval and interval-jet
-evaluation, and the integrand programs (built here with common-subexpression sharing across all outputs of a program;
-`lean_def` prints them as the Lean definitions of Integrands.lean, which tests/test_order_one_cert.py compares)."""
+"""Bit-exact mirror of formal/TensorEngine/Core/Program.lean (less log1p, sin, softplus, abs and sign, which no integrand
+reads) and .../Window/Check/Integrands.lean: straight-line programs read at output slots, their interval and
+interval-jet evaluation, and the integrand programs (built here with common-subexpression sharing across all outputs of
+a program; `lean_def` prints them as the Lean definitions of Integrands.lean, which tests/test_order_one_cert.py
+compares)."""
 from fractions import Fraction
 from typing import NamedTuple, Optional
 
@@ -360,6 +361,15 @@ def show(ins: tuple) -> str:
     if ins[0] == "rat":
         return f"rat {ins[1].numerator} {ins[1].denominator}"
     return " ".join(str(a) for a in ins)
+
+
+def show_instr_lean() -> str:
+    """Lean's `showInstr`, printing what `show` prints, its arms generated from this mirror's instruction set; an
+    instruction the mirror lacks prints as `unmirrored`, which no `show` output equals."""
+    arms = ['| .rat q => s!"rat {q.num} {q.den}"', '| .pi => "pi"', '| .var => "var"', '| .param i => s!"param {i}"']
+    arms += [f'| .{op} i j => s!"{op} {{i}} {{j}}"' for op in BINARY]
+    arms += [f'| .{op} i => s!"{op} {{i}}"' for op in UNARY]
+    return "def showInstr : Instr → String\n" + "\n".join("  " + a for a in arms + ['| _ => "unmirrored"'])
 
 
 def lean_instr(ins: tuple) -> str:

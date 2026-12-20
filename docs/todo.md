@@ -73,12 +73,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `act_rms/abs/kurtosis`, the derivative's three, both correlation maps, the output mean (nonzero for an odd f),
     the zero pieces' mass and the input-correlation conversion from the raw correlation to the fluctuations'. A mean
     not derived (`Along().mean` None, `along` None) is still read zero, with no `Stated`: state it or derive it (a
-    relu output's abs/rms shows its mean). expand/reshape need, starting with the bijective regroup: (1) a Move
-    reading of the term as an entry map (position and feature parts, by multiplicity); (2) one gather rule that
-    expand's covariance sum and reshape's profile scatter instantiate; (3) multiplicity-based coherent/bounded and
-    projected-radial laws in place of `sources`/dims reads; (4) position `Uses` restriction on the term's lead
-    labels. mul with a broadcast operand (a singleton batch/position axis `pointwise.inputs` wraps in a `Move`) now
-    refuses: it needs the Move reading (1); the hand rule read the broadcast factor's uses as if unrepeated.
+    relu output's abs/rms shows its mean). reshape, expand and feature_reduce over fixed axes derive (`defn/entry_map`
+    reads the term's index map by executing it on entry numbers; `step_transport`). Open: a `Move` below a sum or around
+    several operands (concat's `Cat`, pool's softmax-weighted blocks), a sum over a growing axis (its gradient is identical
+    along it: no `Stat` field), `first_step_profile` MAPS for reshape/concat (a `Move` could declare it), padding windows
+    (`Aff` fill). mul with a broadcast operand (a singleton batch/position axis `pointwise.inputs` wraps in a `Move`)
+    refuses: it needs a `Move` of one operand read inside a product; the hand rule read the broadcast factor's uses as
+    if unrepeated.
+  - norm's `Along(0.0)` for LayerNorm ignores centring's -1/(N-1) correlation, which a sum over the normalised axis
+    now consumes (about 2.4% at base): fix in norm.
+  - `step_transport._gated` reads the op's shipped term (`copy.broadcasts`), not the term read: a respelled copy gets
+    `gated=None`; derive it from the entry map (an input entry read more than once into a growing axis).
+  - The sum's Gaussian gate (`step_transport.summed_rule`) checks field spelling, so linear -> expand -> feature_reduce
+    refuses although the law is Gaussian: derive the law from the entries' provenance. Correlated entries (`Along.cov`)
+    and a nonzero mean refuse until their joint law is derived.
   - `concat` (two unplaced position labels) and `linear` (grouped conv) keep their hand `constants`: their terms are
     refused.
   - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
@@ -387,7 +395,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Causes: `attend`, `mul` and `rope` drop `Uses.spread_within/across`, so the shared-direction share decays with
     depth; key / value cotangent kernels through attention are not derived; `Coherence.sign_action` carries the logit
     Jacobian mixing and the finite-n term, so it is not the own-output 1/P_eff.
-  - `step_constants` refuses the dense release model: `Expand.first_step` gates GQA's fixed-ratio kv-head repeat
+  - `step_constants` refuses the dense release model: `step_transport._copies` gates GQA's fixed-ratio kv-head repeat
     conservatively (gated statistic at blocks.0.mlp_norm) although the head count grows.
   - Measured P_eff drifts with width at small token counts and for `wo` (GQA) and `w2`: one population P_eff per read
     cannot carry it.
@@ -1077,6 +1085,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Mapped-parameter term.** `reads.py:70` puts `_` on the certificate's value wire for a mapped Param, which `NetsorTermCompile` refuses as "a buffer leaf" (conservative, misnamed: the wire should encode a mapped parameter); `Param.differential` is the derivative at init (step 1 only); the `value_mapped` predicates in init / writes / bounds / rescaling / affine_lineage / queries / `laws.whole` could read the term.
 - **Core claim lists (O34 review).** `branchClaims` drops `.helper` reads in decided branch conditions (latent: nothing enforces no gain helper there). Mechanise `Replayed.used`: `evalProv` + `usedExpr_covers`, so `matching`'s credit lemma discharges "the row's claims list holds every claim its check relies on". `usedExpr .require` drops the bound's claims under an absent sum/sub (no generated bound reads one today). Plant `_require_unstated`: match only the dropped premise on `require` rows, and its clean case should assert certified verdicts. `test_a_covered_ops_non_lazy_row_needs_no_member_premise`: tie the justified row to W_in.
 - **Counterfactual premise reach (readout-norm review).** `onset._raise_bears` (a premise reaches p iff p's readings differ without it) is one shadow run for one premise group: make it a shared rule or fold it away. W_out in copy-sum `readout_norm` lists 'attained change not cancelled' twice (the derivation's and the raised corner's): merge same-named statements.
 - **Routed experts' late sqrt(v) along N (findings 2026-11-30).** It falls faster than N^-1/2 late in training
@@ -1515,6 +1524,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop
+  the eval-mode premise edge by edge; check that a life carried through dropout's origins is withdrawn with it.
+- **hdit's `one_plus` offsets read an unrecorded table.** Without `value` or a table they build a `Buf` over all of
+  x's labels, so their rows come out `None` (uncounted), not 1. Also: no graph exercises scale's origins on a
+  position-varying known table.
+- **Whole-row pulls at a zero-key length are unchecked.** `index_maps.pulled` exempts the scores from the key-existence
+  guard by `maskLag_sound`; test_soundness's corpus never pulls a whole row at a length with no visible key (e.g. a
+  pooled selection at a small odd length). Add that case.
+- **An add of mismatched position counts derives.** `_fitted("regrouped")` with block > 1 adds T//r positions to T (torch
+  refuses); the engine leaves the sum's layout None and derives floors. Refuse operands whose position counts differ.
+- **Parameter maps capture whole fx nodes.** The `_apply_parameter_operation` partials (frontend.py, the layout and
+  value maps) capture the node, the record and module views, so a traced graph does not pickle (`_Composed`'s docstring
+  says it does) and each map retains the base build's record; capture the op's target and arguments only.
 - **`gathers` licenses an unchanged layout.** `defn/layout.layout_map` reads `PositionMap.gathers` as "same layout",
   false for a feature unbind or a position pick (the removed axis stays; latent: `lipschitz.layout_of` refuses a changed
   dim count). `index_maps._gathers` inspects only the top `Move`, sound only because Reshape alone emits "regroup"; let
@@ -2003,6 +2025,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **O35 interval ops unchecked against torch.** `Ival.log1p`, `sin`, `softplus`, `abs`, `sign` (core activation and
+  nested-moment programs) have no Lean-vs-torch spot check; the order-one mirror skips them (no integrand reads them).
 - **Sorry scan blind to cached modules.** `test_lake_build_everything` reads `sorry` from lake's replayed warnings; a
   module the artifact cache delivered replays none. Scan with `#print axioms` over every declaration instead.
 - **Cut labels.** Prove every `sel` on a path from an arc's operands has its label in `besides` (`Core/Term.lean`;

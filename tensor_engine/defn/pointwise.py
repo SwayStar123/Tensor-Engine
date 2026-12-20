@@ -216,9 +216,22 @@ def parameter_labels(x, dims, channel_axis=None, *, name):
     return tuple(features[k] for k in axes)
 
 
+def differential(op) -> term.Const | None:
+    """The derivative of the op's value-changing parameter map at its init value, a constant resolved through the
+    context; None without one."""
+    if not op.value_mapped:
+        return None
+
+    def derivative(ctx):
+        from ..primitives.base import init_gain, mapped_parameter
+        return mapped_parameter(op.attrs["parameter_map"], init_gain(op, ctx))[1]
+    return term.Const((), derivative)
+
+
 def weight(op, start=term.Start.DRAW) -> term.Param:
     labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"), name=op.param.name)
-    return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))), start=start)
+    return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))), differential=differential(op),
+                      start=start)
 
 
 def carries(out: term.Term) -> bool:

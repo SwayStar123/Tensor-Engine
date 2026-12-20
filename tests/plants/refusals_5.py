@@ -10,7 +10,6 @@ from fractions import Fraction
 from types import SimpleNamespace
 from unittest import mock
 
-import numpy as np
 import torch
 from torch import nn
 
@@ -18,7 +17,6 @@ from tensor_engine import (ADAM, claims, derive, derive_for, export_rules, lp, m
                            rules_data)
 from tensor_engine import rulelang as lang
 from tensor_engine import uniqueness as uq
-from tensor_engine.along import Along
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, NORMALISATION_FLOOR, Assumptions, Stated
 from tensor_engine.calculus import (MOMENTUM, Elementwise, Identity, Orthogonal, SecondMoment, deduplicated,
                                     executed_transforms)
@@ -38,7 +36,6 @@ from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives import expand
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.concat import Concat
-from tensor_engine.primitives.expand import Expand
 from tensor_engine.primitives.softmax import ScoreRows
 from tensor_engine import roles
 from tensor_engine.rulelang import RuleSet, semantics
@@ -529,7 +526,8 @@ def _joined(out, along="features", **dims):
 
 def _positions_joined(kind):
     """`_joined_axis` of a positions concat of two conv outputs (channels-first, placed alike); ``kind``: the second a
-    linear's (placed tokens-first), or both re-stored as (batch, hidden) with no position axis."""
+    linear's (placed tokens-first), both re-stored as (batch, hidden) with no position axis, or a recorded axis one
+    beyond their three."""
     from tensor_engine.primitives.concat import _joined_axis, _rank
     g = Graph()
     x, n, kernel = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("kernel")
@@ -538,7 +536,8 @@ def _positions_joined(kind):
         for i, part in enumerate(parts):
             parts[i] = g.reshape(part, part.dims, f"flat{i}")
             parts[i].producer.attrs.update(physical_shape=("batch", *part.dims), source_batch_axis=0)
-    op = g._op(Concat.kind, tuple(parts), (n,), "cat", along="positions").producer
+    recorded = {"physical_axis": 3} if kind == "beyond" else {}
+    op = g._op(Concat.kind, tuple(parts), (n,), "cat", along="positions", **recorded).producer
     return _joined_axis(op, _rank(parts[0]))
 
 
@@ -619,7 +618,7 @@ CONCAT = {
             (lambda: _joined(lambda graph, parts: parts[0].dims, a=1, a2=1), DerivationError),
             (lambda: _joined(_both(width=0), a=1, b=1), ValueError))),
     "tensor_engine.primitives.concat:_joined_axis": guards(
-        _positions_joined, ("clean",), [("placed apart",), ("no positions",)], raises=DerivationError),
+        _positions_joined, ("clean",), [("placed apart",), ("no positions",), ("beyond",)], raises=DerivationError),
     "tensor_engine.primitives.concat:Concat.limit": Plant(lambda: _concat_limit("features"),
                                                           lambda: _concat_limit("positions"), raises=LimitRefusal),
     "tensor_engine.primitives.concat:Concat.first_step": tuple(
@@ -773,33 +772,6 @@ def _expand_op():
     return next(op for op in _expand_graph().ops if op.kind == "expand")
 
 
-def _projected(radial=0.5):
-    """Fixed entries (mean 1/2) copied 4 times, under a gradient of radial share ``radial``."""
-    gradient = Stat(1.0, along=Along(0.0, np.eye(2)), radial=radial)
-    return expand._projected(_expand_op(), gradient, Along(0.5, 0.75 * np.eye(2)), np.array([[0], [1]]), False, 2, 8,
-                             4.0)
-
-
-EXPAND_BASE = {"vocab": 64, "d": 64, "n": 4, "c": 64}
-
-
-@functools.cache
-def _expand_backward():
-    """`_expand_graph`'s expand rule (its own call's arguments) and the gradient its backward was given."""
-    graph = _expand_graph()
-    (args, _), = calls(Expand, "first_step", lambda: predict(graph, ADAM, EXPAND_BASE, {}, 2, 3))
-    rule, given = Expand.first_step(*args), []
-    with mock.patch.object(Expand, "first_step", lambda *_: replace(
-            rule, backward=lambda g: (given.append(g), rule.backward(g))[1])):
-        predict(graph, ADAM, EXPAND_BASE, {}, 2, 3)
-    return rule, given[0]
-
-
-def _expand_back(**change):
-    rule, gradient = _expand_backward()
-    return rule.backward(replace(gradient, **change))
-
-
 def _copies(size):
     return expand.expand_copies(torch.ones(2, 1, 3), (None, 0), _expand_op().output.dims, lambda d: size)
 
@@ -833,10 +805,6 @@ REST = {
     "tensor_engine.max_norm:certified": Plant(
         lambda: mock.patch.object(max_norm, "ITERATIONS", max_norm.CHECK)(_certified)(1e-15), _certified,
         raises=UnsupportedMeasurementError),
-    "tensor_engine.primitives.expand:_projected": Plant(lambda: _projected(None), _projected,
-                                                        raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.expand:Expand.first_step.<locals>.backward": Plant(
-        lambda: _expand_back(along=None), _expand_back, raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.expand:expand_copies": Plant(lambda: _copies(4), lambda: _copies(6), raises=ValueError),
     "tensor_engine.primitives.expand:placed_sources": guards(expand.placed_sources, (1, 2, (0,)), ((1, 3, (0,)),)),
     "tensor_engine.exponents:Envelope.kind": Plant(

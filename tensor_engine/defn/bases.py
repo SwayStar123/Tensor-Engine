@@ -59,7 +59,7 @@ def base_counts(op, graph, defn):
         yield BaseCount("depth", f"blocks of stream {start}", out.count, graph.base_depths.get(start))
     yield from tap_counts(defn)
     if op.param is not None:
-        grad = diff.adjoint(defn).get(None)
+        grad = diff.parameter_adjoint(defn)
         if isinstance(grad, Ein):
             prefix = tuple(l for l in summed(grad) if l.sort == FEATURE)
             if prefix:

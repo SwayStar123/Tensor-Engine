@@ -33,18 +33,15 @@ from tensor_engine.lipschitz_growth import _affine, _NotDerived, _recurrence
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.parameterization import MultiplierFree, _rendered
 from tensor_engine.primitives import PRIMITIVES, install, traced_functions
-from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN
 from tensor_engine.primitives.unfold import _require_layouts
 from tensor_engine.rules import _PureForwardContext
 from tensor_engine.sde import BaseHyperparameters
-from tensor_engine.step_constants import Stat
 from tensor_engine.symbolic_betas import _divide
 from tensor_engine.torch_model import MissingBaseDepth, Shape
 from tensor_engine.update_norms import SignOrthogonal
 from tensor_engine.tp import series
 from tensor_engine.tp.series import Families, Origin, Saturated, Series, base_points
-from tensor_engine.use_kernels import Uses
 from tensor_engine import validate as V
 from tests import scan_gaps
 from tests.plants import Plant, calls, guards, raiser
@@ -52,7 +49,6 @@ from tests.plants.engine import product, vjp
 from tests.test_batch_duration import ranged
 from tests.plants.refusals_2 import stack_ops
 from tests.plants.refusals_3 import BOX, EMPTY, A, B
-from tests.plants.refusals_7 import A as DA, B as DB, RESHAPE, reshape_op
 from tests.test_crossovers import head
 from tests.test_lint import _shifted
 
@@ -520,47 +516,6 @@ REST = {
 }
 
 
-# ---- reshape selections ----------------------------------------------------------------------------------------------
-def _numel(dims) -> int:
-    return math.prod(d.base_size for d in dims)
-
-
-def _selection(uses):
-    return SimpleNamespace(ctx=SimpleNamespace(size=lambda d: d.base_size, numel=_numel), uses_of=lambda stat: uses)
-
-
-SELECTION = _selection(Uses(np.eye(4), np.zeros((4, 4))))
-SELECT_A = {"select": {0: (0, 0.5)}}
-
-
-def _kept(attrs, after=(DA, DB), layout=None):
-    return RESHAPE._kept_features(reshape_op(attrs, (DA, DB), after, layout), SELECTION)
-
-
-def _first_step(attrs, after=(DA, DB), positions=4, uses=SELECTION):
-    return RESHAPE.first_step(reshape_op(attrs, (DA, DB), after), [Stat(1.0, positions=positions)], None, uses)
-
-
-def _backward(attrs, after, gradient):
-    return _first_step(attrs, after).backward(gradient)
-
-
-RESHAPE_PLANTS = {
-    "tensor_engine.primitives.reshape:Reshape._kept_features": guards(_kept, (SELECT_A, (DB,)), [
-        ({"physical_index": (0, 0)},), (SELECT_A, (DB,), ("batch", DB, DA)), ({}, (DA,)), (SELECT_A,)],
-        UnsupportedFirstStepError),
-    "tensor_engine.primitives.reshape:Reshape.first_step": guards(_first_step, ({"position_index": (1, [0, 2])},), [
-        ({"position_index": (2, 0)},), ({"position_index": (1, np.array([True, False, True, False]))},),
-        ({"position_index": (1, 0)}, (DA, DB), None),
-        ({"position_index": (1, 0)}, (DA, DB), 4, _selection(Uses(np.zeros((4, 4)), np.zeros((4, 4)))))],
-        UnsupportedFirstStepError),
-    "tensor_engine.primitives.reshape:Reshape.first_step.<locals>.features": guards(
-        _backward, (SELECT_A, (DB,), Stat(1.0)), [
-            ({"order": (0, 1, 2, 3)}, (DA, DB), Stat(1.0, profile=np.ones(6))),
-            (SELECT_A, (DB,), Stat(1.0, score_rows=SimpleNamespace()))], UnsupportedFirstStepError),
-}
-
-
 # ---- the structural interpreter, the series' shape kernels and Taylor coefficients -----------------------------------
 def _destroyed(library):
     library._destroy()
@@ -649,4 +604,4 @@ VALIDATE = {
         (AssertionError, FloatingPointError)),
 }
 
-PLANTS = {**EXPONENTS, **HELPERS, **SOLVES, **SOLVER, **REST, **RESHAPE_PLANTS, **INTERPRETED, **VALIDATE}
+PLANTS = {**EXPONENTS, **HELPERS, **SOLVES, **SOLVER, **REST, **INTERPRETED, **VALIDATE}

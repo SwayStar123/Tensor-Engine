@@ -397,7 +397,7 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
               _direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
           "tensor_engine.defn.constants:_Abstract._pair": guards(
               _abstract_pair, (term.Const((), 1),),
-              [(term.Param((), differential=term.Const((), 1)),), (term.Slot(()),)], _UnsupportedTerm),
+              [(term.Slot(()),)], _UnsupportedTerm),
           "tensor_engine.defn.run:_Interpreter._shape": guards(_extent, (True,), [(False,)]),
           "tensor_engine.defn.run:_Interpreter._move": guards(
               _movement, (term.Aff(term.P, term.P),),

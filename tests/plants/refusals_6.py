@@ -59,9 +59,7 @@ from tests.derivation_grid import BASE as TRANSFORMER_BASE
 NOT_CHECKS = {
     f"tensor_engine.symbolic_betas:Gaps.{name}": "unplantable: a gap function refuses unconditionally, so no clean "
                                                   "case returns"
-    for name in ("__array_function__", "__bool__", "__float__", "__getattr__.<locals>.refused")} | {
-    "tensor_engine.primitives.feature_reduce:FeatureReduce.first_step": "unplantable: the primitive refuses "
-                                                                         "unconditionally, so no clean case returns"}
+    for name in ("__array_function__", "__bool__", "__float__", "__getattr__.<locals>.refused")}
 
 
 # ----- assumptions ----------------------------------------------------------------------------------------------------

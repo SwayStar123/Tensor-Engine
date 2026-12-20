@@ -524,7 +524,7 @@ class Rec(Term):
 class Defn:
     out: Term
     executes_as: Callable | None = None       # kernel for a primitive; absent for Graph.define
-    # Value contracts, used only when the term derives a position-wise map.
+    # Value contracts: origins hold on any derived map (point, table or draw rows); centres on point rows only.
     origins: tuple[int, ...] = ()
     centres: frozenset[int] | None = None
     # Reading conventions, not part of the executed value compared by correspondence.agrees.

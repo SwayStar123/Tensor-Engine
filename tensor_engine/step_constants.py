@@ -552,12 +552,12 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
                    rms=None if rule.rms is None else abs(c) * rule.rms, **atoms)
 
 
-def parameter_gradient(sc: "StepContext", op, x: Stat, labels, seed_labels, dense: bool) -> Callable[[Stat], GradientLaw]:
+def parameter_gradient(sc: "StepContext", op, x: Stat, labels, seed_labels, dense: bool, derivative: float) -> Callable[[Stat], GradientLaw]:
     """The law of the summed gradient of the op's parameter, which varies along ``labels`` of the output's ``seed_labels``
     and multiplies (``dense``: the input ``x``) or adds (the constant 1) its entry there: the seed times the input summed
     over the other labels, K per parameter entry (claim BROADCAST_BACKWARD_SUM), a fixed share of them the feature dims
-    it is broadcast over."""
-    from .primitives.base import init_gain, mapped_parameter, stored_std, unknown_value
+    it is broadcast over. ``derivative``: the adjoint's constant the dense input does not already carry."""
+    from .primitives.base import stored_std, unknown_value
     ctx = sc.ctx
     rows = ctx.numel(tuple(lab.dim for lab in labels))
     copies = ctx.numel(tuple(lab.dim for lab in seed_labels if lab not in labels and lab.dim is not None))
@@ -567,8 +567,6 @@ def parameter_gradient(sc: "StepContext", op, x: Stat, labels, seed_labels, dens
     factor = x if dense else Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
 
     def gradient(g):
-        derivative = (mapped_parameter(op.attrs["parameter_map"], init_gain(op, ctx))[1]
-                      if "parameter_map" in op.attrs else 1.0)
         columns = dense_columns(1, uses, x) if dense else (Column(1, uses, uses ** 0.5),)
         return GradientLaw(rows, columns, ctx.multiplier(op) * derivative, g, uses, False, factor, stored,
                            corr=sc.pair_correlation(x) if dense else 0.0, coherence=sc.coherence(op, factor, g))
@@ -1290,6 +1288,7 @@ class StepContext:
     tracked: frozenset[str]                             # tensors a trained gradient reads (`onset.gradient_tracked`)
     coherent: frozenset[str] = frozenset()              # sums over copies read coherent at init (`coherent_copy_sums`)
     bounded: Mapping[str, Stated] = field(default_factory=dict)  # of those, sums over copies not identical: a bound
+    examined: frozenset[str] = frozenset()              # the sites `provenance.copy_sums` read for coherence
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
@@ -2016,14 +2015,16 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                    "an identically zero gradient, so there is no first step")
     tracked = frozenset(name for name, flag in gradient_tracked(graph).items() if flag)
     with scoped(model.derivation_init):
-        bounded = {c.site: coherent_copies_stated(c) for c in copy_sums(graph) if c.site in model.bounded_copies}
+        sums = copy_sums(graph)
+        bounded = {c.site: coherent_copies_stated(c) for c in sums if c.site in model.bounded_copies}
+        examined = frozenset(c.site for c in sums)
     facts = measurable.analyse(graph)
     # eps unused: only transform / lr / sphere / step are read
     groups = {g["name"]: g for g in _measuring_param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,
                                                             base_betas=betas)}
 
     sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.coherent_copies, bounded=bounded,
-                     token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs)
+                     examined=examined, token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs)
     composed = _compose(model, instances, {state[t]: (t, law) for t, law in laws.items()}, sc, input_stats, data,
                         probe, groups, base_lr)
     for entry in composed.entries.values():

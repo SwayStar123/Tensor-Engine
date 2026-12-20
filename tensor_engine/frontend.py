@@ -323,6 +323,10 @@ class ParameterMap:
     axes: tuple[int | None, ...] = field(default=(), repr=False)
     sign: int | None = None      # of every mapped value at every parameter value: +1 (>= 0), -1 (<= 0) (`_map_sign`)
 
+    def __deepcopy__(self, memo):
+        # immutable, and ``apply`` reads the trace (its fx nodes, whose export metadata holds fake tensors): shared
+        return self
+
 
 def _identity(value):
     return value
@@ -514,6 +518,14 @@ def trailing_copies(axes, k: int) -> bool:
     """Whether a size-1 axis ``k`` copied to more entries is unambiguously a feature axis of copies: a position axis
     precedes it and only feature axes follow it."""
     return any(a.role == "pos" for a in axes[:k]) and all(a.role == "feat" for a in axes[k + 1:])
+
+
+def _mask_positions(name: str, mask, extents: tuple[int, ...]) -> list[int]:
+    """The positions a boolean mask keeps, refused unless its length is the position axis's extent in every build."""
+    if set(extents) != {len(mask)}:
+        raise FrontendError(f"{name}: a boolean position mask of length {len(mask)} on a position axis of extent "
+                            f"{sorted(set(extents))} across builds (torch requires the extent, fixed)")
+    return [k for k, keep in enumerate(mask) if keep]
 
 
 def _index_items(index, rank: int) -> list:
@@ -5014,7 +5026,10 @@ class _Builder:
         return ("input", *next(same, (name, k)))
 
     def input_layout(self, t: Tensor, axes) -> tuple:
-        """Graph input ``t``'s layout from its traced axes, each position axis at its recorded extent."""
+        """Graph input ``t``'s layout from its traced axes, each position axis at its recorded extent; a per-sample
+        feature vector keeps the one position `Graph.input` lays out a dense (batch, features) input at."""
+        if [axis.role for axis in axes] == ["batch", "feat"]:
+            return t.layout
         return tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
                      else self.extent_entry(t.name, k) for k, axis in enumerate(axes))
 
@@ -6614,7 +6629,7 @@ class _Builder:
             if count > len(x.axes) or any(axis.role != "feat" for axis in x.axes[-count:]):
                 raise FrontendError(f"{path}: normalized trailing axes must all be feature axes")
             gain_dims = self.feat_dims(x.axes)[-count:]
-            over = Reduction.of(self.g, gain_dims, path, rank=len(x.axes))
+            over = Reduction.of(self.g, gain_dims, path, rank=self.stored_rank(x))
             affine = mod.elementwise_affine
         if batch_norm and not uses_batch_statistics:
             epses = [m[path].eps for m in self.modules]
@@ -7343,7 +7358,7 @@ class _Builder:
                 constant_gain = constants[0]
             over = self.feat_dims(x.axes)[-count:]
             output = self.g.norm(x.tensor, self.use_name(name, n1.name), gain=gain,
-                                 over=Reduction.of(self.g, over, n1.name, rank=len(x.axes)),
+                                 over=Reduction.of(self.g, over, n1.name, rank=self.stored_rank(x)),
                                  gain_dims=over if gain else None, eps=eps, constant_gain=constant_gain,
                                  default_eps=default_eps, kind="layer" if is_layer_norm else "rms",
                                  param_name=name if gain else None)
@@ -8551,13 +8566,20 @@ class _Builder:
                                     order=[order.index(k) for k in range(len(order))])
         return replace(x, tensor=tensor, axes=axes)
 
+    @staticmethod
+    def stored_rank(x: Value) -> int | None:
+        """The executed rank of ``x``'s tensor, its stored axes' (a metadata-only view, e.g. tokens flattened into the
+        batch, keeps its source's); None where nothing is stored."""
+        stored = x.physical_axes or x.storage_axes
+        return None if stored is None else len(stored)
+
     def normalize_over(self, n, x: Value, dim: int) -> tuple[Value, Reduction]:
         """``x`` as executed and what an l2 norm over its axis ``dim`` reduces: the trailing feature dim in place, else
         that axis where it is executed (materialising a metadata-only layout first)."""
         roles = [axis.role for axis in x.axes]
         axis = x.axes[dim]
         if axis.role == "feat" and dim == len(roles) - 1 and x.physical_axes in (None, roles):
-            return x, Reduction.of(self.g, (axis.dim,), n.name, rank=len(roles))
+            return x, Reduction.of(self.g, (axis.dim,), n.name, rank=self.stored_rank(x))
         if x.physical_axes is None and tuple(roles) != x.storage_axes:
             x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
         extent = axis.dim if axis.role == "feat" else self.count(n, x, dim)
@@ -10056,8 +10078,10 @@ class _Builder:
                         raise FrontendError(f"{n.name}: selection on multiple or nonstandard position axes")
                     if isinstance(it, torch.Tensor):
                         it = it.detach().cpu().tolist()
-                    if not isinstance(it, (int, list, tuple)):
+                    if isinstance(it, bool) or not isinstance(it, (int, list, tuple)):
                         raise FrontendError(f"{n.name}: unsupported position index {it!r}")
+                    if not isinstance(it, int) and it and all(isinstance(k, bool) for k in it):
+                        it = _mask_positions(n.name, it, self.sizes(n.args[0], i))
                     position_index = (i, it)
                     if not isinstance(it, int):
                         axes.append(Axis("pos", runtime_position=len(it)))

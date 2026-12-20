@@ -271,8 +271,6 @@ class _Abstract(_Interpreter):
             kinds = _spread(self.step.kind_of(t.index), t.labels).tensor     # what the producing op proved
             return v, self._unknown_source(("tensor", t.index) if src is None else ("source", src), v, kinds)
         if isinstance(t, Param | Draw):
-            if getattr(t, "differential", None) is not None:
-                raise _UnsupportedTerm("a differential parameter")
             shape, axes = (self.w.shape, _spread(self.w, t.labels).axes) if isinstance(t, Param) else self._box(t.labels)
             v = _Value(torch.full(shape, NAN, dtype=self.dtype), axes)
             return v, self._unknown_source((id(t), self.scope if isinstance(t, Draw) else ()), v)     # a draw per step

@@ -55,8 +55,6 @@ class Reading:
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
-            if isinstance(leaf, term.Param):
-                require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
         values = {}
         resources = set()
         number = 0

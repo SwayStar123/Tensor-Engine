@@ -21,7 +21,7 @@ from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
 from .base import (MAPS, NORMALISED, POSITION, SELECTS_ENTRIES,
-                   Dependence, Primitive, Sums, Tail, UnsupportedFirstStepError, laid_out_pairwise,
+                   Dependence, Primitive, Sums, Tail, laid_out_pairwise,
                    passes, rescaled)
 from .dependence import Gather
 
@@ -574,6 +574,11 @@ class Reshape(Gather, Primitive):
             if not (isinstance(position_index, tuple) and len(position_index) == 2
                     and isinstance(position_index[0], int)):
                 raise ValueError(f"{name}: position_index must be (axis, index), got {position_index!r}")
+            index = position_index[1]
+            if not isinstance(index, slice) and (np.asarray(index).dtype == bool or isinstance(index, (list, tuple))
+                                                 and any(isinstance(k, (bool, np.bool_)) for k in index)):
+                raise ValueError(f"{name}: a boolean position index; a mask enters as the table of the positions it "
+                                 "keeps, checked against the axis extent (`frontend._mask_positions`)")
             attrs["position_index"] = position_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
@@ -720,96 +725,6 @@ class Reshape(Gather, Primitive):
     def defn(self, op):
         return term.Defn(_reshape(op), lambda xs, w, ctx: _run(op, xs, ctx))
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def _unsupported(self, op, reason: str) -> UnsupportedFirstStepError:
-        return UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: {reason}")
-
-    def first_step(self, op, xs, y, sc):
-        """A regroup keeps its entries in order; a feature selection keeps its features' laws and pads the gradient
-        with zeros (`Stat.profile`); a position selection restricts the uses and scatters the signals back."""
-        from dataclasses import replace
-
-        from ..along import INDEPENDENT, structured
-        from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
-        from ..use_kernels import Uses
-        source = xs[0]
-        moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
-        kept = None if moved else self._kept_features(op, sc)
-
-        def features(g):
-            if kept is None:
-                if moved and g.profile is not None:
-                    raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
-                                                "features is not derived")
-                return g                    # a row-major regroup: the profile's order is the output's
-            if g.score_rows is not None:
-                raise self._unsupported(op, "a score gradient's row moments under a feature selection")
-            ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.SELECT_BACKWARD_SCATTER)
-            ms[kept] = 1.0 if g.profile is None else g.profile
-            return with_profile(g, ms)
-        if "position_index" not in op.attrs:
-            # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
-            # composed: a covariance is not derived); g . x = g_out . y keeps the radial share; a regroup or selection
-            # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
-            def backward(g):
-                return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
-            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
-                            along=None if structured(source.along) else source.along,
-                            row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
-        axis, index = position_pick(op.attrs)
-        if axis != 1:
-            raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
-        if np.asarray(index).dtype == bool:
-            raise self._unsupported(op, "boolean position masks have no first-step law")
-        if source.positions is None:
-            raise self._unsupported(op, "position selection needs first-step statistics with a concrete extent")
-        selected = np.atleast_1d(np.arange(source.positions)[index])
-        selection = np.zeros((len(selected), source.positions))
-        selection[np.arange(len(selected)), selected] = 1.0
-        uses = sc.uses_of(source)
-        within = uses.within[np.ix_(selected, selected)]
-        scale = float(np.diag(within).mean())       # the selected positions' mean variance: renormalised to unit
-        if scale <= 0:
-            raise self._unsupported(op, "selected positions carry no variance")
-        out_uses = Uses(within / scale, uses.across_matrix[np.ix_(selected, selected)] / scale)
-
-        def backward(g):
-            # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
-            return (restrict_gradient(sc, features(g), lambda m: selection.T @ m @ selection, source.positions),)
-        return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
-                        positions=len(selected), rms=source.rms * math.sqrt(scale))
-
-    def _kept_features(self, op, sc) -> np.ndarray | None:
-        """Which input features (row-major) a selection keeps, as `run` selects them; None: every one, in order."""
-        x = op.inputs[0]
-        shape = [sc.ctx.size(d) for d in x.dims]
-        kept = np.ones(shape, dtype=bool)
-        if "physical_index" in op.attrs:
-            axis, index = op.attrs["physical_index"]
-            k = _feature_axis(x, axis)
-            if k is None:
-                raise self._unsupported(op, f"an index on executed axis {axis}, which is not one of its features")
-            mask = np.zeros(shape[k], dtype=bool)
-            mask[index] = True
-            kept &= mask.reshape([-1 if a == k else 1 for a in range(len(shape))])
-        elif op.attrs.get("select"):
-            layout = x.physical_layout
-            if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
-                raise self._unsupported(op, f"{x.name}'s features are not its trailing axes in {layout}")
-            for k, (start, stop) in op.attrs["select"].items():
-                mask = np.zeros(shape[k], dtype=bool)
-                mask[round(start * shape[k]):round(stop * shape[k])] = True        # `run`'s rounding
-                kept &= mask.reshape([-1 if a == k else 1 for a in range(len(shape))])
-        elif sc.ctx.numel(op.output.dims) != kept.size:
-            raise self._unsupported(op, f"{sc.ctx.numel(op.output.dims)} output features for {kept.size} input ones "
-                                        "without a recorded selection (`select`): `run` does not execute it")
-        if kept.all():
-            return None
-        if np.count_nonzero(kept) != sc.ctx.numel(op.output.dims):
-            raise self._unsupported(op, f"keeps {np.count_nonzero(kept)} features for an output of "
-                                        f"{sc.ctx.numel(op.output.dims)}")
-        return kept.reshape(-1)
-
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):
@@ -843,14 +758,6 @@ class Reshape(Gather, Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
-
-
-def _feature_axis(x, axis: int) -> int | None:
-    """The feature axis of ``x`` at executed axis ``axis`` (its recorded layout, else the canonical (batch, position,
-    *dims)), or None where that axis is not a feature dim placed once."""
-    layout = x.physical_layout or ("batch", "position", *x.dims)
-    entry = layout[axis] if -len(layout) <= axis < len(layout) else None
-    return x.dims.index(entry) if isinstance(entry, Dim) and x.dims.count(entry) == 1 else None
 
 
 def _is_integer(index) -> bool:

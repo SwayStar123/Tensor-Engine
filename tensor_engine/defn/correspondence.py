@@ -73,7 +73,9 @@ def agrees(cell, actual, op):
             if isinstance(a, term.Slot):
                 return slots.setdefault(a, b) is b
             if isinstance(a, term.Param):
-                return not b.slots or a.slots == b.slots
+                return ((not b.slots or a.slots == b.slots)
+                        and (a.differential is None) == (b.differential is None)
+                        and (a.differential is None or same(a.differential, b.differential)))
             if isinstance(a, term.Co) and a.fn == "mul" and isinstance(b.args[0], term.Fac):
                 return a.fn == b.fn and a.attr == b.attr and same(a.args, b.args[::-1])
             if isinstance(a, term.Ein) and isinstance(b.args[0], term.Param):

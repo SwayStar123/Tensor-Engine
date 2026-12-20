@@ -18,7 +18,7 @@ from ..exponents import Mono
 from .. import measurable
 from . import diff
 from .mask import Inverted
-from .term import POSITION, Co, Const, Draw, Fac, Fold, Input, Param, Slot, Stop, Term, co, walk
+from .term import FEATURE, POSITION, Co, Const, Draw, Fac, Fold, Input, Move, Param, Red, Slot, Stop, Term, co, walk
 
 def _divide(a: float, b: float) -> float | None:
     return None if b == 0 else a / b
@@ -41,7 +41,7 @@ def _constant(t: Term, op, ctx) -> float | None:
         value = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
     elif isinstance(t, Param):
         from ..primitives.base import init_value, unknown_value
-        value = None if t.differential is not None or unknown_value(op) is not None else init_value(op, ctx)
+        value = None if unknown_value(op) is not None else init_value(op, ctx)
     elif isinstance(t, Co) and t.fn == "ones_like":
         value = 1.0
     elif isinstance(t, Co) and t.fn in _ARITHMETIC:
@@ -133,13 +133,15 @@ def _cotangent(t: Term, op, ctx) -> tuple[float, Term | None] | None:
     none), as nested products in any order; None for any other term."""
     if isinstance(t, Slot):
         return 1.0, None
+    if isinstance(t, diff.Transpose):
+        return _cotangent(t.grad, op, ctx)
     if not isinstance(t, diff.Differential):
         return None
     c, others, seeded = 1.0, [], False
     for a in t.args:
         if (k := _constant(a, op, ctx)) is not None:
             c *= k
-        elif isinstance(a, (Slot, diff.Differential)):
+        elif isinstance(a, (Slot, diff.Differential, diff.Transpose)):
             if seeded or (inner := _cotangent(a, op, ctx)) is None:
                 return None
             seeded, c = True, c * inner[0]
@@ -244,8 +246,10 @@ def _through(rule, factors):
 def _parameter_gradient(d, op, xs, sc, labels, reference):
     """The gradient law of the op's parameter from its adjoint ``d`` (a seed over ``labels``): the seed times the
     constant 1 (the ``reference`` input's uses) or a linear form of one input, summed over the labels the parameter does
-    not vary along; None for any other adjoint."""
+    not vary along, times the parameter differential's constant (`diff.adjoint`) the law carries; None for any other
+    adjoint."""
     from ..step_constants import parameter_gradient, signed
+    derivative, d = (1.0, d) if (peeled := _peel(d, op, sc.ctx)) is None else peeled
     read = _cotangent(d, op, sc.ctx)
     if read is None or any(lab.sort == POSITION and lab.dim is not None for lab in labels):
         return None         # a lead position axis: the uses `sc.uses` and K count are not those of the lead's copies
@@ -258,7 +262,7 @@ def _parameter_gradient(d, op, xs, sc, labels, reference):
         x, dense = signed(xs[form[0]], c * form[1]), True
     else:
         return None
-    return parameter_gradient(sc, op, x, d.labels, labels, dense)
+    return parameter_gradient(sc, op, x, d.labels, labels, dense, derivative)
 
 
 def _summed(split, adjoint, t, op, xs, sc):
@@ -285,8 +289,8 @@ def _summed(split, adjoint, t, op, xs, sc):
         if len(draws) > 1:
             return None
         sign, b = draws[0]
-        if not (sign > 0 and k == 0 and found and gradient is not None and b.differential is None
-                and unknown_value(op) == "random draw" and not op.value_mapped
+        if not (sign > 0 and k == 0 and found and gradient is not None
+                and b.differential is None and unknown_value(op) == "random draw"
                 and sc.facts is not None and measurable.independent_of_weight(sc.facts, op)):
             return None     # a tied or reread draw may correlate with x
         std, positions = abs(weight_std(op, ctx)), reference.positions
@@ -375,6 +379,59 @@ def _masked(t, adjoint, op, xs, sc):
     return _through(rule, [None if d is None else factor])
 
 
+def _transported(t, adjoint, op, xs, sc):
+    """The `StepRule` of y = index maps (`Move`) and sums or means (`Red`, over feature labels) of a linear form of the
+    op's one input, the adjoint the seed transposed through them times the form's constant; None for any other term.
+    Maps above a sum must leave its entries in place (a sum's output is not an op input to read a map on)."""
+    from ..step_constants import scale_rule, signed
+    from ..step_transport import moved_rule, refused, summed_rule
+    from . import entry_map
+    if not (isinstance(t, (Move, Red)) and len(xs) == 1):
+        return None
+    moves, node = [], t
+    while isinstance(node, Move) and len(node.args) == 1:
+        moves.append(node)
+        node = node.args[0]
+    sums = []
+    while isinstance(node, Red) and node.how in ("sum", "mean") and node.groups == 1:
+        sums.append(node)
+        node = node.arg
+    if (form := _form(node, op, sc.ctx)) is None or form[0] != 0 or not isinstance(t, Move) and not sums:
+        return None
+    d = adjoint.get(0)
+    if d is not None and (factor := _cotangent_factor(d, op, sc.ctx)) is None:
+        return None
+    x = signed(xs[0], form[1])
+    positions = entry_map.positions_of(op.inputs[0], sc.extent(x))
+
+    def mapped(dims=None):
+        bare = Input(sums[0].labels if sums else node.labels, 0)
+        for m in reversed(moves):
+            bare = replace(m, args=(bare,))
+        try:
+            return entry_map.read(bare, op, sc.ctx, positions, dims)
+        except entry_map.Unread as e:
+            raise refused(op, str(e)) from e
+    if not sums:
+        return _through(moved_rule(sc, op, x, mapped()), [None if d is None else factor])
+    over = [lab for r in sums for lab in r.over]
+    dims = [lab.dim for lab in over]
+    held = op.inputs[0].dims
+    if (any(lab.sort != FEATURE or lab.dim not in held for lab in over) or len(set(dims)) < len(dims)
+            or len(set(held)) < len(held)):
+        raise refused(op, "a sum over labels that are not distinct feature dims of an input of distinct dims")
+    count = math.prod(sc.ctx.size(lab.dim) for r in sums if r.how == "mean" for lab in r.over)
+    rule = summed_rule(sc, op, x, tuple(op.inputs[0].dims.index(dim) for dim in dims))
+    if moves:
+        kept = tuple(dim for dim in op.inputs[0].dims if dim not in dims)
+        emap = mapped(kept)
+        if emap.positions is not None or emap.features is not None:
+            raise refused(op, "an index map of a sum that moves its entries: its law on a sum's statistics is not "
+                              "derived")
+    rule = _through(rule, [None if d is None else factor])
+    return rule if count == 1 else scale_rule(rule, 1.0 / count, xs)
+
+
 def _read(defn, op, xs, sc):
     t, adjoint = defn.out, diff.adjoint(defn)
     if (split := _split(t, op, sc.ctx)) is not None and (rule := _summed(split, adjoint, t, op, xs, sc)) is not None:
@@ -386,7 +443,8 @@ def _read(defn, op, xs, sc):
         return None if rule is None else scale_rule(rule, c, xs)
     if None in adjoint:
         return None         # only `_summed` derives the parameter's gradient
-    return _product(t, adjoint, op, xs, sc) or _pointwise(t, adjoint, op, xs, sc) or _masked(t, adjoint, op, xs, sc)
+    return (_product(t, adjoint, op, xs, sc) or _pointwise(t, adjoint, op, xs, sc) or _masked(t, adjoint, op, xs, sc)
+            or _transported(t, adjoint, op, xs, sc))
 
 
 def _drawn_elsewhere(t: Term, op, ctx) -> bool:
