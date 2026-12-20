@@ -4,6 +4,7 @@ Count only the middle call. Unbound public descriptors are not stock implementat
 """
 import inspect
 import json
+import math
 import subprocess
 import sys
 import traceback
@@ -26,9 +27,10 @@ from tensor_engine.defn import linear_step
 from tensor_engine.errors import REFUSALS
 from tensor_engine.graph import Op
 from tensor_engine.onset import gradient_tracked
+from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import Primitive
-from tensor_engine.step_constants import _Entry, step_constants
+from tensor_engine.step_constants import ParamStep, StepConstants, StepResponse, _Entry, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 
@@ -327,6 +329,8 @@ class Evidence:
             elif status == "refused":
                 status, reason = "no_probe", f"unattributed to probe site: {reason}"
             credit = max(parts.values(), key=order.index, default="no_probe")
+            if status is None and "autograd_untracked" in row and row.get("disconnected") != row["autograd_untracked"]:
+                status, reason = "no_probe", "missing or contradictory gradient connectivity"
             if not {op, self.fn}.intersection(self.targets.values()):
                 if self.replacements:
                     row.update(parts=parts, worst=credit)
@@ -367,11 +371,20 @@ def run(build, stock, evidence):
             betas = defaults.get("betas", (defaults.get("momentum", DEFAULT_BETAS[0]), DEFAULT_BETAS[1]))
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
-    if stock:
-        evidence.expected = {(name, r.update[0]) for name, r in rules.items()}
+    valid = {name: rule_for(rules, name, p.trainable) for name, p in traced.graph.params.items()}
+    evidence.expected = {(name, r.update[0]) for name, r in valid.items() if r.lr is not None}
     shape = Shape(traced.base_sizes, traced.ratios(traced.bases), {})
-    step_constants(GraphModel(traced.graph, d, rules, shape), optimizer, batch=BATCH, betas=betas,
-                   base_lr=lr, data=DataLaw(gaussian_target_rms=1.))
+    step = step_constants(GraphModel(traced.graph, d, rules, shape), optimizer, batch=BATCH, betas=betas,
+                          base_lr=lr, data=DataLaw(gaussian_target_rms=1.))
+    # No repeated layers: exactly one prediction per applicable parameter.
+    wanted = {(name, 0): t.name for name, t in evidence.expected}
+    if (not wanted or not isinstance(step, StepConstants) or not isinstance(step.params, dict)
+            or step.params.keys() != wanted.keys() or step.betas != betas
+            or any(not isinstance(p, ParamStep) or (p.name, p.layer) != key or p.transform != wanted[key]
+                   or not isinstance(p.response, StepResponse)
+                   or not all(map(math.isfinite, (p.lr, p.response.gain, p.response.fro)))
+                   for key, p in step.params.items())):
+        raise NoProbe("missing or inconsistent parameter first-step predictions")
     if stock:
         params = dict(model.named_parameters())
         traced.apply_multipliers(model, rules, traced.bases)
@@ -448,7 +461,8 @@ def main():
     discrete = Counter(r["class"] for r in ops.values() if r.get("autograd_untracked"))
     connectivity = Counter(r.get("disconnected") for r in ops.values() if r.get("autograd_untracked"))
     descriptors = {key: r.get("engine", r) for key, r in opts.items()}
-    kinds = sorted({k for row in ops.values() for k in row.get("kinds", ())})
+    kinds = sorted({k for row in ops.values() if row.get("worst", row["class"]) in ("derived", "hand")
+                    for k in row.get("kinds", ())})
     data = dict(master=sha, head=git("rev-parse", "HEAD"), torch=torch.__version__, verified_core=core.available(),
                 aten=ops, optimizers=opts, handled_kinds=kinds, registered_kinds=sorted(PRIMITIVES),
                 rule_sources={k: p.rule_set.source for k, p in sorted(PRIMITIVES.items())},
