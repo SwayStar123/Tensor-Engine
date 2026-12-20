@@ -1,15 +1,13 @@
 """A contraction over visible keys, with distinct counts in its two adjoints."""
 from .. import rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES,
-                           PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, UNCORRELATED_SUMMED_COORDINATES,
-                           VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
+from ..assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES,
+                           SCORE_REMAINDER, VALUES_GRADIENT_INDEPENDENCE)
 from ..graph import total_size
 from ..primitives import softmax
 from ..primitives.base import pairwise_contractions
 from ..rulelang import (COHERENT_AVERAGE, Absent, If, Input, Prune, Scale, Str, Sub, Sum, Under, Var,
-                        averaged_product_delta, claim, common_part, init_under, trained_common)
+                        averaged_product_delta, claim, common_part, trained_common)
 from . import contractions
-from .rules import Transfer
 
 
 def over_keys(out, p, v):
@@ -62,26 +60,22 @@ def score_stated(self, op, assumptions=None):
             + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
 
 
-def key_sum(p, v):
+def average(p, v):
     """Conditionally common part plus noise. With shared sources, read the overlap or the coherent bound."""
-    keys, queries = softmax.VISIBLE, softmax.ATTENDING
+    keys = softmax.VISIBLE
     shared = If(Absent(Var("across_overlap")), common_part(keys, "aligned"),
                 claim("ATTENTION_SCORE_SCALE_MOMENT", common=OVERLAP_COMMON,
                       logits=Input(2), overlap=Var("across_overlap")))
     mean = Sum(v.value, If(COHERENT_AVERAGE, shared, VALUES_COMMON))
     value = Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=keys, weight=p.value, noise=v.value, mean=mean))
-    change = averaged_product_delta(p.value, p.change, v.value, v.change, keys)
+    return value, averaged_product_delta(p.value, p.change, v.value, v.change, keys)
 
-    def pull(g):
-        dp = claim("ATTEND_BACKWARD_PROBS", grad=g, count=SUMMED, noise=v.value,
-                   mean=Sum(v.value, common_part(SUMMED, Str("gradient_coherence"))))
-        dv = claim("ATTEND_BACKWARD_VALUES", weight=p.value, count=queries, noise=g,
-                   mean=Sum(g, trained_common(queries, Str("value_independence"))))
-        yield from p.pull(init_under((UNCORRELATED_SUMMED_COORDINATES,),
-                                     Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), dp, SUMMED), SUMMED))
-        yield from v.pull(Under((VALUES_GRADIENT_INDEPENDENCE,), dv, queries))
-    return Transfer(value, change, pull, (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS, VALUE_INDEPENDENCE),
-                    stated=score_stated, reads_logits=True)
+
+def query_sum(g, weight):
+    queries = softmax.ATTENDING
+    dv = claim("ATTEND_BACKWARD_VALUES", weight=weight, count=queries, noise=g,
+               mean=Sum(g, trained_common(queries, Str("value_independence"))))
+    return Under((VALUES_GRADIENT_INDEPENDENCE,), dv, queries)
 
 
 def diagnostics(op, slot):

@@ -16,7 +16,9 @@ from functools import cache
 from .. import rulelang as r
 from ..activations import ACTIVATIONS
 from ..errors import DerivationError
-from ..assumptions import Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS,
+                           SPREAD_ATTENTION, Stated, UNCORRELATED_COPY_GRADIENTS, UNCORRELATED_SUMMED_COORDINATES,
+                           VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import contractions, program, structure, term
 from .canonical import canonical
@@ -264,8 +266,107 @@ def softmax_parts(t):
     return None
 
 
+def _feature_sum(a, b, pairs):
+    """The coherent subcount contributes its full size; the complement contributes its square root."""
+    size, coherent = r.Var("over_size"), r.COHERENT_SIZE
+
+    def value(n, aligned):
+        if pairs:
+            law = "CONTRACT_SELF_DIAGONAL" if aligned else "CONTRACT_INIT_FORWARD"
+            return r.claim(law, a=a.value, b=b.value, size=n, factor=r.K)
+        law = "WEIGHTED_SUM_COHERENT" if aligned else "WEIGHTED_SUM_ORTHOGONAL"
+        return r.claim(law, size=n, weight=a.value, x=b.value, factor=r.K)
+
+    init = r.If(r.INIT_COHERENT, r.Sum(value(coherent, True), r.SumGains(r.Sub(size, coherent), "independent")),
+                value(size, False))
+    change = r.present("MUL_DELTA", a=a.value, da=a.change, b=b.value, db=b.change)
+    gain = r.activation_gain(size)
+    if pairs:
+        # A retained pair includes its diagonal. The common-input case is a rule-language guard.
+        return r.If(r.Flag("same_inputs"), value(size, True), init), r.Sum(change, gain, r.K)
+
+    # A coefficient change with fixed sums acts only on the deviation from a copy.
+    axis = "copy_axis"
+    full = r.Sum(change, r.Ref("gain"))
+    through_values = r.Sum(r.present("MUL_DELTA", a=a.value, b=b.value, db=b.change), r.Ref("gain"))
+
+    def centred(seen):
+        correction = r.present("FIXED_SUM_ANNIHILATION", change=a.change, deviation=seen)
+        return r.Cat(through_values, r.Sum(correction, r.Ref("gain")))
+
+    fixed = r.If(r.str_eq(r.Str("channel"), "deviation"),
+                 r.If(r.DeviatingAlong(axis), centred(b.change), full),
+                 r.If(r.OnCopies(b.value.index, axis), centred(r.Deviation(b.value.index, axis, r.NOTHING)), full))
+    return init, r.Let("gain", r.Sum(gain, r.K), r.If(r.FixedSums(a.value.index, axis), fixed, full))
+
+
+def _coefficient_sum(g, other, scaled):
+    """Sum over the other port's free coordinates, including a broadcast key if present."""
+    from .key_sum import SUMMED
+    count = SUMMED
+    if scaled:
+        rest = r.Sub(r.Item("size", "values"), r.Var("over_size"))
+        count = r.If(r.Absent(r.Attr("keys")), rest, r.Sum(rest, r.Attr("keys")))
+    mean = r.Sum(other, r.common_part(count, r.Str("gradient_coherence")))
+    product = (r.claim("COEFFICIENT_GRADIENT", grad=g, count=count, mean=mean, noise=other, factor=r.K)
+               if scaled else r.claim("ATTEND_BACKWARD_PROBS", grad=g, count=count, noise=other, mean=mean))
+    return r.init_under((UNCORRELATED_SUMMED_COORDINATES,),
+                        r.Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), product, count), count)
+
+
+def _position_sum(g, other, axis):
+    from ..primitives import softmax
+    keys = axis == term.KEY
+    count = softmax.VISIBLE if keys else softmax.ATTENDING
+    mean = r.Sum(other, r.trained_common(count, r.Str("value_independence")))
+    return r.claim("CONTRACT_BACKWARD_KEYS" if keys else "CONTRACT_BACKWARD_QUERIES",
+                   grad=g, factor=r.K, count=count, noise=other, mean=mean)
+
+
+@cache
+def ein_transfer(bound, left_sum, right_sum):
+    """The three sums of a bilinear map: primal, adjoint to the left, adjoint to the right."""
+    from . import key_sum
+    a, b = _port(0), _port(1)
+    scaled = bound == term.FEATURE
+    assumes = (PRODUCT_CHANGE_MOMENTS,)
+    if scaled:
+        value, change = _feature_sum(a, b, left_sum == term.KEY)
+    else:
+        value, change = key_sum.average(a, b)
+        assumes = (SPREAD_ATTENTION, *assumes, VALUE_INDEPENDENCE)
+
+    def pull(g):
+        if left_sum == term.KEY:
+            da = _position_sum(g, b.value, left_sum)
+        else:
+            da = _coefficient_sum(g, b.value, scaled)
+        if right_sum == term.FEATURE:
+            n = Var("targets_size")
+            product = claim("WEIGHTED_SUM_VJP", grad=g, weight=a.value, factor=r.K)
+            db = r.Under((VALUES_GRADIENT_INDEPENDENCE,), r.Sum(product, r.aligned_gain(n, r.Str("gradient_coherence"))), n)
+        elif scaled:
+            db = _position_sum(g, a.value, right_sum)
+        else:
+            db = key_sum.query_sum(g, a.value)
+        yield from a.pull(da)
+        yield from b.pull(db)
+
+    return Transfer(value, change, pull, assumes, stated=None if scaled else key_sum.score_stated,
+                    reads_logits=not scaled)
+
+
+@cache
+def _kernel(transfer):
+    """A kernel implements a derived law only if its entire declared program agrees."""
+    from ..primitives import PRIMITIVES
+    candidates = [getattr(p, name) for p in PRIMITIVES.values() if _matches(p.rule_set, transfer)
+                  for name in p.builders]
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def _contraction(t, product, visit):
-    from . import key_sum, matrix
+    from . import matrix
     ports = contractions.roles(product)
     require(ports, t, "a joint sum law for these free and contracted axes")
     a, b = ports.left, ports.right
@@ -286,14 +387,15 @@ def _contraction(t, product, visit):
         build = program.matmul(replace(product, args=(a, weight)), scaled, frames)
         return Reading(t, (visit(source),), build, summary(matrix.contraction, 1), b,
                        domain=lambda op: matrix.applies(op, product, source))
-    if not ports.over:
-        require(a.labels == b.labels == product.labels, t, "a broadcast product and its adjoint sums")
-        return visit(term.co("mul", a, b))
-    transfer = domain = None
-    if ports.attends:
-        transfer = summary(key_sum.key_sum, 2)
-        domain = lambda op: ports.query.count == op.attrs["queries"] and ports.key.count == op.attrs["keys"]
-    return Reading(t, (visit(a), visit(b)), program.contraction(product, ports, scaled), transfer, domain=domain)
+    if a.labels == b.labels and not ports.over:
+        multiplied = term.co("mul", a, b)
+        if product.labels == multiplied.labels:
+            return visit(multiplied)
+    require(ports.over, t, "a broadcast product and its adjoint sums")
+    transfer = ein_transfer(*ports.sums())
+    kernel = _kernel(transfer)
+    require(kernel, t, "a kernel implementing the primal and both adjoint sum laws")
+    return Reading(t, (visit(a), visit(b)), program.contraction(product, ports, kernel, scaled), transfer)
 
 
 def _fold(t, visit):

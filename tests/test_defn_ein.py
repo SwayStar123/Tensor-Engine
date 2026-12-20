@@ -1,0 +1,191 @@
+"""Contractions as user terms: compare kernels, VJPs and coefficient problems."""
+from dataclasses import replace
+
+import pytest
+
+from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, measurable, parameterize
+from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW
+from tensor_engine.defn import term as t
+from tensor_engine.objectives import CROSS_ENTROPY
+from tests.test_defn_canonical import _execution
+
+
+def _result(g, y):
+    g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
+    result = derive_for(g, ADAM)
+    rules = parameterize(result, ADAM)
+    assert not result.unsettled and not result.issues and not result.unsound
+    assert set(rules) == set(g.params) and all(not r.refused for r in rules.values())
+    return ({k: (r.init_std, r.multiplier, r.lr, r.eps, r.weight_decay) for k, r in rules.items()},
+            result.forward, result.numeric_scales, result.stated)
+
+
+def _coefficients(case, define):
+    g = Graph()
+    d = g.dim("d", width=1, base_size=8)
+    h = g.linear(g.input("x", g.dim("in", base_size=4), encoding="dense"), d, "lift")
+    if case in ("transposed_weight", "linear_transpose", "linear_weight_first"):
+        i, j = t.feature(d, "/out"), t.feature(d)
+        x = t.Input((t.B, t.P, j), 0)
+        w = t.Param((j, i) if case == "linear_transpose" else (i, j))
+        args = (w, x) if case == "linear_weight_first" else (x, w)
+        source = t.ein((t.B, t.P, i), *args)
+        if not define:
+            return _result(g, g.linear(h, d, "probe"))
+        y = g.define(t.Defn(source), [h], "probe")
+        _execution(case, source, [h], [y.producer], y)
+        return _result(g, y)
+
+    head = (g.dim("groups", base_size=2),) if case == "grouped" else ()
+    dims = (*head, d)
+    q, k, v = [g.linear(h, dims, name) for name in "qkv"]
+    key = t.Label("index", t.KEY)
+    x, z, values = (t.Input((t.B, axis, *t.features(dims)), i) for i, axis in enumerate((t.P, key, key)))
+    out = (t.B, t.P, key, *t.features(head))
+    scores = t.ein(out, *((z, x) if case == "swap" else (x, z)))
+    if case == "scores_reduce":
+        scores = t.red("sum", x.labels[-1:], t.co("mul", x, z))
+    xs = [q, k]
+    source = scores
+    gate = {"sigmoid_attention": "sigmoid", "reverse_gate": "sigmoid",
+            "tanh_attention": "tanh", "silu_attention": "silu"}.get(case)
+    if gate:
+        weights = t.co(gate, t.co("mul", scores, t.Const((), .25)))
+        source = t.ein(x.labels, *((values, weights) if case == "reverse_gate" else (weights, values)))
+        xs.append(v)
+    elif case == "temperature":
+        source = t.co("div", scores, t.Const((), 2))
+    start = len(g.ops)
+    if define:
+        y = g.define(t.Defn(source), xs, "probe")
+        _execution(case, source, xs, g.ops[start:], y)
+    else:
+        y = g.contract(q, k, d, "probe_0" if gate or case == "temperature" else "probe")
+        if gate:
+            y = g.scale(y, Mono(), "probe_1", base_factor=.25)
+            y = g.attend(g.act(y, gate, "probe_2"), v, "probe")
+        elif case == "temperature":
+            y = g.scale(y, Mono(), "probe", base_factor=.5)
+    if not gate:
+        y = g.attend(g.softmax(y, "weights", mask="none"), v, "mix")
+    return _result(g, y)
+
+
+@pytest.mark.parametrize("case", ["scores_ein", "scores_reduce", "transposed_weight", "sigmoid_attention",
+                                  "linear_transpose", "linear_weight_first", "swap", "grouped",
+                                  "temperature", "reverse_gate", "tanh_attention", "silu_attention"])
+def test_coefficients(case):
+    assert _coefficients(case, True) == _coefficients(case, False)
+
+
+def test_key_counts_are_checked_and_product_evidence_needs_the_core(monkeypatch):
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    xs = [g.linear(x, d, name) for name in "qk"]
+    q, key = t.P, t.Label("key", t.KEY)
+    a, b = [t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((q, key))]
+    score = t.ein((t.B, q, key), a, b)
+    wrong = replace(key, count=Mono.of(width=1))
+    with pytest.raises(DerivationError):
+        g.define(t.Defn(t.ein((t.B, q, wrong), a, replace(b, labels=(t.B, wrong, t.feature(d))))), xs, "bad")
+    op = g.define(t.Defn(score), xs, "scores").producer
+    facts = measurable.analyse(g)
+    assert CONTRACT_FORWARD_PRODUCT_LAW in measurable.discharged(op, facts)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert CONTRACT_FORWARD_PRODUCT_LAW not in measurable.discharged(op, facts)
+    with pytest.raises(DerivationError, match="verified contraction moments"):
+        g.define(t.Defn(score), xs, "unproved")
+
+
+def test_mixed_value_with_extra_position_and_swapped_ports():
+    def coefficients(define):
+        g = Graph()
+        d, n = g.dim("d", width=1, base_size=8), g.dim("copies", base_size=2)
+        x = g.input("x", g.dim("feats", base_size=4), encoding="dense")
+        x.layout = (*x.layout[:2], 2, *x.dims)
+        h = g.linear(x, d, "lift")
+        w, v = g.linear(h, n, "w"), g.linear(h, (n, d), "v")
+        lead = (t.B, t.P, t.Label("replica", t.POSITION, width=1))
+        values = t.Input((*lead, *t.features(v.dims)), 0)
+        weights = t.Input((*lead, *t.features(w.dims)), 1)
+        out = t.ein((*lead, t.feature(d)), values, weights)
+        if define:
+            ambiguous = replace(lead[-1], width=None)
+
+            def unplaced(x):
+                return replace(x, labels=tuple(ambiguous if l == lead[-1] else l for l in x.labels))
+
+            wrong = replace(unplaced(out), args=(unplaced(values), unplaced(weights)))
+            with pytest.raises(DerivationError, match="variable-width"):
+                g.define(t.Defn(wrong), [v, w], "bad")
+        y = g.define(t.Defn(out), [v, w], "mix") if define else g.mix(w, v, n, "mix")
+        assert y.producer.inputs == (w, v)
+        if define:
+            _execution("mix", out, [v, w], (y.producer,), y, (2, 3, 2))
+        return _result(g, y)
+
+    assert coefficients(True) == coefficients(False)
+
+
+def test_coefficient_uses_the_declared_obligation_not_its_name(monkeypatch):
+    from tensor_engine import claims
+    from tensor_engine.assumptions import UNCORRELATED_SUMMED_COORDINATES
+    from tests.test_defn_premises import _mix
+
+    g, op, primitive = _mix()
+    facts = measurable.analyse(g)
+    dw, dv = primitive.rule_set.backward
+
+    def discharged(law):
+        monkeypatch.setattr(claims, "OTHER", law, raising=False)
+        call = replace(dw.e.e, name="OTHER")
+        guard = replace(dw, e=replace(dw.e, e=call))
+        primitive.rule_set = replace(primitive.rule_set, backward=(guard, dv))
+        return primitive.certificates(op)[UNCORRELATED_SUMMED_COORDINATES](facts, op)
+
+    assert discharged(replace(claims.COEFFICIENT_GRADIENT, name="other"))
+    assert not discharged(replace(claims.COEFFICIENT_GRADIENT, name="other", rests=()))
+
+
+def test_permuted_result_or_one_sided_sum_is_not_the_same_contraction():
+    g = Graph()
+    d = g.dim("d", width=1, base_size=8)
+    groups = g.dim("groups", base_size=3)
+    xs = [g.input(s, (groups, d), encoding="dense") for s in ("q", "k")]
+    key = t.Label("index", t.KEY)
+    h, f = t.features((groups, d))
+    a, b = [t.Input((t.B, axis, h, f), i) for i, axis in enumerate((t.P, key))]
+    for wrong in (t.ein((t.B, key, t.P, h), a, b), t.ein((t.B, t.P, key, f), a, b),
+                  t.ein((t.B, t.P, key, h), a, replace(b, labels=(t.B, key, h, t.feature(d, "/independent"))))):
+        with pytest.raises(DerivationError):
+            g.define(t.Defn(wrong), xs, "bad")
+        assert not g.ops
+    assert g.define(t.Defn(t.ein((t.B, t.P, key, h), a, b)), xs, "ok").dims == (groups,)
+
+def test_a_key_and_feature_sum_needs_a_joint_law():
+    g = Graph()
+    d = g.dim("d", width=1)
+    f = t.feature(d)
+    key = t.Label("index", t.KEY)
+    w, v = t.Input((t.B, t.P, key, f), 0), t.Input((t.B, key, f), 1)
+    with pytest.raises(DerivationError, match="joint sum law"):
+        g.define(t.Defn(t.ein((t.B, t.P), w, v)), [], "mixed")
+
+
+def test_a_kernel_with_a_missing_adjoint_cannot_bind_the_derived_program(monkeypatch):
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    xs = [g.input(s, d, encoding="dense") for s in ("q", "k")]
+    key = t.Label("index", t.KEY)
+    a, b = [t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((t.P, key))]
+    scores = t.Defn(t.ein((t.B, t.P, key), a, b))
+    y = g.define(scores, xs, "clean")
+    primitive = of(y.producer)
+    declared = primitive.rule_set
+    monkeypatch.setattr(primitive, "rule_set", replace(declared, backward=declared.backward[:1]))
+    with pytest.raises(DerivationError, match="claim program|adjoint sum laws"):
+        g.define(scores, xs, "broken")
+    assert "broken" not in g.tensors

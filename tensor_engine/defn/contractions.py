@@ -91,7 +91,7 @@ def mixture_axis(out):
 
 
 class Roles(NamedTuple):
-    """Orient the two ports by incidence, independently of storage order."""
+    """Primal and pullback reductions are the labels missing at each of the three ports."""
     left: term.Term
     right: term.Term
     over: tuple[term.Label, ...]
@@ -106,6 +106,21 @@ class Roles(NamedTuple):
     def scores(self):
         return self.query is not None and not self.attends
 
+    def sums(self):
+        """One count per homogeneous block. No free labels means a feature product of size one."""
+        left, right = set(self.left.labels), set(self.right.labels)
+        da, db = right - left, left - right
+        # A key broadcast over a per-position coefficient joins its free feature count.
+        if self.query is None:
+            da.discard(self.key)
+        counts = []
+        for block in (self.over, da, db):
+            sorts = {l.sort for l in block}
+            if len(sorts) > 1:
+                return None
+            counts.append(next(iter(sorts), term.FEATURE))
+        return tuple(counts)
+
 
 @fact
 def roles(out):
@@ -116,37 +131,48 @@ def roles(out):
     if isinstance(b, term.Param):
         return Roles(a, b, over)
     left, right = set(a.labels), set(b.labels)
-    if (not set(over) <= left & right or not set(out.labels) <= left | right
-            or any(l.sort not in (term.BATCH, term.POSITION, term.KEY, term.FEATURE) for l in left | right)):
+    if not set(over) <= left & right or not set(out.labels) <= left | right:
         return None
+
+    query = key = None
     exclusive = left ^ right
-    keys = [l for l in left | right if l.sort == term.KEY]
-    queries = [l for l in exclusive if l.sort == term.POSITION]
-    if len(keys) > 1 or len(queries) > 1:
-        return None
-    key = next(iter(keys), None)
-    if queries:
-        # A query varies only on the coefficient side. The key varies on
-        # both sides at a key sum, on the opposite side at a score.
-        query, = queries
-        if query in right:
-            a, b, left, right = b, a, right, left
-        if key not in right or left - right != {query}:
-            return None
-        if key in over:
-            if len(over) != 1 or any(l.sort != term.FEATURE for l in right - left):
+    for label in left | right:
+        if label.sort == term.KEY:
+            if key is not None:
                 return None
-        elif right - left != {key} or any(l.sort != term.FEATURE for l in over):
+            key = label
+        elif label.sort == term.POSITION:
+            if label in over:
+                return None
+            if label in exclusive:
+                if query is not None:
+                    return None
+                query = label
+        elif label.sort == term.BATCH:
+            if label in exclusive or label in over:
+                return None
+        elif label.sort != term.FEATURE:
             return None
-        return Roles(a, b, over, query, key)
-    # A mixture may carry a key on the values only. Otherwise the output
-    # orders coefficient targets before the values' free features.
-    if key in left & right or any(l.sort != term.FEATURE for l in (*over, *exclusive) if l != key):
+
+    # Only one port varies over queries, the other supplies keys. In a pure feature
+    # product orient the empty free side first, then use the target order of the result.
+    if query is not None:
+        if key is None:
+            return None
+        swap = query in right
+    elif key is not None:
+        swap = key in left
+    else:
+        first = next((l for l in out.labels if l in exclusive), None)
+        swap = right < left or (bool(left - right) and first in right)
+    if swap:
+        a, b, left, right = b, a, right, left
+    if key is not None and (key not in right or (key in left) != (key in over)):
         return None
-    first = next((l for l in out.labels if l in exclusive), None)
-    if key in left or key is None and (right < left or left - right and first in right):
-        a, b = b, a
-    return Roles(a, b, over, key=key)
+    if key in over and query is None:
+        return None
+    ports = Roles(a, b, over, query, key)
+    return ports if ports.sums() is not None else None
 
 
 class Pairs(NamedTuple):

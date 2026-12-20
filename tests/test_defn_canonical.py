@@ -34,11 +34,6 @@ def _pair(g, xs, case):
     x, *rest = [t.Input((t.B, t.P, *t.features(a.dims)), i) for i, a in enumerate(xs)]
     if case.startswith("rms"):
         return _rms(x, case), lambda: g.norm(xs[0], "probe", gain=False, eps=1e-6)
-    if case.startswith("linear"):
-        j = x.labels[-1]
-        i = t.feature(j.dim, "/out")
-        args = (x, t.Param((j, i))) if case == "linear_transpose" else (t.Param((i, j)), x)
-        return t.ein((*x.labels[:-1], i), *args), lambda: g.linear(xs[0], xs[0].dims, "probe")
     if rest:
         y, = rest
         if case == "quarter_skip":
@@ -53,13 +48,13 @@ def _pair(g, xs, case):
     return variants[case], lambda: g.scale(xs[0], Mono(), "probe", base_factor=.5)
 
 
-def _execution(case, source, xs, ops, y):
+def _execution(case, source, xs, ops, y, leading=(2, 3)):
     rng = torch.Generator().manual_seed(7)
 
     def sample(*shape):
         return torch.randn(*shape, generator=rng, dtype=torch.float64, requires_grad=True)
 
-    values = {a.name: sample(2, 3, 8) for a in xs}
+    values = {a.name: sample(*leading, *(d.base_size for d in a.dims)) for a in xs}
     params = [x for x in t.walk(source) if isinstance(x, t.Param)]
     w = sample(*(l.dim.base_size for l in params[0].labels)) if params else None
     ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: op.attrs.get("base_factor", 1.),
@@ -98,7 +93,7 @@ def _coefficients(case, define):
 
 @pytest.mark.parametrize("case", [
     "rms_user", "rms_div", "rms_eps_first", "rms_xx", "rms_inverse_first",
-    "half_mul", "half_div", "half_left", "residual_ab", "residual_ba", "linear_transpose", "linear_weight_first",
+    "half_mul", "half_div", "half_left", "residual_ab", "residual_ba",
     "quarter_skip", "half_gain", "nested",
 ])
 def test_coefficients(case):

@@ -180,30 +180,26 @@ def _pair_axes(cell, actual, keys):
     return nodes[actual]
 
 
-def contraction(product, ports, scaled):
+def contraction(product, ports, kernel, scaled):
     """Bind the role counts to a shipped sum. Correspondence checks the actual axis incidences."""
     from .run import is_run
     require(all(sum(map(is_run, a.labels)) <= 1 for a in product.args), product,
             "at most one variable-width position axis per operand")
-    over = tuple(l.dim for l in ports.over)
+    over = tuple(l.dim for l in ports.over if l.sort == term.FEATURE)
+    require(all(over), product, "a feature count for the summed axes")
+    require(over or not scaled, product, "a scaled key sum law")
 
     def build(g, name, factor, a, b):
         from .. import core
         require(core.available(), product, "verified contraction moments or a stated joint law")
-        scale = factor if scaled else ONE
+        args = (over,) if over else ()
+        options = dict(scale=factor if scaled else ONE) if over else {}
+        if ports.key is not None and ports.query is None:
+            from ..primitives import softmax
+            from ..primitives.base import ZERO
+            options["keys"] = softmax.pairs_of(g, b, None, None, ZERO).keys
         try:
-            if ports.attends:
-                require(not scaled, product, "a scaled key sum law")
-                return g.attend(a, b, name)
-            require(all(over), product, "a feature count for the summed axes")
-            if ports.scores:
-                return g.contract(a, b, over, name, scale=scale)
-            keys = None
-            if ports.key is not None:
-                from ..primitives import softmax
-                from ..primitives.base import ZERO
-                keys = softmax.pairs_of(g, b, None, None, ZERO).keys
-            return g.mix(a, b, over, name, scale=scale, keys=keys)
+            return kernel(g, a, b, *args, name, **options)
         except ValueError as exc:
             require(False, product, f"a contraction kernel for these feature axes: {exc}")
     return build
