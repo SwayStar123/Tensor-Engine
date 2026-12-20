@@ -263,8 +263,11 @@ def selected(t, parts):
                 and isinstance(k, (int, Dim, term.ScaledCount)),
                 t, "a supported selection count and a fixed score scale")
         base = k.base_size if isinstance(k, term.ScaledCount) else k if isinstance(k, int) else None
-        return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else sel.k, name, normalize=normalize,
-                       top_base_size=base, eps=eps, scale=factor, base_scale=scale)
+        try:
+            return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else sel.k, name, normalize=normalize,
+                           top_base_size=base, eps=eps, scale=factor, base_scale=scale)
+        except ValueError as error:
+            require(False, t, f"valid selection parameters: {error}")
     return build
 
 

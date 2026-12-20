@@ -888,3 +888,32 @@ def test_scalar_values_need_a_selection_law():
     out = t.ein((t.B, t.P), w, t.Input(s.labels, 1))
     with pytest.raises(DerivationError, match="scalar.*selection|selection.*scalar"):
         g.define(t.Defn(out), [scores, values], "probe")
+
+
+@pytest.mark.parametrize("size,k,reason", [(None, 1, "reference size"), (2, 0, "positive integer"),
+                                          (2, 3, "reference k = 3 exceeds")])
+def test_bad_member_counts_are_derivation_refusals(size, k, reason):
+    g = Graph()
+    n, d = g.dim("members", base_size=size), g.dim("features", base_size=2)
+    s = g.input("scores", n, encoding="dense")
+    v = g.input("values", (n, d), encoding="dense")
+    m, f = t.features((n, d))
+    a = t.Input((t.B, t.P, m), 0)
+    w = t.co("mul", t.Sel(a.labels, a, m, k), a)
+    out = t.ein((t.B, t.P, f), w, t.Input((*a.labels, f), 1))
+    with pytest.raises(DerivationError, match=reason):
+        g.define(t.Defn(out), [s, v], "bad")
+    assert not g.ops
+
+
+def test_reversed_extra_parameter_axes_refuse_before_allocation():
+    g = Graph()
+    h, d, e = (g.dim(name, base_size=size) for name, size in (("h", 2), ("d", 3), ("e", 4)))
+    q, k = (g.input(name, (h, d, e), encoding="dense") for name in ("q", "k"))
+    scores = g.contract(q, k, e, "scores")
+    axis = t.Label("key", t.KEY)
+    z = t.Input((t.B, t.P, axis, *t.features((h, d))), 0)
+    out = t.softmax(z, axis, sink=t.Param(z.labels[:2:-1]))
+    with pytest.raises(DerivationError, match="extra logit layout"):
+        g.define(t.Defn(out), [scores], "weights")
+    assert not g.params
