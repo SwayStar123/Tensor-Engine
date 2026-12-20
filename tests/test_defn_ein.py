@@ -492,6 +492,7 @@ def test_projection_preserves_the_recorded_position_witness(positions):
     d, h = g.dim("d", width=1), g.dim("heads", base_size=2)
     q, k = [g.input(s, (h, d), encoding="dense") for s in ("q", "k")]
     memory = g.input("memory", d, encoding="dense")
+    g.linear(q, d, "warm")  # populate the incremental axis map before recording the memory extent
     g.counts.position_extents[memory.name, 1] = (positions, Mono())
     w = g.linear(memory, h, "w")
     projected = g.linear(memory, (h, d), "projected")
@@ -505,3 +506,33 @@ def test_projection_preserves_the_recorded_position_witness(positions):
     pair = g.define(t.Defn(score), [q, projected], "pairs")
     assert key_position_count(pair.producer) == ("input", memory.name, 1)
     assert g.define(mixture, [projected, k, w], "matched").dims == ()
+
+
+def test_key_row_keeps_the_finite_count_for_first_step_score_energy():
+    from types import SimpleNamespace
+    from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import key_position_count
+    from tensor_engine.primitives.softmax import first_step_rows
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k, v = [g.input(s, d, encoding="dense") for s in ("q", "k", "v")]
+    k.layout = v.layout = ("batch", 2, d)
+    key = t.Label("index", t.KEY)
+    a, b, values = (t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((t.P, key, key)))
+    scores = t.ein((t.B, t.P, key), a, b)
+    term = t.Defn(t.ein(a.labels, t.softmax(scores, key), values))
+    g.define(term, [q, k, v], "read")
+    score, row, read = g.ops
+    assert all(key_position_count(op) == 2 for op in (score, row, read))
+    explicit = g.softmax(g.contract(q, k, d, "dot", key_count=2), "p", mask="none", key_count=2)
+
+    def energy(op):
+        ctx = SimpleNamespace(notes={}, seq_len=1, position_count=lambda n: 1 if n is None else n)
+        of(op).predict(op, [(1., 0.)], ctx)
+        sc = SimpleNamespace(ctx=ctx, extent=lambda _: 1, seq_len=1)
+        rows = first_step_rows(op, [SimpleNamespace(score_classes=None)], sc, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
+        return 0 if rows is None else rows.energy
+
+    assert energy(row) == energy(explicit.producer) > 0

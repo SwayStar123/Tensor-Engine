@@ -114,10 +114,12 @@ class Reading:
         before = len(graph.ops)
         params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
+        from .. import index_maps
+        # Inputs can acquire extent recordings after the incremental pass first saw them.
+        index_maps._BUILDING.pop(graph, None)
         try:
             return apply(self)
         except Exception:
-            from .. import index_maps
             # The incremental position pass may already have visited the provisional ops.
             index_maps._BUILDING.pop(graph, None)
             del graph.ops[before:]
@@ -192,7 +194,8 @@ def _position_extent(g, source, value, label):
     """Read the extent of this axis occurrence, not just its annotation or the graph default."""
     from ..exponents import is_mono
     from ..index_maps import extents
-    from ..primitives.base import contracted_pairs, key_position_count, pairwise_contractions, weights_logits
+    from ..primitives.base import contracted_pairs, weights_logits
+    from ..primitives.keymask import score_axes
 
     axis = source.labels.index(label)
     layout = value.physical_layout
@@ -202,24 +205,21 @@ def _position_extent(g, source, value, label):
                 "a physical extent for the carried position of this pair")
         value = weights_logits(value) or value
         pairs = contracted_pairs(value)
-        require(pairs is not None, source, "a recorded position extent or a pair with known counts")
-        if label.sort == term.KEY:
-            finite = {key_position_count(op) for op in pairwise_contractions(value)}
-            require(len(finite) == 1, source, "a single finite key extent for the pair")
-            return pairs.keys, next(iter(finite))
-        expected = pairs.queries
+        axes = score_axes(g, value)
+        require(pairs is not None and axes is not None, source, "a pair with known physical query and key extents")
+        expected = pairs.keys if label.sort == term.KEY else pairs.queries
+        extent = axes[axis - 1]
     else:
         require(len(layout) == len(source.labels), source, "one physical extent per position label")
         expected = ONE if isinstance(layout[axis], int) else layout[axis]
-
-    if axis == 1:
-        # A projection copies growth into the layout, not the finite input-axis witness.
-        span = extents(g, building=True).get(value)
-        require(span is not None, source, "an index map for this position")
-        extent = span.axis
-    else:
-        extent = layout[axis]
-        require(isinstance(extent, int), source, "a finite extent for a secondary position")
+        if axis == 1:
+            # A projection copies growth into the layout, not the finite input-axis witness.
+            span = extents(g, building=True).get(value)
+            require(span is not None, source, "an index map for this position")
+            extent = span.axis
+        else:
+            extent = layout[axis]
+            require(isinstance(extent, int), source, "a finite extent for a secondary position")
     if layout is not None and isinstance(layout[axis], int):
         require(extent == layout[axis], source, "the recorded finite extent of the physical position axis")
     if isinstance(extent, int):
@@ -232,6 +232,14 @@ def _position_extent(g, source, value, label):
         growth, finite = extent, None
     require(is_mono(growth) and expected == growth, source, "the recorded growth law of the physical position axis")
     return growth, finite
+
+
+def key_row(source, key):
+    """The normalizer and the contraction it reads use the same physical key count."""
+    def build(g, name, factor, scores):
+        _, extent = _position_extent(g, source, scores, key)
+        return g.softmax(scores, name, mask="none", key_count=extent)
+    return build
 
 
 def contraction(product, ports, kernel, scaled):

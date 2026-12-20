@@ -454,7 +454,7 @@ def _coordinate(t, visit):
     if pair := softmax_parts(t):
         x, axis = pair
         if axis.sort == term.KEY:
-            return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
+            return Reading(t, (visit(x),), program.key_row(x, axis))
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     match t.fn, t.args:
