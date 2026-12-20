@@ -9,7 +9,6 @@ import sys
 import traceback
 from collections import Counter, defaultdict
 from contextlib import contextmanager
-from itertools import islice
 from pathlib import Path
 from unittest.mock import patch
 
@@ -31,7 +30,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.step_constants import _Entry, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS
 
 ROOT = Path(__file__).resolve().parents[1]
 BATCH, WIDTHS = 3, (8, 16)
@@ -103,12 +102,11 @@ class Dispatch(TorchDispatchMode):
 
 
 class Sandwich(nn.Module):
-    def __init__(self, n, op=None, fn=torch.tanh, trial=0):
+    def __init__(self, n, op=None, fn=torch.tanh, spec=None):
         super().__init__()
         self.left = nn.Linear(n, n, bias=False)
         self.fn = fn
-        self.shape, self.args, self.kwargs = (next(islice(candidates(op._schema, n), trial, None)) if op else
-                                              ((BATCH, n), ["x"], {}))
+        self.shape, self.args, self.kwargs = spec or ((BATCH, n), ["x"], {})
         if "matrix" in self.args:
             self.matrix = nn.Linear(n, n, bias=False)
         if "peer" in self.args or "peers" in self.args:
@@ -166,14 +164,16 @@ class Sandwich(nn.Module):
 def probe(op):
     # Dynamo retains Python targets. Use a public spelling only for a verified one-op dispatch.
     name = op._schema.name.split("::")[1]
-    for trial, _ in enumerate(candidates(op._schema, WIDTHS[0])):
+    widths = (*WIDTHS, frontend._third_value("width", *WIDTHS))
+    for specs in zip(*(candidates(op._schema, n) for n in widths), strict=True):
+        by_width = dict(zip(widths, specs))
         for fn in (getattr(torch, name, None), getattr(nn.functional, name, None), op):
             if not callable(fn):
                 continue
             try:
-                def build(width, fn=fn, trial=trial):
-                    return Sandwich(width, op, fn, trial)
-                for n in (*WIDTHS, frontend._third_value("width", *WIDTHS)):
+                def build(width):
+                    return Sandwich(width, op, fn, by_width[width])
+                for n in widths:
                     build(n)(torch.randn(BATCH, n))
                 return build
             except NoProbe as error:
@@ -206,7 +206,7 @@ class Evidence:
         self.terms, self.steps, self.hand, self.uncertain = set(), set(), set(), set()
         self.transforms, self.info, self.fx_hooks = defaultdict(dict), {}, defaultdict(set)
         self.fn = self.export = None
-        self.expected, self.outputs = set(), set()
+        self.expected, self.outputs, self.rewrites = set(), set(), {}
         self.stock_check = self.replacements = False
 
     def record(self, name, rule):
@@ -253,13 +253,14 @@ class Evidence:
         elif code is frontend._Builder.run.__code__ and event == "call":
             live = live_nodes(local["self"].gms[0].graph)
             self.sites = {n: source for n, source in self.sites.items() if n in live}
+            self.rewrites = {n.name: source for n, source in self.sites.items()}
             self.outputs = {n.name for n in self.sites if any(u in live and u not in self.sites for u in n.users)}
         elif code is frontend._Builder.visit.__code__ and local["n1"] in self.sites:
             ops = local["self"].g.ops
             if event == "call":
                 self.start = len(ops)
             else:
-                self.nodes[self.sites[local["n1"]]].update(op.output.name for op in ops[self.start:])
+                self.nodes[local["n1"].name].update(op.output.name for op in ops[self.start:])
         elif event == "return" and result is not None and code is Primitive._rules.__code__:
             name = local["op"].output.name
             self.rules[name].add(f"RuleSet {result.name}: {result.source or 'hand'}")
@@ -282,7 +283,7 @@ class Evidence:
                 if isinstance(op := local.get("op"), Op):
                     self.record(op.output.name, f"hook {hook}")
                 elif (node := local.get("node")) in self.sites:
-                    self.fx_hooks[self.sites[node]].add(f"hook {hook}")
+                    self.fx_hooks[node.name].add(f"hook {hook}")
 
     def verdict(self, site):
         names = self.nodes[site]
@@ -302,20 +303,29 @@ class Evidence:
         else:
             origin = {name: site for site, names in self.nodes.items() for name in names}
             if isinstance(failed, Op):
-                failed = origin.get(failed.output.name)
+                name = origin.get(failed.output.name)
+                failed = self.rewrites.get(name, name)
             rules = {name: sorted(self.rules[name]) for name in origin if self.rules[name]}
             if self.fx_hooks:
                 row["trace_hooks"] = {s: sorted(v) for s, v in self.fx_hooks.items()}
             row["export"] = {name: getattr(t, "__qualname__", str(t)) for name, t in self.targets.items()}
-            parts = {s: status if failed == s else self.verdict(s) for s in self.targets}
-            if status == "refused" and status not in parts.values():
-                status, reason = "no_probe", f"unattributed to probe site: {reason}"
             order = ("derived", "hand", "no_probe", "refused", "crash")
+            members = defaultdict(list)
+            for name, source in self.rewrites.items():
+                members[source].append(self.verdict(name))
+            parts = {s: max(members[s], key=order.index) if members[s] else self.verdict(s) for s in self.targets}
+            if failed in parts:
+                parts[failed] = status
+            elif status == "refused":
+                status, reason = "no_probe", f"unattributed to probe site: {reason}"
             credit = max(parts.values(), key=order.index, default="no_probe")
-            if self.replacements and not {op, self.fn}.intersection(self.targets.values()):
-                row.update(parts=parts, worst=credit)
-                if status is None or credit in ("refused", "crash"):
-                    status = "decomposed"
+            if not {op, self.fn}.intersection(self.targets.values()):
+                if self.replacements:
+                    row.update(parts=parts, worst=credit)
+                    if status is None or credit in ("refused", "crash"):
+                        status = "decomposed"
+                elif status in (None, "refused"):
+                    status, reason = "no_probe", reason or "no witnessed target or Core replacement"
         why = {"derived": "term/transform", "hand": "hand rule or hook", "no_probe": "incomplete rule attribution"}
         result = {**row, "class": status or credit, "reason": reason or why.get(credit, status or credit), "rules": rules}
         if self.stock_check and status:
@@ -343,8 +353,10 @@ def run(build, stock, evidence):
         if not isinstance(optimizer, Chain):
             return "unmapped", "no corresponding public descriptor or stock binding"
         evidence.info["descriptor"] = optimizer.name
-        lr = defaults["lr"]
-        betas = defaults.get("betas", (defaults.get("momentum", DEFAULT_BETAS[0]), DEFAULT_BETAS[1]))
+        evidence.info["defaults"] = "stock" if transform else "engine"
+        if transform:
+            lr = defaults["lr"]
+            betas = defaults.get("betas", (defaults.get("momentum", DEFAULT_BETAS[0]), DEFAULT_BETAS[1]))
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
     if stock:
@@ -355,11 +367,9 @@ def run(build, stock, evidence):
     if stock:
         params = dict(model.named_parameters())
         traced.apply_multipliers(model, rules, traced.bases)
-        eps = defaults.get("eps")
-        if isinstance(eps, tuple):  # first damping component; None means the parameter dtype's epsilon
-            eps = torch.finfo(model.left.weight.dtype).eps if eps[0] is None else eps[0]
+        eps, decay = (defaults.get("eps"), defaults.get("weight_decay")) if transform else (DEFAULT_EPS, None)
         def groups(bound):
-            result = traced.param_groups(model, rules, traced.bases, lr, eps, optimizer, defaults.get("weight_decay"),
+            result = traced.param_groups(model, rules, traced.bases, lr, eps, optimizer, decay,
                                          reference=traced.bases, base_betas=betas, stock=bound)
             if (len(result) != len(params) or {g["name"] for g in result} != params.keys()
                     or any(len(g["params"]) != 1 or g["params"][0] is not params[g["name"]] for g in result)):
