@@ -136,7 +136,7 @@ class GraphModel(torch.nn.Module):
             limits = _growth_limits(graph) if derivation is None else derivation.ray_limits
             limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
             require_ray_domain(limits, shape.ratios, refused)
-        self._checked_joins = check_rules(graph, rules)
+        self._block_checks = check_rules(graph, rules)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
@@ -599,7 +599,7 @@ class GraphModel(torch.nn.Module):
         With ``retain_grad`` the recorded tensors stay in the autograd graph and keep their
         gradients after ``backward()``, for gradient diagnostics.
         """
-        check_rules(self.graph, self.rules)
+        self._block_checks = check_rules(self.graph, self.rules)
         self._retain = retain_grad
         values: dict[Tensor, torch.Tensor] = {}
         recorded: dict[str, list[torch.Tensor]] = {}
@@ -633,8 +633,8 @@ class GraphModel(torch.nn.Module):
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""
         w = None if op.param is None else self.used_parameter(op, layer)
-        if self._checked_joins:
-            check_execution(op, xs, w, self._checked_joins, self._dim_size)
+        if self._block_checks:
+            check_execution(op, xs, w, self._block_checks, self._dim_size, self.factor)
         out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
         return out * self.op_scale[(op, layer)] if (op, layer) in self.op_scale else out
 

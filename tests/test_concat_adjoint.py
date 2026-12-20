@@ -1505,20 +1505,23 @@ def test_shared_tensor_uses_can_read_different_coordinates_in_the_range_pass():
     assert value.item() == 2 ** int(level) == 4
 
 
+@pytest.mark.parametrize("prune", [False, True])
 @pytest.mark.parametrize("width", [2, 3])
-def test_storage_not_just_nominal_feature_names_sets_the_cuts(width):
+def test_storage_not_just_nominal_feature_names_sets_the_cuts(width, prune):
     from tensor_engine.defn import blocks
     from tensor_engine.torch_model import GraphModel, Shape
     g = te.Graph()
     s, p, j, r = [g.dim(k, base_size=n) for k, n in zip("spjr", (2, 2, 4, 3))]
     x = g.input("x", s, encoding="dense")
     w, u = g.linear(x, p, "W"), g.linear(x, p, "U")
+    w.producer.attrs["parameter_shape"] = (g.dim("actualW", base_size=width), s)
+    u.producer.attrs["parameter_shape"] = (g.dim("actualU", base_size=4-width), s)
+    if prune:
+        w, u = g.linear(x, p, "Wlive", shared="W"), g.linear(x, p, "Ulive", shared="U")
     v, z = g.linear(x, (p, r), "V"), g.linear(x, (p, r), "Z")
     a = g.concat([w, g.zero(u)], (j,), "A")
     b = g.concat([g.zero(v), z], (j, r), "B")
     g.loss(g.mix(a, b, j, "y"), MSE)
-    w.producer.attrs["parameter_shape"] = (g.dim("actualW", base_size=width), s)
-    u.producer.attrs["parameter_shape"] = (g.dim("actualU", base_size=4-width), s)
     d = te.derive_for(g, te.ADAM)
     rules = te.parameterize(d, te.ADAM)
     model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
@@ -1532,7 +1535,8 @@ def test_storage_not_just_nominal_feature_names_sets_the_cuts(width):
     assert (blocks.UNRESOLVED in rules["W"].assumes) == (width == 3)
 
 
-def test_an_actual_batch_or_feature_broadcast_cannot_keep_a_rendered_freeze():
+@pytest.mark.parametrize("unused", [False, True])
+def test_an_actual_batch_or_feature_broadcast_cannot_keep_a_rendered_freeze(unused):
     from tensor_engine.torch_model import GraphModel, Shape
     g = te.Graph()
     p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
@@ -1544,6 +1548,9 @@ def test_an_actual_batch_or_feature_broadcast_cannot_keep_a_rendered_freeze():
     a = g.concat([g.zero(w), w], (j,), "A")
     b = g.concat([v, g.zero(z)], (j, r), "B")
     g.loss(g.mix(a, b, j, "y"), MSE)
+    if unused:
+        for i, t0 in enumerate((a, b)):
+            g.scale(t0, te.Mono(), f"unused{i}", base_factor=2.)
     d = te.derive_for(g, te.ADAM)
     rules = te.parameterize(d, te.ADAM)
     assert rules["W"].lr is None
@@ -1557,6 +1564,67 @@ def test_an_actual_batch_or_feature_broadcast_cannot_keep_a_rendered_freeze():
     for args in ((3,), (2, 1)):
         with pytest.raises(DerivationError, match="executed input shape"):
             run(*args)
+
+
+def test_absence_of_a_candidate_is_part_of_the_exported_binding():
+    from tensor_engine.defn import blocks
+    g, _ = _mix()
+    op = g.loss_inputs[0].producer
+    a, b = op.inputs
+    op.inputs = (a, g.input("initial", b.dims, encoding="dense"))
+    g.loss(b, MSE)
+
+    def coefficients():
+        return te.parameterize(te.derive_for(g, te.ADAM, Assumptions(gradient_scale="init")), te.ADAM)
+
+    rules = coefficients()
+    assert rules["W1"].eps == te.Mono() and not blocks.check_rules(g, rules)
+    op.inputs = (a, b)
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        blocks.check_rules(g, rules)
+    assert coefficients()["W1"].eps == te.Mono.of(width=-1)
+
+
+@pytest.mark.parametrize("ratio", [0.5, 1.])
+def test_a_nonexpanding_ray_bound_is_not_a_license_to_shrink(ratio):
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks()
+    g.loss(g.scale(y, te.Mono.of(width=-128), "gain"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert rules["W"].lr is None
+    model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {"width": ratio}, {}))
+
+    def value():
+        return model(None, inputs={"x": torch.ones(1, 1, 2)})[0][0]
+
+    if ratio == 1:
+        assert not value().count_nonzero()
+    else:
+        with pytest.raises(DerivationError, match="executed gain"):
+            value()
+
+
+def test_runtime_volume_witness_in_a_sibling_contraction():
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, dead = _two_blocks()
+    p, r = g.dims["p"], g.dims["r"]
+    h = g.input("h", p, encoding="dense")
+    v = g.input("v", (p, r), encoding="dense")
+    big = g.offset(g.zero(v, "zero2"), "big", value=512.)
+    g.loss(g.mul(dead, g.mix(h, big, p, "o"), "result"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert rules["W"].lr is None
+    model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {})).half()
+
+    def value(n):
+        return model(None, inputs={"x": torch.ones(1, 1, 2).half(), "h": torch.ones(1, 1, n).half(),
+                                   "v": torch.ones(1, 1, n, 3).half()})[0][0]
+
+    assert not value(2).count_nonzero()
+    with pytest.raises(DerivationError, match="executed input shape"):
+        value(128)
 
 
 def test_the_dimension_registry_controls_the_executed_cuts():
@@ -2741,6 +2809,29 @@ def test_symbolic_position_dags_reach_derivation_without_unfolding(monkeypatch):
     d = te.derive_for(g, te.ADAM)
     assert te.parameterize(d, te.ADAM)["W"].lr == te.Mono()
     assert max(widths) < 256 and len(widths) < 256
+
+
+def test_repeated_movements_share_their_bound_count_program():
+    from tensor_engine.defn import blocks
+    from unittest.mock import patch
+    g = te.Graph()
+    p = g.dim("p", base_size=2)
+    op = g.scale(g.input("x", p, encoding="dense")).producer
+    a = t.feature(p)
+
+    def cost(n):
+        extent = 2
+        for _ in range(n):
+            extent = ("floordiv", ("add", extent, extent), 2)
+        x = t.Input((t.B, t.P, a), 0)
+        for _ in range(n):
+            x = t.move(x.labels, t.Mod(a, a, extent=extent), x)
+        with patch.object(core, "ask", wraps=core.ask) as ask:
+            assert blocks._images(op, t.Defn(x), blocks.TupleIndex())
+            return int(ask.call_args[0][0].split()[1])
+
+    first, middle, last = map(cost, (8, 16, 24))
+    assert 0 < middle - first == last - middle
 
 
 def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():

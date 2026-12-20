@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from functools import lru_cache
 from numbers import Real
+from typing import NamedTuple
 
 from .. import core
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION,
@@ -158,7 +159,7 @@ def _images(op, definition, index, shapes=None, inferred=None):
     if not any(isinstance(n, term.Move) for n in nodes):
         return True
     program, frames, latest, static = ["?"], {}, {}, {}
-    abstract = {}
+    abstract, dependencies = {}, {}
     required, result = False, None
 
     def emit(instruction):
@@ -182,23 +183,45 @@ def _images(op, definition, index, shapes=None, inferred=None):
             return 0
         return emit(f"s {source} " + " ".join(map(optional, bounds)))
 
+    def bindings(root):
+        """Only labels that occur in the count expression can change its binding."""
+        pending = [root]
+        while pending:
+            x = pending.pop()
+            if id(x) in dependencies:
+                continue
+            if isinstance(x, tuple):
+                missing = [v for v in x if id(v) not in dependencies]
+                if missing:
+                    pending.extend([x, *missing])
+                    continue
+                labels = frozenset().union(*(dependencies[id(v)] for v in x))
+            else:
+                labels = (x,) if isinstance(x, term.Label) else ()
+            dependencies[id(x)] = labels
+
     def count(root, *, bound=False, operand=False):
-        # A movement's labels are bound in one frame. Static declarations
-        # can share a slot even across different movements in this program.
-        slots = {} if bound else static
+        if bound:
+            bindings(root)
+
+        def key(x):
+            if bound and (labs := dependencies[id(x)]):
+                return id(x), tuple(latest.get(l) for l in labs)
+            return id(x)
+
         if operand and isinstance(root, tuple):
             # An input length can be arbitrary. Use the same variable for
             # that subexpression in every target, rather than re-encoding
             # its complete ancestry at each movement in a slice chain.
             from ..physical_layout import fixed_extent
             if isinstance(fixed_extent(root), tuple):
-                key = index.key(root)
-                if key not in abstract:
-                    abstract[key] = atom(root)
+                identity = index.key(root)
+                if identity not in abstract:
+                    abstract[identity] = atom(root)
         pending = [root]
         while pending:
             x = pending.pop()
-            if id(x) in slots:
+            if key(x) in static:
                 continue
             if not bound and isinstance(x, tuple) and index.key(x) in abstract:
                 slot = abstract[index.key(x)]
@@ -212,11 +235,11 @@ def _images(op, definition, index, shapes=None, inferred=None):
             else:
                 kind, *args = x
                 subs = args[:1] if kind == "slice" else args
-                missing = [v for v in subs if id(v) not in slots]
+                missing = [v for v in subs if key(v) not in static]
                 if missing:
                     pending.extend([x, *missing])
                     continue
-                operands = [slots[id(v)][1] for v in subs]
+                operands = [static[key(v)][1] for v in subs]
                 if kind == "slice":
                     slot = window(operands[0], args[1:])
                 elif kind == "add" and operands:
@@ -227,8 +250,8 @@ def _images(op, definition, index, shapes=None, inferred=None):
                     slot = emit(f"/ {operands[0]} {operands[1]}")
                 else:
                     slot = 0
-            slots[id(x)] = x, slot
-        return slots[id(root)][1]
+            static[key(x)] = x, slot
+        return static[key(root)][1]
 
     def changes(ix, source):
         if isinstance(ix, term.Bc):
@@ -733,6 +756,11 @@ def _plans(graph, native, length):
             {op: peer for op, peer in found.items() if op.output in seen}, region)
 
 
+class ExecutionChecks(NamedTuple):
+    joins: frozenset[str]
+    carrier: frozenset[str]
+
+
 @reading()
 def boundary(graph):
     """Reconstruct the structural key at each reading, including unobserved collection edits."""
@@ -762,8 +790,14 @@ def boundary(graph):
     proofs = (tuple((ids[a], ids[b]) for a, b in pairs.items()), frozenset(map(ids.get, pending)),
               tuple((ids[op], tuple(map(ids.get, pair)), tuple(effects)) for op, (pair, effects) in forward.items()),
               tuple((ids[a], ids[b]) for a, b in guarded_pairs.items()), support, permanent(graph))
+    # Runtime obligations belong to the solved graph, even if the source
+    # also contains unreachable consumers or parameter uses.
+    joins = {*pairs, *pairs.values(), *(op for pair, _ in forward.values() for op in pair)}
+    carrier = _connected(_dependencies(graph), (op.output for op in forward)) if forward else ()
+    checks = ExecutionChecks(frozenset(op.output.name for op in joins),
+                             frozenset(op.output.name for op in graph.ops if op.output in carrier))
     return (core.available(), nodes, tuple(map(table_key, tables)), objectives,
-            syntax, tuple(map(table_key, data)), proofs)
+            syntax, tuple(map(table_key, data)), proofs, checks)
 
 
 def has_candidates(graph):
@@ -993,15 +1027,19 @@ def check_rules(graph, rules):
         import torch
         with scope(fresh=True), reading(), torch._C._DisableFuncTorch():
             current = boundary(graph)
-            paired, _, readers, _, _ = _current(graph)
-            joins = {*paired, *paired.values(), *(op for pair, _ in readers.values() for op in pair)}
-        if any(current not in bindings for bindings in keys.values()):
+            solved = [bindings[0][-1] for bindings in keys.values() if bindings[0] is not None]
+            joins = frozenset().union(*(c.joins for c in solved))
+            carrier = frozenset().union(*(c.carrier for c in solved))
+            available = {op.output.name for op in graph.ops if op.output.name in joins and _join(op) is not None}
+        if (any(current not in bindings for bindings in keys.values()) or joins != available
+                or not carrier.issubset(graph.tensors)):
             raise DerivationError("concat evidence changed since rule export; derive again")
-        return frozenset(joins)
-    return frozenset()
+        if joins:
+            return ExecutionChecks(joins, carrier)
+    return None
 
 
-def check_execution(op, xs, weight, joins, size):
+def check_execution(op, xs, weight, checks, size, factor):
     """Recheck the actual operand frames, including broadcasts and callable
     parameter views, before executing with a previously certified partition."""
     from ..errors import DerivationError
@@ -1009,7 +1047,20 @@ def check_execution(op, xs, weight, joins, size):
         declared = sequence(map(size, op.param.shape))
         if core.ask(f"blocks.frame {declared} {sequence(weight.shape)}") != "true":
             raise DerivationError(f"{op.output.name}: executed parameter shape contradicts concat evidence")
-    if op in joins:
+    if op.output.name in checks.carrier:
+        if op.has_factor and op.factor is not None:
+            gain = factor(op)
+            if not isinstance(gain, Real) or not abs(gain) < float("inf") or core.ask(
+                    f"blocks.tableValues 1 {scalar._number(gain)}") != "true":
+                raise DerivationError(f"{op.output.name}: executed gain exceeds the concat range certificate")
+        for t, value in zip(op.inputs, xs, strict=True):
+            shape = t.physical_layout
+            if shape is None:
+                continue
+            expected = sequence(size(d) if isinstance(d, Dim) else int(d) if isinstance(d, int) else 0 for d in shape)
+            if core.ask(f"blocks.frame {expected} {sequence(value.shape)}") != "true":
+                raise DerivationError(f"{op.output.name}: executed input shape contradicts concat range evidence")
+    if op.output.name in checks.joins:
         frames = {t: tuple(x.shape) for t, x in zip(op.inputs, xs, strict=True)}
         if _wire(op, _join(op), {}, frames, resolve=size) is None:
             raise DerivationError(f"{op.output.name}: executed input shape contradicts concat evidence")

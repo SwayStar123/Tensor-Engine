@@ -539,7 +539,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
-    bindings = tuple(b for b in (d.block_boundary, d.source_block_boundary) if b is not None)
+    bindings = tuple(b for b in (d.block_boundary, d.source_block_boundary) if b is not None) or (None,)
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.block_bindings = bindings
         rule.ray_limits = d.ray_limits

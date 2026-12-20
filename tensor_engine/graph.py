@@ -914,9 +914,19 @@ class Graph:
         if len(live) == len(source.ops):
             return source
         g = copy.deepcopy(source)
+        # Storage is allocated at the first executed use, even if that
+        # operation itself contributes no loss. Keep its actual dimensions.
+        allocated, kept = {}, set()
         for original, op in zip(source.ops, g.ops):
+            if op.param is not None:
+                allocated.setdefault(op.param.name, op)
             if id(original) not in live:
                 del g.tensors[op.output.name]
+            elif op.param is not None and op.param.name not in kept:
+                first = allocated[op.param.name]
+                if first is not op:
+                    op.attrs["parameter_shape"] = first.attrs.get("parameter_shape", first.param.shape)
+                kept.add(op.param.name)
         g.ops = [op for original, op in zip(source.ops, g.ops) if id(original) in live]
         used = {op.param.name for op in g.ops if op.param is not None}
         g.params = {name: p for name, p in g.params.items() if name in used}     # each keeps its `init_use`
