@@ -114,7 +114,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
   - Local: `ccpool run -- codex.cmd exec -m gpt-6.3-astra -s workspace-write|read-only -C <worktree> -o <file>
     - < <prompt-file>` (the prompt on stdin: codex.cmd truncates multi-line arguments)
     (without `< /dev/null` a background run waits on stdin forever).
-  - Same prompt rules as pool agents, and the same review before merge.
+  - Same prompt rules as pool agents, and the same review before merge. Every code prompt starts with
+    `docs/cloud_leads/codex_preamble.md` (the generality rules and the reviewer's bar); Lean tasks with `astra_preamble.md`.
 - **A separate agent reviews every change** (branch, PR) before it merges, without the author's reasoning, prompted to
   be ruthless about correctness, shortcuts and silent fallbacks, generality, code quality and bloat, including
   overlong docs. Must-fix items are fixed and the fixes re-reviewed once; a new finding then blocks only if it is a soundness bug, everything else goes to `docs/todo.md`. Never a third round. Review items whose only concern is breakage
