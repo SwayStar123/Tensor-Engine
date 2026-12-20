@@ -118,7 +118,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
     `docs/cloud_leads/codex_preamble.md` (the generality rules and the reviewer's bar); Lean tasks with `astra_preamble.md`.
 - **A separate agent reviews every change** (branch, PR) before it merges, without the author's reasoning, prompted to
   be ruthless about correctness, shortcuts and silent fallbacks, generality, code quality and bloat, including
-  overlong docs. Must-fix items are fixed and re-reviewed before merging. Review items whose only concern is breakage
+  overlong docs. Must-fix items are fixed and the fixes re-reviewed once; a new finding then blocks only if it is a soundness bug, everything else goes to `docs/todo.md`. Never a third round. Review items whose only concern is breakage
   or compatibility are discarded. New Lean theorems also get the adversarial statement review (`docs/cloud_tasks.md`,
   "Statement quality bar").
   Verified-core code gets one statement review and one code review, never a review-and-fix loop: a hole found
@@ -128,7 +128,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
   and pool dispatch names its model.
 - **Git:** other sessions share this checkout. Do agent work in `git worktree`s, commit with explicit paths
-  (`git commit -- <paths>`), land only with `python tools/land.py <branch>` in a sandbox or cloud session (see its
+  (`git commit -- <paths>`), land only with `python tools/land.py <branches...>` in a sandbox or cloud session (see its
   docstring); push branches freely (never force-push).
   `docs/done.md` and `docs/findings_log.md` are append-only and `merge=union` (`.gitattributes`); `todo.md` and
   `findings.md` are edited in place, never union-merged.
@@ -146,12 +146,12 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - **One sandbox per lead, shared with its workers.** The lead creates it, puts its id in every worker's prompt, and
   decides how many heavy jobs run at once on it.
 - **Boat time is paid** (the $100 plan went in two days on 2026-12-06/07, 65% on a 17-box train fleet left up ~20 h).
-  One box per lead, never a fleet; stop it the moment it idles. **A change's verification fits 15 min on one box;
-  the full suite (once per train and at the release) fits 1 h** (~$0.20); never sharded across boxes. Cost comes from
-  idle boxes, not runs: never cut coverage to save minutes, remove re-runs of unchanged inputs instead. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it: each session owns one
-  box, named `lead-<first 8 chars of its session id>` (the hook says the name); it refuses a second box, another
-  session's box, fork/run/rename, more than 8 boxes up, a $30 rolling-24 h budget, extends past 2 h and disabled
-  auto-stop. Never route around it (scripts calling the CLI included).
+  One box per lead, never a fleet; stop it the moment it idles. **The full suite (once per train and at the release)
+  fits 1 h** (~$0.20); never sharded across boxes. Cost comes from idle boxes, not runs: never cut coverage to save
+  minutes, remove re-runs of unchanged inputs instead. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it:
+  each session owns one box, named `lead-<first 8 chars of its session id>` (the hook says the name); it refuses a
+  second box, another session's box, fork/run/rename, more than 8 boxes up, a $30 rolling-24 h budget, extends past
+  2 h and disabled auto-stop. Never route around it (scripts calling the CLI included).
 - Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory. The CLI is
   `C:\Users\ASUS\.ascii\bin\boat.exe`.
 - Create: `id=$(boat new --type xlarge --json | jq -r 'select(.event=="ready") | .id')` (16 vCPU, 32 GB). It clones
@@ -178,9 +178,10 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   the current one is in `docs/todo.md`); `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
   projected `-n 14` run above 1 h. Splitting
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
-  A change's verification short of the whole suite is `python tools/affected.py` at the head that merges: the test
-  files whose recorded reads and module-level imports intersect the diff, plus
-  `tests/test_behaviour_dump.py` (every derivation golden, the release replicas' included); `tests` means all of it.
+  A task branch is verified by the train's full run, never by its own full-suite run (a lead may run the tests it
+  touched while developing): `python tools/land.py <branches...>` lands a batch after one full run of the combined tree,
+  baseline-relative (a node seen failing on master, even once, is never blamed on a branch; flaky ones are reported), and
+  blames a reproduced failure on its branch by a prefix scan. The release still runs the full suite.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,
@@ -237,8 +238,7 @@ paper's rule from memory.
   --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
   train's verified head); task PRs never edit it.
 - Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--record-times LOG` refreshes
-  `tests/file_times.json`, and `--record-reads tests/file_reads.json` (the train's full run) the reads
-  `tools/affected.py` selects on (without that record it selects `tests`).
+  `tests/file_times.json`.
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
