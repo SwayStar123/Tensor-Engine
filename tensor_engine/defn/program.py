@@ -251,6 +251,12 @@ def selected(t, parts):
     scale = multiplier.value
 
     def build(g, name, factor, s, v):
+        # A gather takes its complete leading shape from the indices, unlike a broadcasting Ein.
+        left, right = s.physical_layout, v.physical_layout
+        require(left is not None and right is not None and None not in left
+                and left[-len(s.dims):] == s.dims and right[-len(v.dims):] == v.dims
+                and left[:-len(s.dims)] == right[:-len(v.dims)], t,
+                "matching executed score and value positions or a broadcast adjoint law")
         k = sel.executed_k
         require(sel.arg is scores and isinstance(eps, (int, float)) and isinstance(scale, (int, float))
                 and isinstance(k, (int, Dim, term.ScaledCount)),

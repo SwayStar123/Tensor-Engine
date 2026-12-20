@@ -785,3 +785,42 @@ def test_runtime_registration_cannot_shadow_scalar_semantics(monkeypatch, spelli
     assert not torch.allclose(y.softmax(-1), z.square().softmax(-1))
     with pytest.raises(DerivationError, match="executor"):
         g.define(source, [h], "bad")
+
+
+@pytest.mark.parametrize("singleton", ["scores", "values", None])
+def test_selection_gather_cannot_broadcast_position_extents(singleton):
+    from tensor_engine.primitives import of
+    g = Graph()
+    n, d = g.dim("members", base_size=2), g.dim("features", base_size=1)
+    scores = g.input("scores", n, encoding="dense")
+    values = g.input("values", (n, d), encoding="dense")
+    if singleton == "scores":
+        scores = g.position_reduce(scores, "mean", keepdim=True)
+    if singleton == "values":
+        values = g.position_reduce(values, "mean", keepdim=True)
+    m, f = t.features((n, d))
+    s = t.Input((t.B, t.P, m), 0)
+    v = t.Input((*s.labels, f), 1)
+    w = t.co("mul", t.Sel(s.labels, s, m, 1), s)
+    source = t.Defn(t.ein((t.B, t.P, f), v, w))
+    a = torch.tensor([[[2., 1.], [2., 1.]]], dtype=DT)
+    b = torch.tensor([[[[3.], [0.]], [[5.], [0.]]]], dtype=DT)
+    if singleton == "scores":
+        a = a[:, :1]
+    if singleton == "values":
+        b = b[:, :1]
+    a.requires_grad_()
+    b.requires_grad_()
+    ctx = SimpleNamespace(dtype=DT, buffer=None, ratios={}, size=lambda d: d.base_size, factor=lambda op: 1.)
+    expected = interpret(source, None, [a, b], None, ctx)
+    assert expected.shape == (1, 2, 1)
+    ds, dv = torch.autograd.grad(expected.sum(), (a, b))
+    if singleton:
+        assert ds.sum() == (6 if singleton == "values" else 8) and dv.sum() == 4
+        with pytest.raises(DerivationError, match="matching executed"):
+            g.define(source, [scores, values], "probe")
+        return
+    op = g.define(source, [scores, values], "probe").producer
+    result = of(op).defn(op).executes_as([a, b], None, ctx)
+    torch.testing.assert_close(result, expected)
+    torch.testing.assert_close(torch.autograd.grad(result.sum(), (a, b)), (ds, dv))

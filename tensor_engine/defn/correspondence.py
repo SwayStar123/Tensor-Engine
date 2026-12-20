@@ -150,7 +150,16 @@ def agrees(cell, actual, op):
     selectors = [x for x in term.walk(actual) if isinstance(x, term.Sel)]
     if selectors:
         from ..graph import Tensor
-        cuts = [x for x in term.walk(source) if isinstance(x, term.Sel)]
+        # Bound operand producers have their own correspondence; do not traverse shared rankings again.
+        cuts, pending, visited = [], [source], set(ports)
+        while pending:
+            x = pending.pop()
+            if x in visited:
+                continue
+            visited.add(x)
+            if isinstance(x, term.Sel):
+                cuts.append(x)
+            pending.extend(term.children(x))
         seen.clear()
         if len(selectors) != 1 or len(cuts) != 1 or not same(selectors[0], cuts[0]):
             return False
