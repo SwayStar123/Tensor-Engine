@@ -432,6 +432,7 @@ def read(t: term.Term, *, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     from . import regions
     regions.validate_inputs(t)
+    paths = regions.registry_paths(t)
     known, sources = {}, {}
     # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
     if not any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in term.walk(t)):
@@ -441,7 +442,7 @@ def read(t: term.Term, *, declared=None) -> Reading:
         sources[proposal] = t
         t = proposal
 
-    cuts = regions.cuts(t)
+    cuts, boundaries = regions.cuts(t)
 
     chart = summary(regions.transfer, 1)
     # A local rule must reproduce its complete declared program (including table contracts).
@@ -450,9 +451,10 @@ def read(t: term.Term, *, declared=None) -> Reading:
     def region(node):
         original = sources.get(node, node)
         base = cuts.get(node)
-        registered = (structure.activation(original) or
-                      (base is node and node.fn.partition("@")[0] in ACTIVATIONS))
-        if registered and (declared is None or not use_chart):
+        if base in boundaries and declared is None:
+            require(node in boundaries and original in paths, original,
+                    "a support and cotangent transfer across a registry boundary")
+        if (structure.activation(original) or node in boundaries) and (declared is None or not use_chart):
             # Registry boundaries retain their own domain, alignment and no-core contracts.
             from ..primitives.act import executed
             return Reading(node, tuple(map(visit, node.args)), program.activation(original.fn), activation(),

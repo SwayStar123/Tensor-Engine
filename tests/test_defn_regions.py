@@ -788,3 +788,30 @@ def test_two_sided_law_requires_a_finite_intermediate_witness():
     y = g.define(t.Defn(skip(x)), [h], "safe")
     _execution(g, h, y, lambda a: a + a**3)
     _coefficients(g, y)
+
+
+def test_registry_partial_cannot_hide_a_flat_composite():
+    g, h, x = _lift()
+    for expr in (co("sub", c(-1), co("sq", x)), co("add", c(1), co("sq", x))):
+        # Even the live shift needs a support-transfer law before crossing an opaque slope.
+        with pytest.raises(DerivationError, match="registry boundary"):
+            g.define(t.Defn(co("relu", expr)), [h], "shift")
+    y = g.define(t.Defn(co("relu", co("neg", x))), [h], "reflected")
+    _execution(g, h, y, lambda a: F.relu(-a))
+    _coefficients(g, y)
+
+
+def test_split_registry_partial_does_not_reset_the_reverse_seed():
+    g, h, x = _lift()
+    u = x
+    for q in (2**-7, 2**-7, 128):
+        u = co("mul", u, c(q))
+    u = co("abs", u)
+    for q in (128, 8):
+        u = co("mul", u, c(q))
+    for expr in (u, co("mul", co("abs", x), c(8))):
+        with pytest.raises(DerivationError, match="registry boundary"):
+            g.define(t.Defn(expr), [h], "split")
+    y = g.define(t.Defn(co("abs", co("neg", x))), [h], "safe")
+    _execution(g, h, y, torch.abs)
+    _coefficients(g, y)

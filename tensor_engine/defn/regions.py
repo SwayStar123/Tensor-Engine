@@ -50,9 +50,25 @@ def validate_inputs(out):
         require(literal_bits.get(n, 0) <= 1023, n, "a scalar literal within the execution budget")
 
 
+def registry_paths(out):
+    """Pure registered chains on input ports. A sign reflection is an isometry
+    of both the input and the cotangent, so needs no chart rescaling law."""
+    ports, paths = set(), set()
+    for n in term.walk(out):
+        if isinstance(n, term.Input):
+            ports.add(n)
+        elif isinstance(n, term.Co) and n.attr is None and len(n.args) == 1:
+            a, = n.args
+            if n.fn == "neg" and a in ports:
+                ports.add(n)
+            elif n.fn.partition("@")[0] in ACTIVATIONS and (a in ports or a in paths):
+                paths.add(n)
+    return paths
+
+
 def cuts(out):
     """The unique tensor frontier of each Co, stopping at a mixed node. None denotes a closed scalar."""
-    source = {}
+    source, boundaries = {}, set()
     for x in term.walk(out):
         if number(x) is not None:
             source[x] = None
@@ -60,12 +76,13 @@ def cuts(out):
             leaves = {source[a] for a in x.args if source[a] is not None}
             # A registry-only partial is an instruction boundary, not a
             # chart slope. Closed nodes still need exact quadrature programs.
-            opaque = (leaves and x.fn.partition("@")[0] in ACTIVATIONS and
-                      getattr(diff.partial(x, 0), "attr", None) is not None)
-            source[x] = x if opaque or len(leaves) > 1 else next(iter(leaves), None)
+            if (leaves and x.fn.partition("@")[0] in ACTIVATIONS and
+                    (leaves & boundaries or getattr(diff.partial(x, 0), "attr", None) is not None)):
+                boundaries.add(x)
+            source[x] = x if x in boundaries or len(leaves) > 1 else next(iter(leaves), None)
         else:
             source[x] = x
-    return source
+    return source, boundaries
 
 
 def builder(out, base):
