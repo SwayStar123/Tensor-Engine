@@ -106,20 +106,42 @@ class Roles(NamedTuple):
     def scores(self):
         return self.query is not None and not self.attends
 
+    def reductions(self):
+        left, right = set(self.left.labels), set(self.right.labels)
+        return self.over, tuple(right - left), tuple(left - right)
+
     def sums(self):
         """One count per homogeneous block. No free labels means a feature product of size one."""
-        left, right = set(self.left.labels), set(self.right.labels)
-        da, db = right - left, left - right
-        # A key broadcast over a per-position coefficient joins its free feature count.
-        if self.query is None:
-            da.discard(self.key)
         counts = []
-        for block in (self.over, da, db):
-            sorts = {l.sort for l in block}
+        for block in self.reductions():
+            # A key broadcast over a per-position coefficient joins its free feature count.
+            sorts = {l.sort for l in block if self.query is not None or l != self.key}
             if len(sorts) > 1:
                 return None
             counts.append(next(iter(sorts), term.FEATURE))
         return tuple(counts)
+
+    def ordered_weights(self, out):
+        """The overlap wire reads query and key after batch. Dropping each from
+        the expanded product must reproduce the result and value axes respectively."""
+        expanded = tuple(l for axis in out.labels for l in (
+            (axis, self.key) if axis == self.query else (axis,)))
+        return (expanded[1:3] == (self.query, self.key)
+                and self.left.labels == expanded[:len(self.left.labels)]
+                and self.right.labels == tuple(l for l in expanded if l != self.query))
+
+
+def count_matches(op, expr, labels):
+    """Match the executed rule-language multiplicity to the product of the bound label counts."""
+    from ..errors import DerivationError
+    from ..exponents import ONE
+    from ..rulelang import semantics
+    if any(l.count is None and l.dim is None for l in labels):
+        return False
+    try:
+        return semantics.quantity(expr, op) == sum((l.terms for l in labels), ONE)
+    except (AttributeError, DerivationError, IndexError, KeyError, TypeError, ValueError):
+        return False
 
 
 @fact
@@ -203,7 +225,7 @@ def pairs(defn):
     a, b = ports.left, ports.right
     shared = tuple(l.dim for l in a.labels if l.sort == term.FEATURE and l in b.labels and l in out.labels)
     if ports.attends:
-        if scaled:
+        if scaled or not ports.ordered_weights(out):
             return Pairs()
         return Pairs(weights=(a.index, b.index), heads=((b.index, shared),) if shared else ())
     return Pairs(scores=True, heads=tuple((x.index, shared) for x in out.args) if shared else ())

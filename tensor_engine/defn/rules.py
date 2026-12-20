@@ -266,9 +266,16 @@ def softmax_parts(t):
     return None
 
 
+class Reduction(Enum):
+    """Count holes in a local theorem, filled from the emitted term after correspondence."""
+    OUTPUT = auto()
+    LEFT = auto()
+    RIGHT = auto()
+
+
 def _feature_sum(a, b, pairs):
     """The coherent subcount contributes its full size; the complement contributes its square root."""
-    size, coherent = r.Var("over_size"), r.COHERENT_SIZE
+    size, coherent = Reduction.OUTPUT, r.COHERENT_SIZE
 
     def value(n, aligned):
         if pairs:
@@ -300,24 +307,24 @@ def _feature_sum(a, b, pairs):
     return init, r.Let("gain", r.Sum(gain, r.K), r.If(r.FixedSums(a.value.index, axis), fixed, full))
 
 
+def coefficient_call(g, other, count, factor=None):
+    """Mean plus noise for a coefficient acting on a vector."""
+    mean = r.Sum(other, r.common_part(count, r.Str("gradient_coherence")))
+    if factor is None:
+        return claim("ATTEND_BACKWARD_PROBS", grad=g, count=count, noise=other, mean=mean)
+    return claim("COEFFICIENT_GRADIENT", grad=g, count=count, mean=mean, noise=other, factor=factor)
+
+
 def _coefficient_sum(g, other, scaled):
     """Sum over the other port's free coordinates, including a broadcast key if present."""
-    from .key_sum import SUMMED
-    count = SUMMED
-    if scaled:
-        rest = r.Sub(r.Item("size", "values"), r.Var("over_size"))
-        count = r.If(r.Absent(r.Attr("keys")), rest, r.Sum(rest, r.Attr("keys")))
-    mean = r.Sum(other, r.common_part(count, r.Str("gradient_coherence")))
-    product = (r.claim("COEFFICIENT_GRADIENT", grad=g, count=count, mean=mean, noise=other, factor=r.K)
-               if scaled else r.claim("ATTEND_BACKWARD_PROBS", grad=g, count=count, noise=other, mean=mean))
+    count = Reduction.LEFT
+    product = coefficient_call(g, other, count, r.K if scaled else None)
     return r.init_under((UNCORRELATED_SUMMED_COORDINATES,),
                         r.Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), product, count), count)
 
 
-def _position_sum(g, other, axis):
-    from ..primitives import softmax
-    keys = axis == term.KEY
-    count = softmax.VISIBLE if keys else softmax.ATTENDING
+def _position_sum(g, other, count):
+    keys = count == Reduction.LEFT
     mean = r.Sum(other, r.trained_common(count, r.Str("value_independence")))
     return r.claim("CONTRACT_BACKWARD_KEYS" if keys else "CONTRACT_BACKWARD_QUERIES",
                    grad=g, factor=r.K, count=count, noise=other, mean=mean)
@@ -333,22 +340,23 @@ def ein_transfer(bound, left_sum, right_sum):
     if scaled:
         value, change = _feature_sum(a, b, left_sum == term.KEY)
     else:
-        value, change = key_sum.average(a, b)
+        value, change = key_sum.average(a, b, Reduction.OUTPUT)
         assumes = (SPREAD_ATTENTION, *assumes, VALUE_INDEPENDENCE)
 
     def pull(g):
         if left_sum == term.KEY:
-            da = _position_sum(g, b.value, left_sum)
+            da = _position_sum(g, b.value, Reduction.LEFT)
         else:
             da = _coefficient_sum(g, b.value, scaled)
         if right_sum == term.FEATURE:
-            n = Var("targets_size")
+            n = Reduction.RIGHT
             product = claim("WEIGHTED_SUM_VJP", grad=g, weight=a.value, factor=r.K)
-            db = r.Under((VALUES_GRADIENT_INDEPENDENCE,), r.Sum(product, r.aligned_gain(n, r.Str("gradient_coherence"))), n)
+            gain = r.aligned_gain(n, r.Str("gradient_coherence"))
+            db = r.Under((VALUES_GRADIENT_INDEPENDENCE,), r.Sum(product, gain), n)
         elif scaled:
-            db = _position_sum(g, a.value, right_sum)
+            db = _position_sum(g, a.value, Reduction.RIGHT)
         else:
-            db = key_sum.query_sum(g, a.value)
+            db = key_sum.query_sum(g, a.value, Reduction.RIGHT)
         yield from a.pull(da)
         yield from b.pull(db)
 
@@ -356,11 +364,10 @@ def ein_transfer(bound, left_sum, right_sum):
                     reads_logits=not scaled)
 
 
-@cache
 def _kernel(transfer):
     """A kernel implements a derived law only if its entire declared program agrees."""
     from ..primitives import PRIMITIVES
-    candidates = [getattr(p, name) for p in PRIMITIVES.values() if _matches(p.rule_set, transfer)
+    candidates = [getattr(p, name) for p in PRIMITIVES.values() if _bindings(p.rule_set, transfer) is not None
                   for name in p.builders]
     return candidates[0] if len(candidates) == 1 else None
 
@@ -392,6 +399,7 @@ def _contraction(t, product, visit):
         if product.labels == multiplied.labels:
             return visit(multiplied)
     require(ports.over, t, "a broadcast product and its adjoint sums")
+    require(set(a.labels) != set(b.labels), t, "a joint fourth-moment bound for a scalar inner product")
     transfer = ein_transfer(*ports.sums())
     kernel = _kernel(transfer)
     require(kernel, t, "a kernel implementing the primal and both adjoint sum laws")
@@ -551,11 +559,15 @@ def _export(name, result, forward_homogeneity):
     return rules, result.assumes, result.stated or Primitive.own_stated
 
 
-@cache
-def _matches(declared, transfer):
-    """Rulelang expressions have identity equality. Compare the entire shared program, including claim arguments."""
+def unify(actual, pattern):
+    """Unify whole programs, recording each count use for checking against the actual term."""
+    bindings = []
+
     @cache
     def same(a, b):
+        if isinstance(b, Reduction) and isinstance(a, r.Expr):
+            bindings.append((a, b))
+            return True
         if type(a) is not type(b):
             return False
         if a is b:
@@ -566,15 +578,33 @@ def _matches(declared, transfer):
             return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
         return a == b
 
-    return same(declared, transfer.rule_set(declared.name, declared.forward_homogeneity))
+    if same(actual, pattern):
+        return tuple(bindings)
+    return None
+
+
+@cache
+def _bindings(declared, transfer):
+    return unify(declared, transfer.rule_set(declared.name, declared.forward_homogeneity))
 
 
 def instantiate(op, out, declared, *, requested=None):
     """Select the local theorem on the actual node. A lowering must supply the same theorem."""
     if declared.source is None:
-        if requested is not None:
-            require(requested.transfer is None or _matches(declared, requested.transfer), out,
-                    "the same claim program as the declared hand rule")
+        if requested is not None and (transfer := requested.transfer) is not None:
+            bindings = _bindings(declared, transfer)
+            require(bindings is not None, out, "the same claim program as the declared hand rule")
+            if bindings:
+                from ..primitives import of
+                primitive = of(op)
+                require(set(transfer.assumes) <= set(primitive.own_stated(op))
+                        and (transfer.stated is None
+                             or getattr(primitive.own_stated, "__func__", None) is transfer.stated),
+                        out, "the premises of the contraction law")
+                product = out if isinstance(out, term.Ein) else out.args[0]
+                blocks = dict(zip(Reduction, contractions.roles(product).reductions(), strict=True))
+                require(all(contractions.count_matches(op, expr, blocks[role]) for expr, role in bindings),
+                        out, "the product of the counts of the reduced labels")
         return declared
     from . import pointwise
     from .correspondence import labelled

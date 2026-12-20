@@ -1,7 +1,7 @@
 """Bind a contraction's forward and adjoint premises to its actual operands."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 
 from .. import claims, core, measurable, provenance, rules, rulelang as r
@@ -53,7 +53,7 @@ def product(out):
                 return Product(contractions.summed(out), a, weight)
         case term.Ein(args=(term.Input() as a, term.Input() as b)):
             ports = contractions.roles(out)
-            if ports is None:
+            if ports is None or ports.attends and not ports.ordered_weights(out):
                 return None
             # A declared mixture binds the coefficient port even when its free side is empty.
             if ports.query is not None:
@@ -103,7 +103,7 @@ def certificates(out, primitive):
             uncorrelated = i is not None and measurable.uncorrelated_along(facts, value, i)
             sliced = i is not None and bool(facts.sliced_along(value, i))
             axes.append(f"{label(l)} {int(i is not None)} {int(l.sort == term.KEY)} {int(uncorrelated)} {int(sliced)}")
-        return evidence.proves("discharge", w.index, v.index, 0, evidence.sequence(uses), weights,
+        return evidence.proves("discharge", w.index, v.index, 0, evidence.sequence(_bound_uses(uses, op, p)), weights,
                                evidence.sequence(axes), int(value.name in facts.grown))
 
     return {UNCORRELATED_SUMMED_COORDINATES: uncorrelated_over}
@@ -127,20 +127,18 @@ def _adjoint(root):
     call = inner.e.e if isinstance(inner.e, r.MaxOf) else inner.e
     if not isinstance(call, r.Claim) or call.present or not (law := _coefficient(call)):
         return None
+    from .rules import coefficient_call, unify
     args = dict(call.args)
-    noise = args.get("noise")
-    if not isinstance(noise, r.Input) or args.get("grad") is not r.G:
+    noise, count = args.get("noise"), args.get("count")
+    if not isinstance(noise, r.Input) or count is None:
         return None
-    match args.get("mean"):
-        case r.Sum(parts=(r.Input(index=i), r.Scale(e=r.EffectiveCount(
-                size=count, how=r.Str(name="gradient_coherence"))) as scale)) if i == noise.index:
-            common = r.common_part(count, scale.e.how)
-            reading = getattr(claims, scale.claim, None)
-            if (args.get("count") is count and scale.term == common.term and scale.name == common.name
-                    and reading is not None and reading.terms == getattr(claims, common.claim).terms):
-                aligned = COEFFICIENT_GRADIENT_INDEPENDENCE in inner.stated and not inner.init_only
-                return call, law, noise.index, aligned
-    return None
+    expected = coefficient_call(r.G, noise, count, args.get("factor"))
+    reference = getattr(claims, expected.name)
+    if (law.terms != reference.terms or law.counts != reference.counts or law.bounds != reference.bounds
+            or unify(call, replace(expected, name=call.name)) is None):
+        return None
+    aligned = COEFFICIENT_GRADIENT_INDEPENDENCE in inner.stated and not inner.init_only
+    return call, law, noise.index, aligned
 
 
 @cache
@@ -160,7 +158,8 @@ def _uses(program, *, attainment=False):
                 counts = {}
                 refs = [counts.setdefault(id(x), len(counts)) for x in
                         (dict(call.args)["count"], root.over, root.e.over)]
-                uses.append(f"1 {i} {noise} {int(root.init_only)} {int(aligned)} " + " ".join(map(str, refs)))
+                wire = f"1 {i} {noise} {int(root.init_only)} {int(aligned)} " + " ".join(map(str, refs))
+                uses.append((wire, dict(call.args)["count"]))
             pending.extend(r.children(call))
             pending.extend((root.over, root.e.over))
     while pending:
@@ -170,9 +169,17 @@ def _uses(program, *, attainment=False):
         seen.add(id(node))
         if (isinstance(node, Under) and UNCORRELATED_SUMMED_COORDINATES in node.stated
                 or _coefficient(node)):
-            uses.append("0")
+            uses.append(("0", None))
         pending.extend(r.children(node))
     return tuple(uses)
+
+
+def _bound_uses(uses, op, product):
+    """The two guards sharing a reference is not enough: it must count the actual reduced axes."""
+    weights, values = product.coefficients()
+    labels = set(values.labels) - set(weights.labels)
+    for wire, count in uses:
+        yield wire if count is not None and contractions.count_matches(op, count, labels) else "0"
 
 
 def change_coherence(out, op, trained, assumptions, zero):
@@ -238,7 +245,7 @@ def unattained_inputs(primitive, out, op, claim, graph):
     if (claim.unattained and COEFFICIENT_GRADIENT_INDEPENDENCE in claim.rests
             and (p := product(out)) and p.feature_mix
             and isinstance(getattr(primitive, "rule_set", None), r.RuleSet)):
-        uses = evidence.sequence(_uses(primitive.rule_set, attainment=True))
+        uses = evidence.sequence(_bound_uses(_uses(primitive.rule_set, attainment=True), op, p))
         w, v = p.coefficients()
         edges = [f"{w.index} {v.index} {int(p.stream is not None)}"]
         if p.write is not None:
@@ -247,6 +254,8 @@ def unattained_inputs(primitive, out, op, claim, graph):
         return frozenset(i for i in range(len(op.inputs))
                          if not evidence.proves("covered", evidence.sequence(edges), uses, i))
 
-    if claim.unattained and NONZERO_NORM_ROWS in claim.rests and (projection := normalise.parts(out)):
+    # The selected backward reading needs room in the actual statistic, including any centring.
+    if (claim.unattained and NONZERO_NORM_ROWS in claim.rests and (projection := normalise.parts(out))
+            and normalise.matches(None, projection)):
         return frozenset() if normalise.backward_entries(projection, graph) else frozenset({projection[0].index})
     return frozenset(range(max(1, len(op.inputs))))
