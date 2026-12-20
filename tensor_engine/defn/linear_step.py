@@ -41,7 +41,7 @@ def _constant(t: Term, op, ctx) -> float | None:
         value = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
     elif isinstance(t, Param):
         from ..primitives.base import init_value, unknown_value
-        value = None if t.differential is not None or unknown_value(op) is not None else init_value(op, ctx)
+        value = None if unknown_value(op) is not None else init_value(op, ctx)
     elif isinstance(t, Co) and t.fn == "ones_like":
         value = 1.0
     elif isinstance(t, Co) and t.fn in _ARITHMETIC:
@@ -244,8 +244,10 @@ def _through(rule, factors):
 def _parameter_gradient(d, op, xs, sc, labels, reference):
     """The gradient law of the op's parameter from its adjoint ``d`` (a seed over ``labels``): the seed times the
     constant 1 (the ``reference`` input's uses) or a linear form of one input, summed over the labels the parameter does
-    not vary along; None for any other adjoint."""
+    not vary along, times the parameter differential's constant (`diff.adjoint`) the law carries; None for any other
+    adjoint."""
     from ..step_constants import parameter_gradient, signed
+    derivative, d = (1.0, d) if (peeled := _peel(d, op, sc.ctx)) is None else peeled
     read = _cotangent(d, op, sc.ctx)
     if read is None or any(lab.sort == POSITION and lab.dim is not None for lab in labels):
         return None         # a lead position axis: the uses `sc.uses` and K count are not those of the lead's copies
@@ -258,7 +260,7 @@ def _parameter_gradient(d, op, xs, sc, labels, reference):
         x, dense = signed(xs[form[0]], c * form[1]), True
     else:
         return None
-    return parameter_gradient(sc, op, x, d.labels, labels, dense)
+    return parameter_gradient(sc, op, x, d.labels, labels, dense, derivative)
 
 
 def _summed(split, adjoint, t, op, xs, sc):
@@ -285,8 +287,8 @@ def _summed(split, adjoint, t, op, xs, sc):
         if len(draws) > 1:
             return None
         sign, b = draws[0]
-        if not (sign > 0 and k == 0 and found and gradient is not None and b.differential is None
-                and unknown_value(op) == "random draw" and not op.value_mapped
+        if not (sign > 0 and k == 0 and found and gradient is not None
+                and b.differential is None and unknown_value(op) == "random draw"
                 and sc.facts is not None and measurable.independent_of_weight(sc.facts, op)):
             return None     # a tied or reread draw may correlate with x
         std, positions = abs(weight_std(op, ctx)), reference.positions
