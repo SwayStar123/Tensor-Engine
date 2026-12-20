@@ -808,8 +808,31 @@ def _gain_floor(op, d, gain, dtype, previous):
         return result
 
 
+def _coordinate_program(out):
+    """Only pointwise expressions can supply a scalar transport.
+    Memoize eligibility before serializing any shared movement paths;
+    actual gain and lineage decisions still require the core."""
+    from .memo import table
+    known, pending = table(_coordinate_program), [out]
+    while pending:
+        node = pending.pop()
+        if node in known:
+            continue
+        if isinstance(node, term.Co):
+            missing = [arg for arg in node.args if arg not in known]
+            if missing:
+                pending.extend([node, *missing])
+                continue
+            known[node] = all(known[arg] for arg in node.args)
+        else:
+            known[node] = not node.operands
+    return known[out]
+
+
 def _transport(op, definition, previous):
     """Return the certified gain program for both lineage directions."""
+    if not _coordinate_program(definition.out):
+        return None
     try:
         nodes, wire, _ = scalar.program(op, definition)
         factors = sequence(int(isinstance(n, term.Fac)) for n in nodes)

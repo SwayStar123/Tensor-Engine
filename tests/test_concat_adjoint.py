@@ -4574,3 +4574,75 @@ def test_failed_prefixes_do_not_replay_or_poison_earlier_views(refusal):
         return sum(int(c.args[0].split()[1]) for c in calls.call_args_list if c.args[0].startswith("blocks.images "))
 
     assert 0 < cost(8) == cost(24)
+
+
+@pytest.mark.parametrize("spelling", ["direct", "shared", "unresolved"])
+def test_a_shared_count_retains_the_build_threshold_on_a_sliced_projection(spelling):
+    from tensor_engine import index_maps
+    size = source = ("input", "x", 1)
+    if spelling == "shared":
+        for _ in range(7):
+            size = ("floordiv", ("add", size, size), 2)
+    if spelling == "unresolved":
+        for _ in range(10):
+            size = ("floordiv", ("add", size, size, 1), 2)
+    g = te.Graph()
+    p = g.dim("p", base_size=3)
+    x = g.input("x", p, encoding="dense")
+    x.layout = ("batch", size, p)
+    g.least_built = {source: 1}
+    h = g.linear(x, p, "W")
+    g.loss(g.slice(h, (p,), "cut", position_index=(1, slice(1, None))), MSE)
+    d = te.derive_for(g, te.ADAM)
+    assert te.parameterize(d, te.ADAM)["W"].lr == te.Mono()
+    if spelling == "unresolved":
+        assert "read thresholds undetermined" in {s.name for s in d.stated}
+    else:
+        assert index_maps.uncertified_builds(g) == ((source, 1, 2),)
+        assert "build below certified reads" in {s.name for s in d.stated}
+
+
+def test_rejected_view_prefixes_are_not_rewalked_by_layout_or_transport(monkeypatch):
+    from tensor_engine.defn import blocks, layout, memo
+    from unittest.mock import patch
+
+    class Arguments(tuple):
+        visits = 0
+
+        def __iter__(self):
+            Arguments.visits += 1
+            return super().__iter__()
+
+    def cost(n):
+        g, _ = _two_blocks()
+        a = g.tensors["A"]
+        ops = [g.reshape(a, a.dims, f"v{i}").producer for i in range(n)]
+        prim = primitives.of(ops[0])
+        labels = prim.defn(ops[0]).out.labels
+        axis = labels[-1]
+        source = t.Input(labels, 0)
+        prefix = t.move(labels, t.Gat(axis, axis, slice(0, None, 2)), source)
+        roots = {}
+        Arguments.visits = 0
+        with memo.reading(), monkeypatch.context() as edit:
+            edit.setattr(prim, "defn", roots.__getitem__)
+            for op in ops:
+                prefix = t.Move(labels, Arguments([prefix]), t.Mod(axis, axis, 1))
+                roots[op] = t.Defn(prefix)
+                assert layout.output_layout(op, roots[op]) is None
+            visits = Arguments.visits
+            with patch.object(core, "ask", wraps=core.ask) as calls:
+                assert a.producer not in blocks.peers(g)
+            assert not any(" copy " in c.args[0] for c in calls.call_args_list if c.args[0].startswith("blocks.gain "))
+        return visits
+
+    a, b, c = map(cost, (8, 16, 24))
+    assert 0 < b - a == c - b
+
+
+def test_a_disconnected_zero_projection_cannot_be_pruned_as_an_identity():
+    g, y = _two_blocks()
+    g.params["W"].zero_init = True
+    g.loss(y, MSE)
+    with pytest.raises(DerivationError, match="W: zero at init .* not the identity"):
+        te.derive_for(g, te.ADAM)

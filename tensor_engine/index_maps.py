@@ -16,6 +16,7 @@ from __future__ import annotations
 import functools
 import sys
 import weakref
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, NamedTuple
@@ -495,6 +496,35 @@ def _token(exact) -> str:
     return "_" if exact is None else str(int(exact))     # a bool's value is an int's
 
 
+_LOST_THRESHOLD = ContextVar("uncertified_count_dag", default=None)
+
+
+def _multiple(kind, children):
+    """Offer one level of the DAG to Blocks.lengths_sound. Its k:i
+    answers are exact multiples of the original free axis, so eventual
+    thresholds still refer to that axis, not a new independent count."""
+    if not children or None in children or not any(":" in c for c in children):
+        return None
+    if kind not in ("add", "mul", "floordiv") or kind == "floordiv" and len(children) != 2:
+        return None
+    code, slots = [], []
+    for c in children:
+        n, _, symbol = c.partition(":")
+        code.append(f"n {n}")
+        if symbol:
+            code.extend((f"a {symbol}", f"* {len(code)-1} {len(code)}"))
+        slots.append(len(code)-1)
+    op = "/" if kind == "floordiv" else _KINDS[kind]
+    result = slots[0]
+    for slot in slots[1:]:
+        code.append(f"{op} {result} {slot}")
+        result = len(code)-1
+    verdict, *lengths = ask(f"blocks.images {_list(code)}").split()
+    if verdict == "true" and ":" in lengths[result]:
+        return lengths[result]
+    return None
+
+
 class _Encoder:
     """One request's tokens: each leaf and dim named by its first appearance."""
 
@@ -504,6 +534,7 @@ class _Encoder:
         self.dags = {}
         self.positive_floor = positive_floor
         self.reduced = table((_Encoder._reduce, positive_floor))
+        self.atoms = self.reduced.setdefault(TupleIndex, TupleIndex())
 
     def id(self, obj) -> str:
         if obj not in self.ids:
@@ -523,7 +554,7 @@ class _Encoder:
             e = pending.pop()
             if id(e) in known:
                 continue
-            wire = None
+            wire, length = None, None
             if isinstance(e, tuple) and e and e[0] in (*_KINDS, "floordiv", "slice", "conv"):
                 kind, *args = e
                 children = args[:1] if kind in ("slice", "conv") else args
@@ -532,6 +563,7 @@ class _Encoder:
                     pending.extend([e, *missing])
                     continue
                 operands = [known[id(v)][1] for v in children]
+                length = _multiple(kind, [known[id(v)][2] for v in children])
                 if None not in operands:
                     if kind in _KINDS:
                         wire = f"{_KINDS[kind]} {_list(operands)}"
@@ -545,18 +577,26 @@ class _Encoder:
             elif type(e) is int or isinstance(e, Dim) and e.extent is not None:
                 wire = self._tree(e)
             elif isinstance(e, Dim) or isinstance(e, tuple) and e and e[0] == "input" or e in (None, "batch"):
-                wire = "l source"   # replaced below; never a shared equality
-            if wire is not None:
+                length = f"1:{self.atoms.key(e)}"
+            if length is not None:
+                n, _, symbol = length.partition(":")
+                wire = f"l @{symbol}" if n == "1" else f"* 2 c {n} l @{symbol}"
+            elif wire is not None:
                 n = ask(f"reads.exact {wire}")
                 if n != "_":
                     wire = f"c {n}" if len(n) <= limit else None
+                    if wire and n.isdecimal():
+                        length = n
                 elif self.positive_floor and (cap := ask(f"reads.enclose {wire}")) != "_":
                     offset, stop = cap.split()
                     wire = f"+ 2 c {offset} s l dag{len(known)} 0 {stop} _"
-                else:
+                elif len(wire.split()) > 128:
                     wire = None
-            known[id(e)] = e, wire
-        return known[id(root)][1]
+            known[id(e)] = e, wire, length
+        wire = known[id(root)][1]
+        if wire is None:
+            return None
+        return " ".join(self.id(self.atoms.values[int(s[1:])]) if s.startswith("@") else s for s in wire.split())
 
     def expr(self, e) -> str:
         # The read protocol is a tree, not a DAG. Bound its expansion before
@@ -575,6 +615,8 @@ class _Encoder:
             if todo:
                 if (wire := self._reduce(e)) is not None:
                     return wire
+                if (lost := _LOST_THRESHOLD.get()) is not None:
+                    lost.add(id(e))
                 tag, _ = self.dags.setdefault(id(e), (len(self.dags), e))
                 return f"o dag{tag} _ 0"
         return self._tree(e)
@@ -1098,16 +1140,26 @@ def uncertified_builds(graph: Graph, cut=frozenset()) -> tuple:
     return tuple(found.values())
 
 
-def _eventually(graph: Graph, cut) -> tuple[tuple[dict, dict], tuple]:
+def thresholds_uncertain(graph: Graph, cut) -> bool:
+    """An eventual count was too large to encode, even after verified reduction."""
+    return _eventually(graph, cut)[2]
+
+
+def _eventually(graph: Graph, cut) -> tuple[tuple[dict, dict], tuple, bool]:
     """(`reads` at every large enough length, the (free leaves, threshold) pairs its transfers recorded): each
     transfer holds from its own threshold on, so all of them from the largest."""
     from .rule_memo import once, suspended
 
     def compute():
         spans, thresholds = _spans(graph), []
-        with suspended():       # every transfer runs, none replayed from a memo
-            found = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, thresholds)
-        return found, tuple(dict.fromkeys(thresholds))
+        lost = set()
+        token = _LOST_THRESHOLD.set(lost)
+        try:
+            with suspended():       # every transfer runs, none replayed from a memo
+                found = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, thresholds)
+        finally:
+            _LOST_THRESHOLD.reset(token)
+        return found, tuple(dict.fromkeys(thresholds)), bool(lost)
     return once(("eventual index reads", graph, cut), graph, compute)
 
 

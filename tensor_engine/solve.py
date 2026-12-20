@@ -9671,6 +9671,10 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(_buffers_coincide(buffered))
     if below := index_maps.uncertified_builds(graph, _branched(graph)):
         stated.append(_built_below_certified(below))
+    if graph.least_built and index_maps.thresholds_uncertain(graph, _branched(graph)):
+        stated.append(Stated("read thresholds undetermined",
+                             "A shared count could not be reduced for eventual reads. A traced build may be "
+                             "below a required position threshold even where none is reported."))
     if index_maps.rests_on_fitted(graph, _branched(graph)):
         stated.append(BLOCKS_FIT)
     if index_maps.rests_on_counts(graph, _branched(graph)):

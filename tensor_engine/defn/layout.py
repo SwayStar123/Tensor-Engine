@@ -268,6 +268,12 @@ def _move(op, defn, layouts):
     index = cache.setdefault(TupleIndex, TupleIndex())
     source = term.view_source(out)
     prefixes, previous = None, None
+
+    def decline(start):
+        if prefixes is not None:
+            prefixes.update(dict.fromkeys(nodes[start:]))
+        return None
+
     if source is not None:
         prefixes = cache.setdefault(index.key(layouts[0]), {})
         nodes, cursor = [], out
@@ -276,6 +282,8 @@ def _move(op, defn, layouts):
             cursor, = cursor.args
         nodes.reverse()
         previous = prefixes.get(cursor)
+        if previous is None and cursor in prefixes:
+            return decline(0)
         initial = {} if previous is not None else _source(source.labels, layouts[0])
     else:
         nodes = term.walk(out)
@@ -284,7 +292,7 @@ def _move(op, defn, layouts):
             return None
         initial = _source(sources[0].labels, layouts[0])
     if initial is None:
-        return None
+        return decline(0)
     axes = Frame(previous)
     for lab, sizes in initial.items():
         axes[lab] = sizes
@@ -309,18 +317,18 @@ def _move(op, defn, layouts):
         dirty.clear()
         return _extent(expr, axes, memo=memo)
 
-    for t in nodes:
+    for i, t in enumerate(nodes):
         if not isinstance(t, term.Move):
             continue
         ix = t.ix
         if isinstance(ix, term.Gat):
             # Leave batch roles, dropped axes and rounded strides to a recorded execution layout.
             if ix.axis not in axes or ix.axis.sort == term.BATCH or ix.out is None:
-                return None
+                return decline(i)
             n, = axes[ix.axis]
             if isinstance(ix.ids, slice):
                 if ix.ids.step not in (None, 1):
-                    return None
+                    return decline(i)
                 assign(ix.out, (fixed_extent(("slice", n, ix.ids.start, ix.ids.stop, ix.ids.step)),))
             else:
                 assign(ix.out, (len(ix.ids),))
@@ -332,15 +340,15 @@ def _move(op, defn, layouts):
                     if size == "infer" and len(ix.axes) == 1 and len(ix.outs) == 1 and ix.axes[0] in axes:
                         size = ("mul", *axes[ix.axes[0]])
                     if size == "infer":
-                        return None
+                        return decline(i)
                     assign(lab, (extent(size),))
         if isinstance(ix, term.Aff):
             if ix.axis.sort == term.BATCH or ix.axis.sort == term.FEATURE and ix.window.dim == ix.axis.dim:
-                return None
+                return decline(i)
             if ix.axis.sort == term.POSITION:
                 windows = _windows(ix, axes.get(ix.axis, ()))
                 if windows is None:
-                    return None
+                    return decline(i)
                 assign(ix.window, windows)
         if prefixes is not None:
             prefixes[t] = axes
