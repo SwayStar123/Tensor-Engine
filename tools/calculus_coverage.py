@@ -17,6 +17,7 @@ import torch
 import torch._higher_order_ops
 from torch import nn
 from torch.utils._python_dispatch import TorchDispatchMode
+from torch.utils._pytree import tree_leaves
 
 import tensor_engine as engine
 from tensor_engine import ADAM, MSE, Chain, core, derive_for, frontend, parameterize, trace
@@ -186,7 +187,7 @@ hooks = {(type(PRIMITIVES[k]), h): f"{k}.{h}" for h, keys in allowed["hooks"].it
 overrides = {(f.__code__, cls): name for (cls, h), name in hooks.items() if inspect.isfunction(f := getattr(cls, h))}
 
 delegate = Wrapper.entry.__code__
-watched = {code.co_name for code, _ in overrides} | {"entry", "eps", "first_step", "visit", "run", "_fx_trace",
+watched = {code.co_name for code, _ in overrides} | {"entry", "eps", "first_step", "visit", "run", "stacks_as_cat",
                                                    "_rules", "step_rule", "inherit_meta"}
 
 
@@ -203,7 +204,7 @@ class Evidence:
     def __init__(self):
         self.targets, self.sites, self.nodes, self.rules = {}, {}, defaultdict(set), defaultdict(set)
         self.terms, self.steps, self.hand, self.uncertain = set(), set(), set(), set()
-        self.transforms, self.info = defaultdict(dict), {}
+        self.transforms, self.info, self.fx_hooks = defaultdict(dict), {}, defaultdict(set)
         self.fn = self.export = None
         self.expected, self.outputs = set(), set()
         self.stock_check = self.replacements = False
@@ -238,13 +239,15 @@ class Evidence:
         if event not in ("call", "return") or frame.f_code.co_name not in watched:
             return
         code, local = frame.f_code, frame.f_locals
-        if code is frontend._fx_trace.__code__ and event == "return" and result is not None and self.export is None:
-            self.export = local["exported"].graph
+        # Entry to the first frontend rewrite, before it mutates the exported graph.
+        if code is frontend.stacks_as_cat.__code__ and event == "call" and self.export is None:
+            self.export = local["gm"].graph
             live = live_nodes(self.export)
             self.sites = {n: n.name for n in self.export.nodes if n in live and "in probe_site" in (n.stack_trace or "")}
             self.targets = {n.name: n.target for n in self.sites}
-            self.replacements = any(torch.Tag.core in getattr(n.target, "tags", ()) and
-                                    isinstance(n.meta.get("example_value"), torch.Tensor) for n in self.sites)
+            self.replacements = any(isinstance(v, torch.Tensor) for n in self.sites
+                                    if torch.Tag.core in getattr(n.target, "tags", ())
+                                    for v in tree_leaves(n.meta.get("example_value")))
         elif code is frontend.inherit_meta.__code__ and event == "return" and local["node"] in self.sites:
             self.sites.update(dict.fromkeys(local["created"], self.sites[local["node"]]))
         elif code is frontend._Builder.run.__code__ and event == "call":
@@ -279,14 +282,14 @@ class Evidence:
                 if isinstance(op := local.get("op"), Op):
                     self.record(op.output.name, f"hook {hook}")
                 elif (node := local.get("node")) in self.sites:
-                    self.record(self.sites[node], f"hook {hook}")
+                    self.fx_hooks[self.sites[node]].add(f"hook {hook}")
 
     def verdict(self, site):
         names = self.nodes[site]
         if not names or any(n not in self.hand and (n not in self.terms or n not in self.steps or n in self.uncertain)
                             for n in names):
             return "no_probe"
-        return "hand" if site in self.hand or names & self.hand else "derived"
+        return "hand" if self.fx_hooks.get(site) or names & self.hand else "derived"
 
     def report(self, op, stock, status, reason, failed=None):
         row = dict(self.info)
@@ -297,11 +300,14 @@ class Evidence:
                                              for key in self.expected)
             credit = "derived" if complete else "no_probe"
         else:
-            rules = {name: sorted(self.rules[name]) for site, names in self.nodes.items()
-                     for name in names | {site} if self.rules[name]}
+            origin = {name: site for site, names in self.nodes.items() for name in names}
+            if isinstance(failed, Op):
+                failed = origin.get(failed.output.name)
+            rules = {name: sorted(self.rules[name]) for name in origin if self.rules[name]}
+            if self.fx_hooks:
+                row["trace_hooks"] = {s: sorted(v) for s, v in self.fx_hooks.items()}
             row["export"] = {name: getattr(t, "__qualname__", str(t)) for name, t in self.targets.items()}
-            parts = {s: status if failed == s or failed in self.nodes[s] else self.verdict(s)
-                     for s in self.targets}
+            parts = {s: status if failed == s else self.verdict(s) for s in self.targets}
             if status == "refused" and status not in parts.values():
                 status, reason = "no_probe", f"unattributed to probe site: {reason}"
             order = ("derived", "hand", "no_probe", "refused", "crash")
@@ -347,20 +353,25 @@ def run(build, stock, evidence):
     step_constants(GraphModel(traced.graph, d, rules, shape), optimizer, batch=BATCH, betas=betas,
                    base_lr=lr, data=DataLaw(gaussian_target_rms=1.))
     if stock:
+        params = dict(model.named_parameters())
         traced.apply_multipliers(model, rules, traced.bases)
         eps = defaults.get("eps")
         if isinstance(eps, tuple):  # first damping component; None means the parameter dtype's epsilon
             eps = torch.finfo(model.left.weight.dtype).eps if eps[0] is None else eps[0]
         def groups(bound):
-            return traced.param_groups(model, rules, traced.bases, lr, eps, optimizer, defaults.get("weight_decay"),
-                                       reference=traced.bases, base_betas=betas, stock=bound)
+            result = traced.param_groups(model, rules, traced.bases, lr, eps, optimizer, defaults.get("weight_decay"),
+                                         reference=traced.bases, base_betas=betas, stock=bound)
+            if (len(result) != len(params) or {g["name"] for g in result} != params.keys()
+                    or any(len(g["params"]) != 1 or g["params"][0] is not params[g["name"]] for g in result)):
+                raise NoProbe("optimizer groups do not match model parameters")
+            return result
         rendered = engine.EngineOptimizer(groups(False)).param_groups
         if {(g["name"], g["transform"]) for g in rendered} != evidence.expected:
             raise NoProbe("executed and derived parameter updates differ")
         if transform:
             evidence.stock_check = True
             bound = groups(True)
-            if {g["name"] for g in bound} != rules.keys() or any(g["stock"] != transform.stock for g in bound):
+            if any(g["stock"] != transform.stock for g in bound):
                 return "unmapped", "rendered update has no matching stock binding"
             stock(bound)
     else:
@@ -393,7 +404,7 @@ def measure(op=None, stock=None):
             if isinstance(node, torch.fx.Node):
                 failed = evidence.sites.get(node)
             elif isinstance(local.get("op"), Op):
-                failed = local["op"].output.name
+                failed = local["op"]
     finally:
         sys.setprofile(previous)
     return evidence.report(op, stock, status, reason, failed)
