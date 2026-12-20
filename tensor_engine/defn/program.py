@@ -248,7 +248,7 @@ def movement(t):
 def pair_count(t, scores):
     """Count dependencies include detached inputs. A largest-source count need not cover every row."""
     from ..primitives import of
-    from ..primitives.base import MASKED, contracted_pairs, key_position_count, visible_counts
+    from ..primitives.base import MASKED, contracted_pairs, key_position_count, visible_counts, visible_keys
     missing = "producer key and query counts for every contributing pair port"
     checked = memo.table(pair_count)
     pending = [(scores, False)]
@@ -273,8 +273,10 @@ def pair_count(t, scores):
             out = definition.out
             if isinstance(out, term.Move):
                 require(isinstance(out.ix, term.Cat), t, "a finite key count through this index map")
-                if out.ix.out.sort == term.KEY:
-                    sizes = (("add", *sizes),)
+                require(not any(visible_keys(a) for a in op.inputs), t,
+                        "a joined visibility law retaining every constituent extent")
+                require(out.ix.out.sort == term.KEY, t, "a finite query count through this join")
+                sizes = (("add", *sizes),)
             require(sizes and all(n == sizes[0] for n in sizes), t, "a common finite key count")
             size = sizes[0]
             counts = visible_counts(x, MASKED)

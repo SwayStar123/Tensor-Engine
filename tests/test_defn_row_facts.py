@@ -1086,3 +1086,19 @@ def test_rectangular_rows_carry_the_finite_key_count(queries, extra):
     assert any(k[0] == "W_q" for k in actual.params)
     assert actual.backward["scores"] == reference.backward["scores"]
     assert any(actual.backward["scores"])
+
+
+@pytest.mark.parametrize("along", [1, 2])
+@pytest.mark.parametrize("extra", [False, True])
+def test_joined_masks_need_constituent_extents(along, extra):
+    g = Graph()
+    h, d = g.dim("heads", base_size=2), g.dim("d", base_size=3)
+    q, k = (g.input(name, (h, d), encoding="dense") for name in ("q", "k"))
+    a, b = (g.contract(q, k, d, name, key_count=1) for name in ("a", "b"))
+    parts = [g.keymask(x, key, "window", count=2) for x, key in ((a, "left"), (b, "right"))]
+    scores = g.concat(parts, (h,), "joined", along="positions", physical_axis=along)
+    axis, head = t.Label("key", t.KEY), t.feature(h)
+    z = t.Input((t.B, t.P, axis, head), 0)
+    out = t.Defn(t.softmax(z, axis, sink=t.Param((head,)) if extra else None))
+    with pytest.raises(DerivationError, match="joined visibility"):
+        g.define(out, [scores], "bad")
