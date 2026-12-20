@@ -178,10 +178,12 @@ def _coefficients(g, y, mass=True):
     if mass:
         assert any("positive mass" in s.name for s in d.stated)
         assert any("smooth live exponential rows" == s.name for s in d.stated)
+    from tensor_engine.primitives.base import default_start, parameter_law
+    laws = {op.param.name: (default_start(op), parameter_law(op)) for op in g.ops if op.param is not None}
     rules = parameterize(d, ADAM)
     assert set(rules) == set(g.params) and all(not r.refused for r in rules.values())
     return {k: (r.init_std, r.multiplier, r.lr, r.eps, r.weight_decay, r.one_minus_beta1, r.one_minus_beta2)
-            for k, r in rules.items()}, d.numeric_scales
+            for k, r in rules.items()}, d.numeric_scales, laws
 
 
 def _graph():
@@ -488,3 +490,55 @@ def test_shared_row_offsets_are_checked_once_per_edge(monkeypatch):
             assert logits.node.fn == "mul" and isinstance(logits.node.args[0], t.Input)
             scales.append(logits.node.args[1].value)
     assert sorted(scales) == list(range(2, 26))
+
+
+@pytest.mark.parametrize("fn,reverse", [("add", False), ("mul", False), ("mul", True)])
+def test_ratio_cannot_change_a_parameter_start(fn, reverse):
+    g, h, x = _graph()
+    w = t.Param(() if reverse else x.labels[-1:], start=t.Start.INVERSE_DEPTH)
+    args = (w, x) if reverse else (x, w)
+    logits = t.Co(x.labels, fn, args)
+    with pytest.raises(DerivationError, match="same computation|start"):
+        g.define(t.Defn(_probabilities(logits)), [h], "bad")
+    assert set(g.params) == {"lift"}
+
+
+def test_only_defined_offsets_can_be_erased(monkeypatch):
+    import numpy as np
+    from tensor_engine.defn import bounds, rules
+    axis = t.Label("key", t.KEY)
+    x = t.Input((t.B, t.P, axis), 0)
+
+    def row(shift):
+        mass, extra = (t.co("exp", t.co("sub", a, shift)) for a in (x, t.Param(())))
+        return t.co("div", mass, t.co("add", t.red("sum", (axis,), mass), extra))
+
+    one = t.Const((), 1.)
+    bad = [t.co("div", one, t.Const((), 0.)), t.co("log", t.Const((), -1.)),
+           t.co("sqrt", t.Const((), -1.)), t.Const((), np.array(float("nan")))]
+    for offset in bad:
+        assert bounds.ratio(row(offset)) is None
+    for offset in (t.co("div", one, one), t.co("sqrt", one)):
+        assert bounds.ratio(row(offset)).sink is not None
+    op, a, _ = inputs()
+    table = t.Const(a.labels[-1:], [0., float("nan"), 1.])
+    assert not core.row_facts(op, t.Defn(t.co("mul", t.Const((), 0.), table)))
+    assert not core.row_facts(op, t.Defn(_probabilities(t.co("add", a, bad[-1]))))
+
+    shift = t.red("mean", (axis,), x)
+    for _ in range(64):
+        shift = t.co("tanh", shift)
+    out = row(shift)
+    for _ in range(23):
+        out = t.co("add", out, row(shift))
+    submitted = 0
+    original = core.row_facts
+
+    def counted(op, definition, *args):
+        nonlocal submitted
+        submitted += len(t.walk(definition.out))
+        return original(op, definition, *args)
+
+    monkeypatch.setattr(core, "row_facts", counted)
+    assert rules.read(out).node.fn == "add"
+    assert 0 < submitted <= 3 * len(t.walk(out))

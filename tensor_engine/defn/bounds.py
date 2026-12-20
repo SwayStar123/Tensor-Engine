@@ -317,6 +317,48 @@ def ratio(t):
     return Ratio(logits, axes) if logits is not None else None
 
 
+def _offset_step(x):
+    """Check one edge of an erased expression, with already defined operands as free real ports."""
+    from ..graph import Op
+    from .canonical import number, rebuild
+    from .scalar import scalar
+    if isinstance(x, term.Const):
+        return number(x) is not None
+    if not isinstance(x, (term.Stop, term.Red, term.Co)) or not _declared(x):
+        return False
+    ports = {}
+    for arg in x.operands:
+        if arg not in ports and number(arg) is None:
+            ports[arg] = term.Input(arg.labels, len(ports))
+    node = rebuild(x, ports) if ports else x
+    op = Op("", tuple(_port(a.labels) for a in ports), _port(node.labels))
+    definition = term.Defn(node)
+    if not core.row_facts(op, definition):
+        return False
+    # Reductions over nonempty axes and lattice operations are total. Other scalar maps need the domain guard.
+    return (not isinstance(x, term.Co) or x.fn in ("max", "min") or scalar(op, definition).safe)
+
+
+def _offset_reads(root, logits):
+    """The one parameter an offset may read, None for no parameter, False for a missing domain law."""
+    known = table((_offset_reads, logits))
+    known[logits] = None
+    stack = [(root, False)]
+    while stack:
+        x, done = stack.pop()
+        if x in known:
+            continue
+        if isinstance(x, term.Param):
+            known[x] = x
+        elif done:
+            reads = {known[a] for a in x.operands} - {None}
+            known[x] = next(iter(reads), None) if len(reads) <= 1 and _offset_step(x) else False
+        else:
+            stack.append((x, True))
+            stack.extend((a, False) for a in x.operands)
+    return known[root]
+
+
 def _extra_slot(t, z, total, extra):
     """Cut the same offset from both masses. It need not be a maximum, nor a particular spelling."""
     from .correspondence import _local
@@ -332,15 +374,12 @@ def _extra_slot(t, z, total, extra):
                 continue
             slot = _port(logits.labels)
             param = Param("extra", _port(sink.labels).dims, zero_init=True)
-            ports = {logits: term.Input(logits.labels, 0), sink: sink}
-            local = _local(t, ports.copy())
-            if local is None or any(isinstance(n, term.Draw) or not _declared(n) for n in term.walk(local)):
+            if _offset_reads(offset, logits) not in (None, sink):
                 continue
-            # Check eligibility and the actual combined program before introducing the offset port.
-            if not core.row_facts(Op("", (slot,), slot, param), term.Defn(local), 0, total.over):
-                continue
-            ports[offset] = term.Input(offset.labels, 1)
+            ports = {logits: term.Input(logits.labels, 0), sink: sink, offset: term.Input(offset.labels, 1)}
             context = _local(t, ports)
+            if context is None or not all(map(_declared, term.walk(context))):
+                continue
             op = Op("", (slot, _port(offset.labels)), slot, param)
             facts = core.row_facts(op, term.Defn(context), 1, ())
             if not facts:

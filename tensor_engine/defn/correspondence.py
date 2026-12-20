@@ -88,7 +88,7 @@ def agrees(cell, actual, op):
                 return slots.setdefault(a, b) is b
             # Empty slots declare fresh storage; only pre-bound slots constrain its allocation.
             if isinstance(a, term.Param):
-                return ((not b.slots or a.slots == b.slots)
+                return (a.start is b.start and (not b.slots or a.slots == b.slots)
                         and (a.differential is None) == (b.differential is None)
                         and (a.differential is None or same(a.differential, b.differential)))
             if isinstance(a, term.Red):
@@ -136,7 +136,8 @@ def agrees(cell, actual, op):
     # Fresh weights have no storage order until binding. Address the same entries in the allocated order.
     if weight is not None:
         w = cell.resource
-        if w.slots and w.slots != weight.slots or any(l not in labels for l in weight.labels):
+        if (w.start is not weight.start or w.slots and w.slots != weight.slots
+                or any(l not in labels for l in weight.labels)):
             return False
         order = tuple(labels[l] for l in weight.labels)
         if w.labels != order:
