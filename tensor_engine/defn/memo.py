@@ -150,6 +150,27 @@ def invalidate(owner=None, key=None):
         state.alive.clear()
 
 
+def map_tuples(root, leaf, *, terminal=None, memo=None):
+    """Substitute leaves once per occurrence identity without unrolling count DAGs."""
+    done = {} if memo is None else memo
+    pending = [root]
+    while pending:
+        item = pending.pop()
+        if id(item) in done:
+            continue
+        if type(item) is not tuple or terminal is not None and terminal(item):
+            value = leaf(item)
+        else:
+            missing = [v for v in item if id(v) not in done]
+            if missing:
+                pending.extend([item, *missing])
+                continue
+            parts = tuple(done[id(v)] for v in item)
+            value = item if all(x is y for x, y in zip(item, parts)) else parts
+        done[id(item)] = value
+    return done[id(root)]
+
+
 class TupleIndex:
     """Intern immutable count-expression DAGs without hashing their unfolded trees."""
 
@@ -196,7 +217,7 @@ class IdentityKey:
         return isinstance(other, IdentityKey) and self.value is other.value
 
 
-def snapshot(records, *, syntax=False):
+def snapshot(records, *, syntax=False, structural=False):
     """Flat evidence key: shared containers are references, not recursive reprs.
     Keep table objects for content checks even during a structural memo scope."""
     from dataclasses import fields, is_dataclass
@@ -219,18 +240,18 @@ def snapshot(records, *, syntax=False):
             key = tuple(map(node, value))
         elif isinstance(value, (str, bytes, int, float, Fraction, type(None))):
             key = value
-        elif syntax and is_dataclass(value) and not isinstance(value, type):
+        elif (syntax or structural) and is_dataclass(value) and not isinstance(value, type):
             key = tuple((f.name, node(getattr(value, f.name))) for f in fields(value) if f.init)
-        elif syntax and isinstance(value, slice):
+        elif (syntax or structural) and isinstance(value, slice):
             key = (node(value.start), node(value.stop), node(value.step))
         elif syntax and callable(value):
             code = getattr(value, "__code__", None)
             key = None if code is None else (code.co_filename, code.co_firstlineno, code.co_code)
-        elif syntax and isinstance(value, frozenset):
+        elif (syntax or structural) and isinstance(value, frozenset):
             key = value
         elif isinstance(value, np.ndarray) or torch is not None and isinstance(value, torch.Tensor):
             handle = IdentityKey(value)
-            key = len(tables) if syntax else handle
+            key = len(tables) if syntax or structural else handle
             tables.append(handle)
         else:
             key = IdentityKey(value)
@@ -246,8 +267,11 @@ def table_key(handle):
         return value.shape, value.dtype, value.tobytes()
     import torch
     # contiguous() may retain an arbitrary stride (even zero) on a singleton axis.
-    data = value.detach().cpu().reshape(-1).clone(memory_format=torch.contiguous_format)
-    return tuple(value.shape), value.dtype, data.view(torch.uint8).numpy().tobytes()
+    # These are graph constants, not differentiated arguments. A grad/JVP
+    # transform must not turn the snapshot itself into a storageless tensor.
+    with torch._C._DisableFuncTorch():
+        data = value.detach().cpu().reshape(-1).clone(memory_format=torch.contiguous_format)
+        return tuple(value.shape), value.dtype, data.view(torch.uint8).numpy().tobytes()
 
 
 def watch(tables):

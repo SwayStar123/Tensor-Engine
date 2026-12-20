@@ -214,20 +214,16 @@ class _Interpreter:
                 return self.ctx.runtime_size(*e[1:])
             return self.ctx.position_count(e)
 
-        def resolve(e):
-            if not isinstance(e, tuple) or e[0] == "input":
-                return e
+        def resolve(e, values):
             if e[0] == "broadcast":
                 import torch
-                return torch.broadcast_shapes(*[(self._count(a),) for a in e[1:]])[0]
-            if e[0] == "round":
-                n = self._count(e[1])
-                if (isinstance(e[1], Label) and e[1].dim is not None and isinstance(self.op, Op)
-                        and self.op.counts is not None):
-                    self.op.counts.check_multiple(e[1].dim, n)
-                return round(n * e[2])
-            return (e[0], *map(resolve, e[1:]))
-        return count_value(resolve(expr), leaf)
+                return torch.broadcast_shapes(*[(n,) for n in values])[0]
+            n, = values
+            if (isinstance(e[1], Label) and e[1].dim is not None and isinstance(self.op, Op)
+                    and self.op.counts is not None):
+                self.op.counts.check_multiple(e[1].dim, n)
+            return round(n * e[2])
+        return count_value(expr, leaf, _runtime=resolve)
 
     def _shape(self, lab):
         if lab in self.shapes:

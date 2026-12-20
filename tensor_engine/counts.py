@@ -24,12 +24,28 @@ class CountAnalysis:
         return self._read(count, True)
 
     def _read(self, count, positive: bool) -> tuple[Mono, ...] | None:
-        key = (positive, id(count))
-        if key not in self.memo:
-            scale = (positive_count_scale(self.counts, count, self) if positive
-                     else raw_scale(self.counts, count, self))
-            self.memo[key] = (count, scale)    # retain temporary expressions so their ids cannot be reused
-        return self.memo[key][1]
+        # Bind child expressions before applying the existing count rules.
+        # Shared prefixes need neither recursion depth nor a structural hash.
+        pending = [count]
+        while pending:
+            item = pending.pop()
+            key = (positive, id(item))
+            if key in self.memo:
+                continue
+            if isinstance(item, tuple) and item[0] != "input":
+                kind, *args = item
+                if positive and kind not in ("add", "mul"):
+                    args = args[:1] if kind in ("conv", "slice") else ()
+                elif kind == "slice":
+                    args = args[::3]     # only source and stride are recursed into
+                missing = [v for v in args if isinstance(v, tuple) and (positive, id(v)) not in self.memo]
+                if missing:
+                    pending.extend([item, *missing])
+                    continue
+            scale = (positive_count_scale(self.counts, item, self) if positive
+                     else raw_scale(self.counts, item, self))
+            self.memo[key] = (item, scale)    # retain temporary expressions so their ids cannot be reused
+        return self.memo[positive, id(count)][1]
 
 
 def count_scale(counts: CountContext, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:

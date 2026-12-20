@@ -74,9 +74,9 @@ def _nonempty(lab) -> bool:
     return at_least(lab.extent, 1)
 
 
-def program(op, defn, floors=None, ceilings=None, precision="exact"):
+def program(op, defn, floors=None, ceilings=None, precision="exact", *, carrier=False):
     """Reuse the wire DAG while the graph is immutable, never across derivations."""
-    return _encode(op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision)
+    return _encode(op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision, carrier)
 
 
 def _dtype(precision: str):
@@ -103,7 +103,7 @@ def _table_sign(handle, precision):
 
 
 @dependent
-def _encode(op, out, floors, ceilings, precision):
+def _encode(op, out, floors, ceilings, precision, carrier=False):
     from ..primitives import of
     from .bounds import fixed_gain
     nodes = term.walk(out, auxiliary=True)
@@ -167,6 +167,10 @@ def _encode(op, out, floors, ceilings, precision):
                 return table(t.recorded)
             sign = {"positive": "1 0 1 0", "nonnegative": "1 0 0 0", None: "0 0 0 0"}[t.floor]
             return f"leaf {sign} {int(not t.moving)}"
+        if isinstance(t, term.Pred) and carrier:
+            # Only the relations encoded above have a verified indicator range.
+            # Numeric index, size and table expressions are not unit leaves.
+            return "?"
         if isinstance(t, (term.Fac, term.Pred)):
             return "leaf 0 0 0 0 1"
         if isinstance(t, term.Draw):
@@ -252,7 +256,7 @@ def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="exact"):
 
 @dependent
 def _scalar(op, defn, floors, ceilings, zeros, precision):
-    nodes, wire, _ = _encode(op, defn.out, floors, ceilings, precision)
+    nodes, wire, _ = _encode(op, defn.out, floors, ceilings, precision, False)
     return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, defn, nodes)} 0 0")
 
 

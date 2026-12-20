@@ -76,7 +76,7 @@ def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -
     return ("add", ("floordiv", ("add", source, 2 * padding - dilation * (kernel - 1) - 1), stride), 1)
 
 
-def count_value(expr: CountExpr, leaf, *, _memo=None) -> int:
+def count_value(expr: CountExpr, leaf, *, _memo=None, _runtime=None) -> int:
     """Evaluate an extent DAG. The leaf supplies input axes, Dim sizes, sequence length and batch.
     Only fixed-layout evaluation can share a memo across roots; runtime leaves vary between builds."""
     memo = {} if _memo is None else _memo
@@ -91,7 +91,7 @@ def count_value(expr: CountExpr, leaf, *, _memo=None) -> int:
             value = leaf(item)
         else:
             kind, *args = item
-            dependencies = args[:1] if kind == "resize" else args
+            dependencies = args[:1] if kind == "resize" or kind == "round" and _runtime else args
             missing = [v for i, v in enumerate(dependencies)
                        if not (kind == "slice" and i and v is None) and id(v) not in memo]
             if missing:
@@ -105,7 +105,9 @@ def count_value(expr: CountExpr, leaf, *, _memo=None) -> int:
                 continue
             values = [None if kind == "slice" and i and v is None else memo[id(v)][1]
                       for i, v in enumerate(dependencies)]
-            if kind == "slice":
+            if _runtime and kind in ("round", "broadcast"):
+                value = _runtime(item, values)
+            elif kind == "slice":
                 value = len(range(values[0])[slice(*values[1:])])
             elif kind == "resize":
                 value = math.floor(values[0] * args[1])

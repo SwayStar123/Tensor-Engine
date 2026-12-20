@@ -91,13 +91,9 @@ def _shapes(join):
                 known[t] = None
                 continue
             if d is not None:
-                if not _images(op, d, index, known):
-                    invalid.add(t)
-                    known[t] = None
-                    continue
                 inputs = [known[x] for x in op.inputs]
                 inferred = layout.output_layout(op, d, inputs) if None not in inputs else None
-                if inferred is not None:
+                if inferred is not None and _images(op, d, index, known, inferred):
                     # Use the entire current producer image, not just its positions.
                     # Zero means no extent evidence on a previously symbolic row.
                     if shape is not None:
@@ -153,7 +149,7 @@ def _leaf_axes(shape, labels):
     return result
 
 
-def _images(op, definition, index, shapes=None):
+def _images(op, definition, index, shapes=None, inferred=None):
     """Encode the image of each movement as an extent program. A reference
     to a label reads the last shape registered by the interpreter; an
     implicit Mod range reads the operand itself, even under a relabel."""
@@ -161,11 +157,13 @@ def _images(op, definition, index, shapes=None):
     if not any(isinstance(n, term.Move) for n in nodes):
         return True
     program, frames, latest = [], {}, {}
-    required = False
+    required, result = False, None
 
     def code(x):
         if isinstance(x, Dim) and x.extent is not None:
             x = x.extent
+        if isinstance(x, tuple) and x[0] == "input" or x == "batch":
+            return index.key(x) + 1
         return index.key(x) + 1 if isinstance(x, (int, Dim)) else 0
 
     def extent(x):
@@ -202,16 +200,33 @@ def _images(op, definition, index, shapes=None):
             widths = {}
         if isinstance(node, term.Move) and not isinstance(node.ix, term.Cat):
             source = frames[node.args[0]]
+            latest.update(source)  # _move rebinds its operand before evaluating counts
             writes = dict(changes(node.ix, source))
         frame = {}
         for label in node.labels:
             ref, size = writes.get(label, (source.get(label, 0), code(widths.get(label))))
             target = 0
-            if label in writes and label.sort == term.FEATURE:
-                if label.dim is None:
+            if label in writes:
+                if label.sort == term.FEATURE:
+                    target = code(label.dim)
+                elif isinstance(node.ix, (term.Mod, term.Bc)):
+                    # Position and batch changes must agree with the physical
+                    # image too. A copied, unchanged slot needs no length.
+                    if node.ix.extent is not None or label != node.ix.axis:
+                        if result is None:
+                            shape = inferred if inferred is not None else op.output.physical_layout
+                            result = _leaf_axes(shape, definition.out.labels)
+                        target = code(result.get(label))
+                    else:
+                        target = None
+                else:
+                    # Gat, Aff and Radix position lengths are constructed
+                    # directly by layout._move, then checked by blocks.frame.
+                    target = None
+                if target == 0:
                     return False
-                target = code(label.dim)
-                required = True
+                required |= target is not None
+                target = target or 0
             program.append(f"{ref} {size} {target}")
             frame[label] = len(program)
         latest.update(frame)
@@ -510,7 +525,7 @@ def _guarded_region(graph, readers):
                 missing.add(op.output)
                 continue
             for fmt in ("exact", "float16", "bfloat16", "float32"):
-                _, wire, _ = scalar.program(op, d, precision=fmt)
+                _, wire, _ = scalar.program(op, d, precision=fmt, carrier=True)
                 inputs = sequence(levels.get((t, fmt), "0") for t in op.inputs)
                 level = core.ask(f"blocks.range {inputs} {evidence} {wire}")
                 if level == "?" or core.ask(f"blocks.real {gains} {wire}") != "true":
@@ -637,8 +652,8 @@ def boundary(graph):
                [(t, vars(t)) for t in graph.tensors.values()],
                [(p, vars(p)) for p in graph.params.values()],
                graph.loss_inputs, graph.return_inputs, graph.unit_tensors, vars(graph.counts), definitions)
-    nodes, tables = snapshot(records)
-    objectives = tuple((t, IdentityKey(o.law) if callable(o.law) else o.law, o.features, o.positions, o.batch)
+    nodes, tables = snapshot(records, structural=True)
+    objectives = tuple((t.name, IdentityKey(o.law) if callable(o.law) else o.law, o.features, o.positions, o.batch)
                        for t, o in graph.objectives.items())
     # A stable factory can emit a different term. Record the actual labelled
     # DAG (operands first, including index maps), not just method identities.
@@ -648,9 +663,12 @@ def boundary(graph):
         programs.append(None if d is None else (term.walk(d.out, auxiliary=True), d))
     syntax, data = snapshot(programs, syntax=True)
     pairs, pending, forward, guarded_pairs, support = _current(graph)
-    proofs = (tuple(pairs.items()), frozenset(pending),
-              tuple((op, pair, tuple(effects)) for op, (pair, effects) in forward.items()),
-              tuple(guarded_pairs.items()), support, permanent(graph))
+    # Proof references are relative to the program. A structural graph copy
+    # has different Python identities, not different wiring or cuts.
+    ids = {op: i for i, op in enumerate(graph.ops)}
+    proofs = (tuple((ids[a], ids[b]) for a, b in pairs.items()), frozenset(map(ids.get, pending)),
+              tuple((ids[op], tuple(map(ids.get, pair)), tuple(effects)) for op, (pair, effects) in forward.items()),
+              tuple((ids[a], ids[b]) for a, b in guarded_pairs.items()), support, permanent(graph))
     return (core.available(), nodes, tuple(map(table_key, tables)), objectives,
             syntax, tuple(map(table_key, data)), proofs)
 
@@ -852,7 +870,8 @@ def check_rules(graph, rules):
     from ..errors import DerivationError
     keys = {id(r.block_bindings): r.block_bindings for r in rules.values() if r.block_bindings}
     if keys:
-        with scope(fresh=True):
+        import torch
+        with scope(fresh=True), torch._C._DisableFuncTorch():
             current = boundary(graph)
         if any(current not in bindings for bindings in keys.values()):
             raise DerivationError("concat evidence changed since rule export; derive again")

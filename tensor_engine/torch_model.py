@@ -142,19 +142,23 @@ class GraphModel(torch.nn.Module):
         self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
 
-        def validate_lineage(value, op):
-            if not isinstance(value, tuple):
-                return
-            if value and value[0] == "input":
-                if value[1] not in graph_inputs:
-                    raise ValueError(f"{op.output.name}: runtime extent source {value[1]!r} is not a graph input")
-                return
-            for operand in value[1:]:
-                validate_lineage(operand, op)
+        seen = set()
+
+        def validate_lineage(extents, op):
+            todo = list(extents)
+            while todo:
+                value = todo.pop()
+                if not isinstance(value, tuple) or id(value) in seen:
+                    continue
+                seen.add(id(value))
+                if value and value[0] == "input":
+                    if value[1] not in graph_inputs:
+                        raise ValueError(f"{op.output.name}: runtime extent source {value[1]!r} is not a graph input")
+                else:
+                    todo.extend(value[1:])
 
         for op in graph.ops:
-            for extent in op.attrs.get("physical_shape", ()):
-                validate_lineage(extent, op)
+            validate_lineage(op.attrs.get("physical_shape", ()), op)
         self.base_std = dict(base_std or {})
         for op in graph.ops:
             of(op).validate_shape(op, self.ctx)

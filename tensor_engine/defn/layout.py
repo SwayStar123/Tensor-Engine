@@ -211,24 +211,14 @@ def _join(op, t, layouts):
 
 def _extent(expr, axes):
     """Substitute one axis binding into a count DAG without expanding shared children."""
-    done, pending = {}, [expr]
-    while pending:
-        item = pending.pop()
-        if id(item) in done:
-            continue
-        if isinstance(item, term.Label):
-            values = axes[item]
-            value = values[0] if len(values) == 1 else ("mul", *values)
-        elif isinstance(item, tuple):
-            missing = [v for v in item if id(v) not in done]
-            if missing:
-                pending.extend([item, *missing])
-                continue
-            value = tuple(done[id(v)] for v in item)
-        else:
-            value = item
-        done[id(item)] = value
-    return done[id(expr)]
+    from .memo import map_tuples
+
+    def bind(item):
+        if not isinstance(item, term.Label):
+            return item
+        values = axes[item]
+        return values[0] if len(values) == 1 else ("mul", *values)
+    return map_tuples(expr, bind)
 
 
 def _windows(ix, source):
@@ -266,6 +256,18 @@ def _move(op, defn, layouts):
         if not isinstance(t, term.Move):
             continue
         ix = t.ix
+        if isinstance(ix, (term.Mod, term.Bc)):
+            target = ix.out if isinstance(ix, term.Mod) else ix.axis
+            if ix.extent is None:
+                if ix.axis not in axes:
+                    return None
+                axes[target] = axes[ix.axis]
+            elif isinstance(ix.extent, term.Label) and ix.extent not in axes:
+                if ix.extent.dim is None or ix.extent.extent != "infer":
+                    return None
+                axes[target] = (ix.extent.dim,)
+            else:
+                axes[target] = (_extent(ix.extent, axes),)
         if isinstance(ix, term.Gat):
             # Leave batch roles, dropped axes and rounded strides to a recorded execution layout.
             if ix.axis not in axes or ix.axis.sort == term.BATCH or ix.out is None:

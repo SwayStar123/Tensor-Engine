@@ -414,6 +414,41 @@ def test_a_uniform_gain_transports_the_partition_and_an_unknown_map_keeps_the_wa
         assert rule.eps == small and blocks.MOMENTS in rule.assumes
 
 
+@pytest.mark.parametrize("resize", [False, True])
+def test_a_position_resize_broadcasts_the_cat_pullback(monkeypatch, resize):
+    from tensor_engine.defn import blocks
+    g = te.Graph(seq=te.Mono.of(seq=1))
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.linear(g.input("src", p, encoding="dense"), p, "W")
+    u = g.reshape(x, (p,), "u")
+    v = g.input("v", (p, r), encoding="dense")
+    g.counts.position_extents["src", 1] = (4, g.counts.seq)
+    for tensor in g.tensors.values():
+        tensor.layout = ("batch", ("input", "src", 1), *tensor.dims)
+    a = g.concat([u, x], (j,), "A")
+    b = g.concat([v, v], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    prim = primitives.of(u.producer)
+    labels = prim.defn(u.producer).out.labels
+    pos = labels[1]
+
+    def move(op):
+        out = t.move(labels, t.Mod(pos, pos, extent=1 if resize else pos), t.Input(labels, 0))
+        return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", move)
+    for n in (4, 8):
+        vals = {"W": torch.ones(1, n, 2, requires_grad=True), "v": torch.ones(1, n, 2, 3)}
+        _, grad = _executed_reader(g, vals)
+        assert tuple(grad[0, :, 0]) == ((3 * (n + 1),) + (3,) * (n - 1) if resize else (6,) * n)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert (a.producer in blocks.peers(g)) != resize
+    if resize:
+        assert blocks.UNRESOLVED in rule.assumes and REPRESENTATIVE_SELECTION in rule.assumes
+    else:
+        assert blocks.MOMENTS in rule.assumes and rule.eps is not None
+
+
 def test_a_permuted_position_is_not_the_declared_feature_cut():
     from tensor_engine.defn import blocks
     g = te.Graph()
@@ -1281,6 +1316,65 @@ def test_a_balanced_gain_can_overflow_before_it_cancels(power):
     value = model(None, inputs={"x": torch.ones(1, 1, 2), "v": torch.ones(1, 1, 2, 3)})[0][0]
     assert (value.isnan().all() if power else not value.count_nonzero())
     assert ("read" in blocks.permanent(g)) == (rules["W"].lr is None) == (not power)
+
+
+@pytest.mark.parametrize("squares", [None, 1, 3])
+def test_numeric_coordinates_are_not_unit_indicators(monkeypatch, squares):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g, y = _two_blocks()
+    g.loss(y, MSE)
+    prim = primitives.of(y.producer)
+    original = prim.defn
+
+    def scaled(op):
+        d = original(op)
+        value = t.Const((), 1.) if squares is None else t.size(d.out.args[0].args[0].labels[2])
+        for _ in range(squares or 0):
+            value = t.co("mul", value, value)
+        out = t.co("mul", d.out, value)
+        return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", scaled)
+    vals = {"W": torch.ones(1, 1, 2, dtype=torch.float16, requires_grad=True),
+            "Z": torch.ones(1, 1, 2, 3, dtype=torch.float16)}
+    ctx = SimpleNamespace(dtype=torch.float16, factor=lambda _: 1., size=lambda d: d.extent)
+    for op in g.ops:
+        if op.output.name not in vals:
+            vals[op.output.name] = primitives.of(op).defn(op).executes_as([vals[x.name] for x in op.inputs], None, ctx)
+    grad, = torch.autograd.grad(vals["y"].sum(), vals["W"])
+    assert grad.isnan().all() if squares == 3 else not grad.count_nonzero()
+    # Numeric size expressions have no certified range even when this build fits.
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rule.lr is None) == (squares is None)
+
+
+def test_table_bindings_survive_function_transforms_and_structural_copies():
+    import copy
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, y = _two_blocks(disjoint=False, invalid=True)
+    g.tensors["bad"].producer.attrs.update(table_value=torch.ones(1, 1, 2, 3), table_divide=False)
+    g.loss(y, MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    shape = Shape({k: d.base_size for k, d in g.dims.items()}, {"width": 1.}, {})
+    clone = copy.deepcopy(g)
+    model = GraphModel(clone, d, rules, shape)
+
+    def loss(x):
+        return model(None, inputs={"x": x})[0][0].sum()
+
+    x = torch.ones(1, 1, 2, requires_grad=True)
+    value = loss(x)
+    grad, = torch.autograd.grad(value, x)
+    torch.testing.assert_close(torch.func.grad(loss)(x), grad)
+    primal, tangent = torch.func.jvp(loss, (x,), (x.detach(),))
+    torch.testing.assert_close(primal, value)
+    torch.testing.assert_close(tangent, (grad * x).sum())
+    clone.tensors["bad"].producer.attrs["table_value"].zero_()
+    with pytest.raises(DerivationError, match="concat evidence changed"):
+        loss(x)
+    assert g.tensors["bad"].producer.attrs["table_value"].all()
 
 
 def test_an_exported_freeze_does_not_survive_an_operand_swap():
@@ -2214,13 +2308,15 @@ def test_a_shared_radix_substitution_preserves_the_extent_dag(monkeypatch):
     prim = primitives.of(x.producer)
     axes = prim.defn(x.producer).out.labels
     pos = extent = axes[1]
-    for _ in range(12):
+    for _ in range(1200):
         extent = ("floordiv", ("add", extent, extent), 2)
     val = t.move(axes, t.Radix((pos,), (pos,), (extent,)), t.Input(axes, 0))
     monkeypatch.setattr(prim, "defn", lambda op: t.Defn(val))
     with patch.object(layout, "_extent", wraps=layout._extent) as visits:
         assert blocks.peers(g)[a.producer] is b.producer
         assert visits.call_count == 1
+    data = torch.ones(1, 5, 2)
+    torch.testing.assert_close(interpret(t.Defn(val), x.producer, [data], None, None), data)
     image = layout._extent(extent, {pos: (5,)})
     assert image[1][1] is image[1][2] and te.graph.count_value(image, lambda _: 0) == 5
 
@@ -2507,3 +2603,5 @@ def test_attribute_ownership_and_evidence_do_not_recurse_with_extent_depth():
     x = g.tensors["x"]
     x.layout = ("batch", expr, *x.dims)
     assert blocks.boundary(g) is not None
+    d = te.derive_for(g, te.ADAM)
+    assert te.parameterize(d, te.ADAM)["W"].lr is None

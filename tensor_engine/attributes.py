@@ -1,5 +1,5 @@
 """Graph attributes own their mutable containers. In-place edits invalidate structural facts."""
-from .defn.memo import invalidate, read
+from .defn.memo import invalidate, map_tuples, read
 
 
 def _owned(x):
@@ -31,6 +31,15 @@ def _owned(x):
             obj = (tuple if type(v) is tuple else EditableList)(known[id(c)] for c in children)
         known[id(v)] = obj
     return known[id(x)]
+
+
+def _copy(value, memo):
+    """Python's tuple deepcopy deliberately skips memoizing an unchanged
+    tuple. Keep those entries too: a layout can share arbitrary prefixes."""
+    from copy import deepcopy
+    if type(value) is not tuple:
+        return deepcopy(value, memo)
+    return map_tuples(value, lambda v: deepcopy(v, memo), memo=memo)
 
 
 def _edit(method):
@@ -106,11 +115,10 @@ class Attributes(dict):
     popitem = _edit(dict.popitem)
 
     def __deepcopy__(self, memo):
-        from copy import deepcopy
         clone = type(self)()
         memo[id(self)] = clone
         for k, v in dict.items(self):
-            dict.__setitem__(clone, deepcopy(k, memo), deepcopy(v, memo))
+            dict.__setitem__(clone, _copy(k, memo), _copy(v, memo))
         return clone
 
 
@@ -121,10 +129,9 @@ class _Nested(Attributes):
 
 class EditableList(list):
     def __deepcopy__(self, memo):
-        from copy import deepcopy
         clone = type(self)()
         memo[id(self)] = clone
-        list.extend(clone, (deepcopy(x, memo) for x in self))
+        list.extend(clone, (_copy(x, memo) for x in self))
         return clone
 
     def __setitem__(self, k, v):
@@ -158,6 +165,13 @@ class EditableList(list):
 
 class Editable:
     """The mutable graph records whose fields can determine a term."""
+
+    def __deepcopy__(self, memo):
+        clone = type(self).__new__(type(self))
+        memo[id(self)] = clone
+        for key, value in vars(self).items():
+            object.__setattr__(clone, key, _copy(value, memo))
+        return clone
 
     def __setattr__(self, key, value):
         invalidate(self)

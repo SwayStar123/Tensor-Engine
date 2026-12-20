@@ -348,14 +348,18 @@ def _shared(counts, expr):
     """``expr`` with each graph input axis named by the first recording its extent law
     (`Graph.counts.position_extents`, a known scale: equal at every shape), as `frontend` names input layouts, so one
     extent has one name."""
-    if not isinstance(expr, tuple):
-        return expr
-    if expr[0] == "input":
-        recorded = counts.position_extents.get(expr[1:])
+    from .defn.memo import map_tuples
+
+    def bind(value):
+        if not isinstance(value, tuple):
+            return value
+        recorded = counts.position_extents.get(value[1:])
         if recorded is None or recorded[1] is None:
-            return expr
+            return value
         return ("input", *next(key for key, extent in counts.position_extents.items() if extent == recorded))
-    return (expr[0], *(_shared(counts, arg) for arg in expr[1:]))
+    from .physical_layout import fixed_extent
+    # Send a literal length, not an unfolded tree, when all leaves are fixed.
+    return fixed_extent(map_tuples(expr, bind, terminal=lambda t: t[0] == "input")) if isinstance(expr, tuple) else expr
 
 
 def recorded_index(t: Tensor) -> int | None:
