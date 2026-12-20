@@ -416,9 +416,14 @@ class RowFact:
 def finite_literal(node):
     """The valued wire would otherwise encode a non-real scalar as a free real buffer."""
     from .defn import term
-    if not isinstance(node, term.Const) or callable(node.value):
+    if isinstance(node, term.Buf):
+        value = node.recorded
+    elif isinstance(node, term.Const):
+        value = node.value
+    else:
         return True
-    value = node.value
+    if value is None or callable(value):
+        return True
     if isinstance(value, Real):
         return isinstance(value, (int, Fraction)) or math.isfinite(value)
     if hasattr(value, "isfinite"):

@@ -503,14 +503,15 @@ def test_ratio_cannot_change_a_parameter_start(fn, reverse):
     assert set(g.params) == {"lift"}
 
 
-def test_only_defined_offsets_can_be_erased(monkeypatch):
+@pytest.mark.parametrize("distinct", [False, True])
+def test_only_defined_offsets_can_be_erased(monkeypatch, distinct):
     import numpy as np
     from tensor_engine.defn import bounds, rules
     axis = t.Label("key", t.KEY)
     x = t.Input((t.B, t.P, axis), 0)
 
-    def row(shift):
-        mass, extra = (t.co("exp", t.co("sub", a, shift)) for a in (x, t.Param(())))
+    def row(shift, logits=x):
+        mass, extra = (t.co("exp", t.co("sub", a, shift)) for a in (logits, t.Param(())))
         return t.co("div", mass, t.co("add", t.red("sum", (axis,), mass), extra))
 
     one = t.Const((), 1.)
@@ -518,6 +519,8 @@ def test_only_defined_offsets_can_be_erased(monkeypatch):
            t.co("sqrt", t.Const((), -1.)), t.Const((), np.array(float("nan")))]
     for offset in bad:
         assert bounds.ratio(row(offset)) is None
+    # No positive-log domain rule in the scalar safety guard yet.
+    assert bounds.ratio(row(t.co("log", one))) is None
     for offset in (t.co("div", one, one), t.co("sqrt", one)):
         assert bounds.ratio(row(offset)).sink is not None
     op, a, _ = inputs()
@@ -525,12 +528,13 @@ def test_only_defined_offsets_can_be_erased(monkeypatch):
     assert not core.row_facts(op, t.Defn(t.co("mul", t.Const((), 0.), table)))
     assert not core.row_facts(op, t.Defn(_probabilities(t.co("add", a, bad[-1]))))
 
-    shift = t.red("mean", (axis,), x)
+    shift = one if distinct else t.red("mean", (axis,), x)
     for _ in range(64):
         shift = t.co("tanh", shift)
     out = row(shift)
-    for _ in range(23):
-        out = t.co("add", out, row(shift))
+    for i in range(23):
+        logits = t.co("mul", x, t.Const((), i + 2.)) if distinct else x
+        out = t.co("add", out, row(shift, logits))
     submitted = 0
     original = core.row_facts
 
@@ -542,3 +546,32 @@ def test_only_defined_offsets_can_be_erased(monkeypatch):
     monkeypatch.setattr(core, "row_facts", counted)
     assert rules.read(out).node.fn == "add"
     assert 0 < submitted <= 3 * len(t.walk(out))
+
+
+def test_recorded_buffers_must_be_real():
+    op, _, _ = inputs()
+    for data, valid in [(float("nan"), False), ([float("inf")], False), ([1., 2.], True)]:
+        buf = t.Buf((), recorded=data)
+        product = t.co("mul", t.Const((), 0.), buf)
+        assert bool(core.row_facts(op, t.Defn(product))) == valid
+
+
+@pytest.mark.parametrize("extra", [False, True])
+def test_masked_rows_require_execution_correspondence(extra):
+    g, x, _ = _graph()
+    heads = g.dim("heads", base_size=2)
+    q = g.linear(x, (heads, *x.dims), "q")
+    scores = g.keymask(g.contract(q, q, x.dims, "scores"), "masked", "window", count=1)
+    axis, head = t.Label("key", t.KEY), t.feature(heads)
+    z = t.Input((t.B, t.P, axis, head), 0)
+    p = t.Param((head,)) if extra else None
+    shift = t.red("mean", (axis,), z)
+    mass = t.co("exp", t.co("sub", z, shift))
+    den = t.red("sum", (axis,), mass)
+    if extra:
+        den = t.co("add", den, t.co("exp", t.co("sub", p, shift)))
+    bad = t.co("div", mass, den)
+    with pytest.raises(DerivationError, match="same computation|masked"):
+        g.define(t.Defn(bad), [scores], "bad")
+    clean = t.softmax(z, axis, sink=p)
+    assert g.define(t.Defn(clean), [scores], "weights").dims == scores.dims

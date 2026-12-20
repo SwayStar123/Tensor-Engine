@@ -102,8 +102,11 @@ class Reading:
             y = cell.build(graph, label, factor, *xs)
             from ..primitives import of
             op = y.producer
-            from ..primitives.base import term_for
+            from ..primitives.base import MASKED, term_for, visible_keys
             definition = term_for(of(op), op)
+            # A real-valued rewrite does not extend to hidden -inf entries: check the original program instead.
+            if cell is not key and any((r := visible_keys(x)) and r.hidden == MASKED for x in xs):
+                require(agrees(key, definition.out, op), t, "a translation law on masked entries")
             require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate

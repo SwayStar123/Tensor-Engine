@@ -339,20 +339,20 @@ def _offset_step(x):
     return (not isinstance(x, term.Co) or x.fn in ("max", "min") or scalar(op, definition).safe)
 
 
-def _offset_reads(root, logits):
-    """The one parameter an offset may read, None for no parameter, False for a missing domain law."""
-    known = table((_offset_reads, logits))
-    known[logits] = None
+@fact
+def _offset_reads(root):
+    """The frontier at key tensors and parameters. A shared row need not know which logits consume it."""
+    known = table(_offset_reads)
     stack = [(root, False)]
     while stack:
         x, done = stack.pop()
         if x in known:
             continue
-        if isinstance(x, term.Param):
-            known[x] = x
+        if isinstance(x, term.Param) or any(l.sort == term.KEY for l in x.labels):
+            known[x] = {x}
         elif done:
-            reads = {known[a] for a in x.operands} - {None}
-            known[x] = next(iter(reads), None) if len(reads) <= 1 and _offset_step(x) else False
+            reads = set().union(*(known[a] for a in x.operands))
+            known[x] = reads if len(reads) <= 2 and _offset_step(x) else {None}
         else:
             stack.append((x, True))
             stack.extend((a, False) for a in x.operands)
@@ -374,7 +374,7 @@ def _extra_slot(t, z, total, extra):
                 continue
             slot = _port(logits.labels)
             param = Param("extra", _port(sink.labels).dims, zero_init=True)
-            if _offset_reads(offset, logits) not in (None, sink):
+            if not _offset_reads(offset) <= {logits, sink}:
                 continue
             ports = {logits: term.Input(logits.labels, 0), sink: sink, offset: term.Input(offset.labels, 1)}
             context = _local(t, ports)
