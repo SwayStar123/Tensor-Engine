@@ -236,10 +236,13 @@ theorem profile_sound {v d sign r} (h : checkedProfile v d sign = some r) :
   · exact ⟨rfl, rfl⟩
   · exact degrees_sound h₂
   · exact degrees_sound h₁
-  · dsimp only
-    split
-    · exact ⟨degrees_sound h₁, degrees_sound h₂, by assumption⟩
-    · exact degrees_sound h₁
+  · rename_i a b
+    dsimp only
+    by_cases h : a.value ≤ b.value ∧ a.slope ≤ b.slope
+    · rw [if_pos h]
+      exact ⟨degrees_sound h₁, degrees_sound h₂, h⟩
+    · rw [if_neg h]
+      exact degrees_sound h₁
 
 end
 end TensorEngine.Core.Chart
