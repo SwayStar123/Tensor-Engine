@@ -76,6 +76,12 @@ class Pointwise(Primitive):
         else:
             ok = not scalar.uniform_paths().get(source, source.producer is not None) and not _copy_path(source)
         require(ok, op.attrs["region"], "a uniform-input onset certificate for the value and derivative")
+        # No second chart may reset a preceding pullback's unit seed. Flat
+        # registry pieces also need support beyond the local moment witness.
+        from .base import entry_ceiling, entry_floor
+        scalar.uniform_paths()[op.output] = True
+        scalar.chart_paths()[op.output] = (not self.affine(op) or entry_floor(source) is not None
+                                           or entry_ceiling(source) is not None)
         return value
 
     def carried(self, op):

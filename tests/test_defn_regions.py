@@ -681,7 +681,7 @@ def test_unresolved_nonlinear_interior_cannot_ground_variation():
     x = t.Input((t.B, t.P, *t.features(p.dims)), 0)
     y = g.define(t.Defn(co("sub", x, c(.5))), [p], "center")
     g.loss(g.linear(y, g.dim("out"), "last"))
-    with pytest.raises(DerivationError, match="uniform-input onset"):
+    with pytest.raises(DerivationError, match="support law across a flat registry boundary"):
         onset(g)
 
 
@@ -814,4 +814,64 @@ def test_split_registry_partial_does_not_reset_the_reverse_seed():
             g.define(t.Defn(expr), [h], "split")
     y = g.define(t.Defn(co("abs", co("neg", x))), [h], "safe")
     _execution(g, h, y, torch.abs)
+    _coefficients(g, y)
+
+
+def test_flat_registry_leaves_need_a_support_law_after_composition():
+    from tensor_engine.onset import onset
+    g, h, x = _lift()
+    v = x
+    for fn in ("abs", "sigmoid", "exp", "exp", "hardsigmoid"):
+        v = co(fn, v)
+    with pytest.raises(DerivationError, match="registry boundary"):
+        g.define(t.Defn(v), [h], "saturated")
+    a = g.act(h, "abs", "positive")
+    y = g.define(t.Defn(co("relu", co("neg", x))), [a], "dead")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="registry boundary"):
+        onset(g)
+
+
+def test_separate_chart_applications_do_not_reset_the_reverse_seed():
+    from tensor_engine.onset import onset
+    g, h, x = _lift()
+    out = x
+    for q in (2**-7, 2**-7, 128):
+        out = co("mul", out, c(q))
+    a = g.act(g.define(t.Defn(out), [h], "inner"), "abs", "middle")
+    y = g.define(t.Defn(co("mul", co("mul", x, c(128)), c(8))), [a], "outer")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(g)
+
+
+def test_registration_cannot_hide_a_flat_output_at_a_readout():
+    from tensor_engine.onset import onset
+    g, h, x = _lift()
+    a = g.define(t.Defn(co("sub", c(-1), co("sq", x))), [h], "negative")
+    y = g.act(a, "relu", "dead")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="registry boundary"):
+        onset(g)
+
+
+def test_fusion_preserves_the_registry_input_range():
+    g, h, x = _lift()
+    a = g.act(h, "exp", "first")
+    for expr in (co("exp", x), co("exp", co("identity", x))):
+        with pytest.raises(DerivationError, match="bounded range|sub-Gaussian"):
+            g.define(t.Defn(expr), [a], "outer")
+    y = g.define(t.Defn(co("exp", co("identity", x))), [h], "safe")
+    _coefficients(g, y)
+
+
+def test_fixed_mean_correspondence_requires_the_core(monkeypatch):
+    g, h, x = _lift()
+    mean = t.Defn(t.red("mean", (t.P,), x))
+    with monkeypatch.context() as no_core:
+        no_core.setattr(core, "_LIB", None)
+        with pytest.raises(DerivationError, match="core unavailable"):
+            g.define(mean, [h], "bad")
+    y = g.define(mean, [h], "safe")
+    _execution(g, h, y, lambda a: a.mean(1))
     _coefficients(g, y)

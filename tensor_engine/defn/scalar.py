@@ -451,6 +451,12 @@ def uniform_paths():
     return table("uniform paths")
 
 
+def chart_paths():
+    """Unresolved chart-to-registry interfaces in this sweep."""
+    from .memo import table
+    return table("chart paths")
+
+
 def uniform(op, defn, values):
     from ..uniform_value import Uniform
     # Carry uncertainty across boundaries even when the value reader returns None.
@@ -460,8 +466,13 @@ def uniform(op, defn, values):
     paths = uniform_paths()
     paths[op.output] = any(v is not None or paths.get(t, t.producer is not None)
                            for t, v in zip(op.inputs, values))
-    from .structure import added
+    from .structure import activation, added
     from .entrywise import program
+    from .program import require
+    charts = chart_paths()
+    charts[op.output] = any(charts.get(t, False) for t in op.inputs)
+    if charts[op.output] and (leaf := activation(defn.out)) and leaf.flat:
+        require(all(v is not None for v in values), defn.out, "a support law across a flat registry boundary")
     t = defn.out
     if isinstance(added(t), term.Const) and not op.has_factor:
         from ..jets import Jet

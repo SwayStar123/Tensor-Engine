@@ -43,6 +43,11 @@ def validate_inputs(out):
             if n.fn in ("mul", "div", "neg", "reciprocal"):
                 literal_bits[n] = sum(literal_bits.get(a, 0) for a in n.args)
             key = n.fn.partition("@")[0]
+            if key in _REGISTERED and "@" in n.fn:
+                try:
+                    ACTIVATIONS[n.fn]
+                except (KeyError, ValueError):
+                    require(False, n, "a registered scalar family member")
             if key in _ARITY:
                 require(len(n.args) == _ARITY[key], n, "the scalar constructor's arity")
         depth[n] = max((depth[a] + 1 for a in term.children(n, auxiliary=True)), default=0)
@@ -61,8 +66,9 @@ def registry_paths(out):
             a, = n.args
             if n.fn == "neg" and a in ports:
                 ports.add(n)
-            elif n.fn.partition("@")[0] in ACTIVATIONS and (a in ports or a in paths):
-                paths.add(n)
+            elif n.fn.partition("@")[0] in ACTIVATIONS:
+                if a in ports or a in paths and not ACTIVATIONS[n.fn].flat:
+                    paths.add(n)
     return paths
 
 
@@ -137,7 +143,31 @@ def profile(out, x):
                 (torch_ops is None or torch_ops.ACTIVATIONS.get(key) is resolve(leaf.torch)),
                 out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
-    return _profile(out, tangent, entry_floor(x) in (POSITIVE, NONNEGATIVE), entry_ceiling(x) == NONPOSITIVE)
+    result = _profile(out, tangent, entry_floor(x) in (POSITIVE, NONNEGATIVE), entry_ceiling(x) == NONPOSITIVE)
+    if any(_REGISTERED[k].on_range is not None for k in keys):
+        from ..primitives.base import bounded, entry_tail, subgaussian
+        tail = entry_tail(x)
+        for key in _range_obligations(out):
+            require(bounded(tail) or _REGISTERED[key].subgaussian_claims and subgaussian(tail),
+                    out, f"a bounded range or sub-Gaussian input law for {key}")
+    return result
+
+
+@lru_cache(maxsize=512)
+def _range_obligations(out):
+    """Only port isometries transport the input tail without another range law."""
+    ports, obligations = set(), set()
+    for n in term.walk(out):
+        if isinstance(n, term.Input):
+            ports.add(n)
+        if isinstance(n, term.Co):
+            leaf = _REGISTERED.get(n.fn)
+            if leaf is not None and leaf.on_range is not None:
+                require(all(a in ports for a in n.args), n, "a bounded range law for a computed argument")
+                obligations.add(n.fn)
+            if (n.fn == "neg" or leaf and leaf.preserves_values) and all(a in ports for a in n.args):
+                ports.add(n)
+    return obligations
 
 
 @lru_cache(maxsize=512)

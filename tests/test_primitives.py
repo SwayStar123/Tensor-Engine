@@ -24,7 +24,11 @@ REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward
 @pytest.fixture(scope="module")
 def sample_ops():
     from tests.defn_corpus import corpus, graph
-    samples = {}
+    from tests.test_defn_regions import _lift, c, co, t
+    g, h, x = _lift()
+    # The generic prediction audit needs a term with a known moment law.
+    sample = g.define(t.Defn(co("mul", x, c(.5))), [h], "half").producer
+    samples = {sample.kind: sample}
     for make, _, _ in corpus(primitives.KINDS).values():
         for op in graph(make).ops:
             samples.setdefault(op.kind, op)
@@ -52,8 +56,11 @@ def _prediction(op):
     return predict(op)
 
 
-# A chart certifies exponents, not a first-step joint moment of x and its gate.
-PREDICTION_REFUSALS = {"pointwise": "no moment law for dependent operands"}
+def test_a_dependent_gate_has_no_first_step_joint_law():
+    from tensor_engine.errors import FirstStepRefused
+    from tensor_engine.primitives.pointwise import conformance_graph
+    with pytest.raises(FirstStepRefused, match="no moment law for dependent operands"):
+        _prediction(conformance_graph().tensors["gate"].producer)
 
 
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
@@ -71,11 +78,7 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
             assert primitive.defines(name)
         elif getattr(type(primitive), name) is getattr(Primitive, name):
             assert op is not None, f"{kind} does not define {name}"     # derived from its term, which needs a sample
-            if name == "predict" and (reason := PREDICTION_REFUSALS.get(kind)):
-                from tensor_engine.errors import FirstStepRefused
-                with pytest.raises(FirstStepRefused, match=reason):
-                    _prediction(op)
-            elif name == "predict":
+            if name == "predict":
                 rms, rho = _prediction(op)
                 assert math.isfinite(rms) and math.isfinite(rho)
             elif name == "forward_zero":

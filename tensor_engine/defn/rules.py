@@ -396,6 +396,9 @@ def _instruction(t, visit, region):
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
         case term.Red(how="sum" | "mean", groups=1) if t.over:
+            from .. import core
+            require(t.how == "sum" or core.available(), t,
+                    core.UNAVAILABLE.name + ": cannot establish mean correspondence")
             return Reading(t, (visit(t.arg),), program.reduction(t))
         case term.Move():
             return Reading(t, tuple(map(visit, t.args)), program.movement(t))
