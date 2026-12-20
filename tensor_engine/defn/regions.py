@@ -42,8 +42,8 @@ def validate_inputs(out):
                 literal_bits[n] = sum(literal_bits.get(a, 0) for a in n.args)
             if n.fn in _ARITY:
                 require(len(n.args) == _ARITY[n.fn], n, "the scalar constructor's arity")
-            depth[n] = 1 + max((depth.get(a, 0) for a in n.args), default=0)
-            require(depth[n] <= MAX_DEPTH, n, "shallower scalar nesting for recursive extraction")
+        depth[n] = max((depth[a] + 1 for a in term.children(n, auxiliary=True)), default=0)
+        require(depth[n] <= MAX_DEPTH, n, "shallower definition nesting for recursive extraction")
         require(literal_bits.get(n, 0) <= 1023, n, "a scalar literal within the execution budget")
 
 
@@ -174,7 +174,8 @@ class _Quadrature(gauss_quad.Program):
                     cost = max(1, cost + 1)
                 else:
                     cost = 1
-        require(cost <= 12000, self.out, "a smaller scalar program within the quadrature budget")
+        # Include the final squares: grid refinement uses a binary64 tolerance scale.
+        require(cost <= 1000, self.out, "a smaller scalar program within the quadrature budget")
         self.bits.append(cost)
         return super()._push(op, *args)
 

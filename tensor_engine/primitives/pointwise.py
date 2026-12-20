@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from .. import provenance
 from ..defn import regions, rules, term
 from ..defn.canonical import rebuild
+from ..defn.program import require
 from ..defn.run import interpret
 from .base import Dependence, Primitive, Sums
 
@@ -34,6 +35,16 @@ class Pointwise(Primitive):
             return interpret(term.Defn(expr), op, xs, w, ctx)
 
         return term.Defn(out, execute, origins=(0,))
+
+    def forward_value(self, op, values, pz):
+        value = super().forward_value(op, values, pz)
+        x, = values
+        if x is not None:
+            # At a single point the unit law cannot rule out a saddle. A certified
+            # affine slope is constant; otherwise require the structural gradient cut.
+            require(value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0])),
+                    self.defn(op).out, "a uniform-input onset certificate for the value and derivative")
+        return value
 
     def carried(self, op):
         return op.inputs

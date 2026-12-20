@@ -436,3 +436,49 @@ def test_scalar_nesting_boundary():
     with pytest.raises(DerivationError, match="nesting"):
         g.define(t.Defn(co("identity", x)), [h], "deep")
     _coefficients(g, g.define(t.Defn(x), [h], "ok"))
+
+
+def test_second_moment_budget_includes_the_refinement_scale():
+    g, h, x = _lift()
+    # The value fits binary64, but its square cannot be used as a float tolerance scale.
+    with pytest.raises(DerivationError, match="quadrature budget"):
+        g.define(t.Defn(co("add", co("sq", x), c(2**600))), [h], "huge")
+    _coefficients(g, g.define(t.Defn(co("add", co("sq", x), c(4))), [h], "small"))
+
+
+def test_mixed_depth_counts_across_region_boundaries():
+    g, h, x = _lift()
+    for _ in range(400):
+        x = co("sq", t.Stop(x))
+    with pytest.raises(DerivationError, match="nesting"):
+        g.define(t.Defn(x), [h], "deep")
+    assert len(g.ops) == 1 and "deep" not in g.tensors
+
+
+@pytest.mark.parametrize("expr,certified", [
+    (lambda x: co("sq", x), True),
+    (lambda x: co("mul", x, x), True),
+    (lambda x: co("pow", x, c(2)), False),
+])
+def test_uniform_square_never_predicts_a_live_gradient(expr, certified):
+    from tensor_engine.onset import DegenerateInit, onset
+
+    def graph(zero):
+        g = Graph()
+        d = g.dim("hidden", width=1)
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=zero)
+        x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+        y = g.define(t.Defn(expr(x)), [h], "square")
+        g.loss(g.linear(y, g.dim("out"), "last"))
+        return g
+
+    assert onset(graph(False)).update == {"first": 1, "last": 1}
+    saddle = graph(True)
+    if certified:
+        assert set(onset(saddle, strict=False).never) == {"first", "last"}
+        with pytest.raises(DegenerateInit):
+            derive_for(saddle, ADAM)
+    else:
+        # ScalarJet cannot prove the binary power's zero derivative yet.
+        with pytest.raises(DerivationError, match="uniform-input onset"):
+            derive_for(saddle, ADAM)
