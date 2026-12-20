@@ -353,8 +353,7 @@ class Norm(Primitive):
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
         x, = op.inputs
-        if x.physical_layout is None:
-            # Inferred labels may come from a default layout, even through pointwise operations.
+        if radial.storage_layout(x) is None:
             return [passes(out)] * (1 + (op.param is not None))
         position_wise = not couples_slots(op)
         if op.attrs["norm_kind"] != "layer":
@@ -404,7 +403,9 @@ class Norm(Primitive):
         # almost surely at init: `NORMALISED` over them. A statistic over positions or batch bounds only their mean
         over = op.attrs["over"].extents
         constant = op.param is None or not op.param.zero_init and unknown_value(op) is None
-        if couples_slots(op) or not constant or not all(isinstance(extent, Dim) for extent in over):
+        x, = op.inputs
+        if (couples_slots(op) or not constant or radial.storage_layout(x) is None
+                or not all(isinstance(extent, Dim) for extent in over)):
             return None
         return Tail(NORMALISED, over=frozenset(over))
 

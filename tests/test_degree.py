@@ -501,11 +501,7 @@ def test_a_mixed_feature_is_not_the_equal_sized_position_axis():
         norm(1)
     op = norm(2)
     mix = x.producer
-    # Inferred roles can reject a contradiction but do not by themselves prove storage order.
-    kinds = of(op).invariance(op, frozenset(), [set()])[0]
-    assert SCALE not in kinds
-    assert ANY not in of(mix).invariance(mix, kinds, [set(), {0}])[0]
-    x.layout = ("batch", g.counts.seq, d)
+    # Both mixed operands have storage witnesses; their shared position axis is placed.
     kinds = of(op).invariance(op, frozenset(), [set()])[0]
     assert SCALE in kinds
     assert ANY in of(mix).invariance(mix, kinds, [set(), {0}])[0]
@@ -578,3 +574,38 @@ def test_a_pointwise_consumer_cannot_validate_an_unplaced_permutation():
             return of(node).run(node, [v.relu()], None, CTX)
 
         assert torch.allclose(run(data), run(changed)) == expected
+
+
+def test_unplaced_position_cannot_supply_a_growing_l2_coefficient():
+    from tensor_engine import Assumptions, DerivationError, Mono
+    from tensor_engine.solve import _EvalContext
+
+    g = Graph()
+    d = g.dim("features", width=1, base_size=2)
+    u = g.input("u", d, encoding="dense")
+    u.layout = None
+    h = g.act(g.reshape(u, (d,), "transpose", order=(0, 2, 1)), "relu", "unknown")
+    bad = g.norm(h, "probe", kind="l2", gain=False, eps=0.).producer
+    x = g.act(g.input("x", d, encoding="dense"), "relu", "placed")
+    good = g.norm(x, "control", kind="l2", gain=False, eps=0.).producer
+
+    def forward(op):
+        result, = of(op).forward(op, [Mono()], None, _EvalContext(g, Assumptions(), {}))
+        return result
+
+    def change(op, transpose):
+        sizes = []
+        for width in (2, 4):
+            data = torch.ones((1, 2, width), dtype=CTX.dtype)
+            if transpose:
+                data = data.transpose(1, 2)
+            y = of(op).run(op, [data], None, CTX)
+            sizes.append(y.square().mean().sqrt())
+        return sizes[1] / sizes[0]
+
+    predicted = change(good, False).new_tensor(forward(good).value({"width": 2}))
+    torch.testing.assert_close(change(good, False), predicted)
+    assert not torch.allclose(change(bad, True), predicted)
+    assert of(bad).entry_tail(bad, []) is None
+    with pytest.raises(DerivationError, match="storage axes"):
+        forward(bad)

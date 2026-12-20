@@ -10,7 +10,7 @@ from .. import affine_lineage, measurable, provenance
 from ..checks import Record
 from ..graph import Count, Dim, Graph, Reduction, exact_count
 
-from .memo import fact
+from .memo import fact, table
 from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS
 from ..exponents import ONE
 from ..primitives.base import Primitive
@@ -18,6 +18,7 @@ from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
 from . import contractions, term
 from .rules import Transfer, broadcast
+from .program import require
 from .structure import core
 
 
@@ -48,9 +49,32 @@ def matches(variant, parts_):
             and (variant is None or variant == parts_[1]))
 
 
+def storage_layout(source):
+    """Use a recorded layout, or a chain of labelled outputs with no missing input placement.
+
+    Default labels describe how to run an unplaced operation, not evidence for the next reduction.
+    """
+    layouts = table(storage_layout)
+    pending = [(source, False)]
+    while pending:
+        x, done = pending.pop()
+        if x in layouts:
+            continue
+        if x.physical_layout is not None or x.placement is None or x.producer is None:
+            layouts[x] = x.physical_layout
+        elif done:
+            layouts[x] = x.placement if all(layouts[y] is not None for y in x.producer.inputs) else None
+        else:
+            pending.append((x, True))
+            pending.extend((y, False) for y in x.producer.inputs)
+    return layouts[source]
+
+
 def applies(op, parts_):
     from .scalar import machine_epsilon
     x, _, square, gain, constant, floor, clamp = parts_
+    source, = op.inputs
+    require(storage_layout(source) is not None, square, "independently placed storage axes for the statistic")
     reduction = op.attrs["over"]
     first = {l: sum(m.width or 1 for m in x.labels[:k]) for k, l in enumerate(x.labels)}
     axes = tuple(a for l in square.over if l in first for a in range(first[l], first[l] + (l.width or 1)))
