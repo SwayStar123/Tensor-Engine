@@ -417,6 +417,9 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           "tensor_engine.defn.counts:_terms": guards(_unknown, (True,), [(False,)], raises=DerivationError),
           # a reduction naming axes of no recorded rank, or an axis that does not hold the extent it names (the
           # kernel reduces exactly the named axes), has no labelling
+          "tensor_engine.primitives.norm:_normalise": guards(
+              lambda shape: _norm("e", axes=(1,), rank=2).executes_as([torch.ones(shape)], torch.ones(2), context()),
+              ((2, 2),), [((1, 2, 2),)]),
           "tensor_engine.primitives.norm:_labels": guards(_norm, (), [
               ("ef", True, "", ()), ("ef", True, "e"), ("ef", "split", "f", None, None), ("ef", "split", "f", None, 4),
               ("ef", "split", "f", None, 6),

@@ -456,3 +456,27 @@ def test_a_norm_needs_a_nonempty_set_of_reduced_axes():
     for row in (data, changed):
         torch.testing.assert_close(p.run(op, [row], None, CTX), expected)
         torch.testing.assert_close(interpret(definition, op, [row], None, CTX), expected)
+
+
+def test_explicit_norm_axes_are_only_valid_at_the_declared_rank():
+    from tensor_engine.graph import Reduction
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    data = torch.ones((1, 2, 2), dtype=CTX.dtype)
+
+    def norm(rank):
+        over = Reduction.of(g, (d,), "stat", executed=((rank - 1,), rank))
+        return g.norm(x, f"probe_{rank}", gain=False, over=over, eps=0.).producer
+
+    flat, rows = norm(2), norm(3)
+    with pytest.raises(ValueError, match="requires rank 2"):
+        of(flat).run(flat, [data], None, CTX)
+    for op, batch in ((flat, data.squeeze(0)), (rows, data)):
+        p = of(op)
+        expected = p.run(op, [batch], None, CTX)
+        changed = batch.clone()
+        changed[..., 0, :] *= 2
+        torch.testing.assert_close(p.run(op, [changed], None, CTX), expected)
+        torch.testing.assert_close(interpret(p.defn(op), op, [changed], None, CTX), expected)
