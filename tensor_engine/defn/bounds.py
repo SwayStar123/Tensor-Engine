@@ -254,6 +254,10 @@ def _translation(z, axes):
         if action is None or not all(c.kind in ("shifted", "invariant") for c in (action.value, action.held)):
             known[x] = None
             continue
+        # A further recentering must remove the previous shift. Otherwise even bounded logits can overflow.
+        if b is not None and stripped is not a and action.value != core.Shift("invariant"):
+            known[x] = None
+            continue
         known[x] = stripped if b is not None else rebuild(x, {a: stripped})
     return known[z]
 

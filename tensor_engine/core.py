@@ -443,12 +443,22 @@ def row_facts(op, defn, port=None, axes=()) -> dict:
     the VJP, smooth live nodes. Not a floating-point safety or uniform-floor test."""
     from .defn import reads, term
 
-    from .defn.scalar import _function
+    from .activations import resolve
+    from .defn.scalar import _function, _KERNELS
     from .primitives.base import MASKED, visible_keys
     if any((r := visible_keys(x)) and r.hidden == MASKED for x in op.inputs):
         return {}
-    if any(not finite_literal(x) or isinstance(x, term.Co) and _function(x) == "?" for x in term.walk(defn.out)):
-        return {}
+    # Do not import torch just for derivation. Once loaded, its dispatch table can differ from the registry.
+    execution = sys.modules.get(__package__ + ".torch_ops")
+    for x in term.walk(defn.out):
+        if not finite_literal(x):
+            return {}
+        if isinstance(x, term.Co):
+            if _function(x) == "?":
+                return {}
+            if execution is not None and x.fn in _KERNELS:
+                if execution.ACTIVATIONS.get(x.fn) is not resolve(_KERNELS[x.fn]):
+                    return {}
     wire, labels = reads.valued(op, defn, "row.facts")
     ids = {lab: i for i, lab in enumerate(labels)}
     over = [ids.get(lab) for axis in axes for lab in axis.packed or (axis,)]

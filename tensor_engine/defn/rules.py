@@ -262,7 +262,8 @@ POSITIVE_MASS = Stated(
 
 SELECTION_ORDER = Stated(
     "floating-point ranking correspondence",
-    "Rounding in the emitted score computation preserves the selected indices, including at cutoff ties.")
+    "Rounding preserves the selected indices, including at cutoff ties, and the scales of scores, "
+    "weighted values, and score and value gradients through all intermediate operations.")
 
 
 SMOOTH_ROWS = Stated(

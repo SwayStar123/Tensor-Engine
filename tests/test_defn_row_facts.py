@@ -665,3 +665,60 @@ def test_row_facts_do_not_inherit_the_replaced_executor(monkeypatch):
     assert core.row_facts(op, definition)[out].simplex
     monkeypatch.setitem(ACTIVATIONS, "sigmoid", replace(ACTIVATIONS["sigmoid"], torch=lambda a: a))
     assert not core.row_facts(op, definition)
+
+
+def test_row_facts_bind_the_loaded_execution_table(monkeypatch):
+    from tensor_engine import torch_ops
+    op, x, z = inputs()
+    y = _probabilities(x)
+    out = ratio(t.co("sigmoid", x), x.labels[-1:])
+    definition = t.Defn(out)
+    assert core.row_facts(op, definition)[out].simplex
+    data = torch.tensor([[[-1., 2., 0.]]], dtype=z.dtype)
+    assert (interpret(definition, op, [data], None, CTX) > 0).all()
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "sigmoid", lambda a: a)
+    assert (interpret(definition, op, [data], None, CTX) < 0).any()
+    assert not core.row_facts(op, definition)
+    assert core.row_facts(op, t.Defn(y))[y].simplex
+
+
+def test_repeated_translations_cannot_amplify_the_previous_shift():
+    from tensor_engine.defn.bounds import ratio as certified
+    op, x, z = inputs()
+    a = t.co("sigmoid", t.co("sigmoid", x))
+    for i in range(11):
+        a = t.co("add", a, t.Stop(t.red("max", x.labels[-1:], a)))
+        if not i:
+            single = _probabilities(a)
+            assert certified(single)
+            assert interpret(t.Defn(single), op, [z], None, CTX).isfinite().all()
+    out = _probabilities(a)
+    assert interpret(t.Defn(out), op, [z], None, CTX).isnan().any()
+    assert certified(out) is None
+
+
+def test_selection_premise_covers_score_gradient_underflow():
+    from tensor_engine.primitives import of
+    g = Graph()
+    n, d = g.dim("n", base_size=4), g.dim("d", base_size=1)
+    s = g.input("scores", n, encoding="dense")
+    v = g.input("values", (n, d), encoding="dense")
+    m, f = t.features(v.dims)
+    x = p = t.Input((t.B, t.P, m), 0)
+    for exponent in (60, 61, -80, -80):
+        p = t.co("mul", p, t.Const((), 2.**exponent))
+    w = t.co("mul", t.Sel(p.labels, p, m, 2), p)
+    out = t.ein((t.B, t.P, f), t.Input((*x.labels, f), 1), w)
+    op = g.define(t.Defn(out), [s, v], "probe").producer
+    ctx = SimpleNamespace(dtype=torch.float32, buffer=None, ratios={}, size=lambda d: d.base_size,
+                          factor=lambda op: op.attrs.get("base_factor", 1.))
+    logits = torch.tensor([[[1., 2., 3., 4.]]], dtype=ctx.dtype, requires_grad=True)
+    values = torch.ones((1, 1, 4, 1), dtype=ctx.dtype, requires_grad=True)
+    source = interpret(t.Defn(out), op, [logits, values], None, ctx)
+    scores = op.inputs[0].producer
+    stable = of(scores).defn(scores).executes_as([logits], None, ctx)
+    emitted = of(op).defn(op).executes_as([stable, values], None, ctx)
+    (ds, dv), (es, ev) = (torch.autograd.grad(y.sum(), (logits, values)) for y in (source, emitted))
+    assert torch.equal(dv, ev) and torch.equal(source, emitted)
+    assert not ds.any() and es.any()
+    assert any("score and value gradients" in s.statement for s in g.stated)
