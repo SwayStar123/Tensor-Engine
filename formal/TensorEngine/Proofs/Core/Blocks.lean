@@ -54,6 +54,62 @@ theorem nonexpanding_sound {xs : List ℚ} (ok : nonexpanding xs) :
 def Enclosed (x y : ℝ) : Prop :=
   ∀ k : Nat, k ≤ 15 → |x| ≤ 2^k → |y| ≤ 2^k
 
+/-- The actual number of summands is the product of the lengths of
+    the omitted Einstein indices, after singleton broadcasting. -/
+theorem volume_sound {p e k i j} (ok : volume p e k i j ≠ 0)
+    (left right : Nat → Nat)
+    (sizes : ∀ a ∈ contracted p k i j,
+      (width p e i a = 0 ∨ width p e i a = left a) ∧
+      (width p e j a = 0 ∨ width p e j a = right a))
+    (compatible : ∀ a ∈ contracted p k i j, left a = 1 ∨ right a = 1 ∨ left a = right a) :
+    volume p e k i j =
+      ((contracted p k i j).map fun a => if left a = 1 then right a else left a).prod := by
+  unfold volume at ok ⊢
+  congr 1
+  apply List.map_congr_left
+  intro a ha
+  have nz : span (width p e i a) (width p e j a) ≠ 0 := by
+    intro h
+    apply ok
+    apply List.prod_eq_zero
+    exact List.mem_map.mpr ⟨a,ha,h⟩
+  have h := sizes a ha
+  have c := compatible a ha
+  simp only [span] at nz ⊢
+  split_ifs at nz ⊢ <;> try omega
+  all_goals
+    simp only [ne_eq, mul_eq_zero, not_or] at nz
+    have l : width p e i a = 1 := by omega
+    have r : width p e j a = 1 := by omega
+    rw [l,r]
+    omega
+
+/-- This covers both evaluation (one) and every training sample,
+    rounded within an exactly representable power of two. -/
+theorem drawBound_sound {q : ℚ} (ok : drawBound q ≠ 0) {y v : ℝ}
+    (sample : v = 0 ∨ v = 1 ∨ v = 1 / (q : ℝ)) (rounded : Enclosed v y) :
+    |y| ≤ (drawBound q : ℝ) := by
+  unfold drawBound at ok ⊢
+  split
+  · rename_i h
+    cases e : (List.range 16).find? (fun k => decide (1 ≤ (2 : ℚ)^k * q)) with
+    | none => simp [h,e] at ok
+    | some k =>
+      have bound := List.find?_some e
+      simp only [decide_eq_true_eq] at bound
+      have small := List.mem_range.mp (List.mem_of_find?_eq_some e)
+      simp only [Option.map_some, Option.getD_some, Nat.cast_pow, Nat.cast_ofNat]
+      apply rounded k (by omega)
+      have pos : (0 : ℝ) < q := by exact_mod_cast h.1
+      rcases sample with rfl | rfl | rfl
+      · simp
+      · rw [abs_one]
+        exact one_le_pow₀ (by norm_num)
+      rw [abs_of_pos (by positivity), div_le_iff₀ pos]
+      exact_mod_cast bound
+  · rename_i h
+    simp [h] at ok
+
 def Bounded (st : Array Nat) (v : Array ℝ) :=
   st.size = v.size ∧ ∀ i : Nat, |v[i]?.getD 0| ≤ (2 : ℝ)^(st[i]?.getD 0)
 

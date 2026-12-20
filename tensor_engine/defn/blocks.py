@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from functools import lru_cache
-import math
 from numbers import Real
 
 from .. import core
@@ -87,7 +86,7 @@ def _shapes(join):
             # Never substitute a producer's declared Cat width for the sum of
             # its executed cuts. Unknown inner totals taint downstream frames.
             if (any(x in invalid for x in op.inputs) or
-                    (inner := _feature_join(d)) is not None and not _assembled(op, inner, nested, known)):
+                    d is not None and not _partitions(op, d, nested, known)):
                 invalid.add(t)
                 known[t] = None
                 continue
@@ -121,6 +120,21 @@ def _shapes(join):
     return known
 
 
+def _partitions(op, d, nested, known):
+    """Check all executed Cats, not only an outermost movement. A leading
+    Cat needs its own layout derivation; only a root has one here."""
+    for node in term.walk(d.out, auxiliary=True):
+        if node is d.out and known is None:  # root joins have a separate port/total check
+            continue
+        if isinstance(node, term.Move) and isinstance(node.ix, term.Cat):
+            if node.ix.out.sort == term.FEATURE:
+                if not _assembled(op, node, nested, known):
+                    return False
+            elif node is not d.out:
+                return False
+    return True
+
+
 def _total(out):
     axes = out.ix.axes or (out.ix.out,) * len(out.args)
     cuts = sequence(label.dim.extent if label.dim and label.dim.extent else 0 for label in axes)
@@ -151,7 +165,7 @@ def _images(definition, index):
                 yield ix.tap, None
 
     expected, actual = [], []
-    for node in term.walk(definition.out):
+    for node in term.walk(definition.out, auxiliary=True):
         if not isinstance(node, term.Move):
             continue
         ix = node.ix
@@ -385,26 +399,30 @@ def _tables(op, nodes, result):
         yield core.ask(f"blocks.tableShape {sequence(reversed(shape))} {widths}") == "true", bounded
 
 
-def _counts(nodes):
-    """Cardinality of each Einstein reduction for the range screen.
-    A non-singleton explicit table fixes the broadcast extent at that label."""
+def _range_evidence(op, nodes):
+    """Physical leaf extents and actual Bernoulli keep probabilities.
+    Neither an intermediate label nor a scaling exponent is a length."""
     from .mask import Inverted
     for node in nodes:
+        keep, shape = 0, None
         if isinstance(node, term.Draw) and type(node.law) is Inverted and node.law.factor is None:
-            # The fixed inverted draw's supremum, rounded outwards to an integer.
-            yield math.ceil(1 / (1 - node.law.rate))
-            continue
-        if not isinstance(node, term.Ein):
-            yield 0
-            continue
-        widths = {}
-        for arg in node.args:
-            if isinstance(arg, term.Const) and not callable(arg.value) and not isinstance(arg.value, Real):
-                shape, _ = _table(IdentityKey(arg.value))
-                widths.update((l, n) for l, n in zip(arg.labels, shape, strict=True) if n > 1)
-        summed = dict.fromkeys(l for arg in node.args for l in arg.labels if l not in node.labels)
-        yield math.prod(widths.get(l) or (l.dim.extent if l.dim else None)
-                        or (l.extent if isinstance(l.extent, int) else 0) for l in summed)
+            keep = 1 - node.law.rate
+        elif isinstance(node, term.Input):
+            shape = op.inputs[node.index].physical_layout
+        elif isinstance(node, term.Param) and op.param is not None:
+            shape = op.param.shape
+        elif isinstance(node, term.Const) and not callable(node.value) and not isinstance(node.value, Real):
+            shape, _ = _table(IdentityKey(node.value))
+        widths = []
+        if shape is not None and node.labels:
+            offset = 0
+            for _, n in spread_axes(len(shape), node.labels):
+                size = shape[offset] if n == 1 else None
+                if isinstance(size, Dim):
+                    size = size.extent
+                widths.append(size if isinstance(size, int) else 0)
+                offset += n
+        yield f"{sequence(widths)} {int(isinstance(node, term.Const))} {scalar._number(keep)}"
 
 
 def _guarded_region(graph, readers):
@@ -431,9 +449,12 @@ def _guarded_region(graph, readers):
                 continue
             if not _images(d, dimensions):
                 missing.add(op.output)
+            nodes = term.walk(d.out, auxiliary=True)
+            if not _partitions(op, d, {}, None):
+                unplaced.add(op.output)
             if (joined := _feature_join(d)) is not None and not _total(joined):
                 missing.add(op.output)
-            for fits, bounded in _tables(op, term.walk(d.out, auxiliary=True), d.out.labels):
+            for fits, bounded in _tables(op, nodes, d.out.labels):
                 if not fits:
                     unplaced.add(op.output)
                 if not bounded:
@@ -448,14 +469,14 @@ def _guarded_region(graph, readers):
                 missing.add(op.output)
                 continue
             gains = sequence([scalar._number(op.attrs.get("base_factor", 1))])
-            counts = sequence(_counts(term.walk(d.out, auxiliary=True)))
+            evidence = sequence(_range_evidence(op, nodes))
             if not of(op).divisor_nonzero(op, [False] * len(op.inputs)):
                 missing.add(op.output)
                 continue
             for fmt in ("exact", "float16", "bfloat16", "float32"):
                 _, wire, _ = scalar.program(op, d, precision=fmt)
                 inputs = sequence(levels.get((t, fmt), "0") for t in op.inputs)
-                level = core.ask(f"blocks.range {inputs} {counts} {wire}")
+                level = core.ask(f"blocks.range {inputs} {evidence} {wire}")
                 if level == "?" or core.ask(f"blocks.real {gains} {wire}") != "true":
                     missing.add(op.output)
                     break
@@ -555,8 +576,15 @@ def _plans(graph, native, length):
         for op in graph.ops:
             if any(t in after for t in op.inputs):
                 after.add(op.output)
-    region = (frozenset(t.name for t in before | after if t in seen),
-              frozenset(p for p in graph.params if p in seen))
+    # Include the other operands of a downstream product, not parameters
+    # on independent branches which merely share an upstream tensor.
+    active, params = after.copy(), set()
+    for op in reversed(graph.ops):
+        if op.output in active:
+            active.update(op.inputs)
+            if op.param is not None:
+                params.add(op.param.name)
+    region = (frozenset(t.name for t in before | after if t in seen), frozenset(params & seen))
     return (found, pending, {op: v for op, v in forward.items() if op.output in seen},
             {op: peer for op, peer in found.items() if op.output in seen}, region)
 

@@ -8,7 +8,7 @@ from typing import Literal, get_args
 import numpy as np
 
 from ..defn import movement, term
-from ..defn.memo import TupleIndex, table, term_for
+from ..defn.memo import TupleIndex, scope, table, term_for
 from .. import provenance, rulelang
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
@@ -72,12 +72,23 @@ def _exact_lead(x, n):
     """Equal extent expressions identify the same length; equal scaling exponents do not."""
     recorded = table(_exact_lead)
 
-    def known(value):
-        if isinstance(value, tuple):
-            if id(value) not in recorded:
-                recorded[id(value)] = value, value[0] == "input" or all(map(known, value[1:]))
-            return recorded[id(value)][1]
-        return value == "batch" or isinstance(value, (int, Dim))
+    def known(root):
+        pending = [root]
+        while pending:
+            value = pending.pop()
+            if id(value) in recorded:
+                continue
+            if isinstance(value, tuple):
+                children = () if value[0] == "input" else value[1:]
+                missing = [v for v in children if id(v) not in recorded]
+                if missing:
+                    pending.extend([value, *missing])
+                    continue
+                exact = all(recorded[id(v)][1] for v in children)
+            else:
+                exact = value == "batch" or isinstance(value, (int, Dim))
+            recorded[id(value)] = value, exact
+        return recorded[id(root)][1]
 
     layout = x.physical_layout
     if layout is None or len(layout) != n + len(x.dims) or layout[n:] != x.dims:
@@ -111,6 +122,7 @@ def _lead_source(t):
     return source
 
 
+@scope()
 def _broadcast(inputs, lead, args):
     """Unrelated operands can have singleton leading axes, each copied to the common length."""
     index = table(_broadcast).setdefault(TupleIndex, TupleIndex())

@@ -1241,6 +1241,21 @@ def test_unrelated_equal_extent_dags_are_compared_once_per_node():
     assert Counted.hits < 2 * 12
 
 
+@pytest.mark.parametrize("keep", [0.5, 2.**-17])
+def test_a_fixed_draw_needs_a_representable_training_bound(keep):
+    from tensor_engine.defn import blocks
+    g, y = _two_blocks()
+    drop = g.dropout(y, p=1 - keep, name="drop")
+    g.loss(drop, MSE)
+    # A possible kept sample of the executed inverted law, not its mean.
+    law = next(n.law for n in t.walk(primitives.of(drop.producer).defn(drop.producer).out)
+               if isinstance(n, t.Draw))
+    kept = torch.ones((), dtype=torch.float16).div_(1 - law.rate)
+    assert bool(blocks.guarded(g)) == bool(kept.isfinite())
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert (rule.lr is None) == bool(kept.isfinite())
+
+
 def test_a_permanent_zero_is_neither_a_noise_source_nor_a_unit_witness():
     g, y = _two_blocks()
     for t0 in (g.dropout(y, name="drop"), g.tensors["W"], g.tensors["Z"]):
@@ -1812,6 +1827,30 @@ def test_reader_label_keys_do_not_unfold_the_extent_tree():
     assert Counted.hits < 3 * 12
 
 
+@pytest.mark.parametrize("divide", [False, True])
+def test_a_standalone_read_revalidates_its_own_table(divide):
+    from tensor_engine.onset import gradient_free
+    g, y = _two_blocks(invalid=True)
+    table = torch.zeros(1, 1, 2, 3)
+    bad = g.tensors["bad"].producer
+    bad.attrs.update(table_value=table, table_divide=divide)
+    g.loss(y, MSE)
+
+    def flags():
+        prim = primitives.of(bad)
+        return (prim.forward_zero(bad, [False], None), prim.divisor_nonzero(bad, [False]),
+                prim.backward_zero(bad, [False], None)[0][0])
+
+    with rule_memo.scope():
+        assert flags() == (not divide, not divide, not divide)
+        table.fill_(1)
+        assert flags() == (False, True, False)
+        table.zero_()
+        gradient_free(g)
+        warm = flags()
+    assert warm == flags() == (not divide, not divide, not divide)
+
+
 def test_a_scalar_read_before_the_first_plan_also_watches_its_table():
     g, y = _two_blocks(invalid=True)
     table = torch.zeros(1, 1, 2, 3)
@@ -1832,12 +1871,13 @@ def test_a_scalar_read_before_the_first_plan_also_watches_its_table():
     assert warm == rates() == (te.Mono(), te.Mono())
 
 
+@pytest.mark.parametrize("disjoint", [False, True])
 @pytest.mark.parametrize("backward", [False, True])
-def test_siblings_sharing_only_a_source_do_not_import_block_masks(backward):
+def test_siblings_sharing_only_a_source_do_not_import_block_masks(backward, disjoint):
     from tensor_engine.assumptions import ZERO_PRODUCTS
 
     def head(with_mix):
-        g, y = _two_blocks(disjoint=False)
+        g, y = _two_blocks(disjoint=disjoint)
         x = g.tensors["x"]
         if with_mix:
             g.loss(y, MSE)
@@ -1984,11 +2024,18 @@ def test_a_stable_factory_can_change_the_index_program(monkeypatch):
     monkeypatch.setattr(prim, "defn", reader)
     d = te.derive_for(g, te.ADAM)
     assert te.parameterize(d, te.ADAM)["W"].lr is None
+    from tensor_engine import certificate
     with rule_memo.scope():
         assert blocks.boundary(g) == d.source_block_boundary
+        assert blocks.MOMENTS in solve.forward_premises(d, "y")
+        assert certificate._premise_lines(d)
         assert gradient_free(g) == {"W", "Z"} and onset(g, strict=False).update["W"] is None
         shift = 2
         assert not blocks.peers(g) and "y" not in blocks.permanent(g)
+        current = solve.forward_premises(d, "y")
+        assert blocks.UNRESOLVED in current and blocks.MOMENTS not in current
+        with pytest.raises(DerivationError, match="concat evidence changed"):
+            certificate._premise_lines(d)
         assert blocks.UNRESOLVED in measurable.stated(g.tensors["A"].producer, measurable.analyse(g))
         assert not gradient_free(g) and onset(g, strict=False).update["W"] == 1
         assert not te.derive_for(g, te.ADAM).unstepped
@@ -2284,12 +2331,13 @@ def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():
     assert 0 < b - a == c - b  # equal increments in DAG size add equal work
 
 
+@pytest.mark.parametrize("embedded", [False, True])
 @pytest.mark.parametrize("indices", [(0,), (0, 0)])
-def test_feature_gather_cardinality_binds_the_actual_cuts(monkeypatch, indices):
+def test_feature_gather_cardinality_binds_the_actual_cuts(monkeypatch, indices, embedded):
     from tensor_engine.defn import blocks
     from tensor_engine.onset import gradient_free
     g = te.Graph()
-    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (1, 1+len(indices), 3))]
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (1, 2 if embedded else 1 + len(indices), 3))]
     x = g.linear(g.input("src", p, encoding="dense"), p, "W")
     v = g.input("v", (p, r), encoding="dense")
     xx, vv = g.reshape(x, (p,), "xx"), g.reshape(v, (p, r), "vv")
@@ -2300,10 +2348,17 @@ def test_feature_gather_cardinality_binds_the_actual_cuts(monkeypatch, indices):
         d = original(op)
         labels = d.out.labels
         axis = labels[2]
-        node = t.move(labels, t.Gat(axis, axis, indices), t.Input(labels, 0))
+        source = t.Input(labels, 0)
+        if embedded:
+            cat = t.move(labels, t.Cat(axis, (axis,) * len(indices)), *([source] * len(indices)))
+            node = t.co("mul", cat, t.Const((), 1.))
+        else:
+            node = t.move(labels, t.Gat(axis, axis, indices), source)
         return t.Defn(node, lambda xs, w, ctx: interpret(t.Defn(node), op, xs, w, ctx))
 
     monkeypatch.setattr(prim, "defn", gather)
+    for tensor in g.tensors.values():
+        tensor.layout = ("batch", 1, *tensor.dims)
     a = g.concat([xx, g.zero(x)], (j,), "A")
     b = g.concat([g.zero(v), vv], (j, r), "B")
     g.loss(g.mix(a, b, j, "y"), MSE)
@@ -2348,6 +2403,12 @@ def test_attribute_ownership_and_evidence_do_not_recurse_with_extent_depth():
     expr = 1
     for _ in range(1200):
         expr = ("add", expr, 1)
+    g = te.Graph()
+    p = g.dim("p", base_size=2)
+    x = g.input("x", p, encoding="dense")
+    x.layout = ("batch", expr, p)
+    joined = g.concat([x] * 64, (g.dim("joint", base_size=128),), "A")
+    assert blocks._join(joined.producer).ix.out.dim.extent == 128
     stored = Attributes({"physical_shape": expr})["physical_shape"]
     assert te.graph.count_value(stored, lambda _: 0) == 1201
     assert len(memo.snapshot(stored)[0]) == 1202

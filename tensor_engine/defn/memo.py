@@ -74,6 +74,12 @@ def table(name):
     return state.facts[name]
 
 
+def _standalone(state):
+    """An outer memo is not a promise of immutable contents between standalone calls."""
+    if not state.reading and _segment.get() is None:
+        revision()
+
+
 def fact(fn, *, graph=False):
     """Memoise a pure fact of a labelled term, by identity, for the current reading."""
     @wraps(fn)
@@ -82,6 +88,8 @@ def fact(fn, *, graph=False):
         # Keyword options can supply mutable evidence, such as a set of sibling cuts.
         if state is None or kwargs:
             return fn(*args, **kwargs)
+        if graph:
+            _standalone(state)
         key = (fn, *args)
         store = state.facts if graph else state.intrinsic
         if key not in store:
@@ -98,6 +106,7 @@ def term_for(primitive, op):
     state = _current.get()
     if state is None:
         return primitive.defn(op)
+    _standalone(state)
     if op not in state.terms:
         state.observe(op)
         old, state.binding = state.binding, True

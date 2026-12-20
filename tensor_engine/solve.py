@@ -3062,7 +3062,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized, d
     return found
 
 
-@structural.scope()
+@structural.reading()
 @structural.data_pass()
 def forward_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
     """What tensor ``name``'s init order rests on: the premises under its forward row and the rows it rests on, those on
@@ -5095,7 +5095,7 @@ class _Degrees:
         return frozenset().union(*(self.by_param[name] for name in upstream_params([t]) if name in self.by_param))
 
 
-@structural.scope()
+@structural.reading()
 @structural.data_pass()
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
     """The finite-size factors (`Stated.rise`) each op's rules and its parameter's capture certificate state, with the

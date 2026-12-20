@@ -198,12 +198,46 @@ def rangePass (counts inputs : Array Nat) (st : Array Nat) : List Node → Optio
     let k := level counts inputs st n
     if k ≤ 15 then rangePass counts inputs (st.push k) ns else none
 
+/-- Per instruction: leaf extents (in label order, zero if unknown),
+    a possibly expanded table flag, and the keep probability of a fixed inverted Bernoulli, if any. -/
+abbrev Evidence := Array (List Nat × Bool × Rat)
+
+def width (p : Program) (e : Evidence) (i a : Nat) : Nat :=
+  let labels := p.labels[i]?.getD []
+  let (sizes, expands, _) := e[i]?.getD ([],false,0)
+  let n := sizes[labels.idxOf a]?.getD 0
+  if !labels.contains a then 1 else if expands && n == 1 then 0 else n
+
+/-- A known nonsingleton pins the length even when the opposite
+    operand is unknown: a successful broadcast cannot enlarge it. -/
+def span (a b : Nat) : Nat :=
+  if a > 1 then a else if b > 1 then b else a * b
+
+def contracted (p : Program) (k i j : Nat) :=
+  ((p.labels[i]?.getD [] ++ p.labels[j]?.getD []).eraseDups).filter
+    fun a => !(p.labels[k]?.getD []).contains a
+
+def volume (p : Program) (e : Evidence) (k i j : Nat) :=
+  ((contracted p k i j).map fun a => span (width p e i a) (width p e j a)).prod
+
+def drawBound (q : Rat) : Nat :=
+  if 0 < q ∧ q ≤ 1 then
+    (((List.range 16).find? fun k => decide (1 ≤ (2 : Rat)^k * q)).map (2 ^ ·)).getD 0
+  else 0
+
+def counts (p : Program) (e : Evidence) : Array Nat :=
+  (p.nodes.zipIdx.map fun (n,k) =>
+    match n.op, n.args with
+    | .ein, [i,j] => volume p e k i j
+    | .draw, [] => drawBound (e[k]?.getD ([],false,0)).2.2
+    | _, _ => 0).toArray
+
 def checkRange : Parser String := do
   let inputs ← ids
-  let counts ← ids
+  let evidence ← repeatP (Prod.mk <$> ids <*> (Prod.mk <$> flag <*> rat)) (← nat)
   let p ← ScalarApi.program
   if !(← get).isEmpty then throw "trailing input"
-  return ((rangePass counts.toArray inputs.toArray #[] p.nodes).bind (·.back?)).elim "?" toString
+  return ((rangePass (counts p evidence.toArray) inputs.toArray #[] p.nodes).bind (·.back?)).elim "?" toString
 
 /-- A nonzero divisor alone does not exclude masked (-infinity) entries.
     Require all upstream programs to be real before using exact support. -/
