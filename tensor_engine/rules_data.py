@@ -685,8 +685,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     branches = factor_branches(derivation) if domains else {}
     # Portable data cannot reconstruct the live graph or its registered
     # factories. Never silently apply a graph-dependent cut after loading.
-    bound = any(r.block_bindings and (r.block_bindings.solved is not None or r.block_bindings.source is not None)
-                for r in rendered.values())
+    bound = derivation.block_boundary is not None or derivation.source_block_boundary is not None
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes, "requires_block_evidence": bound, **domains,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",

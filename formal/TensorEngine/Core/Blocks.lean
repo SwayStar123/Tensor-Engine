@@ -295,7 +295,7 @@ inductive Image
   | atom (i : Nat)
   | plus (i j : Nat)
   | quotient (i j : Nat)
-  | gather (indices : List Int)
+  | gather (source : Nat) (indices : List Int)
   | slice (i : Nat) (lo hi step : Option Int)
   | roll (i : Nat) (count : Option Nat)
   | radix (i : Nat)
@@ -315,7 +315,7 @@ def Image.length (x : Image) (st : Array (Option Length)) : Option Length :=
   | .unknown | .require .. => none
   | .literal n => some (n, none)
   | .atom i => some (1, some i)
-  | .gather ids => some (ids.length, none)
+  | .gather _ ids => some (ids.length, none)
   | .roll i count => get (count.getD i)
   | .radix i | .expand i => get i
   | .plus i j => do
@@ -334,6 +334,11 @@ def Image.length (x : Image) (st : Array (Option Length)) : Option Length :=
 def Image.ok (x : Image) (st : Array (Option Length)) :=
   match x with
   | .require i j => (getLength st i).isSome && getLength st i == getLength st j
+  | .slice _ _ _ step => step.getD 1 != 0
+  | .gather i ids =>
+    match getLength st i with
+    | some (n, none) => ids.all fun k => decide (-(n : Int) ≤ k ∧ k < (n : Int))
+    | _ => false
   | _ => true
 
 def images (st : Array (Option Length)) : List Image → Bool
@@ -350,7 +355,12 @@ def parseImage : Parser Image := do
   | "a" => return .atom (← nat)
   | "+" => return .plus (← nat) (← nat)
   | "/" => return .quotient (← nat) (← nat)
-  | "g" => return .gather (← repeatP int (← nat))
+  | "g" =>
+    let source ← nat
+    let mut entries := #[]
+    for _ in [:← nat] do
+      entries := entries.push (← int)
+    return .gather source entries.toList
   | "s" => return .slice (← nat) (← optInt) (← optInt) (← optInt)
   | "m" => return .roll (← nat) none
   | "M" => return .roll (← nat) (some (← nat))

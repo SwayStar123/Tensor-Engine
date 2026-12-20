@@ -247,7 +247,7 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
             if isinstance(ix.ids, slice):
                 yield ix.out, window(source.get(ix.axis, 0), (ix.ids.start, ix.ids.stop, ix.ids.step))
             elif isinstance(ix.ids, tuple):
-                yield ix.out, emit(f"g {sequence(ix.ids)}")
+                yield ix.out, emit(f"g {source.get(ix.axis, 0)} {sequence(ix.ids)}")
             else:
                 yield ix.out, 0
         elif isinstance(ix, term.Radix):
@@ -274,6 +274,9 @@ def _images(op, definition, index, shapes=None, inferred=None, dimensions=None):
             remember(frames[node.args[0]])
             if not isinstance(node.ix, term.Cat):
                 source = frames[node.args[0]]
+                if isinstance(node.ix, term.Gat) and isinstance(node.ix.ids, int):
+                    emit(f"g {source.get(node.ix.axis, 0)} 1 {int(node.ix.ids)}")
+                    required = True
                 writes = dict(changes(node.ix, source))
         frame = {}
         for label in node.labels:
@@ -1034,11 +1037,18 @@ def check_binding(d, *, export=False, require_current=False):
         raise DerivationError(f"{unavailable}concat evidence changed since solving; derive again")
 
 
-def check_rules(graph, rules):
+def bindings_for(d):
+    distinct = d.source is not None and d.source is not d.graph
+    return Bindings(d.block_boundary, d.source_block_boundary if distinct else d.block_boundary)
+
+
+def check_rules(graph, rules, derivation=None):
     """Where the graph is supplied, bind even previously rendered in-memory rules.
     A mapping may contain rules from several readings; check each distinct key once."""
     from ..errors import DerivationError
     keys = {id(r.block_bindings): r.block_bindings for r in rules.values() if r.block_bindings}
+    if derivation is not None and not rules:
+        keys[id(derivation)] = bindings_for(derivation)
     if not keys:
         return None
     if graph is None:
@@ -1059,6 +1069,30 @@ def check_rules(graph, rules):
         raise DerivationError("concat evidence changed since rule export or is unavailable after loading; "
                               "derive again and supply the matching graph")
     return checks
+
+
+def check_parameters(graph, params, names, ratios, transposed, base):
+    """Check physical storage before the optimizer can skip a frozen group."""
+    from ..errors import DerivationError
+    from ..torch_model import Shape
+    stored = {}
+    for op in graph.ops:
+        if op.param is not None and op.param.name not in stored:
+            name = op.param.name
+            layout = op.param.shape[::-1] if name in transposed else op.param.shape
+            stored[name] = op.attrs.get("parameter_shape", layout)
+    shape = Shape(base if base is not None else {k: d.base_size for k, d in graph.dims.items()}, ratios, {})
+
+    def size(d):
+        return shape.dim_size(graph, d) if shape.base.get(d.name) is not None else None
+
+    for key, value in params.items():
+        name = names(key)
+        if name not in stored:
+            continue
+        widths = [size(d) if isinstance(d, Dim) else d for d in stored[name]]
+        if None in widths or core.ask(f"blocks.frame {sequence(widths)} {sequence(value.shape)}") != "true":
+            raise DerivationError(f"{name}: parameter storage does not establish the concat evidence")
 
 
 def check_execution(op, xs, weight, checks, size, factor):

@@ -209,7 +209,7 @@ def _join(op, t, layouts):
     return tuple(d for l in t.labels for d in axes[l])
 
 
-def _extent(expr, axes):
+def _extent(expr, axes, memo=None):
     """Substitute one axis binding into a count DAG without expanding shared children."""
     from .memo import map_tuples
 
@@ -218,7 +218,7 @@ def _extent(expr, axes):
             return item
         values = axes[item]
         return values[0] if len(values) == 1 else ("mul", *values)
-    return map_tuples(expr, bind)
+    return map_tuples(expr, bind, memo=memo)
 
 
 def _windows(ix, source):
@@ -252,6 +252,14 @@ def _move(op, defn, layouts):
     axes = _source(sources[0].labels, layouts[0])
     if axes is None:
         return None
+    from .memo import CountMemo, TupleIndex
+    memo, index = CountMemo(term.Label), TupleIndex()
+
+    def assign(lab, sizes):
+        if lab not in axes or index.key(axes[lab]) != index.key(sizes):
+            memo.rebind(lab)
+            axes[lab] = sizes
+
     for t in nodes:
         if not isinstance(t, term.Move):
             continue
@@ -264,19 +272,19 @@ def _move(op, defn, layouts):
             if isinstance(ix.ids, slice):
                 if ix.ids.step not in (None, 1):
                     return None
-                axes[ix.out] = (fixed_extent(("slice", n, ix.ids.start, ix.ids.stop, ix.ids.step)),)
+                assign(ix.out, (fixed_extent(("slice", n, ix.ids.start, ix.ids.stop, ix.ids.step)),))
             else:
-                axes[ix.out] = (len(ix.ids),)
+                assign(ix.out, (len(ix.ids),))
         if isinstance(ix, term.Radix):
             for lab, size in zip(ix.outs, ix.extents):
                 if lab.sort == term.BATCH:
-                    axes[lab] = ("batch",)
+                    assign(lab, ("batch",))
                 if lab.sort == term.POSITION:
                     if size == "infer" and len(ix.axes) == 1 and len(ix.outs) == 1 and ix.axes[0] in axes:
                         size = ("mul", *axes[ix.axes[0]])
                     if size == "infer":
                         return None
-                    axes[lab] = (_extent(size, axes),)
+                    assign(lab, (_extent(size, axes, memo=memo),))
         if isinstance(ix, term.Aff):
             if ix.axis.sort == term.BATCH or ix.axis.sort == term.FEATURE and ix.window.dim == ix.axis.dim:
                 return None
@@ -284,7 +292,7 @@ def _move(op, defn, layouts):
                 windows = _windows(ix, axes.get(ix.axis, ()))
                 if windows is None:
                     return None
-                axes[ix.window] = windows
+                assign(ix.window, windows)
     layout = []
     for lab in out.labels:
         if isinstance(lab.extent, tuple) and lab.extent[0] == "resize" and lab.sort != term.POSITION:
@@ -294,7 +302,7 @@ def _move(op, defn, layouts):
         elif lab.sort == term.FEATURE and lab.dim is not None:
             layout.append(lab.dim)
         elif lab.sort == term.POSITION and lab.extent != "infer" and lab not in axes:
-            layout.append(fixed_extent(_extent(lab.extent, axes)))
+            layout.append(fixed_extent(_extent(lab.extent, axes, memo=memo)))
         elif lab in axes:
             layout.extend(axes[lab])
         else:

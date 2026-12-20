@@ -962,6 +962,12 @@ def _execute_blocks(fault):
                                   lambda d: d.extent, lambda _: 1)
 
 
+def _group_storage(width):
+    from tests.test_concat_adjoint import _two_blocks, torch
+    g, _ = _two_blocks()
+    return blocks.check_parameters(g, {"W": torch.ones(width, 2)}, lambda n: n, {}, (), None)
+
+
 def _unit_blocks(disjoint):
     from tests.test_concat_adjoint import _two_blocks
     from tensor_engine.objectives import MSE
@@ -1074,6 +1080,8 @@ DERIVE = {
     "tensor_engine.attributes:_owned": guards(_owned_attribute, (False,), [(True,)]),
     "tensor_engine.defn.blocks:keep": Plant(
         lambda: blocks.keep([[1, -1]]), lambda: blocks.keep([[1]]), raises=onset.NoLimit, core=True),
+    "tensor_engine.defn.blocks:check_parameters": Plant(
+        lambda: _group_storage(3), lambda: _group_storage(2), raises=DerivationError, core=True),
     "tensor_engine.defn.blocks:check_execution": tuple(
         Plant(lambda edit=edit: _execute_blocks(edit), lambda: _execute_blocks(None), raises=DerivationError, core=True)
         for edit in ("weight", "input", "gain", "volume")),

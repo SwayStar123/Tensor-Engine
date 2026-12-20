@@ -161,23 +161,37 @@ class CountMemo(dict):
         self.occurrences = {}
         self.nodes = {}
 
+    def register(self, x):
+        pending = [x]
+        while pending:
+            item = pending.pop()
+            key = id(item)
+            if key in self.nodes:
+                continue
+            self.nodes[key] = item
+            if isinstance(item, self.label):
+                self.occurrences.setdefault(item, []).append(key)
+                self.parents.setdefault(id(item.extent), []).append(key)
+                if isinstance(item.extent, self.label):
+                    # _shape can follow a label alias without calling _count.
+                    pending.append(item.extent)
+            elif isinstance(item, tuple):
+                for v in item[1:]:
+                    self.parents.setdefault(id(v), []).append(key)
+
     def __setitem__(self, key, entry):
         if key not in self.nodes:
-            x = self.nodes[key] = entry[0]
-            if isinstance(x, self.label):
-                self.occurrences.setdefault(x, []).append(key)
-                self.parents.setdefault(id(x.extent), []).append(key)
-            elif isinstance(x, tuple):
-                for v in x[1:]:
-                    self.parents.setdefault(id(v), []).append(key)
+            self.register(entry[0])
         super().__setitem__(key, entry)
 
     def rebind(self, label):
         todo = list(self.occurrences.get(label, ()))
+        seen = set()
         while todo:
             key = todo.pop()
-            if key in self:
-                del self[key]
+            if key not in seen:
+                seen.add(key)
+                self.pop(key, None)
                 todo.extend(self.parents.get(key, ()))
 
 
@@ -198,6 +212,8 @@ def map_tuples(root, leaf, *, terminal=None, memo=None):
                 continue
             parts = tuple(done[id(v)] for v in item)
             value = item if all(x is y for x, y in zip(item, parts)) else parts
+        if isinstance(done, CountMemo):
+            done.register(item)
         done[id(item)] = value
     return done[id(root)]
 

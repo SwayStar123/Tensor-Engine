@@ -14,7 +14,7 @@ def Image.eval (axis : Nat → Nat) (v : Array Nat) (unknown : Nat) : Image → 
   | .unknown | .require .. => unknown
   | .literal n => n
   | .atom i => axis i
-  | .gather ids => (ids.map (fun _ => ())).length
+  | .gather _ ids => (ids.map (fun _ => ())).length
   | .roll i none => v[i]?.getD 0
   | .roll _ (some i) | .radix i | .expand i => v[i]?.getD 0
   | .plus i j => v[i]?.getD 0 + v[j]?.getD 0
@@ -73,6 +73,11 @@ private theorem image_step {axis st v} (h : Accurate axis st v)
 
 def Image.consistent (v : Array Nat) : Image → Prop
   | .require i j => v[i]?.getD 0 = v[j]?.getD 0
+  | .slice _ _ _ step => step.getD 1 ≠ 0
+  | .gather i ids => ∀ k ∈ ids,
+      let n : Int := v[i]?.getD 0
+      let index := if k < 0 then k + n else k
+      0 ≤ index ∧ index < n
   | _ => True
 
 def Matches (axis unknown : Nat → Nat) (v : Array Nat) : List Image → Prop
@@ -96,10 +101,22 @@ theorem images_sound {xs} (ok : images #[] xs) (axis unknown : Nat → Nat) :
       rw [Matches]
       constructor
       · cases x <;> try trivial
-        rename_i i j
-        simp only [Image.ok, Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at accepted
-        obtain ⟨⟨a,ha⟩,eq⟩ := accepted
-        exact (h.2 i a ha).trans (h.2 j a (eq.symm.trans ha)).symm
+        case gather i ids =>
+          simp only [Image.ok] at accepted
+          split at accepted
+          · rename_i n get
+            simp only [List.all_eq_true, decide_eq_true_eq] at accepted
+            simp only [Image.consistent, h.2 _ _ get, interpretLength, Option.map_none,
+              Option.getD_none, mul_one]
+            intro k hk
+            have := accepted k hk
+            split <;> omega
+          contradiction
+        case slice => simpa [Image.consistent, Image.ok] using accepted
+        case require i j =>
+          simp only [Image.ok, Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at accepted
+          obtain ⟨⟨a,ha⟩,eq⟩ := accepted
+          exact (h.2 i a ha).trans (h.2 j a (eq.symm.trans ha)).symm
       apply ih _ good
       refine ⟨by simp [h.1], fun i a hi => ?_⟩
       unfold getLength at hi

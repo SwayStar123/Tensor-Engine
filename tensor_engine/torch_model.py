@@ -136,7 +136,7 @@ class GraphModel(torch.nn.Module):
             limits = _growth_limits(graph) if derivation is None else derivation.ray_limits
             limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
             require_ray_domain(limits, shape.ratios, refused)
-        self._block_checks = check_rules(graph, rules)
+        self._block_checks = check_rules(graph, rules, derivation)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
@@ -599,7 +599,7 @@ class GraphModel(torch.nn.Module):
         With ``retain_grad`` the recorded tensors stay in the autograd graph and keep their
         gradients after ``backward()``, for gradient diagnostics.
         """
-        self._block_checks = check_rules(self.graph, self.rules)
+        self._block_checks = check_rules(self.graph, self.rules, self.derivation)
         self._retain = retain_grad
         values: dict[Tensor, torch.Tensor] = {}
         recorded: dict[str, list[torch.Tensor]] = {}
@@ -667,7 +667,8 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
     coefficient is normalised at the model's base build, as the rest of the engine model (`Scale.value`). Refused at
     sizes past a crossover (`Rule.past_crossover`, ``confirmed`` as `torch_bridge.param_groups` reads it)."""
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
-                               graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
+                               graph=model.graph, storage_base=model.shape.base,
+                               engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
                                moving=lambda value, ratios, what: value, confirmed=confirmed, stock=stock)
 
@@ -679,7 +680,8 @@ def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float |
     there (its rows are then undetermined, not compared), so the application guard is bypassed, never for training."""
     rules = {name: replace(rule, past_crossover=()) for name, rule in model.rules.items()}
     return bridge_param_groups(model.params, rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
-                               graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
+                               graph=model.graph, storage_base=model.shape.base,
+                               engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
                                moving=lambda value, ratios, what: value, stock=stock)
 

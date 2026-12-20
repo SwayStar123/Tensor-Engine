@@ -30,6 +30,7 @@ from .errors import DerivationError, UnsupportedMeasurementError
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
                  base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
+                 storage_base: Mapping[str, int] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  base_steps: float | Run | tuple[float, float] | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None,
@@ -51,7 +52,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
     repeated stack maps to the representative block). ``graph``: the engine graph, needed with
-    ``optimizer`` (each parameter's dims, and which side of it is the residual stream, the side of a
+    graph-bound concat rules even for stock groups (``storage_base``: the build's base dimensions if the
+    graph does not record base sizes), and with ``optimizer`` (each parameter's dims, and which side of it is the residual stream, the side of a
     per-row sphere: `stream_sides`; and each parameter's geometry, `param_geometry`, which the descriptor assigns
     its update by). ``transposed``: engine parameters stored as (fan-in, fan-out), e.g.
     nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab). ``base_weight_decay``: each group's
@@ -76,12 +78,15 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                          "torch.optim class)")
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
-    from .defn.blocks import check_rules
-    check_rules(graph, rules)
+    from .defn.blocks import check_parameters, check_rules
+    checks = check_rules(graph, rules)
     base_betas = tuple(base_betas)
     if len(base_betas) != 2:
         raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
+    if checks:
+        check_parameters(graph, params, engine_name, branch_ratios if branch_ratios is not None else ratios,
+                         transposed, storage_base)
     if optimizer is not None:
         graph = refreshed(graph)            # the routed support param_geometry reads, as a derive reads it
     sides = stream_sides(graph) if optimizer is not None else {}

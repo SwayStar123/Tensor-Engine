@@ -1520,6 +1520,10 @@ def test_stock_optimizers_cannot_skip_a_parameter_on_unchecked_block_rules():
 
     for stock in (False, True):
         assert groups(rules, g, stock) == []
+        params["W"] = torch.nn.Parameter(torch.ones(3, 2))
+        with pytest.raises(DerivationError, match="parameter storage"):
+            groups(rules, g, stock)
+        params["W"] = torch.nn.Parameter(torch.ones(2, 2))
         with pytest.raises(DerivationError, match="unavailable after loading"):
             groups(loaded, g, stock)
     for r in (rules, loaded):
@@ -1545,6 +1549,32 @@ def test_an_evaluation_has_no_second_unbound_source():
     with pytest.raises(DerivationError, match="concat evidence changed"):
         blocks.check_rules(g, rules)
     assert te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W1"].eps == te.Mono()
+
+
+def test_parameter_free_execution_preserves_the_derivation_checks():
+    from tensor_engine.rules_data import export_rules
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.input("x", p, encoding="dense")
+    v, z = (g.input(k, (p, r), encoding="dense") for k in ("v", "z"))
+    for tensor in (v, z):
+        tensor.layout = ("batch", 1, *tensor.dims)
+    a = g.concat([g.zero(x), x], (j,), "A")
+    b = g.concat([v, g.zero(z)], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    d = te.derive_for(g, te.ADAM)
+    rules = te.parameterize(d, te.ADAM)
+    assert not rules and export_rules(d, rules, optimizer=te.ADAM, base_sizes={})["requires_block_evidence"]
+    model = GraphModel(g, d, rules, Shape({k: d.base_size for k, d in g.dims.items()}, {}, {}))
+
+    def apply(n):
+        return model(None, inputs={"x": torch.ones(1, 1, 2), "v": torch.ones(1, 1, n, 3),
+                                   "z": torch.ones(1, 1, 4-n, 3)})[0][0]
+
+    assert not apply(2).count_nonzero()
+    with pytest.raises(DerivationError, match="executed input shape"):
+        apply(3)
 
 
 def test_a_fully_pruned_pair_has_no_solved_execution_obligations():
@@ -2738,6 +2768,42 @@ def test_a_shared_radix_substitution_preserves_the_extent_dag(monkeypatch):
     assert image[1][1] is image[1][2] and te.graph.count_value(image, lambda _: 0) == 5
 
 
+def test_repeated_radices_substitute_static_count_nodes_once(monkeypatch):
+    from tensor_engine.defn import blocks, memo
+    from unittest.mock import patch
+    g = te.Graph()
+    p, j, r = [g.dim(k, base_size=n) for k, n in zip("pjr", (2, 4, 3))]
+    x = g.reshape(g.input("x", p, encoding="dense"), (p,), "id")
+    v = g.input("v", (p, r), encoding="dense")
+    a = g.concat([x, x], (j,), "A")
+    b = g.concat([v, v], (j, r), "B")
+    g.loss(g.mix(a, b, j, "read"), MSE)
+    prim = primitives.of(x.producer)
+    axes = prim.defn(x.producer).out.labels
+    pos = axes[1]
+    extent = 5
+    for _ in range(32):
+        extent = ("floordiv", ("add", extent, extent), 2)
+    val = t.Input(axes, 0)
+    for _ in range(32):
+        val = t.move(axes, t.Radix((pos,), (pos,), (extent,)), val)
+    monkeypatch.setattr(prim, "defn", lambda op: t.Defn(val))
+    visits = []
+    original = memo.map_tuples
+
+    def track(root, leaf, **options):
+        entries = options.setdefault("memo", {})
+        before = len(entries)
+        result = original(root, leaf, **options)
+        if root is extent:
+            visits.append(len(entries) - before)
+        return result
+
+    with patch.object(memo, "map_tuples", track):
+        assert blocks.peers(g)[a.producer] is b.producer
+    assert visits[0] > 0 and not any(visits[1:])
+
+
 def test_a_fixed_slice_folds_a_shared_extent_once():
     import tensor_engine.graph as graph
     from tensor_engine.defn import blocks
@@ -2963,10 +3029,14 @@ def test_cat_rebinds_its_first_input_before_later_counts(declared):
     assert blocks._images(op, d, blocks.TupleIndex()) == (declared == 2)
 
 
-def test_runtime_count_memo_tracks_shape_rebindings():
+@pytest.mark.parametrize("aliases", [0, 1, 3])
+def test_runtime_count_memo_tracks_shape_rebindings(aliases):
     p = t.Label("pos", t.POSITION, width=1)
     x = t.Input((t.B, p), 0)
-    count = ("add", p, 1)
+    reference = p
+    for i in range(aliases):
+        reference = t.Label(f"alias{i}", t.POSITION, extent=reference, width=1)
+    count = ("add", reference, 1)
     for _ in range(3):
         x = t.move(x.labels, t.Mod(p, p, extent=count), x)
     result = interpret(t.Defn(x), None, [torch.tensor([[2., 3.]])], None, None)
@@ -3044,6 +3114,53 @@ def test_overlapping_symbolic_slice_chains_cache_unsolved_counts():
 
     for a, b, c in zip(*map(cost, (16, 32, 48))):
         assert 0 < b - a == c - b  # equal increments in DAG size add equal work
+
+
+@pytest.mark.parametrize("index,valid", [(-1, True), (0, True), (-2, False), (7, False)])
+def test_gather_must_have_a_source_coordinate_before_freezing(monkeypatch, index, valid):
+    from tensor_engine.defn import blocks
+    from tensor_engine.onset import gradient_free
+    g = te.Graph()
+    p, j, r = [g.dim(n, base_size=k) for n, k in zip("pjr", (1, 2, 3))]
+    w = g.linear(g.input("src", p, encoding="dense"), p, "W")
+    v = g.input("v", (p, r), encoding="dense")
+    x = g.reshape(w, (p,), "piece")
+    prim = primitives.of(x.producer)
+    labels = prim.defn(x.producer).out.labels
+    axis = labels[2]
+
+    def gather(op):
+        out = t.move(labels, t.Gat(axis, axis, (index,)), t.Input(labels, 0))
+        return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+
+    monkeypatch.setattr(prim, "defn", gather)
+    a = g.concat([x, g.zero(w)], (j,), "A")
+    b = g.concat([g.zero(v), v], (j, r), "B")
+    g.loss(g.mix(a, b, j, "y"), MSE)
+    vals = {"W": torch.ones(1, 1, 1, requires_grad=True), "v": torch.ones(1, 1, 1, 3)}
+    if valid:
+        out, grad = _executed_reader(g, vals)
+        assert not out.count_nonzero() and not grad.count_nonzero()
+    else:
+        with pytest.raises(IndexError):
+            _executed_reader(g, vals)
+    rule = te.parameterize(te.derive_for(g, te.ADAM), te.ADAM)["W"]
+    assert bool(blocks.guarded(g)) == ("W" in gradient_free(g)) == (rule.lr is None) == valid
+
+
+@pytest.mark.parametrize("indices", [-2, 1, slice(0, None, 0)])
+def test_invalid_integer_gather_and_zero_slice_stride_are_not_guarded(indices):
+    from tensor_engine.defn import blocks
+    g = te.Graph()
+    p = g.dim("p", base_size=1)
+    axis = t.feature(p)
+    x = t.Input((t.B, t.P, axis), 0)
+    op = g.scale(g.input("x", p, encoding="dense")).producer
+    lab = axis if isinstance(indices, slice) else None
+    d = t.Defn(t.move(x.labels if lab else x.labels[:2], t.Gat(axis, lab, indices), x))
+    with pytest.raises((IndexError, ValueError)):
+        interpret(d, op, [torch.ones(1, 1, 1)], None, None)
+    assert not blocks._images(op, d, blocks.TupleIndex())
 
 
 @pytest.mark.parametrize("embedded", ["direct", "cat", "mod"])
