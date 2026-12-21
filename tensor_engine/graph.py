@@ -78,7 +78,9 @@ class _CountTuple(tuple):
     def __new__(cls, parts):
         node = super().__new__(cls, parts)
         node._hash = tuple.__hash__(node)
-        node.volume = 1 + sum(a.volume if isinstance(a, cls) else 1 for a in node[1:])
+        # A recorded input axis is a single leaf on the count wire.
+        node.volume = 1 if node[0] == "input" else 1 + sum(
+            a.volume if isinstance(a, cls) else 1 for a in node[1:])
         return node
 
     def __hash__(self):
@@ -205,8 +207,9 @@ def count_value(expr: CountExpr, leaf, *, _memo=None) -> int:
 
     def read(arg):
         if id(arg) not in memo:
-            memo[id(arg)] = count_value(arg, leaf, _memo=memo)
-        return memo[id(arg)]
+            # A prediction memo outlives individual calls. Keep the node alive alongside its value.
+            memo[id(arg)] = arg, count_value(arg, leaf, _memo=memo)
+        return memo[id(arg)][1]
 
     kind, *args = expr
     if kind == "slice":

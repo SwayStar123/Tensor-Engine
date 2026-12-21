@@ -437,6 +437,9 @@ class Context:
     init_growth: Callable[[str], Mono | None] | None = None  # the same, no grown part read (`GraphModel.init_growth`)
     position_axis: Callable[[Tensor], object] | None = None    # exact position extent expression (index_maps.extents)
 
+    # A context represents a single shape. dataclasses.replace starts an independent evaluation.
+    _count_values: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
 
@@ -464,7 +467,7 @@ class Context:
             if missing:
                 raise ValueError(f"input {expr[1]!r} axis {expr[2]}: its count needs the ratio of axis {missing[0]!r}")
             return max(1, scale.count(self.ratios, base))
-        return count_value(expr, leaf)
+        return count_value(expr, leaf, _memo=self._count_values)
 
     def input_extents(self, name: str) -> list[int]:
         """The counts at this shape of graph input ``name``'s recorded position axes (`position_count`; none for an input

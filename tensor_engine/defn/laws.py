@@ -361,12 +361,26 @@ class Selected:
         return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram)
 
 
+def _member_sources(source):
+    from ..graph import graph_inputs
+    from ..primitives.base import random_sources
+    return random_sources(source) | {("input", x.source) for x in graph_inputs([source])}
+
+
+def _separate_members(scores, values):
+    """The data-law reading of disjoint inputs, or a fresh centred value draw conditional on shared data."""
+    from . import evidence
+    from ..primitives.base import centred_write
+    groups = evidence.supports(_member_sources(scores), _member_sources(values))
+    return evidence.proves("apart", *groups) or centred_write(values, scores) is not None
+
+
 def _selected(parts, op, read, ctx):
     score, v, mask, normalize, floor, scale = parts
     # UNCORRELATED_MEMBERS is conditional on the common input. A repeated port cannot supply that premise.
     if (len(v.labels) <= len(score.labels) or score.index == v.index
             or not all(0 <= p.index < len(op.inputs) for p in (score, v))
-            or op.inputs[score.index] is op.inputs[v.index]):
+            or not _separate_members(op.inputs[score.index], op.inputs[v.index])):
         raise FirstStepRefused("selected moments need distinct score and member-value ports")
     eps = floor.resolve(ctx) if normalize else None
     w = Selected(mask, read(score), mask.arg is score or mask.every, eps)
@@ -390,7 +404,24 @@ def _positions(op, i, ctx):
                 raise FirstStepRefused(f"{source.name}: position growth {e} has no finite extent")
             e = None
         return ctx.position_count(e)
-    return count_value(axis, leaf)
+    return count_value(axis, leaf, _memo=ctx.notes.setdefault(_positions, {}))
+
+
+def _input_keys(source, counts, ctx):
+    """Bind the physical key label on a producerless pair tensor, just as on its query port."""
+    from ..exponents import is_mono
+    layout = source.physical_layout
+    if layout is None:
+        return None
+    labels = t.bind_axes(layout, source.dims, t.features(source.dims), pairwise=True)
+    for i, (lab, extent) in enumerate(zip(labels, layout)):
+        if lab.sort == t.KEY:
+            if (source.name, i) in ctx.position_extents:
+                return ctx.position_count(("input", source.name, i))
+            if is_mono(extent):
+                return ctx.position_count(None) if counts is not None and extent == counts.seq else None
+            return ctx.position_count(extent) if extent is not None else None
+    return None
 
 
 def score_key_counts(op, ctx):
@@ -408,7 +439,7 @@ def score_key_counts(op, ctx):
             continue
         producer = x.producer
         if producer is None:
-            known[x] = None
+            known[x] = _input_keys(x, op.counts, ctx)
             continue
         rule = of(producer)
         definition = term_for(rule, producer)
@@ -438,7 +469,8 @@ def score_key_counts(op, ctx):
             raise FirstStepRefused(f"{x.name}: no common physical key extent for the contributing pair ports")
     count = known[scores]
     declared = key_position_count(op)
-    return (declared,) if count is None else (declared, count)
+    # Unknown provenance cannot license replacing the consumer's sequence default.
+    return declared, count
 
 
 def _keys(op, values, mask, ctx):

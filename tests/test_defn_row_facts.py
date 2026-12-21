@@ -1580,3 +1580,74 @@ def test_compound_external_rankings_are_not_repeatedly_encoded(monkeypatch):
         out = t.ein((t.B, x.labels[-1]), t.co("mul", s, mask), v)
         assert selection.selected_sum(out) is None
     assert sum(sizes) <= 3 * 64
+
+
+def test_selected_values_cannot_be_a_view_of_their_scores():
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    g = Graph()
+    d, f = g.dim("members", base_size=2), g.dim("feature", base_size=1)
+    scores = g.input("scores", d, encoding="dense")
+    values = g.expand(scores, (d, f), "alias", new=(1,))
+    m, feature = t.features((d, f))
+    x = t.Input((t.B, t.P, m), 0)
+    w = t.co("mul", x, t.Sel(x.labels, x, m, 2))
+    out = t.ein((t.B, t.P, feature), w, t.Input((*x.labels, feature), 1))
+    ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size)
+    data = torch.tensor([[[1., -1.]]], dtype=DT)
+    op = Op("", (scores, values), values)
+    assert interpret(t.Defn(out), op, [data, data[..., None]], None, ctx).item() == 2.
+    with pytest.raises(DerivationError, match="distinct"):
+        laws.evaluate(out, op, [laws.opaque((1., 0.))] * 2, ctx)
+
+
+def test_input_score_key_axis_must_agree_with_the_declared_domain():
+    from tensor_engine.primitives import of
+    from tests.plants.refusals_3 import context
+    g = Graph()
+    h, d = g.dim("heads", base_size=2), g.dim("d", base_size=3)
+    scores = g.input("scores", h, encoding="dense")
+    scores.layout = ("batch", g.counts.seq, 1, h)
+    v = g.input("v", (h, d), encoding="dense")
+    probs = g.softmax(scores, "p", mask="none", key_count=2)
+    output = g.attend(probs, v, "out")
+    ctx = context(seq_len=3, position_axis=lambda x: 2 if x is v else 3)
+    with pytest.raises(DerivationError, match="key extent"):
+        weights = of(probs.producer).predict(probs.producer, [(1., 0.)], ctx)
+        of(output.producer).predict(output.producer, [weights, (1., 0.)], ctx)
+
+
+def test_repeated_input_references_are_wire_leaves():
+    from tensor_engine.graph import count_value
+    from tensor_engine.primitives.base import key_position_count
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    expr = ("mul", *(tuple(["input", k.name, 1]) for _ in range(3)))
+    scores = g.contract(q, k, d, "scores", key_count=expr)
+    assert count_value(key_position_count(scores.producer), lambda e: 2) == 8
+
+
+def test_a_prediction_shares_count_evaluation_across_consumers():
+    from dataclasses import replace
+    from tensor_engine.primitives.base import finite_keys
+    from tests.plants.refusals_3 import context
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    prefix = ("input", k.name, 1)
+    calls = []
+
+    class Extents(dict):
+        def __getitem__(self, key):
+            calls.append(key)
+            return super().__getitem__(key)
+
+    ctx = context(seq_len=3, position_extents=Extents({(k.name, 1): (2, g.counts.seq)}))
+    for i in range(1, 25):
+        prefix = ("add", prefix, 1)
+        op = g.contract(q, k, d, f"scores{i}", key_count=prefix).producer
+        assert finite_keys(op, ctx) == 2 + i
+    assert calls == [(k.name, 1)]
+    other = replace(ctx, position_extents={(k.name, 1): (4, g.counts.seq)})
+    assert finite_keys(op, other) == 4 + i
