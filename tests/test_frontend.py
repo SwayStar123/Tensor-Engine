@@ -704,18 +704,17 @@ def test_multihead_attention_need_weights_false(batch_first, widths):
                      axes={"width": widths, "batch": (2, 4), "seq": (3, 12)},
                      layouts={"x": "BTF" if batch_first else "TBF"}, objective=CROSS_ENTROPY)
 
-    def issues(graph, names):
-        return sorted((type(i).__name__, tuple(names.get(p, p) for p in getattr(i, "params", ())))
-                      for i in derive(graph).issues)
-
     traced = traced_as(False)
-    # x's features grow: q, k and v of it meet across the keys through a Gram the data law sets (an upper bound); the
-    # packed projection is split by its slices, whose value slice its one rule starves: as the fused writing reports
-    names = {"attn.in_proj_weight": "qkv.weight", "attn.in_proj_bias": "qkv.bias"}
-    found = issues(traced.graph, names)
-    assert found == issues(traced_as(True).graph, {}) and len(found) == 3
-    assert "attn_attended: attend reads attn_probs and attn_v_heads" in [
-        str(issue).split(" across ")[0] for issue in derive(traced.graph).issues]
+    packed, fused = derive(traced.graph), derive(traced_as(True).graph)
+    # The output projection compensates the value slice: sqrt(width) * sigma_out * rms(v) is already unit.
+    # Raising v alone (weight or bias update) would violate stability, not fix a starved slice.
+    for d, merged, out in ((packed, "attn_merge", "attn.out_proj.weight"), (fused, "reshape", "out.weight")):
+        assert d.forward[merged] == d.delta[merged] == d.params[out].sigma == n(Fraction(-1, 4))
+    # Only the Gram across positions of the growing input is left to the data law.
+    (issue,), (other,) = packed.issues, fused.issues
+    reader, reason = str(issue).split(" across ", 1)
+    assert reader == "attn_attended: attend reads attn_probs and attn_v_heads"
+    assert "Gram across positions" in reason and reason == str(other).split(" across ", 1)[1]
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [op.kind for op in attention_ops] == ["contract", "softmax", "attend"]
     assert all("position_count" not in op.attrs for op in attention_ops)
