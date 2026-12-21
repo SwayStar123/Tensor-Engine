@@ -454,3 +454,14 @@ def _product(leaf):
 PLANTS["tensor_engine.defn.canonical:same_factor"] = Plant(
     lambda: _product(lambda: term.Draw((), None)),
     lambda: _product(lambda: term.Input((), 0)))
+
+
+def _shared_count(operation):
+    from tensor_engine.primitives.base import count_attrs
+    n = ("input", "source", 1)
+    for _ in range(12):
+        n = (operation, n, n)
+    return count_attrs(n)
+
+
+PLANTS["tensor_engine.graph:CountDAG.tree"] = guards(_shared_count, ("add",), [("mul",)], DerivationError)

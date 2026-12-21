@@ -386,9 +386,10 @@ def _positions(op, i, ctx):
 def _keys(op, values, mask, ctx):
     """The normalized row and its consumer bind the same axis as the values."""
     counts = key_domain(op, ctx, mask.key_counts)
-    if isinstance(values, t.Input):
-        counts.add(_positions(op, values.index, ctx))
-    if len(counts) != 1:
+    # Stop is the identity on the primal, including all of its coordinate bindings.
+    while isinstance(values, t.Stop):
+        values = values.arg
+    if not isinstance(values, t.Input) or counts != {_positions(op, values.index, ctx)}:
         raise FirstStepRefused(f"{op.output.name}: need one common key extent for rows, consumer and values")
     return counts.pop()
 
@@ -738,6 +739,10 @@ def evaluate(out, op, xs, ctx) -> Law:
         if isinstance(y, t.Move) and len(y.args) == 1 and (isinstance(y.ix, (t.Radix, t.Aff)) or (
                 isinstance(y.ix, t.Gat) and isinstance(y.ix.ids, (slice, int)))):   # distinct entries: their mean cosine
             return opaque(_even(read(y.args[0]), op).moments)
+        # SELECTION_LAYOUT states gather correspondence, with or without outer scalar factors.
+        if (isinstance(y, (t.Ein, t.Co)) and core.available()
+                and (parts := selection.selected_sum(y)) and selection.matches(None, parts)):
+            return _selected(parts, op, lambda z: _even(read(z), op), ctx)
         if isinstance(y, t.Ein):
             return _ein(y, op, read, ctx)
         if isinstance(y, t.Co):
@@ -750,9 +755,6 @@ def evaluate(out, op, xs, ctx) -> Law:
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x))
-            # SELECTION_LAYOUT states the gather correspondence; no new arithmetic readings without the core.
-            if core.available() and (parts := selection.selected_sum(y)) and selection.matches(None, parts):
-                return _selected(parts, op, lambda z: _even(read(z), op), ctx)
         if (law := _polynomial(y, op, read, ctx)) is not None:
             return law
         if isinstance(y, t.Red) and y.how in ("sum", "mean") and y.groups == 1:

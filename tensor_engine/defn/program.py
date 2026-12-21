@@ -6,7 +6,6 @@ discharge and certificates. A compound definition is not a new trusted kernel or
 from __future__ import annotations
 
 import math
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -14,7 +13,7 @@ from typing import TYPE_CHECKING
 from .. import core
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
+from ..graph import CountDAG, Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, memo, term
 from .correspondence import agrees, labelled, placed, reduction_axes
 
@@ -246,27 +245,13 @@ def movement(t):
     return build
 
 
-def _length(root, joins):
-    """Emit a flat sum of leaf counts. Propagate multiplicities backwards once per join, not once per path."""
-    if root not in joins:
-        return root
-    uses = Counter({root: 1})
-    for node in reversed(joins):
-        if node in uses:
-            copies = uses.pop(node)
-            for part in joins[node]:
-                uses[part] += copies
-    terms = [expr if n == 1 else ("mul", n, expr) for expr, n in uses.items()]
-    return terms[0] if len(terms) == 1 else ("add", *terms)
-
-
 def pair_count(t, scores):
     """Collect declarations under PAIR_DOMAIN, not a proof of runtime shape or broadcast compatibility."""
     from ..primitives import of
     from ..primitives.base import contracted_pairs, key_position_count, visible_keys
     missing = "producer key and query counts for every contributing pair port"
-    checked, joins = memo.table(pair_count), memo.table(_length)
-    intern = memo.table((pair_count, _length))
+    checked = memo.table(pair_count)
+    lengths = memo.table(CountDAG).setdefault(pair_count, CountDAG())
     pending = [(scores, False)]
     while pending:
         x, done = pending.pop()
@@ -295,10 +280,7 @@ def pair_count(t, scores):
                         t, "a finite key count through this index map")
                 require(out.ix.out.sort == term.KEY, t, "a finite query count through this join")
                 parts = tuple(sizes[a.index] for a in out.args)
-                # Repeated constructions of the same length share a token, even on different tensors.
-                length = intern.setdefault(parts, object())
-                joins[length] = parts
-                sizes = (length,)
+                sizes = (lengths.join(parts),)
             require(sizes and all(n == sizes[0] for n in sizes), t, "a common finite key count")
             checked[x] = (*next(iter(domains)), sizes[0])
             continue
@@ -306,10 +288,10 @@ def pair_count(t, scores):
                 "a pair contraction layout with one position axis per operand")
         counts = contracted_pairs(x)
         require(counts is not None and counts.queries is not None, t, missing)
-        checked[x] = counts.keys, counts.queries, key_position_count(op)
+        checked[x] = counts.keys, counts.queries, lengths.read(key_position_count(op))
     emitted = contracted_pairs(scores)
     require(emitted is not None and checked[scores][:2] == (emitted.keys, emitted.queries), t, missing)
-    return _length(checked[scores][2], joins)
+    return lengths.emit(checked[scores][2])
 
 
 def selected(t, parts):

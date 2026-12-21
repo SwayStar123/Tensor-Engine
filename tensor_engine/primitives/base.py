@@ -75,7 +75,7 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, SUMMED, Dim
+from ..graph import AVERAGED, DENSE, SUMMED, CountDAG, Dim
 from ..defn import alternating, bounds, contractions, copy, fold, memo, pointwise, slots as slot_algebra, term
 from ..defn.memo import term_for
 from ..defn.entrywise import read as scalar_program
@@ -3538,7 +3538,10 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
 
 def count_attrs(key_count) -> dict:
     """The op attribute of a finite key-position count expression (none: the keys are the queries' positions)."""
-    return {} if key_count is None else {"position_count": key_count}
+    if key_count is None:
+        return {}
+    # Compact shared sums before the expression is copied into attributes and used as a label.
+    return {"position_count": CountDAG().tree(key_count)}
 
 
 def key_position_count(op: Op) -> CountExpr:
@@ -3553,7 +3556,8 @@ def finite_keys(op, ctx) -> int:
 def key_domain(op, ctx, inherited):
     """All physical key counts. An omitted consumer declaration inherits the producer's, even the sequence."""
     keys = {ctx.position_count(e) for e in inherited}
-    if not keys or key_position_count(op) is not None:
+    # Without the core an omitted consumer count still has to match its own sequence default.
+    if not keys or key_position_count(op) is not None or not core.available():
         keys.add(finite_keys(op, ctx))
     return keys
 

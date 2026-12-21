@@ -19,6 +19,7 @@ import copy
 import itertools
 import math
 import weakref
+from collections import Counter
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from collections.abc import Callable
@@ -69,6 +70,83 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
 # an exact count at a shape (`torch_ops.Context.position_count`): None (the sequence length), an int, "batch", or a
 # tuple expression over graph-input axes ("input", name, axis) and feature `Dim`s (`count_value`)
 CountExpr = Union[None, int, str, tuple, Dim]
+
+
+class CountDAG:
+    """Intern finite counts by constructor and child addresses, never by hashing a nested expression."""
+
+    def __init__(self):
+        self._sources = {}
+        self._ids = {}
+        self._parts = {}
+        self._expressions = {}
+
+    def join(self, parts):
+        node = self._ids.setdefault(("add", parts), len(self._ids))
+        self._parts[node] = parts
+        return node
+
+    def read(self, expr):
+        pending = [(expr, False)]
+        while pending:
+            x, done = pending.pop()
+            if id(x) in self._sources:
+                continue
+            if isinstance(x, tuple):
+                op, *args = x
+                if not done:
+                    pending.append((x, True))
+                    pending.extend((a, False) for a in args)
+                    continue
+                parts = tuple(self._sources[id(a)][1] for a in args)
+                if op == "add":
+                    node = self.join(parts)
+                else:
+                    node = self._ids.setdefault((op, parts), len(self._ids))
+                    self._expressions[node] = (op, *(self.emit(a) for a in parts))
+            else:
+                node = self._ids.setdefault((None, type(x), x), len(self._ids))
+                self._expressions[node] = x
+            self._sources[id(x)] = x, node
+        return self._sources[id(expr)][1]
+
+    def tree(self, expr):
+        """Attributes and the size wire use trees. Bound their work by the source DAG's nodes plus edges."""
+        root = self.emit(self.read(expr))
+        budget = len(self._sources) + sum(len(x) - 1 for x, _ in self._sources.values() if isinstance(x, tuple))
+        pending = [root]
+        while pending:
+            x = pending.pop()
+            budget -= 1
+            if budget < 0:
+                raise DerivationError("need a shared count wire for this non-additive position extent")
+            if isinstance(x, tuple):
+                pending.extend(x[1:])
+        return root
+
+    def emit(self, root):
+        """One flat sum per requested root. Propagate copies only over its reachable additive edges."""
+        if root in self._expressions:
+            return self._expressions[root]
+        order, pending = {}, [(root, False)]
+        while pending:
+            node, done = pending.pop()
+            if node in order or node not in self._parts:
+                continue
+            if done:
+                order[node] = self._parts[node]
+            else:
+                pending.append((node, True))
+                pending.extend((child, False) for child in self._parts[node])
+        uses = Counter({root: 1})
+        for node in reversed(order):
+            copies = uses.pop(node)
+            for child in order[node]:
+                uses[child] += copies
+        parts = [self._expressions[i] if n == 1 else ("mul", n, self._expressions[i]) for i, n in uses.items()]
+        result = parts[0] if len(parts) == 1 else ("add", *parts)
+        self._expressions[root] = result
+        return result
 
 
 def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -> tuple:
