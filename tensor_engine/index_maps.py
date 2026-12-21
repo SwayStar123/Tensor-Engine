@@ -729,7 +729,8 @@ def _never(extent, c: int) -> bool:
 @core.verified(_never)
 def at_least(extent, c: int) -> bool:
     """Whether ``extent`` is at least ``c`` at every shape (`atLeastAt_sound`)."""
-    return ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
+    from .graph import count_tree
+    return count_tree(extent) and ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
 
 
 @core.verified(lambda queries, keys, count, width, ratio, group, need: (None, False))

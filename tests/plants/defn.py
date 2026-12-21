@@ -217,6 +217,7 @@ def _attention(training: bool, axis=4, keys=None):
     g = Graph()
     heads = g.dim("heads")
     scores = g.input("s", (heads,), encoding=DENSE)
+    scores.layout = ("batch", g.counts.seq, 4, heads)
     values = g.input("v", (heads, g.dim("d")), encoding=DENSE)
     out = g.attend(g.dropout(g.softmax(scores, "probs", key_count=keys), 0.1, "dropped"), values, "attn")
     ctx = context(training=training, seq_len=4, notes={}, position_axis=lambda t: axis)
@@ -454,17 +455,6 @@ def _product(leaf):
 PLANTS["tensor_engine.defn.canonical:same_factor"] = Plant(
     lambda: _product(lambda: term.Draw((), None)),
     lambda: _product(lambda: term.Input((), 0)))
-
-
-def _shared_count(operation):
-    from tensor_engine.primitives.base import count_attrs
-    n = ("input", "source", 1)
-    for _ in range(12):
-        n = (operation, n, n)
-    return count_attrs(Graph(), n)
-
-
-PLANTS["tensor_engine.graph:CountDAG.emit"] = guards(_shared_count, ("add",), [("mul",)], DerivationError)
 
 
 def _selected_mass(rms, floor):

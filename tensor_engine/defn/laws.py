@@ -458,19 +458,20 @@ def score_key_counts(op, ctx):
             continue
         sizes = [known[source] for source in sources]
         out = definition.out if definition is not None else None
-        if not sizes:
+        joined = isinstance(out, t.Move) and isinstance(out.ix, t.Cat)
+        unsupported = out is None or any(isinstance(y, t.Move) and not (y is out and joined)
+                                         for y in t.walk(out))
+        if unsupported or not sizes or None in sizes:
             known[x] = None
-        elif (isinstance(out, t.Move) and isinstance(out.ix, t.Cat) and out.ix.out.sort == t.KEY
-              and None not in sizes):
+        elif joined and out.ix.out.sort == t.KEY:
             known[x] = sum(sizes)
         elif all(n == sizes[0] for n in sizes):
             known[x] = sizes[0]
         else:
-            raise FirstStepRefused(f"{x.name}: no common physical key extent for the contributing pair ports")
-    count = known[scores]
-    declared = key_position_count(op)
-    # Unknown provenance cannot license replacing the consumer's sequence default.
-    return declared, count
+            known[x] = None
+    if known[scores] is None:
+        raise FirstStepRefused(f"{scores.name}: no common physical key extent through the contributing index maps")
+    return key_position_count(op), known[scores]
 
 
 def _keys(op, values, mask, ctx):

@@ -155,6 +155,10 @@ def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
         return " ".join([str(len(ts)), *(str(ids[id(t)]) for t in ts)])
 
     def size(e):
+        from ..graph import count_tree
+        return spelling(e) if count_tree(e) else "_"
+
+    def spelling(e):
         if isinstance(e, term.Label):
             return f"a {labels[e]}" if e in labels else "_"
         if isinstance(e, Dim):
@@ -168,7 +172,7 @@ def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
                 return f"r {labels[a]} {q.numerator} {q.denominator}"
             if fn in ("add", "mul", "floordiv"):
                 symbol = {"add": "+", "mul": "*", "floordiv": "/"}[fn]
-                return f"{symbol} {size(a)} {size(b)}"
+                return f"{symbol} {spelling(a)} {spelling(b)}"
         return "_"
 
     def movement(t):

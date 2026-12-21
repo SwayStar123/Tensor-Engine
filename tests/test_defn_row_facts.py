@@ -1651,3 +1651,55 @@ def test_a_prediction_shares_count_evaluation_across_consumers():
     assert calls == [(k.name, 1)]
     other = replace(ctx, position_extents={(k.name, 1): (4, g.counts.seq)})
     assert finite_keys(op, other) == 4 + i
+
+
+def test_key_slice_cannot_inherit_the_unsliced_extent():
+    from tensor_engine.primitives import of
+    from tests.plants.refusals_3 import context
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    scores = g.contract(q, k, d, "scores", key_count=2)
+    cropped = g.slice(scores, (), "cropped", position_index=(2, slice(0, 1)))
+    probs = g.softmax(cropped, "weights", mask="none", key_count=2)
+    ctx = context(seq_len=2, position_axis=lambda source: 2)
+    with pytest.raises(DerivationError, match="key extent"):
+        of(probs.producer).predict(probs.producer, [(1., 0.)], ctx)
+
+
+def test_separately_written_composite_count_operands():
+    from tensor_engine.graph import CountDAG, count_value
+    expr = ("mul", *(tuple(["add", 1, 2]) for _ in range(4)))
+    dag = CountDAG()
+    assert count_value(dag.emit(dag.read(expr)), None) == 81
+
+
+def test_distinct_joins_of_two_growing_count_prefixes_do_not_rescan():
+    from tensor_engine.graph import CountDAG, count_value
+    visits = []
+
+    class Edges(tuple):
+        def __iter__(self):
+            visits.append(self)
+            return super().__iter__()
+
+    dag = CountDAG()
+    left, right, step = map(dag.read, [2, 3, 1])
+    memo = {}
+    for i in range(64):
+        left = dag.join(Edges((left, step)))
+        right = dag.join(Edges((right, step)))
+        root = dag.join(Edges((left, right)))
+        assert count_value(dag.emit(root), None, _memo=memo) == 5 + 2 * (i + 1)
+    assert len(visits) <= 6 * 64
+
+
+def test_repeated_key_count_stays_exact_without_expanding_the_size_wire():
+    from tensor_engine.graph import CountDAG, count_value, count_tree
+    expr = ("input", "source", 1)
+    for _ in range(20):
+        expr = ("mul", expr, expr)
+    dag = CountDAG()
+    count = dag.emit(dag.read(expr))
+    assert count_value(count, lambda _: 1) == 1
+    assert not count_tree(count)
