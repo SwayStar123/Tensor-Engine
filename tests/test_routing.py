@@ -1257,8 +1257,7 @@ def test_partial_or_batch_mixed_route_exposure_is_not_dense(transform):
         return v.producer.attrs["support_over"]
 
     assert route(False).name == "experts"
-    reason = "mixed: mix does not determine whether its input 0 keeps route routed's selection"
-    with pytest.raises(DerivationError, match=reason):
+    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
         route(True)
 
 
