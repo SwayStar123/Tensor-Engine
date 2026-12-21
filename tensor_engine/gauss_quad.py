@@ -486,7 +486,8 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
             return bounds  # a failed refinement leaves the original certified enclosure
         if refined[0][0] > 0:
             low, high = correlation([square(mean), *terms[1:]], (refined[0], *totals[1:]), rho)
-            return max(low, bounds[0]), min(high, bounds[1])
+            if high - low < bounds[1] - bounds[0]:
+                return low, high
     return bounds
 
 
