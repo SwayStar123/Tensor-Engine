@@ -193,6 +193,185 @@ theorem simplex_sound (ht : t.evaluable) (sz : t.Sized e) {n : Nat} (hn : n < t.
           intro d h _
           rw [boxSum_reads e.ext over (t.v_reads ht e (ops.1.trans hn)) d c (fun l hl => h l hl.2)]
 
+lemma binaryAt_sound (ht : t.evaluable) (e : Env ℝ) {n a b : Nat} {f : Fn}
+    (hn : n < t.term.nodes.size) (h : t.binaryAt n f = some (a,b)) :
+    a < t.term.nodes.size ∧ b < t.term.nodes.size ∧
+    ∀ c, t.v e n c = f.apply [t.v e a c,t.v e b c] := by
+  unfold binaryAt at h
+  split at h <;> try contradiction
+  next _ name x y hd =>
+    simp at h
+    obtain ⟨hf,rfl,rfl⟩ := h
+    have ops := (t.evaluable_node ht hn).2.1
+    simp [hd,Node.operands] at ops
+    refine ⟨ops.1.trans hn,ops.2.trans hn,?_⟩
+    rw [t.v_fix ht e hn]
+    simp [step,hd,hf]
+
+lemma expArg_sound (ht : t.evaluable) (e : Env ℝ) {n a : Nat}
+    (hn : n < t.term.nodes.size) (h : t.expArg n = some a) :
+    a < t.term.nodes.size ∧ t.v e n = fun c => Real.exp (t.v e a c) := by
+  unfold expArg at h
+  split at h <;> try contradiction
+  next _ name x hd =>
+    simp at h
+    obtain ⟨hf,rfl⟩ := h
+    have ops := (t.evaluable_node ht hn).2.1
+    simp [hd,Node.operands] at ops
+    refine ⟨ops.trans hn,?_⟩
+    rw [t.v_fix ht e hn]
+    simp [step,hd,hf,Fn.apply,exp_real]
+
+lemma sums_sound (ht : t.evaluable) (e : Env ℝ) {n a : Nat} {ls : List Nat}
+    (hn : n < t.term.nodes.size) (h : t.sums a n = some ls) :
+    t.v e n = boxSum e.ext ls (t.v e a) := by
+  unfold sums at h
+  split at h <;> try contradiction
+  next _ _ _ _ hd hv =>
+    simp at h
+    obtain ⟨⟨rfl,_⟩,rfl⟩ := h
+    rw [t.v_fix ht e hn]
+    simp [step,hd,hv]
+
+noncomputable def extraMass (t : Valued) (e : Env ℝ) (c : Coord) : Option Nat → ℝ
+  | none => 0
+  | some i => Real.exp (t.v e i c)
+
+lemma partition_sound (ht : t.evaluable) (e : Env ℝ) {n a : Nat} {ls : List Nat} {w : Option Nat}
+    (hn : n < t.term.nodes.size) (h : t.partition a n = some (ls,w)) :
+    (∀ i ∈ w, i < t.term.nodes.size) ∧
+    ∀ c, t.v e n c = boxSum e.ext ls (t.v e a) c + t.extraMass e c w := by
+  cases hs : t.sums a n with
+  | some over =>
+    simp [partition,hs] at h
+    obtain ⟨rfl,rfl⟩ := h
+    simp [extraMass,sums_sound ht e hn hs]
+  | none =>
+    rcases hbd : t.binaryAt n .add with _ | ⟨b,d⟩
+    · simp [partition,hs,hbd] at h
+    obtain ⟨hb,hd,add⟩ := binaryAt_sound ht e hn hbd
+    cases hb' : t.sums a b with
+    | some over =>
+      cases hw : t.expArg d <;> simp [partition,hs,hbd,hb',hw] at h
+      obtain ⟨rfl,rfl⟩ := h
+      obtain ⟨hi,he⟩ := expArg_sound ht e hd hw
+      simp [hi,add,Fn.apply,extraMass,he,sums_sound ht e hb hb']
+    | none =>
+      cases hd' : t.sums a d <;> cases hw : t.expArg b <;> simp [partition,hs,hbd,hb',hd',hw] at h
+      obtain ⟨rfl,rfl⟩ := h
+      obtain ⟨hi,he⟩ := expArg_sound ht e hb hw
+      simp [hi,add,Fn.apply,extraMass,he,sums_sound ht e hd hd',add_comm]
+
+noncomputable def normalizedValue (t : Valued) (e : Env ℝ) (r : Normal) (c : Coord) : ℝ :=
+  Real.exp (t.v e r.logits c) /
+    (boxSum e.ext r.axes (fun d => Real.exp (t.v e r.logits d)) c + t.extraMass e c r.extra)
+
+lemma normal_sound (ht : t.evaluable) (e : Env ℝ) {n : Nat} {r : Normal}
+    (hn : n < t.term.nodes.size) (h : t.normal n = some r) :
+    r.logits < t.term.nodes.size ∧ (∀ i ∈ r.extra, i < t.term.nodes.size) ∧
+    ∀ c, t.v e n c = t.normalizedValue e r c := by
+  rcases hd : t.binaryAt n .div with _ | ⟨a,b⟩
+  · simp [normal,hd] at h
+  cases hz : t.expArg a with
+  | none => simp [normal,hd,hz] at h
+  | some z =>
+    rcases hw : t.partition a b with _ | ⟨ls,w⟩
+    · simp [normal,hd,hz,hw] at h
+    simp [normal,hd,hz,hw] at h
+    subst r
+    obtain ⟨ha,hb,div⟩ := binaryAt_sound ht e hn hd
+    obtain ⟨hi,he⟩ := expArg_sound ht e ha hz
+    obtain ⟨hj,eq⟩ := partition_sound ht e hb hw
+    refine ⟨hi,hj,fun c => ?_⟩
+    simp only [div,Fn.apply,eq,he,normalizedValue]
+
+noncomputable def Translation.delta (u : Translation) (t : Valued) (e : Env ℝ) (c : Coord) :=
+  if u.neg then -t.v e u.field c else t.v e u.field c
+
+/-- The non-summed port supplies one and the same translation at every entry of the slice. -/
+theorem edge_sound (ht : t.evaluable) (e : Env ℝ) {n : Nat} {ls : List Nat} {u : Translation}
+    {want : Option Nat} (hn : n < t.term.nodes.size) (h : t.edge ls n want = some u) (c : Coord) :
+    ∀ d, InBox e.ext ls c d → t.v e n d = t.v e u.base d + u.delta t e c := by
+  intro d hd
+  have fixed (i) (hi : i < t.term.nodes.size) (disj : ∀ l ∈ t.labelsOf i, l ∉ ls) :
+      t.v e i d = t.v e i c := t.v_reads ht e hi d c (fun l hl => hd.1 l (disj l hl))
+  rcases hs : t.binaryAt n .sub with _ | ⟨a,b⟩
+  · rcases ha : t.binaryAt n .add with _ | ⟨a,b⟩
+    · simp [edge,hs,ha] at h
+    obtain ⟨hi,hj,eq⟩ := binaryAt_sound ht e hn ha
+    simp only [edge,hs,ha] at h
+    split at h
+    · next hb =>
+      simp at hb h
+      subst u
+      simp [eq,Fn.apply,Translation.delta,fixed _ hj hb.2]
+    · split at h
+      · next hab =>
+        simp at hab h
+        subst u
+        simp [eq,Fn.apply,Translation.delta,fixed _ hi hab.2,add_comm]
+      · contradiction
+  · obtain ⟨_,hj,eq⟩ := binaryAt_sound ht e hn hs
+    simp [edge,hs] at h
+    obtain ⟨⟨_,hb⟩,rfl⟩ := h
+    simp [eq,Fn.apply,Translation.delta,fixed _ hj hb,sub_eq_add_neg]
+
+/-- Every recognized ratio is exactly the normalized exponential of the returned
+    ports. The zero-translation case needs no special offset or shape convention. -/
+theorem normalized_sound (ht : t.evaluable) (e : Env ℝ) {n : Nat} {r : Normal}
+    (hn : n < t.term.nodes.size) (h : t.normalized n = some r) {c : Coord} (hc : Inside e c) :
+    t.v e n c = t.normalizedValue e r c := by
+  cases hr : t.normal n with
+  | none => simp [normalized,hr] at h
+  | some p =>
+    obtain ⟨hz,hw,eq⟩ := normal_sound ht e hn hr
+    rw [eq]
+    cases he : p.extra with
+    | none =>
+      simp [normalized,hr,he] at h
+      rw [h]
+    | some w =>
+      cases hd : t.edge p.axes p.logits with
+      | none =>
+        simp [normalized,hr,he,hd] at h
+        rw [h]
+      | some k =>
+        cases hu : t.edge p.axes w (some k.field) with
+        | none => simp [normalized,hr,he,hd,hu] at h
+        | some u =>
+          simp [normalized,hr,he,hd,hu] at h
+          obtain ⟨⟨hf,hs⟩,rfl⟩ := h
+          have same : u.delta t e c = k.delta t e c := by simp [Translation.delta,hf,hs]
+          have self : InBox e.ext p.axes c c := ⟨fun _ _ => rfl, fun l _ => hc l⟩
+          have main := edge_sound ht e hz hd c
+          have extra := edge_sound ht e (hw w (by simp [he])) hu c c self
+          have sum : boxSum e.ext p.axes (fun d => Real.exp (t.v e p.logits d)) c =
+              boxSum e.ext p.axes (fun d => Real.exp (t.v e k.base d)) c * Real.exp (k.delta t e c) := by
+            rw [boxSum_mul_right e.ext p.axes (Reads.const _ (fun _ => False)) (fun _ _ => id)]
+            apply boxSum_congr
+            intro d h1 h2
+            rw [main d ⟨h1,h2⟩, Real.exp_add]
+          simp only [normalizedValue,he,extraMass,sum,main c self,extra,same,Real.exp_add]
+          rw [← add_mul, mul_div_mul_right _ _ (Real.exp_pos _).ne']
+
+/-- For the arithmetic cut (stops become external ports), the decoded expression
+    has the wire's reverse derivative, including along perturbations of the removed field. -/
+theorem normalized_vjp (ht : t.evaluable) (sz : t.Sized e) (free : t.StopFree)
+    (hs : t.Smooth e) {r : Normal} (h : t.normalized t.term.root = some r)
+    {dy : Tensor ℝ} (hdy : Reads dy (· ∈ t.labelsOf t.term.root)) (d : Dir) :
+    HasDerivAt (fun s => pair e.ext (t.labelsOf t.term.root) dy
+      (t.normalizedValue (e.shift d s) r)) (t.vjp e dy d) 0 := by
+  have eq : (fun s => pair e.ext (t.labelsOf t.term.root) dy (t.normalizedValue (e.shift d s) r)) =
+      fun s => pair e.ext (t.labelsOf t.term.root) dy (t.eval (e.shift d s)) := by
+    funext s
+    apply boxSum_congr
+    intro c h1 h2
+    have zero : Inside e (fun _ => 0) := sz.pos
+    have inside : Inside (e.shift d s) c := zero.inBox ⟨h1,h2⟩
+    exact congrArg (dy c * ·) (normalized_sound ht _ (t.evaluable_root ht) h inside).symm
+  rw [eq]
+  exact t.vjp_hasDerivAt_eval ht free e hs hdy d
+
 end Valued
 
 open Character

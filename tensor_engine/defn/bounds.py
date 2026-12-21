@@ -198,33 +198,20 @@ def own_sum(t):
     return None
 
 
-def _exponent(mass):
-    if isinstance(mass, term.Co) and mass.fn == "exp" and len(mass.args) == 1 and mass.attr is None:
-        return mass.args[0]
-    return None
-
-
-def _translations(x):
-    """Propose additive ports; the character on the valued wire certifies the difference."""
-    if isinstance(x, term.Co) and x.attr is None and len(x.args) == 2:
-        if x.fn in ("sub", "add"):
-            yield x.args
-        if x.fn == "add":
-            yield x.args[::-1]
-
-
 def _edge(x):
-    """One logit edge, either adding a row or transporting an earlier translation."""
+    """Propose a same-label port. Only the core's edge certificate permits dropping the other operand."""
     from .canonical import number
     if not isinstance(x, term.Co) or x.attr is not None or len(x.args) != 2:
         return None
-    for a, b in _translations(x):
-        row = b.arg if isinstance(b, term.Stop) else b
-        if isinstance(row, term.Red) and row.arg is a:
-            return a, b
-    children = [a for a in x.args if number(a) is None]
-    if len(children) == 1 and children[0].labels == x.labels:
-        return children[0], None
+    ports = [a for a in x.args if a.labels == x.labels and number(a) is None]
+    if len(ports) != 1:
+        return None
+    a, = ports
+    b, = (arg for arg in x.args if arg is not a)
+    if number(b) is not None:
+        return a, None
+    if isinstance(b, (term.Stop, term.Red)):
+        return a, b
     return None
 
 
@@ -248,11 +235,10 @@ def _translation(z, axes):
         if stripped is None or b is None and stripped is a:
             known[x] = stripped if stripped is None else x
             continue
-        if b is not None and (a.labels != x.labels or not set(b.labels) <= set(a.labels).difference(axes)):
-            known[x] = None
-            continue
-        action = character(_local(x, {a: term.Input(a.labels, 0)}), axes)
-        if action is None or not all(c.kind in ("shifted", "invariant") for c in (action.value, action.held)):
+        port = term.Input(a.labels, 0)
+        action = character(_local(x, {a: port}), axes)
+        if (action is None or b is not None and action.translated is not port
+                or not all(c.kind in ("shifted", "invariant") for c in (action.value, action.held))):
             known[x] = None
             continue
         # A further recentering must remove the previous shift. Otherwise even bounded logits can overflow.
@@ -268,7 +254,8 @@ def _declared(x):
     from .normalise import statistic
     from .correspondence import labelled
     if isinstance(x, term.Red):
-        return labelled(x) and (x.statistic is None or x.statistic == statistic(replace(x, statistic=None)))
+        return (labelled(x) and x.groups == 1 and x.first is None
+                and (x.statistic is None or x.statistic == statistic(replace(x, statistic=None))))
     return not isinstance(x, term.Co) or x.attr is None
 
 
@@ -300,19 +287,58 @@ class Ratio:
     sink: term.Param | None = None
 
 
+def _measure_region(t):
+    """Expose the additive mass region, with arbitrary expressions at its logit and offset ports."""
+    from .correspondence import _local
+    from ..graph import Op
+    # Cut after one translation edge per exponential. Longer shift chains are certified edge by edge.
+    region, pending = {t: None}, list(t.operands)
+    while pending:
+        x = pending.pop()
+        if x in region:
+            continue
+        if isinstance(x, term.Co) and x.fn == "exp":
+            region[x] = None
+            region.update((a, None) for a in x.args if isinstance(a, term.Co) and a.fn in ("add", "sub"))
+        elif (isinstance(x, term.Red) and x.how == "sum") or (isinstance(x, term.Co) and x.fn == "add"):
+            region[x] = None
+            pending.extend(x.operands)
+    ports = {}
+    for node in region:
+        for a in node.operands:
+            if a not in region and a not in ports:
+                ports[a] = term.Input(a.labels, len(ports))
+    inputs = tuple(_port(x.labels) for x in ports)
+    out = _local(t, ports)
+    if out is None or not all(map(_declared, term.walk(out))):
+        return None
+    result = core.row_facts(Op("", inputs, _port(out.labels)), term.Defn(out)).get(out)
+    if result is None or result.normalized is None:
+        return None
+    source = {v: k for k, v in ports.items()}
+    z, extra, offset, axes = result.normalized
+    return source[z], source.get(extra), source.get(offset), axes
+
+
 @fact
 def ratio(t):
-    """Read the simplex on a local port. Check the original region and the map outside a proposed translation."""
+    """The core reads the actual quotient and cancels any common extra-slot offset, including zero."""
     from .correspondence import _local
-    if not core.available() or not (parts := own_sum(t)):
+    if not core.available() or not isinstance(t, term.Co) or t.fn != "div":
         return None
-    mass, total, extra = parts
-    z = _exponent(mass)
-    if z is None or not z.labels == mass.labels == t.labels:
+    region = _measure_region(t)
+    if region is None:
         return None
-    if extra is not None:
-        return _extra_slot(t, z, total, extra)
-    axes = total.over
+    z, sink, offset, axes = region
+    if z.labels != t.labels:
+        return None
+    if sink is not None:
+        if (len(axes) != 1 or axes[0].sort != term.KEY or not isinstance(sink, term.Param)
+                or sink.differential is not None or not set(sink.labels) <= set(t.labels).difference(axes)):
+            return None
+        if offset is not None and not _offset_reads(offset) <= {z, sink}:
+            return None
+        return Ratio(z, axes, sink)
     if not _certificate(_local(t, {z: term.Input(z.labels, 0)}), axes):
         return None
     logits = _translation(z, axes)
@@ -364,39 +390,6 @@ def _offset_reads(root):
             stack.append((x, True))
             stack.extend((a, False) for a in x.operands)
     return known[root]
-
-
-def _extra_slot(t, z, total, extra):
-    """Cut the same offset from both masses. It need not be a maximum, nor a particular spelling."""
-    from .correspondence import _local
-    from ..graph import Op, Param
-    if len(total.over) != 1 or total.over[0].sort != term.KEY:
-        return None
-    for logits, offset in _translations(z):
-        if logits.labels != t.labels or not set(offset.labels) <= set(t.labels).difference(total.over):
-            continue
-        for sink, other in _translations(_exponent(extra)):
-            if (other is not offset or not isinstance(sink, term.Param) or sink.differential is not None
-                    or not set(sink.labels) <= set(t.labels).difference(total.over)):
-                continue
-            slot = _port(logits.labels)
-            param = Param("extra", _port(sink.labels).dims, zero_init=True)
-            if not _offset_reads(offset) <= {logits, sink}:
-                continue
-            ports = {logits: term.Input(logits.labels, 0), sink: sink, offset: term.Input(offset.labels, 1)}
-            context = _local(t, ports)
-            if context is None or not all(map(_declared, term.walk(context))):
-                continue
-            op = Op("", (slot, _port(offset.labels)), slot, param)
-            facts = core.row_facts(op, term.Defn(context), 1, ())
-            if not facts:
-                continue
-            keys, added, out = facts[ports[total.arg]], facts[ports[extra]], facts[context]
-            # rewrite_row with empty axes on the offset port: arbitrary live or held row paths cancel.
-            if (keys.lo == added.lo == (0, True) and keys.value == added.value
-                    and keys.value.kind == "scaled" and out.value == out.held == core.Shift("invariant")):
-                return Ratio(logits, total.over, sink)
-    return None
 
 
 def _events(out):

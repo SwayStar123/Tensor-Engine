@@ -412,6 +412,8 @@ class RowFact:
     value: Shift
     held: Shift
     simplex: tuple
+    translated: object | None
+    normalized: tuple | None
 
 
 def finite_literal(node):
@@ -506,14 +508,24 @@ def row_facts(op, defn, port=None, axes=()) -> dict:
         kind = next(tokens)
         return Shift(kind, fraction() if kind in ("shifted", "scaled") else None)
 
+    nodes = [x for x in term.walk(defn.out) if x not in aliases]
+
+    def address():
+        i = next(tokens)
+        return None if i == "_" else nodes[int(i)]
+
+    def axes_of_sum():
+        return tuple(labels[int(next(tokens))] for _ in range(int(next(tokens))))
+
     facts = {}
     for node in term.walk(defn.out):
         if node in aliases:
             facts[node] = facts[aliases[node]]
             continue
         lo, hi, value, held = endpoint(), endpoint(), shift(), shift()
-        simplex = tuple(labels[int(next(tokens))] for _ in range(int(next(tokens))))
-        facts[node] = RowFact(lo, hi, value, held, simplex)
+        simplex, translated, logits = axes_of_sum(), address(), address()
+        normal = None if logits is None else (logits, address(), address(), axes_of_sum())
+        facts[node] = RowFact(lo, hi, value, held, simplex, translated, normal)
     if next(tokens, None) is not None:
         raise CoreError("row.facts: trailing reply")
     return facts

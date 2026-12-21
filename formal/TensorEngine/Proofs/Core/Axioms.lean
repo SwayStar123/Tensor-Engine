@@ -58,6 +58,9 @@ namespace TensorEngine.Core
 #print axioms Term.Valued.recenter
 #print axioms Term.Valued.vjp_zero
 #print axioms Term.Valued.simplex_sound
+#print axioms Term.Valued.edge_sound
+#print axioms Term.Valued.normalized_sound
+#print axioms Term.Valued.normalized_vjp
 #print axioms Projection.place_sound
 #print axioms Projection.paired_sound
 #print axioms AxisImage.coverage

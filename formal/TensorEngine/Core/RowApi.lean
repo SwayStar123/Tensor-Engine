@@ -17,6 +17,16 @@ def character : Character → String
   | .offset q => if q = 0 then "invariant" else "shifted " ++ showRat q
   | .factor q => "scaled " ++ showRat q
 
+def address : Option Nat → String
+  | none => "_"
+  | some i => toString i
+
+def normalization (t : Valued) (n : Nat) : String :=
+  match t.normalized n with
+  | none => "_"
+  | some r => " ".intercalate [toString r.logits, address r.extra, address r.removed,
+      showList toString r.axes]
+
 def answer (t : Valued) (row : Option Row) : String :=
   let rs := t.ranges
   let chars := fun h => row.elim #[] (fun r => t.characters r h rs)
@@ -26,7 +36,8 @@ def answer (t : Valued) (row : Option Row) : String :=
     let x := (rs.getD n {}).span
     " ".intercalate [endpoint x.lo false, endpoint x.hi true,
       character (forward.getD n .unknown), character (held.getD n .unknown),
-      showList toString ((t.simplex rs n).getD [])])
+      showList toString ((t.simplex rs n).getD []),
+      address (row.bind fun r => (t.edge r.axes n).map (·.base)), normalization t n])
 
 def run : Parser String := do
   let t ← Valued.parse
