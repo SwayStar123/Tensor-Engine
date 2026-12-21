@@ -13,7 +13,7 @@ import math
 from dataclasses import fields, replace
 from fractions import Fraction
 
-from ..activations import ACTIVATIONS, UnknownActivation
+from ..activations import ACTIVATIONS
 from ..exponents import Mono
 from .. import measurable
 from . import diff
@@ -32,31 +32,29 @@ def _alike(a: Term, b: Term) -> bool:
     return set(a.labels) == set(b.labels)
 
 
-def _constant(t: Term, op, ctx, exact=False) -> float | Fraction | None:
-    """Value of a constant term. For identity checks, compose the finite literals as rationals before rounding."""
+def _constant(t: Term, op, ctx, memo=None) -> float | None:
+    """The finite value of a term made only of numbers and the engine's multiplier, None for any other term."""
+    if memo is None:
+        memo = {}
+    if t in memo:
+        return memo[t]
     if isinstance(t, Fac):
         value = float(ctx.factor(op))
     elif isinstance(t, Const):
         value = t.resolve(ctx)
-        if not isinstance(value, (int, float)) or isinstance(value, bool):
-            return None
+        value = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
     elif isinstance(t, Param):
         from ..primitives.base import init_value, unknown_value
         value = None if unknown_value(op) is not None else init_value(op, ctx)
     elif isinstance(t, Co) and t.fn == "ones_like":
         value = 1.0
     elif isinstance(t, Co) and t.fn in _ARITHMETIC:
-        args = [_constant(a, op, ctx, exact) for a in t.args]
-        if None in args:
-            return None
-        value = _ARITHMETIC[t.fn](*args)
-        if exact:
-            return value
+        args = [_constant(a, op, ctx, memo) for a in t.args]
+        value = None if None in args else _ARITHMETIC[t.fn](*args)
     else:
         value = None
-    if value is None or not math.isfinite(value):
-        return None
-    return Fraction(value) if exact else float(value)
+    memo[t] = value if value is not None and math.isfinite(value) else None
+    return memo[t]
 
 
 def _growth(t: Term, op, ctx) -> Mono | None:
@@ -135,21 +133,23 @@ def _same(a, b) -> bool:
     return a == b
 
 
-def _cotangent(t: Term, op, ctx, exact=False) -> tuple[float | Fraction, Term | None] | None:
+def _cotangent(t: Term, op, ctx, units_only=False) -> tuple[float, Term | None] | None:
     """(c, f) where an adjoint term is the seed `Slot` times the constant c times at most one other factor f (None:
-    none), as nested products in any order; None for any other term."""
+    none), as nested products in any order. For an additive seed accept only literal unit signs."""
     if isinstance(t, Slot):
         return 1, None
     if isinstance(t, diff.Transpose):
-        return _cotangent(t.grad, op, ctx, exact)
+        return _cotangent(t.grad, op, ctx, units_only)
     if not isinstance(t, diff.Differential):
         return None
     c, others, seeded = 1, [], False
     for a in t.args:
-        if (k := _constant(a, op, ctx, exact)) is not None:
+        if (k := _constant(a, op, ctx)) is not None:
+            if units_only and not (isinstance(a, Const) and a.value in (-1, 1)):
+                return None
             c *= k
         elif isinstance(a, (Slot, diff.Differential, diff.Transpose)):
-            if seeded or (inner := _cotangent(a, op, ctx, exact)) is None:
+            if seeded or (inner := _cotangent(a, op, ctx, units_only)) is None:
                 return None
             seeded, c = True, c * inner[0]
             others += [] if inner[1] is None else [inner[1]]
@@ -215,7 +215,7 @@ def _split(t: Term, op, ctx):
     return None if found is None else (k, draws, found)
 
 
-def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
+def _peel(t: Term, op, ctx, *, structure_only=False) -> tuple[float, Term] | None:
     """(c, T) where t is the constant c times T over the same labels (c T, T c, T / c or -T), else None. A constant made
     of the op's parameter is not peeled: its gradient is not the rest's (`_summed` reads it)."""
     if not isinstance(t, Co):
@@ -232,8 +232,10 @@ def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
         if c == 0 and not _zero(factor, op, ctx):
             return None         # a rounded product underflowed to 0: not a fixed zero
         c = _divide(1.0, c) if t.fn == "div" else c
-        if c == 1 and _constant(factor, op, ctx, exact=True) != 1:
-            return None         # a rounded unit cannot carry the unscaled statistics
+        # A supplied multiplier or literal is the applied value; a composite can round to one.
+        if not structure_only and c == 1 and isinstance(factor, Co) and factor.fn in _ARITHMETIC:
+            from ..errors import FirstStepRefused
+            raise FirstStepRefused(f"{op.output.name}: the first-step scale rounds to one without a unit witness")
     else:
         return None
     return None if c is None or not _alike(rest, t) else (c, rest)
@@ -263,7 +265,7 @@ def _parameter_gradient(d, op, xs, sc, labels, reference):
         return None         # a lead position axis: the uses `sc.uses` and K count are not those of the lead's copies
     c, factor = read
     if factor is None:
-        if reference is None or c != 1 or _cotangent(d, op, sc.ctx, exact=True) != (1, None):
+        if reference is None or _cotangent(d, op, sc.ctx, units_only=True) != (1, None):
             return None
         x, dense = reference, False
     elif (form := _form(factor, op, sc.ctx)) is not None and set(factor.labels) == set(labels) and c * form[1] != 0:
@@ -343,7 +345,9 @@ def _product(t, adjoint, op, xs, sc):
 def _registered(fn: str) -> bool:
     try:
         ACTIVATIONS[fn]
-    except UnknownActivation:
+    except KeyError as error:
+        if error.args != (fn,):
+            raise
         return False
     return True
 
@@ -364,7 +368,7 @@ def _pointwise(t, adjoint, op, xs, sc):
 
 
 def _masked(t, adjoint, op, xs, sc):
-    """The `StepRule` of y = m L, m a `mask.Inverted` draw (keep probability 1 / E m^2 from the law) and L a linear form of
+    """The `StepRule` of y = m L, m a `mask.Inverted` draw (drop probability from the law) and L a linear form of
     the op's one input, in either order; the identity where it never drops (eval mode); None for any other term."""
     from ..step_constants import StepRule, mask_rule, signed
     if not (isinstance(t, Co) and t.fn == "mul" and len(t.args) == 2 and len(xs) == 1):
@@ -457,7 +461,7 @@ def _read(defn, op, xs, sc):
 
 def _drawn_elsewhere(t: Term, op, ctx) -> bool:
     """Whether a parameter of the term, up to constant factors, is read other than as a summand of a sum."""
-    if (peeled := _peel(t, op, ctx)) is not None:
+    if (peeled := _peel(t, op, ctx, structure_only=True)) is not None:
         return _drawn_elsewhere(peeled[1], op, ctx)
     return any(not isinstance(a, Param) and any(isinstance(n, Param) for n in walk(a)) for _, a in _addends(t))
 

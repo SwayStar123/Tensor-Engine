@@ -487,10 +487,6 @@ def _leaky_relu(slope: float) -> Activation:
                       program=lambda b, x: _leaky_relu_program(b, x, F(slope)))
 
 
-class UnknownActivation(KeyError):
-    """No registered scalar function or family member at this key."""
-
-
 class _Registry(dict):
     """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
 
@@ -498,13 +494,13 @@ class _Registry(dict):
         family, _, value = name.partition("@")
         parameter = self[family].parameter if value and dict.__contains__(self, family) else None
         if parameter is None:
-            raise UnknownActivation(name)
+            raise KeyError(name)
         try:
             number = float(value)
         except ValueError as error:
-            raise UnknownActivation(name) from error
+            raise KeyError(name) from error
         if not parameter.low < number < parameter.high:
-            raise UnknownActivation(name)
+            raise KeyError(name)
         return parameter.member(number)
 
 

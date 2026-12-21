@@ -20,7 +20,7 @@ from tensor_engine.primitives import of
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.base import FirstStepRefused
 from tensor_engine.provenance import copy_sums, scoped
-from tensor_engine.step_constants import Stat, StepContext, affine_gaussian_moments
+from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, StepContext, affine_gaussian_moments
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import _ratios_of
@@ -246,11 +246,13 @@ def test_a_drawn_parameter_read_other_than_as_a_summand_is_refused_as_a_gain(out
         _step("bias", out)
 
 
-def test_a_rounded_unit_is_not_an_identity_scale():
+def test_a_rounded_product_cannot_license_an_identity_scale_or_hide_a_bias():
     """The binary64 literal 0.1 times ten rounds to one but is not one as a rational."""
-    for value, count in ((0.1, 10), (0.25, 4)):
-        rule = _step("act", lambda x, *_: co("mul", co("mul", C(value), C(count)), co("relu", x)))
-        assert (rule is not None) == (Fraction(value) * count == 1)
+    factor = co("mul", C(0.1), C(10))
+    with pytest.raises(FirstStepRefused, match="scale rounds to one"):
+        _step("act", lambda x, *_: co("mul", factor, co("relu", x)))
+    with pytest.raises(FirstStepRefused, match="scale rounds to one"):
+        _step("bias", lambda x, y, w, *_: co("mul", factor, co("add", x, w)))
 
 
 def test_the_identity_activation_derives_through_its_constant_partial():
@@ -307,7 +309,7 @@ def _moved(kind, out=None):
     ops, sc = _moves()
     op = ops[kind]
     defn = of(op).defn(op)
-    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0))
+    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)
     return op, defn if out is None else replace(defn, out=out(defn.out)), [x], sc
 
 
@@ -475,7 +477,7 @@ def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():
     op, defn, _, sc = _moved("sum")
     a, b = 2, 3
     totals = np.einsum("ibjc->bc", np.eye(a * b).reshape(a, b, a, b))
-    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0))], sc)
+    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)], sc)
     assert rule.rms == pytest.approx(1.1 * math.sqrt(np.mean(np.diag(totals))) * abs(sc.ctx.factor(op)))
     assert (rule.along.mean, rule.along.cov, rule.kurt, rule.abs_mean) == (0.0, None, 3.0, None)
     rng = np.random.default_rng(0)

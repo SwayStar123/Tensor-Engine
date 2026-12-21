@@ -237,7 +237,9 @@ def summed_rule(sc, op, source: Stat, reduced: tuple[int, ...]) -> StepRule:
     if along is None or along.mean != INDEPENDENT.mean or along.cov is not None:
         raise refused(op, "a sum of entries that are not independent of mean zero along their fixed axes (`Along`): "
                           "the law of their sums is not derived")
-    if source.abs_mean is not None or source.kurt != Stat.kurt or source.atom is not None or source.row_atom is not None:
+    # Matching moments alone do not establish the Gaussian row law. Reject inconsistent statistics too.
+    if (source.row != GAUSSIAN_ROWS or source.abs_mean is not None or source.kurt != Stat.kurt
+            or source.atom is not None or source.row_atom is not None):
         raise refused(op, "a sum of entries that are not Gaussian: the law of a sum of entries with their own "
                           "mean absolute value, kurtosis or atom is not derived")
     fixed = [i for i, d in enumerate(dims) if not d.size.powers]
