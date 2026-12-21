@@ -20,7 +20,7 @@ from tensor_engine.primitives import of
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.base import FirstStepRefused
 from tensor_engine.provenance import copy_sums, scoped
-from tensor_engine.step_constants import Stat, StepContext, affine_gaussian_moments
+from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, StepContext, affine_gaussian_moments
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import _ratios_of
@@ -246,6 +246,35 @@ def test_a_drawn_parameter_read_other_than_as_a_summand_is_refused_as_a_gain(out
         _step("bias", out)
 
 
+@pytest.mark.parametrize("without_core", [False, True])
+def test_first_step_does_not_infer_unit_scales_or_gaussian_rows_from_rounded_moments(monkeypatch, without_core):
+    from tensor_engine import core
+    op, defn, xs, sc = _moved("sum")
+    if without_core:
+        monkeypatch.setattr(core, "_LIB", None)
+    factor = co("mul", C(0.1), C(10))
+    assert _step("act", lambda x, *_: co("mul", factor, co("relu", x))) is None
+    assert _step("bias", lambda x, y, w, *_: co("mul", factor, co("add", x, w))) is None
+    assert step_rule(defn, op, xs, sc) is not None
+    with pytest.raises(FirstStepRefused, match="Gaussian law"):
+        step_rule(defn, op, [replace(xs[0], row=None)], sc)
+
+
+def test_an_example_mask_is_identity_only_when_the_executed_keep_probability_is_one():
+    op, defn, xs, sc = _fixture("dropout")
+    x, _, _, _, draw, _ = _leaves(defn)
+
+    def masked(rate, training=True):
+        law = replace(draw.law, per="example", rate=rate, factor=None)
+        out = co("mul", x, term.Draw(law.axes(x.labels), law))
+        return step_rule(replace(defn, out=out), op, xs, replace(sc, ctx=replace(sc.ctx, training=training)))
+
+    for rule in (masked(2 ** -60), masked(0.25, training=False)):
+        assert rule.inherit and rule.backward(Stat(0.8))[0].rms == pytest.approx(0.8)
+    with pytest.raises(FirstStepRefused, match="one mask per example"):
+        masked(0.25)
+
+
 def test_the_identity_activation_derives_through_its_constant_partial():
     """identity's partial is the constant 1, which the adjoint's constants absorb: its gradient is the form's constant."""
     rule = _step("act", lambda x, *_: co("identity", co("mul", C(2), x)))
@@ -300,7 +329,7 @@ def _moved(kind, out=None):
     ops, sc = _moves()
     op = ops[kind]
     defn = of(op).defn(op)
-    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0))
+    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)
     return op, defn if out is None else replace(defn, out=out(defn.out)), [x], sc
 
 
@@ -468,7 +497,7 @@ def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():
     op, defn, _, sc = _moved("sum")
     a, b = 2, 3
     totals = np.einsum("ibjc->bc", np.eye(a * b).reshape(a, b, a, b))
-    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0))], sc)
+    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)], sc)
     assert rule.rms == pytest.approx(1.1 * math.sqrt(np.mean(np.diag(totals))) * abs(sc.ctx.factor(op)))
     assert (rule.along.mean, rule.along.cov, rule.kurt, rule.abs_mean) == (0.0, None, 3.0, None)
     rng = np.random.default_rng(0)

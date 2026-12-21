@@ -128,21 +128,23 @@ def _same(a, b) -> bool:
     return a == b
 
 
-def _cotangent(t: Term, op, ctx) -> tuple[float, Term | None] | None:
+def _cotangent(t: Term, op, ctx, units_only=False) -> tuple[float, Term | None] | None:
     """(c, f) where an adjoint term is the seed `Slot` times the constant c times at most one other factor f (None:
-    none), as nested products in any order; None for any other term."""
+    none), as nested products in any order. For an additive seed accept only literal unit signs."""
     if isinstance(t, Slot):
-        return 1.0, None
+        return 1, None
     if isinstance(t, diff.Transpose):
-        return _cotangent(t.grad, op, ctx)
+        return _cotangent(t.grad, op, ctx, units_only)
     if not isinstance(t, diff.Differential):
         return None
-    c, others, seeded = 1.0, [], False
+    c, others, seeded = 1, [], False
     for a in t.args:
         if (k := _constant(a, op, ctx)) is not None:
+            if units_only and not (isinstance(a, Const) and a.value in (-1, 1)):
+                return None
             c *= k
         elif isinstance(a, (Slot, diff.Differential, diff.Transpose)):
-            if seeded or (inner := _cotangent(a, op, ctx)) is None:
+            if seeded or (inner := _cotangent(a, op, ctx, units_only)) is None:
                 return None
             seeded, c = True, c * inner[0]
             others += [] if inner[1] is None else [inner[1]]
@@ -208,7 +210,7 @@ def _split(t: Term, op, ctx):
     return None if found is None else (k, draws, found)
 
 
-def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
+def _peel(t: Term, op, ctx, *, structure_only=False) -> tuple[float, Term] | None:
     """(c, T) where t is the constant c times T over the same labels (c T, T c, T / c or -T), else None. A constant made
     of the op's parameter is not peeled: its gradient is not the rest's (`_summed` reads it)."""
     if not isinstance(t, Co):
@@ -225,6 +227,9 @@ def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
         if c == 0 and not _zero(factor, op, ctx):
             return None         # a rounded product underflowed to 0: not a fixed zero
         c = _divide(1.0, c) if t.fn == "div" else c
+        # A supplied multiplier or literal is the applied value; a composite can round to one.
+        if not structure_only and c == 1 and isinstance(factor, Co) and factor.fn in _ARITHMETIC:
+            return None         # no unit witness: not a supported scale
     else:
         return None
     return None if c is None or not _alike(rest, t) else (c, rest)
@@ -254,7 +259,7 @@ def _parameter_gradient(d, op, xs, sc, labels, reference):
         return None         # a lead position axis: the uses `sc.uses` and K count are not those of the lead's copies
     c, factor = read
     if factor is None:
-        if c != 1.0 or reference is None:
+        if reference is None or _cotangent(d, op, sc.ctx, units_only=True) != (1, None):
             return None
         x, dense = reference, False
     elif (form := _form(factor, op, sc.ctx)) is not None and set(factor.labels) == set(labels) and c * form[1] != 0:
@@ -376,9 +381,9 @@ def _masked(t, adjoint, op, xs, sc):
     if d is not None and (factor := _slope(d, t, k, op, sc.ctx)) is None:
         return None
     x = signed(xs[i], c)
-    dropped = m.law.dropped(sc.ctx)
-    rule = (mask_rule(sc, op, x, 1 - dropped, _alike(m, t)) if dropped else
-            StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True))
+    keep = 1 - m.law.dropped(sc.ctx)    # the Bernoulli parameter used by the executor
+    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True) if keep == 1
+            else mask_rule(sc, op, x, keep, _alike(m, t)))
     return _through(rule, [None if d is None else factor])
 
 
@@ -443,7 +448,7 @@ def _read(defn, op, xs, sc):
         from ..step_constants import scale_rule
         c, inner = peeled
         rule = _read(replace(defn, out=inner), op, xs, sc)
-        return None if rule is None else scale_rule(rule, c, xs)
+        return rule if rule is None or c == 1 else scale_rule(rule, c, xs)
     if None in adjoint:
         return None         # only `_summed` derives the parameter's gradient
     return (_product(t, adjoint, op, xs, sc) or _pointwise(t, adjoint, op, xs, sc) or _masked(t, adjoint, op, xs, sc)
@@ -452,7 +457,7 @@ def _read(defn, op, xs, sc):
 
 def _drawn_elsewhere(t: Term, op, ctx) -> bool:
     """Whether a parameter of the term, up to constant factors, is read other than as a summand of a sum."""
-    if (peeled := _peel(t, op, ctx)) is not None:
+    if (peeled := _peel(t, op, ctx, structure_only=True)) is not None:
         return _drawn_elsewhere(peeled[1], op, ctx)
     return any(not isinstance(a, Param) and any(isinstance(n, Param) for n in walk(a)) for _, a in _addends(t))
 

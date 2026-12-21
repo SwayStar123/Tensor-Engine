@@ -17,7 +17,7 @@ from tensor_engine.along import Along
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.reshape import _pick
-from tensor_engine.step_constants import Stat
+from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat
 from tensor_engine.step_transport import moved_rule
 from tests.plants import Plant
 from tensor_engine.use_kernels import Uses
@@ -26,7 +26,7 @@ from tests.test_first_step_respellings import IDENTITY, _core, _moved, _moves, _
 
 REFUSED = UnsupportedFirstStepError
 EXPAND_BASE = {"vocab": 64, "d": 64, "n": 4, "c": 64}
-SOURCE = dict(rms=1.2, rho=0.2, positions=3, along=Along(0.0))
+SOURCE = dict(row=GAUSSIAN_ROWS, rms=1.2, rho=0.2, positions=3, along=Along(0.0))
 PROJECTED = dict(along=Along(0.0, np.eye(2)), projected=True)
 
 
@@ -168,7 +168,7 @@ PLANTS = {
     "tensor_engine.step_transport:summed_rule": (
         *(Plant(lambda k=k, c=change: _rule(k, **c), lambda: _rule("sum"), raises=REFUSED)
           for k, change in (("wide", {}), ("sum", {"along": None}), ("sum", {"along": Along(0.9)}),
-                            ("sum", {"along": Along(0.0, np.eye(6))}), ("sum", {"kurt": 4.0}))),),
+                            ("sum", {"along": Along(0.0, np.eye(6))}), ("sum", {"kurt": 4.0}), ("sum", {"row": None}))),),
     "tensor_engine.step_transport:_zero_mean": Plant(
         lambda: _back("merge", along=Along(0.5)), lambda: _back("merge", along=Along(0.0)), raises=REFUSED),
     "tensor_engine.step_transport:summed_rule.<locals>.backward": Plant(
