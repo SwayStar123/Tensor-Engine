@@ -1762,3 +1762,61 @@ def test_selected_moment_refuses_member_copies():
     torch.testing.assert_close(interpret(t.Defn(out), op, xs, None, ctx), data)
     with pytest.raises(DerivationError, match="distinct"):
         laws.evaluate(out, op, [laws.opaque((1., 0.))] * 2, ctx)
+
+
+def test_member_join_with_shared_blocks_is_not_uncorrelated():
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    g = Graph()
+    n, half, d = (g.dim(name, base_size=size) for name, size in (("n", 4), ("half", 2), ("d", 1)))
+    scores = g.input("scores", n, encoding="dense")
+    block = g.input("block", (half, d), encoding="dense")
+    values = g.concat([block, block], (n, d), "copies")
+    m, feature = t.features((n, d))
+    x = t.Input((t.B, t.P, m), 0)
+    w = t.co("mul", x, t.Sel(x.labels, x, m, 4))
+    out = t.ein((t.B, t.P, feature), ratio(w, (m,)), t.Input((*x.labels, feature), 1))
+    ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size, notes={})
+    pairs = torch.cartesian_prod(*[torch.tensor([-1., 1.], dtype=DT)] * 2)
+    op = Op("", (scores, values), values)
+    xs = [torch.ones(4, 1, 4, dtype=DT), pairs.repeat(1, 2).reshape(4, 1, 4, 1)]
+    torch.testing.assert_close(interpret(t.Defn(out), op, xs, None, ctx).flatten(), pairs.mean(1))
+    with pytest.raises(DerivationError, match="distinct"):
+        laws.evaluate(out, op, [laws.opaque((1., 0.))] * 2, ctx)
+
+
+def test_shared_key_expression_declines_tree_only_read_evidence():
+    from tensor_engine import index_maps as im
+    from tensor_engine.graph import CountDAG
+    expr = ("input", "source", 1)
+    for _ in range(12):
+        expr = ("mul", expr, expr)
+    dag = CountDAG()
+    count = dag.emit(dag.read(expr))
+    assert len(im._Encoder().expr(im._Bound(count))) < 100
+    assert im._seed(im._Bound(count), 1) == (im.TOP, ())
+
+
+def test_selected_source_support_shares_upstream_work(monkeypatch):
+    from tensor_engine.defn import laws
+    from tensor_engine.primitives import base
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    outputs = []
+    for i in range(32):
+        x = g.act(x, "tanh", f"prefix{i}")
+        outputs.append(x)
+    visits = []
+    original = base._upstream
+
+    def counted(*args, **kwargs):
+        result = original(*args, **kwargs)
+        visits.extend(result)
+        return result
+
+    monkeypatch.setattr(base, "_upstream", counted)
+    ctx = SimpleNamespace(notes={})
+    for out in outputs:
+        assert laws._member_sources(out, ctx) == {("input", g.tensors["x"].source)}
+    assert len(visits) <= 2 * len(outputs)

@@ -473,6 +473,7 @@ class _Encoder:
     def __init__(self):
         self.ids: dict = {}
         self.named: list = []
+        self.supported = True
 
     def id(self, obj) -> str:
         if obj not in self.ids:
@@ -481,29 +482,39 @@ class _Encoder:
         return self.ids[obj]
 
     def expr(self, e) -> str:
-        if isinstance(e, _Bound):
-            return f"B {self.expr(e.extent)}"
-        if isinstance(e, (bool, float, Fraction)):      # no leaf, outside the class
-            return f"o ={self.id(e)} {_token(exact_count(e))} 0"
-        if isinstance(e, int):
-            return f"c {e}"
-        if isinstance(e, Dim) and e.extent is not None:
-            return f"d {self.id(e)} {e.extent}"
-        if not isinstance(e, tuple) or e[0] == "input":
-            return f"l {self.id(e)}"
-        kind, *args = e
-        if kind in _KINDS:
-            return " ".join([_KINDS[kind], str(len(args)), *map(self.expr, args)])
-        if kind == "floordiv" and len(args) == 2:
-            return f"/ {self.expr(args[0])} {self.expr(args[1])}"
-        if kind == "conv" and all(type(v) is int for v in args[1:]):     # its `count_value`, in the core's arithmetic
-            return self.expr(conv_extent(*args))
-        if kind == "slice" and len(args) == 4 and all(b is None or type(b) is int for b in args[1:]):
-            return " ".join(["s", self.expr(args[0]), *("_" if b is None else str(b) for b in args[1:])])
-        if kind == "slice":     # its kind names the bounds present, so different slices stay apart
-            kind = "slice" + "".join("0" if b is None else "1" for b in args[1:])
-            args = [args[0], *(b for b in args[1:] if b is not None)]
-        return " ".join(["o", kind, _token(exact_count(e)), str(len(args)), *map(self.expr, args)])
+        seen = {}
+
+        def encode(e):
+            if isinstance(e, _Bound):
+                return f"B {encode(e.extent)}"
+            if isinstance(e, (bool, float, Fraction)):      # no leaf, outside the class
+                return f"o ={self.id(e)} {_token(exact_count(e))} 0"
+            if isinstance(e, int):
+                return f"c {e}"
+            if isinstance(e, Dim) and e.extent is not None:
+                return f"d {self.id(e)} {e.extent}"
+            if not isinstance(e, tuple) or e[0] == "input":
+                return f"l {self.id(e)}"
+            # No references on the tree wire. Invalidate this query rather than unroll a shared composite.
+            if id(e) in seen:
+                self.supported = False
+                return "_"
+            seen[id(e)] = e
+            kind, *args = e
+            if kind in _KINDS:
+                return " ".join([_KINDS[kind], str(len(args)), *map(encode, args)])
+            if kind == "floordiv" and len(args) == 2:
+                return f"/ {encode(args[0])} {encode(args[1])}"
+            if kind == "conv" and all(type(v) is int for v in args[1:]):     # its `count_value`, in the core's arithmetic
+                return encode(conv_extent(*args))
+            if kind == "slice" and len(args) == 4 and all(b is None or type(b) is int for b in args[1:]):
+                return " ".join(["s", encode(args[0]), *("_" if b is None else str(b) for b in args[1:])])
+            if kind == "slice":     # its kind names the bounds present, so different slices stay apart
+                kind = "slice" + "".join("0" if b is None else "1" for b in args[1:])
+                args = [args[0], *(b for b in args[1:] if b is not None)]
+            return " ".join(["o", kind, _token(exact_count(e)), str(len(args)), *map(encode, args)])
+
+        return encode(e)
 
     def span(self, s) -> str:
         return "F" if s is FREE else "N" if s is None else f"E {self.expr(s)}"
@@ -621,6 +632,8 @@ def transfer(inputs: list[Input], out_span, out_dims: tuple, out: Reads, at) -> 
                          str(len(x.dims)), *map(e.id, x.dims)]) for x in inputs]
     rest = " ".join([str(len(encoded)), *encoded, e.span(out_span), str(len(out_dims)), *map(e.id, out_dims),
                      e.reads(out)])
+    if not e.supported:
+        return _anywhere(inputs, out_span, out_dims, out, at)
     d = _Decoder(ask(f"reads.pullev {rest}" if at is EVENTUALLY else f"reads.pull 0 {at} {rest}"), e.named)
     found = [d.reads() for _ in range(d.int())]
     return found, d.thresholds() if at is EVENTUALLY else ()
@@ -718,6 +731,8 @@ def _seed(least, at) -> tuple[Reads, tuple]:
     """A loss input's read, some position claimed only where proven (`seedAt_holds`), and the thresholds recorded."""
     e = _Encoder()
     floor = "_" if least is None else e.expr(least)
+    if not e.supported:
+        return _seed_anywhere(least, at)
     d = _Decoder(ask(f"reads.seedev {floor}" if at is EVENTUALLY else f"reads.seed {at} {floor}"), e.named)
     return d.flat(), d.thresholds() if at is EVENTUALLY else ()
 
@@ -729,8 +744,9 @@ def _never(extent, c: int) -> bool:
 @core.verified(_never)
 def at_least(extent, c: int) -> bool:
     """Whether ``extent`` is at least ``c`` at every shape (`atLeastAt_sound`)."""
-    from .graph import count_tree
-    return count_tree(extent) and ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
+    e = _Encoder()
+    expr = e.expr(extent)
+    return e.supported and ask(f"reads.atleast 1 {expr} {c}") == "true"
 
 
 @core.verified(lambda queries, keys, count, width, ratio, group, need: (None, False))
@@ -738,6 +754,8 @@ def mask_lag(queries, keys, count, width, ratio, group, need) -> tuple[int | Non
     """First row with `need` visible members, and whether no row can have that many (`maskLag_sound`)."""
     e = _Encoder()
     axes = f"{e.span(queries)} {e.expr(keys)} {e.expr(count)} {e.expr(width)}"
+    if not e.supported:
+        return None, False
     lag, short = ask(f"reads.mask {axes} {_token(ratio)} {group} {need}").split()
     return (None if lag == "_" else int(lag)), short == "1"
 

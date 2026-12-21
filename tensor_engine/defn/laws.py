@@ -361,10 +361,17 @@ class Selected:
         return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram)
 
 
-def _member_sources(source):
-    from ..graph import graph_inputs
-    from ..primitives.base import random_sources
-    return random_sources(source) | {("input", x.source) for x in graph_inputs([source])}
+def _member_sources(source, ctx):
+    """Data and draw support of every member port, once per prediction."""
+    from ..primitives.base import _draws, _upstream
+    known = ctx.notes.setdefault(_member_sources, {}) if hasattr(ctx, "notes") else {}
+
+    def sources(x):
+        return frozenset({("input", x.source)}) if x.producer is None else known[x.producer]
+
+    for producer in _upstream(source, known):
+        known[producer] = frozenset().union(_draws(producer), *(sources(x) for x in producer.inputs))
+    return sources(source)
 
 
 def _member_copies(values, ctx):
@@ -372,20 +379,28 @@ def _member_copies(values, ctx):
     from ..copies import shared
     from ..primitives import of
     from ..primitives.base import _upstream
+    from .memo import term_for
     known = ctx.notes.setdefault(_member_copies, {}) if hasattr(ctx, "notes") else {}
     for producer in _upstream(values, known):
         rule = of(producer)
         incoming = [known.get(x.producer, frozenset()) for x in producer.inputs]
+        # Uniform slices are not the only duplication: a join or gather can repeat whole blocks.
+        # Without a disjoint-images witness, do not claim independent coordinates for such a view.
+        definition = term_for(rule, producer)
+        if definition is None or any(isinstance(y, t.Move) and isinstance(y.ix, (t.Cat, t.Gat))
+                                     for y in t.walk(definition.out)):
+            known[producer] = frozenset(range(len(producer.output.dims)))
+            continue
         known[producer] = rule.copy_flow(producer, incoming, shared(producer)) | frozenset(
             rule.copy_axes(producer, repeated=True))
     return known.get(values.producer, frozenset())
 
 
-def _separate_members(scores, values):
+def _separate_members(scores, values, ctx):
     """The data-law reading of disjoint inputs, or a fresh centred value draw conditional on shared data."""
     from . import evidence
     from ..primitives.base import centred_write
-    groups = evidence.supports(_member_sources(scores), _member_sources(values))
+    groups = evidence.supports(_member_sources(scores, ctx), _member_sources(values, ctx))
     return evidence.proves("apart", *groups) or centred_write(values, scores) is not None
 
 
@@ -394,7 +409,7 @@ def _selected(parts, op, read, ctx):
     # UNCORRELATED_MEMBERS is conditional on the common input. A repeated port cannot supply that premise.
     if (len(v.labels) <= len(score.labels) or score.index == v.index
             or not all(0 <= p.index < len(op.inputs) for p in (score, v))
-            or not _separate_members(op.inputs[score.index], op.inputs[v.index])
+            or not _separate_members(op.inputs[score.index], op.inputs[v.index], ctx)
             or tuple(l for l in v.labels if l.sort == t.FEATURE).index(mask.along)
             in _member_copies(op.inputs[v.index], ctx)):
         raise FirstStepRefused("selected moments need distinct score and member-value ports")
