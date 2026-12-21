@@ -566,6 +566,13 @@ def showCode : Code → String
     s!"{name} 2 {i} {j}"
   | .input => "_"
 
+/-- Constructor capability for proposing cuts. Only checkedProfile licenses a specific composition. -/
+def runLeaf : Parser String := do
+  let fn ← token
+  if !(← get).isEmpty then throw "trailing input"
+  let some (.unary op i) := decode #[] ⟨.co fn, [0]⟩ | return "_"
+  return if (localSlope op i 1).isSome then "slope" else "value"
+
 def runProfile : Parser String := do
   let pos ← flag
   let neg ← flag

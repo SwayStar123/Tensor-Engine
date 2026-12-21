@@ -12,7 +12,7 @@ CHART_TRANSFER = Claim(
     used_by="scalar regions: value, change and pullback",
     statement=("Under weighted moment and supported-annulus bounds the chart gives RMS Θ(t^degree). "
                "At unit scale use positive moment convergence; changes require signed secant comparison."),
-    uniform_role="factor+profile",
+    parameterized=True,
     bounds=Bounds.EXACT,
     rests=(CHART_LAW,),
     terms=((("factor", F(1)), ("profile", F(1))),),
@@ -46,9 +46,4 @@ CHART_TRANSFER = Claim(
 )
 
 CLAIMS = (CHART_TRANSFER,)
-ATTAINS_ENTRIES = {
-    ("pointwise", direction, CHART_TRANSFER.name, 0, prefix + CHART_TRANSFER.uniform_role):
-        f"exact: given {CHART_LAW.name}"
-    for direction, prefix in (("forward", ""), ("delta", ""), ("backward", "in0: "))
-}
 __all__ = claim_exports(globals())

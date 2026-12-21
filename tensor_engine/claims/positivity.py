@@ -1598,5 +1598,37 @@ def attains_counts() -> dict[str, int]:
     return counts
 
 
+def render_role(parts):
+    return "".join(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{'+' if p >= 0 else ''}{p}*{name}"
+                   for name, p in parts).lstrip("+") or "1"
+
+
+def parameterized_readings(primitives):
+    """Serialize exact formal claim terms at their actual rule-language uses and result slots."""
+    from .. import claims, rulelang
+    for kind, primitive in primitives.items():
+        for direction, roots in primitive.rule_set.roots():
+            for i, root in enumerate(roots):
+                slot = f"in{i}: " if direction == "backward" else ""
+                pending, seen = [root], set()
+                while pending:
+                    node = pending.pop()
+                    if id(node) in seen:
+                        continue
+                    seen.add(id(node))
+                    pending.extend(rulelang.children(node))
+                    if not isinstance(node, rulelang.Claim):
+                        continue
+                    claim = getattr(claims, node.name)
+                    if not claim.parameterized or claim.bounds is not Bounds.EXACT:
+                        continue
+                    given = "; ".join(p.name for p in claim.rests)
+                    args = dict(node.args)
+                    for index, term in enumerate(claim.terms):
+                        if all(name in args for name, _ in term):
+                            role = slot + render_role(sorted(term))
+                            yield (kind, direction, claim.name, index, role), "exact: given " + given
+
+
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from .. import core, gauss_quad, rulelang as r
 from ..activations import ACTIVATIONS, resolve
-from ..assumptions import CHART_LAW
+from ..assumptions import CHART_LAW, per_op
 from ..errors import DerivationError
 from . import term
 from .canonical import number
@@ -18,8 +18,6 @@ from .program import require
 
 # Charts and quadrature contracts cover the shipped functions, not replacements under their names.
 _REGISTERED = dict(ACTIVATIONS)
-# Fusion candidates only. Other registry instructions keep their own activation contracts.
-_FUSIBLE = {"identity", "sqrt", "tanh", "sigmoid", "sin", "exp"}
 
 
 _ARITY = {
@@ -57,18 +55,42 @@ def validate_inputs(out):
         require(literal_bits.get(n, 0) <= 1023, n, "a scalar literal within the execution budget")
 
 
+def _reflection(n, ports):
+    """Check one step on an already isometric port against the negation in Chart.reflection."""
+    if not core.available() or n.attr is not None or not n.fn.isidentifier():
+        return False
+    args = [a for a in n.args if number(a) is None]
+    if len(args) != 1 or args[0] not in ports:
+        return False
+    return _negates(n.fn, tuple(number(a) for a in n.args))
+
+
+@lru_cache(maxsize=256)
+def _negates(fn, literals):
+    from .reads import valued
+    x = term.Input((), 0)
+    port = SimpleNamespace(dims=())
+    op = SimpleNamespace(inputs=(port,), output=port)
+
+    def wire(out):
+        return valued(op, term.Defn(out), "")[0]
+
+    candidate = term.co(fn, *(x if q is None else term.Const((), q) for q in literals))
+    return core.equivalent(wire(candidate), wire(term.co("neg", x)))
+
+
 def registry_paths(out):
     """Pure registered chains; Chart.reflection preserves both magnitudes at a negated port."""
     ports, paths = set(), set()
     for n in term.walk(out):
         if isinstance(n, term.Input):
             ports.add(n)
-        elif isinstance(n, term.Co) and n.attr is None and len(n.args) == 1:
-            a, = n.args
-            if n.fn == "neg" and a in ports:
+        elif isinstance(n, term.Co) and n.attr is None:
+            if _reflection(n, ports):
                 ports.add(n)
-            elif n.fn.partition("@")[0] in ACTIVATIONS:
-                if a in ports or a in paths and not ACTIVATIONS[n.fn].flat:
+            elif len(n.args) == 1 and n.fn.partition("@")[0] in ACTIVATIONS:
+                a, = n.args
+                if core.available() and (a in ports or a in paths and not ACTIVATIONS[n.fn].flat):
                     paths.add(n)
     return ports, paths
 
@@ -84,11 +106,26 @@ def cuts(out):
             # A registry-only partial is an instruction boundary, not a
             # chart slope. Closed nodes still need exact quadrature programs.
             if (leaves and x.fn.partition("@")[0] in ACTIVATIONS and
-                    (leaves & boundaries or x.fn not in _FUSIBLE)):
+                    (leaves & boundaries or core.chart_leaf(x.fn) != "slope")):
                 boundaries.add(x)
             source[x] = x if x in boundaries or len(leaves) > 1 else next(iter(leaves), None)
         else:
             source[x] = x
+    # Propagate maximal-region owners backwards. A fanout crossing region boundaries is
+    # a shared producer, not two copies; diamonds inside a single region remain fused.
+    owners, shared = {}, set()
+    for x in reversed(term.walk(out)):
+        owner = x if x in shared else owners.get(x, x)
+        for a in term.children(x):
+            if source[a] is not None and source[a] is not a:
+                root = a if source[x] is x else owner
+                if owners.setdefault(a, root) is not root:
+                    shared.add(a)
+    if shared:
+        for x in term.walk(out):
+            if source[x] is not None and source[x] is not x:
+                bases = {a if a in shared else source[a] for a in x.args if source[a] is not None}
+                source[x] = next(iter(bases)) if len(bases) == 1 else x
     return source, boundaries
 
 
@@ -134,7 +171,28 @@ def transfer(x):
 def _stated(self, op, assumptions=None):
     from ..primitives.base import Primitive
     x, = op.inputs
-    return Primitive.own_stated(self, op, assumptions) + _premises(self.defn(op).out, x, op.output.name)
+    out, name = self.defn(op).out, op.output.name
+    result = profile(out, x)
+    evidence = _support(out, result, name)
+    return Primitive.own_stated(self, op, assumptions) + _premises(out, x, name) + (evidence,)
+
+
+@lru_cache(maxsize=512)
+def _support(out, result, name):
+    _, tangent, _ = _programs(out, False, False)
+    details = []
+    for scale, regime in ((-1, "shrinking"), (1, "growing")):
+        if result.mode not in ("free", "bounded" if scale < 0 else "growing"):
+            continue
+        for what, node in (("value", out), ("slope", tangent)):
+            witness = core.chart(node, scale)
+            require(witness is not None, out, "the chart's weighted support witness")
+            signs = ("+" if witness.positive else "") + ("−" if witness.negative else "")
+            details.append(f"{regime} {what}: moment {2*witness.growth}, signs {signs}")
+    return per_op("scalar support", name,
+                  "At each onset sweep, unless resolved uniformly, input variation and pullbacks survive "
+                  "copies, joins and nonlinearities; changes and gradients use the slope law. "
+                  + "; ".join(details))
 
 
 def _premises(out, x, name):
@@ -184,7 +242,7 @@ def _range_obligations(out):
             if leaf is not None and leaf.on_range is not None:
                 require(all(a in ports for a in n.args), n, "a bounded range law for a computed argument")
                 obligations.add(n.fn)
-            if (n.fn == "neg" or leaf and leaf.preserves_values) and all(a in ports for a in n.args):
+            if _reflection(n, ports) or leaf and leaf.preserves_values and all(a in ports for a in n.args):
                 ports.add(n)
     return tuple(sorted(obligations))
 
@@ -390,6 +448,6 @@ def _instruction(b, n, x, y=None):
         return b.power(x, abs(q.numerator))
     if fn == "cos":
         return b.sin(b.add(x, b.scaled(Fraction(1, 2), b.pi())))
-    require(y is None and (fn in _FUSIBLE or fn in {"relu", "abs", "silu", "gelu", "softplus"}),
+    require(y is None and fn in _REGISTERED and core.chart_leaf(fn) != "_",
             n, "a scalar chart and quadrature certificate")
     return gauss_quad._activation(fn, b, x)

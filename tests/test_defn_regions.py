@@ -40,11 +40,10 @@ def _lift():
 
 def _coefficients(g, y):
     g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
-    d = derive_for(g, ADAM)
-    assert not d.unsettled and not d.issues and not d.unsound
-    params = parameterize(d, ADAM)
-    assert set(params) == {"lift", "head"} and all(not r.refused for r in params.values())
-    return {k: (r.init_std, r.multiplier, r.lr) for k, r in params.items()}
+    from tests.test_generality import derive
+    d, params, coefficients = derive(g)
+    assert not d.unsettled and set(params) == {"lift", "head"} and all(not r.refused for r in params.values())
+    return coefficients
 
 
 def _execution(g, h, y, reference):
@@ -1119,6 +1118,7 @@ def test_shared_pullback_comes_from_the_profile_query(monkeypatch):
     u = co("add", x, co("sq", x))
     y = g.define(t.Defn(co("mul", u, co("add", c(1), u))), [h], "shared")
     op = y.producer
+    monkeypatch.setattr(diff, "partial", partial)
     _execution(g, h, y, lambda a: (a+a*a)*(1+a+a*a))
     g2, h2, x2 = _lift()
     v = co("add", x2, co("sq", x2))
@@ -1129,3 +1129,53 @@ def test_shared_pullback_comes_from_the_profile_query(monkeypatch):
         assert rules.backward(op, [s], grad, None, None, Assumptions()) == rules.backward(
             other.producer, [s], grad, None, None, Assumptions())
     assert _coefficients(g, y) == _coefficients(g2, other)
+
+
+@pytest.mark.parametrize("outer", ["relu", "exp"])
+def test_equivalent_reflected_ports(outer):
+    def read(wrap):
+        g, h, x = _lift()
+        return _coefficients(g, g.define(t.Defn(co(outer, wrap(x))), [h], "reflected"))
+    assert read(lambda x: co("neg", x)) == read(lambda x: co("mul", c(-1), x))
+
+
+def test_registered_and_expanded_silu_inside_a_square():
+    def read(gate):
+        g, h, x = _lift()
+        y = g.define(t.Defn(co("sq", gate(x))), [h], "gate")
+        _execution(g, h, y, lambda a: F.silu(a).square())
+        return _coefficients(g, y)
+    assert read(lambda x: co("silu", x)) == read(lambda x: co("mul", x, co("sigmoid", x)))
+
+
+def test_weighted_chart_obligations_name_growth_and_sides():
+    g, h, x = _lift()
+    cube = g.define(t.Defn(co("add", x, co("pow", x, c(3)))), [h], "skip")
+    gate = g.define(t.Defn(co("mul", x, co("sigmoid", x))), [h], "gate")
+    def law(y):
+        return next(s for s in of(y.producer).stated(y.producer) if s.name == f"scalar support at {y.name}")
+    # x + x³ and 1 + 3x² require sixth and fourth moments even near zero.
+    assert "shrinking value: moment 6" in law(cube).statement
+    assert "shrinking slope: moment 4" in law(cube).statement
+    assert "growing value: moment 2, signs +" in law(gate).statement
+    assert "each onset sweep" in law(gate).statement
+
+
+def test_scalar_fanout_executes_a_shared_prefix_once():
+    _, _, x = _lift()
+    other = t.Input(x.labels, 1)
+    u = x
+    for _ in range(8):
+        u = co("sin", u)
+    branches = [co("add", co("add", u, c(i)), other) for i in range(1, 5)]
+    out = co("add", co("add", *branches[:2]), co("add", *branches[2:]))
+    from tensor_engine.defn.rules import read
+    seen, pending = set(), [read(out)]
+    while pending:
+        r = pending.pop()
+        if r not in seen:
+            seen.add(r)
+            pending.extend(r.operands)
+    producer, = (r for r in seen if r.source is u)
+    consumers = {r.source for r in seen if producer in r.operands}
+    assert consumers == {branch.args[0] for branch in branches}

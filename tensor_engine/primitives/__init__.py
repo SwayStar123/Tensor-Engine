@@ -6,6 +6,7 @@ builders (the `Graph` methods that add its ops) are installed on `Graph` by `ins
 from __future__ import annotations
 
 from .. import rules
+from ..claims import positivity
 from ..defn import slots
 from .act import Act
 from .add import Add
@@ -80,6 +81,7 @@ def check_rule_sets(primitives: dict[str, Primitive]) -> None:
 
 
 check_rule_sets(PRIMITIVES)
+positivity.ATTAINS.update(positivity.parameterized_readings(PRIMITIVES))
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items() if p.defines("param_activation"))
 # the names of every claim the rules read: the primitives' and the shared helpers' (`rules.HELPER_CLAIMS`)

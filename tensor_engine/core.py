@@ -816,6 +816,11 @@ def _patch(tokens) -> Patch | None:
     return Patch(gap, threshold, terms)
 
 
+def chart_leaf(fn):
+    """Decoded unary vocabulary, for proposing a cut only; a profile checks the actual domain."""
+    return ask(f"chart.leaf {fn}") if available() and fn.isidentifier() else "_"
+
+
 def _chart_nodes(expr):
     from .defn.term import Co, Const, Input, walk
 
@@ -925,7 +930,7 @@ def replay(log: Path) -> int:
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
         if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
-                            "chart ", "chart.profile ")):
+                            "chart ", "chart.leaf ", "chart.profile ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")
