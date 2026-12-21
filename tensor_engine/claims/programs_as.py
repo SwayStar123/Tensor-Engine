@@ -91,9 +91,9 @@ def _rate_concl(p: dict, M: str, K: str, bound=_in_ideal, deg1: bool = False) ->
     """Test averages and moments with bad events bounded by ``bound`` (in the rate ideal I, or C/n²)."""
     avg = bound(M, f"ε ≤ |{p['avg']('Ws')}\n      - {p['lim']}|")
     mom = bound(M, f"ε ≤ |{p['mom']('Ws')}\n      - {p['mlim']('b')}|")
-    return f"""({_test_binder(K, deg1)} → ∀ (ε : ℝ), 0 < ε →
+    return f"""({_test_binder(K, deg1)} → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     {avg}) ∧
-  (∀ b ≤ {K}, ∀ (ε : ℝ), 0 < ε →
+  (∀ (b : ℕ) (hd_moment_index : b ≤ {K}) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     {mom})"""
 
 
@@ -108,14 +108,14 @@ def _as_concl(p: dict, K: str, deg1: bool = False) -> str:
 
 def _coupling(M: str) -> str:
     return (f"∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx {M} n → ℝ),\n"
-            f"    (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw {M} n) →")
+            f"    ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw {M} n) →")
 
 
 def _net_coupling() -> str:
     """A coupling of iid N(0, 1) networks (U n x 2, W n x n, v n)."""
     return ("∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)\n"
             "      (Θ : ∀ n, Ω → (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)),\n"
-            "    (∀ n, Measurable (Θ n)) → (∀ n, P.map (Θ n) = Programs.GenX.netLawD 2 n) →")
+            "    ∀ (hr_measurable : ∀ n, Measurable (Θ n)), (∀ n, P.map (Θ n) = Programs.GenX.netLawD 2 n) →")
 
 
 _GEN = _prog("mat", "tr", "σ", "φ", "ψ", "K")
@@ -167,7 +167,8 @@ AS_RATE_IDEALS = Claim(
     lean_identity="""
 Rate.RateIdeal Rate.ProbRate 2 ∧ Rate.RateIdeal Rate.SummableRate 2 ∧
   Rate.RateIdeal Rate.InvSqRate 2 ∧
-  ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
+  ∀ (I : (ℕ → ENNReal) → Prop) (hd_rate_ideal : Rate.RateIdeal I 2),
+    ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
     (Rate.InvSqRate a → I a) ∧ (I a → Rate.ProbRate a)
 """,
 )
@@ -188,10 +189,12 @@ AS_COUPLING = Claim(
     lean_identity="""
 (∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) (c : ℝ),
   (∀ (ε : ℝ), 0 < ε → ∑' n, μ n {x | ε ≤ |X n x - c|} ≠ ⊤) →
-  ∀ {Ω' : Type*} [MeasurableSpace Ω'] (P : Measure Ω') (W : ∀ n, Ω' → Ω n), (∀ n, Measurable (W n)) →
-    (∀ n, P.map (W n) = μ n) → ∀ᵐ ω ∂P, Filter.Tendsto (fun n => X n (W n ω)) Filter.atTop (nhds c)) ∧
-(∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
-  (X : ∀ n, Ω n → ℝ) (c : ℝ), (∀ n, Measurable (X n)) →
+  ∀ {Ω' : Type*} [MeasurableSpace Ω'] (P : Measure Ω') (W : ∀ n, Ω' → Ω n) (hr_measurable : ∀ n, Measurable (W n)),
+    ∀ (hd_coupling_marginals : ∀ n, P.map (W n) = μ n),
+    ∀ᵐ ω ∂P, Filter.Tendsto (fun n => X n (W n ω)) Filter.atTop (nhds c)) ∧
+(∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n))
+  [hd_probability_space : ∀ n, IsProbabilityMeasure (μ n)]
+  (X : ∀ n, Ω n → ℝ) (c : ℝ) (hr_measurable : ∀ n, Measurable (X n)),
   ((∀ᵐ ω ∂(Measure.infinitePi μ), Filter.Tendsto (fun n => X n (ω n)) Filter.atTop (nhds c)) ↔
     ∀ (ε : ℝ), 0 < ε → ∑' n, μ n {x | ε ≤ |X n x - c|} ≠ ⊤))
 """,
@@ -220,7 +223,7 @@ NETSOR_GENERAL_MASTER_AS = Claim(
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
   (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
   ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
-    (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
       Programs.matsLaw M n {{Ws | ε ≤ |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n
           - {_GEN_LIM}|}}
         ≤ C / (n : ENNReal) ^ 2) ∧
@@ -260,7 +263,7 @@ NETSOR_BPLIKE_MASTER_AS = Claim(
     (∀ a b : Fin K, ∫ ξ, Programs.mv ({_BP_L}) ξ a * Programs.mv ({_BP_L}) ξ b ∂(Programs.stdPi K)
       = if Programs.cls mat tr a = Programs.cls mat tr b then Programs.limGram σ φ ({_BP_L}) a b else 0) ∧
     ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
-      (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw M n {{Ws | ε ≤ |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n - {_BP_LIM}|}}
           ≤ C / (n : ENNReal) ^ 2) ∧
       ({_coupling("M")}
@@ -316,7 +319,7 @@ NETSOR_MOMENT_MASTER_RATE = Claim(
     terms=(),
     lean_identity=f"""
 {_HEAD}
-  (∀ (I : (ℕ → ENNReal) → Prop) {{s : ℕ}}, Rate.RateIdeal I s → Rate.RankStableI I mat tr σ φ ψ K →
+  (∀ (I : (ℕ → ENNReal) → Prop) {{s : ℕ}} (hd_rate_ideal : Rate.RateIdeal I s), Rate.RankStableI I mat tr σ φ ψ K →
     {_rate_concl(_GEN, "M", "K")}) ∧
   (Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K →
     {_coupling("M")}
@@ -370,9 +373,9 @@ NETSOR_MOMENT_MASTER_STABLE_AS = Claim(
   (K : ℕ),
   (∀ k < K, ProgramsAS.StableLipAt 0 (φ k) (fun c : Fin k => {_STAB_MS} c)) →
   (∀ b ≤ K, ProgramsAS.StableLipAt 1 (ψ b) (fun c : Fin b => {_STAB_MS} c)) →
-  ((∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+  ((∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       {_inv_sq("M", f"ε ≤ |{_GEN['avg']('Ws')}{chr(10)}      - {_GEN['lim']}|")}) ∧
-   (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+   (∀ (b : ℕ) (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       {_inv_sq("M", f"ε ≤ |{_GEN['mom']('Ws')}{chr(10)}      - {_STAB_MS} b|")})) ∧
   ({_coupling("M")}
     (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
@@ -434,11 +437,11 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
     terms=(),
     lean_identity=f"""
 {_HEAD}
-  ((∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+  ((∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       {_inv_sq("M", f"ε ≤ |{_GEN['avg']('Ws')}{chr(10)}      - {_GEN['lim']}|")}) ∧
-   (∀ (h : (Fin K → ℝ) → (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), {_COMPLETE_H} → ∀ (ε : ℝ), 0 < ε →
+   (∀ (h : (Fin K → ℝ) → (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), {_COMPLETE_H} → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       {_inv_sq("M", f"ε ≤ |{_complete_hvar('Ws')}{chr(10)}      - ({_COMPLETE_HLIM})|")}) ∧
-   (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+   (∀ (b : ℕ) (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       {_inv_sq("M", f"ε ≤ |{_GEN['mom']('Ws')}{chr(10)}      - {_STAB_MS} b|")})) ∧
   ({_coupling("M")}
     (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
@@ -467,7 +470,7 @@ NETSOR_MOMENT_NORM_COMPLETE = Claim(
     terms=(),
     lean_identity=f"""
 {_HEAD}
-  ∀ q : ℝ, 0 < q → ∀ (ε : ℝ), 0 < ε →
+  ∀ (q : ℝ) (hd_positive_moment_order : 0 < q) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     {_inv_sq("M", f"ε ≤ |(∑ i, ‖{_COMPLETE_G} Ws i‖ ^ q) / n{chr(10)}      - ∫ ξ, ‖{_COMPLETE_Z}‖ ^ q ∂(Programs.stdPi K)|")}
 """,
 )
@@ -489,7 +492,7 @@ NETSOR_RANK_STABILITY_RATE = Claim(
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
   Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
   (Rate.RankStableI Rate.ProbRate mat tr σ φ ψ K ↔ Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
-  ∀ (I : (ℕ → ENNReal) → Prop) {s : ℕ}, Rate.RateIdeal I s →
+  ∀ (I : (ℕ → ENNReal) → Prop) {s : ℕ} (hd_rate_ideal : Rate.RateIdeal I s),
     (Programs.GenX.NonDegenerateG mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
     (Programs.GenX.DegMomentFree mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
     (Programs.GenX.MomentFree φ → Rate.RankStableI I mat tr σ φ ψ K) ∧
@@ -518,8 +521,9 @@ NETSOR_ASRANKSTAB_BRIDGE = Claim(
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
   Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
-  (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-    (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+  (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P]
+    (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+    ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw M n) →
     ProgramsAS.YangRankStable mat tr σ φ ψ P W K → Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
   (ProgramsAS.YangRankStable mat tr σ φ ψ (Measure.infinitePi fun n => Programs.matsLaw M n) (fun n ω => ω n) K →
     Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K) ∧
@@ -615,7 +619,7 @@ NETSOR_MLP_T_STEPS_EXECUTED_AS = Claim(
     lean_identity=f"""
 ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ),
   {_T_HYPS}
-  (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+  (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     {_inv_sq_of("Programs.GenX.netLawD 2 n", "θ", f"ε ≤ |{_t_out('θ', 't')}{chr(10)}      - {_T_LIM}|")}) ∧
   ({_net_coupling()}
     ∀ᵐ ω ∂P, ∀ t ≤ T, Filter.Tendsto (fun n => {_t_out('(Θ n ω)', 't')}) Filter.atTop
@@ -638,7 +642,7 @@ NETSOR_MLP_TANH_LOGISTIC_AS = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (ρ s η : ℝ),
-  (∀ (ε : ℝ), 0 < ε →
+  (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     {_inv_sq_of("Programs.GenX.netLawD 2 n", "θ", f"ε ≤ |{_tanh_out('θ')}{chr(10)}      - {_TANH_LIM}|")}) ∧
   ({_net_coupling()}
     ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_tanh_out('(Θ n ω)')}) Filter.atTop (nhds ({_TANH_LIM})))
@@ -720,7 +724,7 @@ NETSOR_MLP_T_STEPS_EXECUTED_FREE_AS = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), {_FREE_HYPS}
-  (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+  (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     {_inv_sq_of("Programs.GenX.netLawD 2 n", "θ", f"ε ≤ |{_t_out('θ', 't')}{chr(10)}      - {_T_LIM}|")}) ∧
   ({_net_coupling()}
     ∀ᵐ ω ∂P, ∀ t ≤ T, Filter.Tendsto (fun n => {_t_out('(Θ n ω)', 't')}) Filter.atTop
@@ -753,7 +757,7 @@ NETSOR_MLP_STEP_EXECUTED_FREE_AS = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), {_FREE_HYPS}
-  (∀ (ε : ℝ), 0 < ε →
+  (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     {_inv_sq_of("Programs.GenX.netLawD 2 n", "θ", f"ε ≤ |{_step_out('θ')}{chr(10)}      - {_MLP_LIM}|")}) ∧
   ({_net_coupling()}
     ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_step_out('(Θ n ω)')}) Filter.atTop (nhds ({_MLP_LIM})))
@@ -770,8 +774,8 @@ def _w_prog(mat: str, phi: str) -> str:
 def _w_stable(mat: str, phi: str) -> str:
     """The `netsor_moment_master_stable_as` hypotheses of a witness program at its limit moments."""
     ms = f"Programs.GenX.momStar {_w_prog(mat, phi)}"
-    return (f"(∀ k < 5, ProgramsAS.StableLipAt 0 ({_W}{phi} k) (fun c : Fin k => {ms} c)) ∧\n"
-            f"    (∀ b ≤ 5, ProgramsAS.StableLipAt 1 ({_W}wPsi b) (fun c : Fin b => {ms} c))")
+    return (f"(∀ (k : ℕ) (hd_program_index : k < 5), ProgramsAS.StableLipAt 0 ({_W}{phi} k) (fun c : Fin k => {ms} c)) ∧\n"
+            f"    (∀ (b : ℕ) (hd_moment_index : b ≤ 5), ProgramsAS.StableLipAt 1 ({_W}wPsi b) (fun c : Fin b => {ms} c))")
 
 
 RANK_STABILITY_WITNESS = Claim(
@@ -828,15 +832,15 @@ BLOCK_MASTER_RATE = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{D : ℕ}} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ (K : ℕ),
-  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 →
+  (∀ (I : (ℕ → ENNReal) → Prop) (hd_rate_ideal : Rate.RateIdeal I 2),
     (Blocks.BlockMomentFree S ∨ Rate.RankStableI I {_BLOCK_EMB}) →
-    ({_BLOCK_TEST} ∀ (ε : ℝ), 0 < ε →
+    ({_BLOCK_TEST} ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       I (fun m => Blocks.denseLaw S m {{Wd | ε ≤ |{_BLOCK_AVG.format("Wd")} - Blocks.blockLimit S K f|}})) ∧
-    (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+    (∀ (b : ℕ) (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       I (fun m => Blocks.denseLaw S m {{Wd | ε ≤ |{_BLOCK_MOM.format("Wd")} - Blocks.blockMomLimit S K b|}}))) ∧
   ((Blocks.BlockMomentFree S ∨ Rate.RankStableI Rate.SummableRate {_BLOCK_EMB}) →
     ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ m, Ω → Blocks.DIdx S m → ℝ),
-    (∀ m, Measurable (W m)) → (∀ m, P.map (W m) = Blocks.denseLaw S m) →
+    ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, P.map (W m) = Blocks.denseLaw S m) →
     ({_BLOCK_TEST}
       ∀ᵐ ω ∂P, Filter.Tendsto (fun m => {_BLOCK_AVG.format("(W m ω)")}) Filter.atTop
         (nhds (Blocks.blockLimit S K f))) ∧
@@ -900,20 +904,20 @@ NETSOR_INITIAL_VECTORS = Claim(
         (Programs.IV.gvarsV mat tr σ φ ψ n (Programs.IV.vOf μ (CFC.sqrt S) Ws) K (Programs.IV.restr Ws) j)) ∧
   (∀ (ξ : Fin (d + K) → ℝ) (i : Fin d), Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ (Fin.castAdd K i)
     = μ i + ∑ l, CFC.sqrt S i l * ξ (Fin.castAdd K l)) ∧
-  (∀ ξ ξ' : Fin (d + K) → ℝ, (∀ i : Fin K, ξ (Fin.natAdd d i) = ξ' (Fin.natAdd d i)) →
-    Matrix.mulVec (CFC.sqrt S) (fun l => ξ (Fin.castAdd K l))
-      = Matrix.mulVec (CFC.sqrt S) (fun l => ξ' (Fin.castAdd K l)) →
+  (∀ ξ ξ' : Fin (d + K) → ℝ, ∀ (hd_same_initial_draws : ∀ i : Fin K, ξ (Fin.natAdd d i) = ξ' (Fin.natAdd d i)),
+    ∀ (hd_same_initial_draws : Matrix.mulVec (CFC.sqrt S) (fun l => ξ (Fin.castAdd K l))
+      = Matrix.mulVec (CFC.sqrt S) (fun l => ξ' (Fin.castAdd K l))),
     Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ = Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ') ∧
   (Programs.IV.JointPLV φ → Programs.IV.JointPLV ψ →
-    (({_IV_TEST} ∀ (ε : ℝ), 0 < ε →
+    (({_IV_TEST} ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         {_inv_sq_of(_IV_LAW, "q", f"ε ≤ |{_iv(_IV_AVG, 'q')} - {_IV_LIM}|")}) ∧
-      ({_IV_HTEST} ∀ (ε : ℝ), 0 < ε →
+      ({_IV_HTEST} ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         {_inv_sq_of(_IV_LAW, "q", f"ε ≤ |{_iv(_IV_HAVG, 'q')} - ({_IV_HLIM})|")}) ∧
-      (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+      (∀ (b : ℕ) (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         {_inv_sq_of(_IV_LAW, "q", f"ε ≤ |{_iv(_IV_MOM, 'q')} - {_IV_MLIM}|")})) ∧
     (∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω)
         (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
-      (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
+      ∀ (hr_measurable : ∀ n, Measurable (q n)), (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
       ({_IV_TEST}
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_iv(_IV_AVG, "(q n ω)")}) Filter.atTop (nhds ({_IV_LIM}))) ∧
       ({_IV_HTEST}
@@ -967,11 +971,12 @@ NETSOR_BPLIKE_INPUTS = Claim(
       * ∫ ξ, φ s (fun c => {_BPI_Z} ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le d) c))
         * φ t (fun c => {_BPI_Z} ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le d) c)) ∂(Programs.stdPi (d + K))
       else 0) ∧
-  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → {_IV_TEST} ∀ (ε : ℝ), 0 < ε →
+  (∀ (I : (ℕ → ENNReal) → Prop) (hd_rate_ideal : Rate.RateIdeal I 2),
+    {_IV_TEST} ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     I (fun n => Programs.IV.ivLaw M n μ S {{q | ε ≤ |{_bpi_avg("q")} - {_BPI_LIM}|}})) ∧
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω)
     (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
-    (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
+    ∀ (hr_measurable : ∀ n, Measurable (q n)), (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
     {_IV_TEST} ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_bpi_avg("(q n ω)")}) Filter.atTop (nhds ({_BPI_LIM}))
 """,
 )
@@ -1012,10 +1017,10 @@ NETSOR_INITIAL_SCALARS = Claim(
     (Fin.append c₀ fun b : Fin k => Programs.GenX.momStar {_S_P} b)) →
   (∀ b ≤ K, ProgramsAS.StableLipAt 1 (ProgramsAS.joinS ψ b)
     (Fin.append c₀ fun b' : Fin b => Programs.GenX.momStar {_S_P} b')) →
-  (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 →
-    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+  (∀ (I : (ℕ → ENNReal) → Prop) (hd_rate_ideal : Rate.RateIdeal I 2),
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       I (fun n => Programs.matsLaw M n {{Ws | ε ≤ |{_S_AVG.format("Ws")} - {_S_LIM}|}})) ∧
-    (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+    (∀ (b : ℕ) (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       I (fun n => Programs.matsLaw M n {{Ws | ε ≤ |{_S_MOM.format("Ws")} - {_S_MLIM}|}}))) ∧
   ({_coupling("M")}
     (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →

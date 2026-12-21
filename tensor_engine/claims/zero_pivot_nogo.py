@@ -72,7 +72,7 @@ BOREL_FEEDBACK_SUPPORT = Claim(
     (∀ F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ, BorelFeedback.H1 (P.pop K).law (P.pop K).θ F →
       BorelFeedback.TestRate P (fun _ => Set.univ) F ∧
         BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P F) ∧
-    ∀ g : BorelFeedback.Row K → ℝ, Measurable g → Programs.Measurable.PolyBounded g →
+    ∀ (g : BorelFeedback.Row K → ℝ) (hr_measurable : Measurable g), Programs.Measurable.PolyBounded g →
       BorelFeedback.TestRate P (fun _ => Set.univ) (fun x => g x.1) ∧
       BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P (fun x => g x.1)
 """,

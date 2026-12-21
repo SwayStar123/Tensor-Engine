@@ -11,7 +11,7 @@ namespace TensorEngine
     Used by: Elementwise.response_claims, read by sde.schedule; with adam_sde_var_m_lower, Var M_K = Σ W² = Θ(K) for every β1 (so in every memory class, β1 may depend on K): the diffusion scale behind adam_sde_limit_classes.
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_limit_column_sums_identity : Prop :=
-  ∀ (K : ℕ) (b : ℝ), 0 ≤ b → b < 1 →
+  ∀ (K : ℕ) (b : ℝ) (hf_optimizer_betas : 0 ≤ b) (hf_optimizer_betas : b < 1),
     let a : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     (∀ k, ∑ t, a t k ≤ 1 + ∑ t : Fin K, if k ≤ t then 1 / ((t : ℝ) + 1) else 0) ∧
       (K : ℝ) ≤ ∑ k, (∑ t, a t k) ^ 2 ∧ ∑ k, (∑ t, a t k) ^ 2 ≤ 6 * K

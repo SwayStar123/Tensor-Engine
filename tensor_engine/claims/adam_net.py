@@ -58,7 +58,7 @@ ADAM_NET_EXEC_EQ = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{Tag Mat Vec : Type}} [Fintype Tag] [Fintype Vec] [Fintype Mat] {{net : {N}.Net Tag Mat Vec}},
-  net.WF → ∀ {{T t : ℕ}}, t ≤ T → ∀ {{n : ℕ}} (Ws : {_ARRAY_OF}) (i : Fin n),
+  net.WF → ∀ {{T t : ℕ}} (hd_step_index : t ≤ T), ∀ {{n : ℕ}} (Ws : {_ARRAY_OF}) (i : Fin n),
     (∀ b : Tag, net.fbW (net.exRun T Ws t).W (net.exRun T Ws t).w b i =
       net.fbR (net.aA T Ws i) (net.aZ T Ws i) t b) ∧
     (∀ b : Tag, net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w b = net.momR (net.aZ T Ws i) t b) ∧
@@ -79,7 +79,7 @@ ADAM_NET_MOM_LIMIT = Claim(
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}}, t ≤ T → ∀ a : Tag,
+  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}} (hd_step_index : t ≤ T), ∀ a : Tag,
     {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a)
       (net.momR (net.mStar T (net.Ostar T)) t a)
 """,
@@ -125,9 +125,9 @@ ADAM_NET_OWN_LIMIT = Claim(
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}}, t + 1 ≤ T →
+  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}} (hd_step_index : t + 1 ≤ T),
     ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}},
-    net.ins a = {N}.Ins.fwd k e →
+    ∀ (hd_matrix_instruction : net.ins a = {N}.Ins.fwd k e),
       {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => (∑ i : Fin n, ({_MS_OWN}) ^ 2) / n) (net.ownStar T k e t)
 """,
 )
@@ -147,7 +147,7 @@ ADAM_NET_VOWN_LIMIT = Claim(
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}}, t + 1 ≤ T →
+  net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {{t : ℕ}} (hd_step_index : t + 1 ≤ T),
     ∀ {{D : ℕ}} (vs : Fin D → Vec) {{rs : Fin D → {N}.RE Tag Vec}},
     (∀ d : Fin D, {N}.RE.Reg net.Bdd (rs d)) →
       {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => (∑ i : Fin n, (∑ d : Fin D, {_VOWN}) ^ 2) / n)
@@ -171,7 +171,8 @@ ADAM_NET_STEP_ALIGNMENT = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{α β : Type*}} [MeasurableSpace α] [MeasurableSpace β] {{P : ℕ}} {{μ : MeasureTheory.Measure α}}
-  {{μ' : MeasureTheory.Measure β}} [MeasureTheory.IsProbabilityMeasure μ] [MeasureTheory.IsProbabilityMeasure μ']
+  {{μ' : MeasureTheory.Measure β}} [hd_probability_space : MeasureTheory.IsProbabilityMeasure μ]
+    [hd_probability_space : MeasureTheory.IsProbabilityMeasure μ']
   {{L : α → Fin P → ℝ}} {{R : β → Fin P → ℝ}} {{c : Programs.AdamMlp.Cfg}},
   {N}.StepReg c → {N}.L2Vec μ L → {N}.L2Vec μ' R →
     (0 < ∫ z : α × β, {N}.adS₁ c ({N}.pairing L R z) * {N}.pairing L R z ∂μ.prod μ' ↔
@@ -210,11 +211,11 @@ ADAM_NET_ZERO_LR_STATIC = Claim(
     lean_identity=f"""
 {_NET_TAG} {{T t : ℕ}} {{Of : net.OuterFns}},
   net.Reg → net.OuterPL Of → net.ZeroLr → net.AvgLimit T Of →
-    (t ≤ T → ∀ a : Tag, net.momR (net.mStar T Of) t a = net.momR (net.mStar T Of) 0 a) ∧
-    (0 ≤ net.β₁ ∧ net.β₁ < 1 → net.Consistent T Of →
+    (∀ (hd_step_index : t ≤ T), ∀ a : Tag, net.momR (net.mStar T Of) t a = net.momR (net.mStar T Of) 0 a) ∧
+    (∀ (hf_optimizer_betas : 0 ≤ net.β₁ ∧ net.β₁ < 1), net.Consistent T Of →
       ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}} {{tr : Bool}},
-        net.ins a = {N}.Ins.fwd k e ∧ tr = false ∨ net.ins a = {N}.Ins.bwd k e ∧ tr = true →
-        t ≤ T → ∀ᵐ ξ ∂Programs.stdPi (net.K T),
+        ∀ (hd_matrix_instruction : net.ins a = {N}.Ins.fwd k e ∧ tr = false ∨ net.ins a = {N}.Ins.bwd k e ∧ tr = true),
+        ∀ (hd_step_index : t ≤ T), ∀ᵐ ξ ∂Programs.stdPi (net.K T),
           net.zStar T Of ξ (net.slot a t) = (t : ℝ) * {N}.Net.dir T Of k tr e ξ)
 """,
 )
@@ -238,8 +239,10 @@ ADAM_NET_PARITY = Claim(
 {_NET_TAG} {{T : ℕ}} {{fm : Mat → Bool}} {{fv : Vec → Bool}} {{ρ : ℕ → Tag → SignType}}
   {{ρv : ℕ → Vec → SignType}} {{J : ℕ}},
   net.Reg → net.WF → net.Parity T fm fv ρ ρv J →
-    (∀ {{a : Tag}} {{t : ℕ}}, net.slot a t < J → ρ t a ≠ 1 → net.momR (net.mStar T (net.Ostar T)) t a = 0) ∧
-    ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}} {{t : ℕ}}, net.slot a t < J → net.ins a = {N}.Ins.fwd k e →
+    (∀ {{a : Tag}} {{t : ℕ}} (hd_program_index : net.slot a t < J),
+      ρ t a ≠ 1 → net.momR (net.mStar T (net.Ostar T)) t a = 0) ∧
+    ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}} {{t : ℕ}} (hd_program_index : net.slot a t < J)
+      (hd_matrix_instruction : net.ins a = {N}.Ins.fwd k e),
       net.OwnPar ρ ρv k false t 0 →
         {_TO_CONST} (fun (n : ℕ) (Ws : {_ARRAY_OF}) => Programs.Stab.ms (Ops.linear (1 / Real.sqrt n)
           (fun i j : Fin n => (net.exRun T Ws t).W k i j - net.W0 T Ws k i j)
@@ -265,9 +268,10 @@ ADAM_NET_LR_CONTINUITY = Claim(
     lean_identity=f"""
 {_NET},
   net.Reg → net.WF → ∀ {{t : ℕ}},
-    (t ≤ T → ∀ (a : Tag) (η₀ : ℝ),
+    (∀ (hd_step_index : t ≤ T), ∀ (a : Tag) (η₀ : ℝ),
       ContinuousAt (fun η : ℝ => net.momR ({_SCALE}.mStar T ({_SCALE}.Ostar T)) t a) η₀) ∧
-    (t + 1 ≤ T → ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}}, net.ins a = {N}.Ins.fwd k e →
+    (∀ (hd_step_index : t + 1 ≤ T), ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}},
+      ∀ (hd_matrix_instruction : net.ins a = {N}.Ins.fwd k e),
       (∀ η₀ : ℝ, ContinuousAt (net.ownDir T k e t) η₀) ∧
       Filter.Tendsto (fun η : ℝ => {_SCALE}.ownStar T k e t / η ^ 2) (nhdsWithin 0 {{0}}ᶜ)
         (nhds (net.ownDir T k e t 0)))
@@ -290,8 +294,9 @@ ADAM_NET_SMALL_LR_POSITIVITY = Claim(
     terms=(),
     lean_identity=f"""
 {_NET},
-  net.Reg → net.WF → ∀ {{t : ℕ}}, t + 1 ≤ T →
-    (0 ≤ net.β₁ ∧ net.β₁ < 1 → ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}}, net.ins a = {N}.Ins.fwd k e →
+  net.Reg → net.WF → ∀ {{t : ℕ}} (hd_step_index : t + 1 ≤ T),
+    (∀ (hf_optimizer_betas : 0 ≤ net.β₁ ∧ net.β₁ < 1), ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}},
+      ∀ (hd_matrix_instruction : net.ins a = {N}.Ins.fwd k e),
       net.mlr k ≠ 0 →
       0 < ∫ ξ : Fin ({_SCALE0}.K T) → ℝ,
         {N}.Net.dir T ({_SCALE0}.Ostar T) k false e ξ ^ 2
