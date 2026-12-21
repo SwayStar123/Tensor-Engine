@@ -701,4 +701,19 @@ theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t) (ctx : Context)
       all_goals first | contradiction | simp [step, hnode, Valued.step, u, v, scale]
   exact same _ ht.root p fun _ _ => rfl
 
+/-- Substituting role words at a checked boundary preserves every axis
+    occurrence. The trailing block consists solely of the requested features,
+    hence no position or batch coordinate participates in that reduction. -/
+theorem binds_sound {w : Array Nat} {ps : List Port} {out : Port} {ds : List Nat}
+    (h : binds w ps out ds = true) :
+    (∀ p ∈ out :: ps, expandRoles w p.axes = p.storage) ∧
+    ∃ pre, expandRoles w out.axes = pre ++ ds ∧ ∀ d ∈ ds, 2 ≤ d := by
+  simp only [binds, Bool.and_eq_true, List.all_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+  obtain ⟨⟨ports, features⟩, tail⟩ := h
+  refine ⟨ports, out.storage.take (out.storage.length - ds.length), ?_, features⟩
+  rw [ports out (List.mem_cons_self ..)]
+  have split := List.take_append_drop (out.storage.length - ds.length) out.storage
+  rw [tail] at split
+  exact split.symm
+
 end TensorEngine.Core.Degree

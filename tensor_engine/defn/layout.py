@@ -18,31 +18,43 @@ def result_placement(op, defn):
     return tuple(axes)
 
 
-def _bind_roles(layout, labels, widths):
-    """Match axis roles, not lengths. One position run can absorb the remaining axes."""
-    if layout is None:
+def _bind_roles(out, inputs, suffix):
+    """Propose position-run widths; the core checks all ports with one assignment."""
+    from .. import core
+
+    features, runs, widths = {}, {}, []
+
+    def feature(dims):
+        return features.setdefault(dims, len(features) + 2)
+
+    def port(order, labels):
+        storage = [1 if a == "batch" else feature(factors(a)) if holds_features(a) else 0 for a in order]
+        axes = []
+        spare = len(order) - sum(l.width or 1 for l in labels)
+        for lab in labels:
+            if lab.sort == term.BATCH:
+                axes.append(2)
+            elif lab.sort == term.FEATURE or lab.dim is not None:
+                axes.append(2 * feature(tuple(l.dim for l in lab.packed or (lab,))))
+            elif lab.sort == term.POSITION and lab.width is None:
+                if lab not in runs:
+                    runs[lab] = len(widths)
+                    widths.append(max(0, spare + 1))
+                axes.append(2 * runs[lab] + 1)
+            else:
+                axes.extend([0] * (lab.width or 1))
+        return storage, axes
+
+    ports = [out, *inputs]
+    if any(order is None or any(l == term.UNPLACED or l.sort == term.STORAGE for l in labels)
+           for order, labels in ports):
         return False
-    actual = ["batch" if a == "batch" else factors(a) if holds_features(a) else None for a in layout]
-    expected = []
-    run = None
-    for lab in labels:
-        if lab.sort == term.BATCH:
-            expected.append("batch")
-        elif lab.sort == term.FEATURE or lab.dim is not None:
-            expected.append(tuple(l.dim for l in lab.packed or (lab,)))
-        elif lab.sort == term.POSITION and lab.width is None:
-            if run is not None:
-                return False
-            run = lab, len(expected)
-        else:
-            expected.extend([None] * (lab.width or 1))
-    if run is not None:
-        label, start = run
-        width = len(actual) - len(expected)
-        if width < 0 or widths.setdefault(label, width) != width:
-            return False
-        expected[start:start] = [None] * width
-    return actual == expected
+    words = [port(*pair) for pair in ports]
+    return core.bind_roles(widths, words, [feature((d,)) for d in suffix])
+
+
+def bound_suffix(source, labels, suffix):
+    return _bind_roles((bound_order(source), labels), (), suffix)
 
 
 def _bound_output(x, orders):
@@ -53,12 +65,10 @@ def _bound_output(x, orders):
     definition = term_for(of(op), op)
     if definition is None:
         return None
-    widths = {}
-    for node in term.walk(definition.out):
-        if isinstance(node, term.Input) and not _bind_roles(orders[op.inputs[node.index]], node.labels, widths):
-            return None
+    inputs = [(orders[op.inputs[n.index]], n.labels)
+              for n in term.walk(definition.out) if isinstance(n, term.Input)]
     order = x.placement or result_placement(op, definition)
-    return order if _bind_roles(order, definition.out.labels, widths) else None
+    return order if _bind_roles((order, definition.out.labels), inputs, ()) else None
 
 
 def bound_order(source):

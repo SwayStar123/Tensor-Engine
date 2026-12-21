@@ -330,14 +330,21 @@ def test_position_only_placement_preserves_the_floored_gate_coefficients(eps):
     assert read(False) == read(True)
 
 
-def test_respelt_exact_position_rays(monkeypatch):
-    from tensor_engine.primitives.base import SCALE
+@pytest.mark.parametrize("eps", [0., 1.e-6, 100.])
+def test_respelt_position_rays(monkeypatch, eps):
+    from dataclasses import replace
+    from tensor_engine.primitives.base import SCALE, floor_bound
 
     g, h, x = _problem()
-    op = g.norm(h, "probe", gain=False, eps=0.).producer
+    op = g.norm(h, "probe", gain=False, eps=eps).producer
     rule = of(op)
-    s = co("add", red("mean", x.labels[2:], co("sq", x)), c(0.))
+    original = rule.defn(op)
+    s = co("add", red("mean", x.labels[2:], co("sq", x)), c(eps))
     for out in (co("mul", co("rsqrt", s), x), co("div", x, co("sqrt", s))):
-        definition = t.Defn(out)
+        definition = replace(original, out=out)
         monkeypatch.setattr(rule, "defn", lambda _: definition)
-        assert SCALE in rule.invariance(op, frozenset(), [set()])[x.index]
+        assert floor_bound(op) == (eps > 1)
+        assert (SCALE in rule.invariance(op, frozenset(), [set()])[x.index]) == (eps < 1)
+        action = rule.rescaling(op)
+        assert (x.index in action.degrees) == (eps < 1)
+        assert bool(action.stated) == (0 < eps < 1)

@@ -17,9 +17,10 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..tp import MOVED_TOL
-from ..defn.scalar import machine_epsilon
-from ..defn import accumulate, layout, normalise as radial, pointwise, term
+from ..defn.scalar import machine_epsilon, scalar
+from ..defn import accumulate, layout, normalise as radial, pointwise, queries, term
 from ..defn import rules as exponents
+from ..defn.memo import dependent
 from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    Dependence, Primitive, Sums, Tail,
                    UnsupportedFirstStepError, couples_slots, floor_bound, init_value, passes, refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
@@ -381,8 +382,8 @@ class Norm(Primitive):
         source, = op.inputs
         reduction = op.attrs["over"]
         if source.physical_layout is None:
-            order = layout.bound_order(source)
-            if reduction.axes is not None or not order or order[-len(reduction.extents):] != reduction.extents:
+            labels = term_for(self, op).out.labels
+            if reduction.axes is not None or not layout.bound_suffix(source, labels, reduction.extents):
                 return [passes(out)] * (1 + (op.param is not None))
         position_wise = not couples_slots(op)
         if op.attrs["norm_kind"] != "layer":
@@ -400,6 +401,35 @@ class Norm(Primitive):
             return [passes(out)] * (1 + (op.param is not None))
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
+    @dependent
+    def _transfer(self, op, definition):
+        """Keep the original quadratic term, or verify its proposed equivalent before use."""
+        if radial.projected(definition.out) is not None:
+            return definition
+        from ..defn.correspondence import agrees
+        try:
+            self._rules(op)
+        except DerivationError:
+            return definition
+        cell = exponents.read(definition.out)
+        return term.Defn(cell.node) if agrees(cell, cell.node, op) else definition
+
+    def floored(self, op, precision="exact"):
+        definition = term_for(self, op)
+        transfer = self._transfer(op, definition)
+        if transfer is definition:
+            return super().floored(op, precision)
+        floor = scalar(op, transfer, None, None, (), precision).floor
+        return True if floor is core.UNKNOWN else floor
+
+    def eps_moment(self, op, ins, bases):
+        definition = term_for(self, op)
+        transfer = self._transfer(op, definition)
+        if transfer is definition:
+            return super().eps_moment(op, ins, bases)
+        r = radial.projected(transfer.out)
+        return queries.eps_moment(r, op, ins, bases) if r and self.floored(op) else None
+
     def _position_ray(self, op):
         """The transfer binds the statistic and adjoint; ray checks the value on each fibre."""
         definition = term_for(self, op)
@@ -407,15 +437,8 @@ class Norm(Primitive):
             self._rules(op)
         except DerivationError:
             return False
-        projection = radial.projected(definition.out)
-        transfer = definition
-        if projection is None:
-            from ..defn.correspondence import agrees
-            cell = exponents.read(definition.out)
-            if not agrees(cell, cell.node, op):
-                return False
-            transfer = term.Defn(cell.node)
-            projection = radial.projected(cell.node)
+        transfer = self._transfer(op, definition)
+        projection = radial.projected(transfer.out)
         if projection is None or not isinstance(projection.source, term.Input):
             return False
         x = projection.source
@@ -452,7 +475,7 @@ class Norm(Primitive):
             self._rules(op)
         except DerivationError:
             return rescaled(op, exact)
-        if not self.floored(op):
+        if radial.projected(self._transfer(op, definition).out) is None or not self.floored(op):
             return rescaled(op, exact)
         exact.update(dict.fromkeys(pending, 0))
         return rescaled(op, exact, stated=dict.fromkeys(pending, (NORM_EPS_NEGLIGIBLE,)))
