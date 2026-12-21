@@ -657,15 +657,10 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
     return out if count == 1 else gaussian_read(sc, to, replace(out, mixed=True))
 
 
-def _mapped_within(h: Callable, within: np.ndarray) -> np.ndarray:
-    """h(1) = 1 for a use paired with itself. Map at exactly 1, not the rounded diagonal of a mixture."""
-    m = np.array(within, dtype=float)
-    if not np.all(np.abs(m.diagonal()) <= 1):
-        raise FirstStepRefused("invalid self-correlation in a within-sequence map")
+def _unit_diagonal(m) -> np.ndarray:
+    m = np.array(m, dtype=float)
     np.fill_diagonal(m, 1.0)
-    mapped = h(m)
-    np.fill_diagonal(mapped, 1.0)
-    return mapped
+    return m
 
 
 def mapped_uses(z: Uses, h: Callable) -> Uses:
@@ -674,7 +669,7 @@ def mapped_uses(z: Uses, h: Callable) -> Uses:
     two that did not now share only h(0), so the spread of the correlation shrinks by (1 - h(0))^2."""
     shrink = (1.0 - float(h(0.0))) ** 2
     spread = None if z.spread_within is None else shrink * z.spread_within
-    return Uses(_mapped_within(h, z.within), h(z.across_matrix), spread, shrink * z.spread_across)
+    return Uses(_unit_diagonal(h(z.within)), h(z.across_matrix), spread, shrink * z.spread_across)
 
 
 def mapped_signal(sc: "StepContext", g: Stat, z: Uses, hd: Callable, factor: float, abs_mean: float,
@@ -683,7 +678,7 @@ def mapped_signal(sc: "StepContext", g: Stat, z: Uses, hd: Callable, factor: flo
     value and kurtosis, the correlation of two uses times that of their factors (``hd`` of the inputs' ``z``; a use's
     factor is fully correlated with itself, so the gradient's own diagonal stays), and a shared gradient keeps hd(0)."""
     gu = sc.uses_of(g)
-    within, across = gu.within * _mapped_within(hd, z.within), gu.across_matrix * hd(z.across_matrix)
+    within, across = gu.within * _unit_diagonal(hd(z.within)), gu.across_matrix * hd(z.across_matrix)
     return replace(g, rms=g.rms * factor, abs_mean=abs_mean, kurt=kurt, rho=mean_offdiagonal(within),
                    rho_across=float(across.mean()), uses=Uses(within, across), share=g.share * float(hd(0.0)),
                    score_rows=None)
@@ -802,6 +797,9 @@ def mix_uses(sc: "StepContext", parts: Sequence[tuple[Stat, float]]) -> Uses:
         raise ValueError(f"cannot mix use correlations with different position extents {sorted(extents)}")
     extent = us[0][0].seq
     within = _correlation(sum(w * u.within for u, w in us), len(us))
+    # A mixture of unit-variance uses still has unit variance, even if the weights sum to 1 - ulp.
+    if math.isfinite(total) and all(np.all(u.within.diagonal() == 1) for u, _ in us):
+        np.fill_diagonal(within, 1.0)
     across = _correlation(sum(w * u.across_matrix for u, w in us), len(us))
     spread_w = sum(w * w * (u.spread_within if u.spread_within is not None else np.zeros((extent, extent)))
                    for u, w in us)
