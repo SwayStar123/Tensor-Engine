@@ -65,6 +65,8 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
     planted = replace(e, text="\n".join(re.sub(r"prog=\S+", "zero=1", line) if line.startswith("op 5 ") else line
                                         for line in e.text.splitlines()))
     refused = _members(planted, frozenset({"init coherence"}), drop=(member,))
+    assert refused.verdicts.keys() == strict.verdicts.keys()
+    assert any(f"needs {member}," in w for w in refused.verdicts.values()), refused.verdicts
     cut = {str(v): w for v, w in refused.verdicts.items() if f"needs {member}," not in w}
     assert not refused.reads and set(cut) == {"mu[W_q0]", "mu[W_k0]", "alpha[scores0]"}, refused.verdicts
     assert all("no attained gradient path" in w for w in cut.values()), cut
