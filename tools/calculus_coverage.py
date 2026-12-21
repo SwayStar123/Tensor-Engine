@@ -100,12 +100,11 @@ def probe(op, info):
                 return make
             except (NoProbe, RuntimeError, TypeError, ValueError, IndexError) as error: reason = str(error).split("\n")[0]
     raise NoProbe(reason)
-
 # Compare each live primitive invocation to its actual constructor evaluation, not its declared kind.
 evaluators = (base.semantics.forward, base.semantics.delta, base.semantics.backward, base.semantics.param_activation)
 visit, read_step = frontend._Builder.visit.__code__, linear_step._read.__code__
 watched = {f.__code__.co_name for f in (frontend._Builder.visit, frontend._Builder.run, frontend.stacks_as_cat,
-                                        frontend.inherit_meta, Primitive._rules, Primitive.first_step, linear_step._read, *evaluators)}
+                                        frontend.inherit_meta, Primitive._rules, steps._correlated, linear_step._read, *evaluators)}
 entry, eps, first, ratio = (f.__name__ for f in (Transform.entry, Transform.eps, Transform.first_step, Transform.action_ratio))
 
 def live_nodes(graph):
@@ -121,7 +120,6 @@ def operands(frame, snapshot=freeze, start=1):
     args = (*[values[n] for n in names[start:]], *values.get(args, ()))
     if frame.f_code in (steps._rule.__code__, Primitive.first_step.__code__): args = args[0], args[1], args[3]
     return tuple(map(snapshot, args))
-
 class Evidence:
     def __init__(self):
         self.hooks, self.info = hook_names(Primitive, PRIMITIVES), {}
@@ -146,7 +144,8 @@ class Evidence:
             value = object.__getattribute__(p, key)
             if key in ("kind", "__dict__") and (caller := sys._getframe(1)).f_code is not of.__code__ and (self.pending or caller in self.consuming):
                 self.record(source(p) if isinstance(p, graph.Op) else p, self.uncertain, f"identity read {caller.f_code.co_qualname}")
-            elif key in self.hooks and not hasattr(value, "__code__") and issubclass(type(p), Primitive) and owner(type(p), key) is not Primitive:
+            elif key in self.hooks and issubclass(type(p), Primitive) and owner(type(p), key) is not Primitive:
+                if self.calls.get((id(getattr(value, "__code__", None)), p)) == key: return value
                 self.record(p, self.uncertain, f"attribute {key}")
             return value
         return patch.object(Primitive, "__getattribute__", read), patch.object(graph.Op, "__getattribute__", read)
@@ -169,12 +168,15 @@ class Evidence:
             ops = local["self"].g.ops
             if event == "call": self.start = len(ops)
             else: self.nodes[node].extend(ops[self.start:])
+        elif code is steps._correlated.__code__ and event == "return" and self.consuming:
+            state = self.consuming[next(reversed(self.consuming))]
+            state[2] = state[2], freeze(result)
         elif code in self.consumers:
             if event == "call": self.consuming[frame] = [source(local["op"]), operands(frame, start=0), None]
             else:
                 key, _, value = self.consuming.pop(frame)
-                actual = result[0] if code is steps._rule.__code__ and result else result
-                if value is None or value != freeze(actual): self.uncertain.add(key)
+                actual = tuple(map(freeze, result)) if code is steps._rule.__code__ and result else freeze(result)
+                if value is None or value != actual: self.uncertain.add(key)
                 else: self.seen[key].add(self.consumers[code])
         elif code in self.outer:
             if event == "call": self.pending[frame] = [source(local["op"]), operands(frame), None, None]
@@ -185,8 +187,8 @@ class Evidence:
                 while caller and caller not in self.consuming: caller = caller.f_back
                 if caller and self.consumers[caller.f_code] is self.outer[code]:
                     state = self.consuming[caller]
-                    if state != [key, args, None]: self.uncertain.add(key)
-                    state[2] = value
+                    if state != [key, args, None]: self.uncertain.update((state[0], key))
+                    else: state[2] = value
         elif event == "return" and self.pending and (id(code) in self.defns or code is Primitive._rules.__code__ or code in self.outer.values()):
             caller = frame.f_back
             while caller and caller not in self.pending and caller.f_code is not code: caller = caller.f_back
@@ -212,11 +214,9 @@ class Evidence:
                     self.record(source(o), self.hand if len(ops) == 1 else self.uncertain, f"hook {hook}")
             if (node := local.get("node")) in self.sites: self.record(node, self.hand, f"hook {code.co_name}")
     def optimizer(self, frame, event, result):
-        if event not in ("call", "return"): return
+        if event == "call" and frame.f_code in self.roles: self.pending[frame] = frame.f_locals.copy(), {}
+        if event != "return": return
         if roles := self.roles.get(frame.f_code):
-            if event == "call":
-                self.pending[frame] = frame.f_locals.copy(), {}
-                return
             a, seen = self.pending.pop(frame)
             if set(roles) != seen.keys(): raise NoProbe("incomplete transform attribution")
             key, values = a["key"], tuple(seen[k] for k in roles)
@@ -224,7 +224,7 @@ class Evidence:
             if any(x is not y for x, y in zip(result, values, strict=True)): raise NoProbe("discarded transform")
             if first in roles: self.responses[key] = (freeze(values[0]), values[1], freeze(a["law"]))
             self.transforms[key].update({k: getattr(key[1], k).__qualname__ for k in roles})
-        if event != "return" or (caller := frame.f_back) not in self.pending: return
+        if (caller := frame.f_back) not in self.pending: return
         a, seen = self.pending[caller]
         if not isinstance(t := frame.f_locals.get("self"), Transform): return
         for role in self.roles[caller.f_code]:
