@@ -107,10 +107,6 @@ MISSES: tuple[Miss, ...] = (
                              *((q, n) for q in ("grad", "param") for n in ("W_gate", "W_up", "W_down")))),
     *(Miss("primitive deviations", (kind, "width", "delta", "unembed"), "not recorded", _HEAD, _HEAD_TODO)
       for kind in ("depth_read", "grouped")),
-    Miss("primitive deviations", ("delta_rule", None, "delta", "W_out"),
-         "-0.6 to -0.7 against the engine's 0",
-         "the read's change from its scores lies in the span of the memory's few values, overlapping W_out's rows only "
-         "by ~(memory / dv)^1/2; the built part (`provenance.built_parts`) cannot see it", _FRONTIER),
     *(Miss("primitive deviations", ("feature_reduce", None, "param", name), "not recorded (measured below)",
            "the reduced input makes this fixed-output gradient's finite-width slope slow",
            "none (no todo item or findings entry names it)")
