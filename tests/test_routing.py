@@ -1565,7 +1565,7 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
     assert (held.forward, held.grad, held.params) == (d.forward, d.grad, d.params)
     names = {s.name for s in held.stated}
     assert "route margin" in {s.name for s in d.stated} and "route margin" not in names
-    assert {s.name for s in d.stated} - names == {"route margin"}
+    assert {s.name for s in d.stated} - names == {"route margin", "route flip jump bounds"}
 
 
 def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
