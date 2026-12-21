@@ -3299,8 +3299,8 @@ def _joined_keys(op, parts, axis):
             # Batch joins keep whole rows: a single pair law must describe every batch part.
             pairs = rows[0].pairs
             if pairs is not None and all(r.pairs == pairs for r in rows):
-                return KeyRestriction(pairs, hidden, empty=union_empty(rows, False))
-    along = "features" if axis.sort == term.FEATURE else "positions"
+                return KeyRestriction(pairs, hidden, empty=union_empty(rows, False, ()))
+    along = "features" if axis.sort == term.FEATURE else "batch" if batch else "positions"
     return KeyRestriction(None, hidden, f"{op.kind} {op.output.name} joins {HELD[hidden]} with other parts along "
                                         f"{along}")
 
