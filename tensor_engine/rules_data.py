@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
+from enum import Enum
 from fractions import Fraction
+import inspect
 import math
 from types import SimpleNamespace
 import typing
@@ -562,6 +564,37 @@ def base_gains(graph, base_dims: Mapping[str, int]) -> dict[str, float]:
     return {op.output.name: of(op).base_gain(op, ctx) for op in graph.ops if op.param is not None}
 
 
+def _mismatch(derivation: Derivation, rules: Mapping[str, Rule], rendered: Mapping[str, Rule],
+              options: Mapping) -> str:
+    """Each differing parameter's compared fields (given, rendered), then each single rendering option whose default
+    (or other `Choice` member) renders ``rules`` exactly."""
+    lines = []
+    for name in sorted(set(rules) | set(rendered)):
+        given, ours = rules.get(name), rendered.get(name)
+        if given is None or ours is None:
+            lines.append(f"{name}: {'not given' if given is None else 'not rendered'}")
+        elif given != ours:
+            lines.append(f"{name}: " + "; ".join(
+                f"{f.name} given {getattr(given, f.name)}, rendered {getattr(ours, f.name)}"
+                for f in fields(Rule) if f.compare and getattr(given, f.name) != getattr(ours, f.name)))
+    for option, parameter in inspect.signature(parameterize).parameters.items():
+        default = parameter.default
+        if option not in options or default is inspect.Parameter.empty:
+            continue
+        for value in [default, *type(default)] if isinstance(default, Enum) else [default]:
+            if value == options[option]:
+                continue
+            try:
+                alternative = parameterize(derivation, **{**options, option: value})
+            except CertificateValidationError:
+                raise
+            except (ValueError, DerivationError):       # a value these rules cannot be rendered under
+                continue
+            if alternative == dict(rules):
+                lines.append(f"they match {option}={value!r}")
+    return "".join(f"\n  {line}" for line in lines)
+
+
 def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer,
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
@@ -579,11 +612,12 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for limit in derivation.ray_limits for axis in limit.growth.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
-    rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run, base)
+    options = {"optimizer": optimizer, "gauge": gauge, "training": training, "decay_radius": decay_radius, "run": run,
+               "base": base}
+    rendered = parameterize(derivation, **options)
     if dict(rules) != rendered:
-        different = sorted(set(rules) | set(rendered))
-        different = [name for name in different if rules.get(name) != rendered.get(name)]
-        raise ValueError(f"rules do not match the derivation and rendering options: {different}")
+        raise ValueError("rules do not match the derivation and rendering options:"
+                         + _mismatch(derivation, rules, rendered, options))
     if unverified := sorted(name for name, rule in rules.items()
                             if not follows(rule.verification, rendered[name].verification)):
         raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")

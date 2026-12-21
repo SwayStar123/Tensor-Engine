@@ -50,6 +50,9 @@ class Gauge:
     name = "gauge"
     unit = False        # executed as unit scaling: unit stored entries, base gains and op constants in the forward
 
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}()"
+
     def multiplier(self, r: ParamResult) -> Mono:
         raise NotImplementedError
 

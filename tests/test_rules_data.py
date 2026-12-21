@@ -2,7 +2,7 @@
 import json
 import math
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import fields, replace
 from fractions import Fraction
 
 import pytest
@@ -22,7 +22,7 @@ from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, FLOORED_DIVIS
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
-from tensor_engine.parameterization import Status
+from tensor_engine.parameterization import Rule, Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
@@ -919,6 +919,35 @@ def test_export_preserves_rendering_options_and_validates_rules():
     assert "assumption:propagation" in data["parameters"]["out"]["entries"]["weight_decay"]["depends_on"]
     with pytest.raises(ValueError, match="rendering options"):
         export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}, gauge=UnitInit())
+
+
+def test_a_mismatched_coefficient_is_named_with_its_given_and_rendered_values():
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+    wrong = Mono.of(width="7")
+    with pytest.raises(ValueError) as error:
+        export_rules(derivation, {**rules, "out": replace(rules["out"], lr=wrong)}, optimizer=ADAM,
+                     base_sizes={"width": 32})
+    assert str(error.value) == ("rules do not match the derivation and rendering options:\n"
+                                f"  out: lr given {wrong}, rendered {rules['out'].lr}")
+
+
+def test_rules_rendered_under_another_training_option_name_it():
+    """Every parameter lists its differing compared fields, and the default training renders the given rules."""
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+    training = TrainingScale()
+    rendered = parameterize(derivation, ADAM, training=training)
+    lines = [f"{name}: " + "; ".join(f"{f.name} given {getattr(rules[name], f.name)}, "
+                                      f"rendered {getattr(rendered[name], f.name)}"
+                                      for f in fields(Rule)
+                                      if f.compare and getattr(rules[name], f.name) != getattr(rendered[name], f.name))
+             for name in sorted(rules) if rules[name] != rendered[name]]
+    assert any(" lr given " in line for line in lines)
+    with pytest.raises(ValueError) as error:
+        export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}, training=training)
+    assert str(error.value) == "rules do not match the derivation and rendering options:" + "".join(
+        f"\n  {line}" for line in [*lines, "they match training=None"])
 
 
 def test_failed_ablation_diagnostic_round_trip(monkeypatch):
