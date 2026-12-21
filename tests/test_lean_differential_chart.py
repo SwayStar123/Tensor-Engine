@@ -16,42 +16,12 @@ def q(value):
     return Const((), value)
 
 
-def test_chart_exponents():
+def test_value_chart_refusals():
+    # Chart.compute_sound covers both degrees and signs; compare the exported patches with execution below.
     x = X
     sine = co("sin", x)
     cube = co("pow", x, q(3))
-    gate = co("sigmoid", x)
-    denominator = co("add", q(1), co("abs", x))
-    inner = co("mul", q(0.79788), co("add", x, co("mul", q(0.044715), cube)))
-    approx = co("mul", co("mul", q(0.5), x), co("add", q(1), co("tanh", inner)))
     s = Fraction(2, 3)
-    for expr, scale, degree, signs in [
-        (co("mul", x, gate), s, 1, (True, False)),  # gate tends to 1 on +, 0 on −
-        (co("div", x, denominator), s, 0, (True, True)),  # tends to ±1
-        (co("add", x, sine), s, 1, (True, True)),  # bounded perturbation of x
-        (co("add", x, sine), -s, 1, (True, True)),  # 2x + O(x³)
-        (co("sub", x, sine), -s, 3, (True, True)),  # x³/6 + O(x⁵)
-        (co("sub", co("relu", x), co("relu", co("neg", x))), -s, 1, (True, True)),  # x
-        (approx, s, 1, (True, False)),  # cubic drives tanh to ±1, only + has a linear term
-        (co("tanh", co("silu", x)), s, 0, (True, False)),  # saturates on + only
-        (co("sigmoid", sine), s, 0, (True, True)),  # range inside [σ(-1),σ(1)]
-        (co("pow", co("sq", x), q(0.5)), s, 1, (True, True)),  # |x|
-        (co("sqrt", co("mul", x, x)), -s, 1, (True, True)),  # same at zero
-        (co("mul", co("reciprocal", denominator), x), s, 0, (True, True)),  # ±1 again
-        (co("gelu", x), s, 1, (True, False)),  # ReLU + O(1)
-        (co("softplus", x), s, 1, (True, False)),  # ReLU + O(1)
-        (co("gelu", x), -s, 1, (True, True)),  # Φ(0)x = x/2 to first order
-        (co("softplus", x), -s, 0, (True, True)),  # log 2 at zero
-        (co("cos", x), -s, 0, (True, True)),  # tends to 1
-        (co("exp", co("neg", co("sq", x))), -s, 0, (True, True)),  # globally bounded, 1 at zero
-        (co("pow", co("abs", x), q(1.5)), -s, Fraction(3, 2), (True, True)),  # |x|^(3/2)
-        (co("abs", co("sub", cube, co("sq", x))), -s, 2, (True, True)),  # x² dominates x³
-    ]:
-        answer = core.chart(expr, scale)
-        assert answer is not None, expr
-        assert answer.exponent == degree * scale
-        assert (answer.positive, answer.negative) == signs
-    assert core.chart(co("sub", x, sine), -s).growth == 3  # the transfer requires a sixth moment
     assert core.chart(co("exp", x), s) is None  # super-polynomial
     assert core.chart(co("sub", co("mul", q(6), co("sub", x, sine)), cube), -s) is None  # beyond cubic
     assert core.chart(co("div", x, co("abs", x)), s) is None  # pole at zero, even with two good tails

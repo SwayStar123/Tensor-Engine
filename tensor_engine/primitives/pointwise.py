@@ -1,5 +1,5 @@
 """A maximal univariate coordinate expression, including its original execution order."""
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 from .. import provenance
@@ -29,6 +29,20 @@ def _copy_path(source):
     return known.get(source.producer, False)
 
 
+@dataclass(frozen=True)
+class Region:
+    """Keep the original DAG for execution, but expose a linear representation to graph caches."""
+    out: term.Term
+
+    def __repr__(self):
+        ids = {}
+        rows = []
+        for n in term.walk(self.out):
+            rows.append(rebuild(n, ids))
+            ids[n] = len(ids)
+        return f"Region({rows!r})"
+
+
 class Pointwise(Primitive):
     kind = "pointwise"
     rule_set, assumes, own_stated = rules.declare(kind, rules.summary(regions.transfer, 1))
@@ -39,7 +53,7 @@ class Pointwise(Primitive):
     unit_constant = False
 
     def defn(self, op):
-        out = op.attrs["region"]
+        out = op.attrs["region"].out
 
         def execute(xs, w, ctx):
             expr = out
@@ -66,7 +80,7 @@ class Pointwise(Primitive):
         else:
             paths = scalar.uniform_paths()
             ok = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
-        require(ok, op.attrs["region"], "a uniform-input onset certificate for the value and derivative")
+        require(ok, op.attrs["region"].out, "a uniform-input onset certificate for the value and derivative")
         # A local moment does not certify support at a later flat piece.
         scalar.uniform_paths()[op.output] = True
         scalar.chart_paths()[op.output] = True
@@ -97,8 +111,8 @@ class Pointwise(Primitive):
 
 
 def build(graph, x, name, local):
-    regions.profile(local, x)
-    return graph._op(Pointwise.kind, (x,), x.dims, name, region=local)
+    regions.certificates(local, x)
+    return graph._op(Pointwise.kind, (x,), x.dims, name, region=Region(local))
 
 
 def conformance_graph():

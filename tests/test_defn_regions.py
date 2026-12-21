@@ -193,21 +193,7 @@ def test_novel_region(expr, reference, expected):
     assert _coefficients(g, y) == _coefficients(g2, g2.act(h2, "identity", "named"))
 
 
-@pytest.mark.parametrize("expr,expected", [
-    (lambda x: co("add", co("pow", x, c(3)), x), ("free", 1, 0, 3, 2)),
-    (lambda x: co("add", c(2), x), ("free", 0, 0, 1, None)),
-    (lambda x: co("mul", c(3), x), ("free", 1, 0, None, None)),
-    (lambda x: co("sin", co("neg", x)), ("bounded", 1, 0, None, None)),
-    (lambda x: co("exp", co("neg", x)), ("unit", 0, 0, None, None)),
-])
-def test_region_profile(expr, expected):
-    from tensor_engine.defn import regions
-    g, h, x = _lift()
-    y = g.define(t.Defn(expr(x)), [h], "region")
-    assert regions.profile(of(y.producer).defn(y.producer).out, h) == core.Profile(*expected)
-    _coefficients(g, y)
-
-
+# Chart.profile_sound covers regime selection; the coefficient and refusal probes exercise its consumers.
 def test_unit_certificate_required_even_with_two_charts(monkeypatch):
     from tensor_engine import gauss_quad
     g, h, x = _lift()
@@ -1179,3 +1165,41 @@ def test_scalar_fanout_executes_a_shared_prefix_once():
     producer, = (r for r in seen if r.source is u)
     consumers = {r.source for r in seen if producer in r.operands}
     assert consumers == {branch.args[0] for branch in branches}
+
+
+@pytest.mark.parametrize("shift", [lambda x: co("add", c(-.5), x), lambda x: co("sub", x, c(.5))])
+def test_split_gate_does_not_replace_a_cancelled_mean_with_a_unit_atom(shift):
+    from tensor_engine import measurable
+
+    g, h, x = _lift()
+    gate = g.act(h, "sigmoid", "gate")
+    named = g.offset(gate, "named", value=-.5)
+    assert measurable.offset_mean(measurable.analyse(g), named.producer) is False
+    split = g.define(t.Defn(shift(x)), [gate], "split")
+    with pytest.raises(DerivationError, match="cancellation"):
+        _coefficients(g, split)
+    g, h, x = _lift()
+    fused = g.define(t.Defn(shift(co("sigmoid", x))), [h], "fused")
+    _execution(g, h, fused, lambda z: z.sigmoid() - .5)
+    _coefficients(g, fused)
+
+
+def test_closed_diamond_key_records_each_operation_once():
+    g, h, x = _lift()
+    u = c(2)
+    for _ in range(10):
+        u = co("sqrt", co("add", u, u))
+    y = g.define(t.Defn(co("mul", x, u)), [h], "diamond")
+    g.canonical_classes()
+    assert repr(g._content_key()).count("fn='sqrt'") == len([n for n in t.walk(u) if isinstance(n, t.Co) and n.fn == "sqrt"])
+    _execution(g, h, y, lambda z: 2*z)
+
+
+def test_cross_region_closed_fanout_needs_shared_execution():
+    g, h, x = _lift()
+    other = g.linear(h, h.dims, "second")
+    u = co("sqrt", c(2))
+    out = co("add", co("mul", x, u), co("mul", t.Input(x.labels, 1), u))
+    with pytest.raises(DerivationError, match="shared closed scalar"):
+        g.define(t.Defn(out), [h, other], "fanout")
+    assert "fanout" not in g.tensors

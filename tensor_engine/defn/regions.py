@@ -90,7 +90,7 @@ def registry_paths(out):
                 ports.add(n)
             elif len(n.args) == 1 and n.fn.partition("@")[0] in ACTIVATIONS:
                 a, = n.args
-                if core.available() and (a in ports or a in paths and not ACTIVATIONS[n.fn].flat):
+                if a in ports or core.available() and a in paths and not ACTIVATIONS[n.fn].flat:
                     paths.add(n)
     return ports, paths
 
@@ -117,9 +117,10 @@ def cuts(out):
     for x in reversed(term.walk(out)):
         owner = x if x in shared else owners.get(x, x)
         for a in term.children(x):
-            if source[a] is not None and source[a] is not a:
+            if isinstance(a, term.Co) and source[a] is not a:
                 root = a if source[x] is x else owner
                 if owners.setdefault(a, root) is not root:
+                    require(source[a] is not None, a, "a shared closed scalar binding across regions")
                     shared.add(a)
     if shared:
         for x in term.walk(out):
@@ -172,15 +173,15 @@ def _stated(self, op, assumptions=None):
     from ..primitives.base import Primitive
     x, = op.inputs
     out, name = self.defn(op).out, op.output.name
-    result = profile(out, x)
-    evidence = _support(out, result, name)
+    result, tangent, side = certificates(out, x)
+    _input_law(out, x)
+    evidence = _support(out, result, tangent, side, name)
     return Primitive.own_stated(self, op, assumptions) + _premises(out, x, name) + (evidence,)
 
 
 @lru_cache(maxsize=512)
-def _support(out, result, name):
-    _, tangent, _ = _programs(out, False, False)
-    details = []
+def _support(out, result, tangent, side, name):
+    details = ["unit: Gaussian" if side is None else f"unit: atom at {side:+d}"]
     for scale, regime in ((-1, "shrinking"), (1, "growing")):
         if result.mode not in ("free", "bounded" if scale < 0 else "growing"):
             continue
@@ -191,7 +192,8 @@ def _support(out, result, name):
             details.append(f"{regime} {what}: moment {2*witness.growth}, signs {signs}")
     return per_op("scalar support", name,
                   "At each onset sweep, unless resolved uniformly, input variation and pullbacks survive "
-                  "copies, joins and nonlinearities; changes and gradients use the slope law. "
+                  "copies, joins and nonlinearities; affine offsets do not oppose the input mean. "
+                  "Changes and gradients use the slope law. "
                   + "; ".join(details))
 
 
@@ -210,7 +212,20 @@ def _premises(out, x, name):
     return (*[regime_premise(regime, name, key) for key in keys], *map(bounded_data, data_premises(x)))
 
 
+def _input_law(out, x):
+    """A signed unit atom is not evidence against cancellation of a producer's mean."""
+    from ..primitives.base import POSITIVE, centred_write, conditional_mean, entry_floor
+    require(entry_floor(x) != POSITIVE and (centred_write(x) is not None or conditional_mean(x) is None),
+            out, "a cancellation law for a positive floor or a derived input mean")
+
+
 def profile(out, x):
+    result, _, _ = certificates(out, x)
+    _input_law(out, x)
+    return result
+
+
+def certificates(out, x):
     torch_ops = sys.modules.get("tensor_engine.torch_ops")
     from ..param_geometry import is_lookup_input
     from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling
@@ -227,7 +242,7 @@ def profile(out, x):
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
     _profile(out, result, tangent, positive, negative)
     _premises(out, x, x.name)
-    return result
+    return result, tangent, 1 if positive else -1 if negative else None
 
 
 @lru_cache(maxsize=512)
