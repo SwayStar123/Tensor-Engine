@@ -194,31 +194,31 @@ def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monk
 
 
 @pytest.mark.parametrize(
-    ("kind", "inputs", "parameter", "expected_constant", "expected_varying"),
+    ("build", "expected_constant", "expected_varying", "detached"),
     [
-        pytest.param("depth_stack", 1, False, [None], [Mono.of(width=-1)], id="depth-stack"),
-        pytest.param("depth_push", 2, False, [None, None], [Mono.of(width=-1)] * 2, id="depth-push"),
-        pytest.param("position_reduce", 1, False, [None], [Mono.of(width=-1)], id="position-reduce"),
-        pytest.param("spatial_transform", 1, False, [None], [Mono.of(width=-1)], id="spatial-transform"),
-        pytest.param("stop_gradient", 1, False, [None], [None], id="stop-gradient"),
-        pytest.param("zero", 1, False, [None], [None], id="zero"),
-        pytest.param("shortconv", 1, True, [Mono.of(width=Fraction(-1, 2))],
-                     [Mono.of(width=Fraction(-1, 2))], id="shortconv-copy-indexed-taps"),
+        pytest.param(lambda g, x: g.depth_stack(x, "y"), [None], [Mono.of(width=-1)], False, id="depth-stack"),
+        pytest.param(lambda g, x: g.depth_push(g.depth_stack(x, "stack"),
+                                              g.input("entry", x.dims, encoding="dense"), "y"),
+                     [None, None], [Mono.of(width=-1)] * 2, False, id="depth-push"),
+        pytest.param(lambda g, x: g.position_reduce(x, "y", operation="sum"),
+                     [None], [Mono.of(width=-1)], False, id="position-reduce"),
+        pytest.param(lambda g, x: g.spatial_transform(x, "y", ("interpolate", (1, 1)),
+                                                     input_shape=("batch", *x.dims, 2, 2)),
+                     [None], [Mono.of(width=-1)], False, id="spatial-transform"),
+        pytest.param(lambda g, x: g.stop_gradient(x), [None], [None], True, id="stop-gradient"),
+        pytest.param(lambda g, x: g.zero(x), [None], [None], True, id="zero"),
+        pytest.param(lambda g, x: g.shortconv(x, g.dim("kernel"), "y"), [Mono.of(width=Fraction(-1, 2))],
+                     [Mono.of(width=Fraction(-1, 2))], False, id="shortconv-copy-indexed-taps"),
     ],
 )
 def test_new_affine_primitives_center_constant_and_varying_cotangents(
-        kind, inputs, parameter, expected_constant, expected_varying):
+        build, expected_constant, expected_varying, detached):
+    from tensor_engine.primitives import of
+
     graph = Graph()
-    copy_dim = graph.dim("n", width=1)
-    tensors = tuple(graph.input(f"x{i}", copy_dim, encoding="dense") for i in range(inputs))
-    attrs = {"kernel": graph.dim("kernel")} if kind == "shortconv" else {}
-    param = graph._param("w", (copy_dim, attrs["kernel"])) if parameter else None
-    if kind == "position_reduce":
-        op = graph.position_reduce(tensors[0], "y", operation="sum").producer
-    elif kind == "spatial_transform":
-        op = graph.spatial_transform(tensors[0], "y", ("interpolate", (1, 1))).producer
-    else:
-        op = graph._op(kind, tensors, copy_dim, "y", param=param, **attrs).producer
+    x = graph.input("x", graph.dim("n", width=1), encoding="dense")
+    op = build(graph, x).producer
+    inputs, parameter = len(op.inputs), op.param is not None
     weight = Mono.of(width=Fraction(-1, 2))
     scales = ParamScales(weight, None) if parameter else None
     axes = (frozenset({"n"}),) * inputs
@@ -228,11 +228,11 @@ def test_new_affine_primitives_center_constant_and_varying_cotangents(
     for part, expected in ((None, expected_constant), (Mono.of(width=-1), expected_varying)):
         sym = copies.OpSymmetry(axes, devs, frozenset({"n"}), {"n": ONE}, ONE, {"n": part}, relative,
                                 frozenset())
-        grads, centered = PRIMITIVES[kind].copy_backward(
+        grads, centered = of(op).copy_backward(
             op, [ONE] * inputs, ONE, scales, ONE, solve.Assumptions(), {}, sym)
         actual = [by_axis.get("n") for by_axis in centered]
         assert actual == expected
-        if kind in ("stop_gradient", "zero"):
+        if detached:
             assert grads == []
 
 def test_sinkhorn_exact_and_finite_residuals_match_theory():
