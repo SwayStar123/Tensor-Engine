@@ -127,9 +127,9 @@ NETSOR_MEASURABLE_MASTER_RATE = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
-  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) → ∀ K : ℕ,
+  ∀ (hr_measurable : (∀ k, Measurable (φ k))), (∀ k, {_poly("φ k")}) → ∀ K : ℕ,
   Programs.Measurable.limLaw mat tr σ φ 1 K = (Programs.stdPi K).map (Programs.Measurable.zRow mat tr σ φ 1 K) ∧
-  ∀ (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_poly("ψ")}) →
+  ∀ (ψ : (Fin K → ℝ) → ℝ), ∀ (hr_measurable : Measurable ψ), ({_poly("ψ")}) →
     Integrable ψ (Programs.Measurable.limLaw mat tr σ φ 1 K) ∧
     ({_rate("M", "mat", "tr", "σ", "φ", "ψ", "K")}) ∧
     {_as("M", "mat", "tr", "σ", "φ", "ψ", "K")}
@@ -157,8 +157,8 @@ NETSOR_CONTROLLED_MASTER_RATE = Claim(
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
   (∀ j k, mat j = mat k → tr j = tr k) →
-  (∀ k, Measurable (φ k)) → (∀ k, {_ctrl("φ k")}) →
-  ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), Measurable ψ → ({_ctrl("ψ")}) →
+  ∀ (hr_measurable : (∀ k, Measurable (φ k))), (∀ k, {_ctrl("φ k")}) →
+  ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ), ∀ (hr_measurable : Measurable ψ), ({_ctrl("ψ")}) →
     Integrable ψ (Programs.Measurable.limLaw mat tr σ φ 1 K) ∧
     ({_rate("M", "mat", "tr", "σ", "φ", "ψ", "K")}) ∧
     {_as("M", "mat", "tr", "σ", "φ", "ψ", "K")}
@@ -202,13 +202,13 @@ NETSOR_MEASURABLE_RANK_STABILITY = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
-  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) → ∀ K : ℕ,
+  ∀ (hr_measurable : (∀ k, Measurable (φ k))), (∀ k, {_poly("φ k")}) → ∀ K : ℕ,
   (∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ f : (Fin K → ℝ) → ℝ, f =ᵐ[Programs.Measurable.limLaw mat tr σ φ 1 K] 0 →
     ∀ n : ℕ, 1 ≤ n →
       Programs.matsLaw M n {{Ws | ∃ i, f ({_ROW.format("Ws")}) ≠ 0}} ≤ C / (n : ENNReal) ^ s) ∧
   ∀ f : (Fin K → ℝ) → ℝ, f =ᵐ[Programs.Measurable.limLaw mat tr σ φ 1 K] 0 →
     ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      ∀ (hr_measurable : (∀ n, Measurable (W n))), (∀ n, P.map (W n) = Programs.matsLaw M n) →
       ∀ᵐ ω ∂P, ∀ᶠ n in Filter.atTop, ∀ i : Fin n, f ({_ROW.format("(W n ω)")}) = 0
 """,
 )
@@ -235,13 +235,13 @@ NETSOR_MEASURABLE_GRAM_RANK_STABILITY = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
-  (∀ k, Measurable (φ k)) → (∀ k, {_poly("φ k")}) → ∀ (K l : ℕ) (ψ : Fin l → (Fin K → ℝ) → ℝ),
-  (∀ a, Measurable (ψ a)) → (∀ a, {_poly("ψ a")}) →
+  ∀ (hr_measurable : (∀ k, Measurable (φ k))), (∀ k, {_poly("φ k")}) → ∀ (K l : ℕ) (ψ : Fin l → (Fin K → ℝ) → ℝ),
+  ∀ (hr_measurable : (∀ a, Measurable (ψ a))), (∀ a, {_poly("ψ a")}) →
   (∀ s : ℕ, ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
     Programs.matsLaw M n {{Ws | {_gram_ker("Ws")}
         ≠ {_GRAM_STAR}}} ≤ C / (n : ENNReal) ^ s) ∧
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-    (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+    ∀ (hr_measurable : (∀ n, Measurable (W n))), (∀ n, P.map (W n) = Programs.matsLaw M n) →
     ∀ᵐ ω ∂P, ∀ᶠ n in Filter.atTop, {_gram_ker("(W n ω)")}
         = {_GRAM_STAR}
 """,
@@ -303,7 +303,7 @@ _DOTV = f"(fun ξ => {_ZV} ξ (Fin.natAdd d k) - {_HV} (d + k) ξ)"
 _PREDV = "d ≤ (c : ℕ) ∧ Programs.cls mat tr (c - d) = w"
 _IV_HYPS = """∀ {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
   (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ),
-  S.PosSemidef → (∀ k, Measurable (φ k)) → (∀ k, """ + _poly("φ k") + ") →"
+  S.PosSemidef → ∀ (hr_measurable : (∀ k, Measurable (φ k))), (∀ k, """ + _poly("φ k") + ") →"
 _IV_SETTING = ("TP3 setup:netsort [N:54] with initial vectors: d initial vectors with iid N(μ, S) rows independent "
                "of M matrices with iid N(0, 1) entries (`IV.ivLaw`; S ⪰ 0, possibly singular, unused by the proofs "
                "but needed for the rows to be N(μ, S)); K G-vars g_k = W x_k/√n, W = W_(mat k) or its transpose when "
@@ -346,7 +346,7 @@ NETSOR_MEASURABLE_ZDOT_IDENTIFICATION = Claim(
 {_IV_HYPS} ∀ K : ℕ,
     {_GV}.map (fun ξ (i : Fin d) => {_ZV} ξ (Fin.castAdd K i)) = Programs.IV.ivRow μ S ∧
     (∀ ξ (i : Fin d), {_HV} i ξ = {_ZV} ξ (Fin.castAdd K i)) ∧
-    (∀ ξ ξ' : Fin (d + K) → ℝ, (∀ c : Fin (d + K), {_HV} c ξ = {_HV} c ξ') → {_ZV} ξ = {_ZV} ξ') ∧
+    (∀ ξ ξ' : Fin (d + K) → ℝ, ∀ (hd_hat_agreement : (∀ c : Fin (d + K), {_HV} c ξ = {_HV} c ξ')), {_ZV} ξ = {_ZV} ξ') ∧
     ProbabilityTheory.IsGaussian ({_GV}.map fun ξ (c : Fin (d + K)) => {_HV} c ξ) ∧
     (∀ j : Fin K, ∫ ξ, {_HV} (d + j) ξ ∂{_GV} = 0) ∧
     (∀ s t : Fin K, ∫ ξ, {_HV} (d + s) ξ * {_HV} (d + t) ξ ∂{_GV}
@@ -357,7 +357,7 @@ NETSOR_MEASURABLE_ZDOT_IDENTIFICATION = Claim(
     ∀ k : Fin K,
       (∃ b : {_OPPV} → ℝ, ∀ ξ, {_ZV} ξ (Fin.natAdd d k) = {_HV} (d + k) ξ + ∑ t, b t * {_XV} t ξ) ∧
       (∀ t : {_OPPV}, ∫ ξ, {_XV} t ξ * {_DOTV} ξ ∂{_GV} = ∫ ξ, {_HV} (d + t) ξ * {_XV} k ξ ∂{_GV}) ∧
-      (∀ a : {_OPPV} → ℝ, {_CV} *ᵥ a = {_BV} → {_DOTV} =ᵐ[{_GV}] fun ξ => ∑ t, a t * {_XV} t ξ) ∧
+      (∀ a : {_OPPV} → ℝ, ∀ (hd_gram_system : {_CV} *ᵥ a = {_BV}), {_DOTV} =ᵐ[{_GV}] fun ξ => ∑ t, a t * {_XV} t ξ) ∧
       {_CV} *ᵥ (cfc (·⁻¹ : ℝ → ℝ) {_CV} *ᵥ {_BV}) = {_BV} ∧
       {_DOTV} =ᵐ[{_GV}] fun ξ => ∑ t, (cfc (·⁻¹ : ℝ → ℝ) {_CV} *ᵥ {_BV}) t * {_XV} t ξ
 """,
@@ -381,13 +381,13 @@ NETSOR_MEASURABLE_MASTER_TP3 = Claim(
     terms=(),
     lean_identity=f"""
 {_IV_HYPS}
-  ∀ (K : ℕ) (ψ : (Fin (d + K) → ℝ) → ℝ), Measurable ψ → ({_poly("ψ")}) →
+  ∀ (K : ℕ) (ψ : (Fin (d + K) → ℝ) → ℝ), ∀ (hr_measurable : Measurable ψ), ({_poly("ψ")}) →
     Integrable (fun ξ => ψ ({_ZV} ξ)) {_GV} ∧
-    (∀ ε : ℝ, 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
       Programs.IV.ivLaw M n μ S {{q | ε ≤ |{_AVGV.format("q")} - {_LIMV}|}} ≤ C / (n : ENNReal) ^ 2) ∧
     ∀ {{Ω : Type*}} [MeasurableSpace Ω] (P : Measure Ω)
       (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
-      (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
+      ∀ (hr_measurable : (∀ n, Measurable (q n))), (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
       ∀ᵐ ω ∂P, Filter.Tendsto (fun n => {_AVGV.format("(q n ω)")}) Filter.atTop (nhds ({_LIMV}))
 """,
 )
@@ -468,7 +468,7 @@ NETSOR_CONTROLLED_GAUSSIAN_LIMIT = Claim(
     lean_identity=f"""
 ∀ {{M d : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
   (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (K : ℕ),
-  (∀ j k, mat j = mat k → tr j = tr k) → S.PosSemidef → (∀ k, Measurable (φ k)) → (∀ k < K, {_ctrl("φ k")}) →
+  (∀ j k, mat j = mat k → tr j = tr k) → S.PosSemidef → ∀ (hr_measurable : (∀ k, Measurable (φ k))), (∀ k < K, {_ctrl("φ k")}) →
   {_gauss("tr", "mat s = mat t", _ctrl("ψ"))}
 """,
 )
@@ -490,7 +490,7 @@ NETSOR_BPLIKE_GAUSSIAN_LIMIT = Claim(
     lean_identity=f"""
 ∀ {{M d : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin (d + k) → ℝ) → ℝ)
   (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (ro : Fin d → Bool) (K : ℕ),
-  S.PosSemidef → (∀ k, Measurable (φ k)) → (∀ k < K, {_poly("φ k")}) →
+  S.PosSemidef → ∀ (hr_measurable : (∀ k, Measurable (φ k))), (∀ k < K, {_poly("φ k")}) →
   (∀ i, ro i = true → μ i = 0) → (∀ i j, ro i ≠ ro j → S i j = 0) → Programs.IV.BPLikeV tr φ ro K →
   {_gauss("tr", "mat s = mat t ∧ tr s = tr t", _poly("ψ"))}
 """,
@@ -530,8 +530,8 @@ BOREL_FEEDBACK_IDENTIFICATION = Claim(
     terms=(),
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L}
-    (htime : ∀ j, P.time j ≤ K) (hm : ∀ k < K, Measurable (P.freeze k)),
-  (∀ k ≤ K, (P.pop k).law = Programs.Measurable.limLaw P.mat P.tr 1 P.freeze 1 k) ∧
+    (htime : ∀ j, P.time j ≤ K) (hr_measurable : ∀ k < K, Measurable (P.freeze k)),
+  (∀ k (hd_program_prefix : k ≤ K), (P.pop k).law = Programs.Measurable.limLaw P.mat P.tr 1 P.freeze 1 k) ∧
   (P.pop K).law = (Programs.stdPi K).map (Programs.Measurable.zRow P.mat P.tr 1 P.freeze 1 K) ∧
   BorelFeedback.FrozenScalarRecursion P K
 """,
@@ -561,7 +561,7 @@ BOREL_FEEDBACK_MASTER = Claim(
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L}
     (h : BorelFeedback.HybridHyp P K ∅ c)
-    {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hFm : Measurable F)
+    {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hr_measurable : Measurable F)
     (hF : BorelFeedback.H1 (P.reducedLaw K) (P.pop K).θ (P.comp c F)),
     BorelFeedback.TestRate P (fun _ => Set.univ) F ∧
         BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧
@@ -582,7 +582,7 @@ BOREL_FEEDBACK_CONSTANT = Claim(
       BorelFeedback.TestRate P (fun _ => Set.univ) F ∧
         BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧
         BorelFeedback.ASLimit.{u} P F) ∧
-    ∀ g : BorelFeedback.Row K → ℝ, Measurable g → Programs.Measurable.PolyBounded g →
+    ∀ g : BorelFeedback.Row K → ℝ, ∀ (hr_measurable : Measurable g), Programs.Measurable.PolyBounded g →
       BorelFeedback.TestRate P (fun _ => Set.univ) (fun x => g x.1) ∧
       BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P (fun x => g x.1)
 """,
@@ -601,7 +601,7 @@ BOREL_FEEDBACK_RELATION = Claim(
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L},
     (BorelFeedback.ConstantHyp P K → BorelFeedback.HybridHyp P K ∅ (fun j _ => P.coef j)) ∧
-    (∀ c, BorelFeedback.HybridHyp P K ∅ c → ∀ k ≤ K, ∀ F : BorelFeedback.Row k × BorelFeedback.Row L → ℝ, P.osc F →
+    (∀ c, BorelFeedback.HybridHyp P K ∅ c → ∀ k (hd_program_prefix : k ≤ K), ∀ F : BorelFeedback.Row k × BorelFeedback.Row L → ℝ, P.osc F →
       BorelFeedback.H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F)) ∧
     (∃ (Q : BorelFeedback.Program 1 1) (c : BorelFeedback.Coefficients 1),
         BorelFeedback.HybridHyp Q 2 ∅ c ∧ ¬ BorelFeedback.ConstantHyp Q 2) ∧
@@ -623,7 +623,7 @@ BOREL_FEEDBACK_PREFIX_RANK = Claim(
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K)
     (hi : P.integrands K (fun _ F => P.osc F))
-    {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hmF : Measurable F) (hF : P.osc F),
+    {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hr_measurable : Measurable F) (hF : P.osc F),
     BorelFeedback.TestRate P (fun _ => P.rankEvent) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => P.rankEvent) ∧
       BorelFeedback.RankUpgrades.{u} P F
 """,
@@ -641,7 +641,7 @@ BOREL_FEEDBACK_HYBRID = Claim(
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} {dead : Set ℕ}
     (h : BorelFeedback.HybridHyp P K dead c)
-    {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hFm : Measurable F) (hF : P.deadOsc dead c F),
+    {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hr_measurable : Measurable F) (hF : P.deadOsc dead c F),
     BorelFeedback.TestRate P (fun _ => Set.univ) F ∧
         BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧
         BorelFeedback.ASLimit.{u} P F
@@ -656,10 +656,10 @@ BOREL_FEEDBACK_SMOOTHING = Claim(
                "and scale changes, weighted polynomially in u, the initial mean and the mean change."),
     terms=(),
     lean_identity="""
-∀ {d : ℕ} {f : BorelFeedback.Row d × ℝ → ℝ} (hf : Measurable f) {A : ℝ} (p : ℕ)
+∀ {d : ℕ} {f : BorelFeedback.Row d × ℝ → ℝ} (hr_measurable : Measurable f) {A : ℝ} (p : ℕ)
     (hg : ∀ u y, |f (u,y)| ≤ A * (1 + ‖u‖ + |y|) ^ p)
     {lo hi : ℝ} (hlo : 0 < lo),
-    ∀ σ ∈ Set.Icc lo hi, ∀ σ₀ ∈ Set.Icc lo hi, ∀ (u : BorelFeedback.Row d) (a a₀ : ℝ),
+    ∀ σ (hd_source_domain : σ ∈ Set.Icc lo hi), ∀ σ₀ (hd_source_domain : σ₀ ∈ Set.Icc lo hi), ∀ (u : BorelFeedback.Row d) (a a₀ : ℝ),
       |BorelFeedback.smooth f u a σ - BorelFeedback.smooth f u a₀ σ₀| ≤ BorelFeedback.smoothConstant A p lo hi *
         (|a - a₀| + |σ - σ₀|) * ((1 + ‖u‖) ^ p + |a₀| ^ p + |a - a₀| ^ p + 1)
 """,
@@ -680,7 +680,7 @@ BOREL_FEEDBACK_TRANSFER = Claim(
     (h : BorelFeedback.TransferReady S ν θ f m R good)
     (hm : Programs.Measurable.PolyMoments ν) {F : BorelFeedback.Row d × BorelFeedback.Row l → ℝ}
     (hF : BorelFeedback.H1 ν θ F),
-    ∀ ε > 0, BorelFeedback.FilterRate f m fun z => S.P z (R z ∩
+    ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), BorelFeedback.FilterRate f m fun z => S.P z (R z ∩
       {w | ε ≤ |BorelFeedback.avg (fun i => F (S.row z i w, S.param z w)) - ∫ u, F (u,θ) ∂ν|})
 """,
 )
@@ -703,11 +703,11 @@ BOREL_FEEDBACK_RANK_STABILITY = Claim(
         (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d)
         (b : BorelFeedback.Row L → BorelFeedback.Row d),
       BorelFeedback.UniformRelation P c y Y b → BorelFeedback.RelationRate P y Y b) ∧
-    (∀ (d r : ℕ) (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d), Measurable Y →
+    (∀ (d r : ℕ) (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d), ∀ (hr_measurable : Measurable Y),
       (∀ j, (BorelFeedback.StagePolicy.hybrid ∅ c).Test P (fun x => Y x j)) →
         ∀ v : Fin r → BorelFeedback.Row L → BorelFeedback.Row d,
       BorelFeedback.KernelLifts P c Y v → BorelFeedback.LiftedGramRate P Y v) ∧
-    (BorelFeedback.ConstantHyp P K → ∀ (d : ℕ) (Y : BorelFeedback.Row K → BorelFeedback.Row d), Measurable Y →
+    (BorelFeedback.ConstantHyp P K → ∀ (d : ℕ) (Y : BorelFeedback.Row K → BorelFeedback.Row d), ∀ (hr_measurable : Measurable Y),
       P.badRate K fun _ => {G |
         BorelFeedback.matrixKer (BorelFeedback.empiricalGram P (fun x => Y x.1) G) ≠ BorelFeedback.borelKernel P Y ∨
         (BorelFeedback.empiricalGram P (fun x => Y x.1) G).rank ≠ d - Module.finrank ℝ (BorelFeedback.borelKernel P Y)})
@@ -763,7 +763,7 @@ BOREL_FEEDBACK_INTERPOLATION = Claim(
 ∀ {d e l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l}
     (hm : Programs.Measurable.PolyMoments ν)
     (A : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e),
-    (∀ r₀ D, BorelFeedback.Envelope ν r₀ D → ∀ q : ℝ, 1 ≤ q →
+    (∀ r₀ D, BorelFeedback.Envelope ν r₀ D → ∀ q : ℝ, ∀ (hd_lp_exponent : 1 ≤ q),
       Tendsto (fun r => ∫ u, (D r u) ^ q ∂ν) (𝓝[Set.Ioi 0] 0) (𝓝 0)) ∧
     BorelFeedback.ObservableAlgebra (BorelFeedback.H1 ν θ) ∧ BorelFeedback.ObservableAlgebra (BorelFeedback.H2b ν A θ)
 """,
@@ -784,10 +784,10 @@ BOREL_FEEDBACK_CUTOFF = Claim(
     {r₀ C : ℝ} {p : ℕ} {N : Set (BorelFeedback.Row d)} {D : ℝ → BorelFeedback.Row d → ℝ}
     (hm : Programs.Measurable.PolyMoments ν) (h : BorelFeedback.Oscillation ν A θ F r₀ C p N D),
     (BorelFeedback.Envelope ν (min (r₀ ^ 2) 1) (BorelFeedback.cutoff A C p D) ∧
-    ∀ δ, 0 < δ → δ ≤ min (r₀ ^ 2) 1 → ∀ u ∉ N, ∀ B : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e,
-      ‖B - A‖ ≤ δ → ∀ t, ‖t - θ‖ ≤ δ → |F ((u,B u),t) - F ((u,A u),θ)| ≤ BorelFeedback.cutoff A C p D δ u) ∧
+    ∀ δ, ∀ (hd_perturbation_radius : 0 < δ), ∀ (hd_cutoff_neighborhood : δ ≤ min (r₀ ^ 2) 1), ∀ u (hd_exceptional_set : u ∉ N), ∀ B : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e,
+      ∀ (hd_perturbation_radius : ‖B - A‖ ≤ δ), ∀ t, ∀ (hd_perturbation_radius : ‖t - θ‖ ≤ δ), |F ((u,B u),t) - F ((u,A u),θ)| ≤ BorelFeedback.cutoff A C p D δ u) ∧
     ∀ B : BorelFeedback.Row l → (BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e),
-        Measurable B → ContinuousAt B θ → B θ = A →
+        ∀ (hr_measurable : Measurable B), ContinuousAt B θ → ∀ (hd_base_map : B θ = A),
       BorelFeedback.H1 ν θ (fun x => F ((x.1,B x.2 x.1),x.2))
 """,
 )
@@ -804,7 +804,7 @@ VARDIM_NULL_RATIO_INVARIANCE = Claim(
     lean_identity="""
 open Programs Programs.Measurable BorelFeedback.VarDim in
 ∀ {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {φ : (k : ℕ) → BorelFeedback.Row k → ℝ}
-    {σ τ : Fin (2*M) → ℝ} {γ δ : ℕ → ℝ}, (∀ k, Measurable (φ k)) → (∀ k, PolyBounded (φ k)) →
+    {σ τ : Fin (2*M) → ℝ} {γ δ : ℕ → ℝ}, ∀ (hr_measurable : ∀ k, Measurable (φ k)), (∀ k, PolyBounded (φ k)) →
     (∀ w, σ w ≠ 0) → (∀ w, τ w ≠ 0) → ∀ k : ℕ,
   let s₁ := fun j => σ (cls mat tr j)
   let s₂ := fun j => τ (cls mat tr j)
@@ -832,18 +832,18 @@ VARDIM_CLASS_FACTOR = Claim(
     terms=(),
     lean_identity="""
 open BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K k : ℕ}
     {P : BorelFeedback.VarDim.Program C M L} {p : Scales} {q : BorelFeedback.StagePolicy L},
-  Valid P p q K → k ≤ K →
+  Valid P p q K → ∀ (hd_program_prefix : k ≤ K),
     ((P.pop p k).law.map (splitPositive P p k) = Measure.pi (fun c => classPosLaw P p k c)) ∧
-    (∀ dead b t (x y : BorelFeedback.Row k) c, P.mask c x = P.mask c y →
+    (∀ dead b t (x y : BorelFeedback.Row k) c, ∀ (hd_class_mask : P.mask c x = P.mask c y),
       P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) x) (BorelFeedback.pick (P.deadAt p dead k) x)) =
       P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) y) (BorelFeedback.pick (P.deadAt p dead k) y))) ∧
     ∀ {e : ℕ} {ν : Measure (BorelFeedback.Row e)} {d : ℕ} {μ : Measure (BorelFeedback.Row d)}
-      [IsProbabilityMeasure ν] [IsProbabilityMeasure μ] (r₀ : ℝ)
+      [hd_probability_space : IsProbabilityMeasure ν] [hd_probability_space : IsProbabilityMeasure μ] (r₀ : ℝ)
       (D : ℝ → BorelFeedback.Row d × BorelFeedback.Row e → ℝ)
-      (N : Set (BorelFeedback.Row d × BorelFeedback.Row e)), MeasurableSet N → (μ.prod ν) N = 0 →
-      (∀ r, Measurable (D r)) → (∀ r, 0 < r → r ≤ r₀ → Integrable (D r) (μ.prod ν)) →
+      (N : Set (BorelFeedback.Row d × BorelFeedback.Row e)), ∀ (hd_measurable_event : MeasurableSet N), (μ.prod ν) N = 0 →
+      ∀ (hr_measurable : (∀ r, Measurable (D r))), (∀ r, 0 < r → r ≤ r₀ → Integrable (D r) (μ.prod ν)) →
       ∃ N' : Set (BorelFeedback.Row d), MeasurableSet N' ∧ μ N' = 0 ∧
         (∀ u ∉ N', ∀ᵐ v ∂ν, (u,v) ∉ N) ∧
         ∃ D' : ℝ → BorelFeedback.Row d → ℝ, (∀ r, Measurable (D' r)) ∧
@@ -864,9 +864,9 @@ VARDIM_BOREL_RANK_BOX = Claim(
     terms=(),
     lean_identity="""
 open Programs.Measurable BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (c : C)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K : ℕ} (c : C)
     (P₀ : BorelFeedback.VarDim.Program C M 0) {R : ℝ}, 1 ≤ R →
-  (∀ k < K, Measurable (fun u => P₀.gate k u 0)) →
+  ∀ (hr_measurable : (∀ k < K, Measurable (fun u => P₀.gate k u 0))),
   (∀ k < K, PolyBounded (fun u => P₀.gate k u 0)) →
   ZeroStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
   RelationsStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
@@ -887,7 +887,7 @@ VARDIM_FEEDBACK_LOCAL = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
     (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f),
     LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M)
 """,
@@ -907,7 +907,8 @@ VARDIM_HYBRID_LOCAL = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+    {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
     (hρ : ∀ b, 0 < ρ b) (h : HybridHyp P (P.balanced ρ) K c f),
     LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M)
 """,
@@ -927,7 +928,8 @@ VARDIM_RANK_LOCAL = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+    {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
     (hρ : ∀ b, 0 < ρ b) (h : RestrictedHyp P (P.balanced ρ) K)
     (hf : P.zeroOsc (P.balanced ρ) (P.classTest c f)),
     LocalTails P ρ c f (fun n => P.rankEvent (P.balanced ρ) .source n K) ∧
@@ -950,7 +952,7 @@ VARDIM_FEEDBACK_BOX = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
     {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, ExactHyp P (P.balanced r) K c f),
     CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
     BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
@@ -977,8 +979,9 @@ VARDIM_HYBRID_BOX = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
-    {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, HybridHyp P (P.balanced r) K c f),
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+    (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+    {R : ℝ} (hd_ratio_box_bound : 1 ≤ R) (h : ∀ r ∈ ratioBox R, HybridHyp P (P.balanced r) K c f),
     CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
     BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
     ClassExchangeable P .source K ∧
@@ -1006,20 +1009,20 @@ VARDIM_EXACT_RANK = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ}
     (P : BorelFeedback.VarDim.Program C M L) (p : Scales) (v : Convention)
       (F : Filter (PosProfile C)) (b : BorelFeedback.Coefficients L),
     Valid P p (.hybrid ∅ b) K → ActiveLimits P v p F K →
-    (∀ k ≤ K, BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) (P.rankEvent p v n k)ᶜ) ∧
-    (∀ k ≤ K, ∀ w : Fin (2*M), BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) {W |
+    (∀ k (hd_program_prefix : k ≤ K), BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) (P.rankEvent p v n k)ᶜ) ∧
+    (∀ k (hd_program_prefix : k ≤ K), ∀ w : Fin (2*M), BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) {W |
       Module.finrank ℝ (windowSpan P v k w n W) ≠ (liveInputs P p k w).card}) ∧
-    (∀ k ≤ K, ∀ c : C, ∀ A : Set (BorelFeedback.Row k × BorelFeedback.Row L),
-      MeasurableSet A → LocalIdentity P p b c A →
+    (∀ k (hd_program_prefix : k ≤ K), ∀ c : C, ∀ A : Set (BorelFeedback.Row k × BorelFeedback.Row L),
+      ∀ (hd_measurable_event : MeasurableSet A), LocalIdentity P p b c A →
       BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) {W |
         ∃ i : Fin (Width n), i.val < n.1 c ∧ BorelFeedback.VarDim.Program.observe P v c n W i ∉ A}) ∧
     ∀ (c : C) (d r : ℕ) (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d)
       (a : Fin r → BorelFeedback.Row L → BorelFeedback.Row d),
-      Measurable Y → (∀ i, P.osc p ∅ b (P.classTest c (fun x => Y x i))) →
+      ∀ (hr_measurable : Measurable Y), (∀ i, P.osc p ∅ b (P.classTest c (fun x => Y x i))) →
       (∀ i, Measurable (a i) ∧ ContinuousAt (a i) (P.pop p K).θ) →
       LinearIndependent ℝ (fun i => a i (P.pop p K).θ) →
       Submodule.span ℝ (Set.range fun i => a i (P.pop p K).θ) = BorelFeedback.matrixKer (popGramOf P c p Y) →
@@ -1045,7 +1048,7 @@ VARDIM_FEEDBACK_RANK_BOX = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C)
     {R : ℝ} (hR : 1 ≤ R)
     (h : ∀ r ∈ ratioBox R, ConstantHyp P (P.balanced r) K),
     Rigid P (ratioBox R) P.balanced K ∧
@@ -1068,8 +1071,8 @@ VARDIM_DOMINATING_RANK_RIGIDITY = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) {R : ℝ}
-    (A : ∀ n : PosProfile C, Set (Draw M n)) (hm : ∀ n, MeasurableSet (A n))
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) {R : ℝ}
+    (A : ∀ n : PosProfile C, Set (Draw M n)) (hd_measurable_event : ∀ n, MeasurableSet (A n))
     (h : ∀ r ∈ ratioBox R, RestrictedHyp P (P.balanced r) K)
     (hd : DominatesLocally P A K R) (hn : FloorNonvanishing A R),
     ConstantZeros P K R
@@ -1089,7 +1092,8 @@ VARDIM_RANKFREE_BOX = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+    (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
     {R : ℝ} (h : ∀ r ∈ ratioBox R, RankFreeHyp P (P.balanced r) K c f),
     CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
     BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M)
@@ -1109,11 +1113,11 @@ VARDIM_DIRECTED_MOMENT_FREE = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (P : BorelFeedback.VarDim.Program C M 0) (c : C)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M K : ℕ} (P : BorelFeedback.VarDim.Program C M 0) (c : C)
     {E : Set (Edge C)} {R : ℝ} (hR : 1 ≤ R) (hE : P.steinEdges K ⊆ E)
     (h : MomentFreeRegular P K),
     Rigid P Set.univ P.edgeScales K ∧
-    (∀ g : Edge C → ℝ, ∀ k ≤ K, ZeroStable P .input c k (comap (edgeRatios E) (𝓝 g))
+    (∀ g : Edge C → ℝ, ∀ k (hd_program_prefix : k ≤ K), ZeroStable P .input c k (comap (edgeRatios E) (𝓝 g))
       (P.classLaw (P.edgeScales g) k c)) ∧
     ZeroStable P .input c K (Filter.principal (directedBox E R)) (P.classLaw (P.edgeScales 1) K c) ∧
     RelationsStable P .input c K (Filter.principal (directedBox E R)) (P.classLaw (P.edgeScales 1) K c) ∧
@@ -1134,7 +1138,7 @@ VARDIM_DIRECTED_RANKFREE = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
     {R : ℝ}
     (h : ∀ g ∈ gammaBox (P.allEdges K) R, RankFreeHyp P (P.edgeScales g) K c f),
     DirectedBoxRate P c f (P.allEdges K) R
@@ -1154,12 +1158,13 @@ VARDIM_INITIAL_SCALARS = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+    (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
     {η : PosProfile C → Fin L → Option ℝ} {η₀ : Fin L → Option ℝ}
     {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
     (hη : InitialScalars P η η₀ F) (hl : ActiveLimits P v p F K)
     (h : ExactHyp (P.seeded η₀) p K c f ∨ HybridHyp (P.seeded η₀) p K c f),
-    ∀ ε > (0 : ℝ), Rate F fun n => matsLaw M (Width n) {W |
+    ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), Rate F fun n => matsLaw M (Width n) {W |
       ε ≤ |(P.seeded (η n)).average v n c f W - (P.seeded η₀).realLimit p c f| ∨
       ε ≤ ‖(P.seeded (η n)).parameters v n K W - ((P.seeded η₀).pop p K).θ‖}
 """,
@@ -1179,10 +1184,10 @@ VARDIM_CONVENTION_I_DIRECTED = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
     {R : ℝ} (h : ∀ σ ∈ sigmaBox P K R, CompanionHyp P c f σ),
     ContinuousOn (companionCenter P c f) (sigmaBox P K R) ∧
-    (∀ σ ∈ sigmaBox P K R, (∀ m, 0 < σ m) →
+    (∀ σ (hd_source_domain : σ ∈ sigmaBox P K R), (∀ m, 0 < σ m) →
       companionCenter P c f σ = ((P.pop (sourceScales P σ) K).θ, P.realLimit (sourceScales P σ) c f)) ∧
     P.Tails (Filter.principal (directedBox (conventionIEdges P K) R)) .source K c f
       (sourceScales P ∘ transposeScales P K) (allDraws M) ∧
@@ -1207,7 +1212,7 @@ VARDIM_FEEDBACK_RATIO_MODES = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
     {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
     (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop),
     ClassExchangeable P .source K ∧
@@ -1219,7 +1224,7 @@ open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
       ConditionalAS.{u} P .source c f n (fun _ => P.balanced ρ)) ∧
     DistinctRows (K := K) P .source n (P.balanced ρ) ∧
     (ConstantHyp P (P.balanced ρ) K →
-      ∀ N : Set (BorelFeedback.Row K), MeasurableSet N → ∀ ε > (0 : ℝ), ∀ᶠ j in atTop,
+      ∀ N : Set (BorelFeedback.Row K), ∀ (hd_measurable_event : MeasurableSet N), ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), ∀ᶠ j in atTop,
       ∀ i : Fin (Width (n j)), i.val < (n j).1 c →
         |(matsLaw M (Width (n j)) {W | (Program.observe P .source c (k := K) (n j) W i).1 ∈ N}).toReal -
           (P.classLaw (P.balanced ρ) K c N).toReal| < ε)
@@ -1241,7 +1246,8 @@ VARDIM_RANK_BOX = Claim(
     terms=(),
     lean_identity="""
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ) {R : ℝ}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
+    (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ) {R : ℝ}
     {a : C → ℝ} (ha : a ∈ ratioBox R) (hz : ConstantZeros P K R)
     (h : ∀ r ∈ ratioBox R, RestrictedHyp P (P.balanced r) K)
     (hf : ∀ r ∈ ratioBox R, P.zeroOsc (P.balanced r) (P.classTest c f)),
@@ -1267,9 +1273,9 @@ VARDIM_CONTROLLED_FORWARD = Claim(
     terms=(),
     lean_identity="""
 open ProbabilityTheory Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
     (h : CtrlHyp P c f unitScales) (hf : ∀ k < K, P.tr k = false),
-    (∀ k ≤ K, IsGaussian (Measure.map (WithLp.toLp 2) (P.pop unitScales k).law) ∧
+    (∀ k (hd_program_prefix : k ≤ K), IsGaussian (Measure.map (WithLp.toLp 2) (P.pop unitScales k).law) ∧
       ∀ j : Fin k, ∫ u, u j ∂(P.pop unitScales k).law = 0) ∧
     P.Tails ⊤ .source K c f (fun _ => unitScales) (allDraws M) ∧
     LatticeAS.{u} P c f .source Set.univ (fun _ => unitScales)
@@ -1298,7 +1304,7 @@ VARDIM_DIRECTED_FEEDBACK = Claim(
     terms=(),
     lean_identity="""
 open ProbabilityTheory Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
     {R : ℝ} (hR : 1 ≤ R),
     (∀ g : Edge C → ℝ, (∀ e, 0 ≤ g e) → DirectedLocal P c f (P.steinEdges K) g) ∧
     let E := P.steinEdges K

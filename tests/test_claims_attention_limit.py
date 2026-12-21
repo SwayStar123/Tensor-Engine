@@ -884,7 +884,7 @@ def test_round6_claims_say_what_they_do_not_prove():
     general = " ".join(ATTENTION_STEP2_LIMIT_GENERAL.lean_identity.split())
     assert general.startswith("(∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ), (∀ e")       # no hypothesis on y before the table
     assert "≠ 0 →" not in general.split("(∀ p q : Fin S, η ≠ 0")[0]             # the only premises are the nonzero ones
-    for needle in ("Programs.AttnNet.nSc", "Programs.AttnNet.exSt", "Programs.CvP", "3 ≤ S", "⟨2, hS⟩", "= 1 / 12",
+    for needle in ("Programs.AttnNet.nSc", "Programs.AttnNet.exSt", "Programs.CvP", "3 ≤ S", "⟨2, hd_query_index⟩", "= 1 / 12",
                    "(1 / 12))"):
         assert needle in general, needle
     for needle in ("no pivot hypothesis", "converges in probability", "no finite-width rate"):

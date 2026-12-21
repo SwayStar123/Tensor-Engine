@@ -30,21 +30,23 @@ ALIGNED_READOUT_EXPONENT = Claim(
                "tight and converges in law to M = 1 (strong law)."),
     terms=(),
     lean_identity="""
-(∀ {d : ℕ}, 1 ≤ d → ∀ (a : ℝ) (v x : Fin d → ℝ),
+(∀ {d : ℕ} (hr_at_least_one_term : 1 ≤ d), ∀ (a : ℝ) (v x : Fin d → ℝ),
     (d : ℝ)⁻¹ ^ (1 / 2 : ℝ) * ∑ i, ((d : ℝ) ^ (-a) * v i) * x i =
       (d : ℝ) ^ (1 / 2 - a) * Readouts.Q d v x) ∧
   (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
-    (Q : ℕ → Ω → ℝ), Readouts.BoundedInProb μ Q → ∀ a : ℝ, 1 / 2 < a →
+    (Q : ℕ → Ω → ℝ) (hp_update_input_alignment : Readouts.BoundedInProb μ Q), ∀ a : ℝ, 1 / 2 < a →
       TendstoInMeasure μ (fun (d : ℕ) ω => (d : ℝ) ^ (1 / 2 - a) * Q d ω) atTop (fun _ => 0)) ∧
-  (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
-    (Q : ℕ → Ω → ℝ) (hQ : ∀ d, Measurable (Q d)) (M : Ω → ℝ) (hM : Measurable M)
-    (hlaw : Tendsto (fun d => ProbabilityMeasure.map (⟨μ, inferInstance⟩ : ProbabilityMeasure Ω) (Q d)) atTop
+  (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [hd_probability_space : IsProbabilityMeasure μ]
+    (Q : ℕ → Ω → ℝ) (hr_measurable : ∀ d, Measurable (Q d)) (M : Ω → ℝ) (hr_measurable : Measurable M)
+    (hp_update_input_alignment : Tendsto (fun d =>
+      ProbabilityMeasure.map (⟨μ, inferInstance⟩ : ProbabilityMeasure Ω) (Q d)) atTop
       (𝓝 (ProbabilityMeasure.map (⟨μ, inferInstance⟩ : ProbabilityMeasure Ω) M)))
-    (hM0 : 0 < μ {ω | M ω ≠ 0}) (a : ℝ), a < 1 / 2 →
+    (hp_update_input_alignment : 0 < μ {ω | M ω ≠ 0}) (a : ℝ), a < 1 / 2 →
       ¬ Readouts.BoundedInProb μ (fun (d : ℕ) ω => (d : ℝ) ^ (1 / 2 - a) * Q d ω)) ∧
-  (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
-    (Q : ℕ → Ω → ℝ) (hQ : ∀ d, Measurable (Q d)) (M : Ω → ℝ) (hM : Measurable M)
-    (hlaw : Tendsto (fun d => ProbabilityMeasure.map (⟨μ, inferInstance⟩ : ProbabilityMeasure Ω) (Q d)) atTop
+  (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [hd_probability_space : IsProbabilityMeasure μ]
+    (Q : ℕ → Ω → ℝ) (hr_measurable : ∀ d, Measurable (Q d)) (M : Ω → ℝ) (hr_measurable : Measurable M)
+    (hp_update_input_alignment : Tendsto (fun d =>
+      ProbabilityMeasure.map (⟨μ, inferInstance⟩ : ProbabilityMeasure Ω) (Q d)) atTop
       (𝓝 (ProbabilityMeasure.map (⟨μ, inferInstance⟩ : ProbabilityMeasure Ω) M)))
     (c : ℝ) (hc : 0 < c) (hMc : ∀ᵐ ω ∂μ, c ≤ |M ω|) (a : ℝ), a < 1 / 2 → ∀ A : ℝ,
       Tendsto (fun (d : ℕ) => μ {ω | A < |(d : ℝ) ^ (1 / 2 - a) * Q d ω|}) atTop (𝓝 1)) ∧
