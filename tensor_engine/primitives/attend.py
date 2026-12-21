@@ -67,13 +67,18 @@ class Attend(Primitive):
 
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
-               queries: Mono | None = None, key_count=None, query_count=None) -> Tensor:
+               queries: Mono | None = None, key_count=None) -> Tensor:
         """Attention-weighted sum of values over key positions (``keys`` of them per query, ``queries`` per key;
         default: those of its weights, `softmax.pairs_of`, else the graph's ``seq``); probs broadcast over v's
         trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
+        from ..index_maps import extents, FREE
         shown = pairs_of(graph, probs, keys, queries, ZERO)
+        span = extents(graph, building=True).get(probs)
+        query_count = span.axis if span is not None else None
+        if query_count in (None, FREE, graph.counts.seq):
+            query_count = None
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
                          **count_attrs(key_count), **({} if query_count is None else dict(query_count=query_count)))
 

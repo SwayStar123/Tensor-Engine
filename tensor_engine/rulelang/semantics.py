@@ -543,12 +543,23 @@ def _shape(node, known):
                 pure = _shape(a, known) and _shape(b, known)
             case Need(e=body):
                 pure = _shape(body, known)
-            case If(cond=Absent(e=Attr()), then=yes, orelse=no):
-                pure = _shape(yes, known) and _shape(no, known)
+            case If(cond=cond, then=yes, orelse=no):
+                pure = _shape(cond, known) and _shape(yes, known) and _shape(no, known)
+            case Absent(e=value):
+                pure = _shape(value, known)
+            case Not(c=child):
+                pure = _shape(child, known)
+            case And(a=a, b=b) | Or(a=a, b=b) | Le(a=a, b=b):
+                pure = _shape(a, known) and _shape(b, known)
             case _:
                 pure = False
         known[node] = pure
     return known[node]
+
+
+def shape_condition(cond, op):
+    """No phase, context, mutable item or effect in the selected quantity."""
+    return condition(cond, op) if _shape(cond, {}) else None
 
 
 def evaluate(node: Expr, env) -> list:

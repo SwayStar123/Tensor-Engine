@@ -3100,24 +3100,33 @@ def independent_operands(op: Op, with_param: bool = False) -> bool:
 
 
 def product_sources(t, memo):
-    """Support and potential fixed-sum dependencies; include every intervening map.
-    This is an overapproximation: the binder cannot certify a cancellation by propagation.
+    """Keep the first potentially fixed sum across *all* ancestor paths, including joint
+    centring over a group. This is a conservative barrier, never a proof of cancellation.
     """
     from . import of
+    from ..defn import contractions, normalise
 
     def known(x):
         if x.producer is None:
-            return frozenset({("input", x.source)}), frozenset(), frozenset()
+            return frozenset({("input", x.source)}), None
         return memo[x.producer]
 
     for op in _upstream(t, memo):
         own = _draws(op)
         if op.param is not None:
             own = own | {("param", op.param.name)}
-        outputs = frozenset((op, axis) for axis in range(len(op.output.dims)))
-        fixed = frozenset((op, axis) for axis in of(op).fixed_sums(op))
         inputs = [known(x) for x in op.inputs]
-        memo[op] = tuple(at.union(*prior) for at, *prior in zip((own, outputs, fixed), *inputs, strict=True))
+        risk = next((w for _, w in inputs if w is not None), None)
+        if risk is None:
+            primitive = of(op)
+            definition = term_for(primitive, op)
+            projection = normalise.parts(definition.out) if definition else None
+            if (primitive.fixed_sums(op) or projection is not None
+                    and contractions.centred_source(projection[2]) is not None):
+                risk = op
+        for draws, _ in inputs:
+            own = draws if not own else own | draws
+        memo[op] = own, risk
     return known(t)
 
 

@@ -51,11 +51,9 @@ class Reading:
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
-        keys, queries, positions = set(), set(), set()
+        keys, queries = set(), set()
         for node in term.walk(self.node):
             if isinstance(node, term.Ein) and len(node.args) == 2 and (ports := contractions.roles(node)):
-                for arg in node.args:
-                    positions.update(l for l in arg.labels if l.sort in (term.POSITION, term.KEY))
                 if ports.key is not None:
                     keys.add(ports.key)
                 if ports.query is not None:
@@ -106,9 +104,8 @@ class Reading:
             require(not isinstance(cell.resource, term.Param) or label not in graph.params, t,
                     "a fresh parameter for this instruction")
             # Equal scale annotations cannot rule out a singleton expansion at an entrywise join.
-            entry = (isinstance(t, term.Co) and not positions.isdisjoint(t.labels)
-                     and all(a.node.labels == t.labels for a in cell.operands))
-            if entry:
+            entry = (isinstance(t, term.Co) and all(a.node.labels == t.labels for a in cell.operands))
+            if entry and len(xs) > 1:
                 for axis in t.labels:
                     if axis.sort in (term.POSITION, term.KEY):
                         spans = {extent(a.node, x, axis) for a, x in zip(cell.operands, xs)}
@@ -128,10 +125,9 @@ class Reading:
                     from ..primitives.base import product_sources
                     from . import evidence
                     for x in xs:
-                        _, ancestors, fixed = product_sources(x, supports)
-                        # No absence of cancellation is inferred through a map. An upstream
-                        # fixed sum anywhere on the support needs a stronger joint reading.
-                        require(evidence.proves("apart", *evidence.supports(ancestors, fixed)), t,
+                        _, risk = product_sources(x, supports)
+                        # A single upstream witness is enough to require the stronger joint law.
+                        require(risk is None, t,
                                 "a symmetric fixed-sum correction before reduction")
             options = dict(extent_of=extent) if cell.positioned else {}
             y = cell.build(graph, label, factor, *xs, **options)
@@ -313,10 +309,8 @@ def contraction(product, ports, scaled):
                         "key insertion at the executed broadcast axis")
             keys, extent = extent_of(ports.right, b, ports.key)
             if ports.query is not None:
-                queries, query_extent = extent_of(ports.left, a, ports.query)
+                queries, _ = extent_of(ports.left, a, ports.query)
                 options.update(queries=queries, key_count=extent)
-                if ports.attends:
-                    options.update(query_count=query_extent)
             if ports.attends:
                 require(extent_of(ports.left, a, ports.key) == (keys, extent), product,
                         "the same physical key extent in both factors")

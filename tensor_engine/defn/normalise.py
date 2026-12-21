@@ -51,7 +51,10 @@ def matches(variant, parts_):
 def applies(op, parts_):
     from .scalar import machine_epsilon
     x, _, square, gain, constant, floor, clamp = parts_
-    reduction = op.attrs["over"]
+    reduction = op.attrs.get("over")
+    if (not isinstance(reduction, Reduction) or op.attrs.get("norm_kind") is None
+            or not op.attrs.get("default_eps") and "eps" not in op.attrs):
+        return False
     first = {l: sum(m.width or 1 for m in x.labels[:k]) for k, l in enumerate(x.labels)}
     axes = tuple(a for l in square.over if l in first for a in range(first[l], first[l] + (l.width or 1)))
     return (matches(op.attrs["norm_kind"], parts_) and (gain is not None) == (op.param is not None)

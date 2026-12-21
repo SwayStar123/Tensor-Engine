@@ -298,19 +298,24 @@ def instruction(definition, op, ctx):
     return Outside(f"{name}: not a NETSOR instruction at init")
 
 
-@fact
-def row_input(y):
-    """A softmax of the input scores over keys, unmasked or with a causal prefix."""
-    from .rules import softmax_parts
-    parts = softmax_parts(y)
-    if not parts or parts[1].sort != t.KEY:
+@dependent
+def row_input(op, definition):
+    """Use the verified row, divisor and visibility readings on the identical term.
+    The row wire marks an eligible-only maximum unsupported; a sink cannot certify mass one.
+    """
+    from ..primitives.base import visible_keys
+    from .keys import keys
+    from .rows import row
+    from .scalar import divisor
+
+    site = row(op, definition)
+    if site is None or site.axis.sort != t.KEY or site.direct is None:
         return None
-    x, key = parts
-    match x:
-        case t.Co(fn="where", args=(t.Pred(pred=("<=", k, q)), scores, t.Const(value=v))) if (
-                k == key and q.sort == t.POSITION and math.isinf(v) and v < 0):
-            x = scores
-    return x if isinstance(x, t.Input) and x.labels == y.labels else None
+    source = op.inputs[site.direct]
+    support = keys(op, definition, restriction=visible_keys(source))
+    if support.empty or not divisor(op, definition, ()):
+        return None
+    return source
 
 
 def _pair_edges(op, out):
@@ -380,7 +385,7 @@ def carries(op, y):
         return (Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(m.out)),)
     if stopped(y) or (act := activation(y)) and act.preserves_values:
         return (Carry(Role.SAME),)
-    if row_input(y) is not None and plain_rows(x):
+    if row_input(op, t.Defn(y)) is x and plain_rows(x):
         return (Carry(Role.ROWS),)
     if r := radial(y):
         if (r.square.groups != 1 or len(set(dims)) != len(dims) or not set(r.dims) <= set(dims)

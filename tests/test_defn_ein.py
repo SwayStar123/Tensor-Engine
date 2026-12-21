@@ -217,8 +217,10 @@ def test_a_key_and_feature_sum_needs_a_joint_law():
     f = t.feature(d)
     key = t.Label("index", t.KEY)
     w, v = t.Input((t.B, t.P, key, f), 0), t.Input((t.B, key, f), 1)
+    a, b = [g.input(s, d, encoding="dense") for s in ("w", "v")]
+    a.layout = ("batch", g.counts.seq, g.counts.seq, d)
     with pytest.raises(DerivationError, match="joint sum law"):
-        g.define(t.Defn(t.ein((t.B, t.P), w, v)), [], "mixed")
+        g.define(t.Defn(t.ein((t.B, t.P), w, v)), [a, b], "mixed")
 
 
 def _check_conditional_premises(monkeypatch, g, source, xs, primitive):
@@ -575,7 +577,12 @@ def test_lowering_is_independent_of_duplicate_declarations(monkeypatch):
     d = g.dim("d", width=1)
     xs = [g.input(s, d, encoding="dense") for s in ("q", "k")]
     primitive = of(g.contract(*xs, d, "reference").producer)
-    monkeypatch.setitem(PRIMITIVES, "another", primitive)
+    class Incompatible(type(primitive)):
+        @staticmethod
+        def contract(*args, **kwargs):
+            raise AssertionError("an unrelated declaration selected a builder")
+
+    monkeypatch.setitem(PRIMITIVES, "another", Incompatible())
     assert _coefficients("scores_ein", True) == _coefficients("scores_ein", False)
 
 
@@ -859,9 +866,22 @@ def test_independent_scalar_contraction_and_reduced_product_agree(monkeypatch):
         start = len(g.ops)
         y = g.define(t.Defn(dot), xs, label)
         _execution(label, dot, xs, g.ops[start:], y)
-        changes.append([of(y.producer).delta(y.producer, [Mono()], [Mono()], None,
-                                             _Ctx(Assumptions(activation_alignment=alignment)))
-                        for alignment in (Coherence.INDEPENDENT, Coherence.ALIGNED)])
+        import torch
+        multiply, reduce = g.ops[start:]
+        observed = []
+        for n in (d.base_size, 3 * d.base_size):
+            u = torch.ones(n)
+            v = torch.full((n,), 2.)
+            observed.append(((u + 1.) * (v + 1.) - u * v).sum().item())
+        gains = []
+        for alignment in (Coherence.INDEPENDENT, Coherence.ALIGNED):
+            ctx = _Ctx(Assumptions(activation_alignment=alignment))
+            dx = of(multiply).delta(multiply, [Mono(), Mono()], [Mono(), Mono()], None, ctx)
+            moved = [term for change in dx for term in of(reduce).delta(reduce, [Mono()], [change], None, ctx)]
+            # The separate reduction states aligned changes, the envelope reached by this common shift.
+            assert max(x.value({"width": 3}) for x in moved) == observed[1] / observed[0]
+            gains.append(moved)
+        changes.append(gains)
     assert changes[0] == changes[1] and all(changes[0])
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.raises(DerivationError, match="verified contraction"):
@@ -977,14 +997,19 @@ def test_row_gram_has_the_finite_query_extent(queries):
     p = t.softmax(t.ein((t.B, t.P, key), x, y), key)
     out = g.define(t.Defn(t.ein(x.labels, p, z)), [q, k, v], "read")
     _, row, op = g.ops
-    ctx = SimpleNamespace(notes={}, seq_len=5, position_count=lambda n: 5 if n is None else n)
-    weight = of(row).predict(row, [(1., 0.)], ctx)
-    ctx.moments = {row.output: laws.opaque(weight), v: laws.opaque((1., 0.))}
-    _, rho = of(op).predict(op, [weight, (1., 0.)], ctx)
-    gram = ctx.moments[out].gram[t.POSITION]
-    assert gram.matrix(queries).shape == (queries, queries)
-    if queries == 1:
-        assert rho == 1.
+    direct = g.attend(row.output, v, "direct")
+    for result in (out, direct):
+        op = result.producer
+        ctx = SimpleNamespace(notes={}, seq_len=5, position_count=lambda n: 5 if n is None else n)
+        weight = of(row).predict(row, [(1., 0.)], ctx)
+        ctx.moments = {row.output: laws.opaque(weight), v: laws.opaque((1., 0.))}
+        _, rho = of(op).predict(op, [weight, (1., 0.)], ctx)
+        gram = ctx.moments[result].gram[t.POSITION]
+        assert gram.matrix(queries).shape == (queries, queries)
+        if queries == 1:
+            assert rho == 1.
+    with pytest.raises(TypeError, match="query_count"):
+        g.attend(row.output, v, "forged", query_count=4)
 
 
 def test_signed_key_mass_cancellation_is_not_an_unconditional_moment():
@@ -1199,3 +1224,124 @@ def test_copy_correction_binds_a_renamed_occurrence(monkeypatch):
     assert rules.instantiate(op, out, bound, requested=reader) is bound
     with pytest.raises(DerivationError, match="fixed-sum guard"):
         rules.instantiate(op, out, primitive.rule_set, requested=reader)
+
+
+def test_symmetric_shapes_must_not_erase_position_multiplicity():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x, z = [g.input(s, d, encoding="dense") for s in ("x", "z")]
+    a, b = [t.Input((t.B, t.P, t.feature(d)), i) for i in range(2)]
+    g.counts.position_extents[x.name, 1] = (2, Mono())
+    for different in (1, 3):
+        g.counts.position_extents[z.name, 1] = (different, Mono())
+        for dot in (t.ein((t.B, t.P), a, b), t.red("sum", (t.feature(d),), t.co("mul", a, b))):
+            with pytest.raises(DerivationError, match="broadcast adjoint"):
+                g.define(t.Defn(dot), [x, z], "mismatch")
+            assert not g.ops
+
+
+def test_joint_centering_cannot_disappear_in_a_complete_contraction():
+    g = Graph()
+    h, d = g.dim("h", base_size=2), g.dim("d", width=1)
+    shape = h, d
+    centred = g.norm(g.input("x", shape, encoding="dense"), "centred", kind="layer", over=shape, gain=False)
+    copies = g.expand(g.input("z", (), encoding="dense"), shape, "copies", new=(0, 1))
+    a, b = [t.Input((t.B, t.P, *t.features(shape)), i) for i in range(2)]
+    for inputs in ([centred, copies], [copies, centred]):
+        for dot in (t.ein((t.B, t.P), a, b), t.red("sum", t.features(shape), t.co("mul", a, b))):
+            with pytest.raises(DerivationError, match="fixed-sum"):
+                g.define(t.Defn(dot), inputs, "cancelled")
+
+
+def test_a_weaker_remainder_cannot_bind_the_row_law(monkeypatch):
+    from tensor_engine.assumptions import SPREAD_ATTENTION
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k, v = [g.input(s, d, encoding="dense") for s in ("q", "k", "v")]
+    p = g.softmax(g.contract(q, k, d, "score"), "row", mask="none")
+    key = t.Label("index", t.KEY)
+    x = t.Input((t.B, t.P, key), 0)
+    y = t.Input((t.B, key, t.feature(d)), 1)
+    source = t.Defn(t.ein((t.B, t.P, t.feature(d)), x, y))
+    rule = of(g.define(source, [p, v], "clean").producer)
+    weak = replace(SPREAD_ATTENTION, remainder=None)
+    assert weak == SPREAD_ATTENTION
+    monkeypatch.setattr(rule, "assumes", tuple(weak if a == SPREAD_ATTENTION else a for a in rule.assumes))
+    with pytest.raises(DerivationError, match="premises"):
+        g.define(source, [p, v], "missing")
+
+
+def test_row_evidence_needs_full_eligibility_and_the_core(monkeypatch):
+    from tensor_engine.defn.key_sum import row_source
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k = [g.input(s, d, encoding="dense") for s in ("q", "k")]
+    scores = g.contract(q, k, d, "scores")
+    weights = g.softmax(scores, "row", mask="none")
+    assert row_source(weights) is scores
+    with monkeypatch.context() as m:
+        m.setattr(core, "_LIB", None)
+        assert row_source(weights) is None
+    primitive = of(weights.producer)
+    definition = primitive.defn(weights.producer)
+    from tensor_engine.defn.canonical import rebuild
+    rebuilt = {}
+    for node in t.walk(definition.out):
+        new = rebuild(node, rebuilt)
+        if isinstance(node, t.Red) and node.how == "max":
+            new = replace(new, first=t.Const(node.arg.labels, 0.))
+        rebuilt[node] = new
+    monkeypatch.setattr(primitive, "defn", lambda op: replace(definition, out=rebuilt[definition.out]))
+    assert row_source(weights) is None
+
+
+def test_row_consumers_share_the_checked_product_under_multiplier_reordering(monkeypatch):
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k, v = [g.input(s, d, encoding="dense") for s in ("q", "k", "v")]
+    p = g.softmax(g.contract(q, k, d, "score"), "weights", mask="none")
+    op = g.attend(p, v, "read").producer
+    rule = of(op)
+    definition = rule.defn(op)
+    expected = rule.averaging(op, 1)
+    assert expected is not None
+    for args in ((t.Fac(), definition.out), (definition.out, t.Fac())):
+        with monkeypatch.context() as m:
+            m.setattr(rule, "defn", lambda _: replace(definition, out=t.co("mul", *args)))
+            assert rule.averaging(op, 1) == expected
+            assert set(rule.assumes) <= set(rule.own_stated(op))
+
+
+def test_count_condition_is_independent_of_boolean_spelling(monkeypatch):
+    from tensor_engine import rulelang as r
+    from tensor_engine.primitives import mix, of
+    g = Graph()
+    n, d = g.dim("copies", base_size=3), g.dim("width", width=1)
+    w, v = g.input("w", n, encoding="dense"), g.input("v", (n, d), encoding="dense")
+    a, b = [t.Input((t.B, t.P, *t.features(x.dims)), i) for i, x in enumerate((w, v))]
+    source = t.Defn(t.ein((t.B, t.P, t.feature(d)), a, b))
+    op = g.define(source, [w, v], "ordinary").producer
+    primitive = of(op)
+    old = mix.SUMMED
+    count = r.If(r.Not(old.cond), old.orelse, old.then)
+    from tensor_engine.defn import ein
+    _, dv = primitive.rule_set.backward
+    dw = ein.emit(ein.coefficient_sum(r.G, mix.VALUES, r.K, count))
+    monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, backward=(dw, dv)))
+    assert g.define(source, [w, v], "reversed").dims == op.output.dims
+
+
+def test_a_projection_without_execution_metadata_cannot_borrow_room():
+    from tensor_engine import claims
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("pair", base_size=2)
+    op = g.norm(g.input("x", d, encoding="dense"), "projection", gain=False).producer
+    from tensor_engine.defn.contract_premises import unattained_inputs
+    rule = of(op)
+    assert unattained_inputs(rule, rule.defn(op).out, replace(op, attrs={}),
+                             claims.RMS_NORM_BACKWARD, g) == {0}

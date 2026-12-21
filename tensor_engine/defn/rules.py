@@ -9,7 +9,7 @@ that very program. Compound programs are checked one wire at a time; no rule is 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
 from enum import Enum, auto
 from functools import cache
 
@@ -256,9 +256,9 @@ def identity():
 def softmax_parts(t):
     """The numerator and denominator share the *same* exponentials of centred logits."""
     match t:
-        case term.Co(fn="div", args=(e, term.Red(how="sum", over=(axis,), arg=total))) if e is total:
+        case term.Co(fn="div", args=(e, term.Red(how="sum", over=(axis,), arg=total, first=None))) if e is total:
             match e:
-                case term.Co(fn="exp", args=(term.Co(fn="sub", args=(x, term.Stop(arg=term.Red(how="max") as shift))),)) if (
+                case term.Co(fn="exp", args=(term.Co(fn="sub", args=(x, term.Stop(arg=term.Red(how="max", first=None) as shift))),)) if (
                         shift.arg is x and shift.over == (axis,) and shift.groups == t.args[1].groups == 1):
                     return x, axis
     return None
@@ -458,14 +458,35 @@ def _export(name, result, forward_homogeneity):
     return rules, result.assumes, result.stated or Primitive.own_stated
 
 
+def _discloses(actual, required):
+    """Ordinary statement equality deliberately ignores disclosure and evidence fields."""
+    seen = set()
+
+    def same(a, b):
+        if a is b or (id(a), id(b)) in seen:
+            return True
+        if type(a) is not type(b):
+            return False
+        seen.add((id(a), id(b)))
+        if is_dataclass(b):
+            return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(b))
+        if isinstance(b, tuple):
+            return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
+        return a == b
+
+    return same(actual, required)
+
+
 def _bind_hand(op, out, declared, transfer):
     from ..primitives import of
     pattern = transfer.rule_set(declared.name, declared.forward_homogeneity)
     bindings = ein.unify(declared, pattern)
     require(bindings is not None, out, "the same claim program as the declared hand rule")
     reader = of(op).own_stated
-    require((transfer.stated is None or getattr(reader, "__func__", None) == transfer.stated)
-            and set(transfer.assumes) <= set(reader(op)), out, "the premises of the declared law")
+    stated = reader(op)
+    require((transfer.stated is None or _discloses(getattr(reader, "__func__", None), transfer.stated))
+            and all(any(_discloses(a, b) for a in stated) for b in transfer.assumes),
+            out, "the premises of the declared law")
     if not bindings:
         return
     product = contractions.binary_product(out)

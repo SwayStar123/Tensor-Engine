@@ -274,10 +274,9 @@ def count_program(op, expr, ports, target, source, symbols=None):
                 if None in refs:
                     return None
                 instruction = "product " + evidence.sequence(refs)
-            case r.If(cond=r.Absent(e=r.Attr(name=name)) as cond, then=yes, orelse=no):
-                if semantics.condition(cond, op):
-                    return emit(yes)
-                return emit(no) if name in positions else None
+            case r.If(cond=cond, then=yes, orelse=no):
+                choice = semantics.shape_condition(cond, op)
+                return None if choice is None else emit(yes if choice else no)
             case _:
                 group = leaf_axes(node)
                 if group is None or any(l.count is None and l.dim is None for l in group):

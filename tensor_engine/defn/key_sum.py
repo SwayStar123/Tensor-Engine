@@ -6,7 +6,7 @@ from ..assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SC
 from ..graph import total_size
 from ..primitives import softmax
 from ..primitives.base import pairwise_contractions
-from . import contractions
+from . import contractions, term
 
 
 def grows_apart(grows, fixed) -> bool:
@@ -27,8 +27,8 @@ def row_source(weights):
     from .memo import term_for
     from .queries import row_input
     op = weights.producer
-    if op is not None and (d := term_for(of(op), op)) and (source := row_input(d.out)):
-        return op.inputs[source.index]
+    if op is not None and (d := term_for(of(op), op)):
+        return row_input(op, d)
     return None
 
 
@@ -51,10 +51,17 @@ class RowPremises(contractions.Premises):
 
     def __call__(self, primitive, op, assumptions=None):
         from .memo import term_for
-        ports = contractions.roles(term_for(primitive, op).out)
+        from .. import core
+        out = term_for(primitive, op).out
+        dot = contractions.binary_product(out)
+        ports = contractions.roles(dot) if dot is not None else None
+        if not ports or not ports.row_action() or not isinstance(ports.left, term.Input):
+            from .program import require
+            require(False, out, "the labelled row and value edges of a key sum")
         sizes = score_sizes(op, ports.left.index)
         # Some retained axis grows at a fixed contracted size behind the scores.
-        heads = sizes is not None and any(grows_apart(sizes[2], contracted) for contracted in sizes[1])
+        heads = not core.available() or (sizes is not None and any(
+            grows_apart(sizes[2], contracted) for contracted in sizes[1]))
         values = ()
         if assumptions is not None:
             local = replace(assumptions, activation_alignment=rules.activation_alignment(op, assumptions))
@@ -80,7 +87,13 @@ def averaging(op, out):
     """The energy and conditional-law claims require a unit-mass softmax on a prefix."""
     from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
     from ..primitives.base import Averaging
-    ports = contractions.roles(out)
+    from ..exponents import ONE
+    dot = contractions.binary_product(out)
+    if dot is None or op.has_factor and op.factor != ONE:
+        return None
+    ports = contractions.row_ports(dot)
+    if ports is None or not isinstance(ports.left, term.Input):
+        return None
     p = ports.left
     probs = op.inputs[p.index]
     scores = row_source(probs)

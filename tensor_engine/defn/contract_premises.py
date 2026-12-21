@@ -350,15 +350,20 @@ def first_step_reads_along(out, xs, rule):
     return frozenset()
 
 
-def _projection_binding(rule, op, source, claim):
+def _projection_binding(rule, projection, claim):
     """Bind the whole guarded gradient of this statistic, including the sole input and active law."""
     from .ein import apply
+    from ..claims import norm
+    source, _, square, *_ = projection
     nominal = normalise.gradient(r.Input(source.index), r.G, apply)
-    active = nominal
-    while isinstance(active, r.If):
-        active = active.then if semantics.condition(active.cond, op) else active.orelse
+    if square.how == "sum":
+        law = norm.L2_NORM_BACKWARD
+    elif contractions.centred_source(square) is not None:
+        law = norm.LAYER_NORM_BACKWARD
+    else:
+        law = norm.RMS_NORM_BACKWARD
     required = (normalise.through_floor(nominal),)
-    return evidence.proves("conforms", _instance((rule.backward, claim), (required, active.law)))
+    return evidence.proves("conforms", _instance((rule.backward, claim), (required, law)))
 
 
 def unattained_inputs(primitive, out, op, claim, graph):
@@ -373,6 +378,7 @@ def unattained_inputs(primitive, out, op, claim, graph):
     # The selected backward reading needs room in the actual statistic, including any centring.
     if (claim.unattained and NONZERO_NORM_ROWS in claim.rests and (projection := normalise.parts(out))
             and normalise.applies(op, projection)
-            and _projection_binding(primitive.rule_set, op, projection[0], claim)):
+            and isinstance(getattr(primitive, "rule_set", None), r.RuleSet)
+            and _projection_binding(primitive.rule_set, projection, claim)):
         return frozenset() if normalise.backward_entries(projection, graph) else frozenset({projection[0].index})
     return frozenset(range(max(1, len(op.inputs))))
