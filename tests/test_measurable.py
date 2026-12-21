@@ -449,6 +449,25 @@ def test_gate_values_are_affine_and_their_coefficients_do_not_cancel():
     assert not slots.read(gain, co("mul", a, co("sub", p, p))).gates
 
 
+def test_raw_shift_slices_follow_storage_not_a_transposed_view():
+    from tensor_engine.defn import term
+    from tensor_engine.frontend import ParameterMap
+
+    g = Graph()
+    dims = g.dim("a", width=1), g.dim("b", width=1)
+    op = g.bias(g.input("x", dims, encoding="dense"), "shift", dims, zero_init=False).producer
+    prim = of(op)
+    x, w = prim.defn(op).out.operands
+    assert slots.facts(prim, op).raw_shift and slots.read(op, term.Co(x.labels, "add", (w, x))).raw_shift
+    view = ParameterMap(1., 1., torch.t)
+    op.attrs["parameter_map"] = view
+    assert not slots.facts(prim, op).raw_shift
+    weight = torch.ones(2, 2)
+    weight[0].neg_()
+    actual = prim.run(op, [torch.zeros(2, 2)], view.apply(weight), None)
+    assert torch.equal(actual, weight.T) and not torch.equal(actual, weight)
+
+
 def test_linear_image_alone_does_not_license_slice_or_addend_shortcuts():
     from tensor_engine.defn import term
     graph = Graph()

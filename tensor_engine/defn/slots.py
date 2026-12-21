@@ -44,6 +44,8 @@ def _unknown(op):
 def _reply(request):
     from ..primitives.base import PARAM
     degrees, flags, gates, pairs, radial = core.ask(request).split("|")
+    if len(flags) != 10:
+        raise core.CoreError("unexpected slot flags; rebuild the verified core")
     slots = (*range(len(degrees) - 1), PARAM)
 
     def matching(chars):
@@ -90,7 +92,9 @@ def _wire(op, out, dims):
             laws.append("1")
         else:
             laws.append("0")
-    return " ".join([wire, str(int(op.value_mapped)), _list(ids), acts, *axes, single, factors, predicates, cats, sizes, named,
+    view = "parameter_map" in op.attrs
+    return " ".join([wire, str(int(op.value_mapped)), str(int(view)), _list(ids), acts, *axes, single,
+                     factors, predicates, cats, sizes, named,
                      bounded, own, inputs, *laws])
 
 

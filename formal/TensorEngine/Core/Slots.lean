@@ -36,6 +36,7 @@ def D.apply (odd : Bool) : D → D
 
 structure Evidence where
   mapped : Bool
+  storageView : Bool
   ids : List Nat
   acts : Array (Bool × Bool × Bool) -- registry contracts: odd, monotone, one-signed
   features : List Nat
@@ -283,10 +284,15 @@ def adds :=
     t.p.arity == 1 && get (run t.p t.e (· == a) .unknown) j == .fixed &&
     get (run t.p t.e (· == t.p.arity) .unknown) j == .linear
 
-/-- A raw additive port, not merely a linear image. Its labels index the output directly. -/
+/-- The parameter uses output coordinates directly, not through a view or a gather. -/
+def rawPorts (i j : Nat) :=
+  t.input i == some 0 && t.ls i == t.ls t.root && t.param j && (t.ls j).all (t.ls t.root).contains
+
 def rawShift :=
+  let i := t.arg t.root 0
   let j := t.arg t.root 1
-  t.adds && t.param j && (t.ls j).all (t.ls t.root).contains
+  t.co t.root "add" && t.p.arity == 1 && !t.e.storageView &&
+    (t.rawPorts i j || t.rawPorts j i)
 
 /-- Only a pointwise sum in the very same coordinates can carry the common
     slice without a separate transport proof. -/
@@ -409,6 +415,7 @@ end Diagram
 def read : Parser Diagram := do
   let p ← ScalarApi.program
   let mapped ← flag
+  let storageView ← flag
   let ids_ ← ids
   let acts ← repeatP (Prod.mk <$> flag <*> (Prod.mk <$> flag <*> flag)) p.nodes.length
   let features ← ids
@@ -418,7 +425,7 @@ def read : Parser Diagram := do
   let factors ← ids
   let predicates ← ids
   let cats ← repeatP (Prod.mk <$> nat <*> nat) (← nat)
-  let e ← Evidence.mk mapped ids_ acts.toArray features keys positions singleton factors predicates cats <$>
+  let e ← Evidence.mk mapped storageView ids_ acts.toArray features keys positions singleton factors predicates cats <$>
     (List.toArray <$> ids) <*> (List.toArray <$> ids) <*>
     ids <*> ids <*> ids <*> flag <*> flag
   return diagram p e

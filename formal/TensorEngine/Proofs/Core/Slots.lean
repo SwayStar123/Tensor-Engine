@@ -523,21 +523,23 @@ theorem adds_sound {v : Nat → A → X → A} (h : t.adds = true)
 /-- At a zero input a raw additive port transports a flip on each linked storage label.
     At one output coordinate, v evaluates each node as a function of its raw parameter entry. -/
 theorem rawShift_sound (h : t.rawShift = true) (v : Nat → ℝ → ℝ)
-    (zero : ∀ i, t.input (t.arg t.root 0) = some i → ∀ w, v (t.arg t.root 0) w = 0)
-    (raw : t.e.mapped = false → t.param (t.arg t.root 1) = true → ∀ w, v (t.arg t.root 1) w = w)
+    (zero : ∀ i, t.input i = some 0 → t.ls i = t.ls t.root → ∀ w, v i w = 0)
+    (raw : t.e.storageView = false → ∀ j, t.param j = true →
+      (∀ l ∈ t.ls j, l ∈ t.ls t.root) → ∀ w, v j w = w)
     (add : t.co t.root "add" = true → ∀ w,
       v t.root w = v (t.arg t.root 0) w + v (t.arg t.root 1) w) :
-    ∀ l ∈ t.ls (t.arg t.root 1), l ∈ t.ls t.root ∧
-      ∀ (w : ℝ) (hit : Bool), v t.root (if hit then -w else w) =
-        if hit then -v t.root w else v t.root w := by
-  simp only [rawShift, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at h
-  obtain ⟨⟨ha, hp⟩, labels⟩ := h
-  simp only [adds, Bool.and_eq_true, Bool.not_eq_true', Option.any_eq_true] at ha
-  obtain ⟨⟨⟨⟨hc, _⟩, unmapped⟩, _⟩, i, hi, _⟩ := ha
+    ∀ (w : ℝ) (hit : Bool), v t.root (if hit then -w else w) =
+      if hit then -v t.root w else v t.root w := by
+  simp only [rawShift, rawPorts, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+    beq_iff_eq, List.all_eq_true, List.contains_iff_mem] at h
+  obtain ⟨⟨⟨hc, _⟩, stored⟩, ports⟩ := h
   have entry (w : ℝ) : v t.root w = w := by
-    rw [add hc, zero i hi, raw unmapped hp, zero_add]
-  intro l hl
-  exact ⟨labels l hl, fun w hit => by simp only [entry]⟩
+    rw [add hc]
+    rcases ports with ⟨⟨⟨hi, li⟩, hp⟩, lp⟩ | ⟨⟨⟨hi, li⟩, hp⟩, lp⟩
+    · rw [zero _ hi li, raw stored _ hp lp, zero_add]
+    · rw [zero _ hi li, raw stored _ hp lp, add_zero]
+  intro w hit
+  simp only [entry]
 
 theorem shift_sound (h : t.shift = true) :
     t.co t.root "add" = true ∧ (t.plain = true ∨ t.adds = true) := by
