@@ -232,14 +232,11 @@ class FeatureReduce(Primitive):
         return exponent + power + s.exp, coef * math.sqrt(count) * abs(s.coef)
 
     def conformance_case(self):
-        from ..validate import ConformanceCase, Deviation
-        slow = "the reduced input makes this fixed-output gradient's finite-width slope slow: measured below"
+        from ..validate import ConformanceCase
         return ConformanceCase(conformance_graph, allowance=REDUCED_SIZES, axes=("width",),
                                kwargs=(("ratios", (2, 8, 32)),
                                        ("base", {"in": 16, "width": 32, "groups": 2, "one": 1, "out": 8}),
-                                       ("seq", 4), ("batch", 4), ("seeds", 10)),
-                               deviations=lambda: tuple(Deviation("param", name, "upper", slow)
-                                                        for name in ("W_mean", "W_sum")))
+                                       ("seq", 4), ("batch", 4), ("seeds", 10)))
 
 
 def per_count(op, scale: float, count: int) -> float:
