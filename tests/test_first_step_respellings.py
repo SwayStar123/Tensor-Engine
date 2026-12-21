@@ -495,6 +495,12 @@ def test_successive_fixed_axis_sums_carry_the_law_for_the_next_sum(monkeypatch, 
     with pytest.raises(FirstStepRefused, match="Gaussian law"):
         at("sum", replace(source, row=None))
     first, middle = at("sum", source)
+    op = ops["unit"]
+    defn = of(op).defn(op)
+    x = _leaves(defn)[0]
+    # Grouped, the shift is one. Flattening the additions from the left gives zero in binary64.
+    shifted = co("add", x, co("add", C(1), co("sub", C(2 ** 54), C(2 ** 54))))
+    assert step_rule(replace(defn, out=shifted), op, [middle], sc) is None
     second, result = at("then", middle)
     unit, scaled = at("unit", middle)
     last, after = at("after", scaled)

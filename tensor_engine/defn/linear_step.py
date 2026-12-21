@@ -210,13 +210,17 @@ def _split(t: Term, op, ctx):
     plus the linear combination ``found`` of inputs (`_combination`) over t's labels, in any order of the addends; None
     for any other term."""
     k, draws, rest = 0.0, [], []
+    shifted = False
     for sign, a in _addends(t):
         if (c := _constant(a, op, ctx)) is not None:
             k += sign * c
+            shifted |= bool(c)
         elif isinstance(a, Param):
             draws.append((sign, a))
         else:
             rest.append(a if sign > 0 else co("neg", a))
+    if shifted and not k:
+        return None         # a flattened sum can cancel where the executed grouping does not
     if not rest:
         return k, draws, {}
     total = co("add", *rest)
@@ -328,8 +332,11 @@ def _summed(split, adjoint, t, op, xs, sc):
         return _through(replace(carried, abs_mean=0.0, kurt=0.0, gradient=gradient), factors)
     (source, (c, _)), = found.items()
     x = signed(xs[source], c)
-    # A nonzero scalar preserves the fixed-axis law, but no whole-row credit is inferred.
-    row = GAUSSIAN_FIXED if x.row in (GAUSSIAN_FIXED, GAUSSIAN_ROWS) and gradient is None else None
+    # Only an unshifted scalar copy carries the fixed-axis law, never a sum whose constants rounded to zero.
+    row = None
+    if x.row in (GAUSSIAN_FIXED, GAUSSIAN_ROWS) and c and math.isfinite(c) and all(
+            isinstance(n, (Input, Const, Fac)) or isinstance(n, Co) and n.fn in _ARITHMETIC for n in walk(t)):
+        row = GAUSSIAN_FIXED
     return _through(replace(carried, abs_mean=x.abs_mean, kurt=x.kurt, inherit=source == 0, gradient=gradient,
                                  uses=None if source == 0 else x.uses, classes=None if source == 0 else x.score_classes,
                                  structured=True, along=x.along, row=row, atom=x.atom, row_atom=x.row_atom), factors)
