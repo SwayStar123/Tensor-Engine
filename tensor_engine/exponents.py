@@ -235,6 +235,13 @@ def is_mono(x) -> bool:
     return isinstance(x, Mono)
 
 
+def same_type(a, b) -> bool:
+    """Exact class equality for structural comparisons, guarding either operand if it is a scale."""
+    is_mono(a)
+    is_mono(b)
+    return type(a) is type(b)
+
+
 def is_envelope(x) -> bool:
     """Whether ``x`` is an `Envelope`, refused as `is_mono` is."""
     return isinstance(x, (Mono, Envelope)) and not is_mono(x)

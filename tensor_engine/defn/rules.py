@@ -16,7 +16,7 @@ from functools import cache
 from .. import rulelang as r
 from ..activations import ACTIVATIONS
 from ..errors import DerivationError
-from ..exponents import ONE
+from ..exponents import ONE, same_type
 from ..assumptions import Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import contractions, program, structure, term
@@ -465,7 +465,7 @@ def _matches(declared, transfer):
     """Rulelang expressions have identity equality. Compare the entire shared program, including claim arguments."""
     @cache
     def same(a, b):
-        if type(a) is not type(b):
+        if not same_type(a, b):
             return False
         if a is b:
             return True
