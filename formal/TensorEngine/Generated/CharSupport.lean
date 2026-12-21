@@ -15,11 +15,12 @@ def c2_character_support_identity : Prop :=
       ∀ pair : R →+ R →+ P,
         (∃ (T : Finset ℕ) (c : ℕ → P), 0 ∉ T ∧ ∀ σ, Signs σ → pair ((values I σ prog).getD a 0) ((values I σ prog).getD b 0) =
           ∑ χ ∈ T, sgn σ χ • c χ) ∧
-        ∀ N, (∀ p, Instr.gen p ∈ prog → p < N) →
+        ∀ N (hd_generator_range : ∀ p, Instr.gen p ∈ prog → p < N),
           ∑ A ∈ (range N).powerset, pair ((values I (flipSet A) prog).getD a 0) ((values I (flipSet A) prog).getD b 0) = 0) ∧
     (∀ {R : Type} [CommRing R] [Algebra ℚ R] {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E]
       (prog : List Instr) (a b N : ℕ) (pair : R →+ R →+ E) {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
-      (I : Ω → Interp R) (φ : Finset ℕ → Ω ≃ᵐ Ω), check prog a b = .ok true → (∀ p, Instr.gen p ∈ prog → p < N) →
+      (I : Ω → Interp R) (φ : Finset ℕ → Ω ≃ᵐ Ω), check prog a b = .ok true →
+      ∀ (hd_generator_range : ∀ p, Instr.gen p ∈ prog → p < N),
       (∀ ω k (hk : k < prog.length), (I ω).Parity k prog[k]) → (∀ A, MeasurePreserving (φ A) μ μ) →
       (∀ A ⊆ range N, ∀ ω, I (φ A ω) = (I ω).flip prog (flipSet A)) →
       Integrable (fun ω => pair ((values (I ω) 1 prog).getD a 0) ((values (I ω) 1 prog).getD b 0)) μ →

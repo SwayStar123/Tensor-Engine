@@ -14,7 +14,7 @@ namespace TensorEngine
     Used by: solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration factors (§6). -/
 def uniform_in_time_identity : Prop :=
   ∀ η y : ℝ, 0 < η → η ≤ 1 / 784 → |y| ≤ (2 ^ 79 : ℝ)⁻¹ →
-    ∀ ε > 0, Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
+    ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
       |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input -
         fixedLimit η y t|}) atTop (nhds 0)
 
@@ -22,7 +22,7 @@ def uniform_in_time_identity : Prop :=
     Used by: solve.derive's width exponents read at every step count at a fixed lr, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, SGD) on the stated (η, y) basin; outside a basin the reading can fail at log n steps (docs/research/uniform_in_time.md §5, unverified); not sde's duration factors (§6). -/
 def uniform_in_time_order_one_identity : Prop :=
   ∀ η y : ℝ, 0 < η → η ≤ (2 ^ 960 : ℝ)⁻¹ → |y| ≤ 1 →
-    ∀ ε > 0, Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
+    ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), Tendsto (fun n => weightsLaw n {w | ∃ t, ε ≤
       |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input -
         fixedLimit η y t|}) atTop (nhds 0)
 
@@ -37,7 +37,8 @@ def feature_learning_identity : Prop :=
 /-- The executed μP Adam MLP (`AdamMlp.run`, tanh, squared loss, iid init `netLawD 2`) with 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, |y| ≤ Y, Y ≥ 1, 0 < η ≤ η₀(ε, β₁, Y) (`eta0`, β₂-free) converges to its fixed-time limit (`adamLimit`) uniformly over all steps, in probability. At ε = Y = 1, β₁ = 0.9: η₀ ≈ 2⁻⁵³¹³; the init event needs |f₀| ≤ α/4 ≈ 2⁻³⁷, so `event_bad_le` < 1 only for n ≳ 2⁷³.
     Used by: solve.derive's width exponents read at every step count at a fixed lr under Adam, for one instance (the μP two-hidden-layer tanh MLP, one input, squared loss, Adam with bias correction and the μP epsilons) for 0 < η ≤ η₀(ε, β₁, Y) ≈ 2⁻⁵³¹³ at ε = Y = 1, β₁ = 0.9 (no practical lr); not sde's duration factors. -/
 def adam_uniform_in_time_identity : Prop :=
-  ∀ η β₁ β₂ e0 Y y : ℝ, 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 → 1 ≤ Y → |y| ≤ Y → 0 < η →
+  ∀ η β₁ β₂ e0 Y y : ℝ, ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1), 0 < β₂ →
+    ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 → 1 ≤ Y → |y| ≤ Y → 0 < η →
     η ≤ UniformInTime.Adam.eta0 e0 β₁ Y →
     let c := AdamMlp.Cfg.mk Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η β₁ β₂ e0
     ∀ δ > 0, Tendsto (fun n => netLawD 2 n {θ | ∃ t, δ ≤

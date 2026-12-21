@@ -11,8 +11,9 @@ namespace TensorEngine
     Used by: AdEMAMix.centring_claims and response_claims, read by sde.schedule; ties the AdamSde claims to AdEMAMix's executed step (no warmup), whose Python execution tests/test_adam_sde_variants.py checks against Ops.adamUpdate's (Elementwise) at betas (β1, β2) and (β3, β2).
     Mentioned, not read, by (generated): filter_transforms.AdEMAMix.centring_claims. -/
 def adam_sde_mixture_tie_identity : Prop :=
-  ∀ (K : ℕ) (b1 b2 b3 α f s e : ℝ) (ξ : ℕ → ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → 0 ≤ b3 → b3 < 1 →
-    0 ≤ α → 0 < s →
+  ∀ (K : ℕ) (b1 b2 b3 α f s e : ℝ) (ξ : ℕ → ℝ) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1)
+    (hf_optimizer_betas : 0 ≤ b2) (hf_optimizer_betas : b2 < 1) (hf_slow_beta_floor : 0 ≤ b3), b3 < 1 →
+    ∀ (hf_mix_weight : 0 ≤ α), 0 < s →
     let a : Fin K → Fin K → ℝ := fun t k => if k ≤ t then
         Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) + α * ((1 - b3) * b3 ^ ((t : ℕ) - (k : ℕ))) else 0
     let c : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
@@ -64,7 +65,8 @@ def adam_sde_mixture_linear_response_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 b3 α bmin e : ℝ) (t : Fin K),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-    0 ≤ b1 → b1 < 1 → 0 ≤ b3 → b3 < 1 → 0 ≤ α → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e →
+    ∀ (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1) (hf_slow_beta_floor : 0 ≤ b3), b3 < 1 →
+      ∀ (hf_mix_weight : 0 ≤ α), 0 < bmin → bmin ≤ b2 → ∀ (hf_optimizer_betas : b2 < 1), 0 < e →
     let a : Fin K → ℝ := fun k => if k ≤ t then
         Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) + α * ((1 - b3) * b3 ^ ((t : ℕ) - (k : ℕ))) else 0
     let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
@@ -82,7 +84,8 @@ def adam_sde_mixture_efree_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 b3 α bmin e : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-    0 ≤ b1 → b1 < 1 → 0 ≤ b3 → b3 < 1 → 0 ≤ α → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e →
+    ∀ (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1) (hf_slow_beta_floor : 0 ≤ b3), b3 < 1 →
+      ∀ (hf_mix_weight : 0 ≤ α), 0 < bmin → bmin ≤ b2 → ∀ (hf_optimizer_betas : b2 < 1), 0 < e →
     ∀ (K : ℕ) (t : Fin K),
     let a : Fin K → ℝ := fun k => if k ≤ t then
         Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) + α * ((1 - b3) * b3 ^ ((t : ℕ) - (k : ℕ))) else 0
@@ -103,7 +106,8 @@ def adam_sde_mixture_covariance_efree_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 b3 α bmin e : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-    0 ≤ b1 → b1 < 1 → 0 ≤ b3 → b3 < 1 → 0 ≤ α → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e →
+    ∀ (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1) (hf_slow_beta_floor : 0 ≤ b3), b3 < 1 →
+      ∀ (hf_mix_weight : 0 ≤ α), 0 < bmin → bmin ≤ b2 → ∀ (hf_optimizer_betas : b2 < 1), 0 < e →
     let a : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k => if k ≤ t then
         Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) + α * ((1 - b3) * b3 ^ ((t : ℕ) - (k : ℕ))) else 0
     let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
