@@ -32,7 +32,7 @@ from dataclasses import replace
 from itertools import combinations
 
 from .. import provenance, rules
-from ..rulelang import Attr, Flag, Str, str_eq
+from ..rulelang import Attr
 from ..assumptions import (ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from .. import claims as claim_registry
@@ -247,18 +247,9 @@ def _scan(op, rec, xs, ctx):
                       s.get(transition.strength), erase=transition.erase)
 
 
-def _arguments(xs, has_decay):
-    """Split the builder's mandatory inputs and its optional scalar and diagonal."""
-    q, k, v, *gates = xs
-    decay = gates.pop() if has_decay else None
-    if not gates:
-        return q, k, v, None, decay
-    strength, = gates
-    return q, k, v, strength, decay
-
-
-def _expression(inputs, erase, has_decay, span):
-    probe, _, value, strength, decay = _arguments(inputs, has_decay)
+def _expression(inputs, erase, indices, span):
+    """Build the equation in role order; the argument addresses belong to the call site."""
+    probe, _, value, strength, decay = (inputs[i] if i is not None else None for i in indices)
     lead = term.leading(probe)[2:] + term.features(probe.dims[:-1])
     dk, dv = term.feature(probe.dims[-1], "/k"), term.feature(value.dims[-1], "/v")
     shapes = [(*lead, dk), (*lead, dk), (*lead, dv)]
@@ -267,10 +258,12 @@ def _expression(inputs, erase, has_decay, span):
     if decay is not None:
         shapes.append((*lead, dk) if decay.dims == probe.dims else lead)
     position = term.position(span)
-    args = tuple(term.Input((term.B, position, *shape), i) for i, shape in enumerate(shapes))
+    present = tuple(i for i in indices if i is not None)
+    args = tuple(term.Input((term.B, position, *shape), i) for i, shape in zip(present, shapes, strict=True))
 
     def step(state, *at):
-        q, k, v, beta, gate = _arguments(at, has_decay)
+        slots = iter(at)
+        q, k, v, beta, gate = (next(slots) if i is not None else None for i in indices)
         if gate is not None:
             state = term.co("mul", gate, state)
         write = term.co("mul", beta, k) if beta is not None else k
@@ -285,8 +278,6 @@ def _expression(inputs, erase, has_decay, span):
 
 SPAN = Attr("span")
 HORIZON = Attr("memory")
-ERASING = Flag("erase")
-PER_CHANNEL = str_eq(Str("per"), "channel")
 
 
 from ..defn import scan as scan_rules  # noqa: E402  (after the statements it reads: it imports them from this module)
@@ -321,7 +312,7 @@ class DeltaRule(Primitive):
     def defn(self, op):
         """A recurrence along the positions from a zero state S (lead x dk x dv): S <- decay S (per channel or head),
         minus, erasing, beta k (k . S), plus beta k v; the output q . S."""
-        out = _expression(op.inputs, op.attrs["erase"], "per" in op.attrs, op.attrs["span"])
+        out = _expression(op.inputs, op.attrs["erase"], op.attrs["operand_indices"], op.attrs["span"])
         if scan_rules.short_memory(out, op.inputs):
             out = replace(out, memory=op.attrs["memory"])
         return term.Defn(out, lambda xs, w, ctx: _scan(op, out, xs, ctx), coherence=op.attrs["memory"])
@@ -343,7 +334,8 @@ class DeltaRule(Primitive):
                 law = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
                 sums.append(_read_sum(site.what, memory, law, op, d, (TRAINED_MEMORY,)))
             else:
-                shared = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
+                tr, inputs = scan_rules.binding(op)
+                shared = inputs[tr.probe] is inputs[tr.key] or rules.init_coherent(op, d.assumptions)
                 law = Coherence.ALIGNED if shared else Coherence.INDEPENDENT
                 sums.append(_read_sum(site.what, site.length, law, op, d))
         keys = set(summed(scan.out))
@@ -376,10 +368,12 @@ class DeltaRule(Primitive):
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
             return Law.UNKNOWN
-        return averaged(laws[2])
+        tr, _ = scan_rules.binding(op)
+        return averaged(laws[tr.index(tr.value)])
 
     def capture_inputs(self, op, laws, scales):
-        return (2,)
+        tr, _ = scan_rules.binding(op)
+        return (tr.index(tr.value),)
 
     @staticmethod
     def delta_rule(graph: Graph, q: Tensor, k: Tensor, v: Tensor, decay: Tensor | None, beta: Tensor | None,
@@ -421,8 +415,10 @@ class DeltaRule(Primitive):
         if not memory.le(graph.counts.seq):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.counts.seq} on some ray: "
                              "a state cannot hold more positions than exist")
+        addresses = iter(range(len(inputs)))
+        indices = tuple(None if t is None else next(addresses) for t in (q, k, v, beta, decay))
         return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory, span=graph.counts.seq,
-                         erase=bool(erase), slots=tuple(slots), **per)
+                         erase=bool(erase), slots=tuple(slots), operand_indices=indices, **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(scan_rules.unroll, 0))
@@ -438,7 +434,8 @@ class DeltaRule(Primitive):
         return rescaled(op, {tr.index(s): 1 for s in free if s is not None}, ties)
 
     def carried(self, op):
-        return (op.inputs[2],)             # mixes the values' coordinates over positions
+        tr, inputs = scan_rules.binding(op)
+        return (inputs[tr.value],)
 
     def dependence(self, op):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
@@ -446,9 +443,12 @@ class DeltaRule(Primitive):
         # derives (UNCORRELATED_SCORES). Its second moment pairs the keys' covariance across positions with the
         # values' (claims.DELTA_RULE_SHARED_PROJECTION); a self-query's scores are its keys' Gram
         memory = op.attrs["memory"]
-        return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
+        tr, inputs = scan_rules.binding(op)
+        q, k, v = (tr.index(s) for s in (tr.probe, tr.key, tr.value))
+        tied = inputs[tr.probe] is inputs[tr.key]
+        return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if set(pair) != {q, k}),
                           averaged=memory, given_input=not provenance.count_grows(memory),
-                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
+                          across=((k, v),) + (((q, k),) if tied else ()), means=(k, v))
 
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):

@@ -5,6 +5,7 @@
    entry, `vjpInput_hasDerivAt`, `vjpLeaf_hasDerivAt`). A softmax's stopped max needs no winner. A move is linear and
    its `send` the adjoint of its read (`pair_pull`, `send_moved`); a predicate is constant. This is the value semantics
    the term compiler builds on and the torch differential tests check. -/
+import Std.Data.HashSet.Lemmas
 import TensorEngine.Core.TermEval
 import TensorEngine.Proofs.ElementwiseBasic
 
@@ -198,18 +199,6 @@ lemma pair_zero_left (ls : List Nat) (e : Tensor ℝ) : pair ext ls (fun _ => 0)
 
 lemma pair_zero_right (ls : List Nat) (e : Tensor ℝ) : pair ext ls e (fun _ => 0) = 0 := by
   simp only [pair, mul_zero, boxSum_zero]
-
-lemma nodup_eraseDups (l : List Nat) : l.eraseDups.Nodup := by
-  induction h : l.length using Nat.strong_induction_on generalizing l with
-  | _ k ih =>
-    cases l with
-    | nil => simp
-    | cons a as =>
-      rw [List.eraseDups_cons, List.nodup_cons]
-      refine ⟨fun hm => by simp [List.mem_eraseDups] at hm, ih _ ?_ _ rfl⟩
-      have := List.length_filter_le (fun b => !b == a) as
-      simp only [List.length_cons] at h
-      omega
 
 /-- `la` and the rest of `all` (both without repeats, `la` inside `all`) are a reordering of `all`. -/
 lemma perm_split {la all : List Nat} (h1 : la.Nodup) (h2 : all.Nodup) (hsub : ∀ l ∈ la, l ∈ all) :
@@ -789,9 +778,37 @@ lemma v_fix (ht : t.evaluable) (env : Env ℝ) {n : Nat} (hn : n < t.term.nodes.
     t.v env n = t.step env (t.v env) n :=
   build_eq _ _ _ (fun m hm _ _ h => t.step_congr env m fun a ha => h a ((t.evaluable_node ht hm).2.1 a ha)) hn
 
+private lemma mem_fresh (seen : Std.HashSet Nat) (xs : List Nat) (l : Nat) :
+    l ∈ fresh seen xs ↔ l ∈ xs ∧ l ∉ seen := by
+  induction xs generalizing seen with
+  | nil => simp [fresh]
+  | cons x xs ih =>
+    rw [fresh]
+    split
+    · rename_i hx
+      by_cases he : l = x
+      · subst l
+        simp [ih, hx]
+      · simp [ih, he]
+    · rename_i hx
+      by_cases he : l = x
+      · subst l
+        simp [hx]
+      · simp [ih, he, Ne.symm he]
+
+private lemma nodup_fresh (seen : Std.HashSet Nat) (xs : List Nat) :
+    (fresh seen xs).Nodup := by
+  induction xs generalizing seen with
+  | nil => simp [fresh]
+  | cons x xs ih =>
+    rw [fresh]
+    split
+    · exact ih _
+    · exact List.nodup_cons.mpr ⟨by simp [mem_fresh], ih _⟩
+
 lemma mem_summed {ls args : List Nat} {l : Nat} :
     l ∈ t.summed ls args ↔ (∃ a ∈ args, l ∈ t.labelsOf a) ∧ l ∉ ls := by
-  simp [summed, List.mem_eraseDups, List.mem_flatMap]
+  simp [summed, mem_fresh, List.mem_flatMap]
 
 lemma mem_leaveOut {β : Type} {l : List β} {a : β} {os : List β} (h : (a, os) ∈ leaveOut l) :
     a ∈ l ∧ ∀ b ∈ os, b ∈ l := by
@@ -1372,7 +1389,7 @@ lemma send_ops (env : Env ℝ) (n : Nat) (D : Tensor ℝ) :
   case move ls es => rcases es with _ | ⟨⟨a, axes, act⟩, _ | _⟩ <;> simp_all
 
 lemma summed_nodup (ls args : List Nat) : (t.summed ls args).Nodup :=
-  (nodup_eraseDups _).sublist List.filter_sublist
+  nodup_fresh _ _
 
 lemma ein_nodup (ht : t.evaluable) {n : Nat} (hn : n < t.term.nodes.size) {ls args : List Nat}
     (h : t.nd n = .ein ls args) : (ls ++ t.summed ls args).Nodup := by

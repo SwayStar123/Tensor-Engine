@@ -18,7 +18,8 @@ def test_upper_powers_keep_the_energy_obligation():
     w, length = Mono.of(width=-1), Mono.of(tokens=1)
     memory = claims.TRANSITION_MEMORY
     assert memory.bounds == Bounds.UPPER
-    assert memory.exponent(write=w, length=length) == [w + 2 * length, w + length]
+    gains = claims.DELTA_RULE_READOUT_MOMENT.exponent(size=length, weight=Mono(), value=Mono())
+    assert memory.exponent(write=w, length=length) == [w + 2 * gain for gain in gains]
     assert claims.transition.CROSS_TERM in claims.TRANSITION_ENERGY.rests
 
 
@@ -188,6 +189,21 @@ def test_wide_unsupported_contraction_refuses_a_transition():
     assert core.transition_radius(*scan(step, *[(0, 1)] * 96)) is None
 
 
+def test_wide_binary_join_preserves_all_retained_labels():
+    g = Graph()
+    dims = tuple(g.dim(f"d{i}") for i in range(160))
+    axes = t.features(dims)
+    x = t.Input((t.B, t.P, *axes), 0)
+
+    def update(s, u):
+        z = t.ein(s.labels, s, t.co("sigmoid", u))
+        return z, z
+
+    rec = t.recurrence((x,), (t.B, *axes), x.labels, Mono(), update, "wide")
+    op = Op("wide", (Tensor("x", dims),), Tensor("y", dims))
+    assert core.transition_radius(op, t.Defn(rec)) == 1
+
+
 def test_deep_product_radius_crosses_the_wire_exactly():
     def step(_, s, u):
         factor = t.Const((), .1)
@@ -291,34 +307,40 @@ def test_step_refuses_an_unencoded_scatter():
 
 
 @requires_lean
-def test_generated_rules_follow_numeric_roles_under_port_renaming_and_permutation():
+@pytest.mark.parametrize("tied", [False, True])
+def test_generated_rules_follow_numeric_roles_under_port_renaming_and_permutation(tied):
+    from dataclasses import replace
     from tensor_engine import Assumptions, rulecheck_fields as rf, rules
     from tests.rulecheck_differential_shared import _call_fields, _expected_answer, _mismatches, delta_rule_variant
-    g = delta_rule_variant()
+    g = delta_rule_variant(same_qk=tied)
     op = g.tensors["scan"].producer
-    op.attrs["slots"] = ("red", "green", "blue", "white", "black")
-    assert of(op)._rules(op) is of(op).rule_set
-    # Distinct formal variables, not expected powers. Compare to the live equation projection.
+    if not tied:
+        # Alias the probe with the diagonal, not the key.
+        op = replace(op, inputs=(*op.inputs[:-1], op.inputs[0]))
+    permutation = (0, 4, 2, 1, 3)
+    indices = tuple(permutation.index(i) for i in range(len(permutation)))
+    moved = replace(op, inputs=tuple(op.inputs[i] for i in permutation),
+                    attrs=dict(op.attrs, operand_indices=indices, slots=("red", "green", "blue", "white", "black")))
+    assert (moved.inputs[0] is moved.inputs[1]) != tied
+    assert of(moved)._rules(moved) is of(moved).rule_set
+    # Distinct formal variables, not expected powers. Compare to the original live binding.
     xs = [Mono.of(**{f"x{i}": 1}) for i in range(len(op.inputs))]
     dxs = [Mono.of(**{f"d{i}": 1}) for i in range(len(op.inputs))]
-    args = op, xs, dxs, Mono(), None, Mono(), None, Assumptions(), "shared"
-    permutation = (2, 4, 1, 0, 3)
+    rest = Mono(), None, Mono(), None, Assumptions(), "shared"
+    args = moved, [xs[i] for i in permutation], [dxs[i] for i in permutation], *rest
     queries = {}
     for fn in ("forward", "delta", "backward"):
+        impl = {fn: getattr(rules, fn)}
         fields = _call_fields(fn, *args)
-        expected = _expected_answer({fn: getattr(rules, fn)}, fn, *args)
+        expected = _expected_answer(impl, fn, op, xs, dxs, *rest)
         assert expected != "error"
-        assert fields["ports"] == "0;1;2;3;4"
-        for name in ("xs", "dxs", "insizes", "infeat"):
-            if name in fields:
-                entries = fields[name].split(";")
-                fields[name] = ";".join(entries[i] for i in permutation)
-        fields["ports"] = ";".join(str(permutation.index(i)) for i in range(len(permutation)))
-        fields["slots"] = "fir|oak|elm|ash|yew"
-        fields["erase"], fields["per"] = "0", "head"
         if fn == "backward":
             terms, req, emit = expected
             expected = tuple(terms[i] for i in permutation), req, emit
+        assert _expected_answer(impl, fn, *args) == expected
+        assert fields["ports"] == ";".join(map(str, indices))
+        fields["slots"] = "fir|oak|elm|ash|yew"
+        fields["erase"], fields["per"] = "0", "head"
         queries[rf.query(fn, fields)] = expected
     assert not _mismatches(queries)
 

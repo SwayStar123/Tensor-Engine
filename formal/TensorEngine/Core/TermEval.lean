@@ -321,9 +321,15 @@ def val (n : Nat) : Val := t.vals.getD n .none
 
 def labelsOf (n : Nat) : List Nat := (t.nd n).labels
 
+/-- First occurrences outside an exclusion set, in operand order. -/
+def fresh : Std.HashSet Nat → List Nat → List Nat
+  | _, [] => []
+  | seen, x :: xs =>
+    if x ∈ seen then fresh seen xs else x :: fresh (seen.insert x) xs
+
 /-- The labels an `ein` sums away: its operands' labels not among its own. -/
 def summed (ls args : List Nat) : List Nat :=
-  ((args.flatMap t.labelsOf).eraseDups).filter (!ls.contains ·)
+  fresh (Std.HashSet.ofList ls) (args.flatMap t.labelsOf)
 
 def count (ext : Nat → Nat) (over : List Nat) : Nat := (over.map ext).foldl (· * ·) 1
 

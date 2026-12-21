@@ -491,8 +491,9 @@ def instantiate(op, out, declared, *, requested=None):
             require(pointwise.copies(op, axes) is not None, out,
                     "a bound extent for the peer broadcast")
     cell = read(out)
-    require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
-            and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
+    inputs = cell.local_inputs()
+    require(cell.transfer is not None and len(inputs) == len(op.inputs)
+            and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(inputs)),
             out, "one local instruction with the op's actual input ports")
     if requested is not None:
         require(requested.transfer is cell.transfer, out, "the transfer of this exact instruction")

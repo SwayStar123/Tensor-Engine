@@ -138,20 +138,30 @@ def group(op) -> str:
 @functools.cache
 def _projections(rule_set):
     """Collect sparse operand and condition projections, including forward-only reads."""
-    from .rulelang import Bound, ByPort, Item, Port, Regime, walk
+    from .rulelang import Bound, ByPort, Item, Port, Regime, children
     ports, bits = {}, {}
-    if rule_set is not None:
-        for _, roots in rule_set.roots():
-            for root in roots:
-                for e in walk(root):
-                    if isinstance(e, ByPort):
-                        ports.update((p.role, p) for p, _ in e.paths)
-                    elif isinstance(e, Item) and isinstance(e.slot, Port):
-                        ports[e.slot.role] = e.slot
-                    elif isinstance(e, Regime) and isinstance(e.input_index, Port):
-                        ports[e.input_index.role] = e.input_index
-                    elif isinstance(e, Bound):
-                        bits[e.bit] = e
+
+    def record(table, index, projection):
+        if index < 0 or table.setdefault(index, projection) is not projection:
+            raise ValueError(f"invalid or conflicting projection at ordinal {index}")
+
+    pending = [] if rule_set is None else [root for _, roots in rule_set.roots() for root in roots]
+    seen = set()
+    while pending:
+        e = pending.pop()
+        if id(e) in seen:
+            continue
+        seen.add(id(e))
+        pending.extend(children(e))
+        if isinstance(e, ByPort):
+            for p, _ in e.paths:
+                record(ports, p.role, p)
+        elif isinstance(e, Item) and isinstance(e.slot, Port):
+            record(ports, e.slot.role, e.slot)
+        elif isinstance(e, Regime) and isinstance(e.input_index, Port):
+            record(ports, e.input_index.role, e.input_index)
+        elif isinstance(e, Bound):
+            record(bits, e.bit, e)
     return (tuple(ports.get(i) for i in range(max(ports, default=-1) + 1)),
             tuple(bits.get(i) for i in range(max(bits, default=-1) + 1)))
 

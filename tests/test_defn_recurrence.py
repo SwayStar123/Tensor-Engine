@@ -270,7 +270,11 @@ def test_decay_pullback_must_match_the_broadcast_axes():
     op = reference().producer
     assert of(op)._rules(op) is of(op).rule_set
     op.attrs["per"] = "head"
-    with pytest.raises(DerivationError, match="actual labelled arguments"):
+    assert of(op)._rules(op) is of(op).rule_set
+    # Exchange the scalar and channel operands in the actual constructor binding.
+    q, k, v, strength, decay = op.attrs["operand_indices"]
+    op.attrs["operand_indices"] = (q, k, v, decay, strength)
+    with pytest.raises(DerivationError, match="physical|labelled"):
         of(op)._rules(op)
 
 
@@ -397,6 +401,19 @@ def test_a_split_batch_scans_each_fibre_independently():
     expected = torch.stack([torch_ops.delta_rule(*(x[:, :, j] for x in data), erase=False)
                             for j in range(2)], dim=2)
     torch.testing.assert_close(result, expected)
+
+
+def test_erasure_evidence_keeps_the_extra_leading_axis():
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
+    g = Graph()
+    d, e = g.dim("d"), g.dim("e")
+    q, raw, v = [g.input(s, w, encoding="dense") for s, w in zip("qkv", (d, d, e))]
+    for x in (q, raw, v):
+        x.layout = ("batch", Mono(), "batch", *x.dims)
+    key = g.norm(raw, "key", gain=False, kind="l2", over=(d,))
+    op = g.delta_rule(q, key, v, None, None, "scan").producer
+    assert CONTRACTION_PREMISE not in of(op).stated(op)
+    assert any(read.name == CONTRACTION_PREMISE.name for read in of(op).decided(op))
 
 
 def test_real_radius_is_not_an_executed_contraction_gap():

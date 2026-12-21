@@ -12,6 +12,7 @@
    reading by the output and by the next state; an operand reaching the next state only as a factor of the state
    (a decay) is never read at the first position (the state is zero there). Soundness:
    `Proofs/Core/Term.lean`. -/
+import Std.Data.HashSet.Basic
 import TensorEngine.Core.Reads
 import TensorEngine.Core.TermIndex
 
@@ -517,16 +518,20 @@ def Test.valid (ls : List Nat) (count : Nat) : Test → Bool
   | .other => true
 
 def Node.valid (t : Term) (xs : Array Dims) (i : Nat) (n : Node) : Bool :=
-  let has := fun a => (node t a).labels.contains
+  let has := fun a => (Std.HashSet.ofList (node t a).labels).contains
   let slot := fun a => match node t a with | .slot _ => true | _ => false
   n.labels.all (· < t.labels.size) &&
   n.refs.all (· < i) && match n with
-  | .input j ls => j < xs.size && (xs.getD j []).all (fun d => ls.contains d.2)
+  | .input j ls =>
+    let axes := Std.HashSet.ofList ls
+    j < xs.size && (xs.getD j []).all (fun d => axes.contains d.2)
   | .co _ fn args =>
       args.length == (if fn == "where" then 3 else
         if ["mul","pow","add","sub","div","max","min"].contains fn then 2 else 1)
   | .sel ls l a => ls.contains l && has a l
-  | .red ls over a _ => over.all (has a) && ls.all (has a)
+  | .red ls over a _ =>
+    let axes := Std.HashSet.ofList (node t a).labels
+    over.all axes.contains && ls.all axes.contains
   | .move ls es => !es.isEmpty && es.all fun (a,axes,ix) =>
       axes.all (has a) && ix.valid ls axes t.labels.size
   | .pred ls test => test.valid ls t.labels.size
@@ -565,10 +570,11 @@ def Term.uniqueAxesAndBinders (t : Term) : Bool := Id.run do
 def wellFormed (t : Term) (xs : List Dims) (y : Dims) : Bool :=
   let inputs := xs.toArray
   let owners := t.inputOwners inputs.size
+  let outputs := Std.HashSet.ofList (node t t.root).labels
   let dim := fun d : String × Nat => d.2 < t.labels.size && (labelOf t d.2).sort == .feature
   t.root + 1 == t.nodes.size && t.labels.all (fun l => l.extent.valid t.labels.size) &&
     t.masks.all (fun m => m.1 < t.labels.size && (labelOf t m.1).sort == .key) &&
-    (xs ++ [y]).all (fun ds => ds.all dim) && y.all (fun d => (node t t.root).labels.contains d.2) &&
+    (xs ++ [y]).all (fun ds => ds.all dim) && y.all (fun d => outputs.contains d.2) &&
     t.uniqueAxesAndBinders && t.nodes.toList.zipIdx.all fun (n,i) => n.valid t inputs i && n.ownsInput owners i
 
 

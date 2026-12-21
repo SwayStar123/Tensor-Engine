@@ -111,6 +111,14 @@ def _direction(reverse):
     return reads._encode(op, term.Defn(out))
 
 
+def _projection_collision(conflict):
+    from tensor_engine.rulecheck_fields import _projections
+    from tensor_engine.rulelang import Item, Port, RuleSet, Sum, NOTHING
+    a = Port(0, lambda _: 0)
+    b = Port(0, lambda _: 1) if conflict else a
+    return _projections(RuleSet("probe", Sum(Item("input", a), Item("size", b)), NOTHING, ()))
+
+
 def _shared_fibre(entries):
     from tensor_engine.defn import run
     d = term.feature(Graph().dim("d"))
@@ -435,6 +443,8 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           "tensor_engine.defn.constants:_Abstract._pair": guards(
               _abstract_pair, (term.Const((), 1),),
               [(term.Slot(()),)], _UnsupportedTerm),
+          "tensor_engine.rulecheck_fields:_projections.<locals>.record": guards(
+              _projection_collision, (False,), [(True,)], ValueError),
           "tensor_engine.defn.run:_unrolled": guards(_shared_fibre, (3,), [(1,)], ValueError),
           "tensor_engine.defn.run:_Interpreter._shape": guards(_extent, (True,), [(False,)]),
           "tensor_engine.defn.run:_Interpreter._move": guards(

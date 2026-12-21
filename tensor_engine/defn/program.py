@@ -52,6 +52,10 @@ class Reading:
     def source(self):
         return self.node if self.original is None else self.original
 
+    def local_inputs(self):
+        """Operand order of an already emitted local instruction."""
+        return self.operands
+
     def corresponds(self, actual, op):
         return agrees(self, actual, op)
 

@@ -1,6 +1,6 @@
 """Build the verified core's shared library (`tensor_engine/core.py`): `Core/Api.lean` and the modules it imports
 (`formal/TensorEngine/Core`, and `Rules` for the certificate checker's replay), compiled to C by the core-only Lake
-package `formal/core` (no Mathlib), with the C shim, Lean's `Init` and runtime.
+package `formal/core` (no Mathlib), with the C shim, Lean's `Init`, `Std` and runtime.
 
 Lean's releases ship their static runtime (`libleanrt.a`) with local-exec TLS, which no shared library can hold. Linux
 and macOS: `runtime` builds Lean's own `leanrt_initial-exec` variant from the toolchain's source tag once (cmake, a C++
@@ -102,11 +102,12 @@ def runtime() -> Path:
 
 
 def _unix_link(prefix: Path) -> list[str | Path]:
-    """`Init` and the position-independent runtime statically, the C++ runtime too; gmp and libuv dynamically."""
-    init, rt = prefix / "lib" / "lean" / "libInit.a", runtime()
+    """`Std`, `Init` and the position-independent runtime statically, the C++ runtime too; gmp and libuv dynamically."""
+    lib = prefix / "lib" / "lean"
+    std, init, rt = lib / "libStd.a", lib / "libInit.a", runtime()
     if sys.platform == "darwin":
-        return [init, rt, "-lc++", "-lgmp", "-luv", "-lm", "-Wl,-dead_strip"]
-    return ["-Wl,--start-group", init, rt, "-Wl,--end-group", "-static-libstdc++", "-static-libgcc",
+        return [std, init, rt, "-lc++", "-lgmp", "-luv", "-lm", "-Wl,-dead_strip"]
+    return ["-Wl,--start-group", std, init, rt, "-Wl,--end-group", "-static-libstdc++", "-static-libgcc",
             "-Wl,--as-needed", "-lgmp", "-luv", "-lpthread", "-ldl", "-lm", "-Wl,--gc-sections",
             "-Wl,--exclude-libs,ALL", "-s"]
 

@@ -138,11 +138,13 @@ def compatible (t : Valued) (axis : Nat) (inputs : Array Port) (args slots : Lis
 def body (t : Valued) (inputs : Array Port) : Option Body := do
   let .recur _ args state slots next _ := t.nd t.term.root | none
   let ls := t.labelsOf state
-  guard ((t.labelsOf next).all ls.contains && ls.all (t.labelsOf next).contains)
+  let stateAxes := Std.HashSet.ofList ls
+  let nextAxes := Std.HashSet.ofList (t.labelsOf next)
+  guard ((t.labelsOf next).all stateAxes.contains && ls.all nextAxes.contains)
   let ids := List.range (next + 1)
   let active := ids.findSome? fun n =>
     match contracted t n with
-    | [a] => if ls.contains a then some a else none
+    | [a] => if stateAxes.contains a then some a else none
     | _ => none
   let axis ← active.or ls.getLast?
   -- Non-feature runs have no common extent witness on this wire.

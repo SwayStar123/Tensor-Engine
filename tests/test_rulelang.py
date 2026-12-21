@@ -24,6 +24,7 @@ from tensor_engine.rulelang.semantics import forward as run_forward
 from tensor_engine.rulelang.semantics import record_branches
 from tensor_engine.rulelang.vocabulary import ATTRS, FLAGS, ITEMS, STRS, VARS
 from tests import gen_rulecheck_claims as gen
+from tests.lean_runner import requires_lean
 
 LANG = TARGET.with_name("Lang.lean")
 W, L = Mono.of(width=1), Mono.of(depth=1)
@@ -101,7 +102,7 @@ class _Ctx:
     def require_le(self, expr, bound, why):
         self.calls.append(("require", expr, why))
 
-    def regime(self, input_index, what, saturates, gain):
+    def regime(self, input_index, what, saturates, gain, divisor, desideratum):
         self.calls.append(("regime", input_index, what, saturates, gain))
 
     def emit(self, channel, term):
@@ -486,6 +487,51 @@ def test_regime_records_its_gain_and_only_a_saturating_read_requires_the_gained_
 def test_regime_coverage_is_local_to_the_serialized_instruction():
     read = Regime(0, "gain", False)
     assert expr(read) != expr(replace(read, desideratum=True))
+
+
+@requires_lean
+@pytest.mark.parametrize("marked", [False, True])
+def test_only_the_executed_regime_owns_its_obligations(marked, tmp_path):
+    from tensor_engine import Assumptions, Graph, solve
+    from tensor_engine.rulelang import Flag
+    from tensor_engine.rulelang.semantics import regime_reads
+    g = Graph()
+    op = g.act(g.input("x", g.dim("d")), "relu").producer
+    op.attrs["transpose"] = marked
+    plain = Regime(0, "gain", False)
+    branch = If(Flag("transpose"), replace(plain, divisor=True, desideratum=True), plain)
+    rs = RuleSet("read", Do(branch, Input(0)), NOTHING, ())
+    read, = regime_reads(rs, op)
+    assert read.desideratum == read.divisor == marked
+    ctx = solve._LPContext(Assumptions(), {})
+    ctx.operands = op.inputs
+    run_forward(rs, op, [ONE], None, ctx)
+    assert ctx.reads == [(0, "gain", False, ONE, marked)]
+    from tests.lean_runner import lean_file
+    path = tmp_path / "Coverage.lean"
+    path.write_text(f"""import TensorEngine.Core.Cert
+open TensorEngine.Rules TensorEngine.Core.Cert
+def chosen : Option Bool := do
+  let env : Env := {{op := {{kind := "probe", transpose := {str(marked).lower()}}}, xs := [Exp.one], p := none, ctx := {{}}}}
+  let rule : Expr := {expr(rs.forward)}
+  let .ok (.ok (selected, _)) := ((rule.specialize env {{}} []).run ([], [])).run.run' {{}} | none
+  let reads ← (regimeReads "width" env selected).toOption
+  return !reads.isEmpty
+#eval chosen
+""", encoding="utf-8")
+    result = lean_file(path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip().endswith(f"some {str(read.desideratum).lower()}")
+
+
+def test_projection_discovery_visits_shared_rule_nodes_once():
+    from tensor_engine.rulecheck_fields import _projections
+    from tensor_engine.rulelang import Port
+    port = Port(3, lambda _: 0)
+    shared = Item("input", port)
+    for _ in range(32):
+        shared = Sum(shared, shared)
+    assert _projections(RuleSet("sparse", shared, NOTHING, ())) == ((None, None, None, port), ())
 
 
 def test_a_do_reads_the_same_in_the_recorder_and_in_a_run():

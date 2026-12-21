@@ -416,7 +416,7 @@ def _eval_Regime(node, env) -> list:
                               f"{node.input_index!r}, but has none")
     else:
         operand = env.xs[index]
-    rules._regime(env.ctx, env.op, operand, index, node.what, node.saturates, gain)
+    rules._regime(env.ctx, env.op, operand, index, node.what, node.saturates, gain, node.divisor, node.desideratum)
     return []
 
 
@@ -570,8 +570,9 @@ class _Recorder:
     def channel(self):
         raise ValueError("a Regime declaration cannot depend on the channel")
 
-    def regime(self, input_index, what, saturates, gain):
-        self.reads.append((input_index, what, saturates, gain))
+    def regime(self, input_index, what, saturates, gain, divisor, desideratum):
+        from ..primitives.base import RegimeRead
+        self.reads.append(RegimeRead(input_index, what, saturates, gain, divisor=divisor, desideratum=desideratum))
 
     def require_le(self, *_):
         pass
@@ -604,7 +605,6 @@ def regime_reads(rs: RuleSet, op) -> tuple:
     """The operand reads (`RegimeRead`) ``op``'s forward rule declares, by evaluating its effects on unit scales with a
     recording context (the declared reads depend on the op alone, so the values, which may read the assumptions, are not
     evaluated)."""
-    from ..primitives.base import RegimeRead
     effects = _regime_effects(rs)
     if not effects:
         return ()
@@ -614,11 +614,7 @@ def regime_reads(rs: RuleSet, op) -> tuple:
                lambda: recorder.factor(op))
     for effect in effects:
         evaluate(effect, env)
-    marked = [(n, (_regime_input(n, op), n.what)) for n in walk(rs.forward) if isinstance(n, Regime)]
-    divisors = {key for n, key in marked if n.divisor}
-    desiderata = {key for n, key in marked if n.desideratum}
-    return tuple(RegimeRead(*read, divisor=read[:2] in divisors, desideratum=read[:2] in desiderata)
-                 for read in recorder.reads)
+    return tuple(recorder.reads)
 
 
 def forward(rs: RuleSet, op, xs: list, p, ctx) -> list:

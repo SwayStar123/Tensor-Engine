@@ -105,7 +105,8 @@ class Context(Protocol):
 
     def require_le(self, expr: Any, bound: Mono, why: str) -> None: ...
 
-    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None: ...   # see `_regime`
+    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono,
+               divisor: bool, desideratum: bool) -> None: ...
 
     def issue(self, message: str) -> None: ...
 
@@ -518,10 +519,10 @@ def _bounded(ctx: Context, op: Op, x, what: str) -> None:
     ctx.require_le(x, ONE, f"{what} of {op.kind} {op.output.name} must be O(1)")
 
 
-def _regime(ctx: Context, op: Op, x, input_index: int | None, what: str, saturates: bool = True,
-            gain: Mono = ONE) -> None:
+def _regime(ctx: Context, op: Op, x, input_index: int | None, what: str, saturates: bool,
+            gain: Mono, divisor: bool, desideratum: bool) -> None:
     """Declare an O(1)-referenced operand read and impose its upper bound when saturating."""
-    ctx.regime(input_index, what, saturates, gain)
+    ctx.regime(input_index, what, saturates, gain, divisor, desideratum)
     if saturates:
         _bounded(ctx, op, x + gain, what)
 

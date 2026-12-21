@@ -9,7 +9,7 @@ from ..exponents import ONE
 from ..graph import Op, Tensor, total_size
 from ..primitives.base import backward_cuts, kept_inputs, read_through, upstream_fact
 from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision, Stated
-from ..primitives.delta_rule import (SPAN, HORIZON, ERASING, PER_CHANNEL,
+from ..primitives.delta_rule import (SPAN, HORIZON,
                                      UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
                                      TRAINED_MEMORY)
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Bound, ByPort, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -236,6 +236,13 @@ class _Unrolled(Reading):
     """Compare the local kernel to the checked unroll, keeping the Rec as the port of any consumer."""
     representative: term.Term
 
+    def local_inputs(self):
+        # The builder consumes theorem order. A bound equation can project from a permutation.
+        ports = {a.node.index: a for a in self.operands if isinstance(a.node, term.Input)}
+        if set(ports) != set(range(len(self.operands))):
+            return ()
+        return tuple(ports[i] for i in range(len(ports)))
+
     def corresponds(self, actual, op):
         from .correspondence import agrees
         return agrees(replace(self, original=self.representative), actual, op)
@@ -305,24 +312,23 @@ def reading(t, visit):
         # Compare with the registered kernel's own equations, not a second attribute decoder.
         p = of(op)
         declared = type(p).defn(p, op)
-        if declared is None or not cell.corresponds(declared.out, op):
+        local = cell.local_inputs()
+        if (declared is None or len(local) != len(op.inputs)
+                or not replace(cell, operands=local).corresponds(declared.out, op)):
             return False
-        from ..rulelang.semantics import condition, quantity
+        from ..rulelang.semantics import quantity
         # Compare the projections themselves, independently of any diagnostic input names.
         actual = rank_one(declared.out)
         if actual is None or any(transition.index(get(transition)) != actual.index(get(actual))
                                  for get in _PROJECTIONS):
             return False
-        if condition(ERASING, op) != transition.erase:
+        if actual.erase != transition.erase or actual.per != transition.per:
             return False
         try:
             span, memory = quantity(SPAN, op), quantity(MEMORY, op)
-            if op.counts is not None and position_span(eq, op.inputs, op.counts) != span:
+            if op.counts is not None and position_span(eq, tuple(op.inputs[a.index] for a in eq.args), op.counts) != span:
                 return False
-            if eq.labels[1].count != span or eq.memory not in (span, memory) or declared.coherence != memory:
-                return False
-            # The registered VJP must sum exactly the axes over which the diagonal broadcasts.
-            return transition.decay is None or condition(PER_CHANNEL, op) == (transition.per == "channel")
+            return eq.labels[1].count == span and eq.memory in (span, memory) and declared.coherence == memory
         except KeyError:
             return False
 
@@ -391,7 +397,12 @@ ERASURE = Do(Regime(PORTS.key, "key length", False, aligned_gain(KEY_SIZE, "inde
              If(present_(Item("input", PORTS.strength)), Regime(PORTS.strength, "write strength", False, desideratum=True), NOTHING))
 
 
-COHERENT = Or(Flag("same_inputs"), Flag("init_coherent"))      # q and k are one tensor, or coherent at init
+def _self_contraction(op):
+    tr, inputs = binding(op)
+    return inputs[tr.probe] is inputs[tr.key]
+
+
+COHERENT = Or(Bound(2, _self_contraction), Flag("init_coherent"))
 FORWARD = Do(
     If(present_(Item("input", PORTS.decay)), Regime(PORTS.decay, "decay"), NOTHING),
     Do(If(ERASE, Do(ERASURE, _contraction(WRITE, KEY)), NOTHING),
@@ -607,7 +618,8 @@ def _erasure_evidence(key, strength):
     """Test the isolated erasure, never a composition with a shrinking diagonal.
     On a nonzero k the eigenvalue is 1 − β‖k‖². At k=0 the sign needs separate evidence."""
     xs = (key,) if strength is None else (key, strength)
-    args = tuple(term.Input((term.B, term.P, *term.features(x.dims)), i) for i, x in enumerate(xs))
+    lead = term.leading(key)[2:]
+    args = tuple(term.Input((term.B, term.P, *lead, *term.features(x.dims)), i) for i, x in enumerate(xs))
 
     def step(state, k, *gates):
         w = term.co("mul", gates[0], k) if gates else k

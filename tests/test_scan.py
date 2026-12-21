@@ -30,7 +30,7 @@ class _Context:
     def factor(self, op):
         raise AssertionError("a scan has no multiplier")
 
-    def regime(self, input_index, what, saturates, gain):
+    def regime(self, input_index, what, saturates, gain, divisor, desideratum):
         self.reads.append((input_index, what, saturates))
 
     def require_le(self, expr, bound, why):
