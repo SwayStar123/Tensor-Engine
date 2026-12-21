@@ -1786,14 +1786,18 @@ def _routers_attained(d) -> None:
     assert SPREAD_MEMBERS_DERIVATIVE in d.stated and not {"router0", "router1"} & d.unattained_grads[0]
 
 
+# The effective count enters the coherent sign gain negatively. Supply that premise only for the positive controls.
+EXPERT_OWN = tuple(("grouped", "delta", "routed_effective_positions", i, "factor+gain+mu+x0") for i in (0, 1))
+
+
 def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch):
-    """The first route's flip term is only an upper bound (`route margin`), so the changes downstream of it are partly
-    unattained; their attained part still reaches the second block: the reshape of its expert map keeps the map's
-    attained update, so its silu read is nondegenerate. Each route's own change keeps the part its router's attained
-    update (`ROUTER_GRADIENT`) moves its init-scale experts by, its forward scale, below its whole change, whose rest
-    is its experts' silu change, a Lipschitz bound (`SILU_CHANGE`); with that row attained, the whole change is. The
-    first router's change keeps the witnessed part of its typed split (its map on the embedding's attained change), so
-    its read is met uncancelled."""
+    """The expert up map lacks an attained change through its effective count. With that role attained, the reshape
+    passes its update through the second block despite the first flip. The routes retain their local part below the
+    silu upper bound, and reach the whole change when that bound too is attained."""
+    d = derive_for(_stacked_moe(), ADAM)
+    assert d.attained_delta["up1"] is None and d.attained_delta["view1"] is None
+    assert d.delta["view1"] == Mono() and set(d.desiderata_conflicts) == {"width=1"}
+    _exempt(monkeypatch, *EXPERT_OWN)
     d = derive_for(_stacked_moe(), ADAM)
     assert "route margin" in {s.name for s in d.stated}
     _routers_attained(d)
@@ -1812,14 +1816,15 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch)
 
 
 def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller(monkeypatch):
-    """A read met only through the attained part of a change rests on that part not being cancelled by the unattained
-    rest: decided where the rest is strictly smaller, stated otherwise (the experts' maps below the first flip, where
-    the unattained part is bounded only by the whole change). The routes' own changes keep only their experts' own
-    updates' parts through the weights (the routers' parts pass the softmax's change, an upper bound; the experts' silu
-    changes are Lipschitz bounds, `SILU_CHANGE`), at their forward scale below the tanh's Theta(1) read: neither tanh
-    read is met through them, so neither is decided nor stated. The routers' reads are met through their maps on the
-    attained changes: stated. With the experts' silu change attained
-    the blocks derive with no conflict (the control of `test_a_partly_witnessed_read_is_no_stability_conflict`)."""
+    """Only the local sign fluctuation survives the effective-count gap. With that role attained, both terms survive
+    below the tanh read; the experts and routers need noncancellation of their attained parts, not the tanh reads."""
+    d = derive_for(_stacked_moe(squashed=True), ADAM)
+    for i in range(2):
+        (read,) = [r for r in d.reads if r.tensor == f"routed{i}"]
+        assert {str(t) for t in read.change.terms} == {f"Alocal[down{i}] + F[scores{i}]"}
+        assert d.attained_delta[read.tensor] == d.forward[read.tensor]
+    assert {(r.op, r.tensor) for r in solve._uncancelled_reads(d)} == {("scores0", "router0"), ("scores1", "router1")}
+    _exempt(monkeypatch, *EXPERT_OWN)
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     _routers_attained(d)
     for i in range(2):
@@ -2241,11 +2246,16 @@ def _detached_router_graph():
 @pytest.mark.parametrize("ratio", [1, 4])
 def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
     """Fixed dyadic weights in the shipped executor: h_i = 1/n, sum_i U_ei = c_e, and the auxiliary loss moves each
-    h_i by -eta. A predetermined never-selected row stays fixed but its score moves by exactly -eta c_e at both
+    h_i by -eta under pure upstream-first. A never-selected row stays fixed but its score moves by -eta c_e at both
     widths, rather than vanishing with its init score c_e/n. No sampled survivors or fitted slope."""
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     g = _detached_router_graph()
-    d = derive_for(g, SGD, init={"A": Mono.of(t=-1), "U": Mono.of(t=Fraction(-1, 2))})
+    init = {"A": Mono.of(t=-1), "U": Mono.of(t=Fraction(-1, 2))}
+    # Only U's own step witnesses a unit sigmoid input: mu_U >= 0, hence mu_A <= -1 by stability of grown U on dA.
+    default = derive_for(g, SGD, init=init)
+    assert (default.params["U"].mu, default.params["A"].mu) == (ONE, Mono.of(t=-1))
+    assert TWO_SCALE_SELECTION in default.stated and BOUNDARY_AVOIDANCE in default.stated
+    d = derive_for(g, SGD, Assumptions(desiderata=()), init=init)
     (read, ray), = _margin_reads(d).items()
     assert row_keeping_use(next(op for op in g.ops if op.kind == "route"), g).output.name == "U"
     moved = d.forward["U"] - d.trained("U") + d.trained("detached") - d.forward["detached"]

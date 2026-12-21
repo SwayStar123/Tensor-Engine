@@ -272,7 +272,8 @@ def test_an_attained_change_minimum_joins_the_formal_build(monkeypatch):
     """moe_block (k fixed, ADAM, pure order): ln_f's attained change saturates against the held read of res. At res 1
     the cap is proved and the final solve has ln_f's attained rows without a minimum; on the formal axis it is not, and
     the attained re-run's exact minimum joins the formal LP, so those rows are formal ones: certified. Uncertified, the
-    same rules state the fixed point at ln_f, as with the desiderata, refused on joint rays pinning per-axis inits."""
+    same rules state the fixed point at ln_f. The routed effective count leaves the gate and router reads without
+    witnessed updates, conflicting even before joint rays pin per-axis inits."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, moe_block(fixed_top=True), ADAM, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     assert built.known_read == {"res"} and built.frozen_params == {"ln_f"}
@@ -280,7 +281,13 @@ def test_an_attained_change_minimum_joins_the_formal_build(monkeypatch):
     assert _attained_minimums(system) and frozen_reads.holds(system, built)
     assert not _stated(d)
     refused = derive_for(moe_block(fixed_top=True), ADAM)
-    assert _pinned_conflicts(refused) == set(refused.desiderata_conflicts) and _rules(refused) == _rules(d)
+    assert _rules(refused) == _rules(d)
+    direct = {"granularity=1": "W_gate", "width=1": "W_router"}
+    assert set(refused.desiderata_conflicts) - _pinned_conflicts(refused) == set(direct)
+    for ray, tensor in direct.items():
+        conflict = refused.desiderata_conflicts[ray].conflict
+        assert not conflict.pins and any(item.why.startswith(f"{tensor} is Theta(1) in training")
+                                         for item in conflict.desiderata)
     monkeypatch.setattr(frozen_reads, "greatest", lambda *args: False)
     for uncertified in (derive_for(moe_block(fixed_top=True), ADAM, PURE), refused):
         assert _rules(uncertified) == _rules(d)
