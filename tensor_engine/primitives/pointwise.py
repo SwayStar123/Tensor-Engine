@@ -26,7 +26,7 @@ def _copy_path(source):
         copies = [frozenset()] * len(op.inputs)
         known[op] = (blocked or bool(rule.copy_flow(op, copies, shared=False))
                      or any(ANY in k for k in rule.invariance(op, frozenset(), copies)))
-    return known.get(source.producer, False)
+    return source.producer is not None and known[source.producer]
 
 
 @dataclass(frozen=True)

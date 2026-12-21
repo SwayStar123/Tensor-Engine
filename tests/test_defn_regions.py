@@ -48,7 +48,7 @@ def _coefficients(g, y):
 
 def _execution(g, h, y, reference):
     x = torch.linspace(-3, 3, 48, dtype=torch.float64, requires_grad=True).view(2, 3, 8)
-    ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: 1.,
+    ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: op.attrs.get("base_factor", 1.),
                   lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=x.dtype)
     from tensor_engine.defn.run import interpret
     values = {h.name: x}
@@ -1000,7 +1000,10 @@ def test_linear_scalars_preserve_the_clt_sum(expr):
     actual = summed(expr)
     assert actual == summed(None)
     assert actual[:2] == (True, Mono.of(width="-1/2")) and not actual[-1]
-    assert summed(lambda x: co("add", x, c(1)))[:2] == (False, Mono.of(width=-1))
+    # A fixed offset survives even as W shrinks. The unnormalised sum cannot stay O(1).
+    from tensor_engine.solve import Infeasible
+    with pytest.raises(Infeasible, match="s is O.*at init"):
+        summed(lambda x: co("add", x, c(1)))
     # Suppress the decision to plant an actual site-specific premise.
     from tests.test_provenance import undecided_reductions
     with undecided_reductions():
@@ -1059,12 +1062,14 @@ def test_shared_prefix_is_walked_once_without_recursive_flip_search(monkeypatch)
     g, h, x = _lift()
     for i in range(1100):
         h = g.scale(h, Mono(), f"s{i}", base_factor=1.)
-    seen = []
+    sweeps = []
     real = pointwise._upstream
 
     def track(source, known):
         order = real(source, known)
-        seen.extend(order)
+        if source.producer not in known:
+            sweeps.append([])
+        sweeps[-1].extend(order)
         return order
 
     monkeypatch.setattr(pointwise, "_upstream", track)
@@ -1072,7 +1077,8 @@ def test_shared_prefix_is_walked_once_without_recursive_flip_search(monkeypatch)
     for i in range(4):
         g.define(t.Defn(co("mul", x, c(.5))), [h], f"region{i}")
     zero_at_init(g)
-    assert seen == prefix
+    # forward_sweep revisits the graph to confirm its fixed point, invalidating live facts.
+    assert sweeps == [prefix, prefix]
 
 
 

@@ -347,7 +347,11 @@ def budget : Algebra Nat where
         pure (n + n ^ 3 + 1)
       | .tanh | .sigmoid | .silu | .gelu => do
         guard (n ^ 2 ≤ 256)
-        pure (if op matches .silu then n * (n + 2) else n + 2)
+        -- tanh adds one error monomial to x at zero, or to a constant at infinity.
+        pure <| match op with
+          | .tanh => n + 1
+          | .silu => n * (n + 2)
+          | _ => n + 2
       | .rect _ | .neg => pure n
       | .softplus => pure (n + 1)
       | .inv | .power _ => pure 1
