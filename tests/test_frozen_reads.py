@@ -283,7 +283,9 @@ def test_an_attained_change_minimum_joins_the_formal_build(monkeypatch):
     refused = derive_for(moe_block(fixed_top=True), ADAM)
     assert _rules(refused) == _rules(d)
     direct = {"granularity=1": "W_gate", "width=1": "W_router"}
-    assert set(refused.desiderata_conflicts) - _pinned_conflicts(refused) == set(direct)
+    pinned = _pinned_conflicts(refused)
+    assert pinned and all(refused.desiderata_conflicts[ray].conflict is not None for ray in pinned)
+    assert set(refused.desiderata_conflicts) - pinned == set(direct)
     for ray, tensor in direct.items():
         conflict = refused.desiderata_conflicts[ray].conflict
         assert not conflict.pins and any(item.why.startswith(f"{tensor} is Theta(1) in training")

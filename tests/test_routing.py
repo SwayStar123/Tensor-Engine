@@ -1815,6 +1815,15 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch)
     assert not d.desiderata_conflicts
 
 
+def _check_uncancelled(d, expected, params):
+    uncancelled = solve._uncancelled_reads(d)
+    assert {(r.op, r.tensor) for r in uncancelled} == expected
+    (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
+    assert stated == attained_change_uncancelled([(r.tensor, f"read by {r.op}") for r in uncancelled]
+                                                 + [(name, "non-lazy") for name in d.uncancelled_non_lazy()])
+    assert all(stated in d.param_stated[name] for name in params)
+
+
 def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller(monkeypatch):
     """Only the local sign fluctuation survives the effective-count gap. With that role attained, both terms survive
     below the tanh read; the experts and routers need noncancellation of their attained parts, not the tanh reads."""
@@ -1823,7 +1832,8 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
         (read,) = [r for r in d.reads if r.tensor == f"routed{i}"]
         assert {str(t) for t in read.change.terms} == {f"Alocal[down{i}] + F[scores{i}]"}
         assert d.attained_delta[read.tensor] == d.forward[read.tensor]
-    assert {(r.op, r.tensor) for r in solve._uncancelled_reads(d)} == {("scores0", "router0"), ("scores1", "router1")}
+    routers = {("scores0", "router0"), ("scores1", "router1")}
+    _check_uncancelled(d, routers, ("router0", "router1"))
     _exempt(monkeypatch, *EXPERT_OWN)
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     _routers_attained(d)
@@ -1832,13 +1842,7 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
         assert {str(t) for t in read.change.terms} == {f"A{c}[down{i}] + F[scores{i}]" for c in ("shared", "local")}
         assert not Mono().le(d.forward[f"routed{i}"] + read.gain) and d.regimes()[read] == "unknown"
         assert d.attained_delta[f"routed{i}"] == d.forward[f"routed{i}"]
-    uncancelled = solve._uncancelled_reads(d)
-    assert {(r.op, r.tensor) for r in uncancelled} == {("hidden0", "view0"), ("hidden1", "view1"),
-                                                       ("scores0", "router0"), ("scores1", "router1")}
-    (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
-    assert stated == attained_change_uncancelled([(r.tensor, f"read by {r.op}") for r in uncancelled]
-                                                 + [(name, "non-lazy") for name in d.uncancelled_non_lazy()])
-    assert all(stated in d.param_stated[name] for name in ("up0", "up1"))
+    _check_uncancelled(d, routers | {("hidden0", "view0"), ("hidden1", "view1")}, ("up0", "up1"))
     _exempt(monkeypatch, SILU_CHANGE)
     assert not derive_for(_stacked_moe(squashed=True), ADAM).desiderata_conflicts
 
@@ -1848,10 +1852,15 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
                           "of a route whose witnessed change is below its whole one makes the solve infeasible, "
                           "reported as a stability conflict (docs/todo.md: Desiderata on a partial witness); control: "
                           "test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller")
-def test_a_partly_witnessed_read_is_no_stability_conflict():
+def test_a_partly_witnessed_read_is_no_stability_conflict(monkeypatch):
     """The squashed blocks are stable (with the experts' silu change attained nothing conflicts): a read whose change is
     only partly witnessed (its rest a Lipschitz bound) is open, not a proof that no stable parameterization exists."""
+    _exempt(monkeypatch, *EXPERT_OWN)
     d = derive_for(_stacked_moe(squashed=True), ADAM)
+    if d.desiderata_conflicts:
+        conflict = d.desiderata_conflicts["width=1"].conflict
+        if not any(item.why == "routed1 is Theta(1) in training (read by squash1)" for item in conflict.desiderata):
+            pytest.fail(f"unexpected conflict: {conflict}")
     assert not d.desiderata_conflicts, d.desiderata_conflicts
 
 
