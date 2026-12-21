@@ -1289,9 +1289,10 @@ def test_values_reaching_two_routes_are_rejected(read):
         g.route(g.act(g.linear(x, experts, "router_b"), "sigmoid", "b"), read(g, values, "vb"), experts, top, "second")
 
 
-def test_an_undeclared_op_on_a_routed_path_is_rejected():
-    """An op with neither a term nor an elementwise declaration (`mix`) leaves its locality undetermined: it must not
-    read as dense."""
+def test_an_undetermined_locality_on_a_routed_path_is_rejected():
+    """An input carrying the routed group twice (a mix's (experts, experts) weights) has no one member coordinate to
+    keep: its locality is undetermined (`defn.reads.covers_members`), so it is refused, not read dense; the mixed
+    scores (input 1) feed every target member, so they are dense."""
     g = Graph(positions=Mono.of(positions=1))
     d = g.dim("d", width=1)
     experts = g.dim("experts", base_size=8, experts=1, top=1)
@@ -1300,7 +1301,7 @@ def test_an_undeclared_op_on_a_routed_path_is_rejected():
     mixing = g.sinkhorn(g.linear(router_x, (experts, experts), "mixing"), experts, experts, "sk", eps=0)
     scores = g.mix(mixing, g.linear(router_x, experts, "router"), experts, "mixed")
     values = g.grouped(g.input("value_x", d, encoding="dense"), experts, d, "expert")
-    with pytest.raises(DerivationError, match="does not determine whether its input 1 keeps route routed.s selection"):
+    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
         g.route(scores, values, experts, top, "routed")
 
 
