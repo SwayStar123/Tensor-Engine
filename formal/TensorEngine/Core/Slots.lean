@@ -283,6 +283,11 @@ def adds :=
     t.p.arity == 1 && get (run t.p t.e (· == a) .unknown) j == .fixed &&
     get (run t.p t.e (· == t.p.arity) .unknown) j == .linear
 
+/-- A raw additive port, not merely a linear image. Its labels index the output directly. -/
+def rawShift :=
+  let j := t.arg t.root 1
+  t.adds && t.param j && (t.ls j).all (t.ls t.root).contains
+
 /-- Only a pointwise sum in the very same coordinates can carry the common
     slice without a separate transport proof. -/
 def plain :=
@@ -433,7 +438,7 @@ def answer : Parser String := do
       pure (Poly.gates f t.p.arity, Poly.pairs f t.p.arity)
     else pure (t.gates, t.pairs)
   let flags := [joint t.p t.e, t.adds, t.score, t.allowed readers, t.plain, t.shift,
-    t.keepsSign false, t.keepsSign true, t.activation]
+    t.keepsSign false, t.keepsSign true, t.activation, t.rawShift]
   let numbers := fun (xs : List Nat) => ",".intercalate (xs.map toString)
   return "|".intercalate [String.join slots, String.join (flags.map ScalarApi.bit), numbers gates,
     ",".intercalate (pairs.map fun (a,b) => s!"{a}:{b}"), numbers t.radial]

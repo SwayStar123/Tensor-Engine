@@ -25,6 +25,7 @@ class Facts:
     keeps: bool = False
     own: bool = False
     activation: bool = False
+    raw_shift: bool = False
     gates: tuple = ()
     pairs: tuple = ()
     radial: tuple = ()

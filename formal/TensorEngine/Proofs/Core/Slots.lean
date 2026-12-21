@@ -520,6 +520,25 @@ theorem adds_sound {v : Nat → A → X → A} (h : t.adds = true)
     exact congrArg (x + ·) ((hu x 0).trans (he w))
   exact ⟨image,L,decomposed,fun x => by simp [decomposed]⟩
 
+/-- At a zero input a raw additive port transports a flip on each linked storage label.
+    At one output coordinate, v evaluates each node as a function of its raw parameter entry. -/
+theorem rawShift_sound (h : t.rawShift = true) (v : Nat → ℝ → ℝ)
+    (zero : ∀ i, t.input (t.arg t.root 0) = some i → ∀ w, v (t.arg t.root 0) w = 0)
+    (raw : t.e.mapped = false → t.param (t.arg t.root 1) = true → ∀ w, v (t.arg t.root 1) w = w)
+    (add : t.co t.root "add" = true → ∀ w,
+      v t.root w = v (t.arg t.root 0) w + v (t.arg t.root 1) w) :
+    ∀ l ∈ t.ls (t.arg t.root 1), l ∈ t.ls t.root ∧
+      ∀ (w : ℝ) (hit : Bool), v t.root (if hit then -w else w) =
+        if hit then -v t.root w else v t.root w := by
+  simp only [rawShift, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at h
+  obtain ⟨⟨ha, hp⟩, labels⟩ := h
+  simp only [adds, Bool.and_eq_true, Bool.not_eq_true', Option.any_eq_true] at ha
+  obtain ⟨⟨⟨⟨hc, _⟩, unmapped⟩, _⟩, i, hi, _⟩ := ha
+  have entry (w : ℝ) : v t.root w = w := by
+    rw [add hc, zero i hi, raw unmapped hp, zero_add]
+  intro l hl
+  exact ⟨labels l hl, fun w hit => by simp only [entry]⟩
+
 theorem shift_sound (h : t.shift = true) :
     t.co t.root "add" = true ∧ (t.plain = true ∨ t.adds = true) := by
   have cases := Bool.or_eq_true_iff.mp h
@@ -720,6 +739,7 @@ end TensorEngine.Core.Slots
 #print axioms TensorEngine.Core.Slots.Diagram.pairs_complete
 #print axioms TensorEngine.Core.Slots.Diagram.score_sound
 #print axioms TensorEngine.Core.Slots.Diagram.adds_sound
+#print axioms TensorEngine.Core.Slots.Diagram.rawShift_sound
 #print axioms TensorEngine.Core.Slots.Diagram.plain_sound
 #print axioms TensorEngine.Core.Slots.Diagram.gates_sound
 #print axioms TensorEngine.Core.Slots.Diagram.pairs_sound

@@ -41,9 +41,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 
 from . import core, provenance
-from .defn.memo import term_for
 from .defn.slots import facts as slot_facts
-from .defn.term import Param
 from .checks import Passed
 from .claims import ROPE_PAIR_ZERO_CROSS_MOMENT, SLICE_FLIP_ZERO_CROSS_MOMENT
 from .errors import UnlinkedAxes
@@ -232,12 +230,9 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         return {}
     algebra = slot_facts(prim, op)
     odd = set(algebra.odd)
-    # At zero the certified parameter image drops out, leaving the input unchanged.
-    direct = algebra.shift if w is None else algebra.plain
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
-    # Conversely 0 + Lw carries w's linked slices when the summand is the storage leaf itself (Slots.adds_sound).
-    if algebra.adds and nonzero == [PARAM]:
-        direct = any(isinstance(arg, Param) for arg in term_for(prim, op).out.operands)
+    # x + L0 = x; conversely 0 + Lw preserves linked slices only for a certified raw port.
+    direct = algebra.shift if w is None else algebra.plain or (algebra.raw_shift and nonzero == [PARAM])
     single = len(nonzero) - (w is not None and not varies) == 1
     keeps = single and (direct or prim.scalar_function(op) is not None)
     equivariant = prim.sign_equivariant(op)
