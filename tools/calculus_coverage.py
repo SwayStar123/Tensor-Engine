@@ -7,7 +7,7 @@ import torch
 import tensor_engine as te
 from tensor_engine import assumptions, core, errors, frontend, graph, provenance, rules, step_constants as steps, torch_optim
 from tensor_engine.calculus import STOCK_TRANSFORMS, Chain, Transform, update_descriptors
-from tensor_engine.defn import laws, linear_step, pointwise
+from tensor_engine.defn import laws, linear_step, memo, pointwise
 from tensor_engine.parameterization import Status, rule_for, qualified_stated
 from tensor_engine.primitives import PRIMITIVES, Primitive, Scale, base, of
 from tensor_engine.step_constants import LossRead, ParamStep, StepConstants, StepResponse, _Entry, step_constants
@@ -39,6 +39,7 @@ def candidates(schema, n):
         else: raise NoProbe(f"cannot generate {a.name}: {t}")
         if a.kwarg_only: kwargs[a.name] = value
         else: args.append(value)
+    args, kwargs = [*kwargs.values(), *args], tuple(kwargs)
     if "x" not in args and "peers" not in args: raise NoProbe("no activation")
     if sum(a.real_type.kind() == "SymIntType" and not a.has_default_value() for a in schema.arguments) > 1: raise NoProbe("multiple extents")
     for shape in ((BATCH, n // 2**k, *(2,) * k) for k in range(4)):
@@ -53,23 +54,23 @@ class Sandwich(torch.nn.Module):
         if self.matrix: values["matrix"] = self.matrix.weight
         if self.peer: values["peer"] = project(self.peer)
         if "peers" in self.args: values["peers"] = [values["x"], values["peer"]]
-        return [values.get(a, a) if isinstance(a, str) else a for a in self.args]
-    def probe_site(self, args):
-        try: return self.fn(*args, **self.kwargs)
+        args = [values.get(a, a) if isinstance(a, str) else a for a in self.args]
+        return args[len(self.kwargs):], dict(zip(self.kwargs, args))
+    def probe_site(self, args, kwargs):
+        try: return self.fn(*args, **kwargs)
         except (RuntimeError, TypeError, ValueError, IndexError) as error: raise NoProbe(str(error).split("\n")[0]) from error
     def forward(self, x):
-        y = self.probe_site(self.operands(x))
+        y = self.probe_site(*self.operands(x))
         y = y[0] if self.unpack else y
         y = y.real if self.real else y.float() if self.cast else y
         return self.right(y.reshape(-1, self.right.in_features) if self.reshape else y)
-
 def build(n, fn=torch.tanh, spec=None, info=None):
     m = Sandwich()
     m.fn, m.left = fn, torch.nn.Linear(n, n, bias=False)
-    m.shape, m.args, m.kwargs = spec or ((BATCH, n), ["x"], {})
+    m.shape, m.args, m.kwargs = spec or ((BATCH, n), ["x"], ())
     m.matrix = torch.nn.Linear(n, n, bias=False) if "matrix" in m.args else None
     m.peer = torch.nn.Linear(n, n, bias=False) if "peer" in m.args or "peers" in m.args else None
-    y = m.probe_site(m.operands(torch.randn(BATCH, n)))
+    y = m.probe_site(*m.operands(torch.randn(BATCH, n)))
     m.unpack = isinstance(y, (list, tuple))
     if m.unpack and info is not None: info.update(outputs=len(y), selected=0)
     y = y[0] if m.unpack and y else y
@@ -140,7 +141,8 @@ class Evidence:
         return patch.object(Primitive, "__getattribute__", read)
     def profile(self, frame, event, result):
         code = frame.f_code
-        if self.consuming and id(code) in self.effects and not self.evaluating: self.uncertain.add(next(reversed(self.consuming.values()))[0])
+        if self.consuming and (code is memo.invalidate.__code__ or id(code) in self.effects and not self.evaluating):
+            self.uncertain.update(state[0] for state in self.consuming.values())
         if event not in ("call", "return") or (code.co_name not in watched and id(code) not in self.codes): return
         local = frame.f_locals
         if code in self.outer.values(): (self.evaluating.add if event == "call" else self.evaluating.discard)(frame)
@@ -178,7 +180,7 @@ class Evidence:
                 if code is steps._rule.__code__: self.moments, self.terms = [], {}
                 if "ctx" in local:
                     self.effects.update(id(getattr(getattr(local["ctx"], f.__name__, None), "__code__", None))
-                                        for f in (rules.Context.emit, rules.Context.issue, rules.Context.regime, rules.Context.require_le))
+                                        for f in (rules.Context.emit, rules.Context.issue, rules.Context.regime, rules.Context.require_le, rules.Context.minimum, rules.Context.saturate))
             else:
                 key, _, value = self.consuming.pop(frame)
                 actual = tuple(map(freeze, result)) if code is steps._rule.__code__ and result else freeze(result)
@@ -313,7 +315,6 @@ def coefficients(evidence, make, optimizer, lr=1., betas=torch_optim.DEFAULT_BET
             or not all(map(math.isfinite, space.values()))):
         raise NoProbe("missing or inconsistent parameter first-step predictions")
     return traced, rules, expected, step
-
 def run_optimizer(stock, evidence):
     transform = next((t for t in STOCK_TRANSFORMS if getattr(torch.optim, t.stock) is stock), None)
     if not transform: return "unmapped", "no stock binding"
@@ -331,7 +332,6 @@ def run_optimizer(stock, evidence):
     if evidence.uncertain or any(not {entry, eps, first, ratio} <= evidence.transforms[k].keys() or (
             freeze(p.response), p.action_ratio, freeze(p.law), betas, p.lr) != evidence.responses.get(k) or p.lr != 1 for k in expected for p in [step.params[k[0], 0]]): raise NoProbe("incomplete transform attribution")
     return "derived", optimizer.name
-
 def measure(target):
     torch.manual_seed(0)
     torch.set_num_threads(1)
