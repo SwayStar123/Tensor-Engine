@@ -440,7 +440,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
-        from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, RANDOM_FORWARD_INDEPENDENCE,
+        from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, ORTHOGONAL_ADDENDS,
+                                               RANDOM_FORWARD_INDEPENDENCE,
                                                RELU_CHANGE_UNMASKED, SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE)
         from tensor_engine.claims.positivity import READINGS, SIGN_OWN_UPDATE_READINGS
         from tensor_engine.provenance import PROJECTION_MOMENTS
@@ -451,7 +452,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         # the program's kernel regularity, read off the graph and the step's sign type (`kernel_regularity.stated`)
         # a linear map's init law and propagation split (`primitives/linear.py`, `rules.py`); an activation's attained
         # backward row's gradient independence (`positivity`)
-        primitive = {PROJECTION_MOMENTS, VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
+        primitive = {PROJECTION_MOMENTS, ORTHOGONAL_ADDENDS, VANISHING_Z_DOT,
+                     TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
                      SUMMED_BACKWARD_NONCANCELLATION, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
                      RANDOM_FORWARD_INDEPENDENCE, FIXED_ID_LAW, BROAD_PREMISE_EXPORT, UPDATE_INPUT_ALIGNMENT,
                      DENSE_GRADIENT_SUPPORT, RANK_STABLE_LIMIT, DENSE_GRADIENT_SUPPORT.remainder, RELU_CHANGE_UNMASKED,
