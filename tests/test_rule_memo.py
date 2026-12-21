@@ -346,7 +346,7 @@ def built_parts_observed(monkeypatch, d, swept_memo: bool):
     claim reads and rule branches it recorded, and the sweeps it ran."""
     sweeps = []
     real = solve._sweep
-    with monkeypatch.context() as patch:
+    with provenance.memoized(provenance.zero_set(d)), monkeypatch.context() as patch:
         patch.setattr(solve, "_sweep", lambda *args, **kwargs: sweeps.append(1) or real(*args, **kwargs))
         if not swept_memo:
             coarsened = provenance._coarsened
