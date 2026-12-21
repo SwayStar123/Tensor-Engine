@@ -39,7 +39,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from . import softmax
 from ..index_maps import IndexMap, Map
 from .base import (MASKED, Dependence, Primitive, Sums,
-                   UnsupportedFirstStepError, gradient_formed, visible_counts,
+                   UnsupportedFirstStepError, count_attrs, gradient_formed, visible_counts,
                    weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
@@ -77,18 +77,19 @@ class SinkSoftmax(Primitive):
 
     @staticmethod
     def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: Mask = "none",
-                     keys: Mono | None = None, queries: Mono | None = None, zero_init: bool = True) -> Tensor:
+                     keys: Mono | None = None, queries: Mono | None = None, zero_init: bool = True,
+                     key_count=None) -> Tensor:
         """Softmax of the scores ``x`` over the implicit keys with a learned sink logit per entry of x's feature dims
         (e.g. per head; parameter ``sink``, default ``{name}_sink``, zero at init by default) in the denominator.
         ``mask``: "causal" or "none" (`Graph.softmax`; "none" for keys restricted upstream, e.g. by a `keymask`).
-        ``keys``, ``queries``: as `Graph.softmax`."""
+        ``keys``, ``queries``, ``key_count``: as `Graph.softmax`."""
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
         uses = graph._parameter_uses(x, x.dims, name=sink or name)
         shown = softmax_pairs(graph, x, mask, keys, queries)
         return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=shown.keys, queries=shown.queries,
-                         mask=mask, uses=uses)
+                         mask=mask, uses=uses, **count_attrs(key_count))
 
     rule_set = rulelang.RuleSet(
         "sink_softmax",

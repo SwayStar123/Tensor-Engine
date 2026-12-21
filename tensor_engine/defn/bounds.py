@@ -191,6 +191,7 @@ def own_sum(t):
         total, extra = total.args
         if isinstance(extra, term.Red):
             total, extra = extra, total
+    # Term identity is the DAG address (term.walk): the very same evaluated entries, even for a draw.
     if (isinstance(total, term.Red) and total.arg is mass and total.how == "sum"
             and total.groups == 1 and total.first is None and total.over):
         return mass, total, extra

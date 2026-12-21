@@ -1050,38 +1050,76 @@ def test_pair_provenance_requires_matching_leading_ranks(extra, reverse):
     assert not g.params
 
 
+def _rectangular(define, extra, queries=None):
+    from tensor_engine import Mono
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tensor_engine.primitives.base import key_position_count
+
+    g = Graph()
+    width, head, classes = (g.dim(name) for name in ("width", "head", "classes"))
+    x = g.input("x", width, encoding="dense")
+    memory = g.input("memory", width, encoding="dense")
+    g.counts.position_extents[("memory", 1)] = (2, Mono())
+    if queries is not None:
+        g.counts.position_extents[("x", 1)] = (queries, Mono())
+    count = ("input", "memory", 1)
+    q = g.linear(x, head, "W_q")
+    k, v = (g.linear(memory, head, name) for name in ("W_k", "W_v"))
+    scores = g.contract(q, k, head, "scores", key_count=count)
+    if define:
+        axis = t.Label("key", t.KEY)
+        z = t.Input((t.B, t.P, axis), 0)
+        out = t.softmax(z, axis, sink=t.Param(()) if extra else None)
+        probs = g.define(t.Defn(out), [scores], "probs")
+    elif extra:
+        probs = g.sink_softmax(scores, "probs", sink="probs", mask="none", key_count=count)
+    else:
+        probs = g.softmax(scores, "probs", mask="none", key_count=count)
+    assert key_position_count(probs.producer) == count
+    attended = g.attend(probs, v, "attended", key_count=count)
+    if queries is not None:
+        attended = g.slice(attended, (head,), "first", position_index=(1, [0]))
+    g.loss(g.linear(attended, classes, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("extra", [False, True])
+def test_defined_row_moments_use_the_query_extent(extra):
+    """Three queries, two keys, one loss position. Integrate the row under the iid Gaussian score law."""
+    import numpy as np
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.constants import MOMENT_TOLERANCE
+    from tests.step_constants_cases import ATTENTION_BASE
+
+    g = _rectangular(True, extra, queries=3)
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {}, {}))
+    laws = model.predicted_rms(1, with_laws=True)
+    grid, weights = map(torch.from_numpy, np.polynomial.hermite_e.hermegauss(64))
+    logits = torch.cartesian_prod(grid, grid) * laws["scores"][0].rms
+    if extra:
+        logits = torch.cat((logits, torch.zeros_like(logits[:, :1])), dim=1)
+    p = logits.softmax(dim=1)[:, :2]
+    measure = torch.outer(weights, weights).flatten() / (2 * torch.pi)
+    energy = (measure @ p.square().sum(1)).item()
+    overlap = (measure @ p).square().sum().item()    # distinct queries have independent scores
+    expected = np.full((3, 3), overlap)
+    np.fill_diagonal(expected, energy)
+    law, = laws["attended"]
+    assert law.moments == pytest.approx((laws["W_v"][0].rms * energy ** .5, overlap / energy),
+                                        rel=MOMENT_TOLERANCE)
+    np.testing.assert_allclose(law.gram[t.POSITION].table(), expected, rtol=MOMENT_TOLERANCE)
+
+
 @pytest.mark.parametrize("queries", [1, 3])
 @pytest.mark.parametrize("extra", [False, True])
 def test_rectangular_rows_carry_the_finite_key_count(queries, extra):
-    from tensor_engine import ADAM, Mono
-    from tensor_engine.objectives import CROSS_ENTROPY
-    from tensor_engine.primitives.base import count_attrs, key_position_count
+    from tensor_engine import ADAM
     from tests.step_constants_cases import ATTENTION_BASE, predict
 
     def build(define):
-        g = Graph()
-        width, head, classes = (g.dim(name) for name in ("width", "head", "classes"))
-        x = g.input("x", width, encoding="dense")
-        memory = g.input("memory", width, encoding="dense")
-        g.counts.position_extents[("memory", 1)] = (2, Mono())
-        count = ("input", "memory", 1)
-        q = g.linear(x, head, "W_q")
-        k, v = (g.linear(memory, head, name) for name in ("W_k", "W_v"))
-        scores = g.contract(q, k, head, "scores", key_count=count)
-        if define:
-            axis = t.Label("key", t.KEY)
-            z = t.Input((t.B, t.P, axis), 0)
-            out = t.softmax(z, axis, sink=t.Param(()) if extra else None)
-            probs = g.define(t.Defn(out), [scores], "probs")
-        elif extra:
-            probs = g.sink_softmax(scores, "probs", sink="probs", mask="none")
-            probs.producer.attrs.update(count_attrs(count))
-        else:
-            probs = g.softmax(scores, "probs", mask="none", key_count=count)
-        assert key_position_count(probs.producer) == count
-        attended = g.attend(probs, v, "attended", key_count=count)
-        g.loss(g.linear(attended, classes, "W_out"), CROSS_ENTROPY)
-        return predict(g, ADAM, ATTENTION_BASE, {}, 2, queries)
+        return predict(_rectangular(define, extra), ADAM, ATTENTION_BASE, {}, 2, queries)
 
     actual, reference = build(True), build(False)
     assert actual.params.keys() == reference.params.keys()

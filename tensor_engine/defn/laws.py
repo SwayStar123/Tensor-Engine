@@ -363,6 +363,18 @@ def _selected(parts, op, read, ctx):
     return w.contract(read(v), scale.resolve(ctx) * ctx.factor(op), ctx)
 
 
+def _queries(weights, ctx):
+    """The free position label of a pair tensor, not the growth of its visible queries per key."""
+    from ..exponents import is_mono
+    from ..graph import count_value
+    from ..index_maps import FREE
+    axis = ctx.position_axis(weights) if ctx.position_axis is not None else None
+    if axis is None or axis is FREE:
+        raise FirstStepRefused(f"{weights.name}: no finite query extent for the row moments")
+    # Index maps use a bare scale for a sequence axis, also inside composite count expressions.
+    return count_value(axis, lambda e: ctx.position_count(None if is_mono(e) else e))
+
+
 def _average(queries, keys, score, mask, values):
     """A sum over keys weighted by a softmax row: contract the weights' second moments with the key Gram."""
     from ..primitives.attend import ATTEND_DEGREE, attend_out, output_moments, query_gram
@@ -396,7 +408,8 @@ def _ein(y, op, read, ctx):
         return _projection(y).apply(op, read(a), ctx)
     if over_keys(y, a, b) and isinstance(a, t.Input):
         score, mask = row_note(op, a.index, ctx)
-        return _average(ctx.seq_len, finite_keys(op, ctx), score, mask, _even(read(b), op))
+        queries = _queries(op.inputs[a.index], ctx)
+        return _average(queries, finite_keys(op, ctx), score, mask, _even(read(b), op))
     if not _leaves(a) & _leaves(b) and not {"param"} & (_leaves(a) | _leaves(b)):
         return _clt(y.labels, (a, b), summed, op, read, ctx)
     raise FirstStepRefused(f"{op.output.name}: no moment law for this contraction")

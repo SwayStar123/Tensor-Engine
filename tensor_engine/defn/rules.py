@@ -385,14 +385,10 @@ def _coordinate(t, visit):
 
         def build(g, name, factor, a):
             if axis.sort == term.KEY:
-                from ..primitives.base import count_attrs
                 count = program.pair_count(t, a)
                 if row.sink is None:
                     return g.softmax(a, name, mask="none", key_count=count)
-                y = g.sink_softmax(a, name, sink=name, mask="none")
-                # The sink builder has no count argument; bind the same finite_keys declaration before reading.
-                y.producer.attrs.update(count_attrs(count))
-                return y
+                return g.sink_softmax(a, name, sink=name, mask="none", key_count=count)
             require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
             return g.feature_softmax(a, axis.dim, name)
 
