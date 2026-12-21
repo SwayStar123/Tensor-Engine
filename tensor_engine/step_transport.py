@@ -234,14 +234,12 @@ def summed_rule(sc, op, source: Stat, reduced: tuple[int, ...]) -> StepRule:
         raise refused(op, "a sum over a growing axis broadcasts its gradient identically along it, which no `Stat` "
                           "field carries")
     along = source.along
-    if along is None or along.mean != INDEPENDENT.mean or along.cov is not None:
+    if along is None or along.mean != 0.0 or along.cov is not None:
         raise refused(op, "a sum of entries that are not independent of mean zero along their fixed axes (`Along`): "
                           "the law of their sums is not derived")
-    # Matching moments alone do not establish the Gaussian row law. Reject inconsistent statistics too.
-    if (source.row != GAUSSIAN_ROWS or source.abs_mean is not None or source.kurt != Stat.kurt
-            or source.atom is not None or source.row_atom is not None):
-        raise refused(op, "a sum needs a Gaussian law over the fixed axes and consistent moments: entries with their own "
-                          "mean absolute value, kurtosis or atom are unsupported")
+    if source.abs_mean is not None or source.kurt != 3.0 or source.atom is not None or source.row_atom is not None:
+        raise refused(op, "a sum of entries that are not Gaussian: the law of a sum of entries with their own "
+                          "mean absolute value, kurtosis or atom is not derived")
     fixed = [i for i, d in enumerate(dims) if not d.size.powers]
     shape = [ctx.size(dims[i]) for i in fixed]
     group = np.arange(math.prod(shape)).reshape(shape)       # the fixed entry of each fixed coordinate
@@ -260,5 +258,5 @@ def summed_rule(sc, op, source: Stat, reduced: tuple[int, ...]) -> StepRule:
             return (g if m == 1 else replace(g, along=None),)
         return (replace(g, along=Along(g.along.mean, gather @ g.along.second(len(sums)) @ gather.T
                                        - g.along.mean ** 2)),)
-    return StepRule(backward, inherit=True, structured=True, along=INDEPENDENT,
+    return StepRule(backward, kurt=3.0, abs_mean=None, inherit=True, structured=True, along=Along(0.0),
                     rms=source.rms * math.sqrt(m), atom=None, row_atom=None)

@@ -20,7 +20,7 @@ from tensor_engine.primitives import of
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.base import FirstStepRefused
 from tensor_engine.provenance import copy_sums, scoped
-from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, StepContext, affine_gaussian_moments
+from tensor_engine.step_constants import Stat, StepContext, affine_gaussian_moments
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import _ratios_of
@@ -246,53 +246,6 @@ def test_a_drawn_parameter_read_other_than_as_a_summand_is_refused_as_a_gain(out
         _step("bias", out)
 
 
-@pytest.mark.parametrize("without_core", [False, True])
-def test_first_step_does_not_infer_unit_scales_or_gaussian_rows_from_rounded_moments(monkeypatch, without_core):
-    from tensor_engine import core
-    op, defn, xs, sc = _moved("sum")
-    _, _, _, gain_sc = _fixture("gain")
-    if without_core:
-        monkeypatch.setattr(core, "_LIB", None)
-    factor = co("mul", C(0.1), C(10))
-    with pytest.raises(FirstStepRefused, match="without a unit witness"):
-        _step("act", lambda x, *_: co("mul", factor, co("relu", x)))
-    with pytest.raises(FirstStepRefused, match="without a unit witness"):
-        _step("bias", lambda x, y, w, *_: co("mul", factor, co("add", x, w)))
-    with pytest.raises(FirstStepRefused, match="additive parameter cotangent"):
-        _step("gain", lambda x, y, w, *_: co("add", x, co("mul", factor, w)))
-    unit = _derive("gain", lambda x, y, w, *_: co("add", x, co("mul", C(1), w)))
-    assert unit.gradient is not None
-    _assert_equal(unit, _derive("gain", lambda x, y, w, *_: co("add", x, w)), gain_sc)
-    assert step_rule(defn, op, xs, sc) is not None
-    with pytest.raises(FirstStepRefused, match="Gaussian law"):
-        step_rule(defn, op, [replace(xs[0], row=None)], sc)
-
-
-def test_a_shared_constant_is_read_once_per_pass_even_after_underflow():
-    from tensor_engine.defn.linear_step import _combination
-    x = term.Input((), 0)
-    for start in (0.5, 1):
-        reads = mock.Mock(return_value=start)
-        factor = C(reads)
-        for _ in range(32):
-            factor = co("mul", factor, factor)
-        found = _combination(co("mul", x, factor), None, None)
-        assert found == ({0: (1, None)} if start == 1 else None)
-        assert reads.call_count <= 2    # value and (at underflow) the literal-zero check
-
-
-def test_shared_sums_and_constant_scales_are_read_by_node():
-    from tensor_engine.defn.linear_step import _split
-    x = term.Input((), 0)
-    reads = mock.Mock(return_value=1)
-    factor = C(reads)
-    total = co("mul", x, factor)
-    for _ in range(32):
-        total = co("add", total, total)
-    assert _split(total, None, None) == (0, [], {0: (2 ** 32, None)})
-    assert reads.call_count == 1
-
-
 def test_an_example_mask_is_identity_only_when_the_executed_keep_probability_is_one():
     op, defn, xs, sc = _fixture("dropout")
     x, _, _, _, draw, _ = _leaves(defn)
@@ -362,7 +315,7 @@ def _moved(kind, out=None):
     ops, sc = _moves()
     op = ops[kind]
     defn = of(op).defn(op)
-    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)
+    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0))
     return op, defn if out is None else replace(defn, out=out(defn.out)), [x], sc
 
 
@@ -530,7 +483,7 @@ def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():
     op, defn, _, sc = _moved("sum")
     a, b = 2, 3
     totals = np.einsum("ibjc->bc", np.eye(a * b).reshape(a, b, a, b))
-    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)], sc)
+    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0))], sc)
     assert rule.rms == pytest.approx(1.1 * math.sqrt(np.mean(np.diag(totals))) * abs(sc.ctx.factor(op)))
     assert (rule.along.mean, rule.along.cov, rule.kurt, rule.abs_mean) == (0.0, None, 3.0, None)
     rng = np.random.default_rng(0)

@@ -15,9 +15,9 @@ from tensor_engine.defn.entry_map import EntryMap
 from tensor_engine.defn.linear_step import _transported, step_rule
 from tensor_engine.along import Along
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import FirstStepRefused, UnsupportedFirstStepError
+from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.reshape import _pick
-from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat
+from tensor_engine.step_constants import Stat
 from tensor_engine.step_transport import moved_rule
 from tests.plants import Plant
 from tensor_engine.use_kernels import Uses
@@ -26,7 +26,7 @@ from tests.test_first_step_respellings import IDENTITY, _core, _moved, _moves, _
 
 REFUSED = UnsupportedFirstStepError
 EXPAND_BASE = {"vocab": 64, "d": 64, "n": 4, "c": 64}
-SOURCE = dict(row=GAUSSIAN_ROWS, rms=1.2, rho=0.2, positions=3, along=Along(0.0))
+SOURCE = dict(rms=1.2, rho=0.2, positions=3, along=Along(0.0))
 PROJECTED = dict(along=Along(0.0, np.eye(2)), projected=True)
 
 
@@ -144,9 +144,6 @@ PLANTS = {
         Plant(lambda: _read_map("select", _padded), lambda: _read_map("select"), raises=entry_map.Unread),
         Plant(lambda: _swapped_read(_position_swapped), _clean_swapped_read, raises=entry_map.Unread)),
 
-    "tensor_engine.defn.linear_step:_unit_required": Plant(
-        lambda: _rule("sum", lambda t: term.co("mul", t, term.co("mul", term.Const((), 0.1), term.Const((), 10)))),
-        lambda: _rule("sum", lambda t: term.co("mul", t, term.Const((), 1))), raises=FirstStepRefused),
     "tensor_engine.defn.linear_step:_transported": tuple(
         Plant(lambda f=fault: _read(f), _read, raises=REFUSED) for fault in (_twice, _picked)),
     "tensor_engine.defn.linear_step:_transported.<locals>.mapped": Plant(lambda: _read(_shuffled), _read,
@@ -171,7 +168,7 @@ PLANTS = {
     "tensor_engine.step_transport:summed_rule": (
         *(Plant(lambda k=k, c=change: _rule(k, **c), lambda: _rule("sum"), raises=REFUSED)
           for k, change in (("wide", {}), ("sum", {"along": None}), ("sum", {"along": Along(0.9)}),
-                            ("sum", {"along": Along(0.0, np.eye(6))}), ("sum", {"kurt": 4.0}), ("sum", {"row": None}))),),
+                            ("sum", {"along": Along(0.0, np.eye(6))}), ("sum", {"kurt": 4.0}))),),
     "tensor_engine.step_transport:_zero_mean": Plant(
         lambda: _back("merge", along=Along(0.5)), lambda: _back("merge", along=Along(0.0)), raises=REFUSED),
     "tensor_engine.step_transport:summed_rule.<locals>.backward": Plant(

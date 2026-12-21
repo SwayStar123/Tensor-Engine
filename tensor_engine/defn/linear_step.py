@@ -10,8 +10,6 @@ must be the term's own partial (`diff.partial`)."""
 from __future__ import annotations
 
 import math
-from contextvars import ContextVar
-from functools import wraps
 from dataclasses import fields, replace
 from fractions import Fraction
 
@@ -34,28 +32,6 @@ def _alike(a: Term, b: Term) -> bool:
     return set(a.labels) == set(b.labels)
 
 
-_READ = ContextVar("linear_step_read", default=None)
-
-
-def _memoized(fn):
-    """Term answers share one evaluation, never a later shape or step context."""
-    @wraps(fn)
-    def lookup(t, op, ctx):
-        state = _READ.get()
-        if state is None or state[0] is not op or state[1] is not ctx:
-            token = _READ.set((op, ctx, {}))
-            try:
-                return lookup(t, op, ctx)
-            finally:
-                _READ.reset(token)
-        memo = state[2]
-        if (fn, t) not in memo:
-            memo[fn, t] = fn(t, op, ctx)
-        return memo[fn, t]
-    return lookup
-
-
-@_memoized
 def _constant(t: Term, op, ctx) -> float | None:
     """The finite value of a term made only of numbers and the engine's multiplier, None for any other term."""
     if isinstance(t, Fac):
@@ -76,7 +52,6 @@ def _constant(t: Term, op, ctx) -> float | None:
     return value if value is not None and math.isfinite(value) else None
 
 
-@_memoized
 def _growth(t: Term, op, ctx) -> Mono | None:
     """The growth exponent of a constant term: the engine's multiplier's, a literal's O(1) or a stated scale, combined
     by the arithmetic; None where one is not derived."""
@@ -93,7 +68,6 @@ def _growth(t: Term, op, ctx) -> Mono | None:
     return Mono()
 
 
-@_memoized
 def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | None:
     """{input index: (c, its growth, `_growth`)} where the output's value is Sum c x of inputs of the same labels
     (empty for a fixed zero), None for any other term."""
@@ -130,7 +104,6 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
     return {} if _constant(t, op, ctx) is not None and _zero(t, op, ctx) else None
 
 
-@_memoized
 def _zero(t: Term, op, ctx) -> bool:
     """Whether a finite constant term is exactly zero, decided on its literals (a rounded product can underflow to 0):
     a zero literal, or a product, quotient or negation whose numerator has one."""
@@ -155,29 +128,21 @@ def _same(a, b) -> bool:
     return a == b
 
 
-def _unit_required(op, quantity, witnessed):
-    from ..errors import FirstStepRefused
-    if not witnessed:
-        raise FirstStepRefused(f"{op.output.name}: the {quantity} rounds to one without a unit witness")
-
-
-def _cotangent(t: Term, op, ctx, units_only=False) -> tuple[float, Term | None] | None:
+def _cotangent(t: Term, op, ctx) -> tuple[float, Term | None] | None:
     """(c, f) where an adjoint term is the seed `Slot` times the constant c times at most one other factor f (None:
-    none), as nested products in any order. For an additive seed accept only literal unit signs."""
+    none), as nested products in any order; None for any other term."""
     if isinstance(t, Slot):
-        return 1, None
+        return 1.0, None
     if isinstance(t, diff.Transpose):
-        return _cotangent(t.grad, op, ctx, units_only)
+        return _cotangent(t.grad, op, ctx)
     if not isinstance(t, diff.Differential):
         return None
-    c, others, seeded = 1, [], False
+    c, others, seeded = 1.0, [], False
     for a in t.args:
         if (k := _constant(a, op, ctx)) is not None:
-            if units_only and not (isinstance(a, Const) and a.value in (-1, 1)):
-                return None
             c *= k
         elif isinstance(a, (Slot, diff.Differential, diff.Transpose)):
-            if seeded or (inner := _cotangent(a, op, ctx, units_only)) is None:
+            if seeded or (inner := _cotangent(a, op, ctx)) is None:
                 return None
             seeded, c = True, c * inner[0]
             others += [] if inner[1] is None else [inner[1]]
@@ -215,22 +180,13 @@ def _form(t: Term, op, ctx) -> tuple[int, float] | None:
     return i, c
 
 
-def _addends(t: Term):
-    """Flatten unshared sums only. Leave shared terms for the memoized linear combination reader."""
-    seen, shared = set(), set()
-    for node in walk(t):
-        for arg in node.operands:
-            if arg in seen:
-                shared.add(arg)
-            seen.add(arg)
-    pending = [(1., t)]
-    while pending:
-        sign, node = pending.pop()
-        if node not in shared and isinstance(node, Co) and node.fn in ("add", "sub", "neg"):
-            for k in reversed(range(len(node.args))):
-                pending.append((-sign if node.fn == "neg" or node.fn == "sub" and k else sign, node.args[k]))
-        else:
-            yield sign, node
+def _addends(t: Term, sign: float = 1.0):
+    """The (sign, term) addends of nested sums, differences and negations."""
+    if isinstance(t, Co) and t.fn in ("add", "sub", "neg"):
+        for k, a in enumerate(t.args):
+            yield from _addends(a, -sign if t.fn == "neg" or t.fn == "sub" and k else sign)
+    else:
+        yield sign, t
 
 
 def _split(t: Term, op, ctx):
@@ -252,7 +208,7 @@ def _split(t: Term, op, ctx):
     return None if found is None else (k, draws, found)
 
 
-def _peel(t: Term, op, ctx, *, structure_only=False) -> tuple[float, Term] | None:
+def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
     """(c, T) where t is the constant c times T over the same labels (c T, T c, T / c or -T), else None. A constant made
     of the op's parameter is not peeled: its gradient is not the rest's (`_summed` reads it)."""
     if not isinstance(t, Co):
@@ -269,9 +225,6 @@ def _peel(t: Term, op, ctx, *, structure_only=False) -> tuple[float, Term] | Non
         if c == 0 and not _zero(factor, op, ctx):
             return None         # a rounded product underflowed to 0: not a fixed zero
         c = _divide(1.0, c) if t.fn == "div" else c
-        # A supplied multiplier or literal is the applied value; a composite can round to one.
-        if not structure_only and c == 1:
-            _unit_required(op, "first-step scale", not isinstance(factor, Co) or factor.fn == "ones_like")
     else:
         return None
     return None if c is None or not _alike(rest, t) else (c, rest)
@@ -301,9 +254,8 @@ def _parameter_gradient(d, op, xs, sc, labels, reference):
         return None         # a lead position axis: the uses `sc.uses` and K count are not those of the lead's copies
     c, factor = read
     if factor is None:
-        if reference is None or c != 1:
+        if c != 1.0 or reference is None:
             return None
-        _unit_required(op, "additive parameter cotangent", _cotangent(d, op, sc.ctx, units_only=True) == (1, None))
         x, dense = reference, False
     elif (form := _form(factor, op, sc.ctx)) is not None and set(factor.labels) == set(labels) and c * form[1] != 0:
         x, dense = signed(xs[form[0]], c * form[1]), True
@@ -491,7 +443,7 @@ def _read(defn, op, xs, sc):
         from ..step_constants import scale_rule
         c, inner = peeled
         rule = _read(replace(defn, out=inner), op, xs, sc)
-        return rule if rule is None or c == 1 else scale_rule(rule, c, xs)
+        return None if rule is None else scale_rule(rule, c, xs)
     if None in adjoint:
         return None         # only `_summed` derives the parameter's gradient
     return (_product(t, adjoint, op, xs, sc) or _pointwise(t, adjoint, op, xs, sc) or _masked(t, adjoint, op, xs, sc)
@@ -500,7 +452,7 @@ def _read(defn, op, xs, sc):
 
 def _drawn_elsewhere(t: Term, op, ctx) -> bool:
     """Whether a parameter of the term, up to constant factors, is read other than as a summand of a sum."""
-    if (peeled := _peel(t, op, ctx, structure_only=True)) is not None:
+    if (peeled := _peel(t, op, ctx)) is not None:
         return _drawn_elsewhere(peeled[1], op, ctx)
     return any(not isinstance(a, Param) and any(isinstance(n, Param) for n in walk(a)) for _, a in _addends(t))
 
@@ -508,10 +460,6 @@ def _drawn_elsewhere(t: Term, op, ctx) -> bool:
 def step_rule(defn, op, xs, sc):
     """The `StepRule` of an op whose term is a constant times a readable form (module docstring), None for any other."""
     from ..primitives.base import refuse_unknown_gain, unknown_value
-    token = _READ.set((op, sc.ctx, {}))
-    try:
-        if op.param is not None and unknown_value(op) is not None and _drawn_elsewhere(defn.out, op, sc.ctx):
-            refuse_unknown_gain(op)         # a parameter of unknown value multiplying or composed is a gain
-        return _read(defn, op, xs, sc)
-    finally:
-        _READ.reset(token)
+    if op.param is not None and unknown_value(op) is not None and _drawn_elsewhere(defn.out, op, sc.ctx):
+        refuse_unknown_gain(op)         # a parameter of unknown value multiplying or composed is a gain
+    return _read(defn, op, xs, sc)
