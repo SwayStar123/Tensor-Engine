@@ -116,9 +116,9 @@ def runner(exe_name: str):
     list, op name first)."""
     exe = build_exe(exe_name)
 
-    def run(cases: list[list[str]]) -> list[torch.Tensor]:
+    def run(cases: list[list[str]], *, timeout=120) -> list[torch.Tensor]:
         queries = [" ".join(c) for c in cases]
-        lines = run_exe(exe, queries, timeout=120)
+        lines = run_exe(exe, queries, timeout=timeout)
         outs = []
         for query, line in zip(queries, lines, strict=True):
             assert not line.startswith("error"), line
@@ -146,7 +146,12 @@ def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol
         assert err <= tol, f"{what} case {i}: Lean and torch_ops differ by {err:.3e} (> {tol})"
         worst = max(worst, err)
     print(f"{what}: {len(refs)} cases, max relative difference {worst:.2e}")
-    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):    # Coverage replays only checked outputs.
+    record_checked(lean_out)
+
+
+def record_checked(lean_out: list[torch.Tensor]) -> None:
+    """Coverage replays only outputs already compared with their references."""
+    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):
         for got in lean_out:
             if case := getattr(got, "primcheck_case", None):
                 exe_name, query, answer = case

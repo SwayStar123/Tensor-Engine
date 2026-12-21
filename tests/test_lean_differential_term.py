@@ -15,7 +15,7 @@ from tensor_engine.defn.run import _Interpreter, _Value
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.primitives import of
 from tests.defn_corpus import ADVERSARIAL, corpus, graph
-from tests.lean_runner import TOL, decode, floats, run_exe, build_exe, requires_lean
+from tests.lean_runner import TOL, build_exe, floats, record_checked, requires_lean, run_exe, runner
 from tests.lipschitz_harness import build
 from tests.test_defn import KINDS
 
@@ -279,9 +279,8 @@ def evaluate(ops):
         except Excluded as e:
             results.append(str(e))
     cases = [r for r in results if isinstance(r, Case)]
-    for case, line in zip(cases, run_exe(exe, [" ".join(c.tokens) for c in cases])):
-        assert not line.startswith("error"), (case.kind, case.name, line)
-        case.got = decode(line) if line else torch.zeros(0, dtype=torch.float64)
+    for case, out in zip(cases, runner(PRIMCHECK)([c.tokens for c in cases], timeout=300), strict=True):
+        case.got = out
     return results
 
 
@@ -292,6 +291,8 @@ def compare(case, nan=False):
         torch.testing.assert_close(case.got[start:start + n], case.expected[start:start + n], rtol=TOL, atol=TOL,
                                    equal_nan=nan, msg=lambda m: f"{case.kind} {case.name} {what}: {m}")
         start += n
+    assert start == case.got.numel()
+    record_checked([case.got])
 
 
 def _corpus_ops():
