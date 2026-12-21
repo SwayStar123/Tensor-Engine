@@ -72,6 +72,7 @@ def _scan(g, h, case, variant):
 
 
 def _coefficients(case, variant=None):
+    from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
     g = Graph()
     d = g.dim("d", width=1, base_size=4)
     h = g.linear(g.input("x", g.dim("in", base_size=3), encoding="dense"), d, "lift")
@@ -99,7 +100,8 @@ def _coefficients(case, variant=None):
     assert not result.issues and not result.unsound and not result.unsettled
     rules = parameterize(result, ADAM)
     assert set(rules) == set(g.params) and all(not r.refused for r in rules.values())
-    return {n: (r.init_std, r.multiplier, r.lr) for n, r in rules.items()}
+    return result.forward[out.name], {n: tuple(getattr(r, field) for field in PRODUCT_COEFFICIENTS)
+                                      for n, r in rules.items()}
 
 
 @pytest.mark.parametrize("case,variant", [("prefix", "sum"), ("plain", "dots"), ("plain", "reduce"),
@@ -159,6 +161,66 @@ def test_a_growing_incoherent_memory_needs_the_actual_cross_term():
         d = derive_for(g, ADAM)
         assert (CROSS_TERM in d.stated) == independent
         assert d.forward["o"] - d.forward["W_v"] == Mono.of(seq="1/2" if independent else 1)
+
+
+@pytest.mark.parametrize("scale", [None, Mono.of(width=1)])
+def test_prefix_needs_the_executed_position_extent(scale):
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", ("input", "x", 1), d)
+    g.counts.position_extents["x", 1] = (3, scale)
+    rec, _, _ = _scan(g, x, "prefix", "direct")
+    for n in (3, 6):
+        xs = torch.ones(1, n, 2)
+        y = interpret(t.Defn(rec), None, [xs], None, SimpleNamespace(dtype=xs.dtype))
+        torch.testing.assert_close(y[:, -1], n * xs[:, -1])
+    with pytest.raises(DerivationError, match="position extent"):
+        g.define(t.Defn(rec), [x], "probe")
+    assert "probe" not in g.tensors
+
+
+def test_a_gap_cannot_hide_mismatched_position_scales():
+    g = Graph()
+    d = g.dim("d", width=1, base_size=4)
+    rec, xs, _ = _scan(g, g.input("x", d, encoding="dense"), "gated", "products")
+    key = g.tensors["unit_b"]
+    key.layout = ("batch", ("input", "source", 1), *key.dims)
+    g.counts.position_extents["source", 1] = (3, Mono.of(width=1))
+    with pytest.raises(DerivationError, match="position extent"):
+        g.define(t.Defn(rec), xs, "probe")
+    assert "probe" not in g.tensors
+
+
+def test_unencoded_equation_refuses_without_mutating_the_graph():
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    arg = t.Input((t.B, t.P, t.feature(d)), 0)
+
+    def update(state, u):
+        y = t.co("equal", state, u)
+        return y, y
+
+    rec = t.recurrence((arg,), (t.B, arg.labels[-1]), arg.labels, Mono(), update, "equal")
+    with pytest.raises(DerivationError, match="write and read"):
+        g.define(t.Defn(rec), [x], "probe")
+    assert "probe" not in g.tensors and not g.ops
+
+
+def test_a_real_unit_ball_without_a_kernel_rounding_law_is_not_an_executed_bound(monkeypatch):
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
+    g = Graph()
+    d = g.dim("d")
+    q, raw, v = [g.input(s, d, encoding="dense") for s in "qkv"]
+    k = g.norm(raw, "key", gain=False, kind="l2", over=(d,), eps=2**-149)
+    op = g.delta_rule(q, k, v, None, None, "out").producer
+    equation = of(k.producer).defn(k.producer).out
+    # The term interpreter is not the kernel which supplied the rounding contract.
+    monkeypatch.setattr(type(of(k.producer)), "defn", lambda *_: t.Defn(equation))
+    assert core.transition_radius(op, of(op).defn(op)) == 1
+    assert CONTRACTION_PREMISE in of(op).stated(op)
+    assert not of(op).decided(op)
 
 
 def test_gate_lifting_does_not_drop_unbound_or_unused_inputs():
@@ -236,6 +298,16 @@ def test_domain_binds_memory_and_span_to_the_registered_read(monkeypatch):
     stale = replace(definition, coherence=Mono.of(seq=1))
     monkeypatch.setattr(type(primitive), "defn", lambda *_: stale)
     assert not read(definition.out).domain(op)
+
+
+def test_adjoint_and_regimes_use_the_checked_port_indices(monkeypatch):
+    from tensor_engine.rulelang import semantics
+    from tensor_engine.rulelang.vocabulary import STRS
+    expected = _coefficients("gated", "ports")
+    # Static model names must not choose an operand or adjoint in the live transfer.
+    monkeypatch.setattr(semantics, "slot_index", lambda *_: None)
+    monkeypatch.setitem(STRS, "slot", lambda _: "unbound")
+    assert _coefficients("gated", "ports") == expected
 
 
 def test_registered_ports_cannot_override_the_equations(monkeypatch):

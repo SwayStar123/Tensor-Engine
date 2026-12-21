@@ -591,7 +591,7 @@ private lemma node_valid (ht : Term.wellFormed t.term xs out) {n : Nat} (hn : n 
     simp [Valued.nd, Term.node, Array.getD, hn]
   have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ht).2 _ hm
   simp only [Term.Node.valid, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
-  exact ⟨h.1.1.1, h.1.2⟩
+  exact ⟨h.1.1.1.1, h.1.1.2⟩
 
 private lemma root_lt (ht : Term.wellFormed t.term xs out) : t.term.root < t.term.nodes.size := by
   simp only [Term.wellFormed, Bool.and_eq_true, beq_iff_eq] at ht

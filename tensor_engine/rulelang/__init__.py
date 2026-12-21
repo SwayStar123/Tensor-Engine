@@ -3,7 +3,7 @@ lists."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import Any, Callable, ClassVar
 
 from ..assumptions import ACTIVATION_ALIGNMENT, Stated
 
@@ -33,10 +33,32 @@ class Var(Expr):
 
 
 @dataclass(frozen=True, eq=False)
+class Port:
+    """An equation's operand projection. The domain checks its label in the static model."""
+    wire: str
+    index: Callable
+
+
+@dataclass(frozen=True, eq=False)
+class ByPort(Expr):
+    """The cotangent at each bound operand, scattered to its actual input index."""
+    paths: tuple[tuple[Port, Expr], ...]
+
+    def arms(self):
+        return [port.wire for port, _ in self.paths]
+
+
+@dataclass(frozen=True, eq=False)
+class Bound(Cond):
+    """A property of a bound equation and its domain-checked model representation."""
+    read: Callable
+    wire: Cond
+
+
+@dataclass(frozen=True, eq=False)
 class Item(Expr):
     what: str                   # a read of an input: its scale, change, size or feature size (`ITEMS`)
-    slot: str | None = None     # the input the op names so (`attrs["slots"]`; absent if it has none); None: the one an
-                                # `Each` is at
+    slot: str | Port | None = None  # named input, equation port, or the current input of an Each
 
 
 @dataclass(frozen=True, eq=False)
@@ -223,7 +245,7 @@ BOUNDED_CHANGE = "input change of {kind} {name} must be O(1)"      # a `Require`
 class Regime(Expr):
     """Declare an operand read against an O(1) reference and, when saturating, require its scaled value bounded.
     Which reads are declared depends on the op alone (`semantics.regime_reads` raises otherwise)."""
-    input_index: int | str | None       # an input, or the one the op names so; None: the parameter
+    input_index: int | str | Port | None  # an input by index, name or equation port; None: the parameter
     what: str
     saturates: bool = True
     gain: Expr = Unit()

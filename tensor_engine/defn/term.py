@@ -532,6 +532,7 @@ class Defn:
     coherence: Mono | None = None        # effective horizon of the moment reading
     tape_layout: bool = False   # lowering converts physical axes to the TP tape layout
     domain: tuple[Ix, ...] = ()  # index requirements retained after simplifying the value
+    l2_rounding: Callable | None = None  # (entries, dtype, ctx) certifies squared norm ≤ 2 after rounding
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,

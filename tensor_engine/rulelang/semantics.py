@@ -14,7 +14,8 @@ from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, 
 from ..assumptions import GradientScale
 from ..errors import DerivationError, TermCount
 from ..exponents import ONE
-from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
+from . import (walk, Absent, Acting, And, Attr, Bound, ByPort, Case, Cat, Change, Claim, Cond,
+               DeviatingAlong, Deviation, Do, Each, Port,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
@@ -151,6 +152,8 @@ def _copy_deviation(env, input: int, attr: str) -> list | None:
 
 
 def holds(cond: Cond, env) -> bool:
+    if isinstance(cond, Bound):
+        return cond.read(env.op)
     if isinstance(cond, DeviatingAlong):
         return env.ctx.deviation_axis == _axis(env, cond.axis)
     if isinstance(cond, OnCopies):
@@ -190,8 +193,21 @@ def _eval_Var(node, env) -> list:
     return _terms(VARS[node.name](env))
 
 
+def _operand(op, ref):
+    if isinstance(ref, Port):
+        return ref.index(op)
+    return slot_index(op, ref) if isinstance(ref, str) else ref
+
+
+def _eval_ByPort(node, env) -> list:
+    index = current_item(env)
+    port, path = next((p, e) for p, e in node.paths if p.index(env.op) == index)
+    _record(node, env, port.wire)
+    return evaluate(path, env)
+
+
 def _eval_Item(node, env) -> list:
-    index = current_item(env) if node.slot is None else slot_index(env.op, node.slot)
+    index = current_item(env) if node.slot is None else _operand(env.op, node.slot)
     return [] if index is None else _terms(ITEMS[node.what](env, index))
 
 
@@ -381,7 +397,7 @@ def _eval_Deviation(node, env) -> list:
 
 def _regime_input(node: Regime, op) -> int | None:
     """The input a `Regime` reads (None: the parameter, or the op has no input of that name)."""
-    return slot_index(op, node.input_index) if isinstance(node.input_index, str) else node.input_index
+    return _operand(op, node.input_index)
 
 
 @_effect
@@ -478,6 +494,7 @@ _EVALUATORS = {
     Change: _eval_Change,
     Var: _eval_Var,
     Item: _eval_Item,
+    ByPort: _eval_ByPort,
     Each: _eval_Each,
     Attr: _eval_Attr,
     Unit: _eval_Unit,

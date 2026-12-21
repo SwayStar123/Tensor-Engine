@@ -764,8 +764,8 @@ def InputsOnce : Prop :=
 lemma evaluable_inputsOnce (ht : t.evaluable) : t.InputsOnce := by
   intro m hm n hn i ls ls' h1 h2
   simp only [evaluable, Bool.and_eq_true, List.all_eq_true, List.mem_range, decide_eq_true_eq, beq_iff_eq] at ht
-  have a : t.inputOwners[i]? = some m := by simpa [h1] using (ht.2 m hm).2
-  have b : t.inputOwners[i]? = some n := by simpa [h2] using (ht.2 n hn).2
+  have a : t.inputOwners[i]? = some m := by simpa [h1, Node.ownsInput] using (ht.2 m hm).2
+  have b : t.inputOwners[i]? = some n := by simpa [h2, Node.ownsInput] using (ht.2 n hn).2
   exact Option.some.inj (a.symm.trans b)
 
 lemma evaluable_root (ht : t.evaluable) : t.term.root < t.term.nodes.size := by

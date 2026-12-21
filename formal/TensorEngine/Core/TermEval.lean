@@ -441,25 +441,18 @@ def nodeOk (n : Nat) : Bool := match t.nd n, t.val n with
     act.ok v axes && act.reads.all ls.contains && (t.labelsOf a).all fun l => axes.contains l || ls.contains l
   | _, _ => false
 
-/-- The parser bounds indices by the input list, which can include unused ports.
-    Each input node must own its index; no pairwise scan of the DAG. -/
+/-- Valued terms need not use every supplied input. -/
 def inputOwners : Array Nat :=
-  let count := t.term.nodes.foldl (fun k n => match n with
+  t.term.inputOwners (t.term.nodes.foldl (fun k n => match n with
     | .input i _ => max k (i + 1)
-    | _ => k) 0
-  (List.range t.term.nodes.size).foldl (fun owners n => match t.nd n with
-    | .input i _ => owners.setIfInBounds i n
-    | _ => owners) (Array.replicate count 0)
+    | _ => k) 0)
 
 def evaluable : Bool :=
   let owners := t.inputOwners
   t.vals.size == t.term.nodes.size && t.term.root + 1 == t.term.nodes.size &&
     (List.range t.term.nodes.size).all fun n =>
       t.nodeOk n && (t.nd n).refs.all (· < n) &&
-        (t.labelsOf n).Nodup &&
-        match t.nd n with
-        | .input i _ => owners[i]? == some n
-        | _ => true
+        (t.labelsOf n).Nodup && (t.nd n).ownsInput owners n
 
 end Valued
 

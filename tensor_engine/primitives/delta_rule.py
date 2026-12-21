@@ -30,10 +30,9 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from itertools import combinations
-from typing import NamedTuple
 
 from .. import provenance, rules
-from ..rulelang import Attr, Case, Flag, Need, Str, str_eq
+from ..rulelang import Attr, Flag, Str, str_eq
 from ..assumptions import (ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from .. import claims as claim_registry
@@ -224,30 +223,18 @@ def energy_grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
-    """Whether the executed L2 ``norm`` of ``n`` entries keeps ||k||^2 <= 2 in ``dtype``: its sum of squares errs by at
-    most n u relatively (unit roundoff u; n u <= 1/8 gives 7/8) and n delta / 2 absolutely (delta the smallest
-    subnormal, each square's underflow), which an eps >= n delta (added) or eps^2 >= 2 n delta (clamped) dominates."""
-    import torch
-    info = torch.finfo(dtype)
-    delta = info.tiny * info.eps
-    floor = eps * eps / 2 if norm.attrs.get("clamp", False) else eps
-    return 16 * n * info.eps <= 1 and floor >= n * delta
-
-
 def _scan(op, rec, xs, ctx):
     """`torch_ops.delta_rule`, refused where the erasure's unit keys do not round to unit in the executed dtype."""
     from ..torch_ops import delta_rule
-    from .norm import _eps
     transition = scan_rules.require_transition(rec)
     s = transition.bind(xs)
     key = s[transition.key]
-    if (root := scan_rules.rounding_source(transition, transition.bind(op.inputs))) is not None:
-        eps = _eps(root, ctx)
-        if not _rounds_to_unit(root, key.shape[-1], ctx.dtype, eps):
-            raise DerivationError(f"{op.output.name}: delta_rule's erasure rests on unit keys, which "
-                                  f"{root.output.name} (eps {eps:g}, {key.shape[-1]} entries) does not round to "
-                                  f"in {ctx.dtype}: the erasure may amplify")
+    rounding = scan_rules.rounding_source(transition, transition.bind(op.inputs))
+    if rounding is not None:
+        root, guard = rounding
+        if not guard(key.shape[-1], key.dtype, ctx):
+            raise DerivationError(f"{op.output.name}: {root.output.name} ({key.shape[-1]} entries) does not round to "
+                                  f"the erasure bound in {key.dtype}: the erasure may amplify")
     return delta_rule(s[transition.probe], key, s[transition.value], s.get(transition.decay),
                       s.get(transition.strength), erase=transition.erase)
 
@@ -274,24 +261,12 @@ def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE)
     return term.recurrence(args, state, (term.B, position, *lead, dv), memory, step, "memory")
 
 
-class UnrollPorts(NamedTuple):
-    """Static rule-language interface, in the unroll theorem's role order."""
-    probe: str
-    key: str
-    value: str
-    strength: str
-    decay: str
-
-    def adjoint(self, *, probe, key, value, strength, decay):
-        paths = (probe, key, value, strength, decay)
-        return Case(Str("slot"), tuple(((port,), path) for port, path in zip(self, paths, strict=True)))
-
-
-PORTS = UnrollPorts("q", "k", "v", "beta", "decay")
+# Static model fields. The equation reader checks the wire binding at instantiation.
+PORT_NAMES = ("q", "k", "v", "beta", "decay")
 SPAN = Attr("span")
-MEMORY = Need(Attr("memory"), "attrs[memory]")
-ERASE = Flag("erase")
-CHANNEL_DECAY = str_eq(Str("per"), "channel")
+HORIZON = Attr("memory")
+ERASING = Flag("erase")
+PER_CHANNEL = str_eq(Str("per"), "channel")
 
 
 from ..defn import scan as scan_rules  # noqa: E402  (after the statements it reads: it imports them from this module)

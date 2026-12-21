@@ -5,7 +5,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
+from . import (DIRECTIONS, Bound, ByPort, Port, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var, walk)
@@ -69,7 +69,8 @@ def expr(n, names: dict | None = None) -> str:
             raise ValueError("Var('rank') outside UpdateGains' rank argument")
         return f"(.var .{camel(n.name)})"
     if isinstance(n, Item):
-        slot = "none" if n.slot is None else f"(some {_string(n.slot)})"
+        name = n.slot.wire if isinstance(n.slot, Port) else n.slot
+        slot = "none" if name is None else f"(some {_string(name)})"
         return f"(.item .{camel(n.what)} {slot})"
     if isinstance(n, Each):
         return f"(.each {n.first} {expr(n.body, names)})"
@@ -105,6 +106,9 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.term {expr(n.e, names)} {n.index} {count})"
     if isinstance(n, If):
         return f"(.ite {cond(n.cond, names)} {expr(n.then, names)} {expr(n.orelse, names)})"
+    if isinstance(n, ByPort):
+        # The static model serializes the checked index bijection by its port labels.
+        return expr(Case(Str("slot"), tuple(((p.wire,), path) for p, path in n.paths)), names)
     if isinstance(n, Case):
         cases = ".nil"
         for values, e in reversed(n.cases):
@@ -125,7 +129,7 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.deviation {n.input} {_string(n.axis)} {expr(n.otherwise, names)})"
     if isinstance(n, Regime):
         operand = ("(.orElse (.var .sigma) (.var .grown))" if n.input_index is None
-                   else expr(Item("input", n.input_index)) if isinstance(n.input_index, str)
+                   else expr(Item("input", n.input_index)) if isinstance(n.input_index, (str, Port))
                    else f"(.input {n.input_index})")
         return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'} {_string(n.what)})"
     if isinstance(n, Emit):
@@ -167,6 +171,8 @@ def _nats(indices: tuple[int, ...]) -> str:
 
 
 def cond(c, names: dict | None = None) -> str:
+    if isinstance(c, Bound):
+        return cond(c.wire, names)
     if isinstance(c, Absent):
         return f"(.absent {expr(c.e, names)})"
     if isinstance(c, Flag):
@@ -215,8 +221,12 @@ def arms(rs: RuleSet) -> dict[tuple, tuple]:
         seen: dict = {}
         for root in roots:
             for node in walk(root, lean=True):
-                if isinstance(node, (If, Case)) and (rs.name, direction, id(node)) not in seen:
-                    text = cond(node.cond) if isinstance(node, If) else f"case {str_(node.s)}"
+                if isinstance(node, (If, Case, ByPort)) and (rs.name, direction, id(node)) not in seen:
+                    if isinstance(node, If):
+                        text = cond(node.cond)
+                    else:
+                        scrutinee = Str("slot") if isinstance(node, ByPort) else node.s
+                        text = f"case {str_(scrutinee)}"
                     count = sum(t == text for t in seen.values()) + 1
                     seen[rs.name, direction, id(node)] = text
                     label = text if count == 1 else f"{text} #{count}"

@@ -1,16 +1,19 @@
 """Affine scans: a transition certificate, then separate write and read equations."""
 from dataclasses import dataclass, replace
+from functools import reduce
+from typing import NamedTuple
 
 from .. import claims as claim_registry, coordinates, core
+from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Op, Tensor, total_size
 from ..primitives.base import backward_cuts, kept_inputs, read_through, upstream_fact
 from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision, Stated
-from ..primitives.delta_rule import (PORTS, SPAN, MEMORY, ERASE, CHANNEL_DECAY,
+from ..primitives.delta_rule import (PORT_NAMES, SPAN, HORIZON, ERASING, PER_CHANNEL,
                                      UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
                                      TRAINED_MEMORY)
-from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Cat, Claim, Do, Each, Else, Expr, Flag, If,
-                        Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
+from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Bound, ByPort, Cat, Claim, Do, Each, Else, Expr, Flag, If,
+                        Item, Let, Need, Or, Port, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from . import evidence, term
 from .memo import dependent, fact, scope, term_for
@@ -94,8 +97,11 @@ def _equations(t, following, read):
             return term.ein(t.state.labels, ports[x], term.Const((), 1))
         return ports[x]
 
-    return (core.equivalent(wire(state(t.next)), wire(state(following)))
-            and core.equivalent(wire(ports[t.out]), wire(ports[read])))
+    try:
+        return (core.equivalent(wire(state(t.next)), wire(state(following)))
+                and core.equivalent(wire(ports[t.out]), wire(ports[read])))
+    except (core.CoreError, DerivationError):
+        return False
 
 
 @fact
@@ -144,6 +150,21 @@ def rank_one(t) -> Transition | None:
     return None
 
 
+def position_span(t, xs, counts):
+    """Only a common attained physical count licenses the graph's sequence horizon."""
+    from ..counts import CountAnalysis
+    analysis = CountAnalysis(counts)
+    for arg, x in zip(t.args, xs, strict=True):
+        layout = x.physical_layout
+        axis = arg.labels.index(t.labels[1])
+        if layout is None or len(layout) != len(arg.labels):
+            return None
+        powers = analysis.positive(layout[axis])
+        if not powers or reduce(core.scale_max, powers) != counts.seq:
+            return None
+    return counts.seq
+
+
 def certified_memory(t, xs, counts, decay=None):
     """Match the readout's RMS gains to T4.1's two MS powers. Erasure alone never shortens L."""
     ports = tuple(term.Input(a.labels, i) for i, a in enumerate(t.args))
@@ -152,7 +173,9 @@ def certified_memory(t, xs, counts, decay=None):
     require(radius is not None, t, "a certified non-expansive affine transition")
     gap = decay is not None and contraction_certificate(decay) is not None
     # Real arithmetic alone cannot establish a gap after rounding.
-    length = ONE if gap else counts.seq
+    span = position_span(t, xs, counts)
+    require(span is not None, t, "a common executed position extent matching the sequence")
+    length = ONE if gap else span
     # TRANSITION_PROPAGATION for aligned writes, TRANSITION_ENERGY under its own cross term.
     coherent, = claim_registry.TRANSITION_PROPAGATION.exponent(write=ONE, length=length)
     powers = claim_registry.TRANSITION_MEMORY.exponent(write=ONE, length=length)
@@ -241,17 +264,19 @@ def reading(t, visit):
             return False
         from ..rulelang.semantics import condition, quantity
         from ..rulelang.vocabulary import slot_index
-        slots = (transition.probe, transition.key, transition.value, transition.strength, transition.decay)
-        if any(transition.index(slot) != slot_index(op, port) for slot, port in zip(slots, PORTS, strict=True)):
+        # Names belong only to the static model. Check its address for every actual role.
+        if any(port.index(op) != slot_index(op, port.wire) for port in PORTS):
             return False
-        if condition(ERASE, op) != transition.erase:
+        if condition(ERASING, op) != transition.erase:
             return False
         try:
             span, memory = quantity(SPAN, op), quantity(MEMORY, op)
+            if op.counts is not None and position_span(eq, op.inputs, op.counts) != span:
+                return False
             if eq.labels[1].count != span or eq.memory not in (span, memory) or declared.coherence != memory:
                 return False
             # The registered VJP must sum exactly the axes over which the diagonal broadcasts.
-            return transition.decay is None or condition(CHANNEL_DECAY, op) == (transition.per == "channel")
+            return transition.decay is None or condition(PER_CHANNEL, op) == (transition.per == "channel")
         except KeyError:
             return False
 
@@ -259,13 +284,41 @@ def reading(t, visit):
     return cell
 
 
-def _slot(name: str) -> Need:
-    return Need(Item("input", name), f"slot {name}")
+@dependent
+def _bound(op):
+    from ..primitives import of
+    return require_transition(term_for(of(op), op).out)
+
+
+class _Roles(NamedTuple):
+    probe: Port
+    key: Port
+    value: Port
+    strength: Port
+    decay: Port
+
+
+def _port(wire, project):
+    def index(op):
+        transition = _bound(op)
+        return transition.index(project(transition))
+    return Port(wire, index)
+
+
+_PROJECTIONS = (lambda t: t.probe, lambda t: t.key, lambda t: t.value, lambda t: t.strength, lambda t: t.decay)
+PORTS = _Roles(*(_port(wire, project) for wire, project in zip(PORT_NAMES, _PROJECTIONS, strict=True)))
+ERASE = Bound(lambda op: _bound(op).erase, ERASING)
+CHANNEL_DECAY = Bound(lambda op: _bound(op).per == "channel", PER_CHANNEL)
+
+
+def _slot(port: Port) -> Need:
+    return Need(Item("input", port), f"slot {port.wire}")
 
 
 QUERY, KEY, VALUE = _slot(PORTS.probe), _slot(PORTS.key), _slot(PORTS.value)
 WRITE = Else(Item("input", PORTS.strength), ONE_)           # beta, or 1 for an op without one
 KEY_SIZE, VALUE_SIZE = Item("feature_size", PORTS.probe), Item("feature_size", PORTS.value)
+MEMORY = Need(HORIZON, "attrs[memory]")
 # the memory's sum (claims.DELTA_RULE_READOUT_MOMENT at weight and value 1): its count aligned, its root independent
 MOMENT = claim("DELTA_RULE_READOUT_MOMENT", size=MEMORY, weight=ONE_, value=ONE_)
 
@@ -302,8 +355,8 @@ FORWARD = Do(
                            Under(claim_registry.TRANSITION_ENERGY.rests, Term(MOMENT, 1, 2), over=MEMORY)))))
 
 
-def _change(name: str) -> Item:
-    return Item("change", name)
+def _change(port: Port) -> Item:
+    return Item("change", port)
 
 
 def _unroll(**changed) -> Claim:
@@ -369,13 +422,13 @@ GRADIENT = Let("key", If(COHERENT, aligned_gain(KEY_SIZE, "aligned"),
                          aligned_gain(KEY_SIZE, Str("gradient_coherence"))),
                Let("value", aligned_gain(VALUE_SIZE, Str("gradient_coherence")),
                    Let("memory", _memory_gain(Str("gradient_coherence")),
-                       PORTS.adjoint(
-                           probe=_gradient("DELTA_RULE_BACKWARD_QUERY", **_GRADIENT),
-                           key=_paths("DELTA_RULE_BACKWARD_KEY", **_GRADIENT),
-                           value=_gradient("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT),
-                           strength=_paths("DELTA_RULE_BACKWARD_BETA", **_GRADIENT),
-                           decay=_paths("DELTA_RULE_BACKWARD_DECAY", **_GRADIENT,
-                                        channel_sum=If(CHANNEL_DECAY, ONE_, Ref("key")))))))
+                       ByPort((
+                           (PORTS.probe, _gradient("DELTA_RULE_BACKWARD_QUERY", **_GRADIENT)),
+                           (PORTS.key, _paths("DELTA_RULE_BACKWARD_KEY", **_GRADIENT)),
+                           (PORTS.value, _gradient("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT)),
+                           (PORTS.strength, _paths("DELTA_RULE_BACKWARD_BETA", **_GRADIENT)),
+                           (PORTS.decay, _paths("DELTA_RULE_BACKWARD_DECAY", **_GRADIENT,
+                                                channel_sum=If(CHANNEL_DECAY, ONE_, Ref("key")))))))))
 
 
 def require_transition(rec):
@@ -385,8 +438,7 @@ def require_transition(rec):
 
 
 def binding(op):
-    from ..primitives import of
-    transition = require_transition(term_for(of(op), op).out)
+    transition = _bound(op)
     return transition, transition.bind(op.inputs)
 
 
@@ -520,6 +572,8 @@ def _erasure_evidence(key, strength):
     request = (gates[0].index, 2) if gates else None
     if core.transition_radius(Op("", xs, Tensor("", key.dims)), term.Defn(rec), request) is None:
         return None
+    if _rounding_contract(transition_source(key).producer) is None:
+        return None
     # Failed proposals must not suppress the producers' unit-scaling constants.
     path = []
     for x in xs:
@@ -536,17 +590,23 @@ def contraction_certificate(tensor: Tensor):
     return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
+def _rounding_contract(producer):
+    from ..primitives import of
+    if producer is not None and (d := term_for(of(producer), producer)) is not None and d.l2_rounding is not None:
+        return producer, d.l2_rounding
+
+
 def rounding_source(transition, inputs):
     """Erasure needs the rounding guard even at full memory."""
     if not transition.erase:
         return None
     key = inputs[transition.key]
     if erasure_contracts(key, inputs.get(transition.strength)):
-        return transition_source(key).producer
+        return _rounding_contract(transition_source(key).producer)
     # Keep the short-memory guard even for floors outside the real certificate.
     if (transition.decay is not None and contraction_certificate(inputs[transition.decay]) is not None
             and unit_premises(key) is not None):
-        return held(key)[0].producer
+        return _rounding_contract(held(key)[0].producer)
 
 
 def _stated(self, op, assumptions=None):
