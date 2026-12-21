@@ -365,7 +365,7 @@ def test_agrees_requires_core_for_nonidentical_arithmetic(monkeypatch):
     assert not agrees(cell, t.co("mul", x, t.Const((), 2.)), op)
 
 
-@pytest.mark.parametrize("sink", [False, True, "reverse_sum", "reverse_peak", "mean"])
+@pytest.mark.parametrize("sink", [False, True, "reverse_sum", "reverse_peak", "mean", "zero", "zero_reversed"])
 def test_key_row_coefficients(sink):
     def build(define):
         g, x, _ = _graph()
@@ -382,6 +382,10 @@ def test_key_row_coefficients(sink):
                     bad = t.softmax(z, axis, sink=t.Param((head,), start=start))
                     with pytest.raises(DerivationError, match="start"):
                         g.define(t.Defn(bad), [scores], "bad")
+            if sink in ("zero", "zero_reversed"):
+                mass, extra = t.co("exp", z), t.co("exp", t.Param((head,)))
+                den = (t.red("sum", (axis,), mass), extra)
+                out = t.co("div", mass, t.co("add", *(den[::-1] if sink == "zero_reversed" else den)))
             if sink == "reverse_sum":
                 mass, den = out.args
                 out = t.co("div", mass, t.co("add", *den.args[::-1]))
@@ -1201,7 +1205,7 @@ def test_row_wire_shares_equal_port_reads():
     torch.testing.assert_close(moved - y, torch.full_like(y, float(shift.coefficient)))
 
 
-@pytest.mark.parametrize("scaled", [False, True])
+@pytest.mark.parametrize("scaled", [False, True, None])
 def test_selected_sum_moment_reads_only_executed_factors(scaled, monkeypatch):
     from tensor_engine.defn import laws
     from tensor_engine.graph import Op
@@ -1214,7 +1218,7 @@ def test_selected_sum_moment_reads_only_executed_factors(scaled, monkeypatch):
     v = t.Input((*s.labels, f), 1)
     w = t.co("mul", t.Sel(s.labels, s, m, 2), s)
     total = t.ein((t.B, t.P, f), w, v)
-    out = t.co("mul", total, t.Const((), 2.))
+    out = total if scaled is None else t.co("mul", total, t.Const((), 2.))
     if scaled:
         out = t.co("mul", t.Fac(), out)
     ctx = SimpleNamespace(dtype=DT, factor=lambda op: 3., size=lambda dim: dim.base_size)
@@ -1266,3 +1270,64 @@ def test_shared_position_extent_visits_each_sum_once():
 
     assert count_value(axis, extent) == 3 * 2**12
     assert calls == [("input", "q", 1)]
+
+
+def test_no_core_does_not_inherit_a_rectangular_key_declaration(monkeypatch):
+    from tensor_engine.primitives.base import first_step_keys
+    from tensor_engine.errors import FirstStepRefused
+    g = _rectangular(False, False)
+    op = g.tensors["attended"].producer
+    ctx = SimpleNamespace(position_count=lambda e: 3 if e is None else 2)
+    sc = SimpleNamespace(ctx=ctx, extent=lambda source: source)
+    domain = (("input", "memory", 1),)
+    assert first_step_keys(op, sc, 2, domain) == 2
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(FirstStepRefused, match="key-side operand"):
+        first_step_keys(op, sc, 2, domain)
+
+
+def test_stop_preserves_the_physical_value_axis():
+    from tensor_engine.defn import laws
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.keymask import Visibility
+    g = _rectangular(False, False, consumer=2)
+    op = g.tensors["attended"].producer
+    weights, values = op.inputs
+    y = of(op).defn(op).out
+    p, v = y.args
+    wrapped = t.ein(y.labels, p, t.Stop(v))
+    ctx = SimpleNamespace(position_axis=lambda source: axes[source], position_count=lambda n: n,
+                          notes={weights: (0., Visibility("none", key_counts=(2,)))})
+    inputs = [laws.opaque((1., 0.))] * 2
+    axes = {weights: 3, values: 2}
+    assert laws.evaluate(wrapped, op, inputs, ctx).moments == laws.evaluate(y, op, inputs, ctx).moments
+    axes[values] = 1
+    with pytest.raises(DerivationError, match="key extent"):
+        laws.evaluate(wrapped, op, inputs, ctx)
+
+
+def test_pair_count_interns_shared_count_expressions():
+    from tensor_engine.defn import memo, program
+    from tensor_engine.graph import count_value
+    calls = []
+
+    class Size(int):
+        def __hash__(self):
+            calls.append(self)
+            return super().__hash__()
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    size = ("add", Size(2), 1)
+    for _ in range(12):
+        size = ("add", size, size)
+    x = g.contract(q, k, d, "scores", key_count=size)
+    axis = t.Label("key", t.KEY)
+    row = t.softmax(t.Input((t.B, t.P, axis), 0), axis)
+    calls.clear()
+    with memo.scope():
+        count = program.pair_count(row, x)
+        assert count_value(count, None) == 3 * 2**12
+        assert program.pair_count(row, x) is count
+    assert len(calls) < 100
