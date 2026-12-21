@@ -20,7 +20,7 @@ from tensor_engine.assumptions import (AT_LEAST_ONE_STEP, DECAY_EQUILIBRIUM, DEC
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, FLOORED_DIVISOR
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
+from tensor_engine.rules_data import COEFFICIENTS, SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
@@ -1048,6 +1048,30 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
     rules = {**rules, name: replace(rules[name], role=None)}
     with pytest.raises(ValueError, match="do not match the derivation"):
         export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
+
+
+def test_export_mismatch_names_each_differing_coefficient():
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    given = Mono.of(width=7)
+    with pytest.raises(ValueError) as error:
+        export_rules(d, {**rules, "in": replace(rules["in"], lr=given)}, optimizer=ADAM, base_sizes={"width": 32})
+    assert str(error.value) == ("rules do not match the derivation and rendering options:\n"
+                                f"  in: lr given {given}, rendered {rules['in'].lr}")
+
+
+def test_export_mismatch_names_the_training_option_that_renders_the_rules():
+    d = derive(_hand_graph())
+    given, rendered = parameterize(d, ADAM, training=TrainingScale()), parameterize(d, ADAM)
+    lines = ["rules do not match the derivation and rendering options:"]
+    for name in sorted(rendered):
+        lines.append(f"  {name}: " + "; ".join(
+            f"{c} given {getattr(given[name], c)}, rendered {getattr(rendered[name], c)}"
+            for c in COEFFICIENTS if getattr(given[name], c) != getattr(rendered[name], c)))
+    lines.append("the given rules are those rendered with training=TrainingScale()")
+    with pytest.raises(ValueError) as error:
+        export_rules(d, given, optimizer=ADAM, base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    assert str(error.value) == "\n".join(lines)
 
 
 @pytest.mark.parametrize("contract", [lambda c: None, lambda c: replace(c, update=c.update[1:])])

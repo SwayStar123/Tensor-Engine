@@ -14,11 +14,12 @@ from .capture import Capture, Law, Obligation, Outcome
 from .claims import CLAIMS
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import AVERAGED, Tensor
-from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
+from .calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, STOCK_CLASSES, STOCK_UPDATES,
+                       DecayRadius)
 from .contract import Contract
 from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, FactorBranch, Gauge, MultiplierFree, PastCrossover, Rule, Status,
-                               coefficient_premises, factor_branches, parameterize, unit_rules)
+                               UnitInit, coefficient_premises, factor_branches, parameterize, unit_rules)
 from .roles import ParamRole
 from .sde import BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CoherentCopySum, CertificateValidationError, DerivationError
@@ -562,6 +563,49 @@ def base_gains(graph, base_dims: Mapping[str, int]) -> dict[str, float]:
     return {op.output.name: of(op).base_gain(op, ctx) for op in graph.ops if op.param is not None}
 
 
+# the values of each `parameterize` option that a mismatch is re-rendered with, by the expression that passes it
+_OPTION_VALUES = {
+    "optimizer": {"SGD": SGD, "ADAM": ADAM, "LION": LION, "ADAM_MINI": ADAM_MINI, "MUON": MUON, "SHAMPOO": SHAMPOO,
+                  "SHAMPOO2": SHAMPOO2, "SOAP": SOAP},
+    "gauge": {"MultiplierFree()": MultiplierFree(), "UnitInit()": UnitInit()},
+    "training": {"None": None, "TrainingScale()": TrainingScale()},
+    "decay_radius": {f"DecayRadius.{radius.name}": radius for radius in DecayRadius},
+    "run": {"None": None},
+    "base": {"None": None},
+}
+
+
+def _rule_difference(given: Rule | None, rendered: Rule | None) -> str:
+    if given is None or rendered is None:
+        return "missing from the given rules" if given is None else "not in the rendered rules"
+    if changed := [f"{c} given {getattr(given, c)}, rendered {getattr(rendered, c)}"
+                   for c in COEFFICIENTS if getattr(given, c) != getattr(rendered, c)]:
+        return "; ".join(changed)
+    return "equal coefficients, different " + ", ".join(
+        f.name for f in fields(Rule) if f.compare and getattr(given, f.name) != getattr(rendered, f.name))
+
+
+def _mismatch(derivation: Derivation, rules: Mapping[str, Rule], rendered: Mapping[str, Rule], options: dict) -> str:
+    """Each differing parameter's difference, then each change of one option that renders exactly ``rules``."""
+    lines = ["rules do not match the derivation and rendering options:"]
+    lines += [f"  {name}: {_rule_difference(rules.get(name), rendered.get(name))}"
+              for name in sorted(set(rules) | set(rendered)) if rules.get(name) != rendered.get(name)]
+    matches = []
+    for option, values in _OPTION_VALUES.items():
+        for label, value in values.items():
+            try:
+                other = parameterize(derivation, **{**options, option: value})
+            except CertificateValidationError:
+                raise
+            except (ValueError, DerivationError):     # this value does not render the derivation
+                continue
+            if other == dict(rules):
+                matches.append(f"{option}={label}")
+    if matches:
+        lines.append("the given rules are those rendered with " + " or with ".join(matches))
+    return "\n".join(lines)
+
+
 def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer,
                  base_sizes: Mapping[str, int | float], gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
@@ -581,9 +625,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius, run, base)
     if dict(rules) != rendered:
-        different = sorted(set(rules) | set(rendered))
-        different = [name for name in different if rules.get(name) != rendered.get(name)]
-        raise ValueError(f"rules do not match the derivation and rendering options: {different}")
+        options = {"optimizer": optimizer, "gauge": gauge, "training": training, "decay_radius": decay_radius,
+                   "run": run, "base": base}
+        raise ValueError(_mismatch(derivation, rules, rendered, options))
     if unverified := sorted(name for name, rule in rules.items()
                             if not follows(rule.verification, rendered[name].verification)):
         raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")

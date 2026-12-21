@@ -219,6 +219,8 @@ BENIGN: tuple[Site, ...] = (
     Site('swallow-except', 'tensor_engine/rulelang/vocabulary.py', '_stack_depth', 'except ValueError: return None', 1,
          PROBE),
     Site('swallow-except', 'tensor_engine/rules_data.py', '_alternatives', 'except ValueError: continue', 1, PROBE),
+    Site('swallow-except', 'tensor_engine/rules_data.py', '_mismatch', 'except (ValueError, DerivationError): continue',
+         1, PROBE),
     Site('swallow-except', 'tensor_engine/topk_dispatch.py', '_Region.parameter', 'except AttributeError: return False',
          1, PROBE),
     Site('swallow-except', 'tensor_engine/uniqueness.py', 'effects_at',
