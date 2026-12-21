@@ -541,6 +541,15 @@ def _positions_joined(kind):
     return _joined_axis(op, _rank(parts[0]))
 
 
+def _masked_join(axis):
+    from tensor_engine.primitives.keymask import Visibility
+    from tests.test_compression import _window_graph
+    graph, masked, _, _, heads = _window_graph(ONE)
+    op = graph.concat([masked, masked], (heads,), "joined", along="positions", physical_axis=axis).producer
+    ctx = SimpleNamespace(notes={masked: Visibility("window", count=4)})
+    return Concat().predict(op, [(1., 0.)] * 2, ctx)
+
+
 def _both(width=1):
     return lambda graph, parts: (graph.dim("both", width=width),)
 
@@ -619,6 +628,7 @@ CONCAT = {
             (lambda: _joined(_both(width=0), a=1, b=1), ValueError))),
     "tensor_engine.primitives.concat:_joined_axis": guards(
         _positions_joined, ("clean",), [("placed apart",), ("no positions",), ("beyond",)], raises=DerivationError),
+    "tensor_engine.primitives.concat:Concat.predict": guards(_masked_join, (2,), [(0,)], raises=DerivationError),
     "tensor_engine.primitives.concat:Concat.limit": Plant(lambda: _concat_limit("features"),
                                                           lambda: _concat_limit("positions"), raises=LimitRefusal),
     "tensor_engine.primitives.concat:Concat.first_step": tuple(
