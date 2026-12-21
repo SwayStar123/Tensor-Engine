@@ -152,7 +152,7 @@ class Attend(Primitive):
         from ..use_kernels import Uses
         score_rms, mask = row_note(op, 0, sc.ctx)
         t = sc.extent(xs[0])                                            # the queries
-        keys = first_step_keys(op, sc, xs[1], mask.key_count)
+        keys = first_step_keys(op, sc, xs[1], mask.key_counts)
         visible = first_step_visibility(op, mask, t, keys, sc.seq_len)
         # the rows' classes the softmax read (`softmax.ScoreClasses`); the values' zero positions enter through their
         # covariance; the output's rms and uses follow this key-centred law, `predict` the uncentred score RMS

@@ -76,20 +76,28 @@ def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -
     return ("add", ("floordiv", ("add", source, 2 * padding - dilation * (kernel - 1) - 1), stride), 1)
 
 
-def count_value(expr: CountExpr, leaf) -> int:
+def count_value(expr: CountExpr, leaf, *, _memo=None) -> int:
     """The value of a count or traced extent expression; ``leaf`` gives that of a graph input's axis
     ``("input", name, axis)``, of a `Dim` (its size), of None (the sequence length) and of "batch"."""
     if isinstance(expr, int):
         return expr
     if not isinstance(expr, tuple) or expr[0] == "input":
         return leaf(expr)
+    # Index maps share subexpressions. Hashing a nested tuple would itself expand every shared path.
+    memo = {} if _memo is None else _memo
+
+    def read(arg):
+        if id(arg) not in memo:
+            memo[id(arg)] = count_value(arg, leaf, _memo=memo)
+        return memo[id(arg)]
+
     kind, *args = expr
     if kind == "slice":
-        start, stop, step = (None if arg is None else count_value(arg, leaf) for arg in args[1:])
-        return len(range(count_value(args[0], leaf))[slice(start, stop, step)])
+        start, stop, step = (None if arg is None else read(arg) for arg in args[1:])
+        return len(range(read(args[0]))[slice(start, stop, step)])
     if kind == "resize":
-        return math.floor(count_value(args[0], leaf) * args[1])
-    values = [count_value(arg, leaf) for arg in args]
+        return math.floor(read(args[0]) * args[1])
+    values = [read(arg) for arg in args]
     if kind == "add":
         return sum(values)
     if kind == "mul":

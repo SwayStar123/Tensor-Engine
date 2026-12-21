@@ -274,7 +274,9 @@ PAIR_DOMAIN = Stated(
 SELECTION_LAYOUT = Stated(
     "common runtime position extents",
     "The supplied score and value tensors have identical runtime leading shapes before the member axis. "
-    "All members, including those outside selection, are finite. The gather and its adjoint do not broadcast.")
+    "All members, including those outside selection, are finite. The gather and its adjoint do not broadcast. "
+    "Contracting the indicator-restricted scores gives the same values and, with indices held, the same adjoints "
+    "as gathering those members and summing their weighted values, including any selected-mass normalization.")
 
 
 SELECTION_ORDER = Stated(

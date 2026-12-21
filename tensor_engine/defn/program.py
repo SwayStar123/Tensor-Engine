@@ -266,6 +266,7 @@ def pair_count(t, scores):
     from ..primitives.base import contracted_pairs, key_position_count, visible_keys
     missing = "producer key and query counts for every contributing pair port"
     checked, joins = memo.table(pair_count), memo.table(_length)
+    intern = memo.table((pair_count, _length))
     pending = [(scores, False)]
     while pending:
         x, done = pending.pop()
@@ -293,8 +294,11 @@ def pair_count(t, scores):
                 require(isinstance(out.ix, term.Cat) and all(isinstance(a, term.Input) for a in out.args),
                         t, "a finite key count through this index map")
                 require(out.ix.out.sort == term.KEY, t, "a finite query count through this join")
-                joins[x] = tuple(sizes[a.index] for a in out.args)
-                sizes = (x,)
+                parts = tuple(sizes[a.index] for a in out.args)
+                # Repeated constructions of the same length share a token, even on different tensors.
+                length = intern.setdefault(parts, object())
+                joins[length] = parts
+                sizes = (length,)
             require(sizes and all(n == sizes[0] for n in sizes), t, "a common finite key count")
             checked[x] = (*next(iter(domains)), sizes[0])
             continue

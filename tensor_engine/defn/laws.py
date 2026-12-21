@@ -13,13 +13,13 @@ from functools import partial
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from .. import constants
+from .. import constants, core
 from ..assumptions import Stated
 from ..init_law import InitLaw
 from .memo import dependent, fact
 from ..exponents import ONE
 from ..errors import DerivationError, FirstStepRefused
-from ..primitives.base import fresh_use, init_value, key_position_count, unknown_value, weight_std
+from ..primitives.base import fresh_use, init_value, key_domain, unknown_value, weight_std
 from . import contractions, term as t
 
 ENERGY_AT_MEAN = Stated(
@@ -385,8 +385,7 @@ def _positions(op, i, ctx):
 
 def _keys(op, values, mask, ctx):
     """The normalized row and its consumer bind the same axis as the values."""
-    expressions = (mask.key_count, key_position_count(op))
-    counts = {ctx.position_count(e) for e in expressions if e is not None}
+    counts = key_domain(op, ctx, mask.key_counts)
     if isinstance(values, t.Input):
         counts.add(_positions(op, values.index, ctx))
     if len(counts) != 1:
@@ -751,7 +750,8 @@ def evaluate(out, op, xs, ctx) -> Law:
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x))
-            if (parts := selection.selected_sum(y)) and selection.matches(None, parts):
+            # SELECTION_LAYOUT states the gather correspondence; no new arithmetic readings without the core.
+            if core.available() and (parts := selection.selected_sum(y)) and selection.matches(None, parts):
                 return _selected(parts, op, lambda z: _even(read(z), op), ctx)
         if (law := _polynomial(y, op, read, ctx)) is not None:
             return law

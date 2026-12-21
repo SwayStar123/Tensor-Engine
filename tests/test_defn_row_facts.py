@@ -174,18 +174,27 @@ def _coefficients(g, y, mass=True, selected=False):
     from tensor_engine.objectives import CROSS_ENTROPY
     g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
-    assert not d.unsettled and not d.issues and not d.unsound
+    assert not d.unsettled and not d.issues and not d.unsound and not d.violations
     if selected:
-        assert any("identical runtime leading shapes" in s.statement for s in d.stated)
+        assert any("identical runtime leading shapes" in s.statement and "same adjoints" in s.statement
+                   for s in d.stated)
     if mass:
         assert any("positive mass" in s.name for s in d.stated)
         assert any("smooth live exponential rows" == s.name for s in d.stated)
     from tensor_engine.primitives.base import default_start, parameter_law
     laws = {op.param.name: (default_start(op), parameter_law(op)) for op in g.ops if op.param is not None}
     rules = parameterize(d, ADAM)
-    assert set(rules) == set(g.params) and all(not r.refused for r in rules.values())
-    return {k: (r.init_std, r.multiplier, r.lr, r.eps, r.weight_decay, r.one_minus_beta1, r.one_minus_beta2)
-            for k, r in rules.items()}, d.numeric_scales, laws
+    from tensor_engine.parameterization import COEFFICIENTS, rule_for
+    from tensor_engine.sde import Undetermined
+    assert d.stepped == g.params.keys() == rules.keys()
+    coefficients = {}
+    for name in g.params:
+        rule = rule_for(rules, name, trainable=True)
+        coefficients[name] = {field: getattr(rule, field) for field in COEFFICIENTS}
+        for field, value in coefficients[name].items():
+            assert not isinstance(value, Undetermined), (name, field, value)
+            assert value is not None or field == "init_std" and g.params[name].zero_init, (name, field)
+    return coefficients, d.numeric_scales, laws
 
 
 def _graph():
@@ -1167,7 +1176,7 @@ def test_masked_moments_require_query_domain_and_joint_visibility(extra, sampled
 
 
 @pytest.mark.parametrize("extra", [False, True])
-@pytest.mark.parametrize("bad_count", [{"producer": 4}, {"consumer": 4}])
+@pytest.mark.parametrize("bad_count", [{"producer": 4}, {"consumer": 4}, {"producer": None}])
 def test_row_key_domain_must_match_values_and_consumer(extra, bad_count):
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.torch_model import GraphModel, Shape
@@ -1193,7 +1202,7 @@ def test_row_wire_shares_equal_port_reads():
 
 
 @pytest.mark.parametrize("scaled", [False, True])
-def test_selected_sum_moment_reads_only_executed_factors(scaled):
+def test_selected_sum_moment_reads_only_executed_factors(scaled, monkeypatch):
     from tensor_engine.defn import laws
     from tensor_engine.graph import Op
     g = Graph()
@@ -1214,6 +1223,9 @@ def test_selected_sum_moment_reads_only_executed_factors(scaled):
     predicted = laws.evaluate(out, op, [laws.opaque((x.square().mean().sqrt().item(), 0.)) for x in data], ctx)
     executed = interpret(t.Defn(out), op, data, None, ctx)
     assert predicted.rms == pytest.approx(executed.square().mean().sqrt().item())
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError):
+        laws.evaluate(out, op, [laws.opaque((1., 0.))] * 2, ctx)
 
 
 def test_shared_key_joins_keep_a_compact_count():
@@ -1224,7 +1236,9 @@ def test_shared_key_joins_keep_a_compact_count():
     q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
     x = g.contract(q, k, d, "scores")
     for i in range(8):
-        x = g.concat([x, x], (), f"joined{i}", along="positions", physical_axis=2)
+        a = g.concat([x, x], (), f"joined{i}", along="positions", physical_axis=2)
+        b = g.concat([x, x], (), f"peer{i}", along="positions", physical_axis=2)
+        x = g.add(a, b, f"scores{i}")
     key = t.Label("key", t.KEY)
     z = t.Input((t.B, t.P, key), 0)
     probs = g.define(t.Defn(t.softmax(z, key)), [x], "weights")
@@ -1237,3 +1251,18 @@ def test_shared_key_joins_keep_a_compact_count():
 
     assert count_value(count, source) == torch.cat([torch.empty(3)] * 2**8).numel()
     assert reads == [None]
+
+
+def test_shared_position_extent_visits_each_sum_once():
+    from tensor_engine.graph import count_value
+    calls = []
+    axis = ("add", ("input", "q", 1), 1)
+    for _ in range(12):
+        axis = ("add", axis, axis)
+
+    def extent(e):
+        calls.append(e)
+        return 2
+
+    assert count_value(axis, extent) == 3 * 2**12
+    assert calls == [("input", "q", 1)]

@@ -3550,14 +3550,22 @@ def finite_keys(op, ctx) -> int:
     return ctx.position_count(key_position_count(op))
 
 
-def first_step_keys(op, sc, source, inherited=None) -> int:
-    """An attention op's key count (`finite_keys`), checked against its key-side operand's position extent (``source``, a
-    `step_constants.Stat`)."""
-    keys = sc.ctx.position_count(inherited) if key_position_count(op) is None else finite_keys(op, sc.ctx)
-    if sc.extent(source) != keys:
-        raise UnsupportedFirstStepError(
-            op.kind, op, f"its key-side operand has {sc.extent(source)} positions but the op counts {keys} keys")
+def key_domain(op, ctx, inherited):
+    """All physical key counts. An omitted consumer declaration inherits the producer's, even the sequence."""
+    keys = {ctx.position_count(e) for e in inherited}
+    if not keys or key_position_count(op) is not None:
+        keys.add(finite_keys(op, ctx))
     return keys
+
+
+def first_step_keys(op, sc, source, inherited=()) -> int:
+    """Check declared counts against the key-side operand's position extent."""
+    keys = key_domain(op, sc.ctx, inherited)
+    if keys != {sc.extent(source)}:
+        counts = " and ".join(map(str, sorted(keys)))
+        raise UnsupportedFirstStepError(
+            op.kind, op, f"its key-side operand has {sc.extent(source)} positions but the op counts {counts} keys")
+    return keys.pop()
 
 
 def mix(a: Moments, b: Moments) -> Moments:

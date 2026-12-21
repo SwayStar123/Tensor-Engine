@@ -277,11 +277,11 @@ def row_visibility(op, ctx) -> Visibility:
     """The keys each row of a softmax-like op sees: its own mask's for `plain_rows`, else the restriction noted where its
     masked logits come from (`noted_visibility`)."""
     if plain_rows(op.inputs[0]):
-        return Visibility(_mask(op), key_count=key_position_count(op))
+        return Visibility(_mask(op), key_counts=(key_position_count(op),))
     restricted = noted_visibility(op.inputs[0], ctx)
     if restricted is None:
         raise ValueError(f"{op.output.name}: its keys are restricted upstream, but no key visibility was noted")
-    return replace(restricted, key_count=key_position_count(op))
+    return replace(restricted, key_counts=(key_position_count(op),))
 
 
 def noted_visibility(t: Tensor, ctx) -> Visibility | None:

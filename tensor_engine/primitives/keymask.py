@@ -581,7 +581,7 @@ class Visibility:
     parts: tuple = ()
     sink: float | None = None
     extent: "Visibility | None" = None
-    key_count: CountExpr = None    # physical key domain of a normalized row, before visibility restrictions
+    key_counts: tuple[CountExpr, ...] = ()    # normalized row: one physical count; (None,) denotes the sequence
 
     @classmethod
     def join(cls, notes) -> "Visibility":
