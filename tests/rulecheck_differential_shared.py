@@ -2852,9 +2852,9 @@ class _RecordedAttrs:
         return bound
 
     @contextlib.contextmanager
-    def probe(self, owner):
+    def probe(self, owner, attrs=None):
         """Vary the rule and encoder's view of one owner without rebuilding a different graph."""
-        self.probes[owner] = owner.attrs.copy()
+        self.probes[owner] = (owner.attrs if attrs is None else attrs).copy()
         try:
             yield
         finally:
@@ -2886,10 +2886,8 @@ class _RecordedAttrs:
 
 @contextlib.contextmanager
 def _attribute_accesses(active_reads):
-    """Record every ``attrs`` read of a graph object (`Op` declares ``attrs``, and `Tensor` reads its producer's; the
-    descriptor is installed on every graph class so a test's own ``attrs`` owner is tracked too) while
-    ``active_reads`` is set, through a descriptor only on that name: every other attribute access keeps the
-    interpreter's own path."""
+    """Record rule reads on every graph class. Binding and serialization are not rule reads: the encoder must
+    carry every witnessed difference, not decide which differences the rule owes a witness for."""
     graph_module = importlib.import_module("tensor_engine.graph")
     keymask_module = importlib.import_module("tensor_engine.primitives.keymask")
 
@@ -3530,8 +3528,7 @@ def _attribute_encoding_witnesses():
 def _attribute_witness_calls(witnesses):
     for key, (args, owner, attrs, attr, pair, field, encoded) in witnesses.items():
         calls = []
-        with _attribute_accesses([None]) as recorded, recorded.probe(owner):
-            owner.attrs.update(attrs)
+        with _attribute_accesses([None]) as recorded, recorded.probe(owner, attrs):
             for value in pair:
                 owner.attrs[attr] = value
                 calls.append(_call(*args))
