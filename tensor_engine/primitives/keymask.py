@@ -31,7 +31,7 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, get_args
 
 from .. import provenance, rules, rulelang
@@ -39,7 +39,7 @@ from ..assumptions import BALANCED_EXPOSURE, TYPICAL_MASK_COUNTS, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..defn import term
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..graph import DENSE, Dim, Graph, Op, Tensor, exact_count
+from ..graph import DENSE, CountExpr, Dim, Graph, Op, Tensor, exact_count
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..overlap import Role, positions, producer, through
@@ -581,13 +581,14 @@ class Visibility:
     parts: tuple = ()
     sink: float | None = None
     extent: "Visibility | None" = None
+    key_count: CountExpr = None    # physical key domain of a normalized row, before visibility restrictions
 
     @classmethod
     def join(cls, notes) -> "Visibility":
         return cls("joint", parts=tuple(notes))
 
     def with_sink(self, sink: float) -> "Visibility":
-        return Visibility(self.mode, self.count, self.block, self.within, self.parts, sink, self.extent)
+        return replace(self, sink=sink)
 
     def keys(self, T: int) -> int:
         if self.mode == "blocks":

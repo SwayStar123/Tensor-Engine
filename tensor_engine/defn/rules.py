@@ -265,8 +265,10 @@ PAIR_DOMAIN = Stated(
     "uniform visible pair counts",
     "The declared pair counts describe every contributing row block and each selection population, "
     "including detached selectors, not just the largest source. Pair operands execute in their recorded "
-    "batch, position and trailing feature layouts. Finite key counts match execution; an unspecified count "
-    "denotes the sequence length.")
+    "batch, position and trailing feature layouts. Every declared pair source covers its full domain. "
+    "Each intervening operation preserves these physical axes on every input without broadcasting, except "
+    "that a key concatenation appends the declared domains. Finite key counts match execution; an unspecified "
+    "count denotes the sequence length.")
 
 
 SELECTION_LAYOUT = Stated(

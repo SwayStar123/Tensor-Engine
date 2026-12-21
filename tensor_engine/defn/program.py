@@ -6,6 +6,7 @@ discharge and certificates. A compound definition is not a new trusted kernel or
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -245,12 +246,26 @@ def movement(t):
     return build
 
 
+def _length(root, joins):
+    """Emit a flat sum of leaf counts. Propagate multiplicities backwards once per join, not once per path."""
+    if root not in joins:
+        return root
+    uses = Counter({root: 1})
+    for node in reversed(joins):
+        if node in uses:
+            copies = uses.pop(node)
+            for part in joins[node]:
+                uses[part] += copies
+    terms = [expr if n == 1 else ("mul", n, expr) for expr, n in uses.items()]
+    return terms[0] if len(terms) == 1 else ("add", *terms)
+
+
 def pair_count(t, scores):
-    """Count dependencies include detached inputs. A largest-source count need not cover every row."""
+    """Collect declarations under PAIR_DOMAIN, not a proof of runtime shape or broadcast compatibility."""
     from ..primitives import of
     from ..primitives.base import contracted_pairs, key_position_count, visible_keys
     missing = "producer key and query counts for every contributing pair port"
-    checked = memo.table(pair_count)
+    checked, joins = memo.table(pair_count), memo.table(_length)
     pending = [(scores, False)]
     while pending:
         x, done = pending.pop()
@@ -268,14 +283,18 @@ def pair_count(t, scores):
                 continue
             domains = {checked[a][:2] for a in op.inputs}
             require(len(domains) == 1, t, "uniform key and query counts across joined or selected domains")
-            sizes = tuple(checked[op.inputs[i]][2] for i in primitive.pair_inputs(op))
+            sizes = tuple(checked[a][2] for a in op.inputs)
             definition = memo.term_for(primitive, op)
             require(definition is not None, t, "a finite key-domain map")
             out = definition.out
+            require(not any(isinstance(y, term.Move) and y is not out for y in term.walk(out)),
+                    t, "a finite key count through a nested index map")
             if isinstance(out, term.Move):
-                require(isinstance(out.ix, term.Cat), t, "a finite key count through this index map")
+                require(isinstance(out.ix, term.Cat) and all(isinstance(a, term.Input) for a in out.args),
+                        t, "a finite key count through this index map")
                 require(out.ix.out.sort == term.KEY, t, "a finite query count through this join")
-                sizes = (("add", *sizes),)
+                joins[x] = tuple(sizes[a.index] for a in out.args)
+                sizes = (x,)
             require(sizes and all(n == sizes[0] for n in sizes), t, "a common finite key count")
             checked[x] = (*next(iter(domains)), sizes[0])
             continue
@@ -286,13 +305,13 @@ def pair_count(t, scores):
         checked[x] = counts.keys, counts.queries, key_position_count(op)
     emitted = contracted_pairs(scores)
     require(emitted is not None and checked[scores][:2] == (emitted.keys, emitted.queries), t, missing)
-    return checked[scores][2]
+    return _length(checked[scores][2], joins)
 
 
 def selected(t, parts):
     scores, _, sel, normalize, floor, multiplier = parts
     eps = floor.value if normalize else 0.
-    scale = multiplier.value
+    scale = multiplier.constant.value
 
     def build(g, name, factor, s, v):
         from ..primitives.base import MASKED, visible_keys
@@ -306,13 +325,14 @@ def selected(t, parts):
                 and left[:-len(s.dims)] == right[:-len(v.dims)], t,
                 "matching executed score and value positions or a broadcast adjoint law")
         k = sel.executed_k
-        require(sel.arg is scores and isinstance(eps, (int, float)) and isinstance(scale, (int, float))
+        require(sel.arg is scores, t, "a ranking correspondence for an external selection bias")
+        require(isinstance(eps, (int, float)) and isinstance(scale, (int, float))
                 and isinstance(k, (int, Dim, term.ScaledCount)),
                 t, "a supported selection count and a fixed score scale")
         base = k.base_size if isinstance(k, term.ScaledCount) else k if isinstance(k, int) else None
         try:
             return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else sel.k, name, normalize=normalize,
-                           top_base_size=base, eps=eps, scale=factor, base_scale=scale)
+                           top_base_size=base, eps=eps, scale=factor if multiplier.fused else ONE, base_scale=scale)
         except ValueError as error:
             require(False, t, f"valid selection parameters: {error}")
     return build

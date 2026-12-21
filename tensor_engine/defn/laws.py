@@ -19,7 +19,7 @@ from ..init_law import InitLaw
 from .memo import dependent, fact
 from ..exponents import ONE
 from ..errors import DerivationError, FirstStepRefused
-from ..primitives.base import finite_keys, fresh_use, init_value, unknown_value, weight_std
+from ..primitives.base import fresh_use, init_value, key_position_count, unknown_value, weight_std
 from . import contractions, term as t
 
 ENERGY_AT_MEAN = Stated(
@@ -360,27 +360,38 @@ def _selected(parts, op, read, ctx):
     score, v, mask, normalize, floor, scale = parts
     eps = floor.resolve(ctx) if normalize else None
     w = Selected(mask, read(score), mask.arg is score or mask.every, eps)
-    return w.contract(read(v), scale.resolve(ctx) * ctx.factor(op), ctx)
+    return w.contract(read(v), scale.resolve(op, ctx), ctx)
 
 
-def _queries(op, i, ctx):
-    """The free position label of a pair tensor, not the growth of its visible queries per key."""
+def _positions(op, i, ctx):
+    """The extent of the port's position label, not a visible-pair growth exponent."""
     from ..exponents import is_mono
     from ..graph import count_value
     from ..index_maps import FREE
-    weights = op.inputs[i]
-    axis = ctx.position_axis(weights) if ctx.position_axis is not None else None
+    source = op.inputs[i]
+    axis = ctx.position_axis(source) if ctx.position_axis is not None else None
     if axis is None or axis is FREE:
-        raise FirstStepRefused(f"{weights.name}: no finite query extent for the row moments")
+        raise FirstStepRefused(f"{source.name}: no finite position extent for the row moments")
 
     def leaf(e):
         # Only the graph's sequence scale names a length in an index-map expression.
         if is_mono(e):
             if op.counts is None or e != op.counts.seq:
-                raise FirstStepRefused(f"{weights.name}: query growth {e} has no finite extent")
+                raise FirstStepRefused(f"{source.name}: position growth {e} has no finite extent")
             e = None
         return ctx.position_count(e)
     return count_value(axis, leaf)
+
+
+def _keys(op, values, mask, ctx):
+    """The normalized row and its consumer bind the same axis as the values."""
+    expressions = (mask.key_count, key_position_count(op))
+    counts = {ctx.position_count(e) for e in expressions if e is not None}
+    if isinstance(values, t.Input):
+        counts.add(_positions(op, values.index, ctx))
+    if len(counts) != 1:
+        raise FirstStepRefused(f"{op.output.name}: need one common key extent for rows, consumer and values")
+    return counts.pop()
 
 
 def _average(queries, keys, score, mask, values):
@@ -416,8 +427,8 @@ def _ein(y, op, read, ctx):
         return _projection(y).apply(op, read(a), ctx)
     if over_keys(y, a, b) and isinstance(a, t.Input):
         score, mask = row_note(op, a.index, ctx)
-        queries = _queries(op, a.index, ctx)
-        return _average(queries, finite_keys(op, ctx), score, mask, _even(read(b), op))
+        queries = _positions(op, a.index, ctx)
+        return _average(queries, _keys(op, b, mask, ctx), score, mask, _even(read(b), op))
     if not _leaves(a) & _leaves(b) and not {"param"} & (_leaves(a) | _leaves(b)):
         return _clt(y.labels, (a, b), summed, op, read, ctx)
     raise FirstStepRefused(f"{op.output.name}: no moment law for this contraction")

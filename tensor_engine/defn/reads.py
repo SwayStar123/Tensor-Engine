@@ -58,9 +58,9 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
     return _wire(op, defn, query, tiles, False)[0]
 
 
-def valued(op: Op, defn: term.Defn, query="term", *, axes=()) -> tuple[str, tuple[term.Label, ...]]:
+def valued(op: Op, defn: term.Defn, query="term", *, axes=(), aliases=None) -> tuple[str, tuple[term.Label, ...]]:
     """The term's wire with each node's value data (`Core/TermEvalApi.lean`), and its labels in wire order."""
-    return _wire(op, defn, query, None, True, axes)
+    return _wire(op, defn, query, None, True, axes, aliases)
 
 
 def _value(t, label) -> str:
@@ -133,13 +133,19 @@ def boundary(axis, fraction):
     return Fraction(round(n * fraction), n) if n else Fraction(fraction)
 
 
-def _wire(op, defn, query, tiles, values, axes=()):
+def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
     labels = {lab: i for i, lab in enumerate(axes)}
     nodes = term.walk(defn.out)
+    if aliases:
+        # The wire has one node per input index, including repeated reads with the same labels.
+        nodes = [x for x in nodes if x not in aliases]
     if axes:
         # TermEval indexes supplied leaves by node. Give them stable addresses across operand permutations.
         nodes = sorted(nodes, key=lambda x: not isinstance(x, term.Param))
     ids = {id(t): k for k, t in enumerate(nodes)}
+
+    if aliases:
+        ids.update((id(x), ids[id(first)]) for x, first in aliases.items())
 
     def ls(labs) -> str:
         labs = tuple(u for lab in labs for u in lab.packed or (lab,))

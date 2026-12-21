@@ -251,7 +251,7 @@ def _translation(z, axes):
         if b is not None and (a.labels != x.labels or not set(b.labels) <= set(a.labels).difference(axes)):
             known[x] = None
             continue
-        action = _character(_local(x, {a: term.Input(a.labels, 0)}), axes)
+        action = character(_local(x, {a: term.Input(a.labels, 0)}), axes)
         if action is None or not all(c.kind in ("shifted", "invariant") for c in (action.value, action.held)):
             known[x] = None
             continue
@@ -277,7 +277,7 @@ def _port(labels):
     return Tensor("logit", tuple(l.dim for l in labels if l.sort == term.FEATURE))
 
 
-def _character(out, axes):
+def character(out, axes):
     """The input is a local logit port, not necessarily a graph input."""
     from .correspondence import labelled
     from ..graph import Op
@@ -288,7 +288,7 @@ def _character(out, axes):
 
 
 def _certificate(out, axes):
-    result = _character(out, axes)
+    result = character(out, axes)
     return (result is not None and result.simplex == axes
             and result.value == result.held == core.Shift("invariant"))
 

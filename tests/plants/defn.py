@@ -212,13 +212,13 @@ def _selected(record: bool):
     return selection.applies(op, parts)
 
 
-def _attention(training: bool, axis=4):
+def _attention(training: bool, axis=4, keys=None):
     """softmax, dropout, attend predicted in order: in training the mask leaves the attend's weights no row law."""
     g = Graph()
     heads = g.dim("heads")
     scores = g.input("s", (heads,), encoding=DENSE)
     values = g.input("v", (heads, g.dim("d")), encoding=DENSE)
-    out = g.attend(g.dropout(g.softmax(scores, "probs"), 0.1, "dropped"), values, "attn")
+    out = g.attend(g.dropout(g.softmax(scores, "probs", key_count=keys), 0.1, "dropped"), values, "attn")
     ctx = context(training=training, seq_len=4, notes={}, position_axis=lambda t: axis)
     moments = {scores: (1.0, 0.0), values: (1.0, 0.0)}
     for op in g.ops:
@@ -373,9 +373,10 @@ LAWS = {
         lambda: _profile(True), lambda: _profile(False)),
     "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.even": guards(
         _softmax_of, (False,), [(True,)], DerivationError),
-    "tensor_engine.defn.laws:_queries": guards(_attention, (False,), [(False, None)], FirstStepRefused),
-    "tensor_engine.defn.laws:_queries.<locals>.leaf": guards(
+    "tensor_engine.defn.laws:_positions": guards(_attention, (False,), [(False, None)], FirstStepRefused),
+    "tensor_engine.defn.laws:_positions.<locals>.leaf": guards(
         _attention, (False, Mono()), [(False, Mono.of(width=1))], FirstStepRefused),
+    "tensor_engine.defn.laws:_keys": guards(_attention, (False,), [(False, 4, 3)], FirstStepRefused),
     "tensor_engine.defn.laws:row_note": guards(_attention, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.defn.laws:_entry": guards(_biased, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.defn.laws:_expand": guards(_product, (lambda x, y: term.co("mul", x, y),),

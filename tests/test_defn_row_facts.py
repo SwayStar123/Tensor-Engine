@@ -992,7 +992,7 @@ def test_selection_cannot_skip_masked_members(masked):
 @pytest.mark.parametrize("extra", [False, True])
 def test_key_counts_must_cover_all_contributing_ports(extra):
     from tensor_engine import Mono
-    g = Graph()
+    g = Graph(seq=Mono.of(sequence=1))
     h, d = g.dim("heads", base_size=2), g.dim("d", base_size=3)
     q, k = (g.input(name, (h, d), encoding="dense") for name in ("q", "k"))
     a, b = g.contract(q, k, d, "first"), g.contract(k, q, d, "second")
@@ -1004,32 +1004,12 @@ def test_key_counts_must_cover_all_contributing_ports(extra):
     partial = g.concat([a, other], (h,), "partial", along="positions", physical_axis=2)
     with pytest.raises(DerivationError, match="key and query counts"):
         g.define(out, [partial], "bad")
+    fixed = g.contract(q, k, d, "fixed", keys=Mono())
+    mixed = g.concat([a, fixed], (h,), "mixed", along="positions", physical_axis=2)
+    with pytest.raises(DerivationError, match="uniform key and query counts"):
+        g.define(out, [mixed], "heterogeneous")
     total = g.concat([a, b], (h,), "total", along="positions", physical_axis=2)
     assert g.define(out, [total], "weights").dims == (h,)
-
-
-@pytest.mark.parametrize("extra", [False, True])
-@pytest.mark.parametrize("case", ["queries", "selector"])
-def test_key_counts_include_detached_and_heterogeneous_sources(case, extra):
-    from tensor_engine import Mono
-    g = Graph(seq=Mono.of(width=1))
-    h, d = g.dim("heads", base_size=2), g.dim("d", base_size=3)
-    q, k = (g.input(name, (h, d), encoding="dense") for name in ("q", "k"))
-    a, b = g.contract(q, k, d, "first"), g.contract(k, q, d, "second")
-    if case == "queries":
-        restricted = g.keymask(a, "restricted", "window", count=2)
-        scores = g.concat([restricted, b], (h,), "joined", along="positions", physical_axis=1)
-    else:
-        fixed = g.contract(q, k, d, "fixed", keys=Mono())
-        raw = g.input("raw", h, encoding="dense")
-        raw.layout = ("batch", g.counts.seq, g.counts.seq, h)
-        selector = g.concat([fixed, raw], (h,), "joined", along="positions", physical_axis=2)
-        scores = g.keymask(a, "selected", "topk", selector=selector, count=2)
-    axis, head = t.Label("key", t.KEY), t.feature(h)
-    z = t.Input((t.B, t.P, axis, head), 0)
-    out = t.Defn(t.softmax(z, axis, sink=t.Param((head,)) if extra else None))
-    with pytest.raises(DerivationError, match="key and query counts|masked"):
-        g.define(out, [scores], "bad")
 
 
 @pytest.mark.parametrize("extra", [False, True])
@@ -1050,7 +1030,7 @@ def test_pair_provenance_requires_matching_leading_ranks(extra, reverse):
     assert not g.params
 
 
-def _rectangular(define, extra, queries=None):
+def _rectangular(define, extra, queries=None, consumer=None, producer=("input", "memory", 1)):
     from tensor_engine import Mono
     from tensor_engine.objectives import CROSS_ENTROPY
     from tensor_engine.primitives.base import key_position_count
@@ -1062,7 +1042,7 @@ def _rectangular(define, extra, queries=None):
     g.counts.position_extents[("memory", 1)] = (2, Mono())
     if queries is not None:
         g.counts.position_extents[("x", 1)] = (queries, Mono())
-    count = ("input", "memory", 1)
+    count = producer
     q = g.linear(x, head, "W_q")
     k, v = (g.linear(memory, head, name) for name in ("W_k", "W_v"))
     scores = g.contract(q, k, head, "scores", key_count=count)
@@ -1076,7 +1056,7 @@ def _rectangular(define, extra, queries=None):
     else:
         probs = g.softmax(scores, "probs", mask="none", key_count=count)
     assert key_position_count(probs.producer) == count
-    attended = g.attend(probs, v, "attended", key_count=count)
+    attended = g.attend(probs, v, "attended", key_count=consumer)
     if queries is not None:
         attended = g.slice(attended, (head,), "first", position_index=(1, [0]))
     g.loss(g.linear(attended, classes, "W_out"), CROSS_ENTROPY)
@@ -1119,7 +1099,7 @@ def test_rectangular_rows_carry_the_finite_key_count(queries, extra):
     from tests.step_constants_cases import ATTENTION_BASE, predict
 
     def build(define):
-        return predict(_rectangular(define, extra), ADAM, ATTENTION_BASE, {}, 2, queries)
+        return predict(_rectangular(define, extra, consumer=("input", "memory", 1)), ADAM, ATTENTION_BASE, {}, 2, queries)
 
     actual, reference = build(True), build(False)
     assert actual.params.keys() == reference.params.keys()
@@ -1184,3 +1164,76 @@ def test_masked_moments_require_query_domain_and_joint_visibility(extra, sampled
     with pytest.raises(DerivationError, match="masked"):
         g.define(out, [masked], "bad")
     assert g.define(out, [scores], "clean").dims == scores.dims
+
+
+@pytest.mark.parametrize("extra", [False, True])
+@pytest.mark.parametrize("bad_count", [{"producer": 4}, {"consumer": 4}])
+def test_row_key_domain_must_match_values_and_consumer(extra, bad_count):
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.step_constants_cases import ATTENTION_BASE
+    g = _rectangular(True, extra, queries=3, **bad_count)
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {}, {}))
+    with pytest.raises(DerivationError, match="key extent"):
+        model.predicted_rms(1)
+
+
+def test_row_wire_shares_equal_port_reads():
+    op, x, z = inputs()
+    repeated = t.Input(x.labels, x.index)
+    out = t.co("add", x, repeated)
+    facts = core.row_facts(op, t.Defn(out), 0, x.labels[-1:])
+    assert facts[x] == facts[repeated]
+    shift = facts[out].value
+    assert shift.kind == "shifted"
+    y = interpret(t.Defn(out), op, [z], None, CTX)
+    moved = interpret(t.Defn(out), op, [z + 1], None, CTX)
+    torch.testing.assert_close(moved - y, torch.full_like(y, float(shift.coefficient)))
+
+
+@pytest.mark.parametrize("scaled", [False, True])
+def test_selected_sum_moment_reads_only_executed_factors(scaled):
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    g = Graph()
+    n, d = g.dim("members", base_size=2), g.dim("features", base_size=2)
+    scores = g.input("scores", n, encoding="dense")
+    values = g.input("values", (n, d), encoding="dense")
+    m, f = t.features((n, d))
+    s = t.Input((t.B, t.P, m), 0)
+    v = t.Input((*s.labels, f), 1)
+    w = t.co("mul", t.Sel(s.labels, s, m, 2), s)
+    total = t.ein((t.B, t.P, f), w, v)
+    out = t.co("mul", total, t.Const((), 2.))
+    if scaled:
+        out = t.co("mul", t.Fac(), out)
+    ctx = SimpleNamespace(dtype=DT, factor=lambda op: 3., size=lambda dim: dim.base_size)
+    op = Op("", (scores, values), values)
+    data = [torch.ones(1, 1, 2, dtype=DT), torch.eye(2, dtype=DT)[None, None]]
+    predicted = laws.evaluate(out, op, [laws.opaque((x.square().mean().sqrt().item(), 0.)) for x in data], ctx)
+    executed = interpret(t.Defn(out), op, data, None, ctx)
+    assert predicted.rms == pytest.approx(executed.square().mean().sqrt().item())
+
+
+def test_shared_key_joins_keep_a_compact_count():
+    from tensor_engine.graph import count_value
+    from tensor_engine.primitives.base import key_position_count
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    x = g.contract(q, k, d, "scores")
+    for i in range(8):
+        x = g.concat([x, x], (), f"joined{i}", along="positions", physical_axis=2)
+    key = t.Label("key", t.KEY)
+    z = t.Input((t.B, t.P, key), 0)
+    probs = g.define(t.Defn(t.softmax(z, key)), [x], "weights")
+    count = key_position_count(probs.producer)
+    reads = []
+
+    def source(axis):
+        reads.append(axis)
+        return 3
+
+    assert count_value(count, source) == torch.cat([torch.empty(3)] * 2**8).numel()
+    assert reads == [None]

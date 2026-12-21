@@ -472,12 +472,19 @@ def row_facts(op, defn, port=None, axes=()) -> dict:
 
     if any((r := visible_keys(x)) and r.hidden == MASKED for x in op.inputs):
         return {}
+    ports, aliases = {}, {}
     for x in term.walk(defn.out):
+        if isinstance(x, term.Input):
+            first = ports.setdefault(x.index, x)
+            if first.labels != x.labels or first.one_hot != x.one_hot:
+                return {}
+            if first is not x:
+                aliases[x] = first
         if not finite_literal(x) or not executor_matches(x):
             return {}
         if any(l.sort not in reads.SORTS or l.packed or l.sort == term.FEATURE and l.dim is None for l in x.labels):
             return {}
-    wire, labels = reads.valued(op, defn, "row.facts")
+    wire, labels = reads.valued(op, defn, "row.facts", aliases=aliases)
     ids = {lab: i for i, lab in enumerate(labels)}
     over = [ids.get(lab) for axis in axes for lab in axis.packed or (axis,)]
     if None in over:
@@ -501,6 +508,9 @@ def row_facts(op, defn, port=None, axes=()) -> dict:
 
     facts = {}
     for node in term.walk(defn.out):
+        if node in aliases:
+            facts[node] = facts[aliases[node]]
+            continue
         lo, hi, value, held = endpoint(), endpoint(), shift(), shift()
         simplex = tuple(labels[int(next(tokens))] for _ in range(int(next(tokens))))
         facts[node] = RowFact(lo, hi, value, held, simplex)

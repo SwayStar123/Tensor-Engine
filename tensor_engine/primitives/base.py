@@ -3550,10 +3550,10 @@ def finite_keys(op, ctx) -> int:
     return ctx.position_count(key_position_count(op))
 
 
-def first_step_keys(op, sc, source) -> int:
+def first_step_keys(op, sc, source, inherited=None) -> int:
     """An attention op's key count (`finite_keys`), checked against its key-side operand's position extent (``source``, a
     `step_constants.Stat`)."""
-    keys = finite_keys(op, sc.ctx)
+    keys = sc.ctx.position_count(inherited) if key_position_count(op) is None else finite_keys(op, sc.ctx)
     if sc.extent(source) != keys:
         raise UnsupportedFirstStepError(
             op.kind, op, f"its key-side operand has {sc.extent(source)} positions but the op counts {keys} keys")

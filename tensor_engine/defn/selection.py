@@ -1,4 +1,7 @@
 """Sum over a detached selection. The VJP holds it fixed; a finite change can also cross its boundary."""
+from typing import NamedTuple
+
+from .. import core
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST, RESCALED_ROUTED_UPDATE,
                            ROUTE_CROSSING, SPREAD_ROUTING, UNSPLIT_ROUTER_UPDATE, Decided, Decision, Stated)
 from ..errors import DerivationError
@@ -26,14 +29,44 @@ def _product(t):
     return factors
 
 
+class Scale(NamedTuple):
+    constant: term.Const
+    fused: bool
+
+    def resolve(self, op, ctx):
+        return self.constant.resolve(ctx) * (ctx.factor(op) if self.fused else 1.)
+
+
+def _split(args, role):
+    """Partition a product by role, preserving multiplicity even for repeated operands."""
+    yes, no = [], []
+    for arg in args:
+        (yes if role(arg) else no).append(arg)
+    return yes, no
+
+
 def _ranking(sel, score):
-    if sel.arg is score:
-        return True
+    """A detached ranking port. A registered additive bias must translate with the score, live and held."""
+    from .bounds import character
+    from .correspondence import _local
     rank = sel.arg
+    if rank is score:
+        return True
     if not isinstance(rank, term.Co) or rank.fn != "add" or rank.attr is not None:
         return False
-    return (len(rank.args) == 2 and score in rank.args
-            and any(isinstance(x, term.Buf) and x.labels == (sel.along,) for x in rank.args))
+    sources, offsets = _split(rank.args, lambda x: x is score)
+    if len(sources) != 1 or len(offsets) != 1:
+        return False
+    bias, = offsets
+    if bias.labels != (sel.along,):
+        return False
+    if not core.available():
+        # The registered balancing buffer has the stated SELECTION_BIAS premise. No new binding without a core.
+        return isinstance(bias, term.Buf)
+    if any(not isinstance(x, (term.Buf, term.Const, term.Co)) for x in term.walk(bias)):
+        return False
+    action = character(_local(rank, {score: term.Input(score.labels, 0)}), (sel.along,))
+    return action is not None and action.value == action.held == core.Shift("shifted", 1)
 
 
 def _measure(weight, axis):
@@ -48,49 +81,55 @@ def _measure(weight, axis):
             return None
     if not isinstance(weight, term.Co) or weight.fn != "mul" or weight.attr is not None:
         return None
-    factors = weight.args
-    if len(factors) != 2:
+    selectors, scores = _split(weight.args, lambda x: isinstance(x, term.Sel))
+    if len(selectors) != 1 or len(scores) != 1:
         return None
-    for i, indicator in enumerate(factors):
-        if not isinstance(indicator, term.Sel) or indicator.along != axis or indicator.finite:
-            continue
-        score = factors[1-i]
-        if own_sum(score):
-            row = ratio(score)
-            if row is None or row.axes != (axis,) or row.sink is not None:
-                continue
-        if indicator.labels == score.labels and _ranking(indicator, score):
-            return score, indicator, floor
+    indicator, = selectors
+    score, = scores
+    if indicator.along != axis or indicator.finite or indicator.labels != score.labels:
+        return None
+    if own_sum(score):
+        row = ratio(score)
+        if row is None or row.axes != (axis,) or row.sink is not None:
+            return None
+    if _ranking(indicator, score):
+        return score, indicator, floor
     return None
 
 
 @fact
 def selected_sum(t):
-    """Contract a restricted measure against the values at precisely its member axis."""
+    """One linear contraction of a restricted measure. Every remaining factor must have a scalar role."""
     from .contractions import summed
-    factors = _product(t)
-    totals = [x for x in factors if type(x) is term.Ein]
+    totals, factors = _split(_product(t), lambda x: type(x) is term.Ein)
     if len(totals) != 1:
         return None
     total, = totals
     axes = summed(total)
-    if len(total.args) != 2 or len(axes) != 1 or axes[0].sort != term.FEATURE:
+    if len(axes) != 1:
         return None
     axis, = axes
-    scales = [x for x in factors if isinstance(x, term.Const) and not x.labels]
-    multipliers = [x for x in factors if isinstance(x, term.Fac) and not x.labels]
-    if len(scales) > 1 or len(multipliers) > 1 or len(factors) != 1 + len(scales) + len(multipliers):
+    if axis.sort != term.FEATURE:
         return None
-    scale = next(iter(scales), term.Const((), 1.))
-    for i, weight in enumerate(total.args):
-        if not (measure := _measure(weight, axis)):
-            continue
-        s, sel, floor = measure
-        v = total.args[1-i]
-        if (s.labels[-1:] == (axis,) and v.labels[:len(s.labels)] == s.labels
-                and not any(l.sort == term.FEATURE for l in s.labels[:-1])
-                and t.labels == total.labels == tuple(l for l in v.labels if l != axis)):
-            return s, v, sel, floor is not None, floor, scale
+    constants, rest = _split(factors, lambda x: isinstance(x, term.Const) and not x.labels)
+    fused, unknown = _split(rest, lambda x: isinstance(x, term.Fac) and not x.labels)
+    if unknown or len(constants) > 1 or len(fused) > 1:
+        return None
+    scale = Scale(next(iter(constants), term.Const((), 1.)), bool(fused))
+    measures, values = [], []
+    for arg in total.args:
+        if measure := _measure(arg, axis):
+            measures.append(measure)
+        else:
+            values.append(arg)
+    if len(measures) != 1 or len(values) != 1:
+        return None
+    (s, sel, floor), = measures
+    v, = values
+    if (s.labels[-1:] == (axis,) and v.labels[:len(s.labels)] == s.labels
+            and not any(l.sort == term.FEATURE for l in s.labels[:-1])
+            and t.labels == total.labels == tuple(l for l in v.labels if l != axis)):
+        return s, v, sel, floor is not None, floor, scale
     return None
 
 
@@ -117,7 +156,8 @@ def applies(op, parts_):
             # A global no-flip certificate must still hold on a ray. A ray alone cannot certify the whole family.
             and (not op.attrs["selects_all"] or sel.every)
             and (sel.arg is not scores) == op.attrs["selection_bias"]
-            and (not normalized or floor.value == op.attrs["eps"]) and scale.value == op.attrs["base_scale"])
+            and (not normalized or floor.value == op.attrs["eps"]) and scale.fused
+            and scale.constant.value == op.attrs["base_scale"])
 
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")

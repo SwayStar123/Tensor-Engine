@@ -23,7 +23,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Nee
 from ..index_maps import IndexMap, Map, at_least
 from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
-                   finite_keys, forward_accumulation,
+                   finite_keys, forward_accumulation, key_position_count,
                    passes, visible_counts, visible_keys)
 from ..softmax_moments import KEY, class_moments, coefficients, mobius, set_partitions
 from .keymask import Visibility, declared_key_extent, score_axes
@@ -277,11 +277,11 @@ def row_visibility(op, ctx) -> Visibility:
     """The keys each row of a softmax-like op sees: its own mask's for `plain_rows`, else the restriction noted where its
     masked logits come from (`noted_visibility`)."""
     if plain_rows(op.inputs[0]):
-        return Visibility(_mask(op))
+        return Visibility(_mask(op), key_count=key_position_count(op))
     restricted = noted_visibility(op.inputs[0], ctx)
     if restricted is None:
         raise ValueError(f"{op.output.name}: its keys are restricted upstream, but no key visibility was noted")
-    return restricted
+    return replace(restricted, key_count=key_position_count(op))
 
 
 def noted_visibility(t: Tensor, ctx) -> Visibility | None:
