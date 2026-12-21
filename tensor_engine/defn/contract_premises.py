@@ -32,35 +32,69 @@ class Product:
         return (self.right, self.left) if self.stream is self.left else (self.left, self.right)
 
 
+def _factors(node, capacity):
+    """Expose a bounded product independent of association. A larger product needs another law."""
+    pending, factors = [node], []
+    while pending and len(pending) + len(factors) <= capacity:
+        x = pending.pop()
+        if isinstance(x, term.Co) and x.fn == "mul" and x.attr is None:
+            pending.extend(reversed(x.args))
+        else:
+            factors.append(x)
+    return () if pending else tuple(factors)
+
+
+def _fold_edges(fold):
+    """Transport reads the state. The coefficient of the separate write indexes the new coordinates."""
+    state, step = fold.stream, fold.step
+    if not isinstance(state, term.Input) or not isinstance(step, term.Co) or step.fn != "add":
+        return None
+    transports = [x for x in step.args if isinstance(x, term.Ein) and state in x.args]
+    if len(transports) != 1 or len(step.args) != 2:
+        return None
+    mix, = transports
+    if len(mix.args) != 2 or not all(isinstance(x, term.Input) for x in mix.args):
+        return None
+    addend, = (x for x in step.args if x is not mix)
+    factors = _factors(addend, 3)
+    inputs = [x for x in factors if isinstance(x, term.Input)]
+    targets = set(mix.labels) - set(state.labels)
+    if (not targets or len(inputs) != 2 or not any(isinstance(x, term.Fac) for x in factors)
+            or set(mix.labels) != set(step.labels) or set(addend.labels) != set(step.labels)):
+        return None
+    weights = [x for x in inputs if targets <= set(x.labels)]
+    values = [x for x in inputs if targets.isdisjoint(x.labels)]
+    if len(weights) != 1 or len(values) != 1:
+        return None
+    return Product(contractions.summed(mix), *mix.args, state, (weights[0], values[0]), factor=r.ONE_)
+
+
 @fact
 def product(out):
-    """The output contraction, or the transport of the incoming state in a fold. A layout can pack
-    matrix groups after the contraction, and its input can be a gathered window."""
-    factor = None
-    match out:
-        case term.Fold(stream=term.Input() as state, step=term.Co(fn="add", args=(
-                term.Ein(args=(term.Input() as a, term.Input() as b)) as mix,
-                term.Co(fn="mul", args=(term.Fac(), term.Co(fn="mul", args=(
-                    term.Input() as write, term.Input() as branch))))))) if state in (a, b):
-            return Product(contractions.summed(mix), a, b, state, (write, branch), factor=r.ONE_)
-        case term.Co(fn="mul", args=(value, term.Fac())):
-            out, factor = value, r.K
+    """Bind the same incidence relation for lowering, evidence and attainment."""
+    if isinstance(out, term.Fold):
+        return _fold_edges(out)
+    factors = _factors(out, 2)
+    if not factors:
+        return None
+    tensors = [x for x in factors if not isinstance(x, term.Fac)]
+    if len(tensors) != 1:
+        return None
+    factor = r.K if len(factors) != len(tensors) else None
+    out, = tensors
     while isinstance(out, term.Move) and isinstance(out.ix, term.Radix):
         out, = out.args
-    match out:
-        case term.Ein(args=(a, term.Param() as weight)):
-            while isinstance(a, term.Move) and len(a.args) == 1:
-                a, = a.args
-            if isinstance(a, term.Input):
-                return Product(contractions.summed(out), a, weight)
-        case term.Ein(args=(term.Input() as a, term.Input() as b)):
-            ports = contractions.roles(out)
-            if ports is None or ports.attends and not ports.row_action():
-                return None
-            # A declared mixture binds the coefficient port even when its free side is empty.
-            if ports.query is not None:
-                a, b = ports.left, ports.right
-            return Product(ports.over, a, b, scores=ports.scores, factor=factor)
+    if not isinstance(out, term.Ein) or len(out.args) != 2:
+        return None
+    ports = contractions.roles(out)
+    if ports is None or ports.attends and not ports.row_action():
+        return None
+    a, b = ports.left, ports.right
+    if isinstance(b, term.Param):
+        while isinstance(a, term.Move) and len(a.args) == 1:
+            a, = a.args
+    if isinstance(a, term.Input) and isinstance(b, (term.Param, term.Input)):
+        return Product(ports.over, a, b, scores=ports.scores, factor=factor)
     return None
 
 
@@ -120,11 +154,11 @@ def _coefficient(node):
     return None
 
 
-def _instance(actual, required, supplied=(), source=(), target=()):
+def _instance(actual, required, *, count=None):
     """Two independent postorder DAGs. Only atomic symbols share a namespace.
     The core checks every child index, argument, guard, count and law, not an occurrence flag.
     """
-    from .ein import Application, Common, projection
+    from .ein import Application, Common, Count, projection
 
     symbols = {}
 
@@ -134,11 +168,14 @@ def _instance(actual, required, supplied=(), source=(), target=()):
     def law(c):
         return symbol(None if c is None else replace(c, name="", used_by=""))
 
-    def program(root):
+    def program(root, variable):
         rows = {}
 
         @cache
         def emit(node):
+            # Empty instruction: the count variable whose definition travels on this Read.
+            if variable(node):
+                return rows.setdefault((), len(rows))
             tag = type(node)
             if tag in (r.Claim, Application):
                 c = node.law if tag is Application else semantics.declaration(node)
@@ -158,72 +195,70 @@ def _instance(actual, required, supplied=(), source=(), target=()):
         emit(root)
         return evidence.sequence(evidence.sequence(row) for row in rows)
 
-    def axes(labels):
-        return evidence.sequence(sorted(map(symbol, labels)))
-
-    return " ".join((program(actual), program(required), axes(supplied), axes(source), axes(target)))
+    return (program(actual, lambda x: count is not None and x is count) + " "
+            + program(required, lambda x: isinstance(x, Count)))
 
 
-def _uses(program, p):
-    """Expose the guard and application fields; their whole context travels with them to Lean."""
-    from .ein import coefficient_sum
+def _occurrences(root):
+    """All scoped reads in a result; the complete enclosing program goes to the checker."""
+    stack, seen = [root], set()
+    while stack:
+        node = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        yield node
+        stack.extend(r.children(node))
+
+
+def _uses(program, p, query=None):
+    """Bind occurrences to candidate edges without privileging a guard nesting or claim spelling."""
+    from .ein import Count, coefficient_sum
     w, v = p.coefficients()
     edges = {w.index: (w, v, p.factor)}
     if p.write is not None:
         write, branch = p.write
         edges[write.index] = write, branch, r.K
-    uses, pending, seen = [], [], set()
+    uses = []
     for direction, roots in program.roots():
         for i, root in enumerate(roots):
-            if (direction != "backward" or i not in edges or not isinstance(root, Under)
-                    or not isinstance(root.e, Under)):
-                pending.append(root)
+            guards, readings, inputs = [], [], set()
+            for node in _occurrences(root):
+                if isinstance(node, Under) and UNCORRELATED_SUMMED_COORDINATES in node.stated:
+                    guards.append(node.over)
+                if isinstance(node, r.Input):
+                    inputs.add(node.index)
+                if (law := _coefficient(node)) is not None:
+                    readings.append(law)
+            if not guards and not readings:
                 continue
+            if (direction != "backward" or i not in edges or len(guards) != 1
+                    or len(readings) != 1 or len(inputs) != 1 or guards[0] is None):
+                return (None,)
             weights, value, factor = edges[i]
-            product = root.e.e
-            if isinstance(product, r.MaxOf):
-                product = product.e
-            if not isinstance(product, r.Claim):
-                return (None,)
-            args = dict(product.args)
-            count, noise = args.get("count"), args.get("noise")
-            if not isinstance(noise, r.Input) or not isinstance(count, r.Expr):
-                return (None,)
-            expected = coefficient_sum(r.G, r.Input(value.index), factor, count, collapse=p.stream is not None)
-            refs = {}
-            ids = [refs.setdefault(id(x), len(refs)) for x in (count, root.over, root.e.over)]
-            aligned = COEFFICIENT_GRADIENT_INDEPENDENCE in root.e.stated and not root.e.init_only
-            wire = (i, noise.index, int(root.init_only), int(aligned), *ids)
-            uses.append((wire, count, value.labels, weights.labels, root, expected))
-    while pending:
-        node = pending.pop()
-        if id(node) in seen:
-            continue
-        seen.add(id(node))
-        if (isinstance(node, Under) and UNCORRELATED_SUMMED_COORDINATES in node.stated
-                or _coefficient(node)):
-            return (None,)
-        pending.extend(r.children(node))
+            expected = coefficient_sum(r.G, r.Input(value.index), factor, Count(value.index, ()),
+                                       collapse=p.stream is not None)
+            # A different obligation cannot inherit a matching occurrence's exemption.
+            if query is not None:
+                root = (root, replace(query, name="", used_by=""))
+                expected = (expected, replace(readings[0], name="", used_by=""))
+            uses.append((i, next(iter(inputs)), guards[0], value.labels, weights.labels, root, expected))
     return tuple(uses)
 
 
 def _bound_uses(uses, op, p):
-    from ..exponents import ONE
     for use in uses:
         if use is None:
             yield "0"
             continue
-        wire, expr, source, target, root, expected = use
-        labels = set(source) - set(target)
-        block = contractions.count_block(op, expr, p)
-        if block is None or any(l.count is None and l.dim is None for l in labels):
+        result, noise, count, source, target, root, expected = use
+        block = contractions.count_program(op, count, p, target, source)
+        if block is None:
             yield "0"
             continue
-        supplied, size = block
-        required = sum((l.terms for l in labels), ONE)
-        # The leading option tag denotes a parsed occurrence. Only matchesEdge can accept it.
-        instance = _instance((root, size), (expected, required), supplied, source, target)
-        yield " ".join(map(str, (1, *wire, instance)))
+        code, weights, values = block
+        instance = _instance(root, expected, count=count)
+        yield " ".join(map(str, (1, result, noise, instance, code, values, weights)))
 
 
 def change_coherence(out, op, trained, assumptions, zero):
@@ -297,12 +332,10 @@ def _projection_binding(rule, op, source, claim):
 
 
 def unattained_inputs(primitive, out, op, claim, graph):
-    from ..claims.streammix import COEFFICIENT_GRADIENT
     if (claim.unattained and COEFFICIENT_GRADIENT_INDEPENDENCE in claim.rests
-            and claim.terms == COEFFICIENT_GRADIENT.terms
             and (p := product(out)) and p.feature_mix
             and isinstance(getattr(primitive, "rule_set", None), r.RuleSet)):
-        uses = evidence.sequence(_bound_uses(_uses(primitive.rule_set, p), op, p))
+        uses = evidence.sequence(_bound_uses(_uses(primitive.rule_set, p, claim), op, p))
         w, v = p.coefficients()
         edges = [f"{w.index} {v.index} {int(p.stream is not None)}"]
         if p.write is not None:

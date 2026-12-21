@@ -46,19 +46,33 @@ theorem fresh_sound {w draws atoms grown} (h : fresh w draws atoms grown) :
     obtain rfl := List.mem_singleton.mp hmem
     exact h.2 hi⟩
 
+/-- An accepted shape expression denotes exactly the required axis occurrences. -/
+theorem quantity_sound {q : Count} {axes : List Nat} (h : q.denote == some axes) :
+    q.denote = some axes := by simpa using h
+
 def Grounded (b : Instance) : Prop :=
-  b.required ≠ [] ∧ b.actual = b.required ∧
-  b.supplied = b.source.filter fun axis => !b.target.contains axis
+  b.required ≠ [] ∧ b.actual = b.required
 
 theorem conforms_sound {b} (h : conforms b) : Grounded b := by
-  simpa [conforms, Grounded, Instance.missing, and_assoc] using h
+  simpa [conforms, Grounded] using h
+
+/-- Substitute into every count reference, including all guards and the common-direction
+    read. Sum.inl distinguishes count leaves from the ordinary DAG instructions. -/
+def ground (nodes : List (List Nat)) (axes : List Nat) : List (Sum (List Nat) (List Nat)) :=
+  nodes.map fun row => if row.isEmpty then .inl axes else .inr row
 
 def BoundTo (r : Read) (e : Edge) : Prop :=
-  r.result = e.coefficient ∧ r.noise = e.value ∧ r.initOnly = true ∧ r.aligned = true ∧
-  r.count = r.initCount ∧ r.count = r.alignedCount ∧ Grounded r.program
+  r.result = e.coefficient ∧ r.noise = e.value ∧ Grounded r.program ∧
+  [] ∈ r.program.actual ∧
+  r.count.denote = some (r.source.filter fun axis => !r.target.contains axis) ∧
+  r.count.denote.map (ground r.program.actual) =
+    some (ground r.program.required (r.source.filter fun axis => !r.target.contains axis))
 
 private theorem binding {r e} (h : matchesEdge r e) : BoundTo r e := by
-  simpa [matchesEdge, BoundTo, conforms, Grounded, Instance.missing, and_assoc] using h
+  simp only [matchesEdge, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
+  obtain ⟨⟨⟨⟨hr, hn⟩, hg⟩, hm⟩, hc⟩ := h
+  have g := conforms_sound hg
+  exact ⟨hr, hn, g, hm, hc, by rw [hc, g.2]; rfl⟩
 
 /-- For *every* occurrence the operand, result, phase and both counts agree.
     The queried result cannot be the gradient acting on a carried state. -/

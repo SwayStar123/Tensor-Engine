@@ -146,7 +146,8 @@ class _Forms:
         if (isinstance(x, t.Red) and x.how == "sum" and x.groups == 1 and x.over and x.first is None
                 and _is(x.arg, "mul") and len(x.arg.args) == 2):
             a, b = x.arg.args
-            if (set(x.over) <= set(a.labels) & set(b.labels)
+            # Equal layouts already admit the pointwise product and an arbitrary labelled reduction.
+            if (a.labels != b.labels and set(x.over) <= set(a.labels) & set(b.labels)
                     and x.labels == tuple(l for l in x.arg.labels if l not in x.over)):
                 return self.put(t.ein(x.labels, a, b))
         if isinstance(x, t.Ein):

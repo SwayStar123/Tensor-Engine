@@ -18,10 +18,10 @@ def forward(graph: Graph, name: str, source: Callable[[Tensor], object],
 
 
 def extend(graph: Graph, value: dict, source: Callable[[Tensor], object], transfer: Callable[[Op, list], object],
-           ops) -> dict:
+           ops, *, inputs=None) -> dict:
     """``value`` (per tensor, `forward`'s) extended over the graph inputs not in it and the outputs of ``ops`` (an
     input not yet produced: None)."""
-    for t in graph.tensors.values():
+    for t in graph.tensors.values() if inputs is None else inputs:
         if t.producer is None and t not in value:
             value[t] = source(t)
     for op in ops:

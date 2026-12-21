@@ -6,7 +6,7 @@ glu_tanh: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product shari
 lerp_rewritten: Co(add)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 mean_abs_norm: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 powermean4: Co(mul)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-rms_pool: Co(sq)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+rms_pool: Co(sq)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
 scaled_residual: Co(add)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 silu_gate: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source
 silu_tanh: Co(mul)[b, p, d]: need a joint fourth-moment bound for a product sharing a source

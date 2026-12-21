@@ -190,14 +190,19 @@ weighted_premises = FeaturePremises((ORTHOGONAL_TERMS,))
 
 
 def count_matches(op, expr, labels, ports):
-    from ..exponents import ONE
-    return (all(l.count is not None or l.dim is not None for l in labels)
-            and count_block(op, expr, ports) == (set(labels), sum((l.terms for l in labels), ONE)))
+    from . import evidence
+    code = count_program(op, expr, ports, (), labels)
+    if code is None:
+        return False
+    quantity, _, required = code
+    return evidence.proves("quantity", quantity, required)
 
 
-def count_block(op, expr, ports):
-    """Read shape-only count expressions as sets of axis occurrences. Products join
-    disjoint blocks; quotients drop a sub-block. Equal growth never identifies two axes."""
+def count_program(op, expr, ports, target, source):
+    """Serialize shape leaves with their actual axis bindings and share subexpressions.
+    Only the core interprets products and quotients or compares with the missing axes.
+    """
+    from . import evidence
     from functools import cache
     from .. import rulelang as r
     from ..errors import DerivationError
@@ -234,35 +239,45 @@ def count_block(op, expr, ports):
                 return positions.get(name)
         return None
 
+    symbols, leaves, instructions = {}, [], []
+
+    def ids(axes):
+        return evidence.sequence(sorted(symbols.setdefault(l, len(symbols)) for l in axes))
+
     @cache
-    def read(node):
+    def emit(node):
         match node:
             case r.Need(e=body):
-                return read(body)
+                return emit(body)
             case r.Sub(a=a, b=b):
-                whole, part = read(a), read(b)
-                if whole and part and part[0] <= whole[0]:
-                    return whole[0] - part[0], whole[1] - part[1]
+                whole, part = emit(a), emit(b)
+                if whole is None or part is None:
+                    return None
+                instruction = f"quotient {whole} {part}"
             case r.Sum(parts=parts) if parts:
-                result, size = set(), ONE
-                for part in parts:
-                    group = read(part)
-                    if group is None or group[0] & result:
-                        return None
-                    result.update(group[0])
-                    size += group[1]
-                return result, size
+                refs = tuple(map(emit, parts))
+                if None in refs:
+                    return None
+                instruction = "product " + evidence.sequence(refs)
             case r.If(cond=r.Absent(e=r.Attr(name=name)) as cond, then=yes, orelse=no) if name in positions:
-                return read(yes if semantics.condition(cond, op) else no)
+                return emit(yes if semantics.condition(cond, op) else no)
             case _:
-                if (group := leaf_axes(node)) is not None:
-                    return group, semantics.quantity(node, op)
-        return None
+                group = leaf_axes(node)
+                if group is None or any(l.count is None and l.dim is None for l in group):
+                    return None
+                if semantics.quantity(node, op) != sum((l.terms for l in group), ONE):
+                    return None
+                instruction = f"leaf {len(leaves)}"
+                leaves.append(ids(group))
+        instructions.append(instruction)
+        return len(instructions) - 1
 
     try:
-        return read(expr)
+        if emit(expr) is None:
+            return None
     except (DerivationError, ValueError):
         return None
+    return evidence.sequence(leaves) + " " + evidence.sequence(instructions), ids(target), ids(source)
 
 
 @fact

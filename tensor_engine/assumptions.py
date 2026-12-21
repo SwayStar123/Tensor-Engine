@@ -2027,7 +2027,10 @@ VALUE_INDEPENDENCE = Stated(
     "value independence",
     "Attention's values over the keys are a common part plus pairwise-uncorrelated mean-zero noise of equal second "
     "moments, independent of the weights (claims.ATTEND_MEAN_PLUS_NOISE), the common part's relative size T^-beta/2 "
-    "for `Assumptions.value_independence` beta. Both bounds rest on it: coherent noise exceeds the identity.")
+    "for `Assumptions.value_independence` beta. Both bounds rest on it: coherent noise exceeds the identity. "
+    "For K visible entries of scale s, the row energy sum p_k^2 is Theta(K s^2) and, when there is a common "
+    "component, the absolute row mass |sum p_k| is Theta(K s). Signed rows cancelling that component "
+    "do not satisfy this premise: entry scale alone gives only an upper bound.")
 
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",

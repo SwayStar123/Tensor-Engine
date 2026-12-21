@@ -53,7 +53,7 @@ class Attend(Primitive):
         trailing dims)."""
         probs, v = op.inputs
         key = term.Label("k", term.KEY, count=op.attrs["keys"])
-        query = term.position(op.attrs["queries"])
+        query = replace(term.position(op.attrs["queries"]), extent=op.attrs.get("query_count", "infer"))
         secondary = term.leading(v)[2:]
         values = secondary + term.features(v.dims)
         split = len(secondary) + len(probs.dims)
@@ -66,7 +66,7 @@ class Attend(Primitive):
 
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
-               queries: Mono | None = None, key_count=None) -> Tensor:
+               queries: Mono | None = None, key_count=None, query_count=None) -> Tensor:
         """Attention-weighted sum of values over key positions (``keys`` of them per query, ``queries`` per key;
         default: those of its weights, `softmax.pairs_of`, else the graph's ``seq``); probs broadcast over v's
         trailing dims."""
@@ -74,7 +74,7 @@ class Attend(Primitive):
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         shown = pairs_of(graph, probs, keys, queries, ZERO)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
-                         **count_attrs(key_count))
+                         **count_attrs(key_count), **({} if query_count is None else dict(query_count=query_count)))
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[1])             # an average of the values over the keys

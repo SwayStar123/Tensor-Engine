@@ -69,9 +69,10 @@ class Reading:
         witnesses = {}
 
         def extent(source, value, axis):
-            if (value, axis) not in witnesses:
-                witnesses[value, axis] = _position_extent(graph, source, value, axis)
-            return witnesses[value, axis]
+            key = value, source.labels.index(axis), axis
+            if key not in witnesses:
+                witnesses[key] = _position_extent(graph, source, value, axis)
+            return witnesses[key]
 
         resources = set()
         number = 0
@@ -130,8 +131,9 @@ class Reading:
             if entry or cell.positioned:
                 for a, x in zip(cell.operands, xs):
                     for axis in set(t.labels).intersection(a.node.labels):
-                        if (x, axis) in witnesses:
-                            witnesses[y, axis] = witnesses[x, axis]
+                        key = x, a.node.labels.index(axis), axis
+                        if key in witnesses:
+                            witnesses[y, t.labels.index(axis), axis] = witnesses[key]
             values[cell] = y
             return y
 
@@ -140,10 +142,9 @@ class Reading:
         params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
         from .. import index_maps
-        # Inputs can acquire extent recordings after the incremental pass first saw them.
-        index_maps.invalidate_extents(graph)
         try:
-            return apply(self)
+            with index_maps.fixed_inputs(graph):
+                return apply(self)
         except Exception:
             # The incremental position pass may already have visited the provisional ops.
             index_maps.invalidate_extents(graph)
@@ -311,8 +312,10 @@ def contraction(product, ports, scaled):
                         "key insertion at the executed broadcast axis")
             keys, extent = extent_of(ports.right, b, ports.key)
             if ports.query is not None:
-                queries, _ = extent_of(ports.left, a, ports.query)
+                queries, query_extent = extent_of(ports.left, a, ports.query)
                 options.update(queries=queries, key_count=extent)
+                if ports.attends:
+                    options.update(query_count=query_extent)
             if ports.attends:
                 require(extent_of(ports.left, a, ports.key) == (keys, extent), product,
                         "the same physical key extent in both factors")

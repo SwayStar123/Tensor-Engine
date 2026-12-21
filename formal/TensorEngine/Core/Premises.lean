@@ -31,37 +31,63 @@ structure Edge where
   value : Nat
   carried : Bool
 
-/-- A ground instance of a local adjoint. The two ordered DAGs use one symbol alphabet;
-    each lists its own nodes (constructor or leaf symbol and child indices) in postorder.
-    Counts carry their ordered axis occurrences, not only their growth. -/
+/-- The syntax of a shape count. A binding is the axis occurrences at a port,
+    dimension attribute or position witness. Operands refer to preceding instructions. -/
+inductive CountOp where
+  | leaf (binding : Nat)
+  | product (args : List Nat)
+  | quotient (whole part : Nat)
+
+structure Count where
+  bindings : Array (List Nat)
+  code : List CountOp
+
+/-- Only disjoint products and exact quotients denote sets of axes. Memoizing
+    each instruction avoids expanding shared subexpressions, including empty products. -/
+def Count.denote (q : Count) : Option (List Nat) := do
+  let mut values : Array (List Nat) := #[]
+  for op in q.code do
+    let axes ← match op with
+      | .leaf i => q.bindings[i]?
+      | .product refs => do
+        let mut out : List Nat := []
+        for i in refs do
+          let more ← values[i]?
+          guard (apart out more)
+          out := out ++ more
+        pure out
+      | .quotient i j => do
+        let whole ← values[i]?
+        let part ← values[j]?
+        guard (part.all whole.contains)
+        pure (whole.filter fun a => !part.contains a)
+    values := values.push axes
+  return (← values.back?).mergeSort
+
+/-- Postorder DAG with a common symbol alphabet. A nonempty instruction
+    contains its constructor/leaf and child indices. An empty instruction is
+    the unique count variable; its binding in a Read is a typed Count. -/
 structure Instance where
   actual : List (List Nat)
   required : List (List Nat)
-  supplied : List Nat
-  source : List Nat
-  target : List Nat
-
-def Instance.missing (b : Instance) : List Nat :=
-  b.source.filter fun axis => !b.target.contains axis
 
 def conforms (b : Instance) : Bool :=
-  !b.required.isEmpty && b.actual == b.required && b.supplied == b.missing
+  !b.required.isEmpty && b.actual == b.required
 
-/-- One occurrence in the whole rule program. An unsupported context (including
-    a read outside the local pullback) is encoded as none, not omitted. -/
+/-- The complete guard and application context, not a pre-checked success flag.
+    A count reference can only denote the same expression at all of its uses. -/
 structure Read where
   result : Nat
   noise : Nat
-  initOnly : Bool
-  aligned : Bool
-  count : Nat
-  initCount : Nat
-  alignedCount : Nat
   program : Instance
+  count : Count
+  source : List Nat
+  target : List Nat
 
 def matchesEdge (r : Read) (e : Edge) : Bool :=
-  r.result == e.coefficient && r.noise == e.value && r.initOnly && r.aligned &&
-  r.count == r.initCount && r.count == r.alignedCount && conforms r.program
+  r.result == e.coefficient && r.noise == e.value && conforms r.program &&
+  r.program.actual.contains [] &&
+  r.count.denote == some (r.source.filter fun axis => !r.target.contains axis)
 
 /-- Is it safe to leave this result uncut for the given upper-bound claim?
     Unknown scope cuts every result. -/
@@ -118,10 +144,18 @@ open Protocol
 private def edge : Parser Edge := do return ⟨← nat, ← nat, ← flag⟩
 private def axis : Parser Axis := do return ⟨← nat, ← flag, ← flag, ← flag, ← flag⟩
 private def instanceP : Parser Instance := do
-  return ⟨← repeatP ids (← nat), ← repeatP ids (← nat), ← ids, ← ids, ← ids⟩
+  return ⟨← repeatP ids (← nat), ← repeatP ids (← nat)⟩
+private def countOp : Parser CountOp := do
+  match ← token with
+  | "leaf" => return .leaf (← nat)
+  | "product" => return .product (← ids)
+  | "quotient" => return .quotient (← nat) (← nat)
+  | t => throw s!"unknown count operation {t}"
+private def quantity : Parser Count := do
+  return ⟨(← repeatP ids (← nat)).toArray, ← repeatP countOp (← nat)⟩
 private def site : Parser (Option Read) := do
   if !(← flag) then return none
-  return some ⟨← nat, ← nat, ← flag, ← flag, ← nat, ← nat, ← nat, ← instanceP⟩
+  return some ⟨← nat, ← nat, ← instanceP, ← quantity, ← ids, ← ids⟩
 private def powers : Parser (List Rat) := do repeatP rat (← nat)
 
 def run : Parser String := do
@@ -133,6 +167,7 @@ def run : Parser String := do
     | "scan" => do pure (scan (← boundedList ids) (← boundedList powers))
     | "gate" => do pure (gate (← ids) (← ids) (← ids) (← ids))
     | "fresh" => do pure (fresh (← nat) (← ids) (← ids) (← flag))
+    | "quantity" => do pure ((← quantity).denote == some (← ids))
     | "conforms" => do pure (conforms (← instanceP))
     | "covered" => do pure (covered (← boundedList edge) (← repeatP site (← nat)) (← nat))
     | "discharge" => do

@@ -395,7 +395,9 @@ def _ein(y, op, read, ctx):
         return _projection(y).apply(op, read(a), ctx)
     if (ports := contractions.row_ports(y)) and isinstance(ports.left, t.Input):
         score, mask = row_note(op, ports.left.index, ctx)
-        return _average(ctx.seq_len, finite_keys(op, ctx), score, mask, _even(read(ports.right), op))
+        extent = ports.query.extent
+        queries = ctx.seq_len if extent == "infer" else ctx.position_count(extent)
+        return _average(queries, finite_keys(op, ctx), score, mask, _even(read(ports.right), op))
     if not _leaves(a) & _leaves(b) and not {"param"} & (_leaves(a) | _leaves(b)):
         return _clt(y.labels, (a, b), summed, op, read, ctx)
     raise FirstStepRefused(f"{op.output.name}: no moment law for this contraction")

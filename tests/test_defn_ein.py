@@ -851,11 +851,12 @@ def test_independent_scalar_contraction_and_reduced_product_agree(monkeypatch):
     x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
     for label, dot in (("contracted", t.ein((t.B, t.P), x, z)),
                        ("reduced", t.red("sum", (t.feature(d),), t.co("mul", x, z)))):
+        start = len(g.ops)
         y = g.define(t.Defn(dot), xs, label)
-        _execution(label, dot, xs, (y.producer,), y)
+        _execution(label, dot, xs, g.ops[start:], y)
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.raises(DerivationError, match="verified contraction"):
-        g.define(t.Defn(dot), xs, "unverified")
+        g.define(t.Defn(t.ein((t.B, t.P), x, z)), xs, "unverified")
 
 
 @pytest.mark.parametrize("gate", ["sigmoid", "tanh", "silu"])
@@ -920,3 +921,103 @@ def test_rectangular_two_axis_action_against_orthogonal_and_coherent_products():
     base, grown = measures(2, 2), measures(4, 6)
     for predicted, small, large in zip((init, change), base, grown, strict=True):
         assert large / small == pytest.approx(max(x.value({"width": 2, "heads": 3}) for x in predicted))
+
+
+def test_reversing_factors_preserves_the_actual_covered_gradient():
+    from tensor_engine.assumptions import UNCORRELATED_SUMMED_COORDINATES
+    from tensor_engine.claims import COEFFICIENT_GRADIENT
+    from tests.test_defn_premises import _mix
+
+    g, op, primitive = _mix()
+    facts = measurable.analyse(g)
+    dot, factor = primitive.out.args
+    primitive.out = t.co("mul", factor, replace(dot, args=dot.args[::-1]))
+    assert primitive.certificates(op)[UNCORRELATED_SUMMED_COORDINATES](facts, op)
+    assert not primitive.unattained_inputs(op, COEFFICIENT_GRADIENT, g)
+    impostor = replace(COEFFICIENT_GRADIENT, statement="unrelated obligation")
+    assert primitive.unattained_inputs(op, impostor, g) == {0, 1}
+
+
+def test_reversed_parameter_keeps_its_actual_source_binding():
+    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+    from tests.test_defn_premises import Instruction
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    y = g.linear(x, d, "w")
+    i, j = t.feature(d, "/read"), t.feature(d, "/write")
+    w = t.Param((j, i), (("out_dims", 0), ("in_dims", 0)))
+    reader = Instruction(t.ein((j,), w, t.Input((i,), 1)))
+    op = replace(y.producer, inputs=(y, x), attrs={})
+    assert reader.certificates(op)[RANDOM_FORWARD_INDEPENDENCE](measurable.analyse(g), op)
+
+
+@pytest.mark.parametrize("queries", [1, 2])
+def test_row_gram_has_the_finite_query_extent(queries):
+    from types import SimpleNamespace
+    from tensor_engine.defn import laws
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k, v = [g.input(s, d, encoding="dense") for s in ("q", "k", "v")]
+    q.layout = ("batch", queries, d)
+    key = t.Label("index", t.KEY)
+    x, y, z = [t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((t.P, key, key))]
+    p = t.softmax(t.ein((t.B, t.P, key), x, y), key)
+    out = g.define(t.Defn(t.ein(x.labels, p, z)), [q, k, v], "read")
+    _, row, op = g.ops
+    ctx = SimpleNamespace(notes={}, seq_len=5, position_count=lambda n: 5 if n is None else n)
+    weight = of(row).predict(row, [(1., 0.)], ctx)
+    ctx.moments = {row.output: laws.opaque(weight), v: laws.opaque((1., 0.))}
+    _, rho = of(op).predict(op, [weight, (1., 0.)], ctx)
+    gram = ctx.moments[out].gram[t.POSITION]
+    assert gram.matrix(queries).shape == (queries, queries)
+    if queries == 1:
+        assert rho == 1.
+
+
+def test_signed_key_mass_cancellation_is_not_an_unconditional_moment():
+    import torch
+    from tensor_engine.assumptions import VALUE_INDEPENDENCE
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.attend import attend
+
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    xs = [g.input(s, d, encoding="dense") for s in ("q", "k", "v")]
+    key = t.Label("index", t.KEY)
+    x, y, z = [t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((t.P, key, key))]
+    p = t.co("tanh", t.ein((t.B, t.P, key), x, y))
+    op = g.define(t.Defn(t.ein(x.labels, p, z)), xs, "signed").producer
+    for length in (4, 8):
+        alternating = torch.tensor([1., -1.]).repeat(length // 2).tanh().reshape(1, 1, length)
+        common = torch.ones(1, length, 2)
+        assert not attend(alternating, common).any() and attend(alternating.abs(), common).all()
+    assert VALUE_INDEPENDENCE in of(op).own_stated(op)
+    assert "row mass" in VALUE_INDEPENDENCE.statement and "row energy" in VALUE_INDEPENDENCE.statement
+
+
+@pytest.mark.parametrize("position", [False, True])
+def test_unfused_product_reduction_on_a_nonprefix_axis(position):
+    g = Graph()
+    h, d = g.dim("h", base_size=2), g.dim("d", width=1, base_size=4)
+    xs = [g.input(s, (h, d), encoding="dense") for s in ("x", "z")]
+    x, z = [t.Input((t.B, t.P, *t.features((h, d))), i) for i in range(2)]
+    axis = t.P if position else t.feature(d)
+    source = t.red("sum", (axis,), t.co("mul", x, z))
+    y = g.define(t.Defn(source), xs, "sum")
+    _execution("unfused", source, xs, g.ops, y)
+
+
+def test_unequal_permuted_result_cannot_swap_query_and_key_witnesses():
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    q, k = [g.input(s, d, encoding="dense") for s in ("q", "k")]
+    q.layout = ("batch", 1, d)
+    key = t.Label("memory", t.KEY)
+    x, y = [t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((t.P, key))]
+    with pytest.raises(DerivationError, match="permutation"):
+        g.define(t.Defn(t.ein((t.B, key, t.P), x, y)), [q, k], "transposed")
+    assert not g.ops
