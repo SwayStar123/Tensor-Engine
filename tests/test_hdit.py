@@ -6,7 +6,7 @@ import torch
 
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, solve
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.assumptions import Checked
+from tensor_engine.assumptions import Checked, NotMaximal
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
@@ -213,20 +213,23 @@ def test_independent_level_widths_derive_cross_level_rules():
 def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
     """Widths and stack depths on four axes: the middle stack's stream starts at merge's output (w_outer^-1/2 at init
     along w_outer, Theta(1) after merge's first update), so its writers' lr is L_mid^-1 w_mid^-1 on every ray, with no
-    w_outer factor; merge's and split's inits are the certified two-width envelopes."""
+    w_outer factor. Unlike the two-width control, the joint init fails merge's propagation bound
+    (excess 1/2 at width rates 3, 2 and depth rates 1, 1). Both crossed inits stay at the per-axis product."""
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(build_hdit, images, None, LAYOUTS,
               axes={"width_outer": (32, 64), "width_mid": (64, 128), "depth_outer": (1, 2), "depth_mid": (1, 2)},
               check=False)
     d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
-    assert d.unresolved == [] and d.joint_optimality_unchecked == []
+    assert d.unresolved == [] and not d.violations
     for name in ("mid.0.attn.out_proj.weight", "mid.0.ff.down_proj.weight"):
         assert r[name].lr == Mono.of(depth_mid=-1, width_mid=-1), name
-    o = lambda p: Mono.of(width_outer=p)  # noqa: E731
-    m = lambda p: Mono.of(width_mid=p)    # noqa: E731
-    assert r["merge.proj.weight"].init_std == mono_min([o("-1/2"), o(-1) + m("1/2")])
-    assert r["split.proj.weight"].init_std == mono_min([m("-1/2"), m(-1) + o("1/2")])
+    held, = d.joint_optimality_unchecked
+    assert held.kind is Checked.HELD and held.owners == ("merge.proj.weight", "split.proj.weight")
+    assert "merge.proj.weight changes by O(1) per step (prop)" in held.reason
+    assert {issue.params for issue in d.issues if isinstance(issue, NotMaximal)} == {(p,) for p in held.owners}
+    assert r["merge.proj.weight"].init_std == Mono.of(width_outer=-1)
+    assert r["split.proj.weight"].init_std == Mono.of(width_mid=-1)
 
 
 def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
