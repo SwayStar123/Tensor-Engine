@@ -164,7 +164,9 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
     require = semantics._EVALUATORS[Require]
 
     def record(node, env):        # the representative layer's: the earliest one sums one block (`solve.earliest_layer`)
-        if isinstance(node.bound, Change) and node.bound.index == 0 and not env.a.earliest:
+        # Claim attribution also evaluates Require, but on symbolic tags rather than solved changes.
+        if (isinstance(env.ctx, solve._EvalContext) and isinstance(node.bound, Change)
+                and node.bound.index == 0 and not env.a.earliest):
             (stream,) = semantics.evaluate(node.bound, env)
             pairs = [(t, stream) for t in semantics.evaluate(node.e, env)
                      if isinstance(t, Mono) and isinstance(stream, Mono)]
