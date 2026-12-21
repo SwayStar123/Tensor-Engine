@@ -6,7 +6,7 @@ the emitted term's incidence can we bind them to rule-language size expressions.
 from __future__ import annotations
 
 from dataclasses import dataclass, fields, is_dataclass, replace
-from functools import cache
+from functools import cache, partial
 
 from .. import claims, rulelang as r
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION,
@@ -52,6 +52,15 @@ class Common(r.Expr):
     e: r.Expr
 
 
+def projection(node):
+    """The same claim projection as the shared rule-language constructor."""
+    from ..rulelang.semantics import declaration
+    if isinstance(node, Common):
+        reference = r.common_part(r.ONE_, "aligned")
+        return sums.EQUICORRELATED_SUM, reference.term, reference.name, node.e
+    return declaration(node), node.term, node.name, node.e
+
+
 def common_part(size, how):
     return Common(r.EffectiveCount(size, how))
 
@@ -67,20 +76,18 @@ def _feature_sum(size, coherent, independent):
                 independent(size))
 
 
-def _fixed_sum_change(a, b, change, gain):
-    """A coefficient change with fixed sums acts only on the deviation from a copy."""
+def copy_change(weight, moved, values, dvalues, gain, full, through_values):
+    """Fixed sums act only on deviations. This correction belongs to a coefficient edge."""
     axis = "copy_axis"
-    full = r.Sum(change, r.Ref("gain"))
-    through_values = r.Sum(delta(a=a.value, b=b.value, db=b.change), r.Ref("gain"))
 
     def centred(seen):
-        correction = Application(streammix.FIXED_SUM_ANNIHILATION, (("change", a.change), ("deviation", seen)), True)
+        correction = Application(streammix.FIXED_SUM_ANNIHILATION, (("change", moved), ("deviation", seen)), True)
         return r.Cat(through_values, r.Sum(correction, r.Ref("gain")))
 
     fixed = r.If(r.str_eq(r.Str("channel"), "deviation"),
-                 r.If(r.DeviatingAlong(axis), centred(b.change), full),
-                 r.If(r.OnCopies(b.value.index, axis), centred(r.Deviation(b.value.index, axis, r.NOTHING)), full))
-    return r.Let("gain", gain, r.If(r.FixedSums(a.value.index, axis), fixed, full))
+                 r.If(r.DeviatingAlong(axis), centred(dvalues), full),
+                 r.If(r.OnCopies(values.index, axis), centred(r.Deviation(values.index, axis, r.NOTHING)), full))
+    return r.Let("gain", gain, r.If(r.FixedSums(weight.index, axis), fixed, full))
 
 
 def coefficient_sum(g, other, factor, count, *, collapse=False):
@@ -96,95 +103,121 @@ def coefficient_sum(g, other, factor, count, *, collapse=False):
                        r.Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), product, count), count)
 
 
-def _average(p, v, keys, logits):
-    """Conditionally common part plus noise. With shared sources, read the overlap or the coherent bound."""
+def key_value(p, v, keys, logits, independent, overlap_gain):
+    """The common part plus the noise; independent is the common gain without shared sources."""
     overlap = r.Var("across_overlap")
     shared = r.If(r.Absent(overlap), common_part(keys, "aligned"),
-                  apply(attention_scale.ATTENTION_SCORE_SCALE_MOMENT, common=Common(r.Var("across_effective_count")),
-                        logits=logits, overlap=overlap))
-    mean = r.Sum(v.value, r.If(r.COHERENT_AVERAGE, shared, common_part(keys, r.Str("value_independence"))))
-    return r.Prune(apply(attention.ATTEND_MEAN_PLUS_NOISE, size=keys, weight=p.value, noise=v.value, mean=mean))
+                  apply(attention_scale.ATTENTION_SCORE_SCALE_MOMENT, common=overlap_gain, logits=logits,
+                        overlap=overlap))
+    mean = r.Sum(v, r.If(r.COHERENT_AVERAGE, shared, independent))
+    return r.Prune(apply(attention.ATTEND_MEAN_PLUS_NOISE, size=keys, weight=p, noise=v, mean=mean))
 
 
-def _feature_value(a, b, size, outer):
-    """The same coherent/orthogonal split under the moment law of the retained coordinates."""
-    if outer:
-        def score(law):
-            return lambda n: apply(law, a=a.value, b=b.value, size=n, factor=r.K)
-        coherent = score(attention.CONTRACT_SELF_DIAGONAL)
-        independent = score(attention.CONTRACT_INIT_FORWARD)
-    else:
-        def weighted(law):
-            return lambda n: apply(law, size=n, weight=a.value, x=b.value, factor=r.K)
-        coherent = weighted(streammix.WEIGHTED_SUM_COHERENT)
-        independent = weighted(streammix.WEIGHTED_SUM_ORTHOGONAL)
-    init = _feature_sum(size, coherent, independent)
-    # Only an outer position product contains its whole self-diagonal.
-    return r.If(r.Flag("same_inputs"), coherent(size), init) if outer else init
+def pair_moments(a, b, size):
+    """The largest entry of a retained position product includes the self diagonal."""
+    def value(law):
+        return lambda n: apply(law, a=a, b=b, size=n, factor=r.K)
+    coherent = value(attention.CONTRACT_SELF_DIAGONAL)
+    split = _feature_sum(size, coherent, value(attention.CONTRACT_INIT_FORWARD))
+    return r.If(r.Flag("same_inputs"), coherent(size), split)
 
 
-def _change(a, b, size, keys, coefficient):
-    if keys:
-        return r.averaged_product_delta(a.value, a.change, b.value, b.change, size, delta=delta)
-    change = delta(a=a.value, da=a.change, b=b.value, db=b.change)
-    gain = r.activation_gain(size)
-    if coefficient:
-        return _fixed_sum_change(a, b, change, r.Sum(gain, r.K))
-    return r.Sum(change, gain, r.K)
+def weighted_moments(a, b, size):
+    def value(law):
+        return lambda n: apply(law, size=n, weight=a, x=b, factor=r.K)
+    return _feature_sum(size, value(streammix.WEIGHTED_SUM_COHERENT), value(streammix.WEIGHTED_SUM_ORTHOGONAL))
 
 
-def _position_sum(g, other, count, position):
-    law = attention.CONTRACT_BACKWARD_KEYS if position.sort == term.KEY else attention.CONTRACT_BACKWARD_QUERIES
+def position_sum(g, other, count, sort):
+    law = attention.CONTRACT_BACKWARD_KEYS if sort == term.KEY else attention.CONTRACT_BACKWARD_QUERIES
     return apply(law, grad=g, factor=r.K, count=count, noise=other, mean=r.Sum(other, trained_common(count)))
 
 
-def _value_sum(g, weight, count, queries):
-    if queries:
-        product = apply(attention.ATTEND_BACKWARD_VALUES, weight=weight, count=count, noise=g,
-                        mean=r.Sum(g, trained_common(count)))
-    else:
-        local = apply(streammix.WEIGHTED_SUM_VJP, grad=g, weight=weight, factor=r.K)
-        product = r.Sum(local, r.aligned_gain(count, r.Str("gradient_coherence")))
+def query_sum(g, weight, count):
+    product = apply(attention.ATTEND_BACKWARD_VALUES, weight=weight, count=count, noise=g,
+                    mean=r.Sum(g, trained_common(count)))
     return r.Under((VALUES_GRADIENT_INDEPENDENCE,), product, count)
 
 
-def _pull_block(g, other, count, block, *, coefficient, averaged):
-    """Free label contributions: position row, target fan, or Cartesian coefficient sum."""
-    if block.pair:
-        position, = block.pair
-        return _position_sum(g, other, count, position)
-    if coefficient:
-        return coefficient_sum(g, other, None if averaged else r.K, count)
-    return _value_sum(g, other, count, block.rows)
+def target_sum(g, weight, count):
+    local = apply(streammix.WEIGHTED_SUM_VJP, grad=g, weight=weight, factor=r.K)
+    product = r.Sum(local, r.aligned_gain(count, r.Str("gradient_coherence")))
+    return r.Under((VALUES_GRADIENT_INDEPENDENCE,), product, count)
+
+
+def emit(expr):
+    """Serialize a ground law into the static rule language. Keep named count subterms shared."""
+    @cache
+    def visit(node):
+        if isinstance(node, Application):
+            return r.Claim(node.law.name.upper(), tuple((k, visit(v)) for k, v in node.args), node.present)
+        if isinstance(node, Common):
+            law, index, name, arg = projection(node)
+            return r.Scale(law.name.upper(), name, visit(arg), index)
+        if isinstance(node, (r.Sum, r.Cat)):
+            parts = tuple(map(visit, node.parts))
+            return node if parts == node.parts else type(node)(*parts)
+        if isinstance(node, (r.If, r.Under, r.Prune, r.MaxOf, r.Let)):
+            changes = {}
+            for f in fields(node):
+                v = getattr(node, f.name)
+                if isinstance(v, r.Expr) and (child := visit(v)) is not v:
+                    changes[f.name] = child
+            if changes:
+                return replace(node, **changes)
+        return node
+    return visit(expr)
 
 
 def transfer(ports):
-    """Each absent coordinate contributes once, to just one of the three Cartesian products."""
+    """Fold free-axis actions into the duals, then apply the bound-axis law to the product."""
     from . import key_sum
     from .rules import Transfer, _port
     operands = ports.left, ports.right
     a, b = map(_port, range(len(operands)))
-    bound, free_values, targets = ports.blocks()
-    size = count_of(a.value, ports.left, bound.labels)
-    averaged = bool(bound.rows)
-    outer = free_values.pair + targets.pair
+    # A Cartesian sum is taken once per destination, even for an empty (unit) fibre.
+    duals = []
+    moments = weighted_moments
+    reader = contractions.weighted_premises
+    for target, source, port, other in ((*operands, a, b.value), (*operands[::-1], b, a.value)):
+        block = ports.absent(target, source)
+        count = count_of(other, source, block.labels)
+        if block.pair:
+            # Crossing two positions changes the moment premise, not the contracted feature gain.
+            position, = block.pair
+            moments, reader = pair_moments, contractions.paired_premises
+            reduce = partial(position_sum, other=other, count=count, sort=position.sort)
+        elif block.rows:
+            reduce = partial(query_sum, weight=other, count=count)
+        elif source is ports.coefficient:
+            reduce = partial(target_sum, weight=other, count=count)
+        else:
+            reduce = partial(coefficient_sum, other=other, count=count, factor=ports.multiplier)
+        duals.append((port, reduce))
 
     def pull(g):
-        for target, other, source, block, coefficient in (
-                (a, b, ports.right, free_values, True), (b, a, ports.left, targets, False)):
-            count = count_of(other.value, source, block.labels)
-            yield from target.pull(_pull_block(g, other.value, count, block,
-                                               coefficient=coefficient, averaged=averaged))
+        for target, reduce in duals:
+            yield from target.pull(reduce(g))
 
-    # Rule-language auxiliary inputs follow the local tensor ports.
-    value = (_average(a, b, size, r.Input(len(operands))) if averaged else _feature_value(a, b, size, outer))
-    change = _change(a, b, size, averaged, not outer)
+    size = count_of(a.value, ports.left, ports.over)
     assumes = (PRODUCT_CHANGE_MOMENTS,)
-    reader = contractions.paired_premises if outer else contractions.weighted_premises
-    if averaged:
-        assumes = (SPREAD_ATTENTION, *assumes, VALUE_INDEPENDENCE)
+    if ports.key in ports.over:
+        logits = r.Input(len(operands))
+        value = key_value(a.value, b.value, size, logits, common_part(size, r.Str("value_independence")),
+                          Common(r.Var("across_effective_count")))
+        change = r.row_product_delta(a.value, a.change, b.value, b.change, size, delta=delta)
         reader = key_sum.score_stated
-    return Transfer(value, change, pull, assumes, stated=reader, reads_logits=averaged)
+        assumes = (SPREAD_ATTENTION, *assumes, VALUE_INDEPENDENCE)
+    else:
+        value = moments(a.value, b.value, size)
+        product = delta(a=a.value, da=a.change, b=b.value, db=b.change)
+        gain = r.activation_gain(size)
+        change = r.Sum(product, gain, r.K)
+        if ports.coefficient is not None:
+            moved = delta(a=a.value, b=b.value, db=b.change)
+            change = copy_change(a.value, a.change, b.value, b.change, r.Sum(gain, r.K),
+                                 r.Sum(product, r.Ref("gain")), r.Sum(moved, r.Ref("gain")))
+    return Transfer(value, change, pull, assumes, stated=reader, reads_logits=ports.key in ports.over)
 
 
 def _same_law(actual, expected):
@@ -206,8 +239,11 @@ def unify(actual, pattern):
             return (type(a) is r.Claim and _same_law(declaration(a), b.law)
                     and a.present == b.present and same(a.args, b.args))
         if isinstance(b, Common):
-            return (type(a) is r.Scale and _same_law(declaration(a), sums.EQUICORRELATED_SUM)
-                    and a.term == 0 and a.name == "effective" and same(a.e, b.e))
+            if type(a) is not r.Scale:
+                return False
+            actual, *args = projection(a)
+            expected, *required = projection(b)
+            return _same_law(actual, expected) and same(tuple(args), tuple(required))
         if type(a) is not type(b):
             return False
         if a is b:

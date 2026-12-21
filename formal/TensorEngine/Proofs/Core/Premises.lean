@@ -46,12 +46,19 @@ theorem fresh_sound {w draws atoms grown} (h : fresh w draws atoms grown) :
     obtain rfl := List.mem_singleton.mp hmem
     exact h.2 hi⟩
 
+def Grounded (b : Instance) : Prop :=
+  b.required ≠ [] ∧ b.actual = b.required ∧
+  b.supplied = b.source.filter fun axis => !b.target.contains axis
+
+theorem conforms_sound {b} (h : conforms b) : Grounded b := by
+  simpa [conforms, Grounded, Instance.missing, and_assoc] using h
+
 def BoundTo (r : Read) (e : Edge) : Prop :=
   r.result = e.coefficient ∧ r.noise = e.value ∧ r.initOnly = true ∧ r.aligned = true ∧
-  r.count = r.initCount ∧ r.count = r.alignedCount
+  r.count = r.initCount ∧ r.count = r.alignedCount ∧ Grounded r.program
 
 private theorem binding {r e} (h : matchesEdge r e) : BoundTo r e := by
-  simpa [matchesEdge, BoundTo, and_assoc] using h
+  simpa [matchesEdge, BoundTo, conforms, Grounded, Instance.missing, and_assoc] using h
 
 /-- For *every* occurrence the operand, result, phase and both counts agree.
     The queried result cannot be the gradient acting on a carried state. -/

@@ -21,12 +21,22 @@ def grows_apart(grows, fixed) -> bool:
     return any(grows.at(edge) > 0 for edge in edges)
 
 
+def row_source(weights):
+    """The score edge of a unit-mass row, not an arbitrary score-producing input."""
+    from ..primitives import of
+    from .memo import term_for
+    from .queries import row_input
+    op = weights.producer
+    if op is not None and (d := term_for(of(op), op)) and (source := row_input(d.out)):
+        return op.inputs[source.index]
+    return None
+
+
 def score_sizes(op, slot):
     """(scores, contracted sizes, retained size) when the scores are contractions behind a softmax, else None."""
-    normaliser = softmax.softmax_of(op.inputs[slot])
-    if normaliser is None:
+    scores = row_source(op.inputs[slot])
+    if scores is None:
         return None
-    scores = normaliser.inputs[0]
     from ..primitives import of
     sources = pairwise_contractions(scores)
     if not sources:
@@ -70,8 +80,8 @@ def averaging(op, out):
     ports = contractions.roles(out)
     p = ports.left
     probs = op.inputs[p.index]
-    normalizer = softmax.softmax_of(probs)
-    if normalizer is None or not softmax.plain_rows(normalizer.inputs[0]):
+    scores = row_source(probs)
+    if scores is None or not softmax.plain_rows(scores):
         return None
     return Averaging(op.output.name, ports.key.count, probs.dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
                      ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",

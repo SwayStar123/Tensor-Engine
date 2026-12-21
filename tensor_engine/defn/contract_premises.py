@@ -1,7 +1,8 @@
 """Bind a contraction's forward and adjoint premises to its actual operands."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
+from functools import cache
 
 from .. import core, measurable, provenance, rules, rulelang as r
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_PRODUCT_LAW, NONZERO_NORM_ROWS,
@@ -54,7 +55,7 @@ def product(out):
                 return Product(contractions.summed(out), a, weight)
         case term.Ein(args=(term.Input() as a, term.Input() as b)):
             ports = contractions.roles(out)
-            if ports is None or ports.attends and not ports.ordered_weights(out):
+            if ports is None or ports.attends and not ports.row_action():
                 return None
             # A declared mixture binds the coefficient port even when its free side is empty.
             if ports.query is not None:
@@ -119,10 +120,53 @@ def _coefficient(node):
     return None
 
 
+def _instance(actual, required, supplied=(), source=(), target=()):
+    """Two independent postorder DAGs. Only atomic symbols share a namespace.
+    The core checks every child index, argument, guard, count and law, not an occurrence flag.
+    """
+    from .ein import Application, Common, projection
+
+    symbols = {}
+
+    def symbol(x):
+        return symbols.setdefault((type(x), x), len(symbols))
+
+    def law(c):
+        return symbol(None if c is None else replace(c, name="", used_by=""))
+
+    def program(root):
+        rows = {}
+
+        @cache
+        def emit(node):
+            tag = type(node)
+            if tag in (r.Claim, Application):
+                c = node.law if tag is Application else semantics.declaration(node)
+                header, children = (symbol(r.Claim), law(c), symbol(node.present)), (node.args,)
+            elif tag in (r.Scale, Common):
+                c, term_index, variable, arg = projection(node)
+                header, children = (symbol(r.Scale), law(c), symbol(term_index), symbol(variable)), (arg,)
+            elif isinstance(node, (r.Expr, r.Cond, r.Str)):
+                header, children = (symbol(tag),), tuple(getattr(node, f.name) for f in fields(node))
+            elif tag is tuple:
+                header, children = (symbol(tag),), node
+            else:
+                header, children = (symbol(tag), symbol(node)), ()
+            row = (*header, *(emit(child) for child in children))
+            return rows.setdefault(row, len(rows))
+
+        emit(root)
+        return evidence.sequence(evidence.sequence(row) for row in rows)
+
+    def axes(labels):
+        return evidence.sequence(sorted(map(symbol, labels)))
+
+    return " ".join((program(actual), program(required), axes(supplied), axes(source), axes(target)))
+
+
 def _uses(program, p):
-    """Unify whole adjoints generated from the actual contraction edges. Any
-    coefficient reading outside those results remains uncovered."""
-    from .ein import coefficient_sum, count_of, unify
+    """Expose the guard and application fields; their whole context travels with them to Lean."""
+    from .ein import coefficient_sum
     w, v = p.coefficients()
     edges = {w.index: (w, v, p.factor)}
     if p.write is not None:
@@ -131,29 +175,26 @@ def _uses(program, p):
     uses, pending, seen = [], [], set()
     for direction, roots in program.roots():
         for i, root in enumerate(roots):
-            if direction != "backward" or i not in edges:
+            if (direction != "backward" or i not in edges or not isinstance(root, Under)
+                    or not isinstance(root.e, Under)):
                 pending.append(root)
                 continue
             weights, value, factor = edges[i]
-            free = set(value.labels) - set(weights.labels)
-            block = count_of(value, value, free)
-            expected = coefficient_sum(r.G, r.Input(value.index), factor, block, collapse=p.stream is not None)
-            bindings = unify(root, expected)
-            if not bindings:
-                pending.append(root)
-                continue
-            # Take the claim occurrence, not its enclosing guard, to the core.
             product = root.e.e
             if isinstance(product, r.MaxOf):
                 product = product.e
-            count = dict(product.args)["count"]
-            if any(expr is not count and expr is not root.over and expr is not root.e.over for expr, _ in bindings):
+            if not isinstance(product, r.Claim):
                 return (None,)
+            args = dict(product.args)
+            count, noise = args.get("count"), args.get("noise")
+            if not isinstance(noise, r.Input) or not isinstance(count, r.Expr):
+                return (None,)
+            expected = coefficient_sum(r.G, r.Input(value.index), factor, count, collapse=p.stream is not None)
             refs = {}
             ids = [refs.setdefault(id(x), len(refs)) for x in (count, root.over, root.e.over)]
             aligned = COEFFICIENT_GRADIENT_INDEPENDENCE in root.e.stated and not root.e.init_only
-            wire = f"1 {i} {value.index} {int(root.init_only)} {int(aligned)} " + " ".join(map(str, ids))
-            uses.append((wire, count, free))
+            wire = (i, noise.index, int(root.init_only), int(aligned), *ids)
+            uses.append((wire, count, value.labels, weights.labels, root, expected))
     while pending:
         node = pending.pop()
         if id(node) in seen:
@@ -167,12 +208,22 @@ def _uses(program, p):
 
 
 def _bound_uses(uses, op, p):
+    from ..exponents import ONE
     for use in uses:
         if use is None:
             yield "0"
-        else:
-            wire, expr, labels = use
-            yield wire if contractions.count_matches(op, expr, labels, p) else "0"
+            continue
+        wire, expr, source, target, root, expected = use
+        labels = set(source) - set(target)
+        block = contractions.count_block(op, expr, p)
+        if block is None or any(l.count is None and l.dim is None for l in labels):
+            yield "0"
+            continue
+        supplied, size = block
+        required = sum((l.terms for l in labels), ONE)
+        # The leading option tag denotes a parsed occurrence. Only matchesEdge can accept it.
+        instance = _instance((root, size), (expected, required), supplied, source, target)
+        yield " ".join(map(str, (1, *wire, instance)))
 
 
 def change_coherence(out, op, trained, assumptions, zero):
@@ -234,24 +285,15 @@ def first_step_reads_along(out, xs, rule):
     return frozenset()
 
 
-def _selected_projection(rule, op, claim):
-    """Only the active projection of this statistic supplies its tangential rank."""
-    from functools import cache
-    from ..rulelang import vocabulary
-
-    @cache
-    def selected(node):
-        if isinstance(node, r.If):
-            cond = node.cond
-            if (isinstance(cond, r.StrIn) and isinstance(cond.s, r.Str)
-                    and isinstance(vocabulary.STRS.get(cond.s.name), vocabulary.AttributeString)):
-                return selected(node.then if semantics.condition(cond, op) else node.orelse)
-            # If the guard needs the solver environment, require the same reading in either arm.
-            return selected(node.then) and selected(node.orelse)
-        if isinstance(node, r.Claim) and semantics.declaration(node) == claim:
-            return True
-        return any(map(selected, r.children(node)))
-    return any(map(selected, rule.backward))
+def _projection_binding(rule, op, source, claim):
+    """Bind the whole guarded gradient of this statistic, including the sole input and active law."""
+    from .ein import apply
+    nominal = normalise.gradient(r.Input(source.index), r.G, apply)
+    active = nominal
+    while isinstance(active, r.If):
+        active = active.then if semantics.condition(active.cond, op) else active.orelse
+    required = (normalise.through_floor(nominal),)
+    return evidence.proves("conforms", _instance((rule.backward, claim), (required, active.law)))
 
 
 def unattained_inputs(primitive, out, op, claim, graph):
@@ -271,6 +313,7 @@ def unattained_inputs(primitive, out, op, claim, graph):
 
     # The selected backward reading needs room in the actual statistic, including any centring.
     if (claim.unattained and NONZERO_NORM_ROWS in claim.rests and (projection := normalise.parts(out))
-            and normalise.applies(op, projection) and _selected_projection(primitive.rule_set, op, claim)):
+            and normalise.applies(op, projection)
+            and _projection_binding(primitive.rule_set, op, projection[0], claim)):
         return frozenset() if normalise.backward_entries(projection, graph) else frozenset({projection[0].index})
     return frozenset(range(max(1, len(op.inputs))))

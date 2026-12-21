@@ -31,6 +31,22 @@ structure Edge where
   value : Nat
   carried : Bool
 
+/-- A ground instance of a local adjoint. The two ordered DAGs use one symbol alphabet;
+    each lists its own nodes (constructor or leaf symbol and child indices) in postorder.
+    Counts carry their ordered axis occurrences, not only their growth. -/
+structure Instance where
+  actual : List (List Nat)
+  required : List (List Nat)
+  supplied : List Nat
+  source : List Nat
+  target : List Nat
+
+def Instance.missing (b : Instance) : List Nat :=
+  b.source.filter fun axis => !b.target.contains axis
+
+def conforms (b : Instance) : Bool :=
+  !b.required.isEmpty && b.actual == b.required && b.supplied == b.missing
+
 /-- One occurrence in the whole rule program. An unsupported context (including
     a read outside the local pullback) is encoded as none, not omitted. -/
 structure Read where
@@ -41,10 +57,11 @@ structure Read where
   count : Nat
   initCount : Nat
   alignedCount : Nat
+  program : Instance
 
 def matchesEdge (r : Read) (e : Edge) : Bool :=
   r.result == e.coefficient && r.noise == e.value && r.initOnly && r.aligned &&
-  r.count == r.initCount && r.count == r.alignedCount
+  r.count == r.initCount && r.count == r.alignedCount && conforms r.program
 
 /-- Is it safe to leave this result uncut for the given upper-bound claim?
     Unknown scope cuts every result. -/
@@ -100,9 +117,11 @@ open Protocol
 
 private def edge : Parser Edge := do return ⟨← nat, ← nat, ← flag⟩
 private def axis : Parser Axis := do return ⟨← nat, ← flag, ← flag, ← flag, ← flag⟩
+private def instanceP : Parser Instance := do
+  return ⟨← repeatP ids (← nat), ← repeatP ids (← nat), ← ids, ← ids, ← ids⟩
 private def site : Parser (Option Read) := do
   if !(← flag) then return none
-  return some ⟨← nat, ← nat, ← flag, ← flag, ← nat, ← nat, ← nat⟩
+  return some ⟨← nat, ← nat, ← flag, ← flag, ← nat, ← nat, ← nat, ← instanceP⟩
 private def powers : Parser (List Rat) := do repeatP rat (← nat)
 
 def run : Parser String := do
@@ -114,6 +133,7 @@ def run : Parser String := do
     | "scan" => do pure (scan (← boundedList ids) (← boundedList powers))
     | "gate" => do pure (gate (← ids) (← ids) (← ids) (← ids))
     | "fresh" => do pure (fresh (← nat) (← ids) (← ids) (← flag))
+    | "conforms" => do pure (conforms (← instanceP))
     | "covered" => do pure (covered (← boundedList edge) (← repeatP site (← nat)) (← nat))
     | "discharge" => do
       pure (discharge (← edge) (← repeatP site (← nat)) (← ids) (← repeatP axis (← nat)) (← flag))

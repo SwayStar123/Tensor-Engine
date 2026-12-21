@@ -114,6 +114,7 @@ class Roles(NamedTuple):
     over: tuple[term.Label, ...]
     query: term.Label | None = None
     key: term.Label | None = None
+    coefficient: term.Term | None = None
 
     @property
     def attends(self):
@@ -135,24 +136,28 @@ class Roles(NamedTuple):
                 pair.append(label)
         return Block(tuple(features), tuple(rows), tuple(pair))
 
-    def blocks(self):
-        """Project the incidence relation to each destination. Carried labels have no gain."""
-        left, right = set(self.left.labels), set(self.right.labels)
-        return self._block(self.over), self._block(right - left), self._block(left - right)
+    @property
+    def multiplier(self):
+        from ..rulelang import K
+        return K if any(l.sort == term.FEATURE for l in self.over) else None
 
-    def ordered_weights(self, out):
-        """Deleting each free axis from the common order must give the other operand's order."""
-        expanded = tuple(l for axis in out.labels for l in (
-            (axis, self.key) if axis == self.query else (axis,)))
-        return (sum(l.sort == term.BATCH for l in expanded) == 1
-                and self.left.labels == expanded[:len(self.left.labels)]
-                and self.right.labels == tuple(l for l in expanded if l != self.query))
+    def absent(self, target, source):
+        """Axes absent at target; each other occurrence is carried."""
+        present = set(target.labels)
+        return self._block(l for l in source.labels if l not in present)
+
+    def blocks(self):
+        return self._block(self.over), self.absent(self.left, self.right), self.absent(self.right, self.left)
+
+    def row_action(self):
+        """One weight per query and shared coordinate, broadcast over the value-only axes."""
+        return self.attends and set(self.left.labels) - set(self.right.labels) == {self.query}
 
 
 def row_ports(out):
     """The row law can reindex the position Gram as a key Gram only when no position remains on values."""
     ports = roles(out)
-    if (ports and ports.attends and ports.ordered_weights(out)
+    if (ports and ports.row_action()
             and not any(l.sort == term.POSITION for l in ports.right.labels)):
         return ports
     return None
@@ -185,6 +190,12 @@ weighted_premises = FeaturePremises((ORTHOGONAL_TERMS,))
 
 
 def count_matches(op, expr, labels, ports):
+    from ..exponents import ONE
+    return (all(l.count is not None or l.dim is not None for l in labels)
+            and count_block(op, expr, ports) == (set(labels), sum((l.terms for l in labels), ONE)))
+
+
+def count_block(op, expr, ports):
     """Read shape-only count expressions as sets of axis occurrences. Products join
     disjoint blocks; quotients drop a sub-block. Equal growth never identifies two axes."""
     from functools import cache
@@ -249,10 +260,9 @@ def count_matches(op, expr, labels, ports):
         return None
 
     try:
-        return (all(l.count is not None or l.dim is not None for l in labels)
-                and read(expr) == (set(labels), sum((l.terms for l in labels), ONE)))
+        return read(expr)
     except (DerivationError, ValueError):
-        return False
+        return None
 
 
 @fact
@@ -287,24 +297,28 @@ def roles(out):
         elif label.sort != term.FEATURE:
             return None
 
-    # Only one port varies over queries, the other supplies keys. In a pure feature
-    # product orient the empty free side first, then use the target order of the result.
+    # Label incidence determines the coefficient edge before choosing a storage order.
+    # A query-only factor crossed with a key-only factor is symmetric: neither is a weight.
     if query is not None:
         if key is None:
             return None
-        swap = query in right
+        row = a if query in left else b
+        coefficient = row if key in over else None
+        first = row
     elif key is not None:
-        swap = key in left
+        if key in over:
+            return None
+        first = coefficient = b if key in left else a
     else:
-        first = next((l for l in out.labels if l in exclusive), None)
-        swap = right < left or (bool(left - right) and first in right)
-    if swap:
+        # A scalar coefficient has no free coordinates. Otherwise the result declares
+        # target coordinates before the value coordinates of the linear combination.
+        target = next((l for l in out.labels if l in exclusive), None)
+        first = coefficient = b if right < left or (left - right and target in right) else a
+    if first is not a:
         a, b, left, right = b, a, right, left
     if key is not None and (key not in right or (key in left) != (key in over)):
         return None
-    if key in over and query is None:
-        return None
-    ports = Roles(a, b, over, query, key)
+    ports = Roles(a, b, over, query, key, coefficient)
     return ports if all(block.homogeneous() for block in ports.blocks()) else None
 
 
@@ -336,7 +350,7 @@ def pairs(defn):
     a, b = ports.left, ports.right
     shared = tuple(l.dim for l in a.labels if l.sort == term.FEATURE and l in b.labels and l in out.labels)
     if ports.attends:
-        if scaled or not ports.ordered_weights(out):
+        if scaled or not ports.row_action():
             return Pairs()
         return Pairs(weights=(a.index, b.index), heads=((b.index, shared),) if shared else ())
     return Pairs(scores=True, heads=tuple((x.index, shared) for x in out.args) if shared else ())

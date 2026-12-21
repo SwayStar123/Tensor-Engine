@@ -291,7 +291,6 @@ def _contraction(t, product, visit):
         if product.labels == multiplied.labels:
             return visit(multiplied)
     require(ports.over, t, "a broadcast product and its adjoint sums")
-    require(set(a.labels) != set(b.labels), t, "a joint fourth-moment bound for a scalar inner product")
     return Reading(t, (visit(a), visit(b)), program.contraction(product, ports, scaled), ein.transfer(ports),
                    positioned=True)
 
@@ -331,6 +330,8 @@ def _coordinate(t, visit):
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     match t.fn, t.args:
+        case "sq", (x,):
+            return Reading(t, (visit(x), visit(x)), program.product(t), binary("mul"))
         case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
             from ..primitives.act import executed
             return Reading(t, (visit(x),), program.activation(fn), activation(),
@@ -387,8 +388,6 @@ def _instruction(t, visit):
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
         case term.Red(how="sum" | "mean", groups=1) if t.over:
-            require(not (t.how == "sum" and isinstance(t.arg, term.Co) and t.arg.fn == "sq"), t,
-                    "a joint fourth-moment bound for a scalar inner product")
             return Reading(t, (visit(t.arg),), program.reduction(t))
         case term.Move():
             return Reading(t, tuple(map(visit, t.args)), program.movement(t))

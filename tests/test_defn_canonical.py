@@ -62,7 +62,7 @@ def _execution(case, source, xs, ops, y, leading=(2, 3)):
     args = list(values.values())
     expected = interpret(t.Defn(source), None, args, w, ctx)
     for op in ops:
-        weight = w.mT if case == "linear_transpose" else w
+        weight = w.mT if case in ("linear_transpose", "transposed_weight") else w
         values[op.output.name] = of(op).run(op, [values[x.name] for x in op.inputs], weight if op.param else None, ctx)
     actual = values[y.name]
     torch.testing.assert_close(actual, expected)

@@ -25,13 +25,14 @@ def _coefficients(case, define):
     d = g.dim("d", width=1, base_size=8)
     h = g.linear(g.input("x", g.dim("in", base_size=4), encoding="dense"), d, "lift")
     if case in ("transposed_weight", "linear_transpose", "linear_weight_first"):
-        i, j = t.feature(d, "/out"), t.feature(d)
+        out_dim = g.dim("transposed", width=1, base_size=5) if case == "transposed_weight" else d
+        i, j = t.feature(out_dim, "/out"), t.feature(d)
         x = t.Input((t.B, t.P, j), 0)
-        w = t.Param((j, i) if case == "linear_transpose" else (i, j))
+        w = t.Param((j, i) if case != "linear_weight_first" else (i, j))
         args = (w, x) if case == "linear_weight_first" else (x, w)
         source = t.ein((t.B, t.P, i), *args)
         if not define:
-            return _result(g, g.linear(h, d, "probe"))
+            return _result(g, g.linear(h, out_dim, "probe"))
         y = g.define(t.Defn(source), [h], "probe")
         _execution(case, source, [h], [y.producer], y)
         return _result(g, y)
@@ -271,7 +272,7 @@ def test_joint_fourth_moment_is_required_for_an_unweighted_inner_product():
     d = g.dim("d", width=1)
     xs = [g.input(s, d, encoding="dense") for s in ("x", "z")]
     x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
-    for other, args in ((x, xs), (z, xs), (z, [xs[0], xs[0]])):
+    for other, args in ((x, xs), (z, [xs[0], xs[0]])):
         for dot in (t.ein((t.B, t.P), x, other), t.red("sum", x.labels[-1:], t.co("mul", x, other))):
             with pytest.raises(DerivationError, match="joint fourth-moment"):
                 g.define(t.Defn(dot), args, "dot")
@@ -779,3 +780,143 @@ def test_coefficient_sum_over_the_stream_complement_preserves_the_write():
     transport, _ = fold.step.args
     mixing, = (x for x in transport.args if x is not fold.stream)
     assert primitive.unattained_inputs(op, COEFFICIENT_GRADIENT, g) == {mixing.index}
+
+
+def test_partial_coherence_cannot_erase_a_fixed_nontrivial_complement():
+    from tensor_engine.assumptions import Assumptions, CONTRACT_FORWARD_MOMENTS
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d, group = g.dim("d", width=1), g.dim("group", base_size=3)
+    dims = d, group
+    xs = [g.input(s, dims, encoding="dense") for s in ("q", "k")]
+    key = t.Label("index", t.KEY)
+    x, y = [t.Input((t.B, axis, *t.features(dims)), i) for i, axis in enumerate((t.P, key))]
+    op = g.define(t.Defn(t.ein((t.B, t.P, key), x, y)), xs, "pair").producer
+
+    def stated(*axes):
+        conditions = Assumptions(init_coherent=((op.output, tuple(a.name for a in axes)),))
+        return of(op).own_stated(op, conditions)
+
+    assert CONTRACT_FORWARD_MOMENTS in stated(d)
+    assert CONTRACT_FORWARD_MOMENTS not in stated(d, group)
+
+
+def test_an_extra_summand_cannot_supply_a_projection_certificate(monkeypatch):
+    from tensor_engine import claims, rulelang as r
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("pair", base_size=2)
+    op = g.norm(g.input("x", d, encoding="dense"), "projection", gain=False).producer
+    primitive = of(op)
+    law = claims.RMS_NORM_BACKWARD
+    assert not primitive.unattained_inputs(op, law, g)
+    grad, = primitive.rule_set.backward
+    monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, backward=(r.Sum(grad, r.G),)))
+    assert primitive.unattained_inputs(op, law, g) == {0}
+
+
+def test_position_pullbacks_follow_the_input_edges_not_argument_order():
+    from tensor_engine.defn.queries import carries
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k = [g.input(s, d, encoding="dense") for s in ("q", "k")]
+    op = g.contract(q, k, d, "scores").producer
+    out = of(op).defn(op).out
+    dot, factor = out.args
+    swapped = replace(out, args=(replace(dot, args=dot.args[::-1]), factor))
+    assert carries(op, out) and carries(op, swapped) == carries(op, out)
+
+
+@pytest.mark.parametrize("spelling", ["sq", "mul", "pow"])
+def test_a_scaled_self_product_still_requires_the_joint_moment(spelling):
+    g = Graph()
+    d = g.dim("d", width=1)
+    v = g.input("v", d, encoding="dense")
+    x = t.Input((t.B, t.P, t.feature(d)), 0)
+    args = {"sq": (x,), "mul": (x, x), "pow": (x, t.Const((), 2))}
+    moved = t.co("mul", t.Const((), 3.), t.co(spelling, *args[spelling]))
+    with pytest.raises(DerivationError, match="fourth-moment"):
+        g.define(t.Defn(t.red("sum", (t.feature(d),), moved)), [v], "missing")
+    assert not g.ops
+
+
+def test_independent_scalar_contraction_and_reduced_product_agree(monkeypatch):
+    g = Graph()
+    d = g.dim("d", width=1, base_size=5)
+    xs = [g.input(s, d, encoding="dense") for s in ("x", "z")]
+    x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
+    for label, dot in (("contracted", t.ein((t.B, t.P), x, z)),
+                       ("reduced", t.red("sum", (t.feature(d),), t.co("mul", x, z)))):
+        y = g.define(t.Defn(dot), xs, label)
+        _execution(label, dot, xs, (y.producer,), y)
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match="verified contraction"):
+        g.define(t.Defn(dot), xs, "unverified")
+
+
+@pytest.mark.parametrize("gate", ["sigmoid", "tanh", "silu"])
+def test_key_change_on_a_common_value_matches_the_finite_difference(gate):
+    import torch
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.attend import attend
+    from tests.test_streammix import _Ctx
+
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    q, k, v = [g.input(s, d, encoding="dense") for s in ("q", "k", "v")]
+    key = t.Label("index", t.KEY)
+    a, b, values = (t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((t.P, key, key)))
+    score = t.ein((t.B, t.P, key), a, b)
+    result = t.ein(a.labels, t.co(gate, score), values)
+    op = g.define(t.Defn(result), [q, k, v], "moved").producer
+    gains = of(op).delta(op, [Mono(), Mono()], [Mono(), None], None, _Ctx(Assumptions()))
+
+    def change(n):
+        weights = {"sigmoid": torch.sigmoid, "tanh": torch.tanh, "silu": torch.nn.functional.silu}[gate]
+        raw = torch.ones(1, 1, n, dtype=torch.float64)
+        common = torch.ones(1, n, 2, dtype=torch.float64)
+        return attend(weights(raw * 2), common) - attend(weights(raw), common)
+
+    small, large = change(3), change(9)
+    assert torch.all(small != 0)
+    torch.testing.assert_close(large, small * max(x.value({"seq": 3}) for x in gains))
+
+
+def test_rectangular_two_axis_action_against_orthogonal_and_coherent_products():
+    """Evaluate the RMS on an exact orthogonal ensemble and an aligned finite change on the same labels."""
+    import torch
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.primitives import of
+    from tests.test_streammix import _Ctx
+
+    g = Graph()
+    i, j = g.dim("i", width=1), g.dim("j", heads=1)
+    target, value = g.dim("target", base_size=2), g.dim("value", base_size=3)
+    w, v = [g.input(s, (i, j, tail), encoding="dense") for s, tail in (("w", target), ("v", value))]
+    a, b = [t.Input((t.B, t.P, *t.features(x.dims)), k) for k, x in enumerate((w, v))]
+    source = t.Defn(t.ein((t.B, t.P, t.feature(target), t.feature(value)), b, a))
+    op = g.define(source, [w, v], "action").producer
+    ctx = _Ctx(Assumptions(init_coherent=()))
+    init = of(op).forward(op, [Mono(), Mono()], None, ctx)
+    change = of(op).delta(op, [Mono(), Mono()], [Mono(), None], None, ctx)
+
+    def measures(m, n):
+        # The rows of the identity times sqrt(m*n) have identity second moment.
+        basis = torch.eye(m * n, dtype=torch.float64).reshape(-1, m, n, 1) * (m * n)**.5
+        weights = basis.expand(-1, -1, -1, 2)
+        values = torch.ones(m * n, m, n, 3, dtype=torch.float64)
+
+        def evaluate(w):
+            return torch.einsum("bijt,bijv->btv", w, values)
+        before = evaluate(weights)
+        diff = evaluate(weights + 1.) - before
+        return [x.square().mean().sqrt().item() for x in (before, diff)]
+
+    base, grown = measures(2, 2), measures(4, 6)
+    for predicted, small, large in zip((init, change), base, grown, strict=True):
+        assert large / small == pytest.approx(max(x.value({"width": 2, "heads": 3}) for x in predicted))

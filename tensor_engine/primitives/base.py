@@ -2293,11 +2293,12 @@ def undeclared(kind: str, sums: str):
 
 def coherent_sum(op: Op, assumptions) -> bool:
     """Whether the sole forward sum is wholly coherent (otherwise retain its CLT premise)."""
-    from . import of
+    from collections import Counter
     if assumptions is None or not rules.init_coherent(op, assumptions):
         return False
-    blocks = of(op).forward_sums(op)
-    return len(blocks) == 1 and rules.coherent_size(op, assumptions) == blocks[0].length
+    # Size equality alone misses fixed factors. Require one witness for every occurrence.
+    required = tuple(d.name for d in rules.summed_dims(op))
+    return bool(required) and Counter(required) == Counter(rules.coherent_dims(op, assumptions))
 
 
 def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = ()) -> Accumulation:

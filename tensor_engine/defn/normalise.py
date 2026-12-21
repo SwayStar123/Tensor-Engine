@@ -90,6 +90,14 @@ def _stated(self, op, assumptions=None):
             + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
 
+def gradient(x, g, application):
+    """The nominal VJP; both the executing rule and the rank witness use this argument binding."""
+    args = dict(g=g, gain=GAIN, x=x)
+    from ..claims import norm
+    return If(L2, application(norm.L2_NORM_BACKWARD, g=g, gain=GAIN, size=Var("over_size"), x=x),
+              If(CENTRED, application(norm.LAYER_NORM_BACKWARD, **args), application(norm.RMS_NORM_BACKWARD, **args)))
+
+
 def normalise(x):
     """The relative change, capped at a full rotation. A gain update uses the unit upper bound."""
     value = Do(Regime(x.value.index, "input", False, L2_LENGTH, divisor=True), through_floor(OUTPUT))
@@ -98,10 +106,8 @@ def normalise(x):
     change = If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(relative, through_floor(UPDATE))))
 
     def pull(g):
-        args = dict(g=g, gain=GAIN, x=x.value)
-        grad = If(L2, claim("L2_NORM_BACKWARD", g=g, gain=GAIN, size=Var("over_size"), x=x.value),
-                  If(CENTRED, claim("LAYER_NORM_BACKWARD", **args), claim("RMS_NORM_BACKWARD", **args)))
-        return x.pull(through_floor(grad))
+        from .ein import apply, emit
+        return x.pull(through_floor(emit(gradient(x.value, g, apply))))
     return Transfer(value, change, pull, (BOUNDED_RADIAL_SHARE,), broadcast(through_floor(L2_SHIFT)), _stated)
 
 

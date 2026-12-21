@@ -8,18 +8,16 @@ from functools import lru_cache
 import numpy as np
 
 from .. import provenance, rulelang
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION,
-                           UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION, VALUE_INDEPENDENCE
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
-from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
-                        Scale, averaged_product_delta, claim, common_part, init_under, trained_common)
+from ..rulelang import DX, G, X, Change, Input, Scale, Str, Sub, Var, common_part, row_product_delta
 from . import softmax
-from ..defn import term
+from ..defn import ein, term
 from ..defn.key_sum import score_stated
 from ..defn.laws import row_note
 from .base import (MAPS, ZERO, Dependence, Primitive, Sums,
@@ -92,26 +90,16 @@ class Attend(Primitive):
         # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE); weights meeting the values
         # make it their coherent end, the values' scale (claims.ATTEND_COHERENT_BOUND, `rules.average_coherence`), or,
         # across one input's derived overlap, that part or sd(logits) P^1/2 (claims.attention_score_scale_moment)
-        forward=Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=softmax.VISIBLE, weight=X, noise=Input(1), mean=Sum(
-            Input(1), If(COHERENT_AVERAGE, If(Absent(Var("across_overlap")), common_part(softmax.VISIBLE, "aligned"),
-                                              claim("ATTENTION_SCORE_SCALE_MOMENT", common=OVERLAP_COMMON,
-                                                    logits=Input(2), overlap=Var("across_overlap"))),
-                         VALUES_COMMON)))),
-        # the probabilities' change and the weights on the values' change (`averaged_product_delta`)
-        delta=averaged_product_delta(X, DX, Input(1), Change(1), softmax.VISIBLE),
+        forward=ein.emit(ein.key_value(X, Input(1), softmax.VISIBLE, Input(2), VALUES_COMMON, OVERLAP_COMMON)),
+        # the probabilities' change and the weights on the values' change (`row_product_delta`)
+        delta=row_product_delta(X, DX, Input(1), Change(1), softmax.VISIBLE),
         backward=(
             # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
             # independent terms (v's noise uncorrelated across them)
-            init_under((UNCORRELATED_SUMMED_COORDINATES,), Under(
-                (COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
-                      mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED), SUMMED),
+            ein.emit(ein.coefficient_sum(G, Input(1), None, SUMMED)),
             # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
             # training, else a common part of relative size T^-beta/2 (value_independence)
-            Under((VALUES_GRADIENT_INDEPENDENCE,),
-                  claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.ATTENDING, noise=G,
-                        mean=Sum(G, trained_common(softmax.ATTENDING, Str("value_independence")))),
-                  softmax.ATTENDING)),
+            ein.emit(ein.query_sum(G, X, softmax.ATTENDING))),
         reads_logits=True)
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + (ATTENTION_VALUE_WEIGHT_GRADIENT.name.upper(), ATTENTION_AVERAGE_ENERGY.name.upper())

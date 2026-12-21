@@ -45,7 +45,7 @@ from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And, Cat, Change, Do, Expr, Flag, If, Not,
-                        Prune, Regime, Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present,
+                        Prune, Regime, Require, Str, Sum, Term, Var, row_product_delta, claim, common_part, present,
                         semantics)
 from ..defn import term
 from ..index_maps import IndexMap, Map
@@ -185,10 +185,10 @@ class Pool(Primitive):
                   mean=Sum(X, If(COHERENT_AVERAGE, common_part(SIZE, "aligned"),
                                  common_part(SIZE, Str("value_independence")))))))),
         # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
-        # change of the average as attention's (`averaged_product_delta`)
+        # change of the average as attention's (`row_product_delta`)
         delta=Do(Require(Change(1), "logits' change of {kind} {name} must be O(1)"),
                  Do(Require(UPDATE, "positional bias's change of {kind} {name} must be O(1)"),
-                    averaged_product_delta(WEIGHT, Cat(_moved(Change(1)), _moved(UPDATE)), X, DX, SIZE))),
+                    row_product_delta(WEIGHT, Cat(_moved(Change(1)), _moved(UPDATE)), X, DX, SIZE))),
         # dv_j = p_j g (each value entry feeds one output entry); dz_j = p_j (v_j - out) g, the softmax derivative of
         # the values times g
         backward=(Sum(G, WEIGHT), Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=Sum(G, X), size=SIZE), 0, 1)),

@@ -299,18 +299,53 @@ def instruction(definition, op, ctx):
 
 
 @fact
-def _rows(y):
+def row_input(y):
     """A softmax of the input scores over keys, unmasked or with a causal prefix."""
     from .rules import softmax_parts
     parts = softmax_parts(y)
     if not parts or parts[1].sort != t.KEY:
-        return False
+        return None
     x, key = parts
     match x:
         case t.Co(fn="where", args=(t.Pred(pred=("<=", k, q)), scores, t.Const(value=v))) if (
                 k == key and q.sort == t.POSITION and math.isinf(v) and v < 0):
             x = scores
-    return isinstance(x, t.Input) and x.labels == y.labels
+    return x if isinstance(x, t.Input) and x.labels == y.labels else None
+
+
+def _pair_edges(op, out):
+    """The overlap wire uses the declared physical occurrences, regardless of operand enumeration."""
+    from ..primitives import of
+    from . import contractions
+    from .memo import term_for
+
+    def product(node):
+        if isinstance(node, t.Co) and node.fn == "mul":
+            factors = tuple(a for a in node.args if not isinstance(a, t.Fac))
+            if len(factors) != 1 or len(node.args) != 2:
+                return None
+            node, = factors
+        if isinstance(node, t.Ein) and len(node.args) == 2 and all(isinstance(a, t.Input) for a in node.args):
+            return node
+        return None
+
+    dot = product(out)
+    if dot is None:
+        return None
+    declared = term_for(of(op), op)
+    actual = product(declared.out) if declared is not None else None
+    if (actual is None or (actual is declared.out) != (dot is out) or actual.labels != dot.labels
+            or {a.index: a.labels for a in actual.args} != {a.index: a.labels for a in dot.args}
+            or {a.index for a in dot.args} != set(range(len(op.inputs)))):
+        return None
+    ports = contractions.roles(dot)
+    if not ports:
+        return None
+    if dot is out:
+        return contractions.row_ports(dot)
+    if ports.scores and ports.over:
+        return ports
+    return None
 
 
 @dependent
@@ -320,27 +355,24 @@ def carries(op, y):
     from ..overlap import Carry, Role
     from ..primitives import of
     from ..primitives.softmax import plain_rows
-    from . import contractions
     from .structure import plain_sum
 
     if not op.has_factor and plain_sum(y):
         return (Carry(Role.SUM),) * len(op.inputs)
-    if len(op.inputs) == 2:
-        match y:
-            case t.Ein(args=(t.Input(), t.Input())) if ports := contractions.row_ports(y):
-                w, v = ports.left, ports.right
-                if {w.index, v.index} == set(range(len(op.inputs))):
-                    counts = (ports.key.count, ports.query.count, op.output.size - op.inputs[w.index].size)
-                    carries = {w.index: Carry(Role.WEIGHTS, counts=counts), v.index: Carry(Role.VALUES)}
-                    return tuple(carries[i] for i in range(len(op.inputs)))
-            case t.Co(fn="mul", args=(t.Ein(args=(t.Input(index=0) as q, t.Input(index=1) as k)) as dot, t.Fac())):
-                over = contractions.summed(dot)
-                if (over and q.labels[1].sort == t.POSITION and k.labels[1].sort == t.KEY
-                        and q.labels[2:] == k.labels[2:] == (*dot.labels[3:], *over)
-                        and dot.labels[:3] == (t.B, q.labels[1], k.labels[1])
-                        and all(l.sort == t.FEATURE for l in over)):
-                    axes = tuple(range(len(op.output.dims), len(op.inputs[0].dims)))
-                    return Carry(Role.QUERIES, axes), Carry(Role.KEYS, axes)
+    if len(op.inputs) == 2 and (ports := _pair_edges(op, y)):
+        a, b = ports.left, ports.right
+        if ports.attends:
+            counts = (ports.key.count, ports.query.count, op.output.size - op.inputs[a.index].size)
+            edges = {a.index: Carry(Role.WEIGHTS, counts=counts), b.index: Carry(Role.VALUES)}
+        else:
+            features = tuple(l for l in a.labels if l.sort == t.FEATURE)
+            if features != tuple(l for l in b.labels if l.sort == t.FEATURE):
+                return None
+            axes = tuple(i for i, l in enumerate(features) if l in ports.over)
+            if len(axes) != len(ports.over):
+                return None
+            edges = {a.index: Carry(Role.QUERIES, axes), b.index: Carry(Role.KEYS, axes)}
+        return tuple(edges[i] for i in range(len(op.inputs)))
     if len(op.inputs) != 1:
         return None
     x, dims = op.inputs[0], op.output.dims
@@ -353,7 +385,7 @@ def carries(op, y):
         return (Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(m.out)),)
     if stopped(y) or (act := activation(y)) and act.preserves_values:
         return (Carry(Role.SAME),)
-    if _rows(y) and plain_rows(x):
+    if row_input(y) is not None and plain_rows(x):
         return (Carry(Role.ROWS),)
     if r := radial(y):
         if (r.square.groups != 1 or len(set(dims)) != len(dims) or not set(r.dims) <= set(dims)

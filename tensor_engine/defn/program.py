@@ -154,10 +154,16 @@ class Reading:
             raise
 
 
+def _product_moments(g, t, x, y):
+    """A pointwise product without a separate joint law needs disjoint supports."""
+    from . import evidence
+    require(evidence.proves("apart", *evidence.supports(_sources(g, x), _sources(g, y))), t,
+            "a joint fourth-moment bound for a product sharing a source")
+
+
 def product(t):
     def build(g, name, factor, x, y):
-        require(_sources(g, x).isdisjoint(_sources(g, y)), t,
-                "a joint fourth-moment bound for a product sharing a source")
+        _product_moments(g, t, x, y)
         return g.mul(x, y, name)
     return build
 
@@ -289,6 +295,8 @@ def contraction(product, ports, scaled):
     def build(g, name, factor, a, b, *, extent_of):
         from .. import core
         require(core.available(), product, "verified contraction moments or a stated joint law")
+        if set(ports.left.labels) == set(ports.right.labels):
+            _product_moments(g, product, a, b)
         options = dict(scale=factor if scaled else ONE) if over else {}
         for axis in set(ports.left.labels).intersection(ports.right.labels):
             if axis.sort == term.POSITION:
