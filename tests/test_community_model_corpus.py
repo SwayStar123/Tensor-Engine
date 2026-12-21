@@ -355,7 +355,7 @@ WHISPER_PLACED = ({**_moves(("model.model.decoder.layer_norm.bias", "model.model
                       "k_proj.weight", "q_proj.bias", "q_proj.weight")), -1, 4))
 # the one (last) block's text queries, which its image-only readout never reaches; gauges: the text stream (read
 # through norms only), the joint attention's q against k and v against to_out; a placement: the growing head's fixed
-# 1/sqrt(head dim). Tanh-GELU passes the gradient given Gaussian inputs and gradient independence.
+# 1/sqrt(head dim). Tanh-GELU passes the gradient given centred Gaussian inputs and gradient independence.
 SD3_LINT = ("dead", "dead", *("gauge",) * 4)
 # theory: as `ROPE_PLACED`, carried by the live q and k of both streams (weights and biases), n^(-1/4) each
 SD3_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in ("add_k_proj", "to_k", "to_q")
