@@ -401,13 +401,13 @@ structure Reader where
   term : Diagram
   tied : Bool
   pretrained : Bool
-  mapped : Bool
 
 def allowed (rs : List Reader) : Bool :=
   match t.exchange with
   | .none => false
   | .same => true
-  | .blocks dim => (t.occurrences t.root dim).length == 1 && rs.all fun r => !r.tied && !r.pretrained && !r.mapped && r.term.absorbs dim
+  | .blocks dim => (t.occurrences t.root dim).length == 1 &&
+      rs.all fun r => !r.tied && !r.pretrained && !r.term.e.storageView && r.term.absorbs dim
   | .transpose => rs.isEmpty
 
 end Diagram
@@ -432,7 +432,7 @@ def read : Parser Diagram := do
 
 def answer : Parser String := do
   let t ← read
-  let readers ← repeatP (Diagram.Reader.mk <$> read <*> flag <*> flag <*> flag) (← nat)
+  let readers ← repeatP (Diagram.Reader.mk <$> read <*> flag <*> flag) (← nat)
   if !(← MonadState.get).isEmpty then throw "trailing slot evidence"
   let slots := (List.range (t.p.arity + 1)).map fun i => match individual t.p t.e i with
     | .linear => "l"

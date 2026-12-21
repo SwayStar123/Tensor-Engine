@@ -619,7 +619,7 @@ inductive Symmetry (t : Diagram) (rs : List Reader) : Action → Prop
   | blocks {dim} : (t.atN t.root).op = .cat → t.e.inputShapes.eraseDups.length = 1 →
       (t.atN t.root).args.map t.input = (List.range t.p.arity).map some →
       (t.occurrences t.root dim).length = 1 →
-      (∀ r ∈ rs, r.tied = false ∧ r.pretrained = false ∧ r.mapped = false ∧ r.term.absorbs dim = true) →
+      (∀ r ∈ rs, r.tied = false ∧ r.pretrained = false ∧ r.term.e.storageView = false ∧ r.term.absorbs dim = true) →
       (∀ x y : List (List ℝ), x.Perm y → x.flatten.Perm y.flatten) →
       (∀ n : Nat, ∀ σ : Equiv.Perm (Fin n), ∀ W x : Fin n → ℝ,
         (∑ i, W (σ i) * x (σ i)) = ∑ i, W i * x i) → Symmetry t rs (.blocks dim)

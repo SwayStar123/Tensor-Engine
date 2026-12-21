@@ -153,8 +153,7 @@ def permits(graph, op):
         if decl is None:
             return False
         p = r.param
-        properties = (p is not None and p.tied, p is not None and p.pretrained is not None,
-                      "parameter_map" in r.attrs)
+        properties = (p is not None and p.tied, p is not None and p.pretrained is not None)
         body = _wire(r, decl.out, dims)
         readers.append(" ".join([body, *(str(int(b)) for b in properties)]))
     return _reply(f"slots {wire} {_list(readers)}").swap

@@ -239,6 +239,8 @@ def test_no_core_does_not_clear_gate_tags_or_silently_disable_score_clipping(mon
     assert of(score).bilinear_score(score)
     assert of(product).linear_inputs(product) == (0, 1)
     monkeypatch.setattr(core, "_LIB", None)
+    shift = graph.bias(x, "shift").producer
+    assert not slots.facts(of(shift), shift).raw_shift
     assert not of(product).linear_inputs(product) and not of(product).odd_slots(product)
     assert set(of(product).multiplicative_inputs(product)) == {(0, 1), (1, 0)}
     with pytest.raises(core.CoreError, match="verified core"):
@@ -455,13 +457,14 @@ def test_raw_shift_slices_follow_storage_not_a_transposed_view():
 
     g = Graph()
     dims = g.dim("a", width=1), g.dim("b", width=1)
-    op = g.bias(g.input("x", dims, encoding="dense"), "shift", dims, zero_init=False).producer
+    op = g.bias(g.zero(g.input("x", dims, encoding="dense")), "shift", dims, zero_init=False).producer
     prim = of(op)
     x, w = prim.defn(op).out.operands
     assert slots.facts(prim, op).raw_shift and slots.read(op, term.Co(x.labels, "add", (w, x))).raw_shift
+    assert {axis for axis, _, _ in measurable.analyse(g).sliced["shift"]["shift"]} == {0, 1}
     view = ParameterMap(1., 1., torch.t)
     op.attrs["parameter_map"] = view
-    assert not slots.facts(prim, op).raw_shift
+    assert not slots.facts(prim, op).raw_shift and not measurable.analyse(g).sliced["shift"]
     weight = torch.ones(2, 2)
     weight[0].neg_()
     actual = prim.run(op, [torch.zeros(2, 2)], view.apply(weight), None)
