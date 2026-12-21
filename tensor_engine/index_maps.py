@@ -498,9 +498,16 @@ class _Encoder:
         return self.ids[obj]
 
     def expr(self, e) -> str:
+        from .counts import MAX_COUNT_TERMS
         seen = {}
+        remaining = MAX_COUNT_TERMS
 
         def encode(e):
+            nonlocal remaining
+            remaining -= 1
+            if remaining < 0:
+                self.supported = False
+                return "_"
             if isinstance(e, _Bound):
                 return f"B {encode(e.extent)}"
             if isinstance(e, (bool, float, Fraction)):      # no leaf, outside the class
@@ -512,7 +519,7 @@ class _Encoder:
             if not isinstance(e, tuple) or e[0] == "input":
                 return f"l {self.id(e)}"
             # No references on the tree wire. Invalidate this query rather than unroll a shared composite.
-            if id(e) in seen:
+            if id(e) in seen or len(e) - 1 > remaining:
                 self.supported = False
                 return "_"
             seen[id(e)] = e

@@ -1538,15 +1538,14 @@ def test_row_domain_includes_executed_contraction_keys(extra):
     q, k, v = (g.input(name, d, encoding="dense") for name in ("q", "k", "v"))
     scores = g.contract(q, k, d, "scores", key_count=1)
     probs = (g.sink_softmax if extra else g.softmax)(scores, "p", mask="none", key_count=2)
-    output = g.attend(probs, v, "out", key_count=2)
     ctx = context(seq_len=3, position_axis=lambda x: 1 if x is k else 2 if x is v else 3)
     # A singleton score row broadcasts rather than normalizing over the two values.
     p = of(probs.producer).defn(probs.producer).executes_as([torch.zeros(1, 3, 1)], torch.zeros(()), ctx)
     values = torch.ones(1, 2, 2)
     torch.testing.assert_close(attend(p, values), torch.full((1, 3, 2), 1. if extra else 2.))
     with pytest.raises(DerivationError, match="key extent"):
-        weights = of(probs.producer).predict(probs.producer, [(1., 0.)], ctx)
-        of(output.producer).predict(output.producer, [weights, (1., 0.)], ctx)
+        of(probs.producer).predict(probs.producer, [(1., 0.)], ctx)
+    assert probs not in ctx.notes
 
 
 def test_balanced_key_extent_is_not_a_shared_subtree():
@@ -2001,7 +2000,7 @@ def test_raw_count_sharing_and_growing_position_broadcasts(monkeypatch):
     assert sum(sizes) < 100 * 24
 
 
-def test_strictly_positive_selected_scores_have_a_normalization_law():
+def test_representable_floor_and_nonnegative_scores_have_a_normalization_law():
     from tensor_engine.defn import laws
     from tensor_engine.graph import Op
     g = Graph()
@@ -2011,10 +2010,72 @@ def test_strictly_positive_selected_scores_have_a_normalization_law():
     m, f = t.features((n, d))
     x = t.Input((t.B, t.P, m), 0)
     w = t.co("mul", x, t.Sel(x.labels, x, m, 2))
-    out = t.ein((t.B, t.P, f), ratio(w, (m,)), t.Input((*x.labels, f), 1))
+    den = t.co("add", t.red("sum", (m,), w), t.Const((), .5))
+    out = t.ein((t.B, t.P, f), t.co("div", w, den), t.Input((*x.labels, f), 1))
     op = Op("", (scores, values), values)
     ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size, notes={})
     xs = [torch.zeros(1, 1, 2, dtype=DT).sigmoid(), torch.eye(2, dtype=DT)[None, None]]
     predicted = laws.evaluate(out, op, [laws.opaque((x.square().mean().sqrt().item(), 0.)) for x in xs], ctx)
     executed = interpret(t.Defn(out), op, xs, None, ctx)
     assert predicted.rms == pytest.approx(executed.square().mean().sqrt().item())
+
+
+def test_selected_denominator_uses_the_execution_dtype():
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    g = Graph()
+    n, d = g.dim("members", base_size=2), g.dim("d", base_size=2)
+    s = g.act(g.input("raw", n, encoding="dense"), "relu", "scores")
+    v = g.input("values", (n, d), encoding="dense")
+    m, f = t.features((n, d))
+    x = t.Input((t.B, t.P, m), 0)
+    w = t.co("mul", x, t.Sel(x.labels, x, m, 2))
+    den = t.co("add", t.red("sum", (m,), w), t.Const((), 1e-50))
+    out = t.ein((t.B, t.P, f), t.co("div", w, den), t.Input((*x.labels, f), 1))
+    op = Op("", (s, v), v)
+    ctx = SimpleNamespace(dtype=torch.float32, size=lambda dim: dim.base_size, notes={})
+    xs = [torch.tensor([[[0., 0.]], [[1., 1.]]]), torch.ones(2, 1, 2, 2)]
+    assert interpret(t.Defn(out), op, xs, None, ctx)[0].isnan().all()
+    with pytest.raises(DerivationError, match="normalization"):
+        laws.evaluate(out, op, [laws.opaque((1., 0.))] * 2, ctx)
+
+
+def test_raw_label_dag_is_interned_before_valued_wire_hashing():
+    from tensor_engine.defn import reads
+    visits = []
+
+    class Size(int):
+        def __hash__(self):
+            visits.append(self)
+            return super().__hash__()
+
+    op, x, _ = inputs()
+    extent = ("mul", Size(1), 1)
+    for _ in range(12):
+        extent = ("mul", extent, extent)
+    labels = (*x.labels[:-1], t.feature(x.labels[-1].dim, extent=extent))
+    value = t.Input(labels, 0)
+    wire, _ = reads.valued(op, t.Defn(t.co("add", value, value)))
+    assert len(wire) < 500 and len(visits) < 100
+
+
+def test_read_transfers_bound_the_size_of_growing_position_wires(monkeypatch):
+    from tensor_engine import index_maps as im
+    from tensor_engine.counts import MAX_COUNT_TERMS
+    actual, sizes = im._Encoder.expr, []
+
+    def counted(self, expr):
+        result = actual(self, expr)
+        sizes.append(len(result.split()))
+        return result
+
+    monkeypatch.setattr(im._Encoder, "expr", counted)
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    y = g.input("y", d, encoding="dense")
+    for i in range(MAX_COUNT_TERMS + 5):
+        x = g.concat([x, y], (d,), f"j{i}", along="positions")
+    g.return_inputs.append(x)
+    im.reads(g, frozenset())
+    assert sizes and max(sizes) <= 3 * MAX_COUNT_TERMS

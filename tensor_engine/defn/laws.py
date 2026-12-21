@@ -335,9 +335,10 @@ class Selected:
     score: Law
     ranks_score: bool
     eps: float | None = None
-    score_floor: core.RowFact | None = None
+    score_floor: str | None = None
 
     def contract(self, v, scale, ctx):
+        from ..primitives.base import NONNEGATIVE, POSITIVE
         from ..selected import admissible, energy
         k = t.member_count(self.mask.resolve(ctx), ctx.size(self.mask.along.dim), "selection", FirstStepRefused)
         s = self.score.rms
@@ -350,8 +351,7 @@ class Selected:
         if any(g.rho != 0 or g.table is not None for g in v.gram.values()):
             raise FirstStepRefused("selected moments need joint selection overlap for correlated positions")
         if self.eps is not None and not (
-                self.score_floor is not None and
-                (self.score_floor.positive or self.eps > 0 and self.score_floor.nonnegative)):
+                self.score_floor == POSITIVE or self.eps > 0 and self.score_floor == NONNEGATIVE):
             raise FirstStepRefused("selected normalization needs a certified positive denominator")
         image = self.score.image
         if self.eps is None and self.mask.every:
@@ -442,14 +442,22 @@ def _separate_members(scores, values, member, ctx):
     return write.flips == frozenset({p.name})
 
 
-def _score_floor(source):
+def _score_floor(source, ctx):
     """Ask the valued range of the actual score producer before reading its selected denominator."""
     from ..primitives import of
     from .memo import term_for
     op = source.producer
     if op is None or (definition := term_for(of(op), op)) is None:
         return None
-    return core.row_facts(op, definition).get(definition.out)
+    from ..primitives.base import NONNEGATIVE, POSITIVE
+    from .scalar import lower
+    fact = core.row_facts(op, definition).get(definition.out)
+    if fact is None or not fact.nonnegative:
+        return None
+    executed = lower(op, definition, (), str(ctx.dtype).removeprefix("torch."))
+    if fact.positive and executed == POSITIVE:
+        return POSITIVE
+    return NONNEGATIVE if executed in (POSITIVE, NONNEGATIVE) else None
 
 
 def _selected(parts, op, read, ctx):
@@ -460,7 +468,10 @@ def _selected(parts, op, read, ctx):
             or not _separate_members(op.inputs[score.index], op.inputs[v.index], mask.along.dim, ctx)):
         raise FirstStepRefused("selected moments need distinct score and member-value ports")
     eps = floor.resolve(ctx) if normalize else None
-    score_floor = _score_floor(op.inputs[score.index]) if normalize else None
+    if normalize and isinstance(eps, (float, int, Fraction)):
+        import torch
+        eps = torch.tensor(float(eps), dtype=ctx.dtype).item()
+    score_floor = _score_floor(op.inputs[score.index], ctx) if normalize else None
     w = Selected(mask, read(score), mask.arg is score or mask.every, eps, score_floor)
     return w.contract(read(v), scale.resolve(op, ctx), ctx)
 
@@ -547,8 +558,8 @@ def score_key_counts(op, ctx):
             known[x] = sizes[0]
         else:
             known[x] = None
-    if known[scores] is None:
-        raise FirstStepRefused(f"{scores.name}: no common physical key extent through the contributing index maps")
+    if known[scores] is None or known[scores] != finite_keys(op, ctx):
+        raise FirstStepRefused(f"{scores.name}: no common physical key extent for the normalized row")
     return key_position_count(op), known[scores]
 
 

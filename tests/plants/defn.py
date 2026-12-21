@@ -219,7 +219,7 @@ def _attention(training: bool, axis=4, keys=None):
     scores = g.input("s", (heads,), encoding=DENSE)
     scores.layout = ("batch", g.counts.seq, 4, heads)
     values = g.input("v", (heads, g.dim("d")), encoding=DENSE)
-    out = g.attend(g.dropout(g.softmax(scores, "probs", key_count=keys), 0.1, "dropped"), values, "attn")
+    out = g.attend(g.dropout(g.softmax(scores, "probs"), 0.1, "dropped"), values, "attn", key_count=keys)
     ctx = context(training=training, seq_len=4, notes={}, position_axis=lambda t: axis)
     moments = {scores: (1.0, 0.0), values: (1.0, 0.0)}
     for op in g.ops:

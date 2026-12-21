@@ -72,17 +72,12 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
 CountExpr = Union[None, int, str, tuple, Dim]
 
 
-class _CountTuple(tuple):
+class ExtentTuple(tuple):
     """Immutable count terms can be shared by attribute owners. Cache the tuple hash per node."""
 
     def __new__(cls, parts):
         node = super().__new__(cls, parts)
         node._hash = tuple.__hash__(node)
-        # Reuse children's fixed-size evidence. A dynamic child is not an omitted slice argument.
-        if any(isinstance(x, cls) and x.fixed is None for x in node[1:]):
-            node.fixed = None
-        else:
-            node.fixed = exact_count(tuple(x.fixed if isinstance(x, cls) else x for x in node))
         return node
 
     def __hash__(self):
@@ -97,14 +92,25 @@ class _CountTuple(tuple):
                 continue
             if not done:
                 pending.append((x, True))
-                pending.extend((a, False) for a in x if isinstance(a, _CountTuple))
+                pending.extend((a, False) for a in x if isinstance(a, ExtentTuple))
                 continue
             ids[id(x)] = len(nodes)
-            nodes.append(tuple(f"@{ids[id(a)]}" if isinstance(a, _CountTuple) else a for a in x))
+            nodes.append(tuple(f"@{ids[id(a)]}" if isinstance(a, ExtentTuple) else a for a in x))
         return f"CountDAG({nodes!r})"
 
     def __reduce__(self):
         return type(self), (tuple(self),)
+
+
+class _CountTuple(ExtentTuple):
+    def __new__(cls, parts):
+        node = super().__new__(cls, parts)
+        # Reuse children's fixed-size evidence. A dynamic child is not an omitted slice argument.
+        if any(isinstance(x, cls) and x.fixed is None for x in node[1:]):
+            node.fixed = None
+        else:
+            node.fixed = exact_count(tuple(x.fixed if isinstance(x, cls) else x for x in node))
+        return node
 
 
 class CountDAG:
@@ -168,9 +174,12 @@ class CountDAG:
 
 def count_tree(expr):
     """The tree-only size wires must not unroll a shared count. Evaluation itself stays exact."""
+    from .counts import MAX_COUNT_TERMS
     seen, pending = set(), [expr]
     while pending:
         node = pending.pop()
+        if len(seen) >= MAX_COUNT_TERMS:
+            return False
         if not isinstance(node, tuple) or not node or node[0] == "input":
             continue
         if id(node) in seen:
