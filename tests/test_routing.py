@@ -1257,7 +1257,8 @@ def test_partial_or_batch_mixed_route_exposure_is_not_dense(transform):
         return v.producer.attrs["support_over"]
 
     assert route(False).name == "experts"
-    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
+    reason = "mixed: mix does not determine whether its input 0 keeps route routed's selection"
+    with pytest.raises(DerivationError, match=reason):
         route(True)
 
 
@@ -1291,8 +1292,7 @@ def test_values_reaching_two_routes_are_rejected(read):
 
 def test_an_undetermined_locality_on_a_routed_path_is_rejected():
     """An input carrying the routed group twice (a mix's (experts, experts) weights) has no one member coordinate to
-    keep: its locality is undetermined (`defn.reads.covers_members`), so it is refused, not read dense; the mixed
-    scores (input 1) feed every target member, so they are dense."""
+    keep: its locality is undetermined (`defn.reads.covers_members`), so it is refused, not read dense."""
     g = Graph(positions=Mono.of(positions=1))
     d = g.dim("d", width=1)
     experts = g.dim("experts", base_size=8, experts=1, top=1)
@@ -1301,7 +1301,8 @@ def test_an_undetermined_locality_on_a_routed_path_is_rejected():
     mixing = g.sinkhorn(g.linear(router_x, (experts, experts), "mixing"), experts, experts, "sk", eps=0)
     scores = g.mix(mixing, g.linear(router_x, experts, "router"), experts, "mixed")
     values = g.grouped(g.input("value_x", d, encoding="dense"), experts, d, "expert")
-    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
+    reason = "mixed: mix does not determine whether its input 0 keeps route routed's selection"
+    with pytest.raises(DerivationError, match=reason):
         g.route(scores, values, experts, top, "routed")
 
 
