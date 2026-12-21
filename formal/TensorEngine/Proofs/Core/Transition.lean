@@ -853,10 +853,10 @@ private lemma strength_safe {inputs : Array Port} {request : Option (Nat × ℚ)
   intro i c eq
   subst request
   cases hb : (inputs.getD i {}).band with
-  | none => simp [strengthOK, hb] at ok
+  | none => simp only [strengthOK, hb, Bool.false_eq_true] at ok
   | some band =>
     obtain ⟨l, h⟩ := band
-    simp [strengthOK, hb] at ok
+    simp only [strengthOK, hb, decide_eq_true_eq] at ok
     obtain ⟨hl, _, hu, hc⟩ := ok
     refine ⟨l, h, rfl, ?_⟩
     intro β lo hi
