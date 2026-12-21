@@ -258,7 +258,8 @@ def test_first_step_does_not_infer_unit_scales_or_gaussian_rows_from_rounded_mom
         _step("act", lambda x, *_: co("mul", factor, co("relu", x)))
     with pytest.raises(FirstStepRefused, match="without a unit witness"):
         _step("bias", lambda x, y, w, *_: co("mul", factor, co("add", x, w)))
-    assert _step("gain", lambda x, y, w, *_: co("add", x, co("mul", factor, w))) is None
+    with pytest.raises(FirstStepRefused, match="additive parameter cotangent"):
+        _step("gain", lambda x, y, w, *_: co("add", x, co("mul", factor, w)))
     unit = _derive("gain", lambda x, y, w, *_: co("add", x, co("mul", C(1), w)))
     assert unit.gradient is not None
     _assert_equal(unit, _derive("gain", lambda x, y, w, *_: co("add", x, w)), gain_sc)
@@ -278,6 +279,18 @@ def test_a_shared_constant_is_read_once_per_pass_even_after_underflow():
         found = _combination(co("mul", x, factor), None, None)
         assert found == ({0: (1, None)} if start == 1 else None)
         assert reads.call_count <= 2    # value and (at underflow) the literal-zero check
+
+
+def test_shared_sums_and_constant_scales_are_read_by_node():
+    from tensor_engine.defn.linear_step import _split
+    x = term.Input((), 0)
+    reads = mock.Mock(return_value=1)
+    factor = C(reads)
+    total = co("mul", x, factor)
+    for _ in range(32):
+        total = co("add", total, total)
+    assert _split(total, None, None) == (0, [], {0: (2 ** 32, None)})
+    assert reads.call_count == 1
 
 
 def test_an_example_mask_is_identity_only_when_the_executed_keep_probability_is_one():

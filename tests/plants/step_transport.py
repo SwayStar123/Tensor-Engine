@@ -144,7 +144,7 @@ PLANTS = {
         Plant(lambda: _read_map("select", _padded), lambda: _read_map("select"), raises=entry_map.Unread),
         Plant(lambda: _swapped_read(_position_swapped), _clean_swapped_read, raises=entry_map.Unread)),
 
-    "tensor_engine.defn.linear_step:_peel": Plant(
+    "tensor_engine.defn.linear_step:_unit_required": Plant(
         lambda: _rule("sum", lambda t: term.co("mul", t, term.co("mul", term.Const((), 0.1), term.Const((), 10)))),
         lambda: _rule("sum", lambda t: term.co("mul", t, term.Const((), 1))), raises=FirstStepRefused),
     "tensor_engine.defn.linear_step:_transported": tuple(
