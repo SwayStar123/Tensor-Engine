@@ -17,7 +17,7 @@ import numpy as np
 
 from . import core, quad_table
 from .activations import ACTIVATIONS
-from .constants import exact_second_moment
+from .constants import correlation_midpoint, exact_second_moment
 from .errors import DerivationError
 from .mehler_tail import correlation, square
 
@@ -283,15 +283,15 @@ def _block_line(block):
 
 
 def expectations(program: Program, slots, scale: float = 1.0, sizes=None, tolerance: float = TOLERANCE,
-                 box: tuple[Range, ...] = ()) -> tuple[tuple[Fraction, Fraction], ...]:
+                 box: tuple[Range, ...] = (), *, fine: bool = False) -> tuple[tuple[Fraction, Fraction], ...]:
     """Certified enclosures of E g_k(Z), g_k = slot k of ``program`` at var = Z, for each of ``slots``, valid for every
     parameter i in its range ``box[i]`` (`expectRat_sound`), in one core request per refinement (the program runs once
     per cell), its features ~1/``scale`` wide in z: refined until each width is at most ``tolerance`` times the larger
     of its endpoints' magnitudes and its size (``sizes`` of the enclosures, one per slot; 0 without), or the finest grid,
     `GRID` + `REFINEMENTS` - 1, is reached (the last enclosures, still certified). A looser tolerance starts on a
-    coarser grid (the width falls 4-fold per level). Refused without the compiled core (its conservative path has no
-    enclosure to give), beyond `MAX_SHIFT`, and where the core refuses the program (no growth bound, a cell without an
-    enclosure)."""
+    coarser grid (the width falls 4-fold per level). ``fine`` requests a single grid two levels finer than the last.
+    Refused without the compiled core (its conservative path has no enclosure to give), beyond `MAX_SHIFT`, and where
+    the core refuses the program (no growth bound, a cell without an enclosure)."""
     if not core.available():
         raise DerivationError(f"no certified Gaussian expectation: {core.UNAVAILABLE.name}")
     shift = max(0, math.ceil(math.log2(max(scale, 1.0))))
@@ -299,7 +299,9 @@ def expectations(program: Program, slots, scale: float = 1.0, sizes=None, tolera
         raise DerivationError(f"no certified Gaussian expectation at feature scale {scale:g}: beyond 2^{MAX_SHIFT} the "
                               "core's exact elementary functions are too costly")
     instructions, slots = tuple(program.instructions), tuple(slots)
-    for level in range(max(0, GRID - max(0, int(math.log(tolerance / TOLERANCE, 4)))), GRID + REFINEMENTS):
+    start = max(0, GRID - max(0, int(math.log(tolerance / TOLERANCE, 4))))
+    levels = (GRID + REFINEMENTS + 1,) if fine else range(start, GRID + REFINEMENTS)
+    for level in levels:
         try:
             bounds = _request(instructions, slots, level, shift, 12.0 + 4 * max(0, level - GRID), tuple(box))
         except core.CoreError as error:
@@ -397,7 +399,7 @@ def hermite_coefficients(fn: str, input_rms, degree: int = DEGREE, derivative: b
 
 
 @lru_cache(maxsize=256)
-def _hermite(fn: str, rms: Range, degree: int, derivative: bool) -> tuple:
+def _hermite(fn: str, rms: Range, degree: int, derivative: bool, *, refine: bool = False) -> tuple:
     unit = Fraction(1) if derivative else _unit(fn, rms)
     if unit < MIN_RMS:
         raise DerivationError(f"{fn}: no certified Hermite coefficients at input RMS {float(_mid(rms)):g} < 2^-32: the "
@@ -418,7 +420,7 @@ def _hermite(fn: str, rms: Range, degree: int, derivative: bool) -> tuple:
     orders = [k for k, parity in enumerate(parities(tuple(b.instructions), tuple(products))) if parity != ODD]
     wanted = [products[k] for k in orders]
     totals, lengths, slope, power = [b.sq(g)], [len(b.instructions)], g, b.rat(1)
-    for _ in range(1, ORDERS):
+    for _ in range(1, 1 if refine else ORDERS):
         try:
             slope = b.derivative(slope, x)
         except NoWeakDerivative:     # g^(j) has a jump: the totals stop at M_(j-1)
@@ -432,7 +434,7 @@ def _hermite(fn: str, rms: Range, degree: int, derivative: bool) -> tuple:
         program.instructions = b.instructions[:lengths[count - 1]]
         try:
             found = expectations(program, [*totals[:count], *wanted], float(max(_mid(rms), 1)), lambda bounds: [
-                *[0] * count, *(math.sqrt(math.factorial(k) * bounds[0][1]) for k in orders)], box=(rms,))
+                *[0] * count, *(math.sqrt(math.factorial(k) * bounds[0][1]) for k in orders)], box=(rms,), fine=refine)
             break
         except DerivationError:
             if count == 1:      # a refusal not due to the derivatives' instructions
@@ -463,7 +465,8 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
     C^j with derivatives to order j polynomially bounded. Premises not proved: (1) the M_j programs (Python forward-mode
     `Program.derivative`) denote E (r^j g^(j)(rZ))^2; (2) the He_k programs (Python recursion) denote He_k; (3) each
     shipped activation's program meets the derivative hypothesis. Uncovered: a total through a derivative kink
-    (bounded_decay's M_1). Exactly 1 at rho = 1, within [-1, 1]."""
+    (bounded_decay's M_1). Exactly 1 at rho = 1, within [-1, 1]. If the relative gate fails, refine c_0 and M_0
+    (the constant term of the numerator and the denominator) two more levels on the same RMS box."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
@@ -472,8 +475,19 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
         name = fn + "'" * derivative
         raise DerivationError(f"{name}: E g(x)^2 is not certified positive at input RMS {input_rms}")
     weights = [square(c) for c in coefficients]
-    return correlation([(lo / math.factorial(k), hi / math.factorial(k)) for k, (lo, hi) in enumerate(weights)],
-                       totals, rho)
+    terms = [(lo / math.factorial(k), hi / math.factorial(k)) for k, (lo, hi) in enumerate(weights)]
+    bounds = correlation(terms, totals, rho)
+    try:
+        correlation_midpoint(fn, *bounds)
+    except DerivationError:
+        try:
+            refined, (mean,) = _hermite(fn, rms_range(input_rms), 0, derivative, refine=True)
+        except DerivationError:
+            return bounds  # a failed refinement leaves the original certified enclosure
+        if refined[0][0] > 0:
+            low, high = correlation([square(mean), *terms[1:]], (refined[0], *totals[1:]), rho)
+            return max(low, bounds[0]), min(high, bounds[1])
+    return bounds
 
 
 # Mesh sizes and slope hints affect cost, width and refusals only. Nest checks both tails and every cell.
