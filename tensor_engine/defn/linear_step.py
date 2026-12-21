@@ -307,10 +307,14 @@ def _summed(split, adjoint, t, op, xs, sc):
     if not found:
         return _through(replace(carried, abs_mean=0.0, kurt=0.0, gradient=gradient), factors)
     (source, (c, _)), = found.items()
-    x = signed(xs[source], c)
-    return _through(replace(carried, abs_mean=x.abs_mean, kurt=x.kurt, inherit=source == 0, gradient=gradient,
-                                 uses=None if source == 0 else x.uses, classes=None if source == 0 else x.score_classes,
-                                 structured=True, along=x.along, atom=x.atom, row_atom=x.row_atom), factors)
+    return _through(_copy_rule(carried, signed(xs[source], c), source, gradient), factors)
+
+
+def _copy_rule(rule, x, source, gradient=None):
+    """The output of an unshifted linear copy has the source's statistics."""
+    return replace(rule, abs_mean=x.abs_mean, kurt=x.kurt, inherit=source == 0, gradient=gradient,
+                   uses=None if source == 0 else x.uses, classes=None if source == 0 else x.score_classes,
+                   structured=True, along=x.along, atom=x.atom, row_atom=x.row_atom)
 
 
 def _product(t, adjoint, op, xs, sc):
@@ -377,7 +381,7 @@ def _masked(t, adjoint, op, xs, sc):
         return None
     x = signed(xs[i], c)
     keep = 1 - m.law.dropped(sc.ctx)    # the Bernoulli parameter used by the executor
-    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True) if keep == 1
+    rule = (_copy_rule(StepRule(lambda g: (g,)), x, i) if keep == 1
             else mask_rule(sc, op, x, keep, _alike(m, t)))
     return _through(rule, [None if d is None else factor])
 

@@ -255,10 +255,20 @@ def test_an_example_mask_is_identity_only_when_the_executed_keep_probability_is_
         out = co("mul", x, term.Draw(law.axes(x.labels), law))
         return step_rule(replace(defn, out=out), op, xs, replace(sc, ctx=replace(sc.ctx, training=training)))
 
+    direct = step_rule(replace(defn, out=x), op, xs, sc)
     for rule in (masked(2 ** -60), masked(0.25, training=False)):
-        assert rule.inherit and rule.backward(Stat(0.8))[0].rms == pytest.approx(0.8)
-    with pytest.raises(FirstStepRefused, match="one mask per example"):
-        masked(0.25)
+        _assert_equal(rule, direct, sc)
+        assert rule.along == xs[0].along
+        with pytest.raises(FirstStepRefused, match="derived mean"):
+            _step_with_mean(rule.along)
+    for rate in (2 ** -53, 0.25):
+        with pytest.raises(FirstStepRefused, match="one mask per example"):
+            masked(rate)
+
+
+def _step_with_mean(along):
+    op, defn, xs, sc = _fixture("act")
+    return step_rule(defn, op, [replace(xs[0], along=along)], sc)
 
 
 def test_the_identity_activation_derives_through_its_constant_partial():
