@@ -1458,3 +1458,50 @@ def test_key_counts_stay_shared_in_bound_attributes():
         if previous is not None:
             assert count[1] is previous[1]
         previous = count
+
+
+def test_explicit_sequence_bound_survives_count_binding():
+    from tensor_engine.graph import count_value
+    from tensor_engine.primitives.base import key_position_count
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    expr = ("slice", 8, None, ("add", None), None)
+    scores = g.contract(q, k, d, "scores", key_count=expr)
+    count = key_position_count(scores.producer)
+    assert count_value(count, lambda _: 3) == count_value(expr, lambda _: 3) == len(range(8)[:3])
+
+
+@pytest.mark.parametrize("rms,eps", [(0., 0.), (1., -2.), (1., float("nan"))])
+def test_direct_selection_moments_require_defined_normalization(rms, eps):
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    _, x, data = inputs()
+    m, f = x.labels[-2:]
+    score = t.Input(x.labels[:-1], 0)
+    mass = t.co("mul", t.Sel(score.labels, score, m, 2), score)
+    den = t.co("add", t.red("sum", (m,), mass), t.Const((), eps))
+    out = t.ein((t.B, f), t.co("div", mass, den), t.Input(x.labels, 1))
+    ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size)
+    xs = [torch.full((2, 2), rms, dtype=DT), data]
+    assert not interpret(t.Defn(out), None, xs, None, ctx).isfinite().all()
+    with pytest.raises(DerivationError, match="normalization"):
+        laws.evaluate(out, Op("", (), None), [laws.opaque((rms, 0.)), laws.opaque((1., 0.))], ctx)
+
+
+def test_additive_mass_prefixes_have_bounded_local_wires(monkeypatch):
+    from tensor_engine.defn import bounds, memo
+    _, _, x = _graph()
+    mass = x
+    original, sizes = core.row_facts, []
+
+    def counted(op, definition, *args):
+        sizes.append(len(t.walk(definition.out)))
+        return original(op, definition, *args)
+
+    monkeypatch.setattr(core, "row_facts", counted)
+    with memo.scope():
+        for _ in range(64):
+            mass = t.co("add", mass, x)
+            assert bounds.own_sum(ratio(mass, x.labels[-1:])) == (mass, x.labels[-1:], None)
+    assert sum(sizes) <= 6 * 64

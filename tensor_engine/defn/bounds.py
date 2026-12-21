@@ -308,17 +308,18 @@ def _measure_region(t):
     if not core.available() or not isinstance(t, term.Co) or t.fn != "div":
         return None
     # Cut after one translation edge per exponential. Longer shift chains are certified edge by edge.
-    region, pending = {t: None}, list(t.operands)
+    # Each additive constructor is needed only once per path. Further occurrences
+    # are arbitrary mass ports, even if they themselves have a large additive DAG.
+    region, pending = {t: None}, [(a, ()) for a in t.operands]
     while pending:
-        x = pending.pop()
-        if x in region:
-            continue
+        x, path = pending.pop()
         if isinstance(x, term.Co) and x.fn == "exp":
             region[x] = None
             region.update((a, None) for a in x.args if isinstance(a, term.Co) and a.fn in ("add", "sub"))
         elif (isinstance(x, term.Red) and x.how == "sum") or (isinstance(x, term.Co) and x.fn == "add"):
-            region[x] = None
-            pending.extend(x.operands)
+            if type(x) not in path:
+                region[x] = None
+                pending.extend((a, (*path, type(x))) for a in x.operands)
     ports = {}
     for node in region:
         for a in node.operands:

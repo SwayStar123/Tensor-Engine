@@ -340,6 +340,10 @@ class Selected:
         from ..selected import admissible, energy
         k = t.member_count(self.mask.resolve(ctx), ctx.size(self.mask.along.dim), "selection", FirstStepRefused)
         s = self.score.rms
+        if self.eps is not None and not (
+                isinstance(self.eps, (int, float, Fraction)) and math.isfinite(self.eps) and self.eps >= 0
+                and math.isfinite(s) and s >= 0 and 0 < k * s + self.eps < math.inf):
+            raise FirstStepRefused("selected normalization requires a finite positive mass and a nonnegative floor")
         image = self.score.image
         if self.eps is None and self.mask.every:
             return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram, selected=(k * s ** 2, k * s ** 2))

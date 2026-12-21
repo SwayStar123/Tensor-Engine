@@ -96,7 +96,12 @@ class CountDAG:
         self._ids = {}
         self._expressions = {}
         self._multiples = {}
-        self._budget = 0
+        self._budget = {}
+
+    def _charge(self, node, parts):
+        # A longest root-to-leaf path, charging each constructor and its incident input edges.
+        # This is a linear lower bound on the root's own DAG work, independent of other consumers.
+        self._budget[node] = 1 + len(parts) + max((self._budget[c] for c in parts), default=0)
 
     def join(self, parts):
         """One step per join: retain shared subexpressions, folding repeated copies by multiplicity."""
@@ -104,7 +109,7 @@ class CountDAG:
         if key in self._ids:
             return self._ids[key]
         node = self._ids[key] = len(self._ids)
-        self._budget += 1 + len(parts)
+        self._charge(node, parts)
         terms = []
         for child, copies in Counter(parts).items():
             factor, base = self._multiples.get(child, (1, self._expressions[child]))
@@ -112,7 +117,9 @@ class CountDAG:
             terms.append(base if factor == 1 else _CountTuple(("mul", factor, base)))
             if len(parts) == copies:
                 self._multiples[node] = factor, base
-        self._expressions[node] = terms[0] if len(terms) == 1 else _CountTuple(("add", *terms))
+        # A unary sum is explicit: a bare None would mean an omitted bound inside a slice.
+        self._expressions[node] = (terms[0] if len(terms) == 1 and len(parts) > 1
+                                   else _CountTuple(("add", *terms)))
         return node
 
     def read(self, expr):
@@ -134,11 +141,11 @@ class CountDAG:
                     key = (op, parts)
                     node = self._ids.setdefault(key, len(self._ids))
                     if node not in self._expressions:
-                        self._budget += 1 + len(parts)
+                        self._charge(node, parts)
                         self._expressions[node] = _CountTuple((op, *(self._expressions[a] for a in parts)))
             else:
                 node = self._ids.setdefault((None, type(x), x), len(self._ids))
-                self._budget += 1
+                self._budget[node] = 1
                 self._expressions[node] = x
             self._sources[id(x)] = x, node
         return self._sources[id(expr)][1]
@@ -146,7 +153,7 @@ class CountDAG:
     def emit(self, root):
         """Refuse an exponentially large tree wire without first expanding it."""
         expr = self._expressions[root]
-        if isinstance(expr, _CountTuple) and expr.volume > self._budget:
+        if isinstance(expr, _CountTuple) and expr.volume > self._budget[root]:
             raise DerivationError("need a shared count wire for this non-additive position extent")
         return expr
 

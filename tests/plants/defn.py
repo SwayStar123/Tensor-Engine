@@ -465,3 +465,16 @@ def _shared_count(operation):
 
 
 PLANTS["tensor_engine.graph:CountDAG.emit"] = guards(_shared_count, ("add",), [("mul",)], DerivationError)
+
+
+def _selected_mass(rms, floor):
+    g = Graph()
+    m = term.feature(g.dim("m", base_size=4))
+    scores = term.Input((term.B, term.P, m), 0)
+    mask = term.Sel(scores.labels, scores, m, 2)
+    selected = laws.Selected(mask, laws.opaque((rms, 0.)), True, floor)
+    return selected.contract(laws.opaque((1., 0.)), 1., context())
+
+
+PLANTS["tensor_engine.defn.laws:Selected.contract"] = guards(
+    _selected_mass, (1., 0.), [(0., 0.), (1., -2.)], FirstStepRefused)
