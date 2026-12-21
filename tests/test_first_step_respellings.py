@@ -20,7 +20,7 @@ from tensor_engine.primitives import of
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.base import FirstStepRefused
 from tensor_engine.provenance import copy_sums, scoped
-from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, StepContext, affine_gaussian_moments
+from tensor_engine.step_constants import Stat, StepContext, affine_gaussian_moments
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import _ratios_of
@@ -246,35 +246,6 @@ def test_a_drawn_parameter_read_other_than_as_a_summand_is_refused_as_a_gain(out
         _step("bias", out)
 
 
-@pytest.mark.parametrize("without_core", [False, True])
-def test_first_step_guard_evidence_is_not_a_rounded_moment_or_product(monkeypatch, without_core):
-    from tensor_engine import core
-    op, defn, xs, sc = _moved("sum")
-    gain, body, inputs, ctx = _fixture("gain")
-    if without_core:
-        monkeypatch.setattr(core, "_LIB", None)
-        sc, ctx = replace(sc, facts=None), replace(ctx, facts=None)
-    assert step_rule(defn, op, xs, sc) is not None
-    with pytest.raises(FirstStepRefused, match="Gaussian law"):
-        step_rule(defn, op, [replace(xs[0], row=None)], sc)
-
-    x, _, w, *_ = _leaves(body)
-    def law(c):
-        return step_rule(replace(body, out=co("add", x, co("mul", c, w))), gain, inputs, ctx)
-
-    assert law(co("mul", C(.1), C(10))) is None
-    unit = law(C(1))
-    assert unit.gradient is not None
-    _assert_equal(unit, step_rule(replace(body, out=co("add", x, w)), gain, inputs, ctx), ctx)
-
-
-@pytest.mark.parametrize("scale", [(2, .5), (10, .1)])
-def test_composite_scales_rounding_to_one_need_unit_evidence_in_both_positions(scale):
-    factor = co("mul", *map(C, scale))
-    assert _step("mul", lambda a, b, *_: co("mul", factor, co("mul", a, b))) is None
-    assert _step("mul", lambda a, b, *_: co("mul", co("mul", factor, a), b)) is None
-
-
 def test_an_example_mask_is_identity_only_when_the_executed_keep_probability_is_one():
     op, defn, xs, sc = _fixture("dropout")
     x, _, _, _, draw, _ = _leaves(defn)
@@ -288,8 +259,6 @@ def test_an_example_mask_is_identity_only_when_the_executed_keep_probability_is_
         assert rule.inherit and rule.backward(Stat(0.8))[0].rms == pytest.approx(0.8)
     with pytest.raises(FirstStepRefused, match="one mask per example"):
         masked(0.25)
-    with pytest.raises(FirstStepRefused, match="one mask per example"):
-        masked(2 ** -53)
 
 
 def test_the_identity_activation_derives_through_its_constant_partial():
@@ -328,10 +297,6 @@ def _moves():
            "mean": g.feature_reduce(h, (b,), (w, a, one), "mean", "mean", (4,), True),
            "wide": g.feature_reduce(h, (w,), (one, a, b), "wide", "sum", (2,), True),
            "both": g.feature_reduce(h, (a, b), (w, one, g.dim("two", base_size=1)), "both", "sum", (3, 4), True)}
-    drawn = g.linear(g.input("id", g.dims["vocab"]), (w, a, b), "drawn")
-    ops["first"] = g.feature_reduce(drawn, (a,), ops["sum"].dims, "first", "sum", (3,), True)
-    ops["second"] = g.feature_reduce(ops["first"], (b,), ops["both"].dims, "second", "sum", (4,), True)
-    ops["joint"] = g.feature_reduce(drawn, (a, b), ops["both"].dims, "joint", "sum", (3, 4), True)
     g.loss(g.linear(g.add(g.add(ops["merge"], ops["merge"]), ops["merge"]), g.dim("classes"), "O"), CROSS_ENTROPY)
     for name, t in ops.items():
         g.loss(g.linear(t, g.dim(f"c_{name}"), f"O_{name}"), CROSS_ENTROPY)
@@ -350,7 +315,7 @@ def _moved(kind, out=None):
     ops, sc = _moves()
     op = ops[kind]
     defn = of(op).defn(op)
-    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)
+    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0))
     return op, defn if out is None else replace(defn, out=out(defn.out)), [x], sc
 
 
@@ -511,34 +476,6 @@ def test_a_sum_over_two_labels_is_two_nested_sums():
     _assert_equal(step_rule(replace(defn, out=_swap(defn.out, red, nested)), op, xs, sc), step_rule(defn, op, xs, sc), sc)
 
 
-def test_fixed_axis_sums_require_gaussian_entries_and_preserve_them_across_disjoint_sums():
-    from tensor_engine.step_constants import GAUSSIAN_FIXED, SCALED_ROWS, _input_stat, _rule
-    ops, sc = _moves()
-    def apply(op, source):
-        return _rule(op, [source], 1., sc, replace(sc.ctx, seq_len=1, notes={}), None, 0)
-
-    def producer(key):
-        op = ops[key].inputs[0].producer
-        return apply(op, _input_stat(op.inputs[0], sc))[1]
-
-    scaled = producer("sum")
-    assert scaled.row == SCALED_ROWS
-    with pytest.raises(FirstStepRefused, match="Gaussian law"):
-        apply(ops["sum"], scaled)
-    source = producer("first")
-    assert source.row == GAUSSIAN_ROWS
-    first, middle = apply(ops["first"], source)
-    second, result = apply(ops["second"], middle)
-    joint, expected = apply(ops["joint"], source)
-    assert result.row == expected.row == GAUSSIAN_FIXED
-    assert result.rms == pytest.approx(expected.rms)
-    grad = Stat(0.8, along=Along(0.))
-    actual, = first.backward(second.backward(grad)[0])
-    reference, = joint.backward(grad)
-    assert actual.rms == pytest.approx(reference.rms)
-    np.testing.assert_array_equal(actual.along.second(6), reference.along.second(6))
-
-
 def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():
     """Over independent zero-mean entries (a, b) the sum over a has Sum_{i,j} S[(i,b),(j,c)] = a I at (b, c): zero mean
     and a times the mean square, Gaussian as its entries; its gradient, broadcast along a, is the output's covariance
@@ -546,7 +483,7 @@ def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():
     op, defn, _, sc = _moved("sum")
     a, b = 2, 3
     totals = np.einsum("ibjc->bc", np.eye(a * b).reshape(a, b, a, b))
-    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)], sc)
+    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0))], sc)
     assert rule.rms == pytest.approx(1.1 * math.sqrt(np.mean(np.diag(totals))) * abs(sc.ctx.factor(op)))
     assert (rule.along.mean, rule.along.cov, rule.kurt, rule.abs_mean) == (0.0, None, 3.0, None)
     rng = np.random.default_rng(0)

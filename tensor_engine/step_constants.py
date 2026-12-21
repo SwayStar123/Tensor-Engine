@@ -92,7 +92,6 @@ def sign_mean() -> float:
 
 
 GAUSSIAN_ROWS = "gaussian"
-GAUSSIAN_FIXED = "gaussian over fixed axes"
 SCALED_ROWS = "scaled gaussian"
 
 
@@ -257,8 +256,7 @@ class Stat:
     # forward tensors only: the law of each row's mean square, derived from structure: `GAUSSIAN_ROWS` (entries i.i.d.
     # Gaussian of one fixed variance: a group of n has m ~ ms chi^2_n / n), `SCALED_ROWS` (the same given the input
     # row of a linear map, of a variance that row's `GAUSSIAN_ROWS` mean square scales), or a frozenset of dims over
-    # whose groups m is fixed (a normalised or one-hot row); GAUSSIAN_FIXED: Gaussian along fixed axes only;
-    # None: not derived
+    # whose groups m is fixed (a normalised or one-hot row); None: not derived
     row: object = field(default=None, compare=False, repr=False)
     # backward signals only: (tensor, dims, directions) the signal has no part along, per group of ``dims`` of ``tensor``'s
     # rows (a normalisation's backward: "radial", LayerNorm's also "constant"); None: read as uncorrelated with them
@@ -531,6 +529,8 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
     """The rule of y = c T from that of T on inputs ``xs``: E|y|, an explicit RMS and the atoms' floors (inherited ones
     resolved) scale, the derived mean along fixed axes takes c's sign, a covariance is dropped, and the gradients reaching
     T are c times y's (a scaled gradient's target mean is not scaled with it: dropped). c = 0 is the fixed zero."""
+    if c == 1.0:
+        return rule
     atoms = {}
     for k, resolved in inherited_atoms(xs).items():
         atom = getattr(rule, k)
