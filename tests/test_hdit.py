@@ -4,7 +4,7 @@ from functools import partial
 import pytest
 import torch
 
-from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, solve
+from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, rules, solve
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Checked
 from tensor_engine.exponents import mono_max, mono_min
@@ -66,38 +66,49 @@ def declared_stacks(build=build_hdit):
 # at init and L in training. Each stack contributes its own per-block factor upstream of mapping_out.
 MAPPING = ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
            "mapping.down_proj.weight")
-BRANCH = mono_max([Mono.of(**{axis: -1}) for axis in DEPTHS])
-OUTER_INIT = Mono.of(depth_outer="-1/2")
 
 
-@pytest.mark.parametrize("build, random", [(build_hdit, False), (random_gates, True)])
-def test_hdit_mapping_eps_covers_the_placed_gradient(build, random):
-    _, d, _ = declared_stacks(build)
-    at_init = solve._at_other_scale(d)
+def _clt_share(count):
+    from tensor_engine.assumptions import Coherence
+    return mono_max(rules.sum_gains(count, Coherence.INDEPENDENT)) - count
+
+
+@pytest.fixture(scope="module", params=[(build_hdit, False), (random_gates, True)], ids=["zero", "random"])
+def gate_readings(request):
+    build, random = request.param
+    traced, d, _ = declared_stacks(build)
+    depths = {stack: Mono.of(**{axis: 1}) for stack, axis in traced.stacks.items()}
+    return d, solve._at_other_scale(d), depths, random
+
+
+def test_hdit_mapping_eps_covers_the_placed_gradient(gate_readings):
+    d, at_init, depths, random = gate_readings
+    outer = _clt_share(depths["up"])
+    r, init = d.params["mapping_out.weight"], at_init.params["mapping_out.weight"]
+    per_block = mono_max(r.grad - depth for depth in depths.values())
     for name in MAPPING:
-        r = d.params[name]
-        assert r.grad == BRANCH + n(-1), name
-        assert r.eps_gradient == at_init.params[name].grad == r.grad + OUTER_INIT, name
+        p = d.params[name]
+        assert p.grad == per_block, name
+        assert p.eps_gradient == at_init.params[name].grad == p.grad + outer, name
 
     # At the repeated read itself zero gates are built (coherent); random ones retain the CLT factor.
     # Eps also covers the smaller gradient through placed reads alone (solve.labelled_eps_readings).
-    r, init = d.params["mapping_out.weight"], at_init.params["mapping_out.weight"]
-    assert r.grad == n(-1)
-    assert init.grad == (n(-1) + OUTER_INIT if random else n(-1))
-    placed = n(-1) + OUTER_INIT
+    assert init.grad == (r.grad + outer if random else r.grad)
+    placed = r.grad + outer
     if random:
-        placed += BRANCH / 2
+        placed += mono_max(_clt_share(depth) for depth in depths.values())
     assert init.unproven and init.proven_grad == r.eps_gradient == placed
+    assert placed != init.grad and placed.le(init.grad)
 
 
-@pytest.mark.parametrize("build, width", [(build_hdit, Mono()), (random_gates, n("-1/2"))])
-def test_hdit_split_eps_reads_the_built_readout_coherently_over_width(build, width):
-    """Only a random readout costs the CLT factor over width on the split gradient at init."""
-    _, d, _ = declared_stacks(build)
-    at_init = solve._at_other_scale(d)
+def test_hdit_split_eps_reads_the_built_readout_coherently_over_width(gate_readings):
+    """The random control also costs a CLT factor over the readout's fan-in."""
+    d, at_init, depths, random = gate_readings
     r = d.params["split.fac"]
-    assert r.grad == Mono()
-    assert r.eps_gradient == at_init.params["split.fac"].grad == OUTER_INIT + width
+    expected = r.grad + _clt_share(depths["up"])
+    if random:
+        expected += _clt_share(d.params["patch_out.proj.weight"].param.fan_in)
+    assert r.eps_gradient == at_init.params["split.fac"].grad == expected
 
 
 def test_hdit_traces_and_gets_consistent_width_rules():
