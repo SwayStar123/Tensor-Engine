@@ -66,7 +66,7 @@ structure Body where
 
 def contracted (t : Valued) (n : Nat) : List Nat :=
   match t.nd n with
-  | .ein ls args => t.summed ls args
+  | .ein ls [i,j] => t.summed ls [i,j]
   | .red _ over .. => over
   | .move _ [(_,[l],.roll ..)] => [l]
   | _ => []

@@ -433,8 +433,25 @@ def _grouping(t: Red, x: _Value):
     return group, tuple(i + (i >= split) for i in _axes_over(x, t.over)), spread
 
 
+def matching_extents(arguments, fixed=None):
+    """A shared label denotes exactly one physical shape, including runs of axes."""
+    extents = {} if fixed is None else dict(fixed)
+    for axes, shape in arguments:
+        offset = 0
+        for label, width in axes:
+            sizes = tuple(shape[offset:offset + width])
+            if extents.setdefault(label, sizes) != sizes:
+                return False
+            offset += width
+        if offset != len(shape):
+            return False
+    return True
+
+
 def _unrolled(t: Rec, args: list, extent) -> tuple[dict, int, list]:
     """A recurrence's position axis in each argument, its step count and its state's axes (with their extents)."""
+    if not matching_extents((v.axes, v.tensor.shape) for v in args):
+        raise UnboundLayout("a recurrence cannot broadcast a shared axis across unequal extents")
     axes = {id(a): _axis(v, next(lab for lab in a.labels if lab.sort == POSITION)) for a, v in zip(t.args, args)}
     return axes, args[0].tensor.shape[axes[id(t.args[0])]], [(lab, extent(lab, args)) for lab in t.state.labels]
 

@@ -3531,22 +3531,22 @@ def _assert_attribute_encoding(witnesses):
 
 def test_slots_attribute_witness_encoding(monkeypatch):
     module = importlib.import_module(__name__)
-    graph = delta_rule_variant()
-    op = next(op for op in graph.ops if op.kind == "delta_rule")
+    graph = growing_mix_graph()
+    op = next(op for op in graph.ops if op.kind == "mix")
     impl = {"backward": rules.backward}
     args = next(_attribute_rule_args(impl, op))
     monkeypatch.setattr(module, "_attribute_calls", lambda: iter(((args, {}),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     witnesses = _build_attribute_encoding_witnesses()
-    key = ("delta_rule", "slots")
+    key = ("mix", "slots")
     witness = witnesses[key]
-    assert witness[-1] == ["q|k|v|beta|decay", "q|k|v|decay|beta"]
+    assert witness[-1] == ["weights|values", "values|weights"]
     _assert_attribute_encoding({key: witness})
     real = rf.op_fields
 
     def discard(op, a):
         fields = real(op, a)
-        fields["slots"] = "q|k|v|beta|decay"
+        fields["slots"] = "weights|values"
         return fields
 
     monkeypatch.setattr(rf, "op_fields", discard)

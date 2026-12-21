@@ -12,7 +12,6 @@ import TensorEngine.Core.Carries
 import TensorEngine.Core.Credit
 import TensorEngine.Core.Divisor
 import TensorEngine.Core.Verdict
-import TensorEngine.Generated.Desiderata
 import TensorEngine.Rules.Model
 
 namespace TensorEngine.Core.Cert
@@ -28,7 +27,7 @@ def regime : Expr → Bool
 /-- The regime reads on the rule's effect spine. Reject any untracked read. -/
 def spineRegimes : Expr → Option (List (Expr × Expr × Bool × String))
   | .seq a b => do pure ((← spineRegimes a) ++ (← spineRegimes b))
-  | .regime x g s w => if x.has regime || g.has regime then none else some [(x, g, s, w)]
+  | .regime x g s w d => if x.has regime || g.has regime then none else some [(x, g, s || d, w)]
   | e => if e.has regime then none else some []
 
 private def coverage (why : String) : Rejection := ⟨"desideratum coverage", why⟩
@@ -36,18 +35,15 @@ private def coverage (why : String) : Rejection := ⟨"desideratum coverage", wh
 /-- Resolve the slot before substituting exact scales. Only saturating or explicitly required reads count. -/
 def regimeReads (axis : String) (env : Env) (e : Expr) : Checked (List RegimeRead) := do
   let some reads := spineRegimes e | throw (coverage "a regime read off its rule's effect spine")
-  let reads : List (Option RegimeRead) ← reads.mapM fun (x, g, saturates, what) => do
-    let (key, input) ← match x with
-      | .input i => pure (Sum.inl (toString i), some i)
+  let reads : List (Option RegimeRead) ← reads.mapM fun (x, g, required, what) => do
+    let input ← match x with
+      | .input i => pure (some i)
       | .item .input (some address) => do
         let some i := env.op.resolve address | throw (Rejection.other "unbound regime input")
-        let key := match address with
-          | .named label => Sum.inl label
-          | .port role => Sum.inr role
-        pure (key, some i)
-      | .var .sigma | .var .grown => pure (Sum.inl "param", Option.none)
+        pure (some i)
+      | .var .sigma | .var .grown => pure Option.none
       | _ => throw (coverage "a regime read of neither an input nor a parameter")
-    if !saturates && !Generated.desideratumReads.contains (env.op.kind, key) then return Option.none
+    if !required then return Option.none
     let [t] ← ((eval env g).run' {}).mapError .other | throw (coverage "a regime gain is not one term")
     let some r := termRow axis t [] | throw (Rejection.other s!"a regime gain is not along {axis}")
     if !r.form.isEmpty then throw (coverage "a regime gain reads an unknown")

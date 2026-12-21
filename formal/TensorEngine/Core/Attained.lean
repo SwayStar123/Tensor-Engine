@@ -92,7 +92,7 @@ def usedExpr (env : Env) (lets : List (String × Used)) : Expr → Used
   | .require e b =>
     let y := usedExpr env lets b
     { y with absent := true, kept := Used.keep (usedExpr env lets e).all y.kept }
-  | .regime a b _ _ => ((usedExpr env lets a).join (usedExpr env lets b) true).sent
+  | .regime a b _ _ _ => ((usedExpr env lets a).join (usedExpr env lets b) true).sent
   | .emit _ b => (usedExpr env lets b).sent
   | .seq a b => (usedExpr env lets a).join (usedExpr env lets b) false
   | .claim c args _ | .actingClaim c args _ _ _ => { (usedArgs env lets args).reading [c.name] with absent := false }

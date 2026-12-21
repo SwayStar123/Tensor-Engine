@@ -90,7 +90,7 @@ inductive Expr
   | ref (name : String)
   | require (e bound : Expr)                      -- `require_le(t, bound)` for every term t of e (bound: one term)
   | fail (what : String)
-  | regime (operand gain : Expr) (saturates : Bool) (what : String)
+  | regime (operand gain : Expr) (saturates : Bool) (what : String) (desideratum : Bool)
   | emit (channel : String) (e : Expr)
   | deviation (input : Nat) (axis : String) (otherwise : Expr)   -- the context's copy deviation, else `otherwise`
   -- `rulelang.Acting` over a `Cat`'s parts or a present claim's terms: the components listed in `init` / `grown` are
@@ -120,6 +120,7 @@ inductive Cases
 inductive Cond
   | absent (e : Expr)
   | flag (f : Flag)
+  | bound (bit : Nat)
   | atPort (role : Nat)
   | strIn (s : Str) (values : List String)
   | deviatingAlong (axis : String)                 -- the context's deviation axis is the recorded one
@@ -407,7 +408,7 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     if !ts.isEmpty then requireAll (← oneTerm (← eval env bound)) ts
     return []
   | .fail what => throw what
-  | .regime operand gain saturates _ => do
+  | .regime operand gain saturates _ _ => do
     let x ← oneTerm (← eval env operand)
     let g ← oneTerm (← eval env gain)
     if saturates then requireLe (x.add g) Exp.one
@@ -459,6 +460,7 @@ def evalCase (env : Env) (v : String) : Cases → RuleM (List Exp)
 def holds (env : Env) : Cond → RuleM Bool
   | .absent e => do return (← eval env e).isEmpty
   | .flag f => pure (env.flag f)
+  | .bound bit => need env.op.properties[bit]? "unbound rule property"
   | .atPort role => pure (env.item.isSome && env.item == env.op.resolve (.port role))
   | .strIn s values => do return values.contains (← env.str s)
   | .deviatingAlong axis => env.deviatingAlong axis

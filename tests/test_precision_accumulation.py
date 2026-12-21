@@ -594,11 +594,10 @@ def _derived(graph, scale):
 
 def _scan_declared(op):
     """A scan's declared memory: its read memory where the whole transition contracts, else its span."""
-    from tensor_engine.defn.scan import contraction_certificate, erasure_contracts
-    slots = op.attrs["slots"]
-    ports = dict(zip(slots, op.inputs))
-    certified = ("decay" in slots and contraction_certificate(op.inputs[slots.index("decay")]) is not None
-                 and (not op.attrs["erase"] or erasure_contracts(ports["k"], ports.get("beta"))))
+    from tensor_engine.defn.scan import binding, contraction_certificate, erasure_contracts
+    tr, inputs = binding(op)
+    certified = (tr.decay is not None and contraction_certificate(inputs[tr.decay]) is not None
+                 and (not tr.erase or erasure_contracts(inputs[tr.key], inputs.get(tr.strength))))
     return op.attrs["memory" if certified else "span"]
 
 
@@ -606,6 +605,16 @@ def _scan_declared(op):
 # the op reads one, the horizon its accumulation reads (None: at most the declared) and the count declared
 HORIZONS = {("residual", "depth"): (residual_normalized, None, lambda op: op.attrs["depth"]),
             ("delta_rule", "memory"): (lambda op: True, lambda op: op.attrs["memory"], _scan_declared)}
+
+
+@pytest.mark.parametrize("decay_fn", ["bounded_decay", "sigmoid"])
+def test_scan_declares_the_certified_horizon_independently_of_the_registry(decay_fn):
+    from tests.test_recurrence import _kda_graph
+    graph = _kda_graph(decay_fn=decay_fn)
+    op = graph.tensors["o"].producer
+    assert op.attrs["memory"] != op.attrs["span"]
+    declared, = (s for s in of(op).forward_sums(op) if s.what == "memory")
+    assert declared.length == _scan_declared(op)
 
 
 def test_every_forward_accumulation_is_a_declared_forward_sum():

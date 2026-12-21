@@ -448,6 +448,7 @@ formal/TensorEngine/Axioms/TrainedRules.lean
 formal/TensorEngine/Axioms/TrainedStack.lean
 formal/TensorEngine/Axioms/TrainingNoAtom.lean
 formal/TensorEngine/Axioms/TransformerAdam.lean
+formal/TensorEngine/Axioms/Transition.lean
 formal/TensorEngine/Axioms/TransposeBounds.lean
 formal/TensorEngine/Axioms/UniformInTime.lean
 formal/TensorEngine/Axioms/Universality.lean
@@ -574,6 +575,7 @@ formal/TensorEngine/Core/TimeProgram.lean
 formal/TensorEngine/Core/TimeProgramApi.lean
 formal/TensorEngine/Core/TimeStep.lean
 formal/TensorEngine/Core/TimeUnits.lean
+formal/TensorEngine/Core/Transition.lean
 formal/TensorEngine/Core/Transport.lean
 formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
@@ -613,7 +615,6 @@ formal/TensorEngine/Generated/Credit.lean
 formal/TensorEngine/Generated/Decay.lean
 formal/TensorEngine/Generated/DepthMix.lean
 formal/TensorEngine/Generated/DepthRay.lean
-formal/TensorEngine/Generated/Desiderata.lean
 formal/TensorEngine/Generated/Dropout.lean
 formal/TensorEngine/Generated/DyckConverse.lean
 formal/TensorEngine/Generated/DyckRegion.lean
@@ -698,6 +699,7 @@ formal/TensorEngine/Generated/TrainedRules.lean
 formal/TensorEngine/Generated/TrainedStack.lean
 formal/TensorEngine/Generated/TrainingNoAtom.lean
 formal/TensorEngine/Generated/TransformerAdam.lean
+formal/TensorEngine/Generated/Transition.lean
 formal/TensorEngine/Generated/TransposeBounds.lean
 formal/TensorEngine/Generated/UniformInTime.lean
 formal/TensorEngine/Generated/Universality.lean
@@ -1698,6 +1700,7 @@ formal/TensorEngine/Proofs/Core/TimeRound.lean
 formal/TensorEngine/Proofs/Core/TimeStep.lean
 formal/TensorEngine/Proofs/Core/TimeTails.lean
 formal/TensorEngine/Proofs/Core/TimeUnits.lean
+formal/TensorEngine/Proofs/Core/Transition.lean
 formal/TensorEngine/Proofs/Core/Transport.lean
 formal/TensorEngine/Proofs/Core/Undecided.lean
 formal/TensorEngine/Proofs/Core/Vanish.lean
@@ -3724,6 +3727,7 @@ formal/TensorEngine/Proofs/Transformer/Statement.lean
 formal/TensorEngine/Proofs/Transformer/Tags.lean
 formal/TensorEngine/Proofs/Transformer/Witness.lean
 formal/TensorEngine/Proofs/TransformerAdam.lean
+formal/TensorEngine/Proofs/Transition.lean
 formal/TensorEngine/Proofs/TransposeBounds.lean
 formal/TensorEngine/Proofs/TransposeBounds/Chi.lean
 formal/TensorEngine/Proofs/TransposeBounds/Chronology.lean
@@ -4497,6 +4501,7 @@ tensor_engine/claims/trained_rules.py
 tensor_engine/claims/trained_stack.py
 tensor_engine/claims/training_noatom.py
 tensor_engine/claims/transformer_adam.py
+tensor_engine/claims/transition.py
 tensor_engine/claims/transpose_bounds.py
 tensor_engine/claims/uniform_in_time.py
 tensor_engine/claims/universality.py
@@ -5056,6 +5061,7 @@ tests/test_claims_trained_stack.py
 tests/test_claims_trained_substack.py
 tests/test_claims_training_noatom.py
 tests/test_claims_transformer_adam.py
+tests/test_claims_transition.py
 tests/test_claims_transpose_limit.py
 tests/test_claims_uniform_in_time.py
 tests/test_claims_update_actions.py
@@ -5096,6 +5102,7 @@ tests/test_defn_axes.py
 tests/test_defn_canonical.py
 tests/test_defn_premises.py
 tests/test_defn_reads.py
+tests/test_defn_recurrence.py
 tests/test_defn_rows.py
 tests/test_defn_rules.py
 tests/test_defn_scalar_map.py

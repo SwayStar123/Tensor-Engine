@@ -83,7 +83,7 @@ reports the member premises a solve uses with every certified step (`named_repor
   holds every claim a row rests on is stated, not mechanised. An empty set of alternatives
   is allowed only with no change terms and no failure on this solve (`LazyMember`).
 * Nondegenerate (`nondegenerate_met`): every op has a recipe forward call. `regimeReads` takes the saturating
-  reads and `Generated.desideratumReads` from the specialized rules, resolving named slots before substitution.
+  reads and those marked as desiderata on each specialized regime, resolving operand addresses before substitution.
   For a forward read with an exact attained operand, impose `operand + gain ≥ 0` even when missed. Otherwise
   (including delta reads), the attained scale at `x*` must meet that threshold or the read must have its own
   premise, `nondegenerate read at <operand> (<slot>, <role>) at <output>`. The operand and role are escaped;

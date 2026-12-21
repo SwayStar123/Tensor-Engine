@@ -156,11 +156,13 @@ def test_transition_is_not_a_write_or_read_certificate(monkeypatch):
 
 def test_a_growing_incoherent_memory_needs_the_actual_cross_term():
     from tests.test_recurrence import _sequence_graph
+    from tensor_engine.claims import DELTA_RULE_READOUT_MOMENT
     for independent in (False, True):
         g = _sequence_graph(None, False, decay=False, own_inputs=independent)
         d = derive_for(g, ADAM)
         assert (CROSS_TERM in d.stated) == independent
-        assert d.forward["o"] - d.forward["W_v"] == Mono.of(seq="1/2" if independent else 1)
+        aligned, centred = DELTA_RULE_READOUT_MOMENT.exponent(size=g.counts.seq, weight=Mono(), value=Mono())
+        assert d.forward["o"] - d.forward["W_v"] == (centred if independent else aligned)
 
 
 @pytest.mark.parametrize("scale", [None, Mono.of(width=1)])
@@ -190,6 +192,17 @@ def test_a_gap_cannot_hide_mismatched_position_scales():
     with pytest.raises(DerivationError, match="position extent"):
         g.define(t.Defn(rec), xs, "probe")
     assert "probe" not in g.tensors
+
+
+def test_a_prefix_needs_the_layout_its_kernel_scans():
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    x.placement, x.layout = x.layout, None
+    g.counts.position_extents["source", 1] = (3, Mono())
+    rec, _, _ = _scan(g, x, "prefix", "direct")
+    with pytest.raises(DerivationError, match="physical layout"):
+        g.define(t.Defn(rec), [x], "probe")
 
 
 def test_placement_only_still_checks_the_actual_trace_length():
@@ -334,8 +347,12 @@ def test_registered_ports_cannot_override_the_equations(monkeypatch):
     monkeypatch.setattr(type(primitive), "defn", lambda *_: definition)
     cell = read(definition.out)
     assert cell.domain(op)
-    # A same-shape exchange changes which operand has the key's erasure path.
-    op.attrs["slots"] = ("k", "q", "v")
+    op.attrs["slots"] = ("apple", "orange", "pear")
+    assert cell.domain(op)
+    # A same-shape exchange of operands, unlike renaming, changes the erasure path.
+    q, k, v = definition.out.args
+    swapped = replace(definition.out, args=(k, q, v))
+    monkeypatch.setattr(type(primitive), "defn", lambda *_: replace(definition, out=swapped))
     assert not cell.domain(op)
 
 

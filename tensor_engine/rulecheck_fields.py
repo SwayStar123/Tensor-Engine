@@ -136,13 +136,24 @@ def group(op) -> str:
 
 
 @functools.cache
-def _ports(rule_set):
-    """The program's projected operands in theorem order, including optional ones."""
-    from .rulelang import ByPort, walk
-    if rule_set is None:
-        return ()
-    return tuple(sorted({p for _, roots in rule_set.roots() for root in roots for e in walk(root)
-                         if isinstance(e, ByPort) for p, _ in e.paths}, key=lambda p: p.role))
+def _projections(rule_set):
+    """Collect sparse operand and condition projections, including forward-only reads."""
+    from .rulelang import Bound, ByPort, Item, Port, Regime, walk
+    ports, bits = {}, {}
+    if rule_set is not None:
+        for _, roots in rule_set.roots():
+            for root in roots:
+                for e in walk(root):
+                    if isinstance(e, ByPort):
+                        ports.update((p.role, p) for p, _ in e.paths)
+                    elif isinstance(e, Item) and isinstance(e.slot, Port):
+                        ports[e.slot.role] = e.slot
+                    elif isinstance(e, Regime) and isinstance(e.input_index, Port):
+                        ports[e.input_index.role] = e.input_index
+                    elif isinstance(e, Bound):
+                        bits[e.bit] = e
+    return (tuple(ports.get(i) for i in range(max(ports, default=-1) + 1)),
+            tuple(bits.get(i) for i in range(max(bits, default=-1) + 1)))
 
 
 def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
@@ -194,11 +205,13 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     f["batched"] = "1" if at.get("batched") else "0"
     f["slots"] = ("|".join(map(token, at["slots"])) or "-") if "slots" in at else "-"
     from .primitives import of
-    if ports := _ports(of(op).rule_set):
+    ports, bits = _projections(of(op).rule_set)
+    if ports or bits:
         from .defn.memo import scope
         with scope():
-            indices = (port.index(op) for port in ports)
-            f["ports"] = ";".join("_" if i is None else str(i) for i in indices)
+            indices = (None if port is None else port.index(op) for port in ports)
+            f["ports"] = ";".join("_" if i is None else str(i) for i in indices) or "-"
+            f["properties"] = ";".join(str(int(bit is not None and bit.read(op))) for bit in bits) or "-"
     f["memory"] = opt(at.get("memory"), enc)
     f["erase"] = "1" if at.get("erase") else "0"
     f["defect"] = opt(at.get("defect"), enc)

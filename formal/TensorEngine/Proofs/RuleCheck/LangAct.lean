@@ -118,7 +118,7 @@ theorem bounded_of_upper (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ} {x : Exp} (hx
     _ = max C 0 := mul_one _
 
 theorem act_forward_shape : Gen.act.forward
-    = .seq (.ite (.strIn (.var .fn) actBoundedFns) (.regime (.input 0) .unit true "input") .none)
+    = .seq (.ite (.strIn (.var .fn) actBoundedFns) (.regime (.input 0) .unit true "input" false) .none)
       (.case (.var .fn) actForwardCases) :=
   rfl
 

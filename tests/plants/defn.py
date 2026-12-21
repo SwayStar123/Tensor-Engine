@@ -111,6 +111,15 @@ def _direction(reverse):
     return reads._encode(op, term.Defn(out))
 
 
+def _shared_fibre(entries):
+    from tensor_engine.defn import run
+    d = term.feature(Graph().dim("d"))
+    args = tuple(term.Input((term.B, term.P, d), i) for i in range(2))
+    rec = term.recurrence(args, (term.B, d), args[0].labels, ONE, lambda s, u, v: (u, v), "memory")
+    xs = [torch.ones(1, 2, n) for n in (3, entries)]
+    return run.interpret(term.Defn(rec), None, xs, None, context())
+
+
 def _transition_wire(fault):
     """The transition certificate needs the actual scalar, axes, step instructions and bound slots."""
     from tensor_engine.defn.diff import Differential
@@ -426,6 +435,7 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           "tensor_engine.defn.constants:_Abstract._pair": guards(
               _abstract_pair, (term.Const((), 1),),
               [(term.Slot(()),)], _UnsupportedTerm),
+          "tensor_engine.defn.run:_unrolled": guards(_shared_fibre, (3,), [(1,)], ValueError),
           "tensor_engine.defn.run:_Interpreter._shape": guards(_extent, (True,), [(False,)]),
           "tensor_engine.defn.run:_Interpreter._move": guards(
               _movement, (term.Aff(term.P, term.P),),

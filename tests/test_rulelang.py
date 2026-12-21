@@ -4,6 +4,7 @@ rules relied on (tropical sums, absent quantities, effects in order). That the L
 evaluator computes is the differential test's job (`tests/test_rulecheck_differential_*.py`)."""
 import re
 import types
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -480,6 +481,11 @@ def test_regime_records_its_gain_and_only_a_saturating_read_requires_the_gained_
     if saturates:
         expected.append(("require", W + gain, "scaled input of test y must be O(1)"))
     assert ctx.calls == expected
+
+
+def test_regime_coverage_is_local_to_the_serialized_instruction():
+    read = Regime(0, "gain", False)
+    assert expr(read) != expr(replace(read, desideratum=True))
 
 
 def test_a_do_reads_the_same_in_the_recorder_and_in_a_run():

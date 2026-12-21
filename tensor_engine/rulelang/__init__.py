@@ -34,9 +34,8 @@ class Var(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Port:
-    """Ordinal in a theorem's port list and projection to the actual input; label is diagnostic."""
+    """Ordinal in a theorem's port list and projection to the actual input."""
     role: int
-    label: str
     index: Callable
 
 
@@ -46,14 +45,14 @@ class ByPort(Expr):
     paths: tuple[tuple[Port, Expr], ...]
 
     def arms(self):
-        return [port.label for port, _ in self.paths]
+        return [str(port.role) for port, _ in self.paths]
 
 
 @dataclass(frozen=True, eq=False)
 class Bound(Cond):
-    """A property of a bound equation and its domain-checked model representation."""
+    """An indexed property of a bound equation, exported with the operand projections."""
+    bit: int
     read: Callable
-    wire: Cond
 
 
 @dataclass(frozen=True, eq=False)

@@ -236,6 +236,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            floorBound := bool f "floor_bound", selectsEntries := bool f "selects_entries",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes, inFeatures := ← optList f "infeat",
+           properties := (← boolList f "properties").toArray,
            ports := ← parsePorts (str f "ports" "-") inputSizes.length,
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", readShare := ← opt f "read_share", meanCollision := ← opt f "mean_collision",

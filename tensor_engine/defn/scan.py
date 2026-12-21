@@ -9,7 +9,7 @@ from ..exponents import ONE
 from ..graph import Op, Tensor, total_size
 from ..primitives.base import backward_cuts, kept_inputs, read_through, upstream_fact
 from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision, Stated
-from ..primitives.delta_rule import (PORT_NAMES, SPAN, HORIZON, ERASING, PER_CHANNEL,
+from ..primitives.delta_rule import (SPAN, HORIZON, ERASING, PER_CHANNEL,
                                      UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
                                      TRAINED_MEMORY)
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Bound, ByPort, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -174,19 +174,6 @@ def physical_axes(rec, xs):
     return True
 
 
-def matching_extents(rec, xs, fixed):
-    """The kernel may flatten shared leading axes, never repartition their product."""
-    extents = {} if fixed is None else {rec.labels[1]: fixed}
-    for arg in rec.args:
-        shape = xs[arg.index].shape
-        if len(shape) != len(arg.labels):
-            return False
-        for label, n in zip(arg.labels, shape, strict=True):
-            if extents.setdefault(label, n) != n:
-                return False
-    return True
-
-
 def fixed_trace_length(xs, counts):
     """If no port carries an extent, execution may enforce the trace's unique fixed count."""
     if counts is None or any(x.physical_layout is not None for x in xs):
@@ -263,6 +250,7 @@ def _prefix(source, t, visit):
 
     def build(g, name, factor, x):
         require(certified_memory(t, (x,), g.counts) == ONE, t, "a fixed prefix memory")
+        require(x.physical_layout is not None, t, "a verified physical layout for the prefix axis")
         return g.scan(x, name, "sum", 1)
 
     # From zero, the additive recurrence reads exactly the lower triangular sum.
@@ -320,9 +308,10 @@ def reading(t, visit):
         if declared is None or not cell.corresponds(declared.out, op):
             return False
         from ..rulelang.semantics import condition, quantity
-        from ..rulelang.vocabulary import slot_index
-        # The registered constructor's addressing must still match its cached term.
-        if any(port.index(op) != slot_index(op, port.label) for port in PORTS):
+        # Compare the projections themselves, independently of any diagnostic input names.
+        actual = rank_one(declared.out)
+        if actual is None or any(transition.index(get(transition)) != actual.index(get(actual))
+                                 for get in _PROJECTIONS):
             return False
         if condition(ERASING, op) != transition.erase:
             return False
@@ -357,17 +346,17 @@ class _Roles(NamedTuple):
     decay: Port
 
 
-def _port(role, label, project):
+def _port(role, project):
     def index(op):
         transition = _bound(op)
         return transition.index(project(transition))
-    return Port(role, label, index)
+    return Port(role, index)
 
 
 _PROJECTIONS = (lambda t: t.probe, lambda t: t.key, lambda t: t.value, lambda t: t.strength, lambda t: t.decay)
-PORTS = _Roles(*(_port(i, label, project) for i, (label, project) in enumerate(zip(PORT_NAMES, _PROJECTIONS, strict=True))))
-ERASE = Bound(lambda op: _bound(op).erase, ERASING)
-CHANNEL_DECAY = Bound(lambda op: _bound(op).per == "channel", PER_CHANNEL)
+PORTS = _Roles(*(_port(i, project) for i, project in enumerate(_PROJECTIONS)))
+ERASE = Bound(0, lambda op: _bound(op).erase)
+CHANNEL_DECAY = Bound(1, lambda op: _bound(op).per == "channel")
 
 
 def _slot(port: Port) -> Need:

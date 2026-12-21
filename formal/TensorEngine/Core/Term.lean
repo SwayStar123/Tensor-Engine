@@ -519,7 +519,7 @@ def Test.valid (ls : List Nat) (count : Nat) : Test → Bool
 def Node.valid (t : Term) (xs : Array Dims) (i : Nat) (n : Node) : Bool :=
   let has := fun a => (node t a).labels.contains
   let slot := fun a => match node t a with | .slot _ => true | _ => false
-  n.labels.all (· < t.labels.size) && n.labels.eraseDups.length == n.labels.length &&
+  n.labels.all (· < t.labels.size) &&
   n.refs.all (· < i) && match n with
   | .input j ls => j < xs.size && (xs.getD j []).all (fun d => ls.contains d.2)
   | .co _ fn args =>
@@ -547,11 +547,15 @@ def Node.ownsInput (owners : Array Nat) (n : Nat) : Node → Bool
   | .input i _ => owners[i]? == some n
   | _ => true
 
-/-- All binders in a Rec are distinct. Reuse one array across all Recs:
+/-- Labels at each node and binders in a Rec are distinct. Reuse two stamp arrays:
     a slot has already occurred here iff its stamp is the current node. -/
-def Term.uniqueBinders (t : Term) : Bool := Id.run do
+def Term.uniqueAxesAndBinders (t : Term) : Bool := Id.run do
   let mut seen := Array.replicate t.nodes.size t.nodes.size
+  let mut axes := Array.replicate t.labels.size t.nodes.size
   for i in [:t.nodes.size] do
+    for l in (node t i).labels do
+      if axes.getD l i == i then return false
+      axes := axes.setIfInBounds l i
     if let .recur _ _ state slots _ _ := node t i then
       for s in state :: slots do
         if seen.getD s i == i then return false
@@ -565,7 +569,7 @@ def wellFormed (t : Term) (xs : List Dims) (y : Dims) : Bool :=
   t.root + 1 == t.nodes.size && t.labels.all (fun l => l.extent.valid t.labels.size) &&
     t.masks.all (fun m => m.1 < t.labels.size && (labelOf t m.1).sort == .key) &&
     (xs ++ [y]).all (fun ds => ds.all dim) && y.all (fun d => (node t t.root).labels.contains d.2) &&
-    t.uniqueBinders && t.nodes.toList.zipIdx.all fun (n,i) => n.valid t inputs i && n.ownsInput owners i
+    t.uniqueAxesAndBinders && t.nodes.toList.zipIdx.all fun (n,i) => n.valid t inputs i && n.ownsInput owners i
 
 
 def names (ds : Dims) : List String := ds.map (·.1)

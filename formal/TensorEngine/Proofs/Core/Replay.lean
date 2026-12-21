@@ -739,7 +739,7 @@ theorem eval_commutes (env : Env) (hf : env.Fixed) : ∀ e : Expr, e.substFrag �
   | .fail what, _ => by
     simp only [eval]
     exact Commutes.throw _
-  | .regime operand gain saturates _, h => by
+  | .regime operand gain saturates _ _, h => by
     simp only [Expr.substFrag, Bool.and_eq_true] at h
     simp only [eval]
     refine Commutes.bind (eval_commutes env hf operand h.1) fun os => Commutes.bind (Commutes.oneTerm os) fun o => ?_
@@ -828,6 +828,9 @@ theorem holds_commutes (env : Env) (hf : env.Fixed) : ∀ c : Cond, c.substFrag 
     simp only [Cond.substFrag] at h
     simp only [holds]
     exact Commutes.bind (eval_commutes env hf e h) fun _ => Commutes.pure_eq (List.isEmpty_map ..)
+  | .bound bit, _ => by
+    simp only [holds, Env.subst_op]
+    exact Commutes.lifted (Lifted.need _ _)
   | .atPort role, _ => by
     simp only [holds]
     exact Commutes.pure _

@@ -157,18 +157,35 @@ def test_unpacking_labels_would_hide_a_contraction():
     assert core.transition_radius(op, definition) is None
 
 
-def test_a_singleton_normalised_along_an_unbound_axis_can_expand():
-    def step(_, s, u, x):
-        norm = t.co("add", t.red("sum", (t.B,), t.co("sq", x)), t.Const((), .125))
+@pytest.mark.parametrize("batch", [False, True])
+def test_a_singleton_cannot_broadcast_across_the_certified_fibre(batch):
+    from tensor_engine.defn.run import UnboundLayout
+
+    def step(row, s, u, x):
+        axis = t.B if batch else row
+        norm = t.co("add", t.red("sum", (axis,), t.co("sq", x)), t.Const((), .125))
         k = t.co("mul", x, t.co("rsqrt", norm))
-        z = t.ein(x.labels[1:], k, s)
+        z = t.ein(tuple(l for l in x.labels if l != axis), k, s)
         return t.co("add", t.co("sub", s, t.co("mul", k, z)), u)
 
     op, definition = scan(step, (0, 1), (0, 1))
-    u = torch.tensor([1., 0.], dtype=torch.float64).view(1, 2, 1, 1).expand(3, 2, 2, 2)
-    result = run(op, definition, u, torch.ones_like(u[:1]))
-    torch.testing.assert_close(result[:, 1], (-5/3) * result[:, 0])
-    assert core.transition_radius(op, definition) is None
+    size = (3, 2, 1, 1) if batch else (1, 2, 3, 1)
+    u = torch.tensor([1., 0.], dtype=torch.float64).view(1, 2, 1, 1).expand(size)
+    x = torch.ones(1, 2, 1, 1, dtype=u.dtype)
+    repeated = (x / (x.square() + .125).sqrt()).expand_as(u)
+    assert (1 - repeated[:, 0].square().sum()).abs() > 1
+    assert core.transition_radius(op, definition) == (None if batch else 1)
+    with pytest.raises(UnboundLayout, match="extent"):
+        run(op, definition, u, x)
+    actual = run(op, definition, u, x.expand_as(u))
+    assert actual[:, 1].norm() <= actual[:, 0].norm()
+
+
+def test_wide_unsupported_contraction_refuses_a_transition():
+    def step(_, s, *args):
+        return t.ein(s.labels, s, *args)
+
+    assert core.transition_radius(*scan(step, *[(0, 1)] * 96)) is None
 
 
 def test_deep_product_radius_crosses_the_wire_exactly():
@@ -279,6 +296,8 @@ def test_generated_rules_follow_numeric_roles_under_port_renaming_and_permutatio
     from tests.rulecheck_differential_shared import _call_fields, _expected_answer, _mismatches, delta_rule_variant
     g = delta_rule_variant()
     op = g.tensors["scan"].producer
+    op.attrs["slots"] = ("red", "green", "blue", "white", "black")
+    assert of(op)._rules(op) is of(op).rule_set
     # Distinct formal variables, not expected powers. Compare to the live equation projection.
     xs = [Mono.of(**{f"x{i}": 1}) for i in range(len(op.inputs))]
     dxs = [Mono.of(**{f"d{i}": 1}) for i in range(len(op.inputs))]
@@ -296,6 +315,7 @@ def test_generated_rules_follow_numeric_roles_under_port_renaming_and_permutatio
                 fields[name] = ";".join(entries[i] for i in permutation)
         fields["ports"] = ";".join(str(permutation.index(i)) for i in range(len(permutation)))
         fields["slots"] = "fir|oak|elm|ash|yew"
+        fields["erase"], fields["per"] = "0", "head"
         if fn == "backward":
             terms, req, emit = expected
             expected = tuple(terms[i] for i in permutation), req, emit

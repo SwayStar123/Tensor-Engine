@@ -161,7 +161,7 @@ mutual
 /-- The expression has no `emit` and no `acting` (its evaluation emits nothing, `ke_eval`). -/
 def Expr.emitFree : Expr → Bool
   | .emit _ _ | .acting _ _ _ _ | .actingClaim _ _ _ _ _ => false
-  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .seq a b | .letE _ a b | .regime a b _ _ =>
+  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .seq a b | .letE _ a b | .regime a b _ _ _ =>
     a.emitFree && b.emitFree
   | .require e bound => e.emitFree && bound.emitFree
   | .scale _ _ _ e | .times e _ | .deviation _ _ e | .maxOf e | .prune e | .effectiveCount e _ | .each _ e | .term e _ _
@@ -187,7 +187,7 @@ def Cond.emitFree : Cond → Bool
   | .le a b => a.emitFree && b.emitFree
   | .not c => c.emitFree
   | .and a b | .or a b => a.emitFree && b.emitFree
-  | .flag _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+  | .flag _ | .bound _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
 end
 
 theorem ke_envVar (env : Env) (v : Var) : KE (env.var v) := by
@@ -345,7 +345,7 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     have := ke_eval env bound h.2
     simp only [eval]; ke_tac
   | .fail what, _ => by simp only [eval]; ke_tac
-  | .regime operand gain saturates _, h => by
+  | .regime operand gain saturates _ _, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
     have := ke_eval env operand h.1
     have := ke_eval env gain h.2
@@ -408,6 +408,7 @@ theorem ke_holds (env : Env) : ∀ c : Cond, c.emitFree = true → KE (holds env
     simp only [Cond.emitFree] at h
     have := ke_eval env e h
     simp only [holds]; ke_tac
+  | .bound _, _ => by simp only [holds]; exact ke_need _ _
   | .atPort _, _ => by simp only [holds]; exact ke_pure _
   | .flag f, _ => by simp only [holds]; exact ke_pure _
   | .deviatingAlong axis, _ => by
