@@ -325,7 +325,12 @@ def render() -> str:
 def desiderata_lean() -> str:
     """Each non-saturating regime read a forward rule marks a nondegeneracy desideratum (`Regime.desideratum`, which
     the rule model drops), as (kind, operand: the input's index or name, `param` the parameter)."""
-    reads = [(kind, "param" if n.input_index is None else str(n.input_index))
+    def operand(index):
+        if isinstance(index, Port):
+            return index.wire
+        return "param" if index is None else str(index)
+
+    reads = [(kind, operand(n.input_index))
              for kind, rs in dispatch()["forward"].items() for n in walk(rs.forward)
              if isinstance(n, Regime) and n.desideratum and not n.saturates]
     table = ", ".join(f"({_string(k)}, {_string(o)})" for k, o in dict.fromkeys(reads))

@@ -192,6 +192,21 @@ def test_a_gap_cannot_hide_mismatched_position_scales():
     assert "probe" not in g.tensors
 
 
+def test_placement_only_still_checks_the_actual_trace_length():
+    g = Graph()
+    d = g.dim("d")
+    args = [g.input(s, d, encoding="dense") for s in "qkv"]
+    for x in args:
+        x.placement, x.layout = x.layout, None
+    g.counts.position_extents["source", 1] = (3, Mono())
+    op = g.delta_rule(*args, None, None, "scan", erase=False).producer
+    ctx = SimpleNamespace(dtype=torch.float32)
+    assert of(op)._rules(op) is of(op).rule_set
+    assert of(op).run(op, [torch.ones(1, 3, 2)] * 3, None, ctx).shape == (1, 3, 2)
+    with pytest.raises(DerivationError, match="position extent"):
+        of(op).run(op, [torch.ones(1, 6, 2)] * 3, None, ctx)
+
+
 def test_unencoded_equation_refuses_without_mutating_the_graph():
     g = Graph()
     d = g.dim("d")

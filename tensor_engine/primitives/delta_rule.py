@@ -227,6 +227,12 @@ def _scan(op, rec, xs, ctx):
     """`torch_ops.delta_rule`, refused where the erasure's unit keys do not round to unit in the executed dtype."""
     from ..torch_ops import delta_rule
     transition = scan_rules.require_transition(rec)
+    lengths = {xs[arg.index].shape[arg.labels.index(rec.labels[1])] for arg in rec.args}
+    fixed = scan_rules.fixed_trace_length(op.inputs, op.counts)
+    if fixed is not None:
+        lengths.add(fixed)
+    if len(lengths) != 1:
+        raise DerivationError(f"{op.output.name}: the recurrence inputs must have the same position extent")
     s = transition.bind(xs)
     key = s[transition.key]
     rounding = scan_rules.rounding_source(transition, transition.bind(op.inputs))

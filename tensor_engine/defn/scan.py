@@ -150,19 +150,38 @@ def rank_one(t) -> Transition | None:
     return None
 
 
+def fixed_trace_length(xs, counts):
+    """If no port carries an extent, execution may enforce the trace's unique fixed count."""
+    if counts is None or any(x.physical_layout is not None for x in xs):
+        return None
+    sizes = set(counts.position_extents.values())
+    if len(sizes) == 1:
+        (n, scale), = sizes
+        if scale == ONE:
+            return n
+
+
 def position_span(t, xs, counts):
     """Only a common attained physical count licenses the graph's sequence horizon."""
     from ..counts import CountAnalysis
     analysis = CountAnalysis(counts)
+    span = None
     for arg, x in zip(t.args, xs, strict=True):
         layout = x.physical_layout
         axis = arg.labels.index(t.labels[1])
+        # A trace can place an axis without recording its extent. Execution checks
+        # exact length equality, so another argument can supply its count.
+        if layout is None and x.placement is not None and len(x.placement) == len(arg.labels):
+            continue
         if layout is None or len(layout) != len(arg.labels):
             return None
         powers = analysis.positive(layout[axis])
         if not powers or reduce(core.scale_max, powers) != counts.seq:
             return None
-    return counts.seq
+        span = counts.seq
+    if span is None and counts.seq == ONE and fixed_trace_length(xs, counts) is not None:
+        return ONE
+    return span
 
 
 def certified_memory(t, xs, counts, decay=None):
