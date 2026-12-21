@@ -68,6 +68,11 @@ def _growth(t: Term, op, ctx) -> Mono | None:
     return Mono()
 
 
+def _unproved_unit(factor, c):
+    """A composite can round to one: it cannot authorize a unit shortcut, inside or outside a linear form."""
+    return isinstance(factor, Co) and factor.fn in _ARITHMETIC and c == 1
+
+
 def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | None:
     """{input index: (c, its growth, `_growth`)} where the output's value is Sum c x of inputs of the same labels
     (empty for a fixed zero), None for any other term."""
@@ -93,6 +98,8 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
         for factor, rest in ((t.args[1], t.args[0]), *(((t.args[0], t.args[1]),) if t.fn == "mul" else ())):
             if (c := _constant(factor, op, ctx)) is not None and (inner := _combination(rest, op, ctx)) is not None:
                 if not _alike(t, rest) or c == 0 and t.fn == "div":
+                    return None
+                if _unproved_unit(factor, c):
                     return None
                 if c == 0:
                     return {} if _zero(factor, op, ctx) else None
@@ -210,7 +217,7 @@ def _split(t: Term, op, ctx):
     return None if found is None else (k, draws, found)
 
 
-def _peel(t: Term, op, ctx) -> tuple[float, Term, bool] | None:
+def _peel(t: Term, op, ctx, *, structure_only=False) -> tuple[float, Term, bool] | None:
     """(c, T, direct unit) where t is the constant c times T over the same labels (c T, T c, T / c or -T), else None. A constant made
     of the op's parameter is not peeled: its gradient is not the rest's (`_summed` reads it)."""
     if not isinstance(t, Co):
@@ -226,8 +233,9 @@ def _peel(t: Term, op, ctx) -> tuple[float, Term, bool] | None:
         c, factor, rest = found
         if c == 0 and not _zero(factor, op, ctx):
             return None         # a rounded product underflowed to 0: not a fixed zero
-        # Only a supplied unit is identity. Even a composite that rounds to one takes the scaling rule.
-        unit = isinstance(factor, (Const, Fac)) and c == 1
+        if not structure_only and _unproved_unit(factor, c):
+            return None
+        unit = c == 1
         c = _divide(1.0, c) if t.fn == "div" else c
     else:
         return None
@@ -242,7 +250,7 @@ def _through(rule, factors):
 
     def backward(g):
         return tuple(replace(s, rms=0.0, abs_mean=0.0, kurt=0.0) if c is None else scaled(s, abs(c))
-                     for s, c in zip(pullback(g), factors))
+                     for s, c in zip(pullback(g), factors, strict=True))
     return replace(rule, backward=backward)
 
 
@@ -408,6 +416,8 @@ def _transported(t, adjoint, op, xs, sc):
     d = adjoint.get(0)
     if d is not None and (factor := _cotangent_factor(d, op, sc.ctx)) is None:
         return None
+    if not form[1] or not math.isfinite(form[1]):
+        return None
     x = signed(xs[0], form[1])
     positions = entry_map.positions_of(op.inputs[0], sc.extent(x))
 
@@ -456,7 +466,7 @@ def _read(defn, op, xs, sc):
 
 def _drawn_elsewhere(t: Term, op, ctx) -> bool:
     """Whether a parameter of the term, up to constant factors, is read other than as a summand of a sum."""
-    if (peeled := _peel(t, op, ctx)) is not None:
+    if (peeled := _peel(t, op, ctx, structure_only=True)) is not None:
         return _drawn_elsewhere(peeled[1], op, ctx)
     return any(not isinstance(a, Param) and any(isinstance(n, Param) for n in walk(a)) for _, a in _addends(t))
 

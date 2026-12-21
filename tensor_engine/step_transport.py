@@ -12,7 +12,7 @@ import numpy as np
 from .along import ALONG_ENTRIES, INDEPENDENT, Along, structured
 from .assumptions import UNCORRELATED_COPY_GRADIENTS
 from .defn.entry_map import EntryMap
-from .step_constants import (GAUSSIAN_ROWS, UNPROJECTED, Stat, StepRule, gaussian_read, restrict_gradient, varies,
+from .step_constants import (GAUSSIAN_FIXED, GAUSSIAN_ROWS, UNPROJECTED, Stat, StepRule, gaussian_read, restrict_gradient, varies,
                              with_profile)
 from .use_kernels import Uses
 
@@ -238,7 +238,7 @@ def summed_rule(sc, op, source: Stat, reduced: tuple[int, ...]) -> StepRule:
         raise refused(op, "a sum of entries that are not independent of mean zero along their fixed axes (`Along`): "
                           "the law of their sums is not derived")
     # Matching moments alone do not establish the Gaussian row law. Reject inconsistent statistics too.
-    if (source.row != GAUSSIAN_ROWS or source.abs_mean is not None or source.kurt != Stat.kurt
+    if (source.row not in (GAUSSIAN_FIXED, GAUSSIAN_ROWS) or source.abs_mean is not None or source.kurt != Stat.kurt
             or source.atom is not None or source.row_atom is not None):
         raise refused(op, "a sum needs a Gaussian law over the fixed axes and consistent moments: entries with their own "
                           "mean absolute value, kurtosis or atom are unsupported")
@@ -261,4 +261,4 @@ def summed_rule(sc, op, source: Stat, reduced: tuple[int, ...]) -> StepRule:
         return (replace(g, along=Along(g.along.mean, gather @ g.along.second(len(sums)) @ gather.T
                                        - g.along.mean ** 2)),)
     return StepRule(backward, inherit=True, structured=True, along=INDEPENDENT,
-                    rms=source.rms * math.sqrt(m), atom=None, row_atom=None)
+                    rms=source.rms * math.sqrt(m), atom=None, row_atom=None, row=GAUSSIAN_FIXED)

@@ -2081,8 +2081,9 @@ class Primitive:
             raise UnsupportedFirstStepError(self.kind, op, "no derived rule applies: up to constant factors its term is "
                                             "not a sum of linear forms of inputs with a constant or one drawn "
                                             "parameter, a product of two forms of distinct inputs, a mask draw times a "
-                                            "form, or a registered scalar function of one form; an additive parameter "
-                                            "requires a unit cotangent from literal signs (`defn.linear_step`)")
+                                            "form, or a registered scalar function of one form with supported scales. "
+                                            "Unit scales need direct evidence, additive parameter cotangents literal "
+                                            "unit signs (`defn.linear_step`)")
         return rule
 
     def first_step_reads_along(self, op: Op, xs: list, rule) -> frozenset:
