@@ -68,7 +68,7 @@ NONCANCEL_CORRELATED = Claim(
     terms_kind="lower",
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (ρ : ℝ),
-  MemLp X 2 → MemLp Y 2 → 0 ≤ ρ →
+  ∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), 0 ≤ ρ →
   -(ρ * Real.sqrt ((∫ ω, (X ω) ^ 2) * ∫ ω, (Y ω) ^ 2)) ≤ ∫ ω, X ω * Y ω →
   (1 - ρ) * ((∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 ∧
   (ρ ≤ 1 → (1 - ρ) * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2) ∧
@@ -94,8 +94,8 @@ NONCANCEL_SUM = Claim(
     terms=(),
     lean_identity=PROBABILITY + """
   (K : ℕ) (X : Fin K → Ω → ℝ),
-  (∀ j, MemLp (X j) 2) →
-  (∀ i j, i ≠ j → 0 ≤ ∫ ω, X i ω * X j ω) →
+  ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume),
+  ∀ (hp_change_terms_not_anticorrelated : ∀ i j, i ≠ j → 0 ≤ ∫ ω, X i ω * X j ω),
   ∑ j, ∫ ω, (X j ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ∧
     ∀ i, ∫ ω, (X i ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2
 """,
@@ -111,7 +111,7 @@ CENTRED_SUM_NONCANCEL = Claim(
     terms=(),
     lean_identity=PROBABILITY + """
   (A B : Ω → ℝ),
-  MemLp A 2 → MemLp B 2 →
+  ∀ (hr_memlp_two : MemLp A 2 volume) (hr_memlp_two : MemLp B 2 volume),
   (∫ ω, A ω * B ω) = 0 →
   (∫ ω, |A ω + B ω|) = ∫ ω, |A ω - B ω| →
   (∫ ω, (Ops.biasAdd (A ω) (B ω)) ^ 2) = (∫ ω, (A ω) ^ 2) + ∫ ω, (B ω) ^ 2 ∧
@@ -130,10 +130,10 @@ FRESH_WEIGHT_CONDITIONING = Claim(
                "E[k^2 |c|^2 |g|^2], E(A+B)^2 = E A^2 + E B^2 and E|A+B| >= E|A|. Several fresh parts: "
                "`fresh_weight_conditioning_sum`. `fresh_weight_conditioning_witness`: nonconstant A, E B^2 = 1."),
     terms=(),
-    lean_identity="""∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    lean_identity="""∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [hd_probability_space : IsProbabilityMeasure μ]
   (m n : ℕ) (A k : Ω → ℝ) (c : Ω → Fin n → ℝ) (g : Ω → Fin m → ℝ),
-  MemLp A 2 μ →
-  (∀ i j, MemLp (fun ω => k ω * c ω j * g ω i) 2 μ) →
+  ∀ (hr_memlp_two : MemLp A 2 μ),
+  ∀ (hr_memlp_two : ∀ i j, MemLp (fun ω => k ω * c ω j * g ω i) 2 μ),
   let P := μ.prod (Limits.weightLaw m n)
   let B := fun z : Ω × (Fin m → Fin n → ℝ) => Ops.dot n (c z.1) (Ops.linearT (k z.1) z.2 (g z.1))
   MemLp B 2 P ∧
@@ -157,11 +157,11 @@ FRESH_WEIGHT_CONDITIONING_SUM = Claim(
                "over the parts with `centred_sum_noncancel` at each step. `fresh_weight_conditioning_sum_witness`: "
                "K = 2, nonconstant A, E(A + B_1 + B_2)^2 = 3."),
     terms=(),
-    lean_identity="""∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    lean_identity="""∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [hd_probability_space : IsProbabilityMeasure μ]
   (K : ℕ) (m n : Fin K → ℕ) (A : Ω → ℝ) (k : Fin K → Ω → ℝ) (c : (i : Fin K) → Ω → Fin (n i) → ℝ)
   (g : (i : Fin K) → Ω → Fin (m i) → ℝ),
-  MemLp A 2 μ →
-  (∀ i a b, MemLp (fun ω => k i ω * c i ω b * g i ω a) 2 μ) →
+  ∀ (hr_memlp_two : MemLp A 2 μ),
+  ∀ (hr_memlp_two : ∀ i a b, MemLp (fun ω => k i ω * c i ω b * g i ω a) 2 μ),
   let P := μ.prod (Measure.pi fun i => Limits.weightLaw (m i) (n i))
   let B := fun (i : Fin K) (z : Ω × ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ)) =>
     Ops.dot (n i) (c i z.1) (Ops.linearT (k i z.1) (z.2 i) (g i z.1))
@@ -187,14 +187,14 @@ NONCANCEL_STRICT_DOMINANCE = Claim(
                "recorded as upper_only in ATTAINS."),
     terms=((("dominant", F(1)),),),
     lean_identity=PROBABILITY + """,
-  (∀ X Y : Ω → ℝ, MemLp X 2 → MemLp Y 2 → 4 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (X ω) ^ 2 →
+  (∀ X Y : Ω → ℝ, ∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), 4 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (X ω) ^ 2 →
     (∫ ω, (X ω) ^ 2) / 4 ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2) ∧
   ∀ (n : ℕ) (x y : Fin n → ℝ), 4 * Ops.meanSquare n y ≤ Ops.meanSquare n x →
     Ops.meanSquare n x / 4 ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))
 """,
     lean_scaling="""
 ∀ (N a b e e' : ℝ), 0 < N → 0 < a → 0 ≤ b → e' < e →
-  (4 * b / a) ^ (1 / (2 * (e - e'))) ≤ N →
+  ∀ (hd_scale_ray : (4 * b / a) ^ (1 / (2 * (e - e'))) ≤ N),
   4 * (b * (N ^ e') ^ 2) ≤ a * (N ^ ({c0_dominant} * e)) ^ 2
 """,
 )
@@ -220,13 +220,16 @@ RMS_NORM_OUTPUT_LOWER = Claim(
                "(`solve._eps_crossovers` places it)."),
     terms=RMS_NORM_OUTPUT.terms,
     lean_identity="""
-(∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
+(∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ) (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n x →
+  ∀ (hd_entry_envelope : 0 ≤ lo) (hd_entry_envelope : ∀ i, lo ≤ g i ^ 2),
     lo / 2 * min 1 (Ops.meanSquare n x / eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x) ∧
       (eps ≤ Ops.meanSquare n x → lo / 2 ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x))) ∧
   """ + PROBABILITY + """
-    (n : ℕ) (eps lo : ℝ) (g : Fin n → ℝ) (X : Ω → Fin n → ℝ), 0 ≤ eps → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
-    Integrable (fun ω => Ops.meanSquare n (X ω)) → Integrable (fun ω => Ops.meanSquare n (X ω) ^ 2) →
-    Integrable (fun ω => Ops.meanSquare n (Ops.rmsnormGain eps g (X ω))) →
+    (n : ℕ) (eps lo : ℝ) (g : Fin n → ℝ) (X : Ω → Fin n → ℝ) (hf_norm_epsilon : 0 ≤ eps) (hd_entry_envelope : 0 ≤ lo)
+      (hd_entry_envelope : ∀ i, lo ≤ g i ^ 2),
+    ∀ (hr_integrable : Integrable (fun ω => Ops.meanSquare n (X ω)))
+      (hr_integrable : Integrable (fun ω => Ops.meanSquare n (X ω) ^ 2)),
+    ∀ (hr_integrable : Integrable (fun ω => Ops.meanSquare n (Ops.rmsnormGain eps g (X ω)))),
     lo * (∫ ω, Ops.meanSquare n (X ω)) ^ 2
       ≤ ((∫ ω, Ops.meanSquare n (X ω) ^ 2) + eps * ∫ ω, Ops.meanSquare n (X ω))
         * ∫ ω, Ops.meanSquare n (Ops.rmsnormGain eps g (X ω))
@@ -248,8 +251,9 @@ L2_NORM_OUTPUT_LOWER = Claim(
                "Side conditions: eps <= S (local) and the gain's entries bounded below."),
     terms=L2_NORM_OUTPUT.terms,
     lean_identity="""
-∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.sumSq n x → eps ≤ Ops.sumSq n x → 0 ≤ lo →
-  (∀ i, lo ≤ g i ^ 2) →
+∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ) (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.sumSq n x → eps ≤ Ops.sumSq n x →
+  ∀ (hd_entry_envelope : 0 ≤ lo),
+  ∀ (hd_entry_envelope : ∀ i, lo ≤ g i ^ 2),
   lo / 2 ≤ ∑ i, (Ops.l2normGain eps g x i) ^ 2 ∧
     lo / (2 * n) ≤ Ops.meanSquare n (Ops.l2normGain eps g x)
 """,
@@ -291,8 +295,8 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
     evaluator=lambda _, n, r: 1 - r * (2 - r) / n,      # the kept fraction E[ms(dx)] (ms + eps) / s^2
     lean_identity="(" + PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
-  0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
-  (∀ j, MemLp (u j) 2) →
+  ∀ (hr_at_least_one_term : 0 < n) (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n x + eps →
+  ∀ (hr_memlp_two : ∀ j, MemLp (u j) 2 volume),
   (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
   (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
   ∫ ω, Ops.meanSquare n (Ops.rmsnormVjp eps (fun j => u j ω) x)
@@ -302,7 +306,8 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
     (1 - 1 / (n : ℝ)) * (s ^ 2 / (Ops.meanSquare n x + eps))
       ≤ ∫ ω, Ops.meanSquare n (Ops.rmsnormVjp eps (fun j => u j ω) x)) ∧
   """ + PROBABILITY + """ (n : ℕ) (eps : ℝ) (X : Ω → Fin n → ℝ), 0 < eps →
-    Integrable (fun ω => Ops.meanSquare n (X ω)) → Integrable (fun ω => 1 / (Ops.meanSquare n (X ω) + eps)) →
+    ∀ (hr_integrable : Integrable (fun ω => Ops.meanSquare n (X ω)))
+      (hr_integrable : Integrable (fun ω => 1 / (Ops.meanSquare n (X ω) + eps))),
     1 ≤ ((∫ ω, Ops.meanSquare n (X ω)) + eps) * ∫ ω, 1 / (Ops.meanSquare n (X ω) + eps)
 """,
     lean_scaling="""
@@ -330,8 +335,8 @@ LAYER_NORM_BACKWARD_LOWER_INIT = Claim(
     terms=LAYER_NORM_BACKWARD.terms,
     lean_identity=PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
-  0 < n → 0 ≤ eps → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
-  (∀ j, MemLp (u j) 2) →
+  ∀ (hr_at_least_one_term : 0 < n) (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+  ∀ (hr_memlp_two : ∀ j, MemLp (u j) 2 volume),
   (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
   (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
   ∫ ω, Ops.meanSquare n (Ops.layernormVjp eps (fun j => u j ω) x)
@@ -360,8 +365,8 @@ L2_NORM_BACKWARD_LOWER_INIT = Claim(
     terms=L2_NORM_BACKWARD.terms,
     lean_identity=PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
-  0 < n → 0 ≤ eps → 0 < Ops.sumSq n x + eps →
-  (∀ j, MemLp (u j) 2) →
+  ∀ (hr_at_least_one_term : 0 < n) (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.sumSq n x + eps →
+  ∀ (hr_memlp_two : ∀ j, MemLp (u j) 2 volume),
   (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
   (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
   ∫ ω, Ops.meanSquare n (Ops.l2normVjp eps (fun j => u j ω) x)
@@ -392,8 +397,8 @@ SOFTMAX_SPREAD_LOWER = Claim(
     lean_identity="""
 (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ),
     1 / (((q : ℕ) : ℝ) + 1) ≤ ∑ k, (Ops.causalSoftmaxRow q s k) ^ 2) ∧
-  ∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (B : ℝ), (∀ k, k ≤ q → |s k| ≤ B) →
-    ∀ k, k ≤ q → Real.exp (-(2 * B)) / (((q : ℕ) : ℝ) + 1) ≤ Ops.causalSoftmaxRow q s k
+  ∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (B : ℝ) (hd_entry_envelope : ∀ k, k ≤ q → |s k| ≤ B),
+    ∀ (k : Fin T) (hd_visible_index : k ≤ q), Real.exp (-(2 * B)) / (((q : ℕ) : ℝ) + 1) ≤ Ops.causalSoftmaxRow q s k
 """,
     lean_scaling="""
 ∀ (N t : ℝ), 0 < N →
@@ -416,7 +421,7 @@ ATTEND_NOISE_LOWER = Claim(
     terms=ATTEND_MEAN_PLUS_NOISE.terms[1:],
     lean_identity=PROBABILITY + """
   (T : ℕ) (q : Fin T) (sc p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
-  (∀ k, MemLp (ξ k) 2) →
+  ∀ (hr_memlp_two : ∀ k, MemLp (ξ k) 2 volume),
   (∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0) →
   (∀ k, ∫ ω, ξ k ω = 0) →
   (∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) →
@@ -443,7 +448,7 @@ SOFTMAX_BACKWARD_LOWER_INIT = Claim(
     terms=SOFTMAX_DERIVATIVE.terms,
     lean_identity=PROBABILITY + """
   (T : ℕ) (q : Fin T) (c s : ℝ) (v : Fin T → Ω → ℝ),
-  (∀ k, MemLp (v k) 2) →
+  ∀ (hr_memlp_two : ∀ k, MemLp (v k) 2 volume),
   (∀ j k, j ≠ k → ∫ ω, v j ω * v k ω = 0) →
   (∀ k, ∫ ω, (v k ω) ^ 2 = s ^ 2) →
   ∫ ω, ∑ k, (Ops.causalSoftmaxBackRow q (fun _ => c) (fun j => v j ω) k) ^ 2
@@ -468,7 +473,7 @@ CONTRACT_SELF_LOWER = Claim(
     terms=CONTRACT_SELF_DIAGONAL.terms,
     lean_identity=PROBABILITY + """
   (T d : ℕ) (factor s : ℝ) (x : Fin T → Fin d → Ω → ℝ) (q : Fin T),
-  (∀ c, MemLp (fun ω => x q c ω ^ 2) 2) →
+  ∀ (hr_memlp_two : ∀ c, MemLp (fun ω => x q c ω ^ 2) 2 volume),
   (∀ c, ∫ ω, x q c ω ^ 2 = s ^ 2) →
   (factor * ((d : ℝ) * s ^ 2)) ^ 2
     ≤ ∫ ω, (Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q) ^ 2
@@ -498,7 +503,7 @@ LERP_LOWER = Claim(
     terms_kind="lower",
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (w : ℝ),
-  MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
+  ∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), ∫ ω, X ω * Y ω = 0 →
   (1 - w) ^ 2 * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
     w ^ 2 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
     (|w| ≤ 1 / 2 → (∫ ω, (X ω) ^ 2) / 4 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2)
@@ -525,10 +530,10 @@ OFFSET_LOWER = Claim(
     rests=(OFFSET_MEAN_KEPT,),
     lean_identity=PROBABILITY + """
   (X : Ω → ℝ) (c : ℝ),
-  MemLp X 2 →
+  ∀ (hr_memlp_two : MemLp X 2 volume),
   ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + 2 * c * (∫ ω, X ω) + c ^ 2 ∧
     (∫ ω, (X ω) ^ 2) - (∫ ω, X ω) ^ 2 ≤ ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 ∧
-    (0 ≤ c * ∫ ω, X ω → (∫ ω, (X ω) ^ 2) + c ^ 2 ≤ ∫ ω, (Ops.offsetBy (X ω) c) ^ 2)
+    (∀ (hp_offset_mean_not_cancelled : 0 ≤ c * ∫ ω, X ω), (∫ ω, (X ω) ^ 2) + c ^ 2 ≤ ∫ ω, (Ops.offsetBy (X ω) c) ^ 2)
 """,
     lean_scaling="""
 ∀ (N α β : ℝ), 0 < N →
@@ -552,14 +557,14 @@ MUL_LOWER_GLU = Claim(
     terms=MUL_FORWARD.terms,
     lean_identity="""
 """ + PROBABILITY + """
-  {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMeasure (volume : Measure Ω')]
+  {Ω' : Type*} [MeasureSpace Ω'] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω')]
   (m d : ℕ) (k1 k2 s1 s2 : ℝ) (W1 W2 : Fin m → Fin d → Ω → ℝ) (u : Ω' → Fin d → ℝ) (i : Fin m),
-  (∀ j, MemLp (W1 i j) 2) → (∀ j, MemLp (W2 i j) 2) →
+  ∀ (hr_memlp_two : ∀ j, MemLp (W1 i j) 2 volume) (hr_memlp_two : ∀ j, MemLp (W2 i j) 2 volume),
   iIndepFun (W1 i) → iIndepFun (W2 i) →
   IndepFun (fun ω j => W1 i j ω) (fun ω j => W2 i j ω) →
   (∀ j, ∫ ω, W1 i j ω = 0) → (∀ j, ∫ ω, W2 i j ω = 0) →
   (∀ j, ∫ ω, (W1 i j ω) ^ 2 = s1 ^ 2) → (∀ j, ∫ ω, (W2 i j ω) ^ 2 = s2 ^ 2) →
-  MemLp (fun ω' => ∑ j, u ω' j ^ 2) 2 →
+  ∀ (hr_memlp_two : MemLp (fun ω' => ∑ j, u ω' j ^ 2) 2 volume),
   ∫ ω', ∫ ω, (Ops.mulElem (Ops.linear k1 (fun i' j => W1 i' j ω) (u ω') i)
       (Ops.linear k2 (fun i' j => W2 i' j ω) (u ω') i)) ^ 2
     = k1 ^ 2 * s1 ^ 2 * (k2 ^ 2 * s2 ^ 2) * ∫ ω', (∑ j, u ω' j ^ 2) ^ 2 ∧
@@ -595,12 +600,12 @@ GAUSSIAN_LAYER_KURTOSIS = Claim(
     ∫ W, (Ops.linear k W a i) ^ 4 ∂(Limits.weightLaw m d)
       = {k_kurtosis} * (∫ W, (Ops.linear k W a i) ^ 2 ∂(Limits.weightLaw m d)) ^ 2 ∧
     ∫ W, (Ops.linear k W a i) ^ 2 ∂(Limits.weightLaw m d) = k ^ 2 * ∑ j, a j ^ 2) ∧
-  ∀ {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMeasure (volume : Measure Ω')]
+  ∀ {Ω' : Type*} [MeasureSpace Ω'] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω')]
     (m d : ℕ) (k lo hi : ℝ) (x : Ω' → Fin d → ℝ) (i : Fin m),
     ∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 4 ∂(Limits.weightLaw m d)
         = {k_kurtosis} * k ^ 4 * ∫ ω', (∑ j, x ω' j ^ 2) ^ 2 ∧
       ∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 2 ∂(Limits.weightLaw m d) = k ^ 2 * ∫ ω', ∑ j, x ω' j ^ 2 ∧
-      (MemLp (fun ω' => ∑ j, x ω' j ^ 2) 2 → 0 < lo → (∀ ω', lo ≤ ∑ j, x ω' j ^ 2) →
+      (∀ (hr_memlp_two : MemLp (fun ω' => ∑ j, x ω' j ^ 2) 2 volume), 0 < lo → (∀ ω', lo ≤ ∑ j, x ω' j ^ 2) →
         (∀ ω', ∑ j, x ω' j ^ 2 ≤ hi) →
         ∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 4 ∂(Limits.weightLaw m d)
           ≤ {k_kurtosis} * (hi / lo) * (∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 2 ∂(Limits.weightLaw m d)) ^ 2)
@@ -626,10 +631,10 @@ NORMALIZED_RESIDUAL_FORWARD_LOWER = Claim(
     terms=NORMALIZED_RESIDUAL_FORWARD.terms,
     lean_identity="""
 ∀ (n : ℕ) (eps a factor : ℝ) (s : ℕ → ℝ) (x b : ℕ → Fin n → ℝ),
-  0 ≤ eps → 0 < a → a ≤ 1 - 4 * eps →
+  ∀ (hf_residual_epsilon : 0 ≤ eps), 0 < a → a ≤ 1 - 4 * eps →
   (∀ l, a ≤ Ops.meanSquare n (b l)) →
   (∀ l, 2 * |factor * s l * (1 - factor * s l)| * |(∑ i, x l i * b l i) / n| ≤ a / 4) →
-  (∀ l, x (l + 1) = Ops.normResidual eps factor (fun _ => s l) (x l) (b l)) →
+  ∀ (hd_layer_step : ∀ l, x (l + 1) = Ops.normResidual eps factor (fun _ => s l) (x l) (b l)),
   a ≤ Ops.meanSquare n (x 0) →
   ∀ l, a ≤ Ops.meanSquare n (x l)
 """,

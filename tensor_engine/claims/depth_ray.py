@@ -30,7 +30,7 @@ DEPTH_RAY_SGD_EXPONENTS = Claim(
     constants=(("res_one", Fraction(-1)), ("lr_one", Fraction(1)),
                ("res_half", Fraction(-1, 2)), ("lr_half", Fraction(0))),
     lean_identity="""
-∀ (L c0 η0 : ℝ), 0 < L →
+∀ (L c0 η0 : ℝ) (hd_positive_scale_base : 0 < L),
   (c0 * L ^ {k_res_one}) ^ 2 * (η0 * L ^ {k_lr_one}) * L = c0 ^ 2 * η0 ∧
   |c0 * L ^ {k_res_one}| * L = |c0| ∧
   (c0 * L ^ {k_res_half}) ^ 2 * (η0 * L ^ {k_lr_half}) * L = c0 ^ 2 * η0 ∧
@@ -58,7 +58,8 @@ AVG_OPNORM_EVENT = Claim(
                "width-depth relation; the bound ‖W_l/√n‖ <= r for every block at once needs a union bound that grows "
                "with L. Gaussian init blocks only: nothing about trained weights."),
     terms=(),
-    lean_identity="""∀ (L n : ℕ) (a t δ : ℝ), 0 < n → 0 < a → 2 * a < 1 → 0 ≤ t → 0 < δ →
+    lean_identity="""∀ (L n : ℕ) (a t δ : ℝ) (hr_at_least_one_term : 0 < n)
+    (hd_net_radius : 0 < a) (hd_net_radius : 2 * a < 1) (hd_tail_threshold : 0 ≤ t) (hd_positive_tolerance : 0 < δ),
   Programs.matsLaw L n {Ws | ¬ ∃ R : ℕ → ℝ, (∀ l, 0 ≤ R l) ∧
       (∀ w : Fin L, Programs.Stab.OpNormLe (fun i j => Programs.blk Ws w i j / Real.sqrt n) (R w)) ∧
       ∑ l ∈ Finset.range L, R l ≤ (t / (1 - 2 * a) + δ) * L}
@@ -80,8 +81,10 @@ _SGD_CONCLUSIONS = f"""∀ t ≤ T,
   (∀ l < L, Programs.ResNet.nrm (fun i => DepthRay.xRun {_SGD_ARGS} L i
       - DepthRay.xReset {_SGD_ARGS} l i) ≤ C * (1 + R l) / L)"""
 
-_SGD_HEAD = """∀ ({outer} : ℝ), {pre1}0 ≤ A → 0 ≤ Bd → 0 ≤ Bl →{pre2}
-  ∀ (c0 η0{ebar} Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 →{ebar_hyp} 0 ≤ Rbar →{uv}
+_SGD_HEAD = """∀ ({outer} : ℝ){pre1}
+    (hd_bound_constant : 0 ≤ A) (hd_bound_constant : 0 ≤ Bd) (hd_bound_constant : 0 ≤ Bl){pre2},
+  ∀ (c0 η0{ebar} Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 →{ebar_hyp}
+    ∀ (hd_norm_envelope : 0 ≤ Rbar){uv},
   ∃ C : ℝ, 0 ≤ C ∧ ∀ (act dact dl : ℝ → ℝ) ({inner} : ℝ),
     Programs.ResNet.Bounds act dact dl A Bd Bl → {eps}0 ≤ ω → ω ≤ 1 →{theta}
     ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
@@ -106,7 +109,7 @@ PRENORM_SGD_T_STEPS_ALPHA_ONE = Claim(
                "Exponents only: upper bounds, constants exponential in the norm's gain |γ|/√ε (vacuous at realistic "
                "eps; `_rho` reads the gain at the stream's scale); a single-matrix block, not the engine's two-matrix MLP."),
     terms=(),
-    lean_identity=(_SGD_HEAD.format(outer="ε γ A Bd Bl", pre1="0 < ε → ", pre2="", ebar="", ebar_hyp="", uv="",
+    lean_identity=(_SGD_HEAD.format(outer="ε γ A Bd Bl", pre1=", 0 < ε → ∀", pre2="", ebar="", ebar_hyp="", uv="",
                                     inner="ω", eps="", theta="", scale="") + _SGD_CONCLUSIONS),
 )
 
@@ -125,7 +128,8 @@ PRENORM_SGD_T_STEPS_ALPHA_ONE_RHO = Claim(
                "hypothesis (`stream_min_ms`); single-matrix block, one input, one decay for all groups."),
     terms=(),
     lean_identity=(_SGD_HEAD.format(
-        outer="γ A Bd Bl ρ", pre1="", pre2=" 0 < ρ →", ebar=" ηbar", ebar_hyp=" η0 ≤ ηbar →", uv=" 0 ≤ U → 0 ≤ V →",
+        outer="γ A Bd Bl ρ", pre1="", pre2=" (hρ : 0 < ρ)", ebar=" ηbar", ebar_hyp=" η0 ≤ ηbar →",
+        uv=" (hd_norm_envelope : 0 ≤ U) (hd_norm_envelope : 0 ≤ V)",
         inner="ε ω", eps="0 ≤ ε → ",
         theta="\n    η0 + ω ≤ DepthRay.thetaStar c0 ηbar A Bd Bl γ ρ Rbar T U V →",
         scale="\n    (∀ l ≤ L, 2 * ρ ≤ Programs.PreNorm.rr ε (Programs.PreNorm.netX act ε γ (c0 / L) W u l)) →")
@@ -153,11 +157,11 @@ PRENORM_ONE_STEP_LOWER_ALPHA_ONE = Claim(
                "coefficient bound ζ are hypotheses; nothing here derives them (see `prenorm_one_step_lower_alpha_one_small`) "
                "and nothing about steps t > 1."),
     terms=(),
-    lean_identity=f"""∀ (act dact dl : ℝ → ℝ) (ε γ : ℝ) (n L : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), 0 < L →
-  ∀ (c0 η0 θ ζ : ℝ), 0 ≤ η0 → 0 ≤ θ → 0 ≤ ζ →
+    lean_identity=f"""∀ (act dact dl : ℝ → ℝ) (ε γ : ℝ) (n L : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ)
+    (hr_at_least_one_term : 0 < L) (c0 η0 θ ζ : ℝ), 0 ≤ η0 → 0 ≤ θ → 0 ≤ ζ →
     {_ALIGN} →
     (∀ l < L, ζ ≤ DepthRay.ipBlk {_LOWER_ARGS} l) →
-    (∀ l < L, c0 ^ 2 * η0 * ζ * θ * Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v 0) / L
+    (∀ (l : ℕ) (hd_layer_index : l < L), c0 ^ 2 * η0 * ζ * θ * Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v 0) / L
         ≤ Programs.ResNet.nrm (Programs.PreNorm.ownBlk {_LOWER_ARGS} l)) ∧
     c0 ^ 2 * η0 * ζ * θ * Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v 0)
       ≤ Programs.ResNet.nrm (fun i => ∑ l ∈ Finset.range L, Programs.PreNorm.ownBlk {_LOWER_ARGS} l i)""",
@@ -177,14 +181,18 @@ PRENORM_ONE_STEP_LOWER_ALPHA_ONE_SMALL = Claim(
                "ν are hypotheses (nonvanishing is not derived)."),
     terms=(),
     lean_identity=f"""∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ ρ : ℝ) (n L : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ)
-    (R : ℕ → ℝ), 0 < L → 0 ≤ ε → Programs.ResNet.Bounds act dact dl A Bd Bl → 0 < ρ → (∀ l, 0 ≤ R l) →
+    (R : ℕ → ℝ) (hr_at_least_one_term : 0 < L) (hf_norm_epsilon : 0 ≤ ε),
+  Programs.ResNet.Bounds act dact dl A Bd Bl →
+  ∀ (hρ : 0 < ρ) (hd_norm_envelope : ∀ l, 0 ≤ R l),
   (∀ l < L, Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) →
   ∀ (Rbar c0 η0 μ ν ζ : ℝ), ∑ l ∈ Finset.range L, R l ≤ Rbar * L → 0 ≤ c0 → 0 ≤ η0 →
     (∀ l < L, ρ ≤ Programs.PreNorm.rr ε (Programs.PreNorm.netX act ε γ (c0 / L) W u l)) →
-    c0 * Rbar * Bd * (|γ| / ρ) < Real.log 2 → 0 ≤ ν → 0 ≤ ζ →
-    μ ≤ |dl (Programs.PreNorm.netOut act ε γ (c0 / L) L W u v)| → ν ≤ Programs.ResNet.nrm v →
-    (∀ l < L, ζ ≤ DepthRay.ipBlk {_LOWER_ARGS} l) →
-    (∀ l < L, c0 ^ 2 * η0 * ζ * {_THETA} * μ * ν / L
+    c0 * Rbar * Bd * (|γ| / ρ) < Real.log 2 →
+    ∀ (hp_zeta_mu_nu_nonvanishing : 0 ≤ ν) (hp_zeta_mu_nu_nonvanishing : 0 ≤ ζ)
+      (hp_zeta_mu_nu_nonvanishing : μ ≤ |dl (Programs.PreNorm.netOut act ε γ (c0 / L) L W u v)|)
+      (hp_zeta_mu_nu_nonvanishing : ν ≤ Programs.ResNet.nrm v)
+      (hp_zeta_mu_nu_nonvanishing : ∀ l < L, ζ ≤ DepthRay.ipBlk {_LOWER_ARGS} l),
+    (∀ (l : ℕ) (hd_layer_index : l < L), c0 ^ 2 * η0 * ζ * {_THETA} * μ * ν / L
         ≤ Programs.ResNet.nrm (Programs.PreNorm.ownBlk {_LOWER_ARGS} l)) ∧
     c0 ^ 2 * η0 * ζ * {_THETA} * μ * ν
       ≤ Programs.ResNet.nrm (fun i => ∑ l ∈ Finset.range L, Programs.PreNorm.ownBlk {_LOWER_ARGS} l i)""",
@@ -211,20 +219,21 @@ DEPTH_COHERENCE_SLACK = Claim(
                "the engine's L^-1/2 root-mean-square entry (Cauchy-Schwarz alone gives O(1)). That the predicate holds "
                "for gradient histories is NOT proved (open); K0, y, c2, c3 are hypotheses."),
     terms=(),
-    lean_identity=f"""(∀ (T n : ℕ) (S : ℕ → {_TD}.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (c2 K0 y : ℝ) (L : ℕ), 0 < L →
-    0 ≤ K0 → 0 ≤ y →
+    lean_identity=f"""(∀ (T n : ℕ) (S : ℕ → {_TD}.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (c2 K0 y : ℝ) (L : ℕ)
+    (hr_at_least_one_term : 0 < L) (hd_bound_constant : 0 ≤ K0) (hd_bound_constant : 0 ≤ y),
     (∀ j ≤ L, k ^ 2 * {_TD}.mxs T n ({_TD}.subsum S k x0 s0 j 0) + k ^ 2 * {_TD}.mxs T n ({_TD}.subsum S k x0 s0 j 1) ≤ c2) →
     {_TD}.PrefixSlack S k x0 s0 ({_DB}) L K0 y →
-    ∀ j ≤ L, {_MS_S} ≤ (4 * {_TD}.mxs T n s0 + 4 * c2 + 4 * K0 * k ^ 2 * L * y) * Real.exp (4 * K0 * k ^ 2 * L)) ∧
+    ∀ (j : ℕ) (hd_layer_index : j ≤ L), {_MS_S} ≤ (4 * {_TD}.mxs T n s0 + 4 * c2 + 4 * K0 * k ^ 2 * L * y) * Real.exp (4 * K0 * k ^ 2 * L)) ∧
   (∀ (T n : ℕ) (S : ℕ → {_TD}.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (L : ℕ) (γ K0 y c3 : ℝ),
     {_TD}.PrefixSlack S k x0 s0 ({_TD}.initProp S k x0 s0) L K0 y →
     k ^ 2 * L * ∑ l ∈ Finset.range L, {_TD}.mxs T n ({_TD}.remProp S k x0 s0 γ l) ≤ c3 →
-    ∀ j ≤ L, {_TD}.mxs T n (fun i a => ∑ l ∈ Finset.range j, k * (S l).db ({_TD}.subx S k x0 s0 l) ({_TD}.subs S k x0 s0 l) 2 i a)
+    ∀ (j : ℕ) (hd_layer_index : j ≤ L), {_TD}.mxs T n (fun i a => ∑ l ∈ Finset.range j, k * (S l).db ({_TD}.subx S k x0 s0 l) ({_TD}.subs S k x0 s0 l) 2 i a)
       ≤ 2 * γ ^ 2 * K0 * k ^ 2 * (∑ l ∈ Finset.range j, {_TD}.mxs T n ({_TD}.subs S k x0 s0 l) + L * y) + 2 * c3) ∧
-  (∀ (T n : ℕ) (S : ℕ → {_TD}.Sub T n) (x0 s0 : Fin T → Fin n → ℝ) (v : ℕ → Fin T → Fin n → ℝ) (L : ℕ), 0 < L →
-    ∀ (c0 K0 y M : ℝ), 0 ≤ K0 → (∀ l < L, {_TD}.mxs T n ({_TD}.subs S (c0 / L) x0 s0 l) ≤ M) →
+  (∀ (T n : ℕ) (S : ℕ → {_TD}.Sub T n) (x0 s0 : Fin T → Fin n → ℝ) (v : ℕ → Fin T → Fin n → ℝ) (L : ℕ)
+    (hr_at_least_one_term : 0 < L) (c0 K0 y M : ℝ) (hd_bound_constant : 0 ≤ K0)
+    (hd_norm_envelope : ∀ l < L, {_TD}.mxs T n ({_TD}.subs S (c0 / L) x0 s0 l) ≤ M),
     {_TD}.PrefixSlack S (c0 / L) x0 s0 v L K0 y →
-    ∀ j ≤ L, {_TD}.mxs T n (fun i a => ∑ l ∈ Finset.range j, c0 / L * v l i a) ≤ K0 * c0 ^ 2 * (M + y) / L)""",
+    ∀ (j : ℕ) (hd_layer_index : j ≤ L), {_TD}.mxs T n (fun i a => ∑ l ∈ Finset.range j, c0 / L * v l i a) ≤ K0 * c0 ^ 2 * (M + y) / L)""",
 )
 
 _ORTH = "(∀ l j, l ≠ j → ∫ ω, inner ℝ (ξ l ω) (ξ j ω) = 0)"
@@ -239,12 +248,13 @@ PREFIX_L2 = Claim(
                "expectation form of the predicate of `depth_coherence_slack`, with an abstract orthogonal part and an abstract "
                "drift budget: that the network's prop innovations are orthogonal and its drift obeys the budget is open."),
     terms=(),
-    lean_identity=f"""∀ {{Ω : Type*}} [MeasureSpace Ω] {{n L : ℕ}}, 0 < L →
-  ∀ (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n)) (d : ℕ → Ω → ℝ) (V B : ℝ), 0 ≤ V → 0 ≤ B →
-    (∀ l, MemLp (ξ l) 2 volume) → (∀ l, MemLp (b l) 2 volume) → {_ORTH} →
+    lean_identity=f"""∀ {{Ω : Type*}} [MeasureSpace Ω] {{n L : ℕ}} (hr_at_least_one_term : 0 < L)
+    (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n)) (d : ℕ → Ω → ℝ) (V B : ℝ)
+    (hd_bound_constant : 0 ≤ V) (hd_bound_constant : 0 ≤ B)
+    (hr_memlp_two : ∀ l, MemLp (ξ l) 2 volume) (hr_memlp_two : ∀ l, MemLp (b l) 2 volume), {_ORTH} →
     (∀ l < L, ∫ ω, ‖ξ l ω‖ ^ 2 ≤ V / L * ∫ ω, d l ω ^ 2) →
     (∀ j ≤ L, ∑ l ∈ Finset.range j, ∫ ω, ‖b l ω‖ ^ 2 ≤ B / L ^ 2 * ∑ l ∈ Finset.range j, ∫ ω, d l ω ^ 2) →
-    ∀ j ≤ L, ∫ ω, ‖∑ l ∈ Finset.range j, (ξ l ω + b l ω)‖ ^ 2
+    ∀ (j : ℕ) (hd_layer_index : j ≤ L), ∫ ω, ‖∑ l ∈ Finset.range j, (ξ l ω + b l ω)‖ ^ 2
       ≤ (Real.sqrt V + Real.sqrt B) ^ 2 / L * ∑ l ∈ Finset.range j, ∫ ω, d l ω ^ 2""",
 )
 
@@ -259,10 +269,10 @@ PREFIX_MAX_SLACK = Claim(
                "innovations form such a submartingale and its drift is small is open."),
     terms=(),
     lean_identity=f"""{PROBABILITY} {{n L : ℕ}}
-    (ℱ : Filtration ℕ (inferInstance : MeasurableSpace Ω)) (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n)),
-  (∀ l, MemLp (ξ l) 2 volume) → (∀ l, MemLp (b l) 2 volume) → {_ORTH} →
+    (ℱ : Filtration ℕ (inferInstance : MeasurableSpace Ω)) (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n))
+    (hr_memlp_two : ∀ l, MemLp (ξ l) 2 volume) (hr_memlp_two : ∀ l, MemLp (b l) 2 volume), {_ORTH} →
   Submartingale (fun j ω => ‖∑ l ∈ Finset.range j, ξ l ω‖ ^ 2) ℱ volume →
-  ∀ (y : ℝ), 0 < y →
+  ∀ (y : ℝ) (hd_markov_threshold : 0 < y),
     volume {{ω | ∃ j ≤ L, y < ‖∑ l ∈ Finset.range j, (ξ l ω + b l ω)‖ ^ 2}}
       ≤ ENNReal.ofReal (4 * ((∑ l ∈ Finset.range L, ∫ ω, ‖ξ l ω‖ ^ 2) + L * ∑ l ∈ Finset.range L, ∫ ω, ‖b l ω‖ ^ 2) / y)""",
 )
@@ -288,19 +298,23 @@ STREAM_MIN_MS = Claim(
                "floor (ε below the normalising second moment) at init whenever ms u - t exceeds a multiple of ε; "
                "covered at init only (not the trained stream) and for these two block shapes."),
     terms=(),
-    lean_identity=f"""(∀ (L n : ℕ), 0 < n → ∀ (c Y t : ℝ), 0 < t → 0 ≤ Y → ∀ (u : Fin n → ℝ)
+    lean_identity=f"""(∀ (L n : ℕ) (hr_at_least_one_term : 0 < n) (c Y t : ℝ)
+    (hd_positive_tolerance : 0 < t) (hd_norm_envelope : 0 ≤ Y) (u : Fin n → ℝ)
     (y : ℕ → (Programs.Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ),
-    (∀ k, Measurable (fun p : (Programs.Idx (2 * L) n → ℝ) × (Fin n → ℝ) => y k p.1 p.2)) →
+    ∀ (hr_measurable : ∀ k, Measurable (fun p : (Programs.Idx (2 * L) n → ℝ) × (Fin n → ℝ) => y k p.1 p.2)),
     (∀ k Ws Ws' x, (∀ p : Programs.Idx (2 * L) n, ((p.1 : ℕ) < k ∨ L ≤ (p.1 : ℕ)) → Ws p = Ws' p) → y k Ws x = y k Ws' x) →
     (∀ k Ws x, {_MS} (y k Ws x) ≤ Y) →
     Programs.matsLaw (2 * L) n {{Ws | ∃ l ≤ L, {_MS} (DepthRay.gstream c u y Ws l) < {_MS} u - t}}
       ≤ ENNReal.ofReal (4 * c ^ 2 * L * Y * ({_MS} u + c ^ 2 * L * Y) / (n * t ^ 2))) ∧
-  (∀ (L n : ℕ), 0 < n → ∀ (act : ℝ → ℝ) (A ε γ c₀ α t : ℝ), 0 ≤ ε → 0 < t → 0 ≤ A → act 0 = 0 →
-    (∀ x y, |act x - act y| ≤ A * |x - y|) → Measurable act → 1 / 2 ≤ α → 1 ≤ L → ∀ (u : Fin n → ℝ),
+  (∀ (L n : ℕ) (hr_at_least_one_term : 0 < n) (act : ℝ → ℝ) (A ε γ c₀ α t : ℝ)
+    (hf_norm_epsilon : 0 ≤ ε) (hd_positive_tolerance : 0 < t) (hd_bound_constant : 0 ≤ A), act 0 = 0 →
+    (∀ x y, |act x - act y| ≤ A * |x - y|) → ∀ (hr_measurable : Measurable act),
+    1 / 2 ≤ α → ∀ (hr_at_least_one_term : 1 ≤ L) (u : Fin n → ℝ),
     Programs.matsLaw (2 * L) n {{Ws | ∃ l ≤ L,
         {_MS} (Programs.PreNorm.netX act ε γ (c₀ * (L : ℝ) ^ (-α)) (DepthRay.wOf Ws) u l) < {_MS} u - t}}
       ≤ ENNReal.ofReal (4 * c₀ ^ 2 * (A ^ 2 * γ ^ 2) * ({_MS} u + c₀ ^ 2 * (A ^ 2 * γ ^ 2)) / (n * t ^ 2))) ∧
-  (∀ (L n : ℕ), 2 ≤ n → ∀ (ε c t : ℝ), 0 ≤ ε → 0 < t → ∀ (u : Fin n → ℝ), t < {_MS} u →
+  (∀ (L n : ℕ), 2 ≤ n → ∀ (ε c t : ℝ) (hf_norm_epsilon : 0 ≤ ε)
+    (hd_positive_tolerance : 0 < t) (u : Fin n → ℝ), t < {_MS} u →
     Programs.matsLaw (2 * L) n {{Ws | ∃ l ≤ L, {_MS} (DepthRay.gstream c u (DepthRay.yRaw ε) Ws l) < {_MS} u - t}}
       ≤ ENNReal.ofReal (Real.exp (c ^ 2 * L / (2 * ({_MS} u - t))) *
           (4 * c ^ 2 * L * ({_MS} u + c ^ 2 * L) + 2 * c ^ 4 * L + 5 / 4 * c ^ 4 * L) / (n * t ^ 2)))""",
@@ -321,9 +335,10 @@ INIT_BACKWARD_ALPHA_HALF = Claim(
                "exp(-n min(s²/16, L s/8)/(c0² q²)): O(1) uniformly in depth, and small whenever log L = O(n) (the "
                "(L+1)² 5^n factor). Init only: the backward signal at trained points is not covered."),
     terms=(),
-    lean_identity="""∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ : ℝ) (n L : ℕ) (u v : Fin n → ℝ), 0 ≤ ε →
-  Programs.ResNet.Bounds act dact dl A Bd Bl → Measurable dact → 0 < n → 0 < L →
-  ∀ (c0 ρ s : ℝ), 0 < c0 → 0 < ρ → 0 ≤ s →
+    lean_identity="""∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ : ℝ) (n L : ℕ) (u v : Fin n → ℝ)
+    (hf_norm_epsilon : 0 ≤ ε), Programs.ResNet.Bounds act dact dl A Bd Bl →
+  ∀ (hr_measurable : Measurable dact) (hr_at_least_one_term : 0 < n) (hr_at_least_one_term : 0 < L)
+    (c0 ρ s : ℝ), 0 < c0 → ∀ (hd_divisor_floor : 0 < ρ) (hd_tail_threshold : 0 ≤ s),
     Programs.matsLaw L n {Ws | ∃ k ≤ L,
         2 * Real.exp (c0 ^ 2 * (Bd * (|γ| / ρ)) ^ 2 + s / 2) * Bl * Programs.ResNet.nrm v
           < Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / Real.sqrt L) L (DepthRay.wOf Ws) u v k)}
@@ -351,10 +366,11 @@ INIT_STREAM_MS_JOINT_RAY = Claim(
                "normalised two-matrix block). Init only; L small against 1/δ is excluded; resolving the ODE's excursion "
                "c0²/2 to δ = 0.1 at c0 = 1 needs n of order 10^5."),
     terms=(),
-    lean_identity="""∀ (n L : ℕ), 2 ≤ n → 0 < L → ∀ (ε c₀ m δ : ℝ), 0 ≤ ε → 0 < m → 0 < δ → ∀ (u : Fin n → ℝ),
-  δ < MSX u - m → ∀ (q : ℝ → ℝ), q 0 = MSX u →
-  (∀ s ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt q (c₀ ^ 2 * DepthRay.reluF ε (q s)) (Set.Icc 0 1) s) →
-  2 * (c₀ ^ 4 * (1 / (8 * m)) * (1 / 2) * Real.exp (c₀ ^ 2 * (1 / (8 * m)))) ≤ δ * L →
+    lean_identity="""∀ (n L : ℕ), 2 ≤ n → ∀ (hr_at_least_one_term : 0 < L) (ε c₀ m δ : ℝ)
+    (hf_norm_epsilon : 0 ≤ ε) (hm : 0 < m) (hd_positive_tolerance : 0 < δ) (u : Fin n → ℝ),
+  δ < MSX u - m → ∀ (q : ℝ → ℝ) (hd_ode_initial : q 0 = MSX u)
+    (hd_ode_solution : ∀ s ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt q (c₀ ^ 2 * DepthRay.reluF ε (q s)) (Set.Icc 0 1) s)
+    (hL : 2 * (c₀ ^ 4 * (1 / (8 * m)) * (1 / 2) * Real.exp (c₀ ^ 2 * (1 / (8 * m)))) ≤ δ * L),
     Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L,
         δ < |MSX (DepthRay.gstream (c₀ / Real.sqrt L) u (DepthRay.yRaw ε) Ws l) - q (l / L)|}
       ≤ ENNReal.ofReal (4 * Real.exp (2 * (c₀ ^ 2 * (1 / (8 * m)))) *
@@ -388,10 +404,11 @@ PRENORM_MLP_TRAINED_ALPHA_ONE = Claim(
       = some (some (some (Rules.PreNorm.width (-1/2)), some (Rules.PreNorm.width (-1)))) ∧
     (Rules.PreNorm.ops.map fun g => g.ctx.factor)[6]? = some (some (Rules.PreNorm.depth (-1)))) ∧
   ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (Lb : ℝ → ℕ),
   Rules.TrainedDeep.PMStack Mt Lb A r (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1)) 0 →
-  ∀ (Z : Rules.TrainedDeep.PMZ Ω d0 n m), Rules.TrainedDeep.PMIsGauss Mt Lb Z → Rules.TrainedDeep.PMLaw Lb Z → ∀ Cx : ℝ,
+  ∀ (Z : Rules.TrainedDeep.PMZ Ω d0 n m) (hd_scaled_draws : Rules.TrainedDeep.PMIsGauss Mt Lb Z),
+  Rules.TrainedDeep.PMLaw Lb Z → ∀ Cx : ℝ,
   (∃ S Xs B : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PMEvent Lb Z N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ),
     (∀ i, Rules.TrainedDeep.ms (d0 N) (X i) ≤ Cx) →
     (∀ j ≤ Lb N, Rules.TrainedDeep.mxs T (n N) (Mt.mdisp N ω X j) ≤ S ∧
@@ -428,13 +445,15 @@ NGPT_MLP_TRANSPORT = Claim(
     (Wa Wa' : ℕ → Fin m → Fin n → ℝ) (Wb Wb' : ℕ → Fin n → Fin m → ℝ),
   (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) → (∀ l < L, ∀ i, |factor * step' l i| ≤ A / L) →
   (∀ l < L, ∀ i, |factor * step' l i - factor * step l i| ≤ lam * S / L) →
-  0 ≤ aA → 0 ≤ aB → 0 ≤ dA → 0 ≤ dB →
+  ∀ (hd_norm_envelope : 0 ≤ aA) (hd_norm_envelope : 0 ≤ aB) (hd_bound_constant : 0 ≤ dA) (hd_bound_constant : 0 ≤ dB),
   (∀ l < L, Rules.TrainedDeep.OpG ka (Wa l) aA) → (∀ l < L, Rules.TrainedDeep.OpG ka (Wa' l) aA) →
   (∀ l < L, Rules.TrainedDeep.OpG kb (Wb' l) aB) →
   (∀ l < L, Rules.TrainedDeep.OpG ka (fun r a => Wa' l r a - Wa l r a) (lam * dA)) →
   (∀ l < L, Rules.TrainedDeep.OpG kb (fun a r => Wb' l a r - Wb l a r) (lam * dB)) →
-  0 ≤ eps → eps ≤ 1 / 4 → 0 ≤ epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
-  0 ≤ S → 0 < β → 0 ≤ lam →
+  ∀ (hf_residual_epsilon : 0 ≤ eps) (hf_residual_epsilon : eps ≤ 1 / 4)
+    (hf_norm_epsilon : 0 ≤ epsB) (hd_bound_constant : 0 ≤ A), 32 * A ≤ L →
+    ∀ (hd_bound_constant : 0 ≤ d0), d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
+  ∀ (hd_bound_constant : 0 ≤ S) (hβ : 0 < β), 0 ≤ lam →
   (∀ l < L, 2 * β ≤ Programs.ResNet.nrm (NGM ka kb (Wa l) (Wb l)
     (NG step (fun l => NGM ka kb (Wa l) (Wb l)) x0 l))) →
   lam * ((dB * aA + aB * dA) + aB * aA * ((2 * (2 * S + A * (dB * aA + aB * dA) / β))
@@ -442,7 +461,8 @@ NGPT_MLP_TRANSPORT = Claim(
     Programs.ResNet.nrm (fun i => NG step' (fun l => NGM ka kb (Wa' l) (Wb' l)) x0 L i
         - NG step (fun l => NGM ka kb (Wa l) (Wb l)) x0 L i)
         ≤ lam * (2 * (2 * S + A * (dB * aA + aB * dA) / β)) * Real.exp (4 * d0 + (18 + 2 * (aB * aA) / β) * A) ∧
-      ∀ l < L, Programs.ResNet.nrm (fun i => DepthRay.ngptBlock eps epsB factor (step' l) (NGM ka kb (Wa' l) (Wb' l))
+      ∀ (l : ℕ) (hd_layer_index : l < L),
+        Programs.ResNet.nrm (fun i => DepthRay.ngptBlock eps epsB factor (step' l) (NGM ka kb (Wa' l) (Wb' l))
             (NG step (fun l => NGM ka kb (Wa l) (Wb l)) x0 l) i
           - DepthRay.ngptBlock eps epsB factor (step l) (NGM ka kb (Wa l) (Wb l))
             (NG step (fun l => NGM ka kb (Wa l) (Wb l)) x0 l) i)
@@ -466,11 +486,12 @@ NGPT_TRANSPORT_LOCAL = Claim(
     terms=(),
     lean_identity="""∀ (n L : ℕ) (eps epsB factor A d0 : ℝ) (step : ℕ → Fin n → ℝ) (F : ℕ → (Fin n → ℝ) → Fin n → ℝ) (K : ℕ → ℝ)
     (x0 y0 : Fin n → ℝ),
-  0 ≤ eps → eps ≤ 1 / 4 → 0 < epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 + 4 * (A / L) ≤ 1 / 8 →
+  ∀ (hf_residual_epsilon : 0 ≤ eps) (hf_residual_epsilon : eps ≤ 1 / 4),
+  0 < epsB → ∀ (hd_bound_constant : 0 ≤ A), 32 * A ≤ L → ∀ (hd_bound_constant : 0 ≤ d0), d0 + 4 * (A / L) ≤ 1 / 8 →
   DepthRay.SInv eps d0 x0 → DepthRay.SInv eps d0 y0 → (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) →
-  (∀ l < L, 0 ≤ K l) →
+  ∀ (hd_bound_constant : ∀ l < L, 0 ≤ K l),
   (∀ l < L, ∀ x y, Programs.ResNet.nrm (fun i => F l x i - F l y i) ≤ K l * Programs.ResNet.nrm (fun i => x i - y i)) →
-  ∀ j m : ℕ, j ≤ m → m ≤ L →
+  ∀ (j m : ℕ) (hd_layer_index : j ≤ m) (hd_layer_index : m ≤ L),
     Programs.ResNet.nrm (fun i => NG step F x0 m i - NG step F y0 m i)
       ≤ Real.exp (4 * (d0 + 4 * (A / L)) + A / L * ∑ k ∈ Finset.Ico j m,
           (17 + K k * NormStreamJoint.branchLam epsB (F k (NG step F x0 k)) (F k (NG step F y0 k))))
@@ -487,8 +508,10 @@ NGPT_MLP_TRANSPORT_INIT = Claim(
                "the branch RMS at every init state is below 1/32 with probability at most 2L e^(-min(n, m)/8). Init only; the "
                "operator-norm event is proved for square blocks only."),
     terms=(),
-    lean_identity="""(∀ (n L : ℕ) (A d0 eps epsB factor S lam : ℝ) (step : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ), 0 < n → 0 ≤ eps → eps ≤ 1 / 4 →
-    0 ≤ epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 → 0 ≤ S → 0 ≤ lam →
+    lean_identity="""(∀ (n L : ℕ) (A d0 eps epsB factor S lam : ℝ) (step : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ),
+    ∀ (hr_at_least_one_term : 0 < n) (hf_residual_epsilon : 0 ≤ eps) (hf_residual_epsilon : eps ≤ 1 / 4),
+    ∀ (hf_norm_epsilon : 0 ≤ epsB) (hd_bound_constant : 0 ≤ A), 32 * A ≤ L →
+    ∀ (hd_bound_constant : 0 ≤ d0), d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 → ∀ (hd_bound_constant : 0 ≤ S), 0 ≤ lam →
     (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) →
     ∃ G : Set (Fin L → DepthRay.MBlk n n),
       (Measure.pi fun _ : Fin L => DepthRay.blkLaw n n) Gᶜ
@@ -515,8 +538,11 @@ NGPT_MLP_TRANSPORT_INIT = Claim(
                 (DepthRay.ngptMlp (1 / Real.sqrt n) (1 / Real.sqrt n) (DepthRay.wa ω l) (DepthRay.wb ω l))
                 (DepthRay.initStream eps epsB factor (1 / Real.sqrt n) (1 / Real.sqrt n) step x0 ω l) i)
             ≤ lam * (2 * (2 * S + A * (dB * 8 + aB * dA) / (1 / 64))) / L) ∧
-  (∀ (n m L : ℕ) (A d0 eps epsB factor : ℝ) (step : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ), 0 < n → 0 < m → 0 ≤ eps → eps ≤ 1 / 4 →
-    0 ≤ epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
+  (∀ (n m L : ℕ) (A d0 eps epsB factor : ℝ) (step : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ),
+    ∀ (hr_at_least_one_term : 0 < n) (hr_at_least_one_term : 0 < m)
+      (hf_residual_epsilon : 0 ≤ eps) (hf_residual_epsilon : eps ≤ 1 / 4),
+    ∀ (hf_norm_epsilon : 0 ≤ epsB) (hd_bound_constant : 0 ≤ A), 32 * A ≤ L →
+    ∀ (hd_bound_constant : 0 ≤ d0), d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
     (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) →
     (Measure.pi fun _ : Fin L => DepthRay.blkLaw m n)
         {ω | ∃ l < L, Programs.ResNet.nrm (DepthRay.ngptMlp (1 / Real.sqrt n) (1 / Real.sqrt m) (DepthRay.wa ω l) (DepthRay.wb ω l)
@@ -538,12 +564,15 @@ INIT_STREAM_LIMIT_ALPHA_ONE = Claim(
                "c0² η0 ℓ'(f)/L at c = c0/L, η_W = η0 L). One SGD step of the trained network is compared with it in "
                "`trained_limit_one_step_alpha_one` (on the operator-norm event, ε > 0, one input); T >= 2 steps are NOT."),
     terms=(),
-    lean_identity="""(∀ (n L : ℕ), 0 < n → ∀ (act : ℝ → ℝ) (A ε γ c₀ t : ℝ), 0 ≤ ε → 0 < t → 0 ≤ A → act 0 = 0 →
-    (∀ x y, |act x - act y| ≤ A * |x - y|) → Measurable act → 0 < L → ∀ (u : Fin n → ℝ),
+    lean_identity="""(∀ (n L : ℕ) (hr_at_least_one_term : 0 < n) (act : ℝ → ℝ) (A ε γ c₀ t : ℝ)
+    (hf_norm_epsilon : 0 ≤ ε) (hd_positive_tolerance : 0 < t) (hd_bound_constant : 0 ≤ A), act 0 = 0 →
+    (∀ x y, |act x - act y| ≤ A * |x - y|) →
+    ∀ (hr_measurable : Measurable act) (hr_at_least_one_term : 0 < L) (u : Fin n → ℝ),
     Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L, t ≤ Programs.Stab.ms
         (fun i => Programs.PreNorm.netX act ε γ (c₀ / L) (DepthRay.wOf Ws) u l i - u i)}
       ≤ ENNReal.ofReal (c₀ ^ 2 * (A ^ 2 * γ ^ 2) / (L * t))) ∧
-  (∀ (act dact dl : ℝ → ℝ) (ε γ c : ℝ) (L : ℕ) (ηu ηW ηv ω : ℝ) (n : ℕ), 0 < n → ∀ (u v : Fin n → ℝ) (l : ℕ),
+  (∀ (act dact dl : ℝ → ℝ) (ε γ c : ℝ) (L : ℕ) (ηu ηW ηv ω : ℝ) (n : ℕ)
+    (hr_at_least_one_term : 0 < n) (u v : Fin n → ℝ) (l : ℕ),
     DepthRay.xRun act dact dl ε γ c L ηu ηW ηv ω (u, fun _ _ _ => 0, v) 1 l
       = fun i => (1 - ω) * u i + DepthRay.zbeta act dl ε γ c ηu ηW ω u v l * v i)""",
 )
@@ -566,8 +595,8 @@ BACKWARD_LEAVE_ONE_OUT = Claim(
     terms=(),
     lean_identity=(
         """∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 R V : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
-  (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 → 0 ≤ R →
-  ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → 0 < n → ∀ (u v : Fin n → ℝ), Programs.ResNet.nrm v ≤ V →
+  (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 →
+  ∀ (hd_norm_envelope : 0 ≤ R), ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → 0 < n → ∀ (u v : Fin n → ℝ), Programs.ResNet.nrm v ≤ V →
     ∀ (S : Finset ℕ) (m : ℕ), m ∉ S → ∀ k ≤ L,
       ∫ Ws : Programs.Idx L n → ℝ, Programs.Stab.ms (fun i =>
           Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L (DepthRay.tW R S Ws) u v k i
@@ -596,8 +625,8 @@ _EULER_OUT = ("Rules.TrainedDeep.crossN (fun i => (1 - ω) * v i - ηv * (dl (Ru
 def _one_step(body: str) -> str:
     body = textwrap.fill(body, 110, subsequent_indent="        ", break_long_words=False, break_on_hyphens=False)
     return f"""∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 R U V : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
-    (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 → 0 ≤ R →
-    ∀ (ηu η0 ηv ω : ℝ), ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → 0 < n → ∀ (u v : Fin n → ℝ),
+    (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 →
+    ∀ (hd_norm_envelope : 0 ≤ R) (ηu η0 ηv ω : ℝ), ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → 0 < n → ∀ (u v : Fin n → ℝ),
       Programs.ResNet.nrm u ≤ U → Programs.ResNet.nrm v ≤ V → ∀ l ≤ L,
       {body}"""
 
@@ -695,9 +724,10 @@ TRAINED_LIMIT_JOINT_RAY_NONDEGENERATE = Claim(
     terms=(),
     lean_identity=f"""∀ (dl : ℝ → ℝ) (Bl Bl2 ε γ c0 ηu η0 ηv ω : ℝ) (βs β0 : ℝ → ℝ),
   Programs.ResNet.Bounds id (fun _ => 1) dl 1 1 Bl → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → γ ≠ 0 → 0 < c0 →
-  ω < 1 → η0 ≠ 0 → dl 0 ≠ 0 → βs 0 = -(ηu * dl 0) → β0 0 = -(ηu * dl 0) →
-  ({_JOINT_ODE.format(b="βs", lr="η0")}) →
-  ({_JOINT_ODE.format(b="β0", lr="0")}) →
+  ω < 1 → η0 ≠ 0 → dl 0 ≠ 0 →
+  ∀ (hd_ode_initial : βs 0 = -(ηu * dl 0)) (hd_ode_initial : β0 0 = -(ηu * dl 0))
+    (hd_ode_solution : {_JOINT_ODE.format(b="βs", lr="η0")})
+    (hd_ode_solution : {_JOINT_ODE.format(b="β0", lr="0")}),
   η0 * dl 0 * ((1 - ω) * (βs 1 - ηv * dl 0) - (1 - ω) * (β0 1 - ηv * dl 0)) < 0""",
 )
 
@@ -718,7 +748,8 @@ PREFIX_LINEAR_ONE_STEP_ALPHA_HALF = Claim(
                "expectation form of `PrefixSlack` with no slack. Not covered: nonlinear blocks, several inputs, T > 1 steps, "
                "finite rates and the pathwise max-over-j form."),
     terms=(),
-    lean_identity=f"""∀ (n L : ℕ) [NeZero n] (η ηE : ℝ) (e : Fin n → ℝ), 0 < L → ∀ (c0 ηv : ℝ), ∀ j ≤ L,
+    lean_identity=f"""∀ (n L : ℕ) [hr_at_least_one_term : NeZero n] (η ηE : ℝ) (e : Fin n → ℝ)
+    (hr_at_least_one_term : 0 < L) (c0 ηv : ℝ) (j : ℕ) (hd_layer_index : j ≤ L),
   ∫ ω : {_DH}.Idx n L → ℝ, dotProduct
       (∑ l ∈ Finset.range j, (c0 / Real.sqrt L) • ({_DH}.Bof ({_DH}.Zof L ω) l).mulVec
         ({_DH}.execDX L (c0 / Real.sqrt L) η ηE ηv e ω l))

@@ -12,7 +12,7 @@ namespace TensorEngine
 /-- On one matched Gaussian family (width L^4, linear loss, unit input and readout, c0 = 2^-36, c0 eta0 = 1), two executed SGD steps with recomputed gradients, both gaps relative to the true first-order term (the derivative of the two-step output along the executed second step): with probability tending to one the alpha=1/2 term has absolute value at least 2^-14 c0^2 eta0 and its relative gap tends to zero in probability; the alpha=1 term has absolute value at least (3/2^7) c0^2 eta0 and its relative gap lies in [1/13107200, 2^24/3]. Both sides hold at this one explicit point; no finite-depth rate is claimed.
     Used by: Derivation.lazy() of the two-matrix identity residual graph (SGD): lazy at alpha=1/2, not lazy at alpha=1 (relative two-step gap, one explicit point). -/
 def block_depth_two_separation_identity : Prop :=
-  (∀ ε : ℝ, 0 < ε →
+  (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
       {W | |BlockDepthTwo.halfSecondLinear (1 / 68719476736) 68719476736 id (fun _ => 1) (fun _ => 1) W|
           < 1 / 16384 * (1 / 68719476736) ∨
@@ -36,7 +36,7 @@ def block_depth_two_half_second_sgd_identity : Prop :=
     ∀ (ℓ : ℝ → ℝ), Differentiable ℝ ℓ → (∀ f, |deriv ℓ f| ≤ H) →
     ∀ (u v : (N : ℕ) → BlockDepthTwo.Vec (nN N)),
     (∀ N, Programs.ResNet.nrm (u N) ≤ K) → (∀ N, Programs.ResNet.nrm (v N) ≤ K) →
-    ∀ ε : ℝ, 0 < ε →
+    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Tendsto (fun N => Programs.matsLaw (2 * LN N) (nN N)
       {W | ε ≤ BlockDepthTwo.halfSecondGap c0 η ℓ (u N) (v N) W}) atTop (𝓝 0)
 
@@ -71,7 +71,7 @@ def block_depth_two_half_sgd_identity : Prop :=
     ∀ (ℓ : ℝ → ℝ), Differentiable ℝ ℓ → (∀ f, |deriv ℓ f| ≤ H) →
     ∀ (u v : (N : ℕ) → BlockDepthTwo.Vec (nN N)),
     (∀ N, Programs.ResNet.nrm (u N) ≤ K) → (∀ N, Programs.ResNet.nrm (v N) ≤ K) →
-    ∀ ε : ℝ, 0 < ε →
+    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Tendsto (fun N => Programs.matsLaw (2 * LN N) (nN N)
       {W | ε ≤ BlockDepthTwo.halfLossSGDGap c0 η ℓ (u N) (v N) W}) atTop (𝓝 0)
 
@@ -86,15 +86,15 @@ def block_depth_two_sgd_joint_identity : Prop :=
     ∀ (ℓ : ℝ → ℝ), Differentiable ℝ ℓ → (∀ f, |deriv ℓ f| ≤ H) →
     ∀ (u v : (N : ℕ) → BlockDepthTwo.Vec (nN N)),
     (∀ N, Programs.ResNet.nrm (u N) ≤ K) → (∀ N, Programs.ResNet.nrm (v N) ≤ K) →
-    ∀ ε : ℝ, 0 < ε →
+    ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Tendsto (fun N => Programs.matsLaw (2 * LN N) (nN N)
       {W | ε ≤ BlockDepthTwo.lossSGDGap c0 η ℓ (u N) (v N) W}) atTop (𝓝 0)
 
 /-- For iid normalized Gaussian hidden matrices, identity activation and alpha>=1/2, the expected mean-square forward state and loss-free adjoint at every depth lie between their boundary energies and exp(c0^2) times those energies. This is initialization stability in expectation, not a two-sided probability bound or trained-time stability.
     Used by: derive_for(two-matrix identity residual graph, SGD): forward/backward initialization scale. -/
 def block_depth_two_init_energy_identity : Prop :=
-  ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (c0 α : ℝ), 1 / 2 ≤ α →
-    ∀ (u v : BlockDepthTwo.Vec n) (k : ℕ), k ≤ L →
+  ∀ (n L : ℕ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hr_at_least_one_term : 0 < L), ∀ (c0 α : ℝ), 1 / 2 ≤ α →
+    ∀ (u v : BlockDepthTwo.Vec n) (k : ℕ), ∀ (hd_layer_index : k ≤ L),
     let c := c0 * (L : ℝ) ^ (-α)
     (Programs.Stab.ms u ≤ ∫ W, Programs.Stab.ms
       (BlockDepthTwo.netX c (BlockDepthTwo.gaussA W) (BlockDepthTwo.gaussB W) u k)
@@ -112,7 +112,7 @@ def block_depth_two_init_energy_identity : Prop :=
 /-- At Gaussian initialization the local pairing is centered for every residual coefficient, before learning-rate factors enter. The squared normalized pairing between the two-matrix branch and its loss-free downstream adjoint has exact expectation ms(u) ms(v) (1+c^2)^(L-1)/n. The prefix and suffix are executed network states; their exclusion of the two local matrices is proved, not an independence premise.
     Used by: the SGD two-layer product in claims/steps.py, instantiated with the executed residual-network adjoint. -/
 def block_depth_two_correlation_identity : Prop :=
-  ∀ (n L : ℕ), 0 < n → ∀ (c : ℝ) (u v : BlockDepthTwo.Vec n) (l : ℕ), l < L →
+  ∀ (n L : ℕ), ∀ (hr_at_least_one_term : 0 < n), ∀ (c : ℝ) (u v : BlockDepthTwo.Vec n) (l : ℕ), ∀ (hd_block_index : l < L),
     (∫ W, BlockDepthTwo.corr (BlockDepthTwo.gaussA W l) (BlockDepthTwo.gaussB W l)
       (BlockDepthTwo.netX c (BlockDepthTwo.gaussA W) (BlockDepthTwo.gaussB W) u l)
       (BlockDepthTwo.downstream c L (BlockDepthTwo.gaussA W) (BlockDepthTwo.gaussB W) v l)

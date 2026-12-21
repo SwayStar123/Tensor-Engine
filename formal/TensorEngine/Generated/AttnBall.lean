@@ -74,7 +74,7 @@ def attention_nonuniform_gain_projection_counterexample_identity : Prop :=
 /-- For eps_norm=0, a nonzero q in dimension d>0, and the scalar gain vector gamma*1, the executed `Ops.rmsnormGainVjp` is exactly gamma/rho_q times the Euclidean projection of its incoming cotangent y onto q-perp: delta_i=(gamma/rho_q)(y_i-<y,q>/<q,q> q_i), where rho_q=sqrt(meanSquare(q)). This is the deterministic projection identity needed by A4. It applies at initialization, where the executed q/k-norm gain is scalar; the trained non-uniform-gain case is excluded by `attention_nonuniform_gain_projection_counterexample`.
     Used by: P0.3 A4 conditional-trace bound at the executed scalar q-norm initialization. -/
 def attention_scalar_gain_norm_vjp_identity : Prop :=
-  ∀ (d : ℕ) (gamma : ℝ) (y q : Fin d → ℝ), 0 < d → (∃ i, q i ≠ 0) →
+  ∀ (d : ℕ) (gamma : ℝ) (y q : Fin d → ℝ) (hr_at_least_one_term : 0 < d), (∃ i, q i ≠ 0) →
     ∀ i, Ops.rmsnormGainVjp 0 (fun _ ↦ gamma) y q i =
       (gamma / Real.sqrt (Ops.meanSquare d q)) *
         (y i - (Ops.dot d y q / Ops.dot d q q) * q i)
@@ -101,18 +101,18 @@ def gaussian_norm_moments_identity : Prop :=
 def paley_zygmund_finite_identity : Prop :=
   ∀ (n : ℕ) (h y : Fin n → ℝ) (theta mu nu : ℝ),
     (∀ i, 0 ≤ y i) →
-    (∑ i, h i ^ 2) = 1 →
-    mu = ∑ i, h i ^ 2 * y i →
-    nu = ∑ i, h i ^ 2 * y i ^ 2 →
-    0 < mu → 0 < nu → 0 ≤ theta → theta < 1 →
+    ∀ (hd_weights_sum_to_one : (∑ i, h i ^ 2) = 1),
+    ∀ (hd_event_moment : mu = ∑ i, h i ^ 2 * y i),
+    ∀ (hd_event_moment : nu = ∑ i, h i ^ 2 * y i ^ 2),
+    0 < mu → 0 < nu → ∀ (hd_event_fraction : 0 ≤ theta) (hd_event_fraction : theta < 1),
     (1 - theta) ^ 2 * mu ^ 2 / nu ≤ ∑ i with theta * mu ≤ y i, h i ^ 2
 
 /-- On a probability space, if a strongly measurable nonnegative real random variable Y is in L2 and has positive mean, then P(Y >= theta E[Y]) >= (1-theta)^2 E[Y]^2/E[Y^2] for 0<=theta<1. The event uses the non-strict inequality, exactly as required by the attention small-ball bounds.
     Used by: P0.3 probability-space small-ball step for attention backward. -/
 def paley_zygmund_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (Y : Ω → ℝ) (theta : ℝ), StronglyMeasurable Y → MemLp Y 2 → (∀ ω, 0 ≤ Y ω) →
-    0 < ∫ ω, Y ω → 0 ≤ theta → theta < 1 →
+    (Y : Ω → ℝ) (theta : ℝ) (hr_measurable : StronglyMeasurable Y) (hr_memlp_two : MemLp Y 2 volume), (∀ ω, 0 ≤ Y ω) →
+    0 < ∫ ω, Y ω → ∀ (hd_event_fraction : 0 ≤ theta) (hd_event_fraction : theta < 1),
     (1 - theta) ^ 2 * (∫ ω, Y ω) ^ 2 / (∫ ω, Y ω ^ 2) ≤
       (volume {ω | theta * (∫ ω, Y ω) ≤ Y ω}).toReal
 
@@ -121,7 +121,8 @@ def paley_zygmund_identity : Prop :=
 def gaussian_norm_small_ball_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (d : ℕ) (g : Fin d → Ω → ℝ) (theta : ℝ), AdamPositions.StdNoise g →
-    (∀ i, StronglyMeasurable (g i)) → 0 < d → 0 ≤ theta → theta < 1 →
+    ∀ (hr_measurable : ∀ i, StronglyMeasurable (g i)) (hr_at_least_one_term : 0 < d)
+      (hd_event_fraction : 0 ≤ theta) (hd_event_fraction : theta < 1),
     (1 - theta) ^ 2 * d / (d + 2) ≤
       (volume {ω | theta * d ≤ ∑ i, g i ω ^ 2}).toReal
 
@@ -130,8 +131,8 @@ def gaussian_norm_small_ball_identity : Prop :=
 def gaussian_matrix_small_ball_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m d : ℕ) (M : Fin m → Fin d → ℝ) (g : Fin d → Ω → ℝ) (theta : ℝ),
-    AdamPositions.StdNoise g → (∀ j, StronglyMeasurable (g j)) →
-    0 < ∑ i, ∑ j, M i j ^ 2 → 0 ≤ theta → theta < 1 →
+    AdamPositions.StdNoise g → ∀ (hr_measurable : ∀ j, StronglyMeasurable (g j)),
+    0 < ∑ i, ∑ j, M i j ^ 2 → ∀ (hd_event_fraction : 0 ≤ theta) (hd_event_fraction : theta < 1),
     (1 - theta) ^ 2 / 3 ≤
       (volume {ω | theta * (∑ i, ∑ j, M i j ^ 2) ≤
         ∑ i, (AdamPositions.lin (M i) g ω) ^ 2}).toReal
@@ -140,12 +141,14 @@ def gaussian_matrix_small_ball_identity : Prop :=
     Used by: P0.3 W_q/W_k conditional Gaussian small-ball step on the explicit product law. -/
 def conditional_gaussian_matrix_small_ball_identity : Prop :=
   ∀ {Omega1 Omega2 : Type*} [MeasureSpace Omega1] [MeasureSpace Omega2]
-    [IsProbabilityMeasure (volume : Measure Omega1)] [IsProbabilityMeasure (volume : Measure Omega2)]
+    [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega1)]
+      [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega2)]
     (m d : ℕ) (M : Omega1 → Fin m → Fin d → ℝ) (g : Fin d → Omega2 → ℝ)
     (E : Set Omega1) (theta : ℝ),
-    (∀ i j, StronglyMeasurable (fun w => M w i j)) →
-    AdamPositions.StdNoise g → (∀ j, StronglyMeasurable (g j)) → MeasurableSet E →
-    (∀ w ∈ E, 0 < ∑ i, ∑ j, M w i j ^ 2) → 0 ≤ theta → theta < 1 →
+    ∀ (hr_measurable : ∀ i j, StronglyMeasurable (fun w => M w i j)),
+    AdamPositions.StdNoise g → ∀ (hr_measurable : ∀ j, StronglyMeasurable (g j))
+      (hd_measurable_event : MeasurableSet E),
+    (∀ w ∈ E, 0 < ∑ i, ∑ j, M w i j ^ 2) → ∀ (hd_event_fraction : 0 ≤ theta) (hd_event_fraction : theta < 1),
     ENNReal.ofReal ((1 - theta) ^ 2 / 3) * volume E ≤
       ((volume : Measure Omega1).prod (volume : Measure Omega2))
         {w | w.1 ∈ E ∧ theta * (∑ i, ∑ j, M w.1 i j ^ 2) ≤
@@ -155,7 +158,8 @@ def conditional_gaussian_matrix_small_ball_identity : Prop :=
     Used by: P0.3 deterministic bounded-score and softmax-mass step. -/
 def attention_score_bound_identity : Prop :=
   ∀ (d : ℕ) (q k gq gk : Fin d → ℝ) (eps f ghi : ℝ),
-    0 < d → 0 ≤ eps → 0 ≤ f → 0 ≤ ghi → (∀ i, |gq i| ≤ ghi) → (∀ i, |gk i| ≤ ghi) →
+    ∀ (hr_at_least_one_term : 0 < d) (hf_norm_epsilon : 0 ≤ eps), 0 ≤ f → ∀ (hd_entry_envelope : 0 ≤ ghi)
+      (hd_entry_envelope : ∀ i, |gq i| ≤ ghi) (hd_entry_envelope : ∀ i, |gk i| ≤ ghi),
     |Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gq q)
         (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gk k) 0 0| ≤ f * d * ghi ^ 2
 
@@ -164,7 +168,7 @@ def attention_score_bound_identity : Prop :=
 def attention_query_conditional_trace_identity : Prop :=
   ∀ (T d : ℕ) (q : Fin T) (z : Fin T → ℝ) (v : Fin T → Fin d → ℝ)
       (B f sigma gamma rho : ℝ),
-    0 < rho → (∀ j, j ≤ q → |z j| ≤ B) →
+    0 < rho → ∀ (hd_entry_envelope : ∀ j, j ≤ q → |z j| ≤ B),
     (gamma / rho * f) ^ 2 * sigma ^ 2 *
         (∑ c, ∑ l, Ops.causalSoftmaxBackRow q z (fun j ↦ v j c) l ^ 2) ≥
       (gamma / rho) ^ 2 * f ^ 2 * sigma ^ 2 *
@@ -175,7 +179,7 @@ def attention_query_conditional_trace_identity : Prop :=
 /-- For K>0, the centred projected-key spread has the exact deterministic decomposition S_q=sum_j||v_j||^2-||sum_j v_j||^2/K and hence 0<=S_q<=sum_j||v_j||^2; this is all the Lean identity proves. The expectation of S_q under the key law (K-1)(d-1)m_k, any eps_norm, is a step of `attention_query_backward_energy`.
     Used by: P0.3 A4 Gaussian projected-key spread. -/
 def attention_query_spread_identity : Prop :=
-  ∀ (K d : ℕ) (v : Fin K → Fin d → ℝ), 0 < K →
+  ∀ (K d : ℕ) (v : Fin K → Fin d → ℝ) (hr_at_least_one_term : 0 < K),
     (∑ c, ∑ j, (v j c - (∑ i, v i c) / K) ^ 2) =
       (∑ j, ∑ c, v j c ^ 2) - (∑ c, (∑ j, v j c) ^ 2) / K ∧
     (∑ c, ∑ j, (v j c - (∑ i, v i c) / K) ^ 2) ≤ ∑ j, ∑ c, v j c ^ 2
@@ -183,7 +187,7 @@ def attention_query_spread_identity : Prop :=
 /-- Let z have the explicit product law of d independent N(0,v) coordinates, with d>0 and v>0. For the executed epsilon-zero RMS norm with scalar gain gamma, E[k_hat_c k_hat_c']=gamma^2 delta_cc'. Equivalently, E[k k^T/(||k||^2/d)]=I_d before applying the gain. The proof uses the sign/permutation symmetry of Mathlib's product Gaussian and the pointwise RMS trace off the Gaussian-null origin.
     Used by: P0.3 A4/A5 rotational-invariance moment for epsilon-zero scalar q/k norm. -/
 def gaussian_rms_direction_moment_identity : Prop :=
-  ∀ (d : ℕ) (v : NNReal) (gamma : ℝ), 0 < d → 0 < v → ∀ c c' : Fin d,
+  ∀ (d : ℕ) (v : NNReal) (gamma : ℝ) (hr_at_least_one_term : 0 < d), 0 < v → ∀ c c' : Fin d,
     (∫ z, Ops.rmsnormGain 0 (fun _ ↦ gamma) z c *
         Ops.rmsnormGain 0 (fun _ ↦ gamma) z c'
         ∂(Measure.pi fun _ : Fin d ↦ gaussianReal 0 v)) =
@@ -193,8 +197,8 @@ def gaussian_rms_direction_moment_identity : Prop :=
     Used by: P0.3 key-spread events in the W_q/W_k attention backward bounds. -/
 def attention_reverse_markov_identity : Prop :=
   ∀ (n : ℕ) (h X : Fin n → ℝ) (M mu alpha : ℝ),
-    (∑ i, h i ^ 2) = 1 → (∀ i, 0 ≤ X i) → (∀ i, X i ≤ M) →
-    mu ≤ ∑ i, h i ^ 2 * X i → 0 < mu → 0 ≤ alpha → alpha < 1 →
+    ∀ (hd_weights_sum_to_one : (∑ i, h i ^ 2) = 1), (∀ i, 0 ≤ X i) → ∀ (hd_entry_envelope : ∀ i, X i ≤ M),
+    mu ≤ ∑ i, h i ^ 2 * X i → 0 < mu → ∀ (hd_event_fraction : 0 ≤ alpha) (hd_event_fraction : alpha < 1),
     alpha * mu < M →
     (1 - alpha) * mu / (M - alpha * mu) ≤ ∑ i with alpha * mu ≤ X i, h i ^ 2
 
@@ -203,10 +207,11 @@ def attention_reverse_markov_identity : Prop :=
 def attention_spread_radius_event_identity : Prop :=
   ∀ {Omega : Type*} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
     (S rho2 : Omega → ℝ) (M mu s alpha R : ℝ),
-    StronglyMeasurable S → StronglyMeasurable rho2 → Integrable S → Integrable rho2 →
+    ∀ (hr_measurable : StronglyMeasurable S) (hr_measurable : StronglyMeasurable rho2) (hr_integrable : Integrable S)
+      (hr_integrable : Integrable rho2),
     (∀ w, 0 ≤ S w) → (∀ w, S w ≤ M) → (∀ w, 0 ≤ rho2 w) →
-    (∫ w, S w) = mu → (∫ w, rho2 w) = s ^ 2 → 0 < mu →
-    0 ≤ alpha → alpha < 1 → alpha * mu < M → 0 < R →
+    ∀ (hd_event_moment : (∫ w, S w) = mu) (hd_event_moment : (∫ w, rho2 w) = s ^ 2), 0 < mu →
+    ∀ (hd_event_fraction : 0 ≤ alpha) (hd_event_fraction : alpha < 1), alpha * mu < M → ∀ (hd_cutoff_radius : 0 < R),
     (1 - alpha) * mu / (M - alpha * mu) - s ^ 2 / R ^ 2 ≤
       volume.real {w | alpha * mu ≤ S w ∧ rho2 w ≤ R ^ 2}
 
@@ -214,14 +219,16 @@ def attention_spread_radius_event_identity : Prop :=
     Used by: P0.3 conditional small ball on a fixed event, for the W_q route (not wired to the executed ops). -/
 def conditional_event_small_ball_identity : Prop :=
   ∀ {OmegaQ OmegaA : Type*} [MeasureSpace OmegaQ] [MeasureSpace OmegaA]
-    [IsProbabilityMeasure (volume : Measure OmegaQ)] [IsProbabilityMeasure (volume : Measure OmegaA)]
+    [hd_probability_space : IsProbabilityMeasure (volume : Measure OmegaQ)]
+      [hd_probability_space : IsProbabilityMeasure (volume : Measure OmegaA)]
     (out Knoise d K : ℕ) (M : OmegaQ → Fin out → Fin Knoise → ℝ)
     (g : Fin Knoise → OmegaA → ℝ) (E : Set OmegaQ)
     (B f sigma glo s theta R : ℝ),
-    (∀ i j, StronglyMeasurable (fun w ↦ M w i j)) →
-    AdamPositions.StdNoise g → (∀ j, StronglyMeasurable (g j)) → MeasurableSet E →
-    2 ≤ d → 2 ≤ K → 0 < f → 0 < sigma → 0 < glo → 0 < s → 0 < R →
-    0 < theta → theta < 1 →
+    ∀ (hr_measurable : ∀ i j, StronglyMeasurable (fun w ↦ M w i j)),
+    AdamPositions.StdNoise g → ∀ (hr_measurable : ∀ j, StronglyMeasurable (g j))
+      (hd_measurable_event : MeasurableSet E),
+    2 ≤ d → 2 ≤ K → 0 < f → 0 < sigma → 0 < glo → 0 < s → ∀ (hd_cutoff_radius : 0 < R),
+    ∀ (hd_event_fraction : 0 < theta) (hd_event_fraction : theta < 1),
     let beta := ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) /
       (2 * K * d - ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ))
     let L := f ^ 2 * sigma ^ 2 * (Real.exp (-2 * B) / K) ^ 2 * glo ^ 4 *
@@ -238,7 +245,8 @@ def conditional_event_small_ball_identity : Prop :=
 def attention_query_backward_energy_identity : Prop :=
   ∀ {Omega : Type*} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
     (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
-    AdamPositions.StdNoise g → (∀ j, Measurable (g j)) → 0 < d → 0 < vq → 0 ≤ eps →
+    AdamPositions.StdNoise g → ∀ (hr_measurable : ∀ j, Measurable (g j)) (hr_at_least_one_term : 0 < d), 0 < vq →
+      ∀ (hf_norm_epsilon : 0 ≤ eps),
     ENNReal.ofReal (gq ^ 2 * sigma ^ 2 * f ^ 2 *
         (Real.exp (-(2 * (|f| * d * |gq| * |gk|))) / ((K : ℝ) + 1)) ^ 2 *
         (K * (d - 1) * ((∑ c, ∫ x, Ops.rmsnormGain eps (fun _ ↦ gk) x c ^ 2
@@ -257,7 +265,8 @@ def attention_query_backward_energy_identity : Prop :=
 def attention_query_backward_abs_identity : Prop :=
   ∀ {Omega : Type*} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
     (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
-    AdamPositions.StdNoise g → (∀ j, Measurable (g j)) → 0 < d → 0 < vq → 0 ≤ eps →
+    AdamPositions.StdNoise g → ∀ (hr_measurable : ∀ j, Measurable (g j)) (hr_at_least_one_term : 0 < d), 0 < vq →
+      ∀ (hf_norm_epsilon : 0 ≤ eps),
     ENNReal.ofReal (3 / 32 * |gq| * |sigma * f| *
         (Real.exp (-(2 * (|f| * d * |gq| * |gk|))) / ((K : ℝ) + 1)) *
         (K * (d - 1) * ((∑ c, ∫ x, Ops.rmsnormGain eps (fun _ ↦ gk) x c ^ 2
@@ -277,7 +286,7 @@ def attention_query_backward_abs_identity : Prop :=
 def attention_query_backward_energy_upper_identity : Prop :=
   ∀ {Omega : Type*} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
     (K d : ℕ) (vq vk : NNReal) (eps f sigma gq gk : ℝ) (g : Fin (K + 1) → Omega → ℝ),
-    AdamPositions.StdNoise g → 3 ≤ d → 0 < vq → 0 ≤ eps →
+    AdamPositions.StdNoise g → 3 ≤ d → 0 < vq → ∀ (hf_norm_epsilon : 0 ≤ eps),
     ∫⁻ w, ENNReal.ofReal (∑ c, Ops.rmsnormGainVjp eps (fun _ ↦ gq)
           (Ops.contractBackA f (fun _ : Fin 1 ↦ Ops.causalSoftmaxBackRow (Fin.last K)
               (Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps (fun _ ↦ gq) w.1)
