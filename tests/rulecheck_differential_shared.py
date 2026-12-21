@@ -2846,7 +2846,8 @@ class _RecordedAttrs:
         def bound(*args, **kwargs):
             saved, self.binding = self.binding, True
             try:
-                return fn(*args, **kwargs)
+                with outside():     # graph construction and admission are not branches of the exponent rule
+                    return fn(*args, **kwargs)
             finally:
                 self.binding = saved
         return bound
@@ -2888,6 +2889,7 @@ class _RecordedAttrs:
 def _attribute_accesses(active_reads):
     """Record rule reads on every graph class. Binding and serialization are not rule reads: the encoder must
     carry every witnessed difference, not decide which differences the rule owes a witness for."""
+    from tensor_engine.defn import rules as term_rules
     graph_module = importlib.import_module("tensor_engine.graph")
     keymask_module = importlib.import_module("tensor_engine.primitives.keymask")
 
@@ -2918,7 +2920,7 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", recorded, raising=False)
-        patch.setattr(primitives.Primitive, "_rules", recorded.structural(primitives.Primitive._rules))
+        patch.setattr(term_rules, "instantiate", recorded.structural(term_rules.instantiate))
         for cls in {type(p) for p in primitives.PRIMITIVES.values()}:
             patch.setattr(cls, "defn", recorded.structural(cls.defn))
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
