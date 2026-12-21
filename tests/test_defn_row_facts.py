@@ -1067,7 +1067,7 @@ def _rectangular(define, extra, queries=None, consumer=None, producer=("input", 
     assert key_position_count(probs.producer) == count
     attended = g.attend(probs, v, "attended", key_count=consumer)
     if queries is not None:
-        attended = g.slice(attended, (head,), "first", position_index=(1, [0]))
+        attended = g.slice(attended, (head,), "first", position_index=(1, slice(0, 1)))
     g.loss(g.linear(attended, classes, "W_out"), CROSS_ENTROPY)
     return g
 
