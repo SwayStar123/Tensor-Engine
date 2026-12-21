@@ -28,9 +28,12 @@ gradients are the exact vector-Jacobian products of the read and of one step (cl
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from itertools import combinations
+from typing import NamedTuple
 
 from .. import provenance, rules
+from ..rulelang import Attr, Case, Flag, Need, Str, str_eq
 from ..assumptions import (ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from .. import claims as claim_registry
@@ -221,14 +224,6 @@ def energy_grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _short_memory(op) -> bool:
-    """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
-    inputs = dict(zip(op.attrs["slots"], op.inputs))
-    # Read erasure even without decay: the span's norm-1 transition needs it too.
-    erasure = not op.attrs["erase"] or scan_rules.erasure_contracts(inputs["k"], inputs.get("beta"))
-    return "decay" in inputs and scan_rules.contraction_certificate(inputs["decay"]) is not None and erasure
-
-
 def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
     """Whether the executed L2 ``norm`` of ``n`` entries keeps ||k||^2 <= 2 in ``dtype``: its sum of squares errs by at
     most n u relatively (unit roundoff u; n u <= 1/8 gives 7/8) and n delta / 2 absolutely (delta the smallest
@@ -244,15 +239,17 @@ def _scan(op, rec, xs, ctx):
     """`torch_ops.delta_rule`, refused where the erasure's unit keys do not round to unit in the executed dtype."""
     from ..torch_ops import delta_rule
     from .norm import _eps
-    s = dict(zip(op.attrs["slots"], xs))
-    transition = scan_rules.rank_one(rec)
+    transition = scan_rules.require_transition(rec)
+    s = transition.bind(xs)
+    key = s[transition.key]
     if (root := scan_rules.rounding_source(transition, transition.bind(op.inputs))) is not None:
         eps = _eps(root, ctx)
-        if not _rounds_to_unit(root, s["k"].shape[-1], ctx.dtype, eps):
+        if not _rounds_to_unit(root, key.shape[-1], ctx.dtype, eps):
             raise DerivationError(f"{op.output.name}: delta_rule's erasure rests on unit keys, which "
-                                  f"{root.output.name} (eps {eps:g}, {s['k'].shape[-1]} entries) does not round to "
+                                  f"{root.output.name} (eps {eps:g}, {key.shape[-1]} entries) does not round to "
                                   f"in {ctx.dtype}: the erasure may amplify")
-    return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
+    return delta_rule(s[transition.probe], key, s[transition.value], s.get(transition.decay),
+                      s.get(transition.strength), erase=transition.erase)
 
 
 def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE), dv=term.Label("v", term.FEATURE),
@@ -275,6 +272,26 @@ def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE)
         return s, term.ein((term.B, *lead, dv), a["q"], s, name="read")
 
     return term.recurrence(args, state, (term.B, position, *lead, dv), memory, step, "memory")
+
+
+class UnrollPorts(NamedTuple):
+    """Static rule-language interface, in the unroll theorem's role order."""
+    probe: str
+    key: str
+    value: str
+    strength: str
+    decay: str
+
+    def adjoint(self, *, probe, key, value, strength, decay):
+        paths = (probe, key, value, strength, decay)
+        return Case(Str("slot"), tuple(((port,), path) for port, path in zip(self, paths, strict=True)))
+
+
+PORTS = UnrollPorts("q", "k", "v", "beta", "decay")
+SPAN = Attr("span")
+MEMORY = Need(Attr("memory"), "attrs[memory]")
+ERASE = Flag("erase")
+CHANNEL_DECAY = str_eq(Str("per"), "channel")
 
 
 from ..defn import scan as scan_rules  # noqa: E402  (after the statements it reads: it imports them from this module)
@@ -316,15 +333,16 @@ class DeltaRule(Primitive):
         ins = dict(zip(slots, op.inputs))
         lead = term.leading(ins["q"])[2:] + term.features(ins["q"].dims[:-1])
         dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
-        memory = op.attrs["memory" if _short_memory(op) else "span"]
-        channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
-        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
+        channel = "decay" in ins and ins["decay"].dims == ins["q"].dims
+        span = op.attrs["span"]
+        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, span, term.position(span))
+        if scan_rules.short_memory(out, op.inputs):
+            out = replace(out, memory=op.attrs["memory"])
         return term.Defn(out, lambda xs, w, ctx: _scan(op, out, xs, ctx), coherence=op.attrs["memory"])
 
     sums = Sums.DECLARED
 
     def sum_rule(self, op, d):
-        from dataclasses import replace
         from ..defn import accumulate
         from ..defn.contractions import summed
         from .base import backward_coherence, backward_sum, gradient_formed

@@ -61,6 +61,8 @@ def _scan(g, h, case, variant):
         write = t.co("mul", a if variant == "untied" else w, c)
         y = t.co("add", t.co("mul", c, w), state) if variant == "sum" else t.co("add", state, write)
         read = state if variant == "before" else y
+        if variant == "reduce":
+            return y, t.red("sum", a.labels[-1:], t.co("mul", a, read))
         return y, t.ein(c.labels, read, a) if variant == "dots" else t.ein(c.labels, a, read)
 
     rec = t.recurrence(args, (t.B, *args[0].labels[2:], args[2].labels[-1]), args[2].labels, Mono(), step, "state")
@@ -100,7 +102,8 @@ def _coefficients(case, variant=None):
     return {n: (r.init_std, r.multiplier, r.lr) for n, r in rules.items()}
 
 
-@pytest.mark.parametrize("case,variant", [("prefix", "sum"), ("plain", "dots"), ("diagonal", "products"),
+@pytest.mark.parametrize("case,variant", [("prefix", "sum"), ("plain", "dots"), ("plain", "reduce"),
+                                         ("diagonal", "products"),
                                          ("gated", "products"), ("gated", "sum"), ("gated", "ports"),
                                          ("gated", "inline")])
 def test_unroll_matches_the_registered_coefficients_and_vjp(case, variant):
@@ -233,6 +236,35 @@ def test_domain_binds_memory_and_span_to_the_registered_read(monkeypatch):
     stale = replace(definition, coherence=Mono.of(seq=1))
     monkeypatch.setattr(type(primitive), "defn", lambda *_: stale)
     assert not read(definition.out).domain(op)
+
+
+def test_registered_ports_cannot_override_the_equations(monkeypatch):
+    from tensor_engine.defn.rules import read
+    from tests.test_recurrence import _premise_graph
+    _, op = _premise_graph()
+    primitive = of(op)
+    definition = primitive.defn(op)
+    monkeypatch.setattr(type(primitive), "defn", lambda *_: definition)
+    cell = read(definition.out)
+    assert cell.domain(op)
+    # A same-shape exchange changes which operand has the key's erasure path.
+    op.attrs["slots"] = ("k", "q", "v")
+    assert not cell.domain(op)
+
+
+def test_a_split_batch_scans_each_fibre_independently():
+    from tensor_engine import torch_ops
+    g = Graph()
+    d, e = g.dim("d"), g.dim("e")
+    xs = [g.input(s, w, encoding="dense") for s, w in zip("qkv", (d, d, e))]
+    for x in xs:
+        x.layout = ("batch", Mono(), "batch", *x.dims)
+    op = g.delta_rule(*xs, None, None, "scan", erase=False).producer
+    data = [torch.arange(36., dtype=torch.float64).reshape(2, 3, 2, 3) + i for i in range(3)]
+    result = of(op).run(op, data, None, SimpleNamespace(dtype=torch.float64))
+    expected = torch.stack([torch_ops.delta_rule(*(x[:, :, j] for x in data), erase=False)
+                            for j in range(2)], dim=2)
+    torch.testing.assert_close(result, expected)
 
 
 def test_real_radius_is_not_an_executed_contraction_gap():

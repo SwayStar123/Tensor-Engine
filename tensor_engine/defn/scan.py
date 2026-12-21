@@ -6,9 +6,10 @@ from ..exponents import ONE
 from ..graph import Op, Tensor, total_size
 from ..primitives.base import backward_cuts, kept_inputs, read_through, upstream_fact
 from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision, Stated
-from ..primitives.delta_rule import (UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
+from ..primitives.delta_rule import (PORTS, SPAN, MEMORY, ERASE, CHANNEL_DECAY,
+                                     UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
                                      TRAINED_MEMORY)
-from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
+from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Cat, Claim, Do, Each, Else, Expr, Flag, If,
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from . import evidence, term
@@ -49,7 +50,7 @@ def _layout(t):
         return False
     return (set(t.next.labels) == set(t.state.labels) and t.labels == (*t.labels[:2], *t.out.labels[1:])
             and all(x.labels and x.labels[0] == term.B and len(set(x.labels)) == len(x.labels)
-                    and all(not l.packed and (l.sort == term.POSITION or l.sort == term.FEATURE and l.dim is not None)
+                    and all(not l.packed and (l.sort in (term.BATCH, term.POSITION) or l.sort == term.FEATURE and l.dim is not None)
                             for l in x.labels[1:])
                     for x in (t.state, *t.at, t.out))
             and all(a.labels == (*t.labels[:2], *at.labels[1:]) for a, at in zip(t.args, t.at)))
@@ -109,9 +110,11 @@ def rank_one(t) -> Transition | None:
         return None
     # The probe contracts the state; the diagonal multiplies the incoming state.
     ports = set(t.at)
-    peers = {a for x in term.walk(t.next) if isinstance(x, term.Co)
-             and t.state in x.args for a in x.args if a in ports}
-    probes = [a for a in t.out.operands if a in ports and a.labels == rows]
+    update = set(term.walk(t.next))
+    peers = {a for x in update if set(x.labels) == set(t.state.labels) and t.state in x.operands
+             for a in x.operands if a in ports}
+    # The probe carries the contracted row axis into the read, never the state update.
+    probes = [a for a in term.walk(t.out) if a in ports and a not in update and a.labels == rows]
     values = [a for a in t.at if a.labels == columns]
     if len(probes) != 1 or len(values) != 1 or len(peers) > 1:
         return None
@@ -237,8 +240,14 @@ def reading(t, visit):
         if declared is None or not cell.corresponds(declared.out, op):
             return False
         from ..rulelang.semantics import condition, quantity
+        from ..rulelang.vocabulary import slot_index
+        slots = (transition.probe, transition.key, transition.value, transition.strength, transition.decay)
+        if any(transition.index(slot) != slot_index(op, port) for slot, port in zip(slots, PORTS, strict=True)):
+            return False
+        if condition(ERASE, op) != transition.erase:
+            return False
         try:
-            span, memory = quantity(Attr("span"), op), quantity(MEMORY, op)
+            span, memory = quantity(SPAN, op), quantity(MEMORY, op)
             if eq.labels[1].count != span or eq.memory not in (span, memory) or declared.coherence != memory:
                 return False
             # The registered VJP must sum exactly the axes over which the diagonal broadcasts.
@@ -254,10 +263,9 @@ def _slot(name: str) -> Need:
     return Need(Item("input", name), f"slot {name}")
 
 
-QUERY, KEY, VALUE = _slot("q"), _slot("k"), _slot("v")
-WRITE = Else(Item("input", "beta"), ONE_)           # beta, or 1 for an op without one
-KEY_SIZE, VALUE_SIZE = Item("feature_size", "q"), Item("feature_size", "v")
-MEMORY = Need(Attr("memory"), "attrs[memory]")
+QUERY, KEY, VALUE = _slot(PORTS.probe), _slot(PORTS.key), _slot(PORTS.value)
+WRITE = Else(Item("input", PORTS.strength), ONE_)           # beta, or 1 for an op without one
+KEY_SIZE, VALUE_SIZE = Item("feature_size", PORTS.probe), Item("feature_size", PORTS.value)
 # the memory's sum (claims.DELTA_RULE_READOUT_MOMENT at weight and value 1): its count aligned, its root independent
 MOMENT = claim("DELTA_RULE_READOUT_MOMENT", size=MEMORY, weight=ONE_, value=ONE_)
 
@@ -278,14 +286,14 @@ def _contraction(beta: Expr, k: Expr) -> Require:
 # (`EFFECTIVE_MEMORY`). ||k|| = entry scale x dk^(1/2), the root of an aligned sum of dk squares, written with the
 # independent sum's gain, whose literal is dk^(1/2).
 # The key is a divisor: `KEY_STEP` reads its forward scale negatively.
-ERASURE = Do(Regime("k", "key length", False, aligned_gain(KEY_SIZE, "independent"), divisor=True, desideratum=True),
-             If(present_(Item("input", "beta")), Regime("beta", "write strength", False, desideratum=True), NOTHING))
+ERASURE = Do(Regime(PORTS.key, "key length", False, aligned_gain(KEY_SIZE, "independent"), divisor=True, desideratum=True),
+             If(present_(Item("input", PORTS.strength)), Regime(PORTS.strength, "write strength", False, desideratum=True), NOTHING))
 
 
 COHERENT = Or(Flag("same_inputs"), Flag("init_coherent"))      # q and k are one tensor, or coherent at init
 FORWARD = Do(
-    If(present_(Item("input", "decay")), Regime("decay", "decay"), NOTHING),
-    Do(If(Flag("erase"), Do(ERASURE, _contraction(WRITE, KEY)), NOTHING),
+    If(present_(Item("input", PORTS.decay)), Regime(PORTS.decay, "decay"), NOTHING),
+    Do(If(ERASE, Do(ERASURE, _contraction(WRITE, KEY)), NOTHING),
        claim("DELTA_RULE_UNROLL", beta=WRITE, q=QUERY, k=KEY, v=VALUE,
              key_sum=If(COHERENT, aligned_gain(KEY_SIZE, "aligned"), aligned_gain(KEY_SIZE, "independent")),
              # the memory sum: CLT at init, the Cauchy-Schwarz bound where scores and values meet
@@ -307,28 +315,27 @@ def _unroll(**changed) -> Claim:
 # first order in the inputs' changes, learned ones aligned with what the sums read; the state's scale is memory x write
 STATE = Term(claim("DELTA_RULE_STATE_BOUND", memory=Ref("memory"), write=Sum(WRITE, KEY, VALUE)), 0, 1)
 # the trained transition stays a contraction: (beta + dbeta) ||k + dk||^2 = O(1) term by term (the forward's at init)
-TRAINED_CONTRACTION = Do(_contraction(WRITE, _change("k")),
-                         Do(_contraction(_change("beta"), KEY), _contraction(_change("beta"), _change("k"))))
+TRAINED_CONTRACTION = Do(_contraction(WRITE, _change(PORTS.key)),
+                         Do(_contraction(_change(PORTS.strength), KEY), _contraction(_change(PORTS.strength), _change(PORTS.key))))
 # the erasing key moves by at most its own scale: `FIRST_ORDER_CHANGE`'s premise (the key a divisor: `ERASURE`). Only
 # the erasure is nonlinear in k (beta k k^T in every transition), so only there does dk > k leave the first-order
 # reading
-KEY_STEP = Require(Sub(_change("k"), KEY), "{name}: the delta rule's erasing key changes by at most its own scale")
+KEY_STEP = Require(Sub(_change(PORTS.key), KEY), "{name}: the delta rule's erasing key changes by at most its own scale")
 CHANGE = Let("key", activation_gain(KEY_SIZE),
             Let("memory", Under((ACTIVATION_ALIGNMENT,), _memory_gain(Str("activation_alignment")), over=MEMORY),
                 Let("state", STATE, Cat(
-                    *(_unroll(**{name: _change(name)}) for name in ("q", "k", "v", "beta")),
+                    _unroll(q=_change(PORTS.probe)), _unroll(k=_change(PORTS.key)),
+                    _unroll(v=_change(PORTS.value)), _unroll(beta=_change(PORTS.strength)),
                     # a decay change rescales the state at each step, summed over the memory and read by q
-                    Sum(QUERY, Ref("key"), Ref("memory"), _change("decay"), Ref("state")),
+                    Sum(QUERY, Ref("key"), Ref("memory"), _change(PORTS.decay), Ref("state")),
                     # the erasure beta k (k . S) changes with k (either factor) and with beta
-                    If(Flag("erase"), Cat(
-                        Sum(QUERY, Ref("key"), Ref("memory"), _change("k"), WRITE, KEY, Ref("key"), Ref("state")),
-                        Sum(QUERY, Ref("key"), Ref("memory"), _change("beta"), KEY, KEY, Ref("key"), Ref("state"))),
+                    If(ERASE, Cat(
+                        Sum(QUERY, Ref("key"), Ref("memory"), _change(PORTS.key), WRITE, KEY, Ref("key"), Ref("state")),
+                        Sum(QUERY, Ref("key"), Ref("memory"), _change(PORTS.strength), KEY, KEY, Ref("key"), Ref("state"))),
                         NOTHING)))))
-DELTA = Do(If(Flag("erase"), Do(KEY_STEP, TRAINED_CONTRACTION), NOTHING), CHANGE)
+DELTA = Do(If(ERASE, Do(KEY_STEP, TRAINED_CONTRACTION), NOTHING), CHANGE)
 
 
-# the decay carries the key channel axis (its dims are q's, recorded by the builder as attrs[per]); else one per head
-CHANNEL_DECAY = str_eq(Str("per"), "channel")
 # the count of each sum a gradient claim's argument reads
 SUMMED = dict(key_sum=KEY_SIZE, value_sum=VALUE_SIZE, memory_sum=MEMORY, channel_sum=If(CHANNEL_DECAY, ONE_, KEY_SIZE))
 
@@ -350,8 +357,8 @@ def _paths(name: str, **args) -> Under:
     """A gradient's write path, and its erasure path when the op erases."""
     return Under((GRADIENT_INDEPENDENCE,), Let("paths", claim(name, **args),
                                                Cat(Term(Ref("paths"), 0, 2),
-                                                   If(Flag("erase"), Term(Ref("paths"), 1, 2), NOTHING))),
-                 If(Flag("erase"), _summed(name, 2), _summed(name, 1)))
+                                                   If(ERASE, Term(Ref("paths"), 1, 2), NOTHING))),
+                 If(ERASE, _summed(name, 2), _summed(name, 1)))
 
 
 _GRADIENT = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, g=G, key_sum=Ref("key"), value_sum=Ref("value"),
@@ -362,21 +369,35 @@ GRADIENT = Let("key", If(COHERENT, aligned_gain(KEY_SIZE, "aligned"),
                          aligned_gain(KEY_SIZE, Str("gradient_coherence"))),
                Let("value", aligned_gain(VALUE_SIZE, Str("gradient_coherence")),
                    Let("memory", _memory_gain(Str("gradient_coherence")),
-                       Case(Str("slot"), (
-                           (("q",), _gradient("DELTA_RULE_BACKWARD_QUERY", **_GRADIENT)),
-                           (("k",), _paths("DELTA_RULE_BACKWARD_KEY", **_GRADIENT)),
-                           (("v",), _gradient("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT)),
-                           (("beta",), _paths("DELTA_RULE_BACKWARD_BETA", **_GRADIENT)),
-                           (("decay",), _paths("DELTA_RULE_BACKWARD_DECAY", **_GRADIENT,
-                                               channel_sum=If(CHANNEL_DECAY, ONE_, Ref("key")))))))))
+                       PORTS.adjoint(
+                           probe=_gradient("DELTA_RULE_BACKWARD_QUERY", **_GRADIENT),
+                           key=_paths("DELTA_RULE_BACKWARD_KEY", **_GRADIENT),
+                           value=_gradient("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT),
+                           strength=_paths("DELTA_RULE_BACKWARD_BETA", **_GRADIENT),
+                           decay=_paths("DELTA_RULE_BACKWARD_DECAY", **_GRADIENT,
+                                        channel_sum=If(CHANNEL_DECAY, ONE_, Ref("key")))))))
+
+
+def require_transition(rec):
+    transition = rank_one(rec)
+    require(transition, rec, "the rank-one write and bilinear read equations")
+    return transition
 
 
 def binding(op):
     from ..primitives import of
-    rec = term_for(of(op), op).out
-    transition = rank_one(rec)
-    require(transition, rec, "the rank-one write and bilinear read equations")
+    transition = require_transition(term_for(of(op), op).out)
     return transition, transition.bind(op.inputs)
+
+
+def short_memory(rec, xs):
+    """Only a certified gap shortens memory. The full span still reads the erasure certificate."""
+    transition = rank_one(rec)
+    if transition is None:
+        return False
+    inputs = transition.bind(xs)
+    safe = not transition.erase or erasure_contracts(inputs[transition.key], inputs.get(transition.strength))
+    return safe and transition.decay is not None and contraction_certificate(inputs[transition.decay]) is not None
 
 
 def _other_sources(inputs, slot):
