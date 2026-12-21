@@ -627,7 +627,7 @@ def fixture_dump(tmp_path_factory):
                      + "".join(f"{group} {_NAME(n)} Fixtures\n" for group, n in _CREDIT_ROOTS), encoding="utf-8")
     areas.write_text(f"{_FIXTURES} Fixtures\n", encoding="utf-8")
     demote.write_text(f"{_DEMOTED} {fm.CONDITIONAL}\n", encoding="utf-8")
-    build = lake("build", *sorted({claim.library for claim in CLAIMS.values()}))
+    build = lake("build", "PrimCheckLib", *sorted({claim.library for claim in CLAIMS.values()}))
     assert build.returncode == 0, failure(build)
     proc = _dump(roots, areas, dump, demote)
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
