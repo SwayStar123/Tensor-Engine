@@ -70,6 +70,11 @@ class Scale(Expr):
     e: Expr                     # one term when the factor is negative
     term: int | None = None
 
+    @property
+    def law(self):
+        from .. import claims
+        return getattr(claims, self.claim, None)
+
 
 @dataclass(frozen=True, eq=False)
 class Times(Expr):
@@ -130,6 +135,11 @@ class Claim(Expr):
     name: str
     args: tuple[tuple[str, Expr], ...]
     present: bool = False
+
+    @property
+    def law(self):
+        from .. import claims
+        return getattr(claims, self.name, None)
 
 
 def claim(name: str, **args: Expr) -> Claim:
@@ -480,14 +490,19 @@ def value_change_gains(size: Expr) -> Expr:
     return Prune(Cat(activation_gains(size), SumGains(size, Str("value_independence"))))
 
 
-def averaged_product_delta(weight: Expr, dweights: Expr, values: Expr, dvalues: Expr, size: Expr) -> Expr:
+def _product_delta(**args):
+    return present("MUL_DELTA", **args)
+
+
+def averaged_product_delta(weight: Expr, dweights: Expr, values: Expr, dvalues: Expr, size: Expr, *,
+                           delta=_product_delta) -> Expr:
     """The change of a normalised average sum_k w_k v_k over ``size`` positions (claims.MUL_DELTA): each weights' change
     (its terms ``dweights``, summing to zero over the positions, so it reads the values' deviation) on the values and on
     their change with the alignment gain, the weights on the values' change with `value_change_gains`."""
     return Let("moved", dweights, Let("gain", activation_gain(size), Cat(
-        Sum(present("MUL_DELTA", da=Ref("moved"), b=values), Ref("gain")),
-        Sum(present("MUL_DELTA", a=weight, b=values, db=dvalues), value_change_gains(size)),
-        Sum(present("MUL_DELTA", da=Ref("moved"), db=dvalues), Ref("gain")))))
+        Sum(delta(da=Ref("moved"), b=values), Ref("gain")),
+        Sum(delta(a=weight, b=values, db=dvalues), value_change_gains(size)),
+        Sum(delta(da=Ref("moved"), db=dvalues), Ref("gain")))))
 
 
 # ----- rule sets ---------------------------------------------------------------------------------------------------

@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Callable
 
-from .. import claims as claims_package
 from .. import rules
 from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
 from ..assumptions import GradientScale
@@ -92,7 +91,7 @@ def _combinations(args: list[tuple[str, list]]) -> list[dict]:
 
 def _claim_combinations(node: Claim, env) -> tuple:
     """The claim and every combination of its arguments' terms."""
-    c = getattr(claims_package, node.name)
+    c = node.law
     args = [(name, evaluate(e, env)) for name, e in node.args]
     for name, terms in args:
         if len(terms) > 1 and any(coef < 0 for term in c.terms for arg, coef in term if arg == name):   # not a read
@@ -247,7 +246,7 @@ def _eval_Sub(node, env) -> list:
 
 
 def _eval_Scale(node, env) -> list:
-    return _scaled(evaluate(node.e, env), getattr(claims_package, node.claim), node.name, node.term)
+    return _scaled(evaluate(node.e, env), node.law, node.name, node.term)
 
 
 @rules.constant_read

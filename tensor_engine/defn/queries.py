@@ -321,17 +321,18 @@ def carries(op, y):
     from ..primitives import of
     from ..primitives.softmax import plain_rows
     from . import contractions
-    from .key_sum import over_keys
     from .structure import plain_sum
 
     if not op.has_factor and plain_sum(y):
         return (Carry(Role.SUM),) * len(op.inputs)
     if len(op.inputs) == 2:
         match y:
-            case t.Ein(args=(t.Input(index=0) as w, t.Input(index=1) as v)) if over_keys(y, w, v):
-                _, query, key, *_ = w.labels
-                counts = (key.count, query.count, op.output.size - op.inputs[0].size)
-                return Carry(Role.WEIGHTS, counts=counts), Carry(Role.VALUES)
+            case t.Ein(args=(t.Input(), t.Input())) if ports := contractions.row_ports(y):
+                w, v = ports.left, ports.right
+                if {w.index, v.index} == set(range(len(op.inputs))):
+                    counts = (ports.key.count, ports.query.count, op.output.size - op.inputs[w.index].size)
+                    carries = {w.index: Carry(Role.WEIGHTS, counts=counts), v.index: Carry(Role.VALUES)}
+                    return tuple(carries[i] for i in range(len(op.inputs)))
             case t.Co(fn="mul", args=(t.Ein(args=(t.Input(index=0) as q, t.Input(index=1) as k)) as dot, t.Fac())):
                 over = contractions.summed(dot)
                 if (over and q.labels[1].sort == t.POSITION and k.labels[1].sort == t.KEY

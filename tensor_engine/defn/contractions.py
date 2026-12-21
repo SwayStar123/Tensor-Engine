@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from ..graph import Dim
+from ..assumptions import CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, ORTHOGONAL_TERMS
+from ..graph import Dim, as_dims
 from . import term
 from .memo import fact
 
@@ -107,29 +108,44 @@ class Roles(NamedTuple):
         return self.query is not None and not self.attends
 
     def reductions(self):
+        """For each port, take the Cartesian product of axes absent there. All others pass unchanged."""
         left, right = set(self.left.labels), set(self.right.labels)
-        return self.over, tuple(right - left), tuple(left - right)
-
-    def sums(self):
-        """One count per homogeneous block. No free labels means a feature product of size one."""
-        counts = []
-        for block in self.reductions():
-            # A key broadcast over a per-position coefficient joins its free feature count.
-            sorts = {l.sort for l in block if self.query is not None or l != self.key}
-            if len(sorts) > 1:
-                return None
-            counts.append(next(iter(sorts), term.FEATURE))
-        return tuple(counts)
+        return (self.over, tuple(l for l in self.right.labels if l not in left),
+                tuple(l for l in self.left.labels if l not in right))
 
     def ordered_weights(self, out):
-        """The overlap wire reads query and key after batch. Dropping each from
-        the expanded product must reproduce the result and value axes respectively."""
+        """Deleting each free axis from the common order must give the other operand's order."""
         expanded = tuple(l for axis in out.labels for l in (
             (axis, self.key) if axis == self.query else (axis,)))
-        return (expanded and expanded[0].sort == term.BATCH and expanded[1:3] == (self.query, self.key)
-                and all(l.sort in (term.FEATURE, term.POSITION) for l in expanded[3:])
+        return (sum(l.sort == term.BATCH for l in expanded) == 1
                 and self.left.labels == expanded[:len(self.left.labels)]
                 and self.right.labels == tuple(l for l in expanded if l != self.query))
+
+
+def row_ports(out):
+    """The row law can reindex the position Gram as a key Gram only when no position remains on values."""
+    ports = roles(out)
+    if (ports and ports.attends and ports.ordered_weights(out)
+            and not any(l.sort == term.POSITION for l in ports.right.labels)):
+        return ports
+    return None
+
+
+def feature_premises(*independent, diagonal=False):
+    """The CLT premise applies iff a complement is left, for every solve-time coherent subcount."""
+    def stated(self, op, assumptions=None):
+        from ..primitives.base import Primitive, coherent_sum
+        from ..rulelang import Flag, Var, semantics
+        own = Primitive.own_stated(self, op, assumptions)
+        if ((diagonal and semantics.condition(Flag("same_inputs"), op))
+                or coherent_sum(op, assumptions, Var("over_size"))):
+            return own
+        return own + independent
+    return stated
+
+
+paired_premises = feature_premises(CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS, diagonal=True)
+weighted_premises = feature_premises(ORTHOGONAL_TERMS)
 
 
 def count_matches(op, expr, labels, ports):
@@ -139,29 +155,35 @@ def count_matches(op, expr, labels, ports):
     from .. import rulelang as r
     from ..errors import DerivationError
     from ..exponents import ONE
-    from ..primitives import softmax
     from ..rulelang import semantics, vocabulary
 
     inputs = {x.index: {l for l in x.labels if l.sort == term.FEATURE} for x in (ports.left, ports.right)}
     features = set().union(*inputs.values())
-    # Shape leaves in rulelang.vocabulary. Empty target blocks have no label carrying their attribute.
-    blocks = {"input_size": inputs.get(r.X.index), "output_size": features.difference(ports.over),
-              "targets_size": set()}
-    for l in features:
-        if l.attr:
-            for name, _ in ((l.attr,) if isinstance(l.attr[0], str) else l.attr):
-                blocks.setdefault(name + "_size", set()).add(l)
+    attributes = {}
+    for label in features:
+        if label.attr:
+            for name, i in ((label.attr,) if isinstance(label.attr[0], str) else label.attr):
+                attributes.setdefault(name, {})[i] = label
     left, right = set(ports.left.labels), set(ports.right.labels)
-    positions = {softmax.VISIBLE.e.name: {l for l in left | right if l.sort == term.KEY},
-                 softmax.ATTENDING.e.name: {l for l in left ^ right if l.sort == term.POSITION}}
+    positions = {name: {l for l in (left | right if sort == term.KEY else left ^ right) if l.sort == sort}
+                 for name, sort in vocabulary.pair_axes().items()}
 
     @cache
     def axes(node):
         match node:
             case r.Var(name=name):
-                return blocks.get(name)
-            case r.Item(what="size", slot=slot) if slot is not None:
-                return inputs.get(vocabulary.slot_index(op, slot))
+                leaf = vocabulary.VARS.get(name)
+                if not isinstance(leaf, vocabulary.Size):
+                    return None
+                if leaf.attribute is None:
+                    return features.difference(ports.over) if leaf.port is None else inputs.get(leaf.port)
+                dims = as_dims(op.attrs.get(leaf.attribute))
+                group = attributes.get(leaf.attribute, {})
+                if len(group) == len(dims) and all(i in group and group[i].dim == d for i, d in enumerate(dims)):
+                    return set(group.values())
+            case r.Item(what=what, slot=slot) if slot is not None:
+                if vocabulary.ITEMS.get(what) == vocabulary.Size():
+                    return inputs.get(vocabulary.slot_index(op, slot))
             case r.Attr(name=name):
                 return positions.get(name)
             case r.Need(e=body):
@@ -187,7 +209,7 @@ def count_matches(op, expr, labels, ports):
     try:
         return (axes(expr) == set(labels) and all(l.count is not None or l.dim is not None for l in labels)
                 and semantics.quantity(expr, op) == sum((l.terms for l in labels), ONE))
-    except (AttributeError, DerivationError, IndexError, KeyError, TypeError, ValueError):
+    except (DerivationError, ValueError):
         return False
 
 
@@ -241,7 +263,11 @@ def roles(out):
     if key in over and query is None:
         return None
     ports = Roles(a, b, over, query, key)
-    return ports if ports.sums() is not None else None
+    # A broadcast key joins the free coordinates in the coefficient VJP, not the pair-row law.
+    for block in ports.reductions():
+        if len({l.sort for l in block if query is not None or l != key}) > 1:
+            return None
+    return ports
 
 
 class Pairs(NamedTuple):

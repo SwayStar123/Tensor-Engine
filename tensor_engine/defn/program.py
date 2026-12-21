@@ -104,7 +104,7 @@ class Reading:
             definition = term_for(of(op), op)
             actual = _pair_axes(cell, definition.out, keys)
             require(op.inputs == xs and y.dims == dims(t) and agrees(cell, actual, op),
-                    t, "the same computation and labelled axes in the expanded definition")
+                    t, "the same computation and labelled axes in the expanded definition, or a permutation law")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
             values[cell] = y
@@ -116,12 +116,12 @@ class Reading:
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
         from .. import index_maps
         # Inputs can acquire extent recordings after the incremental pass first saw them.
-        index_maps._BUILDING.pop(graph, None)
+        index_maps.invalidate_extents(graph)
         try:
             return apply(self)
         except Exception:
             # The incremental position pass may already have visited the provisional ops.
-            index_maps._BUILDING.pop(graph, None)
+            index_maps.invalidate_extents(graph)
             del graph.ops[before:]
             graph.params, graph.tensors, graph.base_uses = params, tensors, uses
             for op, attrs, pairs in readers:
@@ -163,6 +163,7 @@ def projection(t, parts):
     return build
 
 
+# Erase pair roles at storage and restore them at entrywise wires without moving or merging axis occurrences.
 def _storage(port, keys, queries):
     """Query and key counts are local to the contraction, not stored position metadata."""
     if keys.isdisjoint(port.labels) and queries.isdisjoint(port.labels):
@@ -172,8 +173,7 @@ def _storage(port, keys, queries):
 
 
 def _pair_axes(cell, actual, keys):
-    """An entrywise instruction stores both members of a pair as positions.
-    Transport the key role without changing any axis occurrence or extent."""
+    """An entrywise instruction stores both members of a pair as positions."""
     from .canonical import rebuild
     labels = cell.source.labels
     if not keys or not isinstance(actual, term.Co) or len(actual.labels) != len(labels):
@@ -201,18 +201,22 @@ def _position_extent(g, source, value, label):
     layout = value.physical_layout
     if layout is None:
         # Only the query and key occurrences of an unplaced pair have a position witness.
-        require(axis == (2 if label.sort == term.KEY else 1), source,
+        lead = term.leading(value, pairwise=True)
+        require(axis < len(lead) and lead[axis].sort == label.sort and
+                label == next(l for l in source.labels if l.sort == label.sort), source,
                 "a physical extent for the carried position of this pair")
         value = weights_logits(value) or value
         pairs = contracted_pairs(value)
         axes = score_axes(g, value)
         require(pairs is not None and axes is not None, source, "a pair with known physical query and key extents")
-        expected = pairs.keys if label.sort == term.KEY else pairs.queries
-        extent = axes[axis - 1]
+        query_extent, key_extent = axes
+        expected, extent = (pairs.keys, key_extent) if label.sort == term.KEY else (pairs.queries, query_extent)
     else:
         require(len(layout) == len(source.labels), source, "one physical extent per position label")
         expected = ONE if isinstance(layout[axis], int) else layout[axis]
-        if axis == 1:
+        # IndexMap transports the primary position only. Other positions need their own witness.
+        primary = term.laid_out(value, term.features(value.dims), layout=layout)
+        if primary[axis] == term.P:
             # A projection copies growth into the layout, not the finite input-axis witness.
             span = extents(g, building=True).get(value)
             require(span is not None, source, "an index map for this position")
@@ -248,7 +252,7 @@ def key_row(source, key):
     return build
 
 
-def contraction(product, ports, kernel, scaled):
+def contraction(product, ports, scaled):
     """Bind the role counts to a shipped sum. Correspondence checks the actual axis incidences."""
     from .run import is_run
     require(all(sum(map(is_run, a.labels)) <= 1 for a in product.args), product,
@@ -256,21 +260,22 @@ def contraction(product, ports, kernel, scaled):
     over = tuple(l.dim for l in ports.over if l.sort == term.FEATURE)
     require(all(over), product, "a feature count for the summed axes")
     require(over or not scaled, product, "a scaled key sum law")
-    if ports.key is not None and ports.query is None:
-        # The executing product inserts the broadcast singleton immediately after batch and query.
-        require(ports.right.labels.index(ports.key) == 2, product,
-                "key insertion at the executed broadcast axis")
 
     def build(g, name, factor, a, b):
         from .. import core
         require(core.available(), product, "verified contraction moments or a stated joint law")
-        args = (over,) if over else ()
         options = dict(scale=factor if scaled else ONE) if over else {}
         for axis in set(ports.left.labels).intersection(ports.right.labels):
             if axis.sort == term.POSITION:
                 require(_position_extent(g, ports.left, a, axis) == _position_extent(g, ports.right, b, axis),
                         product, "the same physical extent for a carried position, or a broadcast adjoint")
         if ports.key is not None:
+            if ports.query is None:
+                # The broadcast must insert its singleton on the executed pair layout's key.
+                lead = term.leading(b, pairwise=True)
+                require(tuple(l.sort for l in lead) == tuple(l.sort for l in ports.right.labels
+                                                             if l.sort != term.FEATURE), product,
+                        "key insertion at the executed broadcast axis")
             keys, extent = _position_extent(g, ports.right, b, ports.key)
             if ports.query is not None:
                 queries, _ = _position_extent(g, ports.left, a, ports.query)
@@ -288,7 +293,12 @@ def contraction(product, ports, kernel, scaled):
                             "a visible-key sum law for restricted pairs")
             options["keys"] = keys
         try:
-            return kernel(g, a, b, *args, name, **options)
+            # Lower the bound axis and any outer position product, never search declarations for a rule.
+            if ports.attends:
+                return g.attend(a, b, name, **options)
+            if ports.scores:
+                return g.contract(a, b, over, name, **options)
+            return g.mix(a, b, over, name, **options)
         except ValueError as exc:
             require(False, product, f"a contraction kernel for these feature axes: {exc}")
     return build

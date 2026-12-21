@@ -282,6 +282,11 @@ NOT_DERIVED = Extent(None, None, False)
 _BUILDING: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
+def invalidate_extents(graph: Graph):
+    """Restart the incremental pass after a layout change or rollback of provisional ops."""
+    _BUILDING.pop(graph, None)
+
+
 def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     """Per tensor, its `Extent`: a graph input's from its layout; an op's output from its inputs' through its
     `IndexMap` (`_related`), its axis and count else from its recorded layout (a count both give must agree: else an

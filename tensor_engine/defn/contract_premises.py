@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .. import claims, core, measurable, provenance, rules, rulelang as r
+from .. import core, measurable, provenance, rules, rulelang as r
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_PRODUCT_LAW, NONZERO_NORM_ROWS,
                            RANDOM_FORWARD_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES, VANISHING_Z_DOT, Coherence)
 from ..rulelang import Under
@@ -113,7 +113,7 @@ def certificates(out, primitive):
 def _coefficient(node):
     """A read that depends on the noise law of a coefficient gradient."""
     if isinstance(node, (r.Claim, r.Scale)):
-        law = getattr(claims, node.name if isinstance(node, r.Claim) else node.claim, None)
+        law = node.law
         if law and COEFFICIENT_GRADIENT_INDEPENDENCE in law.rests:
             return law
     return None
@@ -122,7 +122,7 @@ def _coefficient(node):
 def _uses(program, p):
     """Unify whole adjoints generated from the actual contraction edges. Any
     coefficient reading outside those results remains uncovered."""
-    from .rules import coefficient_sum, unify
+    from .ein import coefficient_sum, count_of, unify
     w, v = p.coefficients()
     edges = {w.index: (w, v, p.factor)}
     if p.write is not None:
@@ -135,7 +135,9 @@ def _uses(program, p):
                 pending.append(root)
                 continue
             weights, value, factor = edges[i]
-            expected = coefficient_sum(r.G, r.Input(value.index), factor, collapse=p.stream is not None)
+            free = set(value.labels) - set(weights.labels)
+            block = count_of(value, value, free)
+            expected = coefficient_sum(r.G, r.Input(value.index), factor, block, collapse=p.stream is not None)
             bindings = unify(root, expected)
             if not bindings:
                 pending.append(root)
@@ -148,7 +150,7 @@ def _uses(program, p):
             ids = [refs.setdefault(id(x), len(refs)) for x in (count, root.over, root.e.over)]
             aligned = COEFFICIENT_GRADIENT_INDEPENDENCE in root.e.stated and not root.e.init_only
             wire = f"1 {i} {value.index} {int(root.init_only)} {int(aligned)} " + " ".join(map(str, ids))
-            uses.append((wire, count, set(value.labels) - set(weights.labels)))
+            uses.append((wire, count, free))
     while pending:
         node = pending.pop()
         if id(node) in seen:
@@ -241,7 +243,7 @@ def _selected_projection(rule, op, claim):
         seen.add(id(node))
         if isinstance(node, r.If) and node.cond in (normalise.L2, normalise.CENTRED):
             pending.append(node.then if semantics.condition(node.cond, op) else node.orelse)
-        elif isinstance(node, r.Claim) and getattr(claims, node.name) == claim:
+        elif isinstance(node, r.Claim) and node.law == claim:
             return True
         else:
             pending.extend(r.children(node))
@@ -249,9 +251,9 @@ def _selected_projection(rule, op, claim):
 
 
 def unattained_inputs(primitive, out, op, claim, graph):
-    from .rules import coefficient_terms
+    from ..claims.streammix import COEFFICIENT_GRADIENT
     if (claim.unattained and COEFFICIENT_GRADIENT_INDEPENDENCE in claim.rests
-            and claim.terms == coefficient_terms(True)
+            and claim.terms == COEFFICIENT_GRADIENT.terms
             and (p := product(out)) and p.feature_mix
             and isinstance(getattr(primitive, "rule_set", None), r.RuleSet)):
         uses = evidence.sequence(_bound_uses(_uses(primitive.rule_set, p), op, p))

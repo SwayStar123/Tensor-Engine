@@ -22,12 +22,12 @@ from dataclasses import replace
 
 import numpy as np
 
-from ..defn import term
+from ..defn import contractions, term
 from ..objectives import CROSS_ENTROPY
 from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS,
                            UNCORRELATED_SUMMED_COORDINATES, VALUES_GRADIENT_INDEPENDENCE, Stated)
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
@@ -41,7 +41,6 @@ from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
 from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, rescaled, weights_logits)
-from .base import coherent_sum
 
 
 STREAM_MOMENTS = Stated(
@@ -187,8 +186,7 @@ class Mix(Primitive):
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (PRODUCT_CHANGE_MOMENTS,)
 
-    def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
+    own_stated = contractions.weighted_premises
 
     rule_set = rulelang.RuleSet(
         "mix",

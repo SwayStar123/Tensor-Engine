@@ -3,6 +3,7 @@ lazily (a rule reads only what it uses). The Lean semantics reads the same names
 `Env.attr`, `Env.str`, `Env.flag`; `tests/test_rulelang.py` checks the lists agree)."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Callable
 
 from .. import rules
@@ -172,11 +173,30 @@ def _floor_bound(env) -> bool:
     return floor_bound(env.op)
 
 
+@dataclass(frozen=True)
+class Size:
+    """A shape leaf retains its source both for evaluation and for labelled count binding."""
+    attribute: str | None = None
+    port: int | None = None
+
+    def __call__(self, env, index=None):
+        if self.attribute is not None:
+            return total_size(as_dims(env.op.attrs[self.attribute]))
+        port = self.port if index is None else index
+        return (env.op.output if port is None else env.op.inputs[port]).size
+
+
+def pair_axes():
+    """Axis sorts of the two monomial attributes of a pair."""
+    from ..defn import term
+    return {"keys": term.KEY, "queries": term.POSITION}
+
+
 # name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
 ITEMS: dict[str, Callable] = {
     "input": lambda env, index: env.xs[index],
     "change": lambda env, index: env.dxs[index],
-    "size": lambda env, index: env.op.inputs[index].size,
+    "size": Size(),
     "feature_size": _feature_size,
 }
 
@@ -187,13 +207,13 @@ VARS: dict[str, Callable] = {
     "factor": lambda env: _required(env.factor(), "factor"),
     "param_fan_in": lambda env: env.op.param.fan_in,
     "param_fan_out": lambda env: env.op.param.fan_out,
-    "output_size": lambda env: env.op.output.size,
-    "input_size": lambda env: env.op.inputs[0].size,
+    "output_size": Size(),
+    "input_size": Size(port=0),
     "copy_axis_size": lambda env: env.op.attrs["copy_axis"].size,
     "dominant_input_size": _dominant_input_size,
     "stack_depth": _stack_depth,
-    "over_size": lambda env: total_size(as_dims(env.op.attrs["over"])),
-    "targets_size": lambda env: total_size(env.op.attrs["targets"]),
+    "over_size": Size("over"),
+    "targets_size": Size("targets"),
     "rows_size": lambda env: env.op.attrs["rows"].size,
     "block_size": lambda env: env.op.attrs["block"].size,
     "kernel_size": lambda env: env.op.attrs["kernel"].size,
@@ -214,7 +234,7 @@ VARS: dict[str, Callable] = {
     # keymask: P^1/2 below the scores where it hides a self-contraction's diagonal (`keymask.hidden_diagonal`)
     "hidden_diagonal": _hidden_diagonal,
 }
-ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
+ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", *pair_axes(), "size", "top",
          "memory", "defect")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),

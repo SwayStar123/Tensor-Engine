@@ -36,7 +36,7 @@ def _coefficients(case, define):
         _execution(case, source, [h], [y.producer], y)
         return _result(g, y)
 
-    head = (g.dim("groups", base_size=2),) if case in ("grouped", "broadcast_key") else ()
+    head = (g.dim("groups", base_size=2),) if case in ("grouped", "broadcast_key", "two_features") else ()
     dims = (*head, d)
     q, k = [g.linear(h, dims, name) for name in "qk"]
     # At growing length, avoid a shared-input overlap with vanishing logits (only an upper bound).
@@ -44,7 +44,8 @@ def _coefficients(case, define):
     v = g.linear(context, dims, "v")
     key = t.Label("index", t.KEY)
     x, z, values = (t.Input((t.B, axis, *t.features(dims)), i) for i, axis in enumerate((t.P, key, key)))
-    out = (t.B, t.P, key, *t.features(head))
+    over = dims if case == "two_features" else (d,)
+    out = (t.B, t.P, key, *t.features(dims[:-len(over)]))
     scores = t.ein(out, *((z, x) if case == "swap" else (x, z)))
     if case == "scores_reduce":
         scores = t.red("sum", x.labels[-1:], t.co("mul", x, z))
@@ -67,7 +68,7 @@ def _coefficients(case, define):
         y = g.define(t.Defn(source), xs, "probe")
         _execution(case, source, xs, g.ops[start:], y)
     else:
-        y = g.contract(q, k, d, "probe" if source is scores else "probe_0")
+        y = g.contract(q, k, over, "probe" if source is scores else "probe_0")
         if gate:
             y = g.scale(y, Mono(), "probe_1", base_factor=.25)
             y = g.attend(g.act(y, gate, "probe_2"), v, "probe")
@@ -82,7 +83,7 @@ def _coefficients(case, define):
 
 @pytest.mark.parametrize("case", ["scores_ein", "scores_reduce", "transposed_weight", "sigmoid_attention",
                                   "linear_transpose", "linear_weight_first", "swap", "grouped", "broadcast_key",
-                                  "temperature", "reverse_gate", "tanh_attention", "silu_attention"])
+                                  "two_features", "temperature", "reverse_gate", "tanh_attention", "silu_attention"])
 def test_coefficients(case):
     assert _coefficients(case, True) == _coefficients(case, False)
 
@@ -396,12 +397,11 @@ def test_partial_coherence_still_needs_the_orthogonal_complement(monkeypatch, re
             return Primitive.own_stated(self, op, assumptions)
         return reader(self, op, assumptions)
 
-    # Without a shared solve-time premise reader, neither version can bind the mixed regime.
-    with pytest.raises(DerivationError, match="independently coherent"):
-        g.define(scores, xs, "unsupported")
+    clean = g.define(scores, xs, "clean").producer
+    assert primitive.own_stated(clean, partial) == primitive.own_stated(op, partial)
     monkeypatch.setattr(type(primitive), "own_stated", missing)
     assert CONTRACT_FORWARD_MOMENTS not in primitive.own_stated(op, partial)
-    with pytest.raises(DerivationError, match="independently coherent"):
+    with pytest.raises(DerivationError, match="premises"):
         g.define(scores, xs, "missing")
 
 
@@ -562,3 +562,84 @@ def test_precomputed_rows_use_their_own_key_and_query_scales():
 
     assert coefficients(g.ops[0]) == coefficients(p.producer) == (Mono(), g.counts.seq, 2)
     assert coefficients(y.producer) == coefficients(ref.producer)
+
+
+def test_permuted_pair_needs_a_layout_transport():
+    g = Graph()
+    d = g.dim("d", width=1)
+    xs = [g.input(s, d, encoding="dense") for s in ("q", "k")]
+    key = t.Label("index", t.KEY)
+    a, b = [t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((t.P, key))]
+    with pytest.raises(DerivationError, match="permutation"):
+        g.define(t.Defn(t.ein((t.B, key, t.P), a, b)), xs, "transposed")
+    assert not g.ops
+    assert g.define(t.Defn(t.ein((t.B, t.P, key), a, b)), xs, "ordered").dims == ()
+
+
+def test_lowering_is_independent_of_duplicate_declarations(monkeypatch):
+    from tensor_engine.primitives import PRIMITIVES, of
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    xs = [g.input(s, d, encoding="dense") for s in ("q", "k")]
+    primitive = of(g.contract(*xs, d, "reference").producer)
+    monkeypatch.setitem(PRIMITIVES, "another", primitive)
+    assert _coefficients("scores_ein", True) == _coefficients("scores_ein", False)
+
+
+def test_count_provenance_follows_the_quantity_reader(monkeypatch):
+    from tensor_engine import rulelang as r
+    from tensor_engine.primitives import of
+    from tensor_engine.rulelang.vocabulary import VARS
+
+    g = Graph()
+    n, d = (g.dim(name, base_size=3) for name in ("copies", "features"))
+    w = g.input("w", n, encoding="dense")
+    v = g.input("v", (n, d), encoding="dense")
+    a, b = [t.Input((t.B, t.P, *t.features(x.dims)), i) for i, x in enumerate((w, v))]
+    source = t.Defn(t.ein((t.B, t.P, t.feature(d)), a, b))
+    primitive = of(g.mix(w, v, n, "reference").producer)
+    dw, dv = primitive.rule_set.backward
+    count = r.Var("renamed")
+    changed = replace(dv, over=count, e=r.Sum(dv.e.parts[0], r.aligned_gain(count, r.Str("gradient_coherence"))))
+    monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, backward=(dw, changed)))
+    monkeypatch.setitem(VARS, "renamed", VARS["targets_size"])
+    assert g.define(source, [w, v], "clean").dims == (d,)
+    monkeypatch.setitem(VARS, "renamed", VARS["input_size"])
+    with pytest.raises(DerivationError, match="counts"):
+        g.define(source, [w, v], "wrong")
+
+
+def test_matrix_premises_are_checked_even_without_count_holes(monkeypatch):
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import Primitive
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    i, j = t.feature(d, "/out"), t.feature(d)
+    source = t.Defn(t.ein((t.B, t.P, i), t.Input((t.B, t.P, j), 0), t.Param((i, j))))
+    y = g.define(source, [x], "clean")
+    monkeypatch.setattr(type(of(y.producer)), "own_stated", Primitive.own_stated)
+    with pytest.raises(DerivationError, match="premises"):
+        g.define(source, [x], "missing")
+    assert "missing" not in g.params
+
+
+def test_a_mutated_claim_export_cannot_redefine_the_pair_law(monkeypatch):
+    from tensor_engine import claims
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    xs = [g.input(s, d, encoding="dense") for s in ("q", "k")]
+    key = t.Label("index", t.KEY)
+    a, b = [t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((t.P, key))]
+    scores = t.Defn(t.ein((t.B, t.P, key), a, b))
+    assert g.define(scores, xs, "clean").dims == ()
+    law = claims.CONTRACT_INIT_FORWARD
+    changed = replace(law, terms=claims.CONTRACT_SELF_DIAGONAL.terms)
+    monkeypatch.setattr(claims, "CONTRACT_INIT_FORWARD", changed)
+    monkeypatch.setitem(claims.CLAIMS, law.name, changed)
+    with pytest.raises(DerivationError, match="claim program"):
+        g.define(scores, xs, "coherent")
+    assert "coherent" not in g.tensors

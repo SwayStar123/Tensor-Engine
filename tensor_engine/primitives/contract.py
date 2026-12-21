@@ -8,7 +8,7 @@ from dataclasses import replace
 import numpy as np
 
 from .. import provenance, rulelang
-from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS, Stated)
+from ..assumptions import (PRODUCT_CHANGE_MOMENTS, Stated)
 from ..claims import KEY_POSITION_NULL
 from ..defn import contractions, term
 from ..exponents import ONE, Mono
@@ -19,15 +19,9 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr,
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, first_step_keys, grown_attr_axes, key_position_count, passes, rescaled)
-from .base import coherent_sum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
-
-
-def _coherent(op, assumptions) -> bool:
-    """Whether the forward reads every contracted coordinate coherent at init (no CLT part left)."""
-    return op.inputs[0] is op.inputs[1] or coherent_sum(op, assumptions, OVER)
 
 
 INDEPENDENT_ROWS = Stated(
@@ -126,10 +120,7 @@ class Contract(Primitive):
                   _score_gradient("CONTRACT_BACKWARD_QUERIES", X, softmax.ATTENDING)))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
 
-    def own_stated(self, op, assumptions=None):
-        if _coherent(op, assumptions):
-            return super().own_stated(op, assumptions)
-        return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
+    own_stated = contractions.paired_premises
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor

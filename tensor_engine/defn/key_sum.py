@@ -1,22 +1,10 @@
 """A contraction over visible keys, with distinct counts in its two adjoints."""
 from .. import rules
-from ..assumptions import (GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES,
-                           SCORE_REMAINDER, VALUES_GRADIENT_INDEPENDENCE)
+from ..assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SCORE_REMAINDER
 from ..graph import total_size
 from ..primitives import softmax
 from ..primitives.base import pairwise_contractions
-from ..rulelang import (COHERENT_AVERAGE, Absent, If, Input, Prune, Scale, Str, Sum, Under, Var,
-                        averaged_product_delta, claim, common_part, trained_common)
-from . import contractions, term
-
-
-def over_keys(out, p, v):
-    """Ordered ports for the row-law and overlap readers."""
-    ports = contractions.roles(out)
-    if ports is None or not ports.attends or ports.left is not p or ports.right is not v:
-        return False
-    # The moment reader can reindex the position Gram as a key Gram only when no position remains.
-    return ports.ordered_weights(out) and not any(l.sort == term.POSITION for l in v.labels)
+from . import contractions
 
 
 def grows_apart(grows, fixed) -> bool:
@@ -29,9 +17,6 @@ def grows_apart(grows, fixed) -> bool:
     edges = [{axis: 1} for axis in axes if fixed.get(axis) == 0]
     edges += [{a: -fixed.get(b), b: fixed.get(a)} for a in axes for b in axes if fixed.get(a) > 0 > fixed.get(b)]
     return any(grows.at(edge) > 0 for edge in edges)
-
-
-OVERLAP_COMMON = Scale("EQUICORRELATED_SUM", "effective", Var("across_effective_count"), term=0)
 
 
 def score_sizes(op, slot=0):
@@ -56,22 +41,6 @@ def score_stated(self, op, assumptions=None):
     overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
     return (self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
             + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
-
-
-def average(p, v, keys):
-    """Conditionally common part plus noise. With shared sources, read the overlap or the coherent bound."""
-    shared = If(Absent(Var("across_overlap")), common_part(keys, "aligned"),
-                claim("ATTENTION_SCORE_SCALE_MOMENT", common=OVERLAP_COMMON,
-                      logits=Input(2), overlap=Var("across_overlap")))
-    mean = Sum(v.value, If(COHERENT_AVERAGE, shared, common_part(keys, Str("value_independence"))))
-    value = Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=keys, weight=p.value, noise=v.value, mean=mean))
-    return value, averaged_product_delta(p.value, p.change, v.value, v.change, keys)
-
-
-def query_sum(g, weight, queries):
-    dv = claim("ATTEND_BACKWARD_VALUES", weight=weight, count=queries, noise=g,
-               mean=Sum(g, trained_common(queries, Str("value_independence"))))
-    return Under((VALUES_GRADIENT_INDEPENDENCE,), dv, queries)
 
 
 def diagnostics(op, slot):
