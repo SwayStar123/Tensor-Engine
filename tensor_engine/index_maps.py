@@ -289,11 +289,16 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     from .counts import CountAnalysis
     analysis = CountAnalysis(graph.counts)
 
+    from .graph import physical_count
+    shared = {}
+
     def source(t):
-        return _source(graph, t, analysis)
+        extent = _source(graph, t, analysis, shared)
+        return extent._replace(axis=physical_count(graph, extent.axis))
 
     def transfer(op, ins):
-        return _transfer(op, ins, analysis, building)
+        extent = _transfer(op, ins, analysis, building, shared)
+        return extent._replace(axis=physical_count(graph, extent.axis))
     if not building:
         return dataflow.forward(graph, "position extents", source, transfer)
     value, done = _BUILDING.get(graph, ({}, 0))
@@ -302,13 +307,13 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     return value
 
 
-def _source(graph: Graph, t: Tensor, analysis) -> Extent:
+def _source(graph: Graph, t: Tensor, analysis, shared) -> Extent:
     from .counts import POSITION_FREE, Positions, layout_positions, layout_lead
     from .exponents import ONE
     count = layout_positions(t, analysis) or Positions(layout_lead(t) or t.name, ONE)
     layout = t.physical_layout
     sequence = layout is None or tuple(layout[:2]) == ("batch", graph.counts.seq) and len(layout) == 2 + len(t.dims)
-    return Extent(FREE if count == POSITION_FREE else _shared(graph.counts, _input_axis(graph, t)), count, sequence)
+    return Extent(FREE if count == POSITION_FREE else _shared(graph.counts, _input_axis(graph, t), shared), count, sequence)
 
 
 def _input_axis(graph: Graph, t: Tensor):
@@ -322,7 +327,7 @@ def _input_axis(graph: Graph, t: Tensor):
     return ("input", t.name, 1) if is_mono(layout[1]) and (t.name, 1) in graph.counts.position_extents else layout[1]
 
 
-def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
+def _transfer(op: Op, ins: list, analysis, building: bool, shared) -> Extent:
     from .counts import POSITION_FREE, layout_positions, absolute
     from .primitives import of
     from .primitives.base import key_axis, pairwise_contractions
@@ -340,11 +345,11 @@ def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
         return Extent(axis, None, sequence)        # its layout not final: not read
     if count is None:
         count = recorded
-    recorded_axis = _shared(analysis.counts, _recorded_axis(op.output))
+    recorded_axis = _shared(analysis.counts, _recorded_axis(op.output), shared)
     return Extent(FREE if count == POSITION_FREE else recorded_axis if axis is None else axis, count, sequence)
 
 
-def _shared(counts, expr):
+def _shared(counts, expr, known):
     """``expr`` with each graph input axis named by the first recording its extent law
     (`Graph.counts.position_extents`, a known scale: equal at every shape), as `frontend` names input layouts, so one
     extent has one name."""
@@ -355,7 +360,9 @@ def _shared(counts, expr):
         if recorded is None or recorded[1] is None:
             return expr
         return ("input", *next(key for key, extent in counts.position_extents.items() if extent == recorded))
-    return (expr[0], *(_shared(counts, arg) for arg in expr[1:]))
+    if id(expr) not in known:
+        known[id(expr)] = expr, (expr[0], *(_shared(counts, arg, known) for arg in expr[1:]))
+    return known[id(expr)][1]
 
 
 def recorded_index(t: Tensor) -> int | None:

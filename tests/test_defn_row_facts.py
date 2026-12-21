@@ -1888,3 +1888,56 @@ def test_lipschitz_count_reads_shared_dim_once():
     bound = key_count(op, context(size=lambda dim: dim.base_size))
     assert bound.value == 1
     assert bound.scale == f"scores: a key count read from {d}"
+
+
+@pytest.mark.parametrize("repeat", [True, False])
+def test_member_write_needs_the_actual_fresh_parameter_occurrence(repeat):
+    from tensor_engine.defn import laws
+    g = Graph()
+    m, d = g.dim("members", base_size=2), g.dim("width", base_size=1)
+    scores = g.input("scores", m, encoding="dense")
+    source = g.input("source", d, encoding="dense")
+    latent = g.linear(source, d, "latent")
+    if repeat:
+        x = g.expand(latent, (m, d), "copies", new=(0,))
+        values = g.linear(x, m, "values", over=d)
+    else:
+        values = g.linear(latent, (m, d), "values")
+        values.producer.param.init_law = "const"
+        values.producer.param.init_constant = 1.
+    ctx = SimpleNamespace(notes={})
+    assert not laws._separate_members(scores, values, m, ctx)
+
+
+def test_selected_energy_is_not_a_joint_position_gram():
+    from tensor_engine.defn import laws
+    g = Graph()
+    m, f = g.dim("members", base_size=2), g.dim("feature", base_size=2)
+    score = t.Input((t.B, t.P, t.feature(m)), 0)
+    v = t.Input((*score.labels, t.feature(f)), 1)
+    mass = t.co("mul", t.Sel(score.labels, score, score.labels[-1], 1), score)
+    out = t.ein((t.B, t.P, t.feature(f)), ratio(mass, score.labels[-1:]), v)
+    ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size)
+    # Independent winning indices; member values are shared between the two positions.
+    winners = torch.cartesian_prod(torch.arange(2), torch.arange(2))
+    scores = torch.nn.functional.one_hot(winners, 2).to(DT)
+    members = torch.eye(2, dtype=DT).reshape(1, 1, 2, 2).expand(4, 2, 2, 2)
+    op = _selection_op(t.feature(m), t.feature(f))
+    y = interpret(t.Defn(out), op, [scores, members], None, ctx)
+    assert (y[:, 0] * y[:, 1]).sum(1).mean() == .5
+    with pytest.raises(DerivationError, match="joint selection"):
+        laws.evaluate(out, op, [laws.opaque((1., 0.)), laws.opaque((1., 1.))], ctx)
+
+
+def test_position_extent_count_dag_survives_broadcast():
+    from tensor_engine.graph import count_value
+    from tensor_engine.index_maps import extents
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    for i in range(12):
+        x = g.concat([x, x], (d,), f"joined{i}", along="positions")
+    out = g.add(x, x, "doubled")
+    size = extents(g)[out].axis
+    assert count_value(size, lambda _: 3) == 3 * 2**12
+    assert len(repr(size)) < 1000

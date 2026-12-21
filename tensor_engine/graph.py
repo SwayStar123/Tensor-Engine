@@ -156,7 +156,9 @@ class CountDAG:
         return self._sources[id(expr)][1]
 
     def emit(self, root):
-        return self._expressions[root]
+        expr = self._expressions[root]
+        self._sources[id(expr)] = expr, root
+        return expr
 
 
 def count_tree(expr):

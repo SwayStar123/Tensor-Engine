@@ -457,17 +457,17 @@ PLANTS["tensor_engine.defn.canonical:same_factor"] = Plant(
     lambda: _product(lambda: term.Input((), 0)))
 
 
-def _selected_mass(rms, floor):
+def _selected_mass(rms, floor, rho=0.):
     g = Graph()
     m = term.feature(g.dim("m", base_size=4))
     scores = term.Input((term.B, term.P, m), 0)
     mask = term.Sel(scores.labels, scores, m, 2)
     selected = laws.Selected(mask, laws.opaque((rms, 0.)), True, floor)
-    return selected.contract(laws.opaque((1., 0.)), 1., context())
+    return selected.contract(laws.opaque((1., rho)), 1., context())
 
 
 PLANTS["tensor_engine.defn.laws:Selected.contract"] = guards(
-    _selected_mass, (1., 0.), [(0., 0.), (1., -2.)], FirstStepRefused)
+    _selected_mass, (1., 0.), [(0., 0.), (1., -2.), (1., 0., 1.)], FirstStepRefused)
 
 
 def _member_ports(repeated):

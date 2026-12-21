@@ -344,6 +344,10 @@ class Selected:
                 isinstance(self.eps, (int, float, Fraction)) and math.isfinite(self.eps) and self.eps >= 0
                 and math.isfinite(s) and s >= 0 and 0 < k * s + self.eps < math.inf):
             raise FirstStepRefused("selected normalization requires a finite positive mass and a nonnegative floor")
+        # A one-row energy cannot transport a cross-position Gram: the overlap of the two selected
+        # supports and their weights is missing. Under the independent data law only the diagonal survives.
+        if any(g.rho != 0 or g.table is not None for g in v.gram.values()):
+            raise FirstStepRefused("selected moments need joint selection overlap for correlated positions")
         image = self.score.image
         if self.eps is None and self.mask.every:
             return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram, selected=(k * s ** 2, k * s ** 2))
@@ -410,13 +414,24 @@ def _separate_members(scores, values, member, ctx):
     if producer is None:
         return left.data is not None and evidence.proves("apart", *evidence.supports(left.data, right.data))
     p = producer.param
-    if (left.draws is None or p is None or p.tied or member not in p.group_dims + p.out_dims
-            or not of(producer).applies_matrix(producer)):
+    if (left.draws is None or p is None or p.tied or values.dims.count(member) != 1
+            or not of(producer).applies_matrix(producer) or not writes.fresh(producer)):
         return False
-    # The member-indexed draw centres the write conditional on common data (UNCORRELATED_MEMBERS).
+    # Match the free label occurrence to the stored parameter, not just its dimension name.
+    from .memo import term_for
+    definition = term_for(of(producer), producer)
+    if definition is None:
+        return False
+    labels = [l for l in definition.out.labels if l.sort == t.FEATURE and l.dim == member]
+    if len(labels) != 1:
+        return False
+    axis, = labels
+    if not any(isinstance(x, t.Param) and axis in x.labels for x in t.walk(definition.out)):
+        return False
+    # An inherited flip of an earlier layer cannot witness an independent member-indexed draw here.
     write = writes.witness(values)
-    draws = frozenset(("param", name) for name in write.flips)
-    return bool(draws) and evidence.proves("apart", *evidence.supports(left.draws, draws))
+    return (write.flips == frozenset({p.name})
+            and evidence.proves("apart", *evidence.supports(left.draws, {("param", p.name)})))
 
 
 def _selected(parts, op, read, ctx):
