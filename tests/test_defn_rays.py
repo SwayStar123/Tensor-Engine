@@ -298,3 +298,46 @@ def test_a_retained_origin_and_floor_cannot_supply_a_quadratic_transfer(monkeypa
     action = rule.rescaling(op)
     assert x.index not in action.degrees
     assert SCALE not in rule.invariance(op, frozenset(), [set()])[x.index]
+
+
+@pytest.mark.parametrize("eps", [1.e-6, 100.])
+def test_position_only_placement_preserves_the_floored_gate_coefficients(eps):
+    from tensor_engine.defn.layout import result_placement
+    from tensor_engine.onset import invariances
+    from tensor_engine.primitives.base import SCALE, floor_bound
+
+    def read(record_extent):
+        g, h, x = _problem()
+        gate = g.gain(h, "gate", ())
+        if not record_extent:
+            producer = gate.producer
+            gate.placement = result_placement(producer, of(producer).defn(producer))
+            gate.layout = None
+        s = red("mean", x.labels[2:], co("sq", x))
+        source = t.Defn(co("div", x, co("sqrt", co("add", s, c(eps)))))
+        y = g.define(source, [gate], "probe")
+        g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
+        assert floor_bound(y.producer) == (eps > 1)
+        assert SCALE not in invariances(g, exact=True).kinds[gate.name]
+        assert (SCALE in invariances(g).kinds[gate.name]) == (eps < 1)
+        d = derive_for(g, ADAM)
+        assert ("gate" in d.unstepped) == (eps < 1)
+        if eps < 1:
+            assert NORM_EPS_NEGLIGIBLE in d.unstepped["gate"]
+        return {name: tuple(getattr(r, f) for f in PRODUCT_COEFFICIENTS)
+                for name, r in parameterize(d, ADAM).items()}, d.unstepped
+
+    assert read(False) == read(True)
+
+
+def test_respelt_exact_position_rays(monkeypatch):
+    from tensor_engine.primitives.base import SCALE
+
+    g, h, x = _problem()
+    op = g.norm(h, "probe", gain=False, eps=0.).producer
+    rule = of(op)
+    s = co("add", red("mean", x.labels[2:], co("sq", x)), c(0.))
+    for out in (co("mul", co("rsqrt", s), x), co("div", x, co("sqrt", s))):
+        definition = t.Defn(out)
+        monkeypatch.setattr(rule, "defn", lambda _: definition)
+        assert SCALE in rule.invariance(op, frozenset(), [set()])[x.index]

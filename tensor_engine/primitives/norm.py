@@ -18,7 +18,7 @@ from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..tp import MOVED_TOL
 from ..defn.scalar import machine_epsilon
-from ..defn import accumulate, normalise as radial, pointwise, term
+from ..defn import accumulate, layout, normalise as radial, pointwise, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    Dependence, Primitive, Sums, Tail,
@@ -376,6 +376,14 @@ class Norm(Primitive):
         # or positions (BatchNorm, GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
+        # _labels binds absolute axes to physical layouts. Without extents,
+        # only a trailing reduction can bind to the producer's feature suffix.
+        source, = op.inputs
+        reduction = op.attrs["over"]
+        if source.physical_layout is None:
+            order = layout.bound_order(source)
+            if reduction.axes is not None or not order or order[-len(reduction.extents):] != reduction.extents:
+                return [passes(out)] * (1 + (op.param is not None))
         position_wise = not couples_slots(op)
         if op.attrs["norm_kind"] != "layer":
             centred = set()
@@ -393,22 +401,22 @@ class Norm(Primitive):
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
     def _position_ray(self, op):
-        """Absolute axes need the physical binding in _labels. A trailing feature
-        reduction needs just the producer's suffix, not leading position extents."""
-        source, = op.inputs
-        reduction = op.attrs["over"]
-        if source.physical_layout is None:
-            order = term.placement(source)
-            if reduction.axes is not None or not order or order[-len(reduction.extents):] != reduction.extents:
-                return False
+        """The transfer binds the statistic and adjoint; ray checks the value on each fibre."""
         definition = term_for(self, op)
-        projection = radial.projected(definition.out)
-        if projection is None or not isinstance(projection.source, term.Input):
-            return False
-        # The transfer binds the executed statistic and its adjoint, not proved by ray.
         try:
             self._rules(op)
         except DerivationError:
+            return False
+        projection = radial.projected(definition.out)
+        transfer = definition
+        if projection is None:
+            from ..defn.correspondence import agrees
+            cell = exponents.read(definition.out)
+            if not agrees(cell, cell.node, op):
+                return False
+            transfer = term.Defn(cell.node)
+            projection = radial.projected(cell.node)
+        if projection is None or not isinstance(projection.source, term.Input):
             return False
         x = projection.source
         action = self.rescaling(op)
@@ -416,7 +424,7 @@ class Norm(Primitive):
             return False
         keep = tuple(l for l in x.labels if l.sort != term.FEATURE)
         if action.stated.get(x.index):
-            definition = radial.without_floor(definition, projection)
+            definition = radial.without_floor(transfer, projection)
         return core.ray(op, definition, x.index, keep)
 
     def rescaling(self, op):

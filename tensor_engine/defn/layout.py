@@ -1,5 +1,5 @@
 """Physical output layouts of labelled terms."""
-from ..physical_layout import factors, fixed_extent
+from ..physical_layout import factors, fixed_extent, holds_features
 from . import contractions, pointwise, structure, term
 
 
@@ -16,6 +16,70 @@ def result_placement(op, defn):
         else:
             axes.append(("position", op.output.name, i))
     return tuple(axes)
+
+
+def _bind_roles(layout, labels, widths):
+    """Match axis roles, not lengths. One position run can absorb the remaining axes."""
+    if layout is None:
+        return False
+    actual = ["batch" if a == "batch" else factors(a) if holds_features(a) else None for a in layout]
+    expected = []
+    run = None
+    for lab in labels:
+        if lab.sort == term.BATCH:
+            expected.append("batch")
+        elif lab.sort == term.FEATURE or lab.dim is not None:
+            expected.append(tuple(l.dim for l in lab.packed or (lab,)))
+        elif lab.sort == term.POSITION and lab.width is None:
+            if run is not None:
+                return False
+            run = lab, len(expected)
+        else:
+            expected.extend([None] * (lab.width or 1))
+    if run is not None:
+        label, start = run
+        width = len(actual) - len(expected)
+        if width < 0 or widths.setdefault(label, width) != width:
+            return False
+        expected[start:start] = [None] * width
+    return actual == expected
+
+
+def _bound_output(x, orders):
+    from ..primitives import of
+    from .memo import term_for
+
+    op = x.producer
+    definition = term_for(of(op), op)
+    if definition is None:
+        return None
+    widths = {}
+    for node in term.walk(definition.out):
+        if isinstance(node, term.Input) and not _bind_roles(orders[op.inputs[node.index]], node.labels, widths):
+            return None
+    order = x.placement or result_placement(op, definition)
+    return order if _bind_roles(order, definition.out.labels, widths) else None
+
+
+def bound_order(source):
+    """A recorded layout, or producer axis links checked back to recorded layouts.
+    Establishes order only: no position count, cardinality or lineage."""
+    from .memo import table
+
+    orders = table(bound_order)
+    pending = [(source, False)]
+    while pending:
+        x, done = pending.pop()
+        if x in orders:
+            continue
+        if x.physical_layout is not None or x.producer is None:
+            orders[x] = x.physical_layout
+        elif done:
+            orders[x] = _bound_output(x, orders)
+        else:
+            pending.append((x, True))
+            pending.extend((y, False) for y in x.producer.inputs)
+    return orders[source]
 
 
 def layout_map(op, defn, layout):

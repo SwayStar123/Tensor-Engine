@@ -686,6 +686,15 @@ def test_position_scale_needs_feature_roles_not_position_extents(monkeypatch):
         assert same == (op is local)
         kinds, = rule.invariance(op, frozenset(), [set()])
         assert (SCALE in kinds) == same
+    # Repeating the norm cannot make the first one's unbound labels into evidence.
+    again = g.norm(across.output, "again", gain=False, eps=0.).producer
+    assert SCALE not in of(again).invariance(again, frozenset(), [set()])[0]
+    from tensor_engine.primitives.base import FEATURES
+    layer = g.norm(columns, "layer", kind="layer", over=axes, gain=False, eps=0.).producer
+    shifted = data.clone()
+    shifted[:, 1] += 5
+    assert not torch.allclose(*(of(layer).run(layer, [v.mT], None, CTX) for v in (data, shifted)))
+    assert FEATURES not in of(layer).invariance(layer, frozenset(), [set()])[0]
     monkeypatch.setattr(core, "_LIB", None)
     assert SCALE not in of(local).invariance(local, frozenset(), [set()])[0]
 
