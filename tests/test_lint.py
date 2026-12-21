@@ -1168,7 +1168,7 @@ def test_a_stated_order_selection_is_a_finding_naming_its_parameters():
     tie (an automorphism) is not a finding."""
     from tests.test_op_order import pair
     (found,) = [f for f in lint(pair("contract", coupled=True, relu=True), ADAM) if f.kind == "selection"]
-    assert found.params == ("U", "W") and found.reason.startswith("order selection: U, W: ")
+    assert found.params == ("U", "W") and found.reason.startswith("order selection (at U, W): ")
     assert [a.name for a in found.assumes] == ["order selection"]
     symmetric = lint(pair("contract", coupled=True), ADAM)
     assert not [f for f in symmetric if f.kind == "selection" or any(
@@ -1187,7 +1187,7 @@ def test_an_order_the_probe_cannot_check_is_an_unchecked_finding(monkeypatch):
 
     monkeypatch.setattr(solve, "_solve_axis", budgeted)
     (found,) = [f for f in lint(pair("contract"), ADAM) if f.kind == "unchecked"]
-    assert found.params == ("U", "W") and "order choice unchecked: U, W: " in found.reason
+    assert found.params == ("U", "W") and "order choice unchecked (at U, W): " in found.reason
     assert "case split" in found.reason
 
 
