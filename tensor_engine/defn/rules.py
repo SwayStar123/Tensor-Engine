@@ -575,6 +575,8 @@ def read(t: term.Term, *, local=False) -> Reading:
         require(all(cell.transfer is None or cell.transfer.joint is not JointCapture.DIFFUSE_PRODUCT
                     for node, cell in known.items() if node is not t), t,
                 "a separate graph instruction for each product with its own ports")
+    if not local and any(isinstance(v, term.Param) for v in nodes):
+        carriers.update(program.scaled_shifts(term.walk(t)))
     if carriers:
         result = replace(result, carriers=frozenset(carriers))
     if local and result.build is None:

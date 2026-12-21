@@ -56,10 +56,11 @@ class Reading:
             if isinstance(leaf, term.Param):
                 require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
         if not storage:
-            expanded, lifted, draws = _carriers(self.source, self.carriers)
+            _source_scales(self.source)
+            expanded, lifted = _carriers(self.source, self.carriers)
             if lifted:
                 from .rules import read
-                return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=draws)
+                return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
         values = {}
         resources = set()
         number = 0
@@ -140,7 +141,24 @@ class Reading:
             raise
 
 
-def _scaled_shifts(nodes):
+def _source_scales(root):
+    """Check literals and intervening scales before reassociation or reciprocal folding can erase them."""
+    from .bounds import fixed_scalar
+    from .canonical import number
+    factors = {}
+    for x in term.walk(root):
+        if (q := number(x)) is not None:
+            factors[x] = q
+        elif (isinstance(x, term.Co) and x.fn in ("mul", "div") and len(x.args) == 2
+              and any(a in factors for a in x.args)):
+            a, b = x.args
+            left, right = factors.get(a, 1), factors.get(b, 1)
+            require(fixed_scalar(left) and fixed_scalar(right), x, "a certified nonzero constant scale")
+            factors[x] = left * right if x.fn == "mul" else left / right
+            require(fixed_scalar(factors[x]), x, "a certified nonzero constant scale")
+
+
+def scaled_shifts(nodes):
     """Mark shifts with a formal port factor, without expanding products of sums."""
     ports = set()
     for x in nodes:
@@ -169,15 +187,13 @@ def _carriers(root, draws):
     from .canonical import rebuild
     nodes = term.walk(root)
     uses = Counter(a for x in nodes for a in term.children(x) if isinstance(a, term.Param))
-    if uses:
-        draws = draws | _scaled_shifts(nodes)
     needed = {a for a, count in uses.items() if count > 1 or a in draws}
     for x in nodes:
         if isinstance(x, term.Co):
             needed.update(a for a in x.args if isinstance(a, term.Param)
                           and (x.fn == "sub" or x.labels != root.labels and set(x.labels) == set(root.labels)))
     if not needed:
-        return root, frozenset(), draws
+        return root, frozenset()
     carrier = next((v for v in nodes if isinstance(v, term.Input) and v.labels == root.labels), None)
     mapped = {}
     for x in nodes:
@@ -186,12 +202,12 @@ def _carriers(root, draws):
                     "an input carrying the shared parameter axes and a draw initialization")
             mapped[x] = term.co("add", term.Const(carrier.labels, 0., like=carrier), x)
         elif any(a in mapped for a in term.children(x)):
-            require(isinstance(x, term.Co) and x.fn in ("add", "sub", "mul") and x.attr is None, x,
+            require(isinstance(x, term.Co) and x.fn in ("add", "sub", "mul", "div", "neg") and x.attr is None, x,
                     "a pointwise use of the shared parameter")
             updated = rebuild(x, mapped)
             mapped[x] = term.co(updated.fn, *updated.args)
     require(mapped[root].labels == root.labels, root, "unchanged output axes for the shared parameter")
-    return mapped[root], frozenset(needed), draws
+    return mapped[root], frozenset(needed)
 
 
 def arithmetic(t, args):

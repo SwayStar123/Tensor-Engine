@@ -752,3 +752,34 @@ def test_distributing_a_tensor_factor_preserves_storage_and_coefficients(native,
         return _coefficients(g, out)
 
     assert coefficients(False) == coefficients(True)
+
+
+def test_scalar_spelling_does_not_change_a_distributed_shift():
+    def coefficients(fn, value):
+        g, inputs, (x, y) = _graph(True)
+        w = t.Param(x.labels[-1:])
+        out = co("mul", x, co(fn, co("add", y, w), t.Const((), value)))
+        start = len(g.ops)
+        z = g.define(t.Defn(out), inputs, "action")
+        _execute(inputs, g.ops[start:], lambda a, b, weight: a * ((b + weight) / 2))
+        return _coefficients(g, z)
+
+    assert coefficients("mul", .5) == coefficients("div", 2.)
+
+
+@pytest.mark.parametrize("formula", [
+    lambda x: co("div", x, t.Const((), 65536.)),
+    lambda x: co("mul", co("mul", x, t.Const((), 2. ** -26)), t.Const((), 1024.)),
+    lambda x: co("mul", co("mul", co("mul", x, t.Const((), 256.)), t.Const((), 256.)), t.Const((), .5)),
+])
+def test_reassociation_cannot_hide_a_lost_source_scale(formula):
+    from tensor_engine.defn.run import interpret
+    g, inputs, (x,) = _graph(False)
+    source = t.Defn(formula(x))
+    v = torch.ones(2, 3, 8, dtype=torch.float16)
+    ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: 1.,
+                  lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=v.dtype)
+    actual = interpret(source, None, [v], None, ctx)
+    assert not (actual.isfinite() & (actual != 0)).any()
+    with pytest.raises(DerivationError, match="nonzero constant scale"):
+        g.define(source, inputs, "lost")
