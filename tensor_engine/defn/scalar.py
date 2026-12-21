@@ -110,7 +110,7 @@ def _encode(op, out, floors, ceilings, precision):
     def literal(x):
         if precision != "exact":
             import torch
-            x = float(torch.tensor(float(x), dtype=_dtype(precision)))
+            x = float(torch.tensor(float(x), dtype=_dtype(precision), device="cpu"))
         return _number(x) if math.isfinite(x) else None
 
     def table(value, fixed=True):
@@ -119,7 +119,7 @@ def _encode(op, out, floors, ceilings, precision):
         sign = "0 0 0 0"
         if not callable(value):
             import torch
-            x = torch.as_tensor(value, dtype=torch.float64)
+            x = torch.as_tensor(value, dtype=torch.float64, device="cpu")
             if precision != "exact":
                 x = x.to(_dtype(precision)).double()
             if not x.isfinite().all():

@@ -145,13 +145,18 @@ def test_the_traced_unit_path_without_unit_execution_is_not_unit_scaling(case):
 
 
 def test_unit_execution_refuses_what_graph_model_cannot_predict():
-    """Llama's RoPE multiplies by fixed tables, whose init statistics `GraphModel` does not predict: its op constants,
-    and so unit execution, are refused, as `GraphModel(unit=True, seq_len=...)` refuses them."""
+    """Unit execution of a traced Llama refuses exactly what `GraphModel(unit=True, seq_len=...)` refuses."""
     traced = trace(Llama, lambda m: (torch.randint(0, 64, (2, 32)),), (32, 64), {"idx": "BT"})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
-    with pytest.raises(FirstStepRefused, match="fixed table statistics"):
-        traced.apply_multipliers(Llama(64), rules, {"width": 64}, d.factors, branches=factor_branches(d), derivation=d, seq_len=32)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    shape = Shape(base, traced.ratios({"width": 64}), {s: 1 for s in roles.blocks(traced.graph)})
+    with pytest.raises(FirstStepRefused) as engine_refusal:
+        GraphModel(traced.graph, d, rules, shape, unit=True, seq_len=32)
+    with pytest.raises(FirstStepRefused) as refusal:
+        traced.apply_multipliers(Llama(64), rules, {"width": 64}, d.factors, branches=factor_branches(d), derivation=d,
+                                 seq_len=32)
+    assert str(refusal.value) == str(engine_refusal.value)
 
 
 def test_unit_execution_needs_the_derivation_and_sequence_length():

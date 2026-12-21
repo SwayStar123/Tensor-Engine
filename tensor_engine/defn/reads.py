@@ -107,7 +107,7 @@ def _ix(e, label) -> str | None:
     if op == "table":
         # one integer axis: Lean reads off its end as 0 and wraps a negative index once, torch raises or wraps
         import torch
-        data = torch.as_tensor(args[0])
+        data = torch.as_tensor(args[0], device="cpu")
         if data.is_floating_point() or data.dtype == torch.bool or data.ndim != 1 or len(args) != 2:
             return None
         inner = _ix(args[1], label)
