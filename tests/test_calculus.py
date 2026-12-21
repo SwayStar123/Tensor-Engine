@@ -443,6 +443,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, RANDOM_FORWARD_INDEPENDENCE,
                                                RELU_CHANGE_UNMASKED, SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE)
         from tensor_engine.claims.positivity import READINGS, SIGN_OWN_UPDATE_READINGS
+        from tensor_engine.provenance import PROJECTION_MOMENTS
         # a sign step's own update readings, a grouped twin's (emitted) included, are its transform's
         # (`SIGN_OWN_UPDATE_READINGS`)
         sign_own = {key[1:] for key in SIGN_OWN_UPDATE_READINGS}
@@ -450,7 +451,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         # the program's kernel regularity, read off the graph and the step's sign type (`kernel_regularity.stated`)
         # a linear map's init law and propagation split (`primitives/linear.py`, `rules.py`); an activation's attained
         # backward row's gradient independence (`positivity`)
-        primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
+        primitive = {PROJECTION_MOMENTS, VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
                      SUMMED_BACKWARD_NONCANCELLATION, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
                      RANDOM_FORWARD_INDEPENDENCE, FIXED_ID_LAW, BROAD_PREMISE_EXPORT, UPDATE_INPUT_ALIGNMENT,
                      DENSE_GRADIENT_SUPPORT, RANK_STABLE_LIMIT, DENSE_GRADIENT_SUPPORT.remainder, RELU_CHANGE_UNMASKED,
