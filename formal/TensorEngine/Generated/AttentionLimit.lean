@@ -43,12 +43,13 @@ def attention_limit_identity : Prop :=
   (∀ y : ℝ, Programs.GenX.Lip (fun f : ℝ => f - y)) ∧
   ∀ {S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ), (∀ p, Programs.GenX.Lip (dl p)) →
     (∀ (f : (Fin (Programs.AttnNet.nIns (Programs.AttnNet.numbering S d T)) → ℝ) → ℝ) (L : ℝ),
-      Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+      Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         Filter.Tendsto (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S d T) 4) n
             {Ws | ε ≤ |(∑ i, f (Programs.AttnNet.pG (Programs.AttnNet.numbering S d T)
                 (Programs.AttnNet.attnSpec x η dl) Ws i)) / n - Programs.AttnNet.attnLimAvg x η dl f|})
           Filter.atTop (nhds 0)) ∧
-    (∀ b ≤ Programs.AttnNet.nIns (Programs.AttnNet.numbering S d T), ∀ (ε : ℝ), 0 < ε →
+    (∀ (b : ℕ) (hd_moment_index : b ≤ Programs.AttnNet.nIns (Programs.AttnNet.numbering S d T))
+        (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S d T) 4) n
           {Ws | ε ≤ |Programs.GenX.momF (Programs.AttnNet.pPsi (Programs.AttnNet.numbering S d T)
               (Programs.AttnNet.attnSpec x η dl))
@@ -123,15 +124,15 @@ def attention_step2_limit_general_identity : Prop :=
       Programs.AttnNet.Step2G.g y q ≠ ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q' →
       Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
         ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 2 p q)) ≠ 0)) ∧
-  (∀ {S : ℕ} (hS : 3 ≤ S),
+  (∀ {S : ℕ} (hd_query_index : 3 ≤ S),
     Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI (1 / 2 : ℝ)
         (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0)
-        ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 2 ⟨2, hS⟩ ⟨1, by omega⟩)) = 1 / 12 ∧
+        ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 2 ⟨2, hd_query_index⟩ ⟨1, by omega⟩)) = 1 / 12 ∧
     Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S S 2) 4) n)
         (fun n Ws => Programs.AttnNet.nSc (Programs.AttnNet.exSt Programs.AttnNet.Ch.xI (1 / 2 : ℝ)
             (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0) Ws ((2 : Fin 3) : ℕ))
           (Programs.AttnNet.Htok Programs.AttnNet.Ch.xI (1 / 2 : ℝ)
-            (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0) Ws) ⟨2, hS⟩ ⟨1, by omega⟩)
+            (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0) Ws) ⟨2, hd_query_index⟩ ⟨1, by omega⟩)
         (1 / 12))
 
 /-- Setting: S positions, ANY frozen inputs x_p in R^d (any d; one-hot x_p = e_tok(p) with repeated tokens included) with token Gram G = x x^T (`AttnNet.Gx x`), T = 2 SGD steps, squared loss dl p f = f - y p, the network of `attention_limit`, ANY target y. THEOREM ABOUT THE LIMIT OBJECT: (1) the limit Gram table Gt(a, b) of the G-vars agrees with `Ch.gramEntry` at G on every entry the moments read (<emb, emb> = delta over the embedding columns, <fq, fq> = <fk, fk> = <fv, fv> = G, <fq, fk> = <rd, fo_0> = <bo_0, fv> = 0, <rd, fo_1p> = -eta (M_G c)_p, <fo_0p', fo_1p> = (M_G)_p'p, <bo_1p, fv_q> = -eta c_1p (G g)_q, <bo_1p, bo_0p'> = c_p' c_1p, with P the causal uniform window, M_G = P G P^T, c = -y, g = P^T c); (2) the limit moments `attnMomStar` are the step-1 scores 0, f_1 = `Step2G.f1 G` = -3 eta M_G c, dP_1 = `Step2G.dP1 G` = -3 eta c_1 (G g)^T and score_2 = `Step2G.score2 G` = -2 eta G dS_1 G, dS_1 = P (dP_1 - sum dP_1 P); (3) the EXECUTED step-2 score converges in probability to it. Repeated-token witness (S = 3, tokens (0, 0, 1), eta = 1/2, y = e_0): the last position's limit score on itself is 1/3 and on both positions of the repeated token -1/3, and the executed score converges to 1/3. Proof: as `attention_step2_limit_general` (Gaussian parts with the Gram of their inputs, `Gm.lin_gauss_cls_eq`, zero pivots allowed, so a singular G needs no hypothesis; Z-dot terms `Gm.Z_gauss`), with the token Gram carried through every entry (`Gram2`, `Gram3`, `Chain`). Limits: limit in probability (no finite-width rate); two SGD steps; one head; frozen embeddings; SGD; S, d fixed.
@@ -207,19 +208,19 @@ def attention_step2_general_closed_form_identity : Prop :=
     Programs.AttnNet.Step2G.c1 Programs.AttnNet.Step2G.δ η y p ≠ 0 → Programs.AttnNet.Step2G.P p q ≠ 0 →
     Programs.AttnNet.Step2G.g y q ≠ ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q' →
     Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ η y p q ≠ 0) ∧
-  (∀ {S : ℕ} (hS : 2 ≤ S), Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ (1 / 2)
-    (fun p : Fin S => if p.val = 0 then 1 else 0) ⟨1, hS⟩ ⟨0, by omega⟩ ≠ 0)
+  (∀ {S : ℕ} (hd_query_index : 2 ≤ S), Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ (1 / 2)
+    (fun p : Fin S => if p.val = 0 then 1 else 0) ⟨1, hd_query_index⟩ ⟨0, by omega⟩ ≠ 0)
 
 /-- Lean proves the first-step algebra. The shipped Adam's FIRST update (count 1, any beta_1, beta_2 < 1, any gradient sequence) is exactly `adamDir b1 b2 eps g 1 = g_0 / (|g_0| + eps)`. Hence (eps = 0) it is sign(g_0) when g_0 != 0, whatever the size of g_0; for a rank-one gradient g_j = a b_j, a != 0, it acts on the input b with the coherent gain sum_j |b_j| times sign(a); (eps > 0) it is at most |g_0| / eps and 1, so that gain is at most |a| sum_j b_j^2 / eps. Interpretation (measured, not proved: experiments/attn_adam_limit.py, tests/test_claims_attention_limit.py::test_adam_first_step_regimes): the limit gradient dS_0 of W_Q, W_K is 0 (`attention_init_uniform`, `heads_first_step_attention`), so at finite width a is an n^(-1/2) fluctuation with random signs. For eps at the engine's scale the update is ~ a / eps = O(n^(-1/2)) and the scores do not move at step 1, as under SGD; for eps << the fluctuation (sign-like Adam) the update is lr sign(a b_j), coherent of size lr n, and attention does NOT learn one step late; the crossover is eps0 ~ n^(-1/2). The Tensor Programs limit with a zero limit gradient (`tensor_engine/tp`) describes the first regime only. This claim does not extend the NETSOR-plus attention program (`attention_limit`) to Adam (Adam's entrywise nonlinearity destroys the outer-product form of the weights; Tensor Programs IVb's outer nonlinearities, as in `adam_limit` for the MLP, would be needed).
     Used by: Adam in the attention limit: the update calculus behind 'attention learns one step late' under Adam, and its breakdown for sign-like Adam (experiments/attn_adam_limit.py, tests/test_claims_attention_limit.py::test_adam_first_step_regimes). -/
 def attention_adam_first_step_identity : Prop :=
-  ∀ {b1 b2 : ℝ}, b1 < 1 → b2 < 1 → ∀ (ε : ℝ) (g : ℕ → ℝ),
+  ∀ {b1 b2 : ℝ} (hf_optimizer_betas : b1 < 1) (hf_optimizer_betas : b2 < 1) (ε : ℝ) (g : ℕ → ℝ),
     Rules.Actions.adamDir b1 b2 ε g 1 = g 0 / (|g 0| + ε) ∧
     (g 0 ≠ 0 → Rules.Actions.adamDir b1 b2 0 g 1 = if 0 < g 0 then 1 else -1) ∧
     (0 < ε → |Rules.Actions.adamDir b1 b2 ε g 1| ≤ |g 0| / ε ∧ |Rules.Actions.adamDir b1 b2 ε g 1| ≤ 1) ∧
-    (∀ {n : ℕ} (a : ℝ), a ≠ 0 → ∀ (b : Fin n → ℝ) (gs : Fin n → ℕ → ℝ), (∀ j, gs j 0 = a * b j) →
+    (∀ {n : ℕ} (a : ℝ), a ≠ 0 → ∀ (b : Fin n → ℝ) (gs : Fin n → ℕ → ℝ) (hd_outer_product : ∀ j, gs j 0 = a * b j),
       ∑ j, Rules.Actions.adamDir b1 b2 0 (gs j) 1 * b j = (if 0 < a then 1 else -1) * ∑ j, |b j|) ∧
-    (0 < ε → ∀ {n : ℕ} (a : ℝ) (b : Fin n → ℝ) (gs : Fin n → ℕ → ℝ), (∀ j, gs j 0 = a * b j) →
+    (0 < ε → ∀ {n : ℕ} (a : ℝ) (b : Fin n → ℝ) (gs : Fin n → ℕ → ℝ) (hd_outer_product : ∀ j, gs j 0 = a * b j),
       |∑ j, Rules.Actions.adamDir b1 b2 ε (gs j) 1 * b j| ≤ |a| / ε * ∑ j, b j ^ 2)
 
 end TensorEngine
