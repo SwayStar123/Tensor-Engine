@@ -22,7 +22,6 @@ def universe():
     for name in sorted(n[6:] for n in torch._C._dispatch_get_all_op_names() if n.startswith("aten::")):
         op = operator.attrgetter(name if "." in name else name + ".default")(torch.ops.aten)
         if torch.Tag.core in op.tags: yield str(op)
-
 def candidates(schema, n):
     args, kwargs, tensors = [], {}, iter(("x", "peer", "matrix"))
     counts = Counter(str(a.real_type) for a in schema.arguments)
@@ -52,9 +51,8 @@ class Sandwich(torch.nn.Module):
         def project(layer): return layer(x).reshape(self.shape) if len(self.shape) != 2 else layer(x)
         values = {"x": project(self.left)}
         if self.matrix: values["matrix"] = self.matrix.weight
-        if self.peer:
-            values["peer"] = project(self.peer)
-            values["peers"] = [values["x"], values["peer"]]
+        if self.peer: values["peer"] = project(self.peer)
+        if "peers" in self.args: values["peers"] = [values["x"], values["peer"]]
         return [values.get(a, a) if isinstance(a, str) else a for a in self.args]
     def probe_site(self, args):
         try: return self.fn(*args, **self.kwargs)
@@ -96,7 +94,6 @@ visit, read_step, compose = frontend._Builder.visit.__code__, linear_step._read.
 watched = {f.__code__.co_name for f in (frontend._Builder.visit, frontend._Builder.run, frontend.stacks_as_cat,
                                         frontend.inherit_meta, Primitive._rules, steps._correlated, base.term_for, laws.predict, linear_step._read, *evaluators)}
 entry, eps, first, ratio = (f.__name__ for f in (Transform.entry, Transform.eps, Transform.first_step, Transform.action_ratio))
-
 def live_nodes(graph):
     live = set()
     for n in reversed(graph.nodes):
@@ -104,12 +101,18 @@ def live_nodes(graph):
     return live
 def source(op): return op.output.source if op is not None and getattr(getattr(op, "output", None), "producer", None) is op else op
 def freeze(v): return tuple((id(x), x) for x in v) if isinstance(v, (list, tuple)) else (id(v), v) if v is not None else None
+def context(ctx): return id(ctx), {k: freeze(v) for k, v in vars(ctx).items() if callable(v)}
 def operands(frame, snapshot=freeze, start=1):
     names, args, _, values = inspect.getargvalues(frame)
     args = (*[values[n] for n in names[start:]], *values.get(args, ()))
     if frame.f_code is Primitive.first_step.__code__: args = args[:2] + args[3:4]
     if "ctx" in names: args += (inspect.getattr_static(values["ctx"], rules.Context.factor.__name__, None),)
-    return tuple(map(snapshot, args))
+    bound = tuple(map(snapshot, args))
+    if frame.f_code in (Primitive.first_step.__code__, read_step): return bound + (context(args[2].ctx),)
+    if frame.f_code not in (steps._rule.__code__, compose): return bound
+    op, _, _, sc, ctx1, probe, layer = args
+    spectrum = None if probe is None else probe.forward.get((op.output.name, layer))
+    return bound + (context(sc.ctx), context(ctx1), freeze(spectrum))
 class Evidence:
     def __init__(self):
         self.hooks, self.info = hook_names(Primitive, PRIMITIVES), {}
@@ -160,13 +163,13 @@ class Evidence:
         elif code is laws.predict.__code__ and event == "return" and self.consuming:
             key, args, _ = next(reversed(self.consuming.values()))
             op, out = self.terms.pop(frame.f_back, (None, None))
-            xs, ctx = [x for _, x in args[1]], args[4 if self.moments else 3][1]
-            if op is not args[0][1] or local["op"] is not op or local["out"] is not out or local["ctx"] is not (ctx if self.moments else ctx.ctx): self.uncertain.add(key)
+            xs, ctx = [x for _, x in args[1]], args[-2 if self.moments else -3]
+            if op is not args[0][1] or local["op"] is not op or local["out"] is not out or context(local["ctx"]) != ctx: self.uncertain.add(key)
             if local["xs"] != [(x.rms, x.rho if not self.moments or x.rho_across is None else x.rho_across) for x in xs]: self.uncertain.add(key)
             self.moments.append((source(local["op"]), result))
         elif code is steps._correlated.__code__ and event == "return" and self.consuming and frame.f_back.f_code is compose:
             key, args, rule = state = next(reversed(self.consuming.values()))
-            if args != operands(frame.f_back, start=0): self.uncertain.add(key)
+            if args != operands(frame.f_back, start=0) or not result or args[-1] != freeze(result.spectrum): self.uncertain.add(key)
             if self.moments != [(key, frame.f_back.f_locals[k]) for k in ("y", "y1")] or not rule: self.uncertain.add(key)
             state[2] = rule, freeze(result)
         elif code in self.consumers:
@@ -190,7 +193,7 @@ class Evidence:
                 while caller and caller not in self.consuming: caller = caller.f_back
                 if caller and self.consumers[caller.f_code] is self.outer[code]:
                     state = self.consuming[caller]
-                    expected = state[1][:2] + state[1][3:4] if code is Primitive.first_step.__code__ else state[1]
+                    expected = (*state[1][:2], state[1][3], state[1][-3]) if code is Primitive.first_step.__code__ else state[1]
                     if state[0] != key or expected != args or state[2] is not None: self.uncertain.update((state[0], key))
                     else: state[2] = value
         elif event == "return" and (frame in self.providers or code in self.outer.values()):
@@ -202,7 +205,7 @@ class Evidence:
             if provider is not None:
                 if (code is Primitive._rules.__code__) == (self.outer[caller.f_code] is not read_step):
                     p, op = provider if len(provider) == 2 else (None, None)
-                    if source(op) != key or p is not of(op) or code not in (getattr(p.defn, "__code__", None), p._rules.__code__): self.uncertain.add(key)
+                    if op is not args[0][1] or p is not of(op) or code not in (getattr(p.defn, "__code__", None), p._rules.__code__): self.uncertain.add(key)
                     else: state[2] = result
                     if code is Primitive._rules.__code__ and result and not result.source: self.record(key, self.hand, "hand RuleSet")
                 return
@@ -214,8 +217,7 @@ class Evidence:
             else: self.uncertain.add(key)
         elif event == "call" and id(code) in self.codes:
             _, args, kwargs, _ = inspect.getargvalues(frame)
-            values = (*local.values(), *local.get(args, ()), *local.get(kwargs, {}).values())
-            ops = {o for o in values if isinstance(o, graph.Op)}
+            ops = {o for o in (*local.values(), *local.get(args, ()), *local.get(kwargs, {}).values()) if isinstance(o, graph.Op)}
             if hook := self.calls.get(id(code)):
                 if not ops and self.consuming: self.uncertain.add(next(reversed(self.consuming.values()))[0])
                 for o in ops: self.record(source(o), self.hand if getattr(getattr(type(of(o)), hook, None), "__code__", None) is code else self.uncertain, f"hook {hook}")
@@ -273,8 +275,7 @@ class Evidence:
         credit = max(parts.values(), key=ORDER.index, default="no_probe")
         row = {"export": {k: getattr(t, "__qualname__", str(t)) for k, t in self.targets.items()}, "rules": rules}
         if status in (None, "refused") and op not in self.targets.values():
-            if any(torch.Tag.core in getattr(t, "tags", ()) for t in self.targets.values()):
-                row, status = dict(row, parts=parts, worst=credit), "decomposed"
+            if any(torch.Tag.core in getattr(t, "tags", ()) for t in self.targets.values()): row, status = dict(row, parts=parts, worst=credit), "decomposed"
             else: status, reason = "no_probe", reason or "no witnessed target or Core replacement"
         return {**row, "class": status or credit, "reason": reason or ("incomplete attribution" if credit == "no_probe" else credit)}
 
@@ -366,7 +367,6 @@ def control():
           patch.multiple(Primitive, carried=carried, dependence=lambda p, op: base.Dependence(),
                          init_parity=lambda p, op, xs, sweep: provenance.par_generic(*xs))):
         return dict(measure(torch.neg), synthetic=True)
-
 def summary(rows, extra=()):
     d, n = (counts := Counter(row["class"] for row in rows.values()))["derived"], len(rows)
     return f"derived {d} / {n} ({100*d/n:.1f}%)" + "".join(f", {k} {counts[k]}" for k in ("hand", "decomposed", *ORDER[3:], "no_probe", *extra))
