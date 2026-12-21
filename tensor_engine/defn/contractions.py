@@ -93,6 +93,20 @@ def mixture_axis(out):
     return None
 
 
+class Block(NamedTuple):
+    """A Cartesian product of coordinates absent from one port, partitioned by sum law."""
+    features: tuple[term.Label, ...]
+    rows: tuple[term.Label, ...]
+    pair: tuple[term.Label, ...]
+
+    @property
+    def labels(self):
+        return self.features + self.rows + self.pair
+
+    def homogeneous(self):
+        return sum(bool(group) for group in self) <= 1
+
+
 class Roles(NamedTuple):
     """Primal and pullback reductions are the labels missing at each of the three ports."""
     left: term.Term
@@ -109,11 +123,22 @@ class Roles(NamedTuple):
     def scores(self):
         return self.query is not None and not self.attends
 
-    def reductions(self):
-        """For each port, take the Cartesian product of axes absent there. All others pass unchanged."""
+    def _block(self, absent):
+        features, rows, pair = [], [], []
+        for label in absent:
+            if label.sort == term.FEATURE or self.query is None:
+                # A broadcast key joins the free coordinates in the coefficient VJP.
+                features.append(label)
+            elif self.key in self.over:
+                rows.append(label)
+            else:
+                pair.append(label)
+        return Block(tuple(features), tuple(rows), tuple(pair))
+
+    def blocks(self):
+        """Project the incidence relation to each destination. Carried labels have no gain."""
         left, right = set(self.left.labels), set(self.right.labels)
-        return (self.over, tuple(l for l in self.right.labels if l not in left),
-                tuple(l for l in self.left.labels if l not in right))
+        return self._block(self.over), self._block(right - left), self._block(left - right)
 
     def ordered_weights(self, out):
         """Deleting each free axis from the common order must give the other operand's order."""
@@ -147,10 +172,10 @@ class FeaturePremises(Premises):
     def __call__(self, primitive, op, assumptions=None):
         """The CLT premise applies iff a complement is left, for every solve-time coherent subcount."""
         from ..primitives.base import Primitive, coherent_sum
-        from ..rulelang import Flag, Var, semantics
+        from ..rulelang import Flag, semantics
         own = Primitive.own_stated(primitive, op, assumptions)
         if ((self.diagonal and semantics.condition(Flag("same_inputs"), op))
-                or coherent_sum(op, assumptions, Var("over_size"))):
+                or coherent_sum(op, assumptions)):
             return own
         return own + self.independent
 
@@ -280,11 +305,7 @@ def roles(out):
     if key in over and query is None:
         return None
     ports = Roles(a, b, over, query, key)
-    # A broadcast key joins the free coordinates in the coefficient VJP, not the pair-row law.
-    for block in ports.reductions():
-        if len({l.sort for l in block if query is not None or l != key}) > 1:
-            return None
-    return ports
+    return ports if all(block.homogeneous() for block in ports.blocks()) else None
 
 
 class Pairs(NamedTuple):

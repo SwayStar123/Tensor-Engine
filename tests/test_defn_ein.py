@@ -720,3 +720,46 @@ def test_cartesian_features_and_two_nonempty_adjoint_blocks(monkeypatch):
         return _result(g, y)
 
     assert coefficients(True) == coefficients(False)
+
+
+def test_carried_position_join_cannot_expand_before_feature_sum():
+    g = Graph(seq=Mono.of(seq=1))
+    n, d = g.dim("copies", base_size=3), g.dim("width", width=1)
+    w, z = [g.input(s, n, encoding="dense") for s in ("w", "z")]
+    v = g.input("v", (n, d), encoding="dense")
+    xs = [w, z, v]
+    a, b, values = (t.Input((t.B, t.P, *t.features(x.dims)), i) for i, x in enumerate(xs))
+    source = t.Defn(t.ein((t.B, t.P, t.feature(d)), t.co("add", a, b), values))
+    z.layout = ("batch", 1, n)
+    with pytest.raises(DerivationError, match="broadcast adjoint"):
+        g.define(source, xs, "hidden")
+    assert not g.ops
+    z.layout = w.layout
+    assert g.define(source, xs, "clean").dims == (d,)
+
+
+def test_two_growing_feature_counts_cannot_be_replaced_by_one(monkeypatch):
+    from tensor_engine import rulelang as r
+    from tensor_engine.primitives import of
+    from tensor_engine.rulelang.semantics import quantity
+
+    g = Graph()
+    d, h = g.dim("d", width=1), g.dim("h", heads=1)
+    xs = [g.input(s, (h, d), encoding="dense") for s in ("q", "k")]
+    key = t.Label("index", t.KEY)
+    x, y = [t.Input((t.B, p, *t.features((h, d))), i) for i, p in enumerate((t.P, key))]
+    source = t.Defn(t.ein((t.B, t.P, key), x, y))
+    with monkeypatch.context() as m:
+        m.setattr(core, "_LIB", None)
+        with pytest.raises(DerivationError, match="verified contraction moments"):
+            g.define(source, xs, "unsupported")
+    op = g.define(source, xs, "joint").producer
+    primitive = of(op)
+    f = primitive.rule_set.forward
+    args = dict(f.then.args)
+    assert quantity(args["size"], op) == h.size + d.size
+    args["size"] = r.Var("output_size")
+    wrong = replace(f, then=replace(f.then, args=tuple(args.items())))
+    monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, forward=wrong))
+    with pytest.raises(DerivationError, match="counts"):
+        g.define(source, xs, "bad")

@@ -70,11 +70,6 @@ class Scale(Expr):
     e: Expr                     # one term when the factor is negative
     term: int | None = None
 
-    @property
-    def law(self):
-        from .. import claims
-        return getattr(claims, self.claim, None)
-
 
 @dataclass(frozen=True, eq=False)
 class Times(Expr):
@@ -135,11 +130,6 @@ class Claim(Expr):
     name: str
     args: tuple[tuple[str, Expr], ...]
     present: bool = False
-
-    @property
-    def law(self):
-        from .. import claims
-        return getattr(claims, self.name, None)
 
 
 def claim(name: str, **args: Expr) -> Claim:

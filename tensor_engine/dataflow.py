@@ -21,11 +21,9 @@ def extend(graph: Graph, value: dict, source: Callable[[Tensor], object], transf
            ops) -> dict:
     """``value`` (per tensor, `forward`'s) extended over the graph inputs not in it and the outputs of ``ops`` (an
     input not yet produced: None)."""
-    # Each appended op adds one tensor. Only scan for inputs when another tensor appeared.
-    if len(graph.tensors) != len(value) + len(ops):
-        for t in graph.tensors.values():
-            if t.producer is None and t not in value:
-                value[t] = source(t)
+    for t in graph.tensors.values():
+        if t.producer is None and t not in value:
+            value[t] = source(t)
     for op in ops:
         value[op.output] = transfer(op, [value.get(x) for x in op.inputs])
     return value

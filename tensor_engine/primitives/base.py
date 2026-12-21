@@ -2291,10 +2291,13 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def coherent_sum(op: Op, assumptions, size) -> bool:
-    """Whether the forward reads its whole ``size`` sum coherent at init (``assumptions`` None: not read)."""
-    return (assumptions is not None and rules.init_coherent(op, assumptions)
-            and rules.coherent_size(op, assumptions) == semantics.quantity(size, op))
+def coherent_sum(op: Op, assumptions) -> bool:
+    """Whether the sole forward sum is wholly coherent (otherwise retain its CLT premise)."""
+    from . import of
+    if assumptions is None or not rules.init_coherent(op, assumptions):
+        return False
+    blocks = of(op).forward_sums(op)
+    return len(blocks) == 1 and rules.coherent_size(op, assumptions) == blocks[0].length
 
 
 def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = ()) -> Accumulation:

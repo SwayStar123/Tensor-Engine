@@ -90,9 +90,15 @@ def _combinations(args: list[tuple[str, list]]) -> list[dict]:
     return out
 
 
+def declaration(node: Claim | Scale):
+    """Decode a legacy wire reference once at the same boundary used by evaluation."""
+    export = node.name if isinstance(node, Claim) else node.claim
+    return vars(claims_package).get(export)
+
+
 def _claim_combinations(node: Claim, env) -> tuple:
     """The claim and every combination of its arguments' terms."""
-    c = getattr(claims_package, node.name)
+    c = declaration(node)
     args = [(name, evaluate(e, env)) for name, e in node.args]
     for name, terms in args:
         if len(terms) > 1 and any(coef < 0 for term in c.terms for arg, coef in term if arg == name):   # not a read

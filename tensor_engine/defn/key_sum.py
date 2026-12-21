@@ -21,16 +21,17 @@ def grows_apart(grows, fixed) -> bool:
     return any(grows.at(edge) > 0 for edge in edges)
 
 
-def score_sizes(op, slot=0):
+def score_sizes(op, slot):
     """(scores, contracted sizes, retained size) when the scores are contractions behind a softmax, else None."""
     normaliser = softmax.softmax_of(op.inputs[slot])
     if normaliser is None:
         return None
     scores = normaliser.inputs[0]
-    contractions = pairwise_contractions(scores)
-    if not contractions:
+    from ..primitives import of
+    sources = pairwise_contractions(scores)
+    if not sources:
         return None
-    return scores, [total_size(c.attrs["over"]) for c in contractions], total_size(scores.dims)
+    return scores, [block.length for c in sources for block in of(c).forward_sums(c)], total_size(scores.dims)
 
 
 @dataclass(frozen=True)
@@ -39,10 +40,12 @@ class RowPremises(contractions.Premises):
     overlap: tuple = (SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME)
 
     def __call__(self, primitive, op, assumptions=None):
-        sizes = score_sizes(op)
+        from .memo import term_for
+        ports = contractions.roles(term_for(primitive, op).out)
+        sizes = score_sizes(op, ports.left.index)
         # Some retained axis grows at a fixed contracted size behind the scores.
         heads = sizes is not None and any(grows_apart(sizes[2], contracted) for contracted in sizes[1])
-        values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
+        values = () if assumptions is None else rules.value_change_stated(ports.key.count, assumptions)
         overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
         return primitive.assumes + (self.growing_heads if heads else ()) + values + (self.overlap if overlap else ())
 

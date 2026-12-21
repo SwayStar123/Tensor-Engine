@@ -56,9 +56,11 @@ class Reading:
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
-        keys, queries = set(), set()
+        keys, queries, positions = set(), set(), set()
         for node in term.walk(self.node):
             if isinstance(node, term.Ein) and len(node.args) == 2 and (ports := contractions.roles(node)):
+                for arg in node.args:
+                    positions.update(l for l in arg.labels if l.sort in (term.POSITION, term.KEY))
                 if ports.key is not None:
                     keys.add(ports.key)
                 if ports.query is not None:
@@ -106,13 +108,13 @@ class Reading:
             require(not isinstance(cell.resource, term.Param) or label not in graph.params, t,
                     "a fresh parameter for this instruction")
             # Equal scale annotations cannot rule out a singleton expansion at an entrywise join.
-            entry = (isinstance(t, term.Co) and not keys.isdisjoint(t.labels)
+            entry = (isinstance(t, term.Co) and not positions.isdisjoint(t.labels)
                      and all(a.node.labels == t.labels for a in cell.operands))
             if entry:
                 for axis in t.labels:
                     if axis.sort in (term.POSITION, term.KEY):
                         spans = {extent(a.node, x, axis) for a, x in zip(cell.operands, xs)}
-                        require(len(spans) == 1, t, "matching physical pair axes or a broadcast adjoint")
+                        require(len(spans) == 1, t, "matching physical positions or a broadcast adjoint")
             options = dict(extent_of=extent) if cell.positioned else {}
             y = cell.build(graph, label, factor, *xs, **options)
             from ..primitives import of

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from .. import core, measurable, provenance, rules, rulelang as r
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_PRODUCT_LAW, NONZERO_NORM_ROWS,
                            RANDOM_FORWARD_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES, VANISHING_Z_DOT, Coherence)
-from ..rulelang import Under
+from ..rulelang import Under, semantics
 from . import contractions, evidence, normalise, structure, term
 from .memo import fact
 
@@ -113,7 +113,7 @@ def certificates(out, primitive):
 def _coefficient(node):
     """A read that depends on the noise law of a coefficient gradient."""
     if isinstance(node, (r.Claim, r.Scale)):
-        law = node.law
+        law = semantics.declaration(node)
         if law and COEFFICIENT_GRADIENT_INDEPENDENCE in law.rests:
             return law
     return None
@@ -237,7 +237,7 @@ def first_step_reads_along(out, xs, rule):
 def _selected_projection(rule, op, claim):
     """Only the active projection of this statistic supplies its tangential rank."""
     from functools import cache
-    from ..rulelang import semantics, vocabulary
+    from ..rulelang import vocabulary
 
     @cache
     def selected(node):
@@ -248,7 +248,7 @@ def _selected_projection(rule, op, claim):
                 return selected(node.then if semantics.condition(cond, op) else node.orelse)
             # If the guard needs the solver environment, require the same reading in either arm.
             return selected(node.then) and selected(node.orelse)
-        if isinstance(node, r.Claim) and node.law == claim:
+        if isinstance(node, r.Claim) and semantics.declaration(node) == claim:
             return True
         return any(map(selected, r.children(node)))
     return any(map(selected, rule.backward))
