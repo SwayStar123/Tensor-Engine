@@ -633,8 +633,13 @@ def _zero_init_write_excess(graph, how, gain_how):
     return max(excess)
 
 
+def _readout_final_norm():
+    # A second crossed fan can exhaust the joint solve's budget, masking a missing coherent row.
+    return readout_into_stack(final_norm=True)
+
+
 @pytest.mark.parametrize("how", [Coherence.ALIGNED, Beta("1/2")])
-@pytest.mark.parametrize("graph", [readout_into_stack, two_stage_stack])
+@pytest.mark.parametrize("graph", [readout_into_stack, _readout_final_norm, two_stage_stack])
 def test_zero_init_writes_add_over_depth_as_their_updates_do(graph, how):
     """A zero-init block's write is what its updates build: L of them add at the stated depth coherence (L when
     aligned), not as a CLT sum of independent draws (claims.RESIDUAL_DEPTH_BOUND's hypothesis), so on every ray that
@@ -643,7 +648,7 @@ def test_zero_init_writes_add_over_depth_as_their_updates_do(graph, how):
 
 
 @pytest.mark.parametrize("how", [Coherence.ALIGNED, Beta("1/2")])
-@pytest.mark.parametrize("graph", [readout_into_stack, two_stage_stack])
+@pytest.mark.parametrize("graph", [_readout_final_norm, two_stage_stack])
 def test_zero_init_writes_read_as_a_clt_sum_exceed_their_stream(graph, how, monkeypatch):
     """Planted: without the built writes' coherent reading (`solve._built_writes`), they are read as a CLT sum, and
     their depth sum at the stated coherence exceeds the stream on some ray."""
