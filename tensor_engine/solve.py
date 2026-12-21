@@ -3149,6 +3149,7 @@ def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozens
             d.stated = tuple(dict.fromkeys(d.stated + tuple(s for s in stated if s.name not in HELD_KINDS)))
             if len(stated) < len(found):        # some rule reads a premise placed on all its op's rows
                 d.conventions = tuple(dict.fromkeys(d.conventions + (BROAD_PREMISE_EXPORT,)))
+    _tied_updates(d)    # Export replays the row logs, including bounds decided before this export.
 
 
 class RowSource(NamedTuple):
