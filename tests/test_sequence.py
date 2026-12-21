@@ -656,17 +656,20 @@ def test_a_normalised_residual_of_a_lookup_and_an_expanded_scalar_keeps_the_cohe
     assert purity >= share.square() - 1e-12  # P >= 1/4, rather than the isotropic 1/d
 
 
-@pytest.mark.parametrize("law,pretrained,zero,admitted", [
-    (None, None, False, True), ("const", None, False, True),
-    ("normal", None, False, False), ("rescaled", None, False, False),
-    (None, True, False, False), ("const", None, True, False)])
-def test_norm_overlap_carry_reads_its_own_gain_law(law, pretrained, zero, admitted):
+@pytest.mark.parametrize("law,constant,pretrained,zero,admitted", [
+    (None, None, None, False, True), ("const", 2.0, None, False, True),
+    ("const", None, None, False, False), ("const", 0.0, None, False, False),
+    ("normal", None, None, False, False), ("rescaled", None, None, False, False),
+    (None, None, True, False, False), ("const", 2.0, None, True, False)])
+def test_norm_overlap_carry_reads_its_own_gain_law(law, constant, pretrained, zero, admitted):
+    """An explicit constant gain needs a known nonzero value to preserve the normalised Gram."""
     from tensor_engine.primitives import of
     g = Graph()
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     h = g.norm(x, "ordinary_tensor_name", param_name="unrelated_parameter_name")
     op = h.producer
-    op.param.init_law, op.param.pretrained, op.param.zero_init = law, pretrained, zero
+    op.param.init_law, op.param.init_constant = law, constant
+    op.param.pretrained, op.param.zero_init = pretrained, zero
     assert (of(op).overlap_carry(op, 0) is not None) == admitted
     bare = g.norm(x, "without_gain", gain=False).producer
     assert of(bare).overlap_carry(bare, 0) is not None
