@@ -85,8 +85,8 @@ def test_only_a_claimed_entailment_from_a_stated_or_jointly_referenced_parent_dr
     other = Stated("other", "o")
     values = {"special_cases": (DISCHARGING,), "rise": len, "trained": other,
               "summed": other, "gradient_rank": True, "counted_rank": True, "remainder": other, "rank_floor": True,
-              "references": (DISCHARGING,), "check": "norm_eps_dominance", "at": ("op",), "family": "f",
-              "convention": True, "reasons": ("a reason",)}
+              "references": (DISCHARGING,), "check": "norm_eps_dominance", "at": ("op",), "kinds": ("linear",),
+              "family": "f", "convention": True, "whole": True, "reasons": ("a reason",)}
     assert {f.name for f in fields(Stated)} == {"name", "statement", "entails", "irreducible", *values}
     bare = replace(ATTAINED_STEP_MAGNITUDE, entails=())
     for name, value in values.items():
