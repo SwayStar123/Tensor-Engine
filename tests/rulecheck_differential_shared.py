@@ -2838,6 +2838,27 @@ class _RecordedAttrs:
 
     def __init__(self, active_reads):
         self.active_reads = active_reads
+        self.binding = False
+        self.probes = {}
+
+    def structural(self, fn):
+        """Binding checks the original graph; the protocol evaluates the resulting rule, not its admission test."""
+        def bound(*args, **kwargs):
+            saved, self.binding = self.binding, True
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                self.binding = saved
+        return bound
+
+    @contextlib.contextmanager
+    def probe(self, owner):
+        """Vary the rule and encoder's view of one owner without rebuilding a different graph."""
+        self.probes[owner] = owner.attrs.copy()
+        try:
+            yield
+        finally:
+            del self.probes[owner]
 
     def __get__(self, owner, cls=None):
         if owner is None:
@@ -2846,6 +2867,10 @@ class _RecordedAttrs:
             value = vars(owner)["attrs"]
         except KeyError:
             raise AttributeError("attrs") from None
+        if self.binding:
+            return value
+        if self.probes:
+            value = self.probes.get(owner, value)
         reads = self.active_reads[0]
         return value if reads is None else _AttributeReads(value, reads.setdefault(owner, set()))
 
@@ -2891,13 +2916,17 @@ def _attribute_accesses(active_reads):
                 active_reads[0] = saved
         return read
     with pytest.MonkeyPatch.context() as patch:
+        recorded = _RecordedAttrs(active_reads)
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
-                patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
+                patch.setattr(cls, "attrs", recorded, raising=False)
+        patch.setattr(primitives.Primitive, "_rules", recorded.structural(primitives.Primitive._rules))
+        for cls in {type(p) for p in primitives.PRIMITIVES.values()}:
+            patch.setattr(cls, "defn", recorded.structural(cls.defn))
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(keymask_module, "hidden_diagonal", snapshot(keymask_module.hidden_diagonal))
-        yield
+        yield recorded
 
 
 def _instrument_attribute_call(args, reads):
@@ -3314,14 +3343,13 @@ def _attribute_reads(active_reads, *, trust_recorded_reads):
 UPSTREAM_FIELDS = {"depth": "stack_depth", "copy_axis": "fixed_sums", "rows": "fixed_sums", "eps": "fixed_sums"}
 
 
-def _encoding_witness(key, args, owner, values, fields):
+def _encoding_witness(key, args, owner, values, fields, recorded):
     """A witness that ``key``'s attribute changes the answer of the call ``args`` (``owner``'s attribute set to each of
     a pair of values), or None where this context has none."""
     _, attr = key
     op, a = args[2], args[9]
     graph = Graph()
-    saved = owner.attrs.copy()
-    try:
+    with recorded.probe(owner):
         if attr == "support_over":
             if not op.param.out_dims:
                 return None
@@ -3342,7 +3370,7 @@ def _encoding_witness(key, args, owner, values, fields):
             pair = values.get(key, values.get(attr, (Mono(), Mono.of(width=1))))
         if attr in {"over", "targets"}:          # mutated in the representation the op stores (a dim, or dims)
             pair = tuple(Reduction((value,)) if owner.kind == "norm" else
-                         (value,) if isinstance(saved.get(attr), tuple) else value for value in pair)
+                         (value,) if isinstance(owner.attrs.get(attr), tuple) else value for value in pair)
         calls = []
         try:
             # queries are serialized only where the answers differ: a pair rejected on its answers is rejected by
@@ -3389,9 +3417,6 @@ def _encoding_witness(key, args, owner, values, fields):
             else:
                 encoded.append(value)
         return args, owner, owner.attrs.copy(), attr, pair, field, encoded
-    finally:
-        owner.attrs.clear()
-        owner.attrs.update(saved)
 
 
 def _reading_shape(node):
@@ -3422,7 +3447,7 @@ def _equal_reading_flags(kind: str) -> frozenset[str]:
     return frozenset(flag for flag, count in read.items() if covered[flag] == count)
 
 
-def _equal_reading_exemption(key, args, owner, values) -> bool:
+def _equal_reading_exemption(key, args, owner, values, recorded) -> bool:
     """Whether ``key``'s attribute is encoded and decides only choices between identical readings, in this context:
     flipping it changes the op's encoded fields (`rulecheck_fields.op_fields`), each a flag of `_equal_reading_flags`."""
     kind, attr = key
@@ -3430,15 +3455,11 @@ def _equal_reading_exemption(key, args, owner, values) -> bool:
     pair = values.get(key, values.get(attr))      # a flag's attribute has a declared pair of values
     if owner is not op or pair is None or not _equal_reading_flags(kind):
         return False
-    saved = op.attrs.copy()
     encoded = []
-    try:
+    with recorded.probe(op):
         for value in pair:
             op.attrs[attr] = value
             encoded.append(rf.op_fields(op, a))
-    finally:
-        op.attrs.clear()
-        op.attrs.update(saved)
     changed = {field for field in encoded[0].keys() | encoded[1].keys()
                if encoded[0].get(field) != encoded[1].get(field)}
     return bool(changed) and changed <= _equal_reading_flags(kind)
@@ -3472,15 +3493,17 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
               "uses": "read_share", "use_batch": "read_share"}
     witnesses, exempt = {}, set()
     active_reads = [None]
-    with _attribute_accesses(active_reads):
+    with _attribute_accesses(active_reads) as recorded:
         for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
             key = (args[2].kind, attr)
             if only is not None and key != only:
                 continue
             reads[key[0]].add(attr)
-            if key not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields)):
+            if key in witnesses:
+                continue
+            if witness := _encoding_witness(key, args, owner, values, fields, recorded):
                 witnesses[key] = witness
-            elif key not in witnesses and key not in exempt and _equal_reading_exemption(key, args, owner, values):
+            elif key not in exempt and _equal_reading_exemption(key, args, owner, values, recorded):
                 exempt.add(key)     # owed no differing answer: it only chooses between identical readings
     missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys() - exempt
     assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
@@ -3506,17 +3529,12 @@ def _attribute_encoding_witnesses():
 
 def _attribute_witness_calls(witnesses):
     for key, (args, owner, attrs, attr, pair, field, encoded) in witnesses.items():
-        saved = owner.attrs.copy()
-        owner.attrs.clear()
-        owner.attrs.update(attrs)
         calls = []
-        try:
+        with _attribute_accesses([None]) as recorded, recorded.probe(owner):
+            owner.attrs.update(attrs)
             for value in pair:
                 owner.attrs[attr] = value
                 calls.append(_call(*args))
-        finally:
-            owner.attrs.clear()
-            owner.attrs.update(saved)
         assert calls[0][0] != calls[1][0], key
         for (query, _), value in zip(calls, encoded):
             sent = dict(token.split("=", 1) for token in query.split()[1:])
