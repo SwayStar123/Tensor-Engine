@@ -613,6 +613,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
        `handoff/hypothesis_tagging.md`) and delete it. `side_premises` unions a side's premises over all its credit
        rows; check per row. Walker: the fuel test pins `statementOpen` only, not `conclusionHeads`, and the two
        walkers count fuel differently; `check_hypotheses` and the plants module docstrings predate `bundle@`.
+       Batches 17–28 review leftovers: merge near-duplicate keys (`example_index`/`batch_index`,
+       `positive_moment_order`/`moment_order`, `absolute_moment_order`/`lp_exponent`,
+       `nonempty_classes`/`dimension_classes`, `prefix_length`/`program_prefix`, `hr_block_width`/`input_width`/
+       `group_count` vs `at_least_one_term`); widen the reasons of `cutoff_radius`, `weights_sum_to_one`,
+       `tail_threshold`, `witness_size`, `base_map` (a matching condition); tag `1 ≤ R` / `a ∈ ratioBox R` alike in
+       both VarDim batches; fold `trained_stack.py`'s tagged copies of `trained_deep.py`'s binders into one (batch 36);
+       `AdEMAMix.slow_beta` rounds to 1.0 at huge memory (`β₃ < 1` undecided; only research claims read it).
     6. The 18 declared premises no theorem uses. Landed: `newton_schulz_band`'s flat spectrum dropped; four theorems
        strengthened to use theirs (`convex_mean_plus_noise`, `route_normalizer`, `select_backward_scatter`,
        `dual_step`); three model gaps disposed; `weighted_sum_orthogonal` uses "orthogonal mixed terms". Open: the 9
