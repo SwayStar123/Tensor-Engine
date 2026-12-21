@@ -126,7 +126,7 @@ class Softmax(Primitive):
         if key_count is None and plain and (axes := score_axes(graph, x)) is not None and exact_count(axes[1]) == 1:
             key_count = 1
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
-                         plain_rows=plain, nonempty_rows=nonempty, **count_attrs(key_count))
+                         plain_rows=plain, nonempty_rows=nonempty, **count_attrs(graph, key_count))
 
     rule_set = rulelang.RuleSet(
         "softmax",

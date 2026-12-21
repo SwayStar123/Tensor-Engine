@@ -75,7 +75,7 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, SUMMED, CountDAG, Dim
+from ..graph import AVERAGED, DENSE, SUMMED, Dim, physical_count
 from ..defn import alternating, bounds, contractions, copy, fold, memo, pointwise, slots as slot_algebra, term
 from ..defn.memo import term_for
 from ..defn.entrywise import read as scalar_program
@@ -3541,12 +3541,12 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
     return tighter
 
 
-def count_attrs(key_count) -> dict:
+def count_attrs(graph, key_count) -> dict:
     """The op attribute of a finite key-position count expression (none: the keys are the queries' positions)."""
     if key_count is None:
         return {}
     # Compact shared sums before the expression is copied into attributes and used as a label.
-    return {"position_count": CountDAG().tree(key_count)}
+    return {"position_count": physical_count(graph, key_count)}
 
 
 def key_position_count(op: Op) -> CountExpr:

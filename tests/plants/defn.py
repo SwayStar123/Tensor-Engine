@@ -461,7 +461,7 @@ def _shared_count(operation):
     n = ("input", "source", 1)
     for _ in range(12):
         n = (operation, n, n)
-    return count_attrs(n)
+    return count_attrs(Graph(), n)
 
 
-PLANTS["tensor_engine.graph:CountDAG.tree"] = guards(_shared_count, ("add",), [("mul",)], DerivationError)
+PLANTS["tensor_engine.graph:CountDAG.emit"] = guards(_shared_count, ("add",), [("mul",)], DerivationError)

@@ -1398,3 +1398,63 @@ def test_count_outputs_share_their_additive_prefix():
         root = counts.join((prefix, counts.read(i)))
         assert count_value(counts.emit(root), None) == 2**64 + i
     assert len(visits) <= 3 * 64
+
+
+@pytest.mark.parametrize("k", [0, 3])
+def test_direct_selection_moments_require_an_executable_count(k):
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    _, x, data = inputs()
+    m, f = x.labels[-2:]
+    score = t.Input(x.labels[:-1], 0)
+    v = t.Input(x.labels, 1)
+    w = t.co("mul", t.Sel(score.labels, score, m, k), score)
+    if not k:
+        w = ratio(w, (m,))
+    out = t.ein((t.B, f), w, v)
+    ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size)
+    with pytest.raises(DerivationError, match="between 1 and 2 members"):
+        laws.evaluate(out, Op("", (), None), [laws.opaque((1., 0.))] * 2, ctx)
+    if k:
+        with pytest.raises(RuntimeError, match="out of range"):
+            interpret(t.Defn(out), None, [torch.ones(2, 2, dtype=DT), data], None, ctx)
+    else:
+        assert interpret(t.Defn(out), None, [torch.ones(2, 2, dtype=DT), data], None, ctx).isnan().all()
+
+
+def test_valid_offset_prefixes_are_submitted_once(monkeypatch):
+    from tensor_engine.defn import bounds, memo
+    _, _, x = _graph()
+    offset = t.red("mean", x.labels[-1:], x)
+    original, sizes = core.row_facts, []
+
+    def counted(op, definition, *args):
+        sizes.append(len(t.walk(definition.out)))
+        return original(op, definition, *args)
+
+    monkeypatch.setattr(core, "row_facts", counted)
+    with memo.scope():
+        for _ in range(96):
+            offset = t.Stop(offset)
+            row = _probabilities(t.co("sub", x, offset))
+            assert bounds.ratio(row).logits is x
+    assert sum(sizes) < 20 * 96
+
+
+def test_key_counts_stay_shared_in_bound_attributes():
+    from tensor_engine.graph import count_value
+    from tensor_engine.primitives.base import key_position_count
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    prefix = ("input", "k", 1)
+    for n in range(2, 40):
+        prefix = ("add", prefix, n)
+    previous = None
+    for i in range(1, 16):
+        scores = g.contract(q, k, d, f"score{i}", key_count=("add", prefix, i))
+        count = key_position_count(scores.producer)
+        assert count_value(count, lambda axis: 3) == 3 + sum(range(2, 40)) + i
+        if previous is not None:
+            assert count[1] is previous[1]
+        previous = count

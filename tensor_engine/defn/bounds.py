@@ -198,6 +198,18 @@ def _edge(x):
     return None
 
 
+def _live(field):
+    """Stops leave the value action unchanged. Cache every shared prefix."""
+    known, path = table(_live), []
+    while field not in known and isinstance(field, term.Stop):
+        path.append(field)
+        field = field.arg
+    value = known.get(field, field)
+    for x in path:
+        known[x] = value
+    return value
+
+
 def _translation(z, axes):
     """Only propose cuts. shift_sound checks each local wire; rewrite_row consumes the composed row path."""
     from .canonical import rebuild
@@ -223,7 +235,20 @@ def _translation(z, axes):
             known[x] = None
             continue
         port = term.Input(a.labels, 0)
-        action = character(_local(x, {a: port}), axes)
+        # A first translation can be an arbitrary verified row field. Recentring an earlier
+        # translation additionally needs the value action of the field on this port.
+        ports, others = {a: port}, ()
+        if b is not None:
+            if stripped is a:
+                ports[b] = term.Input(b.labels, 1)
+                others = (b.labels,)
+            else:
+                live = _live(b)
+                if any(child is not a for child in live.operands):
+                    known[x] = None
+                    continue
+                ports[b] = rebuild(live, ports)
+        action = character(_local(x, ports), axes, others)
         if (action is None or b is not None and action.translated is not port
                 or not all(c.kind in ("shifted", "invariant") for c in (action.value, action.held))):
             known[x] = None
@@ -251,14 +276,15 @@ def _port(labels):
     return Tensor("logit", tuple(l.dim for l in labels if l.sort == term.FEATURE))
 
 
-def character(out, axes):
+def character(out, axes, others=()):
     """The input is a local logit port, not necessarily a graph input."""
     from .correspondence import labelled
     from ..graph import Op
     if out is None or not all(labelled(x) and _declared(x) for x in term.walk(out)):
         return None
     slot = _port(out.labels)
-    return core.row_facts(Op("", (slot,), slot), term.Defn(out), 0, axes).get(out)
+    inputs = (slot, *map(_port, others))
+    return core.row_facts(Op("", inputs, slot), term.Defn(out), 0, axes).get(out)
 
 
 def _certificate(out, axes):

@@ -89,7 +89,7 @@ class SinkSoftmax(Primitive):
         uses = graph._parameter_uses(x, x.dims, name=sink or name)
         shown = softmax_pairs(graph, x, mask, keys, queries)
         return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=shown.keys, queries=shown.queries,
-                         mask=mask, uses=uses, **count_attrs(key_count))
+                         mask=mask, uses=uses, **count_attrs(graph, key_count))
 
     rule_set = rulelang.RuleSet(
         "sink_softmax",

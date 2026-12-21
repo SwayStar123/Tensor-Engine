@@ -109,7 +109,7 @@ def selected_sum(t):
     if len(axes) != 1:
         return None
     axis, = axes
-    if axis.sort != term.FEATURE:
+    if axis.sort != term.FEATURE or axis.dim is None:
         return None
     constants, rest = _split(factors, lambda x: isinstance(x, term.Const) and not x.labels)
     fused, unknown = _split(rest, lambda x: isinstance(x, term.Fac) and not x.labels)

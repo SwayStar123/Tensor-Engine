@@ -76,7 +76,7 @@ class Attend(Primitive):
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         shown = pairs_of(graph, probs, keys, queries, ZERO)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
-                         **count_attrs(key_count))
+                         **count_attrs(graph, key_count))
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[1])             # an average of the values over the keys

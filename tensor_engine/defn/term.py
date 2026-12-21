@@ -320,6 +320,13 @@ def _extent_law(count):
     return None, None
 
 
+def member_count(k, members, where, refusal=ValueError):
+    """The executed support of a nonempty selection, before any normalization."""
+    if type(k) is not int or not 0 < k <= members:
+        raise refusal(f"{where}: k = {k} must be between 1 and {members} members")
+    return k
+
+
 @dataclass(frozen=True, eq=False)
 class Sel(Term):
     """The detached indicator of the largest entries along one axis."""

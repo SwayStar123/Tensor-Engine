@@ -72,6 +72,22 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
 CountExpr = Union[None, int, str, tuple, Dim]
 
 
+class _CountTuple(tuple):
+    """Immutable count terms can be shared by attribute owners. Cache the tuple hash and wire size per node."""
+
+    def __new__(cls, parts):
+        node = super().__new__(cls, parts)
+        node._hash = tuple.__hash__(node)
+        node.volume = 1 + sum(a.volume if isinstance(a, cls) else 1 for a in node[1:])
+        return node
+
+    def __hash__(self):
+        return self._hash
+
+    def __reduce__(self):
+        return type(self), (tuple(self),)
+
+
 class CountDAG:
     """Intern finite counts by constructor and child addresses, never by hashing a nested expression."""
 
@@ -80,6 +96,7 @@ class CountDAG:
         self._ids = {}
         self._expressions = {}
         self._multiples = {}
+        self._budget = 0
 
     def join(self, parts):
         """One step per join: retain shared subexpressions, folding repeated copies by multiplicity."""
@@ -87,14 +104,15 @@ class CountDAG:
         if key in self._ids:
             return self._ids[key]
         node = self._ids[key] = len(self._ids)
+        self._budget += 1 + len(parts)
         terms = []
         for child, copies in Counter(parts).items():
             factor, base = self._multiples.get(child, (1, self._expressions[child]))
             factor *= copies
-            terms.append(base if factor == 1 else ("mul", factor, base))
+            terms.append(base if factor == 1 else _CountTuple(("mul", factor, base)))
             if len(parts) == copies:
                 self._multiples[node] = factor, base
-        self._expressions[node] = terms[0] if len(terms) == 1 else ("add", *terms)
+        self._expressions[node] = terms[0] if len(terms) == 1 else _CountTuple(("add", *terms))
         return node
 
     def read(self, expr):
@@ -113,30 +131,35 @@ class CountDAG:
                 if op == "add":
                     node = self.join(parts)
                 else:
-                    node = self._ids.setdefault((op, parts), len(self._ids))
-                    self._expressions[node] = (op, *(self.emit(a) for a in parts))
+                    key = (op, parts)
+                    node = self._ids.setdefault(key, len(self._ids))
+                    if node not in self._expressions:
+                        self._budget += 1 + len(parts)
+                        self._expressions[node] = _CountTuple((op, *(self._expressions[a] for a in parts)))
             else:
                 node = self._ids.setdefault((None, type(x), x), len(self._ids))
+                self._budget += 1
                 self._expressions[node] = x
             self._sources[id(x)] = x, node
         return self._sources[id(expr)][1]
 
-    def tree(self, expr):
-        """Attributes and the size wire use trees. Bound their work by the source DAG's nodes plus edges."""
-        root = self.emit(self.read(expr))
-        budget = len(self._sources) + sum(len(x) - 1 for x, _ in self._sources.values() if isinstance(x, tuple))
-        pending = [root]
-        while pending:
-            x = pending.pop()
-            budget -= 1
-            if budget < 0:
-                raise DerivationError("need a shared count wire for this non-additive position extent")
-            if isinstance(x, tuple):
-                pending.extend(x[1:])
-        return root
-
     def emit(self, root):
-        return self._expressions[root]
+        """Refuse an exponentially large tree wire without first expanding it."""
+        expr = self._expressions[root]
+        if isinstance(expr, _CountTuple) and expr.volume > self._budget:
+            raise DerivationError("need a shared count wire for this non-additive position extent")
+        return expr
+
+
+_COUNT_TERMS = weakref.WeakKeyDictionary()
+
+
+def physical_count(graph, expr):
+    """Keep immutable prefixes shared across distinct consumers in the same graph."""
+    if not isinstance(expr, tuple) or isinstance(expr, _CountTuple):
+        return expr
+    lengths = _COUNT_TERMS.setdefault(graph, CountDAG())
+    return lengths.emit(lengths.read(expr))
 
 
 def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -> tuple:
