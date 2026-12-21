@@ -473,8 +473,12 @@ def _bind_hand(op, out, declared, transfer):
     ports = contractions.roles(product)
     require(ports, out, "the same reduction axes in the emitted kernel")
     inputs = {x.index: x for x in product.args}
-    require(all(contractions.count_matches(op, expr, block.labels(inputs), ports) for expr, block in bindings),
-            out, "the product of the counts of the reduced labels")
+    for expr, block in bindings:
+        if isinstance(block, ein.FixedAxis):
+            require(block.matches(op, expr, inputs), out, "the reduced occurrence for the fixed-sum guard")
+        else:
+            require(contractions.count_matches(op, expr, block.labels(inputs), ports), out,
+                    "the product of the counts of the reduced labels")
 
 
 def instantiate(op, out, declared, *, requested=None):

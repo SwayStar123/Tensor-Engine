@@ -1,5 +1,5 @@
 """A contraction over visible keys, with distinct counts in its two adjoints."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .. import rules
 from ..assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SCORE_REMAINDER
@@ -55,7 +55,10 @@ class RowPremises(contractions.Premises):
         sizes = score_sizes(op, ports.left.index)
         # Some retained axis grows at a fixed contracted size behind the scores.
         heads = sizes is not None and any(grows_apart(sizes[2], contracted) for contracted in sizes[1])
-        values = () if assumptions is None else rules.value_change_stated(ports.key.count, assumptions)
+        values = ()
+        if assumptions is not None:
+            local = replace(assumptions, activation_alignment=rules.activation_alignment(op, assumptions))
+            values = rules.value_change_stated(ports.key.count, local)
         overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
         return primitive.assumes + (self.growing_heads if heads else ()) + values + (self.overlap if overlap else ())
 

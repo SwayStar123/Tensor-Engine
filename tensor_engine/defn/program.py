@@ -63,6 +63,7 @@ class Reading:
         values = {}
         witnesses = {}
         supports = {}
+        products = set()
 
         def extent(source, value, axis):
             key = value, source.labels.index(axis), axis
@@ -113,11 +114,25 @@ class Reading:
                         spans = {extent(a.node, x, axis) for a, x in zip(cell.operands, xs)}
                         require(len(spans) == 1, t, "matching physical positions or a broadcast adjoint")
             if cell.apart:
+                from .. import core
                 from ..primitives.base import product_sources
+                require(core.available(), t, core.UNAVAILABLE.name + ": product support separation")
                 from . import evidence
-                sources = evidence.supports(*(product_sources(x, supports) for x in xs))
-                require(evidence.proves("apart", *sources), t,
+                samples = [product_sources(x, supports) for x in xs]
+                require(evidence.proves("apart", *evidence.supports(*(s for s, _, _ in samples))), t,
                         "a joint fourth-moment bound for a product sharing a source")
+                products.add(cell)
+            if any(child in products for child in cell.operands):
+                products.add(cell)
+                if isinstance(t, term.Red):
+                    from ..primitives.base import product_sources
+                    from . import evidence
+                    for x in xs:
+                        _, ancestors, fixed = product_sources(x, supports)
+                        # No absence of cancellation is inferred through a map. An upstream
+                        # fixed sum anywhere on the support needs a stronger joint reading.
+                        require(evidence.proves("apart", *evidence.supports(ancestors, fixed)), t,
+                                "a symmetric fixed-sum correction before reduction")
             options = dict(extent_of=extent) if cell.positioned else {}
             y = cell.build(graph, label, factor, *xs, **options)
             from ..primitives import of
@@ -371,14 +386,6 @@ def matmul(product, scaled, frames):
 def reduction(t):
     def build(g, name, factor, x):
         axes = reduction_axes(t)
-        if isinstance(t.arg, term.Co) and t.arg.fn == "mul" and x.producer is not None:
-            from ..primitives import of
-            features = [l for l in t.arg.labels if l.sort == term.FEATURE]
-            reduced = {i for i, l in enumerate(features) if l in t.over}
-            for operand in x.producer.inputs:
-                parent = operand.producer
-                require(parent is None or not reduced.intersection(of(parent).fixed_sums(parent)), t,
-                        "a symmetric fixed-sum correction before reduction")
         if all(l.sort == term.POSITION for l in t.over):
             return g.position_reduce(x, name, axes=axes, operation=t.how)
         require(all(l.sort == term.FEATURE for l in t.over), t, "a homogeneous reduction axis")

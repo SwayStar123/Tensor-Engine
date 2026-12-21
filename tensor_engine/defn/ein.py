@@ -76,9 +76,22 @@ def _feature_sum(size, coherent, independent):
                 independent(size))
 
 
-def copy_change(weight, moved, values, dvalues, gain, full, through_values):
+@dataclass(frozen=True)
+class FixedAxis:
+    """An occurrence binder for every copy-sensitive guard of a reduction."""
+    count: Count
+
+    def matches(self, op, name, inputs):
+        axes = self.count.labels(inputs)
+        if len(axes) != 1:
+            return op.attrs.get(name) is None
+        axis, = axes
+        attrs = (axis.attr,) if axis.attr and isinstance(axis.attr[0], str) else axis.attr
+        return (name, 0) in attrs and op.attrs.get(name) == axis.dim
+
+
+def copy_change(weight, moved, values, dvalues, gain, full, through_values, axis):
     """Fixed sums act only on deviations. This correction belongs to a coefficient edge."""
-    axis = "copy_axis"
 
     def centred(seen):
         correction = Application(streammix.FIXED_SUM_ANNIHILATION, (("change", moved), ("deviation", seen)), True)
@@ -216,7 +229,7 @@ def transfer(ports):
         if ports.coefficient is not None:
             moved = delta(a=a.value, b=b.value, db=b.change)
             change = copy_change(a.value, a.change, b.value, b.change, r.Sum(gain, r.K),
-                                 r.Sum(product, r.Ref("gain")), r.Sum(moved, r.Ref("gain")))
+                                 r.Sum(product, r.Ref("gain")), r.Sum(moved, r.Ref("gain")), FixedAxis(size))
     return Transfer(value, change, pull, assumes, stated=reader, reads_logits=ports.key in ports.over)
 
 
@@ -229,9 +242,13 @@ def unify(actual, pattern):
     """Unify whole programs, recording each count use for checking against the actual term."""
     from ..rulelang.semantics import declaration
     bindings = []
+    axes = {}
 
     @cache
     def same(a, b):
+        if isinstance(b, FixedAxis) and isinstance(a, str):
+            bindings.append((a, b))
+            return axes.setdefault(b, a) == a
         if isinstance(b, Count) and isinstance(a, r.Expr):
             bindings.append((a, b))
             return True

@@ -3100,17 +3100,24 @@ def independent_operands(op: Op, with_param: bool = False) -> bool:
 
 
 def product_sources(t, memo):
-    """Support for a product moment: data and every parameter as well as random draws."""
+    """Support and potential fixed-sum dependencies; include every intervening map.
+    This is an overapproximation: the binder cannot certify a cancellation by propagation.
+    """
+    from . import of
+
     def known(x):
         if x.producer is None:
-            return frozenset({("input", x.source)})
+            return frozenset({("input", x.source)}), frozenset(), frozenset()
         return memo[x.producer]
 
     for op in _upstream(t, memo):
         own = _draws(op)
         if op.param is not None:
             own = own | {("param", op.param.name)}
-        memo[op] = own.union(*(known(x) for x in op.inputs))
+        outputs = frozenset((op, axis) for axis in range(len(op.output.dims)))
+        fixed = frozenset((op, axis) for axis in of(op).fixed_sums(op))
+        inputs = [known(x) for x in op.inputs]
+        memo[op] = tuple(at.union(*prior) for at, *prior in zip((own, outputs, fixed), *inputs, strict=True))
     return known(t)
 
 

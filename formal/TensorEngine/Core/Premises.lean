@@ -42,27 +42,28 @@ structure Count where
   bindings : Array (List Nat)
   code : List CountOp
 
+def CountOp.eval (bindings values : Array (List Nat)) : CountOp → Option (List Nat)
+  | .leaf i => bindings[i]?
+  | .product refs => do
+    let items ← refs.mapM (fun i => values[i]?)
+    return items.flatten
+  | .quotient i j => do
+    let whole ← values[i]?
+    let part ← values[j]?
+    let rest := whole.filter fun a => !part.contains a
+    guard (whole.mergeSort == (part ++ rest).mergeSort)
+    return rest
+
 /-- Only disjoint products and exact quotients denote sets of axes. Memoizing
     each instruction avoids expanding shared subexpressions, including empty products. -/
-def Count.denote (q : Count) : Option (List Nat) := do
-  let mut values : Array (List Nat) := #[]
-  for op in q.code do
-    let axes ← match op with
-      | .leaf i => q.bindings[i]?
-      | .product refs => do
-        let mut out : List Nat := []
-        for i in refs do
-          let more ← values[i]?
-          guard (apart out more)
-          out := out ++ more
-        pure out
-      | .quotient i j => do
-        let whole ← values[i]?
-        let part ← values[j]?
-        guard (part.all whole.contains)
-        pure (whole.filter fun a => !part.contains a)
-    values := values.push axes
-  return (← values.back?).mergeSort
+def Count.run (bindings : Array (List Nat)) : List CountOp → Array (List Nat) → Option (List Nat)
+  | [], values => values.back?.map (·.mergeSort)
+  | op :: ops, values => do
+    let axes ← op.eval bindings values
+    guard (decide axes.Nodup)
+    run bindings ops (values.push axes)
+
+def Count.denote (q : Count) := Count.run q.bindings q.code #[]
 
 /-- Instruction symbols and declaration identities share an alphabet between
     the emitted and required DAGs. Scope and application edges remain typed. -/

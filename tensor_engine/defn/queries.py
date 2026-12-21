@@ -325,16 +325,20 @@ def _pair_edges(op, out):
     declared = term_for(of(op), op)
     actual = contractions.binary_product(declared.out) if declared is not None else None
     if (actual is None or not all(isinstance(a, t.Input) for a in actual.args)
-            or (actual is declared.out) != (dot is out) or actual.labels != dot.labels
+            or actual.labels != dot.labels
             or {a.index: a.labels for a in actual.args} != {a.index: a.labels for a in dot.args}
             or {a.index for a in dot.args} != set(range(len(op.inputs)))):
         return None
     ports = contractions.roles(dot)
     if not ports:
         return None
-    if dot is out:
+    if ports.attends:
+        if op.has_factor and op.factor != ONE:
+            return None
         return contractions.row_ports(dot)
     if ports.scores and ports.over:
+        if (actual is declared.out) != (dot is out) and op.factor != ONE:
+            return None
         return ports
     return None
 

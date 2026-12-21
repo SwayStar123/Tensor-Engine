@@ -228,9 +228,11 @@ def count_program(op, expr, ports, target, source, symbols=None):
         if label.attr:
             for name, i in ((label.attr,) if isinstance(label.attr[0], str) else label.attr):
                 attributes.setdefault(name, {})[i] = label
-    left, right = set(ports.left.labels), set(ports.right.labels)
-    positions = {name: {l for l in (left | right if sort == term.KEY else left ^ right) if l.sort == sort}
-                 for name, sort in vocabulary.pair_axes().items()}
+    positions = {}
+    for port in (ports.left, ports.right):
+        for label in port.labels:
+            if label.count_source is not None:
+                positions.setdefault(label.count_source.name, set()).add(label)
 
     def leaf_axes(node):
         match node:
@@ -272,8 +274,10 @@ def count_program(op, expr, ports, target, source, symbols=None):
                 if None in refs:
                     return None
                 instruction = "product " + evidence.sequence(refs)
-            case r.If(cond=r.Absent(e=r.Attr(name=name)) as cond, then=yes, orelse=no) if name in positions:
-                return emit(yes if semantics.condition(cond, op) else no)
+            case r.If(cond=r.Absent(e=r.Attr(name=name)) as cond, then=yes, orelse=no):
+                if semantics.condition(cond, op):
+                    return emit(yes)
+                return emit(no) if name in positions else None
             case _:
                 group = leaf_axes(node)
                 if group is None or any(l.count is None and l.dim is None for l in group):
@@ -365,7 +369,6 @@ def pairs(defn):
     out = binary_product(defn.out)
     if out is None or not all(isinstance(a, term.Input) for a in out.args):
         return Pairs()
-    scaled = out is not defn.out
     ports = roles(out)
     if ports is None or ports.query is None:
         query = next((l for l in out.labels if l.sort == term.POSITION), None)
@@ -376,7 +379,7 @@ def pairs(defn):
     a, b = ports.left, ports.right
     shared = tuple(l.dim for l in a.labels if l.sort == term.FEATURE and l in b.labels and l in out.labels)
     if ports.attends:
-        if scaled or not ports.row_action():
+        if not ports.row_action():
             return Pairs()
         return Pairs(weights=(a.index, b.index), heads=((b.index, shared),) if shared else ())
     return Pairs(scores=True, heads=tuple((x.index, shared) for x in out.args) if shared else ())

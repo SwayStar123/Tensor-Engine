@@ -46,9 +46,74 @@ theorem fresh_sound {w draws atoms grown} (h : fresh w draws atoms grown) :
     obtain rfl := List.mem_singleton.mp hmem
     exact h.2 hi⟩
 
-/-- An accepted shape expression denotes exactly the required axis occurrences. -/
+/-- Relational semantics: product operands must be disjoint; a quotient is
+    an actual partition of the dividend, not subtraction of equal exponents. -/
+inductive CountStep (env values : Array (List Nat)) : CountOp → List Nat → Prop where
+  | leaf {i xs} : env[i]? = some xs → CountStep env values (.leaf i) xs
+  | product {refs items} : refs.mapM (fun i => values[i]?) = some items →
+      items.flatten.Nodup → CountStep env values (.product refs) items.flatten
+  | quotient {i j whole part rest} : values[i]? = some whole → values[j]? = some part →
+      whole.Perm (part ++ rest) → CountStep env values (.quotient i j) rest
+
+inductive Evaluates (env : Array (List Nat)) (result : List Nat) :
+    List CountOp → Array (List Nat) → Prop where
+  | done {values : Array (List Nat)} {axes} :
+      values.back? = some axes → result.Perm axes → Evaluates env result [] values
+  | step {values op ops axes} :
+      CountStep env values op axes → axes.Nodup →
+      Evaluates env result ops (values.push axes) → Evaluates env result (op :: ops) values
+
+private theorem step_sound {env vs op axes} (h : CountOp.eval env vs op = some axes)
+    (distinct : axes.Nodup) : CountStep env vs op axes := by
+  cases op with
+  | leaf => exact .leaf h
+  | product refs =>
+    cases hitems : refs.mapM (fun i => vs[i]?) with
+    | none => simp [CountOp.eval, hitems] at h
+    | some items =>
+      simp [CountOp.eval, hitems] at h
+      subst axes
+      exact .product hitems distinct
+  | quotient i j =>
+    cases hi : vs[i]? with
+    | none => simp [CountOp.eval, hi] at h
+    | some whole =>
+      cases hj : vs[j]? with
+      | none => simp [CountOp.eval, hi, hj] at h
+      | some part =>
+        simp [CountOp.eval, hi, hj, guard] at h
+        split at h
+        · rename_i eq
+          simp at h
+          subst axes
+          apply CountStep.quotient hi hj
+          have perm := List.mergeSort_perm whole (fun x y => decide (x ≤ y))
+          rw [eq] at perm
+          exact perm.symm.trans (List.mergeSort_perm _ _)
+        · simp at h
+
 theorem quantity_sound {q : Count} {axes : List Nat} (h : q.denote == some axes) :
-    q.denote = some axes := by simpa using h
+    Evaluates q.bindings axes q.code #[] := by
+  have aux : ∀ ops vs, Count.run q.bindings ops vs = some axes → Evaluates q.bindings axes ops vs := by
+    intro ops
+    induction ops with
+    | nil =>
+      intro vs hv
+      cases last : vs.back? with
+      | none => simp [Count.run, last] at hv
+      | some result =>
+        simp [Count.run, last] at hv
+        exact .done last (hv ▸ List.mergeSort_perm _ _)
+    | cons op ops ih =>
+      intro vs hv
+      cases one : CountOp.eval q.bindings vs op with
+      | none => simp [Count.run, one] at hv
+      | some row =>
+        by_cases hd : row.Nodup
+        · simp [Count.run, one, hd, guard] at hv
+          exact .step (step_sound one hd) hd (ih _ hv)
+        · simp [Count.run, one, hd, guard] at hv
+  exact aux _ _ (by simpa [Count.denote] using h)
 
 def Grounded (b : Instance) : Prop :=
   wellFormed b.actual ∧ b.actual = b.required
@@ -85,15 +150,26 @@ private theorem scoped_sound {r : Read} {n i a b} (h : r.scoped n i a b) : Guard
       exact .application (by assumption) hc hv
     · contradiction
 
+/-- The same substitution reaches every count reference, including scope and claim arguments. -/
+def substitute (p : Program) (xs : List Nat) : Array (Sum (List Nat) Instruction) :=
+  p.map fun node => match node with
+  | .count => .inl xs
+  | other => .inr other
+
+def Read.missing (r : Read) := (r.source.filter fun axis => !r.target.contains axis).mergeSort
+
 def BoundTo (r : Read) (e : Edge) : Prop :=
   r.result = e.coefficient ∧ r.noise = e.value ∧ Grounded r.program ∧
   Guarded r (r.program.actual.size - 1) false false ∧
-  r.count.denote = some ((r.source.filter fun axis => !r.target.contains axis).mergeSort)
+  Evaluates r.count.bindings r.missing r.count.code #[] ∧
+  r.count.denote.map (substitute r.program.actual) = some (substitute r.program.required r.missing)
 
 private theorem binding {r e} (h : matchesEdge r e) : BoundTo r e := by
   simp only [matchesEdge, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨⟨⟨⟨hr, hn⟩, hg⟩, hm⟩, hc⟩ := h
-  exact ⟨hr, hn, conforms_sound hg, scoped_sound hm, hc⟩
+  have g := conforms_sound hg
+  have axes : r.count.denote = some r.missing := hc
+  exact ⟨hr, hn, g, scoped_sound hm, quantity_sound (by simpa using axes), by simp [axes, g.2]⟩
 
 /-- For *every* occurrence the operand, result, phase and both counts agree.
     The queried result cannot be the gradient acting on a carried state. -/

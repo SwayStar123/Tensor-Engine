@@ -186,12 +186,6 @@ class Size:
         return (env.op.output if port is None else env.op.inputs[port]).size
 
 
-def pair_axes():
-    """Axis sorts of the two monomial attributes of a pair."""
-    from ..defn import term
-    return {"keys": term.KEY, "queries": term.POSITION}
-
-
 # name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
 ITEMS: dict[str, Callable] = {
     "input": lambda env, index: env.xs[index],
@@ -234,7 +228,7 @@ VARS: dict[str, Callable] = {
     # keymask: P^1/2 below the scores where it hides a self-contraction's diagonal (`keymask.hidden_diagonal`)
     "hidden_diagonal": _hidden_diagonal,
 }
-ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", *pair_axes(), "size", "top",
+ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
          "memory", "defect")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),

@@ -52,8 +52,9 @@ class Attend(Primitive):
         """sum over the keys a query's row shows of its weight times the value there (probs broadcast over the values'
         trailing dims)."""
         probs, v = op.inputs
-        key = term.Label("k", term.KEY, count=op.attrs["keys"])
-        query = replace(term.position(op.attrs["queries"]), extent=op.attrs.get("query_count", "infer"))
+        key = term.Label("k", term.KEY, count=op.attrs["keys"], count_source=softmax.VISIBLE.e)
+        query = replace(term.position(op.attrs["queries"]), extent=op.attrs.get("query_count", "infer"),
+                        count_source=softmax.ATTENDING.e)
         secondary = term.leading(v)[2:]
         values = secondary + term.features(v.dims)
         split = len(secondary) + len(probs.dims)

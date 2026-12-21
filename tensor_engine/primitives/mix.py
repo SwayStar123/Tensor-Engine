@@ -132,7 +132,8 @@ VALUES, OVER = Input(1), Var("over_size")
 AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
 # the coordinates the weights' gradient sums over: the values' other dims, and the keys for pair values
 REST = Sub(Item("size", "values"), OVER)
-SUMMED = If(Absent(Attr("keys")), REST, Sum(REST, Attr("keys")))
+KEY_COUNT = Attr("keys")
+SUMMED = If(Absent(KEY_COUNT), REST, Sum(REST, KEY_COUNT))
 # a sum of n terms, changes aligned with what they mix (activation_alignment), times the multiplier
 GAIN = Sum(activation_gain(OVER), K)
 # the product's change (claims.MUL_DELTA), summed; its part through the values' change alone
@@ -189,7 +190,7 @@ class Mix(Primitive):
         # weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) change the read of values that are
         # copies along it through their deviation only: the one propagated along that axis in its deviation channel,
         # the context's in the others (another axis' deviation channel, or values off the copy flow: the values)
-        delta=ein.emit(ein.copy_change(X, DX, VALUES, Change(1), GAIN, CHANGE, VALUES_CHANGE)),
+        delta=ein.emit(ein.copy_change(X, DX, VALUES, Change(1), GAIN, CHANGE, VALUES_CHANGE, AXIS)),
         # weights: dw_i = s sum_r g_r x_ir over the values' other coordinates (and the keys for pair values):
         # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP); values:
         # dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
@@ -367,13 +368,13 @@ class Mix(Primitive):
     def defn(self, op):
         """Per query, contract weights and values over their shared features, keeping targets or pairs."""
         keys, order = op.attrs.get("keys"), op.attrs.get("values_order")
-        copy = (("copy_axis", 0),) if "copy_axis" in op.attrs else ()
+        copy = ((AXIS, 0),) if AXIS in op.attrs else ()
         over = tuple(term.feature(d, f"/over{j}", attr=copy + (("over", j),))
                      for j, d in enumerate(op.attrs["over"]))
         targets = tuple(term.feature(d, f"/target{j}", attr=("targets", j))
                         for j, d in enumerate(op.attrs["targets"]))
         rest = term.features(op.inputs[1].dims[len(over):])
-        key = () if keys is None else (term.Label("key", term.KEY, count=keys),)
+        key = () if keys is None else (term.Label("key", term.KEY, count=keys, count_source=KEY_COUNT),)
         lead = term.leading(op.inputs[0])
         if order is not None:
             positions = len(order) - 1 - len(over) - len(rest) - len(key)

@@ -57,13 +57,19 @@ def _factored(cell, op):
     if intermediate.producer is None or len(mul.operands) != 2:
         return None
     inputs = intermediate.producer.inputs
-    ports = {x.source: term.Input(x.source.labels, i) for i, x in enumerate(mul.operands)}
-    if len(ports) != len(inputs):
+    ports = {}
+    for i, x in enumerate(mul.operands):
+        leaf = term.Input(x.source.labels, i)
+        for endpoint in (x.node, x.source):
+            if ports.setdefault(endpoint, leaf) is not leaf:
+                return None
+    if len(mul.operands) != len(inputs):
         return None
     expanded = replace(cell.node, arg=mul.source)
     local = SimpleNamespace(inputs=inputs, output=op.output, attrs={})
     axes = {l: l for l in mul.source.labels}
-    if _verified(local, _local(expanded, dict(ports)), _local(cell.source, dict(ports)), axes):
+    proposed, original = (_local(node, dict(ports)) for node in (expanded, cell.source))
+    if proposed is not None and original is not None and _verified(local, proposed, original, axes):
         return expanded
     return None
 

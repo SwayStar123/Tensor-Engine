@@ -598,8 +598,20 @@ def test_count_provenance_follows_the_quantity_reader(monkeypatch):
         count = r.Sum(count, count)
     changed = replace(dv, over=count, e=r.Sum(dv.e.parts[0], r.aligned_gain(count, r.Str("gradient_coherence"))))
     monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, backward=(dw, changed)))
-    monkeypatch.setitem(VARS, "renamed", VARS["targets_size"])
-    assert g.define(source, [w, v], "clean").dims == (d,)
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.rulelang.vocabulary import Size
+    calls = []
+
+    class Measured(Size):
+        def __call__(self, env, index=None):
+            calls.append(self)
+            return super().__call__(env, index)
+
+    monkeypatch.setitem(VARS, "renamed", Measured("targets"))
+    op = g.define(source, [w, v], "clean").producer
+    calls.clear()
+    assert primitive.backward(op, [Mono(), Mono()], Mono(), None, Mono(), Assumptions()) == [Mono(), Mono()]
+    assert len(calls) == 1
     monkeypatch.setitem(VARS, "renamed", VARS["input_size"])
     with pytest.raises(DerivationError, match="counts"):
         g.define(source, [w, v], "wrong")
@@ -1026,10 +1038,11 @@ def test_symmetric_products_do_not_assign_cancellation_by_port_number():
     centred = g.norm(g.input("x", d, encoding="dense"), "centred", kind="layer", gain=False)
     copies = g.expand(g.input("z", (), encoding="dense"), (d,), "copies", new=(0,))
     x, y = [t.Input((t.B, t.P, t.feature(d)), i) for i in range(2)]
-    for inputs in ([centred, copies], [copies, centred]):
-        for source in (t.ein((t.B, t.P), x, y), t.red("sum", (t.feature(d),), t.co("mul", x, y))):
-            with pytest.raises(DerivationError, match="fixed-sum"):
-                g.define(t.Defn(source), inputs, "unsupported")
+    for wrapped in (centred, g.scale(centred, Mono(), "unit", base_factor=1.), g.stop_gradient(centred, "detached")):
+        for inputs in ([wrapped, copies], [copies, wrapped]):
+            for source in (t.ein((t.B, t.P), x, y), t.red("sum", (t.feature(d),), t.co("mul", x, y))):
+                with pytest.raises(DerivationError, match="fixed-sum"):
+                    g.define(t.Defn(source), inputs, "unsupported")
 
 
 def test_a_count_leaf_is_not_a_guarded_adjoint():
@@ -1083,3 +1096,106 @@ def test_reassociated_transports_and_multiple_writes_use_the_recorded_edges():
     actions = product(replace(fold, step=step))
     assert {(w.index, v.index, carried) for w, v, _, carried in actions.edges()} == {
         (1, 0, True), (2, 3, False), (4, 5, False)}
+
+
+def test_unverified_pointwise_and_reduced_products_report_the_missing_core(monkeypatch):
+    g = Graph()
+    d = g.dim("d", width=1)
+    xs = [g.input(s, d, encoding="dense") for s in ("x", "z")]
+    a, b = [t.Input((t.B, t.P, t.feature(d)), i) for i in range(2)]
+    product = t.co("mul", a, b)
+    monkeypatch.setattr(core, "_LIB", None)
+    for node in (product, t.red("sum", (t.feature(d),), product)):
+        with pytest.raises(DerivationError, match="verified core unavailable"):
+            g.define(t.Defn(node), xs, "unverified")
+
+
+def test_row_specific_alignment_controls_the_value_change_premise():
+    from tensor_engine.assumptions import Assumptions, Coherence, VALUE_CHANGE_COHERENCE
+    from tensor_engine.primitives import of
+    from tests.test_streammix import _Ctx
+
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    q, k, v = [g.input(s, d, encoding="dense") for s in ("q", "k", "v")]
+    p = g.softmax(g.contract(q, k, d, "scores"), "row", mask="none")
+    op = g.attend(p, v, "read").producer
+    primitive = of(op)
+    for default, override in ((Coherence.INDEPENDENT, Coherence.ALIGNED),
+                              (Coherence.ALIGNED, Coherence.INDEPENDENT)):
+        base = Assumptions(value_independence="1/2", activation_alignment=override)
+        local = replace(base, activation_alignment=default, activation_alignments=((op.output.name, override),))
+
+        def delta(a):
+            return primitive.delta(op, [Mono(), Mono()], [None, Mono()], None, _Ctx(a))
+
+        assert delta(local) == delta(base)
+        assert (VALUE_CHANGE_COHERENCE in primitive.own_stated(op, local)) == (override == Coherence.INDEPENDENT)
+
+
+def test_unit_multiplier_neither_creates_nor_consumes_pair_roles():
+    from tensor_engine.defn.queries import carries
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k, v = [g.input(s, d, encoding="dense") for s in ("q", "k", "v")]
+    score = g.contract(q, k, d, "scores")
+    read = g.attend(g.softmax(score, "row", mask="none"), v, "read")
+    for result in (score, read):
+        op = result.producer
+        out = of(op).defn(op).out
+        dot = out if isinstance(out, t.Ein) else out.args[0]
+        expected = carries(op, out)
+        assert expected
+        for args in (dot.args, dot.args[::-1]):
+            bare = replace(dot, args=args)
+            for form in (bare, t.co("mul", t.Fac(), bare), t.co("mul", bare, t.Fac())):
+                assert carries(op, form) == expected
+
+
+def test_pair_count_tracks_a_renamed_shape_witness(monkeypatch):
+    from tensor_engine import rulelang as r
+    from tensor_engine.defn import ein, rules
+    from tensor_engine.primitives import of, softmax
+
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    q, k = [g.input(s, d, encoding="dense") for s in ("q", "k")]
+    op = g.contract(q, k, d, "score").producer
+    primitive = of(op)
+    alias = r.Attr("memory")
+    op.attrs[alias.name] = g.counts.seq
+    monkeypatch.setattr(softmax, "VISIBLE", r.Need(alias, "memory"))
+    out = primitive.defn(op).out
+    dot, _ = out.args
+    reader = rules.read(dot)
+    _, db = primitive.rule_set.backward
+    da = ein.emit(ein.position_sum(r.G, r.Input(1), alias, t.KEY))
+    bound = replace(primitive.rule_set, backward=(da, db))
+    assert rules.instantiate(op, out, bound, requested=reader) is bound
+    with pytest.raises(DerivationError, match="counts"):
+        rules.instantiate(op, out, primitive.rule_set, requested=reader)
+
+
+def test_copy_correction_binds_a_renamed_occurrence(monkeypatch):
+    from tensor_engine import rulelang as r
+    from tensor_engine.defn import ein, rules
+    from tensor_engine.primitives import mix, of
+
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n", base_size=3)
+    w = g.input("w", n, encoding="dense")
+    v = g.input("v", (n, d), encoding="dense")
+    op = g.mix(w, v, n, "mix").producer
+    primitive = of(op)
+    op.attrs["summand"] = n
+    monkeypatch.setattr(mix, "AXIS", "summand")
+    out = primitive.defn(op).out
+    dot, _ = out.args
+    reader = rules.read(dot)
+    delta = ein.emit(ein.copy_change(r.X, r.DX, mix.VALUES, r.Change(1), mix.GAIN, mix.CHANGE,
+                                     mix.VALUES_CHANGE, "summand"))
+    bound = replace(primitive.rule_set, delta=delta)
+    assert rules.instantiate(op, out, bound, requested=reader) is bound
+    with pytest.raises(DerivationError, match="fixed-sum guard"):
+        rules.instantiate(op, out, primitive.rule_set, requested=reader)

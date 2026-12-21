@@ -18,7 +18,7 @@ from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, 
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
-from .vocabulary import FLAGS, ITEMS, STRS, VARS, attr, current_item, fixes_sums, slot_index
+from .vocabulary import FLAGS, ITEMS, STRS, VARS, Size, attr, current_item, fixes_sums, slot_index
 
 _recording: list[set] = []
 
@@ -54,6 +54,8 @@ class _Env:
     assumptions: Callable       # read only by the rules that need them (as is the factor)
     factor: Callable
     bound: dict = field(default_factory=dict)
+    shapes: dict = field(default_factory=dict, init=False)
+    quantities: dict = field(default_factory=dict, init=False)
     held: dict = field(default_factory=dict)        # the regimes and claims each bound value read (`_eval_Let`)
     item: int | None = None     # the input an `Each` is at
 
@@ -92,13 +94,16 @@ def _combinations(args: list[tuple[str, list]]) -> list[dict]:
 
 def declaration(node: Claim | Scale):
     """Decode a legacy wire reference once at the same boundary used by evaluation."""
-    export = node.name if isinstance(node, Claim) else node.claim
-    return vars(claims_package).get(export)
+    if isinstance(node, Claim):
+        return getattr(claims_package, node.name, None)
+    return getattr(claims_package, node.claim, None)
 
 
 def _claim_combinations(node: Claim, env) -> tuple:
     """The claim and every combination of its arguments' terms."""
     c = declaration(node)
+    if c is None:
+        raise KeyError(node.name)
     args = [(name, evaluate(e, env)) for name, e in node.args]
     for name, terms in args:
         if len(terms) > 1 and any(coef < 0 for term in c.terms for arg, coef in term if arg == name):   # not a read
@@ -253,7 +258,10 @@ def _eval_Sub(node, env) -> list:
 
 
 def _eval_Scale(node, env) -> list:
-    return _scaled(evaluate(node.e, env), getattr(claims_package, node.claim), node.name, node.term)
+    law = declaration(node)
+    if law is None:
+        raise KeyError(node.claim)
+    return _scaled(evaluate(node.e, env), law, node.name, node.term)
 
 
 @rules.constant_read
@@ -519,12 +527,42 @@ _EVALUATORS = {
 }
 
 
+def _shape(node, known):
+    """Only effect-free counts; no dynamic item, Let binding, assumption or claim read."""
+    if node not in known:
+        match node:
+            case Var(name=name):
+                pure = isinstance(VARS.get(name), Size)
+            case Item(what=what, slot=slot):
+                pure = slot is not None and isinstance(ITEMS.get(what), Size)
+            case Attr():
+                pure = True
+            case Sum(parts=parts):
+                pure = all(_shape(x, known) for x in parts)
+            case Sub(a=a, b=b):
+                pure = _shape(a, known) and _shape(b, known)
+            case Need(e=body):
+                pure = _shape(body, known)
+            case If(cond=Absent(e=Attr()), then=yes, orelse=no):
+                pure = _shape(yes, known) and _shape(no, known)
+            case _:
+                pure = False
+        known[node] = pure
+    return known[node]
+
+
 def evaluate(node: Expr, env) -> list:
     """The terms of ``node`` (their max is its value)."""
     try:
         handler = _EVALUATORS[type(node)]
     except KeyError:
         raise TypeError(node) from None
+    if isinstance(node, (Sum, Sub, Var, Item, Attr, Need, If)) and _shape(node, env.shapes):
+        # A guard may first be evaluated in unrecorded(), then on the Lean-visible path.
+        key = node, bool(_recording) and not isinstance(node, (Var, Item, Attr))
+        if key not in env.quantities:
+            env.quantities[key] = handler(node, env)
+        return env.quantities[key]
     return handler(node, env)
 
 

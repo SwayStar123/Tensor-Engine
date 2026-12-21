@@ -48,8 +48,9 @@ class Contract(Primitive):
         return IndexMap((Map(passes=True, whole=over), replace(keys, passes=True, whole=over)), None)
 
     def defn(self, op):
-        query = term.position(op.attrs["queries"])
-        key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=key_position_count(op))
+        query = replace(term.position(op.attrs["queries"]), count_source=softmax.ATTENDING.e)
+        key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=key_position_count(op),
+                         count_source=softmax.VISIBLE.e)
         free = term.leading(op.inputs[0])[2:] + term.features(op.output.dims)
         dims = free + tuple(term.feature(d, f"/over{i}", attr=("over", i)) for i, d in enumerate(op.attrs["over"]))
         q = term.Input((term.B, query, *dims), 0)
