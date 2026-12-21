@@ -15,7 +15,7 @@ from scipy import stats
 
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, SGD, constants, derive_for, min_width, parameterize
+from tensor_engine import ADAM, SGD, derive_for, min_width, parameterize
 from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
 from tensor_engine.claims.elementwise import ACT_SATURATING_CHANGE
@@ -120,12 +120,21 @@ def _width_model(act):
     return model_of(mlp(depth=3, act=act))
 
 
+def chain_reference(model, act, names):
+    """One-hot kernel recursion, with the true Gaussian moment rather than the predictor's enclosure midpoint."""
+    sigma = chain_sigma(model, names[-1])
+    q = [model.weight_std(model.graph.tensors[names[0]].producer) ** 2]
+    for s in sigma[1:]:
+        q.append(s ** 2 * kernel_reference(act, math.sqrt(q[-1])))
+    return q
+
+
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
 @pytest.mark.parametrize("factor, delta", SETTINGS)
 def test_width_is_the_least_the_claim_certifies(act, factor, delta):
     """Depth 3 (sigmoid has phi(0) != 0): each chain claim's least width from its own evaluator at the exact q (the
-    margin on q is safe). The reported width is the least over the claims whose hypotheses hold (the homogeneous claim
-    for relu; at the first layer the phi-free first-layer claim alone), it satisfies the inequality of the claim that
+    window uses the hull of q and the prediction). The least eligible width (homogeneous for relu; phi-free first-layer
+    claim alone at the first layer) satisfies the inequality of the claim that
     gave it, every larger width does too, and a width a hair below does not (the margin moves n by ~1e-8 of itself). A
     layer the residual-MLP claim covers (a matrix on one nonlinearity of an embedding) may be lower still: its own
     test."""
@@ -133,14 +142,17 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
     rms = model.predicted_rms(1)
     result = min_width.min_widths(model, factor, delta)
     names = ("W_in", "W_h1", "W_h2")
-    q = [rms[p][0] ** 2 for p in names]
+    q = chain_reference(model, act, names)
     for k, name in enumerate(names):
+        reported = rms[name][0] ** 2
+        low, high = sorted((q[k], reported))
+        window = factor * math.sqrt(low / high)  # mse_window_interval: the prediction is one end of the hull
         cert = result[name]["init"]
         bounds = {FIRST_LAYER_RATE.name: first_layer_constants(q)} if k == 0 else {
             MLP_INIT_RATE.name: lean_constants(model, name, act, q)}
         if act == "relu" and k > 0:
             bounds[MLP_INIT_RATE_HOMOGENEOUS.name] = homogeneous_constants(model, name, q)
-        least = {claim: least_width(bound, q[k], factor, delta) for claim, bound in bounds.items()}
+        least = {claim: least_width(bound, low, window, delta) for claim, bound in bounds.items()}
         claim = cert.claim.split(" + ")[0]
         assert (cert.tensor, cert.dim) == (name, "hidden")
         if claim == RESIDUAL_INIT_WINDOW.name:
@@ -148,10 +160,10 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
             continue
         assert cert.claim == f"{claim} + mse_window + mse_window_interval" and claim in least, (name, cert.claim)
         bound, n = bounds[claim], cert.width
-        assert reachable(bound, q[k], n, factor, delta), (name, n)
-        assert all(reachable(bound, q[k], m, factor, delta) for m in (n + 1, 2 * n, 10 * n)), (name, n)
+        assert reachable(bound, low, n, window, delta), (name, n)
+        assert all(reachable(bound, low, m, window, delta) for m in (n + 1, 2 * n, 10 * n)), (name, n)
         if n > 1:                                               # least, up to the margin on q (1e-9 relative)
-            assert not reachable(bound, q[k], max(1, n - 1 - math.ceil(n * 1e-6)), factor, delta), (name, n)
+            assert not reachable(bound, low, max(1, n - 1 - math.ceil(n * 1e-6)), window, delta), (name, n)
         assert n <= min(least.values()) * (1 + 1e-6) + 1, (name, n, least)
 
 
@@ -229,8 +241,9 @@ def test_moment_enclosure_does_not_assume_monotonicity(monkeypatch):
 
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid", "gelu"])
 def test_moment_enclosure_contains_the_quadrature_over_the_range(act):
-    """E phi(rZ)^p of the registry's activations at every r of a wide root range lies in `_moment`'s enclosure of it,
-    which is only as wide as the Lipschitz radius needs for a narrow range (relative 1e-8 at the margin's own width)."""
+    """E phi(rZ)^p of the registry's activations (`kernel_reference`, independent of the core) at every r of a wide root
+    range lies in `_moment`'s enclosure of it, which is only as wide as the Lipschitz radius needs for a narrow range
+    (relative 1e-8 at the margin's own width)."""
     at_zero = abs(float(_NUMPY.get(act, lambda z: z)(np.array(0.0))))
     phi = min_width.Nonlin(act, lipschitz_claim(act).value(f"lipschitz_{act}"), at_zero)
     margin = Fraction(1, 10 ** 9)
@@ -238,19 +251,21 @@ def test_moment_enclosure_contains_the_quadrature_over_the_range(act):
         for p in (2, 4):
             low, high = min_width._moment(phi, p, q)
             for r in np.linspace(math.sqrt(q[0]), math.sqrt(q[1]), 33):
-                assert low <= constants.act_moment(act, p, float(r)) <= high, (act, p, float(r))
+                assert low <= kernel_reference(act, r, p) <= high, (act, p, float(r))
     assert float(high - low) <= 1e-7 * float(high)
 
 
 def test_chain_limit_is_the_claims_kernel_recursion_and_the_prediction_only_the_centre():
     """The limit of a chain is enclosed by the kernel recursion (`Limits.kernel`, from sigma and the activation's
-    moments), not by the engine's prediction: the prediction lies in it, and one that disagrees (20% off in RMS)
+    moments), not by the engine's prediction: a prediction that disagrees (20% off in RMS)
     widens the hull the window uses, here until the factor leaves no room."""
     model = model_of(mlp(depth=3, act="tanh"))
     tensor = model.graph.tensors["W_h2"]
     chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
     low, high = chain.limit()
-    assert low <= chain.predicted() <= high and high - low < 1e-6 * high
+    limit = chain_reference(model, "tanh", ("W_in", "W_h1", "W_h2"))[-1]
+    assert low <= limit <= high and high - low < 1e-6 * high
+    assert chain.predicted() == Fraction(model.predicted_rms(1)["W_h2"][0] ** 2)
     honest = chain.width(2.0, 0.25)
     off = min_width._analyse(model, program(model, tensor), tensor, {}, lambda stated: {
         name: [1.2 * v for v in layers] for name, layers in model.predicted_rms(1).items()})
@@ -361,9 +376,9 @@ _MP_ACT = {"relu": lambda u: max(u, 0), "tanh": mpmath.tanh, "sigmoid": lambda u
            "silu": lambda u: u / (1 + mpmath.exp(-u)), "gelu": lambda u: u * mpmath.erfc(-u / mpmath.sqrt(2)) / 2}
 
 
-def kernel_reference(act, rms):
-    """E act(rms Z)^2, Z ~ N(0, 1), to ~30 digits: mpmath quadrature in u = rms Z on panels of width <= 4 over
-    [-12 rms, 12 rms] (the tail beyond is below 1e-30 of the value), split at 0 (relu's kink)."""
+def kernel_reference(act, rms, p=2):
+    """E act(rms Z)^p, Z ~ N(0, 1), to ~30 digits: mpmath quadrature in u = rms Z on panels of width <= 4 over
+    [-12 rms, 12 rms] (the tail beyond is below 1e-27 of the value), split at 0 (relu's kink)."""
     with mpmath.workdps(30):
         r, f = mpmath.mpf(rms), _MP_ACT[act]
         top = 12 * r
@@ -371,7 +386,7 @@ def kernel_reference(act, rms):
         edges = [top * i / panels for i in range(panels + 1)]
 
         def density(u):
-            return f(u) ** 2 * mpmath.exp(-u * u / (2 * r * r))
+            return f(u) ** p * mpmath.exp(-u * u / (2 * r * r))
         return float((mpmath.quad(density, edges) + mpmath.quad(lambda u: density(-u), edges))
                      / (r * mpmath.sqrt(2 * mpmath.pi)))
 
@@ -544,7 +559,7 @@ def test_zero_and_degenerate_are_exact():
 
 def residual_oracle(model, depth, act, factor, delta):
     """An independent float reading of the residual claim (the recursion of `Rates.uoE` with Gauss-Hermite / closed-form
-    moments, not the claim's evaluator): per block l, (the limit RMS sqrt(v_(l+1)), the least width)."""
+    moments): per block, (limit mean square, predicted RMS, least width from the hull of prediction and limit)."""
     ops = {op.param.name: op for op in model.graph.ops if op.param is not None}
     s0 = model.weight_std(ops["embed"]) * model.ctx.factor(ops["embed"])
     sigma = model.weight_std(ops["W0"]) * math.sqrt(model.ctx.numel(ops["W0"].param.in_dims))
@@ -556,6 +571,7 @@ def residual_oracle(model, depth, act, factor, delta):
     else:
         moments = lambda q: tuple(gauss_avg(lambda z: _NUMPY[act](z) ** p, q, 301) for p in (2, 4))
     v, e, out = [s0 ** 2], [0.0], []
+    predicted_q = s0 ** 2
     for k in range(1, depth + 1):
         q = v[0] + c ** 2 * sum(v[1:])
         g, fourth = moments(q)
@@ -563,8 +579,11 @@ def residual_oracle(model, depth, act, factor, delta):
         v.append(sigma ** 2 * g)
         e.append(sigma * x)
         read = e[k] + math.sqrt(2 * v[k])
-        r = math.sqrt(v[k])
-        out.append((r, math.ceil(read ** 2 / (delta * (r * (1 - 1 / factor)) ** 2))))
+        reported = sigma * act_rms(act, math.sqrt(predicted_q))
+        predicted_q += c ** 2 * reported ** 2
+        low, high = sorted((math.sqrt(v[k]), reported))
+        window = factor * low / high
+        out.append((v[k], reported, math.ceil(read ** 2 / (delta * (low * (1 - 1 / window)) ** 2))))
     return out
 
 
@@ -572,15 +591,17 @@ def residual_oracle(model, depth, act, factor, delta):
 @pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(1)])
 @pytest.mark.parametrize("factor, delta", [(2.0, 0.25), (1.5, 0.1)])
 def test_residual_width_is_the_least_the_claim_certifies(act, alpha, factor, delta):
-    """Every block's matrix of the unrolled residual MLP: the reported width is the least n with uoRead² / n <= delta (r
-    (1 - 1/F))², r the limit RMS, from an independent float evaluation of the claim's recursion (to 1e-5: the quadrature
-    differs), the scale is the engine's `predicted_rms`, and the claim is the residual one. A layer the homogeneous
-    chain claim does not reach is certified by it alone: the chain classes reject the sum."""
+    """The residual recursion encloses the independent limit and certifies the least width around the prediction
+    (to 1e-5: the quadrature differs). Only the first block can also be a chain: later ones read a sum."""
     depth = 4
     model = residual_model(depth, act, alpha)
     result = min_width.min_widths(model, factor, delta)
     rms = model.predicted_rms(1)
-    for l, (r, expected) in enumerate(residual_oracle(model, depth, act, factor, delta)):
+    for l, (limit, r, expected) in enumerate(residual_oracle(model, depth, act, factor, delta)):
+        tensor = model.graph.tensors[f"W{l}"]
+        residual = min_width._used_once(model, program(model, tensor), tensor, {}, min_width._predictor(model))
+        low, high = residual.classes[0].mean_square
+        assert low <= limit <= high
         cert = result[f"W{l}"]["init"]
         assert (cert.tensor, cert.dim) == (f"W{l}", "hidden")
         if cert.claim.startswith(MLP_INIT_RATE_HOMOGENEOUS.name):     # the first block of a relu net is also a chain
@@ -589,7 +610,7 @@ def test_residual_width_is_the_least_the_claim_certifies(act, alpha, factor, del
             assert cert.claim == RESIDUAL_INIT_WINDOW.name
             assert abs(cert.width - expected) <= max(2, 1e-5 * expected), (l, cert.width, expected)
         assert math.isclose(cert.scale, rms[f"W{l}"][0], rel_tol=1e-12)
-        assert math.isclose(cert.scale, r, rel_tol=1e-8), (l, cert.scale, r)                # predicted_rms = sqrt(v_k)
+        assert math.isclose(cert.scale, r, rel_tol=1e-8), (l, cert.scale, r)
     embed = result["embed"]["init"]
     assert embed.width <= math.ceil(2 / (delta * (1 - 1 / factor) ** 2)) + 1                # <= the first instruction's
 
