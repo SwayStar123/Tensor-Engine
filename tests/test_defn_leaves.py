@@ -585,7 +585,7 @@ def test_local_weight_binds_storage_and_differential(monkeypatch, native):
 
 def test_hand_and_derived_sums_select_the_same_moment_law():
     from types import SimpleNamespace
-    from tensor_engine.assumptions import SUM_SEPARATION
+    from tensor_engine.assumptions import INIT_SUM_SEPARATION
     from tensor_engine.claims.core import regimes_read
     g, (x,), (a,) = _graph(False)
     op = g.add(x, x, "sum").producer
@@ -594,7 +594,7 @@ def test_hand_and_derived_sums_select_the_same_moment_law():
     for program in (of(op).rule_set, rules.arithmetic("sum", lambda: co("add", b, a))[0]):
         with regimes_read(None) as log:
             assert rules.forward(program, op, [Mono(), Mono()], None, ctx) == [Mono(), Mono()]
-        assert [premise for _, premise in log] == [SUM_SEPARATION]
+        assert [premise for _, premise in log] == [INIT_SUM_SEPARATION]
 
 
 def test_signed_changes_need_separation_not_nonnegative_correlation():

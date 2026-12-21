@@ -141,6 +141,7 @@ class Reading:
 
 def _carriers(root, draws):
     """Allocate storage used on several edges once. Broadcast on a zero with the output layout."""
+    # Allocation uses the original edges and the binding's draw policy; canonicalisation may fuse those edges.
     from collections import Counter
     from .canonical import rebuild
     nodes = term.walk(root)

@@ -1490,9 +1490,14 @@ ROW_QUOTIENT_MOMENTS = Stated(
     "The floor is nonnegative, the row mean square m has positive finite expectation and E[(m/E[m])^2] "
     "is bounded uniformly in width.")
 
+INIT_SUM_SEPARATION = Stated(
+    "init sum separation",
+    "The square-integrable summands at init satisfy E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform 0 ≤ ρ < 1. "
+    "Then noncancel_correlated gives the lower bound without requiring orthogonality.")
+
 SUM_SEPARATION = Stated(
     "signed sum separation",
-    "The two square-integrable paths (values at init or changes) satisfy E[XY] ≥ -ρ RMS(X) RMS(Y) for some "
+    "The two square-integrable changes satisfy E[XY] ≥ -ρ RMS(X) RMS(Y) for some "
     "uniform 0 ≤ ρ < 1. Then noncancel_correlated gives the lower bound. Only the upper bound uses add_bound; "
     "its separate lower theorem would require nonnegative correlation.")
 

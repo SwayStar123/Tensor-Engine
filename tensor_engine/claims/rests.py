@@ -9,12 +9,12 @@ from functools import cache
 
 from ..assumptions import (EXP_CHANGE_MOMENTS, FLIP_JUMP_BOUNDS, INDEPENDENT_FACTORS,
                            MONOMIAL_DOMAIN, MONOMIAL_MOMENTS, MONOMIAL_SCALES, MONOMIAL_SMALL_BALL,
-                           ORTHOGONAL_ADDENDS, ROUTE_MARGIN, SUM_SEPARATION)
+                           INIT_SUM_SEPARATION, ORTHOGONAL_ADDENDS, ROUTE_MARGIN)
 
 # the premises of `Claim.rests` stated only where a read logs them (`Claim._read_rests`); every other keeps its hand
 # sites (O36)
 MOMENTS = frozenset({INDEPENDENT_FACTORS.name, ORTHOGONAL_ADDENDS.name})
-DERIVED = MOMENTS | {SUM_SEPARATION.name, ROUTE_MARGIN.name, EXP_CHANGE_MOMENTS.name, FLIP_JUMP_BOUNDS.name,
+DERIVED = MOMENTS | {INIT_SUM_SEPARATION.name, ROUTE_MARGIN.name, EXP_CHANGE_MOMENTS.name, FLIP_JUMP_BOUNDS.name,
                      MONOMIAL_DOMAIN.name, MONOMIAL_MOMENTS.name, MONOMIAL_SMALL_BALL.name, MONOMIAL_SCALES.name}
 
 

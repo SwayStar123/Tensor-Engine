@@ -16,6 +16,7 @@ from functools import cache
 
 from .. import rulelang as r
 from ..activations import ACTIVATIONS
+from ..checks import Passed
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..assumptions import DRAW_ACTION, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
@@ -649,8 +650,8 @@ class SumRules(r.RuleSet):
 
     @property
     def joint_value(self):
-        from ..assumptions import SUM_SEPARATION
-        return r.Under((SUM_SEPARATION,), Cat(*(value for _, value in self.forward.args)))
+        from ..assumptions import INIT_SUM_SEPARATION
+        return r.Under((INIT_SUM_SEPARATION,), Cat(*(value for _, value in self.forward.args)))
 
 
 @memo.dependent
@@ -660,10 +661,11 @@ def _moment_reading(declared, op):
     from ..primitives import of
     if declared.source is None:
         definition = memo.term_for(of(op), op)
-        if definition is None or not isinstance(definition.out, term.Co) or definition.out.fn != "add":
+        if (definition is None or not isinstance(definition.out, term.Co)
+                or not all(isinstance(_peer_source(a), term.Input) for a in definition.out.args)):
             return None
         cell = read(definition.out, local=True)
-        if cell.transfer is None or not cell.transfer.sum_ports:
+        if cell.transfer is None or not (cell.transfer.sum_ports or cell.transfer.joint is JointCapture.DIFFUSE_PRODUCT):
             return None
         instantiate(op, definition.out, declared, requested=cell)
         declared = cell.transfer.rule_set(declared.name)
@@ -677,7 +679,7 @@ def forward(declared, op, xs, p, ctx):
     """Select the conditional rule-language reading on the graph being evaluated, outside op memoisation."""
     from .. import core, measurable, provenance
     from ..rulelang import semantics
-    if declared.forward_homogeneity is None and len(xs) == 2 and p is None and hasattr(ctx, "graph"):
+    if declared.forward_homogeneity is None and len(xs) > 1 and p is None and hasattr(ctx, "graph"):
         choice = _moment_reading(declared, op)
         if choice:
             premise, alternative = choice
@@ -710,7 +712,7 @@ def fixed_scalar(value):
 
 
 @memo.dependent
-def _known_multiplier(op, out):
+def _known_multiplier(op, out) -> Passed:
     """The rule is reused at every supported execution precision. Certify the converted entries."""
     from . import bounds
     base = op.attrs.get("base_factor", 1.)
@@ -725,7 +727,7 @@ def _known_multiplier(op, out):
     if not bounds.known_scale(op, out):
         return False
     # The same spine whose extrema were certified above. A finite divisor need not have a finite inverse.
-    _, table, divide, _ = bounds._spine(out)
+    _, table, divide, _ = bounds.spine(out)
     for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
         entries = torch.as_tensor(table, dtype=dtype)
         gain = entries.reciprocal() if divide else entries

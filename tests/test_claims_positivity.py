@@ -977,8 +977,9 @@ def test_known_cancellation_cases_are_upper_only():
                 ("softmax", "delta", "softmax_derivative", 0, "dx0"),
                 ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain")]:
         assert attains(*key)[0] == "upper_only", key
-    tie = ("add", "delta", "add_bound", 0, "dx0")      # a tie cancels only anticorrelated terms: stated where read
-    assert attains(*tie) == ("conditional", f"noncancel_sum given {positivity.READINGS[tie][0].name}")
+    tie = ("add", "delta", "add_bound", 0, "dx0")
+    # Separation permits negative correlation bounded away from -1; noncancel_sum needs nonnegative pairs.
+    assert attains(*tie) == ("conditional", f"noncancel_correlated given {positivity.SUM_SEPARATION.name}")
     assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")
     assert attains("act", "forward", "act_bounded_forward", 0, "silu: x0") == ("lower", "act_silu_lower")
     for fn in ("relu", "tanh", "sigmoid", "silu"):

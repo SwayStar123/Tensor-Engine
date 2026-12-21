@@ -40,7 +40,7 @@ def _ask(wire):
 
 
 @fact
-def _spine(y):
+def spine(y):
     """Input or sum, fixed table, divide flag and summed dimensions. Broadcast singleton axes do not change a sum."""
     correction = None
     match y:
@@ -81,7 +81,7 @@ def _extrema(table):
 
 @dependent
 def scaled(op, out, floors=(), ceilings=()):
-    parts = _spine(out)
+    parts = spine(out)
     if parts is None:
         return None
     i, table, divide, dims = parts
@@ -137,7 +137,7 @@ def noncancelling(op, out):
     result = scaled(op, out)
     if result is None or not result.strict:
         return False
-    producer = op.inputs[_spine(out)[0]].producer
+    producer = op.inputs[spine(out)[0]].producer
     return producer is not None and of(producer).noncancelling(producer)
 
 

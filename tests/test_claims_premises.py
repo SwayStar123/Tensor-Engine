@@ -40,14 +40,16 @@ def test_product_selects_the_law_at_the_actual_coupling():
 
 
 def test_cross_moment_needs_a_centred_summand():
-    from tensor_engine.assumptions import SUM_SEPARATION
+    from tensor_engine.assumptions import INIT_SUM_SEPARATION, SUM_SEPARATION
     # Equal summands are not orthogonal. Their sum only needs a non-cancellation bound.
-    same = _read(lambda g, x, a, h: g.add(a, a))
+    same = _read(lambda g, x, a, h: g.add(a, a, "same"))
     assert ORTHOGONAL_ADDENDS not in same.stated
-    assert SUM_SEPARATION in same.stated
+    assert INIT_SUM_SEPARATION in same.op_stated["same"]
     centred = _read(lambda g, x, a, h: g.add(a, g.linear(x, h, "B")))
     assert any(d.name == ORTHOGONAL_ADDENDS.name and d.outcome == "derived" for d in centred.decided)
     assert ORTHOGONAL_ADDENDS not in centred.stated
+    # Orthogonal at init does not imply noncancellation of the two trained changes.
+    assert INIT_SUM_SEPARATION not in centred.stated and SUM_SEPARATION in centred.stated
     assert ORTHOGONAL_ADDENDS in _read(lambda g, x, a, h: g.offset(g.act(a, "relu"), "y", 1.)).stated
     assert ORTHOGONAL_ADDENDS not in _read(lambda g, x, a, h: g.offset(a, "y", 1.)).stated
     assert ORTHOGONAL_ADDENDS not in _read(lambda g, x, a, h: g.bias(a, "y", zero_init=False)).stated
