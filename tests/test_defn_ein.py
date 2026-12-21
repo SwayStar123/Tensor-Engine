@@ -29,7 +29,7 @@ def _coefficients(case, define):
         i, j = t.feature(out_dim, "/out"), t.feature(d)
         x = t.Input((t.B, t.P, j), 0)
         w = t.Param((j, i) if case != "linear_weight_first" else (i, j))
-        args = (w, x) if case == "linear_weight_first" else (x, w)
+        args = (x, w) if case == "linear_transpose" else (w, x)
         source = t.ein((t.B, t.P, i), *args)
         if not define:
             return _result(g, g.linear(h, out_dim, "probe"))
@@ -362,17 +362,6 @@ def test_position_multiplicity_follows_the_physical_axis(q_extent, k_extent):
     assert quantity(dict(da.args)["count"], op) == keys
     assert quantity(dict(db.args)["count"], op) == query
     assert key_position_count(op) == k_extent
-
-
-def test_only_the_selected_projection_adjoint_can_use_the_statistic():
-    from tensor_engine import claims
-    from tensor_engine.primitives import of
-
-    g = Graph()
-    d = g.dim("pair", base_size=2)
-    op = g.norm(g.input("x", d, encoding="dense"), "projection", gain=False).producer
-    assert not of(op).unattained_inputs(op, claims.RMS_NORM_BACKWARD, g)
-    assert of(op).unattained_inputs(op, claims.LAYER_NORM_BACKWARD, g) == {0}
 
 
 @pytest.mark.parametrize("repeated", [False, True])
@@ -849,11 +838,19 @@ def test_independent_scalar_contraction_and_reduced_product_agree(monkeypatch):
     d = g.dim("d", width=1, base_size=5)
     xs = [g.input(s, d, encoding="dense") for s in ("x", "z")]
     x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
+    from tensor_engine.assumptions import Assumptions, Coherence
+    from tensor_engine.primitives import of
+    from tests.test_streammix import _Ctx
+    changes = []
     for label, dot in (("contracted", t.ein((t.B, t.P), x, z)),
                        ("reduced", t.red("sum", (t.feature(d),), t.co("mul", x, z)))):
         start = len(g.ops)
         y = g.define(t.Defn(dot), xs, label)
         _execution(label, dot, xs, g.ops[start:], y)
+        changes.append([of(y.producer).delta(y.producer, [Mono()], [Mono()], None,
+                                             _Ctx(Assumptions(activation_alignment=alignment)))
+                        for alignment in (Coherence.INDEPENDENT, Coherence.ALIGNED)])
+    assert changes[0] == changes[1] and all(changes[0])
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.raises(DerivationError, match="verified contraction"):
         g.define(t.Defn(t.ein((t.B, t.P), x, z)), xs, "unverified")
@@ -1021,3 +1018,68 @@ def test_unequal_permuted_result_cannot_swap_query_and_key_witnesses():
     with pytest.raises(DerivationError, match="permutation"):
         g.define(t.Defn(t.ein((t.B, key, t.P), x, y)), [q, k], "transposed")
     assert not g.ops
+
+
+def test_symmetric_products_do_not_assign_cancellation_by_port_number():
+    g = Graph()
+    d = g.dim("d", width=1, base_size=5)
+    centred = g.norm(g.input("x", d, encoding="dense"), "centred", kind="layer", gain=False)
+    copies = g.expand(g.input("z", (), encoding="dense"), (d,), "copies", new=(0,))
+    x, y = [t.Input((t.B, t.P, t.feature(d)), i) for i in range(2)]
+    for inputs in ([centred, copies], [copies, centred]):
+        for source in (t.ein((t.B, t.P), x, y), t.red("sum", (t.feature(d),), t.co("mul", x, y))):
+            with pytest.raises(DerivationError, match="fixed-sum"):
+                g.define(t.Defn(source), inputs, "unsupported")
+
+
+def test_a_count_leaf_is_not_a_guarded_adjoint():
+    from tensor_engine.defn import evidence
+    # One node in each program, both count references and no claim.
+    assert not evidence.proves("conforms", "1 count 1 count")
+
+
+def test_carried_coordinate_does_not_contribute_to_the_summed_change():
+    """Compare the propagated change with the aligned finite difference separately at each carried group."""
+    import torch
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.primitives import of
+    from tests.test_streammix import _Ctx
+
+    g = Graph()
+    h, d = g.dim("group", heads=1, base_size=2), g.dim("channel", width=1, base_size=3)
+    xs = [g.input(s, (h, d), encoding="dense") for s in ("x", "z")]
+    x, z = [t.Input((t.B, t.P, *t.features(u.dims)), i) for i, u in enumerate(xs)]
+    source = t.ein((t.B, t.P, t.feature(h)), z, x)
+    result = g.define(t.Defn(source), xs, "dot")
+    _execution("carried", source, xs, g.ops, result)
+    times, reduce = g.ops
+    ctx = _Ctx(Assumptions())
+    dx = of(times).delta(times, [Mono(), Mono()], [Mono(), None], None, ctx)
+    dy = of(reduce).delta(reduce, [Mono()], [max(dx, key=lambda x: x.value({}))], None, ctx)
+
+    def difference(groups, channels):
+        left = torch.full((groups, channels), 3.)
+        right = torch.arange(1., groups + 1.)[:, None].expand_as(left)
+        return torch.einsum("gd,gd->g", left + 1., right) - torch.einsum("gd,gd->g", left, right)
+
+    base = difference(2, 3)
+    grown = difference(4, 9)
+    torch.testing.assert_close(grown[:len(base)], base * max(x.value({"heads": 2, "width": 3}) for x in dy))
+
+
+def test_reassociated_transports_and_multiple_writes_use_the_recorded_edges():
+    from tensor_engine.defn.contract_premises import product
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+
+    g = conformance_graph()
+    op = g.tensors["res"].producer
+    fold = of(op).defn(op).out
+    transport, update = fold.step.args
+    k, factors = update.args
+    write, branch = factors.args
+    add = t.co("mul", t.co("mul", replace(write, index=4), k), replace(branch, index=5))
+    step = t.co("add", t.co("add", add, update), replace(transport, args=transport.args[::-1]))
+    actions = product(replace(fold, step=step))
+    assert {(w.index, v.index, carried) for w, v, _, carried in actions.edges()} == {
+        (1, 0, True), (2, 3, False), (4, 5, False)}

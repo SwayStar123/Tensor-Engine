@@ -64,18 +64,41 @@ def Count.denote (q : Count) : Option (List Nat) := do
     values := values.push axes
   return (← values.back?).mergeSort
 
-/-- Postorder DAG with a common symbol alphabet. A nonempty instruction
-    contains its constructor/leaf and child indices. An empty instruction is
-    the unique count variable; its binding in a Read is a typed Count. -/
+/-- Instruction symbols and declaration identities share an alphabet between
+    the emitted and required DAGs. Scope and application edges remain typed. -/
+inductive Instruction where
+  | count
+  | input (port : Nat)
+  | call (law : Nat) (present : Bool) (names args : List Nat)
+  | scope (initial : Bool) (premises : List Nat) (body over : Nat)
+  | maximum (body : Nat)
+  | other (header children : List Nat)
+  deriving DecidableEq
+
+def Instruction.before (i : Nat) : Instruction → Bool
+  | .call _ _ names args => names.length == args.length && args.all (· < i)
+  | .scope _ _ body over => body < i && over < i
+  | .maximum body => body < i
+  | .other head children => !head.isEmpty && children.all (· < i)
+  | _ => true
+
+abbrev Program := Array Instruction
+
+def wellFormed (p : Program) : Prop :=
+  (∀ i : Fin p.size, Instruction.before i p[i]) ∧
+  ∃ i : Fin p.size, (match p[i] with | .call .. => true | _ => false) = true
+
+instance (p : Program) : Decidable (wellFormed p) := by unfold wellFormed; infer_instance
+
 structure Instance where
-  actual : List (List Nat)
-  required : List (List Nat)
+  actual : Program
+  required : Program
 
 def conforms (b : Instance) : Bool :=
-  !b.required.isEmpty && b.actual == b.required
+  decide (wellFormed b.actual ∧ b.actual = b.required)
 
-/-- The complete guard and application context, not a pre-checked success flag.
-    A count reference can only denote the same expression at all of its uses. -/
+/-- The whole guard context. The count variable has a single typed binding
+    shared by every use, including both guards and the common component. -/
 structure Read where
   result : Nat
   noise : Nat
@@ -83,11 +106,30 @@ structure Read where
   count : Count
   source : List Nat
   target : List Nat
+  law : Nat
+  uncorrelated : Nat
+  alignment : Nat
+
+def Read.scoped (r : Read) : Nat → Nat → Bool → Bool → Bool
+  | 0, _, _, _ => false
+  | n+1, i, init, aligned =>
+    let p := r.program.actual
+    match p[i]? with
+    | some (.maximum child) => r.scoped n child init aligned
+    | some (.scope initial premises body over) =>
+      decide (p[over]? = some .count) &&
+      r.scoped n body (init || (initial && premises.contains r.uncorrelated))
+        (aligned || (!initial && premises.contains r.alignment))
+    | some (.call law false _ args) =>
+      init && aligned && law == r.law &&
+      args.any (fun j => decide (p[j]? = some .count)) &&
+      args.any (fun j => decide (p[j]? = some (.input r.noise)))
+    | _ => false
 
 def matchesEdge (r : Read) (e : Edge) : Bool :=
   r.result == e.coefficient && r.noise == e.value && conforms r.program &&
-  r.program.actual.contains [] &&
-  r.count.denote == some (r.source.filter fun axis => !r.target.contains axis)
+  r.scoped r.program.actual.size (r.program.actual.size - 1) false false &&
+  r.count.denote == some ((r.source.filter fun axis => !r.target.contains axis).mergeSort)
 
 /-- Is it safe to leave this result uncut for the given upper-bound claim?
     Unknown scope cuts every result. -/
@@ -117,7 +159,8 @@ def coordinates (weights : List Nat) (values : List Axis) (grown : Bool) : Bool 
 def discharge (edge : Edge) (uses : List (Option Read)) (weights : List Nat)
     (values : List Axis) (grown : Bool) : Bool :=
   match uses with
-  | [some r] => matchesEdge r edge && !edge.carried && coordinates weights values grown
+  | [some r] => matchesEdge r edge && !edge.carried &&
+    r.source == values.map Axis.label && r.target == weights && coordinates weights values grown
   | _ => false
 
 /-- Enough room for the radial direction and (when centred) the constant.
@@ -143,8 +186,17 @@ open Protocol
 
 private def edge : Parser Edge := do return ⟨← nat, ← nat, ← flag⟩
 private def axis : Parser Axis := do return ⟨← nat, ← flag, ← flag, ← flag, ← flag⟩
+private def instruction : Parser Instruction := do
+  match ← token with
+  | "count" => return .count
+  | "input" => return .input (← nat)
+  | "call" => return .call (← nat) (← flag) (← ids) (← ids)
+  | "scope" => return .scope (← flag) (← ids) (← nat) (← nat)
+  | "max" => return .maximum (← nat)
+  | "other" => return .other (← ids) (← ids)
+  | t => throw s!"unknown adjoint instruction {t}"
 private def instanceP : Parser Instance := do
-  return ⟨← repeatP ids (← nat), ← repeatP ids (← nat)⟩
+  return ⟨(← repeatP instruction (← nat)).toArray, (← repeatP instruction (← nat)).toArray⟩
 private def countOp : Parser CountOp := do
   match ← token with
   | "leaf" => return .leaf (← nat)
@@ -155,7 +207,7 @@ private def quantity : Parser Count := do
   return ⟨(← repeatP ids (← nat)).toArray, ← repeatP countOp (← nat)⟩
 private def site : Parser (Option Read) := do
   if !(← flag) then return none
-  return some ⟨← nat, ← nat, ← instanceP, ← quantity, ← ids, ← ids⟩
+  return some ⟨← nat, ← nat, ← instanceP, ← quantity, ← ids, ← ids, ← nat, ← nat, ← nat⟩
 private def powers : Parser (List Rat) := do repeatP rat (← nat)
 
 def run : Parser String := do
@@ -167,7 +219,7 @@ def run : Parser String := do
     | "scan" => do pure (scan (← boundedList ids) (← boundedList powers))
     | "gate" => do pure (gate (← ids) (← ids) (← ids) (← ids))
     | "fresh" => do pure (fresh (← nat) (← ids) (← ids) (← flag))
-    | "quantity" => do pure ((← quantity).denote == some (← ids))
+    | "quantity" => do pure ((← quantity).denote == some (← ids).mergeSort)
     | "conforms" => do pure (conforms (← instanceP))
     | "covered" => do pure (covered (← boundedList edge) (← repeatP site (← nat)) (← nat))
     | "discharge" => do

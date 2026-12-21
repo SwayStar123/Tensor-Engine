@@ -266,6 +266,18 @@ def softmax_parts(t):
 
 def _contraction(t, product, visit):
     from . import matrix
+    # With no exclusive labels neither operand is a coefficient. Factor the
+    # bilinear map into the same local product and reduction used by Red(mul).
+    a, b = product.args
+    if a.labels == b.labels and not any(isinstance(x, term.Param) for x in product.args):
+        over = contractions.summed(product)
+        proposal = term.co("mul", a, b)
+        if over:
+            from .. import core
+            require(core.available(), t, "verified contraction correspondence")
+            proposal = term.red("sum", over, proposal)
+        require(t is product and proposal.labels == product.labels, t, "a product permutation law")
+        return visit(proposal)
     ports = contractions.roles(product)
     require(ports, t, "a joint sum law for these free and contracted axes")
     a, b = ports.left, ports.right
@@ -286,10 +298,6 @@ def _contraction(t, product, visit):
         build = program.matmul(replace(product, args=(a, weight)), scaled, frames)
         return Reading(t, (visit(source),), build, summary(matrix.contraction, 1), b,
                        domain=lambda op: matrix.applies(op, product, source))
-    if a.labels == b.labels and not ports.over:
-        multiplied = term.co("mul", a, b)
-        if product.labels == multiplied.labels:
-            return visit(multiplied)
     require(ports.over, t, "a broadcast product and its adjoint sums")
     return Reading(t, (visit(a), visit(b)), program.contraction(product, ports, scaled), ein.transfer(ports),
                    positioned=True)
@@ -331,7 +339,7 @@ def _coordinate(t, visit):
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     match t.fn, t.args:
         case "sq", (x,):
-            return Reading(t, (visit(x), visit(x)), program.product(t), binary("mul"))
+            return Reading(t, (visit(x), visit(x)), lambda g, n, k, a, b: g.mul(a, b, n), binary("mul"), apart=True)
         case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
             from ..primitives.act import executed
             return Reading(t, (visit(x),), program.activation(fn), activation(),
@@ -362,8 +370,8 @@ def _coordinate(t, visit):
         case "mul", (x, (term.Const() | term.Buf()) as c):
             return Reading(t, (visit(x),), program.constant(t, c, t.fn), summary(fixed, 1))
         case "add" | "mul" as fn, (a, b) if a.labels == b.labels:
-            build = (lambda g, n, k, x, y: g.add(x, y, n)) if fn == "add" else program.product(t)
-            return Reading(t, (visit(a), visit(b)), build, binary(fn))
+            build = (lambda g, n, k, x, y: g.add(x, y, n)) if fn == "add" else (lambda g, n, k, x, y: g.mul(x, y, n))
+            return Reading(t, (visit(a), visit(b)), build, binary(fn), apart=fn == "mul")
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
@@ -460,7 +468,8 @@ def _bind_hand(op, out, declared, transfer):
             and set(transfer.assumes) <= set(reader(op)), out, "the premises of the declared law")
     if not bindings:
         return
-    product = out if isinstance(out, term.Ein) else out.args[0]
+    product = contractions.binary_product(out)
+    require(product is not None, out, "a unique binary contraction with at most one multiplier")
     ports = contractions.roles(product)
     require(ports, out, "the same reduction axes in the emitted kernel")
     inputs = {x.index: x for x in product.args}

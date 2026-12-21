@@ -3099,6 +3099,21 @@ def independent_operands(op: Op, with_param: bool = False) -> bool:
     return True
 
 
+def product_sources(t, memo):
+    """Support for a product moment: data and every parameter as well as random draws."""
+    def known(x):
+        if x.producer is None:
+            return frozenset({("input", x.source)})
+        return memo[x.producer]
+
+    for op in _upstream(t, memo):
+        own = _draws(op)
+        if op.param is not None:
+            own = own | {("param", op.param.name)}
+        memo[op] = own.union(*(known(x) for x in op.inputs))
+    return known(t)
+
+
 def random_sources(t) -> frozenset:
     """The random draws ``t``'s entries depend on at init given the graph's data (`_draws`), each upstream op's, each op
     evaluated once (`scoped_memo`)."""

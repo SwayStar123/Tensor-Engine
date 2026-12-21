@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
+from ..graph import Dim, conv_extent, parameter_axes
 from . import contractions, term
 from .correspondence import agrees, labelled, placed, reduction_axes
 
@@ -31,12 +31,6 @@ def dims(t):
     return tuple(l.dim for l in t.labels if l.sort == term.FEATURE)
 
 
-def _sources(graph, x):
-    from ..primitives.base import random_sources
-    return (random_sources(x) | {("input", t.source) for t in graph_inputs([x])}
-            | {("param", op.param.name) for op in graph.upstream_ops([x]) if op.param is not None})
-
-
 @dataclass(frozen=True, eq=False)
 class Reading:
     """One local transfer and its operand readings. A builder binds all local claims to their actual inputs."""
@@ -48,6 +42,7 @@ class Reading:
     original: term.Term | None = None
     domain: Callable | None = None
     positioned: bool = False  # builder reads the physical witnesses of its operand axes
+    apart: bool = False       # product without an independent joint-moment premise
 
     @property
     def source(self):
@@ -67,6 +62,7 @@ class Reading:
                     queries.add(ports.query)
         values = {}
         witnesses = {}
+        supports = {}
 
         def extent(source, value, axis):
             key = value, source.labels.index(axis), axis
@@ -116,6 +112,12 @@ class Reading:
                     if axis.sort in (term.POSITION, term.KEY):
                         spans = {extent(a.node, x, axis) for a, x in zip(cell.operands, xs)}
                         require(len(spans) == 1, t, "matching physical positions or a broadcast adjoint")
+            if cell.apart:
+                from ..primitives.base import product_sources
+                from . import evidence
+                sources = evidence.supports(*(product_sources(x, supports) for x in xs))
+                require(evidence.proves("apart", *sources), t,
+                        "a joint fourth-moment bound for a product sharing a source")
             options = dict(extent_of=extent) if cell.positioned else {}
             y = cell.build(graph, label, factor, *xs, **options)
             from ..primitives import of
@@ -153,20 +155,6 @@ class Reading:
             for op, attrs, pairs in readers:
                 op.attrs, op.own_pairs = attrs, pairs
             raise
-
-
-def _product_moments(g, t, x, y):
-    """A pointwise product without a separate joint law needs disjoint supports."""
-    from . import evidence
-    require(evidence.proves("apart", *evidence.supports(_sources(g, x), _sources(g, y))), t,
-            "a joint fourth-moment bound for a product sharing a source")
-
-
-def product(t):
-    def build(g, name, factor, x, y):
-        _product_moments(g, t, x, y)
-        return g.mul(x, y, name)
-    return build
 
 
 def activation(fn):
@@ -296,8 +284,6 @@ def contraction(product, ports, scaled):
     def build(g, name, factor, a, b, *, extent_of):
         from .. import core
         require(core.available(), product, "verified contraction moments or a stated joint law")
-        if set(ports.left.labels) == set(ports.right.labels):
-            _product_moments(g, product, a, b)
         options = dict(scale=factor if scaled else ONE) if over else {}
         for axis in set(ports.left.labels).intersection(ports.right.labels):
             if axis.sort == term.POSITION:
@@ -385,6 +371,14 @@ def matmul(product, scaled, frames):
 def reduction(t):
     def build(g, name, factor, x):
         axes = reduction_axes(t)
+        if isinstance(t.arg, term.Co) and t.arg.fn == "mul" and x.producer is not None:
+            from ..primitives import of
+            features = [l for l in t.arg.labels if l.sort == term.FEATURE]
+            reduced = {i for i, l in enumerate(features) if l in t.over}
+            for operand in x.producer.inputs:
+                parent = operand.producer
+                require(parent is None or not reduced.intersection(of(parent).fixed_sums(parent)), t,
+                        "a symmetric fixed-sum correction before reduction")
         if all(l.sort == term.POSITION for l in t.over):
             return g.position_reduce(x, name, axes=axes, operation=t.how)
         require(all(l.sort == term.FEATURE for l in t.over), t, "a homogeneous reduction axis")

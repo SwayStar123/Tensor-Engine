@@ -93,6 +93,18 @@ def mixture_axis(out):
     return None
 
 
+def binary_product(out):
+    """A binary Ein, optionally multiplied by one scalar Fac in either order."""
+    if isinstance(out, term.Co) and out.fn == "mul" and out.attr is None and len(out.args) == 2:
+        tensors = [x for x in out.args if not (isinstance(x, term.Fac) and not x.labels)]
+        if len(tensors) != 1:
+            return None
+        out, = tensors
+    if isinstance(out, term.Ein) and len(out.args) == 2:
+        return out
+    return None
+
+
 class Block(NamedTuple):
     """A Cartesian product of coordinates absent from one port, partitioned by sum law."""
     features: tuple[term.Label, ...]
@@ -198,7 +210,7 @@ def count_matches(op, expr, labels, ports):
     return evidence.proves("quantity", quantity, required)
 
 
-def count_program(op, expr, ports, target, source):
+def count_program(op, expr, ports, target, source, symbols=None):
     """Serialize shape leaves with their actual axis bindings and share subexpressions.
     Only the core interprets products and quotients or compares with the missing axes.
     """
@@ -239,10 +251,11 @@ def count_program(op, expr, ports, target, source):
                 return positions.get(name)
         return None
 
-    symbols, leaves, instructions = {}, [], []
+    labels = {} if symbols is None else symbols
+    leaves, instructions = [], []
 
     def ids(axes):
-        return evidence.sequence(sorted(symbols.setdefault(l, len(symbols)) for l in axes))
+        return evidence.sequence(labels.setdefault(l, len(labels)) for l in axes)
 
     @cache
     def emit(node):
@@ -349,12 +362,10 @@ def pairs(defn):
     """Distinguish forming pairs, summing over keys, and mixing features at retained pairs."""
     if defn is None:
         return Pairs()
-    out = defn.out
-    scaled = isinstance(out, term.Co) and out.fn == "mul" and isinstance(out.args[-1], term.Fac)
-    if scaled:
-        out = out.args[0]
-    if not isinstance(out, term.Ein) or len(out.args) != 2 or not all(isinstance(a, term.Input) for a in out.args):
+    out = binary_product(defn.out)
+    if out is None or not all(isinstance(a, term.Input) for a in out.args):
         return Pairs()
+    scaled = out is not defn.out
     ports = roles(out)
     if ports is None or ports.query is None:
         query = next((l for l in out.labels if l.sort == term.POSITION), None)

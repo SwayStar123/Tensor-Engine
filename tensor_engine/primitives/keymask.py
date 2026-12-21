@@ -475,7 +475,17 @@ def score_axes(graph, scores):
     if visible_keys(scores) is not None or not (sources := _unchanged_pairs(scores)):
         return None
     spans = extents(graph, building=True)
-    keys = {spans[op.inputs[1]].axis for op in sources}
+    from . import of
+    from ..defn import contractions
+    from ..defn.memo import term_for
+    keys = set()
+    for op in sources:
+        d = term_for(of(op), op)
+        dot = contractions.binary_product(d.out) if d is not None else None
+        ports = contractions.roles(dot) if dot is not None else None
+        if not ports or not ports.scores or not isinstance(ports.right, term.Input):
+            return None
+        keys.add(spans[op.inputs[ports.right.index]].axis)
     if len(keys) != 1 or keys.intersection((None, FREE)) or spans[scores].axis in (None, FREE):
         return None
     return spans[scores].axis, keys.pop()

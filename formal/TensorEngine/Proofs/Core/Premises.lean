@@ -51,28 +51,49 @@ theorem quantity_sound {q : Count} {axes : List Nat} (h : q.denote == some axes)
     q.denote = some axes := by simpa using h
 
 def Grounded (b : Instance) : Prop :=
-  b.required ≠ [] ∧ b.actual = b.required
+  wellFormed b.actual ∧ b.actual = b.required
 
 theorem conforms_sound {b} (h : conforms b) : Grounded b := by
   simpa [conforms, Grounded] using h
 
-/-- Substitute into every count reference, including all guards and the common-direction
-    read. Sum.inl distinguishes count leaves from the ordinary DAG instructions. -/
-def ground (nodes : List (List Nat)) (axes : List Nat) : List (Sum (List Nat) (List Nat)) :=
-  nodes.map fun row => if row.isEmpty then .inl axes else .inr row
+/-- A root-to-claim path through reductions and premise scopes. Both
+    obligations must have been introduced at the count the claim reads. -/
+inductive Guarded (r : Read) : Nat → Bool → Bool → Prop where
+  | maximum {i j a b} : r.program.actual[i]? = some (.maximum j) →
+      Guarded r j a b → Guarded r i a b
+  | scope {i initial ps child over a b} :
+      r.program.actual[i]? = some (.scope initial ps child over) →
+      r.program.actual[over]? = some .count →
+      Guarded r child (a || (initial && ps.contains r.uncorrelated))
+        (b || (!initial && ps.contains r.alignment)) → Guarded r i a b
+  | application {i names args} :
+      r.program.actual[i]? = some (.call r.law false names args) →
+      (∃ j ∈ args, r.program.actual[j]? = some .count) →
+      (∃ j ∈ args, r.program.actual[j]? = some (.input r.noise)) → Guarded r i true true
+
+private theorem scoped_sound {r : Read} {n i a b} (h : r.scoped n i a b) : Guarded r i a b := by
+  induction n generalizing i a b with
+  | zero => simp [Read.scoped] at h
+  | succ n ih =>
+    simp only [Read.scoped] at h
+    split at h
+    · exact .maximum (by assumption) (ih h)
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      exact .scope (by assumption) h.1 (ih h.2)
+    · simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hc⟩, hv⟩ := h
+      exact .application (by assumption) hc hv
+    · contradiction
 
 def BoundTo (r : Read) (e : Edge) : Prop :=
   r.result = e.coefficient ∧ r.noise = e.value ∧ Grounded r.program ∧
-  [] ∈ r.program.actual ∧
-  r.count.denote = some (r.source.filter fun axis => !r.target.contains axis) ∧
-  r.count.denote.map (ground r.program.actual) =
-    some (ground r.program.required (r.source.filter fun axis => !r.target.contains axis))
+  Guarded r (r.program.actual.size - 1) false false ∧
+  r.count.denote = some ((r.source.filter fun axis => !r.target.contains axis).mergeSort)
 
 private theorem binding {r e} (h : matchesEdge r e) : BoundTo r e := by
-  simp only [matchesEdge, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
+  simp only [matchesEdge, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨⟨⟨⟨hr, hn⟩, hg⟩, hm⟩, hc⟩ := h
-  have g := conforms_sound hg
-  exact ⟨hr, hn, g, hm, hc, by rw [hc, g.2]; rfl⟩
+  exact ⟨hr, hn, conforms_sound hg, scoped_sound hm, hc⟩
 
 /-- For *every* occurrence the operand, result, phase and both counts agree.
     The queried result cannot be the gradient acting on a carried state. -/
@@ -95,17 +116,19 @@ theorem covered_sound {edges uses i} (h : covered edges uses i) :
     the one-axis fact in dimension one, a separating slice in higher dimension. -/
 theorem discharge_sound {edge uses weights values grown}
     (h : discharge edge uses weights values grown) :
-    (∃ r, uses = [some r] ∧ BoundTo r edge) ∧ edge.carried = false ∧ grown = false ∧
+    (∃ r, uses = [some r] ∧ BoundTo r edge ∧ r.source = values.map Axis.label ∧ r.target = weights) ∧
+    edge.carried = false ∧ grown = false ∧
     ∀ a ∈ values, (a.feature = true ∨ a.key = true) → a.label ∉ weights →
       a.feature = true ∧ a.key = false ∧
       ((summed weights values = [a] ∧ a.uncorrelated = true) ∨ a.sliced = true) := by
   unfold discharge at h
   split at h
   · simp only [coordinates, Bool.and_eq_true, Bool.not_eq_true'] at h
-    refine ⟨⟨_, rfl, binding h.1.1⟩, h.1.2, h.2.1, ?_⟩
+    obtain ⟨⟨⟨⟨hb, ha⟩, hs⟩, ht⟩, hg⟩ := h
+    refine ⟨⟨_, rfl, binding hb, by simpa using hs, by simpa using ht⟩, ha, hg.1, ?_⟩
     intro a ha kind absent
     have mem : a ∈ summed weights values := by simp [summed, ha, kind, absent]
-    have ok := h.2.2
+    have ok := hg.2
     generalize summed weights values = axes at mem ok ⊢
     cases axes with
     | nil => contradiction

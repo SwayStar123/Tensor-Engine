@@ -319,22 +319,13 @@ def _pair_edges(op, out):
     from . import contractions
     from .memo import term_for
 
-    def product(node):
-        if isinstance(node, t.Co) and node.fn == "mul":
-            factors = tuple(a for a in node.args if not isinstance(a, t.Fac))
-            if len(factors) != 1 or len(node.args) != 2:
-                return None
-            node, = factors
-        if isinstance(node, t.Ein) and len(node.args) == 2 and all(isinstance(a, t.Input) for a in node.args):
-            return node
-        return None
-
-    dot = product(out)
-    if dot is None:
+    dot = contractions.binary_product(out)
+    if dot is None or not all(isinstance(a, t.Input) for a in dot.args):
         return None
     declared = term_for(of(op), op)
-    actual = product(declared.out) if declared is not None else None
-    if (actual is None or (actual is declared.out) != (dot is out) or actual.labels != dot.labels
+    actual = contractions.binary_product(declared.out) if declared is not None else None
+    if (actual is None or not all(isinstance(a, t.Input) for a in actual.args)
+            or (actual is declared.out) != (dot is out) or actual.labels != dot.labels
             or {a.index: a.labels for a in actual.args} != {a.index: a.labels for a in dot.args}
             or {a.index for a in dot.args} != set(range(len(op.inputs)))):
         return None

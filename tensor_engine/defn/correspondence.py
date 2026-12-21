@@ -47,9 +47,34 @@ def _metadata(x):
     return replace(x, statistic=statistic(x), axes=x.axes or reduction_axes(x))
 
 
+def _factored(cell, op):
+    """Check a two-wire expansion against the original Ein on the very same local ports."""
+    from types import SimpleNamespace
+    if not core.available() or len(cell.operands) != 1 or len(op.inputs) != 1:
+        return None
+    mul, = cell.operands
+    intermediate, = op.inputs
+    if intermediate.producer is None or len(mul.operands) != 2:
+        return None
+    inputs = intermediate.producer.inputs
+    ports = {x.source: term.Input(x.source.labels, i) for i, x in enumerate(mul.operands)}
+    if len(ports) != len(inputs):
+        return None
+    expanded = replace(cell.node, arg=mul.source)
+    local = SimpleNamespace(inputs=inputs, output=op.output, attrs={})
+    axes = {l: l for l in mul.source.labels}
+    if _verified(local, _local(expanded, dict(ports)), _local(cell.source, dict(ports)), axes):
+        return expanded
+    return None
+
+
 def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.source
+    if isinstance(source, term.Ein) and isinstance(cell.node, term.Red):
+        source = _factored(cell, op)
+        if source is None:
+            return False
     # A sum builder always emits its (possibly unit) multiplier.
     if (isinstance(source, (term.Ein, term.Red)) and isinstance(actual, term.Co) and actual.fn == "mul"
             and isinstance(actual.args[1], term.Fac) and op.factor == ONE and "base_factor" not in op.attrs):
