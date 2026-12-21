@@ -882,11 +882,12 @@ def test_the_backward_route_names_its_bounds_rejection():
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
     report, = certificate.check([e])
     assert report.bounds[0].verdict == "certified"
-    assert "relu change unmasked" in report.bounds[0].premises
-    lines = [line for line in e.text.splitlines() if not line.startswith("stated relu%20change%20unmasked ")]
+    premise = assumptions.RELU_CHANGE_UNMASKED.name
+    assert premise in report.bounds[0].premises
+    lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", quote(premise)]]
     report, = certificate.check([certificate.rebound(e, lines)])
     verdict = report.bounds[0].verdict
-    assert verdict.startswith("uncertified: ") and "relu change unmasked, not stated" in verdict
+    assert verdict.startswith("uncertified: ") and f"{premise}, not stated" in verdict
     assert report.limit["backward"] == ((), None, "the route's bound ub 0 is " + verdict)
 
 
