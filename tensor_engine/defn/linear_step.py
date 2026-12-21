@@ -307,14 +307,10 @@ def _summed(split, adjoint, t, op, xs, sc):
     if not found:
         return _through(replace(carried, abs_mean=0.0, kurt=0.0, gradient=gradient), factors)
     (source, (c, _)), = found.items()
-    return _through(_copy_rule(carried, signed(xs[source], c), source, gradient), factors)
-
-
-def _copy_rule(rule, x, source, gradient=None):
-    """The output of an unshifted linear copy has the source's statistics."""
-    return replace(rule, abs_mean=x.abs_mean, kurt=x.kurt, inherit=source == 0, gradient=gradient,
-                   uses=None if source == 0 else x.uses, classes=None if source == 0 else x.score_classes,
-                   structured=True, along=x.along, atom=x.atom, row_atom=x.row_atom)
+    x = signed(xs[source], c)
+    return _through(replace(carried, abs_mean=x.abs_mean, kurt=x.kurt, inherit=source == 0, gradient=gradient,
+                                 uses=None if source == 0 else x.uses, classes=None if source == 0 else x.score_classes,
+                                 structured=True, along=x.along, atom=x.atom, row_atom=x.row_atom), factors)
 
 
 def _product(t, adjoint, op, xs, sc):
@@ -363,7 +359,7 @@ def _pointwise(t, adjoint, op, xs, sc):
 
 
 def _masked(t, adjoint, op, xs, sc):
-    """The `StepRule` of y = m L, m a `mask.Inverted` draw (drop probability from the law) and L a linear form of
+    """The `StepRule` of y = m L, m a `mask.Inverted` draw (keep probability 1 / E m^2 from the law) and L a linear form of
     the op's one input, in either order; the identity where it never drops (eval mode); None for any other term."""
     from ..step_constants import StepRule, mask_rule, signed
     if not (isinstance(t, Co) and t.fn == "mul" and len(t.args) == 2 and len(xs) == 1):
@@ -380,9 +376,9 @@ def _masked(t, adjoint, op, xs, sc):
     if d is not None and (factor := _slope(d, t, k, op, sc.ctx)) is None:
         return None
     x = signed(xs[i], c)
-    keep = 1 - m.law.dropped(sc.ctx)    # the Bernoulli parameter used by the executor
-    rule = (_copy_rule(StepRule(lambda g: (g,)), x, i) if keep == 1
-            else mask_rule(sc, op, x, keep, _alike(m, t)))
+    mean, second = m.law.moments(sc.ctx)
+    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True) if second == 1.0
+            else mask_rule(sc, op, x, mean * mean / second, _alike(m, t)))
     return _through(rule, [None if d is None else factor])
 
 

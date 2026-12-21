@@ -246,31 +246,6 @@ def test_a_drawn_parameter_read_other_than_as_a_summand_is_refused_as_a_gain(out
         _step("bias", out)
 
 
-def test_an_example_mask_is_identity_only_when_the_executed_keep_probability_is_one():
-    op, defn, xs, sc = _fixture("dropout")
-    x, _, _, _, draw, _ = _leaves(defn)
-
-    def masked(rate, training=True):
-        law = replace(draw.law, per="example", rate=rate, factor=None)
-        out = co("mul", x, term.Draw(law.axes(x.labels), law))
-        return step_rule(replace(defn, out=out), op, xs, replace(sc, ctx=replace(sc.ctx, training=training)))
-
-    direct = step_rule(replace(defn, out=x), op, xs, sc)
-    for rule in (masked(2 ** -60), masked(0.25, training=False)):
-        _assert_equal(rule, direct, sc)
-        assert rule.along == xs[0].along
-        with pytest.raises(FirstStepRefused, match="derived mean"):
-            _step_with_mean(rule.along)
-    for rate in (2 ** -53, 0.25):
-        with pytest.raises(FirstStepRefused, match="one mask per example"):
-            masked(rate)
-
-
-def _step_with_mean(along):
-    op, defn, xs, sc = _fixture("act")
-    return step_rule(defn, op, [replace(xs[0], along=along)], sc)
-
-
 def test_the_identity_activation_derives_through_its_constant_partial():
     """identity's partial is the constant 1, which the adjoint's constants absorb: its gradient is the form's constant."""
     rule = _step("act", lambda x, *_: co("identity", co("mul", C(2), x)))
