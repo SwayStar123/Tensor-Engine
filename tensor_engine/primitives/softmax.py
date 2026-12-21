@@ -275,7 +275,8 @@ def pairs_of(graph: Graph, t: Tensor, keys: Mono | None, queries: Mono | None, h
 
 def predicted_visibility(op, ctx) -> Visibility:
     from ..defn.laws import score_key_counts
-    return replace(row_visibility(op, ctx), key_counts=score_key_counts(op, ctx))
+    counts = score_key_counts(op, ctx)
+    return replace(row_visibility(op, ctx), key_counts=counts)
 
 
 def row_visibility(op, ctx) -> Visibility:
@@ -822,6 +823,15 @@ def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len
 
 def visible_rows(mask: Visibility, queries: int, keys: int) -> np.ndarray:
     """``mask``'s (queries, keys) visible keys; a row seeing none is defined only with a sink (all its weight on it)."""
+    pending, seen = [mask], set()
+    while pending:
+        part = pending.pop()
+        if id(part) in seen:
+            continue
+        seen.add(id(part))
+        if part.parts:
+            raise DerivationError("joined visibility needs the join axis and constituent key extents")
+        pending.extend(p for p in (part.within, part.extent) if p is not None)
     visible = mask.mask(queries, keys)
     empty = _empty_rows(visible)
     if empty.size and mask.sink is None:

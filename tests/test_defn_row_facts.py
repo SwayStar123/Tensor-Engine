@@ -1703,3 +1703,62 @@ def test_repeated_key_count_stays_exact_without_expanding_the_size_wire():
     count = dag.emit(dag.read(expr))
     assert count_value(count, lambda _: 1) == 1
     assert not count_tree(count)
+
+
+def test_shared_key_expression_has_a_bounded_graph_content_key():
+    from tensor_engine.primitives.base import key_position_count
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    expr = ("input", "k", 1)
+    for _ in range(14):
+        expr = ("mul", expr, expr)
+    scores = g.contract(q, k, d, "scores", key_count=expr)
+    assert g.executed() is g
+    assert g.canonical_classes() == [[[scores.producer]]]
+    assert len(repr(key_position_count(scores.producer))) < 100 * 14
+
+
+def test_remapped_count_hash_agrees_with_its_tuple():
+    from tensor_engine.primitives.base import key_position_count
+    g = Graph()
+    d = g.dim("d", base_size=2, width=1)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    g.contract(q, k, d, "scores", key_count=("add", ("mul", 2, d), 1))
+    moved = g.along({"width": Fraction(2)})
+    count = key_position_count(moved.tensors["scores"].producer)
+    key = ("add", ("mul", 2, moved.dims["d"]), 1)
+    assert count == key
+    assert {count: "same"}[key] == "same"
+
+
+def test_joined_visibility_needs_the_lengths_of_each_window():
+    from tensor_engine.primitives.keymask import Visibility
+    from tensor_engine.primitives.softmax import visible_rows
+    left = Visibility("window", count=2)
+    right = Visibility("window", count=2)
+    expected = torch.cat([torch.from_numpy(part.mask(2, n)) for part, n in ((left, 1), (right, 3))], 1)
+    assert expected[1].sum() == 3
+    with pytest.raises(DerivationError, match="constituent"):
+        visible_rows(Visibility.join([left, right]), 2, 4)
+
+
+def test_selected_moment_refuses_member_copies():
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    g = Graph()
+    n, d = g.dim("members", base_size=2), g.dim("d", base_size=1)
+    scores = g.input("scores", n, encoding="dense")
+    source = g.input("source", d, encoding="dense")
+    values = g.expand(source, (n, d), "copies", new=(0,))
+    m, feature = t.features((n, d))
+    x = t.Input((t.B, t.P, m), 0)
+    w = t.co("mul", x, t.Sel(x.labels, x, m, 2))
+    out = t.ein((t.B, t.P, feature), ratio(w, (m,)), t.Input((*x.labels, feature), 1))
+    ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size)
+    data = torch.tensor([[[1.]], [[-1.]]], dtype=DT)
+    op = Op("", (scores, values), values)
+    xs = [torch.ones(2, 1, 2, dtype=DT), data.unsqueeze(-1).expand(2, 1, 2, 1)]
+    torch.testing.assert_close(interpret(t.Defn(out), op, xs, None, ctx), data)
+    with pytest.raises(DerivationError, match="distinct"):
+        laws.evaluate(out, op, [laws.opaque((1., 0.))] * 2, ctx)

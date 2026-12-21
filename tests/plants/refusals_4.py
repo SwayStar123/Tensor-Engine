@@ -486,9 +486,9 @@ ATTENTION = {
         Plant(lambda: _lost_keys("tanh"), lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None),
               raises=DerivationError),
     ),
-    "tensor_engine.primitives.softmax:visible_rows": Plant(lambda: visible_rows(BLOCKS, 4, 2),
-                                                           lambda: visible_rows(BLOCKS.with_sink(0.0), 4, 2),
-                                                           raises=DerivationError),
+    "tensor_engine.primitives.softmax:visible_rows": guards(
+        visible_rows, (BLOCKS.with_sink(0.0), 4, 2),
+        [(BLOCKS, 4, 2), (Visibility.join([Visibility("none"), BLOCKS]), 4, 6)], DerivationError),
     "tensor_engine.primitives.keymask:Keymask.first_step": Plant(
         lambda: Keymask().first_step(_masked("topk")[1].producer, [], None, None),
         lambda: Keymask().first_step(_masked()[1].producer, [], None, None), raises=FirstStepRefused),

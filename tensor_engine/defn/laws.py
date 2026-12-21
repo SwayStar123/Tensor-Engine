@@ -367,6 +367,20 @@ def _member_sources(source):
     return random_sources(source) | {("input", x.source) for x in graph_inputs([source])}
 
 
+def _member_copies(values, ctx):
+    """Propagate certified copy axes through intermediate maps, including partial repetitions."""
+    from ..copies import shared
+    from ..primitives import of
+    from ..primitives.base import _upstream
+    known = ctx.notes.setdefault(_member_copies, {}) if hasattr(ctx, "notes") else {}
+    for producer in _upstream(values, known):
+        rule = of(producer)
+        incoming = [known.get(x.producer, frozenset()) for x in producer.inputs]
+        known[producer] = rule.copy_flow(producer, incoming, shared(producer)) | frozenset(
+            rule.copy_axes(producer, repeated=True))
+    return known.get(values.producer, frozenset())
+
+
 def _separate_members(scores, values):
     """The data-law reading of disjoint inputs, or a fresh centred value draw conditional on shared data."""
     from . import evidence
@@ -380,7 +394,9 @@ def _selected(parts, op, read, ctx):
     # UNCORRELATED_MEMBERS is conditional on the common input. A repeated port cannot supply that premise.
     if (len(v.labels) <= len(score.labels) or score.index == v.index
             or not all(0 <= p.index < len(op.inputs) for p in (score, v))
-            or not _separate_members(op.inputs[score.index], op.inputs[v.index])):
+            or not _separate_members(op.inputs[score.index], op.inputs[v.index])
+            or tuple(l for l in v.labels if l.sort == t.FEATURE).index(mask.along)
+            in _member_copies(op.inputs[v.index], ctx)):
         raise FirstStepRefused("selected moments need distinct score and member-value ports")
     eps = floor.resolve(ctx) if normalize else None
     w = Selected(mask, read(score), mask.arg is score or mask.every, eps)

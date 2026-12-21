@@ -83,6 +83,21 @@ class _CountTuple(tuple):
     def __hash__(self):
         return self._hash
 
+    def __repr__(self):
+        # Even diagnostics must not print a shared expression once per path.
+        ids, nodes, pending = {}, [], [(self, False)]
+        while pending:
+            x, done = pending.pop()
+            if id(x) in ids:
+                continue
+            if not done:
+                pending.append((x, True))
+                pending.extend((a, False) for a in x if isinstance(a, _CountTuple))
+                continue
+            ids[id(x)] = len(nodes)
+            nodes.append(tuple(f"@{ids[id(a)]}" if isinstance(a, _CountTuple) else a for a in x))
+        return f"CountDAG({nodes!r})"
+
     def __reduce__(self):
         return type(self), (tuple(self),)
 
@@ -923,6 +938,9 @@ class Graph:
                     op.attrs[key] = mapped(value)
                 elif isinstance(value, Reduction):
                     op.attrs[key] = value.mapped(mapped)
+                elif isinstance(value, _CountTuple):
+                    # Dim hashes changed after deepcopy. Intern afresh from the mapped dimensions.
+                    op.attrs[key] = physical_count(g, tuple(value))
             if op.free_axes is not None:
                 op.attrs["free_axes"] = (axis,) if any(rates.get(a) for a in op.free_axes) else ()
             if op.own_pairs is not None:
@@ -1032,7 +1050,8 @@ class Graph:
         """The graph's whole content (ops, their wiring, names, dims, attributes, pair counts and parameter
         declarations; the loss, returned and unit-scale tensors; the depth ties): ops are mutated in place."""
         return (tuple((id(op), op.kind, op.output.name, op.output.dims, tuple((id(t), t.dims) for t in op.inputs),
-                       repr(op.param), repr(op.attrs), repr(op.own_pairs)) for op in self.ops),
+                       repr(op.param), tuple((k, v if isinstance(v, _CountTuple) else repr(v))
+                                             for k, v in op.attrs.items()), repr(op.own_pairs)) for op in self.ops),
                 tuple(map(id, self.loss_inputs)), tuple(map(id, self.return_inputs)), tuple(map(id, self.unit_tensors)),
                 tuple(sorted(self.depth_tied)))
 
