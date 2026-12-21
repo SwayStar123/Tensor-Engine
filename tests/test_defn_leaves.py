@@ -735,7 +735,11 @@ def test_fixed_leaves_must_survive_execution_precision(operation):
     g.define(t.Defn(co(operation, x, t.Const((), .5))), inputs, "good")
 
 
-def test_distributing_a_tensor_factor_preserves_storage_and_coefficients():
+@pytest.mark.parametrize("native", [True, False])
+def test_distributing_a_tensor_factor_preserves_storage_and_coefficients(native, monkeypatch):
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+
     def coefficients(distributed):
         g, inputs, (x, y) = _graph(True)
         w = t.Param(x.labels[-1:])
