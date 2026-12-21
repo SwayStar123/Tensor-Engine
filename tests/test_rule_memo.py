@@ -349,7 +349,13 @@ def built_parts_observed(monkeypatch, d, swept_memo: bool):
     with monkeypatch.context() as patch:
         patch.setattr(solve, "_sweep", lambda *args, **kwargs: sweeps.append(1) or real(*args, **kwargs))
         if not swept_memo:
-            patch.setattr(rule_memo, "scales_key", lambda scales: object())
+            coarsened = provenance._coarsened
+
+            def uncached(read, run, *args, **kwargs):
+                # Only the sweep sees a fresh key; the coarsening search still compares exact scales.
+                return coarsened(read, lambda key, value: run(object(), value), *args, **kwargs)
+
+            patch.setattr(provenance, "_coarsened", uncached)
         with claims_used() as claims, semantics.record_branches() as branches:
             parts = provenance.built_parts(d)
     return repr((parts, claims, sorted(map(repr, branches)))), len(sweeps)
