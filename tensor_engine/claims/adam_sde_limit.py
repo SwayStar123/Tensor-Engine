@@ -58,7 +58,7 @@ ADAM_SDE_LIMIT_COLUMN_SUMS = Claim(
                "induction on K) gives K ≤ Σ_k W_k² ≤ 6K, uniformly in β."),
     terms=(),
     lean_identity="""
-∀ (K : ℕ) (b : ℝ), 0 ≤ b → b < 1 →
+∀ (K : ℕ) (b : ℝ) (hf_optimizer_betas : 0 ≤ b) (hf_optimizer_betas : b < 1),
   let a : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   (∀ k, ∑ t, a t k ≤ 1 + ∑ t : Fin K, if k ≤ t then 1 / ((t : ℝ) + 1) else 0) ∧
     (K : ℝ) ≤ ∑ k, (∑ t, a t k) ^ 2 ∧ ∑ k, (∑ t, a t k) ^ 2 ≤ 6 * K

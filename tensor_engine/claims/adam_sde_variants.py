@@ -29,8 +29,9 @@ ADAM_SDE_MIXTURE_TIE = Claim(
                "Σ_k a_tk = 1 + α (1 − β3^(t+1)), Σ_k c_tk = 1, and for β2 > 0 c_tk = 0 ⇒ a_tk = 0."),
     terms=(),
     lean_identity="""
-∀ (K : ℕ) (b1 b2 b3 α f s e : ℝ) (ξ : ℕ → ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → 0 ≤ b3 → b3 < 1 →
-  0 ≤ α → 0 < s →
+∀ (K : ℕ) (b1 b2 b3 α f s e : ℝ) (ξ : ℕ → ℝ) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1)
+  (hf_optimizer_betas : 0 ≤ b2) (hf_optimizer_betas : b2 < 1) (hf_slow_beta_floor : 0 ≤ b3), b3 < 1 →
+  ∀ (hf_mix_weight : 0 ≤ α), 0 < s →
   let a : Fin K → Fin K → ℝ := fun t k => """ + MIXTURE_ROW + """
   let c : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   (∀ t k, 0 ≤ a t k) ∧ (∀ t, ∑ k, a t k = 1 + α * (1 - b3 ^ ((t : ℕ) + 1))) ∧ (∀ t k, 0 ≤ c t k) ∧
@@ -110,7 +111,8 @@ ADAM_SDE_MIXTURE_LINEAR_RESPONSE = Claim(
     lean_identity=PROBABILITY + """
   (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 b3 α bmin e : ℝ) (t : Fin K),
   iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-  0 ≤ b1 → b1 < 1 → 0 ≤ b3 → b3 < 1 → 0 ≤ α → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e →
+  ∀ (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1) (hf_slow_beta_floor : 0 ≤ b3), b3 < 1 →
+    ∀ (hf_mix_weight : 0 ≤ α), 0 < bmin → bmin ≤ b2 → ∀ (hf_optimizer_betas : b2 < 1), 0 < e →
   let a : Fin K → ℝ := fun k => """ + MIXTURE_ROW + """
   let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   let KV := 3 * Real.exp (1 / bmin) / bmin ^ 2
@@ -125,7 +127,8 @@ ADAM_SDE_MIXTURE_LINEAR_RESPONSE = Claim(
 MIXTURE_COMMON = """
   (ξ : ℕ → Ω → ℝ) (b1 b2 b3 α bmin e : ℝ),
   iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-  0 ≤ b1 → b1 < 1 → 0 ≤ b3 → b3 < 1 → 0 ≤ α → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e →"""
+  ∀ (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1) (hf_slow_beta_floor : 0 ≤ b3), b3 < 1 →
+    ∀ (hf_mix_weight : 0 ≤ α), 0 < bmin → bmin ≤ b2 → ∀ (hf_optimizer_betas : b2 < 1), 0 < e →"""
 
 ADAM_SDE_MIXTURE_EFREE = Claim(
     name="adam_sde_mixture_efree",
