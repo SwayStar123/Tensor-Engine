@@ -1167,10 +1167,10 @@ def test_a_stated_order_selection_is_a_finding_naming_its_parameters():
     """A relu-separated tie no rescaling or automorphism relates is reported as a selection on U and W; the symmetric
     tie (an automorphism) is not a finding."""
     from tests.test_op_order import pair
-    (found,) = [f for f in lint(pair("contract", coupled=True, relu=True), ADAM) if f.kind == "selection"]
+    (found,) = [f for f in lint(pair("contract", coupled=True, separate=True, relu=True), ADAM) if f.kind == "selection"]
     assert found.params == ("U", "W") and found.reason.startswith("order selection (at U, W): ")
     assert [a.name for a in found.assumes] == ["order selection"]
-    symmetric = lint(pair("contract", coupled=True), ADAM)
+    symmetric = lint(pair("contract", coupled=True, separate=True), ADAM)
     assert not [f for f in symmetric if f.kind == "selection" or any(
         a.name in (solve.ORDER_SELECTION, solve.ORDER_UNCHECKED, solve.SYMMETRIC_POINT) for a in f.assumes)]
 
