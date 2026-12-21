@@ -16,7 +16,8 @@ from scipy import stats
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, derive_for, min_width, parameterize
-from tensor_engine.constants import act_rms
+from tensor_engine.constants import MOMENT_TOLERANCE, act_rms
+from tensor_engine.gauss_quad import act_moment_bound
 from tensor_engine.claims import elementwise, rates
 from tensor_engine.claims.elementwise import ACT_SATURATING_CHANGE
 from tensor_engine.primitives.act import lipschitz_claim
@@ -147,6 +148,7 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
         reported = rms[name][0] ** 2
         low, high = sorted((q[k], reported))
         window = factor * math.sqrt(low / high)  # mse_window_interval: the prediction is one end of the hull
+        assert window > 1
         cert = result[name]["init"]
         bounds = {FIRST_LAYER_RATE.name: first_layer_constants(q)} if k == 0 else {
             MLP_INIT_RATE.name: lean_constants(model, name, act, q)}
@@ -409,7 +411,7 @@ def test_kernel_prediction_is_accurate(act):
 
 @pytest.mark.parametrize("act, rel", [("relu", 1e-12), ("tanh", 1e-6), ("sigmoid", 1e-6)])
 def test_scale_is_the_engine_prediction(act, rel):
-    """The certified limit is `predicted_rms`, which is the claim's `Limits.kernel` recursion: for a one-hot input, and
+    """The reported scale is `predicted_rms`, close to the `Limits.kernel` recursion: for a one-hot input, and
     for stated dense inputs (one mean square, and two positions of different mean squares). `rel` is the resolution of
     the Gauss-Hermite reference here; the engine's own accuracy is
     `test_kernel_prediction_is_accurate`."""
@@ -579,10 +581,12 @@ def residual_oracle(model, depth, act, factor, delta):
         v.append(sigma ** 2 * g)
         e.append(sigma * x)
         read = e[k] + math.sqrt(2 * v[k])
-        reported = sigma * act_rms(act, math.sqrt(predicted_q))
+        bounds = act_moment_bound(act, 2, math.sqrt(predicted_q), MOMENT_TOLERANCE)
+        reported = sigma * math.sqrt(sum(bounds) / 2)
         predicted_q += c ** 2 * reported ** 2
         low, high = sorted((math.sqrt(v[k]), reported))
         window = factor * low / high
+        assert window > 1
         out.append((v[k], reported, math.ceil(read ** 2 / (delta * (low * (1 - 1 / window)) ** 2))))
     return out
 
