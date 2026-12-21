@@ -59,12 +59,15 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
     _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
     strict, = certificate.check([e])
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
-    # Plant: the scores' contraction marked zero attains no change, so the member premise it stood in for is needed.
+    # Plant: the scores' contraction marked zero (its term dropped) attains no change, so the member premise it stood
+    # in for is needed; its operands' updates then have no attained gradient path either.
     member = assumptions.nondegenerate_read("scores0", "probs0", 0, "input").name
-    planted = replace(e, text="\n".join(line.replace("zero=0", "zero=1", 1) if line.startswith("op 5 ") else line
+    planted = replace(e, text="\n".join(re.sub(r"prog=\S+", "zero=1", line) if line.startswith("op 5 ") else line
                                         for line in e.text.splitlines()))
-    refused = _members(planted, frozenset(), drop=(member,))
-    assert not refused.reads and all(f"needs {member}," in w for w in refused.verdicts.values()), refused.verdicts
+    refused = _members(planted, frozenset({"init coherence"}), drop=(member,))
+    cut = {str(v): w for v, w in refused.verdicts.items() if f"needs {member}," not in w}
+    assert not refused.reads and set(cut) == {"mu[W_q0]", "mu[W_k0]", "alpha[scores0]"}, refused.verdicts
+    assert all("no attained gradient path" in w for w in cut.values()), cut
 
 
 @needs_core
