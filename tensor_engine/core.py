@@ -415,6 +415,8 @@ class RowFact:
     translated: object | None
     normalized: tuple | None
     own: tuple | None
+    nonnegative: bool
+    positive: bool
 
 
 def finite_literal(node):
@@ -528,7 +530,8 @@ def row_facts(op, defn, port=None, axes=()) -> dict:
         normal = None if logits is None else (logits, address(), address(), axes_of_sum())
         mass = address()
         own = None if mass is None else (mass, address(), axes_of_sum())
-        facts[node] = RowFact(lo, hi, value, held, simplex, translated, normal, own)
+        facts[node] = RowFact(lo, hi, value, held, simplex, translated, normal, own,
+                              next(tokens) == "1", next(tokens) == "1")
     if next(tokens, None) is not None:
         raise CoreError("row.facts: trailing reply")
     return facts

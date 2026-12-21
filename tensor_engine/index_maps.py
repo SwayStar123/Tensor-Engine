@@ -435,10 +435,19 @@ def _broadcast(axes: list):
     placed = [a for a in axes if a is not FREE]
     if not placed:
         return FREE
-    if wide := [a for a in placed if a is not None and at_least(a, 2)]:
-        return wide[0]
-    found = {a for a in placed if not _one(a)} or set(placed)
-    return found.pop() if len(found) == 1 and None not in found else None
+    candidates = [a for a in placed if not _one(a)] or placed
+    if all(a == candidates[0] for a in candidates):
+        return candidates[0]
+    # The optional wider witness must be local: do not encode a growing dynamic prefix at every use.
+    from .graph import _CountTuple
+    for a in candidates:
+        if isinstance(a, _CountTuple) and a.fixed is not None:
+            if at_least(a.fixed, 2):
+                return a
+        elif a is not None and not (isinstance(a, tuple) and any(
+                isinstance(x, tuple) and x[0] != "input" for x in a[1:])) and at_least(a, 2):
+            return a
+    return None
 
 
 def _one(extent) -> bool:

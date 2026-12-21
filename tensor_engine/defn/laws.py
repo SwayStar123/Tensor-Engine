@@ -335,6 +335,7 @@ class Selected:
     score: Law
     ranks_score: bool
     eps: float | None = None
+    score_floor: core.RowFact | None = None
 
     def contract(self, v, scale, ctx):
         from ..selected import admissible, energy
@@ -348,6 +349,10 @@ class Selected:
         # supports and their weights is missing. Under the independent data law only the diagonal survives.
         if any(g.rho != 0 or g.table is not None for g in v.gram.values()):
             raise FirstStepRefused("selected moments need joint selection overlap for correlated positions")
+        if self.eps is not None and not (
+                self.score_floor is not None and
+                (self.score_floor.positive or self.eps > 0 and self.score_floor.nonnegative)):
+            raise FirstStepRefused("selected normalization needs a certified positive denominator")
         image = self.score.image
         if self.eps is None and self.mask.every:
             return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram, selected=(k * s ** 2, k * s ** 2))
@@ -408,13 +413,17 @@ def _separate_members(scores, values, member, ctx):
     from ..primitives import of
     from . import evidence, writes
     left, right = _member_sources(scores, ctx), _member_sources(values, ctx)
-    if left is None or right is None:
+    if (left is None or right is None or left.data is None or right.data is None
+            or not evidence.proves("apart", *evidence.supports(left.data, right.data))):
         return False
     producer = values.producer
     if producer is None:
-        return left.data is not None and evidence.proves("apart", *evidence.supports(left.data, right.data))
+        return True
+    if (left.draws is None or right.draws is None
+            or not evidence.proves("apart", *evidence.supports(left.draws, right.draws))):
+        return False
     p = producer.param
-    if (left.draws is None or p is None or p.tied or values.dims.count(member) != 1
+    if (p is None or p.tied or values.dims.count(member) != 1
             or not of(producer).applies_matrix(producer) or not writes.fresh(producer)):
         return False
     # Match the free label occurrence to the stored parameter, not just its dimension name.
@@ -430,8 +439,17 @@ def _separate_members(scores, values, member, ctx):
         return False
     # An inherited flip of an earlier layer cannot witness an independent member-indexed draw here.
     write = writes.witness(values)
-    return (write.flips == frozenset({p.name})
-            and evidence.proves("apart", *evidence.supports(left.draws, {("param", p.name)})))
+    return write.flips == frozenset({p.name})
+
+
+def _score_floor(source):
+    """Ask the valued range of the actual score producer before reading its selected denominator."""
+    from ..primitives import of
+    from .memo import term_for
+    op = source.producer
+    if op is None or (definition := term_for(of(op), op)) is None:
+        return None
+    return core.row_facts(op, definition).get(definition.out)
 
 
 def _selected(parts, op, read, ctx):
@@ -442,7 +460,8 @@ def _selected(parts, op, read, ctx):
             or not _separate_members(op.inputs[score.index], op.inputs[v.index], mask.along.dim, ctx)):
         raise FirstStepRefused("selected moments need distinct score and member-value ports")
     eps = floor.resolve(ctx) if normalize else None
-    w = Selected(mask, read(score), mask.arg is score or mask.every, eps)
+    score_floor = _score_floor(op.inputs[score.index]) if normalize else None
+    w = Selected(mask, read(score), mask.arg is score or mask.every, eps, score_floor)
     return w.contract(read(v), scale.resolve(op, ctx), ctx)
 
 

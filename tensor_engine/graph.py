@@ -78,6 +78,11 @@ class _CountTuple(tuple):
     def __new__(cls, parts):
         node = super().__new__(cls, parts)
         node._hash = tuple.__hash__(node)
+        # Reuse children's fixed-size evidence. A dynamic child is not an omitted slice argument.
+        if any(isinstance(x, cls) and x.fixed is None for x in node[1:]):
+            node.fixed = None
+        else:
+            node.fixed = exact_count(tuple(x.fixed if isinstance(x, cls) else x for x in node))
         return node
 
     def __hash__(self):
@@ -163,12 +168,10 @@ class CountDAG:
 
 def count_tree(expr):
     """The tree-only size wires must not unroll a shared count. Evaluation itself stays exact."""
-    if not isinstance(expr, _CountTuple):
-        return True
     seen, pending = set(), [expr]
     while pending:
         node = pending.pop()
-        if not isinstance(node, _CountTuple) or node[0] == "input":
+        if not isinstance(node, tuple) or not node or node[0] == "input":
             continue
         if id(node) in seen:
             return False
@@ -240,6 +243,9 @@ class _Unfixed(Exception):
 def exact_count(expr: CountExpr, *, positions=None, undeclared=None) -> int | None:
     """The count at every shape. Optional fixed position bindings and a trial extent for
     fixed dimensions lacking a declared size let a statistic distinguish those unknowns."""
+    if isinstance(expr, _CountTuple) and positions is None and undeclared is None:
+        return expr.fixed
+
     def leaf(value):
         if isinstance(value, Dim) and not value.size.powers:
             if value.extent is not None:

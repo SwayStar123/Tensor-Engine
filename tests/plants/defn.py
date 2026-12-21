@@ -467,7 +467,7 @@ def _selected_mass(rms, floor, rho=0.):
 
 
 PLANTS["tensor_engine.defn.laws:Selected.contract"] = guards(
-    _selected_mass, (1., 0.), [(0., 0.), (1., -2.), (1., 0., 1.)], FirstStepRefused)
+    _selected_mass, (1., None), [(0., 0.), (1., -2.), (1., 0., 1.), (1., 0.)], FirstStepRefused)
 
 
 def _member_ports(repeated):

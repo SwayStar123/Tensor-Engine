@@ -1941,3 +1941,80 @@ def test_position_extent_count_dag_survives_broadcast():
     size = extents(g)[out].axis
     assert count_value(size, lambda _: 3) == 3 * 2**12
     assert len(repr(size)) < 1000
+
+
+def test_selected_values_cannot_condition_on_the_ranking_input():
+    from tensor_engine.defn import laws
+    g = Graph()
+    d, m, f = g.dim("d", base_size=2), g.dim("m", base_size=2), g.dim("f", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.reshape(x, (m,), "same"), "sigmoid", "scores")
+    values = g.grouped(x, m, f, "members")
+    # Selection on one input changes the conditional value mean at shared weights.
+    assert not laws._separate_members(scores, values, m, SimpleNamespace(notes={}))
+
+
+def test_positive_rms_does_not_certify_selected_mass():
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    g = Graph()
+    n, d = g.dim("n", base_size=2), g.dim("d", base_size=1)
+    scores = g.act(g.input("raw", n, encoding="dense"), "relu", "scores")
+    values = g.input("v", (n, d), encoding="dense")
+    m, f = t.features((n, d))
+    x = t.Input((t.B, t.P, m), 0)
+    w = t.co("mul", x, t.Sel(x.labels, x, m, 2))
+    out = t.ein((t.B, t.P, f), ratio(w, (m,)), t.Input((*x.labels, f), 1))
+    op = Op("", (scores, values), values)
+    ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size, notes={})
+    zs = torch.cartesian_prod(*[torch.tensor([-1., 1.], dtype=DT)] * 2)
+    xs = [zs.relu()[:, None], torch.ones(4, 1, 2, 1, dtype=DT)]
+    assert interpret(t.Defn(out), op, xs, None, ctx).isnan().sum() == 1
+    with pytest.raises(DerivationError, match="normalization"):
+        laws.evaluate(out, op, [laws.opaque((xs[0].square().mean().sqrt().item(), 0.)),
+                                 laws.opaque((1., 0.))], ctx)
+
+
+def test_raw_count_sharing_and_growing_position_broadcasts(monkeypatch):
+    from tensor_engine import index_maps as im
+    from tensor_engine.graph import count_tree
+    prefix = ("input", "source", 1)
+    for _ in range(14):
+        prefix = ("mul", prefix, prefix)
+    assert not count_tree(prefix)
+    original, sizes = im._Encoder.expr, []
+
+    def counted(self, expr):
+        result = original(self, expr)
+        sizes.append(len(result))
+        return result
+
+    monkeypatch.setattr(im._Encoder, "expr", counted)
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    piece = g.input("piece", d, encoding="dense")
+    for i in range(24):
+        x = g.concat([x, piece], (d,), f"join{i}", along="positions")
+        x = g.add(x, x, f"same{i}")
+    assert im.extents(g)[x].axis is not None
+    assert sum(sizes) < 100 * 24
+
+
+def test_strictly_positive_selected_scores_have_a_normalization_law():
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    g = Graph()
+    n, d = g.dim("members", base_size=2), g.dim("d", base_size=2)
+    scores = g.act(g.input("raw", n, encoding="dense"), "sigmoid", "scores")
+    values = g.input("values", (n, d), encoding="dense")
+    m, f = t.features((n, d))
+    x = t.Input((t.B, t.P, m), 0)
+    w = t.co("mul", x, t.Sel(x.labels, x, m, 2))
+    out = t.ein((t.B, t.P, f), ratio(w, (m,)), t.Input((*x.labels, f), 1))
+    op = Op("", (scores, values), values)
+    ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size, notes={})
+    xs = [torch.zeros(1, 1, 2, dtype=DT).sigmoid(), torch.eye(2, dtype=DT)[None, None]]
+    predicted = laws.evaluate(out, op, [laws.opaque((x.square().mean().sqrt().item(), 0.)) for x in xs], ctx)
+    executed = interpret(t.Defn(out), op, xs, None, ctx)
+    assert predicted.rms == pytest.approx(executed.square().mean().sqrt().item())

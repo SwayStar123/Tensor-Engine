@@ -77,7 +77,7 @@ def _row_reply(tail):
     from tensor_engine.defn import term
     from tensor_engine.graph import Op, Tensor
     op = Op("", (), Tensor("out", ()))
-    with mock.patch.object(core, "ask", return_value="_ _ unknown unknown 0 _ _ _" + tail):
+    with mock.patch.object(core, "ask", return_value="_ _ unknown unknown 0 _ _ _ 0 0" + tail):
         return core.row_facts(op, term.Defn(term.Const((), 1)))
 
 
