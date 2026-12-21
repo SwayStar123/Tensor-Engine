@@ -63,7 +63,8 @@ def _ranking(sel, score):
     if not core.available():
         # The registered balancing buffer has the stated SELECTION_BIAS premise. No new binding without a core.
         return isinstance(bias, term.Buf)
-    if any(not isinstance(x, (term.Buf, term.Const, term.Co)) for x in term.walk(bias)):
+    # A compound external ranking has no binding or update law. Never expand its shared prefixes here.
+    if term.children(bias) or not isinstance(bias, (term.Buf, term.Const)):
         return False
     action = character(_local(rank, {score: term.Input(score.labels, 0)}), (sel.along,))
     return action is not None and action.value == action.held == core.Shift("shifted", 1)

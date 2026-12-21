@@ -1400,10 +1400,14 @@ def test_count_outputs_share_their_additive_prefix():
     assert len(visits) <= 3 * 64
 
 
+def _selection_op(m, f):
+    from tensor_engine.graph import Op, Tensor
+    return Op("", (Tensor("scores", (m.dim,)), Tensor("values", (m.dim, f.dim))), Tensor("out", (f.dim,)))
+
+
 @pytest.mark.parametrize("k", [0, 3])
 def test_direct_selection_moments_require_an_executable_count(k):
     from tensor_engine.defn import laws
-    from tensor_engine.graph import Op
     _, x, data = inputs()
     m, f = x.labels[-2:]
     score = t.Input(x.labels[:-1], 0)
@@ -1414,7 +1418,7 @@ def test_direct_selection_moments_require_an_executable_count(k):
     out = t.ein((t.B, f), w, v)
     ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size)
     with pytest.raises(DerivationError, match="between 1 and 2 members"):
-        laws.evaluate(out, Op("", (), None), [laws.opaque((1., 0.))] * 2, ctx)
+        laws.evaluate(out, _selection_op(m, f), [laws.opaque((1., 0.))] * 2, ctx)
     if k:
         with pytest.raises(RuntimeError, match="out of range"):
             interpret(t.Defn(out), None, [torch.ones(2, 2, dtype=DT), data], None, ctx)
@@ -1475,7 +1479,6 @@ def test_explicit_sequence_bound_survives_count_binding():
 @pytest.mark.parametrize("rms,eps", [(0., 0.), (1., -2.), (1., float("nan"))])
 def test_direct_selection_moments_require_defined_normalization(rms, eps):
     from tensor_engine.defn import laws
-    from tensor_engine.graph import Op
     _, x, data = inputs()
     m, f = x.labels[-2:]
     score = t.Input(x.labels[:-1], 0)
@@ -1486,7 +1489,7 @@ def test_direct_selection_moments_require_defined_normalization(rms, eps):
     xs = [torch.full((2, 2), rms, dtype=DT), data]
     assert not interpret(t.Defn(out), None, xs, None, ctx).isfinite().all()
     with pytest.raises(DerivationError, match="normalization"):
-        laws.evaluate(out, Op("", (), None), [laws.opaque((rms, 0.)), laws.opaque((1., 0.))], ctx)
+        laws.evaluate(out, _selection_op(m, f), [laws.opaque((rms, 0.)), laws.opaque((1., 0.))], ctx)
 
 
 def test_additive_mass_prefixes_have_bounded_local_wires(monkeypatch):
@@ -1505,3 +1508,75 @@ def test_additive_mass_prefixes_have_bounded_local_wires(monkeypatch):
             mass = t.co("add", mass, x)
             assert bounds.own_sum(ratio(mass, x.labels[-1:])) == (mass, x.labels[-1:], None)
     assert sum(sizes) <= 6 * 64
+
+
+def test_selected_scores_cannot_serve_as_their_own_values():
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    g = Graph()
+    d = g.dim("members", base_size=2)
+    s = g.input("scores", d, encoding="dense")
+    m = t.feature(d)
+    x = t.Input((t.B, t.P, m), 0)
+    w = t.co("mul", x, t.Sel(x.labels, x, m, 2))
+    out = t.ein((t.B, t.P), w, x)
+    ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size)
+    data = torch.tensor([[[1., -1.]]], dtype=DT)
+    op = Op("", (s,), s)
+    assert interpret(t.Defn(out), op, [data], None, ctx).item() == 2.
+    with pytest.raises(DerivationError, match="distinct"):
+        laws.evaluate(out, op, [laws.opaque((1., 0.))], ctx)
+
+
+@pytest.mark.parametrize("extra", [False, True])
+def test_row_domain_includes_executed_contraction_keys(extra):
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.attend import attend
+    from tests.plants.refusals_3 import context
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k, v = (g.input(name, d, encoding="dense") for name in ("q", "k", "v"))
+    scores = g.contract(q, k, d, "scores", key_count=1)
+    probs = (g.sink_softmax if extra else g.softmax)(scores, "p", mask="none", key_count=2)
+    output = g.attend(probs, v, "out", key_count=2)
+    ctx = context(seq_len=3, position_axis=lambda x: 1 if x is k else 2 if x is v else 3)
+    # A singleton score row broadcasts rather than normalizing over the two values.
+    p = of(probs.producer).defn(probs.producer).executes_as([torch.zeros(1, 3, 1)], torch.zeros(()), ctx)
+    values = torch.ones(1, 2, 2)
+    torch.testing.assert_close(attend(p, values), torch.full((1, 3, 2), 1. if extra else 2.))
+    with pytest.raises(DerivationError, match="key extent"):
+        weights = of(probs.producer).predict(probs.producer, [(1., 0.)], ctx)
+        of(output.producer).predict(output.producer, [weights, (1., 0.)], ctx)
+
+
+def test_balanced_key_extent_is_not_a_shared_subtree():
+    from tensor_engine.graph import count_value
+    from tensor_engine.primitives.base import key_position_count
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    expr = ("add", *(("input", name, 1) for name in ("l", "m", "r")))
+    scores = g.contract(q, k, d, "scores", key_count=expr)
+    assert count_value(key_position_count(scores.producer), lambda e: len(e[1])) == 3
+
+
+def test_compound_external_rankings_are_not_repeatedly_encoded(monkeypatch):
+    from tensor_engine.defn import selection
+    _, x, _ = inputs()
+    m = x.labels[-2]
+    s = t.Input((t.B, m), 0)
+    v = t.Input((t.B, *x.labels[1:]), 1)
+    bias = t.Buf((m,))
+    original, sizes = core.row_facts, []
+
+    def counted(op, definition, *args):
+        sizes.append(len(t.walk(definition.out)))
+        return original(op, definition, *args)
+
+    monkeypatch.setattr(core, "row_facts", counted)
+    for _ in range(64):
+        bias = t.co("tanh", bias)
+        mask = t.Sel(s.labels, t.co("add", s, bias), m, 1)
+        out = t.ein((t.B, x.labels[-1]), t.co("mul", s, mask), v)
+        assert selection.selected_sum(out) is None
+    assert sum(sizes) <= 3 * 64

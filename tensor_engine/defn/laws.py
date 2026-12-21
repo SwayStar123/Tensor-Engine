@@ -19,7 +19,7 @@ from ..init_law import InitLaw
 from .memo import dependent, fact
 from ..exponents import ONE
 from ..errors import DerivationError, FirstStepRefused
-from ..primitives.base import fresh_use, init_value, key_domain, unknown_value, weight_std
+from ..primitives.base import fresh_use, init_value, key_domain, key_position_count, unknown_value, weight_std
 from . import contractions, term as t
 
 ENERGY_AT_MEAN = Stated(
@@ -363,6 +363,11 @@ class Selected:
 
 def _selected(parts, op, read, ctx):
     score, v, mask, normalize, floor, scale = parts
+    # UNCORRELATED_MEMBERS is conditional on the common input. A repeated port cannot supply that premise.
+    if (len(v.labels) <= len(score.labels) or score.index == v.index
+            or not all(0 <= p.index < len(op.inputs) for p in (score, v))
+            or op.inputs[score.index] is op.inputs[v.index]):
+        raise FirstStepRefused("selected moments need distinct score and member-value ports")
     eps = floor.resolve(ctx) if normalize else None
     w = Selected(mask, read(score), mask.arg is score or mask.every, eps)
     return w.contract(read(v), scale.resolve(op, ctx), ctx)
@@ -386,6 +391,54 @@ def _positions(op, i, ctx):
             e = None
         return ctx.position_count(e)
     return count_value(axis, leaf)
+
+
+def score_key_counts(op, ctx):
+    """The physical key axis behind a normalized row. Carry each pair domain once per prediction."""
+    from ..primitives import of
+    from ..primitives.base import finite_keys
+    from .memo import term_for
+
+    scores, = op.inputs
+    known = ctx.notes.setdefault(score_key_counts, {})
+    pending = [(scores, False)]
+    while pending:
+        x, done = pending.pop()
+        if x in known:
+            continue
+        producer = x.producer
+        if producer is None:
+            known[x] = None
+            continue
+        rule = of(producer)
+        definition = term_for(rule, producer)
+        if rule.contracts_pairs(producer):
+            key, = (a for a in t.walk(definition.out) if isinstance(a, t.Input)
+                    and any(l.sort == t.KEY for l in a.labels))
+            count = _positions(producer, key.index, ctx)
+            if count != finite_keys(producer, ctx):
+                raise FirstStepRefused(f"{x.name}: the contraction's physical key extent disagrees with its count")
+            known[x] = count
+            continue
+        sources = tuple(producer.inputs[i] for i in rule.pair_inputs(producer))
+        if not done:
+            pending.append((x, True))
+            pending.extend((source, False) for source in sources)
+            continue
+        sizes = [known[source] for source in sources]
+        out = definition.out if definition is not None else None
+        if not sizes:
+            known[x] = None
+        elif (isinstance(out, t.Move) and isinstance(out.ix, t.Cat) and out.ix.out.sort == t.KEY
+              and None not in sizes):
+            known[x] = sum(sizes)
+        elif all(n == sizes[0] for n in sizes):
+            known[x] = sizes[0]
+        else:
+            raise FirstStepRefused(f"{x.name}: no common physical key extent for the contributing pair ports")
+    count = known[scores]
+    declared = key_position_count(op)
+    return (declared,) if count is None else (declared, count)
 
 
 def _keys(op, values, mask, ctx):

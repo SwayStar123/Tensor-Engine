@@ -23,7 +23,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Nee
 from ..index_maps import IndexMap, Map, at_least
 from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
-                   finite_keys, forward_accumulation, key_position_count,
+                   finite_keys, forward_accumulation,
                    passes, visible_counts, visible_keys)
 from ..softmax_moments import KEY, class_moments, coefficients, mobius, set_partitions
 from .keymask import Visibility, declared_key_extent, score_axes
@@ -167,7 +167,7 @@ class Softmax(Primitive):
     def predict(self, op, xs, ctx):
         # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
         # that reads these probabilities
-        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx))
+        ctx.notes[op.output] = (xs[0][0], predicted_visibility(op, ctx))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -273,15 +273,20 @@ def pairs_of(graph: Graph, t: Tensor, keys: Mono | None, queries: Mono | None, h
     return PairCounts(shown.keys if keys is None else keys, shown.queries if queries is None else queries)
 
 
+def predicted_visibility(op, ctx) -> Visibility:
+    from ..defn.laws import score_key_counts
+    return replace(row_visibility(op, ctx), key_counts=score_key_counts(op, ctx))
+
+
 def row_visibility(op, ctx) -> Visibility:
     """The keys each row of a softmax-like op sees: its own mask's for `plain_rows`, else the restriction noted where its
     masked logits come from (`noted_visibility`)."""
     if plain_rows(op.inputs[0]):
-        return Visibility(_mask(op), key_counts=(key_position_count(op),))
+        return Visibility(_mask(op))
     restricted = noted_visibility(op.inputs[0], ctx)
     if restricted is None:
         raise ValueError(f"{op.output.name}: its keys are restricted upstream, but no key visibility was noted")
-    return replace(restricted, key_counts=(key_position_count(op),))
+    return restricted
 
 
 def noted_visibility(t: Tensor, ctx) -> Visibility | None:

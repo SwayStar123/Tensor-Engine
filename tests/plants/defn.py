@@ -478,3 +478,29 @@ def _selected_mass(rms, floor):
 
 PLANTS["tensor_engine.defn.laws:Selected.contract"] = guards(
     _selected_mass, (1., 0.), [(0., 0.), (1., -2.)], FirstStepRefused)
+
+
+def _member_ports(repeated):
+    g = Graph()
+    d = g.dim("members", base_size=4)
+    s = g.input("s", d, encoding=DENSE)
+    v = g.input("v", (d, g.dim("f")), encoding=DENSE)
+    op = g.route(s, v, d, g.dim("k", base_size=2), "route", normalize=False).producer
+    if repeated:
+        op = replace(op, inputs=(s, s))
+    return laws.evaluate(term_for(of(op), op).out, op, [laws.opaque((1., 0.))] * 2, context())
+
+
+def _origin_keys(width, declared):
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    q, k, v = (g.input(name, d, encoding=DENSE) for name in ("q", "k", "v"))
+    a = g.contract(q, k, d, "first", key_count=2)
+    b = g.contract(q, v, d, "second", key_count=declared)
+    op = g.softmax(g.add(a, b, "sum"), "p", mask="none", key_count=2).producer
+    return laws.score_key_counts(op, context(position_axis=lambda source: width if source is v else 2))
+
+
+PLANTS["tensor_engine.defn.laws:_selected"] = guards(_member_ports, (False,), [(True,)], FirstStepRefused)
+PLANTS["tensor_engine.defn.laws:score_key_counts"] = guards(
+    _origin_keys, (2, 2), [(1, 2), (1, 1)], FirstStepRefused)

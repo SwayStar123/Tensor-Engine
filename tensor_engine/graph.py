@@ -97,10 +97,12 @@ class CountDAG:
         self._expressions = {}
         self._multiples = {}
         self._budget = {}
+        self._children = {}
 
     def _charge(self, node, parts):
         # A longest root-to-leaf path, charging each constructor and its incident input edges.
         # This is a linear lower bound on the root's own DAG work, independent of other consumers.
+        self._children[node] = parts
         self._budget[node] = 1 + len(parts) + max((self._budget[c] for c in parts), default=0)
 
     def join(self, parts):
@@ -154,7 +156,24 @@ class CountDAG:
         """Refuse an exponentially large tree wire without first expanding it."""
         expr = self._expressions[root]
         if isinstance(expr, _CountTuple) and expr.volume > self._budget[root]:
-            raise DerivationError("need a shared count wire for this non-additive position extent")
+            # Wide, balanced trees can exceed the cheap path bound. Accumulate the
+            # actual reachable nodes and edges, caching each spanning subtree's credit.
+            pending, seen, cost = [(root, None)], set(), {}
+            while pending:
+                node, parent = pending.pop()
+                if node in seen:
+                    continue
+                seen.add(node)
+                children = self._children.get(node, ())
+                cost[node] = [parent, 1 + len(children)]
+                pending.extend((child, node) for child in children)
+            for node in reversed(cost):
+                parent, subtotal = cost[node]
+                self._budget[node] = max(self._budget[node], subtotal)
+                if parent is not None:
+                    cost[parent][1] += subtotal
+            if expr.volume > self._budget[root]:
+                raise DerivationError("need a shared count wire for this non-additive position extent")
         return expr
 
 
