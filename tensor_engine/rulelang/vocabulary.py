@@ -218,7 +218,7 @@ VARS: dict[str, Callable] = {
     "param_fan_out": lambda env: env.op.param.fan_out,
     "output_size": Size(),
     "input_size": Size(port=0),
-    "copy_axis_size": lambda env: env.op.attrs["copy_axis"].size,
+    "copy_axis_size": Size("copy_axis"),
     "dominant_input_size": _dominant_input_size,
     "stack_depth": _stack_depth,
     "over_size": Size("over"),

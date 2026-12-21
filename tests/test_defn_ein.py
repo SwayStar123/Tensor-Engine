@@ -399,7 +399,8 @@ def test_partial_coherence_still_needs_the_orthogonal_complement(monkeypatch, re
         return reader(self, op, assumptions)
 
     clean = g.define(scores, xs, "clean").producer
-    assert primitive.own_stated(clean, partial) == primitive.own_stated(op, partial)
+    bound = Assumptions(init_coherent=((clean.output, tuple(d.name for d in dims[:2])),))
+    assert primitive.own_stated(clean, bound) == primitive.own_stated(op, partial)
     monkeypatch.setattr(type(primitive), "own_stated", missing)
     assert CONTRACT_FORWARD_MOMENTS not in primitive.own_stated(op, partial)
     with pytest.raises(DerivationError, match="premises"):
@@ -763,3 +764,18 @@ def test_two_growing_feature_counts_cannot_be_replaced_by_one(monkeypatch):
     monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, forward=wrong))
     with pytest.raises(DerivationError, match="counts"):
         g.define(source, xs, "bad")
+
+
+def test_coefficient_sum_over_the_stream_complement_preserves_the_write():
+    """Only the transported coefficient acts on a carried value; the write has its own fresh branch."""
+    from tensor_engine.claims import COEFFICIENT_GRADIENT
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+
+    g = conformance_graph()
+    op = g.tensors["res"].producer
+    primitive = of(op)
+    fold = primitive.defn(op).out
+    transport, _ = fold.step.args
+    mixing, = (x for x in transport.args if x is not fold.stream)
+    assert primitive.unattained_inputs(op, COEFFICIENT_GRADIENT, g) == {mixing.index}
