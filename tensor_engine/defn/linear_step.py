@@ -32,8 +32,12 @@ def _alike(a: Term, b: Term) -> bool:
     return set(a.labels) == set(b.labels)
 
 
-def _constant(t: Term, op, ctx) -> float | None:
+def _constant(t: Term, op, ctx, memo=None) -> float | None:
     """The finite value of a term made only of numbers and the engine's multiplier, None for any other term."""
+    if memo is None:
+        memo = {}
+    if t in memo:
+        return memo[t]
     if isinstance(t, Fac):
         value = float(ctx.factor(op))
     elif isinstance(t, Const):
@@ -45,14 +49,15 @@ def _constant(t: Term, op, ctx) -> float | None:
     elif isinstance(t, Co) and t.fn == "ones_like":
         value = 1.0
     elif isinstance(t, Co) and t.fn in _ARITHMETIC:
-        args = [_constant(a, op, ctx) for a in t.args]
+        args = [_constant(a, op, ctx, memo) for a in t.args]
         value = None if None in args else _ARITHMETIC[t.fn](*args)
     else:
         value = None
-    return value if value is not None and math.isfinite(value) else None
+    memo[t] = value if value is not None and math.isfinite(value) else None
+    return memo[t]
 
 
-def _growth(t: Term, op, ctx) -> Mono | None:
+def _growth(t: Term, op, ctx, memo=None) -> Mono | None:
     """The growth exponent of a constant term: the engine's multiplier's, a literal's O(1) or a stated scale, combined
     by the arithmetic; None where one is not derived."""
     if isinstance(t, Fac):
@@ -63,8 +68,12 @@ def _growth(t: Term, op, ctx) -> Mono | None:
     if isinstance(t, Const):
         return t.scale if t.scale is not None else None if callable(t.value) else Mono()
     if isinstance(t, Co) and t.fn in _ARITHMETIC:
-        g = [_growth(a, op, ctx) for a in t.args]
-        return None if None in g else g[0] + g[1] if t.fn == "mul" else g[0] - g[1] if t.fn == "div" else g[0]
+        if memo is None:
+            memo = {}
+        if t not in memo:
+            g = [_growth(a, op, ctx, memo) for a in t.args]
+            memo[t] = None if None in g else g[0] + g[1] if t.fn == "mul" else g[0] - g[1] if t.fn == "div" else g[0]
+        return memo[t]
     return Mono()
 
 
@@ -104,15 +113,22 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
     return {} if _constant(t, op, ctx) is not None and _zero(t, op, ctx) else None
 
 
-def _zero(t: Term, op, ctx) -> bool:
+def _zero(t: Term, op, ctx, memo=None) -> bool:
     """Whether a finite constant term is exactly zero, decided on its literals (a rounded product can underflow to 0):
     a zero literal, or a product, quotient or negation whose numerator has one."""
+    if memo is None:
+        memo = {}
+    if t in memo:
+        return memo[t]
     if isinstance(t, Const):
         value = t.resolve(ctx)
-        return isinstance(value, (int, float)) and not isinstance(value, bool) and Fraction(value) == 0
-    if isinstance(t, Co) and t.fn in ("mul", "neg"):
-        return any(_zero(a, op, ctx) for a in t.args)
-    return isinstance(t, Co) and t.fn == "div" and _zero(t.args[0], op, ctx)
+        memo[t] = isinstance(value, (int, float)) and not isinstance(value, bool) and Fraction(value) == 0
+    elif isinstance(t, Co) and t.fn in _ARITHMETIC:
+        numerators = t.args[:1] if t.fn == "div" else t.args
+        memo[t] = any(_zero(a, op, ctx, memo) for a in numerators)
+    else:
+        return False
+    return memo[t]
 
 
 def _same(a, b) -> bool:
@@ -229,7 +245,8 @@ def _peel(t: Term, op, ctx, *, structure_only=False) -> tuple[float, Term] | Non
         c = _divide(1.0, c) if t.fn == "div" else c
         # A supplied multiplier or literal is the applied value; a composite can round to one.
         if not structure_only and c == 1 and isinstance(factor, Co) and factor.fn in _ARITHMETIC:
-            return None         # no unit witness: not a supported scale
+            from ..errors import FirstStepRefused
+            raise FirstStepRefused(f"{op.output.name}: the first-step scale rounds to one without a unit witness")
     else:
         return None
     return None if c is None or not _alike(rest, t) else (c, rest)

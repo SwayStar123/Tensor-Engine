@@ -250,14 +250,34 @@ def test_a_drawn_parameter_read_other_than_as_a_summand_is_refused_as_a_gain(out
 def test_first_step_does_not_infer_unit_scales_or_gaussian_rows_from_rounded_moments(monkeypatch, without_core):
     from tensor_engine import core
     op, defn, xs, sc = _moved("sum")
+    _, _, _, gain_sc = _fixture("gain")
     if without_core:
         monkeypatch.setattr(core, "_LIB", None)
     factor = co("mul", C(0.1), C(10))
-    assert _step("act", lambda x, *_: co("mul", factor, co("relu", x))) is None
-    assert _step("bias", lambda x, y, w, *_: co("mul", factor, co("add", x, w))) is None
+    with pytest.raises(FirstStepRefused, match="without a unit witness"):
+        _step("act", lambda x, *_: co("mul", factor, co("relu", x)))
+    with pytest.raises(FirstStepRefused, match="without a unit witness"):
+        _step("bias", lambda x, y, w, *_: co("mul", factor, co("add", x, w)))
+    assert _step("gain", lambda x, y, w, *_: co("add", x, co("mul", factor, w))) is None
+    unit = _derive("gain", lambda x, y, w, *_: co("add", x, co("mul", C(1), w)))
+    assert unit.gradient is not None
+    _assert_equal(unit, _derive("gain", lambda x, y, w, *_: co("add", x, w)), gain_sc)
     assert step_rule(defn, op, xs, sc) is not None
     with pytest.raises(FirstStepRefused, match="Gaussian law"):
         step_rule(defn, op, [replace(xs[0], row=None)], sc)
+
+
+def test_a_shared_constant_is_read_once_per_pass_even_after_underflow():
+    from tensor_engine.defn.linear_step import _combination
+    x = term.Input((), 0)
+    for start in (0.5, 1):
+        reads = mock.Mock(return_value=start)
+        factor = C(reads)
+        for _ in range(32):
+            factor = co("mul", factor, factor)
+        found = _combination(co("mul", x, factor), None, None)
+        assert found == ({0: (1, None)} if start == 1 else None)
+        assert reads.call_count <= 2    # value and (at underflow) the literal-zero check
 
 
 def test_an_example_mask_is_identity_only_when_the_executed_keep_probability_is_one():
