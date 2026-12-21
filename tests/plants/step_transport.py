@@ -15,7 +15,7 @@ from tensor_engine.defn.entry_map import EntryMap
 from tensor_engine.defn.linear_step import _transported, step_rule
 from tensor_engine.along import Along
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import FirstStepRefused, UnsupportedFirstStepError
+from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.reshape import _pick
 from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat
 from tensor_engine.step_transport import moved_rule
@@ -144,9 +144,6 @@ PLANTS = {
         Plant(lambda: _read_map("select", _padded), lambda: _read_map("select"), raises=entry_map.Unread),
         Plant(lambda: _swapped_read(_position_swapped), _clean_swapped_read, raises=entry_map.Unread)),
 
-    "tensor_engine.defn.linear_step:_peel": Plant(
-        lambda: _rule("sum", lambda t: term.co("mul", t, term.co("mul", term.Const((), 0.1), term.Const((), 10)))),
-        lambda: _rule("sum", lambda t: term.co("mul", t, term.Const((), 1))), raises=FirstStepRefused),
     "tensor_engine.defn.linear_step:_transported": tuple(
         Plant(lambda f=fault: _read(f), _read, raises=REFUSED) for fault in (_twice, _picked)),
     "tensor_engine.defn.linear_step:_transported.<locals>.mapped": Plant(lambda: _read(_shuffled), _read,

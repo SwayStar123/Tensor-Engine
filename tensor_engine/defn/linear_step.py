@@ -113,15 +113,20 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
     return {} if _constant(t, op, ctx) is not None and _zero(t, op, ctx) else None
 
 
-def _zero(t: Term, op, ctx) -> bool:
+def _zero(t: Term, op, ctx, memo=None) -> bool:
     """Whether a finite constant term is exactly zero, decided on its literals (a rounded product can underflow to 0):
     a zero literal, or a product, quotient or negation whose numerator has one."""
     if isinstance(t, Const):
         value = t.resolve(ctx)
         return isinstance(value, (int, float)) and not isinstance(value, bool) and Fraction(value) == 0
-    if isinstance(t, Co) and t.fn in ("mul", "neg"):
-        return any(_zero(a, op, ctx) for a in t.args)
-    return isinstance(t, Co) and t.fn == "div" and _zero(t.args[0], op, ctx)
+    if not isinstance(t, Co) or t.fn not in _ARITHMETIC:
+        return False
+    if memo is None:
+        memo = {}
+    if t not in memo:
+        numerators = t.args[:1] if t.fn == "div" else t.args
+        memo[t] = any(_zero(a, op, ctx, memo) for a in numerators)
+    return memo[t]
 
 
 def _same(a, b) -> bool:
@@ -238,8 +243,7 @@ def _peel(t: Term, op, ctx, *, structure_only=False) -> tuple[float, Term] | Non
         c = _divide(1.0, c) if t.fn == "div" else c
         # A supplied multiplier or literal is the applied value; a composite can round to one.
         if not structure_only and c == 1 and isinstance(factor, Co) and factor.fn in _ARITHMETIC:
-            from ..errors import FirstStepRefused
-            raise FirstStepRefused(f"{op.output.name}: the first-step scale rounds to one without a unit witness")
+            return None         # no unit witness: not a supported scale
     else:
         return None
     return None if c is None or not _alike(rest, t) else (c, rest)
@@ -285,7 +289,8 @@ def _summed(split, adjoint, t, op, xs, sc):
     graph's facts, `measurable.independent_of_weight`); a constant k shifts one input's law (`shift_rule`; a table is not
     a number: its profile is not read). None where an adjoint is not the seed times a constant."""
     from ..primitives.base import unknown_value, weight_std
-    from ..step_constants import Stat, StepRule, combination, drawn_along, fixed_draw, shift_rule, signed
+    from ..step_constants import (GAUSSIAN_FIXED, GAUSSIAN_ROWS, Stat, StepRule, combination, drawn_along, fixed_draw,
+                                  shift_rule, signed)
     ctx = sc.ctx
     k, draws, found = split
     factors = [None if (d := adjoint.get(i)) is None else _cotangent_factor(d, op, ctx) for i in range(len(xs))]
@@ -323,9 +328,11 @@ def _summed(split, adjoint, t, op, xs, sc):
         return _through(replace(carried, abs_mean=0.0, kurt=0.0, gradient=gradient), factors)
     (source, (c, _)), = found.items()
     x = signed(xs[source], c)
+    # A nonzero scalar preserves the fixed-axis law, but no whole-row credit is inferred.
+    row = GAUSSIAN_FIXED if x.row in (GAUSSIAN_FIXED, GAUSSIAN_ROWS) and gradient is None else None
     return _through(replace(carried, abs_mean=x.abs_mean, kurt=x.kurt, inherit=source == 0, gradient=gradient,
                                  uses=None if source == 0 else x.uses, classes=None if source == 0 else x.score_classes,
-                                 structured=True, along=x.along, atom=x.atom, row_atom=x.row_atom), factors)
+                                 structured=True, along=x.along, row=row, atom=x.atom, row_atom=x.row_atom), factors)
 
 
 def _product(t, adjoint, op, xs, sc):
