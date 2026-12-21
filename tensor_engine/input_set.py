@@ -122,9 +122,10 @@ def drifting(graph: Graph) -> set[str]:
             return out
 
 
-def further_uses(op: Op) -> list[Dim] | None:
+def further_uses(op: Op, *, distinct_bound: bool = False) -> list[Dim] | None:
     """The input dims a single-input matrix use neither contracts nor indexes members by: each a further use of the
-    matrix per position. None where x_u spans several positions (a convolution's window)."""
+    matrix per position. None where x_u spans several positions (a convolution's window). For the distinct-input
+    bound retain all free dimensions: a regroup can mix features and positions."""
     primitive = of(op)
     if not primitive.applies_matrix(op):
         raise ValueError(f"{op.output.name}: not a matrix use")
@@ -133,8 +134,11 @@ def further_uses(op: Op) -> list[Dim] | None:
     if position_map(op).rows is None:
         return None
     from .defn.structure import use
+    from .defn.term import FEATURE
     p = use(op)
-    return [l.dim for l in p.source.labels if l.dim is not None and l not in p.weight.labels]
+    # Executed lead entries already count Dim-valued positions.
+    return [l.dim for l in p.source.labels if l.dim is not None and l not in p.weight.labels
+            and (distinct_bound or l.sort == FEATURE)]
 
 
 def use_terms(op: Op) -> tuple[Tensor, list[Dim]]:
@@ -147,7 +151,7 @@ def use_terms(op: Op) -> tuple[Tensor, list[Dim]]:
 def use_bound(op: Op, bounds: dict[str, Bound | None]) -> Bound | None:
     """The distinct inputs x_u of a matrix use's gradient outer products per step, from `distinct_inputs`: its input's
     count times its `further_uses`; None where x_u spans several positions or its input is unbounded."""
-    further = further_uses(op)
+    further = further_uses(op, distinct_bound=True)
     x = op.inputs[0]
     if x.name not in bounds:
         raise ValueError(f"{op.output.name}: its input {x.name} is read before it is produced (a cycle in the graph's "
