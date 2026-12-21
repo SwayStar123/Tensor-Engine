@@ -524,7 +524,8 @@ def mul_backward_scaling : Prop :=
 
 /-- The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: (a + da)(b + db) - a b = da b + a db + da db, exactly (the three terms of the rules' product change). For vectors, ms(change) <= 3 (ms(da b) + ms(a db) + ms(da db)) (deterministic, (p + q + r)^2 <= 3 (p^2 + q^2 + r^2)), so the max of the three terms' scales is the change's scale up to a constant, with equality of the exponent unless the terms cancel. Reading each term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept index does not suffice). Below, on `change terms not anticorrelated` and `product change moments` the change's mean square is at least each term's, so the scale is attained.
     Used by: the change of a product (mul, and the bilinear ops contract / attend / mix / route / pool with their sum gain).
-    Read by (generated): primitives.mul.Mul.rule_set.delta, primitives.contract.Contract.rule_set.delta, primitives.attend.Attend.rule_set.delta, primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.route.Route.rule_set.delta, primitives.pool.Pool.rule_set.delta. -/
+    Read by (generated): primitives.mul.Mul.rule_set.delta, primitives.contract.Contract.rule_set.delta, primitives.attend.Attend.rule_set.delta, primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.route.Route.rule_set.delta, primitives.pool.Pool.rule_set.delta.
+    Read into a store the reader loses, by (generated): defn.ein.delta. -/
 def mul_delta_identity : Prop :=
   (∀ a b da db : ℝ,
     Ops.mulElem (a + da) (b + db) - Ops.mulElem a b

@@ -186,6 +186,15 @@ class Size:
         return (env.op.output if port is None else env.op.inputs[port]).size
 
 
+@dataclass(frozen=True)
+class AttributeString:
+    """A variant fixed by the op alone, independently of solve-time assumptions."""
+    name: str
+
+    def __call__(self, env):
+        return env.op.attrs.get(self.name)
+
+
 def pair_axes():
     """Axis sorts of the two monomial attributes of a pair."""
     from ..defn import term
@@ -245,7 +254,7 @@ STRS: dict[str, Callable] = {
     "value_independence": lambda env: env.a.value_independence,
     "channel": lambda env: env.ctx.channel,
     "fn": lambda env: env.op.attrs["fn"],
-    "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
+    "norm_kind": AttributeString("norm_kind"),
     "per": lambda env: env.op.attrs["per"],
     "slot": _slot,
     # route: beta of the margin law, a positive fraction (`Assumptions.route_margin_exponent`)

@@ -1,6 +1,8 @@
 """Structural facts about contractions and reductions."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+from types import MethodType
 from typing import NamedTuple
 
 from ..assumptions import CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, ORTHOGONAL_TERMS
@@ -131,21 +133,30 @@ def row_ports(out):
     return None
 
 
-def feature_premises(*independent, diagonal=False):
-    """The CLT premise applies iff a complement is left, for every solve-time coherent subcount."""
-    def stated(self, op, assumptions=None):
+class Premises:
+    """A value-comparable premise program, also usable as the kernel's solve-time method."""
+    def __get__(self, instance, owner):
+        return self if instance is None else MethodType(self, instance)
+
+
+@dataclass(frozen=True)
+class FeaturePremises(Premises):
+    independent: tuple
+    diagonal: bool = False
+
+    def __call__(self, primitive, op, assumptions=None):
+        """The CLT premise applies iff a complement is left, for every solve-time coherent subcount."""
         from ..primitives.base import Primitive, coherent_sum
         from ..rulelang import Flag, Var, semantics
-        own = Primitive.own_stated(self, op, assumptions)
-        if ((diagonal and semantics.condition(Flag("same_inputs"), op))
+        own = Primitive.own_stated(primitive, op, assumptions)
+        if ((self.diagonal and semantics.condition(Flag("same_inputs"), op))
                 or coherent_sum(op, assumptions, Var("over_size"))):
             return own
-        return own + independent
-    return stated
+        return own + self.independent
 
 
-paired_premises = feature_premises(CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS, diagonal=True)
-weighted_premises = feature_premises(ORTHOGONAL_TERMS)
+paired_premises = FeaturePremises((CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS), diagonal=True)
+weighted_premises = FeaturePremises((ORTHOGONAL_TERMS,))
 
 
 def count_matches(op, expr, labels, ports):
@@ -168,8 +179,7 @@ def count_matches(op, expr, labels, ports):
     positions = {name: {l for l in (left | right if sort == term.KEY else left ^ right) if l.sort == sort}
                  for name, sort in vocabulary.pair_axes().items()}
 
-    @cache
-    def axes(node):
+    def leaf_axes(node):
         match node:
             case r.Var(name=name):
                 leaf = vocabulary.VARS.get(name)
@@ -186,29 +196,36 @@ def count_matches(op, expr, labels, ports):
                     return inputs.get(vocabulary.slot_index(op, slot))
             case r.Attr(name=name):
                 return positions.get(name)
+        return None
+
+    @cache
+    def read(node):
+        match node:
             case r.Need(e=body):
-                return axes(body)
+                return read(body)
             case r.Sub(a=a, b=b):
-                whole, part = axes(a), axes(b)
-                if whole is not None and part is not None and part <= whole:
-                    return whole - part
-            case r.Sum(parts=parts):
-                result = set()
+                whole, part = read(a), read(b)
+                if whole and part and part[0] <= whole[0]:
+                    return whole[0] - part[0], whole[1] - part[1]
+            case r.Sum(parts=parts) if parts:
+                result, size = set(), ONE
                 for part in parts:
-                    group = axes(part)
-                    if group is None or group & result:
+                    group = read(part)
+                    if group is None or group[0] & result:
                         return None
-                    result.update(group)
-                return result
-            case r.If(cond=cond, then=yes, orelse=no):
-                # Presence of a count is a shape fact; execution-dependent flags are not.
-                if isinstance(cond, r.Absent) and isinstance(cond.e, r.Attr) and cond.e.name in positions:
-                    return axes(yes if semantics.condition(cond, op) else no)
+                    result.update(group[0])
+                    size += group[1]
+                return result, size
+            case r.If(cond=r.Absent(e=r.Attr(name=name)) as cond, then=yes, orelse=no) if name in positions:
+                return read(yes if semantics.condition(cond, op) else no)
+            case _:
+                if (group := leaf_axes(node)) is not None:
+                    return group, semantics.quantity(node, op)
         return None
 
     try:
-        return (axes(expr) == set(labels) and all(l.count is not None or l.dim is not None for l in labels)
-                and semantics.quantity(expr, op) == sum((l.terms for l in labels), ONE))
+        return (all(l.count is not None or l.dim is not None for l in labels)
+                and read(expr) == (set(labels), sum((l.terms for l in labels), ONE)))
     except (DerivationError, ValueError):
         return False
 

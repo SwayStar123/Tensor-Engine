@@ -292,7 +292,8 @@ def _contraction(t, product, visit):
             return visit(multiplied)
     require(ports.over, t, "a broadcast product and its adjoint sums")
     require(set(a.labels) != set(b.labels), t, "a joint fourth-moment bound for a scalar inner product")
-    return Reading(t, (visit(a), visit(b)), program.contraction(product, ports, scaled), ein.transfer(ports))
+    return Reading(t, (visit(a), visit(b)), program.contraction(product, ports, scaled), ein.transfer(ports),
+                   positioned=True)
 
 
 def _fold(t, visit):
@@ -326,7 +327,7 @@ def _coordinate(t, visit):
     if pair := softmax_parts(t):
         x, axis = pair
         if axis.sort == term.KEY:
-            return Reading(t, (visit(x),), program.key_row(x, axis))
+            return Reading(t, (visit(x),), program.key_row(x, axis), positioned=True)
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     match t.fn, t.args:
@@ -386,6 +387,8 @@ def _instruction(t, visit):
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
         case term.Red(how="sum" | "mean", groups=1) if t.over:
+            require(not (t.how == "sum" and isinstance(t.arg, term.Co) and t.arg.fn == "sq"), t,
+                    "a joint fourth-moment bound for a scalar inner product")
             return Reading(t, (visit(t.arg),), program.reduction(t))
         case term.Move():
             return Reading(t, tuple(map(visit, t.args)), program.movement(t))
@@ -454,7 +457,7 @@ def _bind_hand(op, out, declared, transfer):
     bindings = ein.unify(declared, pattern)
     require(bindings is not None, out, "the same claim program as the declared hand rule")
     reader = of(op).own_stated
-    require((transfer.stated is None or getattr(reader, "__func__", None) is transfer.stated)
+    require((transfer.stated is None or getattr(reader, "__func__", None) == transfer.stated)
             and set(transfer.assumes) <= set(reader(op)), out, "the premises of the declared law")
     if not bindings:
         return

@@ -1,4 +1,6 @@
 """A contraction over visible keys, with distinct counts in its two adjoints."""
+from dataclasses import dataclass
+
 from .. import rules
 from ..assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SCORE_REMAINDER
 from ..graph import total_size
@@ -31,16 +33,21 @@ def score_sizes(op, slot=0):
     return scores, [total_size(c.attrs["over"]) for c in contractions], total_size(scores.dims)
 
 
-def score_stated(self, op, assumptions=None):
-    sizes = score_sizes(op)
-    # a retained (head) axis grows at a fixed contracted size; the statement is needed if any contraction behind
-    # the scores needs it
-    heads = sizes is not None and any(grows_apart(sizes[2], contracted) for contracted in sizes[1])
-    values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
-    # the overlap read's claim regime (claims.ATTENTION_SCORE_SCALE_MOMENT)
-    overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
-    return (self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
-            + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
+@dataclass(frozen=True)
+class RowPremises(contractions.Premises):
+    growing_heads: tuple = (HEAD_AVERAGED_SCORES,)
+    overlap: tuple = (SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME)
+
+    def __call__(self, primitive, op, assumptions=None):
+        sizes = score_sizes(op)
+        # Some retained axis grows at a fixed contracted size behind the scores.
+        heads = sizes is not None and any(grows_apart(sizes[2], contracted) for contracted in sizes[1])
+        values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
+        overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
+        return primitive.assumes + (self.growing_heads if heads else ()) + values + (self.overlap if overlap else ())
+
+
+score_stated = RowPremises()
 
 
 def diagnostics(op, slot):

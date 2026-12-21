@@ -14,8 +14,8 @@ def _result(g, y):
     g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
     result = derive_for(g, ADAM)
     rules = parameterize(result, ADAM)
-    assert not result.unsettled and not result.issues and not result.unsound
-    assert set(rules) == set(g.params) and all(not r.refused for r in rules.values())
+    assert not result.unsettled and not result.issues and not result.unsound and not result.violations
+    assert result.stepped == rules.keys() == g.params.keys() and all(not r.refused for r in rules.values())
     return ({k: (r.init_std, r.multiplier, r.lr, r.eps, r.weight_decay) for k, r in rules.items()},
             result.forward, result.numeric_scales, result.stated)
 
@@ -161,7 +161,7 @@ def test_coefficient_uses_the_declared_obligation_not_its_name(monkeypatch):
         primitive.rule_set = replace(primitive.rule_set, backward=(guard, dv))
         return primitive.certificates(op)[UNCORRELATED_SUMMED_COORDINATES](facts, op)
 
-    law = replace(claims.COEFFICIENT_GRADIENT, name="other")
+    law = replace(claims.COEFFICIENT_GRADIENT, name="other", used_by="new reader")
     terms = tuple(tuple((k, v * 2 if k == "count" else v) for k, v in row) for row in law.terms)
     assert not discharged(replace(law, rests=()))
     assert not discharged(replace(law, terms=terms))
@@ -271,10 +271,11 @@ def test_joint_fourth_moment_is_required_for_an_unweighted_inner_product():
     d = g.dim("d", width=1)
     xs = [g.input(s, d, encoding="dense") for s in ("x", "z")]
     x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
-    for other in (x, z):
-        with pytest.raises(DerivationError, match="joint fourth-moment"):
-            g.define(t.Defn(t.ein((t.B, t.P), x, other)), xs, "dot")
-        assert not g.ops
+    for other, args in ((x, xs), (z, xs), (z, [xs[0], xs[0]])):
+        for dot in (t.ein((t.B, t.P), x, other), t.red("sum", x.labels[-1:], t.co("mul", x, other))):
+            with pytest.raises(DerivationError, match="joint fourth-moment"):
+                g.define(t.Defn(dot), args, "dot")
+            assert not g.ops
 
 
 def test_equal_counts_do_not_identify_query_and_key_axes():
@@ -601,6 +602,9 @@ def test_count_provenance_follows_the_quantity_reader(monkeypatch):
     primitive = of(g.mix(w, v, n, "reference").producer)
     dw, dv = primitive.rule_set.backward
     count = r.Var("renamed")
+    # A shared diamond of empty counts must not expand into a tree of evaluations.
+    for _ in range(14):
+        count = r.Sum(count, count)
     changed = replace(dv, over=count, e=r.Sum(dv.e.parts[0], r.aligned_gain(count, r.Str("gradient_coherence"))))
     monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, backward=(dw, changed)))
     monkeypatch.setitem(VARS, "renamed", VARS["targets_size"])
@@ -643,3 +647,76 @@ def test_a_mutated_claim_export_cannot_redefine_the_pair_law(monkeypatch):
     with pytest.raises(DerivationError, match="claim program"):
         g.define(scores, xs, "coherent")
     assert "coherent" not in g.tensors
+
+
+def test_pair_join_requires_the_same_physical_keys():
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k, z = (g.input(s, d, encoding="dense") for s in ("q", "k", "z"))
+    key = t.Label("index", t.KEY)
+    x, y, w = (t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((t.P, key, key)))
+    a, b = (t.ein((t.B, t.P, key), x, other) for other in (y, w))
+    source = t.Defn(t.co("add", a, b))
+    z.layout = ("batch", 1, d)
+    with pytest.raises(DerivationError, match="broadcast adjoint"):
+        g.define(source, [q, k, z], "missing")
+    assert not g.ops
+    k.layout = z.layout
+    assert g.define(source, [q, k, z], "clean").dims == ()
+
+
+def test_an_equivalent_guard_cannot_activate_an_inactive_rank(monkeypatch):
+    from copy import deepcopy
+    from tensor_engine import claims
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("pair", base_size=2)
+    op = g.norm(g.input("x", d, encoding="dense"), "projection", gain=False).producer
+    primitive = of(op)
+    monkeypatch.setattr(primitive, "rule_set", deepcopy(primitive.rule_set))
+    assert not primitive.unattained_inputs(op, claims.RMS_NORM_BACKWARD, g)
+    assert primitive.unattained_inputs(op, claims.LAYER_NORM_BACKWARD, g) == {0}
+
+
+def test_reconstructed_premise_program_must_keep_its_conditions(monkeypatch):
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k, v = (g.input(s, d, encoding="dense") for s in ("q", "k", "v"))
+    key = t.Label("index", t.KEY)
+    x, y, w = (t.Input((t.B, axis, t.feature(d)), i) for i, axis in enumerate((t.P, key, key)))
+    a = t.ein((t.B, t.P, key), x, y)
+    source = t.Defn(t.ein(x.labels, t.softmax(a, key), w))
+    ref = g.attend(g.softmax(g.contract(q, k, d, "scores"), "row", mask="none"), v, "ref")
+    cls = type(of(ref.producer))
+    equivalent = replace(cls.own_stated)
+    monkeypatch.setattr(cls, "own_stated", equivalent)
+    assert g.define(source, [q, k, v], "ok").dims == ref.dims
+    monkeypatch.setattr(cls, "own_stated", replace(equivalent, overlap=()))
+    with pytest.raises(DerivationError, match="premises"):
+        g.define(source, [q, k, v], "missing")
+
+
+def test_cartesian_features_and_two_nonempty_adjoint_blocks(monkeypatch):
+    def coefficients(define):
+        g = Graph()
+        n, m, target = [g.dim(name, base_size=2) for name in ("rows", "columns", "target")]
+        d = g.dim("d", width=1, base_size=8)
+        x = g.input("x", d, encoding="dense")
+        w, v = (g.linear(x, (n, m, free), name) for free, name in ((target, "w"), (d, "v")))
+        a, b = [t.Input((t.B, t.P, *t.features(u.dims)), i) for i, u in enumerate((w, v))]
+        source = t.ein((t.B, t.P, *t.features((target, d))), b, a)
+        if define:
+            with monkeypatch.context() as patch:
+                patch.setattr(core, "_LIB", None)
+                with pytest.raises(DerivationError, match="verified contraction moments"):
+                    g.define(t.Defn(source), [w, v], "mix")
+            y = g.define(t.Defn(source), [w, v], "mix")
+            _execution("cartesian", source, [w, v], (y.producer,), y)
+        else:
+            y = g.mix(w, v, (n, m), "mix")
+        return _result(g, y)
+
+    assert coefficients(True) == coefficients(False)

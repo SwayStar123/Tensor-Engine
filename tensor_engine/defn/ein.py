@@ -170,7 +170,7 @@ def transfer(ports):
 
 def _same_law(actual, expected):
     return (actual is expected or isinstance(actual, claims.Claim)
-            and replace(actual, name=expected.name) == expected)
+            and replace(actual, name=expected.name, used_by=expected.used_by, statement=expected.statement) == expected)
 
 
 def unify(actual, pattern):

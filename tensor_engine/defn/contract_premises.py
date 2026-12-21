@@ -142,10 +142,13 @@ def _uses(program, p):
             if not bindings:
                 pending.append(root)
                 continue
-            count = root.over
-            if any(expr is not count for expr, _ in bindings):
+            # Take the claim occurrence, not its enclosing guard, to the core.
+            product = root.e.e
+            if isinstance(product, r.MaxOf):
+                product = product.e
+            count = dict(product.args)["count"]
+            if any(expr is not count and expr is not root.over and expr is not root.e.over for expr, _ in bindings):
                 return (None,)
-            # The complete reading matched; still bind both actual guards on the core wire.
             refs = {}
             ids = [refs.setdefault(id(x), len(refs)) for x in (count, root.over, root.e.over)]
             aligned = COEFFICIENT_GRADIENT_INDEPENDENCE in root.e.stated and not root.e.init_only
@@ -233,21 +236,22 @@ def first_step_reads_along(out, xs, rule):
 
 def _selected_projection(rule, op, claim):
     """Only the active projection of this statistic supplies its tangential rank."""
-    from ..rulelang import semantics
-    pending = list(rule.backward)
-    seen = set()
-    while pending:
-        node = pending.pop()
-        if id(node) in seen:
-            continue
-        seen.add(id(node))
-        if isinstance(node, r.If) and node.cond in (normalise.L2, normalise.CENTRED):
-            pending.append(node.then if semantics.condition(node.cond, op) else node.orelse)
-        elif isinstance(node, r.Claim) and node.law == claim:
+    from functools import cache
+    from ..rulelang import semantics, vocabulary
+
+    @cache
+    def selected(node):
+        if isinstance(node, r.If):
+            cond = node.cond
+            if (isinstance(cond, r.StrIn) and isinstance(cond.s, r.Str)
+                    and isinstance(vocabulary.STRS.get(cond.s.name), vocabulary.AttributeString)):
+                return selected(node.then if semantics.condition(cond, op) else node.orelse)
+            # If the guard needs the solver environment, require the same reading in either arm.
+            return selected(node.then) and selected(node.orelse)
+        if isinstance(node, r.Claim) and node.law == claim:
             return True
-        else:
-            pending.extend(r.children(node))
-    return False
+        return any(map(selected, r.children(node)))
+    return any(map(selected, rule.backward))
 
 
 def unattained_inputs(primitive, out, op, claim, graph):

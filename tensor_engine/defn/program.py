@@ -47,6 +47,7 @@ class Reading:
     resource: term.Term | None = None
     original: term.Term | None = None
     domain: Callable | None = None
+    positioned: bool = False  # builder reads the physical witnesses of its operand axes
 
     @property
     def source(self):
@@ -63,6 +64,13 @@ class Reading:
                 if ports.query is not None:
                     queries.add(ports.query)
         values = {}
+        witnesses = {}
+
+        def extent(source, value, axis):
+            if (value, axis) not in witnesses:
+                witnesses[value, axis] = _position_extent(graph, source, value, axis)
+            return witnesses[value, axis]
+
         resources = set()
         number = 0
 
@@ -97,7 +105,16 @@ class Reading:
             number += 1
             require(not isinstance(cell.resource, term.Param) or label not in graph.params, t,
                     "a fresh parameter for this instruction")
-            y = cell.build(graph, label, factor, *xs)
+            # Equal scale annotations cannot rule out a singleton expansion at an entrywise join.
+            entry = (isinstance(t, term.Co) and not keys.isdisjoint(t.labels)
+                     and all(a.node.labels == t.labels for a in cell.operands))
+            if entry:
+                for axis in t.labels:
+                    if axis.sort in (term.POSITION, term.KEY):
+                        spans = {extent(a.node, x, axis) for a, x in zip(cell.operands, xs)}
+                        require(len(spans) == 1, t, "matching physical pair axes or a broadcast adjoint")
+            options = dict(extent_of=extent) if cell.positioned else {}
+            y = cell.build(graph, label, factor, *xs, **options)
             from ..primitives import of
             op = y.producer
             from ..primitives.base import term_for
@@ -107,6 +124,12 @@ class Reading:
                     t, "the same computation and labelled axes in the expanded definition, or a permutation law")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
+            # Entrywise maps and sums preserve the checked extents of surviving labels.
+            if entry or cell.positioned:
+                for a, x in zip(cell.operands, xs):
+                    for axis in set(t.labels).intersection(a.node.labels):
+                        if (x, axis) in witnesses:
+                            witnesses[y, axis] = witnesses[x, axis]
             values[cell] = y
             return y
 
@@ -223,7 +246,7 @@ def _position_extent(g, source, value, label):
             extent = span.axis
         else:
             extent = layout[axis]
-            require(isinstance(extent, int), source, "a finite extent for a secondary position")
+            require(isinstance(extent, int), source, "a finite extent for a secondary carried position")
     if layout is not None and isinstance(layout[axis], int):
         require(extent == layout[axis], source, "the recorded finite extent of the physical position axis")
     if isinstance(extent, int):
@@ -240,14 +263,14 @@ def _position_extent(g, source, value, label):
 
 def key_row(source, key):
     """The normalizer and the contraction it reads use the same physical key count."""
-    def build(g, name, factor, scores):
+    def build(g, name, factor, scores, *, extent_of):
         from ..primitives.base import visible_keys
         positions = [l for l in source.labels if l.sort == term.POSITION]
         require(len(positions) == 1 and visible_keys(scores) is None, source,
                 "a single query axis with unrestricted key visibility")
         query, = positions
-        queries, _ = _position_extent(g, source, scores, query)
-        keys, extent = _position_extent(g, source, scores, key)
+        queries, _ = extent_of(source, scores, query)
+        keys, extent = extent_of(source, scores, key)
         return g.softmax(scores, name, mask="none", keys=keys, queries=queries, key_count=extent)
     return build
 
@@ -261,13 +284,13 @@ def contraction(product, ports, scaled):
     require(all(over), product, "a feature count for the summed axes")
     require(over or not scaled, product, "a scaled key sum law")
 
-    def build(g, name, factor, a, b):
+    def build(g, name, factor, a, b, *, extent_of):
         from .. import core
         require(core.available(), product, "verified contraction moments or a stated joint law")
         options = dict(scale=factor if scaled else ONE) if over else {}
         for axis in set(ports.left.labels).intersection(ports.right.labels):
             if axis.sort == term.POSITION:
-                require(_position_extent(g, ports.left, a, axis) == _position_extent(g, ports.right, b, axis),
+                require(extent_of(ports.left, a, axis) == extent_of(ports.right, b, axis),
                         product, "the same physical extent for a carried position, or a broadcast adjoint")
         if ports.key is not None:
             if ports.query is None:
@@ -276,12 +299,12 @@ def contraction(product, ports, scaled):
                 require(tuple(l.sort for l in lead) == tuple(l.sort for l in ports.right.labels
                                                              if l.sort != term.FEATURE), product,
                         "key insertion at the executed broadcast axis")
-            keys, extent = _position_extent(g, ports.right, b, ports.key)
+            keys, extent = extent_of(ports.right, b, ports.key)
             if ports.query is not None:
-                queries, _ = _position_extent(g, ports.left, a, ports.query)
+                queries, _ = extent_of(ports.left, a, ports.query)
                 options.update(queries=queries, key_count=extent)
             if ports.attends:
-                require(_position_extent(g, ports.left, a, ports.key) == (keys, extent), product,
+                require(extent_of(ports.left, a, ports.key) == (keys, extent), product,
                         "the same physical key extent in both factors")
             if not ports.scores:
                 from ..primitives import softmax
