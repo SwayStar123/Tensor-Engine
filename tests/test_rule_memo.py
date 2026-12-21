@@ -349,8 +349,7 @@ def built_parts_observed(monkeypatch, d, swept_memo: bool):
     with monkeypatch.context() as patch:
         patch.setattr(solve, "_sweep", lambda *args, **kwargs: sweeps.append(1) or real(*args, **kwargs))
         if not swept_memo:
-            patch.setattr(provenance, "rule_memo", SimpleNamespace(
-                param_key=lambda p: object(), recorded=rule_memo.recorded, delta_terms=rule_memo.delta_terms))
+            patch.setattr(rule_memo, "scales_key", lambda scales: object())
         with claims_used() as claims, semantics.record_branches() as branches:
             parts = provenance.built_parts(d)
     return repr((parts, claims, sorted(map(repr, branches)))), len(sweeps)
