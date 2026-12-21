@@ -153,13 +153,18 @@ def test_position_reduction_rejects_shrinking_pooled_count():
 
 def test_position_reduction_reports_coherent_trained_change_assumption():
     from tensor_engine import ADAM, derive_for
-    from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
+    from tensor_engine.assumptions import BROAD_PREMISE_EXPORT, INDEPENDENT_POSITIONS
 
     graph = Graph()
-    x = graph.input("x", graph.dim("feature"), encoding="dense")
-    graph.loss(graph.position_reduce(x, "mean", keepdim=True))
+    feature, out = graph.dim("feature"), graph.dim("out")
+    x = graph.input("x", feature, encoding="dense")
+    graph.loss(graph.linear(graph.position_reduce(x, "mean", keepdim=True), out, "down"))
+    graph.loss(graph.linear(graph.input("other", feature, encoding="dense"), out, "other_down"))
     derivation = derive_for(graph, ADAM)
+    assert BROAD_PREMISE_EXPORT in derivation.conventions
     assert INDEPENDENT_POSITIONS in derivation.stated
+    assert INDEPENDENT_POSITIONS in derivation.param_stated["down"]
+    assert INDEPENDENT_POSITIONS not in derivation.param_stated["other_down"]
     assert "Trained changes are aligned across every growing reduced position axis" in INDEPENDENT_POSITIONS.statement
 
 
