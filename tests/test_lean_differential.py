@@ -27,6 +27,16 @@ pytestmark = requires_lean
 PRIMCHECK = "primcheck"
 
 
+def test_concat_size(lean):
+    """Observe the dependent extent directly, even when the concatenation has no entries."""
+    cases, refs = [], []
+    for sizes in [(0,), (3,), (2, 0, 3), (0, 1, 4, 2)]:
+        cases.append(["concat_size", str(len(sizes)), *map(str, sizes)])
+        joined = torch.cat([torch.empty(n) for n in sizes])
+        refs.append(torch.tensor([joined.numel()], dtype=torch.float64))
+    _check(lean(cases), refs, "concatenated extent", tol=0)
+
+
 def test_linear(lean):
     g = torch.Generator().manual_seed(0)
     cases, refs = [], []
