@@ -48,21 +48,15 @@ def candidates(schema, n):
     for shape in ((BATCH, n // 2**k, *(2,) * k) for k in ranks):
         for sizes in ([1], list(shape), [1, 0], [2, 2]) if "sizes" in args else (None,):
             values = [sizes if a == "sizes" else a for a in args]
-            yield shape, shape, values, kwargs
-            if "peer" in values:
-                if "matrix" not in values: yield shape, shape, ["matrix" if a == "peer" else a for a in values], kwargs
-                layouts = [shape[:i] + (1,) + shape[i:] for i in range(1, len(shape) + 1)]
-                for left, right in itertools.permutations(layouts, 2): yield left, right, values, kwargs
-
+            yield shape, values, kwargs
+            if "peer" in values and "matrix" not in values: yield shape, ["matrix" if a == "peer" else a for a in values], kwargs
 class Sandwich(torch.nn.Module):
     def operands(self, x):
-        def project(layer, shape):
-            y = layer(x).long() if self.integral else layer(x)
-            return y.reshape(shape) if len(shape) != 2 else y
-        values = {"x": project(self.left, self.shape)}
+        def project(layer): return layer(x).reshape(self.shape) if len(self.shape) != 2 else layer(x)
+        values = {"x": project(self.left)}
         if self.matrix: values["matrix"] = self.matrix.weight
         if self.peer:
-            values["peer"] = project(self.peer, self.other)
+            values["peer"] = project(self.peer)
             values["peers"] = [values["x"], values["peer"]]
         return [values.get(a, a) if isinstance(a, str) else a for a in self.args]
     def probe_site(self, args): return self.fn(*args, **self.kwargs)
@@ -72,10 +66,10 @@ class Sandwich(torch.nn.Module):
         y = y.real if self.real else y.float() if self.cast else y
         return self.right(y.reshape(-1, self.right.in_features) if self.reshape else y)
 
-def build(n, fn=torch.tanh, spec=None, integral=False, info=None):
+def build(n, fn=torch.tanh, spec=None, info=None):
     m = Sandwich()
-    m.fn, m.integral, m.left = fn, integral, torch.nn.Linear(n, n, bias=False)
-    m.shape, m.other, m.args, m.kwargs = spec or ((BATCH, n), None, ["x"], {})
+    m.fn, m.left = fn, torch.nn.Linear(n, n, bias=False)
+    m.shape, m.args, m.kwargs = spec or ((BATCH, n), ["x"], {})
     m.matrix = torch.nn.Linear(n, n, bias=False) if "matrix" in m.args else None
     m.peer = torch.nn.Linear(n, n, bias=False) if "peer" in m.args or "peers" in m.args else None
     y = m.probe_site(m.operands(torch.randn(BATCH, n)))
@@ -86,24 +80,22 @@ def build(n, fn=torch.tanh, spec=None, integral=False, info=None):
     m.real, m.cast, m.reshape = y.is_complex(), not y.is_floating_point(), y.ndim != 2 or y.size(0) != BATCH
     m.right = torch.nn.Linear(y.numel() // BATCH if y.numel() % BATCH == 0 else y.numel(), 1, bias=False)
     return m
-
 @torch.no_grad()
 def probe(op, info):
     widths = (*WIDTHS, frontend._third_value("width", *WIDTHS))
     for specs in zip(*(candidates(op._schema, n) for n in widths), strict=True):
-        for integral in (False, True) if all(str(a.real_type) in ("Tensor", "number") for a in op._schema.arguments) else (False,):
-            def make(n): return build(n, op, specs[widths.index(n)], integral, info)
-            info.clear()
-            try:
-                for n in widths: make(n)(torch.randn(BATCH, n))
-                return make
-            except (NoProbe, RuntimeError, TypeError, ValueError, IndexError) as error: reason = str(error).split("\n")[0]
+        def make(n): return build(n, op, specs[widths.index(n)], info)
+        info.clear()
+        try:
+            for n in widths: make(n)(torch.randn(BATCH, n))
+            return make
+        except (NoProbe, RuntimeError, TypeError, ValueError, IndexError) as error: reason = str(error).split("\n")[0]
     raise NoProbe(reason)
 # Compare each live primitive invocation to its actual constructor evaluation, not its declared kind.
 evaluators = (base.semantics.forward, base.semantics.delta, base.semantics.backward, base.semantics.param_activation)
 visit, read_step = frontend._Builder.visit.__code__, linear_step._read.__code__
 watched = {f.__code__.co_name for f in (frontend._Builder.visit, frontend._Builder.run, frontend.stacks_as_cat,
-                                        frontend.inherit_meta, Primitive._rules, steps._correlated, laws.predict, linear_step._read, *evaluators)}
+                                        frontend.inherit_meta, Primitive._rules, steps._correlated, base.term_for, laws.predict, linear_step._read, *evaluators)}
 entry, eps, first, ratio = (f.__name__ for f in (Transform.entry, Transform.eps, Transform.first_step, Transform.action_ratio))
 
 def live_nodes(graph):
@@ -113,11 +105,11 @@ def live_nodes(graph):
     return live
 
 def source(op): return op.output.source if op is not None and getattr(getattr(op, "output", None), "producer", None) is op else op
-def freeze(v): return tuple((id(x), x) for x in v) if isinstance(v, list) else (id(v), v) if v is not None else None
+def freeze(v): return tuple((id(x), x) for x in v) if isinstance(v, (list, tuple)) else (id(v), v) if v is not None else None
 def operands(frame, snapshot=freeze, start=1):
     names, args, _, values = inspect.getargvalues(frame)
     args = (*[values[n] for n in names[start:]], *values.get(args, ()))
-    if frame.f_code in (steps._rule.__code__, Primitive.first_step.__code__): args = args[0], args[1], args[3]
+    if frame.f_code in (steps._rule.__code__, Primitive.first_step.__code__): args = args[:2] + args[3:5] if not start else args[:2] + args[3:4]
     return tuple(map(snapshot, args))
 class Evidence:
     def __init__(self):
@@ -126,7 +118,7 @@ class Evidence:
         consumers = (rules.forward, rules.delta, rules.backward, rules.param_activation, steps._rule)
         self.consumers = dict(zip((f.__code__ for f in consumers), self.outer.values(), strict=True))
         self.defns = {id(getattr(type(p).defn, "__code__", None)) for p in PRIMITIVES.values()}
-        self.pending, self.responses, self.consuming, self.moments = {}, {}, {}, []
+        self.pending, self.responses, self.consuming, self.moments, self.effects, self.evaluating = {}, {}, {}, [], set(), set()
         self.roles = {Chain.step_entry.__code__: (entry,), Chain.eps.__code__: (eps,), _Entry.response.__code__: (first, ratio)}
         self.calls = {id(f.__code__): k for p in PRIMITIVES.values() for k in self.hooks if owner(type(p), k) not in (None, Primitive)
                       and not builds(p, k) and hasattr(f := getattr(type(p), k), "__code__")}
@@ -146,15 +138,15 @@ class Evidence:
         return patch.object(Primitive, "__getattribute__", read)
     def profile(self, frame, event, result):
         code = frame.f_code
-        if self.consuming and code is getattr(self, "emitter", None): self.uncertain.add(next(reversed(self.consuming.values()))[0])
+        if self.consuming and id(code) in self.effects and not self.evaluating: self.uncertain.add(next(reversed(self.consuming.values()))[0])
         if event not in ("call", "return") or (code.co_name not in watched and id(code) not in self.codes): return
         local = frame.f_locals
+        if code in self.outer.values(): (self.evaluating.add if event == "call" else self.evaluating.discard)(frame)
         if code is frontend.stacks_as_cat.__code__ and event == "call" and self.export is None:
             self.export, marker = local["gm"].graph, f"in {Sandwich.probe_site.__name__}"
             self.sites = {n: n.name for n in live_nodes(self.export) if marker in (n.stack_trace or "")}
             self.targets = {n.name: n.target for n in self.sites}
-            self.replacements = any(isinstance(v, torch.Tensor) for n in self.sites if torch.Tag.core in getattr(n.target, "tags", ())
-                                    for v in torch.utils._pytree.tree_leaves(n.meta.get("example_value")))
+            self.replacements = any(torch.Tag.core in getattr(n.target, "tags", ()) for n in self.sites)
         elif code is frontend.inherit_meta.__code__ and event == "return" and local["node"] in self.sites:
             self.sites.update(dict.fromkeys(local["created"], self.sites[local["node"]]))
         elif code is frontend._Builder.run.__code__ and event == "call":
@@ -164,7 +156,13 @@ class Evidence:
             ops = local["self"].g.ops
             if event == "call": self.start = len(ops)
             else: self.nodes[node].extend(ops[self.start:])
+        elif code is base.term_for.__code__ and event == "return" and self.consuming:
+            self.out = result.out if result and local["primitive"] is of(local["op"]) else None
         elif code is laws.predict.__code__ and event == "return" and self.consuming:
+            key, args, _ = next(reversed(self.consuming.values()))
+            xs, ctx = [x for _, x in args[1]], args[3 if self.moments else 2][1]
+            if local["ctx"] is not (ctx if self.moments else ctx.ctx) or local["out"] is not self.out: self.uncertain.add(key)
+            if local["xs"] != [(x.rms, x.rho if not self.moments or x.rho_across is None else x.rho_across) for x in xs]: self.uncertain.add(key)
             self.moments.append((source(local["op"]), result))
         elif code is steps._correlated.__code__ and event == "return" and self.consuming:
             key, _, rule = state = next(reversed(self.consuming.values()))
@@ -177,8 +175,10 @@ class Evidence:
         elif code in self.consumers:
             if event == "call":
                 self.consuming[frame] = [source(local["op"]), operands(frame, start=0), None]
-                if code is steps._rule.__code__: self.moments.clear()
-                if code is rules.delta.__code__: self.emitter = getattr(getattr(local["ctx"], "emit", None), "__code__", None)
+                if code is steps._rule.__code__: self.moments, self.out = [], None
+                if "ctx" in local:
+                    self.effects.update(id(getattr(getattr(local["ctx"], f.__name__, None), "__code__", None))
+                                        for f in (rules.Context.emit, rules.Context.issue, rules.Context.regime, rules.Context.require_le))
             else:
                 key, _, value = self.consuming.pop(frame)
                 actual = tuple(map(freeze, result)) if code is steps._rule.__code__ and result else freeze(result)
@@ -193,7 +193,7 @@ class Evidence:
                 while caller and caller not in self.consuming: caller = caller.f_back
                 if caller and self.consumers[caller.f_code] is self.outer[code]:
                     state = self.consuming[caller]
-                    if state != [key, args, None]: self.uncertain.update((state[0], key))
+                    if state[0] != key or state[1][:len(args)] != args or state[2] is not None: self.uncertain.update((state[0], key))
                     else: state[2] = value
         elif event == "return" and self.pending and (id(code) in self.defns or code is Primitive._rules.__code__ or code in self.outer.values()):
             caller = frame.f_back
@@ -202,7 +202,8 @@ class Evidence:
             key, args, selected, seen = state = self.pending[caller]
             if code is Primitive._rules.__code__ or id(code) in self.defns:
                 if (code is Primitive._rules.__code__) == (self.outer[caller.f_code] is not read_step):
-                    state[2] = result if source(local.get("op")) == key else None
+                    p = of(local["op"])
+                    state[2] = result if source(local["op"]) == key and local.get("self") is p and code in (p.defn.__code__, p._rules.__code__) else None
                     if code is Primitive._rules.__code__ and result and not result.source: self.record(key, self.hand, "hand RuleSet")
                 return
             if self.outer[caller.f_code] is not code or args != operands(frame) or seen is not None: self.uncertain.add(key)
@@ -215,19 +216,19 @@ class Evidence:
             _, args, kwargs, _ = inspect.getargvalues(frame)
             values = (*local.values(), *local.get(args, ()), *local.get(kwargs, {}).values())
             ops = {o for o in values if isinstance(o, graph.Op)}
-            for o in ops:
-                if hook := self.calls.get(id(code)):
-                    self.record(source(o), self.hand if getattr(getattr(type(of(o)), hook, None), "__code__", None) is code else self.uncertain, f"hook {hook}")
+            if hook := self.calls.get(id(code)):
+                if not ops and self.consuming: self.uncertain.add(next(reversed(self.consuming.values()))[0])
+                for o in ops: self.record(source(o), self.hand if getattr(getattr(type(of(o)), hook, None), "__code__", None) is code else self.uncertain, f"hook {hook}")
             if (node := local.get("node")) in self.sites: self.record(node, self.hand, f"hook {code.co_name}")
     def optimizer(self, frame, event, result):
         if event == "call" and frame.f_code in self.roles: self.pending[frame] = frame.f_locals.copy(), {}
         if event != "return": return
         if roles := self.roles.get(frame.f_code):
             a, seen = self.pending.pop(frame)
-            if set(roles) != seen.keys(): raise NoProbe("incomplete transform attribution")
+            if set(roles) != seen.keys(): return self.uncertain.add(roles)
             key, values = a["key"], tuple(seen[k] for k in roles)
-            if len(roles) == 1: result = (result,)
-            if any(x is not y for x, y in zip(result, values, strict=True)): raise NoProbe("discarded transform")
+            actual = (result,) if len(roles) == 1 else result or ()
+            if tuple(map(id, actual)) != tuple(map(id, values)): return self.uncertain.add(roles)
             if first in roles: self.responses[key] = (freeze(values[0]), values[1], freeze(a["law"]))
             self.transforms[key].update({k: getattr(key[1], k).__qualname__ for k in roles})
         if (caller := frame.f_back) not in self.pending: return
@@ -235,17 +236,18 @@ class Evidence:
         if not isinstance(t := frame.f_locals.get("self"), Transform): return
         for role in self.roles[caller.f_code]:
             if getattr(t, role).__code__ is not frame.f_code: continue
-            if role in seen or t != a["self"].transform: raise NoProbe("ambiguous or substituted transform")
+            if role in seen or t != a["self"].transform: return self.uncertain.add(role)
             if role in (first, ratio):
                 law, owner = frame.f_locals["law"], a["self"]
                 expected = {k: a["sc"] if k == "context" else getattr(a["law"], k) for k in a["law"].__dataclass_fields__}
                 if frame.f_locals["betas"] != owner.betas or any(getattr(law, k) is not v for k, v in expected.items()):
-                    raise NoProbe("wrong transform law or clocks")
+                    return self.uncertain.add(role)
                 param = owner.op.param
             else:
                 r, param = a["r"], a["r"].param
-                if operands(frame, lambda v: v) != Chain._stored(r, a["alpha"], r.eps_gradient if role == eps else a["gradient"]):
-                    raise NoProbe("wrong transform operands")
+                grad = r.eps_gradient if role == eps else a["gradient"]
+                expected = a["alpha"] + (r.grad if grad is None else grad), r.geometry.read_fan_in, param.fan_out
+                if operands(frame, lambda v: v) != expected: return self.uncertain.add(role)
             a["key"], seen[role] = (param.name, t), result
     def report_op(self, op, status, reason, frames):
         origin, rules, members = {}, {}, defaultdict(list)
@@ -274,8 +276,7 @@ class Evidence:
         if status in (None, "refused") and op not in self.targets.values():
             if self.replacements: row, status = dict(row, parts=parts, worst=credit), "decomposed"
             else: status, reason = "no_probe", reason or "no witnessed target or Core replacement"
-        why = {"derived": "term", "hand": "hand rule or hook", "no_probe": "incomplete rule attribution"}
-        return {**row, "class": status or credit, "reason": reason or why[credit]}
+        return {**row, "class": status or credit, "reason": reason or ("incomplete attribution" if credit == "no_probe" else credit)}
 
 def coefficients(evidence, make, optimizer, lr=1., betas=torch_optim.DEFAULT_BETAS):
     traced = te.trace(make, lambda m: (torch.randn(BATCH, m.left.in_features),), WIDTHS, {"x": "BF"}, objective=te.MSE, use_export=True)
@@ -314,8 +315,7 @@ def coefficients(evidence, make, optimizer, lr=1., betas=torch_optim.DEFAULT_BET
 def run_optimizer(stock, evidence):
     transform = next((t for t in STOCK_TRANSFORMS if getattr(torch.optim, t.stock) is stock), None)
     if not transform: return "unmapped", "no stock binding"
-    optimizer, model = Chain(transform), build(WIDTHS[0])
-    defaults = stock(model.parameters()).defaults
+    optimizer, defaults = Chain(transform), stock((model := build(WIDTHS[0])).parameters()).defaults
     betas = defaults.get("betas", (0., 0.))  # No clocks: require the stock renderer to confirm this witness.
     traced, rules, expected, step = coefficients(evidence, build, optimizer, defaults["lr"], betas)
     params = dict(model.named_parameters())
@@ -326,7 +326,7 @@ def run_optimizer(stock, evidence):
     if sorted((g["name"], list(map(id, g["params"]))) for g in bound) != sorted((k, [id(v)]) for k, v in params.items()): raise NoProbe("bad groups")
     if any(g["stock"] != transform.stock for g in bound) or any(t != transform for _, t in expected): return "unmapped", "stock mismatch"
     if any(not defaults.items() <= g.items() for g in bound): raise NoProbe("stock groups differ from defaults")
-    if any(not {entry, eps, first, ratio} <= evidence.transforms[k].keys() or (freeze(p.response), p.action_ratio, freeze(p.law))
+    if evidence.uncertain or any(not {entry, eps, first, ratio} <= evidence.transforms[k].keys() or (freeze(p.response), p.action_ratio, freeze(p.law))
            != evidence.responses.get(k) for k in expected for p in [step.params[k[0], 0]]): raise NoProbe("incomplete transform attribution")
     return "derived", optimizer.name
 
