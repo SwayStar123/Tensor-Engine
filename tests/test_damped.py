@@ -488,16 +488,18 @@ def test_a_planted_eps_fault_fires_on_exactly_the_parameters_it_moves(monkeypatc
 
 # a stack read from an outer readout: the solver derives no reading Adam's eps is sized on (`solve.eps_readings`)
 STACK = dict(ratios=(2, 4, 8), base={"a": 32, "b": 32, "f": 32, "in": 32, "out": 32}, base_depth={"mid": 2}, batch=1,
-             seq=1, seeds=8)
+             seq=1, seeds=8, step=2)
 
 
 def test_a_sizing_reading_the_steps_do_not_observe_leaves_the_row_one_sided_and_incomplete(monkeypatch):
-    """The control: where eps's sizing reading is not one the measured steps make, its damped row is a lower bound
-    reporting incomplete coverage, so an eps planted too small (its open side) fires nothing."""
+    """Step one has no gradient reading (the init stream gradients diverge). At step two the training reading
+    exists, but eps still has no settled sizing reading, so the damped row is a lower bound
+    reporting incomplete coverage. An eps planted too small (its open side) fires nothing."""
     assert not _gated(conformance(readout_into_stack(), ADAM, "depth", **STACK))[0]
     _planted(monkeypatch, Elementwise, -Mono.of(depth=Fraction(1, 2)))
     checks = conformance(readout_into_stack(), ADAM, "depth", **STACK)
-    assert all(c.bound is not None and c.bound.side == "lower" and c.incomplete for c in _damped(checks))
+    rows = _damped(checks)
+    assert rows and all(c.bound is not None and c.bound.side == "lower" and c.incomplete for c in rows)
     assert not _gated(checks)[0]
 
 
