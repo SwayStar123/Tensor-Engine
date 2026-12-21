@@ -608,19 +608,18 @@ HORIZONS = {("residual", "depth"): (residual_normalized, None, lambda op: op.att
 
 
 def test_every_forward_accumulation_is_a_declared_forward_sum():
-    """A forward sum's term count has one source, `Primitive.forward_sums` (a kind's own or its term's, never both),
+    """A forward sum's term count has one source, `Primitive.forward_sums` (from its term),
     which `feature_softmax.joint_growth` reads. In the setups' and hand cases' graphs (every declaring kind,
     `test_every_primitive_states_its_sums`) a declaring op's forward accumulations are its declared forward sums, names
     unrepeated, each of exactly the declared length but where its rule reads an effective horizon (`HORIZONS`: a
     normalised stream's memory, a scan's; the declaration is then the structural count, a scan's span unless its
-    transition is certified). The stream start and the stream map execute no sum but declare their blocks' writes;
+    transition is certified). Stream starts and maps execute no sum;
     Sinkhorn, its precision sums undeclared, declares its normalisations; the scan declares its fixed prefix sum.
     Undeclared sums raise."""
     declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
-    overriding = {kind for kind, p in PRIMITIVES.items() if type(p).forward_sums is not Primitive.forward_sums}
-    termed = {kind for kind, p in PRIMITIVES.items() if type(p).defn is not Primitive.defn}
-    assert declaring <= overriding | termed and not overriding & termed and termed - declaring == {"act"}
-    assert overriding - declaring == {"stream", "stream_map", "sinkhorn", "scan"}
+    for kind, primitive in PRIMITIVES.items():
+        assert type(primitive).forward_sums is Primitive.forward_sums, kind
+        assert type(primitive).defn is not Primitive.defn, kind
     graphs = [_setup(name)[:2] for name in SETUPS] + [
         (g, _derived(g, scale)) for g, scale in ((graph(), scale) for _, graph, _, scale, _ in HAND.values())]
     checked, horizons = set(), set()
@@ -632,7 +631,7 @@ def test_every_forward_accumulation_is_a_declared_forward_sum():
             names = [s.what for s in declared]
             assert len(names) == len(set(names)) and len(forward) == len({s.what for s in forward}), op.output.name
             if of(op).sums is Sums.NONE:
-                assert forward == [] and all(s.what == "depth" or (s.what, s.length) == ("prefix", ONE)
+                assert forward == [] and all((s.what, s.length) == ("prefix", ONE)
                                              for s in declared), (op.output.name, names)
                 continue
             lengths = {s.what: s.length for s in declared}
