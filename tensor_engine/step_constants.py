@@ -92,6 +92,7 @@ def sign_mean() -> float:
 
 
 GAUSSIAN_ROWS = "gaussian"
+GAUSSIAN_FIXED = "gaussian over fixed axes"
 SCALED_ROWS = "scaled gaussian"
 
 
@@ -256,7 +257,8 @@ class Stat:
     # forward tensors only: the law of each row's mean square, derived from structure: `GAUSSIAN_ROWS` (entries i.i.d.
     # Gaussian of one fixed variance: a group of n has m ~ ms chi^2_n / n), `SCALED_ROWS` (the same given the input
     # row of a linear map, of a variance that row's `GAUSSIAN_ROWS` mean square scales), or a frozenset of dims over
-    # whose groups m is fixed (a normalised or one-hot row); None: not derived
+    # whose groups m is fixed (a normalised or one-hot row); GAUSSIAN_FIXED: i.i.d. Gaussian along fixed axes only;
+    # None: not derived
     row: object = field(default=None, compare=False, repr=False)
     # backward signals only: (tensor, dims, directions) the signal has no part along, per group of ``dims`` of ``tensor``'s
     # rows (a normalisation's backward: "radial", LayerNorm's also "constant"); None: read as uncorrelated with them

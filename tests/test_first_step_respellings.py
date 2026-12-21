@@ -291,6 +291,7 @@ def _moves():
            "mean": g.feature_reduce(h, (b,), (w, a, one), "mean", "mean", (4,), True),
            "wide": g.feature_reduce(h, (w,), (one, a, b), "wide", "sum", (2,), True),
            "both": g.feature_reduce(h, (a, b), (w, one, g.dim("two", base_size=1)), "both", "sum", (3, 4), True)}
+    ops["then"] = g.feature_reduce(ops["sum"], (b,), ops["both"].dims, "then", "sum", (4,), True)
     g.loss(g.linear(g.add(g.add(ops["merge"], ops["merge"]), ops["merge"]), g.dim("classes"), "O"), CROSS_ENTROPY)
     for name, t in ops.items():
         g.loss(g.linear(t, g.dim(f"c_{name}"), f"O_{name}"), CROSS_ENTROPY)
@@ -468,6 +469,25 @@ def test_a_sum_over_two_labels_is_two_nested_sums():
     inner, outer = red.over
     nested = term.red("sum", (outer,), term.red("sum", (inner,), red.arg))
     _assert_equal(step_rule(replace(defn, out=_swap(defn.out, red, nested)), op, xs, sc), step_rule(defn, op, xs, sc), sc)
+
+
+def test_successive_fixed_axis_sums_carry_the_law_for_the_next_sum():
+    from tensor_engine.step_constants import _rule
+    ops, sc = _moves()
+    source = Stat(1.2, positions=3, along=Along(0.), row=GAUSSIAN_ROWS)
+
+    def at(key, x):
+        return _rule(ops[key], [x], 1., sc, sc.ctx, None, 0)
+
+    first, middle = at("sum", source)
+    second, result = at("then", middle)
+    joint, expected = at("both", source)
+    assert result.rms == pytest.approx(expected.rms)
+    grad = Stat(0.8, along=Along(0.))
+    actual, = first.backward(second.backward(grad)[0])
+    reference, = joint.backward(grad)
+    assert actual.rms == pytest.approx(reference.rms)
+    np.testing.assert_array_equal(actual.along.second(6), reference.along.second(6))
 
 
 def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():

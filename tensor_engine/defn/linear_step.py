@@ -57,7 +57,7 @@ def _constant(t: Term, op, ctx, memo=None) -> float | None:
     return memo[t]
 
 
-def _growth(t: Term, op, ctx) -> Mono | None:
+def _growth(t: Term, op, ctx, memo=None) -> Mono | None:
     """The growth exponent of a constant term: the engine's multiplier's, a literal's O(1) or a stated scale, combined
     by the arithmetic; None where one is not derived."""
     if isinstance(t, Fac):
@@ -68,8 +68,12 @@ def _growth(t: Term, op, ctx) -> Mono | None:
     if isinstance(t, Const):
         return t.scale if t.scale is not None else None if callable(t.value) else Mono()
     if isinstance(t, Co) and t.fn in _ARITHMETIC:
-        g = [_growth(a, op, ctx) for a in t.args]
-        return None if None in g else g[0] + g[1] if t.fn == "mul" else g[0] - g[1] if t.fn == "div" else g[0]
+        if memo is None:
+            memo = {}
+        if t not in memo:
+            g = [_growth(a, op, ctx, memo) for a in t.args]
+            memo[t] = None if None in g else g[0] + g[1] if t.fn == "mul" else g[0] - g[1] if t.fn == "div" else g[0]
+        return memo[t]
     return Mono()
 
 
