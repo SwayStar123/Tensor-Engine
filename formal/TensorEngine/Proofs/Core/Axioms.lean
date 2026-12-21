@@ -93,7 +93,6 @@ namespace TensorEngine.Core
 #print axioms Premises.covered_sound
 #print axioms Premises.discharge_sound
 #print axioms Premises.room_sound
-#print axioms Premises.erasure_sound
 #print axioms Premises.spread_sound
 #print axioms Premises.contracted_sound
 #print axioms Premises.consumed_sound

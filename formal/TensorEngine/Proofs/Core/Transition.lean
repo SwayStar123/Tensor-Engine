@@ -841,10 +841,38 @@ theorem directSum_sound {ι S : Type} [Fintype ι] [AddCommMonoid S] [Module ℝ
   exact pow_le_pow_left₀ (norm_nonneg _)
     ((ha _).trans (mul_le_mul_of_nonneg_right (le j) (norm_nonneg _))) _
 
+/-- The extra interval obligation uses the very same port band as InputsAt.
+    It does not infer a sign from non-expansion (the key may be zero). -/
+def StrengthSafe (inputs : Array Port) (request : Option (Nat × ℚ)) : Prop :=
+  ∀ i c, request = some (i, c) → ∃ l h, (inputs.getD i {}).band = some (l, h) ∧
+    ∀ β : ℝ, l ≤ β → β ≤ h → 0 ≤ β ∧ β ≤ 2 ∧
+      ∀ s : ℝ, 0 ≤ s → s ≤ c → 0 ≤ β * s ∧ β * s ≤ 2
+
+private lemma strength_safe {inputs : Array Port} {request : Option (Nat × ℚ)}
+    (ok : strengthOK inputs request) : StrengthSafe inputs request := by
+  intro i c eq
+  subst request
+  cases hb : (inputs.getD i {}).band with
+  | none => simp [strengthOK, hb] at ok
+  | some band =>
+    obtain ⟨l, h⟩ := band
+    simp [strengthOK, hb] at ok
+    obtain ⟨hl, _, hu, hc⟩ := ok
+    refine ⟨l, h, rfl, ?_⟩
+    intro β lo hi
+    have nonneg : (0 : ℝ) ≤ l := by exact_mod_cast hl
+    have pos := nonneg.trans lo
+    refine ⟨pos, hi.trans (by exact_mod_cast hu), ?_⟩
+    intro s hs le
+    exact ⟨mul_nonneg pos hs, (mul_le_mul hi le hs (pos.trans hi)).trans (by exact_mod_cast hc)⟩
+
 /-- For each position and each in-box fibre, the actual slot evaluation is
     affine in that fibre of the incoming state, uniformly over *all* old states. -/
 theorem check_sound {t : Valued} {inputs : Array Port} {out : Dims} {r : ℚ}
-    (ht : Term.wellFormed t.term (inputs.toList.map Port.features) out) (h : check t inputs = some r) :
+    {request : Option (Nat × ℚ)}
+    (ht : Term.wellFormed t.term (inputs.toList.map Port.features) out)
+    (h : check t inputs request = some r) :
+    StrengthSafe inputs request ∧
     0 ≤ r ∧ r ≤ 1 ∧ ∃ ls args state ats next read axis,
       t.nd t.term.root = .recur ls args state ats next read ∧ axis ∈ t.labelsOf state ∧
       ∀ (env : Env ℝ) [NeZero (env.ext axis)] (slots : Nat → List Nat → ℝ),
@@ -855,7 +883,10 @@ theorem check_sound {t : Valued} {inputs : Array Port} {out : Dims} {r : ℚ}
           ∑ i, ‖fibre env axis (cs i) (t.evalStep env slots x) -
                 fibre env axis (cs i) (t.evalStep env slots 0)‖^2 ≤
             (r : ℝ)^2 * ∑ i, ‖fibre env axis (cs i) x‖^2 := by
-  unfold check radius at h
+  unfold check at h
+  split at h <;> try contradiction
+  refine ⟨strength_safe (by assumption), ?_⟩
+  unfold radius at h
   simp only [bind, Option.bind_eq_some_iff] at h
   obtain ⟨b, hb, q, hq, hg⟩ := h
   by_cases ok : 0 ≤ q ∧ q ≤ 1

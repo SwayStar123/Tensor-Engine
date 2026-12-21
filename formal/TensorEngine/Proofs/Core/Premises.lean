@@ -105,12 +105,6 @@ theorem room_sound {powers entries centred assumed} (h : room powers entries cen
     (powers = [] ∧ (assumed = true ∨ 1 + (if centred then 1 else 0) < entries)) := by
   cases powers <;> cases centred <;> simp [room] at h ⊢ <;> exact h
 
-theorem erasure_sound {lo hi beta normSq : Rat} (h : erasure lo hi)
-    (l : lo ≤ beta) (u : beta ≤ hi) (z : 0 ≤ normSq) (unit : normSq ≤ 1) :
-    0 ≤ beta * normSq ∧ beta * normSq ≤ 2 := by
-  simp [erasure] at h
-  constructor <;> nlinarith
-
 theorem spread_sound {powers biased positive capped} (h : spread powers biased positive capped)
     {lo hi : Rat} (floor : positive → 0 < lo) {scores : Nat → Rat}
     (lower : positive → ∀ i, lo ≤ scores i) (upper : capped → ∀ i, scores i ≤ hi) :

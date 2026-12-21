@@ -75,7 +75,7 @@ TRANSITION_ENERGY = Claim(
 )
 
 TIED_WRITE = Claim(
-    name="tied_write", bounds=Bounds.UPPER, used_by="the transition erasure proof (zero write)",
+    name="tied_write", bounds=Bounds.UPPER, used_by="Proofs/Core/Transition.lean: Cap.erase (zero write)",
     statement=("Exact column energy when the write uses the erased direction and strength. "
                "No exact-unit hypothesis or division by the erasure gap."),
     terms=(),

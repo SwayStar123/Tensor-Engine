@@ -485,7 +485,6 @@ def erasure_contracts(key, strength):
 def _erasure_evidence(key, strength):
     """Test the isolated erasure, never a composition with a shrinking diagonal.
     On a nonzero k the eigenvalue is 1 − β‖k‖². At k=0 the sign needs separate evidence."""
-    from ..primitives import of
     xs = (key,) if strength is None else (key, strength)
     args = tuple(term.Input((term.B, term.P, *term.features(x.dims)), i) for i, x in enumerate(xs))
 
@@ -494,15 +493,12 @@ def _erasure_evidence(key, strength):
         y = term.co("sub", state, term.co("mul", w, term.ein(k.labels[:-1], k, state)))
         return y, y
 
-    labels = args[0].labels
-    rec = term.recurrence(args, (term.B, *labels[2:]), labels, ONE, step, "erasure")
-    if core.transition_radius(Op("", xs, Tensor("", key.dims)), term.Defn(rec)) is None:
+    k, *gates = args
+    rec = term.recurrence(args, (term.B, *k.labels[2:]), k.labels, ONE, step, "erasure")
+    # The executed L2 guard (_rounds_to_unit) bounds the squared norm by 2, not 1.
+    request = (gates[0].index, 2) if gates else None
+    if core.transition_radius(Op("", xs, Tensor("", key.dims)), term.Defn(rec), request) is None:
         return None
-    if strength is not None:
-        producer = transition_source(strength).producer
-        bounds = None if producer is None else of(producer).value_bounds(producer)
-        if bounds is None or not evidence.proves("erasure", *map(evidence.number, bounds)):
-            return None
     # Failed proposals must not suppress the producers' unit-scaling constants.
     path = []
     for x in xs:
@@ -520,13 +516,16 @@ def contraction_certificate(tensor: Tensor):
 
 
 def rounding_source(transition, inputs):
-    """Keep the executed L2 rounding guard even when the real certificate cannot read the floor."""
-    if not transition.erase or transition.decay is None or contraction_certificate(inputs[transition.decay]) is None:
+    """Erasure needs the rounding guard even at full memory."""
+    if not transition.erase:
         return None
     key = inputs[transition.key]
-    if unit_premises(key) is None and not erasure_contracts(key, inputs.get(transition.strength)):
-        return None
-    return held(key)[0].producer
+    if erasure_contracts(key, inputs.get(transition.strength)):
+        return transition_source(key).producer
+    # Keep the short-memory guard even for floors outside the real certificate.
+    if (transition.decay is not None and contraction_certificate(inputs[transition.decay]) is not None
+            and unit_premises(key) is not None):
+        return held(key)[0].producer
 
 
 def _stated(self, op, assumptions=None):

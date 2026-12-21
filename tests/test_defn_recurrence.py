@@ -307,13 +307,22 @@ def test_failed_erasure_proofs_do_not_suppress_unit_scaling():
             assert {o.output.name for o in p.fact_producers(op, Assumptions())} == expected
 
 
-def test_a_nonexpansive_zero_key_cannot_license_negative_strength(monkeypatch):
-    from tensor_engine.assumptions import CONTRACTION_PREMISE
+def test_strength_interval_is_part_of_the_transition_reply(monkeypatch):
     from tests.test_recurrence import _premise_graph
-    _, op = _premise_graph(key_map=lambda g, k: g.zero(k, "zero_key"),
-                           beta=lambda g, b: g.scale(b, Mono(), "negative", base_factor=-1))
-    # For k=0 the exact erasure is I for every strength, even a negative one.
-    monkeypatch.setattr(core, "transition_radius", lambda *_: Fraction(1))
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
+    # Without erasure the gain is one even for a signed write. The radius alone
+    # cannot prove the sign (likewise for an erasure with k = 0).
+    g, op = _premise_graph(beta=lambda g, b: b)
+    q, k, v, strength = op.inputs
+    signed = g.act(strength.producer.inputs[0], "tanh", "signed")
+    for gate, expected in ((signed, None), (strength, 1)):
+        write = g.delta_rule(q, k, v, None, gate, gate.name + "_write", erase=False).producer
+        definition = of(write).defn(write)
+        assert core.transition_radius(write, definition) == 1
+        assert core.transition_radius(write, definition, (write.inputs.index(gate), 2)) == expected
+    assert core.transition_radius(write, definition, (write.inputs.index(strength), 3)) is None
+    monkeypatch.setattr(core, "_LIB", None)
+    assert core.transition_radius(write, definition, (write.inputs.index(strength), 2)) is None
     assert CONTRACTION_PREMISE in of(op).stated(op)
 
 
@@ -339,9 +348,9 @@ def test_an_erasure_chain_visits_each_producer_once(monkeypatch):
     seen = []
     actual = core.transition_radius
 
-    def trace(op, definition):
+    def trace(op, definition, *request):
         seen.extend(op.inputs)
-        return actual(op, definition)
+        return actual(op, definition, *request)
 
     monkeypatch.setattr(core, "transition_radius", trace)
     of(k.producer).defn(k.producer)
@@ -349,23 +358,28 @@ def test_an_erasure_chain_visits_each_producer_once(monkeypatch):
     assert len(seen) == len(set(seen))
 
 
-@pytest.mark.parametrize("clamp,eps", [(True, 1e-30), (False, 0.), (False, 1e-12)])
-def test_unproved_real_radius_cannot_bypass_the_executed_rounding_guard(clamp, eps):
-    g = Graph(seq=Mono.of(seq=1))
+@pytest.mark.parametrize("decay,clamp,eps", [(True, True, 1e-30), (True, False, 0.), (True, False, 1e-12),
+                                           (False, False, 2**-149), (False, False, 1e-12)])
+def test_erasure_checks_executed_rounding_even_at_full_memory(decay, clamp, eps):
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
+    g = Graph(seq=Mono.of(seq=1) if decay else Mono())
     d = g.dim("d", width=1)
     q, raw, v, gate = (g.input(s, d, encoding="dense") for s in "qkva")
     k = g.norm(raw, "key", gain=False, kind="l2", over=(d,), eps=eps, clamp=clamp)
-    a = g.act(gate, "bounded_decay", "decay")
+    a = g.act(gate, "bounded_decay", "decay") if decay else None
     op = g.delta_rule(q, k, v, a, None, "out").producer
+    if not decay:
+        assert CONTRACTION_PREMISE not in of(op).stated(op)
     ctx = SimpleNamespace(dtype=torch.float32)
     x = torch.tensor([(1.49 * 2**-149)**.5] + [(.49 * 2**-149)**.5] * 7, dtype=ctx.dtype).reshape(1, 1, 8)
     key = of(k.producer).run(k.producer, [x], None, ctx)
+    xs = [key, key, x] + ([torch.ones_like(x)] if decay else [])
     if eps == 1e-12:
-        assert torch.isfinite(of(op).run(op, [key, key, x, torch.ones_like(x)], None, ctx)).all()
+        assert torch.isfinite(of(op).run(op, xs, None, ctx)).all()
         return
     assert key.square().sum() > 2
     with pytest.raises(DerivationError, match="does not round"):
-        of(op).run(op, [key, key, x, torch.ones_like(x)], None, ctx)
+        of(op).run(op, xs, None, ctx)
 
 
 @pytest.mark.parametrize("with_decay", [False, True])

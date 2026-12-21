@@ -192,17 +192,19 @@ def _transition_port(x) -> str:
     return f"{body} {band}"
 
 
-@verified(lambda op, definition: None)
-def transition_radius(op, definition) -> Fraction | None:
+@verified(lambda op, definition, strength=None: None)
+def transition_radius(op, definition, strength: tuple[int, int] | None = None) -> Fraction | None:
     """Real state gain on the declared layout and producer intervals, or None (not evidence of expansion).
+    Optional (strength port, squared key norm cap) also requires β in [0,2] and β times the cap ≤ 2.
     Unit-ball evidence is on the producer's last axis. Its use at a slot relies on the wire's
     physical axis order and matching feature names between producer and consumer."""
     from .defn import memo
     from .defn.reads import valued
     try:
         wire, _ = valued(op, definition, "transition")
+        request = "0" if strength is None else f"1 {strength[0]} {_fraction(Fraction(strength[1]))}"
         with memo.scope():
-            answer = ask(" ".join([wire, *map(_transition_port, op.inputs)]))
+            answer = ask(" ".join([wire, *map(_transition_port, op.inputs), request]))
         if answer == "_":
             return None
         num, den = answer.split()

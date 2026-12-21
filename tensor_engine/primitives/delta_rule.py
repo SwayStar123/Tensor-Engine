@@ -241,7 +241,7 @@ def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
 
 
 def _scan(op, rec, xs, ctx):
-    """`torch_ops.delta_rule`, refused where a short memory's unit keys do not round to unit in the executed dtype."""
+    """`torch_ops.delta_rule`, refused where the erasure's unit keys do not round to unit in the executed dtype."""
     from ..torch_ops import delta_rule
     from .norm import _eps
     s = dict(zip(op.attrs["slots"], xs))
@@ -249,7 +249,7 @@ def _scan(op, rec, xs, ctx):
     if (root := scan_rules.rounding_source(transition, transition.bind(op.inputs))) is not None:
         eps = _eps(root, ctx)
         if not _rounds_to_unit(root, s["k"].shape[-1], ctx.dtype, eps):
-            raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "
+            raise DerivationError(f"{op.output.name}: delta_rule's erasure rests on unit keys, which "
                                   f"{root.output.name} (eps {eps:g}, {s['k'].shape[-1]} entries) does not round to "
                                   f"in {ctx.dtype}: the erasure may amplify")
     return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])

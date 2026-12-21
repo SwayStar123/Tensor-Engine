@@ -68,7 +68,7 @@ def transition_energy_scalar : Prop :=
     e T ≤ ∑ s ∈ range T, (∏ j ∈ Ico (s+1) T, r j)^2 * q s
 
 /-- Exact column energy when the write uses the erased direction and strength. No exact-unit hypothesis or division by the erasure gap.
-    Used by: the transition erasure proof (zero write). -/
+    Used by: Proofs/Core/Transition.lean: Cap.erase (zero write). -/
 def tied_write_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (x k : E) (β v : ℝ),
     ‖x - (β * inner ℝ k x) • k + (β * v) • k‖^2 =

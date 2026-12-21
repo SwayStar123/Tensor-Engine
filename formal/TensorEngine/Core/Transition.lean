@@ -330,7 +330,17 @@ def radius (b : Body) : Option Rat := do
   guard (0 ≤ r ∧ r ≤ 1)
   return r
 
-def check (t : Valued) (inputs : Array Port) := (body t inputs).bind radius
+/-- Optional independent strength obligation: port index and an upper bound
+    on the squared key norm, including the execution guard's rounding slack. -/
+def strengthOK (inputs : Array Port) : Option (Nat × Rat) → Bool
+  | none => true
+  | some (i, c) =>
+    match (inputs.getD i {}).band with
+    | none => false
+    | some (l, h) => decide (0 ≤ l ∧ l ≤ h ∧ h ≤ 2 ∧ h * c ≤ 2)
+
+def check (t : Valued) (inputs : Array Port) (request : Option (Nat × Rat)) :=
+  if strengthOK inputs request then (body t inputs).bind radius else none
 
 def reply : Protocol.Parser String := do
   let (t, xs, _) ← Valued.parseDims
@@ -341,7 +351,8 @@ def reply : Protocol.Parser String := do
     else pure false
     let band ← if ← Protocol.flag then some <$> (Prod.mk <$> Protocol.rat <*> Protocol.rat) else pure none
     pure (⟨band, unit, features⟩ : Port)
-  return match check t ps.toArray with
+  let request ← if ← Protocol.flag then some <$> (Prod.mk <$> Protocol.nat <*> Protocol.rat) else pure none
+  return match check t ps.toArray request with
   | some r => s!"{ScaleCodec.showInt r.num} {ScaleCodec.showInt r.den}"
   | none => "_"
 
