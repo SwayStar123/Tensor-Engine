@@ -196,7 +196,24 @@ def assumptions (f : Fields) : Except String Assumptions := do
            acrossOverlaps, depthTied, copyCommon,
            broadcastMeans, heldSelection := str f "hs" "0" == "1", routeMarginExponent := str f "rme" "1" }
 
+/-- Present roles must biject onto the actual input positions. -/
+def parsePorts (s : String) (arity : Nat) : Except String (Array (Option Nat)) := do
+  if s == "-" then return #[]
+  let mut seen := Array.replicate arity false
+  let mut ports := #[]
+  for entry in s.splitOn ";" do
+    if entry == "_" then
+      ports := ports.push none
+    else
+      let some i := entry.toNat? | throw "bad port index"
+      if seen.getD i true then throw "invalid or repeated port index"
+      seen := seen.setIfInBounds i true
+      ports := ports.push (some i)
+  unless seen.all id do throw "unbound rule input"
+  return ports
+
 def opInfo (f : Fields) : Except String OpInfo := do
+  let inputSizes ← list f "insizes"
   let pname := str f "pname" "_"
   let routedGroup ← nat f "routed_group"
   if 2 < routedGroup then throw s!"bad grouped routing '{routedGroup}'"
@@ -218,7 +235,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            subgaussianInput := bool f "subgaussian_input", nonpositiveInput := bool f "nonpositive_input",
            floorBound := bool f "floor_bound", selectsEntries := bool f "selects_entries",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
-           inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
+           inputSizes, inFeatures := ← optList f "infeat",
+           ports := ← parsePorts (str f "ports" "-") inputSizes.length,
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", readShare := ← opt f "read_share", meanCollision := ← opt f "mean_collision",
            hiddenDiagonal := ← opt f "hidden_diagonal",

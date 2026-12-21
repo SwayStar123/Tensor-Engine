@@ -4,6 +4,6 @@
 namespace TensorEngine.Generated
 
 /-- (kind, operand) of each non-saturating regime read marked a nondegeneracy desideratum. -/
-def desideratumReads : List (String × String) := [("delta_rule", "k"), ("delta_rule", "beta")]
+def desideratumReads : List (String × (String ⊕ Nat)) := [("delta_rule", Sum.inr 1), ("delta_rule", Sum.inr 3)]
 
 end TensorEngine.Generated

@@ -34,8 +34,9 @@ class Var(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Port:
-    """An equation's operand projection. The domain checks its label in the static model."""
-    wire: str
+    """Ordinal in a theorem's port list and projection to the actual input; label is diagnostic."""
+    role: int
+    label: str
     index: Callable
 
 
@@ -45,7 +46,7 @@ class ByPort(Expr):
     paths: tuple[tuple[Port, Expr], ...]
 
     def arms(self):
-        return [port.wire for port, _ in self.paths]
+        return [port.label for port, _ in self.paths]
 
 
 @dataclass(frozen=True, eq=False)

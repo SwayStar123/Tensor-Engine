@@ -309,7 +309,7 @@ def test_an_item_by_slot_reads_the_input_the_op_names_so_and_is_absent_without_o
     assert run_forward(rs, op, [W * 2, L * 2], None, _Ctx()) == [L * 2, W]
     assert run_delta(rs, op, [W, L], [W, None], None, _Ctx()) == []
     assert run_forward(rs, _op_with_inputs(W), [W], None, _Ctx()) == []         # an op without slots
-    assert expr(Item("change", "b")) == '(.item .change (some "b"))'
+    assert expr(Item("change", "b")) == '(.item .change (some (.named "b")))'
     assert expr(Item("feature_size")) == "(.item .featureSize none)"
 
 

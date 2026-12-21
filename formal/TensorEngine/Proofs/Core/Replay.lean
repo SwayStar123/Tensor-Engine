@@ -643,7 +643,7 @@ theorem eval_commutes (env : Env) (hf : env.Fixed) : ∀ e : Expr, e.substFrag �
   | .item r (some name), _ => by
     simp only [eval]
     rw [Env.subst_op]
-    rcases List.findIdx? (· == name) env.op.slots with _ | i
+    rcases env.op.resolve name with _ | i
     · exact Commutes.pure []
     · exact env.itemRead_commutes hf i r
   | .each first body, h => by
@@ -828,6 +828,9 @@ theorem holds_commutes (env : Env) (hf : env.Fixed) : ∀ c : Cond, c.substFrag 
     simp only [Cond.substFrag] at h
     simp only [holds]
     exact Commutes.bind (eval_commutes env hf e h) fun _ => Commutes.pure_eq (List.isEmpty_map ..)
+  | .atPort role, _ => by
+    simp only [holds]
+    exact Commutes.pure _
   | .flag f, _ => by
     simp only [holds, Env.flag_subst]
     exact Commutes.pure _

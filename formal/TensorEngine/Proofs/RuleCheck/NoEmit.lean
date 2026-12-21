@@ -187,7 +187,7 @@ def Cond.emitFree : Cond → Bool
   | .le a b => a.emitFree && b.emitFree
   | .not c => c.emitFree
   | .and a b | .or a b => a.emitFree && b.emitFree
-  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+  | .flag _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
 end
 
 theorem ke_envVar (env : Env) (v : Var) : KE (env.var v) := by
@@ -408,6 +408,7 @@ theorem ke_holds (env : Env) : ∀ c : Cond, c.emitFree = true → KE (holds env
     simp only [Cond.emitFree] at h
     have := ke_eval env e h
     simp only [holds]; ke_tac
+  | .atPort _, _ => by simp only [holds]; exact ke_pure _
   | .flag f, _ => by simp only [holds]; exact ke_pure _
   | .deviatingAlong axis, _ => by
     simp only [holds]

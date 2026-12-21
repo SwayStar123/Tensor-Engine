@@ -11,6 +11,7 @@ from tensor_engine.defn import term as t
 from tensor_engine.defn.run import interpret
 from tensor_engine.graph import Op, Tensor
 from tensor_engine.primitives import of
+from tests.lean_runner import requires_lean
 
 
 def test_upper_powers_keep_the_energy_obligation():
@@ -270,3 +271,47 @@ def test_step_refuses_an_unencoded_scatter():
 
     op, definition = scan(step, (0, 1))
     assert core.transition_radius(op, definition) is None
+
+
+@requires_lean
+def test_generated_rules_follow_numeric_roles_under_port_renaming_and_permutation():
+    from tensor_engine import Assumptions, rulecheck_fields as rf, rules
+    from tests.rulecheck_differential_shared import _call_fields, _expected_answer, _mismatches, delta_rule_variant
+    g = delta_rule_variant()
+    op = g.tensors["scan"].producer
+    # Distinct formal variables, not expected powers. Compare to the live equation projection.
+    xs = [Mono.of(**{f"x{i}": 1}) for i in range(len(op.inputs))]
+    dxs = [Mono.of(**{f"d{i}": 1}) for i in range(len(op.inputs))]
+    args = op, xs, dxs, Mono(), None, Mono(), None, Assumptions(), "shared"
+    permutation = (2, 4, 1, 0, 3)
+    queries = {}
+    for fn in ("forward", "delta", "backward"):
+        fields = _call_fields(fn, *args)
+        expected = _expected_answer({fn: getattr(rules, fn)}, fn, *args)
+        assert expected != "error"
+        assert fields["ports"] == "0;1;2;3;4"
+        for name in ("xs", "dxs", "insizes", "infeat"):
+            if name in fields:
+                entries = fields[name].split(";")
+                fields[name] = ";".join(entries[i] for i in permutation)
+        fields["ports"] = ";".join(str(permutation.index(i)) for i in range(len(permutation)))
+        fields["slots"] = "fir|oak|elm|ash|yew"
+        if fn == "backward":
+            terms, req, emit = expected
+            expected = tuple(terms[i] for i in permutation), req, emit
+        queries[rf.query(fn, fields)] = expected
+    assert not _mismatches(queries)
+
+
+def test_repeated_recurrence_binders_are_rejected_by_the_valued_parser():
+    from dataclasses import replace
+    from tensor_engine.defn.reads import valued
+
+    op, definition = scan(lambda _, s, u, v: t.co("add", t.co("add", s, u), v), (0, 1), (0, 1))
+    rec = definition.out
+    assert core.transition_radius(op, definition) == 1
+    for repeated in (rec.state, rec.at[0]):
+        bad = replace(rec, at=(rec.at[0], repeated))
+        wire, _ = valued(op, t.Defn(bad), "transition")
+        with pytest.raises(core.CoreError, match="malformed term DAG"):
+            core.ask(wire + " 0 0 0 0 0")

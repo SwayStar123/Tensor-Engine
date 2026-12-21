@@ -150,6 +150,43 @@ def rank_one(t) -> Transition | None:
     return None
 
 
+def physical_axes(rec, xs):
+    """Match the equation's external ports in storage order, before using any fibre evidence."""
+    for arg in rec.args:
+        if not isinstance(arg, term.Input) or not 0 <= arg.index < len(xs):
+            return False
+        x = xs[arg.index]
+        features = tuple(l for l in arg.labels if l.sort == term.FEATURE)
+        if tuple(l.dim for l in features) != x.dims:
+            return False
+        for layout in (x.physical_layout, x.placement):
+            if layout is None:
+                continue
+            if len(layout) != len(arg.labels):
+                return False
+            try:
+                axes = term.bind_axes(layout, x.dims, features)
+            except ValueError:
+                return False
+            if any(a.sort != b.sort or a.dim != b.dim or a.packed or b.packed
+                   for a, b in zip(axes, arg.labels, strict=True)):
+                return False
+    return True
+
+
+def matching_extents(rec, xs, fixed):
+    """The kernel may flatten shared leading axes, never repartition their product."""
+    extents = {} if fixed is None else {rec.labels[1]: fixed}
+    for arg in rec.args:
+        shape = xs[arg.index].shape
+        if len(shape) != len(arg.labels):
+            return False
+        for label, n in zip(arg.labels, shape, strict=True):
+            if extents.setdefault(label, n) != n:
+                return False
+    return True
+
+
 def fixed_trace_length(xs, counts):
     """If no port carries an extent, execution may enforce the trace's unique fixed count."""
     if counts is None or any(x.physical_layout is not None for x in xs):
@@ -187,6 +224,7 @@ def position_span(t, xs, counts):
 def certified_memory(t, xs, counts, decay=None):
     """Match the readout's RMS gains to T4.1's two MS powers. Erasure alone never shortens L."""
     ports = tuple(term.Input(a.labels, i) for i, a in enumerate(t.args))
+    require(physical_axes(replace(t, args=ports), xs), t, "the physical operand axes of the recurrence")
     op = Op("", xs, Tensor("", dims(t)), counts=counts)
     radius = core.transition_radius(op, term.Defn(replace(t, args=ports)))
     require(radius is not None, t, "a certified non-expansive affine transition")
@@ -283,8 +321,8 @@ def reading(t, visit):
             return False
         from ..rulelang.semantics import condition, quantity
         from ..rulelang.vocabulary import slot_index
-        # Names belong only to the static model. Check its address for every actual role.
-        if any(port.index(op) != slot_index(op, port.wire) for port in PORTS):
+        # The registered constructor's addressing must still match its cached term.
+        if any(port.index(op) != slot_index(op, port.label) for port in PORTS):
             return False
         if condition(ERASING, op) != transition.erase:
             return False
@@ -306,7 +344,9 @@ def reading(t, visit):
 @dependent
 def _bound(op):
     from ..primitives import of
-    return require_transition(term_for(of(op), op).out)
+    rec = term_for(of(op), op).out
+    require(physical_axes(rec, op.inputs), rec, "the physical operand axes of the recurrence")
+    return require_transition(rec)
 
 
 class _Roles(NamedTuple):
@@ -317,21 +357,21 @@ class _Roles(NamedTuple):
     decay: Port
 
 
-def _port(wire, project):
+def _port(role, label, project):
     def index(op):
         transition = _bound(op)
         return transition.index(project(transition))
-    return Port(wire, index)
+    return Port(role, label, index)
 
 
 _PROJECTIONS = (lambda t: t.probe, lambda t: t.key, lambda t: t.value, lambda t: t.strength, lambda t: t.decay)
-PORTS = _Roles(*(_port(wire, project) for wire, project in zip(PORT_NAMES, _PROJECTIONS, strict=True)))
+PORTS = _Roles(*(_port(i, label, project) for i, (label, project) in enumerate(zip(PORT_NAMES, _PROJECTIONS, strict=True))))
 ERASE = Bound(lambda op: _bound(op).erase, ERASING)
 CHANNEL_DECAY = Bound(lambda op: _bound(op).per == "channel", PER_CHANNEL)
 
 
 def _slot(port: Port) -> Need:
-    return Need(Item("input", port), f"slot {port.wire}")
+    return Need(Item("input", port), f"missing equation port {port.role}")
 
 
 QUERY, KEY, VALUE = _slot(PORTS.probe), _slot(PORTS.key), _slot(PORTS.value)
@@ -464,7 +504,7 @@ def binding(op):
 def short_memory(rec, xs):
     """Only a certified gap shortens memory. The full span still reads the erasure certificate."""
     transition = rank_one(rec)
-    if transition is None:
+    if transition is None or not physical_axes(rec, xs):
         return False
     inputs = transition.bind(xs)
     safe = not transition.erase or erasure_contracts(inputs[transition.key], inputs.get(transition.strength))

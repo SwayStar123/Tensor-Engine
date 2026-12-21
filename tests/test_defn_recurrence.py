@@ -339,6 +339,34 @@ def test_registered_ports_cannot_override_the_equations(monkeypatch):
     assert not cell.domain(op)
 
 
+def test_transposed_storage_cannot_regroup_certified_keys():
+    from tensor_engine import torch_ops
+    g = Graph()
+    h, d = g.dim("heads", base_size=6), g.dim("channels", base_size=2)
+    q, raw, v = [g.input(s, (h, d), encoding="dense") for s in ("query", "raw", "value")]
+    q.layout = v.layout = ("batch", g.counts.seq, d, h)
+    key = g.norm(raw, "key", gain=False, kind="l2", over=(d,), eps=1e-12)
+    op = g.delta_rule(q, key, v, None, None, "scan").producer
+    ctx = SimpleNamespace(dtype=torch.float32)
+    k = of(key.producer).run(key.producer, [torch.ones(1, 2, 6, 2)], None, ctx)
+    probe = torch.ones(1, 2, 2, 6)
+    value = probe.clone()
+    value[:, 1] = 0
+    assert (k.square().sum(-1) <= 1).all()
+    # Flattening to the probe's storage groups three unit rows in each fibre.
+    unchecked = torch_ops.delta_rule(probe, k, value)
+    torch.testing.assert_close(unchecked[:, 1], -2 * unchecked[:, 0])
+    assert core.transition_radius(op, of(op).defn(op)) is None
+    with pytest.raises(DerivationError, match="physical"):
+        of(op).decided(op)
+    with pytest.raises(DerivationError, match="physical"):
+        of(op).run(op, [probe, k, value], None, ctx)
+    # Even a correct declaration cannot license misgrouped runtime data.
+    q.layout = v.layout = raw.layout
+    with pytest.raises(DerivationError, match="extent"):
+        of(op).run(op, [probe, k, value], None, ctx)
+
+
 def test_a_split_batch_scans_each_fibre_independently():
     from tensor_engine import torch_ops
     g = Graph()

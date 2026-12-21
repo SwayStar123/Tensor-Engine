@@ -135,6 +135,16 @@ def group(op) -> str:
     return "_" if op.attrs.get("over") is None else mono(total_size(_dims(op.attrs["over"])))
 
 
+@functools.cache
+def _ports(rule_set):
+    """The program's projected operands in theorem order, including optional ones."""
+    from .rulelang import ByPort, walk
+    if rule_set is None:
+        return ()
+    return tuple(sorted({p for _, roots in rule_set.roots() for root in roots for e in walk(root)
+                         if isinstance(e, ByPort) for p, _ in e.paths}, key=lambda p: p.role))
+
+
 def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
     layer, `vocabulary.attr`)."""
@@ -183,6 +193,12 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     f["support_over"] = "_" if over is None else mono(over.size, enc)
     f["batched"] = "1" if at.get("batched") else "0"
     f["slots"] = ("|".join(map(token, at["slots"])) or "-") if "slots" in at else "-"
+    from .primitives import of
+    if ports := _ports(of(op).rule_set):
+        from .defn.memo import scope
+        with scope():
+            indices = (port.index(op) for port in ports)
+            f["ports"] = ";".join("_" if i is None else str(i) for i in indices)
     f["memory"] = opt(at.get("memory"), enc)
     f["erase"] = "1" if at.get("erase") else "0"
     f["defect"] = opt(at.get("defect"), enc)

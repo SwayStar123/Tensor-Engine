@@ -530,8 +530,7 @@ def Node.valid (t : Term) (xs : Array Dims) (i : Nat) (n : Node) : Bool :=
   | .move ls es => !es.isEmpty && es.all fun (a,axes,ix) =>
       axes.all (has a) && ix.valid ls axes t.labels.size
   | .pred ls test => test.valid ls t.labels.size
-  | .recur _ args s slots _ _ => slot s && slots.all slot && args.length == slots.length &&
-      !args.isEmpty && !slots.contains s && slots.eraseDups.length == slots.length
+  | .recur _ args s slots _ _ => slot s && slots.all slot && args.length == slots.length && !args.isEmpty
   | .stop ls a | .shape ls a | .fold ls a _ => ls == (node t a).labels
   | .ein _ args => !args.isEmpty
   | .opaque .. => false
@@ -548,6 +547,17 @@ def Node.ownsInput (owners : Array Nat) (n : Nat) : Node → Bool
   | .input i _ => owners[i]? == some n
   | _ => true
 
+/-- All binders in a Rec are distinct. Reuse one array across all Recs:
+    a slot has already occurred here iff its stamp is the current node. -/
+def Term.uniqueBinders (t : Term) : Bool := Id.run do
+  let mut seen := Array.replicate t.nodes.size t.nodes.size
+  for i in [:t.nodes.size] do
+    if let .recur _ _ state slots _ _ := node t i then
+      for s in state :: slots do
+        if seen.getD s i == i then return false
+        seen := seen.setIfInBounds s i
+  return true
+
 def wellFormed (t : Term) (xs : List Dims) (y : Dims) : Bool :=
   let inputs := xs.toArray
   let owners := t.inputOwners inputs.size
@@ -555,7 +565,7 @@ def wellFormed (t : Term) (xs : List Dims) (y : Dims) : Bool :=
   t.root + 1 == t.nodes.size && t.labels.all (fun l => l.extent.valid t.labels.size) &&
     t.masks.all (fun m => m.1 < t.labels.size && (labelOf t m.1).sort == .key) &&
     (xs ++ [y]).all (fun ds => ds.all dim) && y.all (fun d => (node t t.root).labels.contains d.2) &&
-    t.nodes.toList.zipIdx.all fun (n,i) => n.valid t inputs i && n.ownsInput owners i
+    t.uniqueBinders && t.nodes.toList.zipIdx.all fun (n,i) => n.valid t inputs i && n.ownsInput owners i
 
 
 def names (ds : Dims) : List String := ds.map (·.1)

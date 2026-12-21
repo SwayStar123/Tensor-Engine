@@ -202,7 +202,7 @@ def _operand(op, ref):
 def _eval_ByPort(node, env) -> list:
     index = current_item(env)
     port, path = next((p, e) for p, e in node.paths if p.index(env.op) == index)
-    _record(node, env, port.wire)
+    _record(node, env, port.label)
     return evaluate(path, env)
 
 

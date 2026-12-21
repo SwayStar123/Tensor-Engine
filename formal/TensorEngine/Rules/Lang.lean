@@ -44,6 +44,16 @@ inductive Flag
 inductive ItemRead
   | input | change | size | featureSize
 
+/-- Named operands of the existing language and structural role bindings
+    are distinct address spaces. The latter never read display labels. -/
+inductive Address
+  | named (label : String)
+  | port (role : Nat)
+
+def OpInfo.resolve (op : OpInfo) : Address → Option Nat
+  | .named label => op.slots.findIdx? (· == label)
+  | .port role => op.ports.getD role none
+
 inductive Str
   | var (v : StrVar)
   | lit (s : String)
@@ -55,7 +65,7 @@ inductive Expr
   | input (i : Nat)
   | change (i : Nat)
   | var (v : Var)
-  | item (r : ItemRead) (slot : Option String)   -- of the input the op names `slot`, or the one an `each` is at
+  | item (r : ItemRead) (address : Option Address)   -- none: the current input of an each
   | each (first : Nat) (body : Expr)     -- `body` at every input from `first` on, their terms concatenated
   | attr (a : Attr)
   | unit
@@ -110,6 +120,7 @@ inductive Cases
 inductive Cond
   | absent (e : Expr)
   | flag (f : Flag)
+  | atPort (role : Nat)
   | strIn (s : Str) (values : List String)
   | deviatingAlong (axis : String)                 -- the context's deviation axis is the recorded one
   | onCopies (input : Nat) (axis : String)         -- the context has the input's copy deviation
@@ -331,7 +342,7 @@ def eval (env : Env) : Expr → RuleM (List Exp)
   | .change i => do return (← nth env.dxs i "dxs[i]").toList
   | .var v => env.var v
   | .item r none => do env.itemRead (← env.currentItem) r
-  | .item r (some name) => match env.op.slots.findIdx? (· == name) with
+  | .item r (some address) => match env.op.resolve address with
     | some i => env.itemRead i r
     | none => pure []
   | .each first body => do
@@ -448,6 +459,7 @@ def evalCase (env : Env) (v : String) : Cases → RuleM (List Exp)
 def holds (env : Env) : Cond → RuleM Bool
   | .absent e => do return (← eval env e).isEmpty
   | .flag f => pure (env.flag f)
+  | .atPort role => pure (env.item.isSome && env.item == env.op.resolve (.port role))
   | .strIn s values => do return values.contains (← env.str s)
   | .deviatingAlong axis => env.deviatingAlong axis
   | .onCopies input axis => do return (← env.copyDeviation input axis).isSome

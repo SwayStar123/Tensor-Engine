@@ -148,19 +148,19 @@ def concatSlice : Expr :=
 
 /-- `defn.scan.QUERY` -/
 def deltaRuleQuery : Expr :=
-  (.need (.item .input (some "q")) "slot q")
+  (.need (.item .input (some (.port 0))) "missing equation port 0")
 
 /-- `defn.scan.KEY` -/
 def deltaRuleKey : Expr :=
-  (.need (.item .input (some "k")) "slot k")
+  (.need (.item .input (some (.port 1))) "missing equation port 1")
 
 /-- `defn.scan.VALUE` -/
 def deltaRuleValue : Expr :=
-  (.need (.item .input (some "v")) "slot v")
+  (.need (.item .input (some (.port 2))) "missing equation port 2")
 
 /-- `defn.scan.WRITE` -/
 def deltaRuleWrite : Expr :=
-  (.orElse (.item .input (some "beta")) .unit)
+  (.orElse (.item .input (some (.port 3))) .unit)
 
 /-- `defn.scan.MEMORY` -/
 def deltaRuleMemory : Expr :=
@@ -172,11 +172,11 @@ def deltaRuleMoment : Expr :=
 
 /-- `defn.scan.ERASURE` -/
 def deltaRuleErasure : Expr :=
-  (.seq (.regime (.item .input (some "k")) (.maxOf (.sumGains (.item .featureSize (some "q")) (.lit "independent"))) false "key length") (.ite (.not (.absent (.item .input (some "beta")))) (.regime (.item .input (some "beta")) .unit false "write strength") .none))
+  (.seq (.regime (.item .input (some (.port 1))) (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.lit "independent"))) false "key length") (.ite (.not (.absent (.item .input (some (.port 3))))) (.regime (.item .input (some (.port 3))) .unit false "write strength") .none))
 
 /-- `defn.scan.FORWARD` -/
 def deltaRuleForward : Expr :=
-  (.seq (.ite (.not (.absent (.item .input (some "decay")))) (.regime (.item .input (some "decay")) .unit true "decay") .none) (.seq (.ite (.flag .erase) (.seq deltaRuleErasure (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" deltaRuleWrite (.cons "k" deltaRuleKey (.cons "size" (.item .featureSize (some "q")) .nil))) true) .unit)) .none) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.maxOf (.sumGains (.item .featureSize (some "q")) (.lit "aligned"))) (.maxOf (.sumGains (.item .featureSize (some "q")) (.lit "independent")))) (.cons "memory_sum" (.ite (.flag .coherentAverage) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) .nil)))))) false)))
+  (.seq (.ite (.not (.absent (.item .input (some (.port 4))))) (.regime (.item .input (some (.port 4))) .unit true "decay") .none) (.seq (.ite (.flag .erase) (.seq deltaRuleErasure (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" deltaRuleWrite (.cons "k" deltaRuleKey (.cons "size" (.item .featureSize (some (.port 0))) .nil))) true) .unit)) .none) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.lit "aligned"))) (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.lit "independent")))) (.cons "memory_sum" (.ite (.flag .coherentAverage) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) .nil)))))) false)))
 
 /-- `defn.scan.STATE` -/
 def deltaRuleState : Expr :=
@@ -184,15 +184,15 @@ def deltaRuleState : Expr :=
 
 /-- `defn.scan.TRAINED_CONTRACTION` -/
 def deltaRuleTrainedContraction : Expr :=
-  (.seq (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" deltaRuleWrite (.cons "k" (.item .change (some "k")) (.cons "size" (.item .featureSize (some "q")) .nil))) true) .unit) (.seq (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" (.item .change (some "beta")) (.cons "k" deltaRuleKey (.cons "size" (.item .featureSize (some "q")) .nil))) true) .unit) (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" (.item .change (some "beta")) (.cons "k" (.item .change (some "k")) (.cons "size" (.item .featureSize (some "q")) .nil))) true) .unit)))
+  (.seq (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" deltaRuleWrite (.cons "k" (.item .change (some (.port 1))) (.cons "size" (.item .featureSize (some (.port 0))) .nil))) true) .unit) (.seq (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" (.item .change (some (.port 3))) (.cons "k" deltaRuleKey (.cons "size" (.item .featureSize (some (.port 0))) .nil))) true) .unit) (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" (.item .change (some (.port 3))) (.cons "k" (.item .change (some (.port 1))) (.cons "size" (.item .featureSize (some (.port 0))) .nil))) true) .unit)))
 
 /-- `defn.scan.KEY_STEP` -/
 def deltaRuleKeyStep : Expr :=
-  (.require (.sub (.item .change (some "k")) deltaRuleKey) .unit)
+  (.require (.sub (.item .change (some (.port 1))) deltaRuleKey) .unit)
 
 /-- `defn.scan.CHANGE` -/
 def deltaRuleChange : Expr :=
-  (.letE "key" (.maxOf (.sumGains (.item .featureSize (some "q")) (.var .activationAlignment))) (.letE "memory" (.ite (.strIn (.var .activationAlignment) ["aligned"]) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) (.letE "state" deltaRuleState (.cat (.cat (.cat (.cat (.cat (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" (.item .change (some "q")) (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" (.item .change (some "k")) (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" (.item .change (some "v")) (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" (.item .change (some "beta")) (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some "decay"))) (.ref "state"))) (.ite (.flag .erase) (.cat (.sum (.sum (.sum (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some "k"))) deltaRuleWrite) deltaRuleKey) (.ref "key")) (.ref "state")) (.sum (.sum (.sum (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some "beta"))) deltaRuleKey) deltaRuleKey) (.ref "key")) (.ref "state"))) .none)))))
+  (.letE "key" (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.var .activationAlignment))) (.letE "memory" (.ite (.strIn (.var .activationAlignment) ["aligned"]) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) (.letE "state" deltaRuleState (.cat (.cat (.cat (.cat (.cat (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" (.item .change (some (.port 0))) (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" (.item .change (some (.port 1))) (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" (.item .change (some (.port 2))) (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" (.item .change (some (.port 3))) (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some (.port 4)))) (.ref "state"))) (.ite (.flag .erase) (.cat (.sum (.sum (.sum (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some (.port 1)))) deltaRuleWrite) deltaRuleKey) (.ref "key")) (.ref "state")) (.sum (.sum (.sum (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some (.port 3)))) deltaRuleKey) deltaRuleKey) (.ref "key")) (.ref "state"))) .none)))))
 
 /-- `defn.scan.DELTA` -/
 def deltaRuleDelta : Expr :=
@@ -200,7 +200,7 @@ def deltaRuleDelta : Expr :=
 
 /-- `defn.scan.GRADIENT` -/
 def deltaRuleGradient : Expr :=
-  (.letE "key" (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.maxOf (.sumGains (.item .featureSize (some "q")) (.lit "aligned"))) (.maxOf (.sumGains (.item .featureSize (some "q")) (.var .gradientCoherence)))) (.letE "value" (.maxOf (.sumGains (.item .featureSize (some "v")) (.var .gradientCoherence))) (.letE "memory" (.ite (.strIn (.var .gradientCoherence) ["aligned"]) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) (.case (.var .slot) (.cons ["q"] (.claim Claims.DELTA_RULE_BACKWARD_QUERY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cons ["k"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_KEY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) (.cons ["v"] (.claim Claims.DELTA_RULE_BACKWARD_VALUE (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cons ["beta"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_BETA (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) (.cons ["decay"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_DECAY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") (.cons "channel_sum" (.ite (.strIn (.var .per) ["channel"]) .unit (.ref "key")) .nil))))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) .nil)))))))))
+  (.letE "key" (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.lit "aligned"))) (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.var .gradientCoherence)))) (.letE "value" (.maxOf (.sumGains (.item .featureSize (some (.port 2))) (.var .gradientCoherence))) (.letE "memory" (.ite (.strIn (.var .gradientCoherence) ["aligned"]) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) (.ite (.atPort 0) (.claim Claims.DELTA_RULE_BACKWARD_QUERY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.ite (.atPort 1) (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_KEY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) (.ite (.atPort 2) (.claim Claims.DELTA_RULE_BACKWARD_VALUE (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.ite (.atPort 3) (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_BETA (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) (.ite (.atPort 4) (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_DECAY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") (.cons "channel_sum" (.ite (.strIn (.var .per) ["channel"]) .unit (.ref "key")) .nil))))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) (.fail "unbound rule input")))))))))
 
 /-- `primitives.depth_read.SOURCES` -/
 def depthReadSources : Expr :=
@@ -396,7 +396,7 @@ def linearParamActivation : Expr :=
 
 /-- `primitives.mix.REST` -/
 def mixRest : Expr :=
-  (.sub (.item .size (some "values")) (.var .overSize))
+  (.sub (.item .size (some (.named "values"))) (.var .overSize))
 
 /-- `primitives.mix.SUMMED` -/
 def mixSummed : Expr :=

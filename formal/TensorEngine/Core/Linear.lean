@@ -87,7 +87,7 @@ def Cases.linear (bound : List String) : Cases → Bool
   | .cons _ e rest => e.linear bound && rest.linear bound
 
 def Cond.linear (bound : List String) : Cond → Bool
-  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+  | .flag _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
   | .absent e => e.linear bound
   | .le a b => !a.tainted bound && !b.tainted bound && a.linear bound && b.linear bound
   | .not c => c.linear bound
@@ -134,7 +134,7 @@ def Cases.claims : Cases → List ClaimRead
   | .cons _ e rest => e.claims ++ rest.claims
 
 def Cond.claims : Cond → List ClaimRead
-  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => []
+  | .flag _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => []
   | .absent e => e.claims
   | .le a b => a.claims ++ b.claims
   | .not c => c.claims
@@ -341,7 +341,7 @@ def Cond.refMono (n : String) : Cond → Bool
   | .le a b => a.refMono n false && b.refMono n false
   | .not c => c.refMono n
   | .and a b | .or a b => a.refMono n && b.refMono n
-  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+  | .flag _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
 end
 
 mutual
@@ -393,7 +393,7 @@ def Cond.decided (env : Env) (own : Own) : Cond → List String
   | .flag f => (f.decided env own).toList
   | .fixedSums _ _ => ["fixed sums (vocabulary.fixes_sums)"]
   | .strIn s _ => s.decided env own
-  | .deviatingAlong _ | .onCopies _ _ => []
+  | .atPort _ | .deviatingAlong _ | .onCopies _ _ => []
   | .absent e => e.decided env own
   | .le a b => a.decided env own ++ b.decided env own
   | .not c => c.decided env own
@@ -439,7 +439,7 @@ def Cases.substFrag : Cases → Bool
 
 def Cond.substFrag : Cond → Bool
   | .le _ _ => false
-  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+  | .flag _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
   | .absent e => e.substFrag
   | .not c => c.substFrag
   | .and a b | .or a b => a.substFrag && b.substFrag

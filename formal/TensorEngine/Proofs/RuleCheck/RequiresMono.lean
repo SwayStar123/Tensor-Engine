@@ -396,6 +396,7 @@ theorem kr_holds (env : Env) : ∀ c : Cond, KR (holds env c)
   | .absent e => by
     have := kr_eval env e
     simp only [holds]; kr_tac
+  | .atPort _ => by simp only [holds]; exact kr_pure _
   | .flag f => by simp only [holds]; exact kr_pure _
   | .deviatingAlong axis => by
     simp only [holds]

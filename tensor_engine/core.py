@@ -198,8 +198,11 @@ def transition_radius(op, definition, strength: tuple[int, int] | None = None) -
     Optional (strength port, squared key norm cap) also requires β in [0,2] and β times the cap ≤ 2.
     Unit-ball evidence is on the producer's last axis. Its use at a slot relies on the wire's
     physical axis order and matching feature names between producer and consumer."""
-    from .defn import memo
+    from .defn import memo, term
     from .defn.reads import valued
+    from .defn.scan import physical_axes
+    if isinstance(definition.out, term.Rec) and not physical_axes(definition.out, op.inputs):
+        return None
     try:
         wire, _ = valued(op, definition, "transition")
         request = "0" if strength is None else f"1 {strength[0]} {_fraction(Fraction(strength[1]))}"

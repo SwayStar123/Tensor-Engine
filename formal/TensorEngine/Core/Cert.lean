@@ -38,11 +38,14 @@ def regimeReads (axis : String) (env : Env) (e : Expr) : Checked (List RegimeRea
   let some reads := spineRegimes e | throw (coverage "a regime read off its rule's effect spine")
   let reads : List (Option RegimeRead) ← reads.mapM fun (x, g, saturates, what) => do
     let (key, input) ← match x with
-      | .input i => pure (toString i, some i)
-      | .item .input (some n) => do
-        let some i := env.op.slots.findIdx? (· == n) | throw (Rejection.other s!"no input {n}")
-        pure (n, some i)
-      | .var .sigma | .var .grown => pure ("param", Option.none)
+      | .input i => pure (Sum.inl (toString i), some i)
+      | .item .input (some address) => do
+        let some i := env.op.resolve address | throw (Rejection.other "unbound regime input")
+        let key := match address with
+          | .named label => Sum.inl label
+          | .port role => Sum.inr role
+        pure (key, some i)
+      | .var .sigma | .var .grown => pure (Sum.inl "param", Option.none)
       | _ => throw (coverage "a regime read of neither an input nor a parameter")
     if !saturates && !Generated.desideratumReads.contains (env.op.kind, key) then return Option.none
     let [t] ← ((eval env g).run' {}).mapError .other | throw (coverage "a regime gain is not one term")
