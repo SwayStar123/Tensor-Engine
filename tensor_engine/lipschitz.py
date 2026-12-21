@@ -199,11 +199,16 @@ def key_count(op, ctx) -> Bound:
     from .graph import Dim
     from .primitives.base import finite_keys
 
-    def dims(expr):
+    read, seen, pending = [], set(), [op.attrs.get("position_count")]
+    while pending:
+        expr = pending.pop()
+        if id(expr) in seen:
+            continue
+        seen.add(id(expr))
         if isinstance(expr, Dim):
-            return [expr]
-        return [d for arg in expr[1:] for d in dims(arg)] if isinstance(expr, tuple) and expr[0] != "input" else []
-    read = dims(op.attrs.get("position_count"))
+            read.append(expr)
+        elif isinstance(expr, tuple) and expr[0] != "input":
+            pending.extend(reversed(expr[1:]))
     return const(finite_keys(op, ctx), f"{op.output.name}: a key count read from {', '.join(map(str, read))}"
                  if read else UNIT)
 

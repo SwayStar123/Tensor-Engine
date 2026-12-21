@@ -1818,5 +1818,73 @@ def test_selected_source_support_shares_upstream_work(monkeypatch):
     monkeypatch.setattr(base, "_upstream", counted)
     ctx = SimpleNamespace(notes={})
     for out in outputs:
-        assert laws._member_sources(out, ctx) == {("input", g.tensors["x"].source)}
+        assert laws._member_sources(out, ctx).data == {g.tensors["x"].source}
     assert len(visits) <= 2 * len(outputs)
+
+
+def test_selected_members_do_not_gain_independence_on_regrouping():
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    g = Graph()
+    n, half, copies, d = (g.dim(name, base_size=size) for name, size in (
+        ("n", 4), ("half", 2), ("copies", 2), ("d", 1)))
+    scores = g.input("scores", n, encoding="dense")
+    block = g.input("block", (half, d), encoding="dense")
+    expanded = g.expand(block, (copies, half, d), "shared", new=(0,))
+    values = g.reshape(expanded, (n, d), "merged")
+    m, feature = t.features((n, d))
+    x = t.Input((t.B, t.P, m), 0)
+    w = t.co("mul", x, t.Sel(x.labels, x, m, 4))
+    out = t.ein((t.B, t.P, feature), ratio(w, (m,)), t.Input((*x.labels, feature), 1))
+    with pytest.raises(DerivationError, match="distinct"):
+        laws.evaluate(out, Op("", (scores, values), values), [laws.opaque((1., 0.))] * 2,
+                      SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size, notes={}))
+
+
+def test_unrecorded_stream_writes_cannot_be_separated():
+    from tensor_engine import Mono
+    from tensor_engine.defn import laws
+    g = Graph()
+    n, f = g.dim("n", base_size=4), g.dim("f", base_size=2)
+    s = g.input("s", n, encoding="dense")
+    stream = g.stream(s, "stream", Mono.of(depth=1))
+    v = g.input("v", (n, f), encoding="dense")
+    ctx = SimpleNamespace(notes={})
+    assert laws._separate_members(s, v, n, ctx)
+    assert not laws._separate_members(stream, v, n, ctx)
+
+
+def test_growing_draw_support_has_bounded_evidence(monkeypatch):
+    from tensor_engine.defn import laws, evidence
+    g = Graph()
+    n, d = g.dim("n", base_size=4), g.dim("d", base_size=2)
+    x = g.input("scores", n, encoding="dense")
+    v = g.input("values", (n, d), encoding="dense")
+    ctx = SimpleNamespace(notes={})
+    sizes = []
+    original = evidence.supports
+
+    def counted(*groups):
+        sizes.append(sum(map(len, groups)))
+        return original(*groups)
+
+    monkeypatch.setattr(evidence, "supports", counted)
+    for i in range(32):
+        x = g.linear(x, n, f"w{i}")
+        assert laws._separate_members(x, v, n, ctx)
+    assert max(sizes) <= 3
+
+
+def test_lipschitz_count_reads_shared_dim_once():
+    from tensor_engine.lipschitz import key_count
+    from tests.plants.refusals_3 import context
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    expr = d
+    for _ in range(12):
+        expr = ("mul", expr, expr)
+    op = g.contract(q, k, d, "scores", key_count=expr).producer
+    bound = key_count(op, context(size=lambda dim: dim.base_size))
+    assert bound.value == 1
+    assert bound.scale == f"scores: a key count read from {d}"

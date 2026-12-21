@@ -361,47 +361,62 @@ class Selected:
         return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram)
 
 
+@dataclass(frozen=True)
+class _Support:
+    """Each component is empty, a singleton, or unknown. A missing summary has an untracked stream."""
+    data: frozenset | None
+    draws: frozenset | None
+
+
+def _union(groups):
+    result = frozenset()
+    for group in groups:
+        if group is None:
+            return None
+        result |= group
+        if len(result) > 1:
+            return None
+    return result
+
+
 def _member_sources(source, ctx):
-    """Data and draw support of every member port, once per prediction."""
-    from ..primitives.base import _draws, _upstream
+    """Bounded support per prediction node. Graph data and conditional draws have different roles."""
+    from ..primitives.base import STREAMED, _draws, _upstream
     known = ctx.notes.setdefault(_member_sources, {}) if hasattr(ctx, "notes") else {}
 
     def sources(x):
-        return frozenset({("input", x.source)}) if x.producer is None else known[x.producer]
+        if x.producer is None:
+            return _Support(frozenset({x.source}), frozenset())
+        return known[x.producer]
 
     for producer in _upstream(source, known):
-        known[producer] = frozenset().union(_draws(producer), *(sources(x) for x in producer.inputs))
+        args = [sources(x) for x in producer.inputs]
+        draws = _draws(producer)
+        if STREAMED in draws or None in args:
+            known[producer] = None
+        else:
+            known[producer] = _Support(_union(x.data for x in args), _union((draws, *(x.draws for x in args))))
     return sources(source)
 
 
-def _member_copies(values, ctx):
-    """Propagate certified copy axes through intermediate maps, including partial repetitions."""
-    from ..copies import shared
+def _separate_members(scores, values, member, ctx):
+    """Use independent raw data or a private fresh matrix write. Views alone do not witness distinct members."""
     from ..primitives import of
-    from ..primitives.base import _upstream
-    from .memo import term_for
-    known = ctx.notes.setdefault(_member_copies, {}) if hasattr(ctx, "notes") else {}
-    for producer in _upstream(values, known):
-        rule = of(producer)
-        incoming = [known.get(x.producer, frozenset()) for x in producer.inputs]
-        # Uniform slices are not the only duplication: a join or gather can repeat whole blocks.
-        # Without a disjoint-images witness, do not claim independent coordinates for such a view.
-        definition = term_for(rule, producer)
-        if definition is None or any(isinstance(y, t.Move) and isinstance(y.ix, (t.Cat, t.Gat))
-                                     for y in t.walk(definition.out)):
-            known[producer] = frozenset(range(len(producer.output.dims)))
-            continue
-        known[producer] = rule.copy_flow(producer, incoming, shared(producer)) | frozenset(
-            rule.copy_axes(producer, repeated=True))
-    return known.get(values.producer, frozenset())
-
-
-def _separate_members(scores, values, ctx):
-    """The data-law reading of disjoint inputs, or a fresh centred value draw conditional on shared data."""
-    from . import evidence
-    from ..primitives.base import centred_write
-    groups = evidence.supports(_member_sources(scores, ctx), _member_sources(values, ctx))
-    return evidence.proves("apart", *groups) or centred_write(values, scores) is not None
+    from . import evidence, writes
+    left, right = _member_sources(scores, ctx), _member_sources(values, ctx)
+    if left is None or right is None:
+        return False
+    producer = values.producer
+    if producer is None:
+        return left.data is not None and evidence.proves("apart", *evidence.supports(left.data, right.data))
+    p = producer.param
+    if (left.draws is None or p is None or p.tied or member not in p.group_dims + p.out_dims
+            or not of(producer).applies_matrix(producer)):
+        return False
+    # The member-indexed draw centres the write conditional on common data (UNCORRELATED_MEMBERS).
+    write = writes.witness(values)
+    draws = frozenset(("param", name) for name in write.flips)
+    return bool(draws) and evidence.proves("apart", *evidence.supports(left.draws, draws))
 
 
 def _selected(parts, op, read, ctx):
@@ -409,9 +424,7 @@ def _selected(parts, op, read, ctx):
     # UNCORRELATED_MEMBERS is conditional on the common input. A repeated port cannot supply that premise.
     if (len(v.labels) <= len(score.labels) or score.index == v.index
             or not all(0 <= p.index < len(op.inputs) for p in (score, v))
-            or not _separate_members(op.inputs[score.index], op.inputs[v.index], ctx)
-            or tuple(l for l in v.labels if l.sort == t.FEATURE).index(mask.along)
-            in _member_copies(op.inputs[v.index], ctx)):
+            or not _separate_members(op.inputs[score.index], op.inputs[v.index], mask.along.dim, ctx)):
         raise FirstStepRefused("selected moments need distinct score and member-value ports")
     eps = floor.resolve(ctx) if normalize else None
     w = Selected(mask, read(score), mask.arg is score or mask.every, eps)
