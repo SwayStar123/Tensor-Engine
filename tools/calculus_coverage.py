@@ -13,7 +13,6 @@ from tensor_engine.primitives import PRIMITIVES, Primitive, Scale, base, of
 from tensor_engine.step_constants import LossRead, ParamStep, StepConstants, StepResponse, _Entry, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.test_primitive_hooks import hook_names, owner, builds
-
 ROOT = Path(__file__).resolve().parents[1]
 BATCH, WIDTHS = 3, (8, 16)
 MEANING = "Direct Core ATen overloads: derived = derived from the term with no hand rule, not certificate-checked."
@@ -93,7 +92,7 @@ def probe(op, info):
     raise NoProbe(reason)
 # Compare each live primitive invocation to its actual constructor evaluation, not its declared kind.
 evaluators = (base.semantics.forward, base.semantics.delta, base.semantics.backward, base.semantics.param_activation)
-visit, read_step = frontend._Builder.visit.__code__, linear_step._read.__code__
+visit, read_step, compose = frontend._Builder.visit.__code__, linear_step._read.__code__, steps._rule.__code__
 watched = {f.__code__.co_name for f in (frontend._Builder.visit, frontend._Builder.run, frontend.stacks_as_cat,
                                         frontend.inherit_meta, Primitive._rules, steps._correlated, base.term_for, laws.predict, linear_step._read, *evaluators)}
 entry, eps, first, ratio = (f.__name__ for f in (Transform.entry, Transform.eps, Transform.first_step, Transform.action_ratio))
@@ -103,13 +102,13 @@ def live_nodes(graph):
     for n in reversed(graph.nodes):
         if n.op == "output" or n in live: live.update(n.all_input_nodes)
     return live
-
 def source(op): return op.output.source if op is not None and getattr(getattr(op, "output", None), "producer", None) is op else op
 def freeze(v): return tuple((id(x), x) for x in v) if isinstance(v, (list, tuple)) else (id(v), v) if v is not None else None
 def operands(frame, snapshot=freeze, start=1):
     names, args, _, values = inspect.getargvalues(frame)
     args = (*[values[n] for n in names[start:]], *values.get(args, ()))
     if frame.f_code in (steps._rule.__code__, Primitive.first_step.__code__): args = args[:2] + args[3:5] if not start else args[:2] + args[3:4]
+    if "ctx" in names: args += (inspect.getattr_static(values["ctx"], rules.Context.factor.__name__, None),)
     return tuple(map(snapshot, args))
 class Evidence:
     def __init__(self):
@@ -117,7 +116,7 @@ class Evidence:
         self.outer = {getattr(Primitive, f.__name__).__code__: f.__code__ for f in evaluators} | {Primitive.first_step.__code__: read_step}
         consumers = (rules.forward, rules.delta, rules.backward, rules.param_activation, steps._rule)
         self.consumers = dict(zip((f.__code__ for f in consumers), self.outer.values(), strict=True))
-        self.defns = {id(getattr(type(p).defn, "__code__", None)) for p in PRIMITIVES.values()}
+        self.providers, self.defns = {}, {id(getattr(type(p).defn, "__code__", None)) for p in PRIMITIVES.values()}
         self.pending, self.responses, self.consuming, self.moments, self.effects, self.evaluating = {}, {}, {}, [], set(), set()
         self.roles = {Chain.step_entry.__code__: (entry,), Chain.eps.__code__: (eps,), _Entry.response.__code__: (first, ratio)}
         self.calls = {id(f.__code__): k for p in PRIMITIVES.values() for k in self.hooks if owner(type(p), k) not in (None, Primitive)
@@ -142,6 +141,7 @@ class Evidence:
         if event not in ("call", "return") or (code.co_name not in watched and id(code) not in self.codes): return
         local = frame.f_locals
         if code in self.outer.values(): (self.evaluating.add if event == "call" else self.evaluating.discard)(frame)
+        if event == "call" and (id(code) in self.defns or code is Primitive._rules.__code__): self.providers[frame] = tuple(local.values())[:2]
         if code is frontend.stacks_as_cat.__code__ and event == "call" and self.export is None:
             self.export, marker = local["gm"].graph, f"in {Sandwich.probe_site.__name__}"
             self.sites = {n: n.name for n in live_nodes(self.export) if marker in (n.stack_trace or "")}
@@ -164,13 +164,10 @@ class Evidence:
             if local["ctx"] is not (ctx if self.moments else ctx.ctx) or local["out"] is not self.out: self.uncertain.add(key)
             if local["xs"] != [(x.rms, x.rho if not self.moments or x.rho_across is None else x.rho_across) for x in xs]: self.uncertain.add(key)
             self.moments.append((source(local["op"]), result))
-        elif code is steps._correlated.__code__ and event == "return" and self.consuming:
+        elif code is steps._correlated.__code__ and event == "return" and self.consuming and frame.f_back.f_code is compose:
             key, _, rule = state = next(reversed(self.consuming.values()))
             if not rule or len(self.moments) != 2 or any(k != key or not v for k, v in self.moments): self.uncertain.add(key)
-            else:
-                y, across, r = self.moments[0][1], self.moments[1][1], rule[1]
-                if not result or (result.rms, result.rho, result.abs_mean, result.kurt, result.rho_across) != (
-                        y[0] if r.rms is None else r.rms, y[1], r.abs_mean, r.kurt, across[1]): self.uncertain.add(key)
+            elif (frame.f_back.f_locals["y"], frame.f_back.f_locals["y1"]) != tuple(v for k, v in self.moments): self.uncertain.add(key)
             state[2] = rule, freeze(result)
         elif code in self.consumers:
             if event == "call":
@@ -195,15 +192,17 @@ class Evidence:
                     state = self.consuming[caller]
                     if state[0] != key or state[1][:len(args)] != args or state[2] is not None: self.uncertain.update((state[0], key))
                     else: state[2] = value
-        elif event == "return" and self.pending and (id(code) in self.defns or code is Primitive._rules.__code__ or code in self.outer.values()):
-            caller = frame.f_back
+        elif event == "return" and (frame in self.providers or code in self.outer.values()):
+            provider = self.providers.pop(frame, None)
+            caller = frame.f_back if self.pending else None
             while caller and caller not in self.pending and caller.f_code is not code: caller = caller.f_back
             if caller not in self.pending: return
             key, args, selected, seen = state = self.pending[caller]
-            if code is Primitive._rules.__code__ or id(code) in self.defns:
+            if provider is not None:
                 if (code is Primitive._rules.__code__) == (self.outer[caller.f_code] is not read_step):
-                    p = of(local["op"])
-                    state[2] = result if source(local["op"]) == key and local.get("self") is p and code in (p.defn.__code__, p._rules.__code__) else None
+                    p, op = provider if len(provider) == 2 else (None, None)
+                    if source(op) != key or p is not of(op) or code not in (getattr(p.defn, "__code__", None), p._rules.__code__): self.uncertain.add(key)
+                    else: state[2] = result
                     if code is Primitive._rules.__code__ and result and not result.source: self.record(key, self.hand, "hand RuleSet")
                 return
             if self.outer[caller.f_code] is not code or args != operands(frame) or seen is not None: self.uncertain.add(key)
@@ -229,7 +228,7 @@ class Evidence:
             key, values = a["key"], tuple(seen[k] for k in roles)
             actual = (result,) if len(roles) == 1 else result or ()
             if tuple(map(id, actual)) != tuple(map(id, values)): return self.uncertain.add(roles)
-            if first in roles: self.responses[key] = (freeze(values[0]), values[1], freeze(a["law"]))
+            if first in roles: self.responses[key] = (freeze(values[0]), values[1], freeze(a["law"]), a["self"].betas, a["self"].lr)
             self.transforms[key].update({k: getattr(key[1], k).__qualname__ for k in roles})
         if (caller := frame.f_back) not in self.pending: return
         a, seen = self.pending[caller]
@@ -308,7 +307,8 @@ def coefficients(evidence, make, optimizer, lr=1., betas=torch_optim.DEFAULT_BET
             or any(not isinstance(p, ParamStep) or (p.name, p.layer) != key or p.transform != wanted[key]
                    or tuple(p.losses) != tuple(step.losses) or not isinstance(p.response, StepResponse)
                    or not all(map(math.isfinite, (p.lr, p.gain, p.step_fro, p.response.gain, p.response.fro, p.action_ratio)))
-                   for key, p in step.params.items()) or not all(map(math.isfinite, step.function_space().values()))):
+                   for key, p in step.params.items()) or (space := step.function_space()).keys() != {"gain", "aligned", "rms", "curvature", "greedy"}
+            or not all(map(math.isfinite, space.values()))):
         raise NoProbe("missing or inconsistent parameter first-step predictions")
     return traced, rules, expected, step
 
@@ -326,8 +326,8 @@ def run_optimizer(stock, evidence):
     if sorted((g["name"], list(map(id, g["params"]))) for g in bound) != sorted((k, [id(v)]) for k, v in params.items()): raise NoProbe("bad groups")
     if any(g["stock"] != transform.stock for g in bound) or any(t != transform for _, t in expected): return "unmapped", "stock mismatch"
     if any(not defaults.items() <= g.items() for g in bound): raise NoProbe("stock groups differ from defaults")
-    if evidence.uncertain or any(not {entry, eps, first, ratio} <= evidence.transforms[k].keys() or (freeze(p.response), p.action_ratio, freeze(p.law))
-           != evidence.responses.get(k) for k in expected for p in [step.params[k[0], 0]]): raise NoProbe("incomplete transform attribution")
+    if evidence.uncertain or any(not {entry, eps, first, ratio} <= evidence.transforms[k].keys() or (
+            freeze(p.response), p.action_ratio, freeze(p.law), betas, p.lr) != evidence.responses.get(k) or p.lr != 1 for k in expected for p in [step.params[k[0], 0]]): raise NoProbe("incomplete transform attribution")
     return "derived", optimizer.name
 
 def measure(target):
