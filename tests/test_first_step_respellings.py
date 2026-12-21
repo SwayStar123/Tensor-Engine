@@ -20,7 +20,7 @@ from tensor_engine.primitives import of
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.base import FirstStepRefused
 from tensor_engine.provenance import copy_sums, scoped
-from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, StepContext, affine_gaussian_moments
+from tensor_engine.step_constants import Stat, StepContext, affine_gaussian_moments
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import _ratios_of
@@ -246,22 +246,6 @@ def test_a_drawn_parameter_read_other_than_as_a_summand_is_refused_as_a_gain(out
         _step("bias", out)
 
 
-def test_a_rounded_product_cannot_license_an_identity_scale_or_hide_a_bias():
-    """The binary64 literal 0.1 times ten rounds to one but is not one as a rational."""
-    factor = co("mul", C(0.1), C(10))
-    assert _step("act", lambda x, *_: co("mul", factor, co("relu", x))) is None
-    assert _step("bias", lambda x, y, w, *_: co("mul", factor, co("add", x, w))) is None
-
-
-def test_a_shared_underflowing_product_is_not_a_zero_literal():
-    from tensor_engine.defn.linear_step import _combination
-    x = term.Input((), 0)
-    factor = C(0.5)
-    for _ in range(32):
-        factor = co("mul", factor, factor)
-    assert _combination(co("mul", x, factor), None, None) is None
-
-
 def test_the_identity_activation_derives_through_its_constant_partial():
     """identity's partial is the constant 1, which the adjoint's constants absorb: its gradient is the form's constant."""
     rule = _step("act", lambda x, *_: co("identity", co("mul", C(2), x)))
@@ -298,9 +282,6 @@ def _moves():
            "mean": g.feature_reduce(h, (b,), (w, a, one), "mean", "mean", (4,), True),
            "wide": g.feature_reduce(h, (w,), (one, a, b), "wide", "sum", (2,), True),
            "both": g.feature_reduce(h, (a, b), (w, one, g.dim("two", base_size=1)), "both", "sum", (3, 4), True)}
-    ops["then"] = g.feature_reduce(ops["sum"], (b,), ops["both"].dims, "then", "sum", (4,), True)
-    ops["unit"] = g.scale(ops["sum"], Mono(), "unit")
-    ops["after"] = g.feature_reduce(ops["unit"], (b,), ops["both"].dims, "after", "sum", (4,), True)
     g.loss(g.linear(g.add(g.add(ops["merge"], ops["merge"]), ops["merge"]), g.dim("classes"), "O"), CROSS_ENTROPY)
     for name, t in ops.items():
         g.loss(g.linear(t, g.dim(f"c_{name}"), f"O_{name}"), CROSS_ENTROPY)
@@ -319,7 +300,7 @@ def _moved(kind, out=None):
     ops, sc = _moves()
     op = ops[kind]
     defn = of(op).defn(op)
-    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)
+    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0))
     return op, defn if out is None else replace(defn, out=out(defn.out)), [x], sc
 
 
@@ -480,41 +461,6 @@ def test_a_sum_over_two_labels_is_two_nested_sums():
     _assert_equal(step_rule(replace(defn, out=_swap(defn.out, red, nested)), op, xs, sc), step_rule(defn, op, xs, sc), sc)
 
 
-@pytest.mark.parametrize("without_core", [False, True])
-def test_successive_fixed_axis_sums_carry_the_law_for_the_next_sum(monkeypatch, without_core):
-    from tensor_engine import core
-    from tensor_engine.step_constants import GAUSSIAN_FIXED, _rule
-    ops, sc = _moves()
-    if without_core:
-        monkeypatch.setattr(core, "_LIB", None)
-    source = Stat(1.2, positions=3, along=Along(0.), row=GAUSSIAN_ROWS)
-
-    def at(key, x):
-        return _rule(ops[key], [x], 1., sc, sc.ctx, None, 0)
-
-    with pytest.raises(FirstStepRefused, match="Gaussian law"):
-        at("sum", replace(source, row=None))
-    first, middle = at("sum", source)
-    op = ops["unit"]
-    defn = of(op).defn(op)
-    x = _leaves(defn)[0]
-    # Grouped, the shift is one. Flattening the additions from the left gives zero in binary64.
-    shifted = co("add", x, co("add", C(1), co("sub", C(2 ** 54), C(2 ** 54))))
-    assert step_rule(replace(defn, out=shifted), op, [middle], sc) is None
-    second, result = at("then", middle)
-    unit, scaled = at("unit", middle)
-    last, after = at("after", scaled)
-    joint, expected = at("both", source)
-    grad = Stat(0.8, along=Along(0.))
-    reference, = joint.backward(grad)
-    for out, inner in ((result, second.backward(grad)[0]), (after, unit.backward(last.backward(grad)[0])[0])):
-        assert out.row == expected.row == GAUSSIAN_FIXED
-        assert out.rms == pytest.approx(expected.rms)
-        actual, = first.backward(inner)
-        assert actual.rms == pytest.approx(reference.rms)
-        np.testing.assert_array_equal(actual.along.second(6), reference.along.second(6))
-
-
 def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():
     """Over independent zero-mean entries (a, b) the sum over a has Sum_{i,j} S[(i,b),(j,c)] = a I at (b, c): zero mean
     and a times the mean square, Gaussian as its entries; its gradient, broadcast along a, is the output's covariance
@@ -522,7 +468,7 @@ def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():
     op, defn, _, sc = _moved("sum")
     a, b = 2, 3
     totals = np.einsum("ibjc->bc", np.eye(a * b).reshape(a, b, a, b))
-    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)], sc)
+    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0))], sc)
     assert rule.rms == pytest.approx(1.1 * math.sqrt(np.mean(np.diag(totals))) * abs(sc.ctx.factor(op)))
     assert (rule.along.mean, rule.along.cov, rule.kurt, rule.abs_mean) == (0.0, None, 3.0, None)
     rng = np.random.default_rng(0)

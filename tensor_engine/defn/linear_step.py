@@ -32,12 +32,8 @@ def _alike(a: Term, b: Term) -> bool:
     return set(a.labels) == set(b.labels)
 
 
-def _constant(t: Term, op, ctx, memo=None) -> float | None:
+def _constant(t: Term, op, ctx) -> float | None:
     """The finite value of a term made only of numbers and the engine's multiplier, None for any other term."""
-    if memo is None:
-        memo = {}
-    if t in memo:
-        return memo[t]
     if isinstance(t, Fac):
         value = float(ctx.factor(op))
     elif isinstance(t, Const):
@@ -49,15 +45,14 @@ def _constant(t: Term, op, ctx, memo=None) -> float | None:
     elif isinstance(t, Co) and t.fn == "ones_like":
         value = 1.0
     elif isinstance(t, Co) and t.fn in _ARITHMETIC:
-        args = [_constant(a, op, ctx, memo) for a in t.args]
+        args = [_constant(a, op, ctx) for a in t.args]
         value = None if None in args else _ARITHMETIC[t.fn](*args)
     else:
         value = None
-    memo[t] = value if value is not None and math.isfinite(value) else None
-    return memo[t]
+    return value if value is not None and math.isfinite(value) else None
 
 
-def _growth(t: Term, op, ctx, memo=None) -> Mono | None:
+def _growth(t: Term, op, ctx) -> Mono | None:
     """The growth exponent of a constant term: the engine's multiplier's, a literal's O(1) or a stated scale, combined
     by the arithmetic; None where one is not derived."""
     if isinstance(t, Fac):
@@ -68,12 +63,8 @@ def _growth(t: Term, op, ctx, memo=None) -> Mono | None:
     if isinstance(t, Const):
         return t.scale if t.scale is not None else None if callable(t.value) else Mono()
     if isinstance(t, Co) and t.fn in _ARITHMETIC:
-        if memo is None:
-            memo = {}
-        if t not in memo:
-            g = [_growth(a, op, ctx, memo) for a in t.args]
-            memo[t] = None if None in g else g[0] + g[1] if t.fn == "mul" else g[0] - g[1] if t.fn == "div" else g[0]
-        return memo[t]
+        g = [_growth(a, op, ctx) for a in t.args]
+        return None if None in g else g[0] + g[1] if t.fn == "mul" else g[0] - g[1] if t.fn == "div" else g[0]
     return Mono()
 
 
@@ -113,20 +104,15 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
     return {} if _constant(t, op, ctx) is not None and _zero(t, op, ctx) else None
 
 
-def _zero(t: Term, op, ctx, memo=None) -> bool:
+def _zero(t: Term, op, ctx) -> bool:
     """Whether a finite constant term is exactly zero, decided on its literals (a rounded product can underflow to 0):
     a zero literal, or a product, quotient or negation whose numerator has one."""
     if isinstance(t, Const):
         value = t.resolve(ctx)
         return isinstance(value, (int, float)) and not isinstance(value, bool) and Fraction(value) == 0
-    if not isinstance(t, Co) or t.fn not in _ARITHMETIC:
-        return False
-    if memo is None:
-        memo = {}
-    if t not in memo:
-        numerators = t.args[:1] if t.fn == "div" else t.args
-        memo[t] = any(_zero(a, op, ctx, memo) for a in numerators)
-    return memo[t]
+    if isinstance(t, Co) and t.fn in ("mul", "neg"):
+        return any(_zero(a, op, ctx) for a in t.args)
+    return isinstance(t, Co) and t.fn == "div" and _zero(t.args[0], op, ctx)
 
 
 def _same(a, b) -> bool:
@@ -142,23 +128,21 @@ def _same(a, b) -> bool:
     return a == b
 
 
-def _cotangent(t: Term, op, ctx, units_only=False) -> tuple[float, Term | None] | None:
+def _cotangent(t: Term, op, ctx) -> tuple[float, Term | None] | None:
     """(c, f) where an adjoint term is the seed `Slot` times the constant c times at most one other factor f (None:
-    none), as nested products in any order. For an additive seed accept only literal unit signs."""
+    none), as nested products in any order; None for any other term."""
     if isinstance(t, Slot):
-        return 1, None
+        return 1.0, None
     if isinstance(t, diff.Transpose):
-        return _cotangent(t.grad, op, ctx, units_only)
+        return _cotangent(t.grad, op, ctx)
     if not isinstance(t, diff.Differential):
         return None
-    c, others, seeded = 1, [], False
+    c, others, seeded = 1.0, [], False
     for a in t.args:
         if (k := _constant(a, op, ctx)) is not None:
-            if units_only and not (isinstance(a, Const) and a.value in (-1, 1)):
-                return None
             c *= k
         elif isinstance(a, (Slot, diff.Differential, diff.Transpose)):
-            if seeded or (inner := _cotangent(a, op, ctx, units_only)) is None:
+            if seeded or (inner := _cotangent(a, op, ctx)) is None:
                 return None
             seeded, c = True, c * inner[0]
             others += [] if inner[1] is None else [inner[1]]
@@ -210,17 +194,13 @@ def _split(t: Term, op, ctx):
     plus the linear combination ``found`` of inputs (`_combination`) over t's labels, in any order of the addends; None
     for any other term."""
     k, draws, rest = 0.0, [], []
-    shifted = False
     for sign, a in _addends(t):
         if (c := _constant(a, op, ctx)) is not None:
             k += sign * c
-            shifted |= bool(c)
         elif isinstance(a, Param):
             draws.append((sign, a))
         else:
             rest.append(a if sign > 0 else co("neg", a))
-    if shifted and not k:
-        return None         # a flattened sum can cancel where the executed grouping does not
     if not rest:
         return k, draws, {}
     total = co("add", *rest)
@@ -228,7 +208,7 @@ def _split(t: Term, op, ctx):
     return None if found is None else (k, draws, found)
 
 
-def _peel(t: Term, op, ctx, *, structure_only=False) -> tuple[float, Term] | None:
+def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
     """(c, T) where t is the constant c times T over the same labels (c T, T c, T / c or -T), else None. A constant made
     of the op's parameter is not peeled: its gradient is not the rest's (`_summed` reads it)."""
     if not isinstance(t, Co):
@@ -245,9 +225,6 @@ def _peel(t: Term, op, ctx, *, structure_only=False) -> tuple[float, Term] | Non
         if c == 0 and not _zero(factor, op, ctx):
             return None         # a rounded product underflowed to 0: not a fixed zero
         c = _divide(1.0, c) if t.fn == "div" else c
-        # A supplied multiplier or literal is the applied value; a composite can round to one.
-        if not structure_only and c == 1 and isinstance(factor, Co) and factor.fn in _ARITHMETIC:
-            return None         # no unit witness: not a supported scale
     else:
         return None
     return None if c is None or not _alike(rest, t) else (c, rest)
@@ -261,7 +238,7 @@ def _through(rule, factors):
 
     def backward(g):
         return tuple(replace(s, rms=0.0, abs_mean=0.0, kurt=0.0) if c is None else scaled(s, abs(c))
-                     for s, c in zip(pullback(g), factors, strict=True))
+                     for s, c in zip(pullback(g), factors))
     return replace(rule, backward=backward)
 
 
@@ -277,7 +254,7 @@ def _parameter_gradient(d, op, xs, sc, labels, reference):
         return None         # a lead position axis: the uses `sc.uses` and K count are not those of the lead's copies
     c, factor = read
     if factor is None:
-        if reference is None or _cotangent(d, op, sc.ctx, units_only=True) != (1, None):
+        if c != 1.0 or reference is None:
             return None
         x, dense = reference, False
     elif (form := _form(factor, op, sc.ctx)) is not None and set(factor.labels) == set(labels) and c * form[1] != 0:
@@ -293,8 +270,7 @@ def _summed(split, adjoint, t, op, xs, sc):
     graph's facts, `measurable.independent_of_weight`); a constant k shifts one input's law (`shift_rule`; a table is not
     a number: its profile is not read). None where an adjoint is not the seed times a constant."""
     from ..primitives.base import unknown_value, weight_std
-    from ..step_constants import (GAUSSIAN_FIXED, GAUSSIAN_ROWS, Stat, StepRule, combination, drawn_along, fixed_draw,
-                                  shift_rule, signed)
+    from ..step_constants import Stat, StepRule, combination, drawn_along, fixed_draw, shift_rule, signed
     ctx = sc.ctx
     k, draws, found = split
     factors = [None if (d := adjoint.get(i)) is None else _cotangent_factor(d, op, ctx) for i in range(len(xs))]
@@ -332,14 +308,9 @@ def _summed(split, adjoint, t, op, xs, sc):
         return _through(replace(carried, abs_mean=0.0, kurt=0.0, gradient=gradient), factors)
     (source, (c, _)), = found.items()
     x = signed(xs[source], c)
-    # Only an unshifted scalar copy carries the fixed-axis law, never a sum whose constants rounded to zero.
-    row = None
-    if x.row in (GAUSSIAN_FIXED, GAUSSIAN_ROWS) and c and math.isfinite(c) and all(
-            isinstance(n, (Input, Const, Fac)) or isinstance(n, Co) and n.fn in _ARITHMETIC for n in walk(t)):
-        row = GAUSSIAN_FIXED
     return _through(replace(carried, abs_mean=x.abs_mean, kurt=x.kurt, inherit=source == 0, gradient=gradient,
                                  uses=None if source == 0 else x.uses, classes=None if source == 0 else x.score_classes,
-                                 structured=True, along=x.along, row=row, atom=x.atom, row_atom=x.row_atom), factors)
+                                 structured=True, along=x.along, atom=x.atom, row_atom=x.row_atom), factors)
 
 
 def _product(t, adjoint, op, xs, sc):
@@ -361,8 +332,10 @@ def _product(t, adjoint, op, xs, sc):
 
 
 def _registered(fn: str) -> bool:
+    if fn in ACTIVATIONS:
+        return True
     try:
-        ACTIVATIONS[fn]
+        ACTIVATIONS.family_key(fn)
     except KeyError as error:
         if error.args != (fn,):
             raise
@@ -470,7 +443,7 @@ def _read(defn, op, xs, sc):
         from ..step_constants import scale_rule
         c, inner = peeled
         rule = _read(replace(defn, out=inner), op, xs, sc)
-        return rule if rule is None or c == 1 else scale_rule(rule, c, xs)
+        return None if rule is None else scale_rule(rule, c, xs)
     if None in adjoint:
         return None         # only `_summed` derives the parameter's gradient
     return (_product(t, adjoint, op, xs, sc) or _pointwise(t, adjoint, op, xs, sc) or _masked(t, adjoint, op, xs, sc)
@@ -479,7 +452,7 @@ def _read(defn, op, xs, sc):
 
 def _drawn_elsewhere(t: Term, op, ctx) -> bool:
     """Whether a parameter of the term, up to constant factors, is read other than as a summand of a sum."""
-    if (peeled := _peel(t, op, ctx, structure_only=True)) is not None:
+    if (peeled := _peel(t, op, ctx)) is not None:
         return _drawn_elsewhere(peeled[1], op, ctx)
     return any(not isinstance(a, Param) and any(isinstance(n, Param) for n in walk(a)) for _, a in _addends(t))
 

@@ -491,6 +491,11 @@ class _Registry(dict):
     """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
 
     def __missing__(self, name: str) -> Activation:
+        parameter, number = self.family_key(name)
+        return parameter.member(number)
+
+    def family_key(self, name: str) -> tuple[Parameter, float]:
+        """Validate a family key without constructing its member."""
         family, _, value = name.partition("@")
         parameter = self[family].parameter if value and dict.__contains__(self, family) else None
         if parameter is None:
@@ -501,7 +506,7 @@ class _Registry(dict):
             raise KeyError(name) from error
         if not parameter.low < number < parameter.high:
             raise KeyError(name)
-        return parameter.member(number)
+        return parameter, number
 
 
 def _parameter(fn: str, options: dict):
@@ -537,7 +542,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
     return fn, {parameter.option: value}
 
 
-ACTIVATIONS: dict[str, Activation] = _Registry({
+ACTIVATIONS = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",),
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
                            derivative=IDENTITY.derivative(), gaussian=IDENTITY,
