@@ -452,13 +452,13 @@ PLANTS["tensor_engine.defn.canonical:same_factor"] = Plant(
     lambda: _product(lambda: term.Input((), 0)))
 
 
-def _unit_power(side):
+def _unit_power(n):
     from tensor_engine import core
     from tensor_engine.defn import regions
-    y = term.co("sub", term.Input((), 0), term.Const((), -1))
+    y = term.co("pow", term.Input((), 0), term.Const((), n))
     _, slope = core.chart_profile(y, False, False)
-    regions._unit((y, slope), side)
+    regions._unit((y, slope), None)
 
 
 PLANTS["tensor_engine.defn.regions:_unit"] = Plant(
-    lambda: _unit_power(-1), lambda: _unit_power(1), raises=DerivationError, core=True)
+    lambda: _unit_power(2**18), lambda: _unit_power(2), raises=DerivationError, core=True)

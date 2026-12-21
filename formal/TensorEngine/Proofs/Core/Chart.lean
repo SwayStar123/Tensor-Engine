@@ -234,9 +234,9 @@ lemma profile_valid (v d : List Code) (sign : Option Bool) :
   · rename_i a b
     dsimp only
     by_cases h : a.value ≤ b.value ∧ a.slope ≤ b.slope
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       exact ⟨degrees_sound h₁, degrees_sound h₂, h⟩
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       exact degrees_sound h₁
 
 theorem profile_sound {v d sign r} (h : checkedProfile v sign = some (r,d)) :

@@ -7,13 +7,6 @@ noncomputable section
 
 variable {α : Type} {a : Algebra α} {v : Nat → α} {p : Array Code} {i j k : Nat}
 
-@[simp] lemma table_size (a : Algebra α) (cs : List Code) : (table a cs).size = cs.length := by
-  induction cs using List.reverseRecOn with
-  | nil => rfl
-  | append_singleton cs c ih =>
-    simp [table, List.foldl_append] at *
-    exact ih
-
 lemma table_push (a : Algebra α) (p : Array Code) (c : Code) :
     table a (p.push c).toList = (table a p.toList).push (step a (table a p.toList) c) := by
   simp [table, List.foldl_append]
@@ -63,7 +56,6 @@ lemma Runs.read (h : Runs a v p) {c : Code} (he : p[i]? = some c) : Reads a v i 
     have eq : Array.mk (cs ++ [d]) = cs.toArray.push d := by
       have e : (cs.toArray.push d).toList = cs ++ [d] := by simp
       rw [← e]
-      rfl
     rw [eq] at h he
     rw [Array.getElem?_push] at he
     split at he
@@ -89,24 +81,11 @@ lemma runs_of_all [Inhabited α] {cs : List Code} (ha : (table a cs).all Option.
 
 lemma runs_real {cs : List Code} (ha : (table calculus cs).all Option.isSome) :
     ∃ v, Runs reals v cs.toArray := by
-  have ht : ∀ i : Nat, Models (table calculus cs)[i]?.join (table reals cs)[i]?.join := by
-    clear ha
-    induction cs using List.reverseRecOn with
-    | nil => simp [table, Models]
-    | append_singleton cs c ih =>
-      intro i
-      have push {β} (b : Algebra β) :
-          table b (cs ++ [c]) = (table b cs).push (step b (table b cs) c) := by
-        simp [table, List.foldl_append]
-      rw [push, push, Array.getElem?_push, Array.getElem?_push, table_size, table_size]
-      split
-      · exact step_sound ih c
-      · exact ih i
   let _ : Inhabited Summary := ⟨calculus.input⟩
   have hx := runs_of_all ha
   refine ⟨fun i => (table reals cs)[i]?.join.getD default, ?_⟩
   intro i hi
-  obtain ⟨f,hf,_⟩ := ht i _ (by simpa using hx i hi)
+  obtain ⟨f,hf,_⟩ := table_sound cs i _ (by simpa using hx i hi)
   simp [hf]
 
 variable {f : Nat → Fn}
@@ -218,7 +197,7 @@ lemma partials_sound {op : Binary} {l r : Fn} {z : ℝ}
       simp only [partials, Factor.real, realUnary, realBinary, inverse, ite_eq_left hn,
         Option.bind_some, Option.map_some, Option.some.injEq, ← hy, Rat.cast_one] at hl hr
       rw [← hy, ← hl, ← hr]
-      exact (a.mul (b.inv (hn z))).congr_deriv (by simp only [div_eq_mul_inv, inv_pow]; ring)
+      exact (a.mul (b.inv (hn z))).congr_deriv (by simp only [div_eq_mul_inv, Pi.inv_apply]; ring)
     contradiction
   all_goals
     simp only [realBinary, partials, Factor.real, Option.some.injEq, Rat.cast_neg, Rat.cast_one] at hy hl hr
@@ -466,9 +445,12 @@ theorem derivative_sound {v d : List Code} (hn : 0 < v.length)
   exact (smooth _ (by omega)).1.hasDerivAt
 
 /-- Sign reflection preserves values and cotangents in absolute value. -/
-theorem reflection (x g : ℝ) :
-    |-x| = |x| ∧ |g * deriv (fun z : ℝ => -z) x| = |g| := by
+theorem reflection {x y : Fn} (h : realUnary .neg x = some y) (a b g : ℝ) :
+    |y a| = |x a| ∧ |y a - y b| = |x a - x b| ∧
+    |g * deriv (fun z : ℝ => -z) (x a)| = |g| := by
+  cases h
   simp
+  rw [show -x a + x b = -(x a - x b) by ring, abs_neg]
 
 end
 end TensorEngine.Core.Chart

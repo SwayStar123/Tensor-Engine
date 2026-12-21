@@ -288,24 +288,31 @@ lemma step_sound {a : Array (Option Summary)} {b : Array (Option Fn)}
   | unary op i => exact (h i).bind fun hx => hx.unary op
   | binary op i j => exact (h i).bind fun hx => (h j).bind fun hy => hx.binary hy op
 
+@[simp] lemma table_size {α : Type} (a : Algebra α) (cs : List Code) : (table a cs).size = cs.length := by
+  induction cs using List.reverseRecOn with
+  | nil => rfl
+  | append_singleton cs c ih =>
+    simp [table, List.foldl_append] at *
+    exact ih
+
+theorem table_sound (cs : List Code) :
+    ∀ i : Nat, Models (table calculus cs)[i]?.join (table reals cs)[i]?.join := by
+  induction cs using List.reverseRecOn with
+  | nil => simp [table, Models]
+  | append_singleton cs c ih =>
+    intro i
+    have push {β} (b : Algebra β) :
+        table b (cs ++ [c]) = (table b cs).push (step b (table b cs) c) := by
+      simp [table, List.foldl_append]
+    rw [push, push, Array.getElem?_push, Array.getElem?_push, table_size, table_size]
+    split
+    · exact step_sound ih c
+    · exact ih i
+
 theorem eval_sound (p : List Code) : Models (eval calculus p) (eval reals p) := by
-  have aux (cs : List Code) (a : Array (Option Summary)) (b : Array (Option Fn))
-      (size : a.size = b.size) (h : ∀ i : Nat, Models a[i]?.join b[i]?.join) :
-      Models (cs.foldl (fun st n => st.push (step calculus st n)) a).back?.join
-        (cs.foldl (fun st n => st.push (step reals st n)) b).back?.join := by
-    induction cs generalizing a b with
-    | nil =>
-      simp only [List.foldl_nil, Array.back?_eq_getElem?, size]
-      exact h _
-    | cons c cs ih =>
-      rw [List.foldl_cons, List.foldl_cons]
-      apply ih _ _ (by simp [size])
-      intro i
-      rw [Array.getElem?_push, Array.getElem?_push, size]
-      split
-      · exact step_sound h c
-      · exact h i
-  exact aux p #[] #[] rfl (by simp [Models])
+  change Models (table calculus p).back?.join (table reals p).back?.join
+  rw [Array.back?_eq_getElem?, Array.back?_eq_getElem?, table_size, table_size]
+  exact table_sound p _
 
 end
 end TensorEngine.Core.Chart
