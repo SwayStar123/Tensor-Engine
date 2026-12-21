@@ -117,12 +117,16 @@ def test_matches_a_dense_linprog_oracle():
     assert solve._solve_axis(built, variables, order, "width", {}) == expected
 
 
-def _comparable(d):
-    """Compare refreshed graphs by value, after checking each result points into its own graph."""
-    from tools.behaviour_dump import graph_lines
+def _assert_same_derivation(left, right):
+    """Compare the refreshed graph copies as cache inputs, then identify their corresponding parameters."""
+    from tests.derive_cache import encode_plain
 
-    assert all(r.param is d.graph.params[name] for name, r in d.params.items())
-    return replace(d, graph=graph_lines(d.graph), params={name: replace(r, param=name) for name, r in d.params.items()})
+    graph = encode_plain(left.graph)
+    assert graph is not None and graph == encode_plain(right.graph)
+    for d in (left, right):
+        assert all(r.param is d.graph.params[name] for name, r in d.params.items())
+    params = {name: replace(r, param=left.graph.params[name]) for name, r in right.params.items()}
+    assert left == replace(right, graph=left.graph, params=params)
 
 
 def test_derive_memo_is_exact_and_per_call(monkeypatch):
@@ -146,14 +150,15 @@ def test_derive_memo_is_exact_and_per_call(monkeypatch):
     calls.clear()
     without_memo = derive_for(graph, ADAM)
     assert memo_calls < len(calls)
-    assert _comparable(with_memo) == _comparable(without_memo)
+    _assert_same_derivation(with_memo, without_memo)
 
 
 def test_memo_does_not_leak_between_derive_calls_or_failures():
     """A second `derive` of the same graph is a fresh memo; a failing `derive` resets it too."""
     graph = mlp()
     first, second = derive(graph), derive(graph)
-    assert first is not second and _comparable(first) == _comparable(second)
+    assert first is not second
+    _assert_same_derivation(first, second)
     assert solve._solve_memo.get() is None
     with pytest.raises(solve.DerivationError):
         derive(Graph())                   # no loss
@@ -209,7 +214,7 @@ def test_solver_memory_optimizations_preserve_results_and_search_charges(monkeyp
     monkeypatch.setattr(solve, "_built", build_without_row_keys)
     reference, reference_steps = derive_with_search_charge()
 
-    assert _comparable(optimized) == _comparable(reference)
+    _assert_same_derivation(optimized, reference)
     assert optimized.certificates and optimized.certificates == reference.certificates
     assert optimized_steps == reference_steps
     if optimizer is ADAM:
