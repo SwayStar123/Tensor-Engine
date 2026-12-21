@@ -1489,11 +1489,8 @@ FLIP_JUMP_BOUNDS = Stated(
 
 CHART_LAW = Stated(
     "scalar chart law",
-    "On-domain values and slopes: squared-normalized-multiplier weighted law with bounded 2*growth moment "
-    "and fixed mass on a supported annulus. Unit second moments converge to positive multiples of the certified "
-    "Gaussian (signed unit atom for one-sided inputs) moments, with tail and inverse-moment control. "
-    "Changes obey FTC; weighted signed secants have comparable RMS to weighted slopes at the larger scale. "
-    "Execution rounding preserves these comparisons; no additional structural cancellations at onset.",
+    "Squared-multiplier weighted law: bounded 2*growth moment, fixed supported-annulus mass; unit second moments converge to positive Gaussian or signed-atom multiples with tail/inverse control. "
+    "FTC holds; signed secant RMS tracks slopes at the larger scale; rounding preserves comparisons, with no extra onset cancellations.",
 )
 
 

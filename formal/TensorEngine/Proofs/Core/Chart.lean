@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Core.ChartEval
+import TensorEngine.Proofs.Core.ChartDiff
 
 /-! P494 §6.1, deterministic part only. Consumer: for normalized inputs with uniformly
 bounded moments of order max(2, 2 growth) and fixed mass away from zero on the
@@ -224,13 +224,8 @@ def Profile.Valid (v d : List Code) (sign : Option Bool) (r : Profile) : Prop :=
     | .growing b => Both v d sign 1 b
     | .free a b => Both v d sign (-1) a ∧ Both v d sign 1 b ∧ a.value ≤ b.value ∧ a.slope ≤ b.slope
 
-theorem profile_sound {v d sign r} (h : checkedProfile v d sign = some r) :
-    (∃ f, eval reals v = some f) ∧ (∃ g, eval reals d = some g) ∧ Profile.Valid v d sign r := by
-  simp only [checkedProfile, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at h
-  obtain ⟨x, hx, y, hy, rfl⟩ := h
-  obtain ⟨f, hf, _⟩ := eval_sound v x hx
-  obtain ⟨g, hg, _⟩ := eval_sound d y hy
-  refine ⟨⟨f, hf⟩, ⟨g, hg⟩, ?_⟩
+lemma profile_valid (v d : List Code) (sign : Option Bool) :
+    Profile.Valid v d sign (profile v d sign) := by
   unfold Profile.Valid profile
   cases h₁ : degrees v d sign (-1) <;> cases h₂ : degrees v d sign 1
   · exact ⟨rfl, rfl⟩
@@ -243,6 +238,22 @@ theorem profile_sound {v d sign r} (h : checkedProfile v d sign = some r) :
       exact ⟨degrees_sound h₁, degrees_sound h₂, h⟩
     · rw [if_neg h]
       exact degrees_sound h₁
+
+theorem profile_sound {v d sign r} (h : checkedProfile v sign = some (r,d)) :
+    (∃ x y, eval reals v = some x ∧ eval reals d = some y ∧ ∀ z, HasDerivAt x (y z) z) ∧
+    Profile.Valid v d sign r := by
+  simp only [checkedProfile, bind, pure, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
+  obtain ⟨_,h₁,_,he,_,h₂,rfl,rfl⟩ := h
+  unfold guard at h₁ h₂
+  split at h₁
+  next ok =>
+    split at h₂
+    next valid =>
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at ok
+      exact ⟨derivative_sound (List.length_pos_iff.mpr ok.1) ok.2 he
+        (Bool.and_eq_true_iff.mp valid).2, profile_valid _ _ _⟩
+    contradiction
+  contradiction
 
 end
 end TensorEngine.Core.Chart

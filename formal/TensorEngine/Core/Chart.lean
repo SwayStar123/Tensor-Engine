@@ -421,10 +421,103 @@ def profile (v d : List Code) (sign : Option Bool) : Profile :=
   | none, some b => .growing b
   | none, none => .unit
 
-def checkedProfile (v d : List Code) (sign : Option Bool) : Option Profile := do
-  let _ ← eval calculus v
-  let _ ← eval calculus d
-  return profile v d sign
+/-- Local Jacobian entries. References are absolute slots of the primal, not copies of subtrees. -/
+inductive Factor
+  | ref (i : Nat)
+  | lit (q : Rat)
+  | one (op : Unary) (a : Factor)
+  | two (op : Binary) (a b : Factor)
+
+open Factor in
+def localSlope (op : Unary) (i k : Nat) : Option Factor :=
+  let x := ref i
+  let y := ref k
+  match op with
+  | .neg => some (lit (-1))
+  | .inv => some (one .neg (one (.natPow 2) y))
+  | .natPow n => some (two .mul (lit n) (one (.natPow (n-1)) x))
+  | .power q => some (two .mul (lit q) (one (.power (q-1)) x))
+  | .exp => some y
+  | .sin => some (one .cos x)
+  | .cos => some (one .neg (one .sin x))
+  | .tanh => some (two .sub (lit 1) (one (.natPow 2) y))
+  | .sigmoid => some (two .mul y (two .sub (lit 1) y))
+  | .silu =>
+    let s := one .sigmoid x
+    some (two .add s (two .mul x (two .mul s (two .sub (lit 1) s))))
+  | .rect _ | .gelu | .softplus => none
+
+open Factor in
+def partials (op : Binary) (i j k : Nat) : Factor × Factor :=
+  match op with
+  | .add => (lit 1, lit 1)
+  | .sub => (lit 1, lit (-1))
+  | .mul => (ref j, ref i)
+  | .div => (two .div (lit 1) (ref j), two .div (one .neg (ref k)) (ref j))
+
+def Factor.emit (p : Array Code) : Factor → Array Code × Nat
+  | .ref i => (p, i)
+  | .lit q => (p.push (.const q), p.size)
+  | .one op a =>
+    let (u,i) := a.emit p
+    (u.push (.unary op i), u.size)
+  | .two op a b =>
+    let (u,i) := a.emit p
+    let (v,j) := b.emit u
+    (v.push (.binary op i j), v.size)
+
+structure Tape where
+  program : Array Code
+  /-- Slot zero accumulates all the input occurrences, slot i+1 the uses of instruction i. -/
+  bars : Array (Option Nat)
+
+def Tape.send (t : Tape) (i : Nat) (a : Factor) : Tape :=
+  let e := match t.bars[i]?.join with
+    | none => a
+    | some j => Factor.two .add (.ref j) a
+  let (p,r) := e.emit t.program
+  ⟨p, t.bars.setIfInBounds i (some r)⟩
+
+def Tape.pull (t : Tape) (k : Nat) (c : Code) : Option Tape := do
+  let r ← t.bars[k+1]?.join
+  match c with
+  | .input => return t.send 0 (.ref r)
+  | .const _ => return t
+  | .unary op i =>
+    let a ← localSlope op i k
+    return t.send (i+1) (.two .mul (.ref r) a)
+  | .binary op i j =>
+    let (a,b) := partials op i j k
+    return (t.send (i+1) (.two .mul (.ref r) a)).send (j+1) (.two .mul (.ref r) b)
+
+def activity : Algebra Bool :=
+  ⟨true, fun _ => false, fun _ a => some a, fun _ a b => some (a || b)⟩
+
+def table {α} (a : Algebra α) (p : List Code) :=
+  p.foldl (fun st n => st.push (step a st n)) #[]
+
+def sweep (live : Array (Option Bool)) (p : List Code) (n : Nat) (seed : Tape) : Option Tape :=
+  (p.zipIdx n).foldr (fun (c,k) rest => do
+    let t ← rest
+    if ← live[k]?.join then t.pull k c else return t) (some seed)
+
+def seed (v : List Code) : Tape :=
+  ⟨v.toArray.push (.const 1), (Array.replicate v.length none).push (some v.length)⟩
+
+def derivative (v : List Code) : Option (List Code) := do
+  let t ← sweep (table activity v) v 0 (seed v)
+  let r ← t.bars[0]?.join
+  return (t.program.push (.unary (.natPow 1) r)).toList
+
+/-- Preflight every slot, including unused partials, before unbounded arithmetic. -/
+def admitted (p : List Code) :=
+  (table budget p).all Option.isSome && (table bounded p).all (·.any Summary.small)
+
+def checkedProfile (v : List Code) (sign : Option Bool) : Option (Profile × List Code) := do
+  guard (!v.isEmpty && (table activity v).all Option.isSome)
+  let d ← derivative v
+  guard (admitted d && (table calculus d).all Option.isSome)
+  return (profile v d sign, d)
 
 open Protocol
 
@@ -445,9 +538,7 @@ def showPatch : Option Patch → String
 def readCode : Parser (Option (List Code)) := do
   let nodes ← repeatP readNode (← nat)
   let some p := nodes.mapM (decode nodes.toArray) | return none
-  if !(eval budget p).isSome then return none
-  let some x := eval bounded p | return none
-  return if x.small then some p else none
+  return if admitted p then some p else none
 
 def Profile.show (r : Profile) : String :=
   let emit := fun (mode : String) (a b : Degrees) =>
@@ -459,16 +550,36 @@ def Profile.show (r : Profile) : String :=
   | .growing a => emit "growing" a a
   | .free a b => emit "free" a b
 
+/-- Only the extension is transmitted: a reference to a primal slot preserves sharing. -/
+def showCode : Code → String
+  | .const q => "q " ++ showRat q
+  | .unary (.natPow n) i => s!"pow {i} {showRat n}"
+  | .unary (.power q) i => s!"pow {i} {showRat q}"
+  | .unary op i =>
+    let name := match op with
+      | .neg => "neg" | .sin => "sin" | .cos => "cos" | .sigmoid => "sigmoid"
+      | _ => "_"
+    s!"{name} 1 {i}"
+  | .binary op i j =>
+    let name := match op with
+      | .add => "add" | .sub => "sub" | .mul => "mul" | .div => "div"
+    s!"{name} 2 {i} {j}"
+  | .input => "_"
+
 def runProfile : Parser String := do
   let pos ← flag
   let neg ← flag
   if pos && neg then return "_"
   let sign := if pos || neg then some neg else none
   let some v ← readCode | return "_"
-  let some d ← readCode | return "_"
-  if !(← get).isEmpty then throw "trailing input"
-  let some result := checkedProfile v d sign | return "_"
-  return result.show
+  let some (result,d) := checkedProfile v sign | return "_"
+  -- A dtype projection of the emitted tape may veto, never supply, a witness.
+  if !(← get).isEmpty then
+    let some rounded ← readCode | return "_"
+    if !(← get).isEmpty then throw "trailing input"
+    if !(result matches .unit) && (profile v rounded sign).show != result.show then return "_"
+  let ext := d.drop v.length
+  return " ".intercalate (result.show :: toString ext.length :: ext.map showCode)
 
 def run : Parser String := do
   let s ← rat

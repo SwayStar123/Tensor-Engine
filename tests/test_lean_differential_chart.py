@@ -81,3 +81,28 @@ def test_chart_encloses_executed_compositions():
 def test_chart_no_core(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
     assert core.chart(co("mul", X, X), 1) is None
+
+
+def test_profile_requires_a_derivative_at_every_real_input():
+    # A branch selected at a kink is not a derivative. The value-only chart remains meaningful.
+    for out in (co("relu", X), co("abs", X), co("sqrt0", co("sq", X)), co("softplus", X)):
+        assert core.chart(out, 1) is not None
+        assert core.chart_profile(out, False, False) is None
+
+
+def test_quadrature_and_decoder_share_the_scalar_vocabulary():
+    # Keep the leaf closed: this tests decoding even when the derivative is unknown.
+    from tensor_engine import DerivationError, gauss_quad
+    from tensor_engine.defn import regions
+
+    for fn, arity in regions._ARITY.items():
+        args = (q(2), q(1), q(3))[:arity]
+        out = co(fn, *args)
+        reply = core.chart_profile(co("add", X, out), False, False)
+        b = gauss_quad.Program()
+        try:
+            regions._instruction(b, out, *(b.rat(a.value) for a in args))
+        except (DerivationError, TypeError):
+            assert reply is None, fn
+        else:
+            assert reply is not None, fn

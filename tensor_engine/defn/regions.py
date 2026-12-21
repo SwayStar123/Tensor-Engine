@@ -11,13 +11,15 @@ from .. import core, gauss_quad, rulelang as r
 from ..activations import ACTIVATIONS, resolve
 from ..assumptions import CHART_LAW
 from ..errors import DerivationError
-from . import diff, term
+from . import term
 from .canonical import number
 from .correspondence import _local
 from .program import require
 
 # Charts and quadrature contracts cover the shipped functions, not replacements under their names.
 _REGISTERED = dict(ACTIVATIONS)
+# Fusion candidates only. Other registry instructions keep their own activation contracts.
+_FUSIBLE = {"identity", "sqrt", "tanh", "sigmoid", "sin", "exp"}
 
 
 _ARITY = {
@@ -56,8 +58,7 @@ def validate_inputs(out):
 
 
 def registry_paths(out):
-    """Pure registered chains on input ports. A sign reflection is an isometry
-    of both the input and the cotangent, so needs no chart rescaling law."""
+    """Pure registered chains; Chart.reflection preserves both magnitudes at a negated port."""
     ports, paths = set(), set()
     for n in term.walk(out):
         if isinstance(n, term.Input):
@@ -83,7 +84,7 @@ def cuts(out):
             # A registry-only partial is an instruction boundary, not a
             # chart slope. Closed nodes still need exact quadrature programs.
             if (leaves and x.fn.partition("@")[0] in ACTIVATIONS and
-                    (leaves & boundaries or getattr(diff.partial(x, 0), "attr", None) is not None)):
+                    (leaves & boundaries or x.fn not in _FUSIBLE)):
                 boundaries.add(x)
             source[x] = x if x in boundaries or len(leaves) > 1 else next(iter(leaves), None)
         else:
@@ -157,14 +158,16 @@ def profile(out, x):
     from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling
     require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a scalar region")
     require(not is_lookup_input(x), out, "a dense input law rather than lookup ids")
-    tangent, keys = _programs(out)
+    positive = entry_floor(x) in (POSITIVE, NONNEGATIVE)
+    negative = entry_ceiling(x) == NONPOSITIVE
+    result, tangent, keys = _programs(out, positive, negative)
     for key in keys:
         leaf = _REGISTERED[key]
         require(ACTIVATIONS.get(key) is leaf and
                 (torch_ops is None or torch_ops.ACTIVATIONS.get(key) is resolve(leaf.torch)),
                 out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
-    result = _profile(out, tangent, entry_floor(x) in (POSITIVE, NONNEGATIVE), entry_ceiling(x) == NONPOSITIVE)
+    _profile(out, result, tangent, positive, negative)
     _premises(out, x, x.name)
     return result
 
@@ -187,14 +190,16 @@ def _range_obligations(out):
 
 
 @lru_cache(maxsize=512)
-def _programs(out):
+def _programs(out, positive, negative):
     for n in term.walk(out):
         if (q := number(n)) is not None:
             require(q == float(q), n, "a literal represented exactly by the binary64 reference executor")
-    tangent = diff.scalar(out)
-    require(tangent is not None, out, "a nonzero derivative certificate")
+    reply = core.chart_profile(out, positive, negative)
+    require(reply is not None, out,
+            "a value and derivative in the verified scalar chart calculus with certified domain and within the term budget")
+    result, tangent = reply
     nodes = term.walk(term.Ein((), (out, tangent)))
-    return tangent, frozenset(n.fn for n in nodes if isinstance(n, term.Co) and n.fn in _REGISTERED)
+    return result, tangent, frozenset(n.fn for n in nodes if isinstance(n, term.Co) and n.fn in _REGISTERED)
 
 
 def _executed_constants(out, tangent, atom=None):
@@ -237,11 +242,8 @@ def _executed_constants(out, tangent, atom=None):
 
 
 @lru_cache(maxsize=512)
-def _profile(out, tangent, positive, negative):
+def _profile(out, result, tangent, positive, negative):
     side = 1 if positive else -1 if negative else None
-    result = core.chart_profile(out, tangent, positive, negative)
-    require(result is not None, out,
-            "a value and derivative in the verified scalar chart calculus with certified domain and within the term budget")
     _unit((out, tangent), side)
     for n in term.walk(out):
         if (q := number(n)) is not None:
@@ -250,16 +252,16 @@ def _profile(out, tangent, positive, negative):
     for dtype, rounded, slope in _executed_constants(out, tangent):
         if rounded is out and slope is tangent:
             continue
-        reply = core.chart_profile(rounded, slope, positive, negative)
+        reply = core.chart_profile(rounded, positive, negative, slope)
         # The unit regime consumes no asymptotic witnesses, only domain and moment certificates.
-        require(reply is not None and (reply == result or result.mode == "unit"),
+        require(reply is not None and (reply[0] == result or result.mode == "unit"),
                 out, f"the same certified scalar profile at {dtype} precision")
+        _unit((rounded, reply[1]), side, dtype)
         _unit((rounded, slope), side, dtype)
     if side is not None:
         # The signed unit law is a single atom. Its entire pullback is closed.
         for dtype, value, slope in _executed_constants(out, tangent, side):
             _unit((value, slope), side, dtype)
-    return result
 
 
 class _Quadrature(gauss_quad.Program):
@@ -372,7 +374,9 @@ def _instruction(b, n, x, y=None):
         return b.inv(x)
     if fn == "rsqrt":
         return b.sqrt(b.inv(x))
-    if fn in ("sq", "sqrt", "neg"):
+    if fn in ("sqrt", "sqrt0"):
+        return b.sqrt(x)
+    if fn in ("sq", "neg"):
         return getattr(b, fn)(x)
     if fn == "pow":
         q = number(n.args[1])
@@ -386,5 +390,6 @@ def _instruction(b, n, x, y=None):
         return b.power(x, abs(q.numerator))
     if fn == "cos":
         return b.sin(b.add(x, b.scaled(Fraction(1, 2), b.pi())))
-    require(y is None and fn in ACTIVATIONS, n, "a scalar chart and quadrature certificate")
+    require(y is None and (fn in _FUSIBLE or fn in {"relu", "abs", "silu", "gelu", "softplus"}),
+            n, "a scalar chart and quadrature certificate")
     return gauss_quad._activation(fn, b, x)

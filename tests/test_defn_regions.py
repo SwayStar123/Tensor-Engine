@@ -51,7 +51,6 @@ def _execution(g, h, y, reference):
     x = torch.linspace(-3, 3, 48, dtype=torch.float64, requires_grad=True).view(2, 3, 8)
     ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: 1.,
                   lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=x.dtype)
-    from tensor_engine.defn import diff
     from tensor_engine.defn.run import interpret
     values = {h.name: x}
     for op in g.ops[1:]:
@@ -60,7 +59,7 @@ def _execution(g, h, y, reference):
         if CHART_LAW in of(op).stated(op):
             # A local pullback uses this region's own port, not the original graph input.
             port, = inputs
-            slope = diff.scalar(of(op).defn(op).out)
+            _, slope = core.chart_profile(of(op).defn(op).out, False, False)
             local, = torch.autograd.grad(value.sum(), port, retain_graph=True)
             torch.testing.assert_close(interpret(t.Defn(slope), op, inputs, None, ctx).expand_as(port), local)
     actual, expected = values[y.name], reference(x)
@@ -126,7 +125,7 @@ def test_cancelled_observable_needs_a_positive_law_certificate():
 def test_no_core_region_refuses_registered_still_derives(monkeypatch):
     g, h, x = _lift()
     monkeypatch.setattr(core, "_LIB", None)
-    assert core.chart_profile(x, x, False, False) is None
+    assert core.chart_profile(x, False, False) is None
     with pytest.raises(DerivationError, match="core unavailable"):
         g.define(t.Defn(co("sq", x)), [h], "sq")
     _coefficients(g, g.define(t.Defn(co("relu", x)), [h], "named"))
@@ -1108,3 +1107,25 @@ def test_standalone_chart_paths_reset_at_exact_zero_edges():
         with pytest.raises(DerivationError, match="flat registry boundary at tail"):
             zero_at_init(g)
         assert zero_at_init(g, zero={"bridge"}) == zero_at_init(graph(), zero={"bridge"})
+
+
+def test_shared_pullback_comes_from_the_profile_query(monkeypatch):
+    from tensor_engine.defn import diff, regions
+
+    # Corrupt the general term differentiator. The chart and both unit moments must be independent of it.
+    partial = diff.partial
+    monkeypatch.setattr(diff, "partial", lambda n, i: c(0) if n.fn == "mul" else partial(n, i))
+    g, h, x = _lift()
+    u = co("add", x, co("sq", x))
+    y = g.define(t.Defn(co("mul", u, co("add", c(1), u))), [h], "shared")
+    op = y.producer
+    _execution(g, h, y, lambda a: (a+a*a)*(1+a+a*a))
+    g2, h2, x2 = _lift()
+    v = co("add", x2, co("sq", x2))
+    other = g2.define(t.Defn(co("add", v, co("pow", v, c(2)))), [h2], "expanded")
+    assert regions.profile(of(op).defn(op).out, h) == regions.profile(of(other.producer).defn(other.producer).out, h2)
+    for s in (Mono.of(width=-1), Mono.of(width=1)):
+        grad = Mono.of(depth=1)
+        assert rules.backward(op, [s], grad, None, None, Assumptions()) == rules.backward(
+            other.producer, [s], grad, None, None, Assumptions())
+    assert _coefficients(g, y) == _coefficients(g2, other)
