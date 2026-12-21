@@ -20,7 +20,7 @@ from tensor_engine.primitives import of
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.base import FirstStepRefused
 from tensor_engine.provenance import copy_sums, scoped
-from tensor_engine.step_constants import Stat, StepContext, affine_gaussian_moments
+from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, StepContext, affine_gaussian_moments
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import _ratios_of
@@ -246,6 +246,28 @@ def test_a_drawn_parameter_read_other_than_as_a_summand_is_refused_as_a_gain(out
         _step("bias", out)
 
 
+@pytest.mark.parametrize("without_core", [False, True])
+def test_first_step_guard_evidence_is_not_a_rounded_moment_or_product(monkeypatch, without_core):
+    from tensor_engine import core
+    op, defn, xs, sc = _moved("sum")
+    gain, body, inputs, ctx = _fixture("gain")
+    if without_core:
+        monkeypatch.setattr(core, "_LIB", None)
+        sc, ctx = replace(sc, facts=None), replace(ctx, facts=None)
+    assert step_rule(defn, op, xs, sc) is not None
+    with pytest.raises(FirstStepRefused, match="Gaussian law"):
+        step_rule(defn, op, [replace(xs[0], row=None)], sc)
+
+    x, _, w, *_ = _leaves(body)
+    def law(c):
+        return step_rule(replace(body, out=co("add", x, co("mul", c, w))), gain, inputs, ctx)
+
+    assert law(co("mul", C(.1), C(10))) is None
+    unit = law(C(1))
+    assert unit.gradient is not None
+    _assert_equal(unit, step_rule(replace(body, out=co("add", x, w)), gain, inputs, ctx), ctx)
+
+
 def test_an_example_mask_is_identity_only_when_the_executed_keep_probability_is_one():
     op, defn, xs, sc = _fixture("dropout")
     x, _, _, _, draw, _ = _leaves(defn)
@@ -315,7 +337,7 @@ def _moved(kind, out=None):
     ops, sc = _moves()
     op = ops[kind]
     defn = of(op).defn(op)
-    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0))
+    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)
     return op, defn if out is None else replace(defn, out=out(defn.out)), [x], sc
 
 
@@ -483,7 +505,7 @@ def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():
     op, defn, _, sc = _moved("sum")
     a, b = 2, 3
     totals = np.einsum("ibjc->bc", np.eye(a * b).reshape(a, b, a, b))
-    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0))], sc)
+    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0), row=GAUSSIAN_ROWS)], sc)
     assert rule.rms == pytest.approx(1.1 * math.sqrt(np.mean(np.diag(totals))) * abs(sc.ctx.factor(op)))
     assert (rule.along.mean, rule.along.cov, rule.kurt, rule.abs_mean) == (0.0, None, 3.0, None)
     rng = np.random.default_rng(0)
