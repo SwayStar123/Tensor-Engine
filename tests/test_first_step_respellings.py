@@ -246,6 +246,13 @@ def test_a_drawn_parameter_read_other_than_as_a_summand_is_refused_as_a_gain(out
         _step("bias", out)
 
 
+def test_a_rounded_unit_is_not_an_identity_scale():
+    """The binary64 literal 0.1 times ten rounds to one but is not one as a rational."""
+    for value, count in ((0.1, 10), (0.25, 4)):
+        rule = _step("act", lambda x, *_: co("mul", co("mul", C(value), C(count)), co("relu", x)))
+        assert (rule is not None) == (Fraction(value) * count == 1)
+
+
 def test_the_identity_activation_derives_through_its_constant_partial():
     """identity's partial is the constant 1, which the adjoint's constants absorb: its gradient is the form's constant."""
     rule = _step("act", lambda x, *_: co("identity", co("mul", C(2), x)))

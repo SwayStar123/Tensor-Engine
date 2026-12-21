@@ -13,7 +13,7 @@ import math
 from dataclasses import fields, replace
 from fractions import Fraction
 
-from ..activations import ACTIVATIONS
+from ..activations import ACTIVATIONS, UnknownActivation
 from ..exponents import Mono
 from .. import measurable
 from . import diff
@@ -32,24 +32,31 @@ def _alike(a: Term, b: Term) -> bool:
     return set(a.labels) == set(b.labels)
 
 
-def _constant(t: Term, op, ctx) -> float | None:
-    """The finite value of a term made only of numbers and the engine's multiplier, None for any other term."""
+def _constant(t: Term, op, ctx, exact=False) -> float | Fraction | None:
+    """Value of a constant term. For identity checks, compose the finite literals as rationals before rounding."""
     if isinstance(t, Fac):
         value = float(ctx.factor(op))
     elif isinstance(t, Const):
         value = t.resolve(ctx)
-        value = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return None
     elif isinstance(t, Param):
         from ..primitives.base import init_value, unknown_value
         value = None if unknown_value(op) is not None else init_value(op, ctx)
     elif isinstance(t, Co) and t.fn == "ones_like":
         value = 1.0
     elif isinstance(t, Co) and t.fn in _ARITHMETIC:
-        args = [_constant(a, op, ctx) for a in t.args]
-        value = None if None in args else _ARITHMETIC[t.fn](*args)
+        args = [_constant(a, op, ctx, exact) for a in t.args]
+        if None in args:
+            return None
+        value = _ARITHMETIC[t.fn](*args)
+        if exact:
+            return value
     else:
         value = None
-    return value if value is not None and math.isfinite(value) else None
+    if value is None or not math.isfinite(value):
+        return None
+    return Fraction(value) if exact else float(value)
 
 
 def _growth(t: Term, op, ctx) -> Mono | None:
@@ -128,21 +135,21 @@ def _same(a, b) -> bool:
     return a == b
 
 
-def _cotangent(t: Term, op, ctx) -> tuple[float, Term | None] | None:
+def _cotangent(t: Term, op, ctx, exact=False) -> tuple[float | Fraction, Term | None] | None:
     """(c, f) where an adjoint term is the seed `Slot` times the constant c times at most one other factor f (None:
     none), as nested products in any order; None for any other term."""
     if isinstance(t, Slot):
-        return 1.0, None
+        return 1, None
     if isinstance(t, diff.Transpose):
-        return _cotangent(t.grad, op, ctx)
+        return _cotangent(t.grad, op, ctx, exact)
     if not isinstance(t, diff.Differential):
         return None
-    c, others, seeded = 1.0, [], False
+    c, others, seeded = 1, [], False
     for a in t.args:
-        if (k := _constant(a, op, ctx)) is not None:
+        if (k := _constant(a, op, ctx, exact)) is not None:
             c *= k
         elif isinstance(a, (Slot, diff.Differential, diff.Transpose)):
-            if seeded or (inner := _cotangent(a, op, ctx)) is None:
+            if seeded or (inner := _cotangent(a, op, ctx, exact)) is None:
                 return None
             seeded, c = True, c * inner[0]
             others += [] if inner[1] is None else [inner[1]]
@@ -225,6 +232,8 @@ def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
         if c == 0 and not _zero(factor, op, ctx):
             return None         # a rounded product underflowed to 0: not a fixed zero
         c = _divide(1.0, c) if t.fn == "div" else c
+        if c == 1 and _constant(factor, op, ctx, exact=True) != 1:
+            return None         # a rounded unit cannot carry the unscaled statistics
     else:
         return None
     return None if c is None or not _alike(rest, t) else (c, rest)
@@ -233,13 +242,12 @@ def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
 def _through(rule, factors):
     """``rule`` of an op's linear forms of its inputs as a rule of the inputs: each input's gradient is its form's times
     |c| (``factors``: the adjoint's constants, None for a gradient that does not flow)."""
-    if all(c == 1.0 for c in factors):
-        return rule
     from ..step_constants import scaled
+    pullback = rule.backward
 
     def backward(g):
         return tuple(replace(s, rms=0.0, abs_mean=0.0, kurt=0.0) if c is None else scaled(s, abs(c))
-                     for s, c in zip(rule.backward(g), factors))
+                     for s, c in zip(pullback(g), factors, strict=True))
     return replace(rule, backward=backward)
 
 
@@ -255,7 +263,7 @@ def _parameter_gradient(d, op, xs, sc, labels, reference):
         return None         # a lead position axis: the uses `sc.uses` and K count are not those of the lead's copies
     c, factor = read
     if factor is None:
-        if c != 1.0 or reference is None:
+        if reference is None or c != 1 or _cotangent(d, op, sc.ctx, exact=True) != (1, None):
             return None
         x, dense = reference, False
     elif (form := _form(factor, op, sc.ctx)) is not None and set(factor.labels) == set(labels) and c * form[1] != 0:
@@ -335,7 +343,7 @@ def _product(t, adjoint, op, xs, sc):
 def _registered(fn: str) -> bool:
     try:
         ACTIVATIONS[fn]
-    except (KeyError, ValueError):
+    except UnknownActivation:
         return False
     return True
 
@@ -373,9 +381,9 @@ def _masked(t, adjoint, op, xs, sc):
     if d is not None and (factor := _slope(d, t, k, op, sc.ctx)) is None:
         return None
     x = signed(xs[i], c)
-    mean, second = m.law.moments(sc.ctx)
-    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True) if second == 1.0
-            else mask_rule(sc, op, x, mean * mean / second, _alike(m, t)))
+    dropped = m.law.dropped(sc.ctx)
+    rule = (mask_rule(sc, op, x, 1 - dropped, _alike(m, t)) if dropped else
+            StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True))
     return _through(rule, [None if d is None else factor])
 
 
@@ -440,7 +448,7 @@ def _read(defn, op, xs, sc):
         from ..step_constants import scale_rule
         c, inner = peeled
         rule = _read(replace(defn, out=inner), op, xs, sc)
-        return None if rule is None else scale_rule(rule, c, xs)
+        return rule if rule is None or c == 1 else scale_rule(rule, c, xs)
     if None in adjoint:
         return None         # only `_summed` derives the parameter's gradient
     return (_product(t, adjoint, op, xs, sc) or _pointwise(t, adjoint, op, xs, sc) or _masked(t, adjoint, op, xs, sc)
