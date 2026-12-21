@@ -140,14 +140,20 @@ def partition (t : Valued) (a n : Nat) : Option (List Nat × Option Nat) :=
   | none => do
     let (b,c) ← t.binaryAt n .add
     match t.sums a b with
-    | some ls => return (ls, some (← t.expArg c))
-    | none => return (← t.sums a c, some (← t.expArg b))
+    | some ls => return (ls, some c)
+    | none => return (← t.sums a c, some b)
+
+/-- A ratio to the sum of the same entries, with optional residual. No sign premise. -/
+def own (t : Valued) (n : Nat) : Option (Nat × List Nat × Option Nat) := do
+  let (a,b) ← t.binaryAt n .div
+  return (a, ← t.partition a b)
 
 def normal (t : Valued) (n : Nat) : Option Normal := do
-  let (a,b) ← t.binaryAt n .div
+  let (a,ls,w) ← t.own n
   let z ← t.expArg a
-  let (ls,w) ← t.partition a b
-  return ⟨ls,z,w,none⟩
+  match w with
+  | none => return ⟨ls,z,none,none⟩
+  | some i => return ⟨ls,z,some (← t.expArg i),none⟩
 
 /-- An edge translates by a field independent of the bound labels.
     The same signed field can be removed from every mass in a partition. -/

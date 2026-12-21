@@ -237,30 +237,48 @@ noncomputable def extraMass (t : Valued) (e : Env ℝ) (c : Coord) : Option Nat 
   | none => 0
   | some i => Real.exp (t.v e i c)
 
+noncomputable def residual (t : Valued) (e : Env ℝ) (c : Coord) : Option Nat → ℝ
+  | none => 0
+  | some i => t.v e i c
+
 lemma partition_sound (ht : t.evaluable) (e : Env ℝ) {n a : Nat} {ls : List Nat} {w : Option Nat}
     (hn : n < t.term.nodes.size) (h : t.partition a n = some (ls,w)) :
     (∀ i ∈ w, i < t.term.nodes.size) ∧
-    ∀ c, t.v e n c = boxSum e.ext ls (t.v e a) c + t.extraMass e c w := by
+    ∀ c, t.v e n c = boxSum e.ext ls (t.v e a) c + t.residual e c w := by
   cases hs : t.sums a n with
   | some over =>
     simp [partition,hs] at h
     obtain ⟨rfl,rfl⟩ := h
-    simp [extraMass,sums_sound ht e hn hs]
+    simp [residual,sums_sound ht e hn hs]
   | none =>
     rcases hbd : t.binaryAt n .add with _ | ⟨b,d⟩
     · simp [partition,hs,hbd] at h
     obtain ⟨hb,hd,add⟩ := binaryAt_sound ht e hn hbd
     cases hb' : t.sums a b with
     | some over =>
-      cases hw : t.expArg d <;> simp [partition,hs,hbd,hb',hw] at h
+      simp [partition,hs,hbd,hb'] at h
       obtain ⟨rfl,rfl⟩ := h
-      obtain ⟨hi,he⟩ := expArg_sound ht e hd hw
-      simp [hi,add,Fn.apply,extraMass,he,sums_sound ht e hb hb']
+      simp [hd,add,Fn.apply,residual,sums_sound ht e hb hb']
     | none =>
-      cases hd' : t.sums a d <;> cases hw : t.expArg b <;> simp [partition,hs,hbd,hb',hd',hw] at h
+      cases hd' : t.sums a d <;> simp [partition,hs,hbd,hb',hd'] at h
       obtain ⟨rfl,rfl⟩ := h
-      obtain ⟨hi,he⟩ := expArg_sound ht e hb hw
-      simp [hi,add,Fn.apply,extraMass,he,sums_sound ht e hd hd',add_comm]
+      simp [hb,add,Fn.apply,residual,sums_sound ht e hd hd',add_comm]
+
+/-- The selected mass may contain zeros. This theorem establishes the exact
+    quotient, not positivity of its denominator or a simplex claim. -/
+theorem own_sound (ht : t.evaluable) (e : Env ℝ) {n a : Nat} {ls : List Nat} {w : Option Nat}
+    (hn : n < t.term.nodes.size) (h : t.own n = some (a,ls,w)) :
+    a < t.term.nodes.size ∧ (∀ i ∈ w, i < t.term.nodes.size) ∧
+    ∀ c, t.v e n c = t.v e a c / (boxSum e.ext ls (t.v e a) c + t.residual e c w) := by
+  rcases hd : t.binaryAt n .div with _ | ⟨u,b⟩
+  · simp [own,hd] at h
+  rcases hw : t.partition u b with _ | ⟨axes,v⟩
+  · simp [own,hd,hw] at h
+  simp [own,hd,hw] at h
+  obtain ⟨rfl,rfl,rfl⟩ := h
+  obtain ⟨ha,hb,div⟩ := binaryAt_sound ht e hn hd
+  obtain ⟨hj,eq⟩ := partition_sound ht e hb hw
+  exact ⟨ha,hj,fun c => by simp [div,Fn.apply,eq]⟩
 
 noncomputable def normalizedValue (t : Valued) (e : Env ℝ) (r : Normal) (c : Coord) : ℝ :=
   Real.exp (t.v e r.logits c) /
@@ -270,20 +288,23 @@ lemma normal_sound (ht : t.evaluable) (e : Env ℝ) {n : Nat} {r : Normal}
     (hn : n < t.term.nodes.size) (h : t.normal n = some r) :
     r.logits < t.term.nodes.size ∧ (∀ i ∈ r.extra, i < t.term.nodes.size) ∧
     ∀ c, t.v e n c = t.normalizedValue e r c := by
-  rcases hd : t.binaryAt n .div with _ | ⟨a,b⟩
-  · simp [normal,hd] at h
+  rcases ho : t.own n with _ | ⟨a,ls,w⟩
+  · simp [normal,ho] at h
+  obtain ⟨ha,hw,eq⟩ := own_sound ht e hn ho
   cases hz : t.expArg a with
-  | none => simp [normal,hd,hz] at h
+  | none => simp [normal,ho,hz] at h
   | some z =>
-    rcases hw : t.partition a b with _ | ⟨ls,w⟩
-    · simp [normal,hd,hz,hw] at h
-    simp [normal,hd,hz,hw] at h
-    subst r
-    obtain ⟨ha,hb,div⟩ := binaryAt_sound ht e hn hd
     obtain ⟨hi,he⟩ := expArg_sound ht e ha hz
-    obtain ⟨hj,eq⟩ := partition_sound ht e hb hw
-    refine ⟨hi,hj,fun c => ?_⟩
-    simp only [div,Fn.apply,eq,he,normalizedValue]
+    cases w with
+    | none =>
+      simp [normal,ho,hz] at h
+      subst r
+      simp [normalizedValue,hi,eq,he,residual,extraMass]
+    | some i =>
+      cases hj : t.expArg i <;> simp [normal,ho,hz,hj] at h
+      subst r
+      obtain ⟨hk,hu⟩ := expArg_sound ht e (hw i (by simp)) hj
+      simp [normalizedValue,hi,hk,eq,he,residual,extraMass,hu]
 
 noncomputable def Translation.delta (u : Translation) (t : Valued) (e : Env ℝ) (c : Coord) :=
   if u.neg then -t.v e u.field c else t.v e u.field c

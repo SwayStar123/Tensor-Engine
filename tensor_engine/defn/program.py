@@ -248,7 +248,7 @@ def movement(t):
 def pair_count(t, scores):
     """Collect declarations under PAIR_DOMAIN, not a proof of runtime shape or broadcast compatibility."""
     from ..primitives import of
-    from ..primitives.base import contracted_pairs, key_position_count, visible_keys
+    from ..primitives.base import key_position_count, own_counts, pair_query_scale, visible_keys
     missing = "producer key and query counts for every contributing pair port"
     checked = memo.table(pair_count)
     lengths = memo.table(CountDAG).setdefault(pair_count, CountDAG())
@@ -282,15 +282,15 @@ def pair_count(t, scores):
                 parts = tuple(sizes[a.index] for a in out.args)
                 sizes = (lengths.join(parts),)
             require(sizes and all(n == sizes[0] for n in sizes), t, "a common finite key count")
-            checked[x] = (*next(iter(domains)), sizes[0])
+            keys, queries = next(iter(domains))
+            require(pair_query_scale(op, queries) == queries, t, missing)
+            checked[x] = keys, queries, sizes[0]
             continue
         require(all(term.leading(a) == (term.B, term.P) for a in op.inputs), t,
                 "a pair contraction layout with one position axis per operand")
-        counts = contracted_pairs(x)
-        require(counts is not None and counts.queries is not None, t, missing)
+        counts = own_counts(op)
+        require(counts.queries is not None, t, missing)
         checked[x] = counts.keys, counts.queries, lengths.read(key_position_count(op))
-    emitted = contracted_pairs(scores)
-    require(emitted is not None and checked[scores][:2] == (emitted.keys, emitted.queries), t, missing)
     return lengths.emit(checked[scores][2])
 
 

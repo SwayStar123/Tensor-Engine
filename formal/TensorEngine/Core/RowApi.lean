@@ -21,6 +21,11 @@ def address : Option Nat → String
   | none => "_"
   | some i => toString i
 
+def ownSum (t : Valued) (n : Nat) : String :=
+  match t.own n with
+  | none => "_"
+  | some (a,ls,w) => " ".intercalate [toString a, address w, showList toString ls]
+
 def normalization (t : Valued) (n : Nat) : String :=
   match t.normalized n with
   | none => "_"
@@ -37,7 +42,7 @@ def answer (t : Valued) (row : Option Row) : String :=
     " ".intercalate [endpoint x.lo false, endpoint x.hi true,
       character (forward.getD n .unknown), character (held.getD n .unknown),
       showList toString ((t.simplex rs n).getD []),
-      address (row.bind fun r => (t.edge r.axes n).map (·.base)), normalization t n])
+      address (row.bind fun r => (t.edge r.axes n).map (·.base)), normalization t n, ownSum t n])
 
 def run : Parser String := do
   let t ← Valued.parse

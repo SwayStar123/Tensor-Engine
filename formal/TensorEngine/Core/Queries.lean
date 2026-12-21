@@ -134,6 +134,7 @@ def proved : List (String × List String) :=
    ("row.facts", ["TensorEngine.Core.Term.Valued.range_sound", "TensorEngine.Core.Term.Valued.shift_sound",
      "TensorEngine.Core.Term.Valued.rewrite_row", "TensorEngine.Core.Term.Valued.recenter", "TensorEngine.Core.Term.Valued.vjp_zero",
      "TensorEngine.Core.Term.Valued.simplex_sound", "TensorEngine.Core.Term.Valued.edge_sound",
+     "TensorEngine.Core.Term.Valued.own_sound",
      "TensorEngine.Core.Term.Valued.normalized_sound", "TensorEngine.Core.Term.Valued.normalized_vjp"]),
    ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
    ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),

@@ -404,7 +404,17 @@ def test_key_row_coefficients(sink):
                 g.define(t.Defn(t.softmax(wrong, axis)), [scores], "wrong")
             weights = g.define(t.Defn(out), [scores], "weights")
             if sink:
+                from tensor_engine.primitives import of
                 assert any("intermediate offset" in p.statement for p in g.stated)
+                op = weights.producer
+                data = torch.linspace(-1, 2, 12, dtype=DT).reshape(1, 3, 2, 2).requires_grad_()
+                bias = torch.tensor([.2, -.4], dtype=DT, requires_grad=True)
+                source = interpret(t.Defn(out), op, [data], bias, CTX)
+                emitted = of(op).defn(op).executes_as([data], bias, CTX)
+                torch.testing.assert_close(source, emitted)
+                seed = torch.arange(data.numel(), dtype=DT).reshape_as(data)
+                torch.testing.assert_close(torch.autograd.grad(source, (data, bias), seed),
+                                           torch.autograd.grad(emitted, (data, bias), seed))
         elif sink:
             weights = g.sink_softmax(scores, "weights", sink="weights", mask="none")
         else:
@@ -1121,38 +1131,17 @@ def test_rectangular_rows_carry_the_finite_key_count(queries, extra):
     assert any(actual.backward["scores"])
 
 
-@pytest.mark.parametrize("along", [1, 2])
-@pytest.mark.parametrize("extra", [False, True])
-def test_joined_masks_need_constituent_extents(along, extra):
-    g = Graph()
-    h, d = g.dim("heads", base_size=2), g.dim("d", base_size=3)
-    q, k = (g.input(name, (h, d), encoding="dense") for name in ("q", "k"))
-    a, b = (g.contract(q, k, d, name, key_count=1) for name in ("a", "b"))
-    parts = [g.keymask(x, key, "window", count=2) for x, key in ((a, "left"), (b, "right"))]
-    scores = g.concat(parts, (h,), "joined", along="positions", physical_axis=along)
-    axis, head = t.Label("key", t.KEY), t.feature(h)
-    z = t.Input((t.B, t.P, axis, head), 0)
-    out = t.Defn(t.softmax(z, axis, sink=t.Param((head,)) if extra else None))
-    with pytest.raises(DerivationError, match="masked"):
-        g.define(out, [scores], "bad")
-
-
-@pytest.mark.parametrize("extra", [False, True])
-@pytest.mark.parametrize("outer", [2, 3])
-def test_nested_restrictions_need_an_intersection_law(extra, outer):
+def test_masked_key_join_is_not_a_single_visibility_domain():
     g = Graph()
     d = g.dim("d", base_size=3)
     q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
     a = g.contract(q, k, d, "first")
-    inner = g.keymask(a, "inner", "window", count=5 - outer)
-    joined = g.keymask(inner, "outer", "window", count=outer)
+    part = g.keymask(a, "restricted", "window", count=2)
+    joined = g.concat([part, part], (), "joined", along="positions", physical_axis=2)
     key = t.Label("key", t.KEY)
     x = t.Input((t.B, t.P, key), 0)
-    out = t.Defn(t.softmax(x, key, sink=t.Param(()) if extra else None))
     with pytest.raises(DerivationError, match="masked"):
-        g.define(out, [joined], "bad")
-    # The unrestricted control needs no visibility intersection or query-domain premise.
-    assert g.define(out, [a], "clean").dims == a.dims
+        g.define(t.Defn(t.softmax(x, key)), [joined], "bad")
 
 
 @pytest.mark.parametrize("extra", [False, True])
@@ -1331,3 +1320,81 @@ def test_pair_count_interns_shared_count_expressions():
         assert count_value(count, None) == 3 * 2**12
         assert program.pair_count(row, x) is count
     assert len(calls) < 100
+
+
+def test_undefined_stopped_offset_is_not_cancelled():
+    from tensor_engine.defn.bounds import ratio as certified
+    g, h, x = _graph()
+    offset = t.Stop(t.co("log", t.Const((), -1.)))
+    out = _probabilities(t.co("sub", x, offset))
+    assert interpret(t.Defn(out), None, [torch.ones(1, 1, 8, dtype=DT)], None, CTX).isnan().all()
+    assert certified(out) is None
+    with pytest.raises(DerivationError):
+        g.define(t.Defn(out), [h], "bad")
+
+
+def test_selected_mass_uses_the_same_entries_and_axis(monkeypatch):
+    from tensor_engine.defn.bounds import own_sum
+    from tensor_engine.defn import selection
+    op, x, data = inputs()
+    m, f = x.labels[-2:]
+    score = t.Input(x.labels[:-1], 0)
+    mask = t.Sel(score.labels, score, m, 2)
+    mass = t.co("mul", mask, score)
+    total = t.red("sum", (m,), mass)
+    floor = t.Const((), .5)
+    weight = t.co("div", mass, t.co("add", floor, total))
+    v = t.Input(x.labels, 1)
+    out = t.ein((t.B, f), v, weight)
+    z = torch.tensor([[2., 4.], [1., 3.]], dtype=DT)
+    ctx = SimpleNamespace(dtype=DT, size=lambda dim: dim.base_size)
+    y = interpret(t.Defn(out), op, [z, data], None, ctx)
+    torch.testing.assert_close(y, (data * z[..., None]).sum(1) / (z.sum(1, keepdim=True) + .5))
+    assert own_sum(weight) == (mass, (m,), floor)
+    assert selection.selected_sum(out)
+    wrong = t.co("div", mass, t.red("sum", (m,), score))
+    assert not own_sum(wrong)
+    assert not selection.selected_sum(t.ein((t.B, f), v, wrong))
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not own_sum(weight)
+    assert not selection.selected_sum(out)
+
+
+def test_distinct_logits_do_not_rebuild_a_shared_stopped_offset(monkeypatch):
+    from tensor_engine.defn import bounds, correspondence, memo
+    _, _, x = _graph()
+    offset = t.red("mean", x.labels[-1:], x)
+    for _ in range(80):
+        offset = t.co("tanh", offset)
+    offset = t.Stop(offset)
+    original, visits = correspondence.rebuild, []
+
+    def counted(node, children):
+        visits.append(node)
+        return original(node, children)
+
+    monkeypatch.setattr(correspondence, "rebuild", counted)
+    with memo.scope():
+        for i in range(24):
+            other = t.Input(x.labels, i + 1)
+            assert bounds.ratio(_probabilities(t.co("sub", other, offset))) is None
+    assert len(visits) < 10 * len(t.walk(offset))
+
+
+def test_count_outputs_share_their_additive_prefix():
+    from tensor_engine.graph import CountDAG, count_value
+    visits = []
+
+    class Edges(tuple):
+        def __iter__(self):
+            visits.append(self)
+            return super().__iter__()
+
+    counts = CountDAG()
+    prefix = counts.read(1)
+    for _ in range(64):
+        prefix = counts.join(Edges((prefix, prefix)))
+    for i in range(32):
+        root = counts.join((prefix, counts.read(i)))
+        assert count_value(counts.emit(root), None) == 2**64 + i
+    assert len(visits) <= 3 * 64

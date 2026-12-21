@@ -59,6 +59,7 @@ namespace TensorEngine.Core
 #print axioms Term.Valued.vjp_zero
 #print axioms Term.Valued.simplex_sound
 #print axioms Term.Valued.edge_sound
+#print axioms Term.Valued.own_sound
 #print axioms Term.Valued.normalized_sound
 #print axioms Term.Valued.normalized_vjp
 #print axioms Projection.place_sound

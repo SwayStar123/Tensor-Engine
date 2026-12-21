@@ -3353,6 +3353,11 @@ def own_counts(op) -> PairCounts:
 _PRESERVED_QUERIES = object()
 
 
+def pair_query_scale(op, default):
+    """The declared output query scale after a broadcast; None means unresolved."""
+    return op.attrs.get("pair_query_scale", default)
+
+
 def _pair_sources(t):
     """Contractions supplying pairs to ``t``, with any downstream broadcast query scale (None: unresolved)."""
     from . import of
@@ -3368,7 +3373,7 @@ def _pair_sources(t):
             yield op, own_counts(op).queries if queries is _PRESERVED_QUERIES else queries
             continue
         if queries is _PRESERVED_QUERIES:
-            queries = op.attrs.get("pair_query_scale", _PRESERVED_QUERIES)
+            queries = pair_query_scale(op, _PRESERVED_QUERIES)
         stack.extend((op.inputs[i], queries) for i in prim.pair_inputs(op))
 
 

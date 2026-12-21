@@ -181,23 +181,6 @@ def variant(op, out):
     return None
 
 
-def own_sum(t):
-    """The mass, its reduction, and any extra term (not part of the simplex)."""
-    if not isinstance(t, term.Co) or t.fn != "div" or len(t.args) != 2 or t.attr is not None:
-        return None
-    mass, total = t.args
-    extra = None
-    if isinstance(total, term.Co) and total.fn == "add" and len(total.args) == 2:
-        total, extra = total.args
-        if isinstance(extra, term.Red):
-            total, extra = extra, total
-    # Term identity is the DAG address (term.walk): the very same evaluated entries, even for a draw.
-    if (isinstance(total, term.Red) and total.arg is mass and total.how == "sum"
-            and total.groups == 1 and total.first is None and total.over):
-        return mass, total, extra
-    return None
-
-
 def _edge(x):
     """Propose a same-label port. Only the core's edge certificate permits dropping the other operand."""
     from .canonical import number
@@ -234,6 +217,10 @@ def _translation(z, axes):
         stripped = known[a]
         if stripped is None or b is None and stripped is a:
             known[x] = stripped if stripped is None else x
+            continue
+        # Check the frontier before rebuilding: an unrelated shared field is visited once, not per logit.
+        if b is not None and _offset_reads(b, axes) != {a}:
+            known[x] = None
             continue
         port = term.Input(a.labels, 0)
         action = character(_local(x, {a: port}), axes)
@@ -287,10 +274,13 @@ class Ratio:
     sink: term.Param | None = None
 
 
+@fact
 def _measure_region(t):
     """Expose the additive mass region, with arbitrary expressions at its logit and offset ports."""
     from .correspondence import _local
     from ..graph import Op
+    if not core.available() or not isinstance(t, term.Co) or t.fn != "div":
+        return None
     # Cut after one translation edge per exponential. Longer shift chains are certified edge by edge.
     region, pending = {t: None}, list(t.operands)
     while pending:
@@ -313,30 +303,40 @@ def _measure_region(t):
     if out is None or not all(map(_declared, term.walk(out))):
         return None
     result = core.row_facts(Op("", inputs, _port(out.labels)), term.Defn(out)).get(out)
-    if result is None or result.normalized is None:
+    if result is None or result.own is None:
         return None
-    source = {v: k for k, v in ports.items()}
-    z, extra, offset, axes = result.normalized
-    return source[z], source.get(extra), source.get(offset), axes
+    return result, {v: k for k, v in ports.items()}
+
+
+def own_sum(t):
+    """The core identifies both occurrences of a mass by their one valued DAG address."""
+    region = _measure_region(t)
+    if region is None:
+        return None
+    result, source = region
+    mass, extra, axes = result.own
+    return source[mass], axes, source.get(extra)
 
 
 @fact
 def ratio(t):
     """The core reads the actual quotient and cancels any common extra-slot offset, including zero."""
     from .correspondence import _local
-    if not core.available() or not isinstance(t, term.Co) or t.fn != "div":
-        return None
     region = _measure_region(t)
     if region is None:
         return None
-    z, sink, offset, axes = region
+    result, source = region
+    if result.normalized is None:
+        return None
+    z, sink, offset, axes = result.normalized
+    z, sink, offset = source[z], source.get(sink), source.get(offset)
     if z.labels != t.labels:
         return None
     if sink is not None:
         if (len(axes) != 1 or axes[0].sort != term.KEY or not isinstance(sink, term.Param)
                 or sink.differential is not None or not set(sink.labels) <= set(t.labels).difference(axes)):
             return None
-        if offset is not None and not _offset_reads(offset) <= {z, sink}:
+        if offset is not None and not _offset_reads(offset, axes) <= {z, sink}:
             return None
         return Ratio(z, axes, sink)
     if not _certificate(_local(t, {z: term.Input(z.labels, 0)}), axes):
@@ -373,15 +373,15 @@ def _offset_step(x):
 
 
 @fact
-def _offset_reads(root):
+def _offset_reads(root, axes):
     """The frontier at key tensors and parameters. A shared row need not know which logits consume it."""
-    known = table(_offset_reads)
+    known = table((_offset_reads, axes))
     stack = [(root, False)]
     while stack:
         x, done = stack.pop()
         if x in known:
             continue
-        if isinstance(x, term.Param) or any(l.sort == term.KEY for l in x.labels):
+        if isinstance(x, term.Param) or any(l in axes for l in x.labels):
             known[x] = {x}
         elif done:
             reads = set().union(*(known[a] for a in x.operands))
