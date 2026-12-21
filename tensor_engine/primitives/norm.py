@@ -385,18 +385,39 @@ class Norm(Primitive):
             centred = {POSITION}
         else:
             centred = set()
-        # A global character cannot establish physical position fibres.
-        source, = op.inputs
-        scale = set()
-        if position_wise and source.physical_layout is not None:
-            action = self.rescaling(op)
-            if any(slot != PARAM and degree == 0 for slot, degree in action.degrees.items()):
-                scale.add(SCALE)
+        scale = {SCALE} if position_wise and self._position_ray(op) else set()
         # A centred singleton is constant only over a defined divisor.
         single = _centred_single(op)
         if single and not self.divisor_nonzero(op, [False]):
             return [passes(out)] * (1 + (op.param is not None))
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
+
+    def _position_ray(self, op):
+        """Absolute axes need the physical binding in _labels. A trailing feature
+        reduction needs just the producer's suffix, not leading position extents."""
+        source, = op.inputs
+        reduction = op.attrs["over"]
+        if source.physical_layout is None:
+            order = term.placement(source)
+            if reduction.axes is not None or not order or order[-len(reduction.extents):] != reduction.extents:
+                return False
+        definition = term_for(self, op)
+        projection = radial.projected(definition.out)
+        if projection is None or not isinstance(projection.source, term.Input):
+            return False
+        # The transfer binds the executed statistic and its adjoint, not proved by ray.
+        try:
+            self._rules(op)
+        except DerivationError:
+            return False
+        x = projection.source
+        action = self.rescaling(op)
+        if action.degrees.get(x.index) != 0:
+            return False
+        keep = tuple(l for l in x.labels if l.sort != term.FEATURE)
+        if action.stated.get(x.index):
+            definition = radial.without_floor(definition, projection)
+        return core.ray(op, definition, x.index, keep)
 
     def rescaling(self, op):
         # Exact characters only. The approximate input gauge comes from the

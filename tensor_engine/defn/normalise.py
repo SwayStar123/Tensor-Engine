@@ -148,6 +148,20 @@ def trailing(r):
         return r.dims
 
 
+@fact
+def without_floor(definition, projection):
+    """The admitted quadratic map under NORM_EPS_NEGLIGIBLE, not the executed value."""
+    changed = {}
+    for node in term.walk(definition.out):
+        if node is projection.floor:
+            changed[node] = term.Const((), 0.)
+        elif projection.clamp and isinstance(node, term.Co) and node.fn == "clamp":
+            changed[node] = replace(node, attr=0.)
+        elif any(a in changed for a in term.children(node)):
+            changed[node] = rebuild(node, changed)
+    return term.Defn(changed.get(definition.out, definition.out))
+
+
 def _values(out):
     """The row-direction query only sees values. Both root pullbacks compute the same root."""
     changed = {}

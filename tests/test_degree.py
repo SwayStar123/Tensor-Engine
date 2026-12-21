@@ -661,3 +661,49 @@ def test_a_singular_centred_statistic_never_supplies_a_live_gauge(monkeypatch, g
             assert result.isnan().all()
             assert not {ANY, SCALE} & of(op).invariance(op, frozenset(), [set()])[0]
             assert not of(op).rescaling(op).degrees
+
+
+def test_position_scale_needs_feature_roles_not_position_extents(monkeypatch):
+    from tensor_engine.graph import Reduction
+    from tensor_engine.primitives.base import SCALE
+
+    g = Graph()
+    d = g.dim("features", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    rows = g.slice(x, x.dims, "stride", position_index=(1, slice(None, None, 2)))
+    columns = g.reshape(rows, rows.dims, "transpose", order=(0, 2, 1))
+    assert rows.physical_layout is None and columns.physical_layout is None
+    local = g.norm(rows, "local", gain=False, eps=0.).producer
+    # The last axis is now positions, even though its size happens to equal d.
+    axes = Reduction.of(g, (d,), "stat", executed=((2,), 3))
+    across = g.norm(columns, "across", over=axes, gain=False, eps=0.).producer
+    data = torch.tensor([[[1., 2.], [3., 1.]]], dtype=CTX.dtype)
+    moved = data.clone()
+    moved[:, 1] *= 3
+    for op, inputs in ((local, (data, moved)), (across, (data.mT, moved.mT))):
+        rule = of(op)
+        same = torch.allclose(*(rule.run(op, [v], None, CTX) for v in inputs))
+        assert same == (op is local)
+        kinds, = rule.invariance(op, frozenset(), [set()])
+        assert (SCALE in kinds) == same
+    monkeypatch.setattr(core, "_LIB", None)
+    assert SCALE not in of(local).invariance(local, frozenset(), [set()])[0]
+
+
+def test_global_character_alone_cannot_cancel_position_scales(monkeypatch):
+    from tensor_engine.primitives.base import SCALE
+
+    g = Graph()
+    h = g.input("x", g.dim("features", base_size=4), encoding="dense")
+    op = g.norm(h, "probe", gain=False, eps=0.).producer
+    rule = of(op)
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    s = t.red("mean", (t.P,), t.co("sq", x))
+    definition = t.Defn(t.co("mul", x, t.co("rsqrt", t.co("add", s, t.Const((), 0.)))))
+    monkeypatch.setattr(rule, "defn", lambda _: definition)
+    assert rule.rescaling(op).degrees[x.index] == 0
+    data = X.unsqueeze(0)
+    moved = data.clone()
+    moved[:, 1] *= 3
+    assert not torch.allclose(*(interpret(definition, op, [v], None, CTX) for v in (data, moved)))
+    assert SCALE not in rule.invariance(op, frozenset(), [set()])[x.index]
