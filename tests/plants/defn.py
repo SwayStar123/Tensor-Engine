@@ -374,6 +374,8 @@ LAWS = {
     "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.even": guards(
         _softmax_of, (False,), [(True,)], DerivationError),
     "tensor_engine.defn.laws:_queries": guards(_attention, (False,), [(False, None)], FirstStepRefused),
+    "tensor_engine.defn.laws:_queries.<locals>.leaf": guards(
+        _attention, (False, Mono()), [(False, Mono.of(width=1))], FirstStepRefused),
     "tensor_engine.defn.laws:row_note": guards(_attention, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.defn.laws:_entry": guards(_biased, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.defn.laws:_expand": guards(_product, (lambda x, y: term.co("mul", x, y),),

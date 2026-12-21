@@ -363,16 +363,24 @@ def _selected(parts, op, read, ctx):
     return w.contract(read(v), scale.resolve(ctx) * ctx.factor(op), ctx)
 
 
-def _queries(weights, ctx):
+def _queries(op, i, ctx):
     """The free position label of a pair tensor, not the growth of its visible queries per key."""
     from ..exponents import is_mono
     from ..graph import count_value
     from ..index_maps import FREE
+    weights = op.inputs[i]
     axis = ctx.position_axis(weights) if ctx.position_axis is not None else None
     if axis is None or axis is FREE:
         raise FirstStepRefused(f"{weights.name}: no finite query extent for the row moments")
-    # Index maps use a bare scale for a sequence axis, also inside composite count expressions.
-    return count_value(axis, lambda e: ctx.position_count(None if is_mono(e) else e))
+
+    def leaf(e):
+        # Only the graph's sequence scale names a length in an index-map expression.
+        if is_mono(e):
+            if op.counts is None or e != op.counts.seq:
+                raise FirstStepRefused(f"{weights.name}: query growth {e} has no finite extent")
+            e = None
+        return ctx.position_count(e)
+    return count_value(axis, leaf)
 
 
 def _average(queries, keys, score, mask, values):
@@ -408,7 +416,7 @@ def _ein(y, op, read, ctx):
         return _projection(y).apply(op, read(a), ctx)
     if over_keys(y, a, b) and isinstance(a, t.Input):
         score, mask = row_note(op, a.index, ctx)
-        queries = _queries(op.inputs[a.index], ctx)
+        queries = _queries(op, a.index, ctx)
         return _average(queries, finite_keys(op, ctx), score, mask, _even(read(b), op))
     if not _leaves(a) & _leaves(b) and not {"param"} & (_leaves(a) | _leaves(b)):
         return _clt(y.labels, (a, b), summed, op, read, ctx)
