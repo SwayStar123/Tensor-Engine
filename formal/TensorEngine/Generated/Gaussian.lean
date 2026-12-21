@@ -13,7 +13,8 @@ namespace TensorEngine
     Used by: stage 1 of the Tensor Programs master theorem (resampling a weight matrix given the products already computed with it); no engine rule computes from it. -/
 def gaussian_conditioning_one_sided_identity : Prop :=
   open Matrix in
-  ∀ (n m k : ℕ) (v : NNReal) (X : Matrix (Fin m) (Fin k) ℝ), IsUnit (Xᵀ * X).det →
+  ∀ (n m k : ℕ) (v : NNReal) (X : Matrix (Fin m) (Fin k) ℝ)
+    (hX : IsUnit (Xᵀ * X).det),
     (∀ W : Fin n → Fin m → ℝ,
         Matrix.of W = Matrix.of (fun i a => Ops.linear 1 W (Xᵀ a) i) * (Xᵀ * X)⁻¹ * Xᵀ
           + Matrix.of W * GaussianCond.perp X) ∧
@@ -30,7 +31,7 @@ def gaussian_conditioning_one_sided_identity : Prop :=
 def gaussian_conditioning_two_sided_identity : Prop :=
   open Matrix in
   ∀ (n m k l : ℕ) (v : NNReal) (X : Matrix (Fin m) (Fin k) ℝ) (Y : Matrix (Fin n) (Fin l) ℝ),
-    IsUnit (Xᵀ * X).det → IsUnit (Yᵀ * Y).det →
+    ∀ (hX : IsUnit (Xᵀ * X).det) (hY : IsUnit (Yᵀ * Y).det),
     let obsX := fun (W : Fin n → Fin m → ℝ) (a : Fin k) => Ops.linear 1 W (Xᵀ a)
     let obsY := fun (W : Fin n → Fin m → ℝ) (c : Fin l) => Ops.linearT 1 W (Yᵀ c)
     let condMean := fun (A : Fin k → Fin n → ℝ) (B : Fin l → Fin m → ℝ) =>
@@ -54,7 +55,8 @@ def gaussian_conditioning_two_sided_identity : Prop :=
 def gaussian_conditioning_projections_identity : Prop :=
   open Matrix in
   ∀ (n m : ℕ) (v : NNReal) (P : Matrix (Fin m) (Fin m) ℝ) (Q : Matrix (Fin n) (Fin n) ℝ),
-    Pᵀ = P → P * P = P → Qᵀ = Q → Q * Q = Q →
+    ∀ (hd_orthogonal_projection : Pᵀ = P) (hd_orthogonal_projection : P * P = P)
+      (hd_orthogonal_projection : Qᵀ = Q) (hd_orthogonal_projection : Q * Q = Q),
     IndepFun (fun W : Fin n → Fin m → ℝ => (Matrix.of W * P, Q * Matrix.of W))
       (fun W => (1 - Q) * Matrix.of W * (1 - P)) (GaussianCond.law n m v) ∧
     (GaussianCond.law n m v).map (fun W => ((Matrix.of W * P, Q * Matrix.of W), Matrix.of W))
@@ -65,7 +67,7 @@ def gaussian_conditioning_projections_identity : Prop :=
 /-- Rank-one conditioning with the observation's law, exact (k = 1 of the one-sided claim, plus the marginal). W: n x m, iid N(0, v) entries; x in R^m fixed, x != 0; factor κ (the executed `Ops.linear κ W x`, e.g. κ = σ/√fan_in). P^⊥ = I - x x^T / |x|². Then the joint law of (`Ops.linear κ W x`, W P^⊥) is the product of N(0, v κ² |x|²)^n (iid coordinates) and the law of W P^⊥: the observation is independent of the remainder and has iid Gaussian coordinates.
     Used by: stage 1 of the Tensor Programs master theorem (resampling a weight matrix given the products already computed with it); no engine rule computes from it. -/
 def gaussian_conditioning_rank_one_identity : Prop :=
-  ∀ (n m : ℕ) (v : NNReal) (κ : ℝ) (x : Fin m → ℝ), x ≠ 0 →
+  ∀ (n m : ℕ) (v : NNReal) (κ : ℝ) (x : Fin m → ℝ) (hx : x ≠ 0),
     (GaussianCond.law n m v).map (fun W =>
         (Ops.linear κ W x, Matrix.of W * (1 - (∑ j, x j ^ 2)⁻¹ • Matrix.vecMulVec x x)))
       = (Measure.pi fun _ : Fin n => gaussianReal 0 (v * κ ^ 2 * ∑ j, x j ^ 2).toNNReal).prod

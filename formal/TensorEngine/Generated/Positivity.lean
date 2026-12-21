@@ -16,7 +16,7 @@ namespace TensorEngine
 def noncancel_correlated_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ) (ρ : ℝ),
-    MemLp X 2 → MemLp Y 2 → 0 ≤ ρ →
+    ∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), 0 ≤ ρ →
     -(ρ * Real.sqrt ((∫ ω, (X ω) ^ 2) * ∫ ω, (Y ω) ^ 2)) ≤ ∫ ω, X ω * Y ω →
     (1 - ρ) * ((∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 ∧
     (ρ ≤ 1 → (1 - ρ) * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2) ∧
@@ -32,8 +32,8 @@ def noncancel_correlated_scaling : Prop :=
 def noncancel_sum_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (X : Fin K → Ω → ℝ),
-    (∀ j, MemLp (X j) 2) →
-    (∀ i j, i ≠ j → 0 ≤ ∫ ω, X i ω * X j ω) →
+    ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume),
+    ∀ (hp_change_terms_not_anticorrelated : ∀ i j, i ≠ j → 0 ≤ ∫ ω, X i ω * X j ω),
     ∑ j, ∫ ω, (X j ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ∧
       ∀ i, ∫ ω, (X i ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2
 
@@ -42,7 +42,7 @@ def noncancel_sum_identity : Prop :=
 def centred_sum_noncancel_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (A B : Ω → ℝ),
-    MemLp A 2 → MemLp B 2 →
+    ∀ (hr_memlp_two : MemLp A 2 volume) (hr_memlp_two : MemLp B 2 volume),
     (∫ ω, A ω * B ω) = 0 →
     (∫ ω, |A ω + B ω|) = ∫ ω, |A ω - B ω| →
     (∫ ω, (Ops.biasAdd (A ω) (B ω)) ^ 2) = (∫ ω, (A ω) ^ 2) + ∫ ω, (B ω) ^ 2 ∧
@@ -51,10 +51,10 @@ def centred_sum_noncancel_identity : Prop :=
 /-- Product-space conditioning for a fresh backward weight. On (Omega, mu) x weightLaw (iid N(0, 1), the Gaussian init law with the std in the factor), let A, the multiplier k, a linear readout c and the upstream gradient g be functions of omega only, and B = c . linearT k W g (the executed W^T g, then any linear readout fixed given omega). If A and every k c_j g_i are in L^2: B is in L^2, E[AB] = 0 and E|A+B| = E|A-B| (the hypotheses of `centred_sum_noncancel`), E B^2 = E[k^2 |c|^2 |g|^2], E(A+B)^2 = E A^2 + E B^2 and E|A+B| >= E|A|. Several fresh parts: `fresh_weight_conditioning_sum`. `fresh_weight_conditioning_witness`: nonconstant A, E B^2 = 1.
     Used by: coefficient certificate fresh-weight backward sums (`_combine_uses`, with `centred_sum_noncancel`). -/
 def fresh_weight_conditioning_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [hd_probability_space : IsProbabilityMeasure μ]
     (m n : ℕ) (A k : Ω → ℝ) (c : Ω → Fin n → ℝ) (g : Ω → Fin m → ℝ),
-    MemLp A 2 μ →
-    (∀ i j, MemLp (fun ω => k ω * c ω j * g ω i) 2 μ) →
+    ∀ (hr_memlp_two : MemLp A 2 μ),
+    ∀ (hr_memlp_two : ∀ i j, MemLp (fun ω => k ω * c ω j * g ω i) 2 μ),
     let P := μ.prod (Limits.weightLaw m n)
     let B := fun z : Ω × (Fin m → Fin n → ℝ) => Ops.dot n (c z.1) (Ops.linearT (k z.1) z.2 (g z.1))
     MemLp B 2 P ∧
@@ -67,11 +67,11 @@ def fresh_weight_conditioning_identity : Prop :=
 /-- K fresh backward parts at once. On (Omega, mu) x (weightLaw(m_1, n_1) x ... x weightLaw(m_K, n_K)) (K independent iid N(0, 1) weights W_i of any shapes), let A, k_i, c_i, g_i be functions of omega only and B_i = c_i . linearT k_i W_i g_i (each part reads its own weight, once). If A and every k_i c_ij g_ia are in L^2: E B_i^2 = E[k_i^2 |c_i|^2 |g_i|^2], E(A + sum_i B_i)^2 = E A^2 + sum_i E B_i^2 and E|A + sum_i B_i| >= E|A| (the sum as executed: `Ops.biasAdd`, `Ops.sumFin`). Proof: negating W_i alone preserves the law, fixes A and every B_j (j != i) and negates B_i; induction over the parts with `centred_sum_noncancel` at each step. `fresh_weight_conditioning_sum_witness`: K = 2, nonconstant A, E(A + B_1 + B_2)^2 = 3.
     Used by: coefficient certificate backward sums with several fresh parts (`_combine_uses`). -/
 def fresh_weight_conditioning_sum_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [hd_probability_space : IsProbabilityMeasure μ]
     (K : ℕ) (m n : Fin K → ℕ) (A : Ω → ℝ) (k : Fin K → Ω → ℝ) (c : (i : Fin K) → Ω → Fin (n i) → ℝ)
     (g : (i : Fin K) → Ω → Fin (m i) → ℝ),
-    MemLp A 2 μ →
-    (∀ i a b, MemLp (fun ω => k i ω * c i ω b * g i ω a) 2 μ) →
+    ∀ (hr_memlp_two : MemLp A 2 μ),
+    ∀ (hr_memlp_two : ∀ i a b, MemLp (fun ω => k i ω * c i ω b * g i ω a) 2 μ),
     let P := μ.prod (Measure.pi fun i => Limits.weightLaw (m i) (n i))
     let B := fun (i : Fin K) (z : Ω × ((j : Fin K) → Fin (m j) → Fin (n j) → ℝ)) =>
       Ops.dot (n i) (c i z.1) (Ops.linearT (k i z.1) (z.2 i) (g i z.1))
@@ -83,7 +83,7 @@ def fresh_weight_conditioning_sum_identity : Prop :=
     Used by: ATTAINS (any sum whose attained term strictly dominates the others in exponent: add / bias / residual / lerp changes in training, where ties can cancel). -/
 def noncancel_strict_dominance_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)],
-    (∀ X Y : Ω → ℝ, MemLp X 2 → MemLp Y 2 → 4 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (X ω) ^ 2 →
+    (∀ X Y : Ω → ℝ, ∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), 4 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (X ω) ^ 2 →
       (∫ ω, (X ω) ^ 2) / 4 ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2) ∧
     ∀ (n : ℕ) (x y : Fin n → ℝ), 4 * Ops.meanSquare n y ≤ Ops.meanSquare n x →
       Ops.meanSquare n x / 4 ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))
@@ -91,19 +91,22 @@ def noncancel_strict_dominance_identity : Prop :=
 /-- Exponent reading of `noncancel_strict_dominance_identity` (coefficients generated from the engine). -/
 def noncancel_strict_dominance_scaling : Prop :=
   ∀ (N a b e e' : ℝ), 0 < N → 0 < a → 0 ≤ b → e' < e →
-    (4 * b / a) ^ (1 / (2 * (e - e'))) ≤ N →
+    ∀ (hd_scale_ray : (4 * b / a) ^ (1 / (2 * (e - e'))) ≤ N),
     4 * (b * (N ^ e') ^ 2) ≤ a * (N ^ ((1 : ℝ) * e)) ^ 2
 
 /-- RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) attains its gain's scale up to the factor min(1, ms/eps): for any input x with ms(x) > 0 and any gain with lo <= g_i^2 for all i (lo >= 0; a uniform gain c: lo = c^2), ms(out) >= (lo / 2) min(1, ms(x) / eps), and ms(out) >= lo / 2 when eps <= ms(x) (from the exact ms(out) = (sum_i g_i^2 x_i^2 / sum_j x_j^2) ms/(ms + eps), `rms_norm_output_nonuniform`, and ms/(ms + eps) >= min(1, ms/eps) / 2). For a random input with m = E ms(x), M = E ms(x)^2: lo m^2 <= (M + eps m) E ms(out) (the moment form, as `act_tanh_lower`'s: ms/(ms + eps) >= 2 l ms - l^2 ms (ms + eps) for every l, at l = m / (M + eps m)), so E ms(out) >= (lo / (2 kappa)) min(1, m / eps) with kappa = M / m^2. Deterministic (the first two). Exponent: the rule's branch, gain or gain + x (`defn.normalise.through_floor`), attained row by row with constant 1/2; over the rows' law it is attained where E min(1, ms / eps) is of the order min(1, m / eps) (kappa width-uniform; `assumptions.floor_attained`, stated per op). The scaling statement records the eps window for a fixed eps and an input of negative exponent x < 0: eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)), where the eps-free branch ends (`solve._eps_crossovers` places it).
     Used by: ATTAINS (norm forward, rms kind: the gain's term of `rms_norm_output` is attained). -/
 def rms_norm_output_lower_identity : Prop :=
-  (∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
+  (∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ) (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n x →
+    ∀ (hd_entry_envelope : 0 ≤ lo) (hd_entry_envelope : ∀ i, lo ≤ g i ^ 2),
       lo / 2 * min 1 (Ops.meanSquare n x / eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x) ∧
         (eps ≤ Ops.meanSquare n x → lo / 2 ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x))) ∧
     ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-      (n : ℕ) (eps lo : ℝ) (g : Fin n → ℝ) (X : Ω → Fin n → ℝ), 0 ≤ eps → 0 ≤ lo → (∀ i, lo ≤ g i ^ 2) →
-      Integrable (fun ω => Ops.meanSquare n (X ω)) → Integrable (fun ω => Ops.meanSquare n (X ω) ^ 2) →
-      Integrable (fun ω => Ops.meanSquare n (Ops.rmsnormGain eps g (X ω))) →
+      (n : ℕ) (eps lo : ℝ) (g : Fin n → ℝ) (X : Ω → Fin n → ℝ) (hf_norm_epsilon : 0 ≤ eps) (hd_entry_envelope : 0 ≤ lo)
+        (hd_entry_envelope : ∀ i, lo ≤ g i ^ 2),
+      ∀ (hr_integrable : Integrable (fun ω => Ops.meanSquare n (X ω)))
+        (hr_integrable : Integrable (fun ω => Ops.meanSquare n (X ω) ^ 2)),
+      ∀ (hr_integrable : Integrable (fun ω => Ops.meanSquare n (Ops.rmsnormGain eps g (X ω)))),
       lo * (∫ ω, Ops.meanSquare n (X ω)) ^ 2
         ≤ ((∫ ω, Ops.meanSquare n (X ω) ^ 2) + eps * ∫ ω, Ops.meanSquare n (X ω))
           * ∫ ω, Ops.meanSquare n (Ops.rmsnormGain eps g (X ω))
@@ -117,8 +120,9 @@ def rms_norm_output_lower_scaling : Prop :=
 /-- The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g_i, S = sum_j x_j^2, eps >= 0) attains its scale when S >= eps: for S > 0, eps <= S and lo <= g_i^2 (lo >= 0): sum_i out_i^2 >= lo / 2, i.e. ms(out) >= lo / (2 n) over the n = D normalised entries. Deterministic. Exponent gain - size/2 (`l2_norm_output`'s term), attained with constant 1/2. Side conditions: eps <= S (local) and the gain's entries bounded below.
     Used by: ATTAINS (norm forward, l2 kind: the term gain - size/2 of `l2_norm_output` is attained). -/
 def l2_norm_output_lower_identity : Prop :=
-  ∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.sumSq n x → eps ≤ Ops.sumSq n x → 0 ≤ lo →
-    (∀ i, lo ≤ g i ^ 2) →
+  ∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ) (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.sumSq n x → eps ≤ Ops.sumSq n x →
+    ∀ (hd_entry_envelope : 0 ≤ lo),
+    ∀ (hd_entry_envelope : ∀ i, lo ≤ g i ^ 2),
     lo / 2 ≤ ∑ i, (Ops.l2normGain eps g x i) ^ 2 ∧
       lo / (2 * n) ≤ Ops.meanSquare n (Ops.l2normGain eps g x)
 
@@ -132,8 +136,8 @@ def l2_norm_output_lower_scaling : Prop :=
 def rms_norm_backward_lower_init_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
-    0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
-    (∀ j, MemLp (u j) 2) →
+    ∀ (hr_at_least_one_term : 0 < n) (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n x + eps →
+    ∀ (hr_memlp_two : ∀ j, MemLp (u j) 2 volume),
     (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
     (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
     ∫ ω, Ops.meanSquare n (Ops.rmsnormVjp eps (fun j => u j ω) x)
@@ -143,7 +147,8 @@ def rms_norm_backward_lower_init_identity : Prop :=
       (1 - 1 / (n : ℝ)) * (s ^ 2 / (Ops.meanSquare n x + eps))
         ≤ ∫ ω, Ops.meanSquare n (Ops.rmsnormVjp eps (fun j => u j ω) x)) ∧
     ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (n : ℕ) (eps : ℝ) (X : Ω → Fin n → ℝ), 0 < eps →
-      Integrable (fun ω => Ops.meanSquare n (X ω)) → Integrable (fun ω => 1 / (Ops.meanSquare n (X ω) + eps)) →
+      ∀ (hr_integrable : Integrable (fun ω => Ops.meanSquare n (X ω)))
+        (hr_integrable : Integrable (fun ω => 1 / (Ops.meanSquare n (X ω) + eps))),
       1 ≤ ((∫ ω, Ops.meanSquare n (X ω)) + eps) * ∫ ω, 1 / (Ops.meanSquare n (X ω) + eps)
 
 /-- Exponent reading of `rms_norm_backward_lower_init_identity` (coefficients generated from the engine). -/
@@ -157,8 +162,8 @@ def rms_norm_backward_lower_init_scaling : Prop :=
 def layer_norm_backward_lower_init_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
-    0 < n → 0 ≤ eps → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
-    (∀ j, MemLp (u j) 2) →
+    ∀ (hr_at_least_one_term : 0 < n) (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+    ∀ (hr_memlp_two : ∀ j, MemLp (u j) 2 volume),
     (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
     (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
     ∫ ω, Ops.meanSquare n (Ops.layernormVjp eps (fun j => u j ω) x)
@@ -179,8 +184,8 @@ def layer_norm_backward_lower_init_scaling : Prop :=
 def l2_norm_backward_lower_init_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
-    0 < n → 0 ≤ eps → 0 < Ops.sumSq n x + eps →
-    (∀ j, MemLp (u j) 2) →
+    ∀ (hr_at_least_one_term : 0 < n) (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.sumSq n x + eps →
+    ∀ (hr_memlp_two : ∀ j, MemLp (u j) 2 volume),
     (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
     (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
     ∫ ω, Ops.meanSquare n (Ops.l2normVjp eps (fun j => u j ω) x)
@@ -200,8 +205,8 @@ def l2_norm_backward_lower_init_scaling : Prop :=
 def softmax_spread_lower_identity : Prop :=
   (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ),
       1 / (((q : ℕ) : ℝ) + 1) ≤ ∑ k, (Ops.causalSoftmaxRow q s k) ^ 2) ∧
-    ∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (B : ℝ), (∀ k, k ≤ q → |s k| ≤ B) →
-      ∀ k, k ≤ q → Real.exp (-(2 * B)) / (((q : ℕ) : ℝ) + 1) ≤ Ops.causalSoftmaxRow q s k
+    ∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (B : ℝ) (hd_entry_envelope : ∀ k, k ≤ q → |s k| ≤ B),
+      ∀ (k : Fin T) (hd_visible_index : k ≤ q), Real.exp (-(2 * B)) / (((q : ℕ) : ℝ) + 1) ≤ Ops.causalSoftmaxRow q s k
 
 /-- Exponent reading of `softmax_spread_lower_identity` (coefficients generated from the engine). -/
 def softmax_spread_lower_scaling : Prop :=
@@ -213,7 +218,7 @@ def softmax_spread_lower_scaling : Prop :=
 def attend_noise_lower_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (sc p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
-    (∀ k, MemLp (ξ k) 2) →
+    ∀ (hr_memlp_two : ∀ k, MemLp (ξ k) 2 volume),
     (∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0) →
     (∀ k, ∫ ω, ξ k ω = 0) →
     (∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) →
@@ -230,7 +235,7 @@ def attend_noise_lower_scaling : Prop :=
 def softmax_backward_lower_init_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (c s : ℝ) (v : Fin T → Ω → ℝ),
-    (∀ k, MemLp (v k) 2) →
+    ∀ (hr_memlp_two : ∀ k, MemLp (v k) 2 volume),
     (∀ j k, j ≠ k → ∫ ω, v j ω * v k ω = 0) →
     (∀ k, ∫ ω, (v k ω) ^ 2 = s ^ 2) →
     ∫ ω, ∑ k, (Ops.causalSoftmaxBackRow q (fun _ => c) (fun j => v j ω) k) ^ 2
@@ -248,7 +253,7 @@ def softmax_backward_lower_init_scaling : Prop :=
 def contract_self_lower_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T d : ℕ) (factor s : ℝ) (x : Fin T → Fin d → Ω → ℝ) (q : Fin T),
-    (∀ c, MemLp (fun ω => x q c ω ^ 2) 2) →
+    ∀ (hr_memlp_two : ∀ c, MemLp (fun ω => x q c ω ^ 2) 2 volume),
     (∀ c, ∫ ω, x q c ω ^ 2 = s ^ 2) →
     (factor * ((d : ℝ) * s ^ 2)) ^ 2
       ≤ ∫ ω, (Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q) ^ 2
@@ -264,7 +269,7 @@ def contract_self_lower_scaling : Prop :=
 def lerp_lower_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ) (w : ℝ),
-    MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
+    ∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), ∫ ω, X ω * Y ω = 0 →
     (1 - w) ^ 2 * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
       w ^ 2 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
       (|w| ≤ 1 / 2 → (∫ ω, (X ω) ^ 2) / 4 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2)
@@ -280,10 +285,10 @@ def lerp_lower_scaling : Prop :=
 def offset_lower_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X : Ω → ℝ) (c : ℝ),
-    MemLp X 2 →
+    ∀ (hr_memlp_two : MemLp X 2 volume),
     ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + 2 * c * (∫ ω, X ω) + c ^ 2 ∧
       (∫ ω, (X ω) ^ 2) - (∫ ω, X ω) ^ 2 ≤ ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 ∧
-      (0 ≤ c * ∫ ω, X ω → (∫ ω, (X ω) ^ 2) + c ^ 2 ≤ ∫ ω, (Ops.offsetBy (X ω) c) ^ 2)
+      (∀ (hp_offset_mean_not_cancelled : 0 ≤ c * ∫ ω, X ω), (∫ ω, (X ω) ^ 2) + c ^ 2 ≤ ∫ ω, (Ops.offsetBy (X ω) c) ^ 2)
 
 /-- Exponent reading of `offset_lower_identity` (coefficients generated from the engine). -/
 def offset_lower_scaling : Prop :=
@@ -294,14 +299,14 @@ def offset_lower_scaling : Prop :=
     Used by: ATTAINS (mul forward: the term a + b of `mul_forward` is attained for a GLU's two projections). -/
 def mul_lower_glu_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMeasure (volume : Measure Ω')]
+    {Ω' : Type*} [MeasureSpace Ω'] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω')]
     (m d : ℕ) (k1 k2 s1 s2 : ℝ) (W1 W2 : Fin m → Fin d → Ω → ℝ) (u : Ω' → Fin d → ℝ) (i : Fin m),
-    (∀ j, MemLp (W1 i j) 2) → (∀ j, MemLp (W2 i j) 2) →
+    ∀ (hr_memlp_two : ∀ j, MemLp (W1 i j) 2 volume) (hr_memlp_two : ∀ j, MemLp (W2 i j) 2 volume),
     iIndepFun (W1 i) → iIndepFun (W2 i) →
     IndepFun (fun ω j => W1 i j ω) (fun ω j => W2 i j ω) →
     (∀ j, ∫ ω, W1 i j ω = 0) → (∀ j, ∫ ω, W2 i j ω = 0) →
     (∀ j, ∫ ω, (W1 i j ω) ^ 2 = s1 ^ 2) → (∀ j, ∫ ω, (W2 i j ω) ^ 2 = s2 ^ 2) →
-    MemLp (fun ω' => ∑ j, u ω' j ^ 2) 2 →
+    ∀ (hr_memlp_two : MemLp (fun ω' => ∑ j, u ω' j ^ 2) 2 volume),
     ∫ ω', ∫ ω, (Ops.mulElem (Ops.linear k1 (fun i' j => W1 i' j ω) (u ω') i)
         (Ops.linear k2 (fun i' j => W2 i' j ω) (u ω') i)) ^ 2
       = k1 ^ 2 * s1 ^ 2 * (k2 ^ 2 * s2 ^ 2) * ∫ ω', (∑ j, u ω' j ^ 2) ^ 2 ∧
@@ -322,12 +327,12 @@ def gaussian_layer_kurtosis_identity : Prop :=
       ∫ W, (Ops.linear k W a i) ^ 4 ∂(Limits.weightLaw m d)
         = (3 : ℝ) * (∫ W, (Ops.linear k W a i) ^ 2 ∂(Limits.weightLaw m d)) ^ 2 ∧
       ∫ W, (Ops.linear k W a i) ^ 2 ∂(Limits.weightLaw m d) = k ^ 2 * ∑ j, a j ^ 2) ∧
-    ∀ {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMeasure (volume : Measure Ω')]
+    ∀ {Ω' : Type*} [MeasureSpace Ω'] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω')]
       (m d : ℕ) (k lo hi : ℝ) (x : Ω' → Fin d → ℝ) (i : Fin m),
       ∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 4 ∂(Limits.weightLaw m d)
           = (3 : ℝ) * k ^ 4 * ∫ ω', (∑ j, x ω' j ^ 2) ^ 2 ∧
         ∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 2 ∂(Limits.weightLaw m d) = k ^ 2 * ∫ ω', ∑ j, x ω' j ^ 2 ∧
-        (MemLp (fun ω' => ∑ j, x ω' j ^ 2) 2 → 0 < lo → (∀ ω', lo ≤ ∑ j, x ω' j ^ 2) →
+        (∀ (hr_memlp_two : MemLp (fun ω' => ∑ j, x ω' j ^ 2) 2 volume), 0 < lo → (∀ ω', lo ≤ ∑ j, x ω' j ^ 2) →
           (∀ ω', ∑ j, x ω' j ^ 2 ≤ hi) →
           ∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 4 ∂(Limits.weightLaw m d)
             ≤ (3 : ℝ) * (hi / lo) * (∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 2 ∂(Limits.weightLaw m d)) ^ 2)
@@ -336,10 +341,10 @@ def gaussian_layer_kurtosis_identity : Prop :=
     Used by: ATTAINS (residual forward, normalized: its unit-RMS term, under the side conditions in STRUCTURAL). -/
 def normalized_residual_forward_lower_identity : Prop :=
   ∀ (n : ℕ) (eps a factor : ℝ) (s : ℕ → ℝ) (x b : ℕ → Fin n → ℝ),
-    0 ≤ eps → 0 < a → a ≤ 1 - 4 * eps →
+    ∀ (hf_residual_epsilon : 0 ≤ eps), 0 < a → a ≤ 1 - 4 * eps →
     (∀ l, a ≤ Ops.meanSquare n (b l)) →
     (∀ l, 2 * |factor * s l * (1 - factor * s l)| * |(∑ i, x l i * b l i) / n| ≤ a / 4) →
-    (∀ l, x (l + 1) = Ops.normResidual eps factor (fun _ => s l) (x l) (b l)) →
+    ∀ (hd_layer_step : ∀ l, x (l + 1) = Ops.normResidual eps factor (fun _ => s l) (x l) (b l)),
     a ≤ Ops.meanSquare n (x 0) →
     ∀ l, a ≤ Ops.meanSquare n (x l)
 

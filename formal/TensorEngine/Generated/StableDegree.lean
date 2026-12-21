@@ -10,7 +10,7 @@ def degree_transfer_identity : Prop :=
   (∀ {M K : ℕ} (G G' : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin K → ℝ),
     (∀ s : Fin K, Programs.Stab.MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s)) → ∀ p : ℕ,
     Programs.StableDeg.TailUI (p + 1) G → Programs.StableDeg.TailUI (p + 1) G' →
-    ∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L p → ∀ ε : ℝ, 0 < ε →
+    ∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw M n
         {Ws | ε ≤ |(∑ i, f (G' n Ws i)) / n - (∑ i, f (G n Ws i)) / n|}) Filter.atTop (nhds 0)) ∧
   (∀ {K : ℕ} (R : ℝ) (u u' : Fin K → ℝ),
@@ -84,7 +84,7 @@ def mlp_t_steps_degree_identity : Prop :=
     Used by: the executed Adam network (`adam_mlp_t_steps_limit`): degree p > 1 averages of its trained quantities (fourth moments of the hidden pre-activation h2_t, cubic tests), and what they need beyond round 3's feature-change result ms(h1_t - h1_0), which is already a degree-1 average. -/
 def adam_net_avg_degree_identity : Prop :=
   (∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
-    ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ p : ℕ,
+    ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ T), ∀ p : ℕ,
       (Programs.StableDeg.ConvDeg p (fun n Ws i d => Programs.AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i)
           (fun ξ d => Programs.AdamMlp.trainQ c (sel d).1 (sel d).2
             (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
@@ -139,7 +139,7 @@ def adam_net_avg_all_degrees_identity : Prop :=
 /-- Under `Reg c` and `t ≤ T`, the executed loss derivative exceeds some fixed threshold with probability tending to zero (the executed output converges, `adam_mlp_t_steps_limit`).
     Used by: TailUI products containing the executed Adam loss derivative. -/
 def adam_loss_scalar_bound_identity : Prop :=
-  ∀ (c : Programs.AdamMlp.Cfg) (T t : ℕ), Programs.AdamMlp.Reg c → t ≤ T →
+  ∀ (c : Programs.AdamMlp.Cfg) (T t : ℕ), Programs.AdamMlp.Reg c → ∀ (hd_step_index : t ≤ T),
     ∃ C : ℝ, 0 < C ∧ Filter.Tendsto
       (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n
         {Ws | C < |c.dl (Programs.GenX.netOut c.act (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W
