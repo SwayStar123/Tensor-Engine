@@ -16,12 +16,11 @@ from functools import cache
 
 from .. import rulelang as r
 from ..activations import ACTIVATIONS
-from ..checks import Passed
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..assumptions import DRAW_ACTION, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
-from . import contractions, memo, program, structure, term
+from . import bounds, contractions, memo, program, structure, term
 from .canonical import canonical, number
 from .mask import Inverted
 from .program import Reading, require
@@ -244,12 +243,12 @@ def _activation(table):
 
 def _fixed_stated(self, op, assumptions=None):
     from ..primitives.base import loaded_table_stated
-    return loaded_table_stated(self, op, assumptions) + (() if _fixed_known(op) else (MULTIPLIER_SCALE_BOUNDS,))
+    return loaded_table_stated(self, op, assumptions) + (() if bounds.known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
 
 
 def _fixed_decided(op, assumptions):
     from ..assumptions import Decided, Decision
-    if not _fixed_known(op):
+    if not bounds.known_scale(op):
         return ()
     return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
                     f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
@@ -683,7 +682,8 @@ def forward(declared, op, xs, p, ctx):
         choice = _moment_reading(declared, op)
         if choice:
             premise, alternative = choice
-            bound = ctx.graph.tensors.get(op.output.name) is op.output
+            bound = (op.output.producer is op and ctx.graph.tensors.get(op.output.name) is op.output
+                     and all(ctx.graph.tensors.get(x.name) is x for x in op.inputs))
             facts = {}
             if bound and core.available():
                 facts = provenance.once_in_scope("arithmetic moments", id(ctx.graph), ctx.graph,
@@ -691,51 +691,6 @@ def forward(declared, op, xs, p, ctx):
             if facts.get(op.output.name) != premise.name:
                 declared = alternative
     return semantics.forward(declared, op, xs, p, ctx)
-
-
-def _fixed_known(op):
-    from ..primitives import of
-    return _known_multiplier(op, memo.term_for(of(op), op).out)
-
-
-def fixed_scalar(value):
-    """A literal must survive conversion through the narrowest supported exponent range."""
-    from struct import pack, unpack
-    from .bounds import known_scalar
-    if not known_scalar(value):
-        return False
-    try:
-        rounded, = unpack("e", pack("e", value))
-    except OverflowError:
-        return False
-    return known_scalar(rounded)
-
-
-@memo.dependent
-def _known_multiplier(op, out) -> Passed:
-    """The rule is reused at every supported execution precision. Certify the converted entries."""
-    from . import bounds
-    base = op.attrs.get("base_factor", 1.)
-    if not fixed_scalar(base):
-        return False
-    if not _tables(out):
-        return bounds.known_scale(op, out)
-    try:
-        import torch
-    except ImportError:
-        return False
-    if not bounds.known_scale(op, out):
-        return False
-    # The same spine whose extrema were certified above. A finite divisor need not have a finite inverse.
-    _, table, divide, _ = bounds.spine(out)
-    for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
-        entries = torch.as_tensor(table, dtype=dtype)
-        gain = entries.reciprocal() if divide else entries
-        for values in (entries, gain, gain * base):
-            low, high = values.abs().aminmax()
-            if not bounds.known_scalar(low.item()) or not bounds.known_scalar(high.item()):
-                return False
-    return True
 
 
 def instantiate(op, out, declared, *, requested=None):
@@ -762,10 +717,12 @@ def instantiate(op, out, declared, *, requested=None):
     cell = read(out, local=True)
     if cell.build is None and actual is not out:
         def bindings(terms):
-            return {(type(v), getattr(v, "index", None), v.labels) for v in terms
-                    if isinstance(v, (term.Input, term.Param))}
+            return ({(v.index, v.labels, v.one_hot) for v in terms if isinstance(v, term.Input)},
+                    {v.labels for v in terms if isinstance(v, term.Param)})
         executed = term.walk(actual)
-        require(bindings(nodes) == bindings(executed), out, "the executed port and storage axes")
+        require(out.labels == actual.labels and bindings(nodes) == bindings(executed)
+                and pointwise.broadcasts(term.Defn(out)) == pointwise.broadcasts(term.Defn(actual)),
+                out, "the executed port and storage axes")
         # Bias execution checks the rounded length with crop_bounds. Require those same endpoints.
         def intervals(terms):
             return [(v.ix.axis, v.ix.window, parameter_interval(v.ix, v.ix.axis, v.ix.window))
@@ -784,7 +741,7 @@ def instantiate(op, out, declared, *, requested=None):
     if cell.table:
         require(out is actual, out, "the executed multiplier including its table and inverse")
         if any(isinstance(v, term.Co) and v.fn == "div" for v in nodes):
-            require(_known_multiplier(op, actual), out, "a certified nonzero denominator for the executed table")
+            require(bounds.known_scale(op, actual), out, "a certified nonzero denominator for the executed table")
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
             out, "one local instruction with the op's actual input ports")

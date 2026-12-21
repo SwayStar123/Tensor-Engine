@@ -156,6 +156,11 @@ def test_product_law(monkeypatch, apart, native):
     assert INDEPENDENT_FACTORS not in result.stated
     if apart and native:
         assert [c.name for c in used] == ["mul_forward"]
+        from dataclasses import replace
+        copied = replace(y.producer, inputs=(a, a))
+        with claims_used() as reused:
+            of(copied).forward(copied, [result.forward[a.name]] * 2, None, ctx)
+        assert [c.name for c in reused] == ["monomial_exponent"]
         assert "mul_forward" in result.claims_read and "monomial_exponent" not in result.claims_read
     else:
         assert "monomial_exponent" in result.claims_read
@@ -656,11 +661,21 @@ def test_local_offset_binds_the_fixed_operand(monkeypatch, native):
             rules.instantiate(op, co("add", actual.args[0], bad), p.rule_set)
 
 
-def test_underflowing_base_has_no_derived_multiplier_bound():
+@pytest.mark.parametrize("factor", [1e-8, 1e9, 2.])
+def test_multiplier_precision_binds_origin_base_and_rows(factor):
+    from types import SimpleNamespace
     g, (x,), _ = _graph(False)
-    op = g.scale(x, Mono(), "tiny", base_factor=1e-8).producer
-    assert MULTIPLIER_SCALE_BOUNDS in of(op).stated(op)
-    assert not of(op).decided(op)
+    op = g.scale(x, Mono(), "scale", base_factor=factor).producer
+    p = of(op)
+    value = torch.tensor(factor, dtype=torch.float16)
+    known = bool(value.isfinite() and value != 0)
+    assert (MULTIPLIER_SCALE_BOUNDS not in p.stated(op)) == known
+    assert any(d.name == MULTIPLIER_SCALE_BOUNDS.name for d in p.decided(op)) == known
+    assert p.defn(op).origins == ((0,) if known else ())
+    rows = SimpleNamespace(d=None, of=lambda source, over: "positive")
+    assert p.init_rows(op, x.dims, rows) == ("positive" if known else None)
+    base = object()
+    assert p.base_value(op, [base], g) is (base if known else None)
 
 
 def test_sum_separation_does_not_authorize_the_nonnegative_inner_product_theorem():
@@ -700,8 +715,15 @@ def test_hand_replay_has_one_register_per_shared_instruction():
     node = r.Input(0)
     for _ in range(24):
         node = r.Cat(node, node)
-    _, registers = rules._replay_program(replace(program, forward=node))
-    assert sum(constructor is r.Cat for constructor, _ in registers) == 24
+    header, registers = rules._replay_program(replace(program, forward=node))
+    ref = (r.Input, 0)
+    assert registers[0] == (r.Input, (0,))
+    for i in range(1, 25):
+        assert registers[i] == (r.Cat, ((ref, ref),))
+        ref = (r.Cat, i)
+    assert header[1] == ref
+    changed = replace(program, forward=r.Cat(node.parts[0], r.Input(1)))
+    assert rules._replay_program(changed) != (header, registers)
 
 
 @pytest.mark.parametrize("operation", ["add", "mul"])
@@ -711,3 +733,18 @@ def test_fixed_leaves_must_survive_execution_precision(operation):
         with pytest.raises(DerivationError):
             g.define(t.Defn(co(operation, x, t.Const((), bad))), inputs, "bad")
     g.define(t.Defn(co(operation, x, t.Const((), .5))), inputs, "good")
+
+
+def test_distributing_a_tensor_factor_preserves_storage_and_coefficients():
+    def coefficients(distributed):
+        g, inputs, (x, y) = _graph(True)
+        w = t.Param(x.labels[-1:])
+        expression = (co("add", co("mul", x, y), co("mul", x, w)) if distributed
+                      else co("mul", x, co("add", y, w)))
+        start = len(g.ops)
+        out = g.define(t.Defn(expression), inputs, "action")
+        _execute(inputs, g.ops[start:], lambda a, b, weight: a * (b + weight))
+        assert parameter_law(g.params["action"].init_use) == "normal"
+        return _coefficients(g, out)
+
+    assert coefficients(False) == coefficients(True)

@@ -55,10 +55,11 @@ class Reading:
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
             if isinstance(leaf, term.Param):
                 require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
-        expanded, lifted = _carriers(self.source, self.carriers)
-        if lifted:
-            from .rules import read
-            return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
+        if not storage:
+            expanded, lifted, draws = _carriers(self.source, self.carriers)
+            if lifted:
+                from .rules import read
+                return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=draws)
         values = {}
         resources = set()
         number = 0
@@ -139,6 +140,28 @@ class Reading:
             raise
 
 
+def _scaled_shifts(nodes):
+    """Mark shifts with a formal port factor, without expanding products of sums."""
+    ports = set()
+    for x in nodes:
+        if isinstance(x, term.Input) or any(a in ports for a in x.operands):
+            ports.add(x)
+    scaled = set()
+    for x in reversed(nodes):
+        if not isinstance(x, term.Co) or x.fn not in ("add", "sub", "mul"):
+            continue
+        if x in scaled:
+            scaled.update(x.args)
+        if x.fn == "mul":
+            a, b = x.args
+            if a in ports:
+                scaled.add(b)
+            if b in ports:
+                scaled.add(a)
+    return {a for x in scaled if isinstance(x, term.Co) and x.fn in ("add", "sub")
+            for a in x.args if isinstance(a, term.Param) and a.start == term.Start.DRAW}
+
+
 def _carriers(root, draws):
     """Allocate storage used on several edges once. Broadcast on a zero with the output layout."""
     # Allocation uses the original edges and the binding's draw policy; canonicalisation may fuse those edges.
@@ -146,13 +169,15 @@ def _carriers(root, draws):
     from .canonical import rebuild
     nodes = term.walk(root)
     uses = Counter(a for x in nodes for a in term.children(x) if isinstance(a, term.Param))
+    if uses:
+        draws = draws | _scaled_shifts(nodes)
     needed = {a for a, count in uses.items() if count > 1 or a in draws}
     for x in nodes:
         if isinstance(x, term.Co):
             needed.update(a for a in x.args if isinstance(a, term.Param)
                           and (x.fn == "sub" or x.labels != root.labels and set(x.labels) == set(root.labels)))
     if not needed:
-        return root, frozenset()
+        return root, frozenset(), draws
     carrier = next((v for v in nodes if isinstance(v, term.Input) and v.labels == root.labels), None)
     mapped = {}
     for x in nodes:
@@ -166,12 +191,13 @@ def _carriers(root, draws):
             updated = rebuild(x, mapped)
             mapped[x] = term.co(updated.fn, *updated.args)
     require(mapped[root].labels == root.labels, root, "unchanged output axes for the shared parameter")
-    return mapped[root], frozenset(needed)
+    return mapped[root], frozenset(needed), draws
 
 
 def arithmetic(t, args):
     """Bind tensor ports or inline leaves. The same constructor handles arbitrary producers."""
-    from .rules import edge, fixed_scalar
+    from .bounds import fixed_scalar
+    from .rules import edge
     from .canonical import canonical, number
     fn = t.fn
     a, b = args

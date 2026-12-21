@@ -11,6 +11,7 @@ import numpy as np
 
 from .. import core
 from ..activations import ACTIVATIONS
+from ..checks import Passed
 from ..graph import total_size
 from . import term
 from .memo import dependent, fact, term_for
@@ -115,10 +116,46 @@ def fixed_gain(op):
             and (op.param.init_law is None or known_scalar(op.param.init_constant)))
 
 
-def known_scale(op, out=None):
-    from ..primitives import of
-    result = scaled(op, term_for(of(op), op).out if out is None else out)
-    return result is not None and result.known
+def fixed_scalar(value) -> Passed:
+    """A literal must survive conversion through the narrowest supported exponent range."""
+    from struct import pack, unpack
+    if not known_scalar(value):
+        return False
+    try:
+        rounded, = unpack("e", pack("e", value))
+    except OverflowError:
+        return False
+    return known_scalar(rounded)
+
+
+@dependent
+def known_scale(op, out=None) -> Passed:
+    """The rule is reused at every supported execution precision. Certify the converted entries."""
+    if out is None:
+        from ..primitives import of
+        out = term_for(of(op), op).out
+    result = scaled(op, out)
+    if result is None or not result.known:
+        return False
+    base = op.attrs.get("base_factor", 1.)
+    if not fixed_scalar(base):
+        return False
+    _, table, divide, _ = spine(out)
+    if isinstance(table, Real) and table == 1:
+        return True
+    try:
+        import torch
+    except ImportError:
+        return False
+    # A finite divisor need not have a finite inverse.
+    for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
+        entries = torch.as_tensor(table, dtype=dtype)
+        gain = entries.reciprocal() if divide else entries
+        for values in (entries, gain, gain * base):
+            low, high = values.abs().aminmax()
+            if not known_scalar(low.item()) or not known_scalar(high.item()):
+                return False
+    return True
 
 
 def image(out):

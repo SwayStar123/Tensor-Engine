@@ -4,7 +4,7 @@ from fractions import Fraction
 from unittest.mock import patch
 
 from tensor_engine import DerivationError, Graph, Mono
-from tensor_engine.defn import memo, rules, term as t
+from tensor_engine.defn import bounds, memo, rules, term as t
 from tensor_engine.primitives import of
 from tests.plants import Plant, guards
 
@@ -54,14 +54,12 @@ def _crop(change):
     return rules.instantiate(op, t.co("add", a, change(crop)), p.rule_set)
 
 
-def _offset(value, omit_axis=False):
+def _offset(value, change=lambda a: a):
     g, x = _input()
     op = g.offset(x, "shift", 1.).producer
     p = of(op)
     a, _ = p.defn(op).out.args
-    if omit_axis:
-        a = replace(a, labels=a.labels[1:])
-    return rules.instantiate(op, t.co("add", a, t.Const((), value)), p.rule_set)
+    return rules.instantiate(op, t.co("add", change(a), t.Const((), value)), p.rule_set)
 
 
 def _divisor(value, certify):
@@ -71,7 +69,7 @@ def _divisor(value, certify):
     with memo.scope():
         out = memo.term_for(of(op), op).out
         if certify:
-            return rules._known_multiplier(op, out)
+            return bounds.known_scale(op, out)
         return rules.instantiate(op, out, of(op).rule_set)
 
 
@@ -87,9 +85,13 @@ PLANTS = {
             (lambda c: replace(c, ix=replace(c.ix, hi=0)),),
             (lambda c: replace(c, args=(replace(c.args[0], slots=(("out_dims", 8),)),)),),
         ], DerivationError),
-        *guards(_offset, (1.,), [(0.,), (1., True)], DerivationError),
+        *guards(_offset, (1.,), [
+            (0.,), (1., lambda a: replace(a, labels=a.labels[1:])),
+            (1., lambda a: replace(a, one_hot=not a.one_hot))], DerivationError),
         Plant(lambda: _divisor(0., False), lambda: _divisor(2., False), raises=DerivationError, core=True)),
+    "tensor_engine.defn.bounds:fixed_scalar": Plant(
+        lambda: bounds.fixed_scalar(1e-8), lambda: bounds.fixed_scalar(2.), core=True),
     # Nonzero at half precision but its reciprocal overflows.
-    "tensor_engine.defn.rules:_known_multiplier": Plant(
+    "tensor_engine.defn.bounds:known_scale": Plant(
         lambda: _divisor(2. ** -20, True), lambda: _divisor(2., True), core=True),
 }

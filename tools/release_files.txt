@@ -4888,6 +4888,7 @@ tests/plants/grown.py
 tests/plants/hypotheses.py
 tests/plants/kernel_regularity.py
 tests/plants/kinks.py
+tests/plants/leaves.py
 tests/plants/memo.py
 tests/plants/moments.py
 tests/plants/objectives.py
