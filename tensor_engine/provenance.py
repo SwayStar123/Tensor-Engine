@@ -1766,13 +1766,16 @@ def built_parts(d) -> list[BuiltPart]:
     `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
     below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it.
     Once per exact inputs and `_CEILINGS` entry within a `rule_memo` scope (its writes only add entries or lower
-    budgets, so a hit's run wrote nothing); the parts are shared, never mutated."""
+    budgets, so a hit's run wrote nothing), unless a search budget is open; the parts are shared, never mutated."""
+    if exponents.search_steps_remaining() is not None:      # an enclosing budget's refusals depend on its allowance
+        return _built_parts(d)
     graph = d.graph
     same, kept = rule_memo.token(d.assumptions), _CEILINGS.get()
     ceilings = None if kept is None else kept.get(_ceilings_key(d), {})
     key = ("built parts", graph, id(same), rule_memo.scales_key(d.scales),
            tuple((name, exact_key(m)) for name, m in d.evaluated_factors.items()), exponents.scale_context_key(),
-           fixpoint.bounds() is not None, id(kept), None if ceilings is None else frozenset(ceilings.items()))
+           fixpoint.bounds() is not None, id(kept), None if ceilings is None else frozenset(ceilings.items()),
+           BUILT_SEARCH_STEPS)     # its sweeps' refusals read it: a replay would carry another budget's refusals
     return list(rule_memo.once(key, (graph, same, kept), lambda: tuple(_built_parts(d))))
 
 
