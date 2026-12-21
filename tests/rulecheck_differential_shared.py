@@ -2956,7 +2956,7 @@ class _SharedCopies:
 
 def _shallow(value):
     """``value``, a container copied (its items not)."""
-    return type(value)(value) if type(value) in (list, dict, set) else value
+    return value.copy() if isinstance(value, (list, dict, set)) else value
 
 
 def _fields(obj) -> dict:
