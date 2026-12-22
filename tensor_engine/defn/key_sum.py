@@ -43,7 +43,6 @@ def score_sizes(op, slot):
     from ..primitives import of
     from .memo import term_for
     from .keys import keys
-    from .rows import candidate
     weights = op.inputs[slot]
     scores = row_source(weights)
     if scores is None:
@@ -52,8 +51,6 @@ def score_sizes(op, slot):
             return None
         definition = term_for(of(parent), parent)
         if definition is not None:
-            if not candidate(definition.out):
-                return None
             # The key projection marks a denominator with an extra, discarded slot.
             view = keys(parent, definition)
             if view.kind == "weights" and view.read:

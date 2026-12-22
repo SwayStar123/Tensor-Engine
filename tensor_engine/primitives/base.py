@@ -3115,13 +3115,25 @@ class ProductSources:
     separated: bool = True
 
 
+def _product_supports(out, inputs):
+    """Supports of both input-derived factors at each executed product, even through views."""
+    supports = {}
+    for node in term.walk(out):
+        if isinstance(node, term.Input):
+            supports[node] = inputs[node.index].draws
+            continue
+        parts = [supports[x] for x in node.operands]
+        if isinstance(node, term.Co) and node.fn == "mul" and len(parts) == 2 and all(parts):
+            yield parts
+        supports[node] = frozenset().union(*parts)
+
+
 def product_sources(t, memo):
     """Keep the first potentially fixed sum across *all* ancestor paths, including joint
     centring over a group. This is a conservative barrier, never a proof of cancellation.
     """
     from . import of
     from ..defn import contractions, evidence, normalise
-    from ..defn.rules import ProductRules
 
     def known(x):
         if x.producer is None:
@@ -3136,11 +3148,13 @@ def product_sources(t, memo):
         primitive = of(op)
         definition = term_for(primitive, op)
         # A monomial law covers the pointwise product, not the sum over its entries.
-        product = isinstance(primitive.rule_set, ProductRules)
-        multiplied = product or any(x.multiplied for x in inputs)
+        multiplied = any(x.multiplied for x in inputs)
         separated = all(x.separated for x in inputs)
-        if product:
-            separated = separated and evidence.proves("apart", *evidence.supports(*(x.draws for x in inputs)))
+        # Single-port scalar regions carry their own higher-moment law.
+        if definition is not None and len(inputs) > 1:
+            for factors in _product_supports(definition.out, inputs):
+                multiplied = True
+                separated = separated and evidence.proves("apart", *evidence.supports(*factors))
         risk = next((x.risk for x in inputs if x.risk is not None), None)
         if risk is None:
             projection = normalise.parts(definition.out) if definition else None

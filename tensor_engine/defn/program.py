@@ -134,10 +134,10 @@ class Reading:
             dot = contractions.binary_product(t)
             ports = contractions.roles(dot) if dot is not None and cell.positioned else None
             symmetric = ports and all(block.features for block in ports.blocks()[1:])
-            if symmetric or isinstance(t, term.Red):
+            if isinstance(t, term.Red) or dot is not None and contractions.summed(dot):
                 for x in xs:
                     source = product_sources(x, supports)
-                    if isinstance(t, term.Red) and source.multiplied:
+                    if source.multiplied:
                         require(core.available(), t, core.UNAVAILABLE.name + ": product support separation")
                         require(source.separated, t, "a joint fourth-moment sum law for a product sharing a source")
                     require(not (symmetric or source.multiplied) or source.risk is None, t,

@@ -9,7 +9,7 @@ selecting any alternative moment law. Compound programs are checked one wire at 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, replace
 from enum import Enum, auto
 from fractions import Fraction
 from functools import cache
@@ -665,25 +665,6 @@ def _export(name, result, forward_homogeneity):
     return rules, result.assumes, result.stated or Primitive.own_stated
 
 
-def _discloses(actual, required):
-    """Ordinary statement equality deliberately ignores disclosure and evidence fields."""
-    seen = set()
-
-    def same(a, b):
-        if a is b or (id(a), id(b)) in seen:
-            return True
-        if type(a) is not type(b):
-            return False
-        seen.add((id(a), id(b)))
-        if is_dataclass(b):
-            return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(b))
-        if isinstance(b, tuple):
-            return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
-        return a == b
-
-    return same(actual, required)
-
-
 def _bind_hand(op, out, declared, transfer):
     from ..primitives import of
     pattern = transfer.rule_set(declared.name, declared.forward_homogeneity)
@@ -691,8 +672,9 @@ def _bind_hand(op, out, declared, transfer):
     require(bindings is not None, out, "the same claim program as the declared hand rule")
     reader = of(op).own_stated
     stated = reader(op)
-    require((transfer.stated is None or _discloses(getattr(reader, "__func__", None), transfer.stated))
-            and all(any(_discloses(a, b) for a in stated) for b in transfer.assumes),
+    symbol = ein.symbols()
+    require((transfer.stated is None or symbol(getattr(reader, "__func__", None)) == symbol(transfer.stated))
+            and set(map(symbol, transfer.assumes)) <= set(map(symbol, stated)),
             out, "the premises of the declared law")
     if not bindings:
         return

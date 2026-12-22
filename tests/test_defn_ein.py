@@ -1344,6 +1344,12 @@ def test_row_evidence_needs_full_eligibility_and_the_core(monkeypatch, heads):
         assert disclosed()
     primitive = of(weights.producer)
     definition = primitive.defn(weights.producer)
+    e, total = definition.out.args
+    for inverse in (t.co("reciprocal", total), t.co("pow", total, t.Const((), -1.))):
+        with monkeypatch.context() as m:
+            alternative = replace(definition, out=t.co("mul", e, inverse))
+            m.setattr(primitive, "defn", lambda op: alternative)
+            assert disclosed()
     from tensor_engine.defn.canonical import rebuild
     rebuilt = {}
     for node in t.walk(definition.out):
@@ -1550,3 +1556,65 @@ def test_rank_requires_the_executing_branch_of_the_mathematical_claim(monkeypatc
     assert not semantics.condition(normalise.CENTRED, op)
     for queried in (law, claims.RMS_NORM_BACKWARD):
         assert rule.unattained_inputs(op, queried, g) == {0}
+
+
+@pytest.mark.parametrize("form", ["sum", "ein", "factored"])
+def test_product_support_survives_fusion_and_rule_repackaging(monkeypatch, form):
+    from tensor_engine import rulelang as r
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d, a = g.dim("d", width=1, base_size=5), g.dim("a", base_size=3)
+    raw, other = (g.input(s, d, encoding="dense") for s in ("x", "z"))
+    clean = g.mul(raw, other, "independent")
+    shared = g.mul(raw, raw, "shared")
+    values = g.input("values", (d, a), encoding="dense")
+    x, y = [t.Input((t.B, t.P, *t.features(v.dims)), i) for i, v in enumerate([clean, values])]
+    over = (t.feature(d),)
+    source = {"sum": t.red("sum", over, x), "ein": t.ein((t.B, t.P, t.feature(a)), x, y),
+              "factored": t.red("sum", over, t.co("mul", x, y))}[form]
+    rest = [] if form == "sum" else [values]
+    inputs = [clean, *rest]
+    output = g.define(t.Defn(source), inputs, "clean")
+    _execution(form, source, inputs, [output.producer], output)
+    producer = of(shared.producer)
+    for rule in (producer.rule_set, r.RuleSet(**vars(producer.rule_set))):
+        monkeypatch.setattr(producer, "rule_set", rule)
+        with pytest.raises(DerivationError, match="joint fourth-moment"):
+            g.define(t.Defn(source), [shared, *rest], "invalid")
+
+
+def test_guard_bookkeeping_cannot_replace_a_gradient_premise():
+    from tensor_engine.assumptions import UNCORRELATED_SUMMED_COORDINATES
+    from tensor_engine.claims import COEFFICIENT_GRADIENT
+    from tests.test_defn_premises import _mix
+
+    g, op, primitive = _mix()
+    facts = measurable.analyse(g)
+
+    def discharged():
+        return primitive.certificates(op)[UNCORRELATED_SUMMED_COORDINATES](facts, op)
+
+    assert discharged() and not primitive.unattained_inputs(op, COEFFICIENT_GRADIENT, g)
+    dw, dv = primitive.rule_set.backward
+    guard = replace(dw.e, stated=tuple(replace(s, convention=True) for s in dw.e.stated))
+    primitive.rule_set = replace(primitive.rule_set, backward=(replace(dw, e=guard), dv))
+    assert not discharged()
+    assert 0 in primitive.unattained_inputs(op, COEFFICIENT_GRADIENT, g)
+
+
+def test_nested_claim_premises_are_not_just_names(monkeypatch):
+    from tensor_engine import claims
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k = [g.input(s, d, encoding="dense") for s in ("q", "k")]
+    key = t.Label("index", t.KEY)
+    x, y = [t.Input((t.B, p, t.feature(d)), i) for i, p in enumerate((t.P, key))]
+    source = t.Defn(t.ein((t.B, t.P, key), x, y))
+    assert g.define(source, [q, k], "clean").dims == ()
+    law = claims.CONTRACT_BACKWARD_KEYS
+    altered = replace(law, rests=tuple(replace(s, convention=True) for s in law.rests))
+    monkeypatch.setattr(claims, "CONTRACT_BACKWARD_KEYS", altered)
+    with pytest.raises(DerivationError, match="claim program"):
+        g.define(source, [q, k], "weakened")

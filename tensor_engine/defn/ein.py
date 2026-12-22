@@ -5,11 +5,12 @@ the emitted term's incidence can we bind them to rule-language size expressions.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass, replace
 from functools import cache, partial
 
 from .. import claims, rulelang as r
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION,
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION, Stated,
                            UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
 from ..claims import attention, attention_scale, elementwise, streammix, sums
 from . import contractions, term
@@ -234,19 +235,45 @@ def transfer(ports):
     return Transfer(value, change, pull, (PRODUCT_CHANGE_MOMENTS,), stated=reader)
 
 
-def _same_law(actual, expected):
-    return (actual is expected or isinstance(actual, claims.Claim)
-            and replace(actual, name=expected.name, used_by=expected.used_by) == expected)
+def symbols():
+    """Intern all declaration fields, including non-comparing premise fields, once per DAG.
+    Claim export and caller names are not part of the mathematical reading.
+    """
+    codes, visited = {}, {}
+
+    def symbol(x):
+        if id(x) in visited:
+            return visited[id(x)][1]
+        if isinstance(x, type):
+            payload = x
+        elif is_dataclass(x):
+            data = replace(x, name="", used_by="") if isinstance(x, claims.Claim) else x
+            payload = tuple(symbol(getattr(data, f.name)) for f in fields(data))
+        elif isinstance(x, tuple):
+            payload = tuple(map(symbol, x))
+        elif isinstance(x, Mapping):
+            payload = frozenset((symbol(k), symbol(v)) for k, v in x.items())
+        else:
+            payload = x
+        code = codes.setdefault((type(x), payload), len(codes))
+        visited[id(x)] = x, code
+        return code
+
+    return symbol
 
 
 def unify(actual, pattern):
     """Unify whole programs, recording each count use for checking against the actual term."""
     from ..rulelang.semantics import declaration
     bindings = []
-    axes = {}
+    axes, seen = {}, {}
+    symbol = symbols()
 
-    @cache
     def same(a, b):
+        key = id(a), id(b)
+        if key in seen:
+            return True
+        seen[key] = a, b
         if isinstance(b, FixedAxis) and isinstance(a, str):
             bindings.append((a, b))
             return axes.setdefault(b, a) == a
@@ -254,18 +281,20 @@ def unify(actual, pattern):
             bindings.append((a, b))
             return True
         if isinstance(b, Application):
-            return (type(a) is r.Claim and _same_law(declaration(a), b.law)
+            return (type(a) is r.Claim and symbol(declaration(a)) == symbol(b.law)
                     and a.present == b.present and same(a.args, b.args))
         if isinstance(b, Common):
             if type(a) is not r.Scale:
                 return False
             actual, *args = projection(a)
             expected, *required = projection(b)
-            return _same_law(actual, expected) and same(tuple(args), tuple(required))
+            return symbol(actual) == symbol(expected) and same(tuple(args), tuple(required))
         if type(a) is not type(b):
             return False
         if a is b:
             return True
+        if isinstance(a, Stated):
+            return symbol(a) == symbol(b)
         if isinstance(a, tuple):
             return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
         if is_dataclass(a):

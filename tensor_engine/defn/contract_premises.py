@@ -180,15 +180,9 @@ def _instance(actual, required, *, query, count=None, guards=None):
     """Two independent postorder DAGs. Only atomic symbols share a namespace.
     The core checks every child index, argument, guard, count and law, not an occurrence flag.
     """
-    from .ein import Application, Common, Count, projection
+    from .ein import Application, Common, Count, projection, symbols
 
-    symbols = {}
-
-    def symbol(x):
-        return symbols.setdefault((type(x), x), len(symbols))
-
-    def law(c):
-        return symbol(None if c is None else replace(c, name="", used_by=""))
+    symbol = symbols()
 
     def program(root, variable, valuation):
         rows = {}
@@ -204,7 +198,7 @@ def _instance(actual, required, *, query, count=None, guards=None):
                 c = node.law if tag is Application else semantics.declaration(node)
                 names = evidence.sequence(symbol(k) for k, _ in node.args)
                 args = evidence.sequence(emit(x) for _, x in node.args)
-                row = f"call {law(c)} {int(node.present)} {names} {args}"
+                row = f"call {symbol(c)} {int(node.present)} {names} {args}"
             elif tag is r.If and valuation is not None:
                 choice = valuation(node.cond)
                 flag = "0" if choice is None else f"1 {int(choice)}"
@@ -220,7 +214,7 @@ def _instance(actual, required, *, query, count=None, guards=None):
             else:
                 if tag in (r.Scale, Common):
                     c, index, component, arg = projection(node)
-                    header, children = (symbol(r.Scale), law(c), symbol(index), symbol(component)), (arg,)
+                    header, children = (symbol(r.Scale), symbol(c), symbol(index), symbol(component)), (arg,)
                 elif isinstance(node, (r.Expr, r.Cond, r.Str)):
                     header, children = (symbol(tag),), tuple(getattr(node, f.name) for f in fields(node))
                 elif tag is tuple:
@@ -237,8 +231,8 @@ def _instance(actual, required, *, query, count=None, guards=None):
     pair = (program(actual, lambda x: count is not None and x is count, executed) + " "
             + program(required, lambda x: isinstance(x, Count), expected))
     if guards is not None:
-        return pair, law(query)
-    return pair, (law(query), symbol(UNCORRELATED_SUMMED_COORDINATES), symbol(COEFFICIENT_GRADIENT_INDEPENDENCE))
+        return pair, symbol(query)
+    return pair, (symbol(query), symbol(UNCORRELATED_SUMMED_COORDINATES), symbol(COEFFICIENT_GRADIENT_INDEPENDENCE))
 
 
 def _occurrences(root):
