@@ -609,7 +609,9 @@ def uniform(op, defn, values):
     charts.pop(op.output, None)
     # ZERO_VALUE can bypass uniform() altogether. Such an edge
     # terminates an earlier path unless the chart itself just emitted it.
-    if any(t in charts and (v is not ZERO_VALUE or charts[t]) for t, v in zip(op.inputs, values)):
+    # Even outside a chart, an unresolved image of uniform inputs can land in a flat piece.
+    inherited = any(t in charts and (v is not ZERO_VALUE or charts[t]) for t, v in zip(op.inputs, values))
+    if inherited or values and all(v is not None for v in values):
         charts[op.output] = False
         if (leaf := activation(defn.out)) and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS):
             require(all(v is not None for v in values), defn.out,

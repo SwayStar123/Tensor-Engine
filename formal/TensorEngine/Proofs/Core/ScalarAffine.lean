@@ -336,11 +336,12 @@ theorem plain_sound {v : Valuation T X A} {p : Program} (h : Laws v p) (ok : (af
       v (p.nodes.length - 1) τ' (x + d) - v (p.nodes.length - 1) τ' x :=
   Degree.reply_plain (result_holds h) ok
 
-/-- Execution of scalar instructions. Entries use ordered physical coordinates;
+/-- Execution of scalar instructions. An instruction may round differently in different lanes.
+    Entries use ordered physical coordinates;
     rank-zero values are repeated at every coordinate. As in the tensor interpreter, a scalar
     operation sees its operands at the very same address only if their axes match or are empty.
     No equation is required of permutations, reductions or other non-scalar operations. -/
-def MapRun {C V : Type} (p : Program) (literal : Rat → V) (apply : String → List V → V)
+def MapRun {C V : Type} (p : Program) (literal : Rat → V) (apply : C → Nat → String → List V → V)
     (x : C → V) (v : Nat → C → V) : Prop :=
   ∀ (i : Nat) (n : Node), p.nodes[i]? = some n → ∀ r,
     match n.op with
@@ -348,16 +349,17 @@ def MapRun {C V : Type} (p : Program) (literal : Rat → V) (apply : String → 
     | .const q => p.axesAt i = [] → v i r = literal q
     | .co fn =>
         (∀ j ∈ n.args, p.axesAt j = [] ∨ p.axesAt j = p.axesAt i) →
-        v i r = apply fn (n.args.map (v · r))
+        v i r = apply r i fn (n.args.map (v · r))
     | _ => True
 
-/-- The output depends only on the lone input's value here, by the same law at every coordinate.
-    In particular there is no second entry or draw whose independence the scalar hook could use. -/
-theorem uniformMap_sound {C V : Type} {p : Program} {literal : Rat → V} {apply : String → List V → V}
+/-- At one address (`s = r`, `lane = rfl`) the output depends only on the input here, even
+    with lane-dependent rounding. Equality across addresses additionally needs identical scalar
+    semantics there, as in the real-valued chart; it is not a floating-point equality claim. -/
+theorem uniformMap_sound {C V : Type} {p : Program} {literal : Rat → V} {apply : C → Nat → String → List V → V}
     {x y : C → V} {v w : Nat → C → V} {registered : Array Bool}
     (ok : uniformMap p registered = true)
     (hv : MapRun p literal apply x v) (hw : MapRun p literal apply y w)
-    {r s : C} (same : x r = y s) :
+    {r s : C} (lane : apply r = apply s) (same : x r = y s) :
     v (p.nodes.length - 1) r = w (p.nodes.length - 1) s := by
   obtain ⟨hall, hnodes⟩ := Bool.and_eq_true_iff.mp ok
   have hpos : 0 < p.nodes.length := by
@@ -379,7 +381,7 @@ theorem uniformMap_sound {C V : Type} {p : Program} {literal : Rat → V} {apply
     · exact (a hc.1 hc.2).trans (same.trans (b hc.1 hc.2).symm)
     · exact (a hc).trans (b hc).symm
     · have hls := fun j hj => (hc j hj).2
-      rw [a hls, b hls]
+      rw [a hls, b hls, lane]
       exact congrArg _ (List.map_congr_left fun j hj => ih _ (hc j hj).1 (Nat.lt_trans (hc j hj).1 hi))
 
 end TensorEngine.Core.Scalar

@@ -1998,3 +1998,38 @@ def test_malformed_scalar_wire_refuses_before_native_queries(monkeypatch, expr):
     g, h, _ = _lift()
     with pytest.raises(DerivationError, match="port|arity"):
         _coefficients(g, _fresh_map(monkeypatch, g, h, expr))
+
+
+@pytest.mark.parametrize("repeat,family", [(False, False), (True, False), (False, True)])
+def test_unresolved_uniform_image_needs_a_support_law(repeat, family):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    shift = g.offset(h, "shift", value=-1.)
+    a = g.add(shift, shift, "double") if repeat else g.scale(shift, Mono(), "unit", base_factor=1.)
+    y = g.act(a, "leaky_relu", negative_slope=1e-50) if family else g.act(a, "relu")
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    z = torch.full((3,), -2. if repeat else -1., requires_grad=True)
+    value = of(y.producer).run(y.producer, [z], None, None)
+    assert not value.any() and not torch.autograd.grad(value.sum(), z)[0].any()
+    with pytest.raises(DerivationError, match="support law|saddle"):
+        derive_for(g, ADAM)
+
+
+def test_coordinate_locality_does_not_require_bitwise_lane_equality():
+    from types import SimpleNamespace
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("sq", co("silu", x))), [h], "square_gate")
+    p, op = of(y.producer), y.producer
+    assert p.carried(op) == op.inputs
+    z = torch.full((1, 1, 33), -1.9, dtype=torch.float32)
+    ctx = SimpleNamespace(dtype=z.dtype)
+    actual = p.run(op, [z], None, ctx)
+    torch.testing.assert_close(actual, F.silu(z).square())
+    # A vector kernel and the scalar remainder may round differently; changing other entries
+    # must still leave the same address unchanged.
+    z[..., 1:-1] = 3.
+    changed = p.run(op, [z], None, ctx)
+    assert torch.equal(actual[..., (0, -1)], changed[..., (0, -1)])
+    assert any("lane" in s.statement for s in p.stated(op))
+    _coefficients(g, y)
