@@ -487,23 +487,6 @@ CONTRACT_SELF_LOWER = Claim(
 
 # ----- elementwise ------------------------------------------------------------------------------------------------
 
-LERP_LOWER = Claim(
-    name="lerp_lower",
-    bounds=Bounds.LOWER,
-    used_by="Fixed-weight reference only; not a lower certificate for a drawn action",
-    statement=("`torch.lerp` as executed (`Ops.lerpMix`) of orthogonal X, Y (L^2, E[XY] = 0) with a fixed weight w: "
-               "E[lerp^2] >= (1 - w)^2 E[X^2] and >= w^2 E[Y^2] (both summands of the exact `lerp_forward` "
-               "identity are nonnegative); for |w| <= 1/2 the start contributes at least E[X^2] / 4."),
-    terms=(),
-    lean_identity=PROBABILITY + """
-  (X Y : Ω → ℝ) (w : ℝ),
-  ∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), ∫ ω, X ω * Y ω = 0 →
-  (1 - w) ^ 2 * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
-    w ^ 2 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
-    (|w| ≤ 1 / 2 → (∫ ω, (X ω) ^ 2) / 4 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2)
-""",
-)
-
 OFFSET_LOWER = Claim(
     name="offset_lower",
     bounds=Bounds.LOWER,
@@ -740,7 +723,7 @@ CLAIMS: tuple[Claim, ...] = (
     RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, LAYER_NORM_BACKWARD_LOWER_INIT,
     L2_NORM_BACKWARD_LOWER_INIT,
     SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
-    LERP_LOWER, OFFSET_LOWER, MUL_LOWER_GLU,
+    OFFSET_LOWER, MUL_LOWER_GLU,
     GAUSSIAN_LAYER_KURTOSIS,
     NORMALIZED_RESIDUAL_FORWARD_LOWER,
 )
@@ -1086,9 +1069,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: coherent term needs sum_c x_c not to cancel (assumption)',
     ('gain', 'param_activation', 'gain_param_gradient', 1, 'x0'): 'exact',
     # ----- lerp -----
-    ('lerp', 'backward', 'passthrough', 0, 'in0: g'):
-        ('upper_only: to the start, dy (1 - w) ~ g for an O(1) weight bounded away from 1 (|w| <= 1/2 '
-         'gives |1 - w| >= 1/2); degenerate at w = 1'),
     ('lerp', 'param_activation', 'gain_param_gradient', 0, 'x0'):
         'upper_only: dw = dy (b - a): coherent term needs sum_c (b - a)_c not to cancel (assumption)',
     ('lerp', 'param_activation', 'gain_param_gradient', 0, 'x1'):

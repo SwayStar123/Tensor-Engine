@@ -21,7 +21,7 @@ def _graph(branches):
     return g, xs, [t.Input((t.B, t.P, *t.features(v.dims)), i) for i, v in enumerate(xs)]
 
 
-def _execute(xs, ops, reference):
+def _execute(xs, ops, reference, **tolerance):
     rng = torch.Generator().manual_seed(7)
 
     def sample(*shape):
@@ -37,7 +37,7 @@ def _execute(xs, ops, reference):
         values[op.output] = of(op).run(op, [values[x] for x in op.inputs], args[-1] if op.param else None, ctx)
     actual = values[ops[-1].output]
     expected = reference(*args)
-    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(actual, expected, **tolerance)
     seed = sample(*actual.shape)
     for a, b in zip(torch.autograd.grad(actual, args, seed), torch.autograd.grad(expected, args, seed), strict=True):
         torch.testing.assert_close(a, b)
@@ -734,10 +734,35 @@ def test_hand_replay_has_one_register_per_shared_instruction():
     assert rules._replay_program(changed) != (header, registers)
 
 
-@pytest.mark.parametrize("operation", ["add", "mul"])
-def test_fixed_leaves_must_survive_execution_precision(operation):
+@pytest.mark.parametrize("joined", [False, True])
+@pytest.mark.parametrize("native", [True, False])
+def test_tiny_offset_keeps_the_additive_law(joined, native, monkeypatch):
+    g, inputs, ports = _graph(joined)
+    source = co("add", *ports) if joined else ports[0]
+    expr = t.Defn(co("add", source, t.Const((), 1e-8)))
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+        with pytest.raises(DerivationError):
+            g.define(expr, inputs, "shift")
+        return
+    start = len(g.ops)
+    out = g.define(expr, inputs, "shift")
+    _execute(inputs, g.ops[start:], lambda *xs: sum(xs) + 1e-8, atol=0, rtol=0)
+    if not joined:
+        from tensor_engine.defn import regions
+        assert regions.profile(of(out.producer).defn(out.producer).out, inputs[0]).mode == "unit"
+    ref, xs, _ = _graph(joined)
+    value = ref.add(*xs, "sum") if joined else xs[0]
+    assert _coefficients(g, out) == _coefficients(ref, ref.offset(value, "shift", value=1e-8))
+
+
+@pytest.mark.parametrize("operation,invalid", [
+    ("add", (1e9, float("nan"))),
+    ("mul", (1e-8, 1e9, float("nan"))),
+])
+def test_fixed_leaves_must_survive_execution_precision(operation, invalid):
     g, inputs, (x,) = _graph(False)
-    for bad in (1e-8, 1e9, float("nan")):
+    for bad in invalid:
         with pytest.raises(DerivationError):
             g.define(t.Defn(co(operation, x, t.Const((), bad))), inputs, "bad")
     g.define(t.Defn(co(operation, x, t.Const((), .5))), inputs, "good")

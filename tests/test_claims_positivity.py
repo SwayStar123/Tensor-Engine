@@ -1750,3 +1750,14 @@ def test_signed_path_readings_follow_the_program_under_renaming_and_port_exchang
     assert {(*k[:3], k[3].translate(str.maketrans("01", "10"))): v for k, v in direct.items()} == swapped
     assert {key[-1] for key in direct if key[0] == "forward"} == {"x0", "sigma+x0", "sigma+x1"}
     assert all(status.startswith("upper_only:") and premise is None for status, premise in direct.values())
+
+
+def test_a_conflicting_hand_row_cannot_partially_install_arithmetic(monkeypatch):
+    first, conflict, *_ = [(kind, *row) for kind, primitive in primitives.PRIMITIVES.items()
+                           for row, (status, _) in attainment.Symbolic().arithmetic_entries(primitive.rule_set).items()
+                           if status.startswith("upper_only:")]
+    monkeypatch.delitem(ATTAINS, first)
+    monkeypatch.setitem(ATTAINS, conflict, "exact")
+    with pytest.raises(RuntimeError, match="attainment"):
+        primitives.install(type("Empty", (), {}))
+    assert first not in ATTAINS and ATTAINS[conflict] == "exact"

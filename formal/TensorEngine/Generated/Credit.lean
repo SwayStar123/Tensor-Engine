@@ -141,7 +141,6 @@ def credits : List Credit := [
   ⟨"lerp_backward", .exact, [], [("TensorEngine.lerp_backward_identity_holds", "TensorEngine.lerp_backward_identity")]⟩,
   ⟨"lerp_delta", .upper, [], [("TensorEngine.lerp_delta_identity_holds", "TensorEngine.lerp_delta_identity")]⟩,
   ⟨"lerp_forward", .upper, [], [("TensorEngine.lerp_forward_identity_holds", "TensorEngine.lerp_forward_identity")]⟩,
-  ⟨"lerp_lower", .lower, [], [("TensorEngine.lerp_lower_identity_holds", "TensorEngine.lerp_lower_identity")]⟩,
   ⟨"linear_backward_adjoint", .exact, [], [("TensorEngine.linear_backward_adjoint_identity_holds", "TensorEngine.linear_backward_adjoint_identity")]⟩,
   ⟨"linear_backward_aligned", .exact, ["backward alignment"], [("TensorEngine.linear_backward_aligned_identity_holds", "TensorEngine.linear_backward_aligned_identity"), ("TensorEngine.linear_backward_aligned_scaling_holds", "TensorEngine.linear_backward_aligned_scaling")]⟩,
   ⟨"linear_backward_random", .exact, ["random backward independence"], [("TensorEngine.linear_backward_random_identity_holds", "TensorEngine.linear_backward_random_identity"), ("TensorEngine.linear_backward_random_scaling_holds", "TensorEngine.linear_backward_random_scaling")]⟩,

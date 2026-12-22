@@ -260,7 +260,7 @@ def certificates(out, x):
         leaf = _REGISTERED[key]
         require(_original(key, leaf, torch_ops), out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
-    _profile(out, result, tangent, positive, negative)
+    result = _profile(out, result, tangent, positive, negative)
     _premises(out, x, x.name)
     return result, tangent, 1 if positive else -1 if negative else None
 
@@ -305,7 +305,7 @@ def _executed_constants(out, tangent, atom=None):
     # unless at least one operation can execute without the input.
     def needs_cast(n):
         if (q := number(n)) is not None:
-            return q.numerator.bit_length() > 8
+            return q.numerator.bit_length() > 8 or q.denominator.bit_length() > 15
         return isinstance(n, term.Co) and all(isinstance(a, term.Const) for a in n.args)
 
     if atom is None and not any(map(needs_cast, nodes)):
@@ -338,10 +338,17 @@ def _executed_constants(out, tangent, atom=None):
 def _profile(out, result, tangent, positive, negative):
     side = 1 if positive else -1 if negative else None
     _unit((out, tangent), side)
-    for n in term.walk(out):
+    nodes = term.walk(out)
+    for n in nodes:
         if (q := number(n)) is not None:
-            require(not q or Fraction(1, 2**14) <= abs(q) <= 256, n,
-                    "a literal within the common precision budget")
+            if 0 < abs(q) < Fraction(1, 2**14):
+                # A terminal shift may round away. Use only the independently checked unit
+                # moments, never extrapolate the nonzero intercept to shrinking inputs.
+                require(out.fn in ("add", "sub") and n in out.args
+                        and not any(n in a.operands for a in nodes if a is not out), n,
+                        "a literal within the common precision budget")
+                result = core.Profile("unit", Fraction(0), Fraction(0), None, None)
+            require(abs(q) <= 256, n, "a literal within the common precision budget")
     for dtype, rounded, slope in _executed_constants(out, tangent):
         if rounded is out and slope is tangent:
             continue
@@ -355,6 +362,7 @@ def _profile(out, result, tangent, positive, negative):
         # The signed unit law is a single atom. Its entire pullback is closed.
         for dtype, value, slope in _executed_constants(out, tangent, side):
             _unit((value, slope), side, dtype)
+    return result
 
 
 class _Quadrature(gauss_quad.Program):

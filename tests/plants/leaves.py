@@ -81,7 +81,18 @@ def _divisor(value, certify):
         return rules.instantiate(op, out, of(op).rule_set)
 
 
+def _install(conflict):
+    from tensor_engine import primitives
+    from tensor_engine.claims import attainment, positivity
+    key = next((kind, *row) for kind, primitive in primitives.PRIMITIVES.items()
+               for row, (status, _) in attainment.Symbolic().arithmetic_entries(primitive.rule_set).items()
+               if status.startswith("upper_only:"))
+    with patch.dict(positivity.ATTAINS, {key: "exact"} if conflict else {}):
+        return attainment.install_arithmetic(primitives.PRIMITIVES)
+
+
 PLANTS = {
+    "tensor_engine.claims.attainment:install_arithmetic": guards(_install, (False,), [(True,)], RuntimeError),
     "tensor_engine.defn.program:Reading.bind.<locals>.apply": guards(_bind, (False,), [(True,)], DerivationError),
     "tensor_engine.defn.rules:_binary": guards(
         _product, (lambda x: x, t.Input((), 1)),
