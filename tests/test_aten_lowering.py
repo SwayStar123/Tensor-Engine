@@ -44,9 +44,10 @@ SPOT = {
     "clamp_tensor": lambda x, y: x.clamp(min=y), "maximum": torch.maximum, "minimum": torch.minimum,
     "pow": lambda x, y: x ** 3, "pow_base": lambda x, y: 3 ** x, "clone": lambda x, y: x.clone(),
     "detach": lambda x, y: x * x.detach(), "sum": lambda x, y: x.sum(-1, keepdim=True) * y,
-    "mean": lambda x, y: x - x.mean((1, 2), keepdim=True), "amax": lambda x, y: x - x.amax(-1, keepdim=True),
+    "mean": lambda x, y: x - x.mean(-1, keepdim=True), "mean_two_axes": lambda x, y: x.mean((1, 2)),
+    "amax": lambda x, y: x - x.amax(-1, keepdim=True),
     "amin": lambda x, y: x.amin(-1), "var": lambda x, y: x.var(-1, keepdim=True),
-    "var0": lambda x, y: x.var(1, correction=0),
+    "var0": lambda x, y: x.var(-1, correction=0),
 }
 
 
@@ -62,6 +63,13 @@ def test_definitions_match_the_torch_op(case):
     for a, b in zip(torch.autograd.grad(got, xs, cotangent, allow_unused=True, materialize_grads=True),
                     torch.autograd.grad(want, xs, cotangent, allow_unused=True, materialize_grads=True)):
         torch.testing.assert_close(a, b)
+
+
+@pytest.mark.parametrize("body", [lambda x: x - x.mean(1, keepdim=True), lambda x: x.var(1, correction=0)])
+def test_a_reduced_position_axis_is_not_broadcast_back(body):
+    """A `Bc` from a position axis to itself would read as a peer broadcast, which rules strip."""
+    with pytest.raises(FrontendError, match="a broadcast along the non-feature axis"):
+        _evaluate(body, torch.randn(2, 3, 6))
 
 
 def test_a_clamp_tie_splits_the_gradient_as_its_premise_states():

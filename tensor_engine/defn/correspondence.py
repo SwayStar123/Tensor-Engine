@@ -11,7 +11,7 @@ from .. import core
 from ..exponents import ONE
 from ..graph import Dim, total_size
 from . import term
-from .bounds import CountRatio
+from .bounds import CountRatio, NominalCount
 from .canonical import number, rebuild
 from .mask import Inverted
 
@@ -52,7 +52,7 @@ def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.source
     if isinstance(source, (term.Ein, term.Red)) and "base_factor" not in op.attrs:
-        actual = _unscaled(actual, op)
+        actual = _checked_unscaled(actual, op)
     labels, inverse, slots = {}, {}, {}
     seen = set()
 
@@ -155,9 +155,9 @@ def agrees(cell, actual, op):
     return _verified(op, actual, local, labels)
 
 
-def _unscaled(actual, op):
-    """A sum builder's emission without its multiplier: the product of its ``Fac`` (at ``op.factor``) and its count
-    corrections is 1, or exactly 1 / (the executed count of what it sums), which makes a sum a mean."""
+def _checked_unscaled(actual, op):
+    """A sum builder's emission without its multiplier, else ``actual`` unchanged: its ``Fac`` (at ``op.factor``) times
+    its count correction is 1, or exactly 1 / (the executed count of what a sum sums), which makes the sum a mean."""
     body, leaves = actual, []
     while isinstance(body, term.Co) and body.fn == "mul" and isinstance(body.args[1], (term.Fac, term.Const)):
         body, leaf = body.args
@@ -169,13 +169,16 @@ def _unscaled(actual, op):
     if not corrections:
         return body if op.factor == ONE else actual
     c, = corrections
-    count = (total_size(c.value.dims) if isinstance(c.value, CountRatio) and c.scale == ONE
-             else c.scale if isinstance(c.value, term.FixedRead) else None)
-    if count is None or op.factor != -count or not isinstance(body, term.Red) or body.groups != 1:
+    if not isinstance(body, term.Red) or body.groups != 1:
         return actual
-    summed = (tuple(lab.dim for lab in body.over) == c.value.dims if isinstance(c.value, CountRatio)
-              else body.how == "mean")      # n_nominal^-1 (n_nominal / n_executed) sums to a mean; size^-1 size is 1
-    return replace(body, how="mean") if summed and body.how in ("sum", "mean") else actual
+    match c.value:
+        case CountRatio(dims) if c.scale == ONE:        # nominal^-1 (nominal / executed) makes a sum a mean
+            count, how, over = total_size(dims), "sum", tuple(lab.dim for lab in body.over) == dims
+        case NominalCount(size):                        # size^-1 size is 1: a mean stays one
+            count, how, over = size, "mean", True
+        case _:
+            return actual
+    return replace(body, how="mean") if op.factor == -count and body.how == how and over else actual
 
 
 def _local(node, ports, leaves=None):

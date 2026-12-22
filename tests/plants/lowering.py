@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import torch
 import torch.nn.functional as F
 
 from tensor_engine import Graph, aten_lowering
-from tensor_engine.defn import term
+from tensor_engine.defn import correspondence, term
+from tensor_engine.defn.bounds import CountRatio, NominalCount
 from tensor_engine.errors import FrontendError
+from tensor_engine.exponents import ONE
 from tests.plants import Plant
 
 _GRAPH = Graph()
@@ -27,9 +30,40 @@ _TABLE = torch.arange(6.0)       # a tensor constant of the lowered graph
 _ONE = ((2, 3, 6),)
 _TWO = ((2, 3, 6), (2, 3, 6))
 
+_W, _V = _GRAPH.dim("w", base_size=6, width=1), _GRAPH.dim("v", base_size=6, width=1)     # equal counts
+_F = term.feature(_W)
+
+
+def _unscale(how="sum", correction=CountRatio((_W,)), factor=-_W.size):
+    """`_checked_unscaled` on a reduction's ``how``, times its ``Fac`` and count ``correction``."""
+    body = term.red(how, (_F,), term.Input((*_X[:2], _F), 0))
+    emitted = term.co("mul", term.co("mul", body, term.Fac()), term.Const((), correction, scale=ONE))
+    return correspondence._checked_unscaled(emitted, SimpleNamespace(factor=factor))
+
+
+def _refused(out):
+    return isinstance(out, term.Co)       # the emission as it came
+
+
+def _mean(out):
+    return isinstance(out, term.Red) and out.how == "mean"
+
+
 NOT_CHECKS = {"tensor_engine.aten_lowering:activation": "the registry activation an ATen call executes, or None"}
 
 PLANTS = {
+    "tensor_engine.defn.correspondence:_checked_unscaled": tuple(
+        Plant(fault, clean, fired=_refused, silent=_mean) for fault, clean in (
+            (lambda: _unscale("mean"), _unscale),                     # mean / n executed is no mean
+            (lambda: _unscale(factor=ONE), _unscale),
+            (lambda: _unscale(correction=CountRatio((_V,))), _unscale),
+            (lambda: _unscale("sum", NominalCount(_W.size)), lambda: _unscale("mean", NominalCount(_W.size))))),
+    "tensor_engine.aten_lowering:_expand": Plant(
+        lambda: aten_lowering._expand(term.Input(_X[::2], 0), list(_X)),        # a position axis
+        lambda: aten_lowering._expand(term.Input(_X[:2], 0), list(_X)), raises=FrontendError),
+    "tensor_engine.aten_lowering:_maximum": Plant(
+        lambda: _read(lambda x: x.amax(-1), _ONE, ((2, 3, 12),)), lambda: _read(lambda x: x.amax(-1), _ONE),
+        raises=FrontendError),
     "tensor_engine.aten_lowering:_broadcast": Plant(
         lambda: _read(torch.add, _TWO, labels=(_X, (term.B, term.P, term.feature(_E)))),
         lambda: _read(torch.add, _TWO), raises=FrontendError),

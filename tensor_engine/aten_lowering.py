@@ -244,13 +244,17 @@ def _broadcast(values: list[Lowered]) -> list:
 
 
 def _expand(t: term.Term, target: list) -> term.Term:
-    """A pointwise operand broadcast along the output axes it lacks (a reduced value read back across what it
+    """A pointwise operand broadcast along the output feature axes it lacks (a reduced value read back across what it
     reduced), one explicit `Bc` per axis in the output's order; literals stay scalars."""
     if isinstance(t, term.Const):
         return t
     for lab in target:
-        if lab not in t.labels:
-            t = term.move([k for k in target if k in t.labels or k == lab], term.Bc(lab, lab.dim or lab), t)
+        if lab in t.labels:
+            continue
+        if lab.sort != term.FEATURE or lab.dim is None:     # a `Bc` from an axis to itself reads as a peer broadcast
+            raise FrontendError(f"a broadcast along the non-feature axis {lab.name}: only a declared feature dimension "
+                                "is broadcast back")
+        t = term.move([k for k in target if k in t.labels or k == lab], term.Bc(lab, lab.dim), t)
     return t
 
 
