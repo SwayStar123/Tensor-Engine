@@ -5,8 +5,9 @@ import re
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive_for, trace
+from tensor_engine import ADAM, core, derive_for, trace
 from tensor_engine.errors import FrontendError
+from tensor_engine.graph import exact_count
 from tensor_engine.objectives import MSE
 from tests.cached import cache
 from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, LENGTH, LOWER, LOWEST, ChannelsFirstNorm, ConvGLU, FiLM,
@@ -61,6 +62,34 @@ def test_ddpm_conv1d_attention_on_the_channel_layout_is_the_token_attention():
     """1x1 Conv1d projections on (B, C, T), the einsum output read by proj_out in that layout (the graph check once fed
     it (B, T, C)), derive the token form's rules: a (C, C, 1) kernel is a (C, C) matrix."""
     assert rendered(derived("attention", "conv1d")) == rendered(derived("attention", "tokens"))
+
+
+class FixedGrid(torch.nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.register_buffer("indices", torch.arange(6))
+        self.conv = torch.nn.Conv2d(3, width, 1)
+        self.shift = torch.nn.Linear(4, width)
+
+    def forward(self, x, cond):
+        grid = x[:, self.indices, :].transpose(1, 2).reshape(x.shape[0], 3, 2, 3)
+        return self.conv(grid) + self.shift(cond)[:, :, None, None]
+
+
+def _fixed_grid():
+    return trace(FixedGrid, lambda _: (torch.randn(2, 8, 3), torch.randn(2, 4)), (4, 8),
+                 {"x": "BTF", "cond": "BF"}, objective=MSE)
+
+
+def test_literal_grid_survives_convolution_for_the_broadcast():
+    grid = _fixed_grid().graph.loss_inputs[0]
+    assert tuple(map(exact_count, grid.physical_layout[2:])) == (2, 3)
+
+
+def test_literal_grid_without_core_keeps_the_unknown_broadcast(monkeypatch):
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(FrontendError, match="the axes of operand .* are unknown"):
+        _fixed_grid()
 
 
 def test_unflatten_of_the_fused_channels_of_a_conv_layout_is_their_reshape():
