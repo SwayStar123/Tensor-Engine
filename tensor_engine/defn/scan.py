@@ -68,7 +68,7 @@ def _equations(t, following, read):
     slots = (t.state, *t.at)
     ports = {x: term.Input(x.labels, i) for i, x in enumerate(slots)}
     inputs = tuple(Tensor(str(i), dims(x)) for i, x in enumerate(slots))
-    axes = tuple(dict.fromkeys(l for x in slots for l in x.labels))
+    axes = dict.fromkeys(l for x in slots for l in x.labels)
     for root in (t.next, t.out, following, read):
         for x in term.walk(root):
             if x in ports:
@@ -76,7 +76,7 @@ def _equations(t, following, read):
             if (type(x) not in (term.Co, term.Ein, term.Red) or not labelled(x)
                     or isinstance(x, term.Co) and x.attr is not None
                     or isinstance(x, term.Red) and x.first is not None
-                    or not set(x.labels) <= set(axes)):
+                    or any(l not in axes for l in x.labels)):
                 return False
             ports[x] = rebuild(x, ports)
 
@@ -117,7 +117,8 @@ def rank_one(t) -> Transition | None:
     # The probe contracts the state; the diagonal multiplies the incoming state.
     ports = set(t.at)
     update = set(term.walk(t.next))
-    peers = {a for x in update if set(x.labels) == set(t.state.labels) and t.state in x.operands
+    state_axes = set(t.state.labels)
+    peers = {a for x in update if t.state in x.operands and set(x.labels) == state_axes
              for a in x.operands if a in ports}
     # The probe carries the contracted row axis into the read, never the state update.
     probes = [a for a in term.walk(t.out) if a in ports and a not in update and a.labels == rows]

@@ -571,6 +571,23 @@ def test_unencoded_probe_does_not_change_the_transition():
     assert g.define(t.Defn(user), op.inputs, "probe").dims == (e,)
 
 
+def test_wide_erasure_does_not_ignore_a_shared_scalar_write_factor():
+    from tensor_engine.defn.scan import rank_one
+    g = Graph()
+    axes = tuple(g.dim(f"a{i}") for i in range(64))
+    q, k = (g.input(s, axes, encoding="dense") for s in "qk")
+    v = g.input("v", (*axes[:-1], g.dim("v")), encoding="dense")
+    op = g.delta_rule(q, k, v, None, None, "scan").producer
+    rec = of(op).defn(op).out
+    transition = rank_one(rec)
+    assert transition.erase
+    scalar = t.red("sum", transition.key.labels[1:], transition.key)
+    for _ in range(24):
+        scalar = t.co("add", scalar, scalar)
+    scaled = t.co("mul", rec.next, scalar)
+    assert rank_one(replace(rec, next=scaled, out=t.ein(rec.out.labels, transition.probe, scaled))) is None
+
+
 def test_an_erasure_chain_visits_each_producer_once(monkeypatch):
     g = Graph()
     d = g.dim("d")
