@@ -157,15 +157,15 @@ LARGEST = Fraction(sys.float_info.max)
 
 
 def rounded(log: Callable[[Arithmetic], Interval],
-            compare: Callable[[Fraction], int | None] | None = None) -> float:
+            compare: Callable[[Fraction], int] | None = None) -> float:
     """The float e^log rounds to (`nearest`)."""
     return nearest(lambda a: a.exp(log(a)), compare)
 
 
 def nearest(value: Callable[[Arithmetic], Interval],
-            compare: Callable[[Fraction], int | None] | None = None) -> float:
-    """Round half-even. Between adjacent floats, ``compare`` gives the sign of value minus midpoint,
-    or None to refine the interval. Refuse on overflow or exhaustion of precision."""
+            compare: Callable[[Fraction], int] | None = None) -> float:
+    """Round half-even. Between adjacent floats, ``compare`` gives the sign of value minus midpoint. Refuse on
+    overflow or exhaustion of precision."""
     for a in _precisions():
         low, high = value(a)
         below, above = float(low), float(high)
@@ -177,7 +177,8 @@ def nearest(value: Callable[[Arithmetic], Interval],
                 and math.copysign(1, below) == math.copysign(1, above)):
             middle = ((Fraction(below) if below > -math.inf else -BEYOND)
                       + (Fraction(above) if above < math.inf else BEYOND)) / 2
-            if low <= middle <= high and (side := compare(middle)) is not None:
+            if low <= middle <= high:
+                side = compare(middle)
                 if side == 0:
                     return _nearest_float(middle)
                 result = below if side < 0 else above

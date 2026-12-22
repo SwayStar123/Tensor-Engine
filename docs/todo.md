@@ -794,7 +794,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     hypothesis restated as P(U < k 2^-53) = k 2^-53 with (|x| - a)/h on that grid, the satisfiability theorem over the
     grid draw, and the exact variance split from the `RoundingNoise` bound readers.
   - **O7b Depth reads.** The gate channel's incoherence and a coherence-aware grown check in `residual` /
-    `hyper_residual` (mHC-gated lead); AbsInt `depth_read_state`; why the derived gauge degenerates the
+    `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step change; AbsInt
+    `depth_read_state`; why the derived gauge degenerates the
     AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); a read whose scale
     the loss sees drives block 1 past O(1) (`solve.earliest_layer` reports it as an issue: the earliest layer's
     requirements are no constraints of the solve); behind a norm `logit_read` (the forward dual of
