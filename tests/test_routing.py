@@ -1596,14 +1596,20 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
     assert {s.name for s in d.stated} - names == {"route margin", "route flip jump bounds"}
 
 
-def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
-    """The flip term rests on route_flip, unattained (`Claim.unattained`): the routed change's attained part is the held
-    reading's, the flip's terms left out (`solve._attained_terms`), at any margin exponent; at beta = 2, whose flip
-    roles are not beta = 1's, its rows read upper_only (`attainment.Table`), where a table without that default
-    leaves them uncited."""
+def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part(monkeypatch):
+    """Without a witnessed ranking change the restricted replay skips the flip and is untagged: no lower bound
+    from that replay. With the router's own update witnessed, only the held part survives the tagged split, even
+    at beta = 2, where the flip roles would be uncited without the upper-only default."""
+    from tests.test_piecewise import ROUTED_OWN_UPDATE
+
+    plain = _moe_derived("sigmoid")[0]
+    assert plain.attained_delta["W_router"] is None and plain.attained_delta["routed"] is None
     held = derive_for(moe_block(), ADAM, Assumptions(held_selection=True)).attained_delta["routed"]
     assert held is not None
-    assert _moe_derived("sigmoid")[0].attained_delta["routed"] == held
+    _exempt(monkeypatch, *ROUTED_OWN_UPDATE)
+    witnessed = derive_for(moe_block(), ADAM)
+    assert witnessed.attained_delta["W_router"] is not None
+    assert witnessed.attained_delta["routed"] == held
     d, sets = nondegeneracy.witnesses(lambda: derive_for(moe_block(), ADAM, Assumptions(route_margin_exponent=2)))
     assert d.attained_delta["routed"] == held
     flips = [r for s in sets for r in s.rows if any(key.source == ROUTE_FLIP.name for key in r.cited)]
