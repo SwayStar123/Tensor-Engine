@@ -301,7 +301,7 @@ def test_a_retained_origin_and_floor_cannot_supply_a_quadratic_transfer(monkeypa
 
 
 @pytest.mark.parametrize("eps", [1.e-6, 100.])
-def test_position_only_placement_preserves_the_floored_gate_coefficients(eps):
+def test_position_only_placement_preserves_the_floored_gate_coefficients(eps, monkeypatch):
     from tensor_engine.defn.layout import result_placement
     from tensor_engine.onset import invariances
     from tensor_engine.primitives.base import SCALE, floor_bound
@@ -327,7 +327,10 @@ def test_position_only_placement_preserves_the_floored_gate_coefficients(eps):
         return {name: tuple(getattr(r, f) for f in PRODUCT_COEFFICIENTS)
                 for name, r in parameterize(d, ADAM).items()}, d.unstepped
 
-    assert read(False) == read(True)
+    recorded = read(True)
+    # Inferred roles must not consume a labelled ray, even when the words look identical.
+    monkeypatch.setattr(core, "ray", lambda *_: pytest.fail("unproved producer transport"))
+    assert read(False) == recorded
 
 
 @pytest.mark.parametrize("eps", [0., 1.e-6, 100.])

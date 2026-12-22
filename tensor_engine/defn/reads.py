@@ -153,26 +153,26 @@ CONSTRUCTORS = VALUE_NODES | {term.Pred, term.Slot, term.Fold, term.Rec}
 _BUILTINS = ACTIVATIONS.copy()
 
 
-def _registered_kernel(fn):
-    """The executed activation table can shadow a declaration or a family constructor."""
+def _degree_kernel(fn) -> str | None:
+    """Use a validated family name; the degree theorem allows any fixed node-local slope."""
     # Until torch_ops is loaded its table comes from the registry.
     table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
     family, member, _ = fn.partition("@")
     original = _BUILTINS.get(family)
     if original is None:
-        return family not in ACTIVATIONS and fn not in ACTIVATIONS and fn not in table
+        return fn if family not in ACTIVATIONS and fn not in ACTIVATIONS and fn not in table else None
     current = ACTIVATIONS.get(family)
     if current is None or current.torch is not original.torch:
-        return False
+        return None
     if not member:
-        return fn not in table or table[fn] is resolve(original.torch)
+        return fn if fn not in table or table[fn] is resolve(original.torch) else None
     if current.parameter is not original.parameter or fn in ACTIVATIONS or fn in table:
-        return False
+        return None
     try:
         ACTIVATIONS[fn]  # The registry validates the parameter and constructs the member.
     except (KeyError, ValueError):
-        return False
-    return True
+        return None
+    return family
 
 
 def _wire(op, defn, query, tiles, values, axes=()):
@@ -304,10 +304,12 @@ def _wire(op, defn, query, tiles, values, axes=()):
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
             # A tensor attribute can broadcast beyond the operands' grid.
-            if query == "degrees" and (not _registered_kernel(t.fn)
-                                       or t.attr is not None and not _literal(t.attr)):
-                return f"opaque {own} {ns(t.args)}"
-            return f"co {own} {core._name(t.fn)} {ns(t.args)}"
+            fn = t.fn
+            if query == "degrees":
+                fn = _degree_kernel(fn)
+                if fn is None or t.attr is not None and not _literal(t.attr):
+                    return f"opaque {own} {ns(t.args)}"
+            return f"co {own} {core._name(fn)} {ns(t.args)}"
         if isinstance(t, term.Red):
             additive = t.how == "sum"
             if query == "reads.member":

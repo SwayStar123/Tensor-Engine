@@ -664,8 +664,10 @@ def test_a_singular_centred_statistic_never_supplies_a_live_gauge(monkeypatch, g
 
 
 def test_position_scale_needs_feature_roles_not_position_extents(monkeypatch):
-    from tensor_engine.graph import Reduction
-    from tensor_engine.primitives.base import SCALE
+    from tensor_engine import Mono
+    from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE
+    from tensor_engine.graph import Count, Reduction
+    from tensor_engine.primitives.base import FEATURES, SCALE
 
     g = Graph()
     d = g.dim("features", base_size=2)
@@ -675,28 +677,49 @@ def test_position_scale_needs_feature_roles_not_position_extents(monkeypatch):
     assert rows.physical_layout is None and columns.physical_layout is None
     local = g.norm(rows, "local", gain=False, eps=0.).producer
     # The last axis is now positions, even though its size happens to equal d.
-    axes = Reduction.of(g, (d,), "stat", executed=((2,), 3))
+    axes = Reduction.of(g, (Count(Mono(), 2),), "stat", executed=((2,), 3))
     across = g.norm(columns, "across", over=axes, gain=False, eps=0.).producer
+    feature = Reduction.of(g, (d,), "stat", executed=((1,), 3))
+    along = g.norm(columns, "along", over=feature, gain=False, eps=0.).producer
     data = torch.tensor([[[1., 2.], [3., 1.]]], dtype=CTX.dtype)
     moved = data.clone()
     moved[:, 1] *= 3
-    for op, inputs in ((local, (data, moved)), (across, (data.mT, moved.mT))):
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, dtype=data.dtype)
+
+    def transpose(v):
+        return of(columns.producer).run(columns.producer, [v], None, ctx)
+
+    for op in (local, along, across):
         rule = of(op)
+        inputs = (data, moved) if op is local else (transpose(data), transpose(moved))
         same = torch.allclose(*(rule.run(op, [v], None, CTX) for v in inputs))
-        assert same == (op is local)
+        assert same == (op is not across)
         kinds, = rule.invariance(op, frozenset(), [set()])
         assert (SCALE in kinds) == same
-    # Repeating the norm cannot make the first one's unbound labels into evidence.
-    again = g.norm(across.output, "again", gain=False, eps=0.).producer
-    assert SCALE not in of(again).invariance(again, frozenset(), [set()])[0]
-    from tensor_engine.primitives.base import FEATURES
     layer = g.norm(columns, "layer", kind="layer", over=axes, gain=False, eps=0.).producer
     shifted = data.clone()
     shifted[:, 1] += 5
-    assert not torch.allclose(*(of(layer).run(layer, [v.mT], None, CTX) for v in (data, shifted)))
+    assert not torch.allclose(*(of(layer).run(layer, [transpose(v)], None, CTX) for v in (data, shifted)))
     assert FEATURES not in of(layer).invariance(layer, frozenset(), [set()])[0]
+    # Contradictory declarations fail before they can supply a scale or a centring symmetry.
+    wrong = Reduction.of(g, (d,), "stat", executed=((2,), 3))
+    for kind in ("layer", "rms"):
+        with pytest.raises(ValueError, match="does not hold"):
+            g.norm(columns, "bad", kind=kind, over=wrong, gain=False, eps=0.)
+    with pytest.raises(ValueError, match="does not hold"):
+        g.norm(across.output, "again", gain=False, eps=0.)
+    # Plant a stale Python role word. The producer still executes the permutation.
+    columns.placement = rows.placement
+    torch.testing.assert_close(transpose(data), data.mT)
+    with pytest.raises(ValueError, match="does not hold"):
+        g.norm(columns, "stale", over=feature, gain=False, eps=0.)
+    recorded = g.norm(x, "recorded", gain=False, eps=0.).producer
+    assert SCALE in of(recorded).invariance(recorded, frozenset(), [set()])[0]
     monkeypatch.setattr(core, "_LIB", None)
-    assert SCALE not in of(local).invariance(local, frozenset(), [set()])[0]
+    assert SCALE not in of(recorded).invariance(recorded, frozenset(), [set()])[0]
+    # The shipped inferred-layout reading stays conditional without the core.
+    assert SCALE in of(local).invariance(local, frozenset(), [set()])[0]
+    assert of(local).rescaling(local).stated[0] == (NORM_EPS_NEGLIGIBLE,)
 
 
 def test_global_character_alone_cannot_cancel_position_scales(monkeypatch):

@@ -18,7 +18,7 @@ from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..tp import MOVED_TOL
 from ..defn.scalar import machine_epsilon
-from ..defn import accumulate, layout, normalise as radial, pointwise, term
+from ..defn import accumulate, normalise as radial, pointwise, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    Dependence, Primitive, Sums, Tail,
@@ -159,7 +159,7 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
     order = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
     if reduction.axes is None:
-        generic = term.laid_out(x, features, b)         # one position run absorbs the axes the layout leaves
+        generic = term.laid_out(x, features, b, layout=layout)  # one position run absorbs any extra axes
         if sum(lab.sort == term.POSITION and lab.dim is None for lab in generic) <= 1:
             order = generic
         elif reduction.rank is None:
@@ -171,6 +171,12 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
         held = (lab.sort == term.BATCH if isinstance(e, Count) and e.expr == "batch" else
                 lab.sort == term.POSITION and lab.dim is None if isinstance(e, Count) else
                 lab.dim == e and lab.sort == term.FEATURE)
+        # A proposed axis link can contradict a declaration, not certify transport.
+        if layout is None and x.placement is not None and isinstance(e, Dim):
+            if reduction.axes is None:
+                held = held and rank - a <= len(x.placement) and x.placement[a - rank] == e
+            elif len(x.placement) == rank:
+                held = held and x.placement[a] == e
         if not held:
             raise ValueError(f"{name}: the executed axis {a} the reduction names does not hold {e}")
         over[lab] = None
@@ -376,14 +382,6 @@ class Norm(Primitive):
         # or positions (BatchNorm, GroupNorm) sees a different factor per position
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
-        # _labels binds absolute axes to physical layouts. Without extents,
-        # only a trailing reduction can bind to the producer's feature suffix.
-        source, = op.inputs
-        reduction = op.attrs["over"]
-        if source.physical_layout is None:
-            labels = term_for(self, op).out.labels
-            if reduction.axes is not None or not layout.bound_suffix(source, labels, reduction.extents):
-                return [passes(out)] * (1 + (op.param is not None))
         position_wise = not couples_slots(op)
         if op.attrs["norm_kind"] != "layer":
             centred = set()
@@ -393,7 +391,12 @@ class Norm(Primitive):
             centred = {POSITION}
         else:
             centred = set()
-        scale = {SCALE} if position_wise and self._position_ray(op) else set()
+        # Keep the shipped coupling/floor reading on inferred layouts. Only a
+        # recorded layout binds the physical fibres required by the ray theorem.
+        source, = op.inputs
+        scale = {SCALE} if position_wise and not floor_bound(op) else set()
+        if scale and source.physical_layout is not None and not self._position_ray(op):
+            scale.clear()
         # A centred singleton is constant only over a defined divisor.
         single = _centred_single(op)
         if single and not self.divisor_nonzero(op, [False]):

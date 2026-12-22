@@ -1,5 +1,5 @@
 """Physical output layouts of labelled terms."""
-from ..physical_layout import factors, fixed_extent, holds_features
+from ..physical_layout import factors, fixed_extent
 from . import contractions, pointwise, structure, term
 
 
@@ -16,80 +16,6 @@ def result_placement(op, defn):
         else:
             axes.append(("position", op.output.name, i))
     return tuple(axes)
-
-
-def _bind_roles(out, inputs, suffix):
-    """Propose position-run widths; the core checks all ports with one assignment."""
-    from .. import core
-
-    features, runs, widths = {}, {}, []
-
-    def feature(dims):
-        return features.setdefault(dims, len(features) + 2)
-
-    def port(order, labels):
-        storage = [1 if a == "batch" else feature(factors(a)) if holds_features(a) else 0 for a in order]
-        axes = []
-        spare = len(order) - sum(l.width or 1 for l in labels)
-        for lab in labels:
-            if lab.sort == term.BATCH:
-                axes.append(2)
-            elif lab.sort == term.FEATURE or lab.dim is not None:
-                axes.append(2 * feature(tuple(l.dim for l in lab.packed or (lab,))))
-            elif lab.sort == term.POSITION and lab.width is None:
-                if lab not in runs:
-                    runs[lab] = len(widths)
-                    widths.append(max(0, spare + 1))
-                axes.append(2 * runs[lab] + 1)
-            else:
-                axes.extend([0] * (lab.width or 1))
-        return storage, axes
-
-    ports = [out, *inputs]
-    if any(order is None or any(l == term.UNPLACED or l.sort == term.STORAGE for l in labels)
-           for order, labels in ports):
-        return False
-    words = [port(*pair) for pair in ports]
-    return core.bind_roles(widths, words, [feature((d,)) for d in suffix])
-
-
-def bound_suffix(source, labels, suffix):
-    return _bind_roles((bound_order(source), labels), (), suffix)
-
-
-def _bound_output(x, orders):
-    from ..primitives import of
-    from .memo import term_for
-
-    op = x.producer
-    definition = term_for(of(op), op)
-    if definition is None:
-        return None
-    inputs = [(orders[op.inputs[n.index]], n.labels)
-              for n in term.walk(definition.out) if isinstance(n, term.Input)]
-    order = x.placement or result_placement(op, definition)
-    return order if _bind_roles((order, definition.out.labels), inputs, ()) else None
-
-
-def bound_order(source):
-    """A recorded layout, or producer axis links checked back to recorded layouts.
-    Establishes order only: no position count, cardinality or lineage."""
-    from .memo import table
-
-    orders = table(bound_order)
-    pending = [(source, False)]
-    while pending:
-        x, done = pending.pop()
-        if x in orders:
-            continue
-        if x.physical_layout is not None or x.producer is None:
-            orders[x] = x.physical_layout
-        elif done:
-            orders[x] = _bound_output(x, orders)
-        else:
-            pending.append((x, True))
-            pending.extend((y, False) for y in x.producer.inputs)
-    return orders[source]
 
 
 def layout_map(op, defn, layout):

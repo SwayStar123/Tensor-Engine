@@ -47,7 +47,7 @@ def function (fn : String) (attr : Val) : Function :=
     else if fn == "pow" then .power
     else if fn == "reciprocal" then .inv
     else if fn == "sqrt0" then .basic .sqrt
-    else if fn == "leaky_relu" || fn.startsWith "leaky_relu@" then .leaky
+    else if fn == "leaky_relu" then .leaky
     else .other
 
 def fixed (x : Rat) : Fact := if x = 0 then known 0 else {}
@@ -180,32 +180,6 @@ def ray (t : Diagram) (i : Nat) (keep : List Nat) : Bool :=
     | _ => false
 
 open Protocol
-
-/-- Physical role words: 0 position, 1 batch, ≥2 distinct feature factors.
-    An even port token names one role, an odd one a shared position run. -/
-structure Port where
-  storage : List Nat
-  axes : List Nat
-
-def expandRoles (widths : Array Nat) (axes : List Nat) : List Nat :=
-  axes.flatMap fun a =>
-    if a % 2 == 0 then [a / 2] else List.replicate (widths.getD (a / 2) 1) 0
-
-/-- All ports of a producer must agree with the same assignment of run widths.
-    At the consumer, check the feature suffix independently of position sizes. -/
-def binds (widths : Array Nat) (ports : List Port) (out : Port) (suffix : List Nat) : Bool :=
-  (out :: ports).all (fun p => expandRoles widths p.axes == p.storage) &&
-    suffix.all (fun r => 2 ≤ r) &&
-    out.storage.drop (out.storage.length - suffix.length) == suffix
-
-def bindRun : Parser String := do
-  let port : Parser Port := do return ⟨← ids, ← ids⟩
-  let widths ← ids
-  let out ← port
-  let inputs ← repeatP port (← nat)
-  let suffix ← ids
-  if !(← get).isEmpty then throw "trailing input"
-  return if binds widths.toArray inputs out suffix then "1" else "_"
 
 def showRat (q : Rat) := s!"{ScaleCodec.showInt q.num} {ScaleCodec.showInt q.den}"
 

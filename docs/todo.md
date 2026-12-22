@@ -128,6 +128,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - `mul.index_map`'s zero-gate (a product gated by a structurally zero part certifies no read) belongs in `defn/reads`
       or the core, not in a wrapper override.
     - Offset/scale recorded tables of lower rank fall to the "buffer" encoding: confirm its precision or fix it.
+    - Prove producer axis transport from executed index maps before using certified norm rays on inferred layouts.
     - `fold._stated` and `normalise._stated` key on attr names, not on term structure.
     - `laws.Projection.apply` reads a pretrained weight at fresh-init std (`defn/laws.py`) while `laws._entry` refuses
       a pretrained bias: a pretrained matrix needs the same refusal.

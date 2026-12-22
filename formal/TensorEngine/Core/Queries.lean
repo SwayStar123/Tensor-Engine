@@ -63,7 +63,6 @@ def proved : List (String × List String) :=
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("equivalent", ["TensorEngine.Core.Term.Canonical.equivalent_sound"]),
-   ("degree.bind", ["TensorEngine.Core.Degree.binds_sound"]),
    ("ray", ["TensorEngine.Core.Degree.ray_sound"]),
    ("degrees", ["TensorEngine.Core.Degree.exact_sound", "TensorEngine.Core.Degree.floor_sound",
                 "TensorEngine.Core.Degree.eval_agrees"]),
@@ -198,7 +197,6 @@ def query (request : String) : Except String String :=
     | some "alternating" => Alternating.query.run' tokens.tail
     | some "equivalent" => Term.Canonical.query.run' tokens.tail
     | some "degrees" => (Degree.run false).run' tokens.tail
-    | some "degree.bind" => Degree.bindRun.run' tokens.tail
     | some "ray" => (Degree.run true).run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail

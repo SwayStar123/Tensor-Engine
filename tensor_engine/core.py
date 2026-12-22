@@ -189,16 +189,6 @@ def degrees(op, defn) -> Degrees | None:
     return Degrees(tuple(slot() for _ in op.inputs), slot())
 
 
-@verified(lambda widths, ports, suffix: False)
-def bind_roles(widths, ports, suffix):
-    """Producer output then input role words, each paired with the labelled axes."""
-    def ids(values):
-        return " ".join(map(str, (len(values), *values)))
-
-    output, *inputs = (f"{ids(order)} {ids(labels)}" for order, labels in ports)
-    return ask(" ".join(["degree.bind", ids(widths), output, str(len(inputs)), *inputs, ids(suffix)])) == "1"
-
-
 @verified(lambda op, defn, slot, keep: False)
 def ray(op, defn, slot, keep) -> bool:
     """Value invariant under independent positive dilations per fibre of keep.
