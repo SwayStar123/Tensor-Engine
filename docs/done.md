@@ -3214,3 +3214,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   domains; `x * (x > 0)` derives as relu with a depth axis too (a unit change term crashed `read_vars`: `sound` lifts
   a constant to its affine form); the scalar kernel contract takes step leaves from `Step.sem`, their ranges proved
   (`step_activation_sound`), not assumed.
+- ATen lowering I1, copy sizes certified (2026-12-22): every copy / broadcast (`expand`, `expand_as`, `broadcast_to`,
+  `repeat`, `tile`, `repeat_interleave`) has its sizes certified by replay whatever their spelling
+  (`_Builder.copy_extents`): each output axis keeps its extent, carries its source's, or follows the batch (n -> 2n + 1)
+  or position extents, and the traced value must give it that role (`check_copy_roles`). Replaces the spelling
+  parsers `param_copies`, `reject_fixed_count` and the ids size lists; closes counts spelled as `torch.ones(B, W).shape`
+  or `torch.full((), B)`. A parameter copied along the batch axis now executes as one copy broadcast (its map baked
+  the traced batch); a position table broadcast over the batch traces as the batch axis.

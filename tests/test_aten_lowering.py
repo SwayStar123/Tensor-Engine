@@ -14,7 +14,8 @@ from tensor_engine import ADAM, Graph, aten_lowering, core, derive_for, paramete
 from tensor_engine.defn import term
 from tensor_engine.defn.run import interpret
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _replay
+from tensor_engine.frontend import (Axis, Value, _Builder, _check_graph, _exact_record, _replay,
+                                   _symbolic_trace)
 from tensor_engine.objectives import CROSS_ENTROPY
 
 COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
@@ -258,10 +259,130 @@ def test_a_gate_by_an_indicator_in_a_residual_stack_derives_as_relu():
     *[(body, r"Co\(abs\).*across a registry boundary") for body in (     # the table is certified and read
         lambda a: torch.maximum(a, torch.zeros_like(a)), lambda a: torch.maximum(a, torch.zeros_like(a) + 1),
         lambda a: torch.maximum(a, torch.zeros_like(a).float()), lambda a: torch.maximum(a, torch.tensor(0.5)))],
+    *[(body, r"random draw") for body in (     # one sample of a draw is not a constant
+        lambda a: a * torch.bernoulli(torch.full((), 0.5)),
+        lambda a: torch.maximum(a, torch.poisson(torch.full((), 4.0))),
+        lambda a: a / a.new_full((), torch.rand(()).item()),
+        lambda a: torch.maximum(a, a.new_full((), torch.rand(()).item())))],
+    # copies sized by a runtime extent, however spelled, onto an axis the value does not give that role
+    *[(body, r"by the batch extent are the batch axis only for an inserted size-1 axis .* of a value with no batch "
+       r"axis") for body in (
+        lambda a: a[:, :, None].expand(-1, -1, a.shape[0], -1).sum(2),
+        lambda a: a.unsqueeze(2).repeat(1, 1, a.shape[0], 1).mean(2),
+        lambda a: a.unsqueeze(2).repeat_interleave(a.shape[0], dim=2).sum(2),
+        lambda a: a.unsqueeze(2).expand(-1, -1, a.new_ones(a.shape[0]).sum().long().item(), -1).sum(2))],
+    *[(body, r"sizes output axis 2 by the runtime batch extent, but it is traced as a feat axis") for body in (
+        lambda a: a * a.sum(-1, keepdim=True).repeat(1, 1, a.shape[0]).sum(-1, keepdim=True),
+        lambda a: a * a.sum(-1, keepdim=True).expand(torch.ones(a.shape[0], a.shape[1], a.shape[0]).shape)
+        .sum(-1, keepdim=True),
+        lambda a: a * a.sum(-1, keepdim=True).repeat_interleave(torch.full((), a.shape[0]), dim=-1)
+        .sum(-1, keepdim=True))],
+    *[(body, r"sizes output axis 2 by the runtime position extent, but it is traced as a feat axis") for body in (
+        lambda a: a * a.sum(-1, keepdim=True).expand(-1, -1, a.shape[1]).sum(-1, keepdim=True),
+        lambda a: a.repeat_interleave(a.shape[1], dim=-1).sum(-1, keepdim=True) * a)],
+    (lambda a: a * a.sum(-1, keepdim=True).expand(-1, -1, a.shape[0] * a.shape[1]).sum(-1, keepdim=True),
+     r"output axis 2 is not the source's.* changes with the runtime batch and position extent"),
+    (lambda a: a * a.sum(-1, keepdim=True).expand(-1, -1, a.shape[0] + 1).sum(-1, keepdim=True),
+     r"output axis 2 is not the source's.* changes with the runtime batch extent"),
 ])
 def test_lowered_ops_without_a_law_are_refused_naming_it(body, reason):
     with pytest.raises(FrontendError, match=reason):
         _rules(body)
+
+
+class _Gained(nn.Module):
+    """The projected input scaled by ``copy(gain, h)``, a copy of a row of gains."""
+
+    def __init__(self, width, copy):
+        super().__init__()
+        self.copy, self.a, self.out = copy, nn.Linear(8, width), nn.Linear(width, 4)
+        self.gain = nn.Parameter(torch.ones(1, width))
+
+    def forward(self, x):
+        h = self.a(x)
+        return self.out(self.copy(self.gain, h))
+
+
+def _gained(copy):
+    return trace(lambda width: _Gained(width, copy), lambda m: (torch.randn(3, 5, 8),), (8, 16), {"x": "BTF"},
+                 objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("copy", [
+    lambda gain, h: h + gain.view(1, 1, -1).expand(h.shape[0], 1, -1),
+    lambda gain, h: h + gain.view(1, 1, -1).broadcast_to(h.shape[0], 1, h.shape[2]),
+    lambda gain, h: h + gain.view(1, 1, -1).expand(torch.ones(h.shape[0], 1, h.shape[2]).shape)])
+def test_a_parameter_copied_along_the_batch_axis_executes_at_other_batch_extents(copy):
+    _executes_at_other_extents(lambda width: _Gained(width, copy), _gained(copy))
+
+
+@pytest.mark.parametrize("copy", [
+    lambda gain, h: (h.unsqueeze(2) * gain.expand(h.shape[0], -1)).sum(2),
+    lambda gain, h: (h.unsqueeze(2) * gain.expand(torch.ones(h.shape[0], h.shape[2]).shape)).sum(2)])
+def test_a_parameter_copied_by_the_batch_extent_onto_another_axis_is_refused(copy):
+    with pytest.raises(FrontendError, match=r"copies by the runtime batch extent along an axis that mul does not"):
+        _gained(copy)
+
+
+def test_a_parameter_copied_by_a_position_extent_is_refused():
+    with pytest.raises(FrontendError, match=r"resolving a runtime position extent"):
+        _gained(lambda gain, h: h * gain.expand(torch.ones(h.shape[1], h.shape[2]).shape))
+
+
+def test_a_batch_copy_read_by_a_use_of_lower_rank_is_refused():
+    """A use with fewer axes than the copy's axis from the end is refused, not indexed past its axes."""
+    user = SimpleNamespace(name="einsum", op="call_function", target=torch.einsum)
+    copy = SimpleNamespace(name="expand", op="call_method", target="expand", users=[user])
+    builder = SimpleNamespace(batch_copies=[(copy, -2)], values={"einsum": Value(None, [Axis("batch")], "float")},
+                              shapes=lambda node: [(3,)])
+    with pytest.raises(FrontendError, match=r"does not read as the batch"):
+        _Builder.check_batch_copies(builder)
+
+
+class _Positioned(nn.Module):
+    """The projected input plus a learned position table read at ``arange(T)``, broadcast over the batch."""
+
+    def __init__(self, width, copy):
+        super().__init__()
+        self.copy, self.a, self.out, self.wpe = copy, nn.Linear(8, width), nn.Linear(width, 4), nn.Embedding(16, width)
+
+    def forward(self, x):
+        h = self.a(x)
+        return self.out(self.copy(h, self.wpe(torch.arange(h.shape[1])).unsqueeze(0)))
+
+
+@pytest.mark.parametrize("copy", [lambda h, table: h + table.expand(h.shape[0], -1, -1),
+                                  lambda h, table: h * table.repeat(h.shape[0], 1, 1),
+                                  lambda h, table: h + table.expand(h.shape), lambda h, table: h + table.expand_as(h)])
+def test_a_position_table_broadcast_over_the_batch_executes_at_other_extents(copy):
+    build = lambda width: _Positioned(width, copy)  # noqa: E731
+    _executes_at_other_extents(build, trace(build, lambda m: (torch.randn(3, 5, 8),), (8, 16), {"x": "BTF"},
+                                            objective=CROSS_ENTROPY))
+
+
+def test_a_position_table_copied_by_the_batch_extent_into_a_concatenation_is_refused():
+    with pytest.raises(FrontendError, match=r"broadcast by elementwise uses"):
+        copy = lambda h, t: torch.cat([t.expand(h.shape[0], -1, -1), h], -1)[..., : h.shape[2]]  # noqa: E731
+        trace(lambda width: _Positioned(width, copy), lambda m: (torch.randn(3, 5, 8),), (8, 16), {"x": "BTF"},
+              objective=CROSS_ENTROPY)
+
+
+def _executes_at_other_extents(build, traced):
+    """The graph-equals-model check at batch and position extents other than the trace's."""
+    for shape in ((2, 5, 8), (1, 9, 8)):
+        model, inputs = build(8), (torch.randn(*shape),)
+        gm = _symbolic_trace(model, inputs)
+        _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), None)
+
+
+@pytest.mark.parametrize("body", [lambda a: a / a.new_full((), a.abs().amax()),
+                                  lambda a: a * torch.full_like(a, a.abs().amax())])
+def test_the_extent_certificate_reads_a_factory_s_fill_value(body):
+    """A fill computed from the input: unchanged by the replay's repeated rows, so only the value-input walk sees it
+    (end to end the reduction is refused first)."""
+    fill = next(n for n in fx.symbolic_trace(body).graph.nodes if "full" in n.name)
+    with pytest.raises(FrontendError, match=r"computed from a model input's values"):
+        _Builder.value_free(SimpleNamespace(), [fill], "fill")
 
 
 def _noised(x):
@@ -271,7 +392,7 @@ def _noised(x):
 def test_the_extent_certificate_s_replay_leaves_the_global_rng_as_it_was():
     gm = fx.symbolic_trace(_noised)
     before = torch.random.get_rng_state()
-    _replay(gm, set(gm.graph.nodes), list(gm.graph.nodes)[-2], {"x": torch.zeros(3)}, lambda name, x: x)
+    _replay(gm, set(gm.graph.nodes), list(gm.graph.nodes)[-2:-1], {"x": torch.zeros(3)}, lambda name, x: x)
     assert torch.equal(before, torch.random.get_rng_state())
 
 

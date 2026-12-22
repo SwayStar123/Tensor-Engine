@@ -1934,39 +1934,20 @@ def test_a_batch_of_one_keeps_its_role_under_fx_and_rejects_under_export(replica
 def test_a_grown_position_extent_with_a_batch_of_one_rejects(use_export):
     """Dynamo reduces ``tokens.shape[0] * tokens.shape[1]`` to the position extent when the batch is 1, so a position
     extent cannot be trusted; at batch 2 the mix of roles rejects on its own."""
-    with pytest.raises(FrontendError, match=r"a position extent may be the batch|mixes the roles"):
+    with pytest.raises(FrontendError, match=r"a position extent may be the batch|changes with the runtime batch and "
+                                            r"position extent"):
         trace(lambda width: _PositionTable(width, "expand", "mixed", reduce=True),
               lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
 
 
 @pytest.mark.parametrize("extent, reason, use_export", [
-    ("literal", "which reads no axis", False), ("literal", "which reads no axis", True),
-    ("feature", "which reads a feat axis", False),          # Dynamo makes a feature extent a literal
-    ("opaque", "which is not built from axis extents", False)])
+    ("literal", "grows axis 0 of ids by a fixed count", False), ("literal", "grows axis 0 of ids by a fixed", True),
+    ("feature", "grows axis 0 of ids by a fixed count", False),          # Dynamo makes a feature extent a literal
+    ("opaque", "changes with the runtime batch and position extent", False),
+    ("mixed", "changes with the runtime batch and position extent", False)])
 def test_position_ids_grown_to_an_extent_that_is_no_batch_or_position_reject(extent, reason, use_export):
-    with pytest.raises(FrontendError, match=f"grows an axis of ids to extent .*{reason}, not a batch or position"):
+    with pytest.raises(FrontendError, match=reason):
         _trace_positions("expand", extent, use_export, reduce=True)
-
-
-def test_position_ids_replicated_over_a_mix_of_roles_reject():
-    with pytest.raises(FrontendError, match=r"to extent \(tokens.shape\[0\] \* tokens.shape\[1\]\), which mixes the "
-                                            r"roles \['batch', 'pos'\]"):
-        _trace_positions("expand", "mixed", False, reduce=True)
-
-
-def test_position_id_sizes_that_do_not_list_the_output_axes_reject():
-    class Sized(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.width = width
-            self.table = nn.Parameter(torch.randn(8, width))
-
-        def forward(self, x):
-            ids = torch.arange(x.shape[1])[None, :, None]
-            return self.table[ids.expand(x.shape[:2] + (1,))]
-
-    with pytest.raises(FrontendError, match="do not list the 3 axes of its output"):
-        trace(Sized, TOKENS, (8, 16), {"x": "BTF"})
 
 
 @pytest.mark.parametrize("use_export", [False, True])

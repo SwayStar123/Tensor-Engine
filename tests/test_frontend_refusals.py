@@ -76,7 +76,7 @@ def test_a_computed_norm_gain_is_refused(norm):
 
 def test_tensor_repeats_are_refused():
     def body(m, q, k):
-        heads = q.view(2, 5, 2, m.width // 2)
+        heads = q.view(q.shape[0], q.shape[1], 2, m.width // 2)
         return heads.repeat_interleave(torch.tensor([1, 3]), dim=2).flatten(2)
 
     with pytest.raises(FrontendError, match="tensor of repeats"):
@@ -85,7 +85,7 @@ def test_tensor_repeats_are_refused():
 
 def test_a_one_entry_tensor_of_repeats_traces_as_its_count():
     def body(m, q, k, repeats):
-        heads = q.view(2, 5, 2, m.width // 2)
+        heads = q.view(q.shape[0], q.shape[1], 2, m.width // 2)
         return heads.repeat_interleave(repeats, dim=2).flatten(2)
 
     traced = _trace(lambda m, q, k: body(m, q, k, torch.tensor([3])))
