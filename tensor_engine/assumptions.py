@@ -2152,6 +2152,26 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; "
     "not proved, not exact at a fixed number of uses.")
 
+INDEPENDENT_INPUT_COORDINATES = Stated(
+    "independent input coordinates",
+    "A first step's action on its own input (`action.action_ratio`) reads the input's coordinates as independent, each "
+    "with the uses' correlation S: ties between them (a fixed norm, a covariance along fixed axes) are not read, and "
+    "non-Gaussian entries at partially correlated uses take Gaussian moments beyond their own kurtosis.")
+
+LOOKUP_COLUMN_ACTION = Stated(
+    "lookup column action",
+    "A first step on a lookup's gradient without a closed action (`action.action_ratio`: no declared map, a polar step "
+    "on fewer rows than columns, a linear map scaled by a norm of G) reads the column a use selects at the active "
+    "columns' average energy, R = 1: the size bias of a column many uses select (E c^2 / E c of the counts over their "
+    "mean, which SGD's closed form reads) is omitted.")
+
+UNDRAWN_ACTION = Stated(
+    "undrawn action",
+    "A first step's action on its own inputs (`action.action_ratio`) that has no closed form and that the gradient's "
+    "draw cannot read (a gradient over the draw's cap of entries, or correlated uses that a draw of many uses does not "
+    "keep) is read as isotropic, R = 1: the step's concentration on its own inputs is omitted, not bounded (R - 1 is "
+    "of order cols / uses for uncorrelated uses, of order cols times the uses' shared share for correlated ones).")
+
 # the dropped cross term is E[(p_a - E y_a)^T M (p_b - E y_b)] (M the two Jacobians' product), the overlap of the
 # population parts: positive at O(1) logits, of their order; related targets (multi-token heads) break independence
 SUMMED_LOSS_COTANGENTS = Stated(
