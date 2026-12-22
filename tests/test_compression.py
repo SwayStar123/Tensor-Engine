@@ -839,6 +839,13 @@ def _window_graph(seq=T):
     return g, masked, other, values, heads
 
 
+def test_a_batch_join_cannot_assign_growing_key_counts_to_fixed_windows():
+    g, masked, full, _, heads = _window_graph()
+    joined = g.concat([masked, full], (heads,), "joined", along="positions", physical_axis=0)
+    with pytest.raises(DerivationError, match="the keys of joined are needed: .* along batch"):
+        g.softmax(joined, "p", mask="none")
+
+
 def _shifted_window(shift):
     """The softmax's keys behind the window key mask followed by ``shift``."""
     g, masked, other, _, heads = _window_graph()
