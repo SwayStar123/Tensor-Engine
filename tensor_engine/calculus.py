@@ -1179,7 +1179,8 @@ class Identity(Transform):
         1 + (n + 1) t with t = tr(S Gamma S) / (K tr(S Gamma)) of the model correlations (`Coherence.linear_action`;
         equicorrelated inputs, independent signals: rho^2 + (1 - rho^2) / K). The realised Gram's fluctuation is the
         leading 1: a finite-width S would count it twice. Entries of kurtosis kappa: n + kappa - 2 for n + 1, exact for
-        one use (n + kappa - 1), independent zero-mean uses and a constant input (n = kappa = 1: 1); a Gaussian-moment
+        one use (n + kappa - 1), independent zero-mean uses and a constant input (n = kappa = 1: 1), for independent
+        coordinates (ties between them, a fixed norm or a covariance along fixed axes, are not read); a Gaussian-moment
         reading for other correlated uses. A lookup: 1 (not derived)."""
         if law.x is None:
             return 1.0
