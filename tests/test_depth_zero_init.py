@@ -9,6 +9,7 @@ from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, derive_for, onse
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (
     DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, Propagation)
+from tensor_engine.claims.core import attribution
 from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
 from tensor_engine.model_zoo.models import prenorm_mlp_stack, readout_into_stack, two_stage_stack
 from tensor_engine.primitives import depth_read, residual
@@ -164,7 +165,9 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
     require = semantics._EVALUATORS[Require]
 
     def record(node, env):        # the representative layer's: the earliest one sums one block (`solve.earliest_layer`)
-        if isinstance(node.bound, Change) and node.bound.index == 0 and not env.a.earliest:
+        # Claim attribution also evaluates Require, but on symbolic tags rather than solved changes.
+        if (attribution() is None and isinstance(node.bound, Change)
+                and node.bound.index == 0 and not env.a.earliest):
             (stream,) = semantics.evaluate(node.bound, env)
             pairs = [(t, stream) for t in semantics.evaluate(node.e, env)
                      if isinstance(t, Mono) and isinstance(stream, Mono)]
