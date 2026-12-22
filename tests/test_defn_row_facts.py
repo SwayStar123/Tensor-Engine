@@ -2137,3 +2137,68 @@ def test_replacing_a_prediction_context_revalidates_the_physical_row():
     changed = replace(ctx, position_extents={("k", 1): (1, g.counts.seq)})
     with pytest.raises(DerivationError, match="key extent"):
         of(op).predict(op, [(1., 0.)], changed)
+
+
+def test_full_support_at_the_declared_rms_ceiling_uses_fixed_weights(monkeypatch):
+    from tensor_engine.defn import laws
+    from tensor_engine.primitives import of
+    from tests.plants.refusals_3 import context
+    g = Graph()
+    m, d = g.dim("members", base_size=3), g.dim("d", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, m, "router"), "sigmoid", "scores")
+    values = g.linear(x, (m, d), "members_out")
+    op = g.route(scores, values, m, m, "all", normalize=True).producer
+    ctx = context(size=lambda dim: dim.base_size, dtype=DT)
+    signs = torch.cartesian_prod(*[torch.tensor([-1., 1.], dtype=DT)] * 3)
+    s = torch.full_like(signs, 100.).sigmoid()
+    executed = of(op).run(op, [s[:, None], signs[:, None, :, None]], None, ctx)
+    moments = [(1., 0.)] * 2
+    rms, _ = of(op).predict(op, moments, ctx)
+    assert rms == pytest.approx(executed.square().mean().sqrt().item())
+    with pytest.raises(DerivationError, match="distinct"):
+        of(op).predict(op, [(.5, 0.), (1., 0.)], ctx)
+    # A propagated estimate at the ceiling isn't an exact declaration.
+    ctx.moments = {t: laws.opaque((1., 0.)) for t in op.inputs}
+    with pytest.raises(DerivationError, match="distinct"):
+        of(op).predict(op, moments, ctx)
+    ctx.moments = None
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError):
+        of(op).predict(op, moments, ctx)
+
+
+def test_local_attention_uses_the_mapped_positions_without_an_axis_callback():
+    from tensor_engine.primitives import of
+    from tests.plants.refusals_3 import context
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, x = (g.input(name, d, encoding="dense") for name in ("q", "x"))
+    k = g.concat([x, x], (d,), "keys", along="positions")
+    ctx = context(seq_len=2)
+    for count in (4, 2):
+        a = g.contract(q, k, d, f"pairs{count}", key_count=count)
+        op = g.softmax(a, f"p{count}", mask="none", key_count=count).producer
+        if count == 4:
+            of(op).predict(op, [(1., 0.)], ctx)
+            assert ctx.notes[op.output][1].key_counts == (4, 4)
+        else:
+            with pytest.raises(DerivationError, match="key extent"):
+                of(op).predict(op, [(1., 0.)], ctx)
+
+
+def test_raw_feature_row_binds_the_executed_axis_not_the_query_length():
+    from tensor_engine.primitives import of
+    from tests.plants.refusals_3 import context
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    ctx = context(size=lambda dim: dim.base_size, seq_len=2)
+    op = g.softmax(x, "p", mask="none", key_count=3).producer
+    probs = of(op).run(op, [torch.zeros(1, 2, 3)], None, ctx)
+    torch.testing.assert_close(probs, torch.full_like(probs, 1 / 3))
+    of(op).predict(op, [(1., 0.)], ctx)
+    assert ctx.notes[op.output][1].key_counts == (3, 3)
+    wrong = g.softmax(x, "wrong", mask="none", key_count=2).producer
+    with pytest.raises(DerivationError, match="key extent"):
+        of(wrong).predict(wrong, [(1., 0.)], ctx)

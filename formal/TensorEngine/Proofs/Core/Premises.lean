@@ -2,6 +2,8 @@
    the complete conditions for using those facts, not a probabilistic assertion about
    arbitrary tensors. Independence of distinct source draws remains the data law. -/
 import TensorEngine.Core.Premises
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Linarith
 
 namespace TensorEngine.Core.Premises
@@ -110,6 +112,27 @@ theorem erasure_sound {lo hi beta normSq : Rat} (h : erasure lo hi)
     0 ≤ beta * normSq ∧ beta * normSq ≤ 2 := by
   simp [erasure] at h
   constructor <;> nlinarith
+
+/-- An exact port RMS, not a propagated estimate. Over the finite support of the
+    executed dtype, every positive-probability entry attains the same positive cap. -/
+theorem saturated_sound {rms cap k n} (h : saturated rms cap k n)
+    {ι : Type} (s : Finset ι) (p x : ι → ℝ)
+    (prob : ∀ i ∈ s, 0 < p i) (mass : ∑ i ∈ s, p i = 1)
+    (bounds : ∀ i ∈ s, 0 ≤ x i ∧ x i ≤ cap)
+    (energy : ∑ i ∈ s, p i * x i ^ 2 = (rms : ℝ) ^ 2) :
+    0 < k ∧ k = n ∧ 0 < cap ∧ ∀ i ∈ s, x i = cap := by
+  simp [saturated] at h
+  obtain ⟨⟨⟨hc, hcap⟩, hk⟩, he⟩ := h
+  subst cap
+  refine ⟨hk, he, hc, ?_⟩
+  have deficit : ∑ i ∈ s, p i * ((rms : ℝ) ^ 2 - x i ^ 2) = 0 := by
+    simp only [mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul, energy, mass, one_mul, sub_self]
+  have nn (i) (hi : i ∈ s) : 0 ≤ p i * ((rms : ℝ) ^ 2 - x i ^ 2) :=
+    mul_nonneg (prob i hi).le (sub_nonneg.mpr (pow_le_pow_left₀ (bounds i hi).1 (bounds i hi).2 2))
+  intro i hi
+  have eq := (Finset.sum_eq_zero_iff_of_nonneg nn).mp deficit i hi
+  have sq := (mul_eq_zero.mp eq).resolve_left (prob i hi).ne'
+  nlinarith [(bounds i hi).1, (bounds i hi).2]
 
 theorem spread_sound {powers biased positive capped} (h : spread powers biased positive capped)
     {lo hi : Rat} (floor : positive → 0 < lo) {scores : Nat → Rat}

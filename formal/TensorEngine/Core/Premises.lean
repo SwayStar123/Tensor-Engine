@@ -85,6 +85,10 @@ def room (powers : List Rat) (entries : Nat) (centred assumed : Bool) : Bool :=
 
 def erasure (lo hi : Rat) : Bool := 0 ≤ lo && lo ≤ hi && hi ≤ 2
 
+/-- At the ceiling of a nonnegative port, a full selection has no random weights. -/
+def saturated (rms cap : Rat) (k n : Nat) : Bool :=
+  0 < cap && rms == cap && 0 < k && k == n
+
 def spread (powers : List Rat) (biased positive capped : Bool) : Bool :=
   powers.isEmpty && !biased && positive && capped
 
@@ -107,6 +111,7 @@ private def powers : Parser (List Rat) := do repeatP rat (← nat)
 
 def run : Parser String := do
   let result ← match ← token with
+    | "saturated" => do pure (saturated (← rat) (← rat) (← nat) (← nat))
     | "spread" => do pure (spread (← powers) (← flag) (← flag) (← flag))
     | "contracted" => do pure (contracted (← repeatP ids (← nat)))
     | "consumed" => do pure (consumed (← nat) (← nat) (← flag))

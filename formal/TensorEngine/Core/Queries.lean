@@ -121,6 +121,7 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Premises.fresh_sound", "TensorEngine.Core.Premises.covered_sound",
      "TensorEngine.Core.Premises.discharge_sound", "TensorEngine.Core.Premises.room_sound",
      "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
+     "TensorEngine.Core.Premises.saturated_sound",
      "TensorEngine.Core.Premises.contracted_sound", "TensorEngine.Core.Premises.consumed_sound"]),
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
      "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),

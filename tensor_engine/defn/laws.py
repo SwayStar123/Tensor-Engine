@@ -414,20 +414,24 @@ def _member_sources(source, ctx):
     return sources(source)
 
 
-def _separate_members(scores, values, member, ctx):
+def _separate_members(scores, values, member, ctx, *, fixed=False):
     """Use independent raw data or a private fresh matrix write. Views alone do not witness distinct members."""
     from ..primitives import of
     from . import evidence, writes
     left, right = _member_sources(scores, ctx), _member_sources(values, ctx)
-    if (left is None or right is None or left.data is None or right.data is None
-            or not evidence.proves("apart", *evidence.supports(left.data, right.data))):
+    if left is None or right is None:
         return False
     producer = values.producer
+    # Fixed weights have no random support. The member coordinates must still be orthogonal.
+    if not fixed:
+        if (left.data is None or right.data is None
+                or not evidence.proves("apart", *evidence.supports(left.data, right.data))):
+            return False
+        if producer is not None and (left.draws is None or right.draws is None
+                or not evidence.proves("apart", *evidence.supports(left.draws, right.draws))):
+            return False
     if producer is None:
         return True
-    if (left.draws is None or right.draws is None
-            or not evidence.proves("apart", *evidence.supports(left.draws, right.draws))):
-        return False
     p = producer.param
     if (p is None or p.tied or values.dims.count(member) != 1
             or not of(producer).applies_matrix(producer) or not writes.fresh(producer)):
@@ -471,19 +475,41 @@ def _score_range(source, ctx):
     return None
 
 
-def _selected(parts, op, read, ctx):
-    score, v, mask, normalize, floor, scale = parts
-    # UNCORRELATED_MEMBERS is conditional on the common input. A repeated port cannot supply that premise.
+def _selection_ports(parts, op, read, ctx, supplied):
+    from ..primitives.base import POSITIVE
+    from . import evidence
+    score, v, mask, normalize, _, _ = parts
     if (len(v.labels) <= len(score.labels) or score.index == v.index
             or not all(0 <= p.index < len(op.inputs) for p in (score, v))
-            or not _separate_members(op.inputs[score.index], op.inputs[v.index], mask.along.dim, ctx)):
+            or op.inputs[score.index] is op.inputs[v.index]):
+        return None
+    scores, values = op.inputs[score.index], op.inputs[v.index]
+    law = read(score)
+    score_range = _score_range(scores, ctx) if normalize else None
+    fixed = False
+    if (supplied and score_range is not None and math.isfinite(law.rms)
+            and scores.dims == values.dims[:1] == (mask.along.dim,)):
+        _, cap = score_range
+        k, n = mask.resolve(ctx), ctx.size(mask.along.dim)
+        if type(k) is int and type(n) is int and k >= 0 and n >= 0:
+            fixed = evidence.proves("saturated", evidence.number(law.rms), evidence.number(cap), k, n)
+            if fixed:
+                score_range = POSITIVE, cap
+    if _separate_members(scores, values, mask.along.dim, ctx, fixed=fixed):
+        return law, score_range
+
+
+def _selected(parts, op, read, ctx, supplied):
+    score, v, mask, normalize, floor, scale = parts
+    ports = _selection_ports(parts, op, read, ctx, supplied)
+    if ports is None:
         raise FirstStepRefused("selected moments need distinct score and member-value ports")
+    law, score_range = ports
     eps = floor.resolve(ctx) if normalize else None
     if normalize and isinstance(eps, (float, int, Fraction)):
         import torch
         eps = torch.tensor(float(eps), dtype=ctx.dtype).item()
-    score_range = _score_range(op.inputs[score.index], ctx) if normalize else None
-    w = Selected(mask, read(score), mask.arg is score or mask.every, eps, score_range)
+    w = Selected(mask, law, mask.arg is score or mask.every, eps, score_range)
     return w.contract(read(v), scale.resolve(op, ctx), ctx)
 
 
@@ -491,9 +517,10 @@ def _positions(op, i, ctx):
     """The extent of the port's position label, not a visible-pair growth exponent."""
     from ..exponents import is_mono
     from ..graph import count_value
-    from ..index_maps import FREE
+    from ..index_maps import FREE, local_axis
     source = op.inputs[i]
-    axis = ctx.position_axis(source) if ctx.position_axis is not None else None
+    axis = (ctx.position_axis(source) if ctx.position_axis is not None else
+            local_axis(source, op.counts, ctx.notes.setdefault(local_axis, {})))
     if axis is None or axis is FREE:
         raise FirstStepRefused(f"{source.name}: no finite position extent for the row moments")
 
@@ -515,6 +542,9 @@ def _input_keys(source, counts, ctx):
         return None
     labels = t.bind_axes(layout, source.dims, t.features(source.dims), pairwise=True)
     for i, (lab, extent) in enumerate(zip(labels, layout)):
+        # A raw row may store the normalized axis itself as a feature. The kernel still reduces axis 2.
+        if i == 2 and lab.sort == t.FEATURE and lab.dim is not None:
+            return ctx.size(lab.dim)
         if lab.sort == t.KEY:
             if (source.name, i) in ctx.position_extents:
                 return ctx.position_count(("input", source.name, i))
@@ -911,7 +941,7 @@ def _even(law, op) -> Law:
     return law
 
 
-def evaluate(out, op, xs, ctx) -> Law:
+def evaluate(out, op, xs, ctx, *, supplied=False) -> Law:
     from . import selection, scan, structure
     from .rec import moments
 
@@ -933,7 +963,7 @@ def evaluate(out, op, xs, ctx) -> Law:
         # SELECTION_LAYOUT states gather correspondence, with or without outer scalar factors.
         if (isinstance(y, (t.Ein, t.Co)) and core.available()
                 and (parts := selection.selected_sum(y)) and selection.matches(None, parts)):
-            return _selected(parts, op, lambda z: _even(read(z), op), ctx)
+            return _selected(parts, op, lambda z: _even(read(z), op), ctx, supplied)
         if isinstance(y, t.Ein):
             return _ein(y, op, read, ctx)
         if isinstance(y, t.Co):
@@ -960,7 +990,8 @@ def evaluate(out, op, xs, ctx) -> Law:
 def predict(out, op, xs, ctx):
     state = getattr(ctx, "moments", None)
     inputs = [state[x] for x in op.inputs] if state is not None else list(map(opaque, xs))
-    law = evaluate(out, op, inputs, ctx)
+    # Only externally specified port RMSs are declarations, not estimated graph moments.
+    law = evaluate(out, op, inputs, ctx, supplied=state is None and getattr(ctx, "declared_moments", False))
     for x, law_x in zip(op.inputs, inputs):
         if law is law_x and x in ctx.notes:            # the identity carries its input's row law
             ctx.notes[op.output] = ctx.notes[x]

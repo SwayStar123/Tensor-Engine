@@ -104,6 +104,7 @@ namespace TensorEngine.Core
 #print axioms Premises.room_sound
 #print axioms Premises.erasure_sound
 #print axioms Premises.spread_sound
+#print axioms Premises.saturated_sound
 #print axioms Premises.contracted_sound
 #print axioms Premises.consumed_sound
 #print axioms Copy.support_sound

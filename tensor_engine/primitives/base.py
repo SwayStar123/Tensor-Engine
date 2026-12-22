@@ -2007,7 +2007,8 @@ class Primitive:
         return defn.executes_as(xs, w, ctx)
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
-        """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the
+        """The output's `Moments` at init. Standalone input RMSs are exact port declarations, not rounded estimates
+        (``ctx.declared_moments``). An op may leave what a consumer needs beyond the
         consumer's inputs' moments in ``ctx.notes`` (keyed by its output tensor; one prediction pass), e.g. softmax
         records its scores' RMS and mask for the attend that averages with its probabilities."""
         from ..defn import laws
