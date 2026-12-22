@@ -293,7 +293,34 @@ def compare(case, nan=False):
                                    equal_nan=nan, msg=lambda m: f"{case.kind} {case.name} {what}: {m}")
         start += n
     assert start == case.got.numel()
-    record_checked([case.got])
+
+
+def _instruction(node):
+    if isinstance(node, term.Co):
+        return term.Co, node.fn
+    if isinstance(node, term.Red):
+        return term.Red, node.how
+    if isinstance(node, term.Move):
+        return term.Move, type(node.ix)
+    return type(node)
+
+
+def _replay_outputs(ops, cases):
+    """Replay the smallest checked wire (input + output words) exercising each instruction on nonempty data.
+
+    Lean reinterprets and serializes every node and cotangent again for the mutation audit. Only the audit
+    needs this subset; the differential compares the entire corpus. The hand-built edge cases replay separately.
+    """
+    seen, outputs = set(), []
+    for key in sorted(cases, key=lambda k: len(cases[k].tokens) + cases[k].got.numel()):
+        case = cases[key]
+        nodes = term.walk(ops[key][1].out)
+        # prepare emits one value segment per node before the cotangents, in walk order.
+        used = {_instruction(t) for t, (_, size) in zip(nodes, case.parts[:len(nodes)], strict=True) if size}
+        if used - seen:
+            outputs.append(case.got)
+            seen.update(used)
+    return outputs
 
 
 def _corpus_ops():
@@ -355,6 +382,7 @@ def test_every_evaluable_corpus_op_has_the_interpreters_values_and_autograds_cot
     for key, case in cases.items():
         compare(case, nan=key in ZERO_ROWS)
     assert all(cases[key].expected.isnan().any() for key in ZERO_ROWS)
+    record_checked(_replay_outputs(corpus_ops, cases))
 
 
 def test_every_op_not_evaluated_is_pinned_with_its_reason(corpus_ops, checked):
@@ -495,6 +523,7 @@ def test_a_hand_built_case_has_the_interpreters_values_and_autograds_cotangents(
     (result,) = evaluate([HAND[name]()])
     assert isinstance(result, Case), result
     compare(result)
+    record_checked([result.got])
 
 
 def test_a_max_over_an_empty_box_is_an_error():
