@@ -652,6 +652,7 @@
     "signed sum separation",
     "spread attention",
     "spread attention beyond the sample",
+    "sum term moments",
     "summed backward noncancellation",
     "summed terms not anticorrelated",
     "symmetric activation input",
