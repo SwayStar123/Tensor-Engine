@@ -37,14 +37,18 @@ class Interpreted:
 
     def __call__(self, xs, w, ctx):
         expr = self.out
+        x, = xs
         if ctx is None:
-            from .canonical import rebuild
-            x, = xs
             ctx = SimpleNamespace(dtype=x.dtype)
-            if x.ndim == 0:
+        if x.ndim != len(expr.labels):
+            # Scalar-map readers evaluate the same unary law on arbitrary sample grids.
+            from .canonical import rebuild
+            from .scalar import uniform_map
+            if uniform_map(self.op, Defn(expr)):
+                grid = (Label("grid", POSITION),) if x.ndim else ()
                 nodes = {}
                 for node in walk(expr):
-                    nodes[node] = replace(rebuild(node, nodes), labels=())
+                    nodes[node] = replace(rebuild(node, nodes), labels=grid if node.labels else ())
                 expr = nodes[expr]
         return interpret(Defn(expr), self.op, xs, w, ctx)
 

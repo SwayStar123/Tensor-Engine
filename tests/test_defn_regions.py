@@ -1854,3 +1854,39 @@ def test_an_interpreted_term_requires_a_complete_transfer(monkeypatch):
         p.own_stated(y.producer)
     with pytest.raises(DerivationError, match="interpreted"):
         _coefficients(g, y)
+
+
+def test_dynamic_run_cannot_claim_interpreted_coordinates(monkeypatch):
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("add", x, c(1)))
+    p = of(y.producer)
+
+    def wrong(op, xs, w, ctx):
+        z, = xs
+        return z.mean(-1, keepdim=True).expand_as(z)
+
+    def lookup(self, key):
+        return wrong if key == "run" else object.__getattribute__(self, key)
+
+    monkeypatch.setattr(type(p), "__getattribute__", lookup)
+    z = torch.tensor([[[1., 3.], [1., 5.]]])
+    assert not torch.equal(p.run(y.producer, [z], None, None), z+1)
+    with pytest.raises(DerivationError, match="interpreted"):
+        _coefficients(g, y)
+
+
+def test_interpreted_map_runs_on_scalar_sample_grids():
+    from types import SimpleNamespace
+    g, h, x = _lift()
+    op = g.define(t.Defn(co("add", x, c(1))), [h], "shift").producer
+    p = of(op)
+    assert p.scalar_function(op) == ()
+    for z in (torch.tensor(-1.), torch.tensor([-1., 2.])):
+        torch.testing.assert_close(p.run(op, [z], None, SimpleNamespace(dtype=z.dtype)), z+1)
+
+
+def test_registry_oddness_needs_the_core_even_after_warming(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    assert ACTIVATIONS["tanh"].odd
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not ACTIVATIONS["tanh"].odd

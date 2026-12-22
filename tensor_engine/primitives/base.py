@@ -548,6 +548,8 @@ def _interpreter_contract(primitive, definition):
     """The execution path and obligations that an interpreted instruction actually uses."""
     from inspect import getattr_static, isfunction
     from ..defn.program import require
+    require(getattr_static(primitive, "__getattribute__") is object.__getattribute__, definition.out,
+            "standard lookup of the interpreted kernel and its readers")
     declared = primitive.rule_set
     instruction = declared.source if declared is not None else None
     require(instruction is not None and instruction.onset is not None, definition.out,
@@ -560,7 +562,7 @@ def _interpreter_contract(primitive, definition):
             break
         for name in base.keys() & vars(owner).keys():
             method = base[name]
-            if isfunction(method) and method is not Primitive.defn:
+            if isfunction(method) and method not in (Primitive.defn, Primitive.conformance_case):
                 bound = getattr_static(primitive, name)
                 require(bound is method or method is Primitive.forward_value and bound is instruction.onset,
                         definition.out, f"correspondence for the interpreted kernel's replacement of {name}")

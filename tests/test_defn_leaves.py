@@ -295,19 +295,6 @@ def hand_sum(monkeypatch):
     return hand
 
 
-def test_hand_rule_requires_both_adjoint_paths(hand_sum):
-    from dataclasses import replace
-    g, xs, (a, b) = _graph(True)
-    op = g.add(*xs, "sum").producer
-    declared = hand_sum
-    requested = rules.read(co("add", a, b))
-    actual = of(op).defn(op).out
-    assert rules.instantiate(op, actual, declared, requested=requested) is declared
-    wrong = replace(requested.transfer, pull=lambda g: ((0, g),))
-    with pytest.raises(DerivationError, match="same claim program"):
-        rules.instantiate(op, actual, declared, requested=replace(requested, transfer=wrong))
-
-
 def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
     from tensor_engine.rulelang import semantics
     from tensor_engine import Assumptions
@@ -402,24 +389,6 @@ def test_negation_proposal_cannot_replace_the_source(monkeypatch):
         with pytest.raises(DerivationError, match="same computation"):
             g.define(source, xs, "out")
     assert g.define(source, xs, "out").dims == xs[0].dims
-
-
-def test_replacing_value_by_change_is_not_the_same_claim(hand_sum):
-    from dataclasses import replace
-    from tensor_engine import rulelang as r
-
-    g, xs, (a, b) = _graph(True)
-    op = g.add(*xs, "sum").producer
-    declared = hand_sum
-    requested = rules.read(co("add", a, b))
-    actual = of(op).defn(op).out
-    assert rules.instantiate(op, actual, declared, requested=requested) is declared
-    for value in (r.claim("ADD_FORWARD", a=r.Change(0), b=r.Input(1)),
-                  r.claim("ADD_FORWARD", a=r.Input(1), b=r.Input(1)),
-                  r.Under((DRAW_ACTION,), requested.transfer.value)):
-        wrong = replace(requested.transfer, value=value)
-        with pytest.raises(DerivationError, match="same claim program"):
-            rules.instantiate(op, actual, declared, requested=replace(requested, transfer=wrong))
 
 
 @pytest.mark.parametrize("native", [False, True])
@@ -648,6 +617,7 @@ def test_registered_hand_program_preserves_effects_and_arguments(monkeypatch, ha
                   replace(declared, backward=declared.backward[:-1]),
                   replace(declared, reads_logits=True), replace(declared, ranks=1),
                   replace(declared, state_direction=DRAW_ACTION),
+                  replace(declared, forward=r.claim("ADD_FORWARD", a=r.Change(0), b=r.Input(1))),
                   replace(declared, forward=r.claim("ADD_FORWARD", a=r.Input(1), b=r.Input(1)))):
         with monkeypatch.context() as patch:
             patch.setitem(vars(p), "rule_set", wrong)
