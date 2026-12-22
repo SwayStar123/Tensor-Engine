@@ -564,6 +564,13 @@ def copy_paths():
 
 def uniform(op, defn, values):
     from ..uniform_value import Uniform, ZERO_VALUE
+    from .program import require
+    if any(v is not None for v in values):
+        for n in term.walk(defn.out):
+            if isinstance(n, term.Co):
+                name = _binding(n)
+                require(name is not None and (name not in ACTIVATIONS or name in _KERNELS), n,
+                        f"an onset law at a uniform input for {n.fn}")
     # Carry uncertainty across boundaries even when the value reader returns None.
     # Overwrite on every visit: the live zero flags can change between onset steps.
     if not core.available():
@@ -574,7 +581,6 @@ def uniform(op, defn, values):
                            for t, v in zip(op.inputs, values))
     from .structure import activation, added
     from .entrywise import program
-    from .program import require
     charts = chart_paths()
     charts.pop(op.output, None)
     # ZERO_VALUE can bypass uniform() altogether. Such an edge

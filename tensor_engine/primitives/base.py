@@ -555,6 +555,8 @@ def _unary(primitive, op, *, required=False):
         kernel = definition.executes_as
         if (type(kernel) is Interpreted and kernel.op is op and kernel.out is definition.out
                 and x.dims == op.output.dims and uniform_map(op, definition)):
+            require(primitive.rule_set is not None and primitive.rule_set.source is not None, definition.out,
+                    "an instruction transfer for an interpreted kernel")
             return definition.out
     if required:
         if definition is None:
@@ -728,14 +730,23 @@ class Primitive:
                 items += (SHIFTED_ZEROS,)
         return beside(items)
 
-    def _transfer(self):
+    def _transfer(self, op):
+        """Hand expressions alone cannot authorize an interpreted instruction."""
+        from ..defn.run import Interpreted
+        from ..defn.program import require
         declared = self.rule_set
-        return None if declared is None else declared.source
+        if declared is not None and declared.source is not None:
+            return declared.source
+        definition = term_for(self, op)
+        if definition is not None:
+            require(not isinstance(definition.executes_as, Interpreted), definition.out,
+                    "an instruction transfer for an interpreted kernel")
+        return None
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The declared instruction supplies its obligations even before their domains are checked.
         `rules.instantiate` must recover this same transfer to use its coefficient rules."""
-        instruction = self._transfer()
+        instruction = self._transfer(op)
         if instruction is not None:
             if not all(s in self.assumes for s in instruction.assumes):
                 from ..defn.program import require
@@ -770,7 +781,7 @@ class Primitive:
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
         """The obligations this op's rules decide in place of stating them (`Derivation.decided`): where its rules are an
         instruction transfer, the instruction's (`defn.rules.Transfer.decided`)."""
-        instruction = self._transfer()
+        instruction = self._transfer(op)
         if instruction is None or instruction.decided is None:
             return ()
         return instruction.decided(op, assumptions)
@@ -1063,7 +1074,7 @@ class Primitive:
         declared = self.rule_set
         if declared is None:
             raise NotImplementedError(self.kind)
-        if declared.source is None:
+        if self._transfer(op) is None:
             return declared
         from ..defn.rules import instantiate
         memo = scoped_memo("term exponent rules", declared)
@@ -1129,7 +1140,7 @@ class Primitive:
             rule = rescaled(op, dict.fromkeys(self.linear_inputs(op), 1))
             if rule.degrees:
                 return rule
-        instruction = self._transfer()
+        instruction = self._transfer(op)
         return rule if instruction is None else replace(rule, missing_law=instruction.dilation_law)
 
     def linear_inputs(self, op: Op) -> tuple:
@@ -1721,7 +1732,7 @@ class Primitive:
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
         not known one). Default: zero where `forward_zero` holds."""
-        instruction = self._transfer()
+        instruction = self._transfer(op)
         if instruction is not None and instruction.onset is not None:
             return instruction.onset(self, op, values, pz)
         return self._standard_forward_value(op, values, pz)

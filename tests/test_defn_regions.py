@@ -1739,3 +1739,26 @@ def test_unproved_onset_does_not_activate_a_saddle(monkeypatch, registered):
     assert not any(v.any() for v in torch.autograd.grad(out.sum(), (a, b)))
     with pytest.raises(DerivationError, match="onset"):
         derive_for(g, ADAM)
+
+
+def test_hand_expressions_do_not_satisfy_an_interpreted_transfer(monkeypatch):
+    from tensor_engine.rulelang import RuleSet
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
+    p = of(y.producer)
+    r = p.rule_set
+    monkeypatch.setattr(p, "rule_set", RuleSet(r.name, r.forward, r.delta, r.backward))
+    with pytest.raises(DerivationError, match="instruction transfer"):
+        _coefficients(g, y)
+
+
+def test_opaque_registration_needs_an_onset_law_away_from_zero(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    register_activation(monkeypatch, "opaque_rectifier", ACTIVATIONS["relu"], "relu")
+    g = Graph()
+    h = g.zero(g.input("x", g.dim("in"), encoding="dense"))
+    y = g.act(g.offset(h, "shift", value=-1.), "opaque_rectifier")
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    with pytest.raises(DerivationError, match="onset"):
+        derive_for(g, ADAM)
