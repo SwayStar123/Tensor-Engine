@@ -1762,9 +1762,12 @@ class Primitive:
         return self._standard_forward_value(op, values, pz)
 
     def _standard_forward_value(self, op, values, pz):
-        if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
-            return ZERO_VALUE
+        from ..defn.scalar import zero_chain
+        zero = self.forward_zero(op, [v is not None and v.zero for v in values], pz)
         defn = term_for(self, op)
+        zero_chain(op, defn, values, zero)
+        if zero:
+            return ZERO_VALUE
         return None if defn is None else uniform(op, defn, values, pz)
 
     def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:

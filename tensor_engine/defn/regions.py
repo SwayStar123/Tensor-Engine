@@ -237,7 +237,8 @@ def _support(out, result, tangent, side, name):
             signs = ("+" if witness.positive else "") + ("−" if witness.negative else "")
             details.append(f"{regime} {what}: moment {2*witness.growth}, signs {signs}")
     return per_op("scalar support", name,
-                  "At each onset sweep, unless resolved uniformly, input variation and pullbacks survive "
+                  "The structural path guard does not establish support. At every onset sweep, assume that "
+                  "unless resolved uniformly, input variation and pullbacks survive "
                   "copies, joins and nonlinearities; affine offsets do not oppose the input mean. "
                   "Changes and gradients use the slope law. Scalar actions are real-valued; rounding in vector "
                   "and remainder lanes preserves support and the comparisons used, not necessarily bitwise equality. "

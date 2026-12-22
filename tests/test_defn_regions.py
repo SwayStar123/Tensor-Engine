@@ -2320,3 +2320,49 @@ def test_successive_uniform_squares_need_a_bounded_exact_image():
     g.loss(g.add(g.linear(z, out, "last"), g.linear(h, out, "aux"), "loss"))
     with pytest.raises(DerivationError, match="uniform.*budget"):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("recorded", [False, True])
+def test_uniform_cancellation_needs_support_in_either_literal_representation(recorded):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    a = g.offset(h, "one", value=1.)
+    if recorded:
+        y = g.offset(a, "shift", table="fixed")
+        y.producer.attrs["table_value"] = -1.
+    else:
+        y = g.offset(a, "shift", value=-1.)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    with pytest.raises(DerivationError, match="support|saddle"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("zero", [False, True])
+def test_pretrained_storage_overrides_the_default_start(zero):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    b = g.bias(h, "b", zero_init=zero)
+    g.freeze("b", pretrained=True)
+    y = g.act(b, "hardswish")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    z = torch.zeros(2, 3, requires_grad=True)
+    shifted = of(b.producer).run(b.producer, [z], torch.full((3,), -1.5), None)
+    value = of(y.producer).run(y.producer, [shifted], None, None)
+    assert not torch.autograd.grad(value.sum(), z)[0].any()
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+def test_uniform_zero_chain_needs_composed_derivative_support():
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "first", zero_init=True)
+    x = z = torch.zeros(3, dtype=torch.float16, requires_grad=True)
+    for _ in range(4):
+        h = g.act(h, "leaky_relu", negative_slope=2**-14)
+        z = of(h.producer).run(h.producer, [z], None, None)
+    assert not torch.autograd.grad(z, x, torch.full_like(z, torch.finfo(z.dtype).max))[0].any()
+    g.loss(g.linear(h, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="derivative support"):
+        derive_for(g, ADAM)

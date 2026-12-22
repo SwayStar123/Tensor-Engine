@@ -613,6 +613,31 @@ def _image_budget(out, values, base):
         sizes[n] = size
 
 
+def zero_chain(op, defn, values, zero):
+    """Check the composed registry differential even when zero bypasses image evaluation.
+    Zero is a valid dead pullback, but a positive product below the execution floor
+    cannot be used to infer a live update. This is a veto, not a proof of activity."""
+    from .structure import activation
+    from .program import require
+    chains = _paths("uniform_zero_derivatives")
+    chains.pop(op.output, None)
+    if not zero or defn is None or not core.available():
+        return
+    leaf = activation(defn.out)
+    if leaf is None:
+        return
+    port, = defn.out.args
+    value = values[port.index]
+    if value is None or not value.zero:
+        return
+    product = chains.get(op.inputs[port.index], Fraction(1)) * Fraction(leaf.derivative_at_zero)
+    require(max(product.numerator.bit_length(), product.denominator.bit_length()) <= 2048,
+            defn.out, "a composed derivative support calculation within the rational bit budget")
+    require(core.uniform_support("image 1 " + _number(product)) == "1", defn.out,
+            "composed derivative support across execution precisions")
+    chains[op.output] = product
+
+
 def uniform(op, defn, values, pz=None):
     from ..uniform_value import Uniform, ZERO_VALUE
     from .program import require
@@ -641,9 +666,10 @@ def uniform(op, defn, values, pz=None):
     nodes, wire, _ = program(op, defn)
     ports = (flag for t, v in zip(op.inputs, values, strict=True)
              for flag in (v is not None, v is ZERO_VALUE, t in charts, charts.get(t, False), t in unresolved))
-    from ..primitives.base import sign_symmetric_draw
-    drawn = op.param is not None and sign_symmetric_draw(op)
-    zero_start = op.param is not None and op.param.zero_init
+    from ..primitives.base import parameter_law
+    law = parameter_law(op) if op.param is not None else None
+    drawn = law == "normal"
+    zero_start = law == "zero" and op.param.trainable
     starts = (isinstance(n, term.Param) and drawn for n in nodes)
     leaf = activation(defn.out)
     sensitive = bool(leaf and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS))
@@ -671,6 +697,8 @@ def uniform(op, defn, values, pz=None):
         if series is not None:
             return _uniform_image(defn, values, series.value[0], expression.base)
         require(not op.has_factor, t, "a uniform-input onset support law for a varying factor")
+        require(not any(isinstance(n, (term.Const, term.Buf)) for n in nodes), t,
+                "a uniform-input onset support law for fixed data")
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
         v = values[t.args[0].index]
         if v is not None:
