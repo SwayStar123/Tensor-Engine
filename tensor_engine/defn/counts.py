@@ -7,7 +7,7 @@ of its selection's size (`ForwardSum.count_alias`)."""
 from __future__ import annotations
 
 from ..errors import DerivationError
-from ..exponents import ONE, Mono
+from ..exponents import ONE, is_mono
 from ..graph import Dim, Op
 from ..param_geometry import is_lookup_input
 from ..primitives.base import ForwardSum, Sums, feature_sum_axis
@@ -114,7 +114,7 @@ def _terms(lab, masks):
         return lab.extent.size
     if isinstance(lab.extent, int):
         return ONE
-    if isinstance(lab.extent, Mono):
+    if is_mono(lab.extent):
         return lab.extent
     raise DerivationError(f"sum over {lab.name} has no count")
 
