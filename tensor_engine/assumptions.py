@@ -1459,6 +1459,48 @@ INDEPENDENT_FACTORS = Stated(
     "At init the two entries of an elementwise product are independent. Shared random inputs can violate this "
     "even for projections with independent weights: conditional independence alone does not factor the moments.")
 
+DRAW_ACTION = Stated(
+    "independent drawn action",
+    "The initial diagonal map has mean zero and is drawn independently per block and of its operand.")
+
+MONOMIAL_DOMAIN = Stated(
+    "monomial domain",
+    "Each factor has positive finite RMS and every negative-power factor is nonzero almost surely.")
+
+MONOMIAL_MOMENTS = Stated(
+    "monomial moments",
+    "For some nonnegative weights summing to at most one, the L^(2/w_i) norms of (|X_i|/RMS(X_i))^k_i "
+    "are bounded uniformly in width (essential supremum at zero weight).")
+
+MONOMIAL_INTEGRABILITY = Stated(
+    "monomial integrability",
+    "The normalised product has finite second moment at each width (implied by monomial moments).")
+
+MONOMIAL_SMALL_BALL = Stated(
+    "monomial small ball",
+    "With probability at least π > 0, simultaneously |X_i| ≥ a_i RMS(X_i) for all k_i > 0, "
+    "with π and the positive a_i uniform in width.")
+
+MONOMIAL_SCALES = Stated(
+    "monomial scales",
+    "For fixed arity and powers each input RMS is between positive constant multiples of N^α_i.")
+
+ROW_QUOTIENT_MOMENTS = Stated(
+    "row quotient moments",
+    "The floor is nonnegative, the row mean square m has positive finite expectation and E[(m/E[m])^2] "
+    "is bounded uniformly in width.")
+
+INIT_SUM_SEPARATION = Stated(
+    "init sum separation",
+    "The square-integrable summands at init satisfy E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform 0 ≤ ρ < 1. "
+    "Then noncancel_correlated gives the lower bound without requiring orthogonality.")
+
+SUM_SEPARATION = Stated(
+    "signed sum separation",
+    "The two square-integrable changes satisfy E[XY] ≥ -ρ RMS(X) RMS(Y) for some "
+    "uniform 0 ≤ ρ < 1. Then noncancel_correlated gives the lower bound. Only the upper bound uses add_bound; "
+    "its separate lower theorem would require nonnegative correlation.")
+
 ORTHOGONAL_ADDENDS = Stated(
     "orthogonal addends",
     "At init the entries X and Y added have E[XY] = 0 (for a fixed offset, E[X] = 0). Independence only "
@@ -1485,6 +1527,13 @@ FLIP_JUMP_BOUNDS = Stated(
     "with a nonnegative jump envelope. The Gram bracket uses bounded score span on the union of selections "
     "and bounded post-step Gram form on zero-sum weights there (nonnegative upper constant). A positive lower "
     "Gram bound and matching lower jump bounds would be needed for attainment, not read by the upper rule.")
+
+
+CHART_LAW = Stated(
+    "scalar chart law",
+    "Squared-multiplier weighted law: bounded 2*growth moment, fixed supported-annulus mass; unit second moments converge to positive Gaussian or signed-atom multiples with tail/inverse control. "
+    "FTC holds; signed secant RMS tracks slopes at the larger scale; rounding preserves comparisons, with no extra onset cancellations.",
+)
 
 
 PRODUCT_CHANGE_MOMENTS = Stated(

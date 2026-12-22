@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .. import core, provenance
-from ..primitives.base import PARAM, _upstream_ops, _upstream_params, sign_symmetric_draw, unknown_value
+from ..primitives.base import PARAM, _upstream, _upstream_ops, sign_symmetric_draw, unknown_value
 from .memo import dependent
 from .scalar import _list
 
@@ -36,17 +36,25 @@ def fresh(op):
     return core.available() and ask("fresh " + draw(op)) == "1"
 
 
+def _reads(t, known):
+    """Collect conditioning names once per producer, including shared prefixes."""
+    for op in _upstream(t, known):
+        names = frozenset((op.param.name,)) if op.param is not None else frozenset()
+        known[op] = names.union(*(known[x.producer] for x in op.inputs if x.producer is not None))
+    return known.get(t.producer, ())
+
+
 class Witness(NamedTuple):
     kind: str = "_"
     flips: frozenset = frozenset()
     axes: frozenset = frozenset()
 
-    def given(self, others):
+    def given(self, others, reads_by_op):
         from .init import ask
         if not self.flips:
             return self
         names = {name: k for k, name in enumerate(self.flips)}
-        reads = frozenset().union(*(_upstream_params(x) for x in others))
+        reads = frozenset().union(*(_reads(x, reads_by_op) for x in others))
         wire = f"given {self.kind} {_list(names.values())} {_list(names[n] for n in reads if n in names)}"
         return self if ask(wire) == self.kind else Witness()
 
@@ -57,15 +65,28 @@ def witness(t, *given):
     # Local memo also covers callers outside a derivation. No reuse across zero sets.
     cache = provenance.once_in_scope("write summaries", (), None, dict, False)
 
-    def visit(x):
-        if x not in cache:
-            cache[x] = _node(x, visit)
-        return cache[x]
+    reads = provenance.once_in_scope("write conditioning", (), None, dict, False)
 
-    return visit(t).given(given)
+    # Suspend a node only at an input it actually needs. Finishing a child
+    # resumes its parent with the unconditioned summary, even on a shared edge.
+    if t not in cache:
+        stack = [(t, _node(t, reads))]
+        reply = None
+        while stack:
+            x, frame = stack[-1]
+            try:
+                child = frame.send(reply)
+            except StopIteration as done:
+                cache[x] = reply = done.value
+                stack.pop()
+            else:
+                reply = cache.get(child)
+                if reply is None:
+                    stack.append((child, _node(child, reads)))
+    return cache[t].given(given, reads)
 
 
-def _node(t, visit):
+def _node(t, reads):
     from ..primitives import of
     from .init import ask
     op = t.producer
@@ -91,7 +112,7 @@ def _node(t, visit):
     elif rule.sums_operands:
         acc = Witness("z", axes=frozenset(t.dims))
         for i, x in enumerate(op.inputs):
-            part = visit(x).given(op.inputs[:i] + op.inputs[i + 1:])
+            part = (yield x).given(op.inputs[:i] + op.inputs[i + 1:], reads)
             kind = ask(f"sum {acc.kind} {part.kind}")
             if kind == "_":
                 return Witness()
@@ -100,7 +121,7 @@ def _node(t, visit):
     odd = tuple(i for i in slots if i != PARAM)
     for i in odd:
         x = op.inputs[i]
-        part = visit(x).given(op.inputs[:i] + op.inputs[i + 1:])
+        part = (yield x).given(op.inputs[:i] + op.inputs[i + 1:], reads)
         kind = ask(f"pass {_list(odd)} {i} {part.kind}")
         if kind != "_":
             return Witness(kind, part.flips, part.axes if x.dims == t.dims else frozenset())

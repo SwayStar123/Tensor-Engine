@@ -172,7 +172,7 @@ theorem backward_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind 
     (qga qgb qg qw : ℝ → ℝ) (hg : Upper A r qg g) (hw : Upper A r qw σ) (h0 : Nonneg qg ∧ Nonneg qw) (K : ℝ)
     (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * (qg N + qg N * qw N)) (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (qg N * qw N)) :
     ∃ ma mb, out = [some ma, some mb] ∧ Upper A r qga ma ∧ Upper A r qgb mb := by
-  simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, LERP_BACKWARD] at h
+  simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, GAIN_BACKWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   have hgw := upper_mul hg hw h0.1 h0.2
   refine ⟨_, _, rfl, ?_, upper_of_val_eq (upper_of_single hgw K hidb (nonneg_mul h0.1 h0.2)) (by simp)⟩

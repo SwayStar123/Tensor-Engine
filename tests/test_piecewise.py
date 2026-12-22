@@ -807,15 +807,10 @@ def _lerp_divisors(weight_scale, orthogonal):
 
 
 @pytest.mark.parametrize("weight_scale", [-N, ONE], ids=["strictly_subleading", "tied"])
-def test_lerp_upper_only_alternative_does_not_poison_an_attained_envelope(weight_scale):
-    """A dormant or tied upper-only alternative does not make the selected lerp scale unattained."""
-    assert _lerp_divisors(weight_scale, orthogonal=True) == []
-
-
-@pytest.mark.parametrize("weight_scale", [-N, ONE], ids=["strictly_subleading", "tied"])
-def test_lerp_lower_needs_orthogonal_ends(weight_scale):
-    """Correlated ends leave `lerp_lower`'s premise unmet: the divisor is stated."""
-    assert _lerp_divisors(weight_scale, orthogonal=False) == [("mixed",)]
+@pytest.mark.parametrize("orthogonal", [True, False])
+def test_a_signed_path_needs_a_divisor_premise_even_with_orthogonal_ends(weight_scale, orthogonal):
+    """Orthogonality alone cannot rule out cancellation by the learned weight."""
+    assert _lerp_divisors(weight_scale, orthogonal) == [("mixed",)]
 
 
 def test_identical_envelopes_compare_without_semantic_reduction(monkeypatch):
