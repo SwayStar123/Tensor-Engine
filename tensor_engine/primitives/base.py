@@ -546,7 +546,6 @@ def _out(primitive, op):
 
 def _unary(primitive, op):
     """The executed scalar map. Without Lean only a literal registry application is available."""
-    from ..defn import structure
     from ..defn.scalar import uniform_map
     if len(op.inputs) != 1 or op.param is not None:
         return None
@@ -554,16 +553,7 @@ def _unary(primitive, op):
     if x.dims != op.output.dims:
         return None
     definition = term_for(primitive, op)
-    if definition is None:
-        return None
-    out = definition.out
-    if core.available():
-        return out if uniform_map(op, definition) else None
-    if structure.activation(out):
-        port, = out.args
-        if port.labels == out.labels:
-            return out
-    return None
+    return definition.out if definition is not None and uniform_map(op, definition) else None
 
 
 def _require_map(primitive, op):

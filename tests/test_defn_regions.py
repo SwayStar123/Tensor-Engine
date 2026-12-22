@@ -1308,12 +1308,12 @@ def test_unknown_dilation_is_only_required_by_an_actual_scale_invariance():
 
 
 @pytest.mark.parametrize("expr,reference,named", [
-    pytest.param(lambda x: co("sin", co("add", co("sq", x), c(.5))),
-                 lambda x: (x*x+.5).sin(), None, id="biased_chirp"),
-    pytest.param(lambda x: co("mul", x, co("tanh", co("add", x, c(.25)))),
-                 lambda x: x*(x+.25).tanh(), None, id="shifted_tanh_gate"),
-    pytest.param(lambda x: co("div", co("sin", x), co("add", c(2), co("sq", x))),
-                 lambda x: x.sin()/(2+x*x), None, id="damped_sine"),
+    pytest.param(lambda x: co("div", c(1), co("add", c(2), co("sq", co("sub", x, c(.5))))),
+                 lambda x: 1/(2+(x-.5)**2), None, id="shifted_cauchy_kernel"),
+    pytest.param(lambda x: co("pow", co("add", c(1), co("pow", x, c(4))), c(.25)),
+                 lambda x: (1+x**4)**.25, None, id="quartic_soft_modulus"),
+    pytest.param(lambda x: co("sq", co("sub", co("sq", x), c(1))),
+                 lambda x: x**4-2*x*x+1, None, id="double_well"),
     pytest.param(lambda x: co("div", x, co("add", co("exp", co("neg", x)), c(1))),
                  F.silu, "silu", id="silu_denominator_order"),
     pytest.param(lambda x: co("sub", c(0), co("sin", co("mul", x, c(-1)))),
@@ -1322,18 +1322,33 @@ def test_unknown_dilation_is_only_required_by_an_actual_scale_invariance():
                  torch.sigmoid, "sigmoid", id="sigmoid_distributed"),
 ])
 def test_unary_map_base_rules(expr, reference, named, monkeypatch):
-    """Run the actual derivation through the base, even on a registry with subclass overrides."""
-    from tensor_engine.primitives.base import Primitive
-    g, h, x = _lift()
-    y = g.define(t.Defn(expr(x)), [h], "region")
+    """A fresh kind only declares the scalar transfer and supplies its executed term."""
+    from tensor_engine.defn import regions, rules as instructions
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.primitives.base import Primitive, Sums
+    g, h, _ = _lift()
+
+    class ScalarMap(Primitive):
+        kind = "scalar_map_probe"
+        rule_set, assumes = instructions.declare(kind, instructions.summary(regions.transfer, 1))[:2]
+        claims = rule_set.claims()
+        sums = Sums.NONE
+        sums_operands = False
+        unit_constant = False
+
+        def defn(self, op):
+            source, = op.inputs
+            out = expr(t.Input(t.laid_out(source, t.features(source.dims)), 0))
+            return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+
+    primitive = ScalarMap()
+    monkeypatch.setitem(PRIMITIVES, primitive.kind, primitive)
+    y = g._op(primitive.kind, (h,), h.dims, "region")
     op = y.producer
-    primitive = of(op)
-    with monkeypatch.context() as base:
-        for hook in ("carried", "dependence", "invariance", "init_parity", "own_stated", "rescaling"):
-            base.setattr(type(primitive), hook, getattr(Primitive, hook))
-        _execution(g, h, y, reference)
-        actual = _coefficients(g, y)
-    g, h, x = _lift()
+    _execution(g, h, y, reference)
+    actual = _coefficients(g, y)
+    g, h, _ = _lift()
     assert actual == _coefficients(g, g.act(h, named or "identity", "named"))
     monkeypatch.setattr(core, "_LIB", None)
     for hook in (primitive.own_stated, primitive.carried, primitive.dependence):
@@ -1353,6 +1368,8 @@ def test_declared_transfer_survives_copy(monkeypatch):
     monkeypatch.setattr(p, "rule_set", replace(p.rule_set))
     assert p.own_stated(op) == before
     assert p.rescaling(op).missing_law
+    with pytest.raises(DerivationError, match="registered instruction"):
+        _coefficients(g, op.output)
 
 
 @pytest.mark.parametrize("native", [True, False])
@@ -1377,11 +1394,68 @@ def test_unary_map_refuses_cross_coordinate_reads(monkeypatch, native):
         (single, co("winner", x, co("ones_like", x), attr=(j,)), [values],
          (values == values.amax(-1, keepdim=True)).float()),
         (single, t.Co((t.B, t.P, j, i), "neg", (x,)), [values], -values.mT),
+        (single, co("slope", x, attr=("clamp", torch.tensor([0., 2.]))),
+         [torch.ones_like(values)], torch.tensor([[[[1., 0.], [1., 0.]]]])),
     ):
         p = Primitive()
-        p.kind = "probe"
+        p.kind = "map_probe"
         p.defn = lambda op: t.Defn(out)
         torch.testing.assert_close(interpret(p.defn(op), op, args, None, ctx), expected)
         for hook in (p.carried, p.dependence):
             with pytest.raises(DerivationError, match="coordinate"):
                 hook(op)
+
+    p.defn = lambda op: t.Defn(co("tanh", replace(x, index=len(single.inputs))))
+    with pytest.raises(DerivationError, match="coordinate"):
+        p.carried(single)
+    from tensor_engine import torch_ops
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "tanh", lambda z: z.roll(1, -1))
+    p.defn = lambda op: t.Defn(co("tanh", x))
+    with pytest.raises(DerivationError, match="coordinate"):
+        p.dependence(single)
+
+
+def test_literal_registry_key_is_not_a_family_certificate(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.parameterization import Status
+    from tests.patching import register_activation
+
+    def key_rule(fn):
+        g = Graph()
+        vocab, d = g.dim("vocab"), g.dim("model", width=1)
+        heads, hd = g.dim("heads", width=1), g.dim("head_dim")
+        h = g.linear(g.input("tokens", vocab), d, "embed")
+        q, k, v = (g.linear(h, (heads, hd), name) for name in ("W_q", "W_k", "W_v"))
+        k = g.act(g.bias(k, "b_k"), fn, "keys")
+        scores = g.contract(q, k, over=hd, name="scores", scale=None, free_axes=("width",))
+        o = g.attend(g.softmax(scores, "probs"), v, "att")
+        g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "unembed"))
+        return parameterize(derive_for(g, ADAM), ADAM)["b_k"]
+
+    register_activation(monkeypatch, "identity@0.3", ACTIVATIONS["sigmoid"], "sigmoid")
+    b = torch.tensor(0., requires_grad=True)
+    keys = torch.sigmoid(torch.tensor([-2., 1.]) + b)
+    assert torch.autograd.grad(keys.softmax(0)[0], b)[0] != 0
+    expected, actual = key_rule("sigmoid"), key_rule("identity@0.3")
+    assert expected.status == actual.status == Status.STEPPED
+    assert actual.lr == expected.lr
+
+
+def test_uniform_map_binds_registry_parameters(monkeypatch):
+    from tensor_engine.defn import scalar
+    from tensor_engine.defn.run import interpret
+    g, h, x = _lift()
+    op = g.act(h, "tanh").producer
+    assert not core.uniform_map("1 1 2 in 0 _ 0 0 0 co ? 1 0 1 0 1 0")
+    a, b = co("leaky_relu@0.2", x), co("leaky_relu@0.8", x)
+    out = t.Defn(co("sub", a, b))
+    z = torch.linspace(-1, 1, 8).reshape(1, 1, 8)
+    torch.testing.assert_close(interpret(out, op, [z], None, None), F.leaky_relu(z, .2)-F.leaky_relu(z, .8))
+    ask = core.uniform_map
+
+    def audit(wire):
+        assert {a.fn, b.fn} <= set(wire.split())
+        return ask(wire)
+
+    monkeypatch.setattr(core, "uniform_map", audit)
+    assert scalar.uniform_map(op, out)

@@ -291,7 +291,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     g = Graph()
     op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
     assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
-    assert not defn_scalar.uniform_map(op, of(op).defn(op))
+    assert not core.uniform_map(defn_scalar.program(op, of(op).defn(op))[1])
     add = g.add(op.output, op.inputs[0], "z").producer
     assert defn_scalar.affine(add, of(add).defn(add)) == (False, False)
     term_reads = defn_reads.reads(op, of(op).defn(op))

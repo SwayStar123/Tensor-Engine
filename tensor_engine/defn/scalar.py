@@ -3,6 +3,7 @@ in the kernel dtype. Signs, floors and divisor decisions live in Core/Scalar and
 from __future__ import annotations
 
 import math
+import sys
 import threading
 import weakref
 from collections import Counter
@@ -12,7 +13,7 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from ..activations import ACTIVATIONS
+from ..activations import ACTIVATIONS, resolve
 from . import term
 from .memo import dependent
 
@@ -30,7 +31,8 @@ def machine_epsilon(ctx):
 def _function(t):
     # A family member (`fn@value`) is sent by its family's name: a core table keyed by name (`ScalarParity.fnParity`)
     # must list no family.
-    name = t.fn.partition("@")[0]
+    # Literal registrations take precedence over family syntax, as in activations.function.
+    name = t.fn if t.fn in ACTIVATIONS else t.fn.partition("@")[0]
     if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
         return "?"
     return core._name(name)
@@ -424,9 +426,59 @@ def _step(op, defn, z, pz, d, z1, dp):
     return _jet(f"scalar.jet {flags} {wire}")
 
 
+def _registered(fn):
+    """The executed registry contract; None for arithmetic, False for a broken binding."""
+    family, member, _ = fn.partition("@")
+    name = fn if fn in ACTIVATIONS else family
+    if name not in ACTIVATIONS:
+        return None
+    if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
+        return False
+    try:
+        kernel = ACTIVATIONS[fn].torch
+    except (KeyError, ValueError):
+        return False
+    executor = sys.modules.get("tensor_engine.torch_ops")
+    # A generated member is resolved by activations.function, not a separately installed kernel.
+    if executor is not None and fn in executor.ACTIVATIONS:
+        return (not member or fn in ACTIVATIONS) and executor.ACTIVATIONS[fn] is resolve(kernel)
+    return True
+
+
 def uniform_map(op, defn):
-    """One ordered input entry, no draw and only scalar broadcasts (`Scalar.uniformMap_sound`)."""
-    _, wire, _ = program(op, defn)
+    """Encode the actual scalar applications, not the family projection used for signs.
+    Only unary registry calls and the chart decoder supply scalar application contracts."""
+    from .canonical import number
+    out = defn.out
+    if not isinstance(out, term.Co):
+        return False
+    nodes = term.walk(out)
+    ids, labels, ports = {}, {}, []
+    body, registered, axes = [], [], []
+    for n in nodes:
+        ids[n] = len(ids)
+        axes.append(_list(labels.setdefault(l, len(labels)) for l in n.labels))
+        binding = None
+        if isinstance(n, term.Input):
+            ports.append(n)
+            code = f"in {n.index} _ 0 0"
+        elif (q := number(n)) is not None:
+            code = "const " + _number(q)
+        elif isinstance(n, term.Co) and n.attr is None:
+            binding = _registered(n.fn)
+            if binding is False:
+                return False
+            code = "co " + core._name(n.fn)
+        else:
+            return False
+        body.append(code + " " + _list(ids[a] for a in n.operands))
+        registered.append(int(bool(binding)))
+    if [p.index for p in ports] != list(range(len(op.inputs))):
+        return False
+    if not core.available():
+        # No composition without the core. A literal registered map binds exactly its input.
+        return bool(registered[-1]) and tuple(ports) == out.args and all(p.labels == out.labels for p in ports)
+    wire = " ".join((str(len(op.inputs)), str(len(labels)), _list(body), *axes, _list(registered)))
     return core.uniform_map(wire)
 
 

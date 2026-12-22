@@ -87,11 +87,16 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
                 from tensor_engine.primitives.base import Dependence
                 assert primitive.dependence(op) == Dependence()
             elif name == "init_parity":
+                from types import SimpleNamespace
+                import torch
                 from tensor_engine import provenance
-                inputs = [provenance.source(x.name) for x in op.inputs]
-                source, = inputs
-                expected = source if primitive.odd_slots(op) else provenance.par_generic(source)
-                assert primitive.init_parity(op, inputs, None) == expected
+                x, = op.inputs
+                source = provenance.source(x.name)
+                z = torch.tensor([[[.25, 1., 2.]]])
+                ctx = SimpleNamespace(dtype=z.dtype)
+                pos, neg = (primitive.run(op, [value], None, ctx) for value in (z, -z))
+                expected = source if torch.equal(neg, -pos) else provenance.par_generic(source)
+                assert primitive.init_parity(op, [source], None) == expected
             elif name == "forward_zero":
                 assert isinstance(primitive.forward_zero(op, z, pz), bool)
             elif name == "backward_zero":
