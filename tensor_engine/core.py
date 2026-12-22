@@ -189,6 +189,21 @@ def degrees(op, defn) -> Degrees | None:
     return Degrees(tuple(slot() for _ in op.inputs), slot())
 
 
+@verified(lambda op, defn, slot, keep: False)
+def ray(op, defn, slot, keep) -> bool:
+    """Value invariant under independent positive dilations per fibre of keep.
+    Same domain as degrees. Only the scaled input can introduce a kept axis, so broadcasts
+    preserve these coordinates. Does not certify nonzero radii, bounds or a backward convention."""
+    from .defn.reads import valued
+
+    wire, labels = valued(op, defn, "degrees")
+    ids = {lab: i for i, lab in enumerate(labels)}
+    if slot < 0 or not all(lab in ids for lab in keep):
+        return False
+    scope = " ".join(map(str, (slot, len(keep), *(ids[lab] for lab in keep))))
+    return ask(f"ray {wire.partition(' ')[2]} {scope}") == "1"
+
+
 def _name(axis: str) -> str:
     if not axis:
         raise CoreError("an empty axis name has no token")

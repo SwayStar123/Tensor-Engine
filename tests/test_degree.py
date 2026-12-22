@@ -199,6 +199,23 @@ def test_no_core_does_not_claim_homogeneity(monkeypatch):
     op, x = unary()
     monkeypatch.setattr(core, "_LIB", None)
     assert core.degrees(op, t.Defn(x)) is None
+    assert not core.ray(op, t.Defn(x), 0, ())
+
+
+def test_ray_is_local_to_its_kept_labels():
+    op, x = unary()
+    b, f = x.labels
+    for how in ("mean", "max"):
+        def gauge(axis):
+            return t.Defn(t.co("div", x, t.red(how, (axis,), t.co("abs", x))))
+        local, across = gauge(f), gauge(b)
+        assert core.ray(op, local, 0, (b,))
+        assert not core.ray(op, across, 0, (b,))
+        assert core.ray(op, across, 0, ())
+        z = X / X.square().mean(dim=1, keepdim=True).sqrt()
+        for d in (local, across):
+            same = torch.allclose(*(interpret(d, op, [v], None, CTX) for v in (X, z)))
+            assert same == core.ray(op, d, 0, (b,))
 
 
 def test_long_shared_dag():
@@ -220,6 +237,9 @@ def test_group_index_and_clamp_are_part_of_the_row_contract():
         return t.Defn(t.co("div", x, t.co("clamp", root, attr=floor)))
 
     check(op, ratio(0.), [X])
+    assert core.ray(op, ratio(0.), 0, (t.B,))
+    assert not core.ray(op, ratio(0.), 0, axis)
+    assert not core.ray(op, ratio(10.), 0, (t.B,))
     assert core.degrees(op, ratio(10.)).inputs == (None,)
 
 
@@ -279,6 +299,7 @@ def test_a_replacement_executor_does_not_inherit_the_activation_character(monkey
     y = t.co(name, x)
     ratio = t.Defn(t.co("div", y, x))
     check(op, t.Defn(y), [X])
+    assert core.ray(op, ratio, 0, (t.B,))
 
     if target == "executor":
         monkeypatch.setitem(torch_ops.ACTIVATIONS, name, torch.tanh)
@@ -290,6 +311,7 @@ def test_a_replacement_executor_does_not_inherit_the_activation_character(monkey
         monkeypatch.setitem(ACTIVATIONS, "leaky_relu", replace(decl, parameter=parameter))
     torch.testing.assert_close(interpret(ratio, op, [X], None, CTX), X.tanh() / X)
     assert core.degrees(op, t.Defn(y)).inputs == (None,)
+    assert not core.ray(op, ratio, 0, (t.B,))
 
 
 def test_a_tensor_attribute_is_not_a_scalar_instruction():
@@ -306,6 +328,7 @@ def test_a_tensor_attribute_is_not_a_scalar_instruction():
     actual = [interpret(product, op, [v * data], None, CTX) for v in (1, 2)]
     torch.testing.assert_close(actual[1], 2 ** z.attr.numel() * actual[0])
     assert core.degrees(op, product).inputs == (None,)
+    assert not core.ray(op, t.Defn(z), 0, (t.B,))
 
 
 def test_callable_numeric_floor_is_not_a_literal():
@@ -318,11 +341,13 @@ def test_callable_numeric_floor_is_not_a_literal():
     def ratio(q):
         return t.Defn(t.co("div", x, t.co("add", x, t.Const((), q))))
 
+    assert core.ray(op, ratio(0.), 0, (t.B,))
     for floor in (Floor(0.), Floor(-float("inf"))):
         out = ratio(floor)
         actual = [interpret(out, op, [v * Y], None, CTX) for v in (1, 2)]
         assert not torch.allclose(*actual)
         assert isinstance(core.degrees(op, out).inputs[0], core.FloorDegree)
+        assert not core.ray(op, out, 0, (t.B,))
 
 
 @pytest.mark.parametrize("suffix", ["invalid", "2"])
@@ -330,6 +355,7 @@ def test_unregistered_family_member_is_not_a_scalar_law(suffix):
     op, x = unary()
     y = t.co("leaky_relu@" + suffix, x)
     assert core.degrees(op, t.Defn(y)).inputs == (None,)
+    assert not core.ray(op, t.Defn(t.co("div", y, x)), 0, (t.B,))
 
 
 def test_reductions_preserve_exactly_the_unreduced_labels():
@@ -343,6 +369,7 @@ def test_reductions_preserve_exactly_the_unreduced_labels():
     good = t.red("sum", (f,), x)
     check(op, t.Defn(good), [data])
     assert core.degrees(op, t.Defn(t.red("prod", (h,), good))).inputs == (None,)
+    assert core.ray(op, t.Defn(t.co("div", x, good)), 0, (h,))
 
     bad = t.Red((t.B, f), "sum", (f,), x)  # f was removed; the surviving axis is h.
     assert core.degrees(op, t.Defn(bad)).inputs == (None,)
@@ -353,6 +380,7 @@ def test_reductions_preserve_exactly_the_unreduced_labels():
     changed[:, :, 0] *= 2
     assert not torch.equal(*(interpret(ratio, op, [z], None, CTX)[:, :, 1] for z in (data, changed)))
     assert core.degrees(op, product).inputs == (None,)
+    assert not core.ray(op, ratio, 0, (h,))
 
 
 def test_a_subclass_cannot_promise_its_stored_literal():
@@ -364,6 +392,7 @@ def test_a_subclass_cannot_promise_its_stored_literal():
     out = t.Defn(t.co("div", x, t.co("add", x, Offset((), 0.))))
     torch.testing.assert_close(interpret(out, op, [Y], None, CTX), Y / (Y + 1.))
     assert core.degrees(op, out).inputs == (None,)
+    assert not core.ray(op, out, 0, (t.B,))
 
 
 def test_singleton_gather_broadcasts_its_only_read():
@@ -415,3 +444,298 @@ def test_broadcasts_project_each_physical_axis_of_a_label_independently():
     definition = t.Defn(out)
     torch.testing.assert_close(interpret(definition, op, vectors, None, CTX), vectors[0].new_tensor(1.))
     check(op, definition, vectors)
+    ratio = t.Defn(products[0])
+    assert core.ray(op, ratio, 0, ())
+    assert not core.ray(op, ratio, 0, (p,))  # Other carriers may expand this fibre.
+
+
+def test_a_norm_needs_a_nonempty_set_of_reduced_axes():
+    from tensor_engine.graph import Reduction
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    scalar = g.input("scalar", (), encoding="dense")
+    for source, over in [(x, Reduction.of(g, (), "empty")), (scalar, None)]:
+        with pytest.raises(ValueError, match="at least one reduced axis"):
+            g.norm(source, "bad", gain=False, over=over, eps=0.)
+    op = g.norm(x, "ok", gain=False, over=(d,), eps=0.).producer
+    p = of(op)
+    definition = p.defn(op)
+    data = torch.ones((1, 2, 2), dtype=CTX.dtype)
+    changed = data.clone()
+    changed[:, 0] *= 2
+    assert core.ray(op, definition, 0, definition.out.labels[:-1])
+    expected = p.run(op, [data], None, CTX)
+    for row in (data, changed):
+        torch.testing.assert_close(p.run(op, [row], None, CTX), expected)
+        torch.testing.assert_close(interpret(definition, op, [row], None, CTX), expected)
+
+
+def test_explicit_norm_axes_are_only_valid_at_the_declared_rank():
+    from tensor_engine.graph import Reduction
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    data = torch.ones((1, 2, 2), dtype=CTX.dtype)
+
+    def norm(rank):
+        over = Reduction.of(g, (d,), "stat", executed=((rank - 1,), rank))
+        return g.norm(x, f"probe_{rank}", gain=False, over=over, eps=0.).producer
+
+    flat, rows = norm(2), norm(3)
+    with pytest.raises(ValueError, match="requires rank 2"):
+        of(flat).run(flat, [data], None, CTX)
+    for op, batch in ((flat, data.squeeze(0)), (rows, data)):
+        p = of(op)
+        expected = p.run(op, [batch], None, CTX)
+        changed = batch.clone()
+        changed[..., 0, :] *= 2
+        torch.testing.assert_close(p.run(op, [changed], None, CTX), expected)
+        torch.testing.assert_close(interpret(p.defn(op), op, [changed], None, CTX), expected)
+
+
+def test_omitting_a_position_cannot_move_a_trailing_statistic():
+    from tensor_engine.graph import Reduction
+
+    g = Graph()
+    d = g.dim("features", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    h = g.reshape(x, (d,), "transpose", order=(0, 2, 1))
+    over = Reduction.of(g, (d,), "stat", rank=2)
+    op = g.norm(h, "probe", over=over, gain=False, eps=0.).producer
+    data = torch.tensor([[[2., 1.], [2., 1.]]], dtype=CTX.dtype)
+    with pytest.raises(ValueError, match="requires rank 2"):
+        of(op).run(op, [data], None, CTX)
+    flat = data[:, :, 0]
+    torch.testing.assert_close(of(op).run(op, [flat], None, CTX), interpret(of(op).defn(op), op, [flat], None, CTX))
+    explicit = Reduction.of(g, (d,), "stat", executed=((1,), 3))
+    ok = g.norm(h, "placed", over=explicit, gain=False, eps=0.).producer
+    torch.testing.assert_close(of(ok).run(ok, [data], None, CTX), interpret(of(ok).defn(ok), ok, [data], None, CTX))
+
+
+def test_a_batch_statistic_keeps_its_role_after_mapping():
+    from tensor_engine import Mono
+    from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS
+    from tensor_engine.graph import Count, Reduction
+
+    g = Graph()
+    x = g.input("x", g.dim("f", width=1), encoding="dense")
+
+    def norm(scale):
+        over = Reduction.of(g, (Count(scale, "batch"),), "stat", executed=((0,), 3))
+        return g.norm(x, "probe", kind="l2", over=over, gain=False, eps=0.).producer
+
+    for wrong in (Mono(), x.dims[0].size):
+        with pytest.raises(ValueError, match="batch scale"):
+            norm(wrong)
+    op = norm(g.batch)
+    mapped = g.along({"batch": Fraction(3)})
+    for graph, node in ((g, op), (mapped, mapped.ops[-1])):
+        assert node.attrs["over"].size == graph.batch
+        assert BATCH_COUPLED_STATISTICS in of(node).own_stated(node)
+
+
+@pytest.mark.parametrize("rank", [3, None, 5])
+def test_an_absolute_gain_axis_cannot_follow_a_trailing_rank_change(rank):
+    from tensor_engine.graph import Reduction
+
+    g = Graph()
+    e, d = (g.dim(name, base_size=2) for name in ("e", "d"))
+    x = g.input("x", (e, d), encoding="dense")
+    over = Reduction.of(g, (e, d), "stat", rank=rank)
+    bound = 3 if rank == 3 else 4
+    op = g.norm(x, "probe", over=over, gain_dims=(d,), channel_axis=bound - 1, eps=0.).producer
+    data = torch.ones(*(1,) * (bound - 2), 2, 2, dtype=CTX.dtype, requires_grad=True)
+    gain = torch.tensor([1., 2.], dtype=CTX.dtype, requires_grad=True)
+    with pytest.raises(ValueError, match=f"requires rank {bound}"):
+        of(op).run(op, [data.unsqueeze(1)], gain, CTX)
+    actual = of(op).run(op, [data], gain, CTX)
+    expected = interpret(of(op).defn(op), op, [data], gain, CTX)
+    torch.testing.assert_close(actual, expected)
+    seed = torch.arange(4, dtype=CTX.dtype).reshape_as(data)
+    torch.testing.assert_close(torch.autograd.grad(actual, (data, gain), seed),
+                               torch.autograd.grad(expected, (data, gain), seed))
+
+
+def test_singular_centred_singleton_never_grants_a_gauge():
+    from tensor_engine.primitives.base import ANY, SCALE
+
+    g = Graph()
+    d = g.dim("unit", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    for eps in (0., .5):
+        op = g.norm(x, f"n{eps}", kind="layer", gain=False, eps=eps).producer
+        result = of(op).run(op, [torch.ones(1, 1, 1, dtype=CTX.dtype)], None, CTX)
+        kinds, = of(op).invariance(op, frozenset(), [set()])
+        if eps:
+            assert result.eq(0).all() and ANY in kinds
+        else:
+            assert result.isnan().all() and not {ANY, SCALE} & kinds
+            assert not of(op).rescaling(op).degrees
+
+
+def test_a_fixed_partition_must_split_the_feature_not_the_product():
+    from tensor_engine import Mono
+    from tensor_engine.graph import Count, Reduction
+
+    g = Graph()
+    d = g.dim("three", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    for over in (Reduction.of(g, (d,), "stat", groups=2),
+                 Reduction.of(g, (d, Count(Mono(), 2)), "stat", ((2, 1), 3), groups=2)):
+        with pytest.raises(ValueError, match="divisible"):
+            g.norm(x, "bad", kind="layer", over=over)
+    good = Reduction.of(g, (d,), "stat", groups=3)
+    assert g.norm(x, "ok", kind="layer", over=good).dims == x.dims
+
+
+@pytest.mark.parametrize("gain", [False, True])
+def test_channel_contract_applies_even_without_a_gain(gain):
+    from tensor_engine import Mono
+    from tensor_engine.graph import Count, Reduction
+
+    g = Graph()
+    d = g.dim("features", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    with pytest.raises(ValueError, match="unreduced channel"):
+        g.norm(x, "bad", gain=gain, channel_axis=1)
+    over = Reduction.of(g, (Count(g.batch, "batch"), Count(Mono())), "stat", ((0, 1), 3))
+    valid = (g.norm(x, "feature", gain=gain, channel_axis=2),
+             g.norm(x, "batch", gain=gain, channel_axis=2, kind="layer", over=over))
+    data = torch.arange(8, dtype=CTX.dtype).view(2, 2, 2)
+    weight = torch.tensor([2., 3.], dtype=CTX.dtype) if gain else None
+    for y in valid:
+        op = y.producer
+        p = of(op)
+        torch.testing.assert_close(p.run(op, [data], weight, CTX), interpret(p.defn(op), op, [data], weight, CTX))
+
+
+@pytest.mark.parametrize("shape", [(3, 4), (3, 1, 4), (3, 1, 2, 4)])
+def test_a_trailing_relative_channel_survives_position_rank_changes(shape):
+    g = Graph()
+    d = g.dim("features", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    op = g.norm(x, "probe", channel_axis=-1, eps=.5).producer
+    data = torch.arange(torch.Size(shape).numel(), dtype=CTX.dtype).view(shape)
+    gain = Y[0]
+    actual = of(op).run(op, [data], gain, CTX)
+    torch.testing.assert_close(actual, interpret(of(op).defn(op), op, [data], gain, CTX))
+
+
+@pytest.mark.parametrize("value", [float("inf"), -float("inf"), float("nan")])
+def test_nonfinite_constants_do_not_have_real_characters(value):
+    op, x = unary()
+    source = t.Defn(t.co("mul", x, t.Const((), value)))
+    assert core.degrees(op, source).inputs == (None,)
+    assert not core.ray(op, t.Defn(t.Const((), value)), 0, ())
+    g = Graph()
+    d = g.dim("features", base_size=4)
+    h = g.input("x", d, encoding="dense")
+    with pytest.raises(ValueError, match="finite constant gain"):
+        g.norm(h, "probe", constant_gain=value)
+    assert not g.params and "probe" not in g.tensors
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+@pytest.mark.parametrize("native", [False, True])
+def test_a_singular_centred_statistic_never_supplies_a_live_gauge(monkeypatch, grouped, native):
+    from tensor_engine import Mono
+    from tensor_engine.graph import Count, Reduction
+    from tensor_engine.primitives.base import ANY, SCALE
+
+    g = Graph()
+    d = g.dim("features", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    over = (Reduction.of(g, (d,), "stat", groups=2) if grouped else
+            Reduction.of(g, (Count(Mono(), 1),), "stat", executed=((1,), 3)))
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    for eps in (0., .5):
+        op = g.norm(x, f"n{eps}", over=over, kind="layer", gain=False, eps=eps).producer
+        result = of(op).run(op, [torch.ones(1, 1, 2, dtype=CTX.dtype)], None, CTX)
+        if eps:
+            assert result.eq(0).all()
+        else:
+            assert result.isnan().all()
+            assert not {ANY, SCALE} & of(op).invariance(op, frozenset(), [set()])[0]
+            assert not of(op).rescaling(op).degrees
+
+
+def test_position_scale_needs_feature_roles_not_position_extents(monkeypatch):
+    from tensor_engine import Mono
+    from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE
+    from tensor_engine.graph import Count, Reduction
+    from tensor_engine.primitives.base import FEATURES, SCALE
+
+    g = Graph()
+    d = g.dim("features", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    rows = g.slice(x, x.dims, "stride", position_index=(1, slice(None, None, 2)))
+    columns = g.reshape(rows, rows.dims, "transpose", order=(0, 2, 1))
+    assert rows.physical_layout is None and columns.physical_layout is None
+    local = g.norm(rows, "local", gain=False, eps=0.).producer
+    # The last axis is now positions, even though its size happens to equal d.
+    axes = Reduction.of(g, (Count(Mono(), 2),), "stat", executed=((2,), 3))
+    across = g.norm(columns, "across", over=axes, gain=False, eps=0.).producer
+    feature = Reduction.of(g, (d,), "stat", executed=((1,), 3))
+    along = g.norm(columns, "along", over=feature, gain=False, eps=0.).producer
+    data = torch.tensor([[[1., 2.], [3., 1.]]], dtype=CTX.dtype)
+    moved = data.clone()
+    moved[:, 1] *= 3
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, dtype=data.dtype)
+
+    def transpose(v):
+        return of(columns.producer).run(columns.producer, [v], None, ctx)
+
+    for op in (local, along, across):
+        rule = of(op)
+        inputs = (data, moved) if op is local else (transpose(data), transpose(moved))
+        same = torch.allclose(*(rule.run(op, [v], None, CTX) for v in inputs))
+        assert same == (op is not across)
+        kinds, = rule.invariance(op, frozenset(), [set()])
+        assert (SCALE in kinds) == same
+    layer = g.norm(columns, "layer", kind="layer", over=axes, gain=False, eps=0.).producer
+    shifted = data.clone()
+    shifted[:, 1] += 5
+    assert not torch.allclose(*(of(layer).run(layer, [transpose(v)], None, CTX) for v in (data, shifted)))
+    assert FEATURES not in of(layer).invariance(layer, frozenset(), [set()])[0]
+    # Contradictory declarations fail before they can supply a scale or a centring symmetry.
+    wrong = Reduction.of(g, (d,), "stat", executed=((2,), 3))
+    for kind in ("layer", "rms"):
+        with pytest.raises(ValueError, match="does not hold"):
+            g.norm(columns, "bad", kind=kind, over=wrong, gain=False, eps=0.)
+    with pytest.raises(ValueError, match="does not hold"):
+        g.norm(across.output, "again", gain=False, eps=0.)
+    # Plant a stale Python role word. The producer still executes the permutation.
+    columns.placement = rows.placement
+    torch.testing.assert_close(transpose(data), data.mT)
+    with pytest.raises(ValueError, match="does not hold"):
+        g.norm(columns, "stale", over=feature, gain=False, eps=0.)
+    recorded = g.norm(x, "recorded", gain=False, eps=0.).producer
+    assert SCALE in of(recorded).invariance(recorded, frozenset(), [set()])[0]
+    monkeypatch.setattr(core, "_LIB", None)
+    assert SCALE not in of(recorded).invariance(recorded, frozenset(), [set()])[0]
+    # The shipped inferred-layout reading stays conditional without the core.
+    assert SCALE in of(local).invariance(local, frozenset(), [set()])[0]
+    assert of(local).rescaling(local).stated[0] == (NORM_EPS_NEGLIGIBLE,)
+
+
+def test_global_character_alone_cannot_cancel_position_scales(monkeypatch):
+    from tensor_engine.primitives.base import SCALE
+
+    g = Graph()
+    h = g.input("x", g.dim("features", base_size=4), encoding="dense")
+    op = g.norm(h, "probe", gain=False, eps=0.).producer
+    rule = of(op)
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    s = t.red("mean", (t.P,), t.co("sq", x))
+    definition = t.Defn(t.co("mul", x, t.co("rsqrt", t.co("add", s, t.Const((), 0.)))))
+    monkeypatch.setattr(rule, "defn", lambda _: definition)
+    assert rule.rescaling(op).degrees[x.index] == 0
+    data = X.unsqueeze(0)
+    moved = data.clone()
+    moved[:, 1] *= 3
+    assert not torch.allclose(*(interpret(definition, op, [v], None, CTX) for v in (data, moved)))
+    assert SCALE not in rule.invariance(op, frozenset(), [set()])[x.index]

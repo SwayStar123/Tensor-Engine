@@ -158,6 +158,27 @@ def read (t : Diagram) (i : Slot) : Option Answer := do
   if a.shifts.all (· == (0,0)) then return .exact a.degree
   return .floor a (← profile t i true)
 
+/-- A fibre fixes the labels in keep. Reductions must stay inside it.
+    Only the scaled input can introduce a kept axis, so pointwise broadcasts
+    leave those coordinates alone. Grouping only reindexes reduced labels. -/
+def withinRow (t : Diagram) (i : Nat) (keep : List Nat) (n : Nat) : Bool :=
+  match t.nd n with
+  | .input j ls => if j == i then ls == (t.nd t.term.root).labels else ls.all fun l => !keep.contains l
+  | .leaf ls | .draw ls | .pred ls _ => ls.all fun l => !keep.contains l
+  | .stop .. => true
+  | .co _ name _ => match function name (t.val n) with
+    | .other => false
+    | _ => true
+  | .red _ over .. => t.tag n != .prod && over.all fun l => !keep.contains l
+  | _ => false
+
+def ray (t : Diagram) (i : Nat) (keep : List Nat) : Bool :=
+  keep.all (t.nd t.term.root).labels.contains &&
+    (List.range t.term.nodes.size).all (withinRow t i keep) &&
+    match read t (some i) with
+    | some (.exact d) => d == 0
+    | _ => false
+
 open Protocol
 
 def showRat (q : Rat) := s!"{ScaleCodec.showInt q.num} {ScaleCodec.showInt q.den}"
@@ -203,7 +224,7 @@ def record (parser : Parser α) : Parser α := do
 
 /-- The valued wire without read-specific masks or dimension links. Multiple
     Input nodes can name the same scaled slot. -/
-def run : Parser String := do
+def run (rows : Bool) : Parser String := do
   let arity ← nat
   let labels ← repeatP (record ReadsApi.label) (← nat)
   let nodes ← repeatP (record parseNode) (← nat)
@@ -217,6 +238,7 @@ def run : Parser String := do
     | "group" => pure Extra.group
     | "_" => pure Extra.none
     | tag => throw s!"bad degree tag {tag}") nodes.length
+  let scope ← if rows then do pure (some (← nat, ← ids)) else pure none
   if !(← get).isEmpty then throw "trailing input"
   let slots := (List.range arity).map some ++ [none]
   let diagram : Diagram := ⟨⟨t, vs.toArray⟩, extra.toArray⟩
@@ -225,6 +247,8 @@ def run : Parser String := do
     | .move .. => nd.refs.all (· < n)
     | .red ls over a _ => nd.valid t [] n && over.Nodup && reductionLabels diagram n a ls over
     | _ => nd.valid t [] n
+  if let some (i, keep) := scope then
+    return if valid && i < arity && ray diagram i keep then "1" else "_"
   if !valid then return " ".intercalate (slots.map fun _ => "_")
   return " ".intercalate (slots.flatMap fun i => tokensOf (read diagram i))
 

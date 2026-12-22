@@ -145,6 +145,9 @@ def _norm(dims: str = "ee", layout: bool | str = True, over: str = "e", axes: tu
     x = g.input("x", tuple(named[c] for c in dims), encoding=DENSE)
     x.layout = (("batch", g.counts.seq, x.dims[0], g.counts.seq, *x.dims[1:]) if layout == "split" else
                 ("batch", g.counts.seq, *x.dims) if layout else None)
+    if layout == "links":
+        x.layout = None
+        x.placement = ("batch", *x.dims, ("position", x.name, 1))
     extents = tuple(named[c] for c in over)
     executed, trailing_rank = (None, rank) if axes is None else ((axes, rank), None)
     reduction = Reduction.of(g, extents, "n", executed, rank=trailing_rank)
@@ -417,8 +420,12 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           "tensor_engine.defn.counts:_terms": guards(_unknown, (True,), [(False,)], raises=DerivationError),
           # a reduction naming axes of no recorded rank, or an axis that does not hold the extent it names (the
           # kernel reduces exactly the named axes), has no labelling
+          "tensor_engine.primitives.norm:_normalise": guards(
+              lambda shape: _norm("e", axes=(1,), rank=2).executes_as([torch.ones(shape)], torch.ones(2), context()),
+              ((2, 2),), [((1, 2, 2),)]),
           "tensor_engine.primitives.norm:_labels": guards(_norm, (), [
-              ("ef", True, "e"), ("ef", "split", "f", None, None), ("ef", "split", "f", None, 4),
+              ("e", "links", "e", (2,), 3), ("e", "links", "e", None, 3),
+              ("ef", True, "", ()), ("ef", True, "e"), ("ef", "split", "f", None, None), ("ef", "split", "f", None, 4),
               ("ef", "split", "f", None, 6),
               # rank 1 below (batch, g.counts.seq, e, f): g.counts.seq, the one size-1 entry, drops one axis at most
               ("ef", True, "f", None, 1, "f")]),
