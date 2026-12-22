@@ -126,7 +126,8 @@ def test_missing_group_partition_refuses_coefficients(split, groups, centres):
     z = co("sub", x, red("mean", axes, x, groups=centres))
     s = red("mean", axes, co("sq", z), groups=groups)
     source = t.Defn(co("mul", z, co("rsqrt", co("add", s, c(1e-6)))))
-    reason = "ungrouped trailing feature statistic" if groups == centres else "coordinatewise value, finite-change"
+    reason = ("ungrouped trailing feature statistic" if groups == centres else
+              "mean reduction moment bound and a bound on its adjoint")
     with pytest.raises(DerivationError, match=reason):
         _coefficients(g, g.define(source, [h], "probe"))
 
@@ -144,10 +145,13 @@ def test_a_folded_floor_requires_the_declared_constant_executor():
         return t.Defn(co("mul", x, co("rsqrt", co("add", s, eps))))
 
     with pytest.raises(DerivationError, match="constructor"):  # All overriding constructors need a new law.
-        g.define(normalise(Offset((), 0.)), [h], "probe")
+        g.define(normalise(Offset((), .25)), [h], "probe")
+    # A zero product is rejected before reassociation by the source-scale contract.
+    with pytest.raises(DerivationError, match="certified nonzero constant scale"):
+        g.define(normalise(c(0.)), [h], "probe")
     ref, z, _ = _problem()
-    y = ref.norm(z, "probe", gain=False, eps=0.)
-    assert _coefficients(g, g.define(normalise(c(0.)), [h], "probe")) == _coefficients(ref, y)
+    y = ref.norm(z, "probe", gain=False, eps=.25)
+    assert _coefficients(g, g.define(normalise(c(.25)), [h], "probe")) == _coefficients(ref, y)
 
 
 def test_a_contraction_with_a_shape_witness_cannot_expand_as_a_linear_map():

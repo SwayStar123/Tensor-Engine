@@ -406,7 +406,8 @@ class Norm(Primitive):
     def _position_ray(self, op):
         """The transfer binds the statistic and adjoint; ray checks the value on each fibre."""
         definition = term_for(self, op)
-        projection = radial.bound_projection(self, op)
+        transfer = radial.divisor_term(self, op)
+        projection = radial.bound_projection(op, transfer.out)
         if projection is None:
             return False
         x = projection.source
@@ -415,7 +416,7 @@ class Norm(Primitive):
             return False
         keep = tuple(l for l in x.labels if l.sort != term.FEATURE)
         if action.stated.get(x.index):
-            definition = radial.without_floor(radial.divisor_term(self, op), projection)
+            definition = radial.without_floor(transfer, projection)
         return core.ray(op, definition, x.index, keep)
 
     def rescaling(self, op):

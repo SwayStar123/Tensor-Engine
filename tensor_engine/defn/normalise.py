@@ -172,14 +172,13 @@ def divisor_term(rule, op):
 
 
 @dependent
-def bound_projection(rule, op):
+def bound_projection(op, out):
     """Check the quadratic transfer's domain directly on an emitted or verified
     term. A literal need not fit the scalar chart budget to state a gauge premise."""
     from .correspondence import labelled
-    transfer = divisor_term(rule, op)
-    found = parts(transfer.out)
-    if found is not None and applies(op, found) and all(map(labelled, term.walk(transfer.out))):
-        return projected(transfer.out)
+    found = parts(out)
+    if found is not None and applies(op, found) and all(map(labelled, term.walk(out))):
+        return projected(out)
 
 
 def rescaling(rule, op):
@@ -205,7 +204,7 @@ def rescaling(rule, op):
     pending = set(definition.origins).difference(exact)
     if not pending or definition.executes_as is None:
         return rescaled(op, exact)
-    projection = bound_projection(rule, op)
+    projection = bound_projection(op, divisor_term(rule, op).out)
     if projection is None or pending != {projection.source.index} or not rule.floored(op):
         return rescaled(op, exact)
     # Under that premise the signal branch is the one read. For an
