@@ -42,6 +42,7 @@ def score_sizes(op, slot):
     """Return None only outside the score law; a failed row check is not negative evidence."""
     from ..primitives import of
     from .memo import term_for
+    from .keys import keys
     from .rows import candidate
     weights = op.inputs[slot]
     scores = row_source(weights)
@@ -50,8 +51,13 @@ def score_sizes(op, slot):
         if parent is None:
             return None
         definition = term_for(of(parent), parent)
-        if definition is not None and not candidate(definition.out):
-            return None
+        if definition is not None:
+            if not candidate(definition.out):
+                return None
+            # The key projection marks a denominator with an extra, discarded slot.
+            view = keys(parent, definition)
+            if view.kind == "weights" and view.read:
+                return None
         return UnknownRow(tuple(parent.inputs))
     sources = pairwise_contractions(scores)
     if not sources:

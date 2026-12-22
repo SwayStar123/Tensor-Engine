@@ -1431,3 +1431,24 @@ def test_separated_pointwise_product_executes():
     product = t.co("mul", x, z)
     y = g.define(t.Defn(product), xs, "separated")
     _execution("separated", product, xs, g.ops, y)
+
+
+def test_an_extra_normalizer_slot_is_not_an_unknown_unit_mass_row(monkeypatch):
+    import torch
+    from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    h, d = g.dim("h", heads=1, base_size=2), g.dim("d", base_size=4)
+    q, k, v = [g.input(s, (h, d), encoding="dense") for s in ("q", "k", "v")]
+    scores = g.contract(q, k, d, "scores")
+    weights = g.sink_softmax(scores, "row", mask="none")
+    op = g.attend(weights, v, "read").producer
+    row = weights.producer
+    logits = torch.zeros(1, 2, 3, h.base_size)
+    actual = of(row).run(row, [logits], torch.zeros(h.base_size), None)
+    assert (actual.sum(dim=2) < logits.softmax(dim=2).sum(dim=2)).all()
+    assert HEAD_AVERAGED_SCORES not in of(op).own_stated(op)
+    assert not of(op).declared_regime_reads(op)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert HEAD_AVERAGED_SCORES in of(op).own_stated(op)
