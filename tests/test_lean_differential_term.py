@@ -15,7 +15,7 @@ from tensor_engine.defn.run import _Interpreter, _Value
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.primitives import of
 from tests.defn_corpus import ADVERSARIAL, corpus, graph
-from tests.lean_runner import TOL, decode, floats, run_exe, build_exe, requires_lean
+from tests.lean_runner import TOL, build_exe, floats, record_checked, requires_lean, run_exe, runner
 from tests.lipschitz_harness import build
 from tests.test_defn import KINDS
 
@@ -279,9 +279,9 @@ def evaluate(ops):
         except Excluded as e:
             results.append(str(e))
     cases = [r for r in results if isinstance(r, Case)]
-    for case, line in zip(cases, run_exe(exe, [" ".join(c.tokens) for c in cases])):
-        assert not line.startswith("error"), (case.kind, case.name, line)
-        case.got = decode(line) if line else torch.zeros(0, dtype=torch.float64)
+    outputs = runner(PRIMCHECK)([c.tokens for c in cases], timeout=300, labels=[(c.kind, c.name) for c in cases])
+    for case, out in zip(cases, outputs, strict=True):
+        case.got = out
     return results
 
 
@@ -292,6 +292,34 @@ def compare(case, nan=False):
         torch.testing.assert_close(case.got[start:start + n], case.expected[start:start + n], rtol=TOL, atol=TOL,
                                    equal_nan=nan, msg=lambda m: f"{case.kind} {case.name} {what}: {m}")
         start += n
+    assert start == case.got.numel()
+
+
+def _instruction(node):
+    if isinstance(node, term.Co):
+        return term.Co, node.fn
+    if isinstance(node, term.Red):
+        return term.Red, node.how
+    if isinstance(node, term.Move):
+        return term.Move, type(node.ix)
+    return type(node)
+
+
+def _replay_outputs(ops, cases):
+    """Replay the smallest checked wire (input + output words) exercising each instruction on nonempty data.
+
+    Lean reinterprets and serializes every node and cotangent again for the mutation audit. Only the audit
+    needs this subset; the differential compares the entire corpus. The hand-built edge cases replay separately.
+    """
+    seen = set()
+    for key in sorted(cases, key=lambda k: len(cases[k].tokens) + cases[k].got.numel()):
+        case = cases[key]
+        nodes = term.walk(ops[key][1].out)
+        # prepare emits one value segment per node before the cotangents, in walk order.
+        used = {_instruction(t) for t, (_, size) in zip(nodes, case.parts[:len(nodes)], strict=True) if size}
+        if used - seen:
+            seen.update(used)
+            yield case.got
 
 
 def _corpus_ops():
@@ -353,6 +381,7 @@ def test_every_evaluable_corpus_op_has_the_interpreters_values_and_autograds_cot
     for key, case in cases.items():
         compare(case, nan=key in ZERO_ROWS)
     assert all(cases[key].expected.isnan().any() for key in ZERO_ROWS)
+    record_checked(_replay_outputs(corpus_ops, cases))
 
 
 def test_every_op_not_evaluated_is_pinned_with_its_reason(corpus_ops, checked):
@@ -493,6 +522,7 @@ def test_a_hand_built_case_has_the_interpreters_values_and_autograds_cotangents(
     (result,) = evaluate([HAND[name]()])
     assert isinstance(result, Case), result
     compare(result)
+    record_checked([result.got])
 
 
 def test_a_max_over_an_empty_box_is_an_error():
