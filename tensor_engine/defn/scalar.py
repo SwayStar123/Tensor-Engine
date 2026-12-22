@@ -33,6 +33,7 @@ def _binding(t):
     from .program import require
     from .regions import _ARITY
     fn = t.fn
+    require(type(fn) is str and bool(fn), t, "a canonical scalar function name")
     name = fn
     if "@" in fn and fn not in ACTIVATIONS:
         name, _, _ = fn.partition("@")
@@ -129,6 +130,10 @@ def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
     from .bounds import fixed_gain
     nodes = term.walk(out, auxiliary=True)
+    from .program import require
+    ports = [t.index for t in nodes if isinstance(t, term.Input)]
+    require(len(ports) == len(set(ports)) and all(i in range(len(op.inputs)) for i in ports),
+            out, "a single binding for each input port")
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
     labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
@@ -446,6 +451,12 @@ def _jet(request):
     return Jet(zero, changes, still, tuple(dead))
 
 
+def _derivative_supported(activation):
+    """The narrowest supported dtype: Scalar.literal_sound covers the binary32 intermediate."""
+    slope = _number(abs(activation.derivative_at_zero))
+    return core.available() and _reply(f"scalar float16 0 0 0 1 const {slope} 0 0 0 0 0 0").lower == "positive"
+
+
 def jet(op, defn, z, pz, d=(), z1=(), dp=False):
     """The first differential and finite step, conditional on both divisor guards but for ``still``."""
     from .program import require
@@ -454,8 +465,11 @@ def jet(op, defn, z, pz, d=(), z1=(), dp=False):
         if isinstance(n, term.Co):
             name = _binding(n)
             require(name is not None, n, f"an onset law for the replacement of {n.fn}")
-            if name in ACTIVATIONS and name not in _KERNELS:
-                require(not any(z) and not any(z1), n, f"an onset law at zero for the registration of {n.fn}")
+            if name in ACTIVATIONS and (any(z) or any(z1)):
+                require(name in _KERNELS, n, f"an onset law at zero for the registration of {n.fn}")
+                if ACTIVATIONS[name].parameter is not None:
+                    require(_derivative_supported(ACTIVATIONS[n.fn]), n,
+                            "derivative support at zero in every execution dtype")
     return _step(op, defn, tuple(z), pz, tuple(d), tuple(z1), dp)
 
 
@@ -475,9 +489,10 @@ def uniform_map(op, defn):
     from .canonical import number
     from .correspondence import labelled, placed
     from .program import dims
+    from .run import physical_axes
     out = defn.out
-    if (not core.available() or not isinstance(out, term.Co)
-            or dims(out) != op.output.dims or not labelled(out) or not placed(op.output, out)):
+    if (not core.available() or not isinstance(out, term.Co) or dims(out) != op.output.dims
+            or not placed(op.output, out) or physical_axes(len(out.labels), out.labels) is None):
         return False
     nodes = term.walk(out)
     ids, labels, ports = {}, {}, []

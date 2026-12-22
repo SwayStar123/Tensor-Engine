@@ -414,15 +414,21 @@ def is_run(lab) -> bool:
     return lab.sort == POSITION and lab.dim is None and lab.width is None
 
 
-def _spread(tensor, labels) -> _Value:
-    """Bind each label to its axes: one each, a position label of ``width`` axes its width. A run (an unplaced label,
-    or a position label with neither dim nor width) holds what the others leave: at most one, and nothing is left over
-    without one."""
+def physical_axes(rank, labels):
+    """The unique binding of the recorded axes to the labels, or None for an ambiguous layout."""
     run = [is_run(lab) for lab in labels]
-    rest = tensor.dim() - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)
+    rest = rank - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)
     if len(set(labels)) != len(labels) or rest < 0 or sum(run) > 1 or rest and not any(run):
+        return None
+    return [(lab, rest if r else lab.width or 1) for lab, r in zip(labels, run)]
+
+
+def _spread(tensor, labels) -> _Value:
+    """Bind the physical axes. At most one run can absorb the axes the fixed widths leave."""
+    axes = physical_axes(tensor.dim(), labels)
+    if axes is None:
         raise UnboundLayout(f"a tensor of {tensor.dim()} axes does not fit its labels {[lab.name for lab in labels]}")
-    return _Value(tensor, [(lab, rest if r else lab.width or 1) for lab, r in zip(labels, run)])
+    return _Value(tensor, axes)
 
 
 def _einsum_spec(args: list, labels) -> tuple[str, list]:

@@ -850,7 +850,7 @@ def _chart_nodes(expr):
                 wire.extend(("q", _fraction(Fraction(x.value))))
             except (ValueError, OverflowError):
                 return None
-        elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
+        elif type(x) is Co and x.attr is None and type(x.fn) is str and x.fn.isidentifier():
             if x.fn in ACTIVATIONS and x.fn not in _KERNELS:
                 return None  # a runtime registration cannot borrow the chart of an arithmetic constructor
             wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))

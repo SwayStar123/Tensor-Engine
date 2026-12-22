@@ -41,6 +41,7 @@ def validate_inputs(out):
             # The proposal prints exact rationals; scalar readers convert them to binary64.
             literal_bits[n] = max(q.numerator.bit_length(), q.denominator.bit_length())
         if isinstance(n, term.Co):
+            require(type(n.fn) is str and bool(n.fn), n, "a canonical scalar function name")
             if n.fn in ("mul", "div", "neg", "reciprocal"):
                 literal_bits[n] = sum(literal_bits.get(a, 0) for a in n.args)
             key = n.fn.partition("@")[0]

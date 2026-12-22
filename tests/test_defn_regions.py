@@ -1913,3 +1913,45 @@ def test_no_core_still_executes_the_original_scalar(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
     z = torch.tensor(3.)
     torch.testing.assert_close(of(y.producer).run(y.producer, [z], None, None), z+1)
+
+
+def test_scalar_wire_cannot_rename_a_kernel(monkeypatch):
+    class Encoded(str):
+        def encode(self, *args, **kwargs):
+            return b"identity"
+
+    g, h, _ = _lift()
+    gain = g.gain(h, "gate", ())
+    with pytest.raises(DerivationError, match="scalar function"):
+        y = _fresh_map(monkeypatch, g, gain, lambda x: co("add", co(Encoded("sin"), x), x))
+        g.loss(g.linear(g.norm(y, "norm", eps=0.), g.dim("out"), "last"))
+        derive_for(g, ADAM)
+
+
+def test_two_variable_position_runs_cannot_claim_coordinates():
+    g, h, _ = _lift()
+    h.layout = ("batch", 2, 3, *h.dims)
+    x = t.Input((t.B, t.P, t.Label("extra", t.POSITION), *t.features(h.dims)), 0)
+    with pytest.raises(DerivationError, match="coordinate|layout"):
+        y = g.define(t.Defn(co("add", x, c(1))), [h], "shift")
+        _coefficients(g, y)
+
+
+def test_family_derivative_needs_executed_support():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(h, "leaky_relu", negative_slope=1e-50)
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    z = torch.zeros(3, dtype=torch.float32, requires_grad=True)
+    value = of(y.producer).run(y.producer, [z], None, None)
+    assert not torch.autograd.grad(value.sum(), z)[0].any()
+    with pytest.raises(DerivationError, match="derivative support"):
+        derive_for(g, ADAM)
+
+
+def test_repeated_scalar_port_needs_a_single_wire_binding(monkeypatch):
+    g, h, _ = _lift()
+    with pytest.raises(DerivationError, match="port"):
+        y = _fresh_map(monkeypatch, g, h, lambda x: co("mul", x, replace(x)))
+        _coefficients(g, y)
