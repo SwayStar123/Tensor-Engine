@@ -882,11 +882,17 @@ def test_the_gradient_route_reads_a_relu_chains_output_gradients_without_random_
 
 @needs_core
 def test_the_backward_route_names_its_bounds_rejection():
-    """Under SGD mlp2_relu's route bound is uncertified: the `limit backward` line names it and its rejection."""
+    """Under SGD mlp2_relu's route bound certifies; without a premise its rows rest on it is uncertified, and the
+    `limit backward` line names it and its rejection."""
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
     report, = certificate.check([e])
+    assert report.bounds[0].verdict == "certified"
+    premise = assumptions.RELU_CHANGE_UNMASKED.name
+    assert premise in report.bounds[0].premises
+    lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", quote(premise)]]
+    report, = certificate.check([certificate.rebound(e, lines)])
     verdict = report.bounds[0].verdict
-    assert verdict.startswith("uncertified: ")
+    assert verdict.startswith("uncertified: ") and f"{premise}, not stated" in verdict
     assert report.limit["backward"] == ((), None, "the route's bound ub 0 is " + verdict)
 
 
