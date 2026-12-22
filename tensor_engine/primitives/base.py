@@ -3099,6 +3099,13 @@ def independent_operands(op: Op, with_param: bool = False) -> bool:
     return True
 
 
+@dataclass(frozen=True)
+class ProductSources:
+    draws: frozenset
+    risk: Op | None = None
+    multiplied: bool = False
+
+
 def product_sources(t, memo):
     """Keep the first potentially fixed sum across *all* ancestor paths, including joint
     centring over a group. This is a conservative barrier, never a proof of cancellation.
@@ -3108,7 +3115,7 @@ def product_sources(t, memo):
 
     def known(x):
         if x.producer is None:
-            return frozenset({("input", x.source)}), None
+            return ProductSources(frozenset({("input", x.source)}))
         return memo[x.producer]
 
     for op in _upstream(t, memo):
@@ -3116,17 +3123,20 @@ def product_sources(t, memo):
         if op.param is not None:
             own = own | {("param", op.param.name)}
         inputs = [known(x) for x in op.inputs]
-        risk = next((w for _, w in inputs if w is not None), None)
+        primitive = of(op)
+        definition = term_for(primitive, op)
+        multiplied = any(x.multiplied for x in inputs) or (
+            len(inputs) > 1 and definition is not None and isinstance(definition.out, term.Co)
+            and definition.out.fn == "mul")
+        risk = next((x.risk for x in inputs if x.risk is not None), None)
         if risk is None:
-            primitive = of(op)
-            definition = term_for(primitive, op)
             projection = normalise.parts(definition.out) if definition else None
             if (primitive.fixed_sums(op) or projection is not None
                     and contractions.centred_source(projection[2]) is not None):
                 risk = op
-        for draws, _ in inputs:
-            own = draws if not own else own | draws
-        memo[op] = own, risk
+        for source in inputs:
+            own = source.draws if not own else own | source.draws
+        memo[op] = ProductSources(own, risk, multiplied)
     return known(t)
 
 

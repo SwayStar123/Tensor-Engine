@@ -532,9 +532,9 @@ def _shape(node, known):
     if node not in known:
         match node:
             case Var(name=name):
-                pure = isinstance(VARS.get(name), Size)
+                pure = type(VARS.get(name)) is Size
             case Item(what=what, slot=slot):
-                pure = slot is not None and isinstance(ITEMS.get(what), Size)
+                pure = slot is not None and type(ITEMS.get(what)) is Size
             case Attr(name=name):
                 pure = direct_attr(name)
             case Sum(parts=parts):

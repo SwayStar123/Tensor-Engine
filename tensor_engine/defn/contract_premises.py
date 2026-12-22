@@ -176,7 +176,7 @@ def _coefficient(node):
     return None
 
 
-def _instance(actual, required, *, count=None, query=None):
+def _instance(actual, required, *, query, count=None, guards=None):
     """Two independent postorder DAGs. Only atomic symbols share a namespace.
     The core checks every child index, argument, guard, count and law, not an occurrence flag.
     """
@@ -190,7 +190,7 @@ def _instance(actual, required, *, count=None, query=None):
     def law(c):
         return symbol(None if c is None else replace(c, name="", used_by=""))
 
-    def program(root, variable):
+    def program(root, variable, valuation):
         rows = {}
 
         @cache
@@ -205,6 +205,13 @@ def _instance(actual, required, *, count=None, query=None):
                 names = evidence.sequence(symbol(k) for k, _ in node.args)
                 args = evidence.sequence(emit(x) for _, x in node.args)
                 row = f"call {law(c)} {int(node.present)} {names} {args}"
+            elif tag is r.If and valuation is not None:
+                choice = valuation(node.cond)
+                flag = "0" if choice is None else f"1 {int(choice)}"
+                row = f"branch {emit(node.cond)} {flag} {emit(node.then)} {emit(node.orelse)}"
+            elif tag is r.Sum and node.parts:
+                first, *rest = map(emit, node.parts)
+                row = f"add {first} {evidence.sequence(rest)}"
             elif tag is Under:
                 premises = evidence.sequence(map(symbol, node.stated))
                 row = f"scope {int(node.init_only)} {premises} {emit(node.e)} {emit(node.over)}"
@@ -226,10 +233,11 @@ def _instance(actual, required, *, count=None, query=None):
         emit(root)
         return evidence.sequence(rows)
 
-    pair = (program(actual, lambda x: count is not None and x is count) + " "
-            + program(required, lambda x: isinstance(x, Count)))
-    if query is None:
-        return pair
+    executed, expected = guards or (None, None)
+    pair = (program(actual, lambda x: count is not None and x is count, executed) + " "
+            + program(required, lambda x: isinstance(x, Count), expected))
+    if guards is not None:
+        return pair, law(query)
     return pair, (law(query), symbol(UNCORRELATED_SUMMED_COORDINATES), symbol(COEFFICIENT_GRADIENT_INDEPENDENCE))
 
 
@@ -350,20 +358,27 @@ def first_step_reads_along(out, xs, rule):
     return frozenset()
 
 
-def _projection_binding(rule, projection, claim):
-    """Bind the whole guarded gradient of this statistic, including the sole input and active law."""
+def _projection_binding(rule, projection, claim, op):
+    """Match actual static choices to the statistic; dynamic guards must preserve the read in both arms."""
     from .ein import apply
-    from ..claims import norm
-    source, _, square, *_ = projection
+    from ..rulelang.vocabulary import STRS, StringAttribute
+    if not isinstance(rule.backward, tuple) or len(rule.backward) != 1:
+        return False
+    source, variant, *_ = projection
     nominal = normalise.gradient(r.Input(source.index), r.G, apply)
-    if square.how == "sum":
-        law = norm.L2_NORM_BACKWARD
-    elif contractions.centred_source(square) is not None:
-        law = norm.LAYER_NORM_BACKWARD
-    else:
-        law = norm.RMS_NORM_BACKWARD
-    required = (normalise.through_floor(nominal),)
-    return evidence.proves("conforms", _instance((rule.backward, claim), (required, law)))
+
+    def executed(cond):
+        if (isinstance(cond, r.StrIn) and isinstance(cond.s, r.Str)
+                and type(STRS.get(cond.s.name)) is StringAttribute):
+            return semantics.condition(cond, op)
+
+    def expected(cond):
+        if isinstance(cond, r.StrIn):
+            return variant in cond.values
+
+    actual, = rule.backward
+    wire, law = _instance(actual, normalise.through_floor(nominal), query=claim, guards=(executed, expected))
+    return evidence.proves("active", wire, law)
 
 
 def unattained_inputs(primitive, out, op, claim, graph):
@@ -379,6 +394,6 @@ def unattained_inputs(primitive, out, op, claim, graph):
     if (claim.unattained and NONZERO_NORM_ROWS in claim.rests and (projection := normalise.parts(out))
             and normalise.applies(op, projection)
             and isinstance(getattr(primitive, "rule_set", None), r.RuleSet)
-            and _projection_binding(primitive.rule_set, projection, claim)):
+            and _projection_binding(primitive.rule_set, projection, claim, op)):
         return frozenset() if normalise.backward_entries(projection, graph) else frozenset({projection[0].index})
     return frozenset(range(max(1, len(op.inputs))))

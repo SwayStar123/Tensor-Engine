@@ -73,6 +73,8 @@ inductive Instruction where
   | call (law : Nat) (present : Bool) (names args : List Nat)
   | scope (initial : Bool) (premises : List Nat) (body over : Nat)
   | maximum (body : Nat)
+  | branch (test : Nat) (choice : Option Bool) (yes no : Nat)
+  | add (first : Nat) (rest : List Nat)
   | other (header children : List Nat)
   deriving DecidableEq
 
@@ -80,6 +82,8 @@ def Instruction.before (i : Nat) : Instruction → Bool
   | .call _ _ names args => names.length == args.length && args.all (· < i)
   | .scope _ _ body over => body < i && over < i
   | .maximum body => body < i
+  | .branch test _ yes no => test < i && yes < i && no < i
+  | .add first rest => first < i && rest.all (· < i)
   | .other head children => !head.isEmpty && children.all (· < i)
   | _ => true
 
@@ -97,6 +101,24 @@ structure Instance where
 
 def conforms (b : Instance) : Bool :=
   decide (wellFormed b.actual ∧ b.actual = b.required)
+
+/-- A mandatory reading follows a resolved guard or survives both arms of
+    a dynamic one. Every summand is evaluated, so any mandatory child suffices. -/
+def mandatory (law : Nat) (seen : Array Bool) : Option Instruction → Bool
+  | some (.call c false _ _) => c == law
+  | some (.branch _ (some b) yes no) => seen[if b then yes else no]? == some true
+  | some (.branch _ none yes no) => seen[yes]? == some true && seen[no]? == some true
+  | some (.add x xs) => (x :: xs).any fun j => seen[j]? == some true
+  | _ => false
+
+def marks (p : Program) (law : Nat) : Nat → Array Bool
+  | 0 => #[]
+  | n+1 =>
+    let seen := marks p law n
+    seen.push (mandatory law seen p[n]?)
+
+def active (b : Instance) (law : Nat) : Bool :=
+  conforms b && (marks b.actual law b.actual.size)[b.actual.size - 1]? == some true
 
 /-- The whole guard context. The count variable has a single typed binding
     shared by every use, including both guards and the common component. -/
@@ -194,6 +216,11 @@ private def instruction : Parser Instruction := do
   | "call" => return .call (← nat) (← flag) (← ids) (← ids)
   | "scope" => return .scope (← flag) (← ids) (← nat) (← nat)
   | "max" => return .maximum (← nat)
+  | "branch" =>
+    let test ← nat
+    let choice ← if ← flag then do pure (some (← flag)) else pure none
+    return .branch test choice (← nat) (← nat)
+  | "add" => return .add (← nat) (← ids)
   | "other" => return .other (← ids) (← ids)
   | t => throw s!"unknown adjoint instruction {t}"
 private def instanceP : Parser Instance := do
@@ -221,7 +248,7 @@ def run : Parser String := do
     | "gate" => do pure (gate (← ids) (← ids) (← ids) (← ids))
     | "fresh" => do pure (fresh (← nat) (← ids) (← ids) (← flag))
     | "quantity" => do pure ((← quantity).denote == some (← ids).mergeSort)
-    | "conforms" => do pure (conforms (← instanceP))
+    | "active" => do pure (active (← instanceP) (← nat))
     | "covered" => do pure (covered (← boundedList edge) (← repeatP site (← nat)) (← nat))
     | "discharge" => do
       pure (discharge (← edge) (← repeatP site (← nat)) (← ids) (← repeatP axis (← nat)) (← flag))

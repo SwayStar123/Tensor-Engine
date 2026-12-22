@@ -121,6 +121,46 @@ def Grounded (b : Instance) : Prop :=
 theorem conforms_sound {b} (h : conforms b) : Grounded b := by
   simpa [conforms, Grounded] using h
 
+/-- An executed path, for any valuation of the remaining context guards. -/
+inductive Reaches (p : Program) (law : Nat) (value : Nat → Bool) : Nat → Prop where
+  | call {i names args} : p[i]? = some (.call law false names args) → Reaches p law value i
+  | branch {i test choice yes no} : p[i]? = some (.branch test choice yes no) →
+      Reaches p law value (if choice.getD (value test) then yes else no) → Reaches p law value i
+  | add {i x xs j} : p[i]? = some (.add x xs) → j ∈ x :: xs →
+      Reaches p law value j → Reaches p law value i
+
+private theorem marks_sound (p : Program) (law : Nat) (value : Nat → Bool) (n : Nat) :
+    (marks p law n).size = n ∧ ∀ i, (marks p law n)[i]? = some true → Reaches p law value i := by
+  induction n with
+  | zero => simp [marks]
+  | succ n ih =>
+    rw [marks]
+    refine ⟨by simp [ih.1], fun i hi => ?_⟩
+    rw [Array.getElem?_push, ih.1] at hi
+    split at hi
+    · rename_i e
+      subst i
+      simp only [Option.some.injEq, mandatory] at hi
+      split at hi
+      · simp only [beq_iff_eq] at hi
+        subst_vars
+        exact .call (by assumption)
+      · exact .branch (by assumption) (ih.2 _ (by simpa using hi))
+      · apply Reaches.branch (by assumption)
+        simp only [Bool.and_eq_true, beq_iff_eq] at hi
+        split
+        · exact ih.2 _ hi.1
+        · exact ih.2 _ hi.2
+      · obtain ⟨j, hj, h⟩ := List.any_eq_true.mp hi
+        exact .add (by assumption) hj (ih.2 _ (by simpa using h))
+      · contradiction
+    exact ih.2 i hi
+
+theorem active_sound {b law} (h : active b law) :
+    Grounded b ∧ ∀ value, Reaches b.actual law value (b.actual.size - 1) := by
+  simp only [active, Bool.and_eq_true, beq_iff_eq] at h
+  exact ⟨conforms_sound h.1, fun value => (marks_sound _ _ value _).2 _ h.2⟩
+
 /-- A root-to-claim path through reductions and premise scopes. Both
     obligations must have been introduced at the count the claim reads. -/
 inductive Guarded (r : Read) : Nat → Bool → Bool → Prop where

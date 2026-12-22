@@ -623,7 +623,9 @@ def test_lowering_is_independent_of_duplicate_declarations(monkeypatch):
 def test_count_provenance_follows_the_quantity_reader(monkeypatch):
     from tensor_engine import rulelang as r
     from tensor_engine.primitives import of
-    from tensor_engine.rulelang.vocabulary import VARS
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.rulelang import semantics
+    from tensor_engine.rulelang.vocabulary import VARS, Size
 
     g = Graph()
     n, d = (g.dim(name, base_size=3) for name in ("copies", "features"))
@@ -633,22 +635,22 @@ def test_count_provenance_follows_the_quantity_reader(monkeypatch):
     source = t.Defn(t.ein((t.B, t.P, t.feature(d)), a, b))
     primitive = of(g.mix(w, v, n, "reference").producer)
     dw, dv = primitive.rule_set.backward
-    count = r.Var("renamed")
+    leaf = count = r.Var("renamed")
     # A shared diamond of empty counts must not expand into a tree of evaluations.
     for _ in range(14):
         count = r.Sum(count, count)
     changed = replace(dv, over=count, e=r.Sum(dv.e.parts[0], r.aligned_gain(count, r.Str("gradient_coherence"))))
     monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, backward=(dw, changed)))
-    from tensor_engine.assumptions import Assumptions
-    from tensor_engine.rulelang.vocabulary import Size
     calls = []
+    original = semantics._EVALUATORS[r.Var]
 
-    class Measured(Size):
-        def __call__(self, env, index=None):
-            calls.append(self)
-            return super().__call__(env, index)
+    def measured(node, env):
+        if node is leaf:
+            calls.append(node)
+        return original(node, env)
 
-    monkeypatch.setitem(VARS, "renamed", Measured("targets"))
+    monkeypatch.setitem(semantics._EVALUATORS, r.Var, measured)
+    monkeypatch.setitem(VARS, "renamed", Size("targets"))
     op = g.define(source, [w, v], "clean").producer
     calls.clear()
     assert primitive.backward(op, [Mono(), Mono()], Mono(), None, Mono(), Assumptions()) == [Mono(), Mono()]
@@ -1106,8 +1108,8 @@ def test_symmetric_products_do_not_assign_cancellation_by_port_number():
 
 def test_a_count_leaf_is_not_a_guarded_adjoint():
     from tensor_engine.defn import evidence
-    # One node in each program, both count references and no claim.
-    assert not evidence.proves("conforms", "1 count 1 count")
+    for wire in ("1 count", "2 call 0 0 0 0 count"):
+        assert not evidence.proves("active", wire, wire, 0)
 
 
 def test_carried_coordinate_does_not_contribute_to_the_summed_change():
@@ -1452,3 +1454,91 @@ def test_an_extra_normalizer_slot_is_not_an_unknown_unit_mass_row(monkeypatch):
     assert not of(op).declared_regime_reads(op)
     monkeypatch.setattr(core, "_LIB", None)
     assert HEAD_AVERAGED_SCORES in of(op).own_stated(op)
+
+
+def test_two_free_blocks_cannot_assign_fixed_sum_cancellation_by_output_order():
+    import torch
+    from tensor_engine.graph import Reduction
+
+    g = Graph()
+    d = g.dim("d", width=1, base_size=5)
+    a, b = g.dim("a", base_size=2), g.dim("b", base_size=3)
+    raw = g.input("x", (d, a), encoding="dense")
+    centred = g.norm(raw, "centred", over=Reduction((d,), (2,), rank=4), kind="layer", gain=False)
+    copies = g.expand(g.input("z", b, encoding="dense"), (d, b), "copies", new=(0,))
+    x, y = [t.Input((t.B, t.P, *t.features(v.dims)), i) for i, v in enumerate([centred, copies])]
+    u = torch.arange(d.base_size * a.base_size).reshape(d.base_size, a.base_size).double()
+    v = torch.arange(b.base_size).double().expand(d.base_size, -1)
+    for axes, layout in (((a, b), "ab"), ((b, a), "ba")):
+        result = torch.einsum("ia,ib->" + layout, u - u.mean(dim=0), v)
+        torch.testing.assert_close(result, torch.zeros_like(result))
+        dot = t.ein((t.B, t.P, *t.features(axes)), x, y)
+        with pytest.raises(DerivationError, match="symmetric fixed-sum"):
+            g.define(t.Defn(dot), [centred, copies], layout)
+
+
+def test_separate_definitions_preserve_the_fixed_sum_product_obligation():
+    g = Graph()
+    d = g.dim("d", width=1, base_size=5)
+    raw = g.input("x", d, encoding="dense")
+    centred = g.norm(raw, "centred", kind="layer", gain=False)
+    copies = g.expand(g.input("z", (), encoding="dense"), (d,), "copies", new=(0,))
+    x, y = [t.Input((t.B, t.P, t.feature(d)), i) for i in range(2)]
+    product = t.co("mul", x, y)
+    reduce = t.Defn(t.red("sum", (t.feature(d),), x))
+    ordinary = g.define(t.Defn(product), [raw, copies], "product")
+    clean = g.define(reduce, [ordinary], "sum")
+    _execution("split", t.red("sum", (t.feature(d),), product), [raw, copies], g.ops[-2:], clean)
+    risky = g.define(t.Defn(product), [centred, copies], "risky")
+    with pytest.raises(DerivationError, match="symmetric fixed-sum"):
+        g.define(reduce, [risky], "after")
+
+
+def test_a_contextual_size_cannot_witness_a_feature_count(monkeypatch):
+    from tensor_engine.primitives import of
+    from tensor_engine.rulelang.vocabulary import VARS, Size
+    from tensor_engine.assumptions import Assumptions
+    from tests.test_streammix import _Ctx
+
+    class Contextual(Size):
+        def __call__(self, env, index=None):
+            return Mono() if env.direction == "forward" else super().__call__(env, index)
+
+    g = Graph()
+    n, d = g.dim("n", width=1), g.dim("d", base_size=3)
+    xs = [g.input("w", n, encoding="dense"), g.input("v", (n, d), encoding="dense")]
+    a, b = [t.Input((t.B, t.P, *t.features(x.dims)), i) for i, x in enumerate(xs)]
+    source = t.Defn(t.ein((t.B, t.P, t.feature(d)), a, b))
+    op = g.define(source, xs, "clean").producer
+
+    def execute():
+        return of(op).forward(op, [Mono(), Mono()], None, _Ctx(Assumptions(init_coherent=())))
+
+    clean = execute()
+    monkeypatch.setitem(VARS, "over_size", Contextual("over"))
+    assert execute() != clean
+    with pytest.raises(DerivationError, match="counts"):
+        g.define(source, xs, "dynamic")
+
+
+def test_rank_requires_the_executing_branch_of_the_mathematical_claim(monkeypatch):
+    from tensor_engine import claims
+    from tensor_engine.defn import normalise
+    from tensor_engine.primitives import of
+    from tensor_engine.rulelang import semantics
+
+    g = Graph()
+    d = g.dim("features", base_size=4)
+    op = g.norm(g.input("x", d, encoding="dense"), "projection", kind="layer", gain=False).producer
+    rule = of(op)
+    law = claims.LAYER_NORM_BACKWARD
+    assert semantics.condition(normalise.CENTRED, op)
+    assert not rule.unattained_inputs(op, law, g)
+    assert not rule.unattained_inputs(op, replace(law, name="alias", used_by="other"), g)
+    with monkeypatch.context() as m:
+        m.setattr(core, "_LIB", None)
+        assert rule.unattained_inputs(op, law, g) == {0}
+    monkeypatch.setitem(semantics.STRS, normalise.CENTRED.s.name, lambda env: "rms")
+    assert not semantics.condition(normalise.CENTRED, op)
+    for queried in (law, claims.RMS_NORM_BACKWARD):
+        assert rule.unattained_inputs(op, queried, g) == {0}

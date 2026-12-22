@@ -88,6 +88,7 @@ namespace TensorEngine.Core
 #print axioms Premises.fresh_sound
 #print axioms Premises.quantity_sound
 #print axioms Premises.conforms_sound
+#print axioms Premises.active_sound
 #print axioms Premises.covered_sound
 #print axioms Premises.discharge_sound
 #print axioms Premises.room_sound

@@ -61,7 +61,7 @@ class Reading:
         values = {}
         witnesses = {}
         supports = {}
-        products = set()
+        from ..primitives.base import product_sources
 
         def extent(source, value, axis):
             key = value, source.labels.index(axis), axis
@@ -112,23 +112,20 @@ class Reading:
                         require(len(spans) == 1, t, "matching physical positions or a broadcast adjoint")
             if cell.apart:
                 from .. import core
-                from ..primitives.base import product_sources
                 require(core.available(), t, core.UNAVAILABLE.name + ": product support separation")
                 from . import evidence
                 samples = [product_sources(x, supports) for x in xs]
-                require(evidence.proves("apart", *evidence.supports(*(s for s, _ in samples))), t,
+                require(evidence.proves("apart", *evidence.supports(*(s.draws for s in samples))), t,
                         "a joint fourth-moment bound for a product sharing a source")
-                products.add(cell)
-            if any(child in products for child in cell.operands):
-                products.add(cell)
-                if isinstance(t, term.Red):
-                    from ..primitives.base import product_sources
-                    from . import evidence
-                    for x in xs:
-                        _, risk = product_sources(x, supports)
-                        # A single upstream witness is enough to require the stronger joint law.
-                        require(risk is None, t,
-                                "a symmetric fixed-sum correction before reduction")
+            # With free features on both sides, output order cannot choose which sum cancels.
+            dot = contractions.binary_product(t)
+            ports = contractions.roles(dot) if dot is not None and cell.positioned else None
+            symmetric = ports and all(block.features for block in ports.blocks()[1:])
+            if symmetric or isinstance(t, term.Red):
+                for x in xs:
+                    source = product_sources(x, supports)
+                    require(not (symmetric or source.multiplied) or source.risk is None, t,
+                            "a symmetric fixed-sum correction before reduction")
             options = dict(extent_of=extent) if cell.positioned else {}
             y = cell.build(graph, label, factor, *xs, **options)
             from ..primitives import of

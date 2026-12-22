@@ -237,7 +237,7 @@ def count_program(op, expr, ports, target, source, symbols=None):
         match node:
             case r.Var(name=name):
                 leaf = vocabulary.VARS.get(name)
-                if not isinstance(leaf, vocabulary.Size):
+                if type(leaf) is not vocabulary.Size:
                     return None
                 if leaf.attribute is None:
                     return features.difference(ports.over) if leaf.port is None else inputs.get(leaf.port)
@@ -246,7 +246,8 @@ def count_program(op, expr, ports, target, source, symbols=None):
                 if len(group) == len(dims) and all(i in group and group[i].dim == d for i, d in enumerate(dims)):
                     return set(group.values())
             case r.Item(what=what, slot=slot) if slot is not None:
-                if vocabulary.ITEMS.get(what) == vocabulary.Size():
+                leaf = vocabulary.ITEMS.get(what)
+                if type(leaf) is vocabulary.Size and leaf == vocabulary.Size():
                     return inputs.get(vocabulary.slot_index(op, slot))
             case r.Attr(name=name) if vocabulary.direct_attr(name):
                 return positions.get(name)

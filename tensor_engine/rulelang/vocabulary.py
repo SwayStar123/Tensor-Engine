@@ -193,6 +193,15 @@ class Size:
         return (env.op.output if port is None else env.op.inputs[port]).size
 
 
+@dataclass(frozen=True)
+class StringAttribute:
+    """A direct string read, independent of rule context."""
+    attribute: str
+
+    def __call__(self, env):
+        return env.op.attrs.get(self.attribute)
+
+
 # name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
 ITEMS: dict[str, Callable] = {
     "input": lambda env, index: env.xs[index],
@@ -246,7 +255,7 @@ STRS: dict[str, Callable] = {
     "value_independence": lambda env: env.a.value_independence,
     "channel": lambda env: env.ctx.channel,
     "fn": lambda env: env.op.attrs["fn"],
-    "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
+    "norm_kind": StringAttribute("norm_kind"),
     "per": lambda env: env.op.attrs["per"],
     "slot": _slot,
     # route: beta of the margin law, a positive fraction (`Assumptions.route_margin_exponent`)
