@@ -742,7 +742,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [A routed member's lr along experts rendered its limit branch, up to 2.7x too large (fixed: safe end)](findings_log.md#2026-12-22--a-routed-members-lr-along-experts-rendered-its-limit-branch-up-to-27x-too-large-fixed-safe-end)
+- [A routed member's lr along experts rendered its limit branch, up to 2.7x too large (fixed: stable end)](findings_log.md#2026-12-22--a-routed-members-lr-along-experts-rendered-its-limit-branch-up-to-27x-too-large-fixed-stable-end)
 - [A floored norm keeps shared input scale](findings_log.md#2026-12-18--a-floored-norm-keeps-shared-input-scale)
 - [Which propagation fallbacks real graphs reach](findings_log.md#2026-12-18--which-propagation-fallbacks-real-graphs-reach)
 - [No coefficient moved with the propagation iteration's path on the goldens (observed, not proved)](findings_log.md#2026-12-17--no-coefficient-moved-with-the-propagation-iterations-path-on-the-goldens-observed-not-proved)

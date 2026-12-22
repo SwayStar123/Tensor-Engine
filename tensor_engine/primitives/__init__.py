@@ -5,9 +5,10 @@ builders (the `Graph` methods that add its ops) are installed on `Graph` by `ins
 """
 from __future__ import annotations
 
-from .. import rules
+from .. import claims, rules
 from ..claims import positivity
 from ..defn import slots
+from ..rulelang import Claim, UpdateGains, walk
 from .act import Act
 from .add import Add
 from .attend import Attend
@@ -86,6 +87,11 @@ positivity.ATTAINS.update(positivity.parameterized_readings(PRIMITIVES))
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items() if p.defines("param_activation"))
 # the names of every claim the rules read: the primitives' and the shared helpers' (`rules.HELPER_CLAIMS`)
 CLAIMS_USED = frozenset(rules.HELPER_CLAIMS).union(slots.CLAIMS, *(p.claims for p in PRIMITIVES.values()))
+# the claims an update gain's P_eff is read from (`rulelang.UpdateGains.positions`): a count whose dropped term can move
+# the lr resting on that gain (`finite_width.count_law`)
+POSITIONS_CLAIMS = frozenset(getattr(claims, n.name).name for p in PRIMITIVES.values() if p.rule_set is not None
+                             for _, roots in p.rule_set.roots() for root in roots for gain in walk(root)
+                             if isinstance(gain, UpdateGains) for n in walk(gain.positions) if isinstance(n, Claim))
 rules.bind_claims(CLAIMS_USED)      # each readable from rules by name (tests patch claims there)
 
 

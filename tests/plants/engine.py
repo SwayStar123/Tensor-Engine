@@ -24,8 +24,7 @@ from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal,
                                     Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
-from tensor_engine import contract, core, parameterize, rules
-from tensor_engine.coefficient_interval import PROBE, count_laws, interval, render
+from tensor_engine import contract, core, parameterize
 from tensor_engine.defn.memo import term_for
 from tensor_engine.defn.structure import support
 from tensor_engine.desiderata import Desideratum
@@ -50,6 +49,8 @@ from tensor_engine.relative import LAMB
 from tensor_engine.sde import Undetermined
 from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment, UnitRMS
+from tensor_engine.torch_model import AxisRatios
+from tests.rank_counts import with_base_counts
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
@@ -1085,35 +1086,45 @@ def _moe():
 
 
 def _decay_off_its_lr(slope: Fraction | None):
-    """W_up's decay along experts x2, where its lr is an interval: with no slope its equilibrium is no function of the
-    lr executed."""
-    rule = replace(parameterize(_moe(), ADAM)["W_up"], decay_slope=slope)
-    return render(rule, "weight_decay", {"width": 1, "experts": 2, "granularity": 1}, "W_up.weight_decay")
+    """W_up's decay at experts x2 with its base counts declared: with no slope its step-stationary equilibrium is no
+    function of the lr its count's exact factor executes."""
+    d = derive_for(with_base_counts(moe_block(), {}, 32), ADAM)
+    given = parameterize(d, ADAM)
+    given["W_up"] = replace(given["W_up"], count_law=replace(given["W_up"].count_law, decay_slope=slope))
+    return finite_width.moving(d, given, "experts", {})(given["W_up"].weight_decay, AxisRatios({"experts": 2}),
+                                                        "W_up.weight_decay")
 
 
-def _gain_off_p_eff(mixed: bool):
-    """W_up's count laws, with its update gain (if ``mixed``) also moving with width as P_eff moves."""
+def _two_counts(second: bool):
+    """W_up's count law, with (if ``second``) its output also reading P_eff off a count of positions growing as N^2."""
     d = _moe()
-    rule, gains = parameterize(d, ADAM)["W_up"], rules.update_gains
-
-    def moved(*args, positions, **kwargs):
-        found = gains(*args, positions=positions, **kwargs)
-        return [g + Mono.of(width=1) for g in found] if mixed and positions.get(PROBE) else found
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(rules, "update_gains", moved)
-        return count_laws(d, ADAM, "W_up", rule)
+    out = next(op.output.name for op in d.graph.ops if op.param is not None and op.param.name == "W_up")
+    ((claim, inputs),) = d.positions_reads[out]
+    doubled = tuple((k, v + Mono.of(experts=2) if k == "positions" else v) for k, v in inputs)
+    reads = {**d.positions_reads, out: ((claim, inputs), (claim, doubled)) if second else ((claim, inputs),)}
+    return finite_width.count_law(replace(d, positions_reads=reads), ADAM, "W_up", parameterize(_moe(), ADAM)["W_up"]
+                                  .count_law.limit)
 
 
-def _routed_interval(ratios: dict):
-    """W_up's lr interval at ``ratios``."""
-    rule = parameterize(_moe(), ADAM)["W_up"]
-    return interval(rule.lr, rule.count_laws, ratios, "W_up.lr")
+def _counted_lr(name: str):
+    """``name``'s lr at experts x2 with its base counts declared (W_down's count moves its coherent branch alone)."""
+    d = derive_for(with_base_counts(moe_block(), {}, 32), ADAM)
+    given = parameterize(d, ADAM)
+    return finite_width.moving(d, given, "experts", {})(given[name].lr, AxisRatios({"experts": 2}), f"{name}.lr")
+
+
+def _routed_offset(ff: int):
+    """The route case's routed offset with its experts' hidden width ``ff`` (32: the case's, every member's fan-in
+    32)."""
+    from tensor_engine.primitives.route import MOE_BASE, routed_offset
+    return routed_offset(moe_block("sqrt_softplus", shared_act="softplus"),
+                         {"base": {**MOE_BASE, "ff": ff}, "batch": 2, "seq": 16, "ratios": (1, 2, 4)})
 
 
 def _moving_w_down(width: int):
     d = _moe()
-    return finite_width.moving(d, "width", {})(d.params["W_down"].mu, {"width": width, "granularity": 1},
-                                               "W_down.lr")
+    return finite_width.moving(d, {}, "width", {})(d.params["W_down"].mu, {"width": width, "granularity": 1},
+                                                   "W_down.lr")
 
 
 def _counted_reads(exposures: tuple | None, ratios: dict | None = None) -> dict:
@@ -1137,16 +1148,18 @@ def _unlocated(positions) -> str | None:
 
 
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
-FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
+FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.decided": guards(_moving_w_down, (1,), [(2,)],
+                                                                            OpenBranchConstants),
+                # fault: a declared count's decay with no slope in its lr; clean: its rule's
+                "tensor_engine.finite_width:moving.<locals>.read": guards(_decay_off_its_lr, (Fraction(-1),), [(None,)],
                                                                          OpenBranchConstants),
-                # fault: a decay at its step-stationary equilibrium with no slope in the lr; clean: its rule's
-                "tensor_engine.coefficient_interval:render": guards(_decay_off_its_lr, (Fraction(-1),), [(None,)],
-                                                                   OpenBranchConstants),
-                # fault: an update gain moving off P_eff's own power; clean: the rule's
-                "tensor_engine.coefficient_interval:count_laws": guards(_gain_off_p_eff, (False,), [(True,)]),
-                # fault: a ratio missing an axis its count law reads; clean: every axis given
-                "tensor_engine.coefficient_interval:interval": guards(
-                    _routed_interval, ({"width": 1, "experts": 2, "granularity": 1},), [({"width": 1},)]),
+                # fault: a count moving one branch of W_down's limit; clean: W_up's one branch
+                "tensor_engine.finite_width:moving.<locals>.law_branch": guards(_counted_lr, ("W_up",), [("W_down",)],
+                                                                               OpenBranchConstants),
+                # fault: members of different fan-ins (their actions rise apart); clean: the case's
+                "tensor_engine.primitives.route:routed_offset": guards(_routed_offset, (32,), [(8,)]),
+                # fault: one lr's uses reading P_eff off two counts; clean: one
+                "tensor_engine.finite_width:count_law": guards(_two_counts, (False,), [(True,)], DerivationError),
                 # faults: the down experts' uses at two exposures (one read, one P_eff), a build along no axis of
                 # the graph; clean: their own, at the base
                 "tensor_engine.finite_width:counted": guards(_counted_reads, (None,),
@@ -1169,6 +1182,7 @@ FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_movin
 PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH
 
 NOT_CHECKS = {
+    "tensor_engine.validate:_shifted": "moves a row's engine by the stable-end lrs reaching it; `gate` judges",
     "tensor_engine.solve:_read_by_every_rule": "rewrites a verdict's owners to every rule, the reason given; its "
                                                "caller decides when",
     "tensor_engine.solve:_sampled_readers": "attributes the sampled joint-ray verdicts `_couplings` made to the rules "

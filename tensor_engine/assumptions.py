@@ -1692,13 +1692,14 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     entails=((NORMALISATION_FLOOR, "attained_damping_floor"),))
 
 SAFE_END = Stated(
-    "safe end of an lr's count-law interval",
-    "An lr branch resting on a count law (`coefficient_interval.CountLaw`: a routed member's P_eff = 1 + n q) moves "
-    "between two builds by a factor between its terms' own factors, and which end holds needs the count at both builds "
-    "(the positions per step), which no rule reads; it is executed at the interval's smallest factor, the stable side. "
-    "It can learn slower than the true factor by up to the interval's width; a step-stationary decay follows the lr "
-    "executed. Validation reads the rows such an lr reaches against its interval (`Check.spread`): an update is at "
-    "most linear in its lr at the first step, so a row sits at most ln(top / executed) below its derived slope there.")
+    "stable end of a count's lr bracket",
+    "An lr whose update gain reads P_eff off a count claim at its leading term, where a crossover (a count fixed along "
+    "its axis) leaves the dropped term leading at the base (`finite_width.CountLaw`: a routed member's M = 1 + n q, "
+    "n q = 16 at the MoE case's base), moves between two builds by a factor between its terms' own factors, to its "
+    "power of P_eff. Its rule's lr is the stable end, the dropped term's factor wherever that lowers a branch along a "
+    "growing axis, and a step-stationary decay follows it: a step smaller than the true one by up to the bracket's "
+    "width. `finite_width.moving` executes the exact factor where declared counts give P_eff at both builds "
+    "(`finite_width.counted`).")
 
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",

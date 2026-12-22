@@ -400,6 +400,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Measured P_eff drifts with width at small token counts and for `wo` (GQA) and `w2`: one population P_eff per read
     cannot carry it.
   - The damping u derived from the rule's eps (declared now; damped Adam has no default).
+  - Count laws (`finite_width.CountLaw`, #586): W_down's stable end moves its branches apart along experts (refused
+    until its branch constants are given); module conformance gates rows of a count executed at its exact factor
+    unshifted (`validate.Executed.shifted` covers stable ends only); the routed eps still refuses on `SelectionTail`
+    instead of reading the same count law; the exact factor reads P_eff's power in the coherent term alone, not A^2's own
+    n term.
   - The Identity / SGD meeting, after P300 items 1-2.
   - The demo registers its drift.
   - A tighter collision bracket for heavily skewed laws at large T.

@@ -13,10 +13,10 @@ from .assumptions import (DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, D
 from .capture import Capture, Law, Obligation, Outcome
 from .claims import CLAIMS
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
+from .finite_width import CountLaw
 from .graph import AVERAGED, Tensor
 from .calculus import STOCK_CLASSES, STOCK_UPDATES, DecayRadius
 from .contract import Contract
-from .coefficient_interval import CountLaw
 from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, FactorBranch, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, factor_branches, parameterize, unit_rules)
@@ -62,19 +62,23 @@ class LoadedRules:
     factor_branches: dict[str, FactorBranch | Undetermined]
 
 
-def _count_law(law: CountLaw) -> dict:
-    return {"branch": _mono_data(law.branch), "power": str(law.power),
-            "claims": [{"claim": claim, "reading": _mono_data(reading), "terms": [_mono_data(t) for t in terms]}
-                       for claim, reading, terms in law.claims]}
+def _count_law(law: CountLaw | None) -> dict | None:
+    return None if law is None else {
+        "claim": law.claim, "limit": _expression(law.limit), "reading": _mono_data(law.reading),
+        "shift": _mono_data(law.shift), "powers": [{"branch": _mono_data(m), "power": str(p)} for m, p in law.powers],
+        "decay_slope": None if law.decay_slope is None else str(law.decay_slope)}
 
 
-def _load_count_law(data, field: str) -> CountLaw:
-    return CountLaw(_decode_monomial_expression(data["branch"], f"{field}.branch"),
-                    _rational(data["power"], f"{field}.power"),
-                    tuple((c["claim"], _decode_monomial_expression(c["reading"], f"{field}.claims[{i}].reading"),
-                           tuple(_decode_monomial_expression(t, f"{field}.claims[{i}].terms[{j}]")
-                                 for j, t in enumerate(c["terms"])))
-                          for i, c in enumerate(data["claims"])))
+def _load_count_law(data, field: str) -> CountLaw | None:
+    if data is None:
+        return None
+    return CountLaw(_load_claims([data["claim"]], f"{field}.claim")[0],
+                    _decode_expression(data["limit"], f"{field}.limit"),
+                    _decode_monomial_expression(data["reading"], f"{field}.reading"),
+                    _decode_monomial_expression(data["shift"], f"{field}.shift"),
+                    tuple((_decode_monomial_expression(p["branch"], f"{field}.powers[{i}].branch"),
+                           _rational(p["power"], f"{field}.powers[{i}].power")) for i, p in enumerate(data["powers"])),
+                    None if data["decay_slope"] is None else _rational(data["decay_slope"], f"{field}.decay_slope"))
 
 
 def _mono_data(value: Mono) -> dict:
@@ -678,8 +682,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
             "lr_crossovers": list(rule.lr_crossovers),
-            "count_laws": [_count_law(law) for law in rule.count_laws],
-            "decay_slope": None if rule.decay_slope is None else str(rule.decay_slope),
+            "count_law": _count_law(rule.count_law),
             "verification": _links(rule.verification),
             "refused": list(rule.refused),
             "entries": entries,
@@ -1011,10 +1014,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             decay_readings=tuple(_load_reading(item, f"{name}.decay_readings[{i}]")
                                                  for i, item in enumerate(parameter["decay_readings"])),
                             lr_crossovers=_load_claims(parameter["lr_crossovers"], f"{name}.lr_crossovers"),
-                            count_laws=tuple(_load_count_law(law, f"{name}.count_laws[{i}]")
-                                             for i, law in enumerate(parameter["count_laws"])),
-                            decay_slope=None if parameter["decay_slope"] is None else _rational(
-                                parameter["decay_slope"], f"{name}.decay_slope"))
+                            count_law=_load_count_law(parameter["count_law"], f"{name}.count_law"))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"

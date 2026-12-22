@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import functools
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
@@ -22,7 +22,6 @@ from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_ST
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, Deduplicated,
                           SAFE_END, NotDerived, Stated)
 from .capture import Capture
-from .coefficient_interval import CountLaw, count_laws, decay_slope
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
@@ -31,7 +30,7 @@ from .graph import Tensor
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
 from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
-from .exponents import ONE, Envelope, Mono, is_envelope
+from .exponents import ONE, Envelope, Mono, Scale, is_envelope
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
                   TrainingScale, Undetermined, parameter_exposures, parameter_schedules)
@@ -388,10 +387,9 @@ class Rule:
     # in c, or no run) and both readings with where each holds (`decay_reading.readings`)
     decay_reading: DecayReading | None = field(default=None, kw_only=True)
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
-    # its lr branches' count laws (`coefficient_interval.count_laws`): rendered at their interval's safe end
-    count_laws: tuple[CountLaw, ...] = field(default=(), kw_only=True)
-    # how its step-stationary decay moves with its lr, in exponents (`coefficient_interval.decay_slope`); None: no slope
-    decay_slope: Fraction | None = field(default=None, kw_only=True)
+    # the count its lr's P_eff is read off at its leading term while the dropped one leads at the base
+    # (`finite_width.count_law`): its lr is the stable end, `finite_width.moving` executes the exact factor
+    count_law: finite_width.CountLaw | None = field(default=None, kw_only=True)
     # the claim of the step-one crossover its lr envelope's two branches meet at (`_lr_crossovers`; empty: none)
     lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
 
@@ -531,8 +529,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.ray_limits = d.ray_limits
-        rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
-        rule.count_laws = count_laws(d, optimizer, name, rule) if rule.status is Status.STEPPED else ()
+        rule.lr_crossovers = _lr_crossovers(d, name, rule.lr if rule.count_law is None else rule.count_law.limit)
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
@@ -600,7 +597,10 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         extra = schedules.get(name)
         coupled_l2 = name in coupled
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
-        wd = optimizer.weight_decay(r, lr, radius)
+        law, stored = finite_width.count_law(d, optimizer, name, lr), r
+        if law is not None:     # its stable end, the stored update moving with it
+            lr, stored = law.stable_end, _moved_update(r, law.limit, law.stable_end)
+        wd = optimizer.weight_decay(stored, lr, radius)
         derived_lr, derived_wd = lr, wd
         transform = optimizer.transform_for(r.param, r.geometry)
         reading, alternatives, decay_box, chosen = None, (), (), ()
@@ -658,10 +658,12 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                                     "weight"),)
             equilibrium = () if coherent or (tangent and name in invariant) else (DECAY_EQUILIBRIUM,)
             decay = (DECAY_STEP_STATIONARITY,) + equilibrium
-        slope = None if not decay or reading is not None else decay_slope(
-            lambda at, step: optimizer.weight_decay(at, step, radius), r, derived_lr, derived_wd)
+        if law is not None:
+            law = replace(law, decay_slope=None if not decay or reading is not None else _decay_slope(
+                lambda at, step: optimizer.weight_decay(at, step, radius), stored, derived_lr, derived_wd))
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
+                           assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base
+                                                       + (() if law is None else (SAFE_END,)))),
                            decided=decided, deduplicated=d.deduplicated.get(name, ()),
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
@@ -679,7 +681,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            past_crossover=past_crossovers(d, name, outputs[name], inherited,
                                                            selections.get(name, ())),
                            decay_reading=reading,
-                           decay_readings=alternatives, decay_slope=slope)
+                           decay_readings=alternatives, count_law=law)
     return {name: rules[name] for name in d.source.params if name in rules}
 
 
@@ -701,8 +703,29 @@ def _shape(param) -> str:
     return " x ".join(dim.name for dim in param.shape)
 
 
-def _count_claims(rule: Rule) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(claim for law in rule.count_laws for claim, _, _ in law.claims))
+def _moved_update(r, limit: Scale, stable: Scale):
+    """``r`` with its stored update moved as its lr moves from ``limit`` to ``stable`` (lr = stored update - step): by
+    one monomial, else unmoved (an envelope's branches move apart; a decay radius reading it reads the limit's)."""
+    moved = stable - limit if isinstance(limit, Mono) and isinstance(stable, Mono) else None
+    return r if moved is None or r.mu is None else replace(r, mu=r.mu + moved)
+
+
+def _decay_slope(weight_decay: Callable, r, lr: Scale, wd: Scale | None) -> Fraction | None:
+    """How a decay moves with its lr, in exponents: ``weight_decay(r, lr)`` with the lr and the stored update it reads
+    moved together (the step is linear in the lr: `weight_decay_equilibrium`), one power for every branch; None where
+    the probe moves it by no one power."""
+    if wd is None or not isinstance(lr, (Mono, Envelope)):
+        return None
+    probe = Mono.of(**{finite_width.PROBE: 1})
+    moved = weight_decay(replace(r, mu=r.mu + probe), lr + probe)
+    if not isinstance(moved, (Mono, Envelope)):
+        return None
+    monomials = (moved,) if isinstance(moved, Mono) else tuple(m for g in moved.groups for m in g)
+    slopes = {m.get(finite_width.PROBE) for m in monomials}
+    if len(slopes) != 1:
+        return None
+    (slope,) = slopes
+    return slope if moved == wd + probe * slope else None
 
 
 def format_table(rules: dict[str, Rule]) -> str:
@@ -744,6 +767,7 @@ def format_table(rules: dict[str, Rule]) -> str:
               "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
               if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "
               "input decides" for r in rules.values() if is_envelope(r.lr)]
-    lines += [f"{r.param}: its lr rests on count laws ({', '.join(_count_claims(r))}); rendering executes the safe "
-              f"end of its interval (`{SAFE_END.name}`)" for r in rules.values() if r.count_laws]
+    lines += [f"{r.param}: its lr's P_eff rests on {r.count_law.claim}'s dropped term at the base: the lr shown is its "
+              f"stable end (`{SAFE_END.name}`); finite_width.moving executes the exact factor at declared counts"
+              for r in rules.values() if r.count_law is not None]
     return "\n".join(lines)

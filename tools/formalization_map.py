@@ -453,9 +453,9 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption, not proved, a model gap: `claims.EQUICORRELATED_SUM` holds for every c and the premise picks it (zero-mean initial positions c = 0, aligned trained changes c = v); zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
-    "safe end of an lr's count-law interval": (
-        "conditional transfer convention — an lr resting on a count law executes its interval's smallest factor; the "
-        "true factor lies inside the interval, which end holds is not derived"),
+    "stable end of a count's lr bracket": (
+        "conditional transfer convention — an lr resting on a count's dropped term executes its bracket's stable end "
+        "unless declared counts give P_eff at both builds; the true factor lies inside the bracket"),
     "activation change in range": (
         "conditional modelling assumption — the in-range share `claims.ACT_SATURATING_CHANGE` reads is not derived"
     ),

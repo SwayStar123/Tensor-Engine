@@ -119,11 +119,11 @@ def draw_ids(flavour: Flavour, generator: torch.Generator) -> torch.Tensor:
     return torch.randint(0, flavour.ids, (BATCH, SEQ), generator=generator)
 
 
-def _moving(d, widths: tuple[int, int]):
+def _moving(d, rules, widths: tuple[int, int]):
     """`param_groups`' ``moving``: the engine's (`finite_width.moving`), except that an eps whose branches move apart
     is executed at its base value, an opt-out `first_steps` covers by asserting the sign limit at every step (eps
     then scales nothing); any other open coefficient is refused."""
-    decided = finite_width.moving(d, "width", {}, (widths[0] / BASE_WIDTH, widths[1] / BASE_WIDTH))
+    decided = finite_width.moving(d, rules, "width", {}, (widths[0] / BASE_WIDTH, widths[1] / BASE_WIDTH))
 
     def moving(value, ratios, what):
         try:
@@ -159,7 +159,7 @@ def first_steps(flavour: Flavour, parts, width: int, widths: tuple[int, int], se
     net = Net(width, DEPTH, flavour).double()
     scale = {"width": float(width), "depth": float(DEPTH)}
     groups = traced.param_groups(net, rules, scale, BASE_LR, 1e-30, optimizer=ADAM, base_betas=DEFAULT_BETAS,
-                                 reference=traced.bases, moving=_moving(d, widths))
+                                 reference=traced.bases, moving=_moving(d, rules, widths))
     (group,) = [g for g in groups if g["params"][0] is net.query]
     out = []
     for seed in seeds:

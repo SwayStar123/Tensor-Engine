@@ -20,13 +20,13 @@ from functools import cached_property
 from typing import ClassVar, NamedTuple
 
 from . import crossover, primitives, provenance
-from .assumptions import Stated
+from .assumptions import DECAY_STEP_STATIONARITY, SAFE_END, Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .constants import MOMENT_TOLERANCE, checked, midpoint
 from .crossover import BaseCount, Crossover
 from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
-from .exponents import ONE, Mono, Scale, is_envelope, joint
+from .exponents import ONE, Envelope, Mono, Scale, is_envelope, joint, mono_max, mono_min
 from .formats import floor_log2
 from .gauss_quad import MAX_SHIFT, MIN_RMS, Program, expectations, rms_range
 
@@ -40,6 +40,8 @@ FIRST_STEP_SIGN_LAW = Stated(
     "counterexample: a two-group toy on its plateau whose optimum drifts).")
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
+STABLE_END, COUNTED = "stable end", "counted"      # a count's lr bracket executed at its stable end, or exactly
+PROBE = ":count_probe"      # a probe of how an update gain moves with P_eff (`exponents.RESERVED_AXIS_PREFIXES`)
 UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for the read (`declare`): its step-one "
                     "sign-coherence crossover is unlocated, so the rows resting on its update are undetermined")
 
@@ -656,11 +658,14 @@ def past(d, name: str, value: Scale, ratios: Mapping[str, float], axis: str, wha
     return (meeting[1] / fan(1.0)) ** (1 / rate)
 
 
-def moving(d, axis: str, branched: dict, span: tuple[float, float] | None = None) -> Callable:
+def moving(d, rules: Mapping, axis: str, branched: dict, span: tuple[float, float] | None = None) -> Callable:
     """`torch_bridge.param_groups`' ``moving`` along ``axis``: `exponents.joint`, except that an envelope whose
     branches move apart executes the branch a declared P_eff decides over ``span`` (`branch`), recorded in
-    ``branched`` by (parameter, coefficient); refused (`OpenBranchConstants`, saying why) where none is."""
-    def read(value, ratios, what: str) -> Scale:
+    ``branched`` by (parameter, coefficient); refused (`OpenBranchConstants`, saying why) where none is. An lr resting
+    on a count (`Rule.count_law`, of ``rules``) executes its limit branch times the exact factor where declared counts
+    give P_eff at both builds (`count_factor`), its decay following (`CountLaw.decay_slope`); else its rule's stable
+    end (`SAFE_END`). Either is recorded in ``branched`` with what it rests on."""
+    def decided(value, ratios, what: str) -> Scale:
         try:
             return joint(value, ratios, what)
         except OpenBranchConstants as error:
@@ -670,4 +675,159 @@ def moving(d, axis: str, branched: dict, span: tuple[float, float] | None = None
                 raise found from error
             branched.setdefault((name, coefficient), found)
             return found.value
+
+    def law_branch(limit, ratios, what: str) -> Mono:
+        """The limit's branch at the build: one its count moves alike (`decided`), else the side of the step-one
+        sign-coherence crossover the declared P_eff puts the builds on (`_decided`)."""
+        if len({law_power for law_power in map(rules[what.rsplit(".", 1)[0]].count_law.power,
+                                               _monomials(limit))}) == 1:
+            return decided(limit, ratios, what)
+        found = _decided(d, what.rsplit(".", 1)[0], limit, ratios, axis, what, span)
+        if isinstance(found, OpenBranchConstants):
+            raise found
+        return found.value
+
+    def read(value, ratios, what: str):
+        name, coefficient = what.rsplit(".", 1)
+        rule = rules.get(name)
+        law = None if rule is None else rule.count_law
+        if law is None or coefficient not in ("lr", "weight_decay") or not law.moves(ratios):
+            return decided(value, ratios, what)
+        found = count_factor(d, name, law, ratios)
+        if coefficient == "weight_decay":
+            executed = decided(value, ratios, what)
+            if found is None:
+                return executed
+            if law.decay_slope is None:
+                if DECAY_STEP_STATIONARITY in rule.assumes:
+                    raise OpenBranchConstants(f"{what} = {value}: its equilibrium follows an lr executed at its "
+                                              "count's exact factor, which it is no derived function of")
+                return executed
+            lr = read(rule.lr, ratios, f"{name}.lr")
+            moved = lr.value(ratios) / decided(rule.lr, ratios, f"{name}.lr").value(ratios)
+            return Counted(executed, moved ** float(law.decay_slope))
+        if found is None:
+            executed = decided(value, ratios, what)
+            branched[name, coefficient] = _with(branched.get((name, coefficient)), Branch(
+                executed, STABLE_END, f"{what} executed at its count's stable end {executed}: no declared count gives "
+                f"its P_eff at {dict(ratios)}", (SAFE_END,)))
+            return executed
+        factor, premises = found
+        limit = law_branch(law.limit, ratios, what)
+        branched[name, coefficient] = _with(branched.get((name, coefficient)), Branch(
+            limit, COUNTED, f"{what} executed as {limit} times its count's exact factor {factor:.6g}^{law.power(limit)}",
+            premises))
+        return Counted(limit, factor ** float(law.power(limit)))
     return read
+
+
+def _with(earlier: Branch | None, count: Branch) -> Branch:
+    """A count's execution after the branch ``earlier`` decided its limit (if any; not an earlier build's count): both
+    premises."""
+    if earlier is None or earlier.side in (STABLE_END, COUNTED):
+        return count
+    return count._replace(why=f"{earlier.why}; {count.why}", premises=tuple(dict.fromkeys(earlier.premises
+                                                                                          + count.premises)))
+
+
+class Counted(NamedTuple):
+    """A coefficient executed as ``monomial`` times an exact count ``factor`` (`moving`): its `value` as a Scale's."""
+    monomial: Mono
+    factor: float
+
+    def value(self, ratios: Mapping[str, float], scale: float = 1.0) -> float:
+        return self.factor * self.monomial.value(ratios, scale)
+
+
+@dataclass(frozen=True)
+class CountLaw:
+    """An lr whose update gain reads P_eff off ``claim`` (`primitives.POSITIONS_CLAIMS`) at its leading term, where a
+    recorded crossover (a count fixed along its axis: `crossover.Crossover`) leaves the dropped term leading at the
+    base build: ``limit``, the lr at the leading term; ``reading``, P_eff's exponent there; ``shift``, the dropped
+    term over the leading one along those crossovers' axes; ``powers``, per limit branch the power of P_eff it moves by
+    (`count_law`); ``decay_slope``, how its step-stationary decay moves with it, in exponents (None: by no one power)."""
+    claim: str
+    limit: Scale
+    reading: Mono
+    shift: Mono
+    powers: tuple[tuple[Mono, Fraction], ...]
+    decay_slope: Fraction | None = None
+
+    def power(self, branch: Mono) -> Fraction:
+        return dict(self.powers).get(branch, Fraction(0))
+
+    @property
+    def stable_end(self) -> Scale:
+        """The lr at the dropped term wherever that lowers a branch, each by its own power (`SAFE_END`)."""
+        return mono_max(mono_min(m + self.shift * self.power(m) for m in g) for g in _groups(self.limit))
+
+    def moves(self, ratios: Mapping[str, float]) -> bool:
+        """Whether a build at ``ratios`` moves an axis its dropped term moves along."""
+        return any(float(ratios.get(a, 1)) != 1 for a in self.shift.axes)
+
+
+def _groups(x: Scale) -> tuple[tuple[Mono, ...], ...]:
+    return ((x,),) if isinstance(x, Mono) else x.groups
+
+
+def _monomials(x: Scale) -> tuple[Mono, ...]:
+    return tuple(dict.fromkeys(m for g in _groups(x) for m in g))
+
+
+def count_law(d, optimizer, name: str, lr: Scale) -> CountLaw | None:
+    """``name``'s `CountLaw` at its derived ``lr``, or None: no use reads P_eff off a count a crossover leaves led by its
+    dropped term at the base, or that lowers no branch. Each lr branch is the stored update over the update gain that
+    holds its change (lr = c - gain, one c for every branch), so its power of P_eff is minus that gain's, probed
+    (`rules.update_gains` at P_eff times `PROBE`; any structure, every gain term). Refused: uses reading different
+    counts."""
+    from .claims import CLAIMS
+    from .rules import update_gains
+    if not isinstance(lr, (Mono, Envelope)):
+        return None
+    found = set()
+    for op in d.graph.ops:
+        if op.param is None or op.param.name != name:
+            continue
+        for claim, inputs in d.positions_reads.get(op.output.name, ()):
+            led = {c.axis: c.dropped - c.leading for c in d.crossovers.get(("delta", op.output.name), ())
+                   if c.tensor == op.output.name and c.claim == claim and c.holds == "above"
+                   and c.kind == "identity" and c.regime == "any"}
+            reading = mono_max(CLAIMS[claim].exponent(**dict(inputs)))
+            if led and isinstance(reading, Mono):
+                found.add((claim, reading, Mono.from_dict(led)))
+    if len(found) > 1:
+        raise DerivationError(f"{name}: its uses read P_eff off different counts {sorted(map(str, found))}: one lr "
+                              "needs one")
+    if not found:
+        return None
+    ((claim, reading, shift),) = found
+    r = d.params[name]
+    how = optimizer.structure_for(r.param, r.geometry)
+    fi, fo, rank = r.geometry.read_fan_in, r.param.fan_out, optimizer.rank_for(r.param, r.geometry)
+    gains = update_gains(fi, fo, how, positions=reading, rank=rank)
+    branches = _monomials(lr)
+    common = next((c for c in dict.fromkeys(m + g for m in branches for g in gains)
+                   if mono_min(c - g for g in gains) == lr), None)
+    if common is None:
+        return None
+    probe = Mono.of(**{PROBE: 1})
+    probed = mono_min(common - g for g in update_gains(fi, fo, how, positions=reading + probe, rank=rank))
+    powers = tuple((m, power) for p in _monomials(probed) if (power := p.get(PROBE)) > 0
+                   if (m := Mono.from_dict({a: p.get(a) for a in p.axes if a != PROBE})) in branches)
+    return CountLaw(claim, lr, reading, shift, powers) if powers else None
+
+
+def count_factor(d, name: str, law: CountLaw, ratios: Mapping[str, float]) -> tuple[float, tuple[Stated, ...]] | None:
+    """(P_eff at the build ``ratios`` over its base value, over its reading's factor, which ``law``'s limit already
+    moves by; the law it rests on) where declared counts give ``name``'s P_eff at both builds (`counted`), moving along
+    every axis its dropped term does, else None. Read on the graph's axes only: an axis off it (the batch the SDE
+    scales the lr along) holds its base count."""
+    graph_ratios = {a: ratios[a] for a in d.graph.scaling_axes if a in ratios}
+    outputs = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
+    here, base = counted(d, graph_ratios), counted(d)
+    found = {(here[o], base[o]) for o in outputs
+             if o in here and o in base and law.shift.axes <= {axis for axis, _ in here[o].built}}
+    if len(found) != 1:
+        return None
+    ((at, start),) = found
+    return at.value / start.value / law.reading.factor(graph_ratios), at.stated

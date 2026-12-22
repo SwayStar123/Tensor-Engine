@@ -880,11 +880,58 @@ ROUTER_RANK = ("Muon at 32 positions per step measured +0.26 to +0.28 against th
 ROUTER_RANK_CAP = 0.3
 
 
-def moe_deviations(graph, kwargs: dict):
-    """The deviations of `Route`'s case (`validate.Deviation`) on its ``graph`` at its settings ``kwargs``."""
+ROUTED_ACTION = ("a routed member's sign step sums over M = 1 + Binomial(P - 1, k / N) positions: at P k / N = 16-4 "
+                 "its P_eff falls with N, so its action rises where the derivation reads P_eff's limit (constant), "
+                 "while its lr runs at the count's stable end (`SAFE_END`); the offset is the closed form's, "
+                 "A^2 = n (1 + (2/pi)(n - 1) E[1/M]) at E[1/M] = `effective_positions.routed`, times that lr")
+
+
+def routed_offset(graph, kwargs: dict, row: str = "routed", axis: str = "experts") -> float:
+    """``row``'s change's slope along ``axis`` over the case's ratios, where routed members lead it, less the gate's
+    engine there (the derivation's, moved by `validate._stable_end_rows`): each member's first sign step (u = 0), its
+    lr at its rule's stable end over its limit, times its action A (`SignAction.action_sq` at its base fan-in, P_eff =
+    `effective_positions.routed` over the case's batch x seq uses at the route's exposure), which the derivation reads
+    at P_eff's leading term (constant along ``axis``). One value for every member whose lr rests on a count moving along
+    ``axis`` (`Rule.count_law`): refused otherwise."""
+    import numpy as np
+    from .. import derive_for, parameterize
     from ..calculus import ADAM
+    from ..effective_positions import routed
+    from ..finite_width import SignAction
+    from ..validate import DEFAULT_RATIOS, _stable_end_rows, engine_slope
+    ratios = kwargs.get("ratios", DEFAULT_RATIOS)
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    (route,) = (op for op in graph.ops if op.kind == Route.kind)
+    exposure = [route.attrs["exposure_constant"] * route.attrs["exposure_scale"].factor({axis: r}) for r in ratios]
+    found = set()
+    for name, rule in rules.items():
+        law = rule.count_law
+        if law is None or axis not in law.shift.axes or law.reading.get(axis) != 0:
+            continue
+        (op, *_) = (op for op in graph.ops if op.param is not None and op.param.name == name)
+        (summed,) = (dim for dim in op.inputs[0].dims if dim not in op.output.dims)
+        action = [SignAction(routed(kwargs["batch"] * kwargs["seq"], float(q))).action_sq(kwargs["base"][summed.name])
+                  for q in exposure]
+        lr = engine_slope(rule.lr, axis, ratios) - engine_slope(law.limit, axis, ratios)
+        found.add(round(lr + float(np.polyfit(np.log(ratios), 0.5 * np.log(action), 1)[0]), 9))
+    if len(found) != 1:
+        raise ValueError(f"routed_offset: the members' slopes along {axis} are {sorted(found)}, not one")
+    _, shifted = _stable_end_rows(d, rules, axis, ratios)
+    return found.pop() - engine_slope(d.delta[row], axis, ratios) - shifted.get(("delta", row), (0.0, 0.0))[1]
+
+
+def moe_deviations(graph, kwargs: dict):
+    """The deviations of `Route`'s case (`validate.Deviation`) on its ``graph`` at its settings ``kwargs``: Adam's
+    routed change at its members' closed form (`routed_offset`)."""
+    from ..assumptions import SAFE_END
+    from ..calculus import ADAM
+    from ..validate import LOWER, UPPER, Deviation
     from .depth_read import final_gain_mean
-    return final_gain_mean(graph, ADAM, kwargs)
+    offset = routed_offset(graph, kwargs)
+    return (Deviation("delta", "routed", UPPER if offset < 0 else LOWER, ROUTED_ACTION, axis="experts",
+                      rests_on=SAFE_END, offset=offset, derived=True, premises=(SAFE_END,)),
+            *final_gain_mean(graph, ADAM, kwargs))
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,

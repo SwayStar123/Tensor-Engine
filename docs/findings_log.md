@@ -3,19 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-22 — A routed member's lr along experts rendered its limit branch, up to 2.7x too large (fixed: safe end)
+## 2026-12-22 — A routed member's lr along experts rendered its limit branch, up to 2.7x too large (fixed: stable end)
 
-A routed member's sign step sums over M = 1 + n q positions (q = k / N, claims.ROUTED_EFFECTIVE_POSITIONS): its action
-is A^2 = lr^2 n (1 + (2/pi)(n - 1) E[1/M]), so the coherent lr ~ P_eff^1/2 / fan_in. The rule reads M at its limit
-along experts (N -> inf, M -> 1: exponent 0) and rendered factor 1, where the dropped n q leads (16 at the MoE case's
-base). At fan-in 32, 32 positions, k = 2 the law makes that lr too large by 1.25x at x2, 1.62x at x4, 2.73x at x32;
-measured (Adam, 12 seeds) the routed change at that lr grew 1.22x, 1.45x, 1.63x, 1.73x, 1.84x at x2..x32 (slope
-+0.17), +0.26 at the case's x1..x4 (the known miss). At the coherent branch's lr (x (N0/N)^1/2) it fell to 0.39x at x32
-(slope -0.28): the true factor lies between, and which end holds needs P per step, which no rule reads.
-Now an lr branch resting on a count law renders the safe end of [min term factor, max term factor]^power
-(`coefficient_interval`, `SAFE_END`), its step-stationary decay following; rows it reaches are gated against that
-interval (`Check.spread`). The case's routed row reads -0.22 in [-0.50, 0]. Exact counts at executed sizes (#586's
-`Builds`) are not ported: the bracket holds whatever P is.
+A routed member's sign step sums over M = 1 + Binomial(P - 1, q) positions (q = k / N,
+claims.ROUTED_EFFECTIVE_POSITIONS): A^2 = lr^2 n (1 + (2/pi)(n - 1) E[1/M]), so its coherent lr ~ P_eff^1/2 / fan_in.
+The rule read M at its limit along experts (exponent 0) where the dropped n q leads (16 at the MoE case's base): at
+fan-in 32, 32 positions, k = 2 that lr is 1.25x too large at x2, 1.62x at x4, 2.73x at x32 (the case's routed row
++0.26, a known miss). Now the lr reads the dropped term too (`finite_width.CountLaw`, from the recorded crossover and
+the update gain's probed power of P_eff): its rule runs at the stable end (x (N0 / N)^1/2), stating `SAFE_END`, its
+decay following; `finite_width.moving` executes the exact factor (P_eff(N) / P_eff(N0))^1/2 where declared counts give
+P_eff. The gate moves the rows those lrs reach by their shift; a row also reached by limit lrs is gated in the
+bracket the weighted mean of their slopes gives. The routed row's closed form at the stable end is -0.15 at x1..x4
+(sign limit, u = 0); Adam measured -0.23 (the case's `powered_seeds(56)`). W_down's stable end lowers only its coherent branch, so along
+experts its branches move apart: refused unless its constants are given.
 
 ## 2026-12-18 — A bias with a nonzero constant draw was read as a zero-mean draw (now refused)
 
