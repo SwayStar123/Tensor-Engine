@@ -2079,3 +2079,61 @@ def test_read_transfers_bound_the_size_of_growing_position_wires(monkeypatch):
     g.return_inputs.append(x)
     im.reads(g, frozenset())
     assert sizes and max(sizes) <= 3 * MAX_COUNT_TERMS
+
+
+def test_selected_normalization_must_have_a_finite_execution_bound():
+    from tensor_engine.defn import laws
+    from tensor_engine.graph import Op
+    g = Graph()
+    n, d = g.dim("members", base_size=2), g.dim("d", base_size=1)
+    scores = g.act(g.input("raw", n, encoding="dense"), "relu", "scores")
+    values = g.input("values", (n, d), encoding="dense")
+    m, f = t.features((n, d))
+    x = t.Input((t.B, t.P, m), 0)
+    w = t.co("mul", x, t.Sel(x.labels, x, m, 2))
+    den = t.co("add", t.red("sum", (m,), w), t.Const((), 1.))
+    out = t.ein((t.B, t.P, f), t.co("div", w, den), t.Input((*x.labels, f), 1))
+    op = Op("", (scores, values), values)
+    ctx = SimpleNamespace(dtype=torch.float16, size=lambda dim: dim.base_size, notes={})
+    xs = [torch.full((1, 1, 2), 40000., dtype=ctx.dtype), torch.ones(1, 1, 2, 1, dtype=ctx.dtype)]
+    assert interpret(t.Defn(out), op, xs, None, ctx).item() == 0.
+    with pytest.raises(DerivationError, match="normalization"):
+        laws.evaluate(out, op, [laws.opaque((40000., 0.)), laws.opaque((1., 0.))], ctx)
+
+
+def test_separately_constructed_equal_label_extents_compare_once_per_node():
+    calls = []
+
+    class Size(int):
+        __hash__ = int.__hash__
+
+        def __eq__(self, other):
+            calls.append(other)
+            return super().__eq__(other)
+
+    def label(value):
+        extent = ("mul", Size(value), 1)
+        for _ in range(16):
+            extent = ("mul", extent, extent)
+        return t.Label("key", t.KEY, extent=extent)
+
+    a, b, c = label(1), label(1), label(2)
+    assert a == b and a != c and {a: 1}[b] == 1
+    assert len(calls) <= 6
+
+
+def test_replacing_a_prediction_context_revalidates_the_physical_row():
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    from tests.plants.refusals_3 import context
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    a = g.contract(q, k, d, "scores", key_count=2)
+    op = g.softmax(a, "p", mask="none", key_count=2).producer
+    extent = ("add", ("input", "k", 1), 0)
+    ctx = context(seq_len=2, position_axis=lambda x: extent, position_extents={("k", 1): (2, g.counts.seq)})
+    of(op).predict(op, [(1., 0.)], ctx)
+    changed = replace(ctx, position_extents={("k", 1): (1, g.counts.seq)})
+    with pytest.raises(DerivationError, match="key extent"):
+        of(op).predict(op, [(1., 0.)], changed)

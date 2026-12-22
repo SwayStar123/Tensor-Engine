@@ -83,6 +83,31 @@ class ExtentTuple(tuple):
     def __hash__(self):
         return self._hash
 
+    def __eq__(self, other):
+        if not isinstance(other, tuple):
+            return NotImplemented
+        seen, pending = set(), [(self, other)]
+        while pending:
+            x, y = pending.pop()
+            if x is y:
+                continue
+            if isinstance(x, tuple) and isinstance(y, tuple):
+                pair = id(x), id(y)
+                if pair in seen:
+                    continue
+                if len(x) != len(y):
+                    return False
+                seen.add(pair)
+                pending.extend(zip(x, y))
+            elif not x == y:
+                return False
+        return True
+
+    def __ne__(self, other):
+        if not isinstance(other, tuple):
+            return NotImplemented
+        return not self == other
+
     def __repr__(self):
         # Even diagnostics must not print a shared expression once per path.
         ids, nodes, pending = {}, [], [(self, False)]

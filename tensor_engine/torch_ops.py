@@ -439,6 +439,8 @@ class Context:
 
     # A context represents a single shape. dataclasses.replace starts an independent evaluation.
     _count_values: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+    _axis_values: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+    _pair_extents: dict = field(default_factory=dict, init=False, repr=False, compare=False)
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

@@ -335,7 +335,7 @@ class Selected:
     score: Law
     ranks_score: bool
     eps: float | None = None
-    score_floor: str | None = None
+    score_range: tuple[str, int] | None = None
 
     def contract(self, v, scale, ctx):
         from ..primitives.base import NONNEGATIVE, POSITIVE
@@ -350,9 +350,15 @@ class Selected:
         # supports and their weights is missing. Under the independent data law only the diagonal survives.
         if any(g.rho != 0 or g.table is not None for g in v.gram.values()):
             raise FirstStepRefused("selected moments need joint selection overlap for correlated positions")
-        if self.eps is not None and not (
-                self.score_floor == POSITIVE or self.eps > 0 and self.score_floor == NONNEGATIVE):
-            raise FirstStepRefused("selected normalization needs a certified positive denominator")
+        if self.eps is not None:
+            import torch
+            info = torch.finfo(ctx.dtype)
+            floor, upper = self.score_range or (None, 0)
+            # Every partial sum is bounded by an exactly representable integer under monotone rounding.
+            if not ((floor == POSITIVE or self.eps >= info.tiny and floor == NONNEGATIVE)
+                    and s <= upper and k * upper <= 2 / info.eps
+                    and k * upper + Fraction(self.eps) <= info.max):
+                raise FirstStepRefused("selected normalization needs a certified positive finite denominator")
         image = self.score.image
         if self.eps is None and self.mask.every:
             return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram, selected=(k * s ** 2, k * s ** 2))
@@ -442,22 +448,27 @@ def _separate_members(scores, values, member, ctx):
     return write.flips == frozenset({p.name})
 
 
-def _score_floor(source, ctx):
-    """Ask the valued range of the actual score producer before reading its selected denominator."""
+def _score_range(source, ctx):
+    """Both the exact row and the dtype-specific scalar wire must witness the claimed bounds."""
     from ..primitives import of
-    from .memo import term_for
-    op = source.producer
-    if op is None or (definition := term_for(of(op), op)) is None:
-        return None
     from ..primitives.base import NONNEGATIVE, POSITIVE
-    from .scalar import lower
-    fact = core.row_facts(op, definition).get(definition.out)
-    if fact is None or not fact.nonnegative:
+    from .memo import term_for
+    from .scalar import scalar
+    op = source.producer
+    if op is None or (definition := term_for(of(op), op)) is None or getattr(ctx, "unit", False):
         return None
-    executed = lower(op, definition, (), str(ctx.dtype).removeprefix("torch."))
-    if fact.positive and executed == POSITIVE:
-        return POSITIVE
-    return NONNEGATIVE if executed in (POSITIVE, NONNEGATIVE) else None
+    fact = core.row_facts(op, definition).get(definition.out)
+    if fact is None or not fact.nonnegative or fact.hi is None:
+        return None
+    executed = scalar(op, definition, (), None, (), str(ctx.dtype).removeprefix("torch."))
+    if not executed.safe or executed.bounds is None:
+        return None
+    _, upper = executed.bounds
+    if fact.positive and executed.lower == POSITIVE:
+        return POSITIVE, upper
+    if executed.lower in (POSITIVE, NONNEGATIVE):
+        return NONNEGATIVE, upper
+    return None
 
 
 def _selected(parts, op, read, ctx):
@@ -471,8 +482,8 @@ def _selected(parts, op, read, ctx):
     if normalize and isinstance(eps, (float, int, Fraction)):
         import torch
         eps = torch.tensor(float(eps), dtype=ctx.dtype).item()
-    score_floor = _score_floor(op.inputs[score.index], ctx) if normalize else None
-    w = Selected(mask, read(score), mask.arg is score or mask.every, eps, score_floor)
+    score_range = _score_range(op.inputs[score.index], ctx) if normalize else None
+    w = Selected(mask, read(score), mask.arg is score or mask.every, eps, score_range)
     return w.contract(read(v), scale.resolve(op, ctx), ctx)
 
 
@@ -493,7 +504,7 @@ def _positions(op, i, ctx):
                 raise FirstStepRefused(f"{source.name}: position growth {e} has no finite extent")
             e = None
         return ctx.position_count(e)
-    return count_value(axis, leaf, _memo=ctx.notes.setdefault(_positions, {}))
+    return count_value(axis, leaf, _memo=getattr(ctx, "_axis_values", None))
 
 
 def _input_keys(source, counts, ctx):
@@ -520,7 +531,7 @@ def score_key_counts(op, ctx):
     from .memo import term_for
 
     scores, = op.inputs
-    known = ctx.notes.setdefault(score_key_counts, {})
+    known = getattr(ctx, "_pair_extents", {})
     pending = [(scores, False)]
     while pending:
         x, done = pending.pop()
