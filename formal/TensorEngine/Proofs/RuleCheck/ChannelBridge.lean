@@ -173,31 +173,29 @@ theorem deltaHyp_lerp_sound {op : OpInfo} {σ mu gr : Option Exp} {ctx : Ctx} {q
     have hb' : OptScale A r q2.1 (some b) := hb
     have hz : OptScale A r (fun _ => (0 : ℝ)) (none : Option Exp) := fun _ _ => rfl
     have n0 : Nonneg (fun _ => (0 : ℝ)) := fun _ _ => le_refl 0
-    have t1 := fun {a : Option Exp} {qa : ℝ → ℝ} (ha : OptScale A r qa a) (na : Nonneg qa) =>
-      (⟨optScale_termOf1 ha, na⟩ : OptScale A r qa (termOf [a]) ∧ Nonneg qa)
     have t2 := fun {a b : Option Exp} {qa qb : ℝ → ℝ} (ha : OptScale A r qa a) (hb : OptScale A r qb b)
       (na : Nonneg qa) (nb : Nonneg qb) => (⟨optScale_termOf2 ha hb na nb, nonneg_mul na nb⟩ :
         OptScale A r (fun N => qa N * qb N) (termOf [a, b]) ∧ Nonneg fun N => qa N * qb N)
     have z : OptScale A r (fun _ => (0 : ℝ)) (none : Option Exp) ∧ Nonneg (fun _ => (0 : ℝ)) := ⟨hz, n0⟩
     refine ⟨?_, ?_, ?_, ?_⟩
     · chan_simp
-      exact upperSum_keep_of (.cons (t1 haS (nc 0).1) (.cons (t2 hw hbS nw (nc 0).2) (.cons (t2 hw haS nw (nc 0).1)
-        (.cons (t2 hmu ha' nmu na) (.cons (t2 hmu hb' nmu nb) (.cons (t2 hG hbS nG (nc 0).2)
+      exact upperSum_keep_of (.cons ⟨haS, (nc 0).1⟩ (.cons (t2 hw hbS nw (nc 0).2) (.cons (t2 hw haS nw (nc 0).1)
+        (.cons (t2 hmu hb' nmu nb) (.cons (t2 hmu ha' nmu na) (.cons (t2 hG hbS nG (nc 0).2)
         (.cons (t2 hG haS nG (nc 0).1) .nil))))))) K fun N hN => (hid 0 N hN).trans_eq (by acted_simp; ring)
     · chan_simp
-      exact upperSum_keep_of (.cons (t1 haL (nc 1).1) (.cons (t2 hw hbL nw (nc 1).2) (.cons (t2 hw haL nw (nc 1).1)
-        (.cons (t2 hz ha' n0 na) (.cons (t2 hz hb' n0 nb) (.cons (t2 hG hbL nG (nc 1).2)
+      exact upperSum_keep_of (.cons ⟨haL, (nc 1).1⟩ (.cons (t2 hw hbL nw (nc 1).2) (.cons (t2 hw haL nw (nc 1).1)
+        (.cons (t2 hz hb' n0 nb) (.cons (t2 hz ha' n0 na) (.cons (t2 hG hbL nG (nc 1).2)
         (.cons (t2 hG haL nG (nc 1).1) .nil))))))) K fun N hN => (hid 1 N hN).trans_eq (by acted_simp; ring)
     · -- prop: its own init part, then the init part on the prop_grown changes the prop_grown call routed to it
       chan_simp
-      exact upperSum_keep_of (.cons (t1 haP (nc 2).1) (.cons (t2 hw hbP nw (nc 2).2) (.cons (t2 hw haP nw (nc 2).1)
-        (.cons (t2 hz ha' n0 na) (.cons (t2 hz hb' n0 nb) (.cons z (.cons z
+      exact upperSum_keep_of (.cons ⟨haP, (nc 2).1⟩ (.cons (t2 hw hbP nw (nc 2).2) (.cons (t2 hw haP nw (nc 2).1)
+        (.cons (t2 hz hb' n0 nb) (.cons (t2 hz ha' n0 na) (.cons z (.cons z
         (.cons (t2 hw hbG nw (nc 3).2) (.cons (t2 hw haG nw (nc 3).1) .nil)))))))))
         K fun N hN => (hid 2 N hN).trans_eq (by acted_simp; ring)
     · -- prop_grown: its own grown part, then the grown part on the prop changes the prop call routed to it
       chan_simp
-      exact upperSum_keep_of (.cons (t1 haG (nc 3).1) (.cons z (.cons z
-        (.cons (t2 hz ha' n0 na) (.cons (t2 hz hb' n0 nb) (.cons (t2 hG hbG nG (nc 3).2)
+      exact upperSum_keep_of (.cons ⟨haG, (nc 3).1⟩ (.cons z (.cons z
+        (.cons (t2 hz hb' n0 nb) (.cons (t2 hz ha' n0 na) (.cons (t2 hG hbG nG (nc 3).2)
         (.cons (t2 hG haG nG (nc 3).1) (.cons (t2 hG hbP nG (nc 2).2) (.cons (t2 hG haP nG (nc 2).1) .nil)))))))))
         K fun N hN => (hid 3 N hN).trans_eq (by acted_simp; ring)
 
