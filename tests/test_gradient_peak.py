@@ -20,7 +20,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, rules, solve
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (INIT_SIZED_STEP, LAYER_NORM_UNCORRELATED, PEAK_STEP_ONSET, SGD_PEAK,
-                                       UNIT_LOSS_GRADIENT, Assumptions, GradientScale, NotMaximal, Stated)
+                                       SUM_TERM_MOMENTS, UNIT_LOSS_GRADIENT, Assumptions, GradientScale, NotMaximal, Stated)
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.linting import lint
@@ -103,6 +103,13 @@ def peak_issues(d) -> dict[str, NotMaximal]:
     return {issue.params[0]: issue for issue in d.issues if isinstance(issue, NotMaximal) and issue.params[0] in peaked}
 
 
+def premised(d) -> set[str]:
+    """The parameters whose gradient readings rest on a premise beyond their terms' moments (stated on every counted
+    read, `solve._premised_gradients`)."""
+    return {name for name, stated in gradient_premises(d.graph, d.assumptions, d.scales).items()
+            if set(stated) - {SUM_TERM_MOMENTS}}
+
+
 def test_a_peak_sized_step_reports_its_gap_where_its_peak_exceeds_its_training_gradient():
     """W_gate's gradient sums sigma' g_r v_ir over the width m, with g = W_out^T dL independent of v at init: CLT at
     step 1 (m^-1/2 times the training sum, aligned: LLN). Its peak is the training gradient: the short first steps are
@@ -116,22 +123,20 @@ def test_a_peak_sized_step_reports_its_gap_where_its_peak_exceeds_its_training_g
     first = first_gradient(d, "W_gate")
     assert not gate.grad.le(first) and first.le(gate.grad) and gate.grad_peak == gate.grad    # training exceeds init
     assert not peak_issues(d) and not [f for f in lint(graph, SGD, derivation=d) if f.kind == "not_maximal"]
-    premised = gradient_premises(d.graph, d.assumptions, d.scales)
-    assert {"W_gate", "W_out"} <= set(premised)
+    assert {"W_gate", "W_out"} <= premised(d)
     assert not any(o.name == PEAK_STEP_ONSET.name for o in d.decided)
-    assert {name for name, rule in parameterize(d, SGD, GAUGE).items() if SGD_PEAK in rule.assumes} == set(premised)
+    assert {name for name, rule in parameterize(d, SGD, GAUGE).items() if SGD_PEAK in rule.assumes} == premised(d)
     projection = derive_for(normalised_projection(), SGD)
     r = projection.params["W_r"]
     assert f"below its derived update by ({r.grad} / {r.grad_peak})^1" in peak_issues(projection)["W_r"]
     below = {name for name, p in projection.params.items() if p.grad_peak != p.grad}
     assert set(peak_issues(projection)) == below
     assert "W_r" in below and "unembed" not in below
-    peaked = below | set(gradient_premises(projection.graph, projection.assumptions, projection.scales))
+    peaked = below | premised(projection)
     assert {name for name, rule in parameterize(projection, SGD, GAUGE).items() if SGD_PEAK in rule.assumes} == peaked
     plain = derive_for(mlp(), SGD)
     assert not peak_issues(plain)
-    assert {name for name, stated in plain.param_stated.items() if SGD_PEAK in stated} == set(
-        gradient_premises(plain.graph, plain.assumptions, plain.scales))
+    assert {name for name, stated in plain.param_stated.items() if SGD_PEAK in stated} == premised(plain)
     adam = derive_for(gated_mix(), ADAM)
     assert not peak_issues(adam) and SGD_PEAK not in adam.stated
 

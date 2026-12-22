@@ -99,6 +99,10 @@ class AdEMAMix(Wrapper):
         """None: Adam's divisor, a preconditioner, not a norm."""
         return None
 
+    def step_map(self, law):
+        """The inner's: its first step is the inner's times 1 + alpha_1 (1 - beta3_1) (`first_step`)."""
+        return self.inner.step_map(law)
+
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
 
