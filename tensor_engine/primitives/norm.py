@@ -9,7 +9,7 @@ from typing import Literal, get_args
 
 from .. import rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
-                           LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE, NORMALISER_TAIL,
+                           LAYER_NORM_UNCORRELATED, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
@@ -20,9 +20,9 @@ from ..tp import MOVED_TOL
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, pointwise, term
 from ..defn import rules as exponents
-from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
+from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, POSITION, SCALE,
                    Dependence, Primitive, Sums, Tail,
-                   UnsupportedFirstStepError, couples_slots, floor_bound, init_value, passes, refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
+                   UnsupportedFirstStepError, couples_slots, floor_bound, init_value, passes, refuse_unknown_gain, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
 
 NORM_PROFILE_FLOOR = Stated(
@@ -361,12 +361,7 @@ class Norm(Primitive):
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
     def rescaling(self, op):
-        # its gain scales it; degree 0 in x (`exactly_scale_free`, else while its floor is negligible). On the
-        # floor-bound branch x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0, which no rule reads
-        if floor_bound(op):
-            return rescaled(op, {PARAM: 1})
-        return rescaled(op, {0: 0, PARAM: 1},
-                        stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
+        return radial.rescaling(self, op)
 
     def carried(self, op):
         return op.inputs

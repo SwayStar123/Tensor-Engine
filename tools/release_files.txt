@@ -482,6 +482,7 @@ formal/TensorEngine/Core/Coherence.lean
 formal/TensorEngine/Core/Copy.lean
 formal/TensorEngine/Core/CopyApi.lean
 formal/TensorEngine/Core/Credit.lean
+formal/TensorEngine/Core/Degree.lean
 formal/TensorEngine/Core/Dependence.lean
 formal/TensorEngine/Core/Divisor.lean
 formal/TensorEngine/Core/Dyadic.lean
@@ -1575,6 +1576,7 @@ formal/TensorEngine/Proofs/Core/Coherence.lean
 formal/TensorEngine/Proofs/Core/Copy.lean
 formal/TensorEngine/Proofs/Core/Credit.lean
 formal/TensorEngine/Proofs/Core/CreditCheck.lean
+formal/TensorEngine/Proofs/Core/Degree.lean
 formal/TensorEngine/Proofs/Core/Dependence.lean
 formal/TensorEngine/Proofs/Core/Divisor.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
@@ -3383,6 +3385,8 @@ formal/TensorEngine/Proofs/Solver/Check.lean
 formal/TensorEngine/Proofs/Solver/FixedPoint.lean
 formal/TensorEngine/Proofs/Solver/Pruning.lean
 formal/TensorEngine/Proofs/Soundness.lean
+formal/TensorEngine/Proofs/Sphere.lean
+formal/TensorEngine/Proofs/Sphere/Quadratic.lean
 formal/TensorEngine/Proofs/SpreadAttention.lean
 formal/TensorEngine/Proofs/Stability.lean
 formal/TensorEngine/Proofs/StableDegree.lean
@@ -5108,11 +5112,13 @@ tests/test_defn.py
 tests/test_defn_axes.py
 tests/test_defn_canonical.py
 tests/test_defn_premises.py
+tests/test_defn_rays.py
 tests/test_defn_reads.py
 tests/test_defn_regions.py
 tests/test_defn_rows.py
 tests/test_defn_rules.py
 tests/test_defn_scalar_map.py
+tests/test_degree.py
 tests/test_delta_mixers.py
 tests/test_delta_mixers_gate.py
 tests/test_delta_rule_gate_laws.py

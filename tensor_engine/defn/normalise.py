@@ -4,16 +4,18 @@ The numerator reappears in the derivative: the input VJP subtracts the radial co
 centring, the constant. Treating the two factors as independent would lose the projection.
 """
 import math
+from fractions import Fraction
 from typing import Annotated
 
 from .. import affine_lineage, measurable, provenance
 from ..checks import Record
 from ..graph import Count, Dim, Graph, Reduction, exact_count
 
-from .memo import fact
-from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS
+from .memo import dependent, fact, term_for
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED,
+                           NONZERO_NORM_ROWS, NORM_EPS_NEGLIGIBLE)
 from ..exponents import ONE
-from ..primitives.base import Primitive
+from ..primitives.base import PARAM, Primitive, floor_bound, rescaled
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
 from . import contractions, term
@@ -139,6 +141,66 @@ def feature_suffix(r):
 def trailing(r):
     if r.square.groups == 1 and feature_suffix(r):
         return r.dims
+
+
+@dependent
+def divisor_term(rule, op):
+    """Use one verified representation for the floor, its moment and its signal branch."""
+    from ..errors import DerivationError
+    from .correspondence import agrees
+    from .rules import read
+
+    definition = term_for(rule, op)
+    if (definition is None or rule.rule_set is None or rule.rule_set.source is None
+            or projected(definition.out) is not None
+            or not any(isinstance(n, term.Red) for n in term.walk(definition.out))):
+        return definition
+    try:
+        rule._rules(op)
+    except DerivationError:
+        return definition
+    cell = read(definition.out)
+    if projected(cell.node) is not None and agrees(cell, cell.node, op):
+        return term.Defn(cell.node)
+    return definition
+
+
+def rescaling(rule, op):
+    from .. import core as verified
+    from ..errors import DerivationError
+
+    # Exact characters only. The approximate input gauge comes from the
+    # quadratic law with its own premise, never from a floor factorization.
+    definition = term_for(rule, op)
+    # The emitted kernel explicitly withholds its input lineage for a
+    # collapsed statistic. Neither a zero denominator nor 0/0 grants a gauge.
+    if definition.executes_as is not None and not definition.origins:
+        return rescaled(op, {})
+    ds = verified.degrees(op, definition)
+    exact = {}
+    if ds is not None and isinstance(ds.parameter, Fraction):
+        exact[PARAM] = ds.parameter
+    if floor_bound(op):
+        return rescaled(op, exact)
+    if ds is not None:
+        exact.update((i, d) for i, d in enumerate(ds.inputs) if isinstance(d, Fraction))
+    # An approximate action needs the registered quadratic transfer,
+    # not merely an origin, a floor flag or a pair of factorizations.
+    pending = set(definition.origins).difference(exact)
+    if not pending or definition.executes_as is None:
+        return rescaled(op, exact)
+    try:
+        rule._rules(op)
+    except DerivationError:
+        return rescaled(op, exact)
+    if projected(divisor_term(rule, op).out) is None or not rule.floored(op):
+        return rescaled(op, exact)
+    # Under that premise the signal branch is the one read. For an
+    # untracked floor (e.g. clamp) the quadratic law supplies the degree.
+    for i in pending:
+        slot = ds.inputs[i] if ds is not None else None
+        exact[i] = slot.signal.degree if isinstance(slot, verified.FloorDegree) else 0
+    return rescaled(op, exact, stated=dict.fromkeys(pending, (NORM_EPS_NEGLIGIBLE,)))
 
 
 def multiple(op, out, over):
