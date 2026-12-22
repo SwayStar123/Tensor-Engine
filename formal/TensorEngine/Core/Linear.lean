@@ -344,6 +344,10 @@ def Cond.refMono (n : String) : Cond → Bool
   | .flag _ | .bound _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
 end
 
+/-- A permutation check alone does not establish that the graph's ports and
+    properties bind the executed equations. Strict replay cannot assume them. -/
+def equationBinding := "equation binding (ports and properties)"
+
 mutual
 /-- The decided items `e` reads (any branch). `mono`: `e`'s terms reach the rule's terms and effects unchanged or summed
     (a sum, union, branch, let, effect or `acting` route); there a whole propagation gain's share at its bound 1 is
@@ -353,6 +357,7 @@ mutual
 def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List String
   | .var v => (v.decided env own).toList
   | .attr a => a.decided.toList
+  | .item _ (some (.port _)) => [equationBinding]
   | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ | .ref _ => []
   | .sum a b | .cat a b | .seq a b => a.decided env own mono ++ b.decided env own mono
   | .ite (.flag .floorBound) a b =>
@@ -393,7 +398,8 @@ def Cond.decided (env : Env) (own : Own) : Cond → List String
   | .flag f => (f.decided env own).toList
   | .fixedSums _ _ => ["fixed sums (vocabulary.fixes_sums)"]
   | .strIn s _ => s.decided env own
-  | .bound _ | .atPort _ | .deviatingAlong _ | .onCopies _ _ => []
+  | .bound _ | .atPort _ => [equationBinding]
+  | .deviatingAlong _ | .onCopies _ _ => []
   | .absent e => e.decided env own
   | .le a b => a.decided env own ++ b.decided env own
   | .not c => c.decided env own

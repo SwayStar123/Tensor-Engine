@@ -182,6 +182,7 @@ inductive Fact where
   | fixed (d : Data)
   | affine (r : Rat)
   | part (gate : Nat) (flip : Bool) (r : Rat)
+  | products (key base : Nat)
   | probe (key base : Nat)
   | rank (base : Nat)
   deriving Inhabited
@@ -218,6 +219,7 @@ def square (i : Nat) : Fact → Fact
   | _ => .unknown
 
 def reduce : Fact → Fact
+  | .products k b => .probe k b
   | .fixed (.square i) => .fixed (.energy i false)
   | .fixed _ => .fixed (.raw true)
   | _ => .unknown
@@ -267,24 +269,19 @@ def fixedMul (i j : Nat) : Data → Data → Data
   | .key c, .band true l h => if covers c l h then .scaled i else .raw
   | _, _ => .raw
 
-def scale (i : Nat) : Data → Fact → Fact
+def scale (i j : Nat) : Data → Fact → Fact
   | .band f l h, .affine r =>
     if f ∧ l = 0 ∧ h = 1 then .part i false r else .affine (max (-l) h * r)
   | .complement a, .affine r => .part a true r
+  | .key _, .affine _ => .products i j
   | .key c, .probe k b => if i = k ∧ covers c 1 1 then .rank b else .unknown
   | .scaled a, .probe k b => if a = k then .rank b else .unknown
   | _, _ => .unknown
 
 def times (i j : Nat) : Fact → Fact → Fact
   | .fixed d, .fixed e => .fixed (fixedMul i j d e)
-  | .fixed d, y => scale i d y
-  | x, .fixed e => scale j e x
-  | _, _ => .unknown
-
-def dot (i j : Nat) : Fact → Fact → Fact
-  | .fixed _, .fixed _ => .fixed (.raw true)
-  | .fixed (.key _), .affine _ => .probe i j
-  | .affine _, .fixed (.key _) => .probe j i
+  | .fixed d, y => scale i j d y
+  | x, .fixed e => scale j i e x
   | _, _ => .unknown
 
 def permute (x : Fact) : Fact :=
@@ -315,7 +312,7 @@ def step (get : Nat → Fact) : Op → Fact
   | .add i j => mix (get i) (get j)
   | .sub i j => minus i j (get i).forget (get j).forget
   | .mul i j => times i j (get i).forget (get j).forget
-  | .dot i j => dot i j (get i).forget (get j).forget
+  | .dot i j => reduce (times i j (get i).forget (get j).forget)
 
 def push (fs : Array Fact) (op : Op) : Array Fact :=
   fs.push (step (fun i => fs.getD i .unknown) op)

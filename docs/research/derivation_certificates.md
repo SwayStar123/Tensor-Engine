@@ -241,7 +241,8 @@ its output gradient back to the input. A decided choice needs all possible branc
 `sends`, `csum`, `osum`, `live` and `loss` are trusted.
 A sum's premise (`Under.over`, `Generated.gradientCounts`) is unnecessary only where its count evaluates to
 exponent zero on this projection. Other decided facts have no core checker yet
-(a contraction's share in an upper-bound row);
+(a contraction's share in an upper-bound row, or the `ports` and `properties` of an equation binding:
+strict replay refuses these reads because the bound graph does not prove the equations);
 `parameterize` is not certified.
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as

@@ -114,40 +114,36 @@ def rank_one(t) -> Transition | None:
     rows, columns = t.state.labels[:-1], (*lead, t.state.labels[-1])
     if t.out.labels != columns:
         return None
-    # The probe contracts the state; the diagonal multiplies the incoming state.
+    # The probe carries the contracted row axis into the read, never the state update.
     ports = set(t.at)
     update = set(term.walk(t.next))
-    state_axes = set(t.state.labels)
-    peers = {a for x in update if t.state in x.operands and set(x.labels) == state_axes
-             for a in x.operands if a in ports}
-    # The probe carries the contracted row axis into the read, never the state update.
     probes = [a for a in term.walk(t.out) if a in ports and a not in update and a.labels == rows]
     values = [a for a in t.at if a.labels == columns]
-    if len(probes) != 1 or len(values) != 1 or len(peers) > 1:
+    if len(probes) != 1 or len(values) != 1:
         return None
     q, v = probes[0], values[0]
-    decay = next(iter(peers), None)
-    if decay is not None and decay.labels not in (lead, rows):
+    others = [a for a in t.at if a not in (q, v)]
+    if len(others) > 3 or any(a.labels not in (lead, rows) for a in others):
         return None
-    rest = [a for a in t.at if a not in (q, v, decay)]
-    keys = [a for a in rest if a.labels == rows]
-    gates = [a for a in rest if a.labels == lead]
-    if len(keys) != 1 or len(gates) > 1:
-        return None
-    k, = keys
-    order = (q, k, v, *gates, *peers)
-    if set(order) != ports or len(order) != len(ports):
-        return None
+    # A pointwise product with the state may feed a contraction, not a decay.
+    # Try the bounded set of axis-compatible bindings; only the equations decide.
     args = dict(zip(t.at, t.args))
-    z = t.state if decay is None else term.co("mul", decay, t.state)
-    w = term.co("mul", gates[0], k) if gates else k
-    for erase in (False, True):
-        base = term.co("sub", z, term.co("mul", w, term.ein(columns, k, z))) if erase else z
-        y = term.co("add", base, term.co("mul", w, v))
-        read = term.ein(columns, q, y)
-        if _equations(t, y, read):
-            eq = replace(t, at=order, args=tuple(args[x] for x in order), next=y, out=read)
-            return Transition(eq, erase, q, k, v, next(iter(gates), None), decay)
+    for decay in (None, *others):
+        keys = [a for a in others if a is not decay and a.labels == rows]
+        gates = [a for a in others if a is not decay and a.labels == lead]
+        if len(keys) != 1 or len(gates) > 1:
+            continue
+        k, = keys
+        order = (q, k, v, *gates) if decay is None else (q, k, v, *gates, decay)
+        z = t.state if decay is None else term.co("mul", decay, t.state)
+        w = term.co("mul", gates[0], k) if gates else k
+        for erase in (False, True):
+            base = term.co("sub", z, term.co("mul", w, term.ein(columns, k, z))) if erase else z
+            y = term.co("add", base, term.co("mul", w, v))
+            read = term.ein(columns, q, y)
+            if _equations(t, y, read):
+                eq = replace(t, at=order, args=tuple(args[x] for x in order), next=y, out=read)
+                return Transition(eq, erase, q, k, v, next(iter(gates), None), decay)
     return None
 
 

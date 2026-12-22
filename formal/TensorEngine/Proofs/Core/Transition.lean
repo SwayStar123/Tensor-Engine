@@ -164,6 +164,7 @@ def Holds (p : State →ₗ[ℝ] Vec d) (v : Trace d) (f : State → Vec d) : Fa
   | .affine r => Cap p f r
   | .part a flip r => 0 ≤ (r : ℝ) ∧ ∃ c : ℝ, v a 0 = fill c ∧ 0 ≤ c ∧ c ≤ 1 ∧
       Cap p f ((if flip then 1-c else c) * r)
+  | .products k b => ∀ x, f x = diag (v k 0) (v b x)
   | .probe k b => ∀ x, f x = fill (inner ℝ (v k 0) (v b x))
   | .rank b => ∃ (k : Vec d) (β c : ℝ), ‖k‖ ^ 2 ≤ c ∧ 0 ≤ β ∧ β * c ≤ 2 ∧
       ∀ x, f x = (β * inner ℝ k (v b x)) • k
@@ -345,11 +346,11 @@ private lemma Holds.minus [NeZero d] (ha : Holds p v (v i) a) (hb : Holds p v (v
     · trivial
   · simpa only [sub_eq_add_neg] using ha.plus hb.neg
 
-private lemma Holds.scale [NeZero d] {u : Data} (ha : Holds p v (v i) (.fixed u)) (hb : Holds p v g b) :
-    Holds p v (fun x => diag (v i x) (g x)) (scale i u b) := by
+private lemma Holds.scale [NeZero d] {u : Data} (ha : Holds p v (v i) (.fixed u)) (hb : Holds p v (v j) b) :
+    Holds p v (fun x => diag (v i x) (v j x)) (scale i j u b) := by
   obtain ⟨hf, hu⟩ := ha
-  have he : (fun x => diag (v i x) (g x)) = fun x => diag (v i 0) (g x) :=
-    funext fun x => congrArg (diag · (g x)) (hf x)
+  have he : (fun x => diag (v i x) (v j x)) = fun x => diag (v i 0) (v j x) :=
+    funext fun x => congrArg (diag · (v j x)) (hf x)
   rw [he]
   unfold Transition.scale
   split
@@ -361,12 +362,13 @@ private lemma Holds.scale [NeZero d] {u : Data} (ha : Holds p v (v i) (.fixed u)
       rw [hc] at bounds
       have h : 0 ≤ c ∧ c ≤ 1 := by simpa [fill] using bounds
       rw [hc]
-      exact ⟨(show Cap p g _ from hb).1, c, hc, h.1, h.2, Cap.smul hb c h.1⟩
+      exact ⟨(show Cap p (v j) _ from hb).1, c, hc, h.1, h.2, Cap.smul hb c h.1⟩
     · simp only [Holds, Rat.cast_mul]
       exact Cap.diagonal hb _ hu.2
   · obtain ⟨c, hc, hl, hh, hw⟩ := hu
     rw [hw]
-    exact ⟨(show Cap p g _ from hb).1, c, hc, hl, hh, Cap.smul hb _ (sub_nonneg.mpr hh)⟩
+    exact ⟨(show Cap p (v j) _ from hb).1, c, hc, hl, hh, Cap.smul hb _ (sub_nonneg.mpr hh)⟩
+  · exact fun _ => rfl
   · split
     · rename_i c k base ok
       obtain ⟨rfl, hc⟩ := ok
@@ -394,16 +396,15 @@ private lemma Holds.times [NeZero d] (ha : Holds p v (v i) a) (hb : Holds p v (v
     exact hb.scale ha
   · trivial
 
-private lemma Holds.dot (ha : Holds p v (v i) a) (hb : Holds p v (v j) b) :
-    Holds p v (fun x => total (diag (v i x) (v j x))) (dot i j a b) := by
-  unfold Transition.dot
-  split
-  · exact ⟨fun x => congrArg total (congrArg₂ diag (ha.1 x) (hb.1 x)), fun _ => ⟨_, rfl⟩⟩
+private lemma Holds.reduce (ha : Holds p v f a) :
+    Holds p v (fun x => total (f x)) (reduce a) := by
+  cases a <;> try trivial
+  · have e : (fun x => total (f x)) = fun _ => total (f 0) :=
+      funext fun x => congrArg total (ha.1 x)
+    rw [e]
+    exact ha.2.sum
   · intro x
-    simp only [inner_sum, ha.1 x]
-  · intro x
-    simp only [inner_sum, hb.1 x, real_inner_comm (v j 0)]
-  · trivial
+    simp only [ha x, inner_sum]
 
 private lemma gate_sound {a : Data} {l h : ℚ} (φ : ℝ → ℝ)
     (bounds : ∀ t, (l : ℝ) ≤ φ t ∧ φ t ≤ (h : ℝ)) (hf : Holds p v f (.fixed a)) :
@@ -472,14 +473,7 @@ private lemma step_sound [NeZero d] (get : Nat → Fact) (op : Op) (h : Equation
     generalize get i = a at hi ⊢
     cases a <;> try trivial
     exact ⟨fun x => congrArg₂ diag (hi.1 x) (hi.1 x), rfl⟩
-  case sum i =>
-    have hi := prev i
-    generalize get i = a at hi ⊢
-    cases a <;> try trivial
-    have e : (fun x => total (v i x)) = fun _ => total (v i 0) :=
-      funext fun x => congrArg total (hi.1 x)
-    rw [e]
-    exact hi.2.sum
+  case sum i => exact (prev i).reduce
   case invRoot i =>
     have hi := prev i
     generalize get i = a at hi ⊢
@@ -490,7 +484,7 @@ private lemma step_sound [NeZero d] (get : Nat → Fact) (op : Op) (h : Equation
   case add => exact (prev _).mix (prev _)
   case sub => exact (prev _).forget.minus (prev _).forget
   case mul => exact (prev _).forget.times (prev _).forget
-  case dot => exact (prev _).forget.dot (prev _).forget
+  case dot => exact ((prev _).forget.times (prev _).forget).reduce
 
 private lemma fold_sound [NeZero d] (ops : List Op) (fs : Array Fact)
     (run : ∀ i op, ops[i]? = some op → Equation p v (v (fs.size + i)) op)

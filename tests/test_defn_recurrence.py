@@ -57,6 +57,8 @@ def _scan(g, h, case, variant):
             w = t.co("mul", b, strength) if variant == "products" else t.co("mul", strength, b)
         if erase:
             dot = t.ein(c.labels, state, b) if variant == "dots" else t.ein(c.labels, b, state)
+            if variant == "inner_reduce":
+                dot = t.red("sum", b.labels[-1:], t.co("mul", state, b))
             state = t.co("sub", state, t.co("mul", w, dot))
         write = t.co("mul", a if variant == "untied" else w, c)
         y = t.co("add", t.co("mul", c, w), state) if variant == "sum" else t.co("add", state, write)
@@ -105,7 +107,7 @@ def _coefficients(case, variant=None):
 
 
 @pytest.mark.parametrize("case,variant", [("prefix", "sum"), ("plain", "dots"), ("plain", "reduce"),
-                                         ("diagonal", "products"),
+                                         ("plain", "inner_reduce"), ("diagonal", "products"),
                                          ("gated", "products"), ("gated", "sum"), ("gated", "ports"),
                                          ("gated", "inline")])
 def test_unroll_matches_the_registered_coefficients_and_vjp(case, variant):
@@ -569,6 +571,22 @@ def test_unencoded_probe_does_not_change_the_transition():
     args = tuple(replace(a, labels=(t.B, t.P, *a.labels[2:])) for a in rec.args)
     user = replace(rec, args=args, labels=(t.B, t.P, *rec.labels[2:]))
     assert g.define(t.Defn(user), op.inputs, "probe").dims == (e,)
+
+
+def test_strict_replay_does_not_certify_an_unchecked_equation_binding():
+    from tensor_engine import certificate
+    from tests.test_recurrence import _premise_graph
+    g, _ = _premise_graph(beta=lambda g, b: b)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    roles, bits = "ports=0;1;2;3;_", "properties=1;0;0"
+    assert roles in e.text and bits in e.text
+    # Even as a new bound graph, not just a mismatch with the original digest.
+    for original, changed in ((roles, "ports=1;0;2;3;_"), (bits, "properties=0;0;0"),
+                              (bits, "properties=1;1;0"), (bits, "properties=1;0;1"), (bits, bits)):
+        text = e.text.replace(original, changed)
+        digest = certificate.digest([line for line in text.splitlines() if line.startswith(certificate.BOUND)])
+        report, = certificate.check([replace(e, text=text, bound_digest=digest)])
+        assert report.verdicts and all("reads equation binding" in v for v in report.verdicts.values())
 
 
 def test_wide_erasure_does_not_ignore_a_shared_scalar_write_factor():
