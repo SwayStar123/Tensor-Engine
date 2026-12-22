@@ -416,6 +416,35 @@ def test_a_lowered_constant_counting_the_input_is_refused(fill):
               objective=CROSS_ENTROPY)
 
 
+@pytest.mark.parametrize("body, reason", [
+    (lambda a: a * a.sum(-1, keepdim=True).repeat(1, 1, min(a.shape[0], 4)).sum(-1, keepdim=True),
+     r"output axis 2 is not the source's.* changes with the runtime batch extent"),
+    (lambda a: a * a.sum(-1, keepdim=True).expand(-1, -1, min(a.shape[0], 4)).sum(-1, keepdim=True),
+     r"output axis 2 is not the source's.* changes with the runtime batch extent"),
+    (lambda a: torch.maximum(a, a.new_full((), min(a.shape[0], 4))), r"is computed from the runtime batch extent"),
+])
+def test_a_count_saturating_at_the_traced_batch_is_refused(body, reason):
+    """``min(B, 4)`` traced at B = 4 is unchanged by the grown batch; the shrunk one moves it."""
+    class Saturated(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.a, self.out = nn.Linear(8, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            return self.out(body(self.a(x)))
+
+    with pytest.raises(FrontendError, match=reason):
+        trace(Saturated, lambda m: (torch.randn(4, 5, 8),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("body", [lambda a: torch.repeat_interleave(a.new_full((2,), 2).long(), output_size=4),
+                                  lambda a: torch.repeat_interleave(a.new_full((2,), 2).long())])
+def test_repeat_interleave_of_counts_alone_is_refused(body):
+    """Its length is the sum of the counts' values, which no certificate reads."""
+    with pytest.raises(FrontendError, match=r"repeat_interleave of counts alone"):
+        _rules(lambda a: a * body(a).sum())
+
+
 def test_a_call_lowering_differently_between_builds_is_refused():
     class Scaled(nn.Module):
         def __init__(self, width):

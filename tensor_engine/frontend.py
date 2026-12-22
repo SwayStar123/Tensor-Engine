@@ -7749,12 +7749,13 @@ class _Builder:
         model input's values (only metadata, `_certificate_inputs`), draws no random number it reads, and in each build
         its ancestor computation replayed on clones of the recorded model inputs reproduces the record exactly. Unless
         it reads no model input at all (`input_free`), it is also replayed with the inputs' batch axes grown from n to
-        2n + 1 entries (rows repeated in turn), where it is the record grown the same way along every axis whose length
-        changed (a batch-shaped table passes, one depending on the batch index or extent does not), and with their
+        2n + 1 entries (rows repeated in turn) and cut to n - 1 (not for n = 1, where no smaller batch runs), where it is
+        the record resized the same way along every axis whose length changed (a batch-shaped table passes, one
+        depending on the batch index or extent does not), and with their
         position axes cut to n // 2 (2 for n = 1), where it holds the record on the index range both cover (a number:
         equals it). Returns the tensor values; refuses naming the input or extent otherwise, or when a replay fails
         (state or an in-place write the record does not show fails the first replay). A finite check: a value equal at
-        those extents and not at others (``min(B, c)``) passes (`docs/todo.md`)."""
+        those extents and not at others (``min(B, c)``, c < n - 1) passes (`docs/todo.md`)."""
         if m.name in self.certified:
             return self.certified[m.name]
         input_free = self.input_free(m)
@@ -7783,13 +7784,17 @@ class _Builder:
 
     def replays(self, read, outs, what: str, fixed: bool = False):
         """`extent_free`'s replays: for each build k and step (``extent``: "" for the recorded inputs, "batch" for their
-        batch axes grown from n to 2n + 1 entries, "position" for their position axes cut to n // 2 (2 for n = 1);
-        only the first with ``fixed``), yields (k, (extent, `_replayed_equal`'s resize), the replayed values of fx
-        nodes ``outs``); refuses when a replay fails or draws a random number a node of ``read`` reads."""
+        batch axes grown from n to 2n + 1 entries and then, if one has n >= 2, cut to n - 1, "position" for their
+        position axes cut to n // 2 (2 for n = 1); only the first with ``fixed``), yields (k, (extent,
+        `_replayed_equal`'s resize), the replayed values of fx nodes ``outs``); refuses when a replay fails or draws a random number a node of ``read`` reads."""
         present = {LAYOUT_ROLES.get(c) for c in "".join(self.layouts.values())}
+        batched = max((self.records[0][p.name].shape[j] for p in self.gms[0].graph.nodes if p.op == "placeholder"
+                       for j, c in enumerate(self.layouts.get(p.name, "")) if LAYOUT_ROLES.get(c) == "batch"), default=0)
         steps = [("", None, None, None), *(step for step in (
-            ("batch", "batch", lambda n: 2 * n + 1, "repeat"), ("position", "pos", lambda n: n // 2 if n > 1 else 2,
-                                                                 "prefix")) if step[1] in present and not fixed)]
+            ("batch", "batch", lambda n: 2 * n + 1, "repeat"),
+            # a second batch point: a value saturating at the traced n is unchanged by growth; n = 1 has no smaller run
+            *([("batch", "batch", lambda n: n - 1 if n > 1 else n, "repeat")] if batched > 1 else []),
+            ("position", "pos", lambda n: n // 2 if n > 1 else 2, "prefix")) if step[1] in present and not fixed)]
         for k, record in enumerate(self.records):
             nodes = [self.groups[m.name][k] for m in outs]
             reads = {n.name for n in _ancestors([self.groups[m.name][k] for m in read], inputs=_certificate_inputs)}
@@ -10118,23 +10123,27 @@ class _Builder:
         """Certificate for the sizes of copy / broadcast ``n`` (`COPIES`), whatever their spelling: they read no model
         input's values (`value_free`), and with them and its source replayed (`replays`; a source the replayed sizes
         do not fit, e.g. literal ones, as recorded) each output axis keeps its recorded extent, carries that of the
-        source axis it aligns with (from the end), or follows the inputs' batch extent exactly (n -> 2n + 1) or their
-        position extents alone. Returns the latter axes (from the end) with their role, "batch" or "pos", which the
+        source axis it aligns with (from the end), or follows the inputs' batch extent exactly (n -> 2n + 1 and n - 1) or
+        their position extents alone. Returns the latter axes (from the end) with their role, "batch" or "pos", which the
         traced value must give them (`check_copy_roles`); refuses naming the axis otherwise."""
+        if op_key(n) == "repeat_interleave" and "repeats" not in n.kwargs and len(n.args) < 2:
+            raise FrontendError(f"{n.name}: repeat_interleave of counts alone has the sum of their values as its "
+                                "length, which is not certified; write repeat_interleave(x, repeats, dim)")
         source, what = node_argument(n, "input", 0), f"{n.name}: the sizes of {op_key(n)}"
         counts = [m for m in _value_inputs(n) if m is not source]
         self.value_free(counts, what)
         if self.input_free(n):
             return {}
         inputs = [m for m in n.all_input_nodes if m is not source]
-        shapes: dict[int, dict] = {}        # build -> extent -> (output shape, source shape)
+        shapes: dict[int, dict] = {}        # build -> extent -> (output shape, source shape) at each replay
         for k, (extent, _), values in self.replays(counts, [*inputs, source], what):
             node, record = self.groups[n.name][k], self.records[k]
             replayed = {**record, **{self.groups[m.name][k].name: value for m, value in zip(inputs, values)}}
             operand = self.groups[source.name][k]
             for x in (values[-1], record[operand.name]):
                 try:
-                    shapes.setdefault(k, {})[extent] = (_recorded_call(node, replayed, [operand], x).shape, x.shape)
+                    shape = _recorded_call(node, replayed, [operand], x).shape
+                    shapes.setdefault(k, {}).setdefault(extent, []).append((shape, x.shape))
                     break
                 except Exception:      # noqa: BLE001 - the next source, or the refusal below
                     continue
@@ -10143,11 +10152,12 @@ class _Builder:
                                     "its sizes are not certified free of them")
         roles = {}
         for steps in shapes.values():
-            out, src = steps[""]
+            [(out, src)] = steps[""]
             for j in range(-len(out), 0):
-                changed = {extent for extent, (o, s) in steps.items() if extent and o[j] != out[j]
-                           and not (len(src) >= -j and o[j] == s[j] and out[j] == src[j])}
-                role = ("batch" if changed == {"batch"} and steps["batch"][0][j] == 2 * out[j] + 1
+                changed = {extent for extent, points in steps.items() if extent and any(
+                    o[j] != out[j] and not (len(src) >= -j and o[j] == s[j] and out[j] == src[j]) for o, s in points)}
+                batch = [o[j] for o, _ in steps.get("batch", [])]
+                role = ("batch" if changed == {"batch"} and batch == [2 * out[j] + 1, out[j] - 1][:len(batch)]
                         else "pos" if changed == {"position"} else None)
                 if changed and (role is None or roles.setdefault(j, role) != role):
                     raise FrontendError(f"{what}: output axis {len(out) + j} is not the source's, a fixed count, the "
@@ -10257,6 +10267,7 @@ class _Builder:
                                            positions=remaining.count("pos"))
         return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new=new), axes)
 
+    # Known conservative refusals: a position-role broadcast's inserted axis, and uses that shift the axis (.unsqueeze(-1)).
     def broadcast_copy(self, n, x: Value) -> Value:
         """Copy ``n`` of ``x`` read as a broadcast (`implicit_broadcast`): ``x``, an axis copied to the batch extent
         its batch axis (`copy_axis`)."""

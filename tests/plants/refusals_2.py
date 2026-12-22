@@ -561,7 +561,8 @@ BUILDER = {
     "copy_extents": (_b(COPIES), (                       # sizes of any spelling, replayed
         _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[0] + 1).sum(-1, keepdim=True)),
         _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[0] * q.shape[1]).sum(-1, keepdim=True)),
-        _b(lambda m, q, k: q.expand(q.shape[0] // 2 * 2, -1, -1)))),
+        _b(lambda m, q, k: q.expand(q.shape[0] // 2 * 2, -1, -1)),
+        _b(lambda m, q, k: q * torch.repeat_interleave(q.new_full((2,), 2).long()).sum()))),
     "check_copy_roles": (_b(lambda m, q, k: q + q.mean(1, keepdim=True).expand(-1, q.shape[1], -1)), (
         _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[1]).sum(-1, keepdim=True)),
         _b(lambda m, q, k: q * q.sum(-1, keepdim=True).repeat_interleave(torch.full((), q.shape[0]), dim=-1)
@@ -634,7 +635,7 @@ BUILDER = {
         _a("concat", FEATURE_CAT, _overridden(position_copies=lambda real, n, node, v, roles, suffix: replace(
             v, axes=[Axis("pos"), *v.axes[1:]]) if suffix == "_part1" else real(n, node, v, roles, suffix))))),
     "repeat": (F_ + "test_mean_unsqueeze_repeat_shapes_values_input_gradients[feature_chain-False]",
-               (R_ + "test_tensor_repeats_are_refused", _b(lambda m, q, k: q.transpose(0, 2).repeat_interleave(2)))),
+               (R_ + "test_tensor_repeats_are_refused", _b(lambda m, q, k: q * q[0, 0].view(2, m.width // 2).repeat_interleave(2).sum()))),
     "copies": (_b(COPIES), (
         _b(lambda m, q, k: q.expand(3, 2, 5, m.width).sum(0)), _b(lambda m, q, k: q.repeat(1, 1, 2)))),
     "expand_copies": (_b(COPIES), (_a("expand_copies", COPIES, lambda a: [*a[:4], _node(a, "q"), *a[5:]]),
