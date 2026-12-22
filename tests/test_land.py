@@ -66,7 +66,7 @@ FAILING = "def test_fake():\n    assert False\n"
 
 
 def git(cwd, *args):
-    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
+    return subprocess.run(["git", *args], cwd=cwd, check=True,
                           text=True, capture_output=True).stdout.strip()
 
 
@@ -79,7 +79,11 @@ def write(repo, files):
 
 
 @pytest.fixture
-def project(tmp_path):
+def project(tmp_path, monkeypatch):
+    # The train and the concurrent mover commit in child processes and separate clones.
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "t@t")
     bare = tmp_path / "origin.git"
     git(tmp_path, "init", "--bare", "-b", "master", str(bare))
     clone = tmp_path / "caller"
