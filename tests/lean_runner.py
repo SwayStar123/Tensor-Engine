@@ -23,6 +23,7 @@ import re
 import shutil
 import struct
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 
 import filelock
@@ -121,7 +122,7 @@ def runner(exe_name: str):
         lines = run_exe(exe, queries, timeout=timeout)
         outs = []
         if labels is None:
-            labels = ((query,) for query in queries)
+            labels = ((i, query[:240]) for i, query in enumerate(queries))
         for query, line, label in zip(queries, lines, labels, strict=True):
             assert not line.startswith("error"), (*label, line)
             out = decode(line)
@@ -151,7 +152,7 @@ def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol
     record_checked(lean_out)
 
 
-def record_checked(lean_out: list[torch.Tensor]) -> None:
+def record_checked(lean_out: Iterable[torch.Tensor]) -> None:
     """Coverage replays only outputs already compared with their references."""
     if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):
         for got in lean_out:

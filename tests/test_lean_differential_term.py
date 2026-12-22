@@ -311,16 +311,15 @@ def _replay_outputs(ops, cases):
     Lean reinterprets and serializes every node and cotangent again for the mutation audit. Only the audit
     needs this subset; the differential compares the entire corpus. The hand-built edge cases replay separately.
     """
-    seen, outputs = set(), []
+    seen = set()
     for key in sorted(cases, key=lambda k: len(cases[k].tokens) + cases[k].got.numel()):
         case = cases[key]
         nodes = term.walk(ops[key][1].out)
         # prepare emits one value segment per node before the cotangents, in walk order.
         used = {_instruction(t) for t, (_, size) in zip(nodes, case.parts[:len(nodes)], strict=True) if size}
         if used - seen:
-            outputs.append(case.got)
             seen.update(used)
-    return outputs
+            yield case.got
 
 
 def _corpus_ops():
