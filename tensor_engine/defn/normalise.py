@@ -159,7 +159,7 @@ def divisor_term(rule, op):
         rule._rules(op)
     except DerivationError:
         return definition
-    cell = read(definition.out, declared=rule.rule_set)
+    cell = read(definition.out, local=True, declared=rule.rule_set)
     if projected(cell.node) is not None and agrees(cell, cell.node, op):
         return term.Defn(cell.node)
     return definition
