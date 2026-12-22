@@ -43,6 +43,24 @@ SPOT = {
     "mean": lambda x, y: x - x.mean((1, 2), keepdim=True), "amax": lambda x, y: x - x.amax(-1, keepdim=True),
     "amin": lambda x, y: x.amin(-1), "var": lambda x, y: x.var(-1, keepdim=True),
     "var0": lambda x, y: x.var(1, correction=0),
+    # step leaves: a bool is its 0/1 indicator, rounding is the identity plus a bounded residual, both with zero VJP
+    "gt": lambda x, y: x * (x > y), "lt": lambda x, y: x * (x < 0.3), "ge": lambda x, y: y * (x >= y),
+    "le": lambda x, y: x * (x <= y), "eq": lambda x, y: x * (x.round() == y.round()),
+    "ne": lambda x, y: x * (x.round() != y.round()), "_to_copy": lambda x, y: x * (x > y).to(x.dtype),
+    "scalar_tensor": lambda x, y: torch.where(x > y, x, 0.5), "where": lambda x, y: torch.where(x > 0, x.cos(), y),
+    "sign": lambda x, y: x * x.sign() + y.sign(), "floor": lambda x, y: x + x.floor(),
+    "ceil": lambda x, y: x * x.ceil(),
+    "trunc": lambda x, y: x - x.trunc(), "round": lambda x, y: x + (3 * x).round(),
+    "div_rounding": lambda x, y: x + torch.div(x, y.abs() + 1, rounding_mode="floor"),
+    "fmod": lambda x, y: torch.fmod(x, y.abs() + 0.5), "remainder": lambda x, y: torch.remainder(x, y.abs() + 0.5),
+    "heaviside": lambda x, y: x * torch.heaviside(y.detach(), x.detach().abs()),
+    "logical_and": lambda x, y: x * torch.logical_and(x > 0, y),
+    "logical_or": lambda x, y: x * torch.logical_or(x, y > 0),
+    "logical_xor": lambda x, y: x * torch.logical_xor(x > 0, y > 0),
+    "logical_not": lambda x, y: x * torch.logical_not(x),
+    "bitwise_and": lambda x, y: x * ((x > 0) & (y > 0)), "bitwise_or": lambda x, y: x * ((x > 0) | (y > 0)),
+    "bitwise_xor": lambda x, y: x * ((x > 0) ^ (y > 0)), "bitwise_not": lambda x, y: x * ~(x > y),
+    "any": lambda x, y: x * (x > 1).any(-1, keepdim=True) + y.any(-1, keepdim=True),
 }
 
 
@@ -116,6 +134,12 @@ SAME = {
     "elu": (lambda a: F.elu(a), _relu_exp),
     "maximum": (lambda a, b: torch.maximum(a, b), lambda a, b: (a + b + (a - b).abs()) / 2),
     "minimum": (lambda a, b: torch.minimum(a, b), lambda a, b: -torch.maximum(-a, -b)),
+    # a mask selects: its value reads through the step leaves, its gradient flows to the selected branch only
+    "gate": (lambda a: a * (a > 0), lambda a: torch.relu(a)),
+    "where": (lambda a: torch.where(a > 0, a, 0.0), lambda a: torch.relu(a)),
+    "leaky": (lambda a: torch.where(a > 0, a, 0.1 * a), lambda a: F.leaky_relu(a, 0.1)),
+    "sign": (lambda a: a * torch.sign(a), lambda a: a.abs()),
+    "and": (lambda a, b: a * torch.logical_and(a > 0, b > 0) + b, lambda a, b: a * (a > 0) * (b > 0) + b),
 }
 
 
@@ -134,7 +158,7 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     (lambda a: (1 + a * a) ** -0.5, r"pow .*need a value and derivative in the verified scalar chart calculus"),
     (lambda a: 2 ** a, r"Co\(exp\).*bounded range law for a computed argument"),
     (lambda a: torch.atan(a), r"aten\.atan\.default \(Core ATen\) has no scalar law"),
-    (lambda a, b: torch.where(a > 0, a, b), r"aten\.gt\.Scalar computes a torch\.bool value"),
+    (lambda a: a * F.one_hot(a.argmax(-1), a.shape[-1]), r"aten\.argmax\.default \(Core ATen\) has no scalar law"),
 ])
 def test_lowered_ops_without_a_law_are_refused_naming_it(body, reason):
     with pytest.raises(FrontendError, match=reason):
@@ -158,3 +182,22 @@ def test_without_the_core_a_lowered_region_is_refused(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.raises(FrontendError, match=r"expm1 .*need a support and cotangent transfer across a registry"):
         _rules(lambda a: torch.expm1(a))
+    with pytest.raises(FrontendError, match=r"step leaf positive needs its range from the verified core"):
+        _rules(lambda a: a * (a > 0))
+
+
+def test_step_kernels_stay_in_the_cores_ranges():
+    """torch's step kernels, at and around every breakpoint and at NaN, keep phi(x) - slope x inside the range the
+    core proves for each leaf's real semantics (`Core/Step.lean`), so the Lean model is torch's."""
+    from tensor_engine.activations import resolve
+    from tensor_engine.steps import STEPS
+    half = torch.arange(-12, 13, dtype=torch.float64) / 4
+    x = torch.cat([half, half + 1e-9, half - 1e-9, torch.tensor([float("nan")], dtype=torch.float64)])
+    for fn, leaf in STEPS.items():
+        slope, low, high = core.step_leaf(fn)
+        y = resolve(leaf.torch)(x)
+        assert y.dtype == x.dtype and slope == leaf.slope
+        if not slope:
+            assert y[-1] == 0
+        residual = y[:-1] - float(slope) * x[:-1]
+        assert bool(((residual >= float(low)) & (residual <= float(high))).all()), fn

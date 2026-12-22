@@ -38,6 +38,7 @@ import TensorEngine.Proofs.Core.Shift
 import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
+import TensorEngine.Proofs.Core.Step
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
@@ -861,3 +862,9 @@ namespace TensorEngine.Core.Witness
 #print axioms all_sound
 
 end TensorEngine.Core.Witness
+
+namespace TensorEngine.Core.Step
+#print axioms leaf_sound
+#print axioms change_sound
+#print axioms value_sound
+end TensorEngine.Core.Step

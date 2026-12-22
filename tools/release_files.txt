@@ -557,6 +557,7 @@ formal/TensorEngine/Core/SlotPolynomial.lean
 formal/TensorEngine/Core/Slots.lean
 formal/TensorEngine/Core/Solver.lean
 formal/TensorEngine/Core/SolverData.lean
+formal/TensorEngine/Core/Step.lean
 formal/TensorEngine/Core/StepBound.lean
 formal/TensorEngine/Core/Structure.lean
 formal/TensorEngine/Core/Support.lean
@@ -1684,6 +1685,7 @@ formal/TensorEngine/Proofs/Core/Slices.lean
 formal/TensorEngine/Proofs/Core/SlotPolynomial.lean
 formal/TensorEngine/Proofs/Core/Slots.lean
 formal/TensorEngine/Proofs/Core/Solver.lean
+formal/TensorEngine/Proofs/Core/Step.lean
 formal/TensorEngine/Proofs/Core/StepBound.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean

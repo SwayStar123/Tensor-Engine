@@ -3187,3 +3187,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (selu), maximum, minimum; reciprocal, tan, rsqrt, log, fractional / negative / literal-base powers, amin and var now
   refuse naming the missing law. Deleted the `unsupported op` fallback and the log, rsqrt and power refusal arms
   (each replaced spelling refuses on both paths, with and without the core); what stays is in `todo.md`.
+- ATen lowering I2 (2026-12-22): step leaves and masks (`docs/research/aten_lowering.md`). Comparisons, sign, heaviside,
+  floor/ceil/round/trunc, fmod/remainder, rounding `div`, logical/bitwise algebra on bools, `where` and `any` lower to
+  definitions over eight step leaves read by one rule (`defn.rules.step`, primitive `step`). The verified core holds
+  each leaf's slope and residual range with soundness proofs for the value and change bounds (`Core/Step.lean`); no
+  pull, so a mask's gradient reaches the selected branch only. Without the core a step leaf refuses. Respellings derive
+  alike: `x*(x>0)` / `where(x>0,x,0)` / relu, `where(x>0,x,.1x)` / leaky_relu, `x*sign(x)` / abs, `logical_and` / product.
+  Finite `masked_fill` / literal `where` fills leave the score-mask arm.
