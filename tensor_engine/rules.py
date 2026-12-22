@@ -452,8 +452,9 @@ def grown_operator(fi: Mono, fo: Mono, how: Structure | str) -> tuple[Stated, ..
     `GROWN_MAP_NEAR_IDENTITY`. None where even its largest gain (P_eff = 1) is below the floor every normalised update's
     RMS operator norm has (claims.NORMALIZED_UPDATE_OPERATOR): refuted. Nothing where its smallest gain (P_eff = fan_in)
     reaches that claim's ceiling fan_in or the update is flat, whose gain is its operator norm
-    (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str structure: a fractional coherence)."""
-    floor = mono_max(claims.NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo))
+    (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str structure: a fractional coherence).
+    The floor is capped at the ceiling on every ray: it passes it only where a fan falls below 1, which no size does."""
+    floor = mono_max(claims.NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo)).min(fi)
     if not floor.le(mono_max(update_gains(fi, fo, how))):
         return None
     if fi.le(mono_max(update_gains(fi, fo, how, positions=fi))) or how == Structure.FLAT:
@@ -634,12 +635,21 @@ class _Emitted:
         return getattr(self._ctx, name)
 
 
-def ranking_tensor(t: Tensor) -> Tensor:
-    """Where the per-position order of ``t``'s entries along its last dim is formed: back through every map that keeps
-    that order (`Primitive.order_preserving`) to the first tensor not produced by one."""
+def ranking_maps(t: Tensor) -> list[Op]:
+    """The maps keeping the per-position order of ``t``'s entries along its last dim (`Primitive.order_preserving`),
+    from ``t``'s producer back."""
+    maps = []
     while t.producer is not None and primitives.of(t.producer).order_preserving(t.producer, t.dims[-1]):
+        maps.append(t.producer)
         t = t.producer.inputs[0]
-    return t
+    return maps
+
+
+def ranking_tensor(t: Tensor) -> Tensor:
+    """Where the per-position order of ``t``'s entries along its last dim is formed: the first tensor back not
+    produced by one of its `ranking_maps`."""
+    maps = ranking_maps(t)
+    return maps[-1].inputs[0] if maps else t
 
 
 def ranked(op: Op) -> Tensor | None:
