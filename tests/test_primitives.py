@@ -24,7 +24,11 @@ REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward
 @pytest.fixture(scope="module")
 def sample_ops():
     from tests.defn_corpus import corpus, graph
-    samples = {}
+    from tests.test_defn_regions import _lift, c, co, t
+    g, h, x = _lift()
+    # The generic prediction audit needs a term with a known moment law.
+    sample = g.define(t.Defn(co("mul", x, c(.5))), [h], "half").producer
+    samples = {sample.kind: sample}
     for make, _, _ in corpus(primitives.KINDS).values():
         for op in graph(make).ops:
             samples.setdefault(op.kind, op)
@@ -50,6 +54,13 @@ def _prediction(op):
         if x.producer and primitives.of(x.producer).normalisation(x.producer):
             predict(x.producer)
     return predict(op)
+
+
+def test_a_dependent_gate_has_no_first_step_joint_law():
+    from tensor_engine.errors import FirstStepRefused
+    from tensor_engine.primitives.pointwise import conformance_graph
+    with pytest.raises(FirstStepRefused, match="no moment law for dependent operands"):
+        _prediction(conformance_graph().tensors["gate"].producer)
 
 
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
