@@ -101,7 +101,7 @@ def live_nodes(graph):
 def source(op): return op.output.source if op is not None and getattr(getattr(op, "output", None), "producer", None) is op else op
 def freeze(v): return tuple((id(x), x) for x in v) if isinstance(v, (list, tuple)) else (id(v), v) if v is not None else None
 def context(ctx): return id(ctx), {k: freeze(v) for k, v in vars(ctx).items() if callable(v)}
-def emitted(ctx): return {k: freeze(v) for k, v in inspect.getattr_static(ctx, "emitted", {}).items()}
+def emitted(ctx): return {k: freeze(v) for k, v in data.items()} if isinstance(data := inspect.getattr_static(ctx, "emitted", None), dict) else freeze(data)
 def returned(local, value): return (freeze(value), emitted(local["ctx"])) if "ctx" in local else freeze(value)
 def operands(frame, snapshot=freeze, start=1):
     names, args, _, values = inspect.getargvalues(frame)
