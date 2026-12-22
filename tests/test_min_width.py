@@ -16,6 +16,7 @@ from scipy import stats
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, derive_for, min_width, parameterize
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.constants import MOMENT_TOLERANCE, act_rms
 from tensor_engine.gauss_quad import act_moment_bound
 from tensor_engine.claims import elementwise, rates
@@ -245,7 +246,7 @@ def test_moment_enclosure_does_not_assume_monotonicity(monkeypatch):
 def test_moment_enclosure_contains_the_quadrature_over_the_range(act):
     """E phi(rZ)^p of the registry's activations (`kernel_reference`, independent of the core) at every r of a wide root
     range lies in `_moment`'s enclosure of it, which is only as wide as the Lipschitz radius needs for a narrow range
-    (relative 1e-8 at the margin's own width)."""
+    (at most 1e-7 relative at the margin's own width)."""
     at_zero = abs(float(_NUMPY.get(act, lambda z: z)(np.array(0.0))))
     phi = min_width.Nonlin(act, lipschitz_claim(act).value(f"lipschitz_{act}"), at_zero)
     margin = Fraction(1, 10 ** 9)
@@ -254,7 +255,8 @@ def test_moment_enclosure_contains_the_quadrature_over_the_range(act):
             low, high = min_width._moment(phi, p, q)
             for r in np.linspace(math.sqrt(q[0]), math.sqrt(q[1]), 33):
                 assert low <= kernel_reference(act, r, p) <= high, (act, p, float(r))
-    assert float(high - low) <= 1e-7 * float(high)
+            if q == (1 - margin, 1 + margin):
+                assert float(high - low) <= 1e-7 * float(high)
 
 
 def test_chain_limit_is_the_claims_kernel_recursion_and_the_prediction_only_the_centre():
@@ -396,17 +398,22 @@ def kernel_reference(act, rms, p=2):
 @pytest.mark.parametrize("act", sorted(fn for fn in _MP_ACT
                                        if f"lipschitz_{fn}" in dict(lipschitz_claim(fn).constants)))
 def test_kernel_prediction_is_accurate(act):
-    """The engine's predicted q_l (the value `min_width` reports; its enclosures are the core's certified ones) is
-    accurate to ~1e-15: the predicted mean square after the activation, at pre-activation RMS from 1e-4 to 50, is within
-    1e-14 of an independent 30-digit quadrature."""
+    """Compare with independent quadrature: closed forms to roundoff, certified midpoints to the actual
+    enclosure radius plus roundoff, across pre-activation RMS from 1e-4 to 50."""
     model = model_of(dense_mlp(1, act))
     unit = model.predicted_rms(1, inputs={"x": 1.0})["W0"][0]       # linear: the pre-activation RMS is unit * sqrt(ms)
     for rms in (1e-4, 1e-2, 0.3, 1.0, 3.0, 10.0, 50.0):
         pre = model.predicted_rms(1, inputs={"x": (rms / unit) ** 2})
         assert math.isclose(pre["W0"][0], rms, rel_tol=1e-14)
         predicted = pre["h0"][0] ** 2
-        reference = kernel_reference(act, rms)
-        assert math.isclose(predicted, reference, rel_tol=1e-14), (act, rms, predicted / reference - 1)
+        reference = kernel_reference(act, pre["W0"][0])
+        radius = 0.0
+        if ACTIVATIONS[act].gaussian is None:
+            low, high = act_moment_bound(act, 2, pre["W0"][0], MOMENT_TOLERANCE)
+            assert low <= reference <= high and high - low <= Fraction(MOMENT_TOLERANCE) * high
+            assert math.isclose(predicted, (low + high) / 2, rel_tol=1e-14)
+            radius = float(high - low) / 2
+        assert abs(predicted - reference) <= radius + 1e-14 * reference, (act, rms, predicted / reference - 1)
 
 
 @pytest.mark.parametrize("act, rel", [("relu", 1e-12), ("tanh", 1e-6), ("sigmoid", 1e-6)])
