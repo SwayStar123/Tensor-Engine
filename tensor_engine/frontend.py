@@ -7736,7 +7736,7 @@ class _Builder:
         position axes cut to n // 2 (2 for n = 1), where it holds the record on the index range both cover (a number:
         equals it). Returns the tensor values; refuses naming the input or extent otherwise, or when a replay fails
         (state or an in-place write the record does not show fails the first replay). A finite check: a value equal at
-        those extents and not at others (``min(B, c)``, c < n - 1) passes (`docs/todo.md`)."""
+        those extents and not at others (``min(B, c)``, c < n) passes (`docs/todo.md`)."""
         if m.name in self.certified:
             return self.certified[m.name]
         input_free = self.input_free(m)
