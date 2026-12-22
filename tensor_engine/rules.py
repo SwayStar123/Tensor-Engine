@@ -634,12 +634,21 @@ class _Emitted:
         return getattr(self._ctx, name)
 
 
-def ranking_tensor(t: Tensor) -> Tensor:
-    """Where the per-position order of ``t``'s entries along its last dim is formed: back through every map that keeps
-    that order (`Primitive.order_preserving`) to the first tensor not produced by one."""
+def ranking_maps(t: Tensor) -> list[Op]:
+    """The maps keeping the per-position order of ``t``'s entries along its last dim (`Primitive.order_preserving`),
+    from ``t``'s producer back."""
+    maps = []
     while t.producer is not None and primitives.of(t.producer).order_preserving(t.producer, t.dims[-1]):
+        maps.append(t.producer)
         t = t.producer.inputs[0]
-    return t
+    return maps
+
+
+def ranking_tensor(t: Tensor) -> Tensor:
+    """Where the per-position order of ``t``'s entries along its last dim is formed: the first tensor back not
+    produced by one of its `ranking_maps`."""
+    maps = ranking_maps(t)
+    return maps[-1].inputs[0] if maps else t
 
 
 def ranked(op: Op) -> Tensor | None:

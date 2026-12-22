@@ -33,10 +33,11 @@ from scipy.stats import binom, poisson
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
-from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
+from tensor_engine.activations import ACTIVATIONS, bounded_decay, resolve, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
                                        FIXED_COUNT_ROUTER_UPDATE, LIMITING_MEMBER_TAIL, LOSS_INVARIANT_PARAMETER,
-                                       POLAR_ROUTER_ROWS, TAIL_CHANCE, TAIL_SHORTFALL,
+                                       ORDERED_SCORE_RANGE, POLAR_ROUTER_ROWS, TAIL_CHANCE,
+                                       TAIL_SHORTFALL,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
                                        Decision, ExactRank, GradientScale, NotDerived)
@@ -1503,6 +1504,32 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
     assert {"spread routing weights", "uncorrelated selected members", "route margin", "router's own maximality",
             "two-scale selection", "boundary avoidance", "resonant base constants", "balanced exposure",
             "aligned members"} <= names
+
+
+@pytest.mark.parametrize("act", ["softplus", "sqrt_softplus", "sigmoid"])
+def test_a_ranking_through_a_bounded_order_states_the_score_range(act):
+    """A route re-selecting through a map whose executed order holds only up to a bound states `ORDERED_SCORE_RANGE`;
+    a sigmoid ranking, ordered everywhere, does not."""
+    g = Graph()
+    hidden, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+    members = g.dim("members", base_size=8)
+    z = g.linear(g.input("h", hidden, encoding="dense"), members, "U")
+    values = g.grouped(g.input("x", one, encoding="dense"), members, one, "V")
+    g.loss(g.route(g.act(z, act, "scores"), values, members, g.dim("top", base_size=2), "routed", scale=ONE),
+           CROSS_ENTROPY)
+    d = derive_for(g, ADAM, init={"U": Mono.of(width=-1)})
+    assert (ORDERED_SCORE_RANGE in d.stated) == (act != "sigmoid")
+
+
+@pytest.mark.parametrize("name", [n for n, a in ACTIVATIONS.items() if math.isfinite(a.ordered_below)])
+def test_ordered_below_is_the_executed_functions_order_bound(name):
+    """`Activation.ordered_below` is where the executed float64 function stops keeping order: strictly increasing up
+    to it, a downward step just above."""
+    a = ACTIVATIONS[name]
+    phi, bound = resolve(a.torch), a.ordered_below
+    assert (phi(torch.linspace(bound - 50, bound, 50001, dtype=torch.float64)).diff() > 0).all()
+    at, above = phi(torch.tensor([bound, bound + 1e-9], dtype=torch.float64))
+    assert above < at
 
 
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
