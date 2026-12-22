@@ -552,6 +552,7 @@ BUILDER = {
         _b(lambda m, q, k: q * torch.ones(q.shape[0], 1, 1).add_(q.shape[0])),
         _b(lambda m, q, k: q * torch.ones(q.shape[0]).cumsum(0).reshape(-1, 1, 1)),     # a batch-index table
         _b(lambda m, q, k: q.masked_fill(torch.ones(1, 1, 1, dtype=torch.bool), torch.numel(q))),
+        _b(lambda m, q, k: q / q.new_full((), torch.rand(()).item())),                  # one sample of a draw
         _a("extent_free", lambda m, q, k: q * torch.ones(q.shape[0], q.shape[1], 1), _model_input))),
     "lerp": (F_ + "test_mean_equal_shape_broadcast_layout_values_and_both_gradients[False-False-lerp]",
              (_b(lambda m, q, k: torch.lerp(q, k, 0.5)),)),
