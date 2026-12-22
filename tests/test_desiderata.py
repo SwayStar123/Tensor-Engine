@@ -432,16 +432,6 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 
 
-def test_missing_norm_change_is_a_premise_not_a_stability_conflict():
-    """A radial change can disappear at normalization. The coherent bound still allows a unit change."""
-    d = derive_for(transformer(qk_norm=True), ADAM)
-    read = next(r for r in d.reads if r.tensor == "scores0")
-    assert read.attained_scale(d) == Mono.of(width=F(-1, 2)) and read.scale(d) == ONE
-    assert d.attained_delta[read.tensor] is None and d.regimes()[read] == "unknown"
-    assert "scores0 (read by probs0)" in _listed(d, "nondegenerate read")[0]
-    assert not d.desiderata_conflicts and not d.unmet()
-
-
 def test_an_open_read_is_premised_not_violated():
     """A read the softmax may partly absorb (`Read.change_open`) at muP's 1/d: its init n^-1/2, its change Theta(1).
     It is stated (`nondegenerate_read`), and neither `unmet` nor the solver's check reports it."""

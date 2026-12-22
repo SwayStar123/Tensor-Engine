@@ -226,19 +226,7 @@ class DesiderataConflict:
     conflict: Conflict | None
     unnamed: str | None = None
     frozen: str = ""
-    rates: tuple[tuple[str, Fraction], ...] = ()
-
-    def relies_on_missing_change(self, d: Derivation) -> bool:
-        """The LP refuted an init-only row whose omitted change can reach the target on this ray."""
-        terms = self.conflict.desiderata if self.conflict is not None else d.desiderata
-        weights = dict(self.rates)
-        for item in terms:
-            read = item.init_only
-            if read is not None and read.missing_change(d):
-                init = read.witnessed_scale(d)
-                if init is not None and init.at(weights) < 0 <= read.scale(d).at(weights):
-                    return True
-        return False
+    witness_only: bool = False   # refused search needed by frozen_reads, not a proof of conflict
 
     def __str__(self) -> str:
         reason = _infeasible_reason(self.message, self.conflict, self.unnamed)
@@ -3699,7 +3687,7 @@ def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], core
 
 
 def _named_conflict(rows, variables: list[Var], axis, pinned: dict[Var, Fraction], desiderata,
-                    failed: str) -> Conflict:
+                    failed: str, *, recheck=False) -> Conflict | None:
     """The `Conflict` of infeasible rows and desiderata (`_minimal_conflict` over the rows, then the desiderata, in
     order). A witness that cannot be built is a solver or certificate bug: ``failed`` says what was reported."""
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
@@ -3710,6 +3698,8 @@ def _named_conflict(rows, variables: list[Var], axis, pinned: dict[Var, Fraction
     try:
         kept, needed = _minimal_conflict(elements, len(variables), pins)
     except ValueError as error:
+        if recheck and isinstance(error, FeasibleRows):
+            return None
         ray = axis if isinstance(axis, str) else ray_label(axis)
         raise CertificateValidationError(f"[{ray}] {failed} but its conflict is not certified: {error}") from error
     return Conflict(tuple(dict.fromkeys(str(rows[r][1]) for r in kept if r < len(rows))),
@@ -5823,7 +5813,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 # (already stated by _decide_desiderata) from the conflicts the search actually proves.
                 derivation.desiderata_conflicts = {
                     ray: failure for ray, failure in derivation.desiderata_conflicts.items()
-                    if not failure.relies_on_missing_change(derivation)}
+                    if not failure.witness_only}
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
         known = _known(graph, derivation)
@@ -6646,12 +6636,38 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         rows and stability): what a desiderata solve asks."""
         return desiderata_build().desiderata + desiderata_build().splits
 
-    def conflict(error: Infeasible, axis) -> DesiderataConflict:
+    def conflict(error: Infeasible, axis, pinned, point: Derivation) -> DesiderataConflict:
         requested = stability + mandatory(axis) + enforced()
-        rates = ((axis, Fraction(1)),) if isinstance(axis, str) else tuple(axis.items())
         frozen = _frozen_note(error, requested, tuple(item for item in requested if item.frozen))
-        return replace(_conflict(error, frozen), rates=rates)
+        refused = _conflict(error, frozen)
+        if not couplings:
+            return refused
+        # The joint evaluation already lives on t. Project the alternatives separately before taking their max.
+        weights = {axis: Fraction(1)} if isinstance(axis, str) else {"t": Fraction(1)}
+        rates = weights if isinstance(axis, str) else axis
 
+        def open_read(item):
+            r = item.init_only
+            if r is None or not r.missing_change(point):
+                return False
+            target = -r.gain.at(rates)
+            return point.forward[r.tensor].at(weights) < target <= point.delta[r.tensor].at(weights)
+
+        # A refutation requiring an init-only row cannot rule out the missing change. Check for an
+        # independent conflict with all such rows removed, never solving for coefficients on this relaxation.
+        if not any(map(open_read, requested if refused.conflict is None else refused.conflict.desiderata)):
+            return refused
+        kept = tuple(item for item in requested if not open_read(item))
+        try:
+            proof = _named_conflict(rows, variables, axis, pinned, kept, error._reason, recheck=True)
+        except CaseSplitLimitError:
+            proof = None
+        if proof is None:
+            return replace(refused, witness_only=True)
+        note = FROZEN_CONFLICT if any(item.frozen for item in proof.desiderata) else ""
+        return DesiderataConflict(error._reason, proof, frozen=note)
+
+    order_evaluations = {}
     abandoned: dict[str, str] = {}
     conflicts: dict[str, DesiderataConflict] = {}
     # axis -> (its pins, its order, its rules) when the order violated one; `solved` can drop streams from the order
@@ -6678,7 +6694,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             if isinstance(error, (CaseSplitLimitError, Unbounded)):
                 abandoned[axis] = f"order solution kept: {error}{NOT_SHOWN}"
             else:
-                conflicts[axis] = conflict(error, axis)
+                conflicts[axis] = conflict(error, axis, pins(axis), order_evaluations[axis])
             return _solve_axis(rows, variables, order, axis, pins(axis), stability + mandatory(axis))
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
@@ -6706,6 +6722,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 if mode[axis] == "enforced":
                     abandoned[axis] = _still_violates(failing)
                 else:           # the order's point, which the desiderata's bind is read against (`bound_on`)
+                    order_evaluations[axis] = derivation
                     order_points[axis] = (pins(axis), tuple(order),
                                           {v: values[v][axis] for v in order if v.kind in RULE_KINDS})
                 mode[axis] = "enforced" if mode[axis] == "order" else "rejected"
@@ -6785,6 +6802,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         mode.update(dict.fromkeys(axes, "order"))
         abandoned.clear()
         conflicts.clear()
+        order_evaluations.clear()
         order_points.clear()
         probe_bound.clear()
         try:
@@ -7216,7 +7234,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
                 if isinstance(error, Infeasible):
                     if record and conflicts is not None:
-                        conflicts[ray] = describe(error, w)
+                        conflicts[ray] = describe(error, w, pins(w, hold), d)
                 else:
                     fallback = f"order solution kept: {_reason(error)}{NOT_SHOWN}"
             if record and fallback is not None and unmet is not None:
