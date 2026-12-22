@@ -28,31 +28,33 @@ def machine_epsilon(ctx):
     return torch.finfo(ctx.dtype).eps
 
 
-def _family(fn):
-    """Only a genuine registry member can share its family's scalar laws."""
-    if fn in ACTIVATIONS or "@" not in fn:
-        return fn
-    name, _, _ = fn.partition("@")
-    try:
-        ACTIVATIONS[fn]  # validate the parameter against the registered open interval
-    except (KeyError, ValueError):
-        return None
+def _binding(t):
+    """Resolve a scalar constructor, validating any family member and its actual execution table."""
+    from .program import require
+    from .regions import _ARITY, _original
+    fn = t.fn
+    name = fn
+    if "@" in fn and fn not in ACTIVATIONS:
+        name, _, _ = fn.partition("@")
+        try:
+            ACTIVATIONS[fn]  # validate the generated member against the registered open interval
+        except (KeyError, ValueError):
+            require(False, t, "a registered scalar family member")
+    executor = sys.modules.get("tensor_engine.torch_ops")
+    if name in _KERNELS:
+        # A generated member is resolved from the family, not a separately installed kernel.
+        require(_original(name, _KERNELS[name], executor)
+                and (fn == name or executor is None or fn not in executor.ACTIVATIONS),
+                t, f"an execution contract for the replacement of {fn}")
+    elif name in ACTIVATIONS:
+        require(name not in _ARITY and "@" not in name, t,
+                "an unambiguous registration distinct from arithmetic and family keys")
     return name
 
 
 def _function(t):
-    """Family-level facts (jet, sign, keys). Runtime registrations cannot impersonate arithmetic."""
-    name = _family(t.fn)
-    if name is None:
-        return "?"
-    if name in _KERNELS:
-        if name not in ACTIVATIONS or ACTIVATIONS[name].torch is not _KERNELS[name].torch:
-            return "?"
-        return core._name(name)
-    if name in ACTIVATIONS:
-        from .regions import _ARITY
-        return "?" if name in _ARITY else core._name("registered:" + t.fn)
-    return core._name(t.fn)
+    """Share family-wide properties only after checking the exact executed member."""
+    return core._name(_binding(t))
 
 
 @dataclass(frozen=True)
@@ -443,25 +445,12 @@ def _step(op, defn, z, pz, d, z1, dp):
     return _jet(f"scalar.jet {flags} {wire}")
 
 
-def _registered(fn):
-    """Bind the execution contract, not just the family name. Unknown registry bindings are refused."""
-    from .regions import _original
-    name = _family(fn)
-    if name is None:
-        return False
-    if name not in _KERNELS:
-        return False if name in ACTIVATIONS else None
-    executor = sys.modules.get("tensor_engine.torch_ops")
-    if not _original(name, _KERNELS[name], executor):
-        return False
-    # A generated member is resolved by activations.function, not a separately installed kernel.
-    return fn == name or executor is None or fn not in executor.ACTIVATIONS
-
-
 def uniform_map(op, defn):
     """Encode the actual scalar applications, not the family projection used for signs.
     Only unary registry calls and the chart decoder supply scalar application contracts."""
     from .canonical import number
+    from .correspondence import labelled, placed
+    from .program import dims
     out = defn.out
     if not core.available() or not isinstance(out, term.Co):
         return False
@@ -471,21 +460,29 @@ def uniform_map(op, defn):
     for n in nodes:
         ids[n] = len(ids)
         axes.append(_list(labels.setdefault(l, len(labels)) for l in n.labels))
-        binding = None
+        if not labelled(n):
+            return False
+        binding = False
         if isinstance(n, term.Input):
+            if n.index not in range(len(op.inputs)):
+                return False
+            source = op.inputs[n.index]
+            if n.one_hot or source.dims != dims(n) or not placed(source, n):
+                return False
             ports.append(n)
             code = f"in {n.index} _ 0 0"
         elif (q := number(n)) is not None:
             code = "const " + _number(q)
         elif isinstance(n, term.Co) and n.attr is None:
-            binding = _registered(n.fn)
-            if binding is False:
+            name = _binding(n)
+            if name in ACTIVATIONS and name not in _KERNELS:
                 return False
+            binding = name in _KERNELS
             code = "co " + core._name(n.fn)
         else:
             return False
         body.append(code + " " + _list(ids[a] for a in n.operands))
-        registered.append(int(bool(binding)))
+        registered.append(int(binding))
     if [p.index for p in ports] != list(range(len(op.inputs))):
         return False
     wire = " ".join((str(len(op.inputs)), str(len(labels)), _list(body), *axes, _list(registered)))

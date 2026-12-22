@@ -1719,8 +1719,7 @@ class Primitive:
         not known one). Default: zero where `forward_zero` holds."""
         instruction = self._transfer()
         if instruction is not None and instruction.onset is not None:
-            out = _unary(self, op, required=True)
-            return instruction.onset(op, out, values, lambda: self._standard_forward_value(op, values, pz))
+            return instruction.onset(self, op, values, pz)
         return self._standard_forward_value(op, values, pz)
 
     def _standard_forward_value(self, op, values, pz):

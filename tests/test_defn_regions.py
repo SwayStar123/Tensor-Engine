@@ -1309,26 +1309,25 @@ def test_unknown_dilation_is_only_required_by_an_actual_scale_invariance():
 
 def _fresh_map(monkeypatch, g, h, expr):
     from tensor_engine.defn import regions, rules as instructions
-    from tensor_engine.defn.run import Interpreted
     from tensor_engine.primitives import PRIMITIVES
     from tensor_engine.primitives.base import Primitive, Sums
+    from tensor_engine.primitives.pointwise import Pointwise, Region
 
     class ScalarMap(Primitive):
         kind = "scalar_map_probe"
-        rule_set, assumes = instructions.declare(kind, instructions.summary(regions.transfer, 1))
+        transfer = instructions.summary(regions.transfer, 1)
+        rule_set = instructions.declare(kind, transfer)[0]
+        assumes = transfer.assumes
         claims = rule_set.claims()
         sums = Sums.NONE
         sums_operands = False
         unit_constant = False
-
-        def defn(self, op):
-            source, = op.inputs
-            out = expr(t.Input(t.laid_out(source, t.features(source.dims)), 0))
-            return t.Defn(out, Interpreted(op, out))
+        defn = Pointwise.defn  # identical term execution, no inherited hooks
 
     primitive = ScalarMap()
     monkeypatch.setitem(PRIMITIVES, primitive.kind, primitive)
-    return g._op(primitive.kind, (h,), h.dims, "region")
+    x = t.Input(t.laid_out(h, t.features(h.dims)), 0)
+    return g._op(primitive.kind, (h,), h.dims, "region", region=Region(expr(x)))
 
 
 @pytest.mark.parametrize("expr", [
@@ -1355,7 +1354,10 @@ def test_fresh_map_cannot_train_through_a_uniform_saddle(monkeypatch, expr):
 def test_fresh_map_needs_the_core_even_for_a_registry_leaf(monkeypatch):
     g, h, _ = _lift()
     op = _fresh_map(monkeypatch, g, h, lambda x: co("tanh", x)).producer
+    from tensor_engine import provenance
     rule = of(op)
+    source = provenance.source(h.name)
+    assert rule.init_parity(op, [source], None) == source
     assert rule.carried(op) == op.inputs
     monkeypatch.setattr(core, "_LIB", None)
     for hook in (rule.carried, rule.dependence):
@@ -1457,7 +1459,7 @@ def test_unary_map_refuses_cross_coordinate_reads(monkeypatch, native):
     from tensor_engine import torch_ops
     monkeypatch.setitem(torch_ops.ACTIVATIONS, "tanh", lambda z: z.roll(1, -1))
     out = co("tanh", x)
-    with pytest.raises(DerivationError, match="coordinate"):
+    with pytest.raises(DerivationError, match="replacement of tanh" if native else "core unavailable"):
         p.dependence(single)
 
 
@@ -1484,13 +1486,13 @@ def test_registry_name_is_not_an_arithmetic_certificate(monkeypatch, alias, orig
 
     from tensor_engine import torch_ops
     from tensor_engine.activations import key
+    assert key_rule(original).status == Status.STEPPED
     register_activation(monkeypatch, alias, ACTIVATIONS[original], original)
     b = torch.tensor(0., requires_grad=True)
     keys = torch_ops.act(torch.tensor([-2., 1.]) + b, key(alias, options))
     assert torch.autograd.grad(keys.softmax(0)[0], b)[0] != 0
-    expected, actual = key_rule(original), key_rule(alias)
-    assert expected.status == actual.status == Status.STEPPED
-    assert actual.lr == expected.lr
+    with pytest.raises(DerivationError, match="unambiguous registration"):
+        key_rule(alias)
 
 
 def test_uniform_map_binds_registry_parameters(monkeypatch):
@@ -1534,8 +1536,9 @@ def test_registry_cannot_replace_the_interpreters_arithmetic(monkeypatch):
     p = of(op)
     z = torch.tensor([[[-2., 2.]]])
     torch.testing.assert_close(p.run(op, [z], None, None), z.square())
-    assert not p.odd_slots(op)
-    with pytest.raises(DerivationError, match="coordinate"):
+    with pytest.raises(DerivationError, match="unambiguous registration"):
+        p.odd_slots(op)
+    with pytest.raises(DerivationError, match="unambiguous registration"):
         _coefficients(g, op.output)
 
 
@@ -1572,11 +1575,57 @@ def test_unavailable_map_evidence_does_not_survive_warming(monkeypatch, expr):
             p.forward_value(op, [v], None)
 
 
-def test_fresh_affine_map_checks_uniform_start_before_scalar_execution(monkeypatch):
+def test_fresh_affine_map_matches_shipped_uniform_start(monkeypatch):
+    def coefficients(fresh):
+        g = Graph()
+        d = g.dim("hidden", width=1)
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+
+        def shift(x):
+            return co("add", x, c(1))
+
+        x = t.Input(t.laid_out(h, t.features(h.dims)), 0)
+        y = (_fresh_map(monkeypatch, g, h, shift) if fresh else g.define(t.Defn(shift(x)), [h], "region"))
+        g.loss(g.linear(y, g.dim("out"), "last"))
+        from tests.test_generality import derive
+        return derive(g)[2]
+
+    assert coefficients(False) == coefficients(True)
+
+
+@pytest.mark.parametrize("replacement", [True, False])
+def test_unbound_registry_member_cannot_decide_onset(monkeypatch, replacement):
+    from tensor_engine import torch_ops
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    name = "leaky_relu" if replacement else "neg"
+    if not replacement:
+        register_activation(monkeypatch, name, ACTIVATIONS["leaky_relu"], "leaky_relu")
     g = Graph()
     d = g.dim("hidden", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
-    y = _fresh_map(monkeypatch, g, h, lambda x: co("add", x, c(1)))
-    g.loss(g.linear(y, g.dim("out"), "last"))
-    with pytest.raises(DerivationError, match="uniform-input onset"):
+    y = g.act(h, name, negative_slope=.3)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    op = y.producer
+    if replacement:
+        assert of(op).forward_zero(op, [True], None)
+        monkeypatch.setitem(torch_ops.ACTIVATIONS, "leaky_relu@0.3", torch.sigmoid)
+    a, b = torch.zeros(3, 5, requires_grad=True), torch.zeros(5, 2, requires_grad=True)
+    out = of(op).run(op, [torch.ones(2, 3) @ a], None, None) @ b
+    da, db = torch.autograd.grad(out.sum(), (a, b))
+    assert not da.any() and bool(db.any()) == replacement
+    with pytest.raises(DerivationError, match="replacement|unambiguous"):
+        of(op).forward_zero(op, [True], None)
+    with pytest.raises(DerivationError, match="replacement|unambiguous"):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("malformed", [
+    lambda x: co("sin", replace(x, labels=x.labels[2:])),
+    lambda x: co("add", x, t.Co(x.labels, "cos", (c(1),))),
+])
+def test_map_needs_physical_placement_at_every_node(monkeypatch, malformed):
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, malformed)
+    with pytest.raises(DerivationError, match="coordinate|labelled"):
+        _coefficients(g, y)

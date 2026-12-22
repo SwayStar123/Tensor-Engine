@@ -35,12 +35,8 @@ class Pointwise(Primitive):
         return term.Defn(out, Interpreted(op, out), origins=(0,))
 
     def forward_value(self, op, values, pz):
-        def uniform(x, value):
-            # A constant Jacobian cannot acquire a new root. Otherwise require a certified zero pullback.
-            return value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0]))
-
-        return regions.onset(op, self.defn(op).out, values, lambda: self._standard_forward_value(op, values, pz),
-                             uniform=uniform)
+        # Keep the explicit support obligation until the core supplies the general onset law.
+        return regions.onset(self, op, values, pz)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, SMALL_SIZES

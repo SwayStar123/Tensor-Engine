@@ -16,9 +16,7 @@ from . import term
 from .canonical import number
 from .correspondence import _local
 from .program import require
-
-# Charts and quadrature contracts cover the shipped functions, not replacements under their names.
-_REGISTERED = dict(ACTIVATIONS)
+from .scalar import _KERNELS as _REGISTERED
 
 
 _ARITY = {
@@ -167,20 +165,21 @@ def _copy_path(source):
     return source.producer is not None and known[source.producer]
 
 
-def onset(op, out, values, evaluate, *, uniform=None):
+def onset(primitive, op, values, pz):
     """A local moment cannot certify a uniform start or support at a later flat piece."""
+    from ..primitives.base import _unary
     from . import scalar
+    out = _unary(primitive, op, required=True)
+    value = primitive._standard_forward_value(op, values, pz)
     x, = values
     source, = op.inputs
-    missing = "a uniform-input onset certificate for the value and derivative"
-    require(x is None or uniform is not None, out, missing)
-    value = evaluate()
     paths = scalar.uniform_paths()
     if x is None:
         supported = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
     else:
-        supported = uniform(x, value)
-    require(supported, out, missing)
+        # A constant Jacobian cannot acquire a new root. Otherwise require a certified zero pullback.
+        supported = value is not None and (primitive.affine(op) or all(primitive.backward_zero(op, [x.zero], pz)[0]))
+    require(supported, out, "a uniform-input onset certificate for the value and derivative")
     paths[op.output] = True
     scalar.chart_paths()[op.output] = True
     return value
@@ -289,6 +288,8 @@ def profile(out, x):
 
 
 def certificates(out, x):
+    from .correspondence import labelled
+    require(all(map(labelled, term.walk(out))), out, "the labelled operand axes at each scalar instruction")
     torch_ops = sys.modules.get("tensor_engine.torch_ops")
     from ..param_geometry import is_lookup_input
     from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling

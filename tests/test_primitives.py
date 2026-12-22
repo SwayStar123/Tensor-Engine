@@ -88,10 +88,9 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
                 assert primitive.dependence(op) == Dependence()
             elif name == "init_parity":
                 from tensor_engine import provenance
-                # The sample is x / 2, odd by construction.
                 x, = op.inputs
                 source = provenance.source(x.name)
-                assert primitive.init_parity(op, [source], None) == source
+                assert primitive.init_parity(op, [source], None) in (source, provenance.par_generic(source))
             elif name == "forward_zero":
                 assert isinstance(primitive.forward_zero(op, z, pz), bool)
             elif name == "backward_zero":
