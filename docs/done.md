@@ -3189,3 +3189,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Reciprocal, tan, rsqrt, log, fractional / negative / literal-base powers, amin and var refuse naming the missing law;
   runtime extents, non-finite literals, tensor constants and multi-result calls refuse by name. Deleted the `unsupported op` fallback and the log, rsqrt and power refusal arms
   (each replaced spelling refuses on both paths, with and without the core); what stays is in `todo.md`.
+- ATen lowering I1, batch literals (2026-12-22): a scalar argument or position pad read from the batch size refuses
+  (`reject_runtime_literal`, `extent_expression`); it was baked in as a Θ(1) constant (`a * a.shape[0]`,
+  `F.elu(a, alpha=a.shape[0])`). The fixed-table route stays open (`todo.md`).

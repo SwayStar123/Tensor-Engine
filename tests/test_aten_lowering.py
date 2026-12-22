@@ -163,6 +163,9 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     (lambda a, b: torch.where(a > 0, a, b), r"aten\.gt\.Scalar computes a torch\.bool value"),
     (lambda a: F.elu(a, alpha=a.shape[1]), r"elu: resolving a runtime position extent"),
     (lambda a, b: a.shape[1] ** b, r"pow_1: resolving a runtime position extent"),
+    (lambda a: F.elu(a, alpha=a.shape[0]), r"elu: resolving a runtime batch extent"),
+    (lambda a, b: a.shape[0] ** b, r"pow_1: resolving a runtime batch extent"),
+    (lambda a: a / a.shape[0], r"truediv: resolving a runtime batch extent"),
     (lambda a: torch.maximum(a, torch.tensor(-math.inf)), r"maximum lowered to Core ATen reads .*, a fixed table whose entries are not one finite literal"),
 ])
 def test_lowered_ops_without_a_law_are_refused_naming_it(body, reason):

@@ -5154,7 +5154,8 @@ class _Builder:
         """An integer argument computed from runtime position extents as a count expression the executor evaluates at
         the runtime extents (`selector_expression`), checked to give the traced value in every build; any other
         argument as traced (a literal)."""
-        if not self.depends_on_runtime_extent(value):
+        if not self.depends_on_runtime_extent(value):     # no executor replays the batch extent
+            self.reject_runtime_literal(value, f"{n.name}: {what}")
             values = {record[value.name] if isinstance(value, fx.Node) else value for record in self.records}
             if len(values) != 1:
                 raise FrontendError(f"{n.name}: {what} literals differ between builds")
@@ -5176,9 +5177,13 @@ class _Builder:
                                     "in every build, so it has no count expression to replay")
         return expression
 
-    def reject_runtime_literal(self, value, what: str) -> None:
-        if self.depends_on_runtime_extent(value):
-            raise FrontendError(f"{what}: resolving a runtime position extent to its traced value is not supported")
+    def reject_runtime_literal(self, value, what: str, sizes: bool = False) -> None:
+        """Refuse to bake in an argument read from a runtime extent or the batch extent: every build shares the traced
+        sizes, so the constant would be read as Θ(1) in batch size. ``sizes``: ``value`` only sets a view's sizes
+        (`SHAPE_ONLY`), where the batch extent is the batch axis itself and passes."""
+        if self.depends_on_runtime_extent(value, batch=not sizes):
+            extent = "position" if self.depends_on_runtime_extent(value) else "batch"
+            raise FrontendError(f"{what}: resolving a runtime {extent} extent to its traced value is not supported")
 
     def literal(self, n, index: int | None, key: str | None = None, default=None) -> tuple:
         """A python argument of node ``n`` (positional ``index`` or keyword ``key``) as each build traced it,
@@ -5865,7 +5870,7 @@ class _Builder:
                 for dependency in dependencies:
                     if dependency is not source_node:
                         self.reject_runtime_literal(
-                            dependency, f"{n1.name}: parameter map of {p.param!r}")
+                            dependency, f"{n1.name}: parameter map of {p.param!r}", sizes=op_key(node) in SHAPE_ONLY)
             classified = [_parameter_operation(node, record, source_node, source, output,
                                                 modules, p.param, details=True)
                                for node, record, source, output, modules in
