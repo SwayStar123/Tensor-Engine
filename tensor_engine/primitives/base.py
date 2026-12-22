@@ -1068,6 +1068,13 @@ class Primitive:
                 return r.ordered and r.axis.dim == dim
         return False
 
+    def ordered_below(self, op: Op) -> float:
+        """The input up to which an `order_preserving` op's executed map keeps that order; inf: everywhere."""
+        from ..defn import bounds
+        d = term_for(self, op)
+        image = bounds.image(d.out) if d else None
+        return image.ordered_below if image else math.inf
+
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
