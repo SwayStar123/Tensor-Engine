@@ -133,6 +133,7 @@ import TensorEngine.Axioms.ZeroPivotNoGo
 import TensorEngine.Axioms.DyckConverse
 import TensorEngine.Axioms.DyckTower
 import TensorEngine.Axioms.DyckTracking
+import TensorEngine.Axioms.Chart
 import TensorEngine.Proofs.Core.CreditCheck
 
 #check_credits

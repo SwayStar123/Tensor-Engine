@@ -1529,6 +1529,13 @@ FLIP_JUMP_BOUNDS = Stated(
     "Gram bound and matching lower jump bounds would be needed for attainment, not read by the upper rule.")
 
 
+CHART_LAW = Stated(
+    "scalar chart law",
+    "Squared-multiplier weighted law: bounded 2*growth moment, fixed supported-annulus mass; unit second moments converge to positive Gaussian or signed-atom multiples with tail/inverse control. "
+    "FTC holds; signed secant RMS tracks slopes at the larger scale; rounding preserves comparisons, with no extra onset cancellations.",
+)
+
+
 PRODUCT_CHANGE_MOMENTS = Stated(
     "product change moments",
     "Each term of a product's change (da b, a db, da db) has mean square within constant factors of the product of its "

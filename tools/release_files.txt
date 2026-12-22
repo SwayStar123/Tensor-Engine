@@ -360,6 +360,7 @@ formal/TensorEngine/Axioms/CLT.lean
 formal/TensorEngine/Axioms/Calculus.lean
 formal/TensorEngine/Axioms/Capture.lean
 formal/TensorEngine/Axioms/CharSupport.lean
+formal/TensorEngine/Axioms/Chart.lean
 formal/TensorEngine/Axioms/Coefficients.lean
 formal/TensorEngine/Axioms/Composition.lean
 formal/TensorEngine/Axioms/Compression.lean
@@ -477,6 +478,7 @@ formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Chain.lean
+formal/TensorEngine/Core/Chart.lean
 formal/TensorEngine/Core/Coherence.lean
 formal/TensorEngine/Core/Copy.lean
 formal/TensorEngine/Core/CopyApi.lean
@@ -606,6 +608,7 @@ formal/TensorEngine/Generated/CLT.lean
 formal/TensorEngine/Generated/Calculus.lean
 formal/TensorEngine/Generated/Capture.lean
 formal/TensorEngine/Generated/CharSupport.lean
+formal/TensorEngine/Generated/Chart.lean
 formal/TensorEngine/Generated/CoefficientReadoutBrackets.lean
 formal/TensorEngine/Generated/Coefficients.lean
 formal/TensorEngine/Generated/Composition.lean
@@ -1519,6 +1522,7 @@ formal/TensorEngine/Proofs/Calculus/Semi.lean
 formal/TensorEngine/Proofs/Calculus/Tangent.lean
 formal/TensorEngine/Proofs/Capture.lean
 formal/TensorEngine/Proofs/CharSupport.lean
+formal/TensorEngine/Proofs/Chart.lean
 formal/TensorEngine/Proofs/Coefficients.lean
 formal/TensorEngine/Proofs/Coefficients/ActSups.lean
 formal/TensorEngine/Proofs/Coefficients/Atoms.lean
@@ -1564,6 +1568,11 @@ formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Chain.lean
+formal/TensorEngine/Proofs/Core/Chart.lean
+formal/TensorEngine/Proofs/Core/ChartDiff.lean
+formal/TensorEngine/Proofs/Core/ChartEval.lean
+formal/TensorEngine/Proofs/Core/ChartLeaves.lean
+formal/TensorEngine/Proofs/Core/ChartPoly.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
 formal/TensorEngine/Proofs/Core/Copy.lean
 formal/TensorEngine/Proofs/Core/Credit.lean
@@ -4193,6 +4202,7 @@ formal/TensorEngine/Rules/Claims/BlockSoftmaxDerivative.lean
 formal/TensorEngine/Rules/Claims/BlockSoftmaxWeights.lean
 formal/TensorEngine/Rules/Claims/BoundedDecayForward.lean
 formal/TensorEngine/Rules/Claims/BroadcastBackwardSum.lean
+formal/TensorEngine/Rules/Claims/ChartTransfer.lean
 formal/TensorEngine/Rules/Claims/CoefficientGradient.lean
 formal/TensorEngine/Rules/Claims/ColumnSubstochasticTransport.lean
 formal/TensorEngine/Rules/Claims/ConcatForward.lean
@@ -4405,6 +4415,7 @@ tensor_engine/claims/bplike_plus.py
 tensor_engine/claims/calculus.py
 tensor_engine/claims/capture.py
 tensor_engine/claims/char_support.py
+tensor_engine/claims/chart.py
 tensor_engine/claims/clt.py
 tensor_engine/claims/coefficient_certificates.py
 tensor_engine/claims/coefficients.py
@@ -4569,6 +4580,7 @@ tensor_engine/defn/program.py
 tensor_engine/defn/queries.py
 tensor_engine/defn/reads.py
 tensor_engine/defn/rec.py
+tensor_engine/defn/regions.py
 tensor_engine/defn/retention.py
 tensor_engine/defn/rows.py
 tensor_engine/defn/rules.py
@@ -4687,6 +4699,7 @@ tensor_engine/primitives/mix.py
 tensor_engine/primitives/mul.py
 tensor_engine/primitives/norm.py
 tensor_engine/primitives/offset.py
+tensor_engine/primitives/pointwise.py
 tensor_engine/primitives/pool.py
 tensor_engine/primitives/position_reduce.py
 tensor_engine/primitives/reshape.py
@@ -5103,6 +5116,7 @@ tests/test_defn_canonical.py
 tests/test_defn_leaves.py
 tests/test_defn_premises.py
 tests/test_defn_reads.py
+tests/test_defn_regions.py
 tests/test_defn_rows.py
 tests/test_defn_rules.py
 tests/test_defn_scalar_map.py
@@ -5220,6 +5234,7 @@ tests/test_land.py
 tests/test_lean_cache.py
 tests/test_lean_differential.py
 tests/test_lean_differential_attention.py
+tests/test_lean_differential_chart.py
 tests/test_lean_differential_elementwise.py
 tests/test_lean_differential_hyper_residual.py
 tests/test_lean_differential_linear.py
