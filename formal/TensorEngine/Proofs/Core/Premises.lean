@@ -134,6 +134,25 @@ theorem saturated_sound {rms cap k n} (h : saturated rms cap k n)
   have sq := (mul_eq_zero.mp eq).resolve_left (prob i hi).ne'
   nlinarith [(bounds i hi).1, (bounds i hi).2]
 
+/-- Given the nonnegative executed partial sum under monotone rounding, its floor
+    leaves a positive denominator within the machine maximum. -/
+theorem massGuard_sound {positive k rms cap eps tiny exactLimit largest}
+    (h : massGuard positive k rms cap eps tiny exactLimit largest) {total : Rat}
+    (nn : 0 ≤ total) (pos : positive → 0 < total) (upper : total ≤ k * cap) :
+    0 < k ∧ rms ≤ cap ∧ k * cap ≤ exactLimit ∧ 0 < total + eps ∧ total + eps ≤ largest := by
+  simp [massGuard] at h
+  obtain ⟨⟨⟨⟨⟨⟨hk, ht⟩, he⟩, hpos⟩, hr⟩, hi⟩, hu⟩ := h
+  refine ⟨hk, hr, hi, ?_, by linarith⟩
+  rcases hpos with hp | hp
+  · exact add_pos_of_pos_of_nonneg (pos hp) he
+  · linarith
+
+theorem privateWrite_sound {member output stored draw flips}
+    (h : privateWrite member output stored draw flips) :
+    output = [member] ∧ member ∈ stored ∧ flips = [draw] := by
+  simp [privateWrite] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
+
 theorem spread_sound {powers biased positive capped} (h : spread powers biased positive capped)
     {lo hi : Rat} (floor : positive → 0 < lo) {scores : Nat → Rat}
     (lower : positive → ∀ i, lo ≤ scores i) (upper : capped → ∀ i, scores i ≤ hi) :

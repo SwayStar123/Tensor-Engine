@@ -354,10 +354,10 @@ class Selected:
             import torch
             info = torch.finfo(ctx.dtype)
             floor, upper = self.score_range or (None, 0)
-            # Every partial sum is bounded by an exactly representable integer under monotone rounding.
-            if not ((floor == POSITIVE or self.eps >= info.tiny and floor == NONNEGATIVE)
-                    and s <= upper and k * upper <= 2 / info.eps
-                    and k * upper + Fraction(self.eps) <= info.max):
+            from . import evidence
+            limits = (s, upper, self.eps, info.tiny, 2 / info.eps, info.max)
+            if floor not in (POSITIVE, NONNEGATIVE) or not evidence.proves(
+                    "massGuard", int(floor == POSITIVE), k, *map(evidence.number, limits)):
                 raise FirstStepRefused("selected normalization needs a certified positive finite denominator")
         image = self.score.image
         if self.eps is None and self.mask.every:
@@ -442,14 +442,11 @@ def _separate_members(scores, values, member, ctx, *, fixed=False):
     if definition is None:
         return False
     labels = [l for l in definition.out.labels if l.sort == t.FEATURE and l.dim == member]
-    if len(labels) != 1:
-        return False
-    axis, = labels
-    if not any(isinstance(x, t.Param) and axis in x.labels for x in t.walk(definition.out)):
-        return False
-    # An inherited flip of an earlier layer cannot witness an independent member-indexed draw here.
-    write = writes.witness(values)
-    return write.flips == frozenset({p.name})
+    stored = [l for x in t.walk(definition.out) if isinstance(x, t.Param) for l in x.labels]
+    # Each support query numbers its first occurrence zero, in the same namespace as the second list.
+    output, storage = evidence.supports(labels, stored)
+    _, flips = evidence.supports([p.name], writes.witness(values).flips)
+    return evidence.proves("privateWrite", 0, output, storage, 0, flips)
 
 
 def _score_range(source, ctx):
@@ -484,6 +481,9 @@ def _selection_ports(parts, op, read, ctx, supplied):
             or op.inputs[score.index] is op.inputs[v.index]):
         return None
     scores, values = op.inputs[score.index], op.inputs[v.index]
+    from .selection import matching_positions
+    if not matching_positions(scores, values, op.counts, ctx):
+        return None
     law = read(score)
     score_range = _score_range(scores, ctx) if normalize else None
     fixed = False
@@ -503,7 +503,7 @@ def _selected(parts, op, read, ctx, supplied):
     score, v, mask, normalize, floor, scale = parts
     ports = _selection_ports(parts, op, read, ctx, supplied)
     if ports is None:
-        raise FirstStepRefused("selected moments need distinct score and member-value ports")
+        raise FirstStepRefused("selected moments need distinct score and member-value ports with matching positions")
     law, score_range = ports
     eps = floor.resolve(ctx) if normalize else None
     if normalize and isinstance(eps, (float, int, Fraction)):

@@ -55,6 +55,7 @@ namespace TensorEngine.Core
 
 #print axioms Term.Bound.Holds.nn
 #print axioms Term.Bound.Holds.pos
+#print axioms Term.Valued.domain_sound
 #print axioms Term.Valued.range_sound
 #print axioms Term.Valued.shift_sound
 #print axioms Term.Valued.rewrite_row
@@ -104,6 +105,8 @@ namespace TensorEngine.Core
 #print axioms Premises.discharge_sound
 #print axioms Premises.room_sound
 #print axioms Premises.erasure_sound
+#print axioms Premises.massGuard_sound
+#print axioms Premises.privateWrite_sound
 #print axioms Premises.spread_sound
 #print axioms Premises.saturated_sound
 #print axioms Premises.contracted_sound

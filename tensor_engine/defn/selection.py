@@ -10,7 +10,7 @@ from ..param_geometry import routed_share
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
-from . import term
+from . import memo, term
 from .rules import JointCapture, Transfer
 from .memo import fact
 
@@ -132,6 +132,35 @@ def selected_sum(t):
             and t.labels == total.labels == tuple(l for l in v.labels if l != axis)):
         return s, v, sel, floor is not None, floor, scale
     return None
+
+
+def matching_positions(scores, values, counts, ctx=None):
+    """Gather requires identical position domains, including the recorded physical sizes behind equal scales."""
+    from ..index_maps import FREE, local_axis
+    left, right = scores.physical_layout, values.physical_layout
+    if counts is None and left is right is None:
+        return True  # abstract moment ports: the supplied common layout premise
+    if (left is None or right is None or None in left or left[-len(scores.dims):] != scores.dims
+            or right[-len(values.dims):] != values.dims):
+        return False
+    lead = left[:-len(scores.dims)]
+    if lead != right[:-len(values.dims)]:
+        return False
+    if counts is None:
+        return True
+    cache = getattr(ctx, "notes", memo.table(matching_positions)).setdefault(local_axis, {})
+    a, b = (local_axis(x, counts, cache) for x in (scores, values))
+    if a is None or a != b or a is FREE and len(lead) > 1:
+        return False
+    if getattr(ctx, "position_axis", None) is not None and ctx.position_axis(scores) != ctx.position_axis(values):
+        return False
+    # Additional recorded axes have no IndexMap transport. Do not equate unrelated runtime bindings.
+    for i in range(len(lead)):
+        for recording in (counts.position_extents, getattr(ctx, "position_extents", {})):
+            x, y = (recording.get((port.name, i)) for port in (scores, values))
+            if x != y or x is not None and x[1] is None:
+                return False
+    return True
 
 
 def matches(normalize, parts_):
