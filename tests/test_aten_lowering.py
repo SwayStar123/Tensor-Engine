@@ -26,7 +26,8 @@ def _evaluate(fn, *xs):
                                        for i in range(len(xs))])
     port = SimpleNamespace(dims=(_D,))
     op = SimpleNamespace(inputs=(port,) * len(xs), output=port, attrs={})
-    return interpret(term.Defn(out.term), op, list(xs), None, SimpleNamespace(dtype=torch.float64))
+    return interpret(term.Defn(out.term), op, list(xs), None,
+                     SimpleNamespace(dtype=torch.float64, size=lambda d: d.base_size))
 
 
 # a torch call per `SCALAR` law and reduction; each is read by that law (`test_every_law_is_spot_checked`)
@@ -108,8 +109,29 @@ def _relu_exp(x):
     return r + torch.exp(x - r) - 1
 
 
+def _grouped(a):
+    """The width as (width / 4, 4): a fixed-count trailing axis."""
+    return a.view(*a.shape[:-1], -1, 4)
+
+
+def _centred(a, dims):
+    return a - a.mean(dims, keepdim=True)
+
+
+_ATEN = torch.ops.aten      # an ATen call no frontend arm reads: always lowered
+
+
 # (lowered spelling, a spelling the shipped arms trace); each pair derives the same rules
 SAME = {
+    "mean": (lambda a: a - _ATEN.mean.dim(a, [-1], True), lambda a: _centred(a, -1)),
+    "mean_as_sum": (lambda a: a - _ATEN.mean.dim(a, [-1], True), lambda a: a - a.sum(-1, keepdim=True) / a.shape[-1]),
+    "var": (lambda a: a * torch.var(a, -1, keepdim=True, correction=0),
+            lambda a: a * (_centred(a, -1) ** 2).mean(-1, keepdim=True)),
+    "centre_two_axes": (lambda a: (_grouped(a) - _ATEN.mean.dim(_grouped(a), [-2, -1], True)).flatten(-2),
+                        lambda a: _centred(_grouped(a), (-2, -1)).flatten(-2)),
+    "var_two_axes": (lambda a: (_grouped(a) * torch.var(_grouped(a), (-2, -1), keepdim=True, correction=0)).flatten(-2),
+                     lambda a: (_grouped(a) * (_centred(_grouped(a), (-2, -1)) ** 2).mean((-2, -1), keepdim=True))
+                     .flatten(-2)),
     "expm1": (lambda a: torch.expm1(a), lambda a: torch.exp(a) - 1),
     "sinh": (lambda a: torch.sinh(a), lambda a: (torch.exp(a) - torch.exp(-a)) / 2),
     "cosh": (lambda a: torch.cosh(a), lambda a: (torch.exp(a) + torch.exp(-a)) / 2),
@@ -126,8 +148,13 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
 
 
 @pytest.mark.parametrize("body,reason", [
-    (lambda a: a - torch.amin(a, -1, keepdim=True), r"amin .*need a max reduction moment bound"),
+    (lambda a: a - torch.amin(a, -1, keepdim=True), r"amin .*input law's tail \(a logarithmic order statistic\)"),
+    (lambda a: torch.exp(a - torch.amax(a, -1, keepdim=True)), r"amax .*input law's tail"),
+    (lambda a: torch.exp(_grouped(a) - torch.amax(_grouped(a), -1, keepdim=True)).flatten(-2),
+     r"amax .*need a max reduction moment bound and a bound on its adjoint"),
     (lambda a: a * torch.var(a, -1, keepdim=True), r"var .*extent-dependent n / \(n - c\)"),
+    (lambda a: (_grouped(a) * torch.var(_grouped(a), -1, keepdim=True)).flatten(-2),
+     r"var .*need a literal represented exactly by the binary64 reference executor"),
     (lambda a, b: a ** b, r"pow\.Tensor_Tensor: no scalar law for these operands"),
     (lambda a: torch.log(a), r"log .*need a value and derivative in the verified scalar chart calculus"),
     (lambda a: torch.rsqrt(1 + a * a), r"rsqrt .*need a value and derivative in the verified scalar chart calculus"),
@@ -154,7 +181,12 @@ def test_a_call_lowering_differently_between_builds_is_refused():
         trace(Scaled, lambda m: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
-def test_without_the_core_a_lowered_region_is_refused(monkeypatch):
+@pytest.mark.parametrize("body,reason", [
+    (lambda a: torch.expm1(a), r"expm1 .*need a support and cotangent transfer across a registry"),
+    (SAME["mean"][0], r"mean.*verified core unavailable: cannot establish mean correspondence"),
+    (SAME["var"][0], r"var .*verified core unavailable: cannot establish mean correspondence"),
+])
+def test_without_the_core_a_lowered_region_is_refused(monkeypatch, body, reason):
     monkeypatch.setattr(core, "_LIB", None)
-    with pytest.raises(FrontendError, match=r"expm1 .*need a support and cotangent transfer across a registry"):
-        _rules(lambda a: torch.expm1(a))
+    with pytest.raises(FrontendError, match=reason):
+        _rules(body)

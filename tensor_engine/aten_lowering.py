@@ -1,6 +1,7 @@
 """A traced call no frontend arm reads, lowered to Core ATen by torch's decomposition tables on each build's recorded
 operands and read as one term: pointwise ops by their scalar law (a registered activation, `registered`, or a
-definition over existing leaves, `SCALAR`), reductions by `REDUCTIONS`, Scalar arguments as literals.
+definition over existing leaves, `SCALAR`), reductions by `REDUCTIONS` (a reduced operand broadcast back by explicit
+`Bc`), Scalar arguments as literals.
 Anything else is refused, naming the missing law (fills only feed `where`, read in I2)."""
 from __future__ import annotations
 
@@ -97,7 +98,7 @@ SCALAR = {
     "clone": lambda a: a["self"],
     "detach": lambda a: term.Stop(a["self"]),
 }
-# ATen reduction packet -> (`term.Red` kind, sign: amin = -amax(-x)); var: `_reduce`
+# ATen reduction packet -> (`term.Red` kind, sign: amin = -amax(-x)); var = mean of squared deviations: `_reduce`
 REDUCTIONS = {"sum": ("sum", 1), "mean": ("mean", 1), "amax": ("max", 1), "amin": ("max", -1)}
 
 
@@ -198,6 +199,17 @@ def _broadcast(values: list[Lowered]) -> list:
     return out
 
 
+def _expand(t: term.Term, target: list) -> term.Term:
+    """A pointwise operand broadcast along the output axes it lacks (a reduced value read back across what it
+    reduced), one explicit `Bc` per axis in the output's order; literals stay scalars."""
+    if isinstance(t, term.Const):
+        return t
+    for lab in target:
+        if lab not in t.labels:
+            t = term.move([k for k in target if k in t.labels or k == lab], term.Bc(lab, lab.dim or lab), t)
+    return t
+
+
 def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
     """A reduction's term over the labels of its reduced axes."""
     key = packet(node.target)
@@ -214,11 +226,14 @@ def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
         if c != 0 and len(set(counts)) != 1:
             raise FrontendError(f"{node.target}: a variance with correction {c} over a count that differs between "
                                 "builds scales by the extent-dependent n / (n - c), which no literal states")
-        centred = co("sub", x.term, term.red("mean", over, x.term))
+        centred = co("sub", x.term, _expand(term.red("mean", over, x.term), list(x.term.labels)))
         out = term.red("mean", over, co("mul", centred, centred))
         return Lowered(out if c == 0 else co("mul", out, literal(Fraction(counts[0]) / (counts[0] - Fraction(c)))),
                        labels)
     how, sign = REDUCTIONS[key]
+    if how == "max" and len(set(counts)) != 1:
+        raise FrontendError(f"{node.target}: a maximum over a count that differs between builds depends on the input "
+                            "law's tail (a logarithmic order statistic), and no such law is stated")
     arg = x.term if sign > 0 else co("neg", x.term)
     out = term.red(how, over, arg)
     return Lowered(out if sign > 0 else co("neg", out), labels)
@@ -266,10 +281,12 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
                                 "(`activations.ACTIVATIONS`) nor a definition over existing leaves")
         if name is None and any(isinstance(v, (list, tuple, str)) for v in a.values()):
             raise FrontendError(f"{node.target}: an argument its scalar law does not read")
+        labels = _broadcast(tensors)
+        target = [lab for lab in labels if lab is not None]
         out = co(name, tensors[0].term) if name is not None else law(
-            {n: v.term if isinstance(v, Lowered) else v for n, v in a.items()})
+            {n: _expand(v.term, target) if isinstance(v, Lowered) else v for n, v in a.items()})
         if out is None:
             raise FrontendError(f"{node.target}: no scalar law for these operands")
-        env[node] = Lowered(out, _broadcast(tensors))
+        env[node] = Lowered(out, labels)
     out, = output.args[0] if isinstance(output.args[0], (tuple, list)) else (output.args[0],)
     return env[out]

@@ -69,6 +69,10 @@ logarithmic scale. The 22 rows left out are listed in §4.
 
 ## 4. Gaps
 
+- **I1b reductions** (done): mean = sum times the builder's `Fac` and count correction (`correspondence._unscaled`),
+  broadcast back by `Bc`, squares of graph operands as graph products. Open: `Red(max)` over a fixed count, var with
+  correction c != 0, position reductions (runtime extents in lowered operands), no-core means.
+
 - **Jump law** (refines I2): with an input density ≤ ρ, E|f(x+δ) − f(x)|² ≤ J²ρ E|δ| + Lip² E δ², so the change is Θ(√δ).
   Until then, I2's bound is O(1), which is loose where the input change shrinks with width. Needs a new premise, a
   density upper bound (the dual of small-ball).

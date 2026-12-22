@@ -9384,7 +9384,7 @@ def test_reduction_missing_rules_reject_precisely():
 
     with pytest.raises(FrontendError, match="mean.*dtype must equal the input dtype"):
         trace(DtypeChange, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
-    with pytest.raises(FrontendError, match="amax.*winner-dependent reduction and backward rule"):
+    with pytest.raises(FrontendError, match=r"amax.*need a max reduction moment bound and a bound on its adjoint"):
         trace(Maximum, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BFT"})
 
 
@@ -9400,7 +9400,7 @@ def test_growing_maximum_is_rejected_without_a_stated_tail_law():
     def inputs(model):
         return (torch.randn(2, model.width, 3),)
 
-    with pytest.raises(FrontendError, match=r"amax.*depends on the input law.s tail.*no such law is stated"):
+    with pytest.raises(FrontendError, match=r"amax.*depends on the input law.s tail .*no such law is stated"):
         trace(Maximum, inputs, (4, 8), {"x": "BTF"})
 
 

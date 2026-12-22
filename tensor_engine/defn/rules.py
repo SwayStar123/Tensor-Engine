@@ -428,6 +428,8 @@ def _coordinate(t, visit, local, region):
             per = law.per
             return Reading(t, (visit(x),), program.mask(t, law, per), summary(masked, 1), draw,
                            domain=lambda op: op.attrs.get("per") == per)
+        case "sq", (a,) if t.attr is None and not local:
+            return program.arithmetic(replace(t, fn="mul", args=(a, a)), (visit(a), visit(a)))
         case "add" | "sub" | "mul" | "div" as fn, (a, b) if t.attr is None:
             missing = "a coordinatewise value, finite-change and adjoint claim on this range"
             if fn == "div":
@@ -580,8 +582,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         original = sources.get(node, node)
         base = cuts.get(node)
         on_join = not local and any(a in joins for a in node.args)
-        if not local and base in joins and node.fn in ("add", "sub", "mul"):
-            return None
+        if not local and base in joins and node.fn in ("add", "sub", "mul", "sq"):
+            return None     # graph arithmetic on graph operands; a square is the product of its operand with itself
         registered = on_join and structure.activation(replace(node, args=tuple(
             term.Input(a.labels, i) for i, a in enumerate(node.args))))
         if base in boundaries and not local and not registered:

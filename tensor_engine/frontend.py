@@ -7475,7 +7475,7 @@ class _Builder:
             return self.flatten(n1, args[0], start, end)
         if n1.op == "call_method" and t == "unfold":
             return self.tensor_unfold(n1, args[0])
-        if n1.op == "call_method" and t in ("mean", "sum", "amax") or t in (torch.mean, torch.sum, torch.amax):
+        if n1.op == "call_method" and t in ("mean", "sum") or t in (torch.mean, torch.sum):
             return self.reduction(n1, args, getattr(t, "__name__", t))
         if t is operator.getitem:
             return self.getitem(n1, args)
@@ -9620,14 +9620,6 @@ class _Builder:
         roles = {x.axes[d].role for d in dims}
         if len(roles) != 1:
             raise FrontendError(f"{n.name}: mixed position and feature {operation} needs a joint reduction rule")
-        if operation == "amax":
-            reduced_sizes = (tuple(x.axes[d].dim.size for d in dims) if roles == {"feat"} else
-                             tuple(self.dim(*self.sizes(n.args[0], d)).size for d in dims))
-            if any(size.powers for size in reduced_sizes):
-                raise FrontendError(
-                    f"{n.name}: a maximum over a growing count depends on the input law's tail, and no such law "
-                    "is stated; amax also needs a winner-dependent reduction and backward rule")
-            raise FrontendError(f"{n.name}: amax needs a winner-dependent reduction and backward rule")
         keep = keeps[0]
         axes = [Axis(x.axes[k].role, self.dim(*(1 for _ in self.records)) if x.axes[k].role == "feat" else None)
                 if keep and k in dims else a

@@ -3187,3 +3187,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (selu), maximum, minimum; reciprocal, tan, rsqrt, log, fractional / negative / literal-base powers, amin and var now
   refuse naming the missing law. Deleted the `unsupported op` fallback and the log, rsqrt and power refusal arms
   (each replaced spelling refuses on both paths, with and without the core); what stays is in `todo.md`.
+- ATen lowering I1b (2026-12-22): lowered reductions read in `Graph.define`. A sum builder's emitted multiplier is
+  stripped when `Fac` times its count correction is 1 or exactly 1 / the executed count (`correspondence._unscaled`:
+  sum to mean); a reduced value read back in a pointwise region is broadcast by explicit `Bc`; a square of a graph
+  operand binds as the graph product, as the hand arm does. Derive-must-match (with the core; without it both refuse):
+  `aten.mean` / `x.mean` / `sum / n`, `torch.var` / mean of squared deviations, centring and variance over two axes.
+  Deleted the `reduction` arm's amax branch (its growing-count refusal moved to the lowered reader); what stays is in
+  `todo.md`.
+

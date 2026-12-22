@@ -1531,14 +1531,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered reductions refuse in `Graph.define`:
-  it binds a lone `Red(sum)` only (`Red(mean)` disagrees with `feature_reduce`'s `sum·Fac·CountRatio`, a `CountRatio`
-  is no fixed scalar, a reduced value broadcast into a pointwise region is unread), so the frontend `reduction` arm
-  stays; then var / amin. Kept until the lowered path matches: `CLAMPS` (clamp_max(x, 0) refuses lowered: a kink off a
-  port), `neg`, `SHIFTED_*`, the integer-power product (without the core the lowered chart refuses), and
-  `ACTIVATION_FUNCTIONS/METHODS` (coefficients match with and without the core; still read by `_activation_names`,
-  capped-node analysis, the layout `entrywise` check and `_leaf_functions`). `2**x` refuses lowered (exp of a computed
-  argument) while `exp(x*ln 2)` derives.
+- **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
+  kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
+  read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions
+  (lowered operands carry runtime position extents, not the power-law layout `position_reduce` verifies), and
+  feature means without the core (lowered `Red(mean)` needs the core's correspondence; the arm builds it directly).
+  Missing laws: `Red(max)` over a fixed count (value, change and winner adjoint), `var` with correction c != 0 (n / (n - c)
+  is no exact binary64 literal at a fixed count and no literal at a growing one). Kept until the lowered path matches:
+  `CLAMPS` (clamp_max(x, 0) refuses lowered: a kink off a port), `neg`, `SHIFTED_*`, the integer-power product
+  (without the core the lowered chart refuses), and `ACTIVATION_FUNCTIONS/METHODS` (coefficients match with and
+  without the core; still read by `_activation_names`, capped-node analysis, the layout `entrywise` check and
+  `_leaf_functions`). `2**x` refuses lowered (exp of a computed argument) while `exp(x*ln 2)` derives.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
 
 - **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop
