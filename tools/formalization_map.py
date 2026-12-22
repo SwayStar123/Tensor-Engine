@@ -1113,6 +1113,10 @@ ASSUMPTION_DISPOSITIONS = {
     "independent input coordinates": ("modelling premise of the first-step action, not proved — the action ratio's "
                                       "closed forms read the input's coordinates as independent "
                                       "(`action.action_ratio`)"),
+    "lookup column action": ("approximation, no error bound — a lookup's selected column read at the average column "
+                             "energy where its action has no closed form (`action.action_ratio`)"),
+    "undrawn action": ("approximation, no error bound — an action neither closed nor drawn read as isotropic, R = 1 "
+                       "(`step_constants.drawn_action`)"),
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
                          "law (`step_constants.drawn_step`); random matrix theory, not proved; its Gaussian rows and "
                          "columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP)"),

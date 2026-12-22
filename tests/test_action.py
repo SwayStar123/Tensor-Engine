@@ -1,6 +1,6 @@
 """The action ratio of a first step on its own inputs (`tensor_engine.action`): each map's closed form against an
-independent evaluation of the same law (the transform's executed step simulated in the report, not here), its
-coherent share without the finite-width spread counted twice, and the refusals where no closed form exists."""
+independent evaluation of the same law, its coherent share without the finite-width spread counted twice, the draw
+and the stated readings where no closed form exists."""
 import math
 
 import numpy as np
@@ -11,7 +11,7 @@ from dataclasses import replace
 
 from tensor_engine import step_constants as sc
 from tensor_engine.action import action_ratio
-from tensor_engine.assumptions import INDEPENDENT_INPUT_COORDINATES
+from tensor_engine.assumptions import INDEPENDENT_INPUT_COORDINATES, LOOKUP_COLUMN_ACTION, UNDRAWN_ACTION
 from tensor_engine.calculus import Elementwise, Identity, Orthogonal
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.newton_schulz import Orthogonaliser
@@ -19,6 +19,15 @@ from tensor_engine.use_kernels import Uses, coherence, equicorrelated
 
 BETAS = (0.9, 0.999)
 SIGN, POLAR = Elementwise(damped=False), Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)
+
+
+class Context:
+    """A step context recording what is stated."""
+    def __init__(self):
+        self.stated = []
+
+    def state(self, premise):
+        self.stated.append(premise)
 
 
 def _law(m, n, k, rho, coh=None, x=None):
@@ -68,12 +77,6 @@ def test_correlated_signals_weigh_one_uses_action_not_the_signals_gram():
 
 
 def test_a_closed_form_states_the_independent_coordinates_it_reads():
-    class Context:
-        def __init__(self):
-            self.stated = []
-
-        def state(self, premise):
-            self.stated.append(premise)
     context = Context()
     action_ratio(replace(_law(16, 24, 8, 0.5), context=context), Identity(), BETAS)
     assert context.stated == [INDEPENDENT_INPUT_COORDINATES]
@@ -115,11 +118,111 @@ def test_any_step_along_a_rank_one_gradient_acts_on_its_input_fully():
     assert action_ratio(_law(16, 24, 1, 0.0), Orthogonal(), BETAS) == pytest.approx(24.0, rel=1e-12)
 
 
-def test_a_polar_step_on_correlated_uses_past_its_rank_has_no_closed_form():
-    """m < K with correlated inputs: E s_q^2 is not derived; the gradient's draw of many i.i.d. uses keeps no inputs, so
-    it refuses (master: 1 + rho (n - r) / r)."""
-    with pytest.raises(FirstStepRefused, match="keeps no per-use inputs"):
-        action_ratio(_law(4, 6, 64, 0.5), POLAR, BETAS)
+def test_a_polar_step_on_correlated_many_uses_past_its_rank_is_read_isotropic_and_stated():
+    """m < K with correlated inputs: E s_q^2 is not derived, and a draw of many uses keeps no correlated inputs: R = 1,
+    stated (master: 1 + rho (n - r) / r)."""
+    context = Context()
+    assert action_ratio(replace(_law(4, 6, 64, 0.5), context=context), POLAR, BETAS) == 1.0
+    assert context.stated == [UNDRAWN_ACTION]
+
+
+def test_a_polar_step_onto_every_input_direction_is_isotropic_and_zero_rows_leave_its_rank():
+    """r = n (8 rows over 6 inputs, correlated uses past the rows): U^T U = I, 1; a signal zeroing half of 16 rows draws
+    8 directions, so on 16 uncorrelated uses (n + K - m') / K = 2, not the m >= K value n / K = 1.5."""
+    assert action_ratio(_law(8, 6, 16, 0.5), POLAR, BETAS) == 1.0
+    x = sc.Stat(1.0)
+    half = sc.Stat(0.1, profile=np.repeat([2.0, 0.0], 8))
+    law = sc.GradientLaw(16, sc.dense_columns(24, 16, x), 1.0, half, 16.0, True, x)
+    assert action_ratio(law, POLAR, BETAS) == pytest.approx(2.0, rel=1e-12)
+
+
+@pytest.mark.parametrize("inputs, signals, k, expected", [
+    (np.eye(4), np.eye(4), 8, 3.0),                         # m >= K: n / K
+    (np.eye(4), np.eye(4), 16, 2.0),                        # m < K, S = I: (n + K - m) / K
+    (equicorrelated(4, 0.5), np.eye(4), 8, 3.0),            # m >= K = rank(Gamma S) = rank(S): n / K
+    (np.eye(4), equicorrelated(4, 1.0), 16, 2.25),          # rank(Gamma) = K / T = 4: (n - (n - 4) (1 - 4 / K)) / 4
+])
+def test_polar_action_closes_on_a_coherence_from_its_structures_ranks(inputs, signals, k, expected):
+    """The coherence every graph-built law carries (here at finite width) closes the polar step from the ranks of S and
+    Gamma S: master's branch returned None for every law with a coherence."""
+    m, n = 8, 24
+    coh = coherence(Uses(inputs, 0.0), Uses(signals, 0.0), k // 4, inputs=n)
+    context = Context()
+    law = replace(_law(m, n, k, 0.0, coh), context=context)
+    assert action_ratio(law, POLAR, BETAS) == pytest.approx(expected, rel=1e-12)
+    assert context.stated == [INDEPENDENT_INPUT_COORDINATES]
+
+
+@pytest.mark.parametrize("transform, expected", [
+    (Identity(), lambda n, k: 1 + (n + 1) / k),
+    (SIGN, lambda n, k: 1 + (n - 1) * 2 / math.pi / k),
+    (POLAR, lambda n, k: (n + k - 32) / k),
+])
+def test_many_uncorrelated_uses_are_drawn_through_their_span(transform, expected):
+    """K = 1024 > 8 max(m, n) uncorrelated uses: the draw reads the step's action through the signals' span
+    (`step_constants._span_action`), within its one draw's band (R - 1 of order n / K, to 15%) of each closed form."""
+    m, n, k = 32, 48, 1024
+    context = Context()
+    ratio = sc.drawn_action(replace(_law(m, n, k, 0.0), context=context), transform, BETAS)
+    assert ratio - 1 == pytest.approx(expected(n, k) - 1, rel=0.15)
+    assert context.stated == [sc.DRAWN_STEP]
+
+
+def test_a_quintic_muon_step_is_drawn_and_one_over_the_cap_is_read_isotropic(monkeypatch):
+    """Muon's quintic declares no map: on K > 1 uses its action is the draw's; above the draw's cap of entries it is
+    1, stated, where master's ratio refused the composition."""
+    law = _law(16, 24, 8, 0.5)
+    context = Context()
+    ratio = action_ratio(replace(law, context=context), Orthogonal(), BETAS)
+    assert ratio == sc.drawn_action(law, Orthogonal(), BETAS) != 1.0
+    assert context.stated == [sc.DRAWN_STEP]
+    monkeypatch.setattr(sc, "DRAWN_ENTRIES", 16 * 24 - 1)
+    context = Context()
+    assert action_ratio(replace(law, context=context), Orthogonal(), BETAS) == 1.0
+    assert context.stated == [UNDRAWN_ACTION]
+
+
+def test_wrappers_read_their_steps_map_and_degree():
+    """AdEMAMix's first step is a multiple of its inner's (its sign step's closed form); UnitRMS("actual") over SGD is
+    G / RMS(G), grade 0: n on one use (not SGD's n + kappa - 1), and on several uses read on the draw; a clip of SGD
+    has grade 1 under its stated `UPDATE_CLIPPING` (the clip inactive): SGD's."""
+    from tensor_engine.calculus import MemoryClass
+    from tensor_engine.filter_transforms import AdEMAMix
+    from tensor_engine.update_norms import Clipped, UnitRMS
+    law, one = _law(16, 24, 8, 0.5), _law(16, 24, 1, 0.0)
+    assert action_ratio(law, AdEMAMix(), BETAS) == action_ratio(law, SIGN, BETAS) != 1.0
+    normalised = UnitRMS(Identity(memory_class=MemoryClass.FIXED), by="actual")
+    assert action_ratio(one, normalised, BETAS) == 24.0
+    assert action_ratio(one, Identity(), BETAS) == action_ratio(one, Clipped(Identity()), BETAS) == 26.0
+    assert action_ratio(law, normalised, BETAS) == sc.drawn_action(law, normalised, BETAS)
+
+
+def test_the_uses_spread_adds_its_variance_to_the_diagonal_of_s_squared():
+    """A one-hot input's random pair correlations (`indicator_uses`, variance V per pair): E[S^2] = S^2 + diag(V 1),
+    so SGD's share tr(Gamma E[S^2]) / (K tr(Gamma S)) on the K x K matrices."""
+    from tensor_engine.use_kernels import dense, indicator_uses, use_spectrum
+    batch, s, g = 3, indicator_uses(4, 0.3, 0.1), Uses(equicorrelated(4, 0.2), 0.05)
+    big_s, big_g = dense(s, batch), dense(g, batch)
+    spread = dense(Uses(s.spread_within, s.spread_across), batch)
+    a = big_s @ big_s + np.diag(spread.sum(axis=1))
+    expected = np.trace(big_g @ a) / (12 * np.trace(big_g @ big_s))
+    assert use_spectrum(s, g, batch).share(1) == pytest.approx(expected, rel=1e-12)
+
+
+def test_a_use_structure_beyond_rounding_of_a_covariance_is_refused():
+    from tensor_engine.use_kernels import use_spectrum
+    with pytest.raises(FirstStepRefused, match="not a covariance"):
+        use_spectrum(Uses(equicorrelated(3, -0.9), 0.0), Uses(np.eye(3), 0.0), 2)
+
+
+def test_a_lookup_without_a_closed_action_states_its_average_column():
+    """A polar step on fewer rows than a lookup's columns: the selected column read at the average energy, 1, under
+    its own premise (master stated the draw, which drew nothing)."""
+    delta = sc.Stat(0.1)
+    context = Context()
+    law = sc.GradientLaw(16, sc.uniform_token_columns(32, 64, delta), 1.0, delta, 64.0, True, None, context=context)
+    assert action_ratio(law, POLAR, BETAS) == 1.0
+    assert context.stated == [LOOKUP_COLUMN_ACTION]
 
 
 def test_lookup_action_weighs_the_selected_column_by_its_count():
@@ -134,3 +237,38 @@ def test_lookup_action_weighs_the_selected_column_by_its_count():
     assert action_ratio(law, Identity(), BETAS) == pytest.approx(expected, rel=1e-12)
     assert expected > 1.25
     assert action_ratio(law, SIGN, BETAS) == 1.0
+
+
+def _mlp_steps(optimizer):
+    from tensor_engine import derive_for, parameterize
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _ratios_of
+    graph = mlp(depth=2)
+    derivation = derive_for(graph, optimizer)
+    model = GraphModel(graph, derivation, parameterize(derivation, optimizer),
+                       Shape({"in": 8, "hidden": 16, "out": 8}, _ratios_of({"width": 1.0}), {}))
+    return sc.step_constants(model, optimizer, batch=4, betas=BETAS)
+
+
+def test_polar_action_closes_on_graph_built_laws():
+    """An MLP's matrix laws (K = 4 uses, coherences from the graph, inputs of rank K): the polar step's closed form,
+    n / K, on every one with at least K rows and more than K inputs, without a draw."""
+    from tensor_engine import MUON
+    laws = [p.law for p in _mlp_steps(MUON).params.values() if p.law.matrix and p.law.x is not None]
+    closed = [law for law in laws if law.rows >= law.uses and law.cols > law.uses]
+    assert closed and all(law.coherence is not None for law in closed)
+    for law in closed:
+        context = Context()
+        assert action_ratio(replace(law, context=context), POLAR, BETAS) == pytest.approx(law.cols / law.uses, rel=1e-12)
+        assert context.stated == [INDEPENDENT_INPUT_COORDINATES]
+
+
+def test_a_muon_model_wider_than_the_draw_composes_its_first_step_stating_the_isotropic_action(monkeypatch):
+    """The quintic's action is drawn on K > 1 uses; a model whose matrices pass the draw's cap (here lowered under an
+    MLP's) composes its first step with R = 1, stated, where master's draw refused the whole composition."""
+    from tensor_engine import MUON
+    monkeypatch.setattr(sc, "DRAWN_ENTRIES", 8)
+    out = _mlp_steps(MUON)
+    assert UNDRAWN_ACTION in out.stated
+    assert {p.action_ratio for p in out.params.values() if p.law.matrix and p.law.uses > 1} == {1.0}

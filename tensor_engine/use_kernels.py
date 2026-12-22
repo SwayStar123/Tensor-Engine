@@ -26,6 +26,8 @@ from fractions import Fraction
 import numpy as np
 from scipy.integrate import quad
 
+from .errors import FirstStepRefused
+
 
 def equicorrelated(t: int, rho: float) -> np.ndarray:
     """(1 - rho) I + rho 1 1^T: t positions with pairwise correlation rho."""
@@ -49,6 +51,12 @@ class Uses:
     @property
     def seq(self) -> int:
         return self.within.shape[0]
+
+    @property
+    def uncorrelated(self) -> bool:
+        """S = I: distinct uses uncorrelated, exactly (no spread)."""
+        return (self.spread_within is None and not np.any(self.spread_across)
+                and np.array_equal(self.within, np.eye(self.seq)) and not np.any(self.across_matrix))
 
     @property
     def mean(self) -> float:
@@ -177,9 +185,39 @@ def _sectors(b: Block) -> tuple[tuple[np.ndarray, float], ...]:
     return ((b.e + b.batch * b.f, 1.0), (b.e, b.batch - 1.0))
 
 
+def _band(lam: np.ndarray) -> float:
+    """The rounding of a symmetric eigendecomposition's eigenvalues: 16 n eps max |lambda|."""
+    return 16 * len(lam) * np.finfo(float).eps * float(np.abs(lam).max(initial=0.0))
+
+
+def _psd(m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The eigenvalues and eigenvectors of a symmetric positive semidefinite matrix: a negative eigenvalue within its
+    rounding (`_band`) is read as 0, one beyond it refused (not a covariance)."""
+    lam, v = np.linalg.eigh(_symmetric(m))
+    if lam.size and lam.min() < -_band(lam):
+        raise FirstStepRefused(f"a use structure with eigenvalue {lam.min():g}: not a covariance")
+    return np.clip(lam, 0.0, None), v
+
+
 def _psd_root(m: np.ndarray) -> np.ndarray:
-    lam, v = np.linalg.eigh((m + m.T) / 2)
-    return (v * np.sqrt(np.clip(lam, 0.0, None))) @ v.T
+    lam, v = _psd(m)
+    return (v * np.sqrt(lam)) @ v.T
+
+
+def rank(s: Uses, batch: int, g: Uses | None = None) -> int:
+    """The rank over the K uses of S, or with ``g`` of Gamma S (that of Gamma^1/2 S Gamma^1/2), sector by sector
+    (`_sectors`); eigenvalues within rounding (`_band`) read as 0."""
+    signals = None if g is None else _sectors(Block.of(g, batch))
+    total = 0
+    for i, (ss, count) in enumerate(_sectors(Block.of(s, batch))):
+        if count == 0:
+            continue
+        if signals is not None:
+            root = _psd_root(signals[i][0])
+            ss = root @ ss @ root
+        lam, _ = _psd(ss)
+        total += int(count) * int(np.count_nonzero(lam > _band(lam)))
+    return total
 
 
 def use_spectrum(s: Uses, g: Uses, batch: int) -> UseSpectrum:
@@ -196,8 +234,8 @@ def use_spectrum(s: Uses, g: Uses, batch: int) -> UseSpectrum:
         if count == 0:
             continue
         root = _psd_root(sg)
-        lam, v = np.linalg.eigh(_symmetric(root @ ss @ root))
-        values.append(np.clip(lam, 0.0, None))
+        lam, v = _psd(root @ ss @ root)
+        values.append(lam)
         weights.append(np.einsum("ji,jk,ki->i", v, root @ sa @ root, v))
         counts.append(np.full(len(lam), count))
     return UseSpectrum(np.concatenate(values), np.concatenate(counts), np.concatenate(weights), batch * s.seq)
