@@ -16,8 +16,7 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import (CASE_KEYS, DATA, DERIVED, HELD_INIT_ISSUE, MOE_ISSUES, OLD,
-                                             UNCERTIFIED_INIT_ISSUE, Issue)
+from tests.propagation_prereg_shared import (CASE_KEYS, DATA, DERIVED, MOE_ISSUES, OLD, Issue)
 
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
