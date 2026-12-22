@@ -46,7 +46,7 @@ from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
-from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
+from tensor_engine.assumptions import SAFE_END, SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
 from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
@@ -477,12 +477,14 @@ def test_per_head_muon_lr_uses_the_member_shape():
 
 def test_expert_exposure_enters_the_gradients_and_adams_eps():
     """Along the experts axis (N grows, k fixed) each expert sees k / N of the positions: its gradient RMS carries
-    (k / N)^(1/2), so Adam's eps does, while its lr and init are a dense FFN's (Adam's update is scale-free)."""
+    (k / N)^(1/2), so Adam's eps does, while its init and its lr's limit are a dense FFN's (Adam's update is
+    scale-free); its lr runs at its count's stable end, (N0 / N)^1/2 below (`SAFE_END`, tests/test_count_law.py)."""
     d, r = _moe_derived("sigmoid")
     for name in ("W_gate", "W_up", "W_down"):
         assert _along(d.params[name].grad, "experts") == -0.5, name
         assert _along(r[name].eps, "experts") == -0.5, name
-        assert _along(r[name].lr, "experts") == 0 and _along(r[name].init_std, "experts") == 0, name
+        assert _along(r[name].count_law.limit, "experts") == 0 and _along(r[name].init_std, "experts") == 0, name
+        assert r[name].lr == r[name].count_law.stable_end and SAFE_END in r[name].assumes, name
     assert _along(d.grad["W_down"], "experts") == -0.5        # the values' gradient: exposure k / N
     assert _along(d.forward["routed"], "experts") == 0 and _along(d.delta["routed"], "experts") == 0
 
@@ -1305,10 +1307,12 @@ def test_an_undeclared_op_on_a_routed_path_is_rejected():
 
 
 def test_sparse_routing_changes_adams_expert_lr_below_one_routed_position():
-    """Graph P_eff = t gave lr t^-1/2; routed P_eff = 1 gives the maximal-update lr t^-1."""
+    """Graph P_eff = t gave lr t^-1/2; routed P_eff = 1 gives the maximal-update lr t^-1 at its limit, and P k / N = t^-1
+    times its base value leading there the stable end t^-3/2."""
     graph = _minimal_routed_positions().along({"width": 1, "positions": 1, "experts": 2, "top": 0})
     rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
-    assert rules_by_param["expert"].lr == Mono.of(t=-1)
+    assert rules_by_param["expert"].count_law.limit == Mono.of(t=-1)
+    assert rules_by_param["expert"].lr == Mono.of(t="-3/2")
     assert rules_by_param["expert"].eps == Mono.of(t=-1)
 
 
