@@ -7,8 +7,11 @@ import numpy as np
 import pytest
 from scipy import integrate, stats
 
+from dataclasses import replace
+
 from tensor_engine import step_constants as sc
 from tensor_engine.action import action_ratio
+from tensor_engine.assumptions import INDEPENDENT_INPUT_COORDINATES
 from tensor_engine.calculus import Elementwise, Identity, Orthogonal
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.newton_schulz import Orthogonaliser
@@ -51,6 +54,29 @@ def test_sgd_action_is_its_wick_value(batch, rho):
     bias = sc.GradientLaw(16, (sc.Column(1, batch, batch ** 0.5),), 1.0, sc.Stat(0.1), float(batch), False, ones,
                           coherence=coherence(Uses(np.ones((1, 1)), 1.0), g, batch))
     assert action_ratio(bias, Identity(), BETAS) == pytest.approx(1.0, rel=1e-12)
+
+
+def test_correlated_signals_weigh_one_uses_action_not_the_signals_gram():
+    """Uncorrelated inputs (S = I) under fully coherent signals (Gamma = 1 1^T): one use's share is
+    tr(S Gamma S) / (K tr(S Gamma)) = 1 / K, so SGD's action is 1 + (n + 1) / K (Wick), and the sign step's
+    E[gamma_q^2 / w] = E[delta_q^2 / |delta|^2] = 1 / K at any Gamma (the branch's tr(Gamma S Gamma S) read 1)."""
+    n, k = 24, 8
+    coh = coherence(Uses(np.eye(1), 0.0), Uses(np.ones((1, 1)), 1.0), k, inputs=n)
+    law = _law(16, n, k, 0.0, coh)
+    assert action_ratio(law, Identity(), BETAS) == pytest.approx(1.0 + (n + 1) / k, rel=1e-12)
+    assert action_ratio(law, SIGN, BETAS) == pytest.approx(1.0 + (n - 1) * 2.0 / math.pi / k, rel=1e-7)
+
+
+def test_a_closed_form_states_the_independent_coordinates_it_reads():
+    class Context:
+        def __init__(self):
+            self.stated = []
+
+        def state(self, premise):
+            self.stated.append(premise)
+    context = Context()
+    action_ratio(replace(_law(16, 24, 8, 0.5), context=context), Identity(), BETAS)
+    assert context.stated == [INDEPENDENT_INPUT_COORDINATES]
 
 
 @pytest.mark.parametrize("batch, rho", [(1, 0.0), (8, 0.0), (8, 0.5), (4, 0.9)])

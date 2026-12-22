@@ -2102,6 +2102,12 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; "
     "not proved, not exact at a fixed number of uses.")
 
+INDEPENDENT_INPUT_COORDINATES = Stated(
+    "independent input coordinates",
+    "A first step's action on its own input (`action.action_ratio`) reads the input's coordinates as independent, each "
+    "with the uses' correlation S: ties between them (a fixed norm, a covariance along fixed axes) are not read, and "
+    "non-Gaussian entries at partially correlated uses take Gaussian moments beyond their own kurtosis.")
+
 # the dropped cross term is E[(p_a - E y_a)^T M (p_b - E y_b)] (M the two Jacobians' product), the overlap of the
 # population parts: positive at O(1) logits, of their order; related targets (multi-token heads) break independence
 SUMMED_LOSS_COTANGENTS = Stated(

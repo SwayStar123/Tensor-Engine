@@ -281,7 +281,7 @@ def _full(u, batch):
 
 def test_the_block_algebra_of_the_uses_equals_the_explicit_matrices():
     """`use_kernels.coherence` computes with T x T blocks what the K x K matrices S (inputs), Gamma (signals), M (Jacobian Gram)
-    give: tr(Gamma S), the uses' shares E[d^T S M S d (d^T S d)^(p - 1)] / (K E (d^T S d)^p) at p = 1 and 0 (the
+    give: tr(Gamma S), the uses' shares E[d^T S^2 d (d^T S d)^(p - 1)] / (K E (d^T S d)^p) at p = 1 and 0 (the
     latter's quadrature on the K x K spectrum) and K tr((S M)^2) / tr(S M)^2 (no spread: deterministic correlations)."""
     from tensor_engine.use_kernels import UseSpectrum, Uses, coherence, equicorrelated
     rng = np.random.default_rng(3)
@@ -300,11 +300,11 @@ def test_the_block_algebra_of_the_uses_equals_the_explicit_matrices():
     coh = coherence(s, g, batch, mixing=m)
     effective = float((G * S).sum())
     assert coh.effective_uses == pytest.approx(effective, rel=1e-10)
-    assert coh.spectrum.share(1) == pytest.approx(float(np.trace(M @ S @ G @ S)) / (k * effective), rel=1e-10)
+    assert coh.spectrum.share(1) == pytest.approx(float(np.trace(S @ G @ S)) / (k * effective), rel=1e-10)
     lam, v = np.linalg.eigh(G)
     root = (v * np.sqrt(lam)) @ v.T
     lam, v = np.linalg.eigh(root @ S @ root)
-    full = UseSpectrum(lam, np.ones(k), np.diag(v.T @ root @ S @ M @ S @ root @ v), k)
+    full = UseSpectrum(lam, np.ones(k), np.diag(v.T @ root @ S @ S @ root @ v), k)
     assert coh.spectrum.share(0) == pytest.approx(full.share(0), rel=1e-8)
     sm = S @ M
     assert coh.shared == pytest.approx(max(k * float(np.trace(sm @ sm)) / float(np.trace(sm)) ** 2, 1.0), rel=1e-10)

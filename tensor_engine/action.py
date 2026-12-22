@@ -1,15 +1,14 @@
 """The action of a first step on its own inputs, R = E_q ||U x_q||^2 / (E ||U||_F^2 E x^2) for the step U = T(G) on the
-gradient G = k Sum_u delta_u x_u^T of K uses, its coherent part summed over the uses' Jacobian Gram M (`use_kernels`; M = I
-reads one use), read by `step_constants.ParamStep.incoherent`: one derivation, which every transform instantiates
-through the map its first step declares (`calculus.Transform.step_map`).
+gradient G = k Sum_u delta_u x_u^T of K uses, read by `step_constants.ParamStep.incoherent`: one derivation, which every
+transform instantiates through the map its first step declares (`calculus.Transform.step_map`).
 
 Given the signals, Gaussian inputs of independent coordinates and use covariance S regress on the gradient: x_q =
 G^T h_q + r_q with r_q independent of G, of covariance s_q^2 I (Gaussian conditioning), so for any map T
 
     E ||U x_q||^2 = E [s_q^2 ||U||_F^2] + E ||U G^T h_q||^2,                                                  (*)
 
-exact at finite width (the realised Gram's fluctuation is inside it); ties between coordinates (a fixed norm, a
-covariance along fixed axes) are not read. Each map evaluates (*) in closed form:
+exact at finite width (the realised Gram's fluctuation is inside it); the coordinates' independence is stated
+(`INDEPENDENT_INPUT_COORDINATES`). Each map evaluates (*) in closed form:
   * entrywise, U = c f(G) (`StepMap.LINEAR`, `StepMap.SIGN`): rows separate, and given a row's signals its columns are
     independent, so the n^2 pairs of input coordinates are n diagonal terms and n (n - 1) coherent ones, each the square
     of E[f(G_ij) x_qj | delta] = E[f(g) g] gamma_q / w (Stein), gamma_q = Sum_u delta_u S_uq, w = Var G_ij:
@@ -33,7 +32,7 @@ draw keeps no per-use inputs. A lookup's draw has exchangeable active columns of
 commutes with permuting the columns gives 1; the size bias of a column many uses select is what that draw misses."""
 from __future__ import annotations
 
-from .assumptions import FIRST_STEP_COHERENCE_RATIOS
+from .assumptions import FIRST_STEP_COHERENCE_RATIOS, INDEPENDENT_INPUT_COORDINATES
 from .calculus import OneUseDirection, StepMap
 from .errors import FirstStepRefused
 from .step_constants import DRAWN_STEP, drawn_action, expected_f2, noise_f2, sign_mean
@@ -49,14 +48,21 @@ def action_ratio(law, transform, betas) -> float:  # boundary: float — numeric
         return _lookup(law, transform, step_map)
     if law.mean or law.mean_sd:         # the dense closed forms are of the zero-mean ensemble
         return drawn_action(law, transform, betas)
-    if law.uses == 1 and (ratio := _rank_one(law, transform, step_map)) is not None:
-        return ratio
-    if law.x.spectrum is None:
+    ratio = _rank_one(law, transform, step_map) if law.uses == 1 else None
+    if ratio is None and law.x.spectrum is None:
         if step_map in (StepMap.LINEAR, StepMap.SIGN):
-            return _entrywise(law, step_map)
-        if step_map is StepMap.POLAR and (ratio := _polar(law)) is not None:
-            return ratio
-    return drawn_action(law, transform, betas)
+            ratio = _entrywise(law, step_map)
+        elif step_map is StepMap.POLAR:
+            ratio = _polar(law)
+    if ratio is None:
+        return drawn_action(law, transform, betas)
+    _state(law, INDEPENDENT_INPUT_COORDINATES)
+    return ratio
+
+
+def _state(law, premise) -> None:
+    if law.context is not None:
+        law.context.state(premise)
 
 
 def _degree(transform, step_map) -> int | None:
@@ -83,8 +89,8 @@ def _entrywise(law, step_map) -> float:
                 else law.coherence.spectrum.copied(law.copies))
     if step_map is StepMap.LINEAR:
         return 1.0 + (law.cols + law.x.kurt - 2.0) * spectrum.share(1)
-    if law.coherence is not None and law.coherence.inputs.spread_within is not None and law.context is not None:
-        law.context.state(FIRST_STEP_COHERENCE_RATIOS)      # E[gamma^2 / w] over a random S: its numerator's mean
+    if law.coherence is not None and law.coherence.inputs.spread_within is not None:
+        _state(law, FIRST_STEP_COHERENCE_RATIOS)      # E[gamma^2 / w] over a random S: its numerator's mean
     return 1.0 + (law.cols - 1) * sign_mean() ** 2 * spectrum.share(0)
 
 
@@ -114,6 +120,5 @@ def _lookup(law, transform, step_map) -> float:
         mean = law.rows * (law.mean ** 2 + law.mean_sd ** 2)                     # per column
         selected = noise * sum(c.count * c.selected for c in law.columns) / law.uses + mean
         return law.active_cols() * selected / expected_f2(law)
-    if law.context is not None:
-        law.context.state(DRAWN_STEP)
+    _state(law, DRAWN_STEP)
     return 1.0

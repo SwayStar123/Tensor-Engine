@@ -9,8 +9,8 @@ For a use structure S (input) and Gamma (backward), both of the block form I_B (
   * the summed gradient G_ij = Sum_u delta_ui x_uj has variance ms_delta ms_x sum(Gamma o S) (Hadamard sum) instead of
     K ms_delta ms_x: `Coherence.effective_uses` is that sum, the number of independent uses of equal total variance;
   * a step acts on the input of use q through its share along the gradient, gamma_q = Sum_k g_k S_qk against
-    w = Var G (claim `positions_sign_action`): `Coherence.share` is E gamma_q^2 w^(p - 1) / E w^p averaged over q for a
-    step of degree p in G (`action`);
+    w = Var G (claim `positions_sign_action`): `UseSpectrum.share` is E gamma_q^2 w^(p - 1) / E w^p averaged over q
+    for a step of degree p in G (`action`);
   * the function-space change summed over uses is the aligned part (the gain) plus a part coherent across uses through a
     Jacobian shared between uses (claim `step_function_space_coherent`), whose size relative to the aligned part is
     ``Coherence.shared``: K tr((S Gamma)^2) / tr(S Gamma)^2 (1 when the uses are uncorrelated; K when fully coherent).
@@ -182,22 +182,15 @@ def _psd_root(m: np.ndarray) -> np.ndarray:
     return (v * np.sqrt(np.clip(lam, 0.0, None))) @ v.T
 
 
-def _hadamard(a: Uses, b: Uses, batch: int) -> Block:
-    """The entrywise product of two use structures, as a `Block`."""
-    across = a.across_matrix * b.across_matrix
-    return Block(a.within * b.within - across, across, batch)
-
-
-def use_spectrum(s: Uses, g: Uses, m: Uses, batch: int) -> UseSpectrum:
-    """The `UseSpectrum` of inputs ``s``, signals ``g`` (Gamma) and the Jacobians' Gram ``m`` with A = S M S, the coherent
-    weight of the step's action summed over the uses' mixing, averaged over a random S (`Uses.spread_within`, variance V,
-    independent pairs): E[S M S] = S M S + diag(V diag M) + V o M."""
-    bs, bg, bm = Block.of(s, batch), Block.of(g, batch), Block.of(m, batch)
-    a = bs @ bm @ bs
+def use_spectrum(s: Uses, g: Uses, batch: int) -> UseSpectrum:
+    """The `UseSpectrum` of inputs ``s`` and signals ``g`` (Gamma) with A = S^2, so d^T A d = Sum_q gamma_q^2 (one use's
+    action, averaged over the uses), averaged over a random S (`Uses.spread_within`, variance V, independent pairs):
+    E[S^2] = S^2 + diag(V 1)."""
+    bs, bg = Block.of(s, batch), Block.of(g, batch)
+    a = bs @ bs
     if s.spread_within is not None:
-        spread = Uses(s.spread_within, s.spread_across_matrix)
-        diagonal = (s.spread_within + (batch - 1) * spread.across_matrix) @ np.diag(m.within)
-        a = _sum(_sum(a, Block(np.diag(diagonal), np.zeros((s.seq, s.seq)), batch)), _hadamard(spread, m, batch))
+        diagonal = (s.spread_within + (batch - 1) * s.spread_across_matrix).sum(axis=1)
+        a = _sum(a, Block(np.diag(diagonal), np.zeros((s.seq, s.seq)), batch))
     values, counts, weights = [], [], []
     for (sa, count), (ss, _), (sg, _) in zip(_sectors(a), _sectors(bs), _sectors(bg)):
         if count == 0:
@@ -224,21 +217,18 @@ class Coherence:
     effective_uses: float       # tr(Gamma S) = sum(Gamma o S): the gradient's variance over ms_delta ms_x
     shared: float               # K tr(M S Gamma S) / tr(S Gamma)^2 (Gamma = M without a kernel), at least 1
     mixed_uses: float = 1.0     # tr(S M) / K: the cross-use terms of E sum_uu' M_uu' <x_u, x_u'> over the diagonal's (1: none)
-    # the structures it was computed from: the model's input correlations (no finite-width spread), the signals' and the
-    # Jacobians' Gram across uses (None: the signals')
+    # the structures it was computed from: the model's input correlations (no finite-width spread) and the signals'
     inputs: Uses | None = field(default=None, compare=False, repr=False)
     signals: Uses | None = field(default=None, compare=False, repr=False)
     batch: int = 0
     template: "Template | None" = field(default=None, compare=False, repr=False)
     gamma: Uses | None = field(default=None, compare=False, repr=False)     # the signals' covariance Gamma it used, if given
     rounded: bool = False       # a trace within the entries' rounding read as 0 though not exactly 0 (`_variance`)
-    mixing: Uses | None = field(default=None, compare=False, repr=False)
 
     @functools.cached_property
     def spectrum(self) -> UseSpectrum:
         """`use_spectrum` of its model structures, one copy of the uses."""
-        return use_spectrum(self.inputs, self.signals, self.signals if self.mixing is None else self.mixing,
-                            self.batch)
+        return use_spectrum(self.inputs, self.signals, self.batch)
 
 
 def dense(u: Uses, batch: int) -> np.ndarray:
@@ -326,7 +316,7 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
         # tr(S Gamma) = 0: the gradient has no aligned part against these inputs (e.g. sum-zero signals on a constant
         # input), so no coherent excess over it is defined: 1, as for tr(S M) = 0 above
         shared = float(k * ((bm @ bs @ bk @ bs).trace() + kernel_extra) / tr_t ** 2) if tr_t > 0 else 1.0
-    return Coherence(float(effective), max(shared, 1.0), mixed, model, g, batch, template, gamma, rounded, mixing)
+    return Coherence(float(effective), max(shared, 1.0), mixed, model, g, batch, template, gamma, rounded)
 
 
 def project(matrix: np.ndarray, batch: int) -> Block:
