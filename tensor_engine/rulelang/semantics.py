@@ -101,9 +101,7 @@ def declaration(node: Claim | Scale):
 
 def _claim_combinations(node: Claim, env) -> tuple:
     """The claim and every combination of its arguments' terms."""
-    c = declaration(node)
-    if c is None:
-        raise KeyError(node.name)
+    c = getattr(claims_package, node.name)
     args = [(name, evaluate(e, env)) for name, e in node.args]
     for name, terms in args:
         if len(terms) > 1 and any(coef < 0 for term in c.terms for arg, coef in term if arg == name):   # not a read
@@ -258,10 +256,7 @@ def _eval_Sub(node, env) -> list:
 
 
 def _eval_Scale(node, env) -> list:
-    law = declaration(node)
-    if law is None:
-        raise KeyError(node.claim)
-    return _scaled(evaluate(node.e, env), law, node.name, node.term)
+    return _scaled(evaluate(node.e, env), getattr(claims_package, node.claim), node.name, node.term)
 
 
 @rules.constant_read
