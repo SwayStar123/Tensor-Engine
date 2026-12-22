@@ -19,7 +19,7 @@ def _expression(x, c):
 
 class Offset(Primitive):
     kind = "offset"
-    rule_set, assumes, _ = exponents.declare(kind, exponents.offset())
+    rule_set, assumes, _ = exponents.arithmetic(kind, _expression, term.Input((), 0), term.Const((), 1.))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False

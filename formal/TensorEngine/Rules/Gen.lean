@@ -76,9 +76,6 @@ import TensorEngine.Rules.Claims.KeymaskRestriction
 import TensorEngine.Rules.Claims.L2NormBackward
 import TensorEngine.Rules.Claims.L2NormOutput
 import TensorEngine.Rules.Claims.LayerNormBackward
-import TensorEngine.Rules.Claims.LerpBackward
-import TensorEngine.Rules.Claims.LerpDelta
-import TensorEngine.Rules.Claims.LerpForward
 import TensorEngine.Rules.Claims.LinearBackwardAligned
 import TensorEngine.Rules.Claims.LinearBackwardRandom
 import TensorEngine.Rules.Claims.LinearInitCoherent
@@ -358,10 +355,6 @@ def hyperResidualGradientMean : Expr :=
 /-- `primitives.hyper_residual.DEPTH_BOUND` -/
 def hyperResidualDepthBound : Expr :=
   (.ite (.flag .depthTied) (.claim Claims.HYPER_DEPTH_SUM_COHERENT (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false) (.claim Claims.HYPER_DEPTH_BOUND (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false))
-
-/-- `defn.rules.TO_END` -/
-def lerpToEnd : Expr :=
-  (.term (.claim Claims.LERP_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.need (.var .sigma) "sigma") .nil)) false) 0 (some 1))
 
 /-- `primitives.linear.BACKWARD` -/
 def linearBackward : Expr :=
@@ -652,7 +645,7 @@ def sinkSoftmaxWeight : Expr :=
 /-- `gain` -/
 @[simp] def gain : RuleSet where
   forward := (.claim Claims.GAIN_FORWARD (.cons "sigma" (.need (.var .sigma) "sigma") (.cons "x" (.input 0) .nil)) false)
-  delta := (.actingClaim Claims.GAIN_DELTA (.cons "sigma" (.var .sigma) (.cons "dx" (.change 0) (.cons "mu" (.var .mu) (.cons "x" (.input 0) (.cons "grown" (.var .grown) .nil))))) [0] [2] false)
+  delta := (.acting (.cons (.claim Claims.GAIN_DELTA (.cons "sigma" (.var .sigma) (.cons "dx" (.change 0) .nil)) true) (.cons (.claim Claims.GAIN_DELTA (.cons "mu" (.var .mu) (.cons "x" (.input 0) .nil)) true) (.cons (.claim Claims.GAIN_DELTA (.cons "grown" (.var .grown) (.cons "dx" (.change 0) .nil)) true) .nil))) [0] [2] false)
   backward := .inputs [(.claim Claims.GAIN_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.need (.var .sigma) "sigma") .nil)) false)]
   paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.input 0) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.input 0) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.input 0) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))))
 
@@ -679,10 +672,10 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `lerp` -/
 @[simp] def lerp : RuleSet where
-  forward := (.claim Claims.LERP_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "sigma" (.need (.var .sigma) "sigma") .nil))) false)
-  delta := (.actingClaim Claims.LERP_DELTA (.cons "da" (.change 0) (.cons "db" (.change 1) (.cons "sigma" (.var .sigma) (.cons "mu" (.var .mu) (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "grown" (.var .grown) .nil))))))) [1, 2] [5, 6] true)
-  backward := .inputs [(.maxOf (.cat (.var .grad) lerpToEnd)), lerpToEnd]
-  paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))))
+  forward := (.cat (.claim Claims.ADD_BOUND (.cons "a" (.input 0) .nil) true) (.claim Claims.ADD_BOUND (.cons "b" (.claim Claims.GAIN_FORWARD (.cons "sigma" (.need (.var .sigma) "sigma") (.cons "x" (.cat (.input 1) (.input 0)) .nil)) false) .nil) true))
+  delta := (.cat (.change 0) (.acting (.cons (.claim Claims.GAIN_DELTA (.cons "sigma" (.var .sigma) (.cons "dx" (.cat (.change 1) (.change 0)) .nil)) true) (.cons (.claim Claims.GAIN_DELTA (.cons "mu" (.var .mu) (.cons "x" (.cat (.input 1) (.input 0)) .nil)) true) (.cons (.claim Claims.GAIN_DELTA (.cons "grown" (.var .grown) (.cons "dx" (.cat (.change 1) (.change 0)) .nil)) true) .nil))) [0] [2] true))
+  backward := .inputs [(.maxOf (.cat (.var .grad) (.claim Claims.GAIN_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.need (.var .sigma) "sigma") .nil)) false))), (.claim Claims.GAIN_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.need (.var .sigma) "sigma") .nil)) false)]
+  paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 1) (.input 0))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 1) (.input 0))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 1) (.input 0))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))))
 
 /-- `linear` -/
 @[simp] def linear : RuleSet where

@@ -589,7 +589,7 @@ def add_forward_scaling : Prop :=
 
 /-- For any two tensors, with no assumption on their relation (so also for changes, which are correlated by construction): (x + y)^2 <= 2 (x^2 + y^2) per entry and ms(x + y) <= 2 (ms(x) + ms(y)) for vectors (`Ops.biasAdd`). The scale of a sum is at most the max of the parts' scales up to the constant 2 (the rule's max of the terms); a lower bound needs the parts not to cancel (independent mean-zero parts: `add_forward`; a nonnegative inner product: ms(x + y) >= ms(x), ms(y), the lower credit on `change terms not anticorrelated`). If one part is zero (an absent change) the sum is the other, exactly.
     Used by: rules.delta (bias, add, offset: the change of a sum is the sum of the changes).
-    Read by (generated): primitives.bias.Bias.rule_set.delta, primitives.add.Add.rule_set.delta, primitives.offset.Offset.rule_set.delta, primitives.score_bias.ScoreBias.rule_set.delta. -/
+    Read by (generated): primitives.bias.Bias.rule_set.delta, primitives.add.Add.rule_set.delta, primitives.lerp.Lerp.rule_set.forward, primitives.offset.Offset.rule_set.delta, primitives.score_bias.ScoreBias.rule_set.delta. -/
 def add_bound_identity : Prop :=
   (∀ x y : ℝ, (Ops.biasAdd x y) ^ 2 ≤ 2 * (x ^ 2 + y ^ 2)) ∧
     (∀ x : ℝ, Ops.biasAdd x 0 = x) ∧
@@ -622,7 +622,7 @@ def add_backward_scaling : Prop :=
 
 /-- A learned gain as executed (`Ops.gainMul`: x_i * w_i, `torch_ops.gain`; the `scale` op is the case of one fixed multiplier c, `Ops.scaleBy`): ms(x w) = (sum_i w_i^2 x_i^2) / n exactly, so for a uniform gain ms(c x) = c^2 ms(x) and, whenever lo <= w_i^2 <= hi for all i, lo ms(x) <= ms(x w) <= hi ms(x). Deterministic. Reading for the rule, which uses the gain's entry scale (exponent sigma) as the multiplier: two-sided only under `multiplier scale bounds`, which requires a positive lower and finite upper bound at that scale uniformly over entries and sizes. A bound with lo = 0 gives no attainment. The identity uses the mean weighted by x_i^2, not the gain's own RMS (as for `rms_norm_output_nonuniform`). The engine leaves the premise stated.
     Used by: rules.forward (gain: [sigma + x]; scale: [x + factor]).
-    Read by (generated): primitives.gain.Gain.rule_set.forward, primitives.scale.Scale.rule_set.forward, primitives.scale.Scale.rule_set.delta. -/
+    Read by (generated): primitives.gain.Gain.rule_set.forward, primitives.lerp.Lerp.rule_set.forward, primitives.scale.Scale.rule_set.forward, primitives.scale.Scale.rule_set.delta. -/
 def gain_forward_identity : Prop :=
   ∀ (n : ℕ) (lo hi : ℝ) (w x : Fin n → ℝ),
     Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i)) = (∑ i, w i ^ 2 * x i ^ 2) / n ∧
@@ -639,7 +639,7 @@ def gain_forward_scaling : Prop :=
 
 /-- The backward map of a gain w.r.t. its input as executed (`Ops.gainVjpX dy w`: dy_i * w_i; what torch autograd of `torch_ops.gain` computes) is the vector-Jacobian product: the derivative at t = 0 of t -> sum_i dy_i (x_i + t v_i) w_i is sum_i (dy_i w_i) v_i; and ms(dy w) = (sum_i dy_i^2 w_i^2) / n, so for a uniform multiplier c (the `scale` op) ms = c^2 ms(dy), and lo ms(dy) <= ms(dy w) <= hi ms(dy) for lo <= w_i^2 <= hi. Deterministic. Reading exponent g + sigma requires `multiplier scale bounds` just as in `gain_forward`: lo must be positive and both bounds uniform at the declared multiplier scale. The engine leaves this premise stated; the multiplier's own RMS does not establish it.
     Used by: rules.backward (gain: [g + sigma]; scale: [g + factor]).
-    Read by (generated): primitives.gain.Gain.rule_set.backward, primitives.scale.Scale.rule_set.backward. -/
+    Read by (generated): primitives.gain.Gain.rule_set.backward, primitives.lerp.Lerp.rule_set.backward, primitives.scale.Scale.rule_set.backward. -/
 def gain_backward_identity : Prop :=
   ∀ (n : ℕ) (lo hi : ℝ) (dy w x v : Fin n → ℝ),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.gainMul (x i + t * v i) (w i))
@@ -658,7 +658,7 @@ def gain_backward_scaling : Prop :=
 
 /-- The change of a gain's output as executed (`Ops.gainMul`: x * w) when the input changes by dx and the gain by dw: (x + dx)(w + dw) - x w = dx w + x dw + dx dw, exactly; for vectors ms(change) <= 3 (ms(dx w) + ms(x dw) + ms(dx dw)) (deterministic), the same product identity as `mul_delta`. The rule's terms: the gain is w = w0 + G (random init part of scale sigma, accumulated updates of scale grown), so dx w gives sigma + dx and grown + dx; x dw gives mu + x (mu: one step's scale); dx dw gives mu + dx, which grown + dx covers (the engine's accumulated scale equals its step's, grown = mu). In a channel without a live update (mu absent) the change is dx w: [sigma + dx, grown + dx]. The grown / second-order term exceeds both first-order ones only if grown > sigma AND dx > x: an input that is small at init but changes by Theta(1), e.g. muP logits (x = n^-1/2, dx = 1) under a learned logit scale.
     Used by: rules.delta (gain: [sigma + dx, mu + x, grown + dx]).
-    Read by (generated): primitives.gain.Gain.rule_set.delta. -/
+    Read by (generated): primitives.gain.Gain.rule_set.delta, primitives.lerp.Lerp.rule_set.delta. -/
 def gain_delta_identity : Prop :=
   (∀ x w dx dw : ℝ,
     Ops.gainMul (x + dx) (w + dw) - Ops.gainMul x w
@@ -757,9 +757,8 @@ def residual_backward_scaling : Prop :=
   ∀ (N γ κ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ)) ^ 2
 
-/-- `torch.lerp` as executed (`Ops.lerpMix`: ATen's two-branch formula start + w (end - start) for |w| < 1/2, end - (end - start)(1 - w) otherwise) equals a + w (b - a) exactly, for every weight. For orthogonal entries X, Y (finite second moments, E[XY] = 0: the only property used; independent mean-zero entries satisfy it, `lerp_forward_identity_of_indep`, and so do dependent uncorrelated ones) and a fixed weight w: E[lerp(X, Y, w)^2] = (1 - w)^2 E[X^2] + w^2 E[Y^2]. Deterministically (any entries), lerp^2 <= 3 (a^2 + w^2 b^2 + w^2 a^2): the three terms of the rule's forward, so the output's scale is the max of them up to a constant, with an exponent equal to it unless terms cancel (at w = 1 the output is b and the a-term is absent: the rule's [a, ...] over-estimates there; the (1 - w)^2 factor is bounded below by 1/4 for |w| <= 1/2, the learned O(1) weight of the HDiT skips).
-    Used by: rules.forward (lerp: [a, sigma + b, sigma + a]).
-    Read by (generated): primitives.lerp.Lerp.rule_set.forward. -/
+/-- `torch.lerp` as executed (`Ops.lerpMix`: ATen's two-branch formula start + w (end - start) for |w| < 1/2, end - (end - start)(1 - w) otherwise) equals a + w (b - a) exactly, for every weight. For orthogonal entries X, Y (finite second moments, E[XY] = 0: the only property used; independent mean-zero entries satisfy it, `lerp_forward_identity_of_indep`, and so do dependent uncorrelated ones) and a fixed weight w: E[lerp(X, Y, w)^2] = (1 - w)^2 E[X^2] + w^2 E[Y^2]. Deterministically (any entries), lerp^2 <= 3 (a^2 + w^2 b^2 + w^2 a^2): an upper bound even when paths cancel.
+    Used by: AbsInt.lerp_kindSound and RuleCheck.fwdHyp_lerp_of_claim. -/
 def lerp_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ) (w : ℝ),
@@ -768,16 +767,8 @@ def lerp_forward_identity : Prop :=
     (∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), ∫ ω, X ω * Y ω = 0 →
       ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 = (1 - w) ^ 2 * (∫ ω, (X ω) ^ 2) + w ^ 2 * ∫ ω, (Y ω) ^ 2)
 
-/-- Exponent reading of `lerp_forward_identity` (coefficients generated from the engine). -/
-def lerp_forward_scaling : Prop :=
-  ∀ (N α β σ : ℝ), 0 < N →
-    3 * ((N ^ α) ^ 2 + (N ^ σ) ^ 2 * (N ^ β) ^ 2 + (N ^ σ) ^ 2 * (N ^ α) ^ 2)
-      = 3 * ((N ^ ((1 : ℝ) * α)) ^ 2 + (N ^ ((1 : ℝ) * σ + (1 : ℝ) * β)) ^ 2
-        + (N ^ ((1 : ℝ) * σ + (1 : ℝ) * α)) ^ 2)
-
-/-- The backward maps of `torch.lerp` as executed (`Ops.lerpVjpA dy w` = dy (1 - w) to the start, `Ops.lerpVjpB dy w` = dy w to the end, `Ops.lerpVjpW dy a b` = dy (b - a) to the weight; torch autograd of torch.lerp, checked by tests/test_lean_differential_elementwise.py) are the vector-Jacobian products: the derivatives at t = 0 of t -> <dy, lerp(a + t v, b, w)>, <dy, lerp(a, b + t v, w)> and <dy, lerp(a, b, w + t u)> are <vjp_a, v>, <vjp_b, v>, <vjp_w, u>. And ms(lerpVjpB dy w) = (sum_i dy_i^2 w_i^2) / n, ms(lerpVjpA dy w) <= 2 (ms(dy) + ms(dy w)). Deterministic. Exponents: to the end g + sigma (the claim's reading); to the start max(g, g + sigma), which the rule reads as g, valid for an O(1) weight (sigma <= 0).
-    Used by: rules.backward (lerp: [g, g + sigma]; the claim's exponent is the second, the gradient to `b`).
-    Read by (generated): primitives.lerp.Lerp.rule_set.backward. -/
+/-- The backward maps of `torch.lerp` as executed (`Ops.lerpVjpA dy w` = dy (1 - w) to the start, `Ops.lerpVjpB dy w` = dy w to the end, `Ops.lerpVjpW dy a b` = dy (b - a) to the weight; torch autograd of torch.lerp, checked by tests/test_lean_differential_elementwise.py) are the vector-Jacobian products: the derivatives at t = 0 of t -> <dy, lerp(a + t v, b, w)>, <dy, lerp(a, b + t v, w)> and <dy, lerp(a, b, w + t u)> are <vjp_a, v>, <vjp_b, v>, <vjp_w, u>. And ms(lerpVjpB dy w) = (sum_i dy_i^2 w_i^2) / n, ms(lerpVjpA dy w) <= 2 (ms(dy) + ms(dy w)). Deterministic.
+    Used by: RuleCheck.bwdHyp_lerp_of_claim and the execution VJP. -/
 def lerp_backward_identity : Prop :=
   ∀ (n : ℕ) (dy a b w v u : Fin n → ℝ),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.lerpMix (a i + t * v i) (b i) (w i))
@@ -790,14 +781,8 @@ def lerp_backward_identity : Prop :=
       Ops.meanSquare n (fun i => Ops.lerpVjpA (dy i) (w i))
         ≤ 2 * (Ops.meanSquare n dy + Ops.meanSquare n (fun i => Ops.lerpVjpB (dy i) (w i)))
 
-/-- Exponent reading of `lerp_backward_identity` (coefficients generated from the engine). -/
-def lerp_backward_scaling : Prop :=
-  ∀ (N γ σ : ℝ), 0 < N →
-    (N ^ γ) ^ 2 * (N ^ σ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * σ)) ^ 2
-
-/-- The change of `torch.lerp` as executed (`Ops.lerpMix`) when start, end and weight change by da, db, dw: lerp(a + da, b + db, w + dw) - lerp(a, b, w) = (1 - w) da + w db + dw (b - a) + dw (db - da), exactly; for vectors ms(change) <= 7 (ms(da) + ms(w db) + ms(w da) + ms(dw a) + ms(dw b) + ms(dw db) + ms(dw da)) (deterministic), so the change's scale is at most the max of the seven terms' (an upper bound: terms can cancel, e.g. b = a). The rule's terms: da (the O(1) factor 1 - w), the weight w = w0 + G (init part of scale sigma, accumulated updates of scale grown) in w db / w da (sigma + db, sigma + da, and grown + db, grown + da), mu + a and mu + b (dw (b - a), mu one step's scale), and the second-order dw db / dw da (mu + db, mu + da), which grown + db / grown + da cover (the engine's accumulated scale equals its step's, grown = mu). In a channel without a live update only the da / db terms remain. The grown terms exceed the others only if grown > sigma and db > b (or da > a).
-    Used by: rules.delta (lerp: [da, sigma + db, sigma + da, mu + a, mu + b, grown + db, grown + da]).
-    Read by (generated): primitives.lerp.Lerp.rule_set.delta. -/
+/-- The change of `torch.lerp` as executed (`Ops.lerpMix`) when start, end and weight change by da, db, dw: lerp(a + da, b + db, w + dw) - lerp(a, b, w) = (1 - w) da + w db + dw (b - a) + dw (db - da), exactly; for vectors ms(change) <= 7 (ms(da) + ms(w db) + ms(w da) + ms(dw a) + ms(dw b) + ms(dw db) + ms(dw da)) (deterministic), so the change's scale is at most the max of the seven terms' (an upper bound: terms can cancel, e.g. b = a).
+    Used by: AbsInt.lerp_step_kindSound and AbsInt.lerpDet_step_kindSound. -/
 def lerp_delta_identity : Prop :=
   (∀ a b w da db dw : ℝ,
     Ops.lerpMix (a + da) (b + db) (w + dw) - Ops.lerpMix a b w
@@ -808,17 +793,6 @@ def lerp_delta_identity : Prop :=
           + Ops.meanSquare n (fun i => w i * da i) + Ops.meanSquare n (fun i => dw i * a i)
           + Ops.meanSquare n (fun i => dw i * b i) + Ops.meanSquare n (fun i => dw i * db i)
           + Ops.meanSquare n (fun i => dw i * da i))
-
-/-- Exponent reading of `lerp_delta_identity` (coefficients generated from the engine). -/
-def lerp_delta_scaling : Prop :=
-  ∀ (N α β σ δa δb μ : ℝ), 0 < N →
-    (N ^ ((1 : ℝ) * δa)) ^ 2 = (N ^ δa) ^ 2 ∧
-    (N ^ ((1 : ℝ) * σ + (1 : ℝ) * δb)) ^ 2 = (N ^ σ) ^ 2 * (N ^ δb) ^ 2 ∧
-    (N ^ ((1 : ℝ) * σ + (1 : ℝ) * δa)) ^ 2 = (N ^ σ) ^ 2 * (N ^ δa) ^ 2 ∧
-    (N ^ ((1 : ℝ) * μ + (1 : ℝ) * α)) ^ 2 = (N ^ μ) ^ 2 * (N ^ α) ^ 2 ∧
-    (N ^ ((1 : ℝ) * μ + (1 : ℝ) * β)) ^ 2 = (N ^ μ) ^ 2 * (N ^ β) ^ 2 ∧
-    (N ^ ((1 : ℝ) * μ + (1 : ℝ) * δb)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δb) ^ 2 ∧
-    (N ^ ((1 : ℝ) * μ + (1 : ℝ) * δa)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δa) ^ 2
 
 /-- A reshape or permutation of the entries as executed (`Ops.reindex sigma x`: entry i is x[sigma i]) is a bijection sigma, so the mean square is exactly the input's: [x]. The bijection is the executed torch reshape / permute of all entries (`Reshape.run`: a feature regroup, an axis order, a traced physical_shape over batch x positions x features); `Reshape.reshape` checks only the exponents (equal sizes) and that an order is a permutation. Selections read `select_forward`. The same identity applies to a change dx. Deterministic.
     Used by: rules.forward / rules.delta (a reshape or permutation, `Reshape` without `slice`: [x] / [dx]).

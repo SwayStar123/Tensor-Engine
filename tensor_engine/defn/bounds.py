@@ -11,6 +11,7 @@ import numpy as np
 
 from .. import core
 from ..activations import ACTIVATIONS
+from ..checks import Passed
 from ..graph import total_size
 from . import term
 from .memo import dependent, fact, term_for
@@ -40,7 +41,7 @@ def _ask(wire):
 
 
 @fact
-def _spine(y):
+def spine(y):
     """Input or sum, fixed table, divide flag and summed dimensions. Broadcast singleton axes do not change a sum."""
     correction = None
     match y:
@@ -81,7 +82,7 @@ def _extrema(table):
 
 @dependent
 def scaled(op, out, floors=(), ceilings=()):
-    parts = _spine(out)
+    parts = spine(out)
     if parts is None:
         return None
     i, table, divide, dims = parts
@@ -115,10 +116,53 @@ def fixed_gain(op):
             and (op.param.init_law is None or known_scalar(op.param.init_constant)))
 
 
-def known_scale(op, out=None):
-    from ..primitives import of
-    result = scaled(op, term_for(of(op), op).out if out is None else out)
-    return result is not None and result.known
+def fixed_scalar(value) -> Passed:
+    """A literal must survive conversion through the narrowest supported exponent range."""
+    from struct import pack, unpack
+    try:
+        if not known_scalar(value):
+            return False
+        rounded, = unpack("e", pack("e", value))
+    except OverflowError:
+        return False
+    return known_scalar(rounded)
+
+
+def precisions(value):
+    """The executable representations used for both table and scalar scale checks."""
+    try:
+        import torch
+    except ImportError:
+        return
+    for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
+        yield torch.as_tensor(value, dtype=dtype)
+
+
+@dependent
+def known_scale(op, out=None) -> Passed:
+    """The rule is reused at every supported execution precision. Certify the converted entries."""
+    if out is None:
+        from ..primitives import of
+        out = term_for(of(op), op).out
+    result = scaled(op, out)
+    if result is None or not result.known:
+        return False
+    base = op.attrs.get("base_factor", 1.)
+    if not fixed_scalar(base):
+        return False
+    _, table, divide, _ = spine(out)
+    if isinstance(table, Real) and table == 1:
+        return True
+    # A finite divisor need not have a finite inverse.
+    checked = False
+    for entries in precisions(table):
+        checked = True
+        gain = entries.reciprocal() if divide else entries
+        for values in (entries, gain, gain * base):
+            low, high = values.abs().aminmax()
+            if not known_scalar(low.item()) or not known_scalar(high.item()):
+                return False
+    return checked
 
 
 def image(out):
@@ -137,7 +181,7 @@ def noncancelling(op, out):
     result = scaled(op, out)
     if result is None or not result.strict:
         return False
-    producer = op.inputs[_spine(out)[0]].producer
+    producer = op.inputs[spine(out)[0]].producer
     return producer is not None and of(producer).noncancelling(producer)
 
 
