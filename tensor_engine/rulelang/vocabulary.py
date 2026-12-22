@@ -82,6 +82,14 @@ def _subgaussian_input(env):
     return subgaussian_read(env.op)
 
 
+def _chart(env):
+    from ..defn.regions import profile
+    from ..defn.memo import term_for
+    from ..primitives import of
+    x, = env.op.inputs
+    return profile(term_for(of(env.op), env.op).out, x)
+
+
 def _nonpositive_input(env):
     from ..primitives.act import nonpositive_read
     return nonpositive_read(env.op)
@@ -224,6 +232,11 @@ STRS: dict[str, Callable] = {
     "activation_alignment": lambda env: rules.activation_alignment(env.op, env.a),
     "value_independence": lambda env: env.a.value_independence,
     "channel": lambda env: env.ctx.channel,
+    "chart_mode": lambda env: _chart(env).mode,
+    "chart_value": lambda env: _chart(env).value or "flat",
+    "chart_slope": lambda env: _chart(env).slope or "flat",
+    "chart_value_outer": lambda env: _chart(env).value_outer or "same",
+    "chart_slope_outer": lambda env: _chart(env).slope_outer or "same",
     "fn": lambda env: env.op.attrs["fn"],
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
     "per": lambda env: env.op.attrs["per"],

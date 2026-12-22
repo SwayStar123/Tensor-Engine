@@ -11,6 +11,7 @@ import numpy as np
 
 from .. import core
 from ..activations import ACTIVATIONS
+from ..checks import Passed
 from ..graph import total_size
 from . import term
 from .memo import dependent, fact, term_for
@@ -40,7 +41,7 @@ def _ask(wire):
 
 
 @fact
-def _spine(y):
+def spine(y):
     """Input or sum, fixed table, divide flag and summed dimensions. Broadcast singleton axes do not change a sum."""
     correction = None
     match y:
@@ -81,7 +82,7 @@ def _extrema(table):
 
 @dependent
 def scaled(op, out, floors=(), ceilings=()):
-    parts = _spine(out)
+    parts = spine(out)
     if parts is None:
         return None
     i, table, divide, dims = parts
@@ -115,10 +116,53 @@ def fixed_gain(op):
             and (op.param.init_law is None or known_scalar(op.param.init_constant)))
 
 
-def known_scale(op, out=None):
-    from ..primitives import of
-    result = scaled(op, term_for(of(op), op).out if out is None else out)
-    return result is not None and result.known
+def fixed_scalar(value) -> Passed:
+    """A literal must survive conversion through the narrowest supported exponent range."""
+    from struct import pack, unpack
+    try:
+        if not known_scalar(value):
+            return False
+        rounded, = unpack("e", pack("e", value))
+    except OverflowError:
+        return False
+    return known_scalar(rounded)
+
+
+def precisions(value):
+    """The executable representations used for both table and scalar scale checks."""
+    try:
+        import torch
+    except ImportError:
+        return
+    for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
+        yield torch.as_tensor(value, dtype=dtype)
+
+
+@dependent
+def known_scale(op, out=None) -> Passed:
+    """The rule is reused at every supported execution precision. Certify the converted entries."""
+    if out is None:
+        from ..primitives import of
+        out = term_for(of(op), op).out
+    result = scaled(op, out)
+    if result is None or not result.known:
+        return False
+    base = op.attrs.get("base_factor", 1.)
+    if not fixed_scalar(base):
+        return False
+    _, table, divide, _ = spine(out)
+    if isinstance(table, Real) and table == 1:
+        return True
+    # A finite divisor need not have a finite inverse.
+    checked = False
+    for entries in precisions(table):
+        checked = True
+        gain = entries.reciprocal() if divide else entries
+        for values in (entries, gain, gain * base):
+            low, high = values.abs().aminmax()
+            if not known_scalar(low.item()) or not known_scalar(high.item()):
+                return False
+    return checked
 
 
 def image(out):
@@ -137,7 +181,7 @@ def noncancelling(op, out):
     result = scaled(op, out)
     if result is None or not result.strict:
         return False
-    producer = op.inputs[_spine(out)[0]].producer
+    producer = op.inputs[spine(out)[0]].producer
     return producer is not None and of(producer).noncancelling(producer)
 
 
@@ -152,19 +196,39 @@ def centred_mean(out):
 
 
 def conditional_mean(op, out, given):
-    from ..primitives.base import centred_write, conditional_mean as mean
+    """Trace the one dependency of a shift; the core applies the shifts in execution order."""
+    from .. import provenance
+    from ..primitives import of
+    from ..primitives.base import centred_write
     if not core.available():
         return None
-    if a := image(out):
-        # Reflection on a fresh symmetric write: E[f(x) | given] = (f(x) + f(-x)) / 2.
-        if a.reflection is not None and centred_write(op.inputs[out.args[0].index], *given) is not None:
-            return Fraction(_ask(f"shift 1 {_number(a.reflection)} 0 1"))
-    match out:
-        case term.Co(fn="add", args=(term.Input(index=i), term.Const(labels=(), value=Real() as c))):
-            found = mean(op.inputs[i], *given)
-            if found is not None and math.isfinite(c):
-                return Fraction(_ask(f"shift 0 {_number(found)} {_number(c)}"))
-    return None
+    cache = provenance.once_in_scope("conditional means", given, None, dict, False)
+    shifts = []
+    while op not in cache:
+        if a := image(out):
+            # Reflection on a fresh symmetric write: E[f(x) | given] = (f(x) + f(-x)) / 2.
+            if a.reflection is not None and centred_write(op.inputs[out.args[0].index], *given) is not None:
+                cache[op] = Fraction(_ask(f"shift 1 {_number(a.reflection)} 0 1"))
+                break
+        match out:
+            case term.Co(fn="add", args=(term.Input(index=i), term.Const(labels=(), value=Real() as c))) if (
+                    math.isfinite(c)):
+                x = op.inputs[i]
+                if centred_write(x, *given) is not None:
+                    cache[op] = Fraction(_ask(f"shift 0 {_number(0)} {_number(c)}"))
+                    break
+                parent = x.producer
+                if parent is not None and (definition := term_for(of(parent), parent)) is not None:
+                    shifts.append((op, c))
+                    op, out = parent, definition.out
+                    continue
+        cache[op] = None
+    found = cache[op]
+    for owner, c in reversed(shifts):
+        if found is not None:
+            found = Fraction(_ask(f"shift 0 {_number(found)} {_number(c)}"))
+        cache[owner] = found
+    return found
 
 
 def variant(op, out):
