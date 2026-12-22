@@ -166,7 +166,9 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     """A second `derive` of the same graph is a fresh memo; a failing `derive` resets it too."""
     graph = mlp()
     first, second = derive(graph), derive(graph)
-    assert first is not second and first.params == _params_on(second, first.graph)
+    assert first is not second
+    assert first.graph is not second.graph
+    assert first.params == _params_on(second, first.graph)
     assert solve._solve_memo.get() is None
     with pytest.raises(solve.DerivationError):
         derive(Graph())                   # no loss
