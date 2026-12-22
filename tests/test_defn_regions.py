@@ -2100,3 +2100,46 @@ def test_uniform_derivative_support_accounts_for_execution_caps():
     g.loss(g.linear(g.add(y, g.linear(x, d, "parallel")), g.dim("out"), "last"))
     with pytest.raises(DerivationError, match="derivative support"):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("middle", ["add", "rounded", "changed"])
+def test_saddle_needs_consistent_uniform_value(monkeypatch, middle):
+    from tensor_engine.activations import ACTIVATIONS
+    from dataclasses import replace
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    s = g.act(h, "sigmoid")
+    if middle == "changed":
+        monkeypatch.setitem(ACTIVATIONS, "sigmoid", replace(ACTIVATIONS["sigmoid"], taylor=ACTIVATIONS["exp"].taylor))
+    if middle == "add":
+        y = g.add(s, g.offset(h, "shift", value=-.5))
+    else:
+        y = g.offset(s, "shift", value=-.50001 if middle == "rounded" else -.5)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    with pytest.raises(DerivationError, match="saddle|support|onset|replacement"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("multiply", [False, True])
+def test_uniform_parameter_does_not_discharge_derivative_support(multiply):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, d, "first", zero_init=True)
+    h = g.offset(h, "shift", value=-20.)
+    h = g.gain(h, "gain", (d,)) if multiply else g.bias(h, "bias")
+    y = g.act(h, "bounded_decay")
+    g.loss(g.linear(g.add(y, g.linear(x, d, "parallel")), g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="support|onset"):
+        derive_for(g, ADAM)
+
+
+def test_uniform_zero_activation_without_torch(monkeypatch):
+    import sys
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "first", zero_init=True)
+    g.loss(g.linear(g.act(h, "sigmoid"), g.dim("out"), "last"))
+    monkeypatch.setitem(sys.modules, "torch", None)
+    with pytest.raises(DerivationError, match="torch"):
+        derive_for(g, ADAM)

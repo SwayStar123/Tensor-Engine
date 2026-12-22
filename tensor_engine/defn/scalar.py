@@ -52,7 +52,8 @@ def _binding(t):
                 or current.program is not original.program or current.preserves_values != original.preserves_values
                 or current.monotone != original.monotone or current.one_signed != original.one_signed
                 or current.zero_at_zero != original.zero_at_zero or current.derivative_at_zero != original.derivative_at_zero
-                or current.flat != original.flat or current.breakpoints != original.breakpoints):
+                or current.flat != original.flat or current.breakpoints != original.breakpoints
+                or current.taylor != original.taylor or current.program_excess != original.program_excess):
             return None
     else:
         require(name not in _ARITY and "@" not in name, t,
@@ -60,7 +61,11 @@ def _binding(t):
     executor = sys.modules.get("tensor_engine.torch_ops")
     # A generated member is resolved from the family, not a separately installed kernel.
     if executor is not None and fn in executor.ACTIVATIONS:
-        require(name == fn and executor.ACTIVATIONS[fn] is resolve(ACTIVATIONS[fn].torch),
+        try:
+            expected = resolve(ACTIVATIONS[fn].torch)
+        except ImportError:
+            require(False, t, "torch to validate the loaded execution table")
+        require(name == fn and executor.ACTIVATIONS[fn] is expected,
                 t, f"an execution contract for the replacement of {fn}")
     return name
 
@@ -453,11 +458,11 @@ def _jet(request):
     return Jet(zero, changes, still, tuple(dead))
 
 
-def _literal_supported(op, value):
+def _positive_literal(op, value):
     """The narrowest supported dtype: Scalar.literal_sound covers the binary32 intermediate."""
     if not core.available():
         return False
-    literal = term.Const((), abs(value))
+    literal = term.Const((), value)
     _, wire, _ = program(op, term.Defn(literal))
     return _reply(f"scalar float16 0 {wire} 0 0 0 0").lower == "positive"
 
@@ -474,7 +479,7 @@ def jet(op, defn, z, pz, d=(), z1=(), dp=False):
             if name in ACTIVATIONS and zero_port:
                 require(name in _KERNELS, n, f"an onset law at zero for the registration of {n.fn}")
                 if ACTIVATIONS[name].parameter is not None:
-                    require(_literal_supported(op, ACTIVATIONS[n.fn].derivative_at_zero), n,
+                    require(_positive_literal(op, abs(ACTIVATIONS[n.fn].derivative_at_zero)), n,
                             "derivative support at zero in every execution dtype")
     return _step(op, defn, tuple(z), pz, tuple(d), tuple(z1), dp)
 
@@ -584,7 +589,7 @@ def copy_paths():
     return _paths("copy_paths")
 
 
-def uniform(op, defn, values):
+def uniform(op, defn, values, pz=None):
     from ..uniform_value import Uniform, ZERO_VALUE
     from .program import require
     if any(v is not None for v in values):
@@ -603,7 +608,7 @@ def uniform(op, defn, values):
     paths = uniform_paths()
     paths[op.output] = any(v is not None or paths.get(t, t.producer is not None)
                            for t, v in zip(op.inputs, values))
-    from .structure import activation, added
+    from .structure import activation
     from .entrywise import program
     charts = chart_paths()
     charts.pop(op.output, None)
@@ -611,8 +616,11 @@ def uniform(op, defn, values):
     # terminates an earlier path unless the chart itself just emitted it.
     # Even outside a chart, an unresolved image of uniform inputs can land in a flat piece.
     inherited = any(t in charts and (v is not ZERO_VALUE or charts[t]) for t, v in zip(op.inputs, values))
-    # A parameter or a draw supplies a new (not uniformly known) operand.
-    closed = bool(values) and not any(isinstance(n, (term.Param, term.Draw)) for n in term.walk(defn.out))
+    # A fresh contraction or draw changes the entry law. A pointwise parameter may
+    # instead be zero or the unit, so it must not clear the pending support obligation.
+    closed = bool(values) and not any(isinstance(n, term.Draw) or
+                                      isinstance(n, term.Param) and not pz and n.start is term.Start.DRAW
+                                      for n in term.walk(defn.out))
     if inherited or closed and all(v is not None for v in values):
         charts[op.output] = False
         if (leaf := activation(defn.out)) and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS):
@@ -629,21 +637,16 @@ def uniform(op, defn, values):
         return values[slot]
     t = defn.out
     if op.output in unresolved and isinstance(t, term.Co):
-        require(all(v is not None for v in values), t,
+        # A certified scalar multiple carries uncertainty; it does not combine opposing paths.
+        require(all(v is not None for v in values) or program(op, t).multiplier is not None, t,
                 "a uniform-input onset support law across an unresolved image")
-    if isinstance(added(t), term.Const) and not op.has_factor:
+    ports = [n.index for n in term.walk(t) if isinstance(n, term.Input)]
+    if (closed and ports and all(values[i] is not None for i in ports) and op.param is None and not op.has_factor
+            and (not activation(t) or all(values[i].zero for i in ports))):
         from ..jets import Jet
-        slot, = (a.index for a in t.args if isinstance(a, term.Input))
-        x = values[slot]
-        if x is not None:
-            inputs = [Jet.constant(0)] * len(values)
-            inputs[slot] = Jet.constant(x.exact)
-            if series := program(op, t).jet(inputs):
-                def execute(v):
-                    xs = [None] * len(values)
-                    xs[slot] = v
-                    return defn.executes_as(xs, None, None)
-                return x.through(execute, series.value[0])
+        series = program(op, t).jet([Jet.constant(0 if v is None else v.exact) for v in values])
+        if series is not None:
+            return _uniform_image(op, defn, values, series.value[0])
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
         v = values[t.args[0].index]
         if v is not None:
@@ -653,26 +656,47 @@ def uniform(op, defn, values):
                 exact, *executed = reply.split()
                 return Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed))
             leaf = activation(t)
-            if leaf is not None and v.zero:
-                from ..jets import Jet
-                if series := program(op, t).jet([Jet.constant(0)]):
-                    return v.through(lambda point: defn.executes_as([point], None, None), series.value[0])
             if leaf is not None and not v.zero:
                 _uniform_support(op, defn, v)
             charts[op.output] = False
     return None
 
 
-def _uniform_support(op, defn, value):
-    """Veto an unsupported uniform image or tangent at the exact points used by onset.
-    Execute the declared kernel (including its rounding and caps), not its quadrature approximation."""
-    import torch
+def _uniform_image(op, defn, values, exact):
+    """The core's constant series, checked against each execution at those uniform inputs."""
     from .program import require
-    with torch.inference_mode(False), torch.enable_grad():
-        for point, dtype in value.points():
-            x = torch.tensor(float(point), dtype=_dtype(dtype), requires_grad=True)
-            y = defn.executes_as([x], None, None)
-            slope, = torch.autograd.grad(y, x)
-            require(all(math.isfinite(a) and _literal_supported(op, a)
-                        for a in (float(y.detach()), float(slope))), defn.out,
-                    f"value and derivative support at a uniform input in {dtype}")
+    from ..uniform_value import DTYPES, Uniform
+    try:
+        import torch
+    except ImportError:
+        require(False, defn.out, "uniform execution evidence from torch at each precision")
+    executed = []
+    for i, dtype in enumerate(DTYPES):
+        xs = [None if v is None else torch.tensor(v.executed[i], dtype=_dtype(dtype)) for v in values]
+        executed.append(float(defn.executes_as(xs, None, None)))
+    result = Uniform(exact, tuple(executed))
+    require(result.zero or all(math.isfinite(q) and _positive_literal(op, abs(q)) for q, _ in result.points()),
+            defn.out, "consistent uniform-input onset support across execution precisions")
+    return result
+
+
+def _uniform_support(op, defn, value):
+    """Enclose the value and tangent of the registry program on the known input box.
+    The slots are constant in the Gaussian variable: their certified expectations bound
+    the squares themselves. No inference from monotonicity or sampled autograd."""
+    from .. import gauss_quad
+    from .program import require
+    t = defn.out
+    leaf = ACTIVATIONS[t.fn]
+    reason = "value and derivative support at a uniform input"
+    points = [Fraction(q) for q, _ in value.points()]
+    lo, hi = min(points), max(points)
+    require(leaf.program is not None and not leaf.program_excess and leaf.float32_contraction is None
+            and not any(lo <= x <= hi for x in leaf.breakpoints), t, reason)
+    b = gauss_quad.Program()
+    x = b.param(0)
+    y = leaf.program(b, x)
+    slope = b.derivative(y, x)
+    bounds = gauss_quad.expectations(b, (b.sq(y), b.sq(slope)), box=((lo, hi),),
+                                     tolerance=.001, sizes=lambda _: (1, 1))
+    require(all(_positive_literal(op, lower) for lower, _ in bounds), t, reason)

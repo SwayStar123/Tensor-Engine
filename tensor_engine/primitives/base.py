@@ -1760,7 +1760,7 @@ class Primitive:
         if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
             return ZERO_VALUE
         defn = term_for(self, op)
-        return None if defn is None else uniform(op, defn, values)
+        return None if defn is None else uniform(op, defn, values, pz)
 
     def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:
         """(per input, the parameter's) whether the output's Jacobian in it is exactly zero in ``graph`` at the inputs'
