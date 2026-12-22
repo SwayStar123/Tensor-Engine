@@ -558,9 +558,10 @@ def coherence_bands(found: Iterable[Crossover]) -> list[str]:
     crossover the sign gain grows at the onset's leading exponent over the limit's, so the lr's local exponent tends to
     the limit's minus that (the coefficient stays the limit's, past P_eff's crossover)."""
     found = tuple(found)
+    onset = crossover.composed_claim(claim_set.SIGN_UPDATE_COHERENCE, claim_set.ROUTED_EFFECTIVE_POSITIONS)
     out = []
     for c in found:
-        if c.claim != claim_set.SIGN_UPDATE_COHERENCE.name or not c.others:
+        if c.claim != onset:
             continue
         for end in found:
             if end.claim == claim_set.ROUTED_EFFECTIVE_POSITIONS.name and (end.tensor, end.axis) == (c.tensor, c.axis):

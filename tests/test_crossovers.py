@@ -139,7 +139,8 @@ def test_a_routed_sign_gain_turns_coherent_where_p_k_over_n_falls_to_two_over_pi
     """The sign law read at P_eff's dropped term P k / N (`crossover.composed`): along experts, at P = 64 uses, k = 2
     of N = 8 and fan-in n, its coherent term (2/pi) n^2 N / (P k) overtakes n at N = (pi/2) P k / n, a ratio
     (pi/2) 16 / n to the base, and leads (exponent 1/2 over 0) only below P_eff's own crossover at 16x, whose counts it
-    lists. A width axis on which P_eff has no crossover adds none."""
+    lists, named as the composition (not the sign claim's own reading). A width axis on which P_eff has no crossover
+    adds none."""
     experts = Mono.of(experts=1)
     effective = {"positions": Mono(), "top": Mono(), "members": experts}
     counts = (BaseCount("fan_in", "fan-in", Mono.of(width=1), fan_in),
@@ -148,6 +149,7 @@ def test_a_routed_sign_gain_turns_coherent_where_p_k_over_n_falls_to_two_over_pi
     (onset,) = crossover_module.composed("W", "delta", SIGN_UPDATE_COHERENCE, {"fan_in": Mono.of(width=1)},
                                          "positions", ROUTED_EFFECTIVE_POSITIONS, effective, counts)
     assert (onset.axis, onset.leading, onset.dropped, onset.holds) == ("experts", Fraction(1, 2), 0, "above")
+    assert onset.claim == "sign_update_coherence of routed_effective_positions"
     assert onset.crossover == pytest.approx(math.pi / 2 * 16 / fan_in, rel=1e-12)
     assert {c.input for c in onset.others} == {"positions", "top", "members"}
 

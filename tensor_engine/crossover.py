@@ -641,7 +641,8 @@ def composed(tensor: str, quantity: str, outer, inputs: dict, slot: str, inner, 
     ``inner_inputs`` (a power-1 identity: a count): along each axis where ``inner`` has a crossover (`crossovers`),
     below it ``slot`` follows ``inner``'s dropped term, so ``outer`` is read there with ``slot`` at that term (its base
     value the term's constant (its low end) times its counts' bases, unknown where one is or an exponent is not
-    whole). Each found one holds only below ``inner``'s, which it lists in ``others`` by its counts."""
+    whole). Each found one holds only below ``inner``'s, which it lists in ``others`` by its counts, and names the
+    composition (`composed_claim`): it is not a crossover of ``outer``'s own reading."""
     if inner.power != 1 or inner.terms_kind != "identity":
         raise ValueError(f"{inner.name}: a composed argument is a power-1 identity's count, not {inner.terms_kind}")
     out = []
@@ -657,8 +658,14 @@ def composed(tensor: str, quantity: str, outer, inputs: dict, slot: str, inner, 
         arg = BaseCount(slot, f"{inner.name}'s term {c.dropped} along {c.axis}, below its crossover", value, base)
         found = crossovers(tensor, quantity, ((outer, tuple({**inputs, slot: value}.items())),),
                            tuple(b for b in counts if b.input != slot) + (arg,))
-        out += [replace(f, others=tuple(dict.fromkeys(f.others + c.located_by))) for f in found if f.axis == c.axis]
+        out += [replace(f, claim=composed_claim(outer, inner), others=tuple(dict.fromkeys(f.others + c.located_by)))
+                for f in found if f.axis == c.axis]
     return out
+
+
+def composed_claim(outer, inner) -> str:
+    """The `Crossover.claim` of claim ``outer`` read at claim ``inner``'s dropped term (`composed`)."""
+    return f"{outer.name} of {inner.name}"
 
 
 def _end(c, high: bool) -> Fraction:

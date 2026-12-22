@@ -1326,7 +1326,8 @@ def test_routed_members_sign_gain_onsets_read_their_own_fan_in():
 
     def onsets(d):
         return {c.tensor: c.crossover for name in ("W_up", "W_down") for c in d.crossovers["delta", name]
-                if (c.tensor, c.axis, c.claim) == (name, "experts", "sign_update_coherence")}
+                if (c.tensor, c.axis, c.claim) == (name, "experts",
+                                                   "sign_update_coherence of routed_effective_positions")}
     d = derive_for(graph, ADAM)
     assert onsets(d) == pytest.approx({"W_up": math.pi / 2 * 16 / 32, "W_down": math.pi / 2 * 16 / 128}, rel=1e-12)
     bands = coherence_bands(c for (q, t), found in d.crossovers.items() if q == "delta" for c in found if c.tensor == t)
