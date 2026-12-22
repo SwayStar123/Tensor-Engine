@@ -7699,15 +7699,20 @@ class _Builder:
 
     def extent_free(self, m, what: str) -> list:
         """Certificate that fx node ``m``'s value, baked in as a constant, is the same at every input: it reads no
-        model input's values (only metadata, `_value_inputs`), and in each build its ancestor computation, replayed on
-        clones of the recorded model inputs, reproduces the record exactly; replayed with the inputs' batch axes grown
-        from n to 2n + 1 entries (rows repeated in turn), it is the record grown the same way along every axis whose
-        length changed (a batch-shaped table passes, one depending on the batch index or extent does not); replayed
-        with their position axes cut to n // 2 (2 for n = 1), it holds the record on the index range both cover (a
-        number: equals it). Returns the replays' tensor values; refuses naming the input or extent otherwise, or when
-        a replay fails (randomness, state or an in-place write the record does not show fails the first replay). A
-        finite check: a value equal at those extents and not at others (``min(B, c)``) passes (`docs/todo.md`)."""
+        model input (`input_free`: its records are returned), or it reads no model input's values (only metadata,
+        `_value_inputs`) and, in each build, its ancestor computation replayed on clones of the recorded model inputs
+        reproduces the record exactly; replayed with the inputs' batch axes grown from n to 2n + 1 entries (rows
+        repeated in turn), it is the record grown the same way along every axis whose length changed (a batch-shaped
+        table passes, one depending on the batch index or extent does not); replayed with their position axes cut to
+        n // 2 (2 for n = 1), it holds the record on the index range both cover (a number: equals it). Returns the
+        tensor values; refuses naming the input or extent otherwise, or when a replay fails (randomness, state or an
+        in-place write the record does not show fails the first replay). A finite check: a value equal at those
+        extents and not at others (``min(B, c)``) passes (`docs/todo.md`)."""
         if m.name in self.certified:
+            return self.certified[m.name]
+        if self.input_free(m):
+            self.certified[m.name] = [value for node, record in zip(self.groups[m.name], self.records)
+                                      if isinstance(value := record[node.name], torch.Tensor)]
             return self.certified[m.name]
         if any(n.op == "placeholder" for n in _ancestors([m], inputs=_value_inputs)):
             raise FrontendError(f"{what}: {m.name} is computed from a model input's values: its traced value would be "
