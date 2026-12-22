@@ -1,7 +1,11 @@
-"""The conformance retirement check rejects branches, tensor calls, private helpers and uncovered ops."""
+"""The conformance retirement check accepts only plain runs of differentially checked ops."""
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.torch_ops import dropout
 from tests import primchecked
+
+
+def clean(self, op, xs, w, ctx):
+    return short_conv(xs[0], w)
 
 
 def branched(self, op, xs, w, ctx):
@@ -24,8 +28,13 @@ def unrun(self, op, xs, w, ctx):
     return dropout(short_conv(xs[0], w))
 
 
+def test_a_plain_run_of_a_differentially_run_op_is_checked():
+    checked = primchecked.checked(clean)
+    assert "tests/test_lean_differential_recurrence.py::test_short_conv_forward" in checked
+    assert set(checked) == primchecked.differential_runs()[short_conv]
+
+
 def test_a_branch_a_tensor_call_a_private_helper_or_an_unrun_op_leaves_a_run_unchecked():
-    assert short_conv in primchecked.differential_runs()
     assert dropout not in primchecked.differential_runs()
     assert primchecked.ops(unrun) == {short_conv, dropout}
     assert [primchecked.checked(run) for run in (branched, tensor_call, private_call, unrun)] == [()] * 4
