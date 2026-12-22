@@ -121,3 +121,16 @@ def binding_only_read(monkeypatch, primitive):
         return original(self, op)
 
     monkeypatch.setattr(type(primitive), "defn", planted)
+
+
+# A rule can consult the entire mapping without spelling any key, or look up a key after a merge.
+BULK_READS = (
+    ("<iteration>", lambda attrs: {**attrs}),
+    ("<iteration>", dict),
+    ("<iteration>", list),
+    ("<length>", len),
+    ("<comparison>", lambda attrs: attrs == {}),
+    ("<comparison>", lambda attrs: attrs != {}),
+    ("union_probe", lambda attrs: (attrs | {}).get("union_probe")),
+    ("union_probe", lambda attrs: ({} | attrs).get("union_probe")),
+)

@@ -1,3 +1,6 @@
+import pytest
+
+from tests.plants.coverage import BULK_READS
 from tests.rulecheck_differential_shared import (
     helper_only_attribute_read_test, requires_lean,
     test_a_coherent_mean_witnessed_on_a_snapshot_of_its_op_agrees_with_lean,
@@ -31,7 +34,6 @@ def test_binding_only_read_is_audited(monkeypatch, rulecheck_corpus):
     with no effect on a single answer must not appear or disappear without review.
     """
     import itertools
-    import pytest
     from tests import rulecheck_differential_shared as shared
     from tests.plants.coverage import binding_only_read
 
@@ -187,3 +189,26 @@ def test_certified_profile_fields_reach_the_rule():
     assert not shared._mismatches(queries)
     for query, answer in swapped.items():
         assert shared._mismatches({query: answer}), query
+
+
+@pytest.mark.parametrize("marker, read", BULK_READS, ids=("unpack", "dict", "list", "length", "eq", "ne", "or", "ror"))
+def test_rule_bulk_read_is_owed_a_witness(monkeypatch, marker, read):
+    """The same forward call passes clean but cannot hide a bulk read that changes no answer."""
+    from tests import rulecheck_differential_shared as shared
+
+    args = shared._focused_linear_args(shared.rules.ParamScales(shared.Mono(), None, None))
+    shared._use_attribute_call(monkeypatch, args)
+    clean = shared._instrument_attribute_call(args, {})
+    assert clean[1] != shared.ERROR
+    key = shared._binding_key(args[2], args[2], marker)
+    assert not shared._build_attribute_encoding_witnesses(only=key)
+    forward = args[0]["forward"]
+
+    def planted(op, *rest):
+        read(op.attrs)
+        return forward(op, *rest)
+
+    monkeypatch.setitem(args[0], "forward", planted)
+    assert shared._instrument_attribute_call(args, {}) == clean
+    with pytest.raises(AssertionError, match=f"No differing Python answers for attributes: .*{marker}"):
+        shared._build_attribute_encoding_witnesses(only=key)
