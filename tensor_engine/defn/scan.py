@@ -659,6 +659,9 @@ def rounding_source(transition, inputs):
     contract = _rounding_contract(transition_source(key).producer)
     if contract is not None:
         return contract
+    # Without verified transport a missing contract may be hidden behind a held-value map.
+    require(core.available() or key.producer is None, transition.equation,
+            "verified producer transport for the erasure rounding guard")
     # Keep the short-memory guard even for floors outside the real certificate.
     if (transition.decay is not None and contraction_certificate(inputs[transition.decay]) is not None
             and unit_premises(key) is not None):

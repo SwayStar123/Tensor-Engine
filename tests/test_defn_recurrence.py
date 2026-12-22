@@ -734,3 +734,23 @@ def test_unit_scaling_respects_a_clamped_key_rounding_dependency(with_decay):
     torch.testing.assert_close(actual.square().sum(-1), torch.ones(1, 3))
     strength = model.execute(b.producer, [torch.full((1, 3), -100.)], 0)
     assert (strength >= 0).all() and (strength <= 1).all()
+
+
+def test_held_key_cannot_lose_its_rounding_guard_without_core(monkeypatch):
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
+    g = Graph()
+    d = g.dim("d")
+    q, raw, v = (g.input(s, d, encoding="dense") for s in "qkv")
+    k = g.norm(raw, "key", gain=False, kind="l2", over=(d,), eps=2**-149)
+    op = g.delta_rule(q, g.act(k, "identity", "held"), v, None, None, "out").producer
+    assert CONTRACTION_PREMISE not in of(op).stated(op)
+    definition = of(op).defn(op)
+    ctx = SimpleNamespace(dtype=torch.float32)
+    x = torch.tensor([(1.49 * 2**-149)**.5] + [(.49 * 2**-149)**.5] * 7).reshape(1, 1, 8)
+    key = of(k.producer).run(k.producer, [x], None, ctx)
+    assert key.square().sum() > 2
+    with pytest.raises(DerivationError, match="does not round"):
+        definition.executes_as([key, key, x], None, ctx)
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match="round|guard"):
+        definition.executes_as([key, key, x], None, ctx)
