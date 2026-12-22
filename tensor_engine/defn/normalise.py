@@ -159,15 +159,25 @@ def divisor_term(rule, op):
         rule._rules(op)
     except DerivationError:
         return definition
-    cell = read(definition.out)
+    cell = read(definition.out, declared=rule.rule_set)
     if projected(cell.node) is not None and agrees(cell, cell.node, op):
         return term.Defn(cell.node)
     return definition
 
 
+@dependent
+def bound_projection(rule, op):
+    """Check the quadratic transfer's domain directly on an emitted or verified
+    term. A literal need not fit the scalar chart budget to state a gauge premise."""
+    from .correspondence import labelled
+    transfer = divisor_term(rule, op)
+    found = parts(transfer.out)
+    if found is not None and applies(op, found) and all(map(labelled, term.walk(transfer.out))):
+        return projected(transfer.out)
+
+
 def rescaling(rule, op):
     from .. import core as verified
-    from ..errors import DerivationError
 
     # Exact characters only. The approximate input gauge comes from the
     # quadratic law with its own premise, never from a floor factorization.
@@ -189,18 +199,15 @@ def rescaling(rule, op):
     pending = set(definition.origins).difference(exact)
     if not pending or definition.executes_as is None:
         return rescaled(op, exact)
-    try:
-        rule._rules(op)
-    except DerivationError:
-        return rescaled(op, exact)
-    if projected(divisor_term(rule, op).out) is None or not rule.floored(op):
+    projection = bound_projection(rule, op)
+    if projection is None or pending != {projection.source.index} or not rule.floored(op):
         return rescaled(op, exact)
     # Under that premise the signal branch is the one read. For an
     # untracked floor (e.g. clamp) the quadratic law supplies the degree.
-    for i in pending:
-        slot = ds.inputs[i] if ds is not None else None
-        exact[i] = slot.signal.degree if isinstance(slot, verified.FloorDegree) else 0
-    return rescaled(op, exact, stated=dict.fromkeys(pending, (NORM_EPS_NEGLIGIBLE,)))
+    i = projection.source.index
+    slot = ds.inputs[i] if ds is not None else None
+    exact[i] = slot.signal.degree if isinstance(slot, verified.FloorDegree) else 0
+    return rescaled(op, exact, stated={i: (NORM_EPS_NEGLIGIBLE,)})
 
 
 def multiple(op, out, over):
