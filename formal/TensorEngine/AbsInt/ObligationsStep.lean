@@ -190,16 +190,17 @@ def obl_gain_step : Prop :=
     update U of msz a.e.-measurable entries; its fourth moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs'
     step entries a.e.-measurable; a probability law. M: an input's init entry fourth moment (its certificate's
     effective m4; without one, or without C4, no change constants and no certificate). Conclusion: Upper only,
-    order 2, at the rule's channels (LERP_DELTA routed by actingRoutes), by Cauchy–Schwarz over the terms, the
-    entries and the draw: E dmom_2 ≤ T Σ_terms √(E ms4 a) √(E ms4 b) over the change's T terms a·b, whose scales
-    (e_c of a; σ + e_c; μ + a, μ + b shared; μ + e_c under grown + e_c) each lie in a channel. n (n_a, n_b): the
-    number of channels in which the input's change certificate is nonzero (≤ 4). The change Δa + W0 Δb − W0 Δa + U
-    b − U a + U Δb − U Δa (lerpMix = a + w (b − a)), T = 7. hi = 7 (n_a √hi_Δa + n_b √(Cw hi_Δb) + n_a √(Cw hi_Δa)
-    + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) + n_a √(C4 hi_Δa)) beyond the max of the inputs' thresholds (init
-    and change) and N0. Init: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Orthogonal inputs: exact, E ms = E
-    ms(a) + avg_j E w_j² (E a_j² + E b_j²); hi = (1 + sHi) hi_a + sHi hi_b, lo the sum of the terms' lo (lo_a; sLo
-    lo_b; sLo lo_a) over those componentwise ≥ all three (`termsLo`). Otherwise upper only, three times that hi
-    (lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a, N0_b, N0_C). No law; deps p and the inputs'. Local. -/
+    order 2, at the rule's channels (composed gain changes routed by actingRoutes), by Cauchy–Schwarz over the
+    terms, the entries and the draw: E dmom_2 ≤ T Σ_terms √(E ms4 a) √(E ms4 b) over the change's T terms a·b,
+    whose scales (e_c of a; σ + e_c; μ + a, μ + b shared; μ + e_c under grown + e_c) each lie in a channel. n
+    (n_a, n_b): the number of channels in which the input's change certificate is nonzero (≤ 4). The change Δa +
+    W0 Δb − W0 Δa + U b − U a + U Δb − U Δa (lerpMix = a + w (b − a)), T = 7. hi = 7 (n_a √hi_Δa + n_b √(Cw hi_Δb)
+    + n_a √(Cw hi_Δa) + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) + n_a √(C4 hi_Δa)) beyond the max of the inputs'
+    thresholds (init and change) and N0. Init: Exponent max(a, σ + b, σ + a) (sum of gain paths). Orthogonal
+    inputs: exact, E ms = E ms(a) + avg_j E w_j² (E a_j² + E b_j²); hi = (1 + sHi) hi_a + sHi hi_b, lo the sum of
+    the terms' lo (lo_a; sLo lo_b; sLo lo_a) over those componentwise ≥ all three (`termsLo`). Otherwise upper
+    only, three times that hi (lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a, N0_b, N0_C). No law; deps p and the
+    inputs'. Local. -/
 def obl_lerp_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : DrawConsts) (Cw N0 : ℝ),
     StepKindSound (Ω := Ω) "lerp" (Pre.lerpStep C Cw N0)
@@ -212,9 +213,9 @@ def obl_lerp_step : Prop :=
     a.e.-measurable entries; its fourth moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs' step entries
     a.e.-measurable; a probability law. M: an input's init entry fourth moment (its certificate's effective m4;
     without one, or without C4, no change constants and no certificate). Conclusion: lerp_step's conclusion with
-    Cw = sHi² (ms4(w) ≤ sHi² N^(4σ)), N0 the init's. Init: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Upper
-    only (lerp² ≤ 3 (a² + w² b² + w² a²) pathwise): hi = 3 (hi_a + sHi hi_b + sHi hi_a), no lo, N0 = max(N0_a,
-    N0_b, N0). No law; deps p and the inputs'. Local. -/
+    Cw = sHi² (ms4(w) ≤ sHi² N^(4σ)), N0 the init's. Init: Exponent max(a, σ + b, σ + a) (sum of gain paths).
+    Upper only (lerp² ≤ 3 (a² + w² b² + w² a²) pathwise): hi = 3 (hi_a + sHi hi_b + sHi hi_a), no lo, N0 =
+    max(N0_a, N0_b, N0). No law; deps p and the inputs'. Local. -/
 def obl_lerp_det_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ),
     StepKindSound (Ω := Ω) "lerp" (Pre.lerpDetStep w sHi N0)
