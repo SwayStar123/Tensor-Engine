@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, measurable, parameterize
-from tensor_engine.along import Along
+from tensor_engine.along import INDEPENDENT, Along
 from tensor_engine.defn import entry_map, term
 from tensor_engine.defn.linear_step import step_rule
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -20,7 +20,7 @@ from tensor_engine.primitives import of
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.base import FirstStepRefused
 from tensor_engine.provenance import copy_sums, scoped
-from tensor_engine.step_constants import Stat, StepContext, affine_gaussian_moments
+from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat, StepContext, affine_gaussian_moments
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import _ratios_of
@@ -246,6 +246,122 @@ def test_a_drawn_parameter_read_other_than_as_a_summand_is_refused_as_a_gain(out
         _step("bias", out)
 
 
+class _NumericMeta(type):
+    """Equality is not type identity: a subclass can compare equal to its numeric base."""
+    __hash__ = type.__hash__
+
+    def __eq__(cls, other):
+        return cls is other or other is cls.__base__
+
+
+@pytest.mark.parametrize("without_core", [False, True])
+def test_unit_evidence_does_not_come_from_a_rounded_product(monkeypatch, without_core):
+    from tensor_engine import core
+    from tensor_engine.step_constants import Population, StepRule, scale_rule
+
+    op, body, xs, sc = _fixture("gain")
+    if without_core:
+        monkeypatch.setattr(core, "_LIB", None)
+        sc = replace(sc, facts=None)
+    x, _, w, *_ = _leaves(body)
+
+    def law(c):
+        return step_rule(replace(body, out=co("add", x, co("mul", c, w))), op, xs, sc)
+
+    class Computed(int, metaclass=_NumericMeta):
+        def __call__(self, ctx):
+            return 2
+
+    class Resolved(term.Const):
+        def resolve(self, ctx):
+            return 2
+
+    assert law(Resolved((), 1)) is None
+    assert law(C(Computed(1))) is None
+    assert law(co("mul", C(.1), C(10))) is None
+    unit = law(C(1))
+    assert unit.gradient is not None
+    _assert_equal(unit, step_rule(replace(body, out=co("add", x, w)), op, xs, sc), sc)
+    # A numerical scale alone carries neither an identity proof nor the unscaled population information.
+    rule = StepRule(lambda g: (g,), covariance=(1., 2.))
+    scaled = scale_rule(rule, .1 * 10, xs)
+    g = Stat(1., population=Population(x, 1., 1., 1.))
+    assert scaled.covariance is None and scaled.backward(g)[0].population is None
+
+
+@pytest.mark.parametrize("without_core", [False, True])
+def test_drawn_bias_requires_its_positive_addend_and_fresh_independence(monkeypatch, without_core):
+    from tensor_engine import core
+
+    op, body, xs, sc = _fixture("bias")
+    if without_core:
+        monkeypatch.setattr(core, "_LIB", None)
+    with scoped({}):
+        sc = replace(sc, facts=measurable.analyse(sc.facts.graph))
+        x, _, w, *_ = _leaves(body)
+        nested = replace(body, out=co("sub", x, co("neg", w)))
+        assert step_rule(nested, op, xs, replace(sc, facts=None)) is None
+        rule = step_rule(nested, op, xs, sc)
+        if measurable.independent_of_weight(sc.facts, op):
+            _assert_equal(rule, step_rule(body, op, xs, sc), sc)
+        else:
+            assert rule is None
+
+
+@pytest.mark.parametrize("without_core", [False, True])
+def test_mask_needs_declared_determinism(monkeypatch, without_core):
+    from tensor_engine import core
+    op, body, xs, sc = _fixture("dropout")
+    x, _, _, _, draw, _ = _leaves(body)
+
+    if without_core:
+        monkeypatch.setattr(core, "_LIB", None)
+        sc = replace(sc, facts=None)
+
+    class FalsePositive(float, metaclass=_NumericMeta):
+        def __bool__(self):
+            return False
+
+    def masked(rate, training=True, per="example", factor=None):
+        law = replace(draw.law, per=per, rate=rate, factor=factor)
+        out = co("mul", x, term.Draw(law.axes(x.labels), law))
+        return step_rule(replace(body, out=out), op, xs, replace(sc, ctx=replace(sc.ctx, training=training)))
+
+    assert masked(FalsePositive(.25), factor=op) is None
+    for rule in (masked(0), masked(.25, training=False)):
+        assert rule.inherit and rule.backward(Stat(.8))[0].rms == pytest.approx(.8)
+        assert not rule.structured and rule.abs_mean == xs[0].abs
+    for rate in (2 ** -60, Fraction(1, 2 ** 60), 1 - Fraction(1, 2 ** 1074), 1 - Fraction(1, 2 ** 1100)):
+        with pytest.raises(FirstStepRefused, match="representable keep"):
+            masked(rate, per="coordinate")
+    g = Graph()
+    source = g.input("x", g.dim("d"), encoding="dense")
+    tiny = g.dropout(source, Fraction(1, 2 ** 1100), "tiny").producer
+    with pytest.raises(FirstStepRefused, match="representable keep"):
+        step_rule(of(tiny).defn(tiny), tiny, xs, sc)
+    from tensor_engine import DerivationError
+    from tensor_engine.defn.mask import Inverted
+    port = term.Input((term.B, term.P, *term.features(source.dims)), 0)
+    user = term.Defn(co("mul", port, term.Draw(port.labels, Inverted(.5))))
+    assert g.define(user, [source], "bound").producer.attrs["p"] == .5
+    opaque = Inverted(rate=FalsePositive(.5))
+    with pytest.raises(DerivationError, match="literal inverted Bernoulli rate"):
+        g.define(term.Defn(co("mul", port, term.Draw(port.labels, opaque))), [source], "opaque")
+    with pytest.raises(DerivationError, match="fixed Bernoulli probability"):
+        g.define(term.Defn(of(tiny).defn(tiny).out), [source], "rebound")
+    for rate in (1 - Fraction(1, 2 ** 1100), Fraction(10 ** 16, 10 ** 16 + 1)):
+        unusable = term.Draw(port.labels, Inverted(rate))
+        with pytest.raises(DerivationError, match="representable Bernoulli probability"):
+            g.define(term.Defn(co("mul", port, unusable)), [source], "unusable")
+    rounded = g.dropout(source, .05, "rounded").producer
+    with pytest.raises(DerivationError, match="same computation"):
+        g.define(term.Defn(of(rounded).defn(rounded).out), [source], "rounded_again")
+    assert masked(.25, per="coordinate").kurt == pytest.approx(xs[0].kurt / .75)
+    for rate in (2 ** -60, .25):  # even when 1 - rate rounds to 1
+        with pytest.raises(FirstStepRefused, match="one mask per example"):
+            masked(rate)
+
+
 def test_the_identity_activation_derives_through_its_constant_partial():
     """identity's partial is the constant 1, which the adjoint's constants absorb: its gradient is the form's constant."""
     rule = _step("act", lambda x, *_: co("identity", co("mul", C(2), x)))
@@ -282,6 +398,8 @@ def _moves():
            "mean": g.feature_reduce(h, (b,), (w, a, one), "mean", "mean", (4,), True),
            "wide": g.feature_reduce(h, (w,), (one, a, b), "wide", "sum", (2,), True),
            "both": g.feature_reduce(h, (a, b), (w, one, g.dim("two", base_size=1)), "both", "sum", (3, 4), True)}
+    drawn = g.linear(g.input("id", g.dims["vocab"]), (w, a, b), "drawn")
+    ops["lookup_sum"] = g.feature_reduce(drawn, (a,), ops["sum"].dims, "lookup_sum", "sum", (3,), True)
     g.loss(g.linear(g.add(g.add(ops["merge"], ops["merge"]), ops["merge"]), g.dim("classes"), "O"), CROSS_ENTROPY)
     for name, t in ops.items():
         g.loss(g.linear(t, g.dim(f"c_{name}"), f"O_{name}"), CROSS_ENTROPY)
@@ -300,7 +418,7 @@ def _moved(kind, out=None):
     ops, sc = _moves()
     op = ops[kind]
     defn = of(op).defn(op)
-    x = Stat(1.2, rho=0.2, positions=3, along=Along(0.0))
+    x = Stat(1.2, rho=0.2, positions=3, along=INDEPENDENT, row=GAUSSIAN_ROWS)
     return op, defn if out is None else replace(defn, out=out(defn.out)), [x], sc
 
 
@@ -461,6 +579,52 @@ def test_a_sum_over_two_labels_is_two_nested_sums():
     _assert_equal(step_rule(replace(defn, out=_swap(defn.out, red, nested)), op, xs, sc), step_rule(defn, op, xs, sc), sc)
 
 
+def test_a_fixed_axis_sum_needs_a_gaussian_law_not_just_matching_moments(monkeypatch):
+    from tensor_engine import core
+    from tensor_engine.step_constants import SCALED_ROWS, _input_stat, _rule
+
+    ops, sc = _moves()
+
+    def apply(op, source):
+        return _rule(op, [source], 1., sc, replace(sc.ctx, seq_len=1, notes={}), None, 0)[1]
+
+    def producer(key):
+        op = ops[key].inputs[0].producer
+        return apply(op, _input_stat(op.inputs[0], sc))
+
+    class Unknown:
+        def __ne__(self, other):
+            return False
+
+    scaled, gaussian = producer("sum"), producer("lookup_sum")
+    with pytest.raises(FirstStepRefused, match="Gaussian law"):
+        apply(ops["lookup_sum"], replace(gaussian, row=Unknown()))
+    assert scaled.row == SCALED_ROWS and gaussian.row == GAUSSIAN_ROWS
+    reduced = apply(ops["lookup_sum"], gaussian)
+    assert reduced.rms == pytest.approx(gaussian.rms * math.sqrt(2) * abs(sc.ctx.factor(ops["lookup_sum"])))
+    assert reduced.row is None
+    with pytest.raises(FirstStepRefused, match="Gaussian law"):
+        apply(ops["lookup_sum"], replace(gaussian, kurt=3.0))
+    with pytest.raises(FirstStepRefused, match="requires declared independent, centered"):
+        apply(ops["lookup_sum"], replace(gaussian, along=Along(0.0)))
+    with pytest.raises(FirstStepRefused, match="Gaussian law"):
+        apply(ops["sum"], scaled)
+    monkeypatch.setattr(core, "_LIB", None)
+    with scoped({}):
+        sc = replace(sc, facts=measurable.analyse(sc.facts.graph))
+        with pytest.raises(FirstStepRefused, match="Gaussian law"):
+            apply(ops["sum"], producer("sum"))
+        lookup = producer("lookup_sum")
+        if lookup.row == GAUSSIAN_ROWS:
+            assert apply(ops["lookup_sum"], lookup).rms == pytest.approx(
+                lookup.rms * math.sqrt(2) * abs(sc.ctx.factor(ops["lookup_sum"])))
+        else:
+            with pytest.raises(FirstStepRefused, match="Gaussian law"):
+                apply(ops["lookup_sum"], lookup)
+        with pytest.raises(FirstStepRefused, match="Gaussian law"):
+            apply(ops["lookup_sum"], replace(lookup, row=Unknown()))
+
+
 def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():
     """Over independent zero-mean entries (a, b) the sum over a has Sum_{i,j} S[(i,b),(j,c)] = a I at (b, c): zero mean
     and a times the mean square, Gaussian as its entries; its gradient, broadcast along a, is the output's covariance
@@ -468,7 +632,7 @@ def test_a_sum_over_a_fixed_axis_follows_the_entries_second_moments():
     op, defn, _, sc = _moved("sum")
     a, b = 2, 3
     totals = np.einsum("ibjc->bc", np.eye(a * b).reshape(a, b, a, b))
-    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=Along(0.0))], sc)
+    rule = step_rule(defn, op, [Stat(1.1, positions=3, along=INDEPENDENT, row=GAUSSIAN_ROWS)], sc)
     assert rule.rms == pytest.approx(1.1 * math.sqrt(np.mean(np.diag(totals))) * abs(sc.ctx.factor(op)))
     assert (rule.along.mean, rule.along.cov, rule.kurt, rule.abs_mean) == (0.0, None, 3.0, None)
     rng = np.random.default_rng(0)
@@ -485,7 +649,7 @@ def test_a_sum_of_entries_that_are_not_independent_zero_mean_refuses(along):
     """A nonzero mean or a covariance along the fixed axes changes the law of the sum (Jensen: a nonzero-mean Gaussian
     has mean absolute value above sqrt(2/pi) rms), which no `Stat` field here derives: refused, not read as zero-mean."""
     op, defn, xs, sc = _moved("sum")
-    with pytest.raises(FirstStepRefused, match="independent of mean zero"):
+    with pytest.raises(FirstStepRefused, match="requires declared independent, centered"):
         step_rule(defn, op, [replace(xs[0], along=along)], sc)
 
 

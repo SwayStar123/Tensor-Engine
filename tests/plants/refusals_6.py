@@ -592,13 +592,13 @@ DROP_LIBRARIES = {"timm": ("timm.layers.drop", timm_drop_path, "drop_path"),
 
 
 @cache
-def _dropout_op(per="coordinate"):
+def _dropout_op(per="coordinate", rate=0.1):
     g = Graph()
-    return g.dropout(g.input("x", g.dim("d"), encoding="dense"), 0.1, "dropped", per=per).producer
+    return g.dropout(g.input("x", g.dim("d"), encoding="dense"), rate, "dropped", per=per).producer
 
 
-def _dropout_first_step(per="coordinate", noted=False):
-    op = _dropout_op(per)
+def _dropout_first_step(per="coordinate", noted=False, rate=0.1):
+    op = _dropout_op(per, rate)
     sc = StepContext(context(notes={op.inputs[0]: None} if noted else {}), 1, 4, frozenset())
     return PRIMITIVES["dropout"].first_step(op, [Stat(1.0)], None, sc)
 
@@ -623,9 +623,9 @@ DROPOUT = {
     "tensor_engine.frontend:_Builder.bind_dropout": guards(
         lambda rates, training: _Builder.bind_dropout(None, SimpleNamespace(name="drop"), "x", rates, training, "example"),
         ((0.1,), (False,)), [((0.1, 0.1), (True, False)), ((1.5,), (True,))], FrontendError),
-    "tensor_engine.step_constants:mask_rule": guards(_dropout_first_step, (), [("example",),
-                                                                                            ("coordinate", True)],
-                                                                  FirstStepRefused),
+    "tensor_engine.step_constants:mask_rule": guards(
+        _dropout_first_step, (), [("example",), ("coordinate", True), ("coordinate", False, 2 ** -60)],
+        FirstStepRefused),
     "tensor_engine.primitives.dropout:Dropout.limit": guards(_dropout_limit, (0, "coordinate"), [
         (-1, "example"), (Fraction(-1, 4), "coordinate")], LimitRefusal),
     "tensor_engine.primitives.dropout:Dropout.trace": (
