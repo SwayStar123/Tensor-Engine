@@ -1,4 +1,5 @@
 # Done
+- **Scalar regions (2026-12-20).** `Graph.define` reads one-input coordinate DAGs through verified signed charts and certified unit moments; unsupported slopes refuse.
 - **depth_read's partial pair (2026-12-19).** `DepthRead.dependence` declared nothing, so a partial sharing the stack's
   source went unrecorded: `depth_read(depth_stack(x), partial=x)` executes to x but was predicted at RMS 1/sqrt(2). It
   now declares the (stack, partial) pair, excused by a zero cross moment only at a zero query (found by packet D).
