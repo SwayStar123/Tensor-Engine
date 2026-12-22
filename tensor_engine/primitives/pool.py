@@ -410,22 +410,13 @@ class Pool(Primitive):
                   "the batch x P_eff = T / r blocks is noise, P_eff^-1/2 above the coherent reading "
                   "(`rules.param_activation`); the logits' maps approach it from below (measured +0.3 to +0.4, the "
                   "bias +0.6 to +0.7)")
-        # Conditional on the pooled inputs, independent labels give the readout gradient variance
-        # proportional to sum_i x_i² / P² even with overlap. E x_i² scales as 1/r; P = BT/r.
-        loss, = graph.loss_inputs
-        readout = loss.producer
-        noise = Deviation("param", readout.param.name, "lower",
-                          "the init readout's label noise scales as the pooled input over sqrt(BT/r); "
-                          "the logit-dependent mean decays with the input covariance",
-                          axis="compression", offset=float(-use_positions(readout, graph).get("compression") / 2),
-                          derived=True)
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("ratios", (1, 4, 16)), ("seq", 32), ("batch", 8),
                                        ("seeds", 14)),
                                deviations=lambda: tuple(
                                    Deviation("param", name, "lower", pooled, axis="compression", offset=offset,
                                              derived=True)
-                                   for name, offset in offsets.items()) + (noise,))
+                                   for name, offset in offsets.items()))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
