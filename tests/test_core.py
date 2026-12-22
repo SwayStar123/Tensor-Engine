@@ -178,6 +178,7 @@ def test_count_expressions_outside_the_class_reach_the_core():
 
 
 def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
+    from tensor_engine.defn.term import Const, Input, co
     log = tmp_path / "core.log"
     core.clear_cache()                  # every call below reaches the library, so the log holds it
     monkeypatch.setenv("TE_CORE_LOG", str(log))
@@ -187,6 +188,10 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
         core.witness(y, x)
         core.scale_max(x, y)
     core.unit_shift(Mono.of(batch=1), scales[1])
+    # Sparse power, large exact coefficient: the chart round trip must not depend on decimal digit limits.
+    power = co("pow", Input((), 0), Const((), 2 ** 24))
+    chart = core.chart(co("mul", Const((), 2 ** 15000), power), 1)
+    assert chart.tail[1].terms == ((2 ** 24, 2 ** 15000, 0),)
     # Compare (a^3 + k)^(2/3) with a^2, including a hex operand past the decimal digit limit.
     a = (1 << 5633) + 1
     for k in (0, -1):
@@ -217,7 +222,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
-        "normalizers", "scalar", "covers_members", "affine", "row_facts",
+        "normalizers", "scalar", "covers_members", "affine", "row_facts", "chart", "chart_profile",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]

@@ -494,3 +494,15 @@ def _origin_keys(width, declared):
 PLANTS["tensor_engine.defn.laws:_selected"] = guards(_member_ports, (False,), [(True,)], FirstStepRefused)
 PLANTS["tensor_engine.defn.laws:score_key_counts"] = guards(
     _origin_keys, (2, 2), [(1, 2), (1, 1)], FirstStepRefused)
+
+
+def _unit_power(n):
+    from tensor_engine import core
+    from tensor_engine.defn import regions
+    y = term.co("pow", term.Input((), 0), term.Const((), n))
+    _, slope = core.chart_profile(y, False, False)
+    regions._unit((y, slope), None)
+
+
+PLANTS["tensor_engine.defn.regions:_unit"] = Plant(
+    lambda: _unit_power(2**18), lambda: _unit_power(2), raises=DerivationError, core=True)

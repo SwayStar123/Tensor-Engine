@@ -264,8 +264,8 @@ def contract_self_lower_scaling : Prop :=
     (N ^ κ * (N ^ t * (N ^ α * N ^ β))) ^ 2
       = (N ^ ((1 : ℝ) * α + (1 : ℝ) * β + (1 : ℝ) * t + (1 : ℝ) * κ)) ^ 2
 
-/-- `torch.lerp` as executed (`Ops.lerpMix`) of orthogonal X, Y (L^2, E[XY] = 0) with a fixed weight w: E[lerp^2] >= (1 - w)^2 E[X^2] and >= w^2 E[Y^2] (both summands of the exact `lerp_forward` identity are nonnegative); for |w| <= 1/2 (the HDiT skips' O(1) learned weight at init) E[lerp^2] >= E[X^2] / 4. Side conditions: |1 - w| bounded below for the start's term a (it DEGENERATES at w = 1, where lerp = Y), w != 0 for the end's term sigma + b (degenerate at w = 0). The rule's third term sigma + a is an artefact of the upper bound (1 - w) a = a - w a and is never the attained one (ATTAINS: upper_only).
-    Used by: ATTAINS (lerp forward: the terms a and sigma + b of `lerp_forward` are attained; sigma + a is not). -/
+/-- `torch.lerp` as executed (`Ops.lerpMix`) of orthogonal X, Y (L^2, E[XY] = 0) with a fixed weight w: E[lerp^2] >= (1 - w)^2 E[X^2] and >= w^2 E[Y^2] (both summands of the exact `lerp_forward` identity are nonnegative); for |w| <= 1/2 the start contributes at least E[X^2] / 4.
+    Used by: Fixed-weight reference only; not a lower certificate for a drawn action. -/
 def lerp_lower_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (X Y : Ω → ℝ) (w : ℝ),
@@ -273,12 +273,6 @@ def lerp_lower_identity : Prop :=
     (1 - w) ^ 2 * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
       w ^ 2 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
       (|w| ≤ 1 / 2 → (∫ ω, (X ω) ^ 2) / 4 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2)
-
-/-- Exponent reading of `lerp_lower_identity` (coefficients generated from the engine). -/
-def lerp_lower_scaling : Prop :=
-  ∀ (N α β σ : ℝ), 0 < N →
-    (N ^ α) ^ 2 / 4 = (N ^ ((1 : ℝ) * α)) ^ 2 / 4 ∧
-      (N ^ σ) ^ 2 * (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * β)) ^ 2
 
 /-- The offset as executed (`Ops.offsetBy`: X + c) for any X in L^2 (no mean-zero assumption: e.g. X after a relu has E[X] > 0): E[(X + c)^2] = E[X^2] + 2 c E[X] + c^2 exactly; it is always >= Var(X) = E[X^2] - E[X]^2 (the fluctuation is never cancelled by a constant), and if c E[X] >= 0 (c >= 0 after a relu) it is >= E[X^2] + c^2, attaining both terms. Cancellation needs c E[X] < 0 and a mean-dominated X (c = -E[X], Var X small): then only the fluctuation term remains.
     Used by: ATTAINS (offset forward: the terms x and 0 of `add_forward` with b = 1). -/

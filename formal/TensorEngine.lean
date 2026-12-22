@@ -10,6 +10,7 @@ import TensorEngine.Axioms.Linear
 import TensorEngine.Axioms.Norm
 import TensorEngine.Axioms.Attention
 import TensorEngine.Axioms.Elementwise
+import TensorEngine.Axioms.Monomial
 import TensorEngine.Axioms.Updates
 import TensorEngine.Axioms.Calculus
 import TensorEngine.Axioms.Schedules
@@ -132,6 +133,7 @@ import TensorEngine.Axioms.ZeroPivotNoGo
 import TensorEngine.Axioms.DyckConverse
 import TensorEngine.Axioms.DyckTower
 import TensorEngine.Axioms.DyckTracking
+import TensorEngine.Axioms.Chart
 import TensorEngine.Proofs.Core.CreditCheck
 
 #check_credits

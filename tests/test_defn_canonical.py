@@ -46,7 +46,7 @@ def _pair(g, xs, case):
             return out, lambda: g.add(xs[1], g.scale(xs[0], Mono(), "probe_0", base_factor=.25), "probe")
         return co("add", *((x, y) if case == "residual_ab" else (y, x))), lambda: g.add(*xs, "probe")
     if case == "half_gain":
-        # A gain starts at one; a draw would not be an equivalent initialization.
+        # Match the reference gain's initialization; a draw now allocates its own broadcast storage.
         return (co("mul", c(.5), co("mul", x, t.Param(x.labels[-1:], start=t.Start.ONES))),
                 lambda: g.scale(g.gain(xs[0], "probe_0", xs[0].dims), Mono(), "probe", base_factor=.5))
     variants = {"half_mul": co("mul", x, c(.5)), "half_left": co("mul", c(.5), x),

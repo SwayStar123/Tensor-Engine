@@ -229,7 +229,8 @@ def base_value(rule, op, y, bases, graph):
         case t.Move():
             return _moved(y, bases)
         case t.Co(fn="mul", args=(t.Input(index=i), t.Fac())):
-            return bases[i] if bounds.known_scale(op, y) else None
+            # Epsilon selection uses the declared base magnitude, not representability at every precision.
+            return bases[i] if bounds.scaled(op, y).known else None
         case t.Co(fn="mul", args=(t.Input(index=i), t.Param() as w)):
             x = bases[i]
             if x is None or not unit_start(op):
@@ -281,7 +282,7 @@ def init_rows(rule, op, y, over, rows):
         # The radial map on second moments is increasing, concave and zero at zero.
         return rows.of(op.inputs[0], over)
     match y:
-        case t.Co(fn="mul", args=(t.Input(index=i), t.Fac())) if bounds.known_scale(op, y):
+        case t.Co(fn="mul", args=(t.Input(index=i), t.Fac())) if bounds.scaled(op, y).known:
             return rows.of(op.inputs[i], over)
         case t.Move(ix=t.Radix(axes=a, outs=b), args=(t.Input(index=i),)) if over == op.output.dims:
             if all(l.sort == t.FEATURE for l in (*a, *b)):

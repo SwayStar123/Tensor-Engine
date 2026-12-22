@@ -5,10 +5,10 @@ from functools import wraps
 
 
 class _Scope:
-    def __init__(self):
+    def __init__(self, bindings):
         self.facts = {}
         self.intrinsic = {}
-        self.terms = {}
+        self.terms = {} if bindings else None
         self.objects = set()
         self.alive = []
         self.keys = set()
@@ -35,12 +35,12 @@ _current = ContextVar("term_facts", default=None)
 
 
 @contextmanager
-def scope():
+def scope(*, bindings=True):
     """Keep terms and their facts for the outermost reading, apart from the bounded memo of rule evaluations."""
     if _current.get() is not None:
         yield
         return
-    token = _current.set(_Scope())
+    token = _current.set(_Scope(bindings))
     try:
         yield
     finally:
@@ -62,7 +62,7 @@ def fact(fn, *, graph=False):
     def lookup(*args, **kwargs):
         state = _current.get()
         # Keyword options can supply mutable evidence, such as a set of sibling cuts.
-        if state is None or kwargs:
+        if state is None or kwargs or graph and state.terms is None:
             return fn(*args, **kwargs)
         key = (fn, *args)
         store = state.facts if graph else state.intrinsic
@@ -78,7 +78,7 @@ def dependent(fn):
 
 def term_for(primitive, op):
     state = _current.get()
-    if state is None:
+    if state is None or state.terms is None:
         return primitive.defn(op)
     if op not in state.terms:
         state.observe(op)
@@ -100,7 +100,7 @@ def read(owner, key):
 def invalidate(owner=None, key=None):
     """On a graph edit discard derived facts. Keep bindings across writes of unread refresh metadata."""
     state = _current.get()
-    if state is None or owner is not None and id(owner) not in state.objects:
+    if state is None or state.terms is None or owner is not None and id(owner) not in state.objects:
         return
     state.facts.clear()
     if key is None or (id(owner), None) in state.keys or (id(owner), key) in state.keys:
