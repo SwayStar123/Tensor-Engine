@@ -68,7 +68,7 @@ from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
-from . import certified
+from . import certified, core
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
@@ -9392,6 +9392,10 @@ class _Builder:
                 if x.physical_axes is not None else 0)
             shape = self.physical_shape(n, axes)
             output.producer.attrs["physical_shape"] = tuple(shape)
+            # An inserted singleton is a broadcast placeholder, not a position source.
+            if core.available():
+                axes = [replace(axis, runtime_position=size) if axis.role == "pos" and not axis.inserted else axis
+                        for axis, size in zip(axes, shape, strict=True)]
             result = Value(output, axes)
             if not self.standard_layout(result):
                 result.physical_axes = [axis.role for axis in axes]
