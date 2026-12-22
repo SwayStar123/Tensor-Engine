@@ -14,7 +14,7 @@ from tensor_engine import ADAM, Graph, aten_lowering, core, derive_for, paramete
 from tensor_engine.defn import term
 from tensor_engine.defn.run import interpret
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _replay
+from tensor_engine.frontend import _Builder, _replay
 from tensor_engine.objectives import CROSS_ENTROPY
 
 COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
@@ -188,10 +188,76 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     *[(body, r"Co\(abs\).*across a registry boundary") for body in (     # the table is certified and read
         lambda a: torch.maximum(a, torch.zeros_like(a)), lambda a: torch.maximum(a, torch.zeros_like(a) + 1),
         lambda a: torch.maximum(a, torch.zeros_like(a).float()), lambda a: torch.maximum(a, torch.tensor(0.5)))],
+    *[(body, r"random draw") for body in (     # one sample of a draw is not a constant
+        lambda a: a * torch.bernoulli(torch.full((), 0.5)),
+        lambda a: torch.maximum(a, torch.poisson(torch.full((), 4.0))),
+        lambda a: a / a.new_full((), torch.rand(()).item()),
+        lambda a: torch.maximum(a, a.new_full((), torch.rand(()).item())))],
+    # copies along a non-batch axis, counted by an extent: the count would be a fixed size
+    *[(body, r"copies a position axis by a count computed from the runtime batch") for body in (
+        lambda a: a[:, :, None].expand(-1, -1, a.shape[0], -1).sum(2),
+        lambda a: a.unsqueeze(2).repeat(1, 1, a.shape[0], 1).mean(2),
+        lambda a: a.unsqueeze(2).repeat_interleave(a.shape[0], dim=2).sum(2))],
+    *[(body, r"copies a feature axis by a count computed from the runtime batch") for body in (
+        lambda a: a * a.sum(-1, keepdim=True).repeat(1, 1, a.shape[0]).sum(-1, keepdim=True),
+        lambda a: a * a.sum(-1, keepdim=True).expand(-1, -1, a.shape[0] * a.shape[1]).sum(-1, keepdim=True))],
+    *[(body, r"copies a feature axis by a count computed from the runtime position") for body in (
+        lambda a: a * a.sum(-1, keepdim=True).expand(-1, -1, a.shape[1]).sum(-1, keepdim=True),
+        lambda a: a.repeat_interleave(a.shape[1], dim=-1).sum(-1, keepdim=True) * a)],
+    (lambda a: a.unsqueeze(2).expand(-1, -1, a.new_ones(a.shape[0]).sum().long().item(), -1).sum(2),
+     r"item is computed from the runtime batch extent"),
 ])
 def test_lowered_ops_without_a_law_are_refused_naming_it(body, reason):
     with pytest.raises(FrontendError, match=reason):
         _rules(body)
+
+
+class _Gained(nn.Module):
+    """The projected input scaled by ``copy(gain, h)``, a copy of a row of gains."""
+
+    def __init__(self, width, copy):
+        super().__init__()
+        self.copy, self.a, self.out = copy, nn.Linear(8, width), nn.Linear(width, 4)
+        self.gain = nn.Parameter(torch.ones(1, width))
+
+    def forward(self, x):
+        h = self.a(x)
+        return self.out(self.copy(self.gain, h))
+
+
+def _gained(copy):
+    return trace(lambda width: _Gained(width, copy), lambda m: (torch.randn(3, 5, 8),), (8, 16), {"x": "BTF"},
+                 objective=CROSS_ENTROPY)
+
+
+def test_a_parameter_copied_along_the_batch_axis_traces():
+    _gained(lambda gain, h: h + gain.view(1, 1, -1).expand(h.shape[0], 1, -1))
+
+
+def test_a_parameter_copied_by_the_batch_extent_onto_another_axis_is_refused():
+    with pytest.raises(FrontendError, match=r"copies a parameter by the runtime batch extent"):
+        _gained(lambda gain, h: (h.unsqueeze(2) * gain.expand(h.shape[0], -1)).sum(2))
+
+
+@pytest.mark.parametrize("body", [lambda a: a / a.new_full((), a.abs().amax()),
+                                  lambda a: a * torch.full_like(a, a.abs().amax())])
+def test_the_extent_certificate_reads_a_factory_s_fill_value(body):
+    """A fill computed from the input: unchanged by the replay's repeated rows, so only the value-input walk sees it
+    (end to end the reduction is refused first)."""
+    gm = fx.symbolic_trace(body)
+    record = {}
+
+    class Recording(fx.Interpreter):
+        def run_node(self, n):
+            record[n.name] = super().run_node(n)
+            return record[n.name]
+
+    Recording(gm).run(torch.randn(2, 3))
+    fill = next(n for n in gm.graph.nodes if "full" in n.name)
+    builder = SimpleNamespace(certified={}, groups={fill.name: [fill]}, records=[record], gms=[gm],
+                              layouts={"a": "BF"}, input_free=lambda node: False)
+    with pytest.raises(FrontendError, match=r"computed from a model input's values"):
+        _Builder.extent_free(builder, fill, "fill")
 
 
 def _noised(x):

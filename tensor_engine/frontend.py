@@ -60,6 +60,7 @@ from typing import Any, Callable, Mapping, Sequence
 import numpy as np
 import torch
 import torch.fx as fx
+from torch.utils._python_dispatch import TorchDispatchMode
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
@@ -481,9 +482,20 @@ def _recorded_call(node, record, operands, *xs):
     return node.target(*args, **kwargs)
 
 
-def _replay(gm: fx.GraphModule, nodes: set, out, record, inputs: Callable):
+class _Draws(TorchDispatchMode):
+    """Whether any op run under it draws from a random generator."""
+    drew = False
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        self.drew |= torch.Tag.nondeterministic_seeded in func.tags
+        return func(*args, **(kwargs or {}))
+
+
+def _replay(gm: fx.GraphModule, nodes: set, out, record, inputs: Callable, drew: set | None = None):
     """``out``'s value recomputed from ``nodes`` (its ancestors, by name) in graph order, on a clone of ``gm`` and of
-    ``record``'s inputs passed through ``inputs(name, value)`` and fixed attributes, the global RNG left as it was."""
+    ``record``'s inputs passed through ``inputs(name, value)`` and fixed attributes (a non-tensor one, e.g. a
+    configuration object, as recorded, so that it compares equal), the global RNG left as it was. ``drew`` collects the
+    names of the nodes that draw random numbers."""
     if any(n.op == "call_module" for n in nodes):
         gm = copy.deepcopy(gm)
     interpreter, names, values = fx.Interpreter(gm), {n.name for n in nodes}, {}
@@ -493,10 +505,18 @@ def _replay(gm: fx.GraphModule, nodes: set, out, record, inputs: Callable):
 
     with torch.no_grad(), torch.random.fork_rng(devices=list(range(torch.cuda.device_count()))):
         for n in gm.graph.nodes:
-            if n.name in names:
-                interpreter.env[n] = values[n.name] = (
-                    inputs(n.name, cloned(record[n.name])) if n.op == "placeholder" else
-                    cloned(record[n.name]) if n.op == "get_attr" else interpreter.run_node(n))
+            if n.name not in names:
+                continue
+            if n.op == "placeholder":
+                value = inputs(n.name, cloned(record[n.name]))
+            elif n.op == "get_attr":
+                value = cloned(record[n.name]) if isinstance(record[n.name], torch.Tensor) else record[n.name]
+            else:
+                with _Draws() as draws:
+                    value = interpreter.run_node(n)
+                if draws.drew and drew is not None:
+                    drew.add(n.name)
+            interpreter.env[n] = values[n.name] = value
     return values[out.name]
 
 
@@ -533,14 +553,13 @@ def _replayed_equal(value, recorded, resize: str | None) -> bool:
     return type(value) is type(recorded) and value == recorded
 
 
-def _value_inputs(n) -> list:
-    """The nodes whose values (not only metadata) ``n`` reads: none for a metadata read (`size_read`), all but the
-    tensor a value-free factory takes its shape from (`VALUE_FREE`)."""
-    if size_read(n):
-        return []
-    if op_key(n) in VALUE_FREE and n.args:
-        return [m for m in n.all_input_nodes if m is not n.args[0]]
-    return n.all_input_nodes
+def _certificate_inputs(n) -> list:
+    """`_value_inputs` for `_Builder.extent_free`: a value-free factory (`VALUE_FREE`) reads no values of the tensor it
+    takes its shape from, but does read its other arguments' (``new_full``'s fill value)."""
+    if op_key(n) in VALUE_FREE and not size_read(n):
+        source = n.args[0] if n.args else n.kwargs.get("input")
+        return [m for m in n.all_input_nodes if m is not source]
+    return _value_inputs(n)
 
 
 def _unsupported(op, node) -> str:
@@ -1781,6 +1800,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                                     for name, readers, law in builder.unscaled)
     _check_families_consumed(models, builder.attached)
     _check_batch_unsplit(builder.g)
+    builder.check_batch_copies()
     builder.result.forward = TracedForward(tuple(forward), traced_links, probes, example, use_export)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a, deeper[a][1] if check and a in deeper else None)
@@ -4843,6 +4863,7 @@ class _Builder:
                              for name in inner}
         self.exact_records = exact_records     # float64 values, for the fixed tables the graph stores
         self.attached: set[str] = set()        # buffers whose declared family an op carries
+        self.batch_copies: set[tuple] = set()  # (node, axis from the end) of `param_copies` by the batch extent
         self.grouped = _grouped_softmaxes(gms[0])        # division -> its grouped softmax's nodes
         self.grouped_inner = {m.name for parts in self.grouped.values() for m in (*parts, parts[1].args[0])}
         self.redraw = redraw                   # parameter -> its value in the base build under another seed
@@ -5931,10 +5952,12 @@ class _Builder:
             sources = [r[source_node.name] for r in self.records]
             outputs = [r[n1.name] for r in self.records]
             for node in self.groups[n1.name]:
+                if op_key(node) in ("expand", "repeat"):
+                    self.param_copies(n1, node)
                 dependencies = []
                 fx.map_arg((node.args, node.kwargs), dependencies.append)
                 for dependency in dependencies:
-                    if dependency is not source_node:
+                    if dependency is not source_node and op_key(node) not in ("expand", "repeat"):
                         self.reject_runtime_literal(
                             dependency, f"{n1.name}: parameter map of {p.param!r}", sizes=op_key(node) in SHAPE_ONLY)
             classified = [_parameter_operation(node, record, source_node, source, output,
@@ -7623,6 +7646,9 @@ class _Builder:
                               if len(roles) > 1 else f"reads a {next(iter(roles))} axis")
                     raise FrontendError(f"{n1.name}: {t} grows an axis of ids to extent {_expression(extent)}, which "
                                         f"{reason}, not a batch or position axis")
+            if sum(axis.role == "batch" for axis in axes) > 1:
+                raise FrontendError(f"{n1.name}: {t} copies ids by the runtime batch extent onto an axis other than the "
+                                    "batch: its traced value would be baked in as Θ(1)")
             return replace(args[0], axes=axes)
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding=POSITION_INDEX)
@@ -7699,28 +7725,25 @@ class _Builder:
 
     def extent_free(self, m, what: str) -> list:
         """Certificate that fx node ``m``'s value, baked in as a constant, is the same at every input: it reads no
-        model input (`input_free`: its records are returned), or it reads no model input's values (only metadata,
-        `_value_inputs`) and, in each build, its ancestor computation replayed on clones of the recorded model inputs
-        reproduces the record exactly; replayed with the inputs' batch axes grown from n to 2n + 1 entries (rows
-        repeated in turn), it is the record grown the same way along every axis whose length changed (a batch-shaped
-        table passes, one depending on the batch index or extent does not); replayed with their position axes cut to
-        n // 2 (2 for n = 1), it holds the record on the index range both cover (a number: equals it). Returns the
-        tensor values; refuses naming the input or extent otherwise, or when a replay fails (randomness, state or an
-        in-place write the record does not show fails the first replay). A finite check: a value equal at those
-        extents and not at others (``min(B, c)``) passes (`docs/todo.md`)."""
+        model input's values (only metadata, `_certificate_inputs`), draws no random number it reads, and in each build
+        its ancestor computation replayed on clones of the recorded model inputs reproduces the record exactly. Unless
+        it reads no model input at all (`input_free`), it is also replayed with the inputs' batch axes grown from n to
+        2n + 1 entries (rows repeated in turn), where it is the record grown the same way along every axis whose length
+        changed (a batch-shaped table passes, one depending on the batch index or extent does not), and with their
+        position axes cut to n // 2 (2 for n = 1), where it holds the record on the index range both cover (a number:
+        equals it). Returns the tensor values; refuses naming the input or extent otherwise, or when a replay fails
+        (state or an in-place write the record does not show fails the first replay). A finite check: a value equal at
+        those extents and not at others (``min(B, c)``) passes (`docs/todo.md`)."""
         if m.name in self.certified:
             return self.certified[m.name]
-        if self.input_free(m):
-            self.certified[m.name] = [value for node, record in zip(self.groups[m.name], self.records)
-                                      if isinstance(value := record[node.name], torch.Tensor)]
-            return self.certified[m.name]
-        if any(n.op == "placeholder" for n in _ancestors([m], inputs=_value_inputs)):
+        input_free = self.input_free(m)
+        if not input_free and any(n.op == "placeholder" for n in _ancestors([m], inputs=_certificate_inputs)):
             raise FrontendError(f"{what}: {m.name} is computed from a model input's values: its traced value would be "
                                 "baked in as a constant")
         present = {LAYOUT_ROLES.get(c) for c in "".join(self.layouts.values())}
         steps = [("", None, None, None), *(step for step in (
             ("batch", "batch", lambda n: 2 * n + 1, "repeat"), ("position", "pos", lambda n: n // 2 if n > 1 else 2,
-                                                                 "prefix")) if step[1] in present)]
+                                                                 "prefix")) if step[1] in present and not input_free)]
         replays = []
         for k, (node, record) in enumerate(zip(self.groups[m.name], self.records)):
             gm, recorded = self.gms[k], record[node.name]
@@ -7731,12 +7754,16 @@ class _Builder:
                 def resized(name, x, role=role, size=size):
                     return _resized(x, {j: size(x.shape[j]) for j, c in enumerate(self.layouts.get(inputs[name], ""))
                                         if LAYOUT_ROLES.get(c) == role})
+                drew = set()
                 try:
-                    value = _replay(gm, ancestors, node, record, resized)
+                    value = _replay(gm, ancestors, node, record, resized, drew)
                 except Exception as error:     # noqa: BLE001 - torch's reason, named
                     raise FrontendError(f"{what}: {m.name} could not be replayed at other batch and position extents "
                                         f"({type(error).__name__}: {error}), so it is not certified free of them") \
                         from None
+                if drew & {n.name for n in _ancestors([node], inputs=_certificate_inputs)}:
+                    raise FrontendError(f"{what}: {m.name} is computed from a random draw: one sample of it would be "
+                                        "baked in as a constant")
                 if not _replayed_equal(value, recorded, resize):
                     raise FrontendError(
                         f"{what}: {m.name} is not replayed exactly from the recorded inputs, so it is not certified "
@@ -10050,16 +10077,67 @@ class _Builder:
             return v
         return u if u.physical_axes is not None else self.materialize_layout(n, u, source, force=True, suffix=suffix)
 
+    def reject_fixed_count(self, n, count, role: str) -> None:
+        """Refuse ``count``, the number of copies along an axis of ``role`` (not the batch axis), if it would be baked
+        in as a fixed size though it changes with the batch extent, or (a feature axis) with a position extent."""
+        roles = self.extent_roles(count)      # None: not read off extents alone, so certified by replay
+        if roles is None:
+            if role == "feat" or not self.depends_on_runtime_extent(count):
+                self.reject_runtime_literal(count, n.name)
+            return
+        if extent := "batch" if "batch" in roles else "position" if role == "feat" and "pos" in roles else None:
+            raise FrontendError(f"{n.name}: {op_key(n)} copies a {'feature' if role == 'feat' else 'position'} axis "
+                                f"by a count computed from the runtime {extent} extent: its traced value would be "
+                                "baked in as Θ(1)")
+
+    def param_copies(self, n, node) -> None:
+        """The sizes of an expand / repeat of a parameter (``node``, a build of ``n``): a runtime position extent is
+        refused, and a count read from the batch extent passes only on an axis every use reads as the batch
+        (`check_batch_copies`)."""
+        counts = node.args[1] if len(node.args) == 2 and isinstance(node.args[1], (tuple, list)) else node.args[1:]
+        if len(counts) == 1 and (axes := self.shape_axes(counts[0])) is not None:
+            counts = axes
+        if node.kwargs:
+            self.reject_runtime_literal(tuple(node.kwargs.values()), n.name)
+        for k, count in enumerate(counts):
+            axis = count if isinstance(count, Axis) else self.read_axis(count)
+            if axis is not None and axis.runtime_position is not None \
+                    or not isinstance(count, Axis) and self.depends_on_runtime_extent(count):
+                raise FrontendError(f"{n.name}: resolving a runtime position extent to its traced value is not "
+                                    "supported")
+            roles = {axis.role} if axis is not None else self.extent_roles(count)
+            if roles is None:
+                self.reject_runtime_literal(count, n.name)
+            elif "batch" in roles:
+                self.batch_copies.add((n, k - len(counts)))
+
+    def check_batch_copies(self) -> None:
+        """Each parameter axis copied by the batch extent (`param_copies`) is the batch axis of every use."""
+        for n, k in self.batch_copies:
+            for user in n.users:
+                value = self.values.get(user.name)
+                if size_read(user):
+                    continue
+                if not (isinstance(value, Value) and len(value.axes) == len(self.shapes(user)[0])
+                        and value.axes[k].role == "batch"):
+                    raise FrontendError(f"{n.name}: {op_key(n)} copies a parameter by the runtime batch extent along "
+                                        f"an axis that {user.name} does not read as the batch: the traced count would "
+                                        "be baked in as Θ(1)")
+
     def repeat(self, n, x: Value) -> Value:
         """repeat_interleave: repeated features keep their axis (a larger feature dim, e.g. grouped-query attention's
         key / value heads); a size-1 axis repeated is a new axis of copies (`copy_axis`)."""
         repeats = n.kwargs.get("repeats", n.args[1] if len(n.args) > 1 else None)
         self.carry(n, *(("kwargs", "repeats") if "repeats" in n.kwargs else ("args", 1)))   # the copies' sizes
         counts = self.records[0][repeats.name] if isinstance(repeats, fx.Node) else repeats
+        dim = node_argument(n, "dim", 2)
+        along = x.axes[self.literal(n, 2, "dim")[0]] if dim is not None else x.axes[0]
+        if along.role != "batch":
+            self.reject_fixed_count(n, repeats, along.role)
         if isinstance(counts, torch.Tensor) and counts.numel() != 1:
             raise FrontendError(f"{n.name}: repeat_interleave with a tensor of repeats (each entry its own count) is "
                                 "not supported")
-        if node_argument(n, "dim", 2) is None and len(x.axes) != 1:
+        if dim is None and len(x.axes) != 1:
             raise FrontendError(f"{n.name}: repeat_interleave without dim flattens its input; flatten it first")
         axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat"
                 else self.copy_axis(n, x, k, repeats) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
@@ -10076,6 +10154,9 @@ class _Builder:
         counts = n.args[1] if len(n.args) == 2 and isinstance(n.args[1], (tuple, list)) else n.args[1:]
         if len(counts) != len(x.axes):
             raise FrontendError(f"{n.name}: the sizes of {op_key(n)} are read passed positionally, one per axis")
+        for a, count in zip(x.axes, counts):
+            if a.role != "batch":
+                self.reject_fixed_count(n, count, a.role)
         if any(self.depends_on_runtime_extent(count) for count in counts) and self.implicit_broadcast(n):
             if x.physical_axes is not None and len(x.physical_axes) != len(x.axes):     # an inserted axis not yet stored
                 x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
