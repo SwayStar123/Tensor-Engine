@@ -49,6 +49,7 @@ def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypa
     def solve_early(*args):
         with monkeypatch.context() as patch:
             patch.setattr(solve, "SOLVE_AFTER", 1)
+            patch.setattr(solve, "_repeats", lambda updated, stream_ops: False)  # exercise the solve, not early exit
             return evaluate(*args)
 
     monkeypatch.setattr(step_damping, "evaluate_with_shares", solve_early)
