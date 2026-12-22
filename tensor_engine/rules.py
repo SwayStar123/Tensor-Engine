@@ -452,8 +452,9 @@ def grown_operator(fi: Mono, fo: Mono, how: Structure | str) -> tuple[Stated, ..
     `GROWN_MAP_NEAR_IDENTITY`. None where even its largest gain (P_eff = 1) is below the floor every normalised update's
     RMS operator norm has (claims.NORMALIZED_UPDATE_OPERATOR): refuted. Nothing where its smallest gain (P_eff = fan_in)
     reaches that claim's ceiling fan_in or the update is flat, whose gain is its operator norm
-    (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str structure: a fractional coherence)."""
-    floor = mono_max(claims.NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo))
+    (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str structure: a fractional coherence).
+    The floor is capped at the ceiling on every ray: it passes it only where a fan falls below 1, which no size does."""
+    floor = mono_max(claims.NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo)).min(fi)
     if not floor.le(mono_max(update_gains(fi, fo, how))):
         return None
     if fi.le(mono_max(update_gains(fi, fo, how, positions=fi))) or how == Structure.FLAT:
