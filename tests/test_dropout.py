@@ -17,7 +17,7 @@ import torch
 
 from experiments.dropout_noise import build, derive, measure, mlp_task, slope, train
 from tensor_engine import Assumptions, Graph, Mono, Propagation
-from tensor_engine.assumptions import UNBUILT_CHANGE_INDEPENDENCE
+from tensor_engine.assumptions import SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.parameterization import parameterize
 from tensor_engine.solve import derive_for
@@ -569,6 +569,11 @@ def test_a_read_through_an_init_weight_of_an_unbuilt_change_states_its_independe
     assert UNBUILT_CHANGE_INDEPENDENCE in derive_for(graph, ADAM, assumptions).stated
 
 
-def test_a_derivation_with_every_change_built_does_not_state_unbuilt_independence():
-    """The premise is stated only where such a read runs: without dropout every change is built (the derived shares)."""
-    assert UNBUILT_CHANGE_INDEPENDENCE not in derive_for(dropout_mlp(dropout=False), ADAM).stated
+def test_whole_splits_at_zero_share_exponent_still_state_remainder_independence():
+    """Without mask noise, W(b + e) still needs independence of e: b at the change's scale does not imply e = 0."""
+    d, _ = without_dropout(0, ADAM)
+    uses = {op.output.name for op in d.graph.ops if op.param and op.param.fan_in != Mono()}
+    assert uses and all(d.assumptions.propagation.share(use) == Mono() for use in uses)
+    for premise in (SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE):
+        assert premise in d.stated
+        assert {row for row, regimes in d.row_regimes.items() if premise in regimes} == {("delta", use) for use in uses}
