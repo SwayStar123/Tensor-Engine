@@ -1,6 +1,7 @@
 /- A first jet and a finite step. The derivative support is a set of input slots,
    not a generic-dependence set: detached selection can change but has no tangent. -/
 import TensorEngine.Core.ScalarTerm
+import TensorEngine.Core.Step
 
 namespace TensorEngine.Core.Scalar
 
@@ -32,6 +33,9 @@ def preservesZero : String → Bool
   | "relu" | "relu6" | "hardswish" | "identity" | "leaky_relu" | "sin" | "tanh"
   | "gelu" | "gelu_tanh" | "silu" | "abs" | "sq" | "sqrt" | "sqrt0" | "neg" => true
   | _ => false
+
+/-- A step leaf (`Core/Step.lean`): piecewise constant up to its slope part, executed with a zero tangent. -/
+def detached (fn : String) : Bool := (Step.leaf fn).isSome
 
 structure Step where
   start : List Bool
@@ -65,7 +69,8 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
   | .co "mul" | .sharedMul => here (x.bilinear y)
   | .co "div" => here (x.bilinear (y.map false))
   | .co "sq" => here (x.bilinear x)
-  | .co fn => here (if node.args.length == 1 then x.map (preservesZero fn) else unknownJet s)
+  | .co fn => here (if detached fn then { same := x.same }
+      else if node.args.length == 1 then x.map (preservesZero fn) else unknownJet s)
   | .clamp q => here (x.map (decide (q ≤ 0)))
   | .red how _ _ one _ nonempty =>
     if !(nonempty || how == "sum") then here (unknownJet s)

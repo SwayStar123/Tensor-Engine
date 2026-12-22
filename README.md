@@ -705,7 +705,7 @@ CompleteP's reference code agrees.
 from, not the coefficients themselves ("What is ready").
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
-- **The rule model:** 45 of the 45 primitives write their rules once in a small rule language
+- **The rule model:** 46 of the 46 primitives write their rules once in a small rule language
   (`tensor_engine/rulelang`), run in Python and generated into the Lean model, checked differentially against the
   Python on every rule call of the test derivations. The solver's LP and its symbolic affine minimum are Python-only.
 - **Infinite-width limits:** Tensor Programs master-theorem instances for MLPs, batches, SGD / Adam / Muon, relu, RMS

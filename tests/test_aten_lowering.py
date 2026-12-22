@@ -188,14 +188,16 @@ def test_without_the_core_a_lowered_region_is_refused(monkeypatch):
 
 def test_step_kernels_stay_in_the_cores_ranges():
     """torch's step kernels, at and around every breakpoint and at NaN, keep phi(x) - slope x inside the range the
-    core proves for each leaf's real semantics (`Core/Step.lean`), so the Lean model is torch's."""
+    core proves for each leaf's real semantics (`Core/Step.lean`) and have a zero tangent (the core jet's step-leaf
+    equation, `Proofs/Core/ScalarSweep.lean`), so the Lean model is torch's."""
     from tensor_engine.activations import resolve
     from tensor_engine.steps import STEPS
     half = torch.arange(-12, 13, dtype=torch.float64) / 4
     x = torch.cat([half, half + 1e-9, half - 1e-9, torch.tensor([float("nan")], dtype=torch.float64)])
     for fn, leaf in STEPS.items():
         slope, low, high = core.step_leaf(fn)
-        y = resolve(leaf.torch)(x)
+        y, tangent = torch.func.jvp(resolve(leaf.torch), (x,), (torch.ones_like(x),))
+        assert not tangent.any(), fn
         assert y.dtype == x.dtype and slope == leaf.slope
         if not slope:
             assert y[-1] == 0
