@@ -736,7 +736,10 @@ class Primitive:
         if self.rule_set.source is None:
             return ()
         from ..defn.rules import read
-        decide = read(term_for(self, op).out).transfer.decided
+        out = term_for(self, op).out
+        if isinstance(out, term.Rec) and not core.available():
+            return ()  # Rec transfer selection requires the verified transition; its premise stays stated.
+        decide = read(out).transfer.decided
         return () if decide is None else decide(op, assumptions)
 
     def certificates(self, op: Op) -> dict:
