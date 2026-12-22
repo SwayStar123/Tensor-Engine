@@ -41,6 +41,8 @@ def _binding(t):
             ACTIVATIONS[fn]  # validate the generated member against the registered open interval
         except (KeyError, ValueError):
             require(False, t, "a registered scalar family member")
+    if name in _ARITY:
+        require(len(t.args) == _ARITY[name], t, "the scalar constructor's arity")
     if name not in ACTIVATIONS:
         return None if name in _KERNELS else name
     if name in _KERNELS:
@@ -132,7 +134,7 @@ def _encode(op, out, floors, ceilings, precision):
     nodes = term.walk(out, auxiliary=True)
     from .program import require
     ports = [t.index for t in nodes if isinstance(t, term.Input)]
-    require(len(ports) == len(set(ports)) and all(i in range(len(op.inputs)) for i in ports),
+    require(all(type(i) is int and i in range(len(op.inputs)) for i in ports) and len(ports) == len(set(ports)),
             out, "a single binding for each input port")
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
@@ -451,24 +453,28 @@ def _jet(request):
     return Jet(zero, changes, still, tuple(dead))
 
 
-def _derivative_supported(activation):
+def _derivative_supported(op, derivative):
     """The narrowest supported dtype: Scalar.literal_sound covers the binary32 intermediate."""
-    slope = _number(abs(activation.derivative_at_zero))
-    return core.available() and _reply(f"scalar float16 0 0 0 1 const {slope} 0 0 0 0 0 0").lower == "positive"
+    if not core.available():
+        return False
+    slope = term.Const((), abs(derivative))
+    _, wire, _ = program(op, term.Defn(slope))
+    return _reply(f"scalar float16 0 {wire} 0 0 0 0").lower == "positive"
 
 
 def jet(op, defn, z, pz, d=(), z1=(), dp=False):
     """The first differential and finite step, conditional on both divisor guards but for ``still``."""
     from .program import require
     # Unlike a missing sign, an unknown zero can make a dormant parameter appear trainable.
+    zero_port = any(z) or any(z1)
     for n in term.walk(defn.out):
         if isinstance(n, term.Co):
             name = _binding(n)
             require(name is not None, n, f"an onset law for the replacement of {n.fn}")
-            if name in ACTIVATIONS and (any(z) or any(z1)):
+            if name in ACTIVATIONS and zero_port:
                 require(name in _KERNELS, n, f"an onset law at zero for the registration of {n.fn}")
                 if ACTIVATIONS[name].parameter is not None:
-                    require(_derivative_supported(ACTIVATIONS[n.fn]), n,
+                    require(_derivative_supported(op, ACTIVATIONS[n.fn].derivative_at_zero), n,
                             "derivative support at zero in every execution dtype")
     return _step(op, defn, tuple(z), pz, tuple(d), tuple(z1), dp)
 
@@ -504,7 +510,7 @@ def uniform_map(op, defn):
             return False
         binding = False
         if isinstance(n, term.Input):
-            if n.index not in range(len(op.inputs)):
+            if type(n.index) is not int or n.index not in range(len(op.inputs)):
                 return False
             source = op.inputs[n.index]
             if n.one_hot or source.dims != dims(n) or not placed(source, n):
@@ -587,6 +593,8 @@ def uniform(op, defn, values):
                 name = _binding(n)
                 require(name is not None and (name not in ACTIVATIONS or name in _KERNELS), n,
                         f"an onset law at a uniform input for {n.fn}")
+                if name in _KERNELS and _KERNELS[name].parameter is not None:
+                    require(False, n, "value and derivative support across dtypes at a nonzero uniform input")
     # Carry uncertainty across boundaries even when the value reader returns None.
     # Overwrite on every visit: the live zero flags can change between onset steps.
     if not core.available():
@@ -603,9 +611,13 @@ def uniform(op, defn, values):
     # terminates an earlier path unless the chart itself just emitted it.
     if any(t in charts and (v is not ZERO_VALUE or charts[t]) for t, v in zip(op.inputs, values)):
         charts[op.output] = False
-        if (leaf := activation(defn.out)) and leaf.flat:
+        if (leaf := activation(defn.out)) and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS):
             require(all(v is not None for v in values), defn.out,
                     f"a support law across a flat registry boundary at {op.output.name}")
+    from .transport import values as aliases
+    if slots := aliases(defn):
+        slot, = slots
+        return values[slot]
     t = defn.out
     if isinstance(added(t), term.Const) and not op.has_factor:
         from ..jets import Jet
@@ -628,4 +640,6 @@ def uniform(op, defn, values):
             if reply != "_":
                 exact, *executed = reply.split()
                 return Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed))
+            # The input is uniform but the executed image is unknown. A later flat piece needs support.
+            charts[op.output] = False
     return None

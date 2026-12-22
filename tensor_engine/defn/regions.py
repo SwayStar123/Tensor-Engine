@@ -37,6 +37,8 @@ def validate_inputs(out):
     for n in term.walk(out, auxiliary=True):
         if isinstance(n, (term.Input, term.Const, term.Co)):
             require(type(n) in (term.Input, term.Const, term.Co), n, "a scalar constructor with unmodified execution")
+        if isinstance(n, term.Input):
+            require(type(n.index) is int and n.index >= 0, n, "a natural input port index")
         if (q := number(n)) is not None:
             # The proposal prints exact rationals; scalar readers convert them to binary64.
             literal_bits[n] = max(q.numerator.bit_length(), q.denominator.bit_length())

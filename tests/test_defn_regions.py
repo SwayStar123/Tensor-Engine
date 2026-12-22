@@ -1955,3 +1955,46 @@ def test_repeated_scalar_port_needs_a_single_wire_binding(monkeypatch):
     with pytest.raises(DerivationError, match="port"):
         y = _fresh_map(monkeypatch, g, h, lambda x: co("mul", x, replace(x)))
         _coefficients(g, y)
+
+
+@pytest.mark.parametrize("opaque", [False, True])
+def test_uniform_alias_preserves_flat_activation_refusals(monkeypatch, opaque):
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.onset import DegenerateInit
+    from tests.patching import register_activation
+    name = "relu"
+    if opaque:
+        name = "opaque_rectifier"
+        register_activation(monkeypatch, name, ACTIVATIONS["relu"], "relu")
+    g = Graph()
+    h = g.zero(g.input("x", g.dim("in"), encoding="dense"))
+    alias = g.act(g.offset(h, "shift", value=-1.), "identity")
+    y = g.act(alias, name)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    with pytest.raises(DerivationError if opaque else DegenerateInit, match="onset" if opaque else "saddle"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("offset,slope,dtype", [(-1., 1e-50, torch.float32), (-2**-14, 2**-14, torch.float16)])
+def test_nonzero_uniform_family_needs_value_and_slope_support(offset, slope, dtype):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(g.offset(h, "shift", value=offset), "leaky_relu", negative_slope=slope)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    z = torch.full((3,), offset, dtype=dtype, requires_grad=True)
+    value = of(y.producer).run(y.producer, [z], None, None)
+    assert not value.any()
+    with pytest.raises(DerivationError, match="onset|support"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("expr", [
+    lambda x: co("sin", replace(x, index=False)),
+    lambda x: co("sin", replace(x, index=0.)),
+    lambda x: co("add", x),
+])
+def test_malformed_scalar_wire_refuses_before_native_queries(monkeypatch, expr):
+    g, h, _ = _lift()
+    with pytest.raises(DerivationError, match="port|arity"):
+        _coefficients(g, _fresh_map(monkeypatch, g, h, expr))
