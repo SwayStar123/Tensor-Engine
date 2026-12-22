@@ -470,15 +470,16 @@ def upstream_tails_graph() -> Graph:
 
 
 def chart_graph() -> Graph:
-    """A two-degree profile and a unit-only profile exercise both arms of the chart rules."""
+    """Two degrees, unit only, and a non-flat leading slope (the cube)."""
     from tensor_engine.defn import term as t
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
     x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
-    skip = t.co("add", x, t.co("pow", x, t.Const((), 3)))
+    cube = t.co("pow", x, t.Const((), 3))
+    skip = t.co("add", x, cube)
     out = g.dim("out")
-    for i, expr in enumerate((skip, t.co("exp", t.co("neg", x)))):
+    for i, expr in enumerate((skip, t.co("exp", t.co("neg", x)), cube)):
         y = g.define(t.Defn(expr), [h], f"region{i}")
         g.loss(g.linear(y, out, f"head{i}"), CROSS_ENTROPY)
     return g

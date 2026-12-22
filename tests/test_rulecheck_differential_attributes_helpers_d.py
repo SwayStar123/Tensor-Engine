@@ -169,10 +169,12 @@ def test_certified_profile_fields_reach_the_rule():
     from tests import rulecheck_differential_shared as shared
 
     names = ("chart_mode", "chart_value", "chart_value_outer", "chart_slope", "chart_slope_outer")
-    profiles = (("free", "1", "3", "flat", "2"), ("unit", "flat", "same", "flat", "same"))
+    unit = ("unit", "flat", "same", "flat", "same")
+    cube = ("free", "3", "same", "2", "same")   # d(x³)/dx = 3x²
+    profiles = (("free", "1", "3", "flat", "2"), unit, cube)
     regions = [op for op in shared.chart_graph().ops if shared.rf._chart_fields(shared.primitives.of(op).rule_set)]
     queries, swapped = {}, {}
-    for op, expected, other in zip(regions, profiles, reversed(profiles), strict=True):
+    for op, expected, other in zip(regions, profiles, (unit, cube, unit), strict=True):
         for fn in ("forward", "backward", "delta"):
             args = next(shared._attribute_rule_args({fn: getattr(shared.rules, fn)}, op))
             query, answer = shared._call(*args)
@@ -183,4 +185,5 @@ def test_certified_profile_fields_reach_the_rule():
             fields.update(zip(names, other))
             swapped[shared.rf.query(fn, fields)] = answer
     assert not shared._mismatches(queries)
-    assert shared._mismatches(swapped)
+    for query, answer in swapped.items():
+        assert shared._mismatches({query: answer}), query
