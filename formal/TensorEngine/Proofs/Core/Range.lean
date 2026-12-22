@@ -417,5 +417,25 @@ theorem range_sound (ht : t.evaluable) (sz : t.Sized e) {n : Nat} (hn : n < t.te
     {c : Coord} (hc : Inside e c) : (t.rangeAt n).Mem (t.v e n c) :=
   (enclosure_sound ht sz hn c hc).1
 
+theorem domain_sound (ht : t.evaluable) (sz : t.Sized e) {n : Nat} (hn : n < t.term.nodes.size)
+    (h : t.domain t.ranges n) {c : Coord} (hc : Inside e c)
+    {ls name args} (node : t.nd n = .co ls name args) :
+    match Fn.ofName name, args with
+    | some .log, [a] | some .rsqrt, [a] => 0 < t.v e a c
+    | some .sqrt, [a] => 0 ≤ t.v e a c
+    | some .div, [_,b] => t.v e b c ≠ 0
+    | _, _ => True := by
+  have ops := (t.evaluable_node ht hn).2.1
+  simp only [node, Node.operands] at ops
+  have mem := fun i hi => range_sound ht sz ((ops i hi).trans hn) hc
+  simp only [domain, node] at h
+  split <;> try trivial
+  all_goals simp_all only [List.mem_cons, List.not_mem_nil, or_false, Bool.or_eq_true]
+  all_goals try exact (mem _ rfl).1.pos h
+  all_goals try exact (mem _ rfl).1.nn h
+  · rcases h with hp | hp
+    · exact ((mem _ (Or.inr rfl)).1.pos hp).ne'
+    · exact ne_of_lt (neg_pos.mp ((mem _ (Or.inr rfl)).2.pos hp))
+
 end Valued
 end TensorEngine.Core.Term

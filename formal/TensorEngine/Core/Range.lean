@@ -155,5 +155,17 @@ def ranges (t : Valued) := scan {} t.enclose t.term.nodes.size
 
 def rangeAt (t : Valued) (n : Nat) := (t.ranges.getD n {}).span
 
+/-- Domain on the original wire, before interpreting any totalized real operations. -/
+def domain (t : Valued) (rs : Array Enclosure) (n : Nat) : Bool :=
+  let r := fun i => (rs.getD i {}).span
+  match t.nd n with
+  | .co _ name args =>
+    match Fn.ofName name, args with
+    | some .log, [a] | some .rsqrt, [a] => (r a).lo.pos
+    | some .sqrt, [a] => (r a).lo.nn
+    | some .div, [_,b] => (r b).lo.pos || (r b).hi.pos
+    | _, _ => true
+  | _ => true
+
 end Valued
 end TensorEngine.Core.Term

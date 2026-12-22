@@ -34,16 +34,22 @@ def normalization (t : Valued) (n : Nat) : String :=
 
 def answer (t : Valued) (row : Option Row) : String :=
   let rs := t.ranges
-  let chars := fun h => row.elim #[] (fun r => t.characters r h rs)
-  let forward := chars false
-  let held := chars true
-  " ".intercalate ((List.range t.term.nodes.size).map fun n =>
-    let x := (rs.getD n {}).span
-    " ".intercalate [endpoint x.lo false, endpoint x.hi true,
-      character (forward.getD n .unknown), character (held.getD n .unknown),
-      showList toString ((t.simplex rs n).getD []),
-      address (row.bind fun r => (t.edge r.axes n).map (·.base)), normalization t n, ownSum t n,
-      showBit x.lo.nn, showBit x.lo.pos])
+  let safe := (List.range t.term.nodes.size).all (t.domain rs)
+  -- An own-mass address is structural. It supplies no range or nonzero claim.
+  if !safe then
+    " ".intercalate ((List.range t.term.nodes.size).map fun n =>
+      "_ _ unknown unknown 0 _ _ " ++ ownSum t n ++ " 0 0")
+  else
+    let chars := fun h => row.elim #[] (fun r => t.characters r h rs)
+    let forward := chars false
+    let held := chars true
+    " ".intercalate ((List.range t.term.nodes.size).map fun n =>
+      let x := (rs.getD n {}).span
+      " ".intercalate [endpoint x.lo false, endpoint x.hi true,
+        character (forward.getD n .unknown), character (held.getD n .unknown),
+        showList toString ((t.simplex rs n).getD []),
+        address (row.bind fun r => (t.edge r.axes n).map (·.base)), normalization t n, ownSum t n,
+        showBit x.lo.nn, showBit x.lo.pos])
 
 def run : Parser String := do
   let t ← Valued.parse
