@@ -308,11 +308,12 @@ def test_joint_fourth_moment_is_required_for_an_unweighted_inner_product():
     d = g.dim("d", width=1)
     xs = [g.input(s, d, encoding="dense") for s in ("x", "z")]
     x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
-    for other, args in ((x, xs), (z, [xs[0], xs[0]])):
-        for dot in (t.ein((t.B, t.P), x, other), t.red("sum", x.labels[-1:], t.co("mul", x, other))):
-            with pytest.raises(DerivationError, match="joint fourth-moment"):
-                g.define(t.Defn(dot), args, "dot")
-            assert not g.ops
+    for dot, args in ((t.ein((t.B, t.P), x, x), xs),
+                      (t.ein((t.B, t.P), x, z), [xs[0], xs[0]]),
+                      (t.red("sum", x.labels[-1:], t.co("mul", x, z)), [xs[0], xs[0]])):
+        with pytest.raises(DerivationError, match="joint fourth-moment"):
+            g.define(t.Defn(dot), args, "dot")
+        assert not g.ops
 
 
 def test_equal_counts_do_not_identify_query_and_key_axes():
@@ -875,17 +876,23 @@ def test_position_pullbacks_follow_the_input_edges_not_argument_order():
     assert carries(op, out) and carries(op, swapped) == carries(op, out)
 
 
-@pytest.mark.parametrize("spelling", ["sq", "mul", "pow"])
-def test_a_scaled_self_product_still_requires_the_joint_moment(spelling):
+@pytest.mark.parametrize("spelling", ["sq", "mul", "pow", "unscaled"])
+def test_a_univariate_self_product_states_its_higher_moment(spelling):
+    from tensor_engine.assumptions import CHART_LAW
+    from tensor_engine.primitives import of
+
     g = Graph()
-    d = g.dim("d", width=1)
+    d = g.dim("d", width=1, base_size=5)
     v = g.input("v", d, encoding="dense")
     x = t.Input((t.B, t.P, t.feature(d)), 0)
     args = {"sq": (x,), "mul": (x, x), "pow": (x, t.Const((), 2))}
-    moved = t.co("mul", t.Const((), 3.), t.co(spelling, *args[spelling]))
-    with pytest.raises(DerivationError, match="fourth-moment"):
-        g.define(t.Defn(t.red("sum", (t.feature(d),), moved)), [v], "missing")
-    assert not g.ops
+    moved = (t.co("mul", x, x) if spelling == "unscaled" else
+             t.co("mul", t.Const((), 3.), t.co(spelling, *args[spelling])))
+    source = t.red("sum", (t.feature(d),), moved)
+    result = g.define(t.Defn(source), [v], "energy")
+    _execution(spelling, source, [v], g.ops, result)
+    pointwise, _ = g.ops
+    assert CHART_LAW in of(pointwise).own_stated(pointwise)
 
 
 def test_independent_scalar_contraction_and_reduced_product_agree(monkeypatch):

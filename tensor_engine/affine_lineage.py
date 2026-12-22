@@ -68,6 +68,16 @@ class _Lineage:
             if not coef:
                 return {}
             return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[slot]).items()}
+        # A univariate affine program may have no Taylor instruction (e.g. a quotient).
+        if len(op.inputs) == 1 and op.param is None and not op.has_factor:
+            from .defn import regions
+            from .defn.memo import term_for
+            definition = term_for(p, op)
+            if definition is not None:
+                line, _ = regions.action(definition.out)
+                if line is not None:
+                    slope, bias = line
+                    return self.combine(op.inputs, bias, (slope,))
         if scalar_cone_op(op) and p.affine(op) and p.scalar_function(op) == () and not op.has_factor:
             affine = self.affine(op, p)
             return leaf if affine is None else affine
@@ -92,11 +102,14 @@ class _Lineage:
         slots = [primitive.jet(op, zeros[:i] + [Jet.source()] + zeros[i + 1:]) for i in range(len(zeros))]
         if origin is None or any(slot is None for slot in slots):
             return None
-        out = defaultdict(Fraction, {Term(None): origin.value[0]})
-        for x, slot in zip(op.inputs, slots):
-            if slot.value[1]:
+        return self.combine(op.inputs, origin.value[0], (slot.value[1] for slot in slots))
+
+    def combine(self, inputs, bias, slopes):
+        out = defaultdict(Fraction, {Term(None): bias})
+        for x, slope in zip(inputs, slopes, strict=True):
+            if slope:
                 for source, coef in self.read(x).items():
-                    out[source] += slot.value[1] * coef
+                    out[source] += slope * coef
         return {source: coef for source, coef in out.items() if coef}
 
 

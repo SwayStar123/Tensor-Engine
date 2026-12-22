@@ -152,19 +152,39 @@ def centred_mean(out):
 
 
 def conditional_mean(op, out, given):
-    from ..primitives.base import centred_write, conditional_mean as mean
+    """Trace the one dependency of a shift; the core applies the shifts in execution order."""
+    from .. import provenance
+    from ..primitives import of
+    from ..primitives.base import centred_write
     if not core.available():
         return None
-    if a := image(out):
-        # Reflection on a fresh symmetric write: E[f(x) | given] = (f(x) + f(-x)) / 2.
-        if a.reflection is not None and centred_write(op.inputs[out.args[0].index], *given) is not None:
-            return Fraction(_ask(f"shift 1 {_number(a.reflection)} 0 1"))
-    match out:
-        case term.Co(fn="add", args=(term.Input(index=i), term.Const(labels=(), value=Real() as c))):
-            found = mean(op.inputs[i], *given)
-            if found is not None and math.isfinite(c):
-                return Fraction(_ask(f"shift 0 {_number(found)} {_number(c)}"))
-    return None
+    cache = provenance.once_in_scope("conditional means", given, None, dict, False)
+    shifts = []
+    while op not in cache:
+        if a := image(out):
+            # Reflection on a fresh symmetric write: E[f(x) | given] = (f(x) + f(-x)) / 2.
+            if a.reflection is not None and centred_write(op.inputs[out.args[0].index], *given) is not None:
+                cache[op] = Fraction(_ask(f"shift 1 {_number(a.reflection)} 0 1"))
+                break
+        match out:
+            case term.Co(fn="add", args=(term.Input(index=i), term.Const(labels=(), value=Real() as c))) if (
+                    math.isfinite(c)):
+                x = op.inputs[i]
+                if centred_write(x, *given) is not None:
+                    cache[op] = Fraction(_ask(f"shift 0 {_number(0)} {_number(c)}"))
+                    break
+                parent = x.producer
+                if parent is not None and (definition := term_for(of(parent), parent)) is not None:
+                    shifts.append((op, c))
+                    op, out = parent, definition.out
+                    continue
+        cache[op] = None
+    found = cache[op]
+    for owner, c in reversed(shifts):
+        if found is not None:
+            found = Fraction(_ask(f"shift 0 {_number(found)} {_number(c)}"))
+        cache[owner] = found
+    return found
 
 
 def variant(op, out):
