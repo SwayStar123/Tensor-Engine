@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-22 — A routed member's lr along experts keeps its limit; the MoE case's +0.27 is a located crossover
+
+Referee #586 (`docs/research/routed_lr_regimes.md`). The sign law A²/lr² = n (1 + (2/π)(n − 1) E[1/M]) averages the
+coherence over M = 1 + Binomial(P − 1, k/N), so P_eff is the harmonic count 1/E[1/M] = P q / (1 − (1 − q)^P), not the
+claim's former E M (same exponents, constants up to 1.30x; `effective_positions.routed` already computed it). Along
+experts it has two crossovers, now recorded per routed member (`route.coherence_crossovers`): P_eff's own at P k / N = 1
+and, below it, the sign gain's onset where P k / N falls to (2/π) n, at N₁ = (π/2) P k / n of the member's own fan-in
+(the referee note's (2/π) P k / n inverts the constant; its numbers use that form). Between them the lr's local exponent
+tends to −1/2; the coefficient stays the limit's experts^0 (experts^−1/2 is 5.3x too small at release scale, where
+P q ≫ n puts every member in the incoherent regime). The MoE case (n = 32, P = 32, k = 2, N = 4–16) straddles N₂ = 64
+from below: the law's slope is +0.35 against the measured +0.27 ± 0.02, now a derived offset gated at the case's band,
+not a capped miss. ε is unchanged (E[G²] ∝ q / P exactly).
+
 ## 2026-12-18 — A bias with a nonzero constant draw was read as a zero-mean draw (now refused)
 
 The old `Bias.first_step` read a constant c != 0 bias (`bias_init` set) as a zero-mean random draw of std c. The derived

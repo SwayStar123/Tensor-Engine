@@ -81,7 +81,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .defn.contractions import contracts_joined_axis
 from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
-from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
+from .primitives.route import coherence_crossovers, refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
@@ -5073,8 +5073,9 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
 
 def step_crossovers(d: Derivation, optimizer, geometry, op: Op) -> tuple[Crossover, ...]:
     """The crossovers of a parameter use's step beside its rank reading's: its rank floors' (`_rank_floor_crossovers`)
-    and a routed member's selection's (`selection_crossovers`)."""
-    return _rank_floor_crossovers(d, optimizer, geometry, op) + selection_crossovers(op, d.graph)
+    and a routed member's selection's (`selection_crossovers`) and sign coherence's (`coherence_crossovers`)."""
+    return (_rank_floor_crossovers(d, optimizer, geometry, op) + selection_crossovers(op, d.graph)
+            + coherence_crossovers(op, d.graph, rules.param_structure(op, d.assumptions)))
 
 
 def _rank_floor_crossovers(d: Derivation, optimizer, geometry, op: Op) -> tuple[Crossover, ...]:

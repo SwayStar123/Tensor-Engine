@@ -114,12 +114,15 @@ def test_a_claim_not_an_identity_gives_crossovers_that_are_not_upper_bounds(kind
 
 
 def test_the_routed_positions_crossover_reads_the_constants_its_lean_identity_fixes():
-    """E M = 1 + n q exactly: the terms' constants (1, 1) are the claim's, generated into its Lean identity (another
-    value changes the statement). Along experts at P <= 64 uses, k = 2 of N = 8 members, the dropped term P k / N
-    falls to 1 at 16x the base experts; P over-reads n, so an upper bound, with no unit constant stated."""
-    assert "= (1 : ℝ) * 1 + (1 : ℝ) * (n * q)" in ROUTED_EFFECTIVE_POSITIONS.lean()
+    """P_eff is the harmonic count 1 / E[1 / M] = (n + 1) q / (1 - (1 - q)^(n + 1)), not E M: the Lean identity states
+    that binomial sum and max(1, (n + 1) q) <= P_eff <= 1 + n q, the terms' constants (1, 1) generated into both ends
+    (another value changes the statement). Along experts at P <= 64 uses, k = 2 of N = 8 members, the dropped term
+    P k / N falls to 1 at 16x the base experts; P over-reads n, so an upper bound, with no unit constant stated."""
+    lean = ROUTED_EFFECTIVE_POSITIONS.lean()
+    assert "= (1 - (1 - q) ^ (n + 1)) / (((n : ℝ) + 1) * q)" in lean
+    assert "≤ (1 : ℝ) * 1 + (1 : ℝ) * (n * q)" in lean and "max ((1 : ℝ) * 1) ((1 : ℝ) *" in lean
     two = replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(Fraction(2), Fraction(1)))
-    assert "= (2 : ℝ) * 1 + (1 : ℝ) * (n * q)" in two.lean()
+    assert "≤ (2 : ℝ) * 1 + (1 : ℝ) * (n * q)" in two.lean()
     with pytest.raises(KeyError, match=r"\{t0\}"):
         replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=None).lean()
     experts = Mono.of(experts=1)
@@ -129,6 +132,24 @@ def test_the_routed_positions_crossover_reads_the_constants_its_lean_identity_fi
     (c,) = crossovers("W", "delta", reads, counts)
     assert (c.leading, c.dropped, c.constant, c.unit) == (0, -1, 1.0, ())
     assert c.crossover == pytest.approx(16) and c.conservative and c.stated == ()
+
+
+@pytest.mark.parametrize("fan_in", [32, 128])
+def test_a_routed_sign_gain_turns_coherent_where_p_k_over_n_falls_to_two_over_pi_n(fan_in):
+    """The sign law read at P_eff's dropped term P k / N (`crossover.composed`): along experts, at P = 64 uses, k = 2
+    of N = 8 and fan-in n, its coherent term (2/pi) n^2 N / (P k) overtakes n at N = (pi/2) P k / n, a ratio
+    (pi/2) 16 / n to the base, and leads (exponent 1/2 over 0) only below P_eff's own crossover at 16x, whose counts it
+    lists. A width axis on which P_eff has no crossover adds none."""
+    experts = Mono.of(experts=1)
+    effective = {"positions": Mono(), "top": Mono(), "members": experts}
+    counts = (BaseCount("fan_in", "fan-in", Mono.of(width=1), fan_in),
+              BaseCount("positions", "uses", Mono(), 64, bound=True), BaseCount("top", "selected", Mono(), 2),
+              BaseCount("members", "members", experts, 8))
+    (onset,) = crossover_module.composed("W", "delta", SIGN_UPDATE_COHERENCE, {"fan_in": Mono.of(width=1)},
+                                         "positions", ROUTED_EFFECTIVE_POSITIONS, effective, counts)
+    assert (onset.axis, onset.leading, onset.dropped, onset.holds) == ("experts", Fraction(1, 2), 0, "above")
+    assert onset.crossover == pytest.approx(math.pi / 2 * 16 / fan_in, rel=1e-12)
+    assert {c.input for c in onset.others} == {"positions", "top", "members"}
 
 
 def test_an_unknown_base_leaves_the_crossover_unknown():

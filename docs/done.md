@@ -3181,3 +3181,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (the hand rule refused); sums over a growing axis still refuse, naming the gradient identical along it.
   Plants (`tests/plants/step_transport.py`) found a port error in the copy rule (the projected gradient read the `Stat` for
   its along), fixed.
+- Routed crossovers (2026-12-22, referee #586): `ROUTED_EFFECTIVE_POSITIONS` states P_eff = 1/E[1/M] (Lean: the binomial
+  sum and max(1, P q) <= P_eff <= 1 + n q); each routed sign member records its coherence onset along experts
+  (`crossover.composed`, `route.coherence_crossovers`, reported as a band), and the MoE case gates its routed row at the
+  sum law's slope (`route.coherence_offset`): the route/experts known miss is retired, no coefficient changed.

@@ -140,18 +140,17 @@ def sparse_aligned_sum_scaling : Prop :=
   ∀ (N κ ν ξ : ℝ), 0 < N →
     N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * ν + (1 : ℝ) * ξ)) ^ 2
 
-/-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure with selections independent across positions, a stated assumption): the count is M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes differ by bounded factors (each scaled by its position's routing weight; stated as routed sign coherence by the gains that read P_eff where M grows; the position-wise Jacobians between the route and the parameter are those of the dense sign rule), so the sign update's coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M) (Gaussian positions; this step is stated, not proved; Lean proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members).
+/-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure, a stated assumption): the count is M = 1 + Binomial(n, q). The sign update's coherence c^2 / (c^2 + v) averages 1 / M over it (Gaussian positions of bounded weight ratios; stated as routed sign coherence by the gains that read P_eff where M grows), so P_eff = 1 / E[1 / M], the harmonic count, not E M = 1 + n q. Exactly E[1 / M] = (1 - (1 - q)^(n + 1)) / ((n + 1) q) (a binomial sum), and max(1, (n + 1) q) <= P_eff <= 1 + n q <= 2 max(1, (n + 1) q) for q in (0, 1] (Bernoulli's inequality; the upper end is Jensen's): E M exceeds P_eff by at most 1.30 (at (n + 1) q near 1.8). Lean proves the binomial sum and the bounds; the binomial law is balanced exposure's. Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members); its terms' constants are 1 (P_eff tends to 1 and to P q).
     Used by: the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key mask's queries per selected key (`Graph.keymask`).
     Read by (generated): primitives.keymask.Keymask.keymask, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward. -/
 def routed_effective_positions_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
-    ∀ (hr_measurable : ∀ i, Measurable (B i)), ∀ (hd_selection_indicator : ∀ i ω, B i ω = 0 ∨ B i ω = 1),
-    ∀ (hp_balanced_exposure : ∀ i, ∫ ω, B i ω = q),
-    ∀ (hp_balanced_exposure : Pairwise (fun i j => IndepFun (B i) (B j) volume)),
-    ∫ ω, (1 + ∑ i, B i ω) = (1 : ℝ) * 1 + (1 : ℝ) * (n * q) ∧ variance (fun ω => 1 + ∑ i, B i ω) volume = n * (q - q ^ 2)) ∧
-  (∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 ≤ q), ∀ (hd_probability_range : q ≤ 1),
-    max 1 (((n : ℝ) + 1) * q) ≤ 1 + n * q ∧ 1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
+  (∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
+    ∑ m ∈ Finset.range (n + 1), (n.choose m : ℝ) * q ^ m * (1 - q) ^ (n - m) / ((m : ℝ) + 1)
+      = (1 - (1 - q) ^ (n + 1)) / (((n : ℝ) + 1) * q)) ∧
+  (∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
+    max ((1 : ℝ) * 1) ((1 : ℝ) * (((n : ℝ) + 1) * q)) ≤ ((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1)) ∧
+    ((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1)) ≤ (1 : ℝ) * 1 + (1 : ℝ) * (n * q) ∧
+    1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
 
 /-- Exponent reading of `routed_effective_positions_identity` (coefficients generated from the engine). -/
 def routed_effective_positions_scaling : Prop :=

@@ -38,17 +38,18 @@ from ..objectives import CROSS_ENTROPY
 import dataclasses
 import functools
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from fractions import Fraction
 from types import MappingProxyType
 
 from .. import certified, claims as claim_set, core, provenance, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
-                           TAIL_SHORTFALL, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS,
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+                           LIMITING_MEMBER_TAIL, TAIL_CHANCE, TAIL_SHORTFALL, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, GradientScale, JointLaw,
                            NORMALIZER_EPS, SELECTION_BIAS, SPREAD_ROUTING, Stated, UNCORRELATED_MEMBERS,
                            UNCORRELATED_OWN_CHANGES)
 from ..capture import Law, averaged
+from .. import crossover
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
@@ -532,6 +533,44 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
                  for axis in sorted(size.axes) if size.get(axis) < 0)
 
 
+def coherence_crossovers(op: Op, graph: Graph, structure) -> tuple[Crossover, ...]:
+    """Where a routed member's sign-update gain (claims.SIGN_UPDATE_COHERENCE read at P_eff =
+    claims.ROUTED_EFFECTIVE_POSITIONS, `defn.matrix.POSITIONS`) turns coherent along an axis P_eff shrinks along: below
+    P_eff's own crossover (P k / N = 1, recorded from the rule's reading) P_eff ~ P k / N, and the gain's coherent term
+    (2/pi) n^2 / P_eff overtakes its incoherent n where P k / N falls to (2/pi) n (`crossover.composed`). None for a
+    use not reading P_eff (another structure, a declared P_eff, a dense use)."""
+    if (structure != rules.Structure.SIGN or op.param is None or "action_positions" in op.attrs
+            or "support_over" not in op.attrs or "support" not in op.attrs):
+        return ()
+    from . import of        # cycle: the registry imports this module
+    counts = of(op).base_counts(op, graph)
+    fan_in = next((c for c in counts if c.input == "fan_in"), None)
+    if fan_in is None:
+        return ()
+    effective = {"positions": op.attrs.get("positions", ONE), "top": op.attrs["support"],
+                 "members": op.attrs["support_over"].size}
+    return tuple(crossover.composed(op.output.name, "delta", claim_set.SIGN_UPDATE_COHERENCE, {"fan_in": fan_in.size},
+                                    "positions", claim_set.ROUTED_EFFECTIVE_POSITIONS, effective, counts))
+
+
+def coherence_bands(found: Iterable[Crossover]) -> list[str]:
+    """Each band `coherence_crossovers` opens in ``found`` (a derivation's own-row crossovers): from its onset to P_eff's
+    crossover the sign gain grows at the onset's leading exponent over the limit's, so the lr's local exponent tends to
+    the limit's minus that (the coefficient stays the limit's, past P_eff's crossover)."""
+    found = tuple(found)
+    out = []
+    for c in found:
+        if c.claim != claim_set.SIGN_UPDATE_COHERENCE.name or not c.others:
+            continue
+        for end in found:
+            if end.claim == claim_set.ROUTED_EFFECTIVE_POSITIONS.name and (end.tensor, end.axis) == (c.tensor, c.axis):
+                at, to = ("unknown" if x is None else f"{x:.4g}x" for x in (c.crossover, end.crossover))
+                out.append(f"{c.tensor}: from {at} to {to} the base {c.axis} its sign gain grows as {c.axis}^"
+                           f"{c.leading - c.dropped} (P_eff ~ P k / N): its lr's local exponent tends to "
+                           f"{c.dropped - c.leading} below the limit's")
+    return list(dict.fromkeys(out))
+
+
 Count = tuple[Fraction | None, tuple[tuple[str, Fraction], ...]]    # a count's base value and its orders by axis
 Terms = list[tuple[Fraction, Fraction]]     # a product's factors x^g (`certified`)
 # the run's steps T = D / B along each axis: a constant of the selection tail (`Run`), read by no rule of route's
@@ -872,26 +911,74 @@ MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shar
 # measured deviations (findings) of the MoE block's conformance, Adam and Muon, along width and experts, at batch 2 x
 # seq 16, by name; the cases (`Route.conformance_case`, `FeatureSoftmax.conformance_case`) state where each is seen. The
 # granularity axis is measured by tests/test_routing.py.
-ROUTED_POSITIONS = ("Adam +0.26 above 0: below claims.ROUTED_EFFECTIVE_POSITIONS's crossover along experts (P k / N "
-                    "= 16-4 here) a member's P_eff falls with N, so its sign update's coherent part rises faster than "
-                    "the engine's P_eff -> 1 reads; that crossover raises the row and W_router's propagation split "
-                    "lowers it (`Derivation.crossover_reach`), so the derivation fixes no side. Muon +0.10 conforms. "
-                    "Its cap is a regression tripwire at the held-out size, not a bound")
+ROUTED_COHERENCE = ("a routed member's sign update moves its output by A^2 = n (1 + (2/pi) (n - 1) E[1 / M]) "
+                    "(claims.SIGN_UPDATE_COHERENCE at P_eff = 1 / E[1 / M], claims.ROUTED_EFFECTIVE_POSITIONS): between "
+                    "the onset and P_eff's crossover along experts (`coherence_crossovers`) it rises above the limit "
+                    "the engine's exponent reads; the offset is that law's least-squares slope over the case's sizes")
 ROUTER_RANK = ("Muon at 32 positions per step measured +0.26 to +0.28 against the former all-row router reading. "
                "The selected-row bound (`polar router rows`) multiplies the gain by sqrt(N / k). The cap is a tripwire "
                "at the held-out size")
-# the caps of the measured deviations above (`validate.Deviation`: tripwires): each size at held-out seeds (1000+),
-# and at the gate's, rounded up to a tenth
-ROUTED_POSITIONS_CAP, ROUTER_RANK_CAP = 0.3, 0.3
+# the router rank deviation's cap (`validate.Deviation`: a tripwire): its size at held-out seeds (1000+), and at the
+# gate's, rounded up to a tenth
+ROUTER_RANK_CAP = 0.3
+
+
+def coherence_offset(graph, kwargs: dict, axis: str) -> float | None:
+    """The slope ``graph``'s routed members' sign-update law (`ROUTED_COHERENCE`) adds along ``axis`` to the gain
+    exponent the engine reads (claims.SIGN_UPDATE_COHERENCE at claims.ROUTED_EFFECTIVE_POSITIONS' leading term), over
+    the sizes of a conformance case's settings ``kwargs`` (`validate.conformance`'s), its counts at their bases there
+    (`validate.at_measurement`). None where no member reads P_eff; refused where the members' laws differ (a row they
+    all reach has no one law) or a count is unknown."""
+    import numpy as np
+    from ..effective_positions import routed
+    from ..validate import DEFAULT_RATIOS, at_measurement
+    from . import of
+    built = at_measurement(graph, kwargs["base"], kwargs.get("base_depth", {}), batch=kwargs["batch"],
+                           seq=kwargs["seq"])
+    ratios = kwargs.get("ratios", DEFAULT_RATIOS)
+    ray = {axis: Fraction(1)}
+    slopes = set()
+    for op in built.ops:
+        if (op.param is None or "action_positions" in op.attrs or "support_over" not in op.attrs
+                or "support" not in op.attrs):
+            continue
+        counts = {c.input: c for c in of(op).base_counts(op, built) if c.input in ("fan_in", "positions", "top",
+                                                                                     "members")}
+        if len(counts) < 4 or any(c.base is None for c in counts.values()):
+            raise DerivationError(f"{op.output.name}: its sign law's counts at the base build are not all known")
+
+        def at(name, r):
+            return float(counts[name].base) * r ** float(counts[name].size.get(axis))
+
+        def law(r):
+            n, uses = at("fan_in", r), round(at("positions", r))
+            inverse = routed(uses, at("top", r) / at("members", r)).inverse
+            return 0.5 * math.log(n) + 0.5 * math.log1p(2 / math.pi * (n - 1) * inverse)
+        effective = claim_set.ROUTED_EFFECTIVE_POSITIONS.exponent(
+            positions=counts["positions"].size, top=counts["top"].size, members=counts["members"].size)
+        positions = max(effective, key=lambda m: m.at(ray))
+        limit = max(t.at(ray) for t in claim_set.SIGN_UPDATE_COHERENCE.exponent(fan_in=counts["fan_in"].size,
+                                                                                 positions=positions))
+        slope = float(np.polyfit(np.log(ratios), [law(float(r)) for r in ratios], 1)[0]) - float(limit)
+        slopes.add(round(slope, 12))
+    if len(slopes) > 1:
+        raise DerivationError(f"routed members' sign laws differ along {axis} ({sorted(slopes)}): no one offset")
+    return next(iter(slopes), None)
 
 
 def moe_deviations(graph, kwargs: dict):
-    """The deviations of `Route`'s case (`validate.Deviation`) on its ``graph`` at its settings ``kwargs``."""
+    """The deviations of `Route`'s case (`validate.Deviation`) on its ``graph`` at its settings ``kwargs``: the routed
+    members' sign law along experts (`coherence_offset`), under the runs stating the sign law's Gaussian coherence."""
     from ..calculus import ADAM
-    from ..validate import Deviation
+    from ..validate import LOWER, UPPER, Deviation
     from .depth_read import final_gain_mean
-    return (Deviation("delta", "routed", "lower", ROUTED_POSITIONS, axis="experts", cap=ROUTED_POSITIONS_CAP),
-            *final_gain_mean(graph, ADAM, kwargs))
+    found = final_gain_mean(graph, ADAM, kwargs)
+    offset = coherence_offset(graph, kwargs, "experts")
+    if not offset:
+        return found
+    return (Deviation("delta", "routed", UPPER if offset < 0 else LOWER, ROUTED_COHERENCE, axis="experts",
+                      rests_on=CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, offset=offset, derived=True,
+                      premises=(CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, BALANCED_EXPOSURE)), *found)
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,
