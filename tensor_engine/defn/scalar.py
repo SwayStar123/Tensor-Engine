@@ -453,12 +453,12 @@ def _jet(request):
     return Jet(zero, changes, still, tuple(dead))
 
 
-def _derivative_supported(op, derivative):
+def _literal_supported(op, value):
     """The narrowest supported dtype: Scalar.literal_sound covers the binary32 intermediate."""
     if not core.available():
         return False
-    slope = term.Const((), abs(derivative))
-    _, wire, _ = program(op, term.Defn(slope))
+    literal = term.Const((), abs(value))
+    _, wire, _ = program(op, term.Defn(literal))
     return _reply(f"scalar float16 0 {wire} 0 0 0 0").lower == "positive"
 
 
@@ -474,7 +474,7 @@ def jet(op, defn, z, pz, d=(), z1=(), dp=False):
             if name in ACTIVATIONS and zero_port:
                 require(name in _KERNELS, n, f"an onset law at zero for the registration of {n.fn}")
                 if ACTIVATIONS[name].parameter is not None:
-                    require(_derivative_supported(op, ACTIVATIONS[n.fn].derivative_at_zero), n,
+                    require(_literal_supported(op, ACTIVATIONS[n.fn].derivative_at_zero), n,
                             "derivative support at zero in every execution dtype")
     return _step(op, defn, tuple(z), pz, tuple(d), tuple(z1), dp)
 
@@ -611,7 +611,9 @@ def uniform(op, defn, values):
     # terminates an earlier path unless the chart itself just emitted it.
     # Even outside a chart, an unresolved image of uniform inputs can land in a flat piece.
     inherited = any(t in charts and (v is not ZERO_VALUE or charts[t]) for t, v in zip(op.inputs, values))
-    if inherited or values and all(v is not None for v in values):
+    # A parameter or a draw supplies a new (not uniformly known) operand.
+    closed = bool(values) and not any(isinstance(n, (term.Param, term.Draw)) for n in term.walk(defn.out))
+    if inherited or closed and all(v is not None for v in values):
         charts[op.output] = False
         if (leaf := activation(defn.out)) and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS):
             require(all(v is not None for v in values), defn.out,
@@ -619,7 +621,7 @@ def uniform(op, defn, values):
     # A missing uniform image is not evidence that a later arithmetic expression is live.
     unresolved = _paths("unresolved_uniform")
     unresolved.pop(op.output, None)
-    if values and all(v is not None or t in unresolved for t, v in zip(op.inputs, values)):
+    if closed and all(v is not None or t in unresolved for t, v in zip(op.inputs, values)):
         unresolved[op.output] = True
     from .transport import values as aliases
     if slots := aliases(defn):
@@ -650,9 +652,27 @@ def uniform(op, defn, values):
             if reply != "_":
                 exact, *executed = reply.split()
                 return Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed))
-            # Without a certified flat value, a nonmonotone map may still have stationary points.
             leaf = activation(t)
-            require(v.zero or leaf is None or leaf.monotone, t,
-                    "derivative support at a nonzero uniform input")
+            if leaf is not None and v.zero:
+                from ..jets import Jet
+                if series := program(op, t).jet([Jet.constant(0)]):
+                    return v.through(lambda point: defn.executes_as([point], None, None), series.value[0])
+            if leaf is not None and not v.zero:
+                _uniform_support(op, defn, v)
             charts[op.output] = False
     return None
+
+
+def _uniform_support(op, defn, value):
+    """Veto an unsupported uniform image or tangent at the exact points used by onset.
+    Execute the declared kernel (including its rounding and caps), not its quadrature approximation."""
+    import torch
+    from .program import require
+    with torch.inference_mode(False), torch.enable_grad():
+        for point, dtype in value.points():
+            x = torch.tensor(float(point), dtype=_dtype(dtype), requires_grad=True)
+            y = defn.executes_as([x], None, None)
+            slope, = torch.autograd.grad(y, x)
+            require(all(math.isfinite(a) and _literal_supported(op, a)
+                        for a in (float(y.detach()), float(slope))), defn.out,
+                    f"value and derivative support at a uniform input in {dtype}")

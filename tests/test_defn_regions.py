@@ -2060,3 +2060,43 @@ def test_uniform_nonmonotone_interior_needs_a_derivative_law():
     assert torch.autograd.grad(F.hardswish(z), z)[0] == 0
     with pytest.raises(DerivationError, match="derivative support"):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("hidden", [True, False])
+def test_interpreted_run_must_be_the_actual_bound_method(monkeypatch, hidden):
+    from tensor_engine.primitives.base import Primitive
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
+    p = of(y.producer)
+    if hidden:
+        def wrong(op, xs, w, ctx):
+            z, = xs
+            return z.mean(-1, keepdim=True).expand_as(z)
+
+        monkeypatch.setattr(p, "run", wrong)
+        original = type(p)
+
+        class Hidden(original):
+            @property
+            def __dict__(self):
+                return {}
+
+        monkeypatch.setattr(p, "__class__", Hidden)
+    else:
+        monkeypatch.setattr(p, "run", Primitive.run)
+    with pytest.raises(DerivationError, match="interpreted"):
+        _coefficients(g, y)
+
+
+def test_uniform_derivative_support_accounts_for_execution_caps():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, d, "first", zero_init=True)
+    y = g.act(g.offset(h, "shift", value=-20.), "bounded_decay")
+    z = torch.tensor(-20., requires_grad=True)
+    value = of(y.producer).run(y.producer, [z], None, None)
+    assert torch.autograd.grad(value, z)[0] == 0
+    g.loss(g.linear(g.add(y, g.linear(x, d, "parallel")), g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="derivative support"):
+        derive_for(g, ADAM)

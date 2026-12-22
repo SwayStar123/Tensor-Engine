@@ -556,16 +556,14 @@ def _interpreter_contract(primitive, definition):
             "an instruction transfer with an onset law for an interpreted kernel")
     # The proof covers the complete reader, including helpers called by the public methods.
     # Only the definition and the transfer's own onset method are supplied by the kernel.
-    base = vars(Primitive)
-    for owner in (primitive, *type(primitive).__mro__):
-        if owner is Primitive:
-            break
-        for name in base.keys() & vars(owner).keys():
-            method = base[name]
-            if isfunction(method) and method not in (Primitive.defn, Primitive.conformance_case, Primitive.validate_shape):
-                bound = getattr_static(primitive, name)
-                require(bound is method or method is Primitive.forward_value and bound is instruction.onset,
-                        definition.out, f"correspondence for the interpreted kernel's replacement of {name}")
+    from types import MethodType
+    for name, method in vars(Primitive).items():
+        if not isfunction(method) or method in (Primitive.defn, Primitive.conformance_case, Primitive.validate_shape):
+            continue
+        bound = getattr(primitive, name, None)
+        require(type(bound) is MethodType and bound.__self__ is primitive and
+                (bound.__func__ is method or method is Primitive.forward_value and bound.__func__ is instruction.onset),
+                definition.out, f"correspondence for the interpreted kernel's replacement of {name}")
     return instruction
 
 
