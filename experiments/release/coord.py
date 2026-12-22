@@ -1100,8 +1100,8 @@ def decay_bound_rejects(bound, level) -> Passed:
 
 def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
-    (forward: `Derivation.forward`; delta: onset's order through the measured steps, `onset.change_through`, as
-    `validate.compare` reads it past step 1) and the measured slope over all widths, the mean of per-seed slopes with its
+    (forward: `Derivation.forward`; delta: the one-step `Derivation.delta`, past step 1 onset's order through the
+    measured steps, `onset.change_through`, as `validate.compare` reads it) and the measured slope over all widths, the mean of per-seed slopes with its
     standard error (``slope``; an undetermined row reports the slope of the seeds' mean RMS) (the delta measured is
     the cumulative change after ``--steps`` steps). The crossovers along width that bound a change through ``steps``
     steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
@@ -1145,7 +1145,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
             reasons[quantity, name] = str(refused)
             continue
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
-        if quantity == "delta":     # the order onset reaches through the measured steps
+        if quantity == "delta" and steps > 1:     # the order onset reaches through the measured steps
             exponent, steady = change_through(derivation, ADAM, name, steps), exponent
             if exponent != steady and (reach.get((quantity, name)) or past.get((quantity, name))):
                 exponent = "derived at its steady order only: its crossovers' reach"

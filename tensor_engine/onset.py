@@ -930,27 +930,28 @@ def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
 
 def horizon_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     """(parameters, `LOGARITHMIC_HORIZON` at them with why): those whose update or op output change onset's fixed
-    point leaves below its steady order on some ray (at least so where read as an upper bound) or at zero; every
-    trained one where the recurrence is cut first. Nothing where it refuses (`alignment_params` states that)."""
+    point leaves below its steady order on some ray (an upper reading only: at least so) or at zero; every
+    trained one where the recurrence is cut first. An upper reading at or above steady shows no shortfall (the peak
+    sizing's premise covers it, `peak_gradients`); nothing where the recurrence refuses (`alignment_params`)."""
     try:
         out = orders(derivation, optimizer)
     except DerivationError:
         return frozenset(), LOGARITHMIC_HORIZON
     if not out.converged:
         cut = f"the recurrence is cut at step {len(out.delta)} still changing"
-        return frozenset(derivation.stepped), replace(LOGARITHMIC_HORIZON, reasons=(cut,))
+        return frozenset(derivation.stepped), replace(LOGARITHMIC_HORIZON, at=tuple(sorted(derivation.stepped)),
+                                                      reasons=(cut,))
     writer = {op.output.name: op.param.name for op in derivation.graph.ops if op.param is not None}
     found, why = {}, []
     for quantity, owner in (("update", lambda n: n), ("delta", writer.get)):
         last = len(getattr(out, quantity))
         for name, steady in out.steady[quantity].items():
-            fixed, p = out.at(quantity, name, last), owner(name)
+            fixed, p, upper = out.at(quantity, name, last), owner(name), out.upper_at(quantity, name, last)
             if p is None or steady is None or fixed is not None and steady.le(fixed):
                 continue
             found[p] = None
-            at_least = " at least" if out.upper_at(quantity, name, last) else ""
             why.append(f"{quantity} of {name} never moves" if fixed is None
-                       else f"{quantity} of {name} short by{at_least} {steady - fixed}")
+                       else f"{quantity} of {name} short by{' at least' * upper} {steady - fixed}")
     return frozenset(found), replace(LOGARITHMIC_HORIZON, at=tuple(found), reasons=tuple(why))
 
 
