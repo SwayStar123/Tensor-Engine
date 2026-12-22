@@ -769,6 +769,7 @@ def test_scalar_spelling_does_not_change_a_distributed_shift():
 
 @pytest.mark.parametrize("formula", [
     lambda x: co("div", x, t.Const((), 65536.)),
+    lambda x: co("mul", co("mul", x, t.Const((), 255.9453125)), t.Const((), 255.953125)),
     lambda x: co("mul", co("mul", x, t.Const((), 2. ** -26)), t.Const((), 1024.)),
     lambda x: co("mul", co("mul", co("mul", x, t.Const((), 256.)), t.Const((), 256.)), t.Const((), .5)),
 ])
@@ -783,3 +784,17 @@ def test_reassociation_cannot_hide_a_lost_source_scale(formula):
     assert not (actual.isfinite() & (actual != 0)).any()
     with pytest.raises(DerivationError, match="nonzero constant scale"):
         g.define(source, inputs, "lost")
+
+
+def test_shared_scalar_under_a_constant_has_the_same_distributed_start():
+    def coefficients(distributed):
+        g, inputs, (x, y) = _graph(True)
+        w, two = t.Param(()), t.Const((), 2.)
+        body = (co("add", co("mul", x, y), co("mul", co("mul", x, w), two)) if distributed
+                else co("mul", x, co("add", y, co("mul", w, two))))
+        start = len(g.ops)
+        out = g.define(t.Defn(co("add", body, w)), inputs, "action")
+        _execute(inputs, g.ops[start:], lambda a, b, weight: a * (b + weight * 2) + weight)
+        return _coefficients(g, out)
+
+    assert coefficients(False) == coefficients(True)

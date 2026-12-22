@@ -1813,3 +1813,20 @@ def test_a_mix_states_the_sum_premise_for_its_delta_and_backward_rows():
         w = g.sinkhorn(g.linear(g.input("y", g.dim("in2"), encoding=DENSE), (n, n), "W_w"), n, n, "M")
         return g.linear(g.mix(w, x, n, "mixed"), g.dim("out"), "W_out")
     assert _read_stated(build)
+
+
+def test_orthogonality_does_not_protect_a_cancelled_direct_path():
+    # Orthogonal endpoints and w=1: execution and its VJP both lose the start.
+    a = torch.tensor([1., 0.], requires_grad=True)
+    b = torch.tensor([0., 1.])
+    assert a @ b == 0
+    mixed = torch.lerp(a, b, 1.)
+    torch.testing.assert_close(mixed, b)
+    torch.testing.assert_close(torch.autograd.grad(mixed.sum(), a)[0], torch.zeros_like(a))
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    x = g.input("x", d)
+    op = g.lerp(x, g.linear(x, d, "W"), "mixed", "w").producer
+    init = attainment.InitStructure(g, *zero_at_init(g, set()), Assumptions())
+    key = (op.kind, "forward", "add_bound", 0, "x0")
+    assert attainment.gated(key, attains(*key), lambda: init.met(op))[0] == "upper_only"
