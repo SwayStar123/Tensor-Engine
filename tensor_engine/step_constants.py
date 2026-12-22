@@ -806,6 +806,9 @@ def mix_uses(sc: "StepContext", parts: Sequence[tuple[Stat, float]]) -> Uses:
         raise ValueError(f"cannot mix use correlations with different position extents {sorted(extents)}")
     extent = us[0][0].seq
     within = _correlation(sum(w * u.within for u, w in us), len(us))
+    # Unit variances mix to 1 despite roundoff; an overflowed total would instead give all finite parts weight 0.
+    if math.isfinite(total) and all(np.all(u.within.diagonal() == 1) for u, _ in us):
+        np.fill_diagonal(within, 1.0)
     across = _correlation(sum(w * u.across_matrix for u, w in us), len(us))
     spread_w = sum(w * w * (u.spread_within if u.spread_within is not None else np.zeros((extent, extent)))
                    for u, w in us)
