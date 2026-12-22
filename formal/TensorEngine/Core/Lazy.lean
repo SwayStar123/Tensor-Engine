@@ -108,7 +108,7 @@ def lazyCovers (c : Cert) (replays : List Replay) (j : Nat) (g : GOp) (l : Lazy)
   let claims := (read.flatMap (·.used)).eraseDups
   if let some e := unstated c j (restsOn c j .change claims) then throw e
   let premises := (restsOn c j .change claims).map (·.2) ++ read.flatMap (·.premises)
-  pure (claims, ((premises ++ l.exactPremises).map fun premise => { premise }) ++ (ownPaths c l).getD [],
+  pure (claims, ((premises ++ l.exactPremises).map fun premise => ({ premise } : Source)) ++ (ownPaths c l).getD [],
     read.all (·.frag))
 
 /-- A listed non-lazy row must be implied by every alternative: here we require just one alternative. -/
