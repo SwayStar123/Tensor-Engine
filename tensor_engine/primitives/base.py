@@ -751,7 +751,7 @@ class Primitive:
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
         remainder beside it (`assumptions.beside`)."""
-        items = self.own_stated(op, assumptions)
+        items = self.own_stated(op, assumptions) + memo.table("uniform_execution").get(op, ())
         defn = term_for(self, op)
         if defn is not None and isinstance(defn.out, term.Co) and defn.out.fn == "add":
             if any(isinstance(t, term.Buf) for t in term.walk(defn.out)):

@@ -399,7 +399,9 @@ def test_uniform_region_onset_matches_the_named_offset():
         # the initial value stays fixed when the first matrix moves.
         g.loss(g.linear(g.act(y, "tanh", "h"), vocab, "last"))
         assert onset(g).update == {"embed": 2, "first": 1, "last": 1}
-        params = parameterize(derive_for(g, ADAM), ADAM)
+        derived = derive_for(g, ADAM)
+        assert any(s.family == "uniform execution support" for s in derived.stated)
+        params = parameterize(derived, ADAM)
         assert set(params) == {"embed", "first", "last"} and all(not r.refused for r in params.values())
         return {k: (r.init_std, r.multiplier, r.lr) for k, r in params.items()}
 
@@ -2143,3 +2145,47 @@ def test_uniform_zero_activation_without_torch(monkeypatch):
     monkeypatch.setitem(sys.modules, "torch", None)
     with pytest.raises(DerivationError, match="torch"):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("name,q,dtype", [("tanh", 3.5, torch.bfloat16), ("exp", 12., torch.float16)])
+def test_uniform_support_requires_finite_executed_values_and_slopes(name, q, dtype):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(g.offset(h, "shift", value=q), name)
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    z = torch.tensor(q, dtype=dtype, requires_grad=True)
+    value = of(y.producer).run(y.producer, [z], None, None)
+    slope, = torch.autograd.grad(value, z)
+    assert not value.isfinite() or not slope
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+def test_fixed_scale_cannot_hide_uniform_underflow():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    q = 2**-14
+    y = g.scale(g.offset(h, "shift", value=q), Mono(), "scale", base_factor=q)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    assert not torch.tensor(q, dtype=torch.float16) * q
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+def test_warm_uniform_support_does_not_authorize_an_image_without_the_core(monkeypatch):
+    from tensor_engine.defn import scalar
+    from tensor_engine.uniform_value import ZERO_VALUE
+    g, h, _ = _lift()
+    a = g.offset(h, "shift", value=1.)
+    op = a.producer
+    one = scalar.uniform(op, of(op).defn(op), [ZERO_VALUE])
+    assert one.exact == 1
+    nodes = [(op, [ZERO_VALUE]), (g.add(a, a).producer, [one, one]), (g.bias(a, "b").producer, [one]),
+             (g.scale(a, Mono(), "s", base_factor=.5).producer, [one]), (g.act(a, "tanh").producer, [one])]
+    for op, xs in nodes:
+        scalar.uniform(op, of(op).defn(op), xs)
+    monkeypatch.setattr(core, "_LIB", None)
+    for op, xs in nodes:
+        assert scalar.uniform(op, of(op).defn(op), xs) is None

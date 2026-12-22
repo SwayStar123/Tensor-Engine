@@ -641,12 +641,13 @@ def uniform(op, defn, values, pz=None):
         require(all(v is not None for v in values) or program(op, t).multiplier is not None, t,
                 "a uniform-input onset support law across an unresolved image")
     ports = [n.index for n in term.walk(t) if isinstance(n, term.Input)]
-    if (closed and ports and all(values[i] is not None for i in ports) and op.param is None and not op.has_factor
+    if (closed and ports and all(values[i] is not None for i in ports) and op.param is None
             and (not activation(t) or all(values[i].zero for i in ports))):
         from ..jets import Jet
         series = program(op, t).jet([Jet.constant(0 if v is None else v.exact) for v in values])
         if series is not None:
             return _uniform_image(op, defn, values, series.value[0])
+        require(not op.has_factor, t, "a uniform-input onset support law for a varying factor")
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
         v = values[t.args[0].index]
         if v is not None:
@@ -670,10 +671,12 @@ def _uniform_image(op, defn, values, exact):
         import torch
     except ImportError:
         require(False, defn.out, "uniform execution evidence from torch at each precision")
+    from types import SimpleNamespace
     executed = []
     for i, dtype in enumerate(DTYPES):
         xs = [None if v is None else torch.tensor(v.executed[i], dtype=_dtype(dtype)) for v in values]
-        executed.append(float(defn.executes_as(xs, None, None)))
+        ctx = SimpleNamespace(dtype=_dtype(dtype), factor=lambda node: node.attrs.get("base_factor", 1.))
+        executed.append(float(defn.executes_as(xs, None, ctx)))
     result = Uniform(exact, tuple(executed))
     require(result.zero or all(math.isfinite(q) and _positive_literal(op, abs(q)) for q, _ in result.points()),
             defn.out, "consistent uniform-input onset support across execution precisions")
@@ -700,3 +703,23 @@ def _uniform_support(op, defn, value):
     bounds = gauss_quad.expectations(b, (b.sq(y), b.sq(slope)), box=((lo, hi),),
                                      tolerance=.001, sizes=lambda _: (1, 1))
     require(all(_positive_literal(op, lower) for lower, _ in bounds), t, reason)
+
+    # The enclosure concerns real arithmetic. Also veto an executed zero or overflow at
+    # any of the known dtype-specific points. Other lanes and devices need the premise below.
+    try:
+        import torch
+    except ImportError:
+        require(False, t, "uniform execution evidence from torch at each precision")
+    with torch.inference_mode(False), torch.enable_grad():
+        for point, dtype in value.points():
+            z = torch.tensor(float(point), dtype=_dtype(dtype), requires_grad=True)
+            result = defn.executes_as([z], None, None)
+            derivative, = torch.autograd.grad(result, z)
+            require(all(math.isfinite(a) and _positive_literal(op, abs(a))
+                        for a in (float(result.detach()), float(derivative))), t, reason)
+    from ..assumptions import per_op
+    from .memo import table
+    table("uniform_execution")[op] = (per_op("uniform execution support", op.output.name,
+        "At uniform inputs the value and derivative support certified in real arithmetic survives intermediate "
+        "rounding, saturation and lane and device choices. Scalar execution in each reference dtype can veto "
+        "this premise but cannot establish it on every backend."),)
