@@ -609,41 +609,35 @@ def uniform(op, defn, values, pz=None):
     paths[op.output] = any(v is not None or paths.get(t, t.producer is not None)
                            for t, v in zip(op.inputs, values))
     from .structure import activation
-    from .entrywise import program
+    from .entrywise import program as series_program
     charts = chart_paths()
     charts.pop(op.output, None)
-    # ZERO_VALUE can bypass uniform() altogether. Such an edge
-    # terminates an earlier path unless the chart itself just emitted it.
-    # Even outside a chart, an unresolved image of uniform inputs can land in a flat piece.
-    inherited = any(t in charts and (v is not ZERO_VALUE or charts[t]) for t, v in zip(op.inputs, values))
-    # A fresh contraction or draw changes the entry law. A pointwise parameter may
-    # instead be zero or the unit, so it must not clear the pending support obligation.
-    closed = bool(values) and not any(isinstance(n, term.Draw) or
-                                      isinstance(n, term.Param) and not pz and n.start is term.Start.DRAW
-                                      for n in term.walk(defn.out))
-    if inherited or closed and all(v is not None for v in values):
-        charts[op.output] = False
-        if (leaf := activation(defn.out)) and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS):
-            require(all(v is not None for v in values), defn.out,
-                    f"a support law across a flat registry boundary at {op.output.name}")
-    # A missing uniform image is not evidence that a later arithmetic expression is live.
     unresolved = _paths("unresolved_uniform")
     unresolved.pop(op.output, None)
-    if closed and all(v is not None or t in unresolved for t, v in zip(op.inputs, values)):
+    nodes, wire, _ = program(op, defn)
+    ports = (flag for t, v in zip(op.inputs, values, strict=True)
+             for flag in (v is not None, v is ZERO_VALUE, t in charts, charts.get(t, False), t in unresolved))
+    starts = (isinstance(n, term.Param) and n.start is term.Start.DRAW for n in nodes)
+    leaf = activation(defn.out)
+    sensitive = bool(leaf and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS))
+    flags = " ".join(str(int(x)) for x in (*ports, bool(pz), *starts, sensitive))
+    chart, pending, closed, boundary, need = core.uniform_support(f"frame {wire} {flags}")
+    if chart == "1":
+        charts[op.output] = False
+    if pending == "1":
         unresolved[op.output] = True
+    require(boundary == "0", defn.out, f"a support law across a flat registry boundary at {op.output.name}")
     from .transport import values as aliases
     if slots := aliases(defn):
         slot, = slots
         return values[slot]
     t = defn.out
-    if op.output in unresolved and isinstance(t, term.Co):
-        require(all(v is not None for v in values), t,
-                "a uniform-input onset support law across an unresolved image")
+    require(need == "0", t, "a uniform-input onset support law across an unresolved image")
     ports = [n.index for n in term.walk(t) if isinstance(n, term.Input)]
-    if (closed and ports and all(values[i] is not None for i in ports) and op.param is None
+    if (closed == "1" and ports and all(values[i] is not None for i in ports) and op.param is None
             and (not activation(t) or all(values[i].zero for i in ports))):
         from ..jets import Jet
-        series = program(op, t).jet([Jet.constant(0 if v is None else v.exact) for v in values])
+        series = series_program(op, t).jet([Jet.constant(0 if v is None else v.exact) for v in values])
         if series is not None:
             return _uniform_image(op, defn, values, series.value[0])
         require(not op.has_factor, t, "a uniform-input onset support law for a varying factor")
@@ -651,6 +645,9 @@ def uniform(op, defn, values, pz=None):
         v = values[t.args[0].index]
         if v is not None:
             points = _list(_number(x) for x, _ in v.points())
+            if leaf is not None and not v.zero:
+                require(not any(q in leaf.breakpoints for q, _ in v.points()), t,
+                        "an executed pullback law at the uniform breakpoint")
             reply = core.ask(f"scalar.flat {_function(t)} {points}")
             if reply != "_":
                 exact, *executed = reply.split()
@@ -676,8 +673,9 @@ def _uniform_image(op, defn, values, exact):
         result = Uniform.through(execute, exact, values)
     except ImportError:
         require(False, defn.out, "uniform execution evidence from torch at each precision")
-    require(result is not None and (result.zero or all(_positive_literal(op, abs(q)) for q, _ in result.points())),
-            defn.out, "consistent uniform-input onset support across execution precisions")
+    require(result is not None and core.uniform_support(
+        "image " + _list(_number(q) for q, _ in result.points())) == "1", defn.out,
+        "consistent uniform-input onset support across execution precisions")
     return result
 
 def _uniform_support(op, defn, value):
@@ -691,6 +689,7 @@ def _uniform_support(op, defn, value):
     reason = "value and derivative support at a uniform input"
     points = [Fraction(q) for q, _ in value.points()]
     lo, hi = min(points), max(points)
+    require(max(map(abs, points)) <= 64, t, "a uniform support enclosure within the elementary-function budget")
     require(leaf.program is not None and not leaf.program_excess and leaf.float32_contraction is None
             and not any(lo <= x <= hi for x in leaf.breakpoints), t, reason)
     b = gauss_quad.Program()
@@ -698,12 +697,11 @@ def _uniform_support(op, defn, value):
     y = leaf.program(b, x)
     slope = b.derivative(y, x)
     bounds = gauss_quad.expectations(b, (b.sq(y), b.sq(slope)), box=((lo, hi),),
-                                     tolerance=.001, sizes=lambda _: (1, 1))
+                                     tolerance=Fraction(1, 1000), sizes=lambda _: (1, 1))
     # Conditional on the stated error budget for each square: the largest reference
     # unit roundoff (bfloat16) times 1 + the upper bound. Binary16 has the smallest range.
     for lower, upper in bounds:
-        error = (1 + upper) / 256
-        require(_positive_literal(op, lower - error) and _positive_literal(op, 65504**2 - upper - error), t, reason)
+        require(core.uniform_support(f"margin {_number(lower)} {_number(upper)}") == "1", t, reason)
     from ..assumptions import per_op
     from .memo import table
     table("uniform_execution")[op] = (per_op("uniform execution support", op.output.name,

@@ -539,6 +539,7 @@ formal/TensorEngine/Core/ScalarParity.lean
 formal/TensorEngine/Core/ScalarRows.lean
 formal/TensorEngine/Core/ScalarSeries.lean
 formal/TensorEngine/Core/ScalarSums.lean
+formal/TensorEngine/Core/ScalarSupport.lean
 formal/TensorEngine/Core/ScalarTerm.lean
 formal/TensorEngine/Core/Scale.lean
 formal/TensorEngine/Core/ScaleApi.lean
@@ -1670,6 +1671,7 @@ formal/TensorEngine/Proofs/Core/ScalarRows.lean
 formal/TensorEngine/Proofs/Core/ScalarSeries.lean
 formal/TensorEngine/Proofs/Core/ScalarSignals.lean
 formal/TensorEngine/Proofs/Core/ScalarSums.lean
+formal/TensorEngine/Proofs/Core/ScalarSupport.lean
 formal/TensorEngine/Proofs/Core/ScalarSweep.lean
 formal/TensorEngine/Proofs/Core/ScalarTerm.lean
 formal/TensorEngine/Proofs/Core/Scale.lean

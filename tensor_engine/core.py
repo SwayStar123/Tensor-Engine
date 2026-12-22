@@ -817,6 +817,11 @@ def _patch(tokens) -> Patch | None:
     return Patch(gap, threshold, terms)
 
 
+def uniform_support(wire):
+    """The current sweep's obligations, zero agreement or margin; absent without native evidence."""
+    return ask("scalar.support " + wire) if available() else None
+
+
 @verified(lambda wire: False)
 @lru_cache(maxsize=1024)
 def uniform_map(wire):

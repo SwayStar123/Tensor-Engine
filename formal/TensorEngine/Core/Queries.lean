@@ -34,6 +34,7 @@ import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScalarBoundsApi
 import TensorEngine.Core.ScalarKeysApi
 import TensorEngine.Core.ScalarSeries
+import TensorEngine.Core.ScalarSupport
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
@@ -82,6 +83,8 @@ def proved : List (String × List String) :=
                     "TensorEngine.Core.Scalar.shift_action_sound"]),
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound", "TensorEngine.Core.Scalar.Sample.still_sound"]),
+   ("scalar.support", ["TensorEngine.Core.Scalar.Support.boundary_sound", "TensorEngine.Core.Scalar.Support.join_sound",
+      "TensorEngine.Core.Scalar.Support.consistent_sound", "TensorEngine.Core.Scalar.Support.margin_sound"]),
    ("scalar.uniformMap", ["TensorEngine.Core.Scalar.uniformMap_sound"]),
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),
    ("slots", [
@@ -207,6 +210,7 @@ def query (request : String) : Except String String :=
     | some "scalar.window" => ScalarApi.window.run' tokens.tail
     | some "scalar.powers" => ScalarApi.powers.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
+    | some "scalar.support" => Scalar.Support.run.run' tokens.tail
     | some "scalar.uniformMap" => ScalarApi.uniformMap.run' tokens.tail
     | some "scalar.affine" => ScalarApi.affinity.run' tokens.tail
     | some "slots" => Slots.answer.run' tokens.tail

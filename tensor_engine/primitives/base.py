@@ -557,7 +557,8 @@ def _interpreter_contract(primitive, definition):
             "an instruction transfer with an onset law for an interpreted kernel")
     # These are the execution, proof and replay dependencies of the scalar hooks.
     # Do not constrain unrelated extensions such as validation and conformance.
-    for method in (Primitive.run, Primitive._rules, Primitive.own_stated, Primitive._standard_stated,
+    for method in (Primitive.run, Primitive._rules, Primitive.forward, Primitive.delta, Primitive.backward,
+                   Primitive.param_activation, Primitive.own_stated, Primitive._standard_stated,
                    Primitive.stated, Primitive.decided, Primitive.forward_value, Primitive._standard_forward_value,
                    Primitive.forward_zero, Primitive.backward_zero, Primitive.flat_at, Primitive.affine,
                    Primitive.odd_slots, Primitive.value_preserving_inputs, Primitive.linear_inputs,

@@ -2201,3 +2201,25 @@ def test_scale_of_unknown_uniform_image_cannot_certify_liveness():
     assert not torch.tensor(.25, dtype=torch.float16).tanh() * 2**-24
     with pytest.raises(DerivationError, match="support"):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("channel", ["forward", "backward", "delta"])
+def test_interpreted_program_cannot_replace_coefficient_readers(monkeypatch, channel):
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
+    p = of(y.producer)
+    real = getattr(p, channel)
+    monkeypatch.setattr(p, channel, lambda *args: real(*args))
+    with pytest.raises(DerivationError, match="interpreted"):
+        _coefficients(g, y)
+
+
+@pytest.mark.parametrize("q,fn", [(6., "relu6"), (-3., "hardswish"), (500., "exp")])
+def test_uniform_support_refuses_unbound_breakpoints_and_overflow(q, fn):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(g.act(g.offset(h, "shift", value=q), "identity"), fn)
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with torch.no_grad(), pytest.raises(DerivationError, match="support|breakpoint|precision"):
+        derive_for(g, ADAM)
