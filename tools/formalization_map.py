@@ -195,6 +195,15 @@ STATED_FACTORIES = {"assumptions.per_op": 0}
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "init sum separation": "conditional lower bound — negative correlation can approach minus one at init",
+    "signed sum separation": "conditional lower bound — negative correlation can approach minus one",
+    "independent drawn action": "conditional init law — a shared draw can correlate with its operand",
+    "monomial domain": "conditional domain restriction — positive RMS and no zeros in denominators",
+    "monomial moments": "conditional upper bound — normalised powers can have unbounded moments",
+    "monomial integrability": "conditional finiteness — nonzero denominators alone do not ensure a finite RMS",
+    "monomial small ball": "conditional attainment — positive marginal mass need not overlap",
+    "monomial scales": "conditional input scales — fixed powers require two-sided input bounds",
+    "row quotient moments": "conditional row law — the normalised row energy has bounded second moment",
     "independent product factors": "conditional init law — stated unless the core separates the random sources",
     "conditional projection moments": "conditional init law — row concentration and Gaussian limits require the "
                                       "stated independence, symmetry and moment bounds, not growth alone",
@@ -1262,6 +1271,7 @@ OPEN_STATEMENTS = {
 
 # Includes proof-only areas whose claims, if any, are registered elsewhere.
 RESEARCH_AREA_REASONS = {
+    "Monomial": "dependent products use the exponent claim outside static rule replay; row bounds are proof-only",
     "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
     "SinkhornSensitivity": "the copy rule only checks the claim's fact; the claim is an upper bound (one-sided)",
     "ResidualLimit": "residual-stack limit research; the theorems that used its lemmas conclude upper bounds",

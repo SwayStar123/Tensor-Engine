@@ -301,12 +301,6 @@ theorem lerp_lower_identity_holds : lerp_lower_identity := by
   intro Ω _ _ X Y w hX hY horth
   exact Positivity.lerp_lower' X Y w hX hY horth
 
-theorem lerp_lower_scaling_holds : lerp_lower_scaling := by
-  intro N α β σ hN
-  refine ⟨by simp only [one_mul], ?_⟩
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
-
 theorem offset_lower_identity_holds : offset_lower_identity := by
   intro Ω _ _ X c hX
   exact Positivity.offset_lower' X c hX

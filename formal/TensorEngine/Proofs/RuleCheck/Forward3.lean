@@ -1,5 +1,6 @@
 /- Soundness of the model's forward rules, continued: attention scores, softmax, attention average, lerp. -/
 import Mathlib.Probability.Independence.Basic
+import TensorEngine.Proofs.RuleCheck.Backward2Basic
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
@@ -242,18 +243,18 @@ theorem forward_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind =
     (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qw) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qa N + qw N * qb N + qw N * qa N)) :
     ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  have heq : (forwardPrim op (x :: y :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
-      = (LERP_FORWARD.exponent [("a", x), ("b", y), ("sigma", σ)]).run s := by simp [forwardPrim, hk, nth, need]
-  rw [heq] at h
-  let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qa else if nm = "b" then qb else qw
-  refine exponent_sound_max hr _ (by simp [LERP_FORWARD]) _ ts s s' h Q ?_ ?_ qz ?_
-  · simp only [LERP_FORWARD, List.mem_cons, List.mem_singleton, forall_eq_or_imp, forall_eq, List.forall_mem_cons, Q]
-    simp
-    exact ⟨h0.1, ⟨h0.2.2, h0.2.1⟩, h0.2.2, h0.1⟩
-  · simp only [LERP_FORWARD, List.mem_cons, List.mem_singleton, forall_eq_or_imp, forall_eq, Scaled,
-      List.forall_mem_cons, lookupE, Q]
-    simp
-    exact ⟨ha, ⟨hw, hb⟩, hw, ha⟩
-  · exact ⟨K, fun N hN => (hid N hN).trans_eq (by congr 1; simp [claimSum, termProd, LERP_FORWARD, Q] <;> ring)⟩
+  simp [forwardPrim, hk, nth, need, Claim.present, Claim.exponent, Claim.termValue, ADD_BOUND, GAIN_FORWARD] at h
+  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+  obtain ⟨na, nb, nw⟩ := h0
+  have h₁ := upper_const_mul ha K na
+  have h₂ := upper_const_mul (upper_mul hw hb nw nb) K (nonneg_mul nw nb)
+  have h₃ := upper_const_mul (upper_mul hw ha nw na) K (nonneg_mul nw na)
+  refine ⟨_, rfl, upper_max2 hr (upper_max2 hr (upper_of_val_eq h₁ (by simp)) (upper_of_val_eq h₂ (by simp))
+    (q := fun N => max K 0 * qa N + max K 0 * (qw N * qb N)) (fun _ _ => le_rfl))
+    (upper_of_val_eq h₃ (by simp)) ?_⟩
+  intro N hN
+  have hn := add_nonneg (add_nonneg (na N hN) (mul_nonneg (nw N hN) (nb N hN)))
+    (mul_nonneg (nw N hN) (na N hN))
+  exact (hid N hN).trans ((mul_le_mul_of_nonneg_right (le_max_left K 0) hn).trans_eq (by ring))
 
 end TensorEngine.Rules

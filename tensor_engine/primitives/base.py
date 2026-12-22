@@ -1005,7 +1005,8 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        return semantics.forward(self._rules(op), op, xs, p, ctx)
+        from ..defn.rules import forward
+        return forward(self._rules(op), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
@@ -1034,7 +1035,7 @@ class Primitive:
         from ..defn.rules import instantiate
         memo = scoped_memo("term exponent rules", declared)
         if op not in memo:
-            memo[op] = instantiate(op, term_for(self, op).out, declared)
+            memo[op] = instantiate(op, None, declared)
         return memo[op]
 
     def runs_rule_set(self, direction: str) -> bool:
