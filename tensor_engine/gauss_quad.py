@@ -289,7 +289,7 @@ def expectations(program: Program, slots, scale: float = 1.0, sizes=None, tolera
     per cell), its features ~1/``scale`` wide in z: refined until each width is at most ``tolerance`` times the larger
     of its endpoints' magnitudes and its size (``sizes`` of the enclosures, one per slot; 0 without), or the finest grid,
     `GRID` + `REFINEMENTS` - 1, is reached (the last enclosures, still certified). A looser tolerance starts on a
-    coarser grid (the width falls 4-fold per level). ``fine`` requests a single grid two levels finer than the last.
+    coarser grid (the width falls 4-fold per level). ``fine`` requests just level `GRID` + `REFINEMENTS` + 1.
     Refused without the compiled core (its conservative path has no enclosure to give), beyond `MAX_SHIFT`, and where
     the core refuses the program (no growth bound, a cell without an enclosure)."""
     if not core.available():
@@ -404,6 +404,9 @@ def _hermite(fn: str, rms: Range, degree: int, derivative: bool, *, refine: bool
     if unit < MIN_RMS:
         raise DerivationError(f"{fn}: no certified Hermite coefficients at input RMS {float(_mid(rms)):g} < 2^-32: the "
                               "core's precision is absolute (2^-64)")
+    if refine and not derivative:
+        # g - g(0) can be small even when g(0) is large. Scale it for the core's absolute cell precision.
+        unit = min(unit, max(MIN_RMS, _mid(rms)))
     b = Program()
     z = b.var()
     r = b.param(0)
@@ -466,7 +469,7 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
     `Program.derivative`) denote E (r^j g^(j)(rZ))^2; (2) the He_k programs (Python recursion) denote He_k; (3) each
     shipped activation's program meets the derivative hypothesis. Uncovered: a total through a derivative kink
     (bounded_decay's M_1). Exactly 1 at rho = 1, within [-1, 1]. If the relative gate fails, refine c_0 and M_0
-    (the constant term of the numerator and the denominator) two more levels on the same RMS box."""
+    (the numerator's constant term is c_0², the denominator M_0) two more levels on the same RMS box."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
@@ -483,7 +486,7 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
         try:
             refined, (mean,) = _hermite(fn, rms_range(input_rms), 0, derivative, refine=True)
         except DerivationError:
-            return bounds  # a failed refinement leaves the original certified enclosure
+            return bounds  # still certified; the caller reapplies correlation_midpoint and refuses this width
         if refined[0][0] > 0:
             low, high = correlation([square(mean), *terms[1:]], (refined[0], *totals[1:]), rho)
             if high - low < bounds[1] - bounds[0]:
