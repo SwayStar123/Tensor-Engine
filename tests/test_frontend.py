@@ -718,11 +718,11 @@ def test_multihead_attention_need_weights_false(batch_first, widths):
         value_path(fused, "qkv.weight", "qkv.bias", "reshape", "out.weight"))
     # Only the Gram across positions of the growing input is left to the data law.
     (issue,), (other,) = packed.issues, fused.issues
-    assert isinstance(issue, str) and isinstance(other, str)
     reader, reason = issue.split(" across ", 1)
     assert reader == "attn_attended: attend reads attn_probs and attn_v_heads"
     assert "Gram across positions" in reason and "coherent, an upper bound" in reason
-    assert reason == other.split(" across ", 1)[1]
+    fused_reader = "scaled_dot_product_attention: attend reads scaled_dot_product_attention_probs and view_2"
+    assert other == issue.replace(reader, fused_reader, 1)
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [op.kind for op in attention_ops] == ["contract", "softmax", "attend"]
     assert all("position_count" not in op.attrs for op in attention_ops)
