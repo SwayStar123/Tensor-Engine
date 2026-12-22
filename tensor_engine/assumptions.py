@@ -1159,6 +1159,14 @@ ALIGNED_MEMBERS = Stated(
     "aligned (a coherent sum over the active blocks, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated "
     "inputs would add incoherently.")
 
+SUM_TERM_MOMENTS = Stated(
+    "sum term moments",
+    "A sum a rule reads over a count (`claims.core.read_under`) is read at its terms' scales: each term's mean square "
+    "is at most a constant times the product of its factors' mean squares and, where the reading is attained, at least "
+    "such a constant times it, with the terms not cancelling. Independent factors meet it; dependent ones need not (a "
+    "gradient built from the operand it multiplies). This part binds at every count; what the terms' correlations do "
+    "to the count's exponent is the counted regime's and binds only where the count grows.")
+
 PER_BLOCK_ACTION = Stated(
     "per-block grown action",
     "A grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "
