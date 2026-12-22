@@ -19,8 +19,8 @@ def _expression(x, depth=None):
 
 class Stream(Primitive):
     kind = "stream"
-    rule_set, assumes, _ = exponents.declare(kind, exponents.identity(),
-                                            forward_homogeneity="forwardPrim_stream_homogeneous")
+    rule_set, assumes = exponents.declare(kind, exponents.identity(),
+                                         forward_homogeneity="forwardPrim_stream_homogeneous")
     sums_operands = False
     unit_constant = False
     equivariant = True

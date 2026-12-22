@@ -17,8 +17,8 @@ from tensor_engine.rulelang import DIRECTIONS
 from tensor_engine.model_zoo import models as M
 from tests.models_pretrained import pretrained_mlp
 
-REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity",
-            "predict")
+REQUIRED = ("forward", "delta", "backward", "carried", "dependence", "forward_zero", "backward_zero", "changes",
+            "init_parity", "predict")
 
 
 @pytest.fixture(scope="module")
@@ -81,6 +81,15 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
             if name == "predict":
                 rms, rho = _prediction(op)
                 assert math.isfinite(rms) and math.isfinite(rho)
+            elif name == "carried":
+                assert primitive.carried(op) == op.inputs
+            elif name == "dependence":
+                from tensor_engine.primitives.base import Dependence
+                assert primitive.dependence(op) == Dependence()
+            elif name == "init_parity":
+                from tensor_engine import provenance
+                inputs = [provenance.source(x.name) for x in op.inputs]
+                assert set(primitive.init_parity(op, inputs, None)) == set().union(*inputs)
             elif name == "forward_zero":
                 assert isinstance(primitive.forward_zero(op, z, pz), bool)
             elif name == "backward_zero":
@@ -92,6 +101,18 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
             else:
                 assert name == "run", f"{kind} does not define {name}"
     assert primitive.stream_role in (None, "start", "update")
+
+
+def test_a_warm_odd_activation_does_not_certify_parity_without_the_core(monkeypatch):
+    from tensor_engine import Graph, core, provenance
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W")
+    y = g.act(h, "tanh")
+    parity = provenance.init_provenance(g).parity
+    assert parity[y.name] == parity[h.name] and provenance.odd_product(parity[y.name], {})
+    monkeypatch.setattr(core, "_LIB", None)
+    absent = provenance.init_provenance(g).parity
+    assert absent[y.name] == provenance.par_generic(absent[h.name])
 
 
 def test_the_test_models_use_only_registered_kinds():

@@ -2,12 +2,11 @@
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
-from .. import provenance
 from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import ANY, FEATURES, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, rescaled
+from .base import ANY, Primitive, Sums, _upstream
 
 
 def _copy_path(source):
@@ -45,7 +44,7 @@ class Region:
 
 class Pointwise(Primitive):
     kind = "pointwise"
-    rule_set, assumes, own_stated = rules.declare(kind, rules.summary(regions.transfer, 1))
+    rule_set, assumes = rules.declare(kind, rules.summary(regions.transfer, 1))
     claims = rule_set.claims()
     builders = ()
     sums = Sums.NONE
@@ -85,30 +84,6 @@ class Pointwise(Primitive):
         scalar.uniform_paths()[op.output] = True
         scalar.chart_paths()[op.output] = True
         return value
-
-    def rescaling(self, op):
-        from ..defn.memo import term_for
-        _, degree = regions.action(term_for(self, op).out)
-        if degree is not None:
-            return rescaled(op, dict.fromkeys(range(len(op.inputs)), degree))
-        rule = rescaled(op, dict.fromkeys(self.linear_inputs(op), 1))
-        if rule.degrees:
-            return rule
-        return replace(rule, missing_law="an exact dilation law across a scale-invariant reader")
-
-    def invariance(self, op, out, copies):
-        # The same affine scalar at every coordinate maps a shared shift to a shared shift.
-        return [passes(out, SHIFTS | {FEATURES} if self.affine(op) else ())]
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()
-
-    def init_parity(self, op, xs, sweep):
-        x, = xs
-        return x if self.odd_slots(op) else provenance.par_generic(x)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, SMALL_SIZES

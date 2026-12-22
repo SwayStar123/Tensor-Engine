@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (PARAM, POSITION, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, derived_scale_tail,
+from .base import (PARAM, POSITION, SUBGAUSSIAN, Primitive, Sums, Tail, bounded, derived_scale_tail,
                    param_along, passes, rescaled, sign_symmetric_draw)
 
 
@@ -27,7 +27,7 @@ def _expression(a, w):
 
 class Gain(Primitive):
     kind = "gain"
-    rule_set, assumes, _ = exponents.arithmetic(kind, _expression, term.Input((), 0), term.Param((), start=term.Start.ONES))
+    rule_set, assumes = exponents.arithmetic(kind, _expression, term.Input((), 0), term.Param((), start=term.Start.ONES))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
@@ -81,12 +81,6 @@ class Gain(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # x * w
 
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its input times a parameter independent of it at init
 
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):

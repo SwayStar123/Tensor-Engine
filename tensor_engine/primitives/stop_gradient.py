@@ -16,7 +16,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn.surface import Surface
 from ..defn import rules as exponents
-from .base import Dependence, Primitive, Sums
+from .base import Primitive, Sums
 
 
 def _expression(x):
@@ -25,8 +25,8 @@ def _expression(x):
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
-    rule_set, assumes, _ = exponents.declare(kind, exponents.stopped(),
-                                            forward_homogeneity="forwardPrim_stopGradient_homogeneous")
+    rule_set, assumes = exponents.declare(kind, exponents.stopped(),
+                                         forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
     unit_constant = False
 
@@ -47,13 +47,6 @@ class StopGradient(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
-
-    def carried(self, op):
-        return op.inputs
-
-
-    def dependence(self, op):
-        return Dependence()     # the identity
 
     def init_parity(self, op, xs, sweep):
         return xs[0]

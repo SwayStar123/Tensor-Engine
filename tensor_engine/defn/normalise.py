@@ -13,7 +13,6 @@ from ..graph import Count, Dim, Graph, Reduction, exact_count
 from .memo import fact
 from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS
 from ..exponents import ONE
-from ..primitives.base import Primitive
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
 from . import contractions, term
@@ -85,7 +84,7 @@ def through_floor(nominal):
 
 def _stated(self, op, assumptions=None):
     centred = op.attrs["norm_kind"] in CENTRED.values     # its backward also annihilates the constant exactly
-    stated = Primitive.own_stated(self, op, assumptions) + (NONZERO_NORM_ROWS,)
+    stated = self._standard_stated(op, assumptions) + (NONZERO_NORM_ROWS,)
     return (tuple(a for a in stated if not centred or a is not BOUNDED_RADIAL_SHARE)
             + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 

@@ -1532,6 +1532,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Next: engine theory and correctness
 
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
+  Derive `Pointwise.forward_value` from a core onset law for support through nonlinearities, copies and joins.
 
 - **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop
   the eval-mode premise edge by edge; check that a life carried through dropout's origins is withdrawn with it.

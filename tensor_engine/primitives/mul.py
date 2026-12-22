@@ -20,7 +20,7 @@ def _expression(a, b):
 
 class Mul(Primitive):
     kind = "mul"
-    rule_set, assumes, _ = exponents.arithmetic(kind, _expression, term.Input((), 0), term.Input((), 1))
+    rule_set, assumes = exponents.arithmetic(kind, _expression, term.Input((), 0), term.Input((), 1))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
@@ -72,9 +72,6 @@ class Mul(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products

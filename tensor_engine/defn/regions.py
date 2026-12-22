@@ -166,17 +166,17 @@ def transfer(x):
     value = apply(r.ONE_, x.value, "chart_value")
     change = apply(x.change, r.Cat(x.value, x.change), "chart_slope")
     return Transfer(r.Do(regime, r.Do(pin, value)), r.Do(bound, change),
-                    lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW,), stated=_stated)
+                    lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW,), stated=_stated,
+                    dilation_law="an exact dilation law across a scale-invariant reader")
 
 
 def _stated(self, op, assumptions=None):
-    from ..primitives.base import Primitive
     x, = op.inputs
     out, name = self.defn(op).out, op.output.name
     result, tangent, side = certificates(out, x)
     _input_law(out, x)
     evidence = _support(out, result, tangent, side, name)
-    return Primitive.own_stated(self, op, assumptions) + _premises(out, x, name) + (evidence,)
+    return self._standard_stated(op, assumptions) + _premises(out, x, name) + (evidence,)
 
 
 @lru_cache(maxsize=512)

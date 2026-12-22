@@ -233,7 +233,7 @@ def named_parts(rs: RuleSet) -> list[tuple[str, str, Expr]]:
                   if p.rule_set is rs and "rule_set" in vars(type(p)))       # the primitive defining it
     used = {id(n) for _, roots in rs.roots() for r in roots for n in walk(r, lean=True)}
     language = {id(v) for v in vars(sys.modules[__package__]).values()}       # e.g. NOTHING: the language's own
-    sources = (module,) if rs.source is None else (module, sys.modules[rs.source])
+    sources = (module,) if rs.source is None else (module, sys.modules[rs.source.pull.__module__])
     return [(camel(rs.name) + "".join(w.capitalize() for w in name.strip("_").lower().split("_")),
              f"{source.__name__.removeprefix('tensor_engine.')}.{name}", v)
             for source in sources

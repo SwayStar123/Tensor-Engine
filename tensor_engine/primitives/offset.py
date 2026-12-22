@@ -10,7 +10,7 @@ from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import SHIFTS, Dependence, Primitive, Sums, loaded_table_tail, passes
+from .base import SHIFTS, Primitive, Sums, loaded_table_tail, passes
 
 
 def _expression(x, c):
@@ -19,7 +19,7 @@ def _expression(x, c):
 
 class Offset(Primitive):
     kind = "offset"
-    rule_set, assumes, _ = exponents.arithmetic(kind, _expression, term.Input((), 0), term.Const((), 1.))
+    rule_set, assumes = exponents.arithmetic(kind, _expression, term.Input((), 0), term.Const((), 1.))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
@@ -59,12 +59,6 @@ class Offset(Primitive):
         return shifted(laws[0])
 
     entry_tail = loaded_table_tail
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its input plus a constant
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift

@@ -49,6 +49,7 @@ class Transfer:
     draw: bool = False
     sum_ports: bool = False
     signed_paths: bool = False
+    dilation_law: str | None = None  # needed if a reader ignores scale and no exact degree was proved
 
     def rule_set(self, name, forward_homogeneity=None, *, source=None):
         """The declaration alone doesn't make a hand transfer an instruction selected by read."""
@@ -216,10 +217,9 @@ def _by_fn(table: tuple, read, body, which: int) -> r.Case:
 
 def _activation_stated(self, op, assumptions=None):
     from ..primitives.act import lipschitz_claim, range_premises, ranged, unranged
-    from ..primitives.base import Primitive
     fn = op.attrs["fn"]
     regime = lipschitz_claim(fn).regime
-    own = Primitive.own_stated(self, op, assumptions) + (() if regime is None else (regime,))
+    own = self._standard_stated(op, assumptions) + (() if regime is None else (regime,))
     if not ranged(fn):
         return own
     premises = range_premises(op.output.name, fn, op.inputs[0])
@@ -661,9 +661,8 @@ def declare(name, result, forward_homogeneity=None):
 
 @cache
 def _export(name, result, forward_homogeneity):
-    from ..primitives.base import Primitive
-    rules = result.rule_set(name, forward_homogeneity, source=result.pull.__module__)
-    return rules, result.assumes, result.stated or Primitive.own_stated
+    rules = result.rule_set(name, forward_homogeneity, source=result)
+    return rules, result.assumes
 
 
 def _replay_program(rules):
@@ -807,7 +806,7 @@ def instantiate(op, out, declared, *, requested=None):
             out, "one local instruction with the op's actual input ports")
     if requested is not None:
         require(requested.transfer is cell.transfer, out, "the transfer of this exact instruction")
-    result, _, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
+    result, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
     require(result is declared, out, "the registered instruction's claim and premises")
     require((not isinstance(out, term.Fold) or out.count == op.attrs["depth"])
             and (cell.domain is None or cell.domain(op)), out, "the theorem's actual labelled arguments")

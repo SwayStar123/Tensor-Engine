@@ -8,7 +8,7 @@ from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import bounds, pointwise, term
 from .base import (KEYS, NONNEGATIVE, POSITION, POSITIVE,
-                   Dependence, Primitive, Sums,
+                   Primitive, Sums,
                    loaded_table_tail, passes, rescaled)
 from .offset import _constant, fixed_table
 
@@ -21,7 +21,7 @@ def _expression(x, table=None, divide=False):
 
 class Scale(Primitive):
     kind = "scale"
-    rule_set, assumes, own_stated = exponents.arithmetic(kind, _expression, term.Input((), 0))
+    rule_set, assumes = exponents.arithmetic(kind, _expression, term.Input((), 0))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
@@ -74,12 +74,6 @@ class Scale(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # times (or over) fixed values
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its input times a fixed factor
 
     def invariance(self, op, out, copies):
         # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
