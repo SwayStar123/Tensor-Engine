@@ -131,15 +131,6 @@ class Arithmetic:
              if max(n.bit_length(), d.bit_length()) <= 3 * self.digits else self.exp(self.ln(Fraction(n, d))))
         return v if x > 0 else (v[1].copy_negate(), v[0].copy_negate())
 
-    def softplus(self, t: Interval) -> Interval:
-        """ln(1 + e^t), increasing in t: each end in its direction (`depth_law`'s transfer)."""
-        return self._softplus(t[0], self.down, self.near.next_minus), self._softplus(t[1], self.up, self.near.next_plus)
-
-    def _softplus(self, t: Decimal, ctx: Context, step) -> Decimal:
-        """ln(1 + e^-|t|), plus t where t > 0, each operation rounded by ``ctx`` or widened by ``step``."""
-        tail = step(self.near.ln(ctx.add(Decimal(1), max(step(self.near.exp(t.copy_abs().copy_negate())), ZERO))))
-        return ctx.add(t, tail) if t > 0 else tail
-
 
 @functools.cache
 def _arithmetic(digits: int) -> Arithmetic:

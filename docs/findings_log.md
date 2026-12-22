@@ -3,6 +3,10 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-22 — The d6 finite-depth law is cut from the engine
+
+Owner decision 2026-12-01: `depth_factors` (Q(L)^-1/2 at a run-stated rho) is removed: it failed long-horizon tests; research continues privately.
+
 ## 2026-12-18 — A bias with a nonzero constant draw was read as a zero-mean draw (now refused)
 
 The old `Bias.first_step` read a constant c != 0 bias (`bias_init` set) as a zero-mean random draw of std c. The derived

@@ -1190,11 +1190,8 @@ TRAINED_DEPTH_COHERENCE = Stated(
     "write minus its init write, V_l, in the stream metric before the final norm) have a Gram ratio rho_V (sum_{l != "
     "l'} <V_l, V_l'> = (L - 1) rho_V sum_l ||V_l||^2) bounded below uniformly in L. Then L of them add as L and alpha "
     "+ gamma = 1 (alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike; the coherent "
-    "sum is also a proven upper bound whatever rho_V (claims.RESIDUAL_DEPTH_SUMS (2)). The whole writes' ratio rho_T "
-    "is smaller by the learned share e_V / (e_I + e_V) (e_I, e_V the init and learned writes' energies; init writes "
-    "uncorrelated across blocks and with the learned ones) and tends to 0 at alpha < 1; `depth_law`'s finite-depth "
-    "factor reads rho_T only where every write carries the depth factor. A per-step coherence of the updates is a "
-    "different quantity.")
+    "sum is also a proven upper bound whatever rho_V (claims.RESIDUAL_DEPTH_SUMS (2)). A per-step coherence of the "
+    "updates is a different quantity.")
 
 ASSERTED_DEPTH_COHERENCE = Stated(
     "asserted depth coherence",
