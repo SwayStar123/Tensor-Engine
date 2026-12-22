@@ -43,11 +43,16 @@ def test_clamping_a_shifted_root_cannot_drop_the_shift(root):
 
 def test_reverse_scan_is_not_a_forward_prefix():
     from dataclasses import replace
-    from tensor_engine.primitives.delta_rule import _expression
     graph = Graph()
     dk, dv = [graph.dim(key, base_size=1) for key in ("dk", "dv")]
     inputs = [graph.input(key, d, encoding="dense") for key, d in zip("qkv", (dk, dk, dv))]
-    rec = _expression(inputs, False, (0, 1, 2, None, None), Mono())
+    args = tuple(t.Input((t.B, t.P, *t.features(x.dims)), i) for i, x in enumerate(inputs))
+
+    def step(state, q, k, v):
+        written = t.co("add", state, t.co("mul", k, v))
+        return written, t.ein(v.labels, q, written)
+
+    rec = t.recurrence(args, (t.B, t.feature(dk), t.feature(dv)), args[2].labels, Mono(), step, "memory")
     with pytest.raises(DerivationError, match="transition"):
         graph.define(t.Defn(replace(rec, reverse=True)), inputs, "backwards")
     assert graph.define(t.Defn(rec), inputs, "forward").dims == (dv,)
