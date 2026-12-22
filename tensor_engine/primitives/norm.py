@@ -84,14 +84,13 @@ def _centred_single(op, shape=None) -> bool:
 
 
 def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
-    """Whether the executed L2 ``norm`` of ``n`` entries keeps ||k||^2 <= 2 in ``dtype``: its sum of squares errs by at
-    most n u relatively (unit roundoff u; n u <= 1/8 gives 7/8) and n delta / 2 absolutely (delta the smallest
-    subnormal, each square's underflow), which an eps >= n delta (added) or eps^2 >= 2 n delta (clamped) dominates."""
+    """Keep ||k||² ≤ 2 even when the kernel flushes subnormals. The sum of squares loses at most n u
+    relatively (u the unit roundoff) plus n times the smallest normal absolutely. Allow twice that
+    absolute loss in the additive floor, or four times it in the squared clamping threshold."""
     import torch
     info = torch.finfo(dtype)
-    delta = info.tiny * info.eps
     floor = eps * eps / 2 if norm.attrs.get("clamp", False) else eps
-    return 16 * n * info.eps <= 1 and floor >= n * delta
+    return 16 * n * info.eps <= 1 and floor >= 2 * n * info.tiny
 
 
 def _eps(op, ctx=None) -> float:
@@ -275,8 +274,8 @@ class Norm(Primitive):
             y = term.co("mul", y, term.Const((), constant_gain))
         rounding = None
         if square.how == "sum" and op.param is None and constant_gain is None:
-            def guard(n, dtype, ctx):
-                return _rounds_to_unit(op, n, dtype, _eps(op, ctx))
+            def guard(key, ctx):
+                return _rounds_to_unit(op, key.shape[-1], key.dtype, _eps(op, ctx)) and bool(key.isfinite().all())
 
             rounding = term.L2Rounding(Fraction(2), guard)
 

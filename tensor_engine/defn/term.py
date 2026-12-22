@@ -523,7 +523,7 @@ class Rec(Term):
 
 @dataclass(frozen=True)
 class L2Rounding:
-    """The squared-norm bound when the kernel guard accepts (entries, dtype, ctx)."""
+    """The squared-norm bound when the kernel guard accepts (key, ctx)."""
     squared_cap: Fraction
     check: Callable
 

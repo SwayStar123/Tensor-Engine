@@ -240,7 +240,7 @@ def _scan(op, rec, xs, ctx):
     rounding = scan_rules.rounding_source(transition, transition.bind(op.inputs))
     if rounding is not None:
         root, guard = rounding
-        if not guard.check(key.shape[-1], key.dtype, ctx):
+        if not guard.check(key, ctx):
             raise DerivationError(f"{op.output.name}: {root.output.name} ({key.shape[-1]} entries) does not round to "
                                   f"the erasure bound in {key.dtype}: the erasure may amplify")
     return delta_rule(s[transition.probe], key, s[transition.value], s.get(transition.decay),

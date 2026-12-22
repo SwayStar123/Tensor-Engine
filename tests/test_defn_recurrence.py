@@ -614,6 +614,34 @@ def test_erasure_checks_executed_rounding_even_at_full_memory(decay, clamp, eps)
         of(op).run(op, xs, None, ctx)
 
 
+@pytest.mark.parametrize("flush", [False, True])
+def test_erasure_guard_rejects_nonfinite_and_flushed_keys(flush):
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
+    g = Graph()
+    d = g.dim("d")
+    q, raw, v = (g.input(s, d, encoding="dense") for s in "qkv")
+    tiny = torch.finfo(torch.float32).tiny
+    key = g.norm(raw, "key", gain=False, kind="l2", over=(d,), eps=tiny if flush else 1e-12)
+    op = g.delta_rule(q, key, v, None, None, "out").producer
+    assert CONTRACTION_PREMISE not in of(op).stated(op)
+    ctx = SimpleNamespace(dtype=torch.float32)
+    x = torch.full((1, 1, 4), .75 * tiny**.5 if flush else float("inf"), dtype=ctx.dtype)
+    previous = torch.tensor(tiny / 2, dtype=ctx.dtype).item() == 0
+    try:
+        if flush:
+            assert torch.set_flush_denormal(True)
+        k = of(key.producer).run(key.producer, [x], None, ctx)
+        if flush:
+            assert k.square().sum() == 2.25
+        else:
+            assert not k.isfinite().all()
+        with pytest.raises(DerivationError, match="does not round"):
+            of(op).run(op, [k, k, torch.ones_like(k)], None, ctx)
+    finally:
+        if flush:
+            torch.set_flush_denormal(previous)
+
+
 @pytest.mark.parametrize("with_decay", [False, True])
 def test_unit_scaling_respects_a_clamped_key_rounding_dependency(with_decay):
     from tensor_engine.assumptions import CONTRACTION_PREMISE
