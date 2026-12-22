@@ -1775,8 +1775,7 @@ ROUTER_GRADIENT = ("feature_softmax", "backward", "block_softmax_derivative", 0,
 def _exempt(monkeypatch, *keys):
     """Read the upper_only ATTAINS rows ``keys`` attained, to isolate their effect."""
     for key in keys:
-        if attainment.attains_table()[key][0] != "upper_only":
-            pytest.fail(f"expected an upper-only control row: {key}")
+        assert attainment.attains_table()[key][0] == "upper_only", key
         monkeypatch.setitem(positivity.ATTAINS, key, "exact")
 
 
@@ -1801,14 +1800,12 @@ def _check_routed_changes(d):
 
 
 def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch):
-    """The expert up map lacks an attained change through its effective count. With that role attained, the reshape
-    passes its update through the second block despite the first flip. The routes retain their local part below the
-    silu upper bound, and reach the whole change when that bound too is attained."""
+    """Supply the effective-count witness to isolate the reshape, then the SiLU witness for the whole change."""
     shipped = derive_for(_stacked_moe(), ADAM)
     _check_routed_changes(shipped)
     assert shipped.attained_delta["up1"] is None and shipped.attained_delta["view1"] is None
     (read,) = [r for r in shipped.reads if r.tensor == "view1"]
-    assert shipped.delta["view1"] == Mono() and read.change is None and shipped.regimes()[read] == "unknown"
+    assert shipped.delta["view1"] == Mono() and read.change is None
     assert nondegenerate_read(read.tensor, read.op, read.input_index, read.what) in shipped.stated
     _exempt(monkeypatch, *EXPERT_OWN)
     d = derive_for(_stacked_moe(), ADAM)
@@ -1839,13 +1836,12 @@ def _check_tanh_reads(d, channels):
     for i in range(2):
         (read,) = [r for r in d.reads if r.tensor == f"routed{i}"]
         assert {str(t) for t in read.change.terms} == {f"A{c}[down{i}] + F[scores{i}]" for c in channels}
-        assert not Mono().le(d.forward[f"routed{i}"] + read.gain) and d.regimes()[read] == "unknown"
+        assert read.scale(d) == ONE and not ONE.le(read.attained_scale(d))
         assert d.attained_delta[f"routed{i}"] == d.forward[f"routed{i}"]
 
 
 def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller(monkeypatch):
-    """Only the local sign fluctuation survives the effective-count gap. With that role attained, both terms survive
-    below the tanh read; the experts and routers need noncancellation of their attained parts, not the tanh reads."""
+    """The shared term needs the counting premise. Neither term witnesses a unit tanh input."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
     _check_tanh_reads(d, ("local",))
     routers = {("scores0", "router0"), ("scores1", "router1")}
@@ -1868,10 +1864,6 @@ def test_a_partly_witnessed_read_is_no_stability_conflict(monkeypatch):
     only partly witnessed (its rest a Lipschitz bound) is open, not a proof that no stable parameterization exists."""
     _exempt(monkeypatch, *EXPERT_OWN)
     d = derive_for(_stacked_moe(squashed=True), ADAM)
-    if d.desiderata_conflicts:
-        conflict = d.desiderata_conflicts["width=1"].conflict
-        if not any(item.why == "routed1 is Theta(1) in training (read by squash1)" for item in conflict.desiderata):
-            pytest.fail(f"unexpected conflict: {conflict}")
     assert not d.desiderata_conflicts, d.desiderata_conflicts
 
 
@@ -2267,21 +2259,27 @@ def _detached_router_graph():
 def _detached_readings():
     g = _detached_router_graph()
     init = {"A": Mono.of(t=-1), "U": Mono.of(t=Fraction(-1, 2))}
-    return g, derive_for(g, SGD, init=init), derive_for(g, SGD, Assumptions(desiderata=()), init=init)
+    # Remove only the unit-read demand: upstream priority can then maximise A while both maps remain non-lazy.
+    control = Assumptions(desiderata=("non_lazy",))
+    return g, derive_for(g, SGD, init=init), derive_for(g, SGD, control, init=init)
 
 
 @pytest.mark.parametrize("ratio", [1, 4])
 def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
     """Fixed dyadic weights in the shipped executor: h_i = 1/n, sum_i U_ei = c_e, and the auxiliary loss moves each
-    h_i by -eta under pure upstream-first. A never-selected row stays fixed but its score moves by -eta c_e at both
+    h_i by -eta in the non-lazy control. A never-selected row stays fixed but its score moves by -eta c_e at both
     widths, rather than vanishing with its init score c_e/n. No sampled survivors or fitted slope."""
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     g, default, d = _detached_readings()
-    # Only U's own step witnesses a unit sigmoid input: mu_U >= 0, hence mu_A <= -1 by stability of grown U on dA.
+    # Only dU h witnesses the default unit read: mu_U + 1 - 1 = 0. Stability of grown U on dh then
+    # requires mu_U + 1 + mu_A <= 0, with mu_A >= -1 by non-laziness. The control maximises mu_A first.
     assert (default.params["U"].mu, default.params["A"].mu) == (ONE, Mono.of(t=-1))
     assert TWO_SCALE_SELECTION in default.stated and BOUNDARY_AVOIDANCE in default.stated
     assert default.trained("detached") == default.forward["detached"] == Mono.of(t=-1)
     assert default.forward["U"] - default.trained("U") == Mono.of(t=-1)
+    (margin, ray), = _margin_reads(default).items()
+    assert margin.tensor == "U" and ray == {"t": 1}
+    assert (d.params["A"].mu, d.params["U"].mu) == (ONE, Mono.of(t=-1))
     (read, ray), = _margin_reads(d).items()
     assert row_keeping_use(next(op for op in g.ops if op.kind == "route"), g).output.name == "U"
     moved = d.forward["U"] - d.trained("U") + d.trained("detached") - d.forward["detached"]
