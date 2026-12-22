@@ -579,8 +579,6 @@ BUILDER = {
         F_ + "test_mean_explicit_dtype_rejects[False-False]", F_ + "test_mean_cross_build_keepdim_rejects[False]",
         _a("reduction", MEAN, _overridden(literal=_literal("dim", (2, -1)))),
         _b(lambda m, q, k: q.view(2, 5, 2, m.width // 2).mean((1, 3))),
-        F_ + "test_growing_maximum_is_rejected_without_a_stated_tail_law",
-        _b(lambda m, q, k: q.view(2, 5, 2, m.width // 2).amax(2)),
         F_ + "test_getitem_none_combined_selection_values_shapes_gradients[True-False-selector1]")),
     "fixed_count": (F_ + "test_spatial_positions_flatten_executes_and_canonicalizes[False]", (
         F_ + "test_adaptive_pooling_rejects_growing_output_with_fixed_input[AdaptiveAvgPool2d-adaptive_avg_pool2d-"

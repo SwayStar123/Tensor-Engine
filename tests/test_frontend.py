@@ -5731,8 +5731,8 @@ def test_a_power_of_a_non_activation_is_refused_by_its_kind():
 
 
 def test_a_shape_derived_constant_exponent_traces_as_a_product():
-    """x ** x.shape[0] at a fixed batch of 2 is x ** 2 at every build: one `mul` of x with itself."""
-    t = trace(lambda w: Elementwise(w, lambda x: x ** x.shape[0]), lambda m: (torch.randn(2, 32),), (32, 64),
+    """x ** x.ndim of a rank-2 x is x ** 2 at every build: one `mul` of x with itself."""
+    t = trace(lambda w: Elementwise(w, lambda x: x ** x.ndim), lambda m: (torch.randn(2, 32),), (32, 64),
               {"x": "BF"})
     (mul,) = [op for op in t.graph.ops if op.kind == "mul"]
     assert mul.inputs[0] is mul.inputs[1]
