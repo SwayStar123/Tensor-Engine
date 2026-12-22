@@ -202,6 +202,13 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     (lambda a, b: a.shape[0] ** b, r"pow_1: resolving a runtime batch extent"),
     (lambda a: a / a.shape[0], r"truediv: resolving a runtime batch extent"),
     (lambda a: torch.maximum(a, torch.tensor(-math.inf)), r"maximum lowered to Core ATen reads .*, a fixed table whose entries are not one finite literal"),
+    *[(body, r"maximum lowered to Core ATen reads .*, a fixed table computed from a batch or position extent") for body in (
+        lambda a: torch.maximum(a, a.new_full((), a.shape[0])),
+        lambda a: torch.maximum(a, torch.ones(()) * a.shape[0]),
+        lambda a: torch.maximum(a, torch.ones(a.shape[0]).sum()),
+        lambda a: torch.maximum(a, torch.ones_like(a).sum()))],
+    (lambda a: torch.maximum(a, a.new_full((), a.shape[1])), r"new_full: resolving a runtime position extent"),
+    (lambda a: torch.maximum(a, torch.zeros_like(a)), r"Co\(abs\).*across a registry boundary"),  # the table is read
 ])
 def test_lowered_ops_without_a_law_are_refused_naming_it(body, reason):
     with pytest.raises(FrontendError, match=reason):

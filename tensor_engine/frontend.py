@@ -7612,7 +7612,7 @@ class _Builder:
 
     def lowered_operand(self, n, m, index: int) -> tuple[aten_lowering.Lowered, Value | None]:
         """Tensor operand ``m`` of a lowered call: a computed float as its graph input (labelled in torch axis order),
-        a fixed table holding one finite literal in every build as that literal."""
+        a fixed table holding one finite literal in every build, computed from no extent, as that literal."""
         x = self.val(m)
         entries = {v for record in self.records for v in record[m.name].reshape(-1).tolist()} if x.kind == "const" \
             else set()
@@ -7620,7 +7620,9 @@ class _Builder:
             x = self.materialize_layout(n, x, m, force=True, suffix=f"_{m.name}")
         labels = term.laid_out(x.tensor, term.features(x.tensor.dims)) if x.kind == "float" else ()
         finite = x.kind == "const" and len(entries) == 1 and math.isfinite(next(iter(entries)))
-        reason = ("" if x.kind == "float" and len(labels) == len(x.axes) or finite
+        baked = x.kind == "const" and self.reads_extent(m)
+        reason = ("a fixed table computed from a batch or position extent, which its entries would bake in as Θ(1)"
+                  if baked else "" if x.kind == "float" and len(labels) == len(x.axes) or finite
                   else "a fixed table whose entries are not one finite literal in every build" if x.kind == "const"
                   else "a value whose stored axes do not place its torch axes" if x.kind == "float"
                   else f"a {x.kind!r} value: a lowered call reads computed floats and fixed literals")
@@ -7629,6 +7631,18 @@ class _Builder:
         if x.kind == "const":
             return aten_lowering.Lowered(aten_lowering.literal(entries.pop()), []), None
         return aten_lowering.Lowered(term.Input(labels, index), list(labels)), x
+
+    def reads_extent(self, m) -> bool:
+        """Whether fixed table ``m`` may depend on the batch or a position extent (which every build shares): a node
+        computing it reads one, or an op on the way reads a table shaped after an activation (``ones_like(a).sum()``;
+        ``m`` itself may be that factory)."""
+        def table(node):
+            return not isinstance(self.records[0].get(node.name), torch.Tensor) or self.val(node).kind == "const"
+
+        return any(any(self.depends_on_runtime_extent(arg, batch=True) for arg in node.all_input_nodes)
+                   or node is not m and isinstance(self.records[0].get(node.name), torch.Tensor)
+                   and not all(map(table, node.all_input_nodes))
+                   for node in _ancestors([m], table))
 
     def spatial_pad(self, n, x: Value) -> Value:
         """Constant padding of physical position axes (a zero pad of any other axis is the identity); amounts computed
