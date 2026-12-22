@@ -1,7 +1,5 @@
 """Broadcasts over inserted size-1 axes (`tests/frontend_cases_broadcast.py`) trace, with the graph check, to the rules
 of the explicit form the frontend already traced; the forms it still refuses are refused by their reason."""
-from dataclasses import replace
-
 import pytest
 
 from tensor_engine import ADAM, derive_for, frontend, trace
@@ -57,11 +55,10 @@ def _unskipped_single_axes(monkeypatch):
     monkeypatch.setattr(reshape, "row_major_kept", unskipped)
 
 
-def _first_operands_axes(monkeypatch, *, lose_extent=False):
-    """Plant the first operand's singleton instead of the broadcast result, with or without its literal extent."""
-    def first(self, n, a, b):
-        return [replace(axis, runtime_position=None) if lose_extent and axis.inserted else axis for axis in a.axes]
-    monkeypatch.setattr(frontend._Builder, "broadcast_result", first)
+def _first_operands_axes(monkeypatch):
+    """Plants #676's earlier broadcast result: an implicit broadcast's axes its first operand's, not the operand's torch
+    does not broadcast (`_Builder.broadcast_result`)."""
+    monkeypatch.setattr(frontend._Builder, "broadcast_result", lambda self, n, a, b: list(a.axes))
 
 
 @pytest.mark.parametrize("form", ["three", "three_reversed"])
@@ -88,16 +85,8 @@ def test_a_modulate_of_growing_tokens_first_activations_is_the_batch_first_one()
 def test_a_planted_result_axes_fault_loses_the_growing_token_count(monkeypatch):
     """`_first_operands_axes` on the modulate above: its positions lose their count's lineage, so a later recorded
     layout contradicts its op's rule (at fixed positions the fault reaches no rule: copies are read from the layouts)."""
-    _first_operands_axes(monkeypatch, lose_extent=True)
-    with pytest.raises(ValueError, match=r"position count D is not its recorded layout's 1 \(an engine bug\)"):
-        _token_modulate("tokens_first_reversed")
-
-
-def test_a_planted_singleton_result_axis_cannot_reshape_the_token_grid(monkeypatch):
-    """Keeping the singleton literal instead of the token count tries to reshape B*T*F into B*1*F."""
     _first_operands_axes(monkeypatch)
-    reason = "mul_1_operand1_layout: input has 512 elements, but traced reshape requires 64"
-    with pytest.raises(FrontendError, match=reason):
+    with pytest.raises(ValueError, match=r"position count D is not its recorded layout's 1 \(an engine bug\)"):
         _token_modulate("tokens_first_reversed")
 
 

@@ -609,8 +609,7 @@ FRONTEND = {
         _net(lambda m, x: F.pad(x, (0, 0, 0, 0, 1, 0)), layout="BFT"),
         _net(lambda m, x: F.pad(x, (-6, 0)), layout="BFT"),
         _net(lambda m, x: F.pad(x, (-6, 3)), layout="BFT"),
-        # A fixed gather has no runtime position extent; the pad still reads the input's length.
-        _net(lambda m, x: F.pad(x.index_select(1, m.idx), (0, 0, x.shape[1], 0)), lambda w: {"idx": torch.arange(2)}),
+        _net(lambda m, x: F.pad(x.unsqueeze(-1), (x.shape[-1], 0)), layout="BFT"),
         *(functools.partial(_corrupt, "pad_positions", _padded(pads), PADDED) for pads in ((1,), (1.0, 1.0)))]),
     "spatial_interpolate": (_net(lambda m, x: F.interpolate(x, scale_factor=2), layout="BFT"), [
         _net(lambda m, x: F.interpolate(x, scale_factor=_by_width(2, 3)(m.width)), layout="BFT"),

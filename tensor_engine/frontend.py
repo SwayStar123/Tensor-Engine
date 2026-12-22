@@ -9392,9 +9392,9 @@ class _Builder:
                 if x.physical_axes is not None else 0)
             shape = self.physical_shape(n, axes)
             output.producer.attrs["physical_shape"] = tuple(shape)
-            # Keep the no-core layout fallback conservative. A materialized reshape executes even literal extents.
+            # An inserted singleton is a broadcast placeholder, not a position source.
             if core.available():
-                axes = [replace(axis, runtime_position=size) if axis.role == "pos" else axis
+                axes = [replace(axis, runtime_position=size) if axis.role == "pos" and not axis.inserted else axis
                         for axis, size in zip(axes, shape, strict=True)]
             result = Value(output, axes)
             if not self.standard_layout(result):
