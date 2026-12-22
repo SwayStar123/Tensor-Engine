@@ -26,7 +26,7 @@ EXPECTED_LABELS = (
     | {f"geometry/{geometry}" for geometry in GEOMETRIES}
 )
 CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: every case of the "
-            "stability and desiderata constraints is infeasible; conflicting rows: {})")
+            "stability and desiderata constraints is infeasible; conflicting {})")
 # CompleteP's literal 1/N score factor caps the scores' change at N^-1 times the O(1) q / k changes (b_q, b_k: the
 # biased projections), while ALiBi keeps scores_alibi Theta(1): non-lazy scores_alibi is infeasible on width
 SCORES = ("b_q is O(1) at init; b_q changes by O(1) per step; b_k is O(1) at init; b_k changes by O(1) per step, "
@@ -36,7 +36,25 @@ SCORES = ("b_q is O(1) at init; b_q changes by O(1) per step; b_k is O(1) at ini
 # stream rows are its grown-map change, read coherently over depth
 STREAM = "stream stream's grown-map change is O(1) per step"
 GROWN = "grown-map change of stream stream"
+# A growing head needs 1/d for the coherent change. The CLT init then gives d^-1/2, and the lower
+# replay cannot witness the change through a saturated q/k norm (a radial change can disappear).
+FIXED_HEADS = {
+    "width=1": CONFLICT.format(
+        f"rows: term of Dshared[embed]; {GROWN}; term of Dprop_grown[ln_attn]; term of Dprop[W_q]; "
+        "term of Dprop[q_norm]; term of F[k_norm]; term of Dprop[scores]; scores changes by O(1) per step, "
+        "with desiderata: saturated "
+        "change of ln_attn; saturated change of q_norm; embed's own change is not below its init scale; scores is "
+        "Theta(1) in training (read by probs)"),
+    "depth=1, width=1": CONFLICT.format(
+        "desiderata: scores is Theta(1) in training (read by probs), under the pinned values of alpha[scores], "
+        "sigma[k_norm], sigma[q_norm]"),
+}
 CONFLICT_ROWS = {
+    "transformer_qk_norm": {"width=1": (
+        "term of Dshared[embed]; term of Dshared[ln_attn0]; term of Dlocal[W_q0]; term of Dlocal[q_norm0]; "
+        "term of F[k_norm0]; term of Dlocal[scores0]; scores0 changes by O(1) per step, with desiderata: saturated "
+        "change of ln_attn0; saturated change of q_norm0; embed's own change is not below its init scale; scores0 is "
+        "Theta(1) in training (read by probs0)")},
     "completep_transformer": {"width=1": SCORES, "depth=1, width=1": SCORES},
     "deep_transformer_alpha_half": {
         "depth=1": (
@@ -59,8 +77,14 @@ CONFLICT_ROWS = {
             "pinned values of sigma[W_down], sigma[W_up], sigma[ln]"),
     },
 }
-CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
-             for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS}
+CONFLICTS = {
+    f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(f"rows: {witness}")
+                                       for ray, witness in rays.items()}
+    for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS
+}
+CONFLICTS.update({f"model_zoo/{model}/{optimizer}": FIXED_HEADS
+                  for model in ("deep_transformer_fixed_heads", "deep_transformer_gqa_fixed_heads")
+                  for optimizer in OPTIMIZERS})
 
 
 def test_shipped_derivation_desiderata_outcomes_are_stable():

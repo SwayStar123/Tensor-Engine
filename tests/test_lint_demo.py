@@ -87,6 +87,17 @@ GPT2 = "model.transformer."
 GPT2_REDUNDANT = ("redundant", (GPT2 + "h.0.attn.c_attn.bias",), KEY_THIRD)
 EXPERTS = tuple(MOE_LAYER + f"mlp.experts.{p}" for p in ("down_proj", "gate_up_proj"))
 ROUTER = MOE_LAYER + "mlp.gate.weight"
+
+
+# The routed sign step reads an inverse effective count, not a witnessed change. The width ray and
+# the joint ray with pinned inits each lack a unit-scale witness at the router or the expert gate.
+def conflicts(tensor, reader):
+    read = f"{tensor} is Theta(1) in training (read by {reader})"
+    return [("conflict", (), read + ", under the pinned values"), ("conflict", (), "its init scale; " + read)]
+
+
+ROUTER_CONFLICTS = conflicts(ROUTER, "router_probs")
+GATE_CONFLICTS = conflicts("gate_1", "silu_1")
 # the router's init n^-1 (its largest stable one at fixed experts) puts its scores, and so the top-k margin, at n^-1/2
 # of their trained Theta(1) scale: the first steps re-rank the selection (`base.margin_reads`, a diagnostic)
 MARGIN = ("vanishing", (ROUTER,), f"selection margin {ROUTER!r} below its trained scale; the read is n^(-1/2), "
@@ -125,8 +136,8 @@ ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 
 
 def normalized_experts(*one_sided):
-    return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, *ROUTED_GAUGES, *QK_NORM_GAUGES,
-            *undetermined(DENSE, (*EXPERTS, ROUTER))]
+    return [*ROUTER_CONFLICTS, MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, *ROUTED_GAUGES,
+            *QK_NORM_GAUGES, *undetermined(DENSE, (*EXPERTS, ROUTER))]
 # the linears whose fan-in grows with width (the embedding's is the fixed vocabulary); the gauges are hf_llama's
 LLAMA_WIDE = ["model.lm_head.weight", *(LLAMA_LAYER + p + ".weight" for p in (
     "mlp.down_proj", "mlp.gate_proj", "mlp.up_proj", "self_attn.k_proj", "self_attn.o_proj", "self_attn.q_proj",
@@ -143,12 +154,12 @@ BIAS_UNCHECKED = ("unchecked", (), "liveness: the graph loads module buffers "
                   f"[{MOE_LAYER + 'mlp.gate.e_score_correction_bias'!r}], whose values it does not hold")
 
 
-def sigmoid_routed(attention: tuple) -> list:
+def sigmoid_routed(attention: tuple, *exposure) -> list:
     """DeepSeek-V3's and GLM-4-MoE's findings (sigmoid scores selected with a bias, a shared expert): liveness
-    unchecked (the bias is a buffer of the block, whose value per layer the trace does not hold), the router's margin,
+    unchecked (the trace lacks the bias buffer per layer), router conflicts and the selection margin,
     read at its logits as for a softmax router (a sigmoid's 1/2 cancels in a difference), then the gauges, one group
     per layer with the ``attention`` projections (no q / k norms)."""
-    return [BIAS_UNCHECKED, MARGIN, MOE_GAUGES[0], ("gauge", tuple(sorted((
+    return [BIAS_UNCHECKED, *conflicts(ROUTER, "scores"), MARGIN, *exposure, MOE_GAUGES[0], ("gauge", tuple(sorted((
         MOE + "embed_tokens.weight", *EXPERTS, ROUTER, *(MOE_LAYER + p for p in (
             "input_layernorm.weight", "post_attention_layernorm.weight",
             *(f"mlp.shared_experts.{p}_proj.weight" for p in ("down", "gate", "up")),
@@ -164,7 +175,7 @@ GLM_DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", M
         f"self_attn.{q}.weight" for q in GLM_ATTENTION))))))
 # sigmoid scores are entrywise: an unselected expert's logit gets no gradient whether the weights are normalised or
 # raw, so the router starves like the experts; raw sigmoid weights stay Theta(1) each, so the routed write does not fade
-SIGMOID_EXPERTS = [BIAS_UNCHECKED, MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), HELD_ROUTER, *GLM_FINDINGS[2:],
+SIGMOID_EXPERTS = [*sigmoid_routed(GLM_ATTENTION, ("starved", (*EXPERTS, ROUTER), STARVED), HELD_ROUTER),
                    *undetermined(GLM_DENSE, (*EXPERTS, ROUTER))]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
@@ -187,12 +198,13 @@ EXPECTED = {
                                                                                   "qkv.weight"))), *TIMM_GAUGES[1:],
                              TIMM_REDUNDANT],
     "hf_gpt2": [GPT2_REDUNDANT],
-    "hf_mixtral": [MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
+    "hf_mixtral": [*ROUTER_CONFLICTS, MARGIN, MOE_GAUGES[0],
+                   ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
         *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
-    "hf_qwen3_moe": [MARGIN, QK_NORM_ONE_SIDED, *ROUTED_GAUGES, *QK_NORM_GAUGES],
+    "hf_qwen3_moe": [*GATE_CONFLICTS, MARGIN, QK_NORM_ONE_SIDED, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_olmoe": [OLMOE_PADDING, MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
-    "hf_qwen3_moe_experts": raw_experts(QK_NORM_ONE_SIDED),
+    "hf_qwen3_moe_experts": [*GATE_CONFLICTS, *raw_experts(QK_NORM_ONE_SIDED)],
     "hf_qwen3_moe_normalized_experts": normalized_experts(QK_NORM_ONE_SIDED),
     "hf_olmoe_experts": [OLMOE_PADDING, *raw_experts()],
     "hf_olmoe_normalized_experts": [OLMOE_PADDING, *normalized_experts()],

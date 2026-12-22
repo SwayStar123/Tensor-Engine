@@ -365,8 +365,9 @@ SD3_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in (
 # per layer the router and gate_up_proj against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each
 # projection's scale and trade their gains; no fixed multiplier: no placement
 # Qwen3-MoE's per-head q / k norm gains: their gradient's coherent sum over the heads is an upper bound only
-MIXTRAL_LINT = ("vanishing",) * 2 + ("gauge",) * 4
-QWEN3_MOE_LINT = ("vanishing",) * 2 + ("one_sided",) + ("gauge",) * 10
+# Neither routed change is witnessed via its effective count: the first router (Mixtral) or expert gate (Qwen3)
+MIXTRAL_LINT = ("conflict", "vanishing", "vanishing") + ("gauge",) * 4
+QWEN3_MOE_LINT = ("conflict", "vanishing", "vanishing", "one_sided") + ("gauge",) * 10
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
