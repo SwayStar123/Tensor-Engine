@@ -424,7 +424,7 @@ class Context:
     ratios: Mapping[str, float] = field(default_factory=dict)      # axis -> current / base (`Shape.ratios`)
     position_extents: Mapping[tuple[str, int], tuple[int, Mono | None]] = field(default_factory=dict)  # `Graph`'s
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
-    declared_moments: bool = field(default=True, kw_only=True)  # exact port RMSs, not estimates
+    declared_moments: bool = field(default=False, kw_only=True)  # exact port RMSs, not estimates
     moments: dict | None = None                   # tensor -> defn.laws.Law in a prediction pass
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
     training: bool = True                         # training mode (random ops such as dropout draw their masks)

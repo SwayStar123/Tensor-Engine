@@ -38,14 +38,15 @@ def sample_ops():
 
 
 def _prediction(op):
-    """One position and unit input moments, including the notes passed by a normalizer."""
+    """One position and explicitly declared unit port RMSs, including the notes passed by a normalizer."""
     from tensor_engine.torch_ops import Context
 
     def extent(dim):
         return dim.base_size or 4
 
     ctx = Context(size=extent, base_size=extent, factor=lambda _: 1.0, init_scale=lambda _: 1.0,
-                  multiplier=lambda _: 1.0, base_residuals=lambda _: 1, base_std={}, seq_len=1, batch=1)
+                  multiplier=lambda _: 1.0, base_residuals=lambda _: 1, base_std={}, seq_len=1, batch=1,
+                  declared_moments=True)
 
     def predict(node):
         return primitives.of(node).predict(node, [(1.0, 0.0)] * len(node.inputs), ctx)

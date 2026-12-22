@@ -348,7 +348,8 @@ class GraphModel(torch.nn.Module):
         and Gram over those features are read at their means, under the indicated assumptions."""
         from .defn.laws import Law, opaque
         state: dict[Tensor, Law] = {}
-        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=None if unit_inputs else state)
+        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, declared_moments=False,
+                      moments=None if unit_inputs else state)
         own: dict[Tensor, dict[Op, float]] = {}        # each tensor's coefficient on an own-row source's output
         out: dict[str, list] = {}
 

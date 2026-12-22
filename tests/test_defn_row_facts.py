@@ -2152,21 +2152,42 @@ def test_replacing_a_prediction_context_revalidates_the_physical_row():
         of(op).predict(op, [(1., 0.)], changed)
 
 
-def test_full_support_at_the_declared_rms_ceiling_uses_fixed_weights(monkeypatch):
-    from tensor_engine.defn import laws
-    from tensor_engine.primitives import of
-    from tests.plants.refusals_3 import context
+def _full_support_route():
     g = Graph()
     m, d = g.dim("members", base_size=3), g.dim("d", base_size=1)
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, m, "router"), "sigmoid", "scores")
     values = g.linear(x, (m, d), "members_out")
-    op = g.route(scores, values, m, m, "all", normalize=True).producer
+    return g, g.route(scores, values, m, m, "all", normalize=True)
+
+
+def test_unit_inputs_do_not_declare_the_score_rms_at_its_ceiling():
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, routed = _full_support_route()
+    g.loss(g.linear(routed, g.dims["members"], "head"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    shape = Shape({name: dim.base_size for name, dim in g.dims.items()}, {}, {})
+    model = GraphModel(g, d, parameterize(d, ADAM), shape)
+    with pytest.raises(DerivationError, match="distinct score and member-value ports"):
+        model.predicted_rms(1, unit_inputs=True)
+
+
+def test_full_support_at_the_declared_rms_ceiling_uses_fixed_weights(monkeypatch):
+    from tensor_engine.defn import laws
+    from tensor_engine.primitives import of
+    from tests.plants.refusals_3 import context
+    _, routed = _full_support_route()
+    op = routed.producer
     ctx = context(size=lambda dim: dim.base_size, dtype=DT)
     signs = torch.cartesian_prod(*[torch.tensor([-1., 1.], dtype=DT)] * 3)
     s = torch.full_like(signs, 100.).sigmoid()
     executed = of(op).run(op, [s[:, None], signs[:, None, :, None]], None, ctx)
     moments = [(1., 0.)] * 2
+    with pytest.raises(DerivationError, match="distinct"):
+        of(op).predict(op, moments, ctx)
+    ctx.declared_moments = True
     rms, _ = of(op).predict(op, moments, ctx)
     assert rms == pytest.approx(executed.square().mean().sqrt().item())
     with pytest.raises(DerivationError, match="distinct"):
