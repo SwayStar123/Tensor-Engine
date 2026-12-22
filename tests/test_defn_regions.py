@@ -1762,3 +1762,55 @@ def test_opaque_registration_needs_an_onset_law_away_from_zero(monkeypatch):
     g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
     with pytest.raises(DerivationError, match="onset"):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("override", ["instance", "class", "onset", "assumptions", "conditional"])
+def test_interpreted_map_checks_the_effective_methods(monkeypatch, override):
+    from tensor_engine.primitives.base import Primitive
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
+    p = of(y.producer)
+    if override in ("instance", "class"):
+        def wrong(self, op, xs, w, ctx):
+            z, = xs
+            return z.mean(-1, keepdim=True).expand_as(z)
+
+        if override == "instance":
+            monkeypatch.setattr(p, "run", wrong.__get__(p))
+        else:
+            monkeypatch.setattr(type(p), "run", wrong)
+        z = torch.tensor([[[1., 3.], [1., 5.]]])
+        assert not torch.equal(p.run(y.producer, [z], None, None), z.sin())
+    elif override == "onset":
+        monkeypatch.setattr(type(p), "forward_value", Primitive._standard_forward_value)
+    else:
+        monkeypatch.setattr(p, "own_stated", lambda op, assumptions=None:
+                            p.assumes if override == "conditional" else ())
+    with pytest.raises(DerivationError, match="interpreted"):
+        _coefficients(g, y)
+
+
+def test_uniform_map_checks_the_recorded_output_layout():
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("add", x, c(1))), [h], "shift")
+    batch, position, feature = h.physical_layout
+    y.layout = (batch, feature, position)
+    with pytest.raises(DerivationError, match="coordinate"):
+        _coefficients(g, y)
+
+
+def test_approximate_odd_program_does_not_certify_an_odd_activation(monkeypatch):
+    import numpy as np
+    from tensor_engine import provenance
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    reg = replace(ACTIVATIONS["tanh"], torch=lambda x: torch.tanh(x)-.125, numpy=lambda x: np.tanh(x)-.125,
+                  program_excess=.125, reflection=-.25, zero_at_zero=False, gaussian_mean_nonzero=True)
+    register_activation(monkeypatch, "shifted_tanh", reg, "tanh")
+    g, h, _ = _lift()
+    op = g.act(h, "shifted_tanh").producer
+    p = of(op)
+    assert p.run(op, [torch.tensor(0.)], None, None).item() != 0
+    assert not p.odd_slots(op)
+    source = provenance.source(h.name)
+    assert p.init_parity(op, [source], None) == provenance.par_generic(source)

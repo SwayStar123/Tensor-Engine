@@ -544,6 +544,24 @@ def _out(primitive, op):
     return None if definition is None else definition.out
 
 
+def _interpreter_contract(primitive, definition):
+    """The execution path and obligations that an interpreted instruction actually uses."""
+    from inspect import getattr_static
+    from ..defn.program import require
+    declared = primitive.rule_set
+    instruction = declared.source if declared is not None else None
+    require(instruction is not None, definition.out, "an instruction transfer for an interpreted kernel")
+    require(getattr_static(primitive, "run") is Primitive.run, definition.out,
+            "the interpreted execution method or a correspondence proof")
+    require(getattr_static(primitive, "stated") is Primitive.stated
+            and getattr_static(primitive, "own_stated") is Primitive.own_stated, definition.out,
+            "the interpreted transfer's premise readers")
+    onset = getattr_static(primitive, "forward_value")
+    require(onset is Primitive.forward_value or onset is instruction.onset, definition.out,
+            "the interpreted transfer's onset guard")
+    return instruction
+
+
 def _unary(primitive, op, *, required=False):
     """The executed unary map, with a native witness for its ordered input coordinates."""
     from ..defn.program import require
@@ -555,8 +573,7 @@ def _unary(primitive, op, *, required=False):
         kernel = definition.executes_as
         if (type(kernel) is Interpreted and kernel.op is op and kernel.out is definition.out
                 and x.dims == op.output.dims and uniform_map(op, definition)):
-            require(primitive.rule_set is not None and primitive.rule_set.source is not None, definition.out,
-                    "an instruction transfer for an interpreted kernel")
+            _interpreter_contract(primitive, definition)
             return definition.out
     if required:
         if definition is None:
@@ -733,15 +750,11 @@ class Primitive:
     def _transfer(self, op):
         """Hand expressions alone cannot authorize an interpreted instruction."""
         from ..defn.run import Interpreted
-        from ..defn.program import require
-        declared = self.rule_set
-        if declared is not None and declared.source is not None:
-            return declared.source
         definition = term_for(self, op)
-        if definition is not None:
-            require(not isinstance(definition.executes_as, Interpreted), definition.out,
-                    "an instruction transfer for an interpreted kernel")
-        return None
+        if definition is not None and isinstance(definition.executes_as, Interpreted):
+            return _interpreter_contract(self, definition)
+        declared = self.rule_set
+        return None if declared is None else declared.source
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The declared instruction supplies its obligations even before their domains are checked.

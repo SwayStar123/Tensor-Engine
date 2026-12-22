@@ -407,8 +407,8 @@ class Activation:
         `parity_sound`); False without a program, or without the core (`parities`' `UNKNOWN` fallback; the derivation
         then states `core.UNAVAILABLE`)."""
         from .gauss_quad import ODD, Program, parities
-        if self.program is None:
-            return False
+        if self.program is None or self.program_excess:
+            return False   # oddness of an approximation is not oddness of the executed function
         b = Program()
         out = self.program(b, b.var())
         return parities(tuple(b.instructions), (out,)) == (ODD,)

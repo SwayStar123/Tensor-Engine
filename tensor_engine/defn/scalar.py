@@ -476,7 +476,8 @@ def uniform_map(op, defn):
     from .correspondence import labelled, placed
     from .program import dims
     out = defn.out
-    if not core.available() or not isinstance(out, term.Co):
+    if (not core.available() or not isinstance(out, term.Co)
+            or dims(out) != op.output.dims or not labelled(out) or not placed(op.output, out)):
         return False
     nodes = term.walk(out)
     ids, labels, ports = {}, {}, []
