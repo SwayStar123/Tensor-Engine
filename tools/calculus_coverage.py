@@ -741,7 +741,13 @@ def measure(target, metric=DIRECT):
     finally:
         sys.setprofile(previous)
     if not stock:
-        return evidence.info | evidence.report_op(op, status, reason, frames, metric == PUBLIC)
+        try:
+            return evidence.info | evidence.report_op(op, status, reason, frames, metric == PUBLIC)
+        except Exception:
+            # A damaged engine registration may also fail during attribution.
+            if status != "crash":
+                raise
+            return {"class": status, "reason": reason, "export": {}, "rules": {}}
     return dict(evidence.info, reason=reason, rules={f"{n}: {t!r}": v for (n, t), v in evidence.transforms.items()}) | {
         "class": status
     }
@@ -755,6 +761,15 @@ def summary(rows, extra=()):
     )
 
 
+def valid_result(row, aten):
+    if not isinstance(row, dict) or not isinstance(row.get("reason"), str) or not isinstance(row.get("rules"), dict):
+        return False
+    if not aten:
+        return row.get("class") in (*ORDER, "unmapped")
+    return (row.get("class") in (*ORDER, "decomposed") and isinstance(row.get("export"), dict)
+            and row.get("worst", row["class"]) in ORDER)
+
+
 def isolated(name, metric=DIRECT):
     command = [sys.executable, "-m", "tools.calculus_coverage", name, metric]
     env = dict(os.environ, PYTHONHASHSEED="0", OMP_NUM_THREADS="1")
@@ -762,14 +777,14 @@ def isolated(name, metric=DIRECT):
         p = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, env=env, timeout=300)
         if not p.returncode:
             row = json.loads(p.stdout)
-            if isinstance(row, dict) and {"class", "reason", "rules"} <= row.keys():
+            if valid_result(row, name.partition(".")[0] == "aten"):
                 return row
             reason = "invalid worker result"
         else:
             reason = f"worker exit {p.returncode}"
     except subprocess.TimeoutExpired:
         reason = "timeout"
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (ValueError, RecursionError):
         reason = "non-JSON stdout"
     return {"class": "tool_error", "reason": reason, "export": {}, "rules": {}}
 
