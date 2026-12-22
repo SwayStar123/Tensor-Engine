@@ -1804,12 +1804,12 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch)
     """The expert up map lacks an attained change through its effective count. With that role attained, the reshape
     passes its update through the second block despite the first flip. The routes retain their local part below the
     silu upper bound, and reach the whole change when that bound too is attained."""
-    d = derive_for(_stacked_moe(), ADAM)
-    _check_routed_changes(d)
-    assert d.attained_delta["up1"] is None and d.attained_delta["view1"] is None
-    (read,) = [r for r in d.reads if r.tensor == "view1"]
-    assert d.delta["view1"] == Mono() and read.change is None and d.regimes()[read] == "unknown"
-    assert nondegenerate_read(read.tensor, read.op, read.input_index, read.what) in d.stated
+    shipped = derive_for(_stacked_moe(), ADAM)
+    _check_routed_changes(shipped)
+    assert shipped.attained_delta["up1"] is None and shipped.attained_delta["view1"] is None
+    (read,) = [r for r in shipped.reads if r.tensor == "view1"]
+    assert shipped.delta["view1"] == Mono() and read.change is None and shipped.regimes()[read] == "unknown"
+    assert nondegenerate_read(read.tensor, read.op, read.input_index, read.what) in shipped.stated
     _exempt(monkeypatch, *EXPERT_OWN)
     d = derive_for(_stacked_moe(), ADAM)
     _check_routed_changes(d)
@@ -1821,6 +1821,8 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch)
     d = derive_for(_stacked_moe(), ADAM)
     assert d.attained_delta["routed1"] == d.delta["routed1"] == Mono()
     assert not d.desiderata_conflicts
+    # A missing lower witness leaves the read open; it does not prove a stability conflict.
+    assert not shipped.desiderata_conflicts, shipped.desiderata_conflicts
 
 
 def _check_uncancelled(d, expected, params):
