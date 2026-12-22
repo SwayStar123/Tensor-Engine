@@ -655,8 +655,10 @@ def rounding_source(transition, inputs):
     if not transition.erase:
         return None
     key = inputs[transition.key]
-    if erasure_contracts(key, inputs.get(transition.strength)):
-        return _rounding_contract(transition_source(key).producer)
+    # A previous derivation may have used this guard even if the core is now unavailable.
+    contract = _rounding_contract(transition_source(key).producer)
+    if contract is not None:
+        return contract
     # Keep the short-memory guard even for floors outside the real certificate.
     if (transition.decay is not None and contraction_certificate(inputs[transition.decay]) is not None
             and unit_premises(key) is not None):

@@ -226,6 +226,7 @@ def energy_grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
 def _scan(op, rec, xs, ctx):
     """`torch_ops.delta_rule`, refused where rounded keys lack the required squared-norm bound."""
     from ..torch_ops import delta_rule
+    from . import of
     from ..defn.program import require
     from ..defn.run import matching_extents
     require(scan_rules.physical_axes(rec, op.inputs), rec, "the physical operand axes of the recurrence")
@@ -237,12 +238,25 @@ def _scan(op, rec, xs, ctx):
                               "and agree on every shared axis extent")
     s = transition.bind(xs)
     key = s[transition.key]
-    rounding = scan_rules.rounding_source(transition, transition.bind(op.inputs))
+    inputs = transition.bind(op.inputs)
+    rounding = scan_rules.rounding_source(transition, inputs)
     if rounding is not None:
         root, guard = rounding
         if not guard.check(key, ctx):
             raise DerivationError(f"{op.output.name}: {root.output.name} ({key.shape[-1]} entries) does not round to "
                                   f"the erasure bound in {key.dtype}: the erasure may amplify")
+    for slot in (transition.decay, transition.strength if transition.erase else None):
+        if slot is None:
+            continue
+        producer = scan_rules.transition_source(inputs[slot]).producer
+        band = of(producer).value_bounds(producer) if producer is not None else None
+        gate = s[slot]
+        valid = gate.isfinite()
+        if band is not None:
+            lo, hi = band
+            valid = valid & (gate >= lo) & (gate <= hi)
+        if not valid.all():
+            raise DerivationError(f"{op.output.name}: {inputs[slot].name} must be finite and satisfy its gate interval")
     return delta_rule(s[transition.probe], key, s[transition.value], s.get(transition.decay),
                       s.get(transition.strength), erase=transition.erase)
 

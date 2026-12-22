@@ -86,8 +86,15 @@ def _coefficients(case, variant=None):
         out = g.define(t.Defn(rec), xs, "probe")
         ctx = SimpleNamespace(dtype=torch.float64)
         rng = torch.Generator().manual_seed(7)
-        data = [torch.randn(2, 3, *(a.base_size for a in x.dims), dtype=ctx.dtype, generator=rng, requires_grad=True)
-                for x in xs]
+
+        def sample(x):
+            z = torch.randn(2, 3, *(a.base_size for a in x.dims), dtype=ctx.dtype, generator=rng)
+            # Feed the registered kernel actual bounded producer outputs, not arbitrary gate values.
+            if x.producer is not None and of(x.producer).value_bounds(x.producer) is not None:
+                z = of(x.producer).run(x.producer, [z], None, ctx)
+            return z.requires_grad_()
+
+        data = [sample(x) for x in xs]
         want = interpret(t.Defn(rec), None, data, None, ctx)
         env = dict(zip(xs, data))
         for op in g.ops[start:]:
@@ -650,7 +657,7 @@ def test_erasure_checks_executed_rounding_even_at_full_memory(decay, clamp, eps)
 
 
 @pytest.mark.parametrize("flush", [False, True])
-def test_erasure_guard_rejects_nonfinite_and_flushed_keys(flush):
+def test_erasure_guard_rejects_nonfinite_and_flushed_keys(flush, monkeypatch):
     from tensor_engine.assumptions import CONTRACTION_PREMISE
     g = Graph()
     d = g.dim("d")
@@ -660,6 +667,8 @@ def test_erasure_guard_rejects_nonfinite_and_flushed_keys(flush):
     op = g.delta_rule(q, key, v, None, None, "out").producer
     assert CONTRACTION_PREMISE not in of(op).stated(op)
     ctx = SimpleNamespace(dtype=torch.float32)
+    definition = of(op).defn(op)
+    monkeypatch.setattr(core, "transition_radius", lambda *_: None)
     x = torch.full((1, 1, 4), .75 * tiny**.5 if flush else float("inf"), dtype=ctx.dtype)
     previous = torch.tensor(tiny / 2, dtype=ctx.dtype).item() == 0
     try:
@@ -671,10 +680,29 @@ def test_erasure_guard_rejects_nonfinite_and_flushed_keys(flush):
         else:
             assert not k.isfinite().all()
         with pytest.raises(DerivationError, match="does not round"):
-            of(op).run(op, [k, k, torch.ones_like(k)], None, ctx)
+            definition.executes_as([k, k, torch.ones_like(k)], None, ctx)
     finally:
         if flush:
             torch.set_flush_denormal(previous)
+
+
+@pytest.mark.parametrize("as_decay", [False, True])
+def test_executed_gate_must_meet_its_producer_interval(as_decay):
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
+    g = Graph()
+    d = g.dim("d")
+    q, raw, v = (g.input(s, d, encoding="dense") for s in "qkv")
+    key = g.norm(raw, "key", gain=False, kind="l2", over=(d,))
+    gate = g.act(g.input("raw", (), encoding="dense"), "sigmoid", "gate")
+    decay, strength = (gate, None) if as_decay else (None, gate)
+    op = g.delta_rule(q, key, v, decay, strength, "out").producer
+    assert CONTRACTION_PREMISE not in of(op).stated(op)
+    ctx = SimpleNamespace(dtype=torch.float32)
+    k = of(key.producer).run(key.producer, [torch.ones(1, 1, 4)], None, ctx)
+    invalid = of(gate.producer).run(gate.producer, [torch.full((1, 1), float("nan"))], None, ctx)
+    for value in (invalid, torch.full_like(invalid, 1.25)):
+        with pytest.raises(DerivationError, match="gate interval"):
+            of(op).run(op, [k, k, k, value], None, ctx)
 
 
 @pytest.mark.parametrize("with_decay", [False, True])
