@@ -1,4 +1,4 @@
-"""Planted faults of the scalar, certified-rounding, depth-law, stream-finding, rewrite, depth-read and state-reading
+"""Planted faults of the scalar, certified-rounding, stream-finding, rewrite, depth-read and state-reading
 refusals."""
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from tensor_engine import certified
 from tensor_engine.certified import BEYOND, LARGEST, directed, nearest, sign
 from tensor_engine.coverage import _cell
 from tensor_engine.decay_reading import DecayReading, DecayRun
-from tensor_engine.depth_law import RunCoherence
 from tensor_engine.effective_positions import declared
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import canonical_graph, stream_inputs, stream_positions
@@ -38,7 +37,7 @@ from tests.test_frontend_cases import block_of
 from tests.test_frontend_reach import _recorded
 
 
-# ---- scalars, rounding, the depth law -----------------------------------------------------------------------------
+# ---- scalars, rounding --------------------------------------------------------------------------------------------
 P_EFF = declared(50.0, "a plant's declared P_eff")
 
 
@@ -72,10 +71,6 @@ SCALARS = {
         [({},)]),
     "tensor_engine.decay_reading:DecayRun.__post_init__": guards(
         DecayRun, (1e-2, 0.1, 40), {(1e-2, 0.1, 40, 1): TypeError, (0.0, 0.1, 40): ValueError}),
-    "tensor_engine.depth_law:RunCoherence._operands": guards(
-        RunCoherence(Fraction(3, 4), Fraction(1))._operands, (8, 4), [(0, 4), (math.inf, 4)]),
-    "tensor_engine.depth_law:RunCoherence.admit": guards(
-        RunCoherence(Fraction(3, 4), Fraction(1)).admit, (8, 4), [(2, 4)]),     # rho_T = 3/4 (2/4)^-1 = 3/2
     "tensor_engine.defn.extents:check_repeat": guards(
         lambda grown, have, want: check_repeat("expand x", _dims()[grown], _dims()[False], have, want),
         (False, 2, 4), [(True, None, None), (False, 2, 3)]),

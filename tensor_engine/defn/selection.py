@@ -1,4 +1,5 @@
 """Sum over a detached selection. The VJP holds it fixed; a finite change can also cross its boundary."""
+import math
 from typing import NamedTuple
 
 from .. import core
@@ -273,16 +274,19 @@ def issues(op, assumptions, parts_):
 
 
 def upstream(op, d, optimizer, parts_):
-    """Refuse a vanishing denominator; test two-scale selection at the trained ranking scale."""
+    """Refuse a vanishing denominator; state the ranking's executed order range; test two-scale selection at the
+    trained ranking scale."""
     from .. import rules
-    from ..assumptions import BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION, Decided, Decision, NotDerived
+    from ..assumptions import (BOUNDARY_AVOIDANCE, ORDERED_SCORE_RANGE, TWO_SCALE_SELECTION, Decided, Decision,
+                               NotDerived)
+    from ..primitives import of
     from .selected_updates import row_keeping_use
     from ..claims import ROUTE_NORMALIZER
     from ..solve import upstream_params
 
     score, _, sel, _, floor, _ = parts_
     scores = op.inputs[score.index].name
-    shrinking = ()
+    premises = ()
     if floor is not None and floor.value and any(
             not ONE.le(ROUTE_NORMALIZER.exponent(top=sel.k, score=scale)[0])
             for scale in (d.forward[scores], d.trained(scores))):
@@ -294,23 +298,27 @@ def upstream(op, d, optimizer, parts_):
                 readers.append(later)
         read = upstream_params([*op.inputs, *(t for r in readers for t in r.inputs)])
         names = tuple(sorted((read | {r.param.name for r in readers if r.param is not None}) & d.params.keys()))
-        shrinking = (NotDerived(
+        premises = (NotDerived(
             f"coefficients not derived: route {op.output.name}: the selected scores' sum under its "
             f"normaliser's eps = {floor.value} vanishes on some ray: the weights leave s / S for "
             "s / eps, which no rule reads", names),)
 
+    if rules.reselects(op) and any(math.isfinite(of(p).ordered_below(p))
+                                   for p in rules.ranking_maps(rules.ranked(op))):
+        premises += (ORDERED_SCORE_RANGE,)
+
     reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
     r = None if reader is None else d.params.get(reader.param.name)
     if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
-        return shrinking
+        return premises
     source, = reader.inputs
     t, x = reader.output.name, source.name
     if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):
-        return shrinking
+        return premises
     replaced = () if sel.arg is not score else (Decided(
         BOUNDARY_AVOIDANCE.name, Decision.UNDECIDED, f"{op.output.name}: two-scale selection would order its "
         "vanishing margin's ties (not formalised)"),)
-    return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
+    return premises + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
 
 
 RESELECTION_UPPER_BOUND = Stated(

@@ -30,7 +30,6 @@ _EXPORTS = {
                          "format_table", "parameterize"),
     "rules_data": ("export_rules", "load_rules"),
     "exponents": ("Envelope", "Mono"),
-    "depth_law": ("depth_factors",),
     "sde": ("Exposure", "TrainingScale", "Undetermined"),
     "solve": ("Derivation", "DerivationError", "derive", "derive_for"),
     "step_damping": ("damping",),

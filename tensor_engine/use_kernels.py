@@ -8,9 +8,9 @@ backward signals delta for an i.i.d. loss gradient (a skewed target law adds a s
 For a use structure S (input) and Gamma (backward), both of the block form I_B (x) X' + a 1 1^T (X' = within - a 1 1^T):
   * the summed gradient G_ij = Sum_u delta_ui x_uj has variance ms_delta ms_x sum(Gamma o S) (Hadamard sum) instead of
     K ms_delta ms_x: `Coherence.effective_uses` is that sum, the number of independent uses of equal total variance;
-  * a sign step acts on the input of use q with coherent mean proportional to gamma_q / sqrt(w) (claim
-    `positions_sign_action`: gamma_q = Sum_k g_k S_qk, w = Var G): `Coherence.sign_action` is E gamma_q^2 / (w ms_x)
-    averaged over q, tr(S Gamma S) / (K sum(Gamma o S));
+  * a step acts on the input of use q through its share along the gradient, gamma_q = Sum_k g_k S_qk against
+    w = Var G (claim `positions_sign_action`): `UseSpectrum.share` is E gamma_q^2 w^(p - 1) / E w^p averaged over q
+    for a step of degree p in G (`action`);
   * the function-space change summed over uses is the aligned part (the gain) plus a part coherent across uses through a
     Jacobian shared between uses (claim `step_function_space_coherent`), whose size relative to the aligned part is
     ``Coherence.shared``: K tr((S Gamma)^2) / tr(S Gamma)^2 (1 when the uses are uncorrelated; K when fully coherent).
@@ -18,10 +18,15 @@ All of these are Gaussian-model identities of the T3 positions model (`AdamPosit
 """
 from __future__ import annotations
 
+import functools
+import math
 from dataclasses import dataclass, field
 from fractions import Fraction
 
 import numpy as np
+from scipy.integrate import quad
+
+from .errors import FirstStepRefused
 
 
 def equicorrelated(t: int, rho: float) -> np.ndarray:
@@ -46,6 +51,12 @@ class Uses:
     @property
     def seq(self) -> int:
         return self.within.shape[0]
+
+    @property
+    def uncorrelated(self) -> bool:
+        """S = I: distinct uses uncorrelated, exactly (no spread)."""
+        return (self.spread_within is None and not np.any(self.spread_across)
+                and np.array_equal(self.within, np.eye(self.seq)) and not np.any(self.across_matrix))
 
     @property
     def mean(self) -> float:
@@ -129,18 +140,133 @@ def _spread_terms(s: Uses, m: Uses, g: Uses, batch: int) -> tuple[float, float]:
 
 
 @dataclass(frozen=True)
+class UseSpectrum:
+    """A pair of quadratic forms d^T A d and d^T B d of Gaussian signals d ~ N(0, Gamma) over K uses, in the eigenbasis of
+    C = Gamma^1/2 B Gamma^1/2: its eigenvalues ``values`` with ``counts`` (multiplicities) and the diagonal ``weights``
+    of Gamma^1/2 A Gamma^1/2 there, per eigenvector."""
+    values: np.ndarray
+    counts: np.ndarray
+    weights: np.ndarray
+    uses: float
+
+    def copied(self, copies: float) -> "UseSpectrum":
+        """``copies`` independent copies of its uses (`GradientLaw.copies`)."""
+        return UseSpectrum(self.values, self.counts * copies, self.weights, self.uses * copies)
+
+    def share(self, degree: int) -> float:
+        """E (d^T A d) (d^T B d)^(p - 1) / (K E (d^T B d)^p) for p = ``degree``: tr(Gamma A) / (K tr(Gamma B)) at 1; at 0
+        the exact mean of the ratio, E [p / q] = Int_0^inf E [p e^(-t q)] dt = Int_0^inf det(I + 2 t C)^-1/2
+        tr(Gamma^1/2 A Gamma^1/2 (I + 2 t C)^-1) dt, a one-dimensional quadrature (B's scale divided out first)."""
+        lam, n, w = self.values, self.counts, self.weights
+        if degree == 1:
+            return float(np.sum(n * w) / (self.uses * np.sum(n * lam)))
+        top = float(lam.max())
+        lam = lam / top
+        rate = float(np.sum(n * lam))      # the integrand decays over t ~ 1 / tr C: integrate in s = t tr C
+
+        def integrand(s):
+            t = s / rate
+            return math.exp(-0.5 * float(np.sum(n * np.log1p(2 * t * lam)))) * float(np.sum(n * w / (1 + 2 * t * lam)))
+
+        value, _ = quad(integrand, 0.0, np.inf, limit=200, epsabs=0.0, epsrel=1e-10)
+        return value / (rate * top * self.uses)
+
+
+def equicorrelated_spectrum(uses: float, rho: float) -> UseSpectrum:
+    """The `UseSpectrum` of K equicorrelated uses (S = (1 - rho) I + rho 1 1^T) and independent signals, A = S^2: S's two
+    eigenvalues 1 + (K - 1) rho (the uses' mean) and 1 - rho (K - 1 times)."""
+    values = np.array([1.0 + (uses - 1.0) * rho, 1.0 - rho])
+    return UseSpectrum(values, np.array([1.0, uses - 1.0]), values ** 2, uses)
+
+
+def _sectors(b: Block) -> tuple[tuple[np.ndarray, float], ...]:
+    """A `Block` I_B (x) E + 1 1^T (x) F on its invariant sectors: E + B F on the mean over the sequences (once) and E on
+    the B - 1 directions orthogonal to it; products and sums act sector by sector."""
+    return ((b.e + b.batch * b.f, 1.0), (b.e, b.batch - 1.0))
+
+
+def _band(lam: np.ndarray) -> float:
+    """The rounding of a symmetric eigendecomposition's eigenvalues: 16 n eps max |lambda|."""
+    return 16 * len(lam) * np.finfo(float).eps * float(np.abs(lam).max(initial=0.0))
+
+
+def _psd(m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The eigenvalues and eigenvectors of a symmetric positive semidefinite matrix: a negative eigenvalue within its
+    rounding (`_band`) is read as 0, one beyond it refused (not a covariance)."""
+    lam, v = np.linalg.eigh(_symmetric(m))
+    if lam.size and lam.min() < -_band(lam):
+        raise FirstStepRefused(f"a use structure with eigenvalue {lam.min():g}: not a covariance")
+    return np.clip(lam, 0.0, None), v
+
+
+def _psd_root(m: np.ndarray) -> np.ndarray:
+    lam, v = _psd(m)
+    return (v * np.sqrt(lam)) @ v.T
+
+
+def rank(s: Uses, batch: int, g: Uses | None = None) -> int:
+    """The rank over the K uses of S, or with ``g`` of Gamma S (that of Gamma^1/2 S Gamma^1/2), sector by sector
+    (`_sectors`); eigenvalues within rounding (`_band`) read as 0."""
+    signals = None if g is None else _sectors(Block.of(g, batch))
+    total = 0
+    for i, (ss, count) in enumerate(_sectors(Block.of(s, batch))):
+        if count == 0:
+            continue
+        if signals is not None:
+            root = _psd_root(signals[i][0])
+            ss = root @ ss @ root
+        lam, _ = _psd(ss)
+        total += int(count) * int(np.count_nonzero(lam > _band(lam)))
+    return total
+
+
+def use_spectrum(s: Uses, g: Uses, batch: int) -> UseSpectrum:
+    """The `UseSpectrum` of inputs ``s`` and signals ``g`` (Gamma) with A = S^2, so d^T A d = Sum_q gamma_q^2 (one use's
+    action, averaged over the uses), averaged over a random S (`Uses.spread_within`, variance V, independent pairs):
+    E[S^2] = S^2 + diag(V 1)."""
+    bs, bg = Block.of(s, batch), Block.of(g, batch)
+    a = bs @ bs
+    if s.spread_within is not None:
+        diagonal = (s.spread_within + (batch - 1) * s.spread_across_matrix).sum(axis=1)
+        a = _sum(a, Block(np.diag(diagonal), np.zeros((s.seq, s.seq)), batch))
+    values, counts, weights = [], [], []
+    for (sa, count), (ss, _), (sg, _) in zip(_sectors(a), _sectors(bs), _sectors(bg)):
+        if count == 0:
+            continue
+        root = _psd_root(sg)
+        lam, v = _psd(root @ ss @ root)
+        values.append(lam)
+        weights.append(np.einsum("ji,jk,ki->i", v, root @ sa @ root, v))
+        counts.append(np.full(len(lam), count))
+    return UseSpectrum(np.concatenate(values), np.concatenate(counts), np.concatenate(weights), batch * s.seq)
+
+
+def _sum(a: Block, b: Block) -> Block:
+    return Block(a.e + b.e, a.f + b.f, a.batch)
+
+
+def _symmetric(m: np.ndarray) -> np.ndarray:
+    return (m + m.T) / 2
+
+
+@dataclass(frozen=True)
 class Coherence:
     """What the use correlations do to a weight's step (see the module docstring)."""
     effective_uses: float       # tr(Gamma S) = sum(Gamma o S): the gradient's variance over ms_delta ms_x
-    sign_action: float          # tr(M S Gamma S) / (K tr(Gamma S)): per use, E gamma_q^2 / (w ms_x) summed over the keys' mixing M
     shared: float               # K tr(M S Gamma S) / tr(S Gamma)^2 (Gamma = M without a kernel), at least 1
     mixed_uses: float = 1.0     # tr(S M) / K: the cross-use terms of E sum_uu' M_uu' <x_u, x_u'> over the diagonal's (1: none)
-    inputs: Uses | None = field(default=None, compare=False, repr=False)      # the structures it was computed from
+    # the structures it was computed from: the model's input correlations (no finite-width spread) and the signals'
+    inputs: Uses | None = field(default=None, compare=False, repr=False)
     signals: Uses | None = field(default=None, compare=False, repr=False)
     batch: int = 0
     template: "Template | None" = field(default=None, compare=False, repr=False)
     gamma: Uses | None = field(default=None, compare=False, repr=False)     # the signals' covariance Gamma it used, if given
     rounded: bool = False       # a trace within the entries' rounding read as 0 though not exactly 0 (`_variance`)
+
+    @functools.cached_property
+    def spectrum(self) -> UseSpectrum:
+        """`use_spectrum` of its model structures, one copy of the uses."""
+        return use_spectrum(self.inputs, self.signals, self.batch)
 
 
 def dense(u: Uses, batch: int) -> np.ndarray:
@@ -202,6 +328,7 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     Jacobian isotropic over features, J_vu^T J_vu' = M_uu' I); so the coherent energy over the aligned one is
     K tr(M S Gamma S) / tr(S Gamma)^2, invariant to the scale of M and Gamma (both carried at unit mean diagonal, as every
     `Uses`)."""
+    model = s
     if inputs is not None:
         s = finite_width(s, inputs)
     t = s.seq
@@ -210,12 +337,10 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     bs, bg, bm = Block.of(s, batch), Block.of(g, batch), Block.of(m, batch)
     effective, zeroed = _variance((bg @ bs).trace(), g, s, batch, "tr(Gamma S)")
     sm = bs @ bm
-    yy, ysy_extra = _spread_terms(s, m, g, batch)
+    yy, _ = _spread_terms(s, m, g, batch)
     tr_sm, zeroed_sm = _variance(sm.trace(), s, m, batch, "tr(S M)")
     rounded = zeroed or zeroed_sm
     tr_smsm = (sm @ sm).trace() + yy
-    ysy = (bm @ bs @ bg @ bs).trace() + ysy_extra
-    sign_action = float(ysy / (k * effective)) if effective > 0 else 1.0 / k
     shared = float(k * tr_smsm / tr_sm ** 2) if tr_sm > 0 else 1.0
     mixed = float(tr_sm / k) if tr_sm > 0 else 1.0
     template = Template(sm, sm, tr_sm)
@@ -229,7 +354,7 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
         # tr(S Gamma) = 0: the gradient has no aligned part against these inputs (e.g. sum-zero signals on a constant
         # input), so no coherent excess over it is defined: 1, as for tr(S M) = 0 above
         shared = float(k * ((bm @ bs @ bk @ bs).trace() + kernel_extra) / tr_t ** 2) if tr_t > 0 else 1.0
-    return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, gamma, rounded)
+    return Coherence(float(effective), max(shared, 1.0), mixed, model, g, batch, template, gamma, rounded)
 
 
 def project(matrix: np.ndarray, batch: int) -> Block:
