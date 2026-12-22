@@ -1,5 +1,5 @@
 """Count Core ATen overloads and explicitly bound torch optimizers derived by the calculus."""
-import inspect, itertools, json, math, multiprocessing as mp, operator, subprocess, sys, traceback
+import inspect, itertools, json, math, concurrent.futures, operator, os, subprocess, sys, traceback
 from collections import Counter, defaultdict
 from pathlib import Path
 from unittest.mock import patch
@@ -20,8 +20,7 @@ ORDER = ("derived", "hand", "no_probe", "refused", "crash", "tool_error")
 class NoProbe(Exception): pass
 def universe():
     for name in sorted(n[6:] for n in torch._C._dispatch_get_all_op_names() if n.startswith("aten::")):
-        op = operator.attrgetter(name if "." in name else name + ".default")(torch.ops.aten)
-        if torch.Tag.core in op.tags: yield str(op)
+        if torch.Tag.core in (op := operator.attrgetter(name if "." in name else name + ".default")(torch.ops.aten)).tags: yield str(op)
 def candidates(schema, n):
     args, kwargs, tensors = [], {}, iter(("x", "peer", "matrix"))
     defaults = {"int": 1, "bool": False, "float": .25, "number": 2, "Optional[number]": 2, "List[Tensor]": "peers"}
@@ -43,7 +42,7 @@ def candidates(schema, n):
     if sum(a.real_type.kind() == "SymIntType" and not a.has_default_value() for a in schema.arguments) > 1: raise NoProbe("multiple extents")
     for shape in ((BATCH, n // 2**k, *(2,) * k) for k in range(4)):
         for sizes in ([1], list(shape), [1, 0], [2, 2]) if "sizes" in args else (None,):
-            for values in itertools.product(*((False, True) if a is False else (sizes if a == "sizes" else a,) for a in args)):
+            for values in itertools.product(*((True, False) if a is False else (sizes if a == "sizes" else a,) for a in args)):
                 yield shape, values, kwargs
                 if "peer" in values and "matrix" not in values: yield shape, ["matrix" if a == "peer" else a for a in values], kwargs
 class Sandwich(torch.nn.Module):
@@ -336,9 +335,8 @@ def run_optimizer(stock, evidence):
     return "derived", optimizer.name
 def measure(target):
     torch.manual_seed(0)
-    torch.set_num_threads(1)
-    evidence, previous, frames = Evidence(), sys.getprofile(), []
-    stock, op, status, reason = inspect.isclass(target), None, None, None
+    evidence, previous, frames, stock = Evidence(), sys.getprofile(), [], inspect.isclass(target)
+    op = status = reason = None
     try:
         if stock:
             sys.setprofile(evidence.optimizer)
@@ -371,29 +369,31 @@ def control():
 def summary(rows, extra=()):
     d, n = (counts := Counter(row["class"] for row in rows.values()))["derived"], len(rows)
     return f"derived {d} / {n} ({100*d/n:.1f}%)" + "".join(f", {k} {counts[k]}" for k in ("hand", "decomposed", *ORDER[3:], "no_probe", *extra))
-def main():
+def isolated(name=""):
+    p = subprocess.run([sys.executable, "-m", "tools.calculus_coverage", name], cwd=ROOT, stdout=subprocess.PIPE, env=dict(os.environ, PYTHONHASHSEED="0", OMP_NUM_THREADS="1"))
+    if p.returncode: return {"class": "tool_error", "reason": f"worker exit {p.returncode}", "export": {}, "rules": {}}
+    return json.loads(p.stdout)
+def main(worker=None):
     def git(*args): return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
-    if not (names := list(universe())): sys.exit("WARNING: empty Core ATen universe")
     stocks = {c.__name__: c for _, c in inspect.getmembers(torch.optim, inspect.isclass) if torch.optim.Optimizer in c.__mro__[1:]}
-    torch._dynamo.list_backends()
-    with mp.get_context("fork" if "fork" in mp.get_all_start_methods() else "spawn").Pool(2, maxtasksperchild=1) as pool:
-        check = pool.apply(control)
+    if worker is not None: return print(json.dumps(measure(stocks.get(worker, worker)) if worker else control()))
+    if not (names := list(universe())): sys.exit("WARNING: empty Core ATen universe")
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        check = isolated()
         if check["class"] != "derived" or not check.get("export"): sys.exit(f"WARNING: sandwich control failed: {check}")
-        ops = dict(zip(names, pool.map(measure, names, 1)))
+        ops = dict(zip(names, pool.map(isolated, names)))
         if not any(r["export"] for r in ops.values()): sys.exit("WARNING: no ATen probe-site stack trace")
-        opts = dict(zip(stocks, pool.map(measure, list(stocks.values()), 1)))
+        opts = dict(zip(stocks, pool.map(isolated, stocks)))
     descriptors = sorted(o.name for k in te.__all__ if isinstance(o := getattr(te, k), Chain))
     sha = git("merge-base", "origin/master", "HEAD")
     data = dict(master=sha, head=git("rev-parse", "HEAD"), torch=torch.__version__, verified_core=core.available(),
                 aten_count=len(names), aten=ops, optimizers=opts, engine_descriptors=descriptors, meaning=MEANING, control=check)
-    path = ROOT / "results" / "coverage" / (git("rev-parse", "--short", sha) + ".json")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n")
+    (path := ROOT / "results" / "coverage").mkdir(parents=True, exist_ok=True)
+    (path / (git("rev-parse", "--short", sha) + ".json")).write_text(json.dumps(data, indent=2) + "\n")
     print(f"core ATen: {summary(ops)} | optimizers: {summary(opts, ('unmapped',))}")
     print(MEANING, "Engine descriptors:", ", ".join(descriptors))
     groups = defaultdict(list)
     for name, row in (ops | opts).items():
         if (status := row.get("worst", row["class"])) in ORDER[3:]: groups[status, row["reason"]].append(name)
-    for (status, reason), names in sorted(groups.items(), key=lambda item: -len(item[1])):
-        print(f"{status} ({len(names)}) {reason}: {', '.join(names)}")
-if __name__ == "__main__": main()
+    for (status, reason), names in sorted(groups.items(), key=lambda item: -len(item[1])): print(f"{status} ({len(names)}) {reason}: {', '.join(names)}")
+if __name__ == "__main__": main(*sys.argv[1:])
