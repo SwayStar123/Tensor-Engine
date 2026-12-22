@@ -376,12 +376,12 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
 
 
 def _floor_bound_norm(kind: str, gain: bool = True) -> Graph:
-    """A norm whose input enters through a fixed multiplier of base value 1e-8: its moment sits below its eps at the
+    """A norm whose input enters through a fixed multiplier of base value 1e-4: its moment sits below its eps at the
     base build, so its rules read the floor-bound branch (`primitives.base.floor_bound`)."""
     g = Graph()
     d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", width=1, base_size=32), g.dim("out", base_size=8)
-    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-8)
-    g.loss(g.linear(g.norm(h, "norm", kind=kind, gain=gain), d_out, "W_out"))
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "small", base_factor=1e-4)
+    g.loss(g.linear(g.norm(h, "norm", kind=kind, gain=gain, eps=1e-4), d_out, "W_out"))
     return g
 
 
