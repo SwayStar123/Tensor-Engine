@@ -49,6 +49,7 @@ class Transfer:
     draw: bool = False
     sum_ports: bool = False
     signed_paths: bool = False
+    onset: Callable | None = None  # check support and propagate uncertainty at each onset sweep
     dilation_law: str | None = None  # needed if a reader ignores scale and no exact degree was proved
 
     def rule_set(self, name, forward_homogeneity=None, *, source=None):

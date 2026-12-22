@@ -145,6 +145,40 @@ def builder(out, base):
     return build
 
 
+def _copy_path(source):
+    """Stop at a copy, a join without a joint support law or a nonlinear interior."""
+    from ..primitives import of
+    from ..primitives.base import ANY, _upstream
+    from . import scalar
+    known = scalar.copy_paths()
+    for op in _upstream(source, known):
+        blocked = len(op.inputs) > 1 or any(
+            t.producer is not None and (known[t.producer] or not of(t.producer).affine(t.producer))
+            for t in op.inputs)
+        rule = of(op)
+        # Reduction cardinality alone never establishes the output support.
+        if not blocked and not rule.affine(op):
+            definition = rule.defn(op)
+            blocked = definition is None or any(isinstance(n, term.Red) for n in term.walk(definition.out))
+        copies = [frozenset()] * len(op.inputs)
+        known[op] = (blocked or bool(rule.copy_flow(op, copies, shared=False))
+                     or any(ANY in k for k in rule.invariance(op, frozenset(), copies)))
+    return source.producer is not None and known[source.producer]
+
+
+def onset(op, out, values, *, supported=False):
+    """A local moment cannot certify a uniform start or support at a later flat piece."""
+    from . import scalar
+    x, = values
+    source, = op.inputs
+    paths = scalar.uniform_paths()
+    if x is None:
+        supported = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
+    require(supported, out, "a uniform-input onset certificate for the value and derivative")
+    paths[op.output] = True
+    scalar.chart_paths()[op.output] = True
+
+
 def transfer(x):
     from .rules import Transfer
     mode = r.Str("chart_mode")
@@ -166,7 +200,7 @@ def transfer(x):
     value = apply(r.ONE_, x.value, "chart_value")
     change = apply(x.change, r.Cat(x.value, x.change), "chart_slope")
     return Transfer(r.Do(regime, r.Do(pin, value)), r.Do(bound, change),
-                    lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW,), stated=_stated,
+                    lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW,), stated=_stated, onset=onset,
                     dilation_law="an exact dilation law across a scale-invariant reader")
 
 

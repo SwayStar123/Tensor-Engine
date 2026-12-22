@@ -544,25 +544,21 @@ def _out(primitive, op):
     return None if definition is None else definition.out
 
 
-def _unary(primitive, op):
-    """The executed scalar map. Without Lean only a literal registry application is available."""
-    from ..defn.scalar import uniform_map
-    if len(op.inputs) != 1 or op.param is not None:
-        return None
-    x, = op.inputs
-    if x.dims != op.output.dims:
-        return None
-    definition = term_for(primitive, op)
-    return definition.out if definition is not None and uniform_map(op, definition) else None
-
-
-def _require_map(primitive, op):
+def _unary(primitive, op, *, required=False):
+    """The executed unary map, with a native witness for its ordered input coordinates."""
     from ..defn.program import require
-    out = _out(primitive, op)
-    if out is None:
-        raise NotImplementedError("no term for a coordinate law")
-    reason = "" if core.available() else core.UNAVAILABLE.name + ": "
-    require(_unary(primitive, op) is not None, out, reason + "a uniform unary coordinate law")
+    from ..defn.scalar import uniform_map
+    definition = term_for(primitive, op)
+    if definition is not None and len(op.inputs) == 1 and op.param is None:
+        x, = op.inputs
+        if x.dims == op.output.dims and uniform_map(op, definition):
+            return definition.out
+    if required:
+        if definition is None:
+            raise NotImplementedError("no term for a coordinate law")
+        reason = "" if core.available() else core.UNAVAILABLE.name + ": "
+        require(False, definition.out, reason + "a uniform unary coordinate law")
+    return None
 
 
 class Primitive:
@@ -1441,14 +1437,14 @@ class Primitive:
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
         sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
-        _require_map(self, op)
+        _unary(self, op, required=True)
         return op.inputs
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
-        _require_map(self, op)
+        _unary(self, op, required=True)
         return Dependence()
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
@@ -1718,6 +1714,13 @@ class Primitive:
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
         not known one). Default: zero where `forward_zero` holds."""
+        value = self._standard_forward_value(op, values, pz)
+        instruction = self._transfer()
+        if instruction is not None and instruction.onset is not None:
+            instruction.onset(op, term_for(self, op).out, values)
+        return value
+
+    def _standard_forward_value(self, op, values, pz):
         if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
             return ZERO_VALUE
         defn = term_for(self, op)
@@ -1951,7 +1954,7 @@ class Primitive:
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
-        _require_map(self, op)
+        _unary(self, op, required=True)
         x, = xs
         return x if self.odd_slots(op) else provenance.par_generic(x)
 

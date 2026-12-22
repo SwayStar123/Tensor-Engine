@@ -830,6 +830,8 @@ def chart_leaf(fn):
 
 
 def _chart_nodes(expr):
+    from .activations import ACTIVATIONS
+    from .defn.scalar import _KERNELS
     from .defn.term import Co, Const, Input, walk
 
     nodes = walk(expr)
@@ -849,6 +851,8 @@ def _chart_nodes(expr):
             except (ValueError, OverflowError):
                 return None
         elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
+            if x.fn in ACTIVATIONS and x.fn not in _KERNELS:
+                return None  # a runtime registration cannot borrow the chart of an arithmetic constructor
             wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
         else:
             return None

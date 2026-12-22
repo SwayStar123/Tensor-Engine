@@ -29,13 +29,13 @@ def machine_epsilon(ctx):
 
 
 def _function(t):
-    # A family member (`fn@value`) is sent by its family's name: a core table keyed by name (`ScalarParity.fnParity`)
-    # must list no family.
-    # Literal registrations take precedence over family syntax, as in activations.function.
+    """Keep member parameters. Runtime registrations occupy a disjoint namespace from arithmetic."""
     name = t.fn if t.fn in ACTIVATIONS else t.fn.partition("@")[0]
     if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
         return "?"
-    return core._name(name)
+    if name in ACTIVATIONS and name not in _KERNELS:
+        return core._name("registered:" + t.fn)
+    return core._name(t.fn)
 
 
 @dataclass(frozen=True)
@@ -450,7 +450,7 @@ def uniform_map(op, defn):
     Only unary registry calls and the chart decoder supply scalar application contracts."""
     from .canonical import number
     out = defn.out
-    if not isinstance(out, term.Co):
+    if not core.available() or not isinstance(out, term.Co):
         return False
     nodes = term.walk(out)
     ids, labels, ports = {}, {}, []
@@ -468,16 +468,13 @@ def uniform_map(op, defn):
             binding = _registered(n.fn)
             if binding is False:
                 return False
-            code = "co " + core._name(n.fn)
+            code = "co " + _function(n)
         else:
             return False
         body.append(code + " " + _list(ids[a] for a in n.operands))
         registered.append(int(bool(binding)))
     if [p.index for p in ports] != list(range(len(op.inputs))):
         return False
-    if not core.available():
-        # No composition without the core. A literal registered map binds exactly its input.
-        return bool(registered[-1]) and tuple(ports) == out.args and all(p.labels == out.labels for p in ports)
     wire = " ".join((str(len(op.inputs)), str(len(labels)), _list(body), *axes, _list(registered)))
     return core.uniform_map(wire)
 

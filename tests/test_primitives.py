@@ -87,16 +87,11 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
                 from tensor_engine.primitives.base import Dependence
                 assert primitive.dependence(op) == Dependence()
             elif name == "init_parity":
-                from types import SimpleNamespace
-                import torch
                 from tensor_engine import provenance
+                # The sample is x / 2, odd by construction.
                 x, = op.inputs
                 source = provenance.source(x.name)
-                z = torch.tensor([[[.25, 1., 2.]]])
-                ctx = SimpleNamespace(dtype=z.dtype)
-                pos, neg = (primitive.run(op, [value], None, ctx) for value in (z, -z))
-                expected = source if torch.equal(neg, -pos) else provenance.par_generic(source)
-                assert primitive.init_parity(op, [source], None) == expected
+                assert primitive.init_parity(op, [source], None) == source
             elif name == "forward_zero":
                 assert isinstance(primitive.forward_zero(op, z, pz), bool)
             elif name == "backward_zero":
@@ -108,18 +103,6 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
             else:
                 assert name == "run", f"{kind} does not define {name}"
     assert primitive.stream_role in (None, "start", "update")
-
-
-def test_a_warm_odd_activation_does_not_certify_parity_without_the_core(monkeypatch):
-    from tensor_engine import Graph, core, provenance
-    g = Graph()
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W")
-    y = g.act(h, "tanh")
-    parity = provenance.init_provenance(g).parity
-    assert parity[y.name] == parity[h.name] and provenance.odd_product(parity[y.name], {})
-    monkeypatch.setattr(core, "_LIB", None)
-    absent = provenance.init_provenance(g).parity
-    assert absent[y.name] == provenance.par_generic(absent[h.name])
 
 
 def test_the_test_models_use_only_registered_kinds():

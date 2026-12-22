@@ -1,7 +1,7 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
-from .. import claims
+from .. import claims, provenance
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input,
                            positive_input_floor, subgaussian_input)
@@ -11,8 +11,8 @@ from ..exponents import ONE
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import term
-from .base import (BOUNDED, POSITIVE,
-                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, rescaled,
+from .base import (ALL, BOUNDED, POSITIVE,
+                   Dependence, Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
                    subgaussian, NONPOSITIVE, entry_ceiling)
 
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
@@ -250,9 +250,24 @@ class Act(Primitive):
 
 
 
+    def invariance(self, op, out, copies):
+        # an activation returning its input unchanged passes every change as it is
+        return [passes(out, ALL if ACTIVATIONS[op.attrs["fn"]].preserves_values else ())]
+
     def rescaling(self, op):
         # a positively homogeneous activation (`activations.SCALE_CLASSES`): phi(c x) = c phi(x); the others pinned
         return rescaled(op, {0: 1} if ACTIVATIONS[op.attrs["fn"]].scale == "homogeneous" else {})
+
+    def carried(self, op):
+        return op.inputs
+
+    def dependence(self, op):
+        # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
+        return Dependence()
+
+    def init_parity(self, op, xs, sweep):
+        return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
+
 
     def limit(self, op, model, xs, layer, name):
         """The map expanded in r."""

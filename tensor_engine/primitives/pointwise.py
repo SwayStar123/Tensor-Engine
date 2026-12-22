@@ -2,30 +2,10 @@
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
-from ..defn import regions, rules, scalar, term
+from ..defn import regions, rules, term
 from ..defn.canonical import rebuild
-from ..defn.program import require
 from ..defn.run import interpret
-from .base import ANY, Primitive, Sums, _upstream
-
-
-def _copy_path(source):
-    """Stop at a copy, a join without a joint support law or a nonlinear interior."""
-    from . import of
-    known = scalar.copy_paths()
-    for op in _upstream(source, known):
-        blocked = len(op.inputs) > 1 or any(
-            t.producer is not None and (known[t.producer] or not of(t.producer).affine(t.producer))
-            for t in op.inputs)
-        rule = of(op)
-        # Reduction cardinality alone never establishes the output support.
-        if not blocked and not rule.affine(op):
-            definition = rule.defn(op)
-            blocked = definition is None or any(isinstance(n, term.Red) for n in term.walk(definition.out))
-        copies = [frozenset()] * len(op.inputs)
-        known[op] = (blocked or bool(rule.copy_flow(op, copies, shared=False))
-                     or any(ANY in k for k in rule.invariance(op, frozenset(), copies)))
-    return source.producer is not None and known[source.producer]
+from .base import Primitive, Sums
 
 
 @dataclass(frozen=True)
@@ -69,20 +49,12 @@ class Pointwise(Primitive):
         return term.Defn(out, execute, origins=(0,))
 
     def forward_value(self, op, values, pz):
-        value = super().forward_value(op, values, pz)
+        value = self._standard_forward_value(op, values, pz)
         x, = values
-        source, = op.inputs
-        # A constant Jacobian cannot acquire a new root. Otherwise an unknown
-        # value after a zero start may hide a saddle across a graph boundary.
-        if x is not None:
-            ok = value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0]))
-        else:
-            paths = scalar.uniform_paths()
-            ok = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
-        require(ok, op.attrs["region"].out, "a uniform-input onset certificate for the value and derivative")
-        # A local moment does not certify support at a later flat piece.
-        scalar.uniform_paths()[op.output] = True
-        scalar.chart_paths()[op.output] = True
+        # The region also executes individual coordinates in each tensor dtype.
+        supported = (x is not None and value is not None
+                     and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0])))
+        regions.onset(op, self.defn(op).out, values, supported=supported)
         return value
 
     def conformance_case(self):
