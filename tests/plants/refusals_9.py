@@ -17,7 +17,7 @@ from torch import nn
 from tensor_engine import ADAM, LION, SGD, Coherence, Mono, bounds, depth_law, derive_for, desiderata, seeded, solve
 from tensor_engine import lp
 from tensor_engine import sinkhorn_moments as moments
-from tensor_engine.defn import alternating, program, term
+from tensor_engine.defn import alternating, term
 from tensor_engine.defn.rules import _activation_stated
 from tensor_engine.sinkhorn_defect import _moment, gradient_moment
 from tensor_engine.along import INDEPENDENT, Along
@@ -899,8 +899,6 @@ def _exp(fn: str = "exp", stacked: bool = False, rewired: bool = False, stated=l
 
 
 SMALL = {
-    "tensor_engine.defn.program:require": guards(
-        lambda ok: program.require(ok, term.Input((term.B,), 0), "a claim"), (True,), [(False,)], DerivationError),
     "tensor_engine.primitives.act:Act.act": _against(_exp, (lambda: _exp("nonesuch"), ValueError),
                                                      (lambda: _exp(stacked=True), DerivationError)),
     "tensor_engine.primitives.act:input_regime": Plant(

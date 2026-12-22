@@ -166,6 +166,13 @@ def _projections(rule_set):
             tuple(bits.get(i) for i in range(max(bits, default=-1) + 1)))
 
 
+@functools.cache
+def _chart_fields(ruleset):
+    from .rulelang import Str, walk
+    return tuple(dict.fromkeys(n.name for _, roots in ruleset.roots() for root in roots for n in walk(root)
+                               if isinstance(n, Str) and n.name.startswith("chart_")))
+
+
 def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     """The op's fields as an evaluation under ``a`` reads them (a stream op's depths are O(1) at its block's earliest
     layer, `vocabulary.attr`)."""
@@ -205,6 +212,9 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     f["read_share"] = opt(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None, enc)
     f["mean_collision"] = opt(dict(a.mean_collisions or ()).get(op.output.name), enc)
     masked = op.kind == "keymask"
+    from .primitives import of
+    for key in _chart_fields(of(op).rule_set):
+        f[key] = str(vocabulary.STRS[key](env))
     f["hidden_diagonal"] = opt(vocabulary.VARS["hidden_diagonal"](env) if masked else None, enc)
     f["targets"] = mono(total_size(at["targets"]), enc) if at.get("targets") else "_"
     f["kernel"] = mono(at["kernel"].size, enc) if "kernel" in at else "_"

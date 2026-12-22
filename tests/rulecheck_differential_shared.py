@@ -468,6 +468,21 @@ def upstream_tails_graph() -> Graph:
     return g
 
 
+def chart_graph() -> Graph:
+    """A two-degree profile and a unit-only profile exercise both arms of the chart rules."""
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    skip = t.co("add", x, t.co("pow", x, t.Const((), 3)))
+    out = g.dim("out")
+    for i, expr in enumerate((skip, t.co("exp", t.co("neg", x)))):
+        y = g.define(t.Defn(expr), [h], f"region{i}")
+        g.loss(g.linear(y, out, f"head{i}"), CROSS_ENTROPY)
+    return g
+
+
 def selections_graph() -> Graph:
     """Selections of every index-map kind `defn.structure.repeats_positions` decides: an integer, a range, distinct
     and repeated indices, and no table (a mask enters as its table, `frontend._mask_positions`); each is a `reshape` op
@@ -531,6 +546,7 @@ GRAPHS = {
     "frontier_feature_reduce": feature_reduce_graph,
     "frontier_unfold": unfold_graph,
     "frontier_zero": zero_graph,
+    "frontier_chart": chart_graph,
     "frontier_scan": scan_graph,
     "frontier_layer_norm": layer_norm_graph,
     "frontier_zero_gain_norm": zero_gain_norm_graph,
@@ -1982,6 +1998,7 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
 
 
 NEW_KIND_GRAPHS = {
+    "pointwise": chart_graph,
     "stop_gradient": stop_gradient_graph,
     "keymask": keymask_graph,
     "pool": pool_graph,
