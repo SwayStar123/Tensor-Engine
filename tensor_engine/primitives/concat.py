@@ -302,6 +302,8 @@ class Concat(Gather, Primitive):
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
         notes = [noted_visibility(x, ctx) for x in op.inputs]
+        if any(note is not None for note in notes) and term_for(self, op).out.ix.out.sort == term.BATCH:
+            raise DerivationError(f"{op.output.name}: numeric key visibility through a batch join is not derived")
         if notes and None not in notes:
             ctx.notes[op.output] = Visibility.join(notes)
         # parts weighted alike (the executed position counts are not in the moments)

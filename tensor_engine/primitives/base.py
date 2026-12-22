@@ -3302,14 +3302,21 @@ def _same_pairs(out, index):
 def _joined_keys(op, parts, axis):
     restricted = [r for r in parts if r is not None]
     hidden = min((r.hidden for r in restricted), key=lambda h: h != MASKED)
-    if axis.sort in (term.POSITION, term.KEY) and all(r.hidden == hidden for r in restricted):
+    batch = axis.sort == term.BATCH
+    supported = axis.sort in (term.POSITION, term.KEY) or (batch and core.available())
+    if supported and all(r.hidden == hidden for r in restricted):
         plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
-        if plain and hidden == ZERO:
+        if plain and hidden == ZERO and not batch:
             return None
-        if None not in plain:
-            return union_restrictions(restricted + [KeyRestriction(p, hidden) for p in plain], hidden,
-                                      axis.sort == term.KEY)
-    along = "features" if axis.sort == term.FEATURE else "positions"
+        if None not in plain and (not plain or hidden == MASKED):
+            rows = restricted + [KeyRestriction(p, hidden) for p in plain]
+            if not batch:
+                return union_restrictions(rows, hidden, axis.sort == term.KEY)
+            # Batch joins keep whole rows: a single pair law must describe every batch part.
+            pairs = rows[0].pairs
+            if pairs is not None and all(r.pairs == pairs for r in rows):
+                return KeyRestriction(pairs, hidden, empty=union_empty(rows, False, ()))
+    along = "features" if axis.sort == term.FEATURE else "batch" if batch else "positions"
     return KeyRestriction(None, hidden, f"{op.kind} {op.output.name} joins {HELD[hidden]} with other parts along "
                                         f"{along}")
 
