@@ -617,7 +617,9 @@ def uniform(op, defn, values, pz=None):
     nodes, wire, _ = program(op, defn)
     ports = (flag for t, v in zip(op.inputs, values, strict=True)
              for flag in (v is not None, v is ZERO_VALUE, t in charts, charts.get(t, False), t in unresolved))
-    starts = (isinstance(n, term.Param) and n.start is term.Start.DRAW for n in nodes)
+    from ..primitives.base import sign_symmetric_draw
+    drawn = op.param is not None and sign_symmetric_draw(op)
+    starts = (isinstance(n, term.Param) and drawn for n in nodes)
     leaf = activation(defn.out)
     sensitive = bool(leaf and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS))
     flags = " ".join(str(int(x)) for x in (*ports, bool(pz), *starts, sensitive))
@@ -637,9 +639,10 @@ def uniform(op, defn, values, pz=None):
     if (closed == "1" and ports and all(values[i] is not None for i in ports) and op.param is None
             and (not activation(t) or all(values[i].zero for i in ports))):
         from ..jets import Jet
-        series = series_program(op, t).jet([Jet.constant(0 if v is None else v.exact) for v in values])
+        expression = series_program(op, t)
+        series = expression.jet([Jet.constant(0 if v is None else v.exact) for v in values])
         if series is not None:
-            return _uniform_image(op, defn, values, series.value[0])
+            return _uniform_image(defn, values, series.value[0], expression.base)
         require(not op.has_factor, t, "a uniform-input onset support law for a varying factor")
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
         v = values[t.args[0].index]
@@ -651,7 +654,7 @@ def uniform(op, defn, values, pz=None):
             reply = core.ask(f"scalar.flat {_function(t)} {points}")
             if reply != "_":
                 exact, *executed = reply.split()
-                return Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed))
+                return _consistent(t, Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed)))
             leaf = activation(t)
             if leaf is not None and not v.zero:
                 _uniform_support(op, defn, v)
@@ -659,22 +662,26 @@ def uniform(op, defn, values, pz=None):
     return None
 
 
-def _uniform_image(op, defn, values, exact):
+def _uniform_image(defn, values, exact, base):
     """The core's constant series, checked against each execution at those uniform inputs."""
     from .program import require
     from types import SimpleNamespace
     from ..uniform_value import Uniform
 
     def execute(xs, dtype):
-        ctx = SimpleNamespace(dtype=dtype, factor=lambda node: node.attrs.get("base_factor", 1.))
+        ctx = SimpleNamespace(dtype=dtype, factor=lambda _: base)
         return defn.executes_as(xs, None, ctx)
 
     try:
-        result = Uniform.through(execute, exact, values)
+        return _consistent(defn.out, Uniform.through(execute, exact, values))
     except ImportError:
         require(False, defn.out, "uniform execution evidence from torch at each precision")
+
+
+def _consistent(out, result):
+    from .program import require
     require(result is not None and core.uniform_support(
-        "image " + _list(_number(q) for q, _ in result.points())) == "1", defn.out,
+        "image " + _list(_number(q) for q, _ in result.points())) == "1", out,
         "consistent uniform-input onset support across execution precisions")
     return result
 

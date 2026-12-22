@@ -557,17 +557,11 @@ def _interpreter_contract(primitive, definition):
             "an instruction transfer with an onset law for an interpreted kernel")
     # These are the execution, proof and replay dependencies of the scalar hooks.
     # Do not constrain unrelated extensions such as validation and conformance.
-    for method in (Primitive.run, Primitive._rules, Primitive.forward, Primitive.delta, Primitive.backward,
-                   Primitive.param_activation, Primitive.own_stated, Primitive._standard_stated,
-                   Primitive.stated, Primitive.decided, Primitive.forward_value, Primitive._standard_forward_value,
-                   Primitive.forward_zero, Primitive.backward_zero, Primitive.flat_at, Primitive.affine,
-                   Primitive.odd_slots, Primitive.value_preserving_inputs, Primitive.linear_inputs,
-                   Primitive.carried, Primitive.dependence, Primitive.init_parity, Primitive.invariance,
-                   Primitive.rescaling):
-        bound = getattr(primitive, method.__name__, None)
+    for name, method in _INTERPRETED_READERS:
+        bound = getattr(primitive, name, None)
         require(type(bound) is MethodType and bound.__self__ is primitive and
                 (bound.__func__ is method or method is Primitive.forward_value and bound.__func__ is instruction.onset),
-                definition.out, f"correspondence for the interpreted kernel's replacement of {method.__name__}")
+                definition.out, f"correspondence for the interpreted kernel's replacement of {name}")
     return instruction
 
 
@@ -2262,6 +2256,17 @@ class Primitive:
         conformance test runs every primitive's case (a new primitive is measured automatically) and the
         positivity bookkeeping instruments its graph."""
         return None
+
+
+def _interpreted_readers():
+    """Seal the computations, not the term declaration or independent validation infrastructure."""
+    from inspect import getmembers_static, isfunction
+    declarations = (Primitive.defn, Primitive.conformance_case, Primitive.validate_shape)
+    return tuple((name, method) for name, method in getmembers_static(Primitive, isfunction)
+                 if method not in declarations)
+
+
+_INTERPRETED_READERS = _interpreted_readers()
 
 
 def use_positions(op: Op, graph: Graph) -> Mono:

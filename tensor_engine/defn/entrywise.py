@@ -21,6 +21,7 @@ class Program:
     breakpoints: tuple | None = None
     multiplier: tuple[int, Fraction, Mono] | None = None
     series: str | None = None
+    base: float = 1.
 
     def jet(self, xs):
         if self.series is None or not core.available():
@@ -94,4 +95,4 @@ def program(op, out):
     points = (act.breakpoints if act else ()) if scalar == "1" else None
     multiplier = None if slot == "_" else (int(slot), Fraction(gain[0]), power if gain[1] == "1" else ONE)
     series = f"{core._fraction(q)} {int(power == ONE)} {wire}" if exact == "1" else None
-    return Program(out, whole == "1", points, multiplier, series)
+    return Program(out, whole == "1", points, multiplier, series, float(base))

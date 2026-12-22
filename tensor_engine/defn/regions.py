@@ -182,8 +182,9 @@ def onset(primitive, op, values, pz):
     if x is None:
         supported = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
     else:
-        # A constant Jacobian cannot acquire a new root. Otherwise require a certified zero pullback.
-        supported = value is not None and (primitive.affine(op) or all(primitive.backward_zero(op, [x.zero], pz)[0]))
+        # Affinity alone does not certify the cancellation of a nonzero uniform image.
+        supported = value is not None and ((primitive.affine(op) and (x.zero or not value.zero))
+                                           or all(primitive.backward_zero(op, [x.zero], pz)[0]))
     require(supported, out, "a uniform-input onset certificate for the value and derivative")
     paths[op.output] = True
     scalar.chart_paths()[op.output] = True

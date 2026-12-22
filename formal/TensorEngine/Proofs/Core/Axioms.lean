@@ -150,6 +150,7 @@ namespace TensorEngine.Core
 #print axioms Slots.Diagram.radial_sound
 #print axioms Slots.Diagram.exchange_sound
 #print axioms Slots.Diagram.keepsSign_sound
+#print axioms Scalar.Support.chart_sound
 #print axioms Scalar.Support.boundary_sound
 #print axioms Scalar.Support.join_sound
 #print axioms Scalar.Support.consistent_sound

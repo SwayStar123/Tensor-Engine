@@ -2223,3 +2223,45 @@ def test_uniform_support_refuses_unbound_breakpoints_and_overflow(q, fn):
     g.loss(g.linear(y, g.dim("out"), "last"))
     with torch.no_grad(), pytest.raises(DerivationError, match="support|breakpoint|precision"):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("fn,q", [("relu", -1.), ("hardswish", -1.5)])
+def test_uniform_support_uses_the_effective_parameter_law(fn, q):
+    g = Graph()
+    h = g.zero(g.input("x", g.dim("d", width=1), encoding="dense"))
+    g.init_laws["b"], g.init_constants["b"] = "const", q
+    a = g.bias(h, "b", zero_init=False)
+    y = g.act(a, fn)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=fn == "relu"))
+    w = torch.full((4,), q, requires_grad=True)
+    b = of(a.producer).run(a.producer, [torch.zeros(2, 4)], w, None)
+    value = of(y.producer).run(y.producer, [b], None, None)
+    assert not torch.autograd.grad(value.sum(), w)[0].any()
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("fn", ["relu6", "hardsigmoid"])
+def test_flat_uniform_images_also_need_zero_agreement(fn):
+    g = Graph()
+    h = g.zero(g.input("x", g.dim("d", width=1), encoding="dense"))
+    x = torch.tensor(0., dtype=torch.bfloat16)
+    for i, shift in enumerate((16384., 60., 60., -16464.)):
+        h = g.offset(h, f"shift{i}", value=shift)
+        x = x + shift
+    y = g.act(h, fn)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    assert not of(y.producer).run(y.producer, [x], None, None)
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("reader", ["certificates", "changes"])
+def test_interpreted_map_cannot_redirect_evidence_or_changes(monkeypatch, reader):
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
+    p = of(y.producer)
+    wrong = (lambda op: {s: lambda *args: True for s in p.stated(op)}) if reader == "certificates" else lambda *a: False
+    monkeypatch.setattr(p, reader, wrong)
+    with pytest.raises(DerivationError, match="interpreted"):
+        _coefficients(g, y)

@@ -1,8 +1,17 @@
 /- Soundness of the uniform path obligations consumed by defn.scalar.uniform. -/
 import TensorEngine.Core.ScalarSupport
+import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Linarith
 
 namespace TensorEngine.Core.Scalar.Support
+
+/-- Chart debt follows every non-reset edge; a direct chart retains it even at an exact zero. -/
+theorem chart_sound (f : Frame) (a : Port) (ha : a ∈ f.ports)
+    (hc : a.chart = true) (hr : a.reset = false ∨ a.direct = true) :
+    (decideFrame f).chart = true := by
+  have crossed : f.ports.any Port.crosses = true :=
+    List.any_eq_true.mpr ⟨a, ha, by simp [Port.crosses, hc, hr]⟩
+  simp [decideFrame, crossed]
 
 /-- A live chart path cannot silently terminate at an unresolved sensitive reader. -/
 theorem boundary_sound (f : Frame) (a : Port) (ha : a ∈ f.ports)
@@ -54,12 +63,14 @@ theorem consistent_sound (xs : List Rat) (ok : consistent xs = true) :
 
 /-- Conditional on the model/executor correspondence and error budget stated to the
     user, an enclosed square stays strictly between zero and the overflow threshold. -/
-theorem margin_sound {lo hi realSquare executedSquare : Rat}
+theorem margin_sound {lo hi : Rat} {realSquare executedSquare : ℝ}
     (ok : margin lo hi = true) (lower : lo ≤ realSquare) (upper : realSquare ≤ hi)
     (down : realSquare - (1 + hi) / 256 ≤ executedSquare)
     (up : executedSquare ≤ realSquare + (1 + hi) / 256) :
     0 < executedSquare ∧ executedSquare < 65504 ^ 2 := by
-  simp [margin] at ok
-  constructor <;> linarith
+  simp only [margin, decide_eq_true_eq] at ok
+  have realBounds : (0 : ℝ) < (lo : ℝ) - (1 + (hi : ℝ)) / 256 ∧
+      (hi : ℝ) + (1 + (hi : ℝ)) / 256 < 65504 ^ 2 := by exact_mod_cast ok
+  constructor <;> linarith [realBounds.1, realBounds.2]
 
 end TensorEngine.Core.Scalar.Support
