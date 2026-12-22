@@ -689,12 +689,15 @@ def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows,
 
 def test_a_gated_claim_reads_its_regime_only_at_a_growing_count():
     """`Claim.over`: claims.CONTRACT_BACKWARD_KEYS's regime is about its sum over the keys: logged at a growing count,
-    not at a fixed one; a coefficient read, with no count, fails closed; ``over`` names an exponent argument."""
+    not at a fixed one; its terms' moments (dS against the keys' noise) at both; a coefficient read, with no count,
+    fails closed; ``over`` names an exponent argument."""
     from dataclasses import replace
 
+    from tensor_engine.assumptions import SUM_TERM_MOMENTS
     from tensor_engine.claims import CONTRACT_BACKWARD_KEYS
     from tensor_engine.claims.core import regimes_read
-    for count, logged in ((ONE, []), (Mono.of(seq=1), [(0, CONTRACT_BACKWARD_KEYS.regime)])):
+    for count, logged in ((ONE, [(0, SUM_TERM_MOMENTS)]),
+                          (Mono.of(seq=1), [(0, CONTRACT_BACKWARD_KEYS.regime), (0, SUM_TERM_MOMENTS)])):
         with regimes_read(1) as log:
             CONTRACT_BACKWARD_KEYS.exponent(grad=ONE, factor=ONE, count=count, mean=ONE, noise=ONE)
         assert log == logged
@@ -708,7 +711,7 @@ def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
     """x -> V -> W -> stop_gradient -> tanh -> R and V -> zero-init Q, both to the loss: W^T g is never formed, so V
     rests only on Q's grown part."""
     from tensor_engine import ADAM, Graph, derive_for
-    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT, SUM_TERM_MOMENTS
     from tensor_engine.provenance import backward_regimes
     g = Graph()
     d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out", width=1)       # Q's fan-out grows
@@ -718,7 +721,7 @@ def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
            CROSS_ENTROPY)
     d = derive_for(g, ADAM)
     assert backward_regimes(g, d.assumptions, d.scales) == {
-        "V": (BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))}
+        "V": (BACKWARD_ALIGNMENT, SUM_TERM_MOMENTS, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))}
     assert _carriers(g) == set()
 
 
@@ -872,9 +875,10 @@ def test_shortconv_states_the_premise_of_each_window_reading(taps, reading, alig
     forward, the update under aligned activations) states its tested-use premise at the parameter's structure (an
     aligned update's alignment; a sign update's noncancellation and declared P_eff); a CLT one (random taps) none; a
     reading at activation_alignment (the update, the grown taps on the window's change) `ACTIVATION_ALIGNMENT`. Over a
-    fixed kernel only an aligned update's alignment (a width-free pairing's nonzero limit, `rules.tested_use_stated`)."""
+    fixed kernel only an aligned update's alignment (a width-free pairing's nonzero limit, `rules.tested_use_stated`).
+    A reading at activation_alignment, a sum over the taps, states its terms' moments over either kernel."""
     from tensor_engine import Graph, rules
-    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT, Structure
+    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, SUM_TERM_MOMENTS, UPDATE_INPUT_ALIGNMENT, Structure
     from tensor_engine.claims.core import regimes_read
     g = Graph()
     x = g.input("x", g.dim("hidden"), encoding="dense")
@@ -893,7 +897,10 @@ def test_shortconv_states_the_premise_of_each_window_reading(taps, reading, alig
     expected = {"forward_grown": tested, "forward_random": [], "init_on_change": [],
                 "update": [ACTIVATION_ALIGNMENT, *(tested if alignment == "aligned" else [])],
                 "grown_on_change": [ACTIVATION_ALIGNMENT]}[reading]
-    assert [r for _, r in log] == (expected if taps else [r for r in expected if r == UPDATE_INPUT_ALIGNMENT])
+    read = [r for _, r in log]
+    assert [r for r in read if r is not SUM_TERM_MOMENTS] == (
+        expected if taps else [r for r in expected if r == UPDATE_INPUT_ALIGNMENT])
+    assert (SUM_TERM_MOMENTS in read) == (ACTIVATION_ALIGNMENT in expected)
 
 
 def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_scores():
@@ -915,12 +922,18 @@ def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_
 @pytest.mark.parametrize("graph", ["completep_transformer", "deep_transformer", "gpt", "hdit_graph", "transformer"])
 def test_fixed_sequence_attention_states_no_gradient_regime_over_positions(graph):
     """The attention gradients' sums over the keys (da) and the queries (db, dv) are over a fixed count when the
-    sequence is fixed: no regime about a growing sum is stated."""
+    sequence is fixed: no regime about a growing sum is stated, but the score gradient's terms' moments (dS against
+    the operands' noise) still bind on the query and key paths."""
     from tensor_engine import ADAM, derive_for
-    from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE
+    from tensor_engine.assumptions import (CONTRACT_GRADIENT_INDEPENDENCE, SUM_TERM_MOMENTS,
+                                           VALUES_GRADIENT_INDEPENDENCE)
+    from tensor_engine.solve import upstream_params
     d = derive_for(getattr(M, graph)(), ADAM)
     assert _carried(d, CONTRACT_GRADIENT_INDEPENDENCE) == set()
     assert _carried(d, VALUES_GRADIENT_INDEPENDENCE) == set()
+    scored = {name for name in upstream_params([t for op in d.graph.ops if op.kind == "contract" for t in op.inputs])
+              if name in d.params and d.params[name].grad is not None}      # a key bias has none (softmax shift)
+    assert scored and scored <= _carried(d, SUM_TERM_MOMENTS)
 
 
 ATTENTION_COUNT_CASES = {
@@ -1188,17 +1201,18 @@ def _regimes_by_input(op, assumptions, xs=None, g=ONE, p=None, factor=ONE):
 def test_hyper_residual_backward_regimes_belong_to_their_own_gradient(ungated):
     """The stream's gradient M g reads no regime, the mixing's and the write's the coefficient gradient's, the
     branch's sum_k c_k g_k the stream gradient's; at init the coefficients' also uncorrelated summed coordinates and
-    the branch's its terms' orthogonality (`claims.core.gradient_of`; the conformance graph's streams are fixed, so the
-    gate is off)."""
-    from tensor_engine.assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS,
+    the branch's its terms' orthogonality; each, a counted sum, its terms' moments (`claims.core.gradient_of`; the
+    conformance graph's streams are fixed, so the gate is off)."""
+    from tensor_engine.assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, SUM_TERM_MOMENTS,
                                            UNCORRELATED_SUMMED_COORDINATES)
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.hyper_residual import STREAM_GRADIENT_INDEPENDENCE
     op = next(o for o in hyper_residual.conformance_graph().ops if o.kind == "hyper_residual")
     for scale, init in ((GradientScale.TRAINING, False), (GradientScale.INIT, True)):
-        coefficient = {COEFFICIENT_GRADIENT_INDEPENDENCE, *(UNCORRELATED_SUMMED_COORDINATES,) * init}
+        coefficient = {COEFFICIENT_GRADIENT_INDEPENDENCE, SUM_TERM_MOMENTS, *(UNCORRELATED_SUMMED_COORDINATES,) * init}
         assert _regimes_by_input(op, Assumptions(gradient_scale=scale))[0] == {
-            1: coefficient, 2: coefficient, 3: {STREAM_GRADIENT_INDEPENDENCE, *(ORTHOGONAL_TERMS,) * init}}
+            1: coefficient, 2: coefficient,
+            3: {STREAM_GRADIENT_INDEPENDENCE, SUM_TERM_MOMENTS, *(ORTHOGONAL_TERMS,) * init}}
 
 
 def test_a_regime_read_in_a_multi_input_backward_must_name_its_gradient():
@@ -1243,13 +1257,15 @@ def _symbolic_backward(op, scale):
 def _backward_switches():
     """(op, input index, init gradient, training gradient, whether a regime is declared for it at both gradient scales)
     for every backward reading in `_backward_corpus` that differs between the init and the training gradient scale,
-    and the kinds seen."""
+    and the kinds seen. The terms' moments, stated at every counted read, declare no regime."""
+    from tensor_engine.assumptions import SUM_TERM_MOMENTS
     seen, switches = set(), []
     for graph in _backward_corpus():
         for op in graph.ops:
             seen.add(op.kind)
             (init_read, init), (training_read, training) = (_symbolic_backward(op, s) for s in ("init", "training"))
-            switches += [(op, i, a, b, all(read.get(i) for read in (init_read, training_read)))
+            switches += [(op, i, a, b, all(read.get(i, set()) - {SUM_TERM_MOMENTS}
+                                           for read in (init_read, training_read)))
                          for i, (a, b) in enumerate(zip(init, training)) if a != b]
     return switches, seen
 

@@ -3181,3 +3181,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (the hand rule refused); sums over a growing axis still refuse, naming the gradient identical along it.
   Plants (`tests/plants/step_transport.py`) found a port error in the copy rule (the projected gradient read the `Stat` for
   its along), fixed.
+- **Fixed-count reads state their terms' moments (2026-12-22).** `claims.core.read_under` dropped every regime of a read
+  over a count that does not grow, including its per-term part (`contract_backward_keys` at a fixed sequence: E[(dS b)^2]
+  against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
+  regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
+  do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
