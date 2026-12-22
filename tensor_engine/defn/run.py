@@ -44,7 +44,7 @@ class Interpreted:
             # Scalar-map readers evaluate the same unary law on arbitrary sample grids.
             from .canonical import rebuild
             from .scalar import uniform_map
-            if uniform_map(self.op, Defn(expr)):
+            if x.ndim == 0 or uniform_map(self.op, Defn(expr)):
                 grid = (Label("grid", POSITION),) if x.ndim else ()
                 nodes = {}
                 for node in walk(expr):

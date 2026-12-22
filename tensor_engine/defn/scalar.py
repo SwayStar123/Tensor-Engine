@@ -485,7 +485,7 @@ def uniform_map(op, defn):
     for n in nodes:
         ids[n] = len(ids)
         axes.append(_list(labels.setdefault(l, len(labels)) for l in n.labels))
-        if not labelled(n):
+        if type(n) not in (term.Input, term.Const, term.Co) or not labelled(n):
             return False
         binding = False
         if isinstance(n, term.Input):

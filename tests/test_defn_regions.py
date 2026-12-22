@@ -1856,7 +1856,8 @@ def test_an_interpreted_term_requires_a_complete_transfer(monkeypatch):
         _coefficients(g, y)
 
 
-def test_dynamic_run_cannot_claim_interpreted_coordinates(monkeypatch):
+@pytest.mark.parametrize("shadow", [False, True])
+def test_dynamic_run_cannot_claim_interpreted_coordinates(monkeypatch, shadow):
     g, h, _ = _lift()
     y = _fresh_map(monkeypatch, g, h, lambda x: co("add", x, c(1)))
     p = of(y.producer)
@@ -1869,6 +1870,8 @@ def test_dynamic_run_cannot_claim_interpreted_coordinates(monkeypatch):
         return wrong if key == "run" else object.__getattribute__(self, key)
 
     monkeypatch.setattr(type(p), "__getattribute__", lookup)
+    if shadow:
+        monkeypatch.setitem(vars(p), "__getattribute__", object.__getattribute__)
     z = torch.tensor([[[1., 3.], [1., 5.]]])
     assert not torch.equal(p.run(y.producer, [z], None, None), z+1)
     with pytest.raises(DerivationError, match="interpreted"):
@@ -1890,3 +1893,23 @@ def test_registry_oddness_needs_the_core_even_after_warming(monkeypatch):
     assert ACTIVATIONS["tanh"].odd
     monkeypatch.setattr(core, "_LIB", None)
     assert not ACTIVATIONS["tanh"].odd
+
+
+def test_literal_with_a_different_resolver_cannot_supply_a_degree():
+    class Mismatched(t.Const):
+        def resolve(self, ctx):
+            return 2
+
+    g, h, x = _lift()
+    exponent = Mismatched((), 3)
+    assert exponent.resolve(None) != exponent.value
+    with pytest.raises(DerivationError, match="literal|scalar constructor"):
+        g.define(t.Defn(co("pow", x, exponent)), [h], "square")
+
+
+def test_no_core_still_executes_the_original_scalar(monkeypatch):
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("add", x, c(1))), [h], "shift")
+    monkeypatch.setattr(core, "_LIB", None)
+    z = torch.tensor(3.)
+    torch.testing.assert_close(of(y.producer).run(y.producer, [z], None, None), z+1)

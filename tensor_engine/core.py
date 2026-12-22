@@ -845,7 +845,7 @@ def _chart_nodes(expr):
                 return None
             source = key
             wire.append("x")
-        elif isinstance(x, Const) and x.table is None and type(x.value) in (float, int, Fraction):
+        elif type(x) is Const and x.table is None and type(x.value) in (float, int, Fraction):
             try:
                 wire.extend(("q", _fraction(Fraction(x.value))))
             except (ValueError, OverflowError):
