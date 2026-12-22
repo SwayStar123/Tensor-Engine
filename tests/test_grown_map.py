@@ -193,6 +193,15 @@ def test_a_transposed_shared_use_is_decided_at_its_own_fans():
     assert [i.split(":")[0] for i in d.issues if "outgrows its tested gain" in i] == ["W_b"]
 
 
+def test_the_operator_floor_never_exceeds_the_ceiling():
+    """fan_out = width / granularity falls below 1 on rays where the uncapped floor passes the ceiling fan_in: updates
+    whose gain reaches the ceiling are not refuted there, an independent one still is."""
+    fan_out = Mono.of(width=1, granularity=-1)
+    assert rules.grown_operator(N, fan_out, Structure.SIGN) == (SIGN_UPDATE_OPERATOR,)
+    assert rules.grown_operator(N, fan_out, Structure.ALIGNED) == ()
+    assert rules.grown_operator(N, fan_out, Structure.INDEPENDENT) is None
+
+
 def _spectrum(optimizer, d, name: str = "W_a") -> tuple:
     """The premises on the gradient's rank or spectrum the parameter's transform rests on (`Stated.gradient_rank`)."""
     transform = optimizer.transform_for(d.graph.params[name], d.params[name].geometry)
