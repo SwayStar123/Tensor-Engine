@@ -325,7 +325,7 @@ def _fold(t, visit):
                    summary(fold.through, 2))
 
 
-def _coordinate(t, visit):
+def _coordinate(t, visit, region):
     from . import normalise, selection
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
@@ -341,11 +341,9 @@ def _coordinate(t, visit):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
+    if cell := region(t):
+        return cell
     match t.fn, t.args:
-        case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
-            from ..primitives.act import executed
-            return Reading(t, (visit(x),), program.activation(fn), activation(),
-                           domain=lambda op: executed(op) == fn)
         case "mul", (term.Ein(args=(_, term.Param())) as e, term.Fac()):
             return _contraction(t, e, visit)
         case "mul", (x, term.Draw(law=Inverted() as law) as draw) if draw.labels == law.axes(x.labels):
@@ -377,12 +375,12 @@ def _coordinate(t, visit):
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
-def _instruction(t, visit):
+def _instruction(t, visit, region):
     match t:
         case term.Input():
             return Reading(t)
         case term.Co():
-            return _coordinate(t, visit)
+            return _coordinate(t, visit, region)
         case term.Rec():
             from .scan import rank_one, unroll
             transition = rank_one(t)
@@ -398,6 +396,9 @@ def _instruction(t, visit):
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
         case term.Red(how="sum" | "mean", groups=1) if t.over:
+            from .. import core
+            require(t.how == "sum" or core.available(), t,
+                    core.UNAVAILABLE.name + ": cannot establish mean correspondence")
             return Reading(t, (visit(t.arg),), program.reduction(t))
         case term.Move():
             return Reading(t, tuple(map(visit, t.args)), program.movement(t))
@@ -430,19 +431,57 @@ def _peer_source(t):
     return t
 
 
-def read(t: term.Term) -> Reading:
+def read(t: term.Term, *, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
+    from . import regions
+    regions.validate_inputs(t)
+    ports, paths = regions.registry_paths(t)
     known, sources = {}, {}
     # Scope and selection readers bind the exact shared body, outside TermEval's arithmetic.
     if not any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in term.walk(t)):
         proposal = canonical(t, sources=sources, port=_peer_source)
+        regions.validate_inputs(proposal)  # reassociation can deepen a balanced product
+        require(proposal in sources, t, "the same computation with a recorded canonical source")
         sources[proposal] = t
         t = proposal
 
+    cuts, boundaries = regions.cuts(t)
+    # Port isometries of a registered chain keep the base multiplier contract.
+    signed_ports = {a for b in boundaries for a in b.args if sources.get(a, a) in ports}
+
+    chart = summary(regions.transfer, 1)
+    # A local rule must reproduce its complete declared program (including table contracts).
+    use_chart = declared is None or _matches(declared, chart)
+
+    def region(node):
+        original = sources.get(node, node)
+        base = cuts.get(node)
+        if base in boundaries and declared is None:
+            require(node in boundaries and original in paths, original,
+                    "a support and cotangent transfer across a registry boundary")
+        if (structure.activation(original) or node in boundaries) and (declared is None or not use_chart):
+            # Registry boundaries retain their own domain, alignment and no-core contracts.
+            from ..primitives.act import executed
+            return Reading(node, tuple(map(visit, node.args)), program.activation(original.fn), activation(),
+                           domain=lambda op: executed(op) == original.fn)
+        if not use_chart or node in signed_ports or base is None or base is node or node.labels != base.labels:
+            return None
+        operand = visit(base)
+        return Reading(node, (operand,), regions.builder(original, operand.source), chart)
+
     def visit(node):
         if node not in known:
-            cell = _instruction(node, lambda x: visit(_peer_source(x)))
+            cell = _instruction(node, lambda x: visit(_peer_source(x)), region)
             original = sources.get(node, node)
+            if node in signed_ports and isinstance(node, term.Co) and cell.build is not None:
+                build = cell.build
+
+                def reflect(g, name, factor, x):
+                    from ..primitives.base import entry_ceiling, entry_floor
+                    require(entry_floor(x) is None and entry_ceiling(x) is None, original,
+                            "support under sign reflection at a registry boundary")
+                    return build(g, name, factor, x)
+                cell = replace(cell, build=reflect)
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
     return visit(t)
@@ -475,7 +514,7 @@ def _matches(declared, transfer):
             return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
         return a == b
 
-    return same(declared, transfer.rule_set(declared.name, declared.forward_homogeneity))
+    return same(declared, transfer.rule_set(declared.name, declared.forward_homogeneity, source=declared.source))
 
 
 def instantiate(op, out, declared, *, requested=None):
@@ -493,7 +532,7 @@ def instantiate(op, out, declared, *, requested=None):
         for axes in pointwise.broadcasts(term.Defn(out)).values():
             require(pointwise.copies(op, axes) is not None, out,
                     "a bound extent for the peer broadcast")
-    cell = read(out)
+    cell = read(out, declared=declared)
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
             out, "one local instruction with the op's actual input ports")

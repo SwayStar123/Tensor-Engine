@@ -5597,6 +5597,8 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
     (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant .* no positive floor for its input"),
     (lambda x: (x * x).sqrt(), "no positive floor"), (lambda x: torch.sqrt(torch.sigmoid(x)), "no positive floor"),
     (lambda x: x.rsqrt(), "rsqrt"),
+    (lambda x: (1 + x*x).rsqrt(), "rsqrt"),
+    (lambda x: (x.square() + .5)**.25, "only literal integer powers"),
     (lambda x: x ** 0.5, "only literal integer powers.*write x \\*\\* 0.5 as torch.sqrt"),
     (lambda x: x ** -1, "only literal integer powers"),
     (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base"),
