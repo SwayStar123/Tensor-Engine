@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -409,7 +410,15 @@ def unroll(t, transition):
 
 
 def mask(t, law, per):
+    from .mask import Inverted, literal_rate, probability
+
     def build(g, name, factor, x):
+        require(type(law) is Inverted and literal_rate(law.rate), t, "a literal inverted Bernoulli rate")
         require(law.factor is None and not law.attention_layout, t, "a fixed Bernoulli probability")
+        folded = None
+        if 0 <= law.rate < 1:
+            with suppress(ValueError, OverflowError):
+                folded = probability(law.rate, 1.)
+        require(folded is not None, t, "a representable Bernoulli probability")
         return g.dropout(x, law.rate, name, ratio=ONE, per=per)
     return build

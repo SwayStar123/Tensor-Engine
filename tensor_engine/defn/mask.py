@@ -2,6 +2,7 @@
 import functools
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 
 from .. import rules
 from ..assumptions import MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT
@@ -47,6 +48,11 @@ class Inverted:
             like.bernoulli_(1 - p).div_(1 - p)
             return like.permute(tuple(order.index(i) for i in range(like.ndim)))
         return like.bernoulli_(1 - p).div_(1 - p)
+
+
+def literal_rate(rate) -> bool:
+    """Plain numeric declarations only: custom equality and truthiness are not rate evidence."""
+    return type(rate) is int or type(rate) is float or type(rate) is Fraction
 
 
 def probability(p0, ratio):

@@ -12,8 +12,8 @@ import numpy as np
 from .along import ALONG_ENTRIES, INDEPENDENT, Along, structured
 from .assumptions import UNCORRELATED_COPY_GRADIENTS
 from .defn.entry_map import EntryMap
-from .step_constants import (GAUSSIAN_ROWS, UNPROJECTED, Stat, StepRule, gaussian_read, restrict_gradient, varies,
-                             with_profile)
+from .step_constants import (GAUSSIAN_ROWS, UNPROJECTED, DefaultMoment, Stat, StepRule, gaussian_read,
+                             restrict_gradient, varies, with_profile)
 from .use_kernels import Uses
 
 
@@ -225,7 +225,7 @@ def moved_rule(sc, op, source: Stat, emap: EntryMap) -> StepRule:
 
 def summed_rule(sc, op, source: Stat, reduced: tuple[int, ...]) -> StepRule:
     """The `StepRule` of y = the sum over the input dims at positions ``reduced`` (each output entry sums one group of m
-    entries, the groups disjoint): independent zero-mean Gaussian entries (`Along` without covariance) sum to
+    entries, the groups disjoint): independent centered entries with a declared Gaussian row law sum to
     independent zero-mean Gaussian ones of m times the mean square; the gradient of every summed entry is its group's,
     identical along the summed axes (claim BROADCAST_BACKWARD_SUM's transpose), so its fixed-axes covariance is the
     output's broadcast. A summed growing axis carries a gradient identical along it, which no `Stat` field holds."""
@@ -233,13 +233,12 @@ def summed_rule(sc, op, source: Stat, reduced: tuple[int, ...]) -> StepRule:
     if any(dims[i].size.powers for i in reduced):
         raise refused(op, "a sum over a growing axis broadcasts its gradient identically along it, which no `Stat` "
                           "field carries")
-    along = source.along
-    if along is None or along.mean != 0.0 or along.cov is not None:
-        raise refused(op, "a sum of entries that are not independent of mean zero along their fixed axes (`Along`): "
-                          "the law of their sums is not derived")
-    if source.abs_mean is not None or source.kurt != 3.0 or source.atom is not None or source.row_atom is not None:
-        raise refused(op, "a sum of entries that are not Gaussian: the law of a sum of entries with their own "
-                          "mean absolute value, kurtosis or atom is not derived")
+    if source.along is not INDEPENDENT:
+        raise refused(op, "a sum requires declared independent, centered entries along the fixed axes (`INDEPENDENT`)")
+    # GAUSSIAN_ROWS supplies the centered i.i.d. law. Moment overrides can contradict it, never prove it.
+    if (type(source.row) is not str or source.row != GAUSSIAN_ROWS or source.abs_mean is not None
+            or source.kurt is not DefaultMoment.GAUSSIAN_KURTOSIS or source.atom is not None or source.row_atom is not None):
+        raise refused(op, "a sum needs a declared Gaussian law with no moment overrides or atoms")
     fixed = [i for i, d in enumerate(dims) if not d.size.powers]
     shape = [ctx.size(dims[i]) for i in fixed]
     group = np.arange(math.prod(shape)).reshape(shape)       # the fixed entry of each fixed coordinate

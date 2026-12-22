@@ -57,6 +57,7 @@ from __future__ import annotations
 import collections
 import math
 from dataclasses import InitVar, dataclass, field, replace
+from enum import ReprEnum
 from fractions import Fraction
 from functools import lru_cache
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
@@ -89,6 +90,11 @@ if TYPE_CHECKING:
 def sign_mean() -> float:
     """E|Z| for a standard Gaussian, sqrt(2/pi): the sign step's constant (claim `step_gaussian_atoms`)."""
     return STEP_GAUSSIAN_ATOMS.value("sign_mean")
+
+
+class DefaultMoment(float, ReprEnum):
+    """Identity marks an unmodified default: arithmetic or an explicit equal float is an override."""
+    GAUSSIAN_KURTOSIS = 3.0
 
 
 GAUSSIAN_ROWS = "gaussian"
@@ -192,7 +198,7 @@ class Stat:
     rms: float
     rho: float = 0.0
     abs_mean: float | None = None
-    kurt: float = 3.0           # E x^4 / (E x^2)^2: 3 for a Gaussian; a Gamma-matched energy needs it (`gamma_root`)
+    kurt: float = DefaultMoment.GAUSSIAN_KURTOSIS     # E x^4 / (E x^2)^2 for `gamma_root`
     rho_across: float | None = None     # correlation of two uses in different sequences (None: as ``rho``)
     # the full correlation structure of the uses when it is not equicorrelated (`use_kernels.Uses`); None: ``rho``, ``rho_across``
     uses: Uses | None = field(default=None, compare=False, repr=False)
@@ -493,7 +499,7 @@ def shift_rule(sc: "StepContext", op, x: Stat, c: float) -> StepRule:
                     **raised(x, c * c))
 
 
-def mask_rule(sc: "StepContext", op, x: Stat, q: float, coordinate: bool) -> StepRule:
+def mask_rule(sc: "StepContext", op, x: Stat, dropped: float, coordinate: bool) -> StepRule:
     """The rule of y = m x of a mean-one mask m (0 or 1 / q, keep probability q), a fresh draw per coordinate
     (``coordinate``; a draw shared over an example's entries is refused: the mask scales a whole example's gradient at
     once, so its entries are not independent given the mask). Refused too where the input is a dropout on attention
@@ -502,6 +508,9 @@ def mask_rule(sc: "StepContext", op, x: Stat, q: float, coordinate: bool) -> Ste
     if not coordinate:
         raise FirstStepRefused(f"first-step coefficients of {op.output.name}: one mask per example, so the gradient "
                                "entries are not independent given the mask")
+    q = float(1 - dropped)
+    if not (0 < float(dropped) < 1 and 0 < q < 1):
+        raise FirstStepRefused(f"{op.output.name}: a noisy mask needs representable keep and drop probabilities inside (0, 1)")
     if op.inputs[0] in sc.ctx.notes:
         raise FirstStepRefused(f"first-step coefficients of {op.output.name}, a mask on attention probabilities: attend "
                                "reads the softmax's weights (`ctx.notes`), not the dropped ones")
@@ -519,9 +528,8 @@ def mask_rule(sc: "StepContext", op, x: Stat, q: float, coordinate: bool) -> Ste
     # dropped entries are zeros on top of the input's per-entry mass, with no floor; a row at its atom stays there only
     # as the zero row (floor 0)
     held = 0.0 if x.atom is None else x.atom.mass
-    atoms = {} if q == 1 else {"atom": PointMass(1.0 - q * (1.0 - held), zero=x.atom is None or x.atom.zero),
-                               "row_atom": None if x.row_atom is None
-                               else PointMass(x.row_atom.mass, zero=x.row_atom.zero)}
+    atoms = {"atom": PointMass(1.0 - q * (1.0 - held), zero=x.atom is None or x.atom.zero),
+             "row_atom": None if x.row_atom is None else PointMass(x.row_atom.mass, zero=x.row_atom.zero)}
     return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses, **atoms)
 
 
@@ -529,8 +537,7 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
     """The rule of y = c T from that of T on inputs ``xs``: E|y|, an explicit RMS and the atoms' floors (inherited ones
     resolved) scale, the derived mean along fixed axes takes c's sign, a covariance is dropped, and the gradients reaching
     T are c times y's (a scaled gradient's target mean is not scaled with it: dropped). c = 0 is the fixed zero."""
-    if c == 1.0:
-        return rule
+    # A numerical multiplier alone proves no identity, even when it rounds to one.
     atoms = {}
     for k, resolved in inherited_atoms(xs).items():
         atom = getattr(rule, k)
@@ -541,13 +548,14 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
 
     def through(g):
         return replace(scaled(g, abs(c)), population=None)
-    gradient = None if rule.gradient is None else lambda g: rule.gradient(through(g))
+    pullback, param = rule.backward, rule.gradient
+    gradient = None if param is None else lambda g: param(through(g))
     if c == 0:
         return StepRule(lambda g: tuple(scaled(g, 0.0) for _ in xs), abs_mean=0.0, kurt=0.0, gradient=gradient)
     along = rule.along
     if c < 0 and along is not None and along.mean:
         along = replace(along, mean=-along.mean)
-    return replace(rule, backward=lambda g: rule.backward(through(g)), gradient=gradient, covariance=None, along=along,
+    return replace(rule, backward=lambda g: pullback(through(g)), gradient=gradient, covariance=None, along=along,
                    abs_mean=None if rule.abs_mean is None else abs(c) * rule.abs_mean,
                    rms=None if rule.rms is None else abs(c) * rule.rms, **atoms)
 
@@ -764,7 +772,8 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
     # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece adds its Gaussian
     # mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its per-use factors
     at_zero = float(activation.numpy(np.zeros(()))) ** 2
-    atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0, zero=a.zero and at_zero == 0.0)
+    atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0,
+                                                    zero=a.zero and activation.zero_at_zero)
                       for a in (x.atom, x.row_atom))
     if activation.zero_pieces and r > 0:
         share = sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
@@ -1266,7 +1275,7 @@ class StepRule:
     backward: Callable[[Stat], Sequence[Stat]]
     abs_mean: float | None = None
     gradient: Callable[[Stat], GradientLaw] | None = None
-    kurt: float = 3.0
+    kurt: float = DefaultMoment.GAUSSIAN_KURTOSIS
     uses: Uses | None = None            # its output's correlations across uses (setting rho, rho_across), if not its input's
     inherit: bool = False               # its output's uses and score classes are its first input's (a position-wise map)
     positions: int | None = None        # output position extent when it is not the first input's
