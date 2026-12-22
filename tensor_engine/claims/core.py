@@ -522,6 +522,7 @@ class Claim:
     lean_identity: str
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
+    parameterized: bool = False  # attainment is uniform in the formal exponent arguments
     unattained: str = ""
     regime: Stated | None = None
     over: str | None = None
