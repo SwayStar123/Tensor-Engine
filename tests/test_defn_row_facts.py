@@ -663,8 +663,7 @@ def test_padded_logits_require_the_actual_row_support_certificate(nested):
     assert init.base_value(None, op, out, bases, g) is None
 
 
-@pytest.mark.parametrize("exponential", [False, True])
-def test_rewritten_selection_needs_float_order_preservation(exponential):
+def _selection_probe(exponential):
     from tensor_engine.primitives import of
     g = Graph()
     n, d = g.dim("n", base_size=4), g.dim("d", base_size=1)
@@ -672,31 +671,65 @@ def test_rewritten_selection_needs_float_order_preservation(exponential):
     v = g.input("values", (n, d), encoding="dense")
     m, f = t.features(v.dims)
     x = t.Input((t.B, t.P, m), 0)
-    p = (_probabilities(x) if exponential else
-         t.co("mul", t.co("mul", x, t.Const((), 3.)), t.Const((), 5.)))
+    if exponential:
+        p = _probabilities(x)
+    else:
+        square = t.red("sum", (m,), t.co("sq", x))
+        p = t.co("div", x, t.co("clamp", t.co("sqrt", square), attr=0.))
     w = t.co("mul", t.Sel(p.labels, p, m, 2), p)
     out = t.ein((t.B, t.P, f), t.Input((*x.labels, f), 1), w)
     op = g.define(t.Defn(out), [s, v], "probe").producer
-    ctx = SimpleNamespace(dtype=torch.float32, buffer=None, ratios={}, size=lambda d: d.base_size,
-                          factor=lambda op: op.attrs.get("base_factor", 1.))
     scores = op.inputs[0].producer
-    assert any("selected indices" in s.statement for s in g.stated)
 
-    def supports(a, b):
-        logits = torch.tensor([[[a, b, 2., 1.]]], dtype=ctx.dtype)
-        if exponential:
-            logits = torch.tensor([[[a, b, .5, -1.]]], dtype=ctx.dtype)
-        values = torch.tensor([[[[1.], [10.], [20.], [30.]]]], dtype=ctx.dtype, requires_grad=True)
+    def execute(logits, values):
+        ctx = SimpleNamespace(dtype=logits.dtype, buffer=None, ratios={}, size=lambda d: d.base_size,
+                              factor=lambda op: op.attrs.get("base_factor", 1.))
         source = interpret(t.Defn(out), op, [logits, values], None, ctx)
         stable = of(scores).defn(scores).executes_as([logits], None, ctx)
         emitted = of(op).defn(op).executes_as([stable, values], None, ctx)
+        return source, emitted
+
+    return g, execute
+
+
+@pytest.mark.parametrize("exponential", [False, True])
+def test_rewritten_selection_needs_float_order_preservation(exponential):
+    g, execute = _selection_probe(exponential)
+    assert any("selected indices" in s.statement for s in g.stated)
+
+    def supports(a, b):
+        row = [a, b, .5, -1.] if exponential else [a, b, 2., 1.]
+        logits = torch.tensor([[row]], dtype=torch.float32 if exponential else torch.float16)
+        values = torch.tensor([[[[1.], [10.], [20.], [30.]]]], dtype=logits.dtype, requires_grad=True)
+        source, emitted = execute(logits, values)
         u, v = (torch.autograd.grad(y.sum(), values)[0] for y in (source, emitted))
         return torch.equal(u != 0, v != 0), torch.allclose(source, emitted)
 
-    near = (-0.4999999403953552, -0.5) if exponential else (1.500001072883606, 1.5000009536743164)
-    separated = (-0.4, -0.5) if exponential else (1.6, 1.5)
+    # In fp16 the explicit sum of squares rounds before sqrt; vector_norm ties these adjacent scores.
+    near = (-0.4999999403953552, -0.5) if exponential else (1.6318359375, 1.6328125)
+    separated = (-0.4, -0.5) if exponential else (1.75, 1.5)
     assert supports(*separated) == (True, True)
     assert (False, False) in [supports(*near), supports(*near[::-1])]
+
+
+def test_selection_premise_covers_score_gradient_underflow():
+    g, execute = _selection_probe(True)
+    assert any("score and value gradients" in s.statement for s in g.stated)
+
+    def gradients(shift):
+        logits = (torch.tensor([[[0., -2., -6., -7.]]], dtype=torch.float32) + shift).requires_grad_()
+        values = torch.tensor([[[[2.**-64], [0.], [0.], [0.]]]], dtype=logits.dtype, requires_grad=True)
+        source, emitted = execute(logits, values)
+        (ds, dv), (es, ev) = (torch.autograd.grad(y.sum(), (logits, values)) for y in (source, emitted))
+        assert torch.equal(dv, ev) and torch.equal(source, emitted)
+        return ds, es
+
+    clean, stable = gradients(0.)
+    assert stable.isfinite().all() and stable.any()
+    torch.testing.assert_close(clean, stable, atol=0., rtol=1e-5)
+    # 2^-64 / sum(exp(logits + 80)) underflows before the source multiplies back by exp.
+    ds, es = gradients(80.)
+    assert not ds.any() and torch.equal(es, stable)
 
 
 def test_row_facts_do_not_inherit_the_replaced_executor(monkeypatch):
@@ -738,33 +771,6 @@ def test_repeated_translations_cannot_amplify_the_previous_shift():
     out = _probabilities(a)
     assert interpret(t.Defn(out), op, [z], None, CTX).isnan().any()
     assert certified(out) is None
-
-
-def test_selection_premise_covers_score_gradient_underflow():
-    from tensor_engine.primitives import of
-    g = Graph()
-    n, d = g.dim("n", base_size=4), g.dim("d", base_size=1)
-    s = g.input("scores", n, encoding="dense")
-    v = g.input("values", (n, d), encoding="dense")
-    m, f = t.features(v.dims)
-    x = p = t.Input((t.B, t.P, m), 0)
-    for exponent in (60, 61, -80, -80):
-        p = t.co("mul", p, t.Const((), 2.**exponent))
-    w = t.co("mul", t.Sel(p.labels, p, m, 2), p)
-    out = t.ein((t.B, t.P, f), t.Input((*x.labels, f), 1), w)
-    op = g.define(t.Defn(out), [s, v], "probe").producer
-    ctx = SimpleNamespace(dtype=torch.float32, buffer=None, ratios={}, size=lambda d: d.base_size,
-                          factor=lambda op: op.attrs.get("base_factor", 1.))
-    logits = torch.tensor([[[1., 2., 3., 4.]]], dtype=ctx.dtype, requires_grad=True)
-    values = torch.ones((1, 1, 4, 1), dtype=ctx.dtype, requires_grad=True)
-    source = interpret(t.Defn(out), op, [logits, values], None, ctx)
-    scores = op.inputs[0].producer
-    stable = of(scores).defn(scores).executes_as([logits], None, ctx)
-    emitted = of(op).defn(op).executes_as([stable, values], None, ctx)
-    (ds, dv), (es, ev) = (torch.autograd.grad(y.sum(), (logits, values)) for y in (source, emitted))
-    assert torch.equal(dv, ev) and torch.equal(source, emitted)
-    assert not ds.any() and es.any()
-    assert any("score and value gradients" in s.statement for s in g.stated)
 
 
 def test_logit_port_binds_the_actual_activation_executor(monkeypatch):
@@ -814,18 +820,25 @@ def test_runtime_registration_cannot_shadow_scalar_semantics(monkeypatch, spelli
     from tensor_engine.activations import ACTIVATIONS
     from tensor_engine.primitives import of
     g, h, x = _graph()
-    z = torch.tensor([[[-1., 1.] * 4]], dtype=DT)
+    z = torch.tensor([[[-2., 1., -1., 2.] * 2]], dtype=DT)
     square = t.co("sq", x) if spelling == "direct" else t.co("mul", x, x)
     source = t.Defn(_probabilities(square))
-    op = g.feature_softmax(h, h.dims[0], "control").producer
-    torch.testing.assert_close(interpret(source, op, [z], None, CTX), z.square().softmax(-1))
+    clean = g.define(source, [h], "probe")
+    op = clean.producer
     assert core.row_facts(op, source)[source.out].simplex
-    with pytest.raises(DerivationError, match="coordinatewise value"):
-        g.define(source, [h], "unsupported")
+    expected = z.square().softmax(-1)
+    torch.testing.assert_close(interpret(source, op, [z], None, CTX), expected)
+    logits = op.inputs[0].producer
+    a = of(logits).defn(logits).executes_as([z], None, CTX)
+    torch.testing.assert_close(of(op).defn(op).executes_as([a], None, CTX), expected)
+    ref, r, _ = _graph()
+    control = ref.feature_softmax(ref.mul(r, r, "probe_0"), r.dims[0], "probe")
+    assert _coefficients(g, clean) == _coefficients(ref, control, mass=False)
+
     monkeypatch.setitem(ACTIVATIONS, "sq", ACTIVATIONS["identity"])
     shadow = g.act(h, "sq", "shadow").producer
     y = of(shadow).defn(shadow).executes_as([z], None, CTX)
-    assert not torch.allclose(y.softmax(-1), z.square().softmax(-1))
+    assert not torch.allclose(y.softmax(-1), expected)
     with pytest.raises(DerivationError, match="executor"):
         g.define(source, [h], "bad")
 
