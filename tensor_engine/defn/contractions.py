@@ -105,6 +105,10 @@ def binary_product(out):
     return None
 
 
+class MissingLaw(NamedTuple):
+    description: str
+
+
 class Block(NamedTuple):
     """A Cartesian product of coordinates absent from one port, partitioned by sum law."""
     features: tuple[term.Label, ...]
@@ -115,8 +119,11 @@ class Block(NamedTuple):
     def labels(self):
         return self.features + self.rows + self.pair
 
-    def homogeneous(self):
-        return sum(bool(group) for group in self) <= 1
+    def missing_law(self):
+        if sum(bool(group) for group in self) > 1:
+            sorts = {term.FEATURE: "feature", term.KEY: "key", term.POSITION: "position"}
+            axes = " and ".join(f"{sorts[l.sort]} label {l.name}" for l in self.labels)
+            return MissingLaw(f"a joint sum law for {axes}")
 
 
 class Roles(NamedTuple):
@@ -138,20 +145,12 @@ class Roles(NamedTuple):
 
     def _block(self, absent):
         features, rows, pair = [], [], []
+        # Only a row or pair action distinguishes positions from other free coordinates.
+        positions = rows if self.attends else pair if self.scores else features
         for label in absent:
-            if label.sort == term.FEATURE or self.query is None:
-                # A broadcast key joins the free coordinates in the coefficient VJP.
-                features.append(label)
-            elif self.key in self.over:
-                rows.append(label)
-            else:
-                pair.append(label)
+            group = features if label.sort == term.FEATURE else positions
+            group.append(label)
         return Block(tuple(features), tuple(rows), tuple(pair))
-
-    @property
-    def multiplier(self):
-        from ..rulelang import K
-        return K if any(l.sort == term.FEATURE for l in self.over) else None
 
     def absent(self, target, source):
         """Axes absent at target; each other occurrence is carried."""
@@ -296,8 +295,14 @@ def count_program(op, expr, ports, target, source, symbols=None):
     return evidence.sequence(leaves) + " " + evidence.sequence(instructions), ids(target), ids(source)
 
 
-@fact
 def roles(out):
+    """Optional evidence for readers that do not require a contraction."""
+    result = resolve_roles(out)
+    return result if isinstance(result, Roles) else None
+
+
+@fact
+def resolve_roles(out) -> Roles | MissingLaw:
     a, b = out.args
     over = summed(out)
     if isinstance(a, term.Param):
@@ -305,40 +310,46 @@ def roles(out):
     if isinstance(b, term.Param):
         return Roles(a, b, over)
     left, right = set(a.labels), set(b.labels)
-    if not set(over) <= left & right or not set(out.labels) <= left | right:
-        return None
+    for label in over:
+        if label not in left or label not in right:
+            return MissingLaw(f"a one-sided sum law for label {label.name}")
+    for label in out.labels:
+        if label not in left and label not in right:
+            return MissingLaw(f"a broadcast law for new output label {label.name}")
 
     query = key = None
     exclusive = left ^ right
-    for label in left | right:
+    for label in dict.fromkeys((*a.labels, *b.labels)):
         if label.sort == term.KEY:
             if key is not None:
-                return None
+                return MissingLaw(f"a sum law for multiple key labels {key.name} and {label.name}")
             key = label
         elif label.sort == term.POSITION:
             if label in over:
-                return None
+                return MissingLaw(f"a sum law for summed position label {label.name}")
             if label in exclusive:
                 if query is not None:
-                    return None
+                    return MissingLaw(f"an adjoint sum law for multiple query labels {query.name} and {label.name}")
                 query = label
         elif label.sort == term.BATCH:
-            if label in exclusive or label in over:
-                return None
+            if label in over:
+                return MissingLaw(f"a sum law for summed batch label {label.name}")
+            if label in exclusive:
+                return MissingLaw(f"an adjoint sum law for exclusive batch label {label.name}")
         elif label.sort != term.FEATURE:
-            return None
+            return MissingLaw(f"a block law for label {label.name} of sort {label.sort}")
 
     # Label incidence determines the coefficient edge before choosing a storage order.
     # A query-only factor crossed with a key-only factor is symmetric: neither is a weight.
     if query is not None:
         if key is None:
-            return None
+            return MissingLaw(f"an adjoint sum law for query label {query.name} without a key")
         row = a if query in left else b
         coefficient = row if key in over else None
         first = row
     elif key is not None:
         if key in over:
-            return None
+            return MissingLaw(f"a sum law for key label {key.name} without a query")
         first = coefficient = b if key in left else a
     else:
         # A scalar coefficient has no free coordinates. Otherwise the result declares
@@ -348,9 +359,13 @@ def roles(out):
     if first is not a:
         a, b, left, right = b, a, right, left
     if key is not None and (key not in right or (key in left) != (key in over)):
-        return None
+        placement = "on both operands" if key in right else "only on the query operand"
+        return MissingLaw(f"a pair law for key label {key.name} retained {placement}")
     ports = Roles(a, b, over, query, key, coefficient)
-    return ports if all(block.homogeneous() for block in ports.blocks()) else None
+    for block in ports.blocks():
+        if missing := block.missing_law():
+            return missing
+    return ports
 
 
 class Pairs(NamedTuple):

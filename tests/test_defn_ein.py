@@ -219,8 +219,42 @@ def test_a_key_and_feature_sum_needs_a_joint_law():
     w, v = t.Input((t.B, t.P, key, f), 0), t.Input((t.B, key, f), 1)
     a, b = [g.input(s, d, encoding="dense") for s in ("w", "v")]
     a.layout = ("batch", g.counts.seq, g.counts.seq, d)
-    with pytest.raises(DerivationError, match="joint sum law"):
+    with pytest.raises(DerivationError, match="joint sum law for feature label d and key label index"):
         g.define(t.Defn(t.ein((t.B, t.P), w, v)), [a, b], "mixed")
+
+
+def _missing_block_laws():
+    g = Graph()
+    d, h = t.features((g.dim("d", width=1), g.dim("head", base_size=2)))
+    b, p = t.Label("examples", t.BATCH), t.Label("site", t.POSITION)
+    q, k = t.Label("query", t.POSITION), t.Label("memory", t.KEY)
+    other = t.Label("context", t.KEY)
+    entries = t.Label("layers", t.ENTRIES)
+    yield (b, p, d), (b, q, d), (b, p, q), "adjoint sum law for multiple query labels site and query"
+    yield (b, p, d), (p, d), (b, p), "adjoint sum law for exclusive batch label examples"
+    yield (b, p, d), (b, k, d), (p, k), "sum law for summed batch label examples"
+    yield (b, p, d), (b, p, d, h), (b, h), "sum law for summed position label site"
+    yield (b, p, d), (b, k, d, h), (b, p, k, h), "joint sum law for feature label head and key label memory"
+    yield (b, p, k, h), (b, k, d), (b, p, h, d), "joint sum law for feature label head and position label site"
+    yield (b, p, d), (b, k, d, h), (b, p, k), "one-sided sum law for label head"
+    yield (b, p, d), (b, k, d), (b, p, k, h), "broadcast law for new output label head"
+    yield (b, k, d), (b, other, d), (b, k, other), "sum law for multiple key labels memory and context"
+    yield (b, p, d), (b, entries, d), (b, p, entries), "block law for label layers"
+    yield (b, p, d), (b, d), (b, p), "adjoint sum law for query label site without a key"
+    yield (b, k, d), (b, k, d, h), (b, d, h), "sum law for key label memory without a query"
+    yield (b, p, k, d), (b, k, d), (b, p, k), "pair law for key label memory retained on both operands"
+    yield (b, p, k, d), (b, d), (b, p, k), "pair law for key label memory retained only on the query operand"
+
+
+@pytest.mark.parametrize("left,right,out,missing", _missing_block_laws())
+def test_missing_block_law_names_the_labels(left, right, out, missing):
+    g = Graph()
+    xs = [g.input(name, tuple(l.dim for l in labels if l.dim is not None), encoding="dense")
+          for name, labels in (("x", left), ("y", right))]
+    source = t.ein(out, t.Input(left, 0), t.Input(right, 1))
+    with pytest.raises(DerivationError, match=missing):
+        g.define(t.Defn(source), xs, "unsupported")
+    assert not g.ops
 
 
 def _check_conditional_premises(monkeypatch, g, source, xs, primitive):

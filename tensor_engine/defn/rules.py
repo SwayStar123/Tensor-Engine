@@ -278,8 +278,9 @@ def _contraction(t, product, visit):
             proposal = term.red("sum", over, proposal)
         require(t is product and proposal.labels == product.labels, t, "a product permutation law")
         return visit(proposal)
-    ports = contractions.roles(product)
-    require(ports, t, "a joint sum law for these free and contracted axes")
+    ports = contractions.resolve_roles(product)
+    if isinstance(ports, contractions.MissingLaw):
+        require(False, t, ports.description)
     a, b = ports.left, ports.right
     scaled = product is not t
     if isinstance(b, term.Param):

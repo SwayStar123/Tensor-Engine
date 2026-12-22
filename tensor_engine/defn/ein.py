@@ -189,48 +189,49 @@ def transfer(ports):
     operands = ports.left, ports.right
     a, b = map(_port, range(len(operands)))
     # A Cartesian sum is taken once per destination, even for an empty (unit) fibre.
+    primal, left, right = ports.blocks()
+    factor = r.K if primal.features else None
     duals = []
-    moments = weighted_moments
-    reader = contractions.weighted_premises
-    for target, source, port, other in ((*operands, a, b.value), (*operands[::-1], b, a.value)):
-        block = ports.absent(target, source)
+    for block, source, port, other in ((left, ports.right, a, b.value), (right, ports.left, b, a.value)):
         count = count_of(other, source, block.labels)
         if block.pair:
-            # Crossing two positions changes the moment premise, not the contracted feature gain.
             position, = block.pair
-            moments, reader = pair_moments, contractions.paired_premises
             reduce = partial(position_sum, other=other, count=count, sort=position.sort)
         elif block.rows:
             reduce = partial(query_sum, weight=other, count=count)
         elif source is ports.coefficient:
             reduce = partial(target_sum, weight=other, count=count)
         else:
-            reduce = partial(coefficient_sum, other=other, count=count, factor=ports.multiplier)
+            reduce = partial(coefficient_sum, other=other, count=count, factor=factor)
         duals.append((port, reduce))
 
     def pull(g):
         for target, reduce in duals:
             yield from target.pull(reduce(g))
 
-    size = count_of(a.value, ports.left, ports.over)
-    assumes = (PRODUCT_CHANGE_MOMENTS,)
-    if ports.key in ports.over:
+    size = count_of(a.value, ports.left, primal.labels)
+    if primal.rows:
         logits = r.Input(len(operands))
         value = key_value(a.value, b.value, size, logits, common_part(size, r.Str("value_independence")),
                           Common(r.Var("across_effective_count")))
         change = r.row_product_delta(a.value, a.change, b.value, b.change, size, delta=delta)
-        reader = key_sum.score_stated
-        assumes = (SPREAD_ATTENTION, *assumes, VALUE_INDEPENDENCE)
-    else:
-        value = moments(a.value, b.value, size)
-        product = delta(a=a.value, da=a.change, b=b.value, db=b.change)
-        gain = r.activation_gain(size)
+        assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS, VALUE_INDEPENDENCE)
+        return Transfer(value, change, pull, assumes, stated=key_sum.score_stated, reads_logits=True)
+
+    # Feature sums share a gain. Only a coefficient edge admits the fixed-sum correction.
+    product = delta(a=a.value, da=a.change, b=b.value, db=b.change)
+    gain = r.activation_gain(size)
+    if ports.coefficient is None:
+        value = pair_moments(a.value, b.value, size)
+        reader = contractions.paired_premises
         change = r.Sum(product, gain, r.K)
-        if ports.coefficient is not None:
-            moved = delta(a=a.value, b=b.value, db=b.change)
-            change = copy_change(a.value, a.change, b.value, b.change, r.Sum(gain, r.K),
-                                 r.Sum(product, r.Ref("gain")), r.Sum(moved, r.Ref("gain")), FixedAxis(size))
-    return Transfer(value, change, pull, assumes, stated=reader, reads_logits=ports.key in ports.over)
+    else:
+        value = weighted_moments(a.value, b.value, size)
+        reader = contractions.weighted_premises
+        moved = delta(a=a.value, b=b.value, db=b.change)
+        change = copy_change(a.value, a.change, b.value, b.change, r.Sum(gain, r.K),
+                             r.Sum(product, r.Ref("gain")), r.Sum(moved, r.Ref("gain")), FixedAxis(size))
+    return Transfer(value, change, pull, (PRODUCT_CHANGE_MOMENTS,), stated=reader)
 
 
 def _same_law(actual, expected):
