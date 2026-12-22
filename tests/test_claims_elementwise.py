@@ -24,8 +24,8 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   ACT_LIPSCHITZ, ACT_RELU_CHANGE, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD,
                                   ADD_BOUND, ADD_FORWARD,
                                   BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD,
-                                  GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
-                                  LERP_DELTA, LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
+                                  GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT,
+                                  LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD, SELECT_BACKWARD_SCATTER, SELECT_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
@@ -151,11 +151,6 @@ def test_elementwise_claims_exponent_readings():
     assert RESIDUAL_BACKWARD.terms == ((("g", F(1)), ("factor", F(1))),)
     assert NORMALIZED_RESIDUAL_FORWARD.terms == ((),)
     assert NORMALIZED_RESIDUAL_BACKWARD.terms == RESIDUAL_BACKWARD.terms
-    assert [dict(t) for t in LERP_FORWARD.terms] == [{"a": 1}, {"sigma": 1, "b": 1}, {"sigma": 1, "a": 1}]
-    assert LERP_BACKWARD.terms == ((("g", F(1)), ("sigma", F(1))),)
-    assert [dict(t) for t in LERP_DELTA.terms] == [{"da": 1}, {"sigma": 1, "db": 1}, {"sigma": 1, "da": 1},
-                                                   {"mu": 1, "a": 1}, {"mu": 1, "b": 1},
-                                                   {"grown": 1, "db": 1}, {"grown": 1, "da": 1}]
     half = F(1, 2)
     assert [dict(t) for t in CONCAT_FORWARD.terms] == [{"a": 1, "size_a": half, "total": -half},
                                                        {"b": 1, "size_b": half, "total": -half}]
@@ -196,7 +191,6 @@ def test_claim_exponent_equals_rule_forward_sums_and_products():
     p = rules.ParamScales(SIGMA, MU)
     assert rules.forward(LOGIT_GAIN_OP, [X], p, _Ctx()) == GAIN_FORWARD.exponent(sigma=SIGMA, x=X)
     assert rules.forward(SCALE_OP, [X], None, _Ctx(factor=DY)) == GAIN_FORWARD.exponent(sigma=DY, x=X)
-    assert rules.forward(LERP_OP, [X, Y], p, _Ctx()) == LERP_FORWARD.exponent(a=X, b=Y, sigma=SIGMA)
 
 
 def test_claim_exponent_equals_rule_forward_structural():
@@ -242,13 +236,6 @@ def test_claim_exponent_equals_rule_delta():
         want = [SIGMA + dx if dx is not None else None, mu + X if mu is not None else None,
                 grown + dx if dx is not None else None]
         assert got == [t for t in want if t is not None]
-    q = rules.ParamScales(SIGMA, MU, grown)
-    got = rules.delta(LERP_OP, [X, Y], [DX, DY], q, ctx)
-    assert got == LERP_DELTA.exponent(da=DX, db=DY, sigma=SIGMA, mu=MU, a=X, b=Y, grown=grown)
-    assert rules.delta(LERP_OP, [X, Y], [DX, None], q, ctx) == [DX, SIGMA + DX, MU + X, MU + Y, grown + DX]
-    # a frozen channel (no live update): only the input changes, through the init and grown parts of the weight
-    frozen = rules.ParamScales(SIGMA, None, grown)
-    assert rules.delta(LERP_OP, [X, Y], [DX, DY], frozen, ctx) == [DX, SIGMA + DY, SIGMA + DX, grown + DY, grown + DX]
     # the product delta (mul): the three terms of the claim
     assert rules.delta(MUL_OP, [X, Y], [DX, DY], None, ctx) == MUL_DELTA.exponent(da=DX, b=Y, a=X, db=DY)
     assert rules.delta(MUL_OP, [X, Y], [DX, None], None, ctx) == [DX + Y]
@@ -273,7 +260,6 @@ def test_claim_exponent_equals_rule_backward():
     p = rules.ParamScales(SIGMA, MU)
     assert rules.backward(LOGIT_GAIN_OP, [X], G, p, None, A) == GAIN_BACKWARD.exponent(g=G, sigma=SIGMA)
     assert rules.backward(SCALE_OP, [X], G, None, DY, A) == GAIN_BACKWARD.exponent(g=G, sigma=DY)
-    assert rules.backward(LERP_OP, [X, Y], G, p, None, A) == [G, *LERP_BACKWARD.exponent(g=G, sigma=SIGMA)]
     assert rules.backward(RESIDUAL_OP, [X, Y], G, None, DY, A) == [*ADD_BACKWARD.exponent(g=G),
                                                                    *RESIDUAL_BACKWARD.exponent(g=G, factor=DY)]
     # the normalised residual: the factor is the fixed factor times the learned step
@@ -509,20 +495,6 @@ def test_normalized_residual_forward_claim_drives_the_rule(monkeypatch):
 
 
 # needs rule integration
-def test_lerp_claims_drive_the_rule(monkeypatch):
-    p = rules.ParamScales(SIGMA, MU, MU)
-    patch_claim(monkeypatch, rules, "LERP_FORWARD", _scaled(LERP_FORWARD, 1, "sigma", 2))
-    assert rules.forward(LERP_OP, [X, Y], p, _Ctx()) == [X, SIGMA * 2 + Y, SIGMA + X]
-    patch_claim(monkeypatch, rules, "LERP_BACKWARD", _scaled(LERP_BACKWARD, 0, "sigma", 2))
-    assert rules.backward(LERP_OP, [X, Y], G, p, None, TRAINING) == [G, G + SIGMA * 2]
-    patch_claim(monkeypatch, rules, "LERP_DELTA", _scaled(LERP_DELTA, 3, "mu", 2))
-    got = rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())
-    assert got[3] == MU * 2 + X
-    patch_claim(monkeypatch, rules, "LERP_DELTA", _scaled(LERP_DELTA, 5, "db", 2))
-    assert rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())[5] == MU + DY * 2
-
-
-# needs rule integration
 def test_structural_claims_drive_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "a", 2))
     assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X * 2, Y * 2]
@@ -637,7 +609,7 @@ def test_sigmoid_output_is_order_one_numerically():
     assert rms["silu"][-1] == pytest.approx(0.5, rel=rel)
 
 
-def test_gain_and_lerp_delta_keep_second_order_terms():
+def test_gain_delta_keeps_second_order_terms():
     """Engine finding (fixed in round 2): the gain / lerp delta rules dropped the second-order change terms (dx dw;
     dw db, dw da), which the product change (claims.MUL_DELTA: mul, contract, attend) keeps. A gain of scale N^0 on an
     input of scale N^-1/2 that changes by N^0, updated by a step of scale N^1/2 (mu > sigma), changes its output by dx
@@ -647,7 +619,6 @@ def test_gain_and_lerp_delta_keep_second_order_terms():
     p = rules.ParamScales(sigma, mu, mu)          # the engine's convention: grown = mu
     terms = rules.delta(LOGIT_GAIN_OP, [x], [dx], p, _Ctx())
     assert terms == [sigma + dx, mu + x, mu + dx] and mono_max(terms) == mu + dx
-    assert len(rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())) == 7
     # measured: (x + dx)(w + dw) - x w with those sizes grows like N^1/2 (the second-order term)
     gen = torch.Generator().manual_seed(7)
     slopes = []
@@ -1034,7 +1005,7 @@ def test_product_change_moments_is_stated_by_every_product():
     assert stated("mul")
     assert stated("contract")       # summed: Cauchy-Schwarz per sample, but the operands share the batch axis
     assert stated("gain")           # x dw (claims.GAIN_DELTA)
-    assert stated("lerp")           # w db, dw (b - a) (claims.LERP_DELTA)
+    assert stated("lerp")           # w db, dw (b - a)
     assert not stated("add")        # no product
 
 
@@ -1127,3 +1098,17 @@ def test_exact_structural_claims_state_what_their_lean_proves():
     `concat_forward` is exact for k parts, so its Lean states k parts."""
     assert "Injective" not in RESHAPE_FORWARD.lean_identity
     assert "concatParts" in CONCAT_FORWARD.lean_identity
+
+
+def test_action_distributes_over_nested_signed_producers():
+    from tensor_engine.defn import rules as reader, term as t
+    from tensor_engine.rulelang import semantics
+    x, y, z = (t.Input((), i) for i in range(3))
+    added = t.co("add", x, y)
+    for operand, count in [(added, 2), (t.co("sub", added, z), 3)]:
+        program = reader.read(t.co("mul", operand, t.Param(())), local=True).transfer.rule_set("action")
+        p = rules.ParamScales(SIGMA, MU, MU)
+        terms = semantics.delta(program, LERP_OP, [X, Y, G], [DX, DY, G], p, _Ctx())
+        reference = [GAIN_DELTA.exponent(sigma=SIGMA, dx=dx, mu=MU, x=v, grown=MU)
+                     for v, dx in [(X, DX), (Y, DY), (G, G)][:count]]
+        assert terms == [term for component in zip(*reference) for term in component]

@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 
-from .. import provenance, rulelang
+from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
+from ..defn import rules as exponents
 from ..graph import Graph, Tensor
-from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (FEATURES, SHIFTS, Dependence, Primitive,
                    Sums, equal, heavier, passes, rescaled, same_axes, scaled_tail)
 
@@ -45,9 +45,7 @@ class Add(Primitive):
         return leading_indices([scales[t.name] for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "add", forward=claim("ADD_FORWARD", a=X, b=Input(1)), delta=present("ADD_BOUND", a=DX, b=Change(1)),
-        backward=(claim("ADD_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)))
+    rule_set = exponents.edge("add", None).rule_set(kind)
     claims = rule_set.claims()
 
     def rescaling(self, op):
