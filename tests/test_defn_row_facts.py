@@ -2202,3 +2202,59 @@ def test_raw_feature_row_binds_the_executed_axis_not_the_query_length():
     wrong = g.softmax(x, "wrong", mask="none", key_count=2).producer
     with pytest.raises(DerivationError, match="key extent"):
         of(wrong).predict(wrong, [(1., 0.)], ctx)
+
+
+def test_selection_rejects_contradictory_recorded_extents():
+    from tensor_engine.primitives import of
+    from tests.plants.refusals_3 import context
+    g = Graph()
+    m, d = g.dim("members", base_size=2), g.dim("feature", base_size=1)
+    scores = g.input("scores", m, encoding="dense")
+    values = g.input("values", (m, d), encoding="dense")
+    g.counts.position_extents.update({("scores", 1): (2, g.counts.seq), ("values", 1): (1, g.counts.seq)})
+    op = g.route(scores, values, m, m, "route", normalize=False).producer
+    ctx = context(size=lambda dim: dim.base_size, seq_len=2, position_extents=g.counts.position_extents)
+    xs = [torch.ones(1, 2, 2), torch.ones(1, 1, 2, 1)]
+    with pytest.raises(RuntimeError):
+        of(op).run(op, xs, None, ctx)
+    with pytest.raises(DerivationError, match="position"):
+        of(op).predict(op, [(1., 0.)] * 2, ctx)
+    with pytest.raises(DerivationError, match="position"):
+        g.define(t.Defn(of(op).defn(op).out), [scores, values], "expanded")
+
+
+def test_row_zero_requires_defined_operands():
+    op, x, data = inputs()
+    zero = t.Const((), 0.)
+    for bad in (t.co("div", t.Const((), 1.), zero), t.co("log", t.Const((), -1.)),
+                t.co("sqrt", t.Const((), -1.)), t.co("rsqrt", zero)):
+        out = t.co("mul", zero, t.co("add", x, bad))
+        definition = t.Defn(out)
+        assert interpret(definition, op, [data], None, CTX).isnan().all()
+        fact = core.row_facts(op, definition).get(out)
+        assert fact is None or (fact.lo is fact.hi is None and not fact.nonnegative)
+
+
+def test_interpreted_counts_share_broadcast_and_round_on_deep_dags():
+    from tensor_engine.graph import count_value
+    calls = []
+
+    def runtime_size(name, axis):
+        calls.append((name, axis))
+        return 2
+
+    count = ("round", ("input", "source", 1), Fraction(1, 2))
+    for _ in range(12):
+        count = ("broadcast", count, count)
+    for _ in range(600):
+        count = ("add", count, 1)
+    label = t.Label("copies", t.POSITION)
+    value = t.move((label,), t.Bc(label, count), t.Const((), 3.))
+    ctx = SimpleNamespace(dtype=DT, runtime_size=runtime_size)
+    actual = interpret(t.Defn(value), None, [], None, ctx)
+    torch.testing.assert_close(actual, torch.full((601,), 3., dtype=DT))
+    assert calls == [("source", 1)]
+    depth = 1
+    for _ in range(600):
+        depth = ("add", depth, 1)
+    assert count_value(depth, None) == 601

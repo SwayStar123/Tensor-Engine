@@ -230,7 +230,7 @@ def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -
     return ("add", ("floordiv", ("add", source, 2 * padding - dilation * (kernel - 1) - 1), stride), 1)
 
 
-def count_value(expr: CountExpr, leaf, *, _memo=None) -> int:
+def count_value(expr: CountExpr, leaf, *, _memo=None, _special=None) -> int:
     """The value of a count or traced extent expression; ``leaf`` gives that of a graph input's axis
     ``("input", name, axis)``, of a `Dim` (its size), of None (the sequence length) and of "batch"."""
     if isinstance(expr, int):
@@ -240,19 +240,41 @@ def count_value(expr: CountExpr, leaf, *, _memo=None) -> int:
     # Index maps share subexpressions. Hashing a nested tuple would itself expand every shared path.
     memo = {} if _memo is None else _memo
 
-    def read(arg):
-        if id(arg) not in memo:
-            # A prediction memo outlives individual calls. Keep the node alive alongside its value.
-            memo[id(arg)] = arg, count_value(arg, leaf, _memo=memo)
-        return memo[id(arg)][1]
+    stack = [(expr, False)]
+    while stack:
+        node, done = stack.pop()
+        if id(node) in memo:
+            continue
+        if isinstance(node, int):
+            value = node
+        elif not isinstance(node, tuple) or node[0] == "input":
+            value = leaf(node)
+        else:
+            kind, *args = node
+            # Rounding and resize take a literal ratio, not another count.
+            children = args[:1] if kind in ("round", "resize") else args
+            if not done:
+                stack.append((node, True))
+                stack.extend((children[i], False) for i in reversed(range(len(children)))
+                             if not (kind == "slice" and i and children[i] is None))
+                continue
+            values = [None if kind == "slice" and i and a is None else memo[id(a)][1]
+                      for i, a in enumerate(children)]
+            value = _count_step(node, values, _special)
+            if value is NotImplemented:
+                raise ValueError(f"unknown count expression {node!r}")
+        memo[id(node)] = node, value
+    return memo[id(expr)][1]
 
-    kind, *args = expr
+
+def _count_step(expr, values, special):
+    kind = expr[0]
     if kind == "slice":
-        start, stop, step = (None if arg is None else read(arg) for arg in args[1:])
-        return len(range(read(args[0]))[slice(start, stop, step)])
+        return len(range(values[0])[slice(*values[1:])])
     if kind == "resize":
-        return math.floor(read(args[0]) * args[1])
-    values = [read(arg) for arg in args]
+        return math.floor(values[0] * expr[2])
+    if special is not None and kind in ("broadcast", "round"):
+        return special(expr, values)
     if kind == "add":
         return sum(values)
     if kind == "mul":
@@ -262,12 +284,12 @@ def count_value(expr: CountExpr, leaf, *, _memo=None) -> int:
     if kind == "mod":
         return values[0] % values[1]
     if kind == "conv":
-        return count_value(conv_extent(*values), leaf)
+        return count_value(conv_extent(*values), None)  # fixed expansion on already evaluated integers
     if kind == "pool":
         source, kernel, stride, padding, dilation, ceil_mode = values
         output = (source + 2 * padding - dilation * (kernel - 1) - 1 + (stride - 1 if ceil_mode else 0)) // stride + 1
         return output - 1 if ceil_mode and (output - 1) * stride >= source + padding else output
-    raise ValueError(f"unknown count expression {expr!r}")
+    return NotImplemented
 
 
 class _Unfixed(Exception):
