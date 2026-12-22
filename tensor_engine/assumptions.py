@@ -1691,6 +1691,15 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     special_cases=("entry_attainment_criterion", "damped_entry_share"),
     entails=((NORMALISATION_FLOOR, "attained_damping_floor"),))
 
+SAFE_END = Stated(
+    "safe end of an lr's count-law interval",
+    "An lr branch resting on a count law (`coefficient_interval.CountLaw`: a routed member's P_eff = 1 + n q) moves "
+    "between two builds by a factor between its terms' own factors, and which end holds needs the count at both builds "
+    "(the positions per step), which no rule reads; it is executed at the interval's smallest factor, the stable side. "
+    "It can learn slower than the true factor by up to the interval's width; a step-stationary decay follows the lr "
+    "executed. Validation reads the rows such an lr reaches against its interval (`Check.spread`): an update is at "
+    "most linear in its lr at the first step, so a row sits at most ln(top / executed) below its derived slope there.")
+
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
     "A derived decay holds the weight at the radius its rule reads (claim `weight_decay_equilibrium`): the update's "

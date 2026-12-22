@@ -20,8 +20,9 @@ from . import core, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, Deduplicated,
-                          NotDerived, Stated)
+                          SAFE_END, NotDerived, Stated)
 from .capture import Capture
+from .coefficient_interval import CountLaw, count_laws, decay_slope
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
@@ -387,6 +388,10 @@ class Rule:
     # in c, or no run) and both readings with where each holds (`decay_reading.readings`)
     decay_reading: DecayReading | None = field(default=None, kw_only=True)
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
+    # its lr branches' count laws (`coefficient_interval.count_laws`): rendered at their interval's safe end
+    count_laws: tuple[CountLaw, ...] = field(default=(), kw_only=True)
+    # how its step-stationary decay moves with its lr, in exponents (`coefficient_interval.decay_slope`); None: no slope
+    decay_slope: Fraction | None = field(default=None, kw_only=True)
     # the claim of the step-one crossover its lr envelope's two branches meet at (`_lr_crossovers`; empty: none)
     lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
 
@@ -527,6 +532,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.ray_limits = d.ray_limits
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
+        rule.count_laws = count_laws(d, optimizer, name, rule) if rule.status is Status.STEPPED else ()
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
@@ -595,6 +601,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         coupled_l2 = name in coupled
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
         wd = optimizer.weight_decay(r, lr, radius)
+        derived_lr, derived_wd = lr, wd
         transform = optimizer.transform_for(r.param, r.geometry)
         reading, alternatives, decay_box, chosen = None, (), (), ()
         share = shares.get(name)
@@ -651,6 +658,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                                     "weight"),)
             equilibrium = () if coherent or (tangent and name in invariant) else (DECAY_EQUILIBRIUM,)
             decay = (DECAY_STEP_STATIONARITY,) + equilibrium
+        slope = None if not decay or reading is not None else decay_slope(
+            lambda at, step: optimizer.weight_decay(at, step, radius), r, derived_lr, derived_wd)
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
                            decided=decided, deduplicated=d.deduplicated.get(name, ()),
@@ -670,7 +679,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            past_crossover=past_crossovers(d, name, outputs[name], inherited,
                                                            selections.get(name, ())),
                            decay_reading=reading,
-                           decay_readings=alternatives)
+                           decay_readings=alternatives, decay_slope=slope)
     return {name: rules[name] for name in d.source.params if name in rules}
 
 
@@ -690,6 +699,10 @@ def one_pole(filt: Filter, betas) -> bool:
 
 def _shape(param) -> str:
     return " x ".join(dim.name for dim in param.shape)
+
+
+def _count_claims(rule: Rule) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(claim for law in rule.count_laws for claim, _, _ in law.claims))
 
 
 def format_table(rules: dict[str, Rule]) -> str:
@@ -731,4 +744,6 @@ def format_table(rules: dict[str, Rule]) -> str:
               "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
               if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "
               "input decides" for r in rules.values() if is_envelope(r.lr)]
+    lines += [f"{r.param}: its lr rests on count laws ({', '.join(_count_claims(r))}); rendering executes the safe "
+              f"end of its interval (`{SAFE_END.name}`)" for r in rules.values() if r.count_laws]
     return "\n".join(lines)

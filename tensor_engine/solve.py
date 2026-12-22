@@ -75,6 +75,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
                index_maps, kernel_regularity, measurable, parts, provenance,
                primitives, rule_memo, rules)
 from .core import UNAVAILABLE, available as core_available, sign_of_product
+from .coefficient_interval import is_count_law
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
@@ -468,6 +469,8 @@ class Derivation(DesiderataReport):
     # only; a "param" row's: those, its gradient rule's own (`_param_crossovers`), and those of the other gradient
     # scale's its eps is sized at
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
+    # by op output, the count claims its rules read, each (claim name, its inputs) (`coefficient_interval.CountLaw`)
+    count_reads: dict[str, tuple[tuple[str, tuple[tuple[str, Mono], ...]], ...]] = field(default_factory=dict)
     # the finite-size factors the rules read at their asymptote (`crossover.Rise`), from the ops stating them
     rises: tuple[Rise, ...] = ()
     # own rows read over a fixed count: the CLT exponent holds below a crossover (`_own_row_notes`)
@@ -8812,7 +8815,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    tensor_layers=tensor_layers,
                    issues=ctx.issues, violations=tuple(ctx.violations),
                    unsound=_unsound(graph, [v for v in ctx.violations if v.rule], assumptions),
-                   crossovers=crossovers,
+                   crossovers=crossovers, count_reads=_count_reads(ctx),
                    assumed=_own_row_notes(graph, own_fractions),
                    own_fractions=own_fractions, write_means=write_means, buffered_means=buffered_means,
                    decided=_latent_decided(graph, assumptions, change, ctx.required) + _moment_decisions(swept),
@@ -9833,6 +9836,16 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: 
         if found:
             out[key] = found
     return out
+
+
+def _count_reads(ctx: _EvalContext) -> dict:
+    """By op output, the count claims its rules' last readings read (`coefficient_interval.is_count_law`)."""
+    out: dict[str, dict] = {}
+    for (_, name), reads in ctx.claim_reads.items():
+        for claim, inputs in reads:
+            if is_count_law(claim):
+                out.setdefault(name, {})[claim.name, tuple(inputs)] = None
+    return {name: tuple(found) for name, found in out.items()}
 
 
 def _param_crossovers(graph: Graph, ctx: _EvalContext) -> dict:

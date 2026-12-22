@@ -4532,6 +4532,7 @@ tensor_engine/claims/zero_pivot_exec.py
 tensor_engine/claims/zero_pivot_nogo.py
 tensor_engine/closed_forms.py
 tensor_engine/codegen.py
+tensor_engine/coefficient_interval.py
 tensor_engine/compounding.py
 tensor_engine/constants.py
 tensor_engine/contract.py
@@ -5087,6 +5088,7 @@ tests/test_closed_forms.py
 tests/test_code_check.py
 tests/test_codegen.py
 tests/test_coefficient_certificates.py
+tests/test_coefficient_interval.py
 tests/test_coherence.py
 tests/test_community_model_corpus.py
 tests/test_compounding_bias.py

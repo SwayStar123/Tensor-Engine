@@ -62,11 +62,12 @@ from scipy import stats
 from . import finite_width, fork_locks, roles, rule_memo
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
                           FIRST_STEP_ALIGNMENT, FIRST_STEP_ROW_SPACE, FIXED_ID_LAW, FLOOR_ROWS_CHECK, POOL_OUTPUT_CHECK,
-                          PREMISE_CHECKS, SINKHORN_RANGE_CHECK, SMALL_POLAR_RETRACTION,
+                          PREMISE_CHECKS, SAFE_END, SINKHORN_RANGE_CHECK, SMALL_POLAR_RETRACTION,
                           SPREAD_ATTENTION, USE_SUM_NONCANCELLATION, DataLaw, GradientScale, SpectralProbe,
                           Stated, Structure)
 from .bounds import LOWER, UNDETERMINED, UPPER, Bound, _merged, bounds, rank_one_lifts
 from .claims.core import growing
+from .coefficient_interval import spread
 from .defn import memo as structural
 from .input_set import further_uses
 from .calculus import (TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank,
@@ -296,6 +297,8 @@ class Check:
     # exceed (`POOLED_TAILS`); shown in its message only
     pooled: bool = False
     crossings: tuple = ()   # the crossovers an undetermined row was measured across (`Crossover`; the second sweep's)
+    # how far its slope may sit off the derived one, below and above, from an lr executed at its safe end (`SAFE_END`)
+    spread: tuple[float, float] = (0.0, 0.0)
 
     @property
     def error(self) -> float:
@@ -315,19 +318,19 @@ class Check:
     def band(self, allowance: float) -> tuple[float, float]:
         """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset,
         widened to its cap on its side, open on a one-sided gate's side, widened by a bound's slack on its closed one (an
-        upper bound's also raised by its raising lift, `bounds._merged`)."""
+        upper bound's also raised by its raising lift, `bounds._merged`), then widened by its `spread`."""
         self._require_calibrated()
-        dev = self.expected
+        dev, (below, above) = self.expected, self.spread
         if dev is not None and dev.offset is not None:
-            return dev.offset - allowance, dev.offset + allowance
+            return dev.offset - allowance + below, dev.offset + allowance + above
         if dev is not None and dev.cap is not None:
             if dev.cap < allowance:
                 raise ValueError(f"deviation {dev.quantity} {dev.name}: cap {dev.cap} below the allowance {allowance}")
-            return (-dev.cap, allowance) if dev.side == UPPER else (-allowance, dev.cap)
+            return (-dev.cap + below, allowance + above) if dev.side == UPPER else (-allowance + below, dev.cap + above)
         raised = max(self.bound.lift or 0, 0) if self.side == UPPER and self.bound is not None else 0
         slack = self.bound.slack if dev is None and self.bound is not None else 0.0
-        return (-math.inf if self.side == UPPER else -allowance - slack,
-                math.inf if self.side == LOWER else allowance + raised + slack)
+        return (-math.inf if self.side == UPPER else -allowance - slack + below,
+                math.inf if self.side == LOWER else allowance + raised + slack + above)
 
     def margin(self, level: float, seeds: int | None = None) -> float:
         """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with share n - 1 degrees of
@@ -436,7 +439,8 @@ class Check:
                 f"se {self.se:.3f}{side}" + (f" (uncalibrated: {self.uncalibrated})" if self.uncalibrated else "")
                 + (f" (incomplete: {self.incomplete})" if self.incomplete else "")
                 + (f" ({self.unmeasured})" if self.unmeasured else "")
-                + (f" (pooled: {POOLED_TAILS})" if self.pooled else ""))
+                + (f" (pooled: {POOLED_TAILS})" if self.pooled else "")
+                + (f" (safe-end spread {self.spread[0]:+.2f}..{self.spread[1]:+.2f})" if any(self.spread) else ""))
 
 
 @dataclass(frozen=True)
@@ -1604,7 +1608,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             blocks=_fewest_blocks(graph, axis, ratios, base, base_depth), dtype=torch.get_default_dtype(),
             on_branch=evidence[s].on_branch(graph), above_eps=evidence[s].above_eps(graph),
             off_branch=frozenset(evidence[s].off),
-            class_off=MappingProxyType({k: frozenset(v) for k, v in class_off[s].items()}))
+            class_off=MappingProxyType({k: frozenset(v) for k, v in class_off[s].items()}),
+            spreads=MappingProxyType(safe_end_spreads(d, rules, axis, ratios)))
     if failed is not None:
         raise failed
     return found[step] if one_step else found
@@ -1916,6 +1921,8 @@ class Executed:
     # the rows only open lrs with a past ratio reach, and each such (class, coefficient)'s ratio (`_open_at_base`)
     opened: frozenset[tuple[str, str]] = frozenset()
     pasts: Mapping[tuple[str, str], float] = field(default_factory=lambda: MappingProxyType({}))
+    # per row an lr executed at its safe end reaches, its slope's spread (`safe_end_spreads`)
+    spreads: Mapping[tuple[str, str], tuple[float, float]] = field(default_factory=lambda: MappingProxyType({}))
     # the stack axes the builds held off their base (axis -> ratio, `_module_measure`'s ``stack_sizes``)
     held: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
     # of the rows unread, those whose coverage is lost, by kind (`Check.unresolved`)
@@ -2599,10 +2606,34 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                for key, why in executed.unread.items()]
     if unread is None:
         checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
-    # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`)
-    return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
-            if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
+    # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`); one a safe-end
+    # lr reached is read against its interval
+    checks = [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
+              if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
+              for c in checks]
+    return [replace(c, spread=found, stated=tuple(dict.fromkeys(c.stated + (SAFE_END,))))
+            if isinstance(c, Check) and (found := executed.spreads.get((c.quantity, c.name))) else c
             for c in checks]
+
+
+def safe_end_spreads(d: Derivation, rules: Mapping[str, Rule], axis: str, ratios) -> dict[tuple[str, str], tuple]:
+    """Per row a class's first update reaches (`_rows_reached`) whose lr executes at its safe end along ``axis``
+    (`coefficient_interval.spread`), the box its slope may move within: at each build the row's log sits between
+    ln(low / top) (an update at most linear in its lr, over the classes reaching it) and 0, pushed through the
+    least-squares slope's weights over ``ratios`` (one ratio: no slope, none)."""
+    x = np.log(np.asarray(ratios, dtype=float))
+    if np.ptp(x) == 0:
+        return {}
+    weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    per_class = {name: np.array([spread(rule, _ratios(axis, r)) for r in ratios]) for name, rule in rules.items()
+                 if rule.lr is not None and rule.count_laws}
+    lows: dict[tuple[str, str], np.ndarray] = {}
+    for name, logs in per_class.items():
+        if logs.any():
+            for key in _rows_reached(d, {name: ""}):
+                lows[key] = np.minimum(lows.get(key, 0.0), logs)
+    return {key: (float(weights[weights > 0] @ low[weights > 0]), float(weights[weights < 0] @ low[weights < 0]))
+            for key, low in lows.items()}
 
 
 def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str, ratios, step: int,
@@ -3765,7 +3796,8 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                           opened=frozenset(reached.keys() - others.keys()),
                           pasts=MappingProxyType(pasts), lost=MappingProxyType(lost),
                           held=MappingProxyType({name: size / traced.bases[name] for name, size in stack_sizes.items()
-                                                 if name != axis})),
+                                                 if name != axis}),
+                          spreads=MappingProxyType(safe_end_spreads(d, rules, axis, ratios))),
             unchecked, signal, unverified), residues
 
 

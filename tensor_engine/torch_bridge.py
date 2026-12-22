@@ -15,6 +15,7 @@ import torch
 from . import certified, core
 from .calculus import STOCK_CLASSES, STOCK_TRANSFORMS, STOCK_UPDATES, check_betas, stock_class, stock_of
 from .contract import mismatch, stock_mismatch
+from .coefficient_interval import render
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
@@ -67,9 +68,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``1 - beta``, by its rule; the rendered betas are checked against the claims the executed transform
     reads (`calculus.check_betas`: the ``optimizer``'s, else its stock class's). ``ratios``: each axis's size over the one the base values hold at; each coefficient the
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
-    branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
-    build's sizes over the derivation's base build where each branch is selected (default ``ratios``);
-    ``branch_reference``: the base values' build over it (default: the base build itself).
+    branches move apart); an lr resting on a count law, and a decay following it, at its interval's safe end
+    (`coefficient_interval.render`). ``confirmed``: as `parameterization.require_branch` reads it at
+    ``branch_ratios``, the build's sizes over the derivation's base build where each branch is selected (default
+    ``ratios``); ``branch_reference``: the base values' build over it (default: the base build itself).
     """
     if optimizer is None and not stock:
         raise ValueError("name the target: optimizer= (an engine descriptor, for EngineOptimizer) or stock=True (a "
@@ -103,7 +105,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
-            return moving(value, ratios, f"{name}.{coefficient}")
+            return render(rule, coefficient, ratios, f"{name}.{coefficient}", moving)
 
         # a build off the branch the step fields rest on is refused first; then an undetermined lr, eps or decay,
         # before any base value is asked for

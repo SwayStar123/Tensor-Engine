@@ -24,7 +24,8 @@ from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal,
                                     Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
-from tensor_engine import contract, core
+from tensor_engine import contract, core, parameterize, rules
+from tensor_engine.coefficient_interval import PROBE, count_laws, interval, render
 from tensor_engine.defn.memo import term_for
 from tensor_engine.defn.structure import support
 from tensor_engine.desiderata import Desideratum
@@ -1083,6 +1084,32 @@ def _moe():
     return derive_for(moe_block(), ADAM)
 
 
+def _decay_off_its_lr(slope: Fraction | None):
+    """W_up's decay along experts x2, where its lr is an interval: with no slope its equilibrium is no function of the
+    lr executed."""
+    rule = replace(parameterize(_moe(), ADAM)["W_up"], decay_slope=slope)
+    return render(rule, "weight_decay", {"width": 1, "experts": 2, "granularity": 1}, "W_up.weight_decay")
+
+
+def _gain_off_p_eff(mixed: bool):
+    """W_up's count laws, with its update gain (if ``mixed``) also moving with width as P_eff moves."""
+    d = _moe()
+    rule, gains = parameterize(d, ADAM)["W_up"], rules.update_gains
+
+    def moved(*args, positions, **kwargs):
+        found = gains(*args, positions=positions, **kwargs)
+        return [g + Mono.of(width=1) for g in found] if mixed and positions.get(PROBE) else found
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(rules, "update_gains", moved)
+        return count_laws(d, ADAM, "W_up", rule)
+
+
+def _routed_interval(ratios: dict):
+    """W_up's lr interval at ``ratios``."""
+    rule = parameterize(_moe(), ADAM)["W_up"]
+    return interval(rule.lr, rule.count_laws, ratios, "W_up.lr")
+
+
 def _moving_w_down(width: int):
     d = _moe()
     return finite_width.moving(d, "width", {})(d.params["W_down"].mu, {"width": width, "granularity": 1},
@@ -1112,6 +1139,14 @@ def _unlocated(positions) -> str | None:
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
+                # fault: a decay at its step-stationary equilibrium with no slope in the lr; clean: its rule's
+                "tensor_engine.coefficient_interval:render": guards(_decay_off_its_lr, (Fraction(-1),), [(None,)],
+                                                                   OpenBranchConstants),
+                # fault: an update gain moving off P_eff's own power; clean: the rule's
+                "tensor_engine.coefficient_interval:count_laws": guards(_gain_off_p_eff, (False,), [(True,)]),
+                # fault: a ratio missing an axis its count law reads; clean: every axis given
+                "tensor_engine.coefficient_interval:interval": guards(
+                    _routed_interval, ({"width": 1, "experts": 2, "granularity": 1},), [({"width": 1},)]),
                 # faults: the down experts' uses at two exposures (one read, one P_eff), a build along no axis of
                 # the graph; clean: their own, at the base
                 "tensor_engine.finite_width:counted": guards(_counted_reads, (None,),
