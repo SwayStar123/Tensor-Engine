@@ -671,9 +671,9 @@ def _moment_reading(declared, op):
         instantiate(op, definition.out, declared, requested=cell)
         declared = cell.transfer.rule_set(declared.name)
     if isinstance(declared, ProductRules):
-        return INDEPENDENT_FACTORS, replace(declared, forward=declared.joint_value)
+        return INDEPENDENT_FACTORS.name, replace(declared, forward=declared.joint_value)
     if isinstance(declared, SumRules):
-        return ORTHOGONAL_ADDENDS, replace(declared, forward=declared.joint_value)
+        return ORTHOGONAL_ADDENDS.name, replace(declared, forward=declared.joint_value)
 
 
 def forward(declared, op, xs, p, ctx):
@@ -683,14 +683,14 @@ def forward(declared, op, xs, p, ctx):
     if declared.forward_homogeneity is None and len(xs) > 1 and p is None and hasattr(ctx, "graph"):
         choice = _moment_reading(declared, op)
         if choice:
-            premise, alternative = choice
+            premise_name, alternative = choice
             bound = (op.output.producer is op and ctx.graph.tensors.get(op.output.name) is op.output
                      and all(ctx.graph.tensors.get(x.name) is x for x in op.inputs))
             facts = {}
             if bound and core.available():
                 facts = provenance.once_in_scope("arithmetic moments", id(ctx.graph), ctx.graph,
                                                  lambda: measurable.analyse(ctx.graph)).moments
-            if facts.get(op.output.name) != premise.name:
+            if facts.get(op.output.name) != premise_name:
                 declared = alternative
     return semantics.forward(declared, op, xs, p, ctx)
 
