@@ -3057,9 +3057,21 @@ def _build_attribute_corpus(units=None):
     """The corpus of these ``units`` of `collect` (default all): its queries, failures, branch arms, the rule calls
     with the attributes each read, the rule-set arms, and the move coverage (the (rule, op kind, role, axis) keys read,
     those moved)."""
+    from tensor_engine import attributes
+
     calls = {}
     snapshots = {}
     copies = _SharedCopies()
+    dirty = False
+    invalidate = attributes.invalidate
+
+    def edited(owner=None, key=None):
+        # Editable fields and owned containers signal structural edits, including nested in-place mutations.
+        nonlocal dirty
+        if owner is None or id(owner) in copies.memo:
+            dirty = True
+        invalidate(owner, key)
+
     real = _call
     module = importlib.import_module(__name__)
     active_reads = [None]
@@ -3077,6 +3089,7 @@ def _build_attribute_corpus(units=None):
         return queries, failed
 
     def record(*args, tied=False):
+        nonlocal dirty
         reads = {}
         module._call = real       # instrument only the rule, excluding serialization's own attribute accesses
         try:
@@ -3084,8 +3097,10 @@ def _build_attribute_corpus(units=None):
         finally:
             module._call = record
         original = args[2]
-        if not copies.current():    # e.g. a changed input layout with identical op attributes
-            snapshots.clear()
+        if dirty:  # no scan of the graph per moved scale
+            if not copies.current():
+                snapshots.clear()
+            dirty = False
         versions = snapshots.setdefault(id(original), [])
         state = {owner: owner.attrs.copy() for owner in (*reads, original)}
         version = next((version for version in versions if version[0] == state), None)
@@ -3109,7 +3124,8 @@ def _build_attribute_corpus(units=None):
     _RULE_ARMS.append(rule_arms)
     _MOVE_COVERAGE.append(coverage)
     try:
-        with _attribute_accesses(active_reads):
+        with _attribute_accesses(active_reads), pytest.MonkeyPatch.context() as patch:
+            patch.setattr(attributes, "invalidate", edited)
             if HAVE_MONITORING:
                 modules, functions = recorder_scope()
                 with BranchRecorder(modules, functions) as recorder:
@@ -3837,12 +3853,14 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
     args = next(_attribute_rule_args({"forward": unread}, op))
 
     before = op.inputs[0].layout
+    after = ("batch", 2, *op.inputs[0].dims)
+    assert before != after
     op.attrs["cfg"] = {"axes": []}
 
     def collect_probe():
         module._call(*args)
         module._call({"forward": read}, *args[1:])
-        op.inputs[0].layout = ("changed",)
+        op.inputs[0].layout = after
         module._call(*args)
         op.attrs["cfg"]["axes"].append(1)
         module._call(*args)
@@ -3851,7 +3869,7 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
     monkeypatch.setattr(module, "collect", collect_probe)
     calls = _build_attribute_corpus()[3]
     assert [(a[2].inputs[0].layout, a[2].attrs["cfg"]["axes"]) for a, _ in calls] == [
-        (before, []), (("changed",), []), (("changed",), [1])]
+        (before, []), (after, []), (after, [1])]
     recorded_args, reads = calls[0]
     assert reads[recorded_args[2]] == {"probe"}
 
