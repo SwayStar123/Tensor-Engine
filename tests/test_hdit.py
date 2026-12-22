@@ -4,7 +4,7 @@ from functools import partial
 import pytest
 import torch
 
-from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, rules, solve
+from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, solve
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Checked
 from tensor_engine.exponents import mono_max, mono_min
@@ -61,54 +61,35 @@ def declared_stacks(build=build_hdit):
     return t, d, parameterize(d, ADAM)
 
 
-# P155: the conditioning network feeds every block through an AdaRMSNorm gate. The token reshapes
-# leave positions unproved: off the direct read, the outer stack's L^-1 branches add as sqrt(L)
-# at init and L in training. Each stack contributes its own per-block factor upstream of mapping_out.
-MAPPING = ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
-           "mapping.down_proj.weight")
+# P155's confirmed cells: the mapping network, whose gradient reaches it through every block's zero-init AdaRMSNorm
+# linear, and split.fac, read out through the zero-init patch_out
+P155_CELLS = {"mapping": ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
+                          "mapping.down_proj.weight", "mapping_out.weight"),
+              "split.fac": ("split.fac",)}
 
 
-def _clt_share(count):
-    from tensor_engine.assumptions import Coherence
-    return mono_max(rules.sum_gains(count, Coherence.INDEPENDENT)) - count
+@pytest.mark.parametrize("cell", P155_CELLS)
+def test_hdit_zero_gated_eps_tracks_the_trained_gradient(cell):
+    """Blind test P155: these gradients are exactly zero until the zero-init gate has stepped, and from then on carry
+    what the gate was built from, so the depth (mapping) and width (fac) sums add coherently from their first nonzero
+    step. Their eps is their trained gradient, which their init reading agrees with (it read the gates as random:
+    max(depth_outer, depth_mid)^-1/2 lower for the mapping network, n^-1/2 for fac)."""
+    _, d, _ = declared_stacks()
+    at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
+    for name in P155_CELLS[cell]:
+        r = d.params[name]
+        assert r.eps_gradient == r.grad == at_init.params[name].grad, name
 
 
-@pytest.fixture(scope="module", params=[(build_hdit, False), (random_gates, True)], ids=["zero", "random"])
-def gate_readings(request):
-    build, random = request.param
-    traced, d, _ = declared_stacks(build)
-    depths = {stack: Mono.of(**{axis: 1}) for stack, axis in traced.stacks.items()}
-    return d, solve._at_other_scale(d), depths, random
-
-
-def test_hdit_mapping_eps_covers_the_placed_gradient(gate_readings):
-    d, at_init, depths, random = gate_readings
-    outer = _clt_share(depths["up"])
-    r, init = d.params["mapping_out.weight"], at_init.params["mapping_out.weight"]
-    per_block = mono_max(r.grad - depth for depth in depths.values())
-    for name in MAPPING:
-        p = d.params[name]
-        assert p.grad == per_block, name
-        assert p.eps_gradient == at_init.params[name].grad == p.grad + outer, name
-
-    # At the repeated read itself zero gates are built (coherent); random ones retain the CLT factor.
-    # Eps also covers the smaller gradient through placed reads alone (solve.labelled_eps_readings).
-    assert init.grad == (r.grad + outer if random else r.grad)
-    placed = r.grad + outer
-    if random:
-        placed += mono_max(_clt_share(depth) for depth in depths.values())
-    assert init.unproven and init.proven_grad == r.eps_gradient == placed
-    assert placed != init.grad and placed.le(init.grad)
-
-
-def test_hdit_split_eps_reads_the_built_readout_coherently_over_width(gate_readings):
-    """The random control also costs a CLT factor over the readout's fan-in."""
-    d, at_init, depths, random = gate_readings
-    r = d.params["split.fac"]
-    expected = r.grad + _clt_share(depths["up"])
-    if random:
-        expected += _clt_share(d.params["patch_out.proj.weight"].param.fan_in)
-    assert r.eps_gradient == at_init.params["split.fac"].grad == expected
+@pytest.mark.parametrize("cell", P155_CELLS)
+def test_hdit_random_gates_keep_the_init_reading(cell):
+    """Negative control: with the AdaRMSNorm linears and the readout random, the init reading is the first steps'
+    regime, strictly below the trained gradient, and sets eps."""
+    _, d, _ = declared_stacks(random_gates)
+    at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
+    for name in P155_CELLS[cell]:
+        r = d.params[name]
+        assert r.eps_gradient == at_init.params[name].grad != r.grad and r.eps_gradient.le(r.grad), name
 
 
 def test_hdit_traces_and_gets_consistent_width_rules():
