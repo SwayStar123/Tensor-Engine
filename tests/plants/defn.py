@@ -396,6 +396,9 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
           "tensor_engine.defn.term:_walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
+          "tensor_engine.defn.reads:_degree_kernel": Plant(
+              lambda: reads._degree_kernel("leaky_relu@2"), lambda: reads._degree_kernel("leaky_relu@0.25"),
+              fired=lambda name: name is None, silent=lambda name: name == "leaky_relu"),
           "tensor_engine.defn.reads:_wire.<locals>.node": guards(
               _direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
           "tensor_engine.defn.constants:_Abstract._pair": guards(
