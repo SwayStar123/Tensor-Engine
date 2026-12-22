@@ -188,8 +188,9 @@ def test_without_the_core_a_lowered_region_is_refused(monkeypatch):
 
 def test_step_kernels_stay_in_the_cores_ranges():
     """torch's step kernels, at and around every breakpoint and at NaN, keep phi(x) - slope x inside the range the
-    core proves for each leaf's real semantics (`Core/Step.lean`) and have a zero tangent (the core jet's step-leaf
-    equation, `Proofs/Core/ScalarSweep.lean`), so the Lean model is torch's."""
+    core proves for each leaf's real semantics (`Core/Step.lean`), keep the sign the scalar kernel contract states
+    (`Scalar.activation`) and have a zero tangent (the core jet's step-leaf equation, `Proofs/Core/ScalarSweep.lean`),
+    so the Lean model is torch's."""
     from tensor_engine.activations import resolve
     from tensor_engine.steps import STEPS
     half = torch.arange(-12, 13, dtype=torch.float64) / 4
@@ -199,7 +200,10 @@ def test_step_kernels_stay_in_the_cores_ranges():
         y, tangent = torch.func.jvp(resolve(leaf.torch), (x,), (torch.ones_like(x),))
         assert not tangent.any(), fn
         assert y.dtype == x.dtype and slope == leaf.slope
-        if not slope:
-            assert y[-1] == 0
-        residual = y[:-1] - float(slope) * x[:-1]
+        real, y, at_nan = x[:-1], y[:-1], y[-1]
+        if slope:       # a rounding keeps a sign; an indicator's [0, 1] is its residual range
+            assert bool((y[real >= 0] >= 0).all() and (y[real <= 0] <= 0).all()), fn
+        else:
+            assert at_nan == 0
+        residual = y - float(slope) * real
         assert bool(((residual >= float(low)) & (residual <= float(high))).all()), fn
