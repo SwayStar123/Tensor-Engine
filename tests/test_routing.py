@@ -1775,7 +1775,8 @@ ROUTER_GRADIENT = ("feature_softmax", "backward", "block_softmax_derivative", 0,
 def _exempt(monkeypatch, *keys):
     """Read the upper_only ATTAINS rows ``keys`` attained, to isolate their effect."""
     for key in keys:
-        assert attainment.attains_table()[key][0] == "upper_only", key
+        if attainment.attains_table()[key][0] != "upper_only":
+            pytest.fail(f"expected an upper-only control row: {key}")
         monkeypatch.setitem(positivity.ATTAINS, key, "exact")
 
 
@@ -1790,25 +1791,30 @@ def _routers_attained(d) -> None:
 EXPERT_OWN = tuple(("grouped", "delta", "routed_effective_positions", i, "factor+gain+mu+x0") for i in (0, 1))
 
 
-def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch):
-    """The expert up map lacks an attained change through its effective count. With that role attained, the reshape
-    passes its update through the second block despite the first flip. The routes retain their local part below the
-    silu upper bound, and reach the whole change when that bound too is attained."""
-    d = derive_for(_stacked_moe(), ADAM)
-    assert d.attained_delta["up1"] is None and d.attained_delta["view1"] is None
-    assert d.delta["view1"] == Mono() and set(d.desiderata_conflicts) == {"width=1"}
-    _exempt(monkeypatch, *EXPERT_OWN)
-    d = derive_for(_stacked_moe(), ADAM)
+def _check_routed_changes(d):
     assert "route margin" in {s.name for s in d.stated}
     _routers_attained(d)
     for routed in ("routed0", "routed1"):
         assert d.attained_delta[routed] == d.forward[routed] and d.forward[routed].get("width") < 0
         assert d.delta[routed] == Mono()
+    assert ("scores0", "router0") in {(r.op, r.tensor) for r in solve._uncancelled_reads(d)}
+
+
+def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch):
+    """The expert up map lacks an attained change through its effective count. With that role attained, the reshape
+    passes its update through the second block despite the first flip. The routes retain their local part below the
+    silu upper bound, and reach the whole change when that bound too is attained."""
+    d = derive_for(_stacked_moe(), ADAM)
+    _check_routed_changes(d)
+    assert d.attained_delta["up1"] is None and d.attained_delta["view1"] is None
+    assert d.delta["view1"] == Mono() and set(d.desiderata_conflicts) == {"width=1"}
+    _exempt(monkeypatch, *EXPERT_OWN)
+    d = derive_for(_stacked_moe(), ADAM)
+    _check_routed_changes(d)
     assert d.attained_delta["view1"] == d.delta["view1"] == Mono()
     (read,) = [r for r in d.reads if r.tensor == "view1"]
     assert read.attained_scale(d) == Mono()
     assert not d.desiderata_conflicts
-    assert ("scores0", "router0") in {(r.op, r.tensor) for r in solve._uncancelled_reads(d)}
     _exempt(monkeypatch, SILU_CHANGE)
     d = derive_for(_stacked_moe(), ADAM)
     assert d.attained_delta["routed1"] == d.delta["routed1"] == Mono()
@@ -1824,24 +1830,25 @@ def _check_uncancelled(d, expected, params):
     assert all(stated in d.param_stated[name] for name in params)
 
 
+def _check_tanh_reads(d, channels):
+    _routers_attained(d)
+    for i in range(2):
+        (read,) = [r for r in d.reads if r.tensor == f"routed{i}"]
+        assert {str(t) for t in read.change.terms} == {f"A{c}[down{i}] + F[scores{i}]" for c in channels}
+        assert not Mono().le(d.forward[f"routed{i}"] + read.gain) and d.regimes()[read] == "unknown"
+        assert d.attained_delta[f"routed{i}"] == d.forward[f"routed{i}"]
+
+
 def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller(monkeypatch):
     """Only the local sign fluctuation survives the effective-count gap. With that role attained, both terms survive
     below the tanh read; the experts and routers need noncancellation of their attained parts, not the tanh reads."""
     d = derive_for(_stacked_moe(squashed=True), ADAM)
-    for i in range(2):
-        (read,) = [r for r in d.reads if r.tensor == f"routed{i}"]
-        assert {str(t) for t in read.change.terms} == {f"Alocal[down{i}] + F[scores{i}]"}
-        assert d.attained_delta[read.tensor] == d.forward[read.tensor]
+    _check_tanh_reads(d, ("local",))
     routers = {("scores0", "router0"), ("scores1", "router1")}
     _check_uncancelled(d, routers, ("router0", "router1"))
     _exempt(monkeypatch, *EXPERT_OWN)
     d = derive_for(_stacked_moe(squashed=True), ADAM)
-    _routers_attained(d)
-    for i in range(2):
-        (read,) = [r for r in d.reads if r.tensor == f"routed{i}"]
-        assert {str(t) for t in read.change.terms} == {f"A{c}[down{i}] + F[scores{i}]" for c in ("shared", "local")}
-        assert not Mono().le(d.forward[f"routed{i}"] + read.gain) and d.regimes()[read] == "unknown"
-        assert d.attained_delta[f"routed{i}"] == d.forward[f"routed{i}"]
+    _check_tanh_reads(d, ("shared", "local"))
     _check_uncancelled(d, routers | {("hidden0", "view0"), ("hidden1", "view1")}, ("up0", "up1"))
     _exempt(monkeypatch, SILU_CHANGE)
     assert not derive_for(_stacked_moe(squashed=True), ADAM).desiderata_conflicts
@@ -2252,19 +2259,23 @@ def _detached_router_graph():
     return g
 
 
+@copied
+def _detached_readings():
+    g = _detached_router_graph()
+    init = {"A": Mono.of(t=-1), "U": Mono.of(t=Fraction(-1, 2))}
+    return g, derive_for(g, SGD, init=init), derive_for(g, SGD, Assumptions(desiderata=()), init=init)
+
+
 @pytest.mark.parametrize("ratio", [1, 4])
 def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
     """Fixed dyadic weights in the shipped executor: h_i = 1/n, sum_i U_ei = c_e, and the auxiliary loss moves each
     h_i by -eta under pure upstream-first. A never-selected row stays fixed but its score moves by -eta c_e at both
     widths, rather than vanishing with its init score c_e/n. No sampled survivors or fitted slope."""
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
-    g = _detached_router_graph()
-    init = {"A": Mono.of(t=-1), "U": Mono.of(t=Fraction(-1, 2))}
+    g, default, d = _detached_readings()
     # Only U's own step witnesses a unit sigmoid input: mu_U >= 0, hence mu_A <= -1 by stability of grown U on dA.
-    default = derive_for(g, SGD, init=init)
     assert (default.params["U"].mu, default.params["A"].mu) == (ONE, Mono.of(t=-1))
     assert TWO_SCALE_SELECTION in default.stated and BOUNDARY_AVOIDANCE in default.stated
-    d = derive_for(g, SGD, Assumptions(desiderata=()), init=init)
     (read, ray), = _margin_reads(d).items()
     assert row_keeping_use(next(op for op in g.ops if op.kind == "route"), g).output.name == "U"
     moved = d.forward["U"] - d.trained("U") + d.trained("detached") - d.forward["detached"]
