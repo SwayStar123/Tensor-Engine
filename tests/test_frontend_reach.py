@@ -1354,8 +1354,8 @@ def test_rotary_intermediates_read_elsewhere_stay_computed(shared):
             trace(lambda width: _SharedRotation(width, shared), TOKENS, (8, 16), {"x": "BTF"})
 
 
-def test_rotary_tables_along_the_batch_axis_stay_fixed_tables():
-    """Angles over the batch rows (arange over the batch axis): not a rotation along positions."""
+def test_rotary_tables_along_the_batch_axis_are_refused():
+    """Angles over the batch rows (arange over the batch axis) depend on the row index, so no fixed table holds them."""
     class Rows(_Rotary):
         def __init__(self, width):
             super().__init__(width, head_dim=4)
@@ -1369,8 +1369,8 @@ def test_rotary_tables_along_the_batch_axis_stay_fixed_tables():
             emb = torch.cat((freqs, freqs), dim=-1)
             return (q * emb.cos()[:, None, None] + _rotate_half(q) * emb.sin()[:, None, None]).reshape(b, t, -1)
 
-    traced = trace(Rows, TOKENS, (8, 16), {"x": "BTF"})
-    assert "rope" not in _kinds(traced) and any("table_value" in op.attrs for op in traced.graph.ops)
+    with pytest.raises(FrontendError, match=r"is computed from the runtime batch extent"):
+        trace(Rows, TOKENS, (8, 16), {"x": "BTF"})
 
 
 def test_fixed_table_reads_no_parameter_of_a_called_module():
