@@ -585,6 +585,7 @@ FRONTEND = {
         _net(lambda m, x: m.table[torch.arange(x.shape[1])[None, :, None].expand(x.shape[:2] + (1,))],
             lambda w: {"table": nn.Parameter(torch.randn(8, w))}),
         _ids(lambda m, x: m.emb(x.repeat(1, 2))),
+        _ids(lambda m, x: m.emb(x.unsqueeze(2).expand(-1, -1, x.shape[0]))),       # a second batch axis
         functools.partial(trace, lambda width: _PositionTable(width, "expand", "batch"),
                           lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=True),
         functools.partial(trace, lambda width: _PositionTable(width, "expand", "mixed", reduce=True),
