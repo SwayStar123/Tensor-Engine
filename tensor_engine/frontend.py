@@ -7572,6 +7572,10 @@ class _Builder:
         where = _unsupported(n.target, n)
         operands = [[m for m in node.all_input_nodes if isinstance(record[m.name], torch.Tensor)]
                     for node, record in zip(self.groups[n.name], self.records)]
+        for node, tensors in zip(self.groups[n.name], operands):
+            for m in node.all_input_nodes:
+                if m not in tensors:    # baked in from the record
+                    self.reject_runtime_literal(m, where)
         try:
             graphs = [aten_lowering.lower(functools.partial(_recorded_call, node, record, tensors),
                                           [record[m.name].detach().clone() for m in tensors])
@@ -7594,6 +7598,7 @@ class _Builder:
                 term.Defn(out.term), [value.tensor for value in values], n.name)
         except (FrontendError, DerivationError) as error:
             raise FrontendError(f"{where} lowered to Core ATen: {error}{hint}") from None
+        self.g.stated.extend(premise for premise in out.stated if premise not in self.g.stated)
         if isinstance(y, term.Input):
             return replace(values[y.index], axes=axes)
         if axes == values[0].axes:
@@ -7602,15 +7607,16 @@ class _Builder:
 
     def lowered_operand(self, n, m, index: int) -> tuple[aten_lowering.Lowered, Value | None]:
         """Tensor operand ``m`` of a lowered call: a computed float as its graph input (labelled in torch axis order),
-        a fixed table holding one literal in every build as that literal."""
+        a fixed table holding one finite literal in every build as that literal."""
         x = self.val(m)
         entries = {v for record in self.records for v in record[m.name].reshape(-1).tolist()} if x.kind == "const" \
             else set()
         if x.kind == "float" and tuple(axis.role for axis in x.axes) != x.storage_axes:
             x = self.materialize_layout(n, x, m, force=True, suffix=f"_{m.name}")
         labels = term.laid_out(x.tensor, term.features(x.tensor.dims)) if x.kind == "float" else ()
-        reason = ("" if x.kind == "float" and len(labels) == len(x.axes) or x.kind == "const" and len(entries) == 1
-                  else "a fixed table whose entries are not one literal in every build" if x.kind == "const"
+        finite = x.kind == "const" and len(entries) == 1 and math.isfinite(next(iter(entries)))
+        reason = ("" if x.kind == "float" and len(labels) == len(x.axes) or finite
+                  else "a fixed table whose entries are not one finite literal in every build" if x.kind == "const"
                   else "a value whose stored axes do not place its torch axes" if x.kind == "float"
                   else f"a {x.kind!r} value: a lowered call reads computed floats and fixed literals")
         if reason:

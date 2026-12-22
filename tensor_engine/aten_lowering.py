@@ -18,10 +18,13 @@ from torch.utils._pytree import tree_map
 from . import activations
 from .defn import term
 from .defn.term import co
+from .assumptions import Stated
 from .errors import FrontendError
 
 
 def literal(value) -> term.Const:
+    if not math.isfinite(value):
+        raise FrontendError(f"the non-finite literal {value}: a term states finite rationals only")
     return term.Const((), Fraction(value))
 
 
@@ -60,12 +63,13 @@ def _scaled(fn):
 
 
 def _elu(a):
-    """scale (relu(x) + alpha (exp(x' - relu(x')) - 1)), x' = input_scale x; one shared relu node per argument."""
+    """scale (relu(x) + alpha (exp(input_scale min(x, 0)) - 1)), min(x, 0) = x - relu(x): torch's branch is x > 0
+    whatever input_scale's sign."""
     x = a["self"]
-    inner = x if a["input_scale"] == 1 else co("mul", x, literal(a["input_scale"]))
     positive = co("relu", x)
-    shifted = positive if inner is x else co("relu", inner)
-    negative = co("sub", co("exp", co("sub", inner, shifted)), literal(1))
+    below = co("sub", x, positive)
+    inner = below if a["input_scale"] == 1 else co("mul", below, literal(a["input_scale"]))
+    negative = co("sub", co("exp", inner), literal(1))
     out = co("add", positive, negative if a["alpha"] == 1 else co("mul", negative, literal(a["alpha"])))
     return out if a["scale"] == 1 else co("mul", out, literal(a["scale"]))
 
@@ -98,8 +102,45 @@ SCALAR = {
     "clone": lambda a: a["self"],
     "detach": lambda a: term.Stop(a["self"]),
 }
-# ATen reduction packet -> (`term.Red` kind, sign: amin = -amax(-x)); var = mean of squared deviations: `_reduce`
-REDUCTIONS = {"sum": ("sum", 1), "mean": ("mean", 1), "amax": ("max", 1), "amin": ("max", -1)}
+# the overloads whose torch gradient at a tie with a Scalar bound (none) their law (a + b ± |a - b|) / 2 (1/2) differs
+# from; clamp.Tensor splits a tie as the law does
+TIES = Stated(
+    "lowered clamp ties",
+    "a lowered clamp or hardtanh with a Scalar bound reads it through max/min = (a + b ± |a - b|) / 2, whose gradient "
+    "at a tie (the input exactly at the bound) is 1/2, where torch's passes none: the derivation takes ties to carry "
+    "no gradient mass (it fails where an input sits at a bound with positive probability and its own gradient there "
+    "is nonzero)")
+TIED = {torch.ops.aten.clamp.default, torch.ops.aten.hardtanh.default}
+
+
+def _maximum(over, x, counts):
+    if len(set(counts)) != 1:
+        raise FrontendError("a maximum over a count that differs between builds depends on the input law's tail (a "
+                            "logarithmic order statistic), and no such law is stated")
+    return term.red("max", over, x)
+
+
+def _variance(over, x, a, counts):
+    """mean((x - mean x)^2) · n / (n - c) at the correction c (default 1), n the count every build reduces."""
+    c = 1 if a["correction"] is None else a["correction"]
+    if c != 0 and len(set(counts)) != 1:
+        raise FrontendError(f"a variance with correction {c} over a count that differs between builds scales by the "
+                            "extent-dependent n / (n - c), which no literal states")
+    if counts[0] <= c:
+        raise FrontendError(f"a variance with correction {c} over {counts[0]} entries, which torch makes inf or NaN")
+    centred = co("sub", x, _expand(term.red("mean", over, x), list(x.labels)))
+    out = term.red("mean", over, co("mul", centred, centred))
+    return out if c == 0 else co("mul", out, literal(Fraction(counts[0]) / (counts[0] - Fraction(c))))
+
+
+# ATen reduction packet -> (reduced labels, operand term, arguments, each build's reduced count) -> its term over `Red`
+REDUCTIONS = {
+    "sum": lambda over, x, a, counts: term.red("sum", over, x),
+    "mean": lambda over, x, a, counts: term.red("mean", over, x),
+    "amax": lambda over, x, a, counts: _maximum(over, x, counts),
+    "amin": lambda over, x, a, counts: co("neg", _maximum(over, co("neg", x), counts)),
+    "var": _variance,
+}
 
 
 def packet(target) -> str:
@@ -167,13 +208,15 @@ def lower(call, operands) -> fx.GraphModule:
 
 def signature(gm: fx.GraphModule) -> tuple:
     """The lowered graph up to its tensors' extents: each call's op and arguments, a node by its position and a size
-    list equal to the call's own output shape as ``"shape"``."""
+    list equal to the call's own output shape as ``"shape"``, a tensor constant by its value."""
     index, rows = {}, []
     for k, node in enumerate(gm.graph.nodes):
         index[node] = k
         val = node.meta.get("val")
         shape = tuple(val.shape) if isinstance(val, torch.Tensor) else None
-        rows.append((node.op, str(node.target), tree_map(
+        constant = getattr(gm, node.target) if node.op == "get_attr" else None
+        value = None if constant is None else (tuple(constant.shape), tuple(constant.reshape(-1).tolist()))
+        rows.append((node.op, str(node.target), value, tree_map(
             lambda a: ("node", index[a]) if isinstance(a, fx.Node)
             else "shape" if isinstance(a, (list, tuple)) and shape is not None and tuple(a) == shape else a,
             (node.args, node.kwargs))))
@@ -181,10 +224,11 @@ def signature(gm: fx.GraphModule) -> tuple:
 
 
 class Lowered:
-    """A lowered value: its term and, per torch axis, its label (None: a singleton it broadcasts along)."""
+    """A lowered value: its term, per torch axis its label (None: a singleton it broadcasts along), and the premises
+    its laws state."""
 
-    def __init__(self, t: term.Term, labels: list):
-        self.term, self.labels = t, labels
+    def __init__(self, t: term.Term, labels: list, stated: frozenset[Stated] = frozenset()):
+        self.term, self.labels, self.stated = t, labels, stated
 
 
 def _broadcast(values: list[Lowered]) -> list:
@@ -211,8 +255,7 @@ def _expand(t: term.Term, target: list) -> term.Term:
 
 
 def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
-    """A reduction's term over the labels of its reduced axes."""
-    key = packet(node.target)
+    """A reduction's term over the labels of its reduced axes (`REDUCTIONS`)."""
     if a.get("dtype") not in (None, node.args[0].meta["val"].dtype):
         raise FrontendError(f"{node.target}: a reduction in another dtype")
     dims = a.get("dim")
@@ -221,22 +264,7 @@ def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
     if any(lab.sort == term.BATCH for lab in over):
         raise FrontendError(f"{node.target}: a lowered reduction over the batch axis, which only the objective reads")
     labels = [None if d in axes else lab for d, lab in enumerate(x.labels) if a.get("keepdim") or d not in axes]
-    if key == "var":
-        c = 1 if a["correction"] is None else a["correction"]
-        if c != 0 and len(set(counts)) != 1:
-            raise FrontendError(f"{node.target}: a variance with correction {c} over a count that differs between "
-                                "builds scales by the extent-dependent n / (n - c), which no literal states")
-        centred = co("sub", x.term, _expand(term.red("mean", over, x.term), list(x.term.labels)))
-        out = term.red("mean", over, co("mul", centred, centred))
-        return Lowered(out if c == 0 else co("mul", out, literal(Fraction(counts[0]) / (counts[0] - Fraction(c)))),
-                       labels)
-    how, sign = REDUCTIONS[key]
-    if how == "max" and len(set(counts)) != 1:
-        raise FrontendError(f"{node.target}: a maximum over a count that differs between builds depends on the input "
-                            "law's tail (a logarithmic order statistic), and no such law is stated")
-    arg = x.term if sign > 0 else co("neg", x.term)
-    out = term.red(how, over, arg)
-    return Lowered(out if sign > 0 else co("neg", out), labels)
+    return Lowered(REDUCTIONS[packet(node.target)](over, x.term, a, counts), labels)
 
 
 def result_axes(out: Lowered, labels: list) -> list[tuple[int, term.Label | None]]:
@@ -256,12 +284,15 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
     ``inputs``, one per placeholder."""
     graphs = [list(gm.graph.nodes) for gm in gms]
     placeholders = iter(inputs)
-    env = {}
+    env, stated = {}, set()
     *nodes, output = graphs[0]
     for k, node in enumerate(nodes):
         if node.op == "placeholder":
             env[node] = next(placeholders)
             continue
+        if node.op != "call_function":
+            raise FrontendError(f"it reads the tensor constant {node.target}: a lowered call reads its operands and "
+                                "Scalar literals only")
         val = node.meta.get("val")
         if not isinstance(val, torch.Tensor) or not val.dtype.is_floating_point:
             raise FrontendError(f"{node.target} computes a {getattr(val, 'dtype', type(val).__name__)} value; a "
@@ -269,7 +300,7 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
         a = {name: env[v] if isinstance(v, fx.Node) else v for name, v in arguments(node).items()}
         tensors = [v for v in a.values() if isinstance(v, Lowered)]
         key = packet(node.target)
-        if key in REDUCTIONS or key == "var":
+        if key in REDUCTIONS:
             dims = a.get("dim") or range(len(tensors[0].labels))
             counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]
             env[node] = _reduce(node, a, tensors[0], counts)
@@ -287,6 +318,10 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
             {n: _expand(v.term, target) if isinstance(v, Lowered) else v for n, v in a.items()})
         if out is None:
             raise FrontendError(f"{node.target}: no scalar law for these operands")
+        if name is None and node.target in TIED:
+            stated.add(TIES)
         env[node] = Lowered(out, labels)
-    out, = output.args[0] if isinstance(output.args[0], (tuple, list)) else (output.args[0],)
-    return env[out]
+    results = output.args[0] if isinstance(output.args[0], (tuple, list)) else (output.args[0],)
+    if len(results) != 1 or not isinstance(results[0], fx.Node):
+        raise FrontendError(f"it returns {results!r}: a lowered call reads one tensor result")
+    return Lowered(env[results[0]].term, env[results[0]].labels, frozenset(stated))
