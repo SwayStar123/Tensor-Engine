@@ -2189,3 +2189,15 @@ def test_warm_uniform_support_does_not_authorize_an_image_without_the_core(monke
     monkeypatch.setattr(core, "_LIB", None)
     for op, xs in nodes:
         assert scalar.uniform(op, of(op).defn(op), xs) is None
+
+
+def test_scale_of_unknown_uniform_image_cannot_certify_liveness():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    gate = g.act(g.offset(h, "shift", value=.25), "tanh")
+    y = g.scale(gate, Mono(), "scale", base_factor=2**-24)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    assert not torch.tensor(.25, dtype=torch.float16).tanh() * 2**-24
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)

@@ -546,24 +546,27 @@ def _out(primitive, op):
 
 def _interpreter_contract(primitive, definition):
     """The execution path and obligations that an interpreted instruction actually uses."""
-    from inspect import getattr_static, isfunction
+    from inspect import getattr_static
+    from types import MethodType
     from ..defn.program import require
-    require(getattr_static(type(primitive), "__getattribute__") is object.__getattribute__, definition.out,
-            "standard lookup of the interpreted kernel and its readers")
+    require(getattr_static(type(primitive), "__getattribute__") is getattr_static(object, "__getattribute__"),
+            definition.out, "standard lookup of the interpreted kernel and its readers")
     declared = primitive.rule_set
     instruction = declared.source if declared is not None else None
     require(instruction is not None and instruction.onset is not None, definition.out,
             "an instruction transfer with an onset law for an interpreted kernel")
-    # The proof covers the complete reader, including helpers called by the public methods.
-    # Only the definition and the transfer's own onset method are supplied by the kernel.
-    from types import MethodType
-    for name, method in vars(Primitive).items():
-        if not isfunction(method) or method in (Primitive.defn, Primitive.conformance_case, Primitive.validate_shape):
-            continue
-        bound = getattr(primitive, name, None)
+    # These are the execution, proof and replay dependencies of the scalar hooks.
+    # Do not constrain unrelated extensions such as validation and conformance.
+    for method in (Primitive.run, Primitive._rules, Primitive.own_stated, Primitive._standard_stated,
+                   Primitive.stated, Primitive.decided, Primitive.forward_value, Primitive._standard_forward_value,
+                   Primitive.forward_zero, Primitive.backward_zero, Primitive.flat_at, Primitive.affine,
+                   Primitive.odd_slots, Primitive.value_preserving_inputs, Primitive.linear_inputs,
+                   Primitive.carried, Primitive.dependence, Primitive.init_parity, Primitive.invariance,
+                   Primitive.rescaling):
+        bound = getattr(primitive, method.__name__, None)
         require(type(bound) is MethodType and bound.__self__ is primitive and
                 (bound.__func__ is method or method is Primitive.forward_value and bound.__func__ is instruction.onset),
-                definition.out, f"correspondence for the interpreted kernel's replacement of {name}")
+                definition.out, f"correspondence for the interpreted kernel's replacement of {method.__name__}")
     return instruction
 
 

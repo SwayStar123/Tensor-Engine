@@ -632,9 +632,9 @@ ASSUMPTION_DISPOSITIONS = {
     "scalar support at …": "conditional modelling assumption — the region's inputs and pullbacks retain mass on "
                            "the certified value and slope supports through copies, joins and nonlinearities; offsets "
                            "and execution rounding do not cancel the required variation",
-    "uniform execution support at …": "conditional execution assumption — compiled vector lanes and devices retain "
-                                      "the value and derivative support at uniform inputs; reference dtype checks "
-                                      "can refute, not prove, that correspondence",
+    "uniform execution support at …": "conditional execution assumption — the scalar program and tangent correspond "
+                                      "to the executed kernel, with finite intermediates and the stated squared "
+                                      "error budget on every lane and device; only the interval margin is checked",
     "Gaussian scalar-map sources": "conditional modelling assumption — a scalar map's source is read as Gaussian per entry with one variance at every position (its width limit) and jointly Gaussian across positions, which a lookup's rows are not",
     "operands read given their shared input": "conditional modelling assumption — a contraction's or an attention's operands are read given the fixed-size input both read through its norm; the marginal moments' spread through that norm is not derived",
     "operand coordinates uncorrelated": "conditional modelling assumption — an operand's coordinates along a fixed contracted dim are read as uncorrelated where lineage repeats a source (a rotation keeps them so, a copy does not)",

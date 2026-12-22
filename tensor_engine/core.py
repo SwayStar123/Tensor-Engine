@@ -820,7 +820,7 @@ def _patch(tokens) -> Patch | None:
 @verified(lambda wire: False)
 @lru_cache(maxsize=1024)
 def uniform_map(wire):
-    """Whether this labelled program applies one fixed unary function at each coordinate."""
+    """Locality at an ordered coordinate; comparing different lanes needs equal scalar semantics."""
     return ask("scalar.uniformMap " + wire) == "1"
 
 

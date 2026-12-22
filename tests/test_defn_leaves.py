@@ -575,7 +575,7 @@ def test_local_weight_binds_storage_and_differential(monkeypatch, native):
             rules.instantiate(op, co("add", a, bad), p.rule_set)
 
 
-def test_hand_and_derived_sums_select_the_same_moment_law():
+def test_hand_and_derived_sums_select_the_same_moment_law(hand_sum):
     from types import SimpleNamespace
     from tensor_engine.assumptions import INIT_SUM_SEPARATION
     from tensor_engine.claims.core import regimes_read
@@ -583,7 +583,9 @@ def test_hand_and_derived_sums_select_the_same_moment_law():
     op = g.add(x, x, "sum").producer
     ctx = SimpleNamespace(graph=g)
     b = t.Input(a.labels, 1)
-    for program in (of(op).rule_set, rules.arithmetic("sum", lambda: co("add", b, a))[0]):
+    derived, _ = rules.arithmetic("sum", lambda: co("add", b, a))
+    assert hand_sum.source is None and derived.source is not None
+    for program in (hand_sum, derived):
         with regimes_read(None) as log:
             assert rules.forward(program, op, [Mono(), Mono()], None, ctx) == [Mono(), Mono()]
         assert [premise for _, premise in log] == [INIT_SUM_SEPARATION]

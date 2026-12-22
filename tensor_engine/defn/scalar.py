@@ -599,7 +599,7 @@ def uniform(op, defn, values, pz=None):
                 require(name is not None and (name not in ACTIVATIONS or name in _KERNELS), n,
                         f"an onset law at a uniform input for {n.fn}")
                 if name in _KERNELS and _KERNELS[name].parameter is not None:
-                    require(False, n, "value and derivative support across dtypes at a nonzero uniform input")
+                    require(False, n, "a value and derivative support law across dtypes at a nonzero uniform input")
     # Carry uncertainty across boundaries even when the value reader returns None.
     # Overwrite on every visit: the live zero flags can change between onset steps.
     if not core.available():
@@ -637,8 +637,7 @@ def uniform(op, defn, values, pz=None):
         return values[slot]
     t = defn.out
     if op.output in unresolved and isinstance(t, term.Co):
-        # A certified scalar multiple carries uncertainty; it does not combine opposing paths.
-        require(all(v is not None for v in values) or program(op, t).multiplier is not None, t,
+        require(all(v is not None for v in values), t,
                 "a uniform-input onset support law across an unresolved image")
     ports = [n.index for n in term.walk(t) if isinstance(n, term.Input)]
     if (closed and ports and all(values[i] is not None for i in ports) and op.param is None
@@ -666,22 +665,20 @@ def uniform(op, defn, values, pz=None):
 def _uniform_image(op, defn, values, exact):
     """The core's constant series, checked against each execution at those uniform inputs."""
     from .program import require
-    from ..uniform_value import DTYPES, Uniform
+    from types import SimpleNamespace
+    from ..uniform_value import Uniform
+
+    def execute(xs, dtype):
+        ctx = SimpleNamespace(dtype=dtype, factor=lambda node: node.attrs.get("base_factor", 1.))
+        return defn.executes_as(xs, None, ctx)
+
     try:
-        import torch
+        result = Uniform.through(execute, exact, values)
     except ImportError:
         require(False, defn.out, "uniform execution evidence from torch at each precision")
-    from types import SimpleNamespace
-    executed = []
-    for i, dtype in enumerate(DTYPES):
-        xs = [None if v is None else torch.tensor(v.executed[i], dtype=_dtype(dtype)) for v in values]
-        ctx = SimpleNamespace(dtype=_dtype(dtype), factor=lambda node: node.attrs.get("base_factor", 1.))
-        executed.append(float(defn.executes_as(xs, None, ctx)))
-    result = Uniform(exact, tuple(executed))
-    require(result.zero or all(math.isfinite(q) and _positive_literal(op, abs(q)) for q, _ in result.points()),
+    require(result is not None and (result.zero or all(_positive_literal(op, abs(q)) for q, _ in result.points())),
             defn.out, "consistent uniform-input onset support across execution precisions")
     return result
-
 
 def _uniform_support(op, defn, value):
     """Enclose the value and tangent of the registry program on the known input box.
@@ -702,24 +699,15 @@ def _uniform_support(op, defn, value):
     slope = b.derivative(y, x)
     bounds = gauss_quad.expectations(b, (b.sq(y), b.sq(slope)), box=((lo, hi),),
                                      tolerance=.001, sizes=lambda _: (1, 1))
-    require(all(_positive_literal(op, lower) for lower, _ in bounds), t, reason)
-
-    # The enclosure concerns real arithmetic. Also veto an executed zero or overflow at
-    # any of the known dtype-specific points. Other lanes and devices need the premise below.
-    try:
-        import torch
-    except ImportError:
-        require(False, t, "uniform execution evidence from torch at each precision")
-    with torch.inference_mode(False), torch.enable_grad():
-        for point, dtype in value.points():
-            z = torch.tensor(float(point), dtype=_dtype(dtype), requires_grad=True)
-            result = defn.executes_as([z], None, None)
-            derivative, = torch.autograd.grad(result, z)
-            require(all(math.isfinite(a) and _positive_literal(op, abs(a))
-                        for a in (float(result.detach()), float(derivative))), t, reason)
+    # Conditional on the stated error budget for each square: the largest reference
+    # unit roundoff (bfloat16) times 1 + the upper bound. Binary16 has the smallest range.
+    for lower, upper in bounds:
+        error = (1 + upper) / 256
+        require(_positive_literal(op, lower - error) and _positive_literal(op, 65504**2 - upper - error), t, reason)
     from ..assumptions import per_op
     from .memo import table
     table("uniform_execution")[op] = (per_op("uniform execution support", op.output.name,
-        "At uniform inputs the value and derivative support certified in real arithmetic survives intermediate "
-        "rounding, saturation and lane and device choices. Scalar execution in each reference dtype can veto "
-        "this premise but cannot establish it on every backend."),)
+        "At uniform inputs the registry program and its weak derivative represent the kernel and its chosen "
+        "pullback. All lanes and devices have finite intermediates; rounding, saturation and order change each "
+        "squared result by at most (1 + its certified upper bound)/256. The interval calculation checks the "
+        "remaining margin, not this implementation error assumption."),)

@@ -26,12 +26,16 @@ class Uniform:
         yield self.exact, DTYPES[0]
         yield from zip(self.executed, DTYPES)
 
-    def through(self, fn: Callable, exact: Fraction) -> Uniform | None:
-        """``fn`` (an op's executed function of a 0-dim tensor) run in each dtype, with ``exact`` its exact value; None
-        where an executed value is not finite."""
+    @staticmethod
+    def through(fn: Callable, exact: Fraction, values) -> Uniform | None:
+        """Execute a kernel on the bound scalar input points in each dtype, retaining only finite values."""
         import torch
-        executed = tuple(float(fn(torch.tensor(v, dtype=getattr(torch, d)))) for v, d in zip(self.executed, DTYPES))
-        return Uniform(exact, executed) if all(map(math.isfinite, executed)) else None
+        executed = []
+        for i, d in enumerate(DTYPES):
+            dtype = getattr(torch, d)
+            xs = [None if v is None else torch.tensor(v.executed[i], dtype=dtype) for v in values]
+            executed.append(float(fn(xs, dtype)))
+        return Uniform(exact, tuple(executed)) if all(map(math.isfinite, executed)) else None
 
 
 ZERO_VALUE = Uniform(Fraction(0), (0.0,) * len(DTYPES))
