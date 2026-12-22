@@ -11,6 +11,7 @@ from .. import core, gauss_quad, rulelang as r
 from ..activations import ACTIVATIONS, resolve
 from ..assumptions import CHART_LAW, per_op
 from ..errors import DerivationError
+from ..primitives.base import _upstream
 from . import term
 from .canonical import number
 from .correspondence import _local
@@ -148,7 +149,7 @@ def builder(out, base):
 def _copy_path(source):
     """Stop at a copy, a join without a joint support law or a nonlinear interior."""
     from ..primitives import of
-    from ..primitives.base import ANY, _upstream
+    from ..primitives.base import ANY
     from . import scalar
     known = scalar.copy_paths()
     for op in _upstream(source, known):
@@ -166,17 +167,23 @@ def _copy_path(source):
     return source.producer is not None and known[source.producer]
 
 
-def onset(op, out, values, *, supported=False):
+def onset(op, out, values, evaluate, *, uniform=None):
     """A local moment cannot certify a uniform start or support at a later flat piece."""
     from . import scalar
     x, = values
     source, = op.inputs
+    missing = "a uniform-input onset certificate for the value and derivative"
+    require(x is None or uniform is not None, out, missing)
+    value = evaluate()
     paths = scalar.uniform_paths()
     if x is None:
         supported = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
-    require(supported, out, "a uniform-input onset certificate for the value and derivative")
+    else:
+        supported = uniform(x, value)
+    require(supported, out, missing)
     paths[op.output] = True
     scalar.chart_paths()[op.output] = True
+    return value
 
 
 def transfer(x):

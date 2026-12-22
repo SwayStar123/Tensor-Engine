@@ -1058,12 +1058,12 @@ def test_standalone_queries_keep_live_chart_values():
 
 def test_shared_prefix_is_walked_once_without_recursive_flip_search(monkeypatch):
     from tensor_engine.onset import zero_at_init
-    from tensor_engine.primitives import pointwise
+    from tensor_engine.defn import regions
     g, h, x = _lift()
     for i in range(1100):
         h = g.scale(h, Mono(), f"s{i}", base_factor=1.)
     sweeps = []
-    real = pointwise._upstream
+    real = regions._upstream
 
     def track(source, known):
         order = real(source, known)
@@ -1072,7 +1072,7 @@ def test_shared_prefix_is_walked_once_without_recursive_flip_search(monkeypatch)
         sweeps[-1].extend(order)
         return order
 
-    monkeypatch.setattr(pointwise, "_upstream", track)
+    monkeypatch.setattr(regions, "_upstream", track)
     prefix = list(g.ops)
     for i in range(4):
         g.define(t.Defn(co("mul", x, c(.5))), [h], f"region{i}")
@@ -1309,13 +1309,13 @@ def test_unknown_dilation_is_only_required_by_an_actual_scale_invariance():
 
 def _fresh_map(monkeypatch, g, h, expr):
     from tensor_engine.defn import regions, rules as instructions
-    from tensor_engine.defn.run import interpret
+    from tensor_engine.defn.run import Interpreted
     from tensor_engine.primitives import PRIMITIVES
     from tensor_engine.primitives.base import Primitive, Sums
 
     class ScalarMap(Primitive):
         kind = "scalar_map_probe"
-        rule_set, assumes = instructions.declare(kind, instructions.summary(regions.transfer, 1))[:2]
+        rule_set, assumes = instructions.declare(kind, instructions.summary(regions.transfer, 1))
         claims = rule_set.claims()
         sums = Sums.NONE
         sums_operands = False
@@ -1324,7 +1324,7 @@ def _fresh_map(monkeypatch, g, h, expr):
         def defn(self, op):
             source, = op.inputs
             out = expr(t.Input(t.laid_out(source, t.features(source.dims)), 0))
-            return t.Defn(out, lambda xs, w, ctx: interpret(t.Defn(out), op, xs, w, ctx))
+            return t.Defn(out, Interpreted(op, out))
 
     primitive = ScalarMap()
     monkeypatch.setitem(PRIMITIVES, primitive.kind, primitive)
@@ -1420,7 +1420,7 @@ def test_declared_transfer_survives_copy(monkeypatch):
 
 @pytest.mark.parametrize("native", [True, False])
 def test_unary_map_refuses_cross_coordinate_reads(monkeypatch, native):
-    from tensor_engine.defn.run import interpret
+    from tensor_engine.defn.run import Interpreted, interpret
     from tensor_engine.primitives.base import Primitive
     g = Graph()
     d = g.dim("d", base_size=2)
@@ -1445,18 +1445,18 @@ def test_unary_map_refuses_cross_coordinate_reads(monkeypatch, native):
     ):
         p = Primitive()
         p.kind = "map_probe"
-        p.defn = lambda op: t.Defn(out)
+        p.defn = lambda op: t.Defn(out, Interpreted(op, out))
         torch.testing.assert_close(interpret(p.defn(op), op, args, None, ctx), expected)
         for hook in (p.carried, p.dependence):
             with pytest.raises(DerivationError, match="coordinate"):
                 hook(op)
 
-    p.defn = lambda op: t.Defn(co("tanh", replace(x, index=len(single.inputs))))
+    out = co("tanh", replace(x, index=len(single.inputs)))
     with pytest.raises(DerivationError, match="coordinate"):
         p.carried(single)
     from tensor_engine import torch_ops
     monkeypatch.setitem(torch_ops.ACTIVATIONS, "tanh", lambda z: z.roll(1, -1))
-    p.defn = lambda op: t.Defn(co("tanh", x))
+    out = co("tanh", x)
     with pytest.raises(DerivationError, match="coordinate"):
         p.dependence(single)
 
@@ -1512,3 +1512,71 @@ def test_uniform_map_binds_registry_parameters(monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(core, "uniform_map", audit)
         assert scalar.uniform_map(op, out)
+
+
+def test_nondefault_family_member_preserves_structural_zero():
+    from tensor_engine.onset import DegenerateInit
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(h, "leaky_relu", negative_slope=.2)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    with pytest.raises(DegenerateInit):
+        derive_for(g, ADAM)
+
+
+def test_registry_cannot_replace_the_interpreters_arithmetic(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    register_activation(monkeypatch, "sq", ACTIVATIONS["identity"], "identity")
+    g, h, _ = _lift()
+    op = _fresh_map(monkeypatch, g, h, lambda x: co("sq", x)).producer
+    p = of(op)
+    z = torch.tensor([[[-2., 2.]]])
+    torch.testing.assert_close(p.run(op, [z], None, None), z.square())
+    assert not p.odd_slots(op)
+    with pytest.raises(DerivationError, match="coordinate"):
+        _coefficients(g, op.output)
+
+
+def test_unbound_map_executor_cannot_borrow_coordinates(monkeypatch):
+    g, h, _ = _lift()
+    op = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x)).producer
+    p = of(op)
+    declaration = p.defn
+
+    def wrong(xs, w, ctx):
+        z, = xs
+        return z.mean(-1, keepdim=True).expand_as(z)
+
+    monkeypatch.setattr(p, "defn", lambda op: replace(declaration(op), executes_as=wrong))
+    z = torch.tensor([[[1., 3.]]])
+    assert not torch.equal(p.run(op, [z], None, None), z.sin())
+    with pytest.raises(DerivationError, match="coordinate"):
+        _coefficients(g, op.output)
+
+
+@pytest.mark.parametrize("expr", [lambda x: co("identity", x), lambda x: co("add", x, c(1))])
+def test_unavailable_map_evidence_does_not_survive_warming(monkeypatch, expr):
+    from tensor_engine.primitives.base import FEATURES, SCALE, passes
+    from tensor_engine.uniform_value import ZERO_VALUE
+    g, h, _ = _lift()
+    op = _fresh_map(monkeypatch, g, h, expr).producer
+    p = of(op)
+    out = frozenset({FEATURES, SCALE})
+    assert FEATURES in p.invariance(op, out, [frozenset()])[0]
+    monkeypatch.setattr(core, "_LIB", None)
+    assert p.invariance(op, out, [frozenset()]) == [passes(out)]
+    for v in (ZERO_VALUE, None):
+        with pytest.raises(DerivationError, match="core unavailable|uniform-input onset"):
+            p.forward_value(op, [v], None)
+
+
+def test_fresh_affine_map_checks_uniform_start_before_scalar_execution(monkeypatch):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("add", x, c(1)))
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        derive_for(g, ADAM)

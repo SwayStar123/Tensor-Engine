@@ -1,10 +1,9 @@
 """A maximal univariate coordinate expression, including its original execution order."""
-from dataclasses import dataclass, replace
-from types import SimpleNamespace
+from dataclasses import dataclass
 
 from ..defn import regions, rules, term
 from ..defn.canonical import rebuild
-from ..defn.run import interpret
+from ..defn.run import Interpreted
 from .base import Primitive, Sums
 
 
@@ -33,29 +32,15 @@ class Pointwise(Primitive):
 
     def defn(self, op):
         out = op.attrs["region"].out
-
-        def execute(xs, w, ctx):
-            expr = out
-            if ctx is None:
-                # Uniform onset executes a single coordinate in each tensor dtype.
-                x, = xs
-                ctx = SimpleNamespace(dtype=x.dtype)
-                nodes = {}
-                for node in term.walk(out):
-                    nodes[node] = replace(rebuild(node, nodes), labels=())
-                expr = nodes[out]
-            return interpret(term.Defn(expr), op, xs, w, ctx)
-
-        return term.Defn(out, execute, origins=(0,))
+        return term.Defn(out, Interpreted(op, out), origins=(0,))
 
     def forward_value(self, op, values, pz):
-        value = self._standard_forward_value(op, values, pz)
-        x, = values
-        # The region also executes individual coordinates in each tensor dtype.
-        supported = (x is not None and value is not None
-                     and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0])))
-        regions.onset(op, self.defn(op).out, values, supported=supported)
-        return value
+        def uniform(x, value):
+            # A constant Jacobian cannot acquire a new root. Otherwise require a certified zero pullback.
+            return value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0]))
+
+        return regions.onset(op, self.defn(op).out, values, lambda: self._standard_forward_value(op, values, pz),
+                             uniform=uniform)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, SMALL_SIZES

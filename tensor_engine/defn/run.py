@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 import operator
 import string
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from types import SimpleNamespace
 from functools import reduce
 
 from ..graph import Dim, Op, count_value
@@ -26,6 +27,26 @@ class _Value:
 
     def letters(self, names: dict) -> str:
         return "".join(names[lab][:n] for lab, n in self.axes)
+
+
+@dataclass(frozen=True)
+class Interpreted:
+    """A kernel bound to its exact term and ports, including scalar execution for uniform onset."""
+    op: Op
+    out: Term
+
+    def __call__(self, xs, w, ctx):
+        expr = self.out
+        if ctx is None:
+            from .canonical import rebuild
+            x, = xs
+            ctx = SimpleNamespace(dtype=x.dtype)
+            if x.ndim == 0:
+                nodes = {}
+                for node in walk(expr):
+                    nodes[node] = replace(rebuild(node, nodes), labels=())
+                expr = nodes[expr]
+        return interpret(Defn(expr), self.op, xs, w, ctx)
 
 
 def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):

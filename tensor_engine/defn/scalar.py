@@ -13,13 +13,13 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from ..activations import ACTIVATIONS, resolve
+from ..activations import ACTIVATIONS
 from . import term
 from .memo import dependent
 
 
 # A replacement executor under an old registry key does not inherit the original function's guarantees.
-_KERNELS = {name: act.torch for name, act in ACTIVATIONS.items()}
+_KERNELS = dict(ACTIVATIONS)
 
 
 def machine_epsilon(ctx):
@@ -28,13 +28,30 @@ def machine_epsilon(ctx):
     return torch.finfo(ctx.dtype).eps
 
 
+def _family(fn):
+    """Only a genuine registry member can share its family's scalar laws."""
+    if fn in ACTIVATIONS or "@" not in fn:
+        return fn
+    name, _, _ = fn.partition("@")
+    try:
+        ACTIVATIONS[fn]  # validate the parameter against the registered open interval
+    except (KeyError, ValueError):
+        return None
+    return name
+
+
 def _function(t):
-    """Keep member parameters. Runtime registrations occupy a disjoint namespace from arithmetic."""
-    name = t.fn if t.fn in ACTIVATIONS else t.fn.partition("@")[0]
-    if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
+    """Family-level facts (jet, sign, keys). Runtime registrations cannot impersonate arithmetic."""
+    name = _family(t.fn)
+    if name is None:
         return "?"
-    if name in ACTIVATIONS and name not in _KERNELS:
-        return core._name("registered:" + t.fn)
+    if name in _KERNELS:
+        if name not in ACTIVATIONS or ACTIVATIONS[name].torch is not _KERNELS[name].torch:
+            return "?"
+        return core._name(name)
+    if name in ACTIVATIONS:
+        from .regions import _ARITY
+        return "?" if name in _ARITY else core._name("registered:" + t.fn)
     return core._name(t.fn)
 
 
@@ -427,22 +444,18 @@ def _step(op, defn, z, pz, d, z1, dp):
 
 
 def _registered(fn):
-    """The executed registry contract; None for arithmetic, False for a broken binding."""
-    family, member, _ = fn.partition("@")
-    name = fn if fn in ACTIVATIONS else family
-    if name not in ACTIVATIONS:
-        return None
-    if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
+    """Bind the execution contract, not just the family name. Unknown registry bindings are refused."""
+    from .regions import _original
+    name = _family(fn)
+    if name is None:
         return False
-    try:
-        kernel = ACTIVATIONS[fn].torch
-    except (KeyError, ValueError):
-        return False
+    if name not in _KERNELS:
+        return False if name in ACTIVATIONS else None
     executor = sys.modules.get("tensor_engine.torch_ops")
+    if not _original(name, _KERNELS[name], executor):
+        return False
     # A generated member is resolved by activations.function, not a separately installed kernel.
-    if executor is not None and fn in executor.ACTIVATIONS:
-        return (not member or fn in ACTIVATIONS) and executor.ACTIVATIONS[fn] is resolve(kernel)
-    return True
+    return fn == name or executor is None or fn not in executor.ACTIVATIONS
 
 
 def uniform_map(op, defn):
@@ -468,7 +481,7 @@ def uniform_map(op, defn):
             binding = _registered(n.fn)
             if binding is False:
                 return False
-            code = "co " + _function(n)
+            code = "co " + core._name(n.fn)
         else:
             return False
         body.append(code + " " + _list(ids[a] for a in n.operands))

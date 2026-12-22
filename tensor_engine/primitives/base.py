@@ -547,11 +547,14 @@ def _out(primitive, op):
 def _unary(primitive, op, *, required=False):
     """The executed unary map, with a native witness for its ordered input coordinates."""
     from ..defn.program import require
+    from ..defn.run import Interpreted
     from ..defn.scalar import uniform_map
     definition = term_for(primitive, op)
     if definition is not None and len(op.inputs) == 1 and op.param is None:
         x, = op.inputs
-        if x.dims == op.output.dims and uniform_map(op, definition):
+        kernel = definition.executes_as
+        if (type(kernel) is Interpreted and kernel.op is op and kernel.out is definition.out
+                and x.dims == op.output.dims and uniform_map(op, definition)):
             return definition.out
     if required:
         if definition is None:
@@ -1714,11 +1717,11 @@ class Primitive:
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
         not known one). Default: zero where `forward_zero` holds."""
-        value = self._standard_forward_value(op, values, pz)
         instruction = self._transfer()
         if instruction is not None and instruction.onset is not None:
-            instruction.onset(op, term_for(self, op).out, values)
-        return value
+            out = _unary(self, op, required=True)
+            return instruction.onset(op, out, values, lambda: self._standard_forward_value(op, values, pz))
+        return self._standard_forward_value(op, values, pz)
 
     def _standard_forward_value(self, op, values, pz):
         if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
