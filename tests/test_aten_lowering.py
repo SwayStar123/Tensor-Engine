@@ -1,6 +1,7 @@
 """Calls no frontend arm reads, lowered to Core ATen and read as terms (`aten_lowering`): each definition over
 existing leaves against the torch op it replaces, the registry's ATen keys, and coefficient probes (novel ops and
 respellings)."""
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -36,6 +37,8 @@ SPOT = {
     "rsqrt": lambda x, y: (x * x + 1).rsqrt(), "reciprocal": lambda x, y: (x * x + 1).reciprocal(),
     "log": lambda x, y: (x * x + 1).log(), "expm1": lambda x, y: x.expm1(), "sinh": lambda x, y: x.sinh(),
     "cosh": lambda x, y: x.cosh(), "elu": lambda x, y: F.elu(x, 0.7), "selu": lambda x, y: F.selu(x),
+    "elu_input_scale": lambda x, y: torch.ops.aten.elu(x, 0.7, 1.0, 2.0),
+    "elu_negative_input_scale": lambda x, y: torch.ops.aten.elu(x, 0.7, 1.0, -1.0),
     "hardtanh": lambda x, y: F.hardtanh(x, -0.5, 1.5), "clamp": lambda x, y: x.clamp(-1, 0.5),
     "clamp_tensor": lambda x, y: x.clamp(min=y), "maximum": torch.maximum, "minimum": torch.minimum,
     "pow": lambda x, y: x ** 3, "pow_base": lambda x, y: 3 ** x, "clone": lambda x, y: x.clone(),
@@ -78,13 +81,36 @@ def test_definitions_match_the_torch_op(case):
         torch.testing.assert_close(a, b)
 
 
+def test_a_clamp_tie_splits_the_gradient_as_its_premise_states():
+    """At an input exactly on a Scalar bound the lowered clamp passes 1/2 where torch's passes none
+    (`aten_lowering.TIES`); off the bounds it is torch's."""
+    x = torch.randn(2, 3, 6, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    x[..., 0], x[..., 1] = -1.0, 0.5
+    x.requires_grad_()
+    gm = aten_lowering.lower(lambda v: v.clamp(-1, 0.5), [x.detach()])
+    assert aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS))]).stated == {
+        aten_lowering.TIES}
+    got, want = _evaluate(lambda v: v.clamp(-1, 0.5), x), x.clamp(-1, 0.5)
+    torch.testing.assert_close(got, want)
+    tie = (x == -1) | (x == 0.5)
+    (law,), (native,) = torch.autograd.grad(got.sum(), x), torch.autograd.grad(want.sum(), x)
+    assert tie.any() and torch.equal(law[tie], torch.full_like(law[tie], 0.5)) and not native[tie].any()
+    torch.testing.assert_close(law[~tie], native[~tie])
+
+
+def test_signature_reads_a_tensor_constant_by_value():
+    tables = torch.tensor([1.0, 2, 3]), torch.tensor([1.0, 2, 4])
+    graphs = [aten_lowering.lower(lambda v: v + tables[k], [torch.randn(3)]) for k in range(2)]
+    assert aten_lowering.signature(graphs[0]) != aten_lowering.signature(graphs[1])
+
+
 def test_every_law_is_spot_checked():
     """A new `SCALAR` law or reduction joins `SPOT`: its torch spelling lowers to it."""
     seen = set()
     for fn in SPOT.values():
         gm = aten_lowering.lower(fn, [torch.randn(2, 3, 6)] * 2)
         seen |= {aten_lowering.packet(n.target) for n in gm.graph.nodes if n.op == "call_function"}
-    assert set(aten_lowering.SCALAR) | set(aten_lowering.REDUCTIONS) | {"var"} <= seen
+    assert set(aten_lowering.SCALAR) | set(aten_lowering.REDUCTIONS) <= seen
 
 
 def test_registered_activations_keep_their_registry_name():
@@ -159,10 +185,52 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     (lambda a: 2 ** a, r"Co\(exp\).*bounded range law for a computed argument"),
     (lambda a: torch.atan(a), r"aten\.atan\.default \(Core ATen\) has no scalar law"),
     (lambda a: a * F.one_hot(a.argmax(-1), a.shape[-1]), r"aten\.argmax\.default \(Core ATen\) has no scalar law"),
+    (lambda a: F.elu(a, alpha=a.shape[1]), r"elu: getitem is computed from the runtime position extent"),
+    (lambda a, b: a.shape[1] ** b, r"pow_1: getitem is computed from the runtime position extent"),
+    (lambda a: F.elu(a, alpha=a.shape[0]), r"elu: getitem is computed from the runtime batch extent"),
+    (lambda a, b: a.shape[0] ** b, r"pow_1: getitem is computed from the runtime batch extent"),
+    (lambda a: a / a.shape[0], r"truediv: resolving a runtime batch extent"),
+    (lambda a: torch.maximum(a, torch.tensor(-math.inf)), r"maximum lowered to Core ATen reads .*, a fixed table whose entries are not one finite literal"),
+    *[(body, r"maximum: \w+ is computed from the runtime batch extent") for body in (
+        lambda a: torch.maximum(a, a.new_full((), a.shape[0])),
+        lambda a: torch.maximum(a, torch.ones(()) * a.shape[0]),
+        lambda a: torch.maximum(a, torch.ones(a.shape[0]).sum()),
+        lambda a: torch.maximum(a, torch.ones_like(a).sum()),
+        lambda a: torch.maximum(a, torch.arange(a.shape[0]).sum()))],
+    *[(body, r"maximum: \w+ is computed from the runtime position extent") for body in (
+        lambda a: torch.maximum(a, torch.ones(a.shape[1]).sum()),
+        lambda a: torch.maximum(a, (torch.arange(a.shape[1]) + 0).sum()))],
+    (lambda a: torch.maximum(a, a.new_full((), a.shape[1])), r"new_full: getitem is computed from the runtime position"),
+    *[(body, r"\w+: \w+ is computed from the runtime batch extent") for body in (     # the arithmetic arms' tables
+        lambda a: a / a.new_full((), a.shape[0]), lambda a: a * (torch.ones(()) * a.shape[0]),
+        lambda a: a + torch.ones(a.shape[0]).sum())],
+    *[(body, r"Co\(abs\).*across a registry boundary") for body in (     # the table is certified and read
+        lambda a: torch.maximum(a, torch.zeros_like(a)), lambda a: torch.maximum(a, torch.zeros_like(a) + 1),
+        lambda a: torch.maximum(a, torch.zeros_like(a).float()), lambda a: torch.maximum(a, torch.tensor(0.5)))],
 ])
 def test_lowered_ops_without_a_law_are_refused_naming_it(body, reason):
     with pytest.raises(FrontendError, match=reason):
         _rules(body)
+
+
+class _Counted(nn.Module):
+    """A projection of the input maxed with ``fill(h, x)``."""
+
+    def __init__(self, width, fill):
+        super().__init__()
+        self.fill, self.a, self.out = fill, nn.Linear(8, width), nn.Linear(width, 4)
+
+    def forward(self, x):
+        h = self.a(x)
+        return self.out(torch.maximum(h, self.fill(h, x)))
+
+
+@pytest.mark.parametrize("fill", [lambda h, x: h.new_full((), torch.numel(x[..., 0])),
+                                  lambda h, x: h.new_full((), x.numel())])
+def test_a_lowered_constant_counting_the_input_is_refused(fill):
+    with pytest.raises(FrontendError, match=r"is computed from the runtime batch extent"):
+        trace(lambda width: _Counted(width, fill), lambda m: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"},
+              objective=CROSS_ENTROPY)
 
 
 def test_a_call_lowering_differently_between_builds_is_refused():

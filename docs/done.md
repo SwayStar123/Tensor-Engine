@@ -3183,9 +3183,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its along), fixed.
 - ATen lowering I1 (2026-12-22): a traced call no frontend arm reads is lowered to Core ATen on each build's recorded
   operands (`aten_lowering`) and read as one term: registry activations by their ATen key, `SCALAR` definitions over
-  existing leaves (each value/VJP spot-checked), reductions, Scalar literals. Newly derived: expm1, sinh, cosh, elu
-  (selu), maximum, minimum; reciprocal, tan, rsqrt, log, fractional / negative / literal-base powers, amin and var now
-  refuse naming the missing law. Deleted the `unsupported op` fallback and the log, rsqrt and power refusal arms
+  existing leaves (each value/VJP spot-checked), Scalar literals; reductions (`REDUCTIONS`: amin = −amax(−x), var over
+  `Red`) are read but refuse in `Graph.define` until it binds `Red`. Newly derived: expm1, sinh, cosh, elu (selu),
+  maximum, minimum; clamp / hardtanh read through max/min state their tie gradient (`aten_lowering.TIES`).
+  Reciprocal, tan, rsqrt, log, fractional / negative / literal-base powers, amin and var refuse naming the missing law;
+  runtime extents, non-finite literals, tensor constants and multi-result calls refuse by name. Deleted the `unsupported op` fallback and the log, rsqrt and power refusal arms
   (each replaced spelling refuses on both paths, with and without the core); what stays is in `todo.md`.
 - ATen lowering I2 (2026-12-22): step leaves and masks (`docs/research/aten_lowering.md`). Comparisons, sign, heaviside,
   floor/ceil/round/trunc, fmod/remainder, rounding `div`, logical/bitwise algebra on bools, `where` and `any` lower to
@@ -3194,3 +3196,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   pull, so a mask's gradient reaches the selected branch only. Without the core a step leaf refuses. Respellings derive
   alike: `x*(x>0)` / `where(x>0,x,0)` / relu, `where(x>0,x,.1x)` / leaky_relu, `x*sign(x)` / abs, `logical_and` / product.
   Finite `masked_fill` / literal `where` fills leave the score-mask arm.
+- ATen lowering I1, batch literals (2026-12-22): a scalar argument or position pad read from the batch size refuses
+  (`reject_runtime_literal`, `extent_expression`); it was baked in as a Θ(1) constant (`a * a.shape[0]`,
+  `F.elu(a, alpha=a.shape[0])`). The fixed-table route stays open (`todo.md`).
+- ATen lowering I1, extent certificate (2026-12-22): a lowered call's baked operands and the arithmetic arms' fixed
+  tables (`fixed_table_values`) are accepted only if their ancestor computation, replayed on clones, reproduces the
+  record and holds its value with the inputs' batch axes grown, then position axes cut (`_Builder.extent_free`); else
+  refused naming the extent. Replaces the denylist `reads_extent` and closes `a / a.new_full((), a.shape[0])` and
+  `addcmul`'s tables; batch-shaped masks pass.

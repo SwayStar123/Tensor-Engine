@@ -5,6 +5,7 @@ import contextlib
 import importlib
 import inspect
 import itertools
+import math
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache, partial
@@ -538,7 +539,11 @@ BUILDER = {
     "lowered": (_b(lambda m, q, k: torch.expm1(q)), (
         _b(lambda m, q, k: torch.atan(q)), _b(lambda m, q, k: F.elu(q, alpha=m.width / 8)),
         _a("lowered", lambda m, q, k: torch.maximum(q, k), _unbroadcastable))),
-    "lowered_operand": (_b(lambda m, q, k: torch.maximum(q, k)), (_b(lambda m, q, k: torch.maximum(q, m.q.bias)),)),
+    "lowered_operand": (_b(lambda m, q, k: torch.maximum(q, k)), (
+        _b(lambda m, q, k: torch.maximum(q, m.q.bias)), _b(lambda m, q, k: torch.maximum(q, torch.tensor(-math.inf))))),
+    "extent_free": (_b(lambda m, q, k: q * torch.ones(q.shape[0], q.shape[1], 1)), (       # a batch-shaped mask
+        _b(lambda m, q, k: q / q.new_full((), q.shape[0])), _b(lambda m, q, k: q * torch.ones(q.shape[0]).reshape(2)[0]),
+        _b(lambda m, q, k: q * torch.ones(q.shape[0], 1, 1).add_(q.shape[0])))),
     "lerp": (F_ + "test_mean_equal_shape_broadcast_layout_values_and_both_gradients[False-False-lerp]",
              (_b(lambda m, q, k: torch.lerp(q, k, 0.5)),)),
     "canonical_operand": (_b(lambda m, q, k: q @ k.transpose(-1, -2)),

@@ -1,7 +1,10 @@
 """Planted faults of the Core ATen reader's refusals (`tensor_engine.aten_lowering`)."""
 from __future__ import annotations
 
+import math
+
 import torch
+import torch.nn.functional as F
 
 from tensor_engine import Graph, aten_lowering
 from tensor_engine.defn import term
@@ -20,6 +23,7 @@ def _read(fn, *shapes, labels=(_X, _X)):
                                        for k, lab in enumerate(labels[:len(shapes[0])])])
 
 
+_TABLE = torch.arange(6.0)       # a tensor constant of the lowered graph
 _ONE = ((2, 3, 6),)
 _TWO = ((2, 3, 6), (2, 3, 6))
 
@@ -32,8 +36,14 @@ PLANTS = {
     "tensor_engine.aten_lowering:_reduce": tuple(
         Plant(fault, lambda: _read(lambda x: x.var(-1), _ONE), raises=FrontendError) for fault in (
             lambda: _read(lambda x: x.sum(-1, dtype=torch.float64), _ONE),
-            lambda: _read(lambda x: x.mean(0), _ONE),
-            lambda: _read(lambda x: x.var(-1), _ONE, ((2, 3, 12),)))),
+            lambda: _read(lambda x: x.mean(0), _ONE))),
+    "tensor_engine.aten_lowering:_variance": tuple(
+        Plant(fault, lambda: _read(lambda x: x.var(-1), _ONE), raises=FrontendError) for fault in (
+            lambda: _read(lambda x: x.var(-1), _ONE, ((2, 3, 12),)),
+            lambda: _read(lambda x: x.var(-1), ((2, 3, 1),)))),
+    "tensor_engine.aten_lowering:literal": Plant(
+        lambda: _read(lambda x: F.hardtanh(x, -math.inf, 1), _ONE), lambda: _read(lambda x: F.hardtanh(x, -1, 1), _ONE),
+        raises=FrontendError),
     "tensor_engine.aten_lowering:result_axes": Plant(
         lambda: aten_lowering.result_axes(aten_lowering.Lowered(term.Input(_X, 0), list(_X)), list(_X[:2])),
         lambda: aten_lowering.result_axes(aten_lowering.Lowered(term.Input(_X, 0), list(_X)), list(_X)),
@@ -42,5 +52,8 @@ PLANTS = {
         Plant(fault, lambda: _read(torch.expm1, _ONE), raises=FrontendError) for fault in (
             lambda: _read(lambda x: x > 0, _ONE), lambda: _read(torch.atan, _ONE),
             lambda: _read(lambda x, y: torch.div(x, y, rounding_mode="floor"), _TWO),
-            lambda: _read(torch.pow, _TWO))),
+            lambda: _read(torch.pow, _TWO),
+            lambda: _read(lambda x: x + _TABLE, _ONE),
+            lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE),
+            lambda: _read(lambda x: x.dim(), _ONE))),
 }
