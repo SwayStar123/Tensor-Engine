@@ -80,6 +80,7 @@ def _coefficients(g, y):
 
 WIRE = "the same computation and labelled axes"
 SCALE = "a certified nonzero constant scale"
+CHART = "verified core unavailable: cannot certify a scalar region"
 
 
 @pytest.mark.parametrize("branches,formula,reference,build,fallback", [
@@ -108,11 +109,11 @@ SCALE = "a certified nonzero constant scale"
      lambda g, x: g.offset(_drawn_gain(g, g.act(x, "tanh", "t"), "w", x.dims), "probe", value=2.), SCALE),
     (False, lambda x, w: co("mul", t.Param(()), x), lambda x, w: w * x, lambda g, x: _drawn_gain(g, x, "probe", ()), WIRE),
     (False, lambda x, w: co("div", x, t.Const((), 4)), lambda x: x / 4,
-     lambda g, x: g.scale(x, Mono(), "probe", base_factor=.25), SCALE),
+     lambda g, x: g.scale(x, Mono(), "probe", base_factor=.25), CHART),
     (True, lambda a, b, w: co("sub", a, co("mul", co("sub", a, b), w)), lambda a, b, w: a - (a - b) * w,
      lambda g, a, b: g.lerp(a, b, "probe", "w", a.dims), SCALE),
     (False, lambda x, w: co("sub", x, t.Const((), -2.)), lambda x: x + 2,
-     lambda g, x: g.offset(x, "probe", value=2.), SCALE),
+     lambda g, x: g.offset(x, "probe", value=2.), CHART),
     (False, lambda x, w: co("mul", co("sigmoid", x), x), lambda x: x.sigmoid() * x,
      lambda g, x: g.act(x, "silu", "probe"), WIRE),
 ], ids=["glu_tanh", "gated_residual", "parallel_act", "scaled_residual", "lerp_rewritten",
@@ -170,7 +171,9 @@ def test_product_law(monkeypatch, apart, native):
 
 def test_refuse_uncertified_denominator():
     g, xs, (a, b) = _graph(True)
-    for denominator in (b, t.Const((), 0.), t.Const(a.labels, 0., like=a)):
+    with pytest.raises(DerivationError, match="certified domain"):
+        g.define(t.Defn(co("div", a, t.Const((), 0.))), xs, "zero")
+    for denominator in (b, t.Const(a.labels, 0., like=a)):
         with pytest.raises(DerivationError, match="denominator"):
             g.define(t.Defn(co("div", a, denominator)), xs, "quotient")
     assert g.define(t.Defn(co("div", a, t.Const((), 2))), xs, "half").dims == xs[0].dims
@@ -296,8 +299,9 @@ def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
     from tensor_engine.rulelang import semantics
     from tensor_engine import Assumptions
     from types import SimpleNamespace
-    g, inputs, (x,) = _graph(False)
-    for _ in range(20):
+    g, inputs, (a, b) = _graph(True)
+    x = co("add", a, b)  # a genuine graph join, not a single-input scalar region
+    for _ in range(19):
         x = co("add", x, x)
     with pytest.raises(DerivationError, match="shared expression"):
         rules.read(x, local=True)
@@ -322,7 +326,7 @@ def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
 
     monkeypatch.setattr(semantics, "evaluate", count)
     ctx = SimpleNamespace(assumptions=Assumptions())
-    values = {inputs[0]: Mono()}
+    values = dict.fromkeys(inputs, Mono())
     for op in g.ops[before:]:
         terms = of(op).forward(op, [values[v] for v in op.inputs], None, ctx)
         assert len(terms) == 2 and terms[0] == terms[1]
@@ -362,7 +366,8 @@ def test_registered_table_division_has_the_certified_reciprocal_scale():
 
 @pytest.mark.parametrize("operation", ["add", "sub"])
 def test_a_zero_offset_has_no_nonzero_constant_scale(operation):
-    g, xs, (x,) = _graph(False)
+    g, xs, (a, b) = _graph(True)
+    x = co("add", a, b)  # the offset builder, not the one-input identity chart
     with pytest.raises(DerivationError, match="nonzero"):
         g.define(t.Defn(co(operation, x, t.Const((), 0.))), xs, "out")
     assert g.define(t.Defn(co(operation, x, t.Const((), 1.))), xs, "out").dims == xs[0].dims
@@ -605,12 +610,12 @@ def test_hand_and_derived_sums_select_the_same_moment_law():
 def test_signed_changes_need_separation_not_nonnegative_correlation():
     from tensor_engine.assumptions import NONCANCELLING_CHANGE_TERMS, SUM_SEPARATION
     from tensor_engine.claims import positivity
-    g, inputs, (x,) = _graph(False)
-    y = g.define(t.Defn(co("sub", x, co("sigmoid", x))), inputs, "correction")
+    g, inputs, (x, z) = _graph(True)
+    y = g.define(t.Defn(co("sub", x, co("sigmoid", z))), inputs, "correction")
     g.loss(g.linear(y, g.dim("out"), "head"))
     d = derive_for(g, ADAM)
     assert SUM_SEPARATION in d.stated
-    # Δsigmoid has the sign of Δx and at most a quarter of its magnitude.
+    # The second port contributes a negative change path.
     for i in range(2):
         premises = positivity.READINGS[y.producer.kind, "delta", "add_bound", i, f"dx{i}"]
         assert SUM_SEPARATION in premises and NONCANCELLING_CHANGE_TERMS not in premises
@@ -786,8 +791,15 @@ def test_reassociation_cannot_hide_a_lost_source_scale(formula):
                   lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=v.dtype)
     actual = interpret(source, None, [v], None, ctx)
     assert not (actual.isfinite() & (actual != 0)).any()
-    with pytest.raises(DerivationError, match="nonzero constant scale"):
+    # The single-input chart executes the original expression. Across a join the
+    # scale builder reassociates it, so its independent source-order guard must fire.
+    with pytest.raises(DerivationError, match="precision"):
         g.define(source, inputs, "lost")
+    g, inputs, (a, b) = _graph(True)
+    joined = t.Defn(formula(co("add", a, b)))
+    with pytest.raises(DerivationError, match="nonzero constant scale"):
+        g.define(joined, inputs, "lost")
+    assert "lost" not in g.tensors
 
 
 def test_shared_scalar_under_a_constant_has_the_same_distributed_start():

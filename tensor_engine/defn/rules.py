@@ -553,15 +553,21 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     # The correspondence wire can name only one stored weight. Never reorder across allocations.
     nodes = term.walk(t)
     scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
-    if not scoped and sum(isinstance(x, term.Param) for x in nodes) <= 1:
+    if not scoped:
         proposal = canonical(t, sources=sources, port=_peer_source)
         regions.validate_inputs(proposal)  # reassociation can deepen a balanced product
-        require(proposal in sources, t, "the same computation with a recorded canonical source")
-        sources[proposal] = t
-        t = proposal
+        if sum(isinstance(x, term.Param) for x in nodes) <= 1:
+            require(proposal in sources, t, "the same computation with a recorded canonical source")
+            sources[proposal] = t
+            t = proposal
+        else:
+            sources.clear()
     tables = _tables(t)
 
     cuts, boundaries = regions.cuts(t)
+    # A join has graph operands, not a single scalar law. Keep arithmetic and registered leaves
+    # acting on such a frontier as graph instructions, not charts on an assumed dense input.
+    joins = {x for x, base in cuts.items() if isinstance(x, term.Co) and x is base and x not in boundaries}
     # Port isometries of a registered chain keep the base multiplier contract.
     signed_ports = {a for b in boundaries for a in b.args if sources.get(a, a) in ports}
 
@@ -573,10 +579,15 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     def region(node):
         original = sources.get(node, node)
         base = cuts.get(node)
-        if base in boundaries and not local:
+        on_join = not local and any(a in joins for a in node.args)
+        if not local and base in joins and node.fn in ("add", "sub", "mul"):
+            return None
+        registered = on_join and structure.activation(replace(node, args=tuple(
+            term.Input(a.labels, i) for i, a in enumerate(node.args))))
+        if base in boundaries and not local and not registered:
             require(node in boundaries and original in paths, original,
                     "a support and cotangent transfer across a registry boundary")
-        if (structure.activation(original) or node in boundaries) and (not local or not use_chart):
+        if (registered or structure.activation(original) or node in boundaries) and (not local or not use_chart):
             # Registry boundaries retain their own domain, alignment and no-core contracts.
             from ..primitives.act import executed
             return Reading(node, tuple(map(visit, node.args)), program.activation(original.fn), activation(),

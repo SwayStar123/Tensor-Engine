@@ -65,8 +65,9 @@ def _offset(value, change=lambda a: a):
 def _source_product(multiplier):
     g, x = _input()
     a = t.Input((t.B, t.P, *t.features(x.dims)), 0)
-    out = t.co("mul", t.co("mul", a, t.Const((), 255.9453125)), t.Const((), multiplier))
-    return g.define(t.Defn(out), [x], "scaled")
+    joint = t.co("add", a, t.Input(a.labels, 1))
+    out = t.co("mul", t.co("mul", joint, t.Const((), 255.9453125)), t.Const((), multiplier))
+    return g.define(t.Defn(out), [x, x], "scaled")
 
 
 def _divisor(value, certify):

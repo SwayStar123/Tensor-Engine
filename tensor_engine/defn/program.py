@@ -56,7 +56,6 @@ class Reading:
             if isinstance(leaf, term.Param):
                 require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
         if not storage:
-            _source_scales(self.source)
             expanded, lifted = _carriers(self.source, self.carriers)
             if lifted:
                 from .rules import read
@@ -132,7 +131,11 @@ class Reading:
         params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
         try:
-            return apply(self)
+            y = apply(self)
+            # A chart checks its original execution first. Also certify any folded arithmetic
+            # before committing the expanded graph.
+            _source_scales(self.source)
+            return y
         except Exception:
             del graph.ops[before:]
             graph.params, graph.tensors, graph.base_uses = params, tensors, uses
