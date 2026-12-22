@@ -21,7 +21,7 @@ def _expression(x, table=None, divide=False):
 
 class Scale(Primitive):
     kind = "scale"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
+    rule_set, assumes, own_stated = exponents.arithmetic(kind, _expression, term.Input((), 0))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
