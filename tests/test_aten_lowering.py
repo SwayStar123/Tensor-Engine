@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+import torch.fx as fx
 import torch.nn.functional as F
 from torch import nn
 
@@ -13,6 +14,7 @@ from tensor_engine import ADAM, Graph, aten_lowering, core, derive_for, paramete
 from tensor_engine.defn import term
 from tensor_engine.defn.run import interpret
 from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import _replay
 from tensor_engine.objectives import CROSS_ENTROPY
 
 COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
@@ -165,7 +167,7 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     (lambda a, b: a.shape[1] ** b, r"pow_1: getitem is computed from the runtime position extent"),
     (lambda a: F.elu(a, alpha=a.shape[0]), r"elu: getitem is computed from the runtime batch extent"),
     (lambda a, b: a.shape[0] ** b, r"pow_1: getitem is computed from the runtime batch extent"),
-    (lambda a: a / a.shape[0], r"truediv: resolving a runtime batch extent"),
+    (lambda a: a / a.shape[0], r"truediv: getitem is computed from the runtime batch extent"),
     (lambda a: torch.maximum(a, torch.tensor(-math.inf)), r"maximum lowered to Core ATen reads .*, a fixed table whose entries are not one finite literal"),
     *[(body, r"maximum: \w+ is computed from the runtime batch extent") for body in (
         lambda a: torch.maximum(a, a.new_full((), a.shape[0])),
@@ -179,7 +181,10 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     (lambda a: torch.maximum(a, a.new_full((), a.shape[1])), r"new_full: getitem is computed from the runtime position"),
     *[(body, r"\w+: \w+ is computed from the runtime batch extent") for body in (     # the arithmetic arms' tables
         lambda a: a / a.new_full((), a.shape[0]), lambda a: a * (torch.ones(()) * a.shape[0]),
-        lambda a: a + torch.ones(a.shape[0]).sum())],
+        lambda a: a + torch.ones(a.shape[0]).sum(),
+        lambda a: a * torch.ones(a.shape[0]).cumsum(0).reshape(-1, 1, 1),      # a batch-index table: not equivariant
+        lambda a: a.masked_fill(torch.ones(1, 1, 1, dtype=torch.bool), torch.numel(a)),     # the literal path's scalars
+        lambda a: torch.where(torch.ones(1, 1, 1, dtype=torch.bool), a, torch.numel(a) * 2))],
     *[(body, r"Co\(abs\).*across a registry boundary") for body in (     # the table is certified and read
         lambda a: torch.maximum(a, torch.zeros_like(a)), lambda a: torch.maximum(a, torch.zeros_like(a) + 1),
         lambda a: torch.maximum(a, torch.zeros_like(a).float()), lambda a: torch.maximum(a, torch.tensor(0.5)))],
@@ -187,6 +192,17 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
 def test_lowered_ops_without_a_law_are_refused_naming_it(body, reason):
     with pytest.raises(FrontendError, match=reason):
         _rules(body)
+
+
+def _noised(x):
+    return x + torch.randn_like(x)
+
+
+def test_the_extent_certificate_s_replay_leaves_the_global_rng_as_it_was():
+    gm = fx.symbolic_trace(_noised)
+    before = torch.random.get_rng_state()
+    _replay(gm, set(gm.graph.nodes), list(gm.graph.nodes)[-2], {"x": torch.zeros(3)}, lambda name, x: x)
+    assert torch.equal(before, torch.random.get_rng_state())
 
 
 class _Counted(nn.Module):

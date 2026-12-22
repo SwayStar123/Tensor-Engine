@@ -483,7 +483,7 @@ def _recorded_call(node, record, operands, *xs):
 
 def _replay(gm: fx.GraphModule, nodes: set, out, record, inputs: Callable):
     """``out``'s value recomputed from ``nodes`` (its ancestors, by name) in graph order, on a clone of ``gm`` and of
-    ``record``'s inputs passed through ``inputs(name, value)`` and fixed attributes."""
+    ``record``'s inputs passed through ``inputs(name, value)`` and fixed attributes, the global RNG left as it was."""
     if any(n.op == "call_module" for n in nodes):
         gm = copy.deepcopy(gm)
     interpreter, names, values = fx.Interpreter(gm), {n.name for n in nodes}, {}
@@ -491,7 +491,7 @@ def _replay(gm: fx.GraphModule, nodes: set, out, record, inputs: Callable):
     def cloned(value):
         return value.detach().clone() if isinstance(value, torch.Tensor) else copy.deepcopy(value)
 
-    with torch.no_grad():
+    with torch.no_grad(), torch.random.fork_rng(devices=list(range(torch.cuda.device_count()))):
         for n in gm.graph.nodes:
             if n.name in names:
                 interpreter.env[n] = values[n.name] = (
@@ -508,19 +508,39 @@ def _resized(x, axes: dict[int, int]):
     return x
 
 
-def _restricted_equal(value, recorded) -> bool:
-    """Whether ``value`` equals ``recorded``: a tensor of its rank and dtype on the index range both cover (NaN equal
-    to NaN); anything else exactly, elementwise through tuples and lists."""
+def _replayed_equal(value, recorded, resize: str | None) -> bool:
+    """Whether replayed ``value`` is ``recorded`` (NaN equal to NaN): a tensor of its rank, dtype and (``resize``
+    None) shape; ``resize="repeat"``: equal to ``recorded`` with each axis whose length differs resized to
+    ``value``'s (`_resized`: entries repeated in turn); ``"prefix"``: on the index range both cover. Anything else
+    exactly, elementwise through tuples and lists."""
     if isinstance(recorded, torch.Tensor):
         if not isinstance(value, torch.Tensor) or value.dtype != recorded.dtype or value.dim() != recorded.dim():
             return False
-        common = tuple(slice(0, min(a, b)) for a, b in zip(value.shape, recorded.shape))
-        value, recorded = value[common], recorded[common]
+        axes = {j: v for j, (v, r) in enumerate(zip(value.shape, recorded.shape)) if v != r}
+        if resize == "repeat":
+            if not all(recorded.shape[j] for j in axes):
+                return False
+            recorded = _resized(recorded, axes)
+        elif resize == "prefix":
+            common = tuple(slice(0, min(a, b)) for a, b in zip(value.shape, recorded.shape))
+            value, recorded = value[common], recorded[common]
+        elif axes:
+            return False
         return bool(((value == recorded) | (value != value) & (recorded != recorded)).all())
     if isinstance(recorded, (tuple, list)):
         return isinstance(value, (tuple, list)) and len(value) == len(recorded) and all(
-            map(_restricted_equal, value, recorded))
+            _replayed_equal(v, r, resize) for v, r in zip(value, recorded))
     return type(value) is type(recorded) and value == recorded
+
+
+def _value_inputs(n) -> list:
+    """The nodes whose values (not only metadata) ``n`` reads: none for a metadata read (`size_read`), all but the
+    tensor a value-free factory takes its shape from (`VALUE_FREE`)."""
+    if size_read(n):
+        return []
+    if op_key(n) in VALUE_FREE and n.args:
+        return [m for m in n.all_input_nodes if m is not n.args[0]]
+    return n.all_input_nodes
 
 
 def _unsupported(op, node) -> str:
@@ -4839,6 +4859,7 @@ class _Builder:
         self.stream_input: dict[str, str] = {}     # stack container -> name of the node that enters it
         self.streams: dict[str, Value] = {}        # stack container -> its stream value
         self._ancestors: dict = {}                 # `ancestors`
+        self.certified: dict[str, list] = {}       # fx node -> its `extent_free` replays
         self.handed_on: list[tuple] = []           # `note_feedback`
         self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
@@ -5220,12 +5241,15 @@ class _Builder:
         return expression
 
     def reject_runtime_literal(self, value, what: str, sizes: bool = False) -> None:
-        """Refuse to bake in an argument read from a runtime extent or the batch extent: every build shares the traced
-        sizes, so the constant would be read as Θ(1) in batch size. ``sizes``: ``value`` only sets a view's sizes
-        (`SHAPE_ONLY`), where the batch extent is the batch axis itself and passes."""
-        if self.depends_on_runtime_extent(value, batch=not sizes):
-            extent = "position" if self.depends_on_runtime_extent(value) else "batch"
-            raise FrontendError(f"{what}: resolving a runtime {extent} extent to its traced value is not supported")
+        """Refuse to bake in an argument that is not the same at every input: each fx node in ``value`` whose record is
+        not a tensor is certified by `extent_free`. ``sizes``: ``value`` only sets a view's sizes (`SHAPE_ONLY`), where
+        the batch extent is the batch axis itself and passes; a runtime position extent refuses."""
+        if sizes:
+            if self.depends_on_runtime_extent(value):
+                raise FrontendError(f"{what}: resolving a runtime position extent to its traced value is not supported")
+            return
+        fx.map_arg(value, lambda m: None if isinstance(self.records[0].get(m.name), torch.Tensor)
+                   else self.extent_free(m, what))
 
     def literal(self, n, index: int | None, key: str | None = None, default=None) -> tuple:
         """A python argument of node ``n`` (positional ``index`` or keyword ``key``) as each build traced it,
@@ -7674,25 +7698,31 @@ class _Builder:
         return aten_lowering.Lowered(term.Input(labels, index), list(labels)), x
 
     def extent_free(self, m, what: str) -> list:
-        """Certificate that fx node ``m``'s value is free of the batch and position extents (which every build shares,
-        so a value read from them would be baked in as Θ(1)): in each build, ``m``'s ancestor computation replayed on
-        clones of the recorded model inputs reproduces the record exactly, and replayed with the inputs' batch axes
-        grown from n to 2n + 1 entries, then their position axes cut to n // 2 (2 for n = 1; within any table's
-        length), holds the recorded value on the index range both cover (a number: equals it). Returns the resized
-        replays' values; refuses naming the extent otherwise, or when a replay fails (randomness, state or an in-place
-        write the record does not show fails the first replay). Extent-dependence invisible at those extents
-        (``B // k`` with k > 2B + 1) passes."""
+        """Certificate that fx node ``m``'s value, baked in as a constant, is the same at every input: it reads no
+        model input's values (only metadata, `_value_inputs`), and in each build its ancestor computation, replayed on
+        clones of the recorded model inputs, reproduces the record exactly; replayed with the inputs' batch axes grown
+        from n to 2n + 1 entries (rows repeated in turn), it is the record grown the same way along every axis whose
+        length changed (a batch-shaped table passes, one depending on the batch index or extent does not); replayed
+        with their position axes cut to n // 2 (2 for n = 1), it holds the record on the index range both cover (a
+        number: equals it). Returns the replays' tensor values; refuses naming the input or extent otherwise, or when
+        a replay fails (randomness, state or an in-place write the record does not show fails the first replay). A
+        finite check: a value equal at those extents and not at others (``min(B, c)``) passes (`docs/todo.md`)."""
+        if m.name in self.certified:
+            return self.certified[m.name]
+        if any(n.op == "placeholder" for n in _ancestors([m], inputs=_value_inputs)):
+            raise FrontendError(f"{what}: {m.name} is computed from a model input's values: its traced value would be "
+                                "baked in as a constant")
         present = {LAYOUT_ROLES.get(c) for c in "".join(self.layouts.values())}
-        steps = [("", None, None), *((extent, role, size) for extent, role, size in (
-            ("batch", "batch", lambda n: 2 * n + 1), ("position", "pos", lambda n: n // 2 if n > 1 else 2))
-            if role in present)]
+        steps = [("", None, None, None), *(step for step in (
+            ("batch", "batch", lambda n: 2 * n + 1, "repeat"), ("position", "pos", lambda n: n // 2 if n > 1 else 2,
+                                                                 "prefix")) if step[1] in present)]
         replays = []
         for k, (node, record) in enumerate(zip(self.groups[m.name], self.records)):
             gm, recorded = self.gms[k], record[node.name]
             ancestors = _ancestors([node])
             inputs = dict(zip((p.name for p in gm.graph.nodes if p.op == "placeholder"),
                               (p.name for p in self.gms[0].graph.nodes if p.op == "placeholder")))
-            for extent, role, size in steps:
+            for extent, role, size, resize in steps:
                 def resized(name, x, role=role, size=size):
                     return _resized(x, {j: size(x.shape[j]) for j, c in enumerate(self.layouts.get(inputs[name], ""))
                                         if LAYOUT_ROLES.get(c) == role})
@@ -7702,14 +7732,15 @@ class _Builder:
                     raise FrontendError(f"{what}: {m.name} could not be replayed at other batch and position extents "
                                         f"({type(error).__name__}: {error}), so it is not certified free of them") \
                         from None
-                if not _restricted_equal(value, recorded):
+                if not _replayed_equal(value, recorded, resize):
                     raise FrontendError(
                         f"{what}: {m.name} is not replayed exactly from the recorded inputs, so it is not certified "
                         "free of the batch and position extents" if not extent else
                         f"{what}: {m.name} is computed from the runtime {extent} extent: its traced value would be "
                         "baked in as Θ(1)")
                 replays.append(value)
-        return [value for value in replays if isinstance(value, torch.Tensor)]
+        self.certified[m.name] = [value for value in replays if isinstance(value, torch.Tensor)]
+        return self.certified[m.name]
 
     def spatial_pad(self, n, x: Value) -> Value:
         """Constant padding of physical position axes (a zero pad of any other axis is the identity); amounts computed
