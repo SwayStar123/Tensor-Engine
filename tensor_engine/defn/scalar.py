@@ -3,6 +3,8 @@ in the kernel dtype. Signs, floors and divisor decisions live in Core/Scalar and
 from __future__ import annotations
 
 import math
+import threading
+import weakref
 from collections import Counter
 from numbers import Real
 from dataclasses import dataclass
@@ -445,12 +447,54 @@ def _bits(request):
     return affine == "1", plain == "1"
 
 
+_standalone = threading.local()
+
+
+def _paths(key):
+    """Standalone zero readers also walk producers first, without a memo
+    scope. Each visit replaces the fact; never retain the graph between reads."""
+    from . import memo
+    if memo._current.get() is not None:
+        return memo.table(key)
+    if not hasattr(_standalone, key):
+        setattr(_standalone, key, weakref.WeakKeyDictionary())
+    return getattr(_standalone, key)
+
+
+def uniform_paths():
+    return _paths("uniform_paths")
+
+
+def chart_paths():
+    return _paths("chart_paths")
+
+
+def copy_paths():
+    return _paths("copy_paths")
+
+
 def uniform(op, defn, values):
-    from ..uniform_value import Uniform
+    from ..uniform_value import Uniform, ZERO_VALUE
+    # Carry uncertainty across boundaries even when the value reader returns None.
+    # Overwrite on every visit: the live zero flags can change between onset steps.
     if not core.available():
         return None
-    from .structure import added
+    copy_paths().pop(op, None)
+    paths = uniform_paths()
+    paths[op.output] = any(v is not None or paths.get(t, t.producer is not None)
+                           for t, v in zip(op.inputs, values))
+    from .structure import activation, added
     from .entrywise import program
+    from .program import require
+    charts = chart_paths()
+    charts.pop(op.output, None)
+    # ZERO_VALUE can bypass uniform() altogether. Such an edge
+    # terminates an earlier path unless the chart itself just emitted it.
+    if any(t in charts and (v is not ZERO_VALUE or charts[t]) for t, v in zip(op.inputs, values)):
+        charts[op.output] = False
+        if (leaf := activation(defn.out)) and leaf.flat:
+            require(all(v is not None for v in values), defn.out,
+                    f"a support law across a flat registry boundary at {op.output.name}")
     t = defn.out
     if isinstance(added(t), term.Const) and not op.has_factor:
         from ..jets import Jet
