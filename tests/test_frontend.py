@@ -5731,11 +5731,16 @@ def test_a_power_of_a_non_activation_is_refused_by_its_kind():
 
 
 def test_a_shape_derived_constant_exponent_traces_as_a_product():
-    """x ** x.shape[0] at a fixed batch of 2 is x ** 2 at every build: one `mul` of x with itself."""
-    t = trace(lambda w: Elementwise(w, lambda x: x ** x.shape[0]), lambda m: (torch.randn(2, 32),), (32, 64),
-              {"x": "BF"})
+    """x ** x.ndim is x ** 2 at every build and batch size: one `mul` of x with itself."""
+    t = trace(lambda w: Elementwise(w, lambda x: x ** x.ndim), lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
     (mul,) = [op for op in t.graph.ops if op.kind == "mul"]
     assert mul.inputs[0] is mul.inputs[1]
+
+
+def test_an_exponent_read_from_the_batch_size_is_refused():
+    with pytest.raises(FrontendError, match="pow_1: resolving a runtime batch extent"):
+        trace(lambda w: Elementwise(w, lambda x: x ** x.shape[0]), lambda m: (torch.randn(2, 32),), (32, 64),
+              {"x": "BF"})
 
 
 class AddsConstants(nn.Module):
