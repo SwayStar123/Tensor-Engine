@@ -91,13 +91,17 @@ ROUTER = MOE_LAYER + "mlp.gate.weight"
 
 # The routed sign step reads an inverse effective count, not a witnessed change. The width ray and
 # the joint ray with pinned inits each lack a unit-scale witness at the router or the expert gate.
-def conflicts(tensor, reader):
+def conflicts(tensor, reader, pins):
     read = f"{tensor} is Theta(1) in training (read by {reader})"
-    return [("conflict", (), read + ", under the pinned values"), ("conflict", (), "its init scale; " + read)]
+    pinned = ", ".join(f"sigma[{p}]" for p in pins)
+    return [("conflict", (), f"{read}, under the pinned values of {pinned})"),
+            ("conflict", (), "its init scale; " + read)]
 
 
-ROUTER_CONFLICTS = conflicts(ROUTER, "router_probs")
-GATE_CONFLICTS = conflicts("gate_1", "silu_1")
+POST_NORM = MOE_LAYER + "post_attention_layernorm.weight"
+ROUTER_PINS = (ROUTER, POST_NORM)
+ROUTER_CONFLICTS = conflicts(ROUTER, "router_probs", ROUTER_PINS)
+GATE_CONFLICTS = conflicts("gate_1", "silu_1", (EXPERTS[1], POST_NORM))
 # the router's init n^-1 (its largest stable one at fixed experts) puts its scores, and so the top-k margin, at n^-1/2
 # of their trained Theta(1) scale: the first steps re-rank the selection (`base.margin_reads`, a diagnostic)
 MARGIN = ("vanishing", (ROUTER,), f"selection margin {ROUTER!r} below its trained scale; the read is n^(-1/2), "
@@ -154,12 +158,13 @@ BIAS_UNCHECKED = ("unchecked", (), "liveness: the graph loads module buffers "
                   f"[{MOE_LAYER + 'mlp.gate.e_score_correction_bias'!r}], whose values it does not hold")
 
 
-def sigmoid_routed(attention: tuple, *exposure) -> list:
+def sigmoid_routed(attention: tuple, *exposure, pins=ROUTER_PINS) -> list:
     """DeepSeek-V3's and GLM-4-MoE's findings (sigmoid scores selected with a bias, a shared expert): liveness
     unchecked (the trace lacks the bias buffer per layer), router conflicts and the selection margin,
     read at its logits as for a softmax router (a sigmoid's 1/2 cancels in a difference), then the gauges, one group
     per layer with the ``attention`` projections (no q / k norms)."""
-    return [BIAS_UNCHECKED, *conflicts(ROUTER, "scores"), MARGIN, *exposure, MOE_GAUGES[0], ("gauge", tuple(sorted((
+    return [BIAS_UNCHECKED, *conflicts(ROUTER, "scores", pins), MARGIN, *exposure, MOE_GAUGES[0],
+            ("gauge", tuple(sorted((
         MOE + "embed_tokens.weight", *EXPERTS, ROUTER, *(MOE_LAYER + p for p in (
             "input_layernorm.weight", "post_attention_layernorm.weight",
             *(f"mlp.shared_experts.{p}_proj.weight" for p in ("down", "gate", "up")),
@@ -209,7 +214,8 @@ EXPECTED = {
     "hf_olmoe_experts": [OLMOE_PADDING, *raw_experts()],
     "hf_olmoe_normalized_experts": [OLMOE_PADDING, *normalized_experts()],
     # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
-    "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
+    "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj"),
+                                    pins=(ROUTER,)),
     "hf_glm4_moe": GLM_FINDINGS,
     "hf_glm4_moe_experts": SIGMOID_EXPERTS,
     "hf_glm4_moe_raw_experts": SIGMOID_EXPERTS,
