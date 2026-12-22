@@ -51,7 +51,7 @@ import itertools
 import pickle
 import re
 from collections import Counter
-from collections.abc import MutableMapping
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
@@ -2826,13 +2826,19 @@ class _AttributeReads(dict):
         self.reads.add(key)
         return super().__getitem__(key)
 
-    get = MutableMapping.get
-    __contains__ = MutableMapping.__contains__
-    keys = MutableMapping.keys
-    items = MutableMapping.items
-    values = MutableMapping.values
-    pop = MutableMapping.pop
-    setdefault = MutableMapping.setdefault
+    get = Mapping.get
+    __contains__ = Mapping.__contains__
+    keys = Mapping.keys
+    items = Mapping.items
+    values = Mapping.values
+
+    def pop(self, key, *default):
+        self.reads.add(key)
+        return super().pop(key, *default)
+
+    def setdefault(self, key, default=None):
+        self.reads.add(key)
+        return super().setdefault(key, default)
 
     def popitem(self):
         self.reads.add("<popitem>")
