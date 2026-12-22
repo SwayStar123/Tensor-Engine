@@ -1296,3 +1296,12 @@ def test_deep_shifted_mean_refuses_without_recursion():
     op = g.define(t.Defn(co("sub", x, c(2))), [h], "chart").producer
     with pytest.raises(DerivationError, match="cancellation law"):
         rules.forward(op, [Mono()], None, _Ctx())
+
+
+def test_unknown_dilation_is_only_required_by_an_actual_scale_invariance():
+    g, h, x = _lift()
+    gain = g.gain(h, "gate", ())
+    y = g.define(t.Defn(co("add", co("sq", x), x)), [gain], "mixed")
+    g.loss(g.linear(g.norm(y, "norm", eps=0.), g.dim("out"), "last"), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="exact dilation law"):
+        derive_for(g, ADAM)
