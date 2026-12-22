@@ -47,7 +47,9 @@ def _binding(t):
         original, current = _KERNELS[name], ACTIVATIONS[name]
         if (current.torch is not original.torch or current.parameter != original.parameter
                 or current.program is not original.program or current.preserves_values != original.preserves_values
-                or current.monotone != original.monotone or current.one_signed != original.one_signed):
+                or current.monotone != original.monotone or current.one_signed != original.one_signed
+                or current.zero_at_zero != original.zero_at_zero or current.derivative_at_zero != original.derivative_at_zero
+                or current.flat != original.flat or current.breakpoints != original.breakpoints):
             return None
     else:
         require(name not in _ARITY and "@" not in name, t,
@@ -450,7 +452,10 @@ def jet(op, defn, z, pz, d=(), z1=(), dp=False):
     # Unlike a missing sign, an unknown zero can make a dormant parameter appear trainable.
     for n in term.walk(defn.out):
         if isinstance(n, term.Co):
-            require(_binding(n) is not None, n, f"an onset law for the replacement of {n.fn}")
+            name = _binding(n)
+            require(name is not None, n, f"an onset law for the replacement of {n.fn}")
+            if name in ACTIVATIONS and name not in _KERNELS:
+                require(not any(z) and not any(z1), n, f"an onset law at zero for the registration of {n.fn}")
     return _step(op, defn, tuple(z), pz, tuple(d), tuple(z1), dp)
 
 

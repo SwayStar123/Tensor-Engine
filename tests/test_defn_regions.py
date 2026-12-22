@@ -1708,3 +1708,34 @@ def test_same_executor_cannot_borrow_a_parity_program(monkeypatch):
     with pytest.raises(DerivationError, match="coordinate|contract"):
         p.init_parity(op, [source], None)
     assert p.invariance(op, frozenset({FEATURES}), [frozenset()]) == [frozenset()]
+
+
+def test_transfer_obligations_cannot_be_stripped(monkeypatch):
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
+    rule = of(y.producer).rule_set
+    assert rule.source is not None
+    with pytest.raises(ValueError, match="transfer"):
+        replace(rule, source=None)
+
+
+@pytest.mark.parametrize("registered", [True, False])
+def test_unproved_onset_does_not_activate_a_saddle(monkeypatch, registered):
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    name = "opaque_identity" if registered else "relu"
+    if registered:
+        register_activation(monkeypatch, name, ACTIVATIONS["identity"], "identity")
+    else:
+        monkeypatch.setitem(ACTIVATIONS, name, replace(ACTIVATIONS[name], derivative_at_zero=1.))
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(h, name)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=registered))
+    a = torch.zeros(3, 5, requires_grad=True)
+    b = torch.full((5, 2), 0. if registered else 1., requires_grad=True)
+    out = of(y.producer).run(y.producer, [torch.ones(2, 3) @ a], None, None) @ b
+    assert not any(v.any() for v in torch.autograd.grad(out.sum(), (a, b)))
+    with pytest.raises(DerivationError, match="onset"):
+        derive_for(g, ADAM)

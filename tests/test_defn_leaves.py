@@ -282,11 +282,24 @@ def test_product_selection_is_not_frozen_by_a_prior_rule_read(monkeypatch):
         assert coeffs(independent) == coeffs(unknown)
 
 
-def test_hand_rule_requires_both_adjoint_paths():
+@pytest.fixture
+def hand_sum(monkeypatch):
+    """Use a hand program for the hand-replay tests even when the shipped sum is transfer-backed."""
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.rulelang import RuleSet
+    primitive = PRIMITIVES["add"]
+    registered = primitive.rule_set
+    assert registered.source is not None
+    hand = RuleSet(registered.name, registered.forward, registered.delta, registered.backward)
+    monkeypatch.setitem(vars(primitive), "rule_set", hand)
+    return hand
+
+
+def test_hand_rule_requires_both_adjoint_paths(hand_sum):
     from dataclasses import replace
     g, xs, (a, b) = _graph(True)
     op = g.add(*xs, "sum").producer
-    declared = of(op).rule_set
+    declared = hand_sum
     requested = rules.read(co("add", a, b))
     actual = of(op).defn(op).out
     assert rules.instantiate(op, actual, declared, requested=requested) is declared
@@ -391,13 +404,13 @@ def test_negation_proposal_cannot_replace_the_source(monkeypatch):
     assert g.define(source, xs, "out").dims == xs[0].dims
 
 
-def test_replacing_value_by_change_is_not_the_same_claim():
+def test_replacing_value_by_change_is_not_the_same_claim(hand_sum):
     from dataclasses import replace
     from tensor_engine import rulelang as r
 
     g, xs, (a, b) = _graph(True)
     op = g.add(*xs, "sum").producer
-    declared = of(op).rule_set
+    declared = hand_sum
     requested = rules.read(co("add", a, b))
     actual = of(op).defn(op).out
     assert rules.instantiate(op, actual, declared, requested=requested) is declared
@@ -621,13 +634,13 @@ def test_signed_changes_need_separation_not_nonnegative_correlation():
         assert SUM_SEPARATION in premises and NONCANCELLING_CHANGE_TERMS not in premises
 
 
-def test_registered_hand_program_preserves_effects_and_arguments(monkeypatch):
+def test_registered_hand_program_preserves_effects_and_arguments(monkeypatch, hand_sum):
     from dataclasses import replace
     from tensor_engine import rulelang as r
     g, inputs, (x, y) = _graph(True)
     op = g.add(*inputs, "sum").producer
     p = of(op)
-    declared = p.rule_set
+    declared = hand_sum
     requested = rules.read(co("add", x, y))
     actual = p.defn(op).out
     assert rules.instantiate(op, actual, declared, requested=requested) is declared

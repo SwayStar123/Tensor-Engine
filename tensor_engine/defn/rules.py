@@ -657,7 +657,7 @@ def declare(name, result, forward_homogeneity=None):
 
 @cache
 def _export(name, result, forward_homogeneity):
-    program_type = SignedPaths if result.signed_paths else SumRules if result.sum_ports else r.RuleSet
+    program_type = SignedPaths if result.signed_paths else SumRules if result.sum_ports else InstructionRules
     if result.joint is JointCapture.DIFFUSE_PRODUCT:
         program_type = ProductRules
     return program_type(name, result.value, result.change, _backward(result.pull(G)), result.parameter,
@@ -683,11 +683,20 @@ def _replay_program(rules):
         return value
 
     # Compare the claim program, not the generating transfer (absent on hand programs).
-    header = tuple(operand(v) for v in vars(replace(rules, source=None)).values())
+    header = tuple(operand(v) for k, v in vars(rules).items() if k != "source")
     return header, tuple(registers)
 
 
-class ProductRules(r.RuleSet):
+class InstructionRules(r.RuleSet):
+    """Exported programs must retain their replay and obligation contract even when copied."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.source is None:
+            raise ValueError("an instruction program requires its originating transfer")
+
+
+class ProductRules(InstructionRules):
     """Two forward readings of the same ports. Static replay only knows the independence law."""
 
     @property
@@ -700,11 +709,11 @@ class ProductRules(r.RuleSet):
         return names + (self.joint_value.name,) if not lean and direction in (None, "forward") else names
 
 
-class SignedPaths(r.RuleSet):
+class SignedPaths(InstructionRules):
     """Triangle bounds on composed paths. No lower bound survives a possible cancellation."""
 
 
-class SumRules(r.RuleSet):
+class SumRules(InstructionRules):
     """Two signed inputs: ADD_BOUND and NONCANCEL_CORRELATED give max under uniform separation."""
 
     @property
