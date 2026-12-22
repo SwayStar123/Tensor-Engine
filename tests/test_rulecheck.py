@@ -49,7 +49,7 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
                   "spatial_pool", "spatial_transform", "position_reduce", "feature_reduce", "unfold", "zero",
-                  "score_bias", "feature_softmax", "scan", "stream_map"}
+                  "score_bias", "feature_softmax", "scan", "stream_map", "pointwise"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS"}
 # Claims a modelled kind reads outside its exponent rules, which the model does not evaluate.
 NOT_EXPONENT_READS = {
@@ -219,10 +219,6 @@ _GUARDED_BUILT = ("an error path: a part built through W^T needs a share; the li
 _VALIDATED_PART = ("an error path: the shipped rules' parts are literals (`primitives.linear`), so no query reaches "
                    "it; tests/test_claims_linear.py::test_gain_parts_are_validated does")
 
-_OVERLAP_CARRY = ("the overlap carries the core decides from: the protocol carries the `mean_collision` field, not the "
-                  "carries (test_mean_collision_is_decided_by_the_core_and_the_lean_rule_uses_it); tests/test_sequence.py::"
-                  "test_overlap_carries_refuse_outside_their_exact_cases asserts each arm")
-
 _COHERENT_ENTRY = ("a name of no dim is refused before any rule runs (`solve._check_coherent_tensors`; "
                    "tests/test_lineage.py::test_a_supplied_init_coherent_names_distinct_summed_dims)")
 
@@ -243,16 +239,6 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
-    **{(f"tensor_engine/primitives/{path}", *arm): _OVERLAP_CARRY for path, *arm in (
-        ("linear.py", "Linear.overlap_carry", "if", 'p is None or not p.is_matrix or p.zero_init or p.pretrained or '
-         'p.tied or p.group_dims or op.value_mapped or p.init_law not in (None, "normal") or '
-         'any(op.attrs.get(key) for key in options)', "true"),
-        ("linear.py", "Linear.overlap_carry", "ifexp", "x.dims == p.in_dims", "false"),
-        ("norm.py", "Norm.overlap_carry", "if", "len(op.inputs) != 1 or not self.renormalises_output(op) or "
-         "over.groups != 1 or len(set(dims)) != len(dims) or executed != over.extents", "true"),
-        ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "false"),
-        ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "true"),
-        ("norm.py", "Norm.overlap_carry", "ifexp", "over.axes is None", "false"))},
     ("tensor_engine/primitives/keymask.py", "_behind", "ifexp", "pairs is None", "true"): _HIDDEN_DIAGONAL,
     ("tensor_engine/primitives/keymask.py", "_hiding", "if", "behind is None", "true"): _HIDDEN_DIAGONAL,
     ("tensor_engine/rules.py", "ranked", "ifexp", "rs is None or rs.ranks is None", "false"):

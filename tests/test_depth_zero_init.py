@@ -111,7 +111,7 @@ def test_grown_near_identity_premise_and_certificate_hypothesis_are_the_full_ope
     assert "||A_l^(L) - I|| <= K / L" in reading
     assert GROWN_MAP_NEAR_IDENTITY.special_cases == ("grown_depth_certificate", "grown_step_certificate",
                                                      "grown_block_jacobian")
-    assert hypothesis.strip() == "(∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →"
+    assert hypothesis.strip() == "∀ (hp_grown_map_near_identity : ∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p),"
     assert "‖A L l - 1‖ ≤ K * (L : ℝ) ^ p" in FORCED_RESPONSE_NEAR_IDENTITY.lean_scaling
     assert "u l" not in hypothesis
 

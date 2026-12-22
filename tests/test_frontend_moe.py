@@ -18,13 +18,11 @@ from tensor_engine.dual import DUAL
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _Recorder, _check_graph, _record, _symbolic_trace, node_block, trace
 from tensor_engine.fx_ops import Recorded
-from tensor_engine.graph import Graph
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import route
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import SCALE
-from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.topk_dispatch import canonical_routes
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -878,23 +876,6 @@ def test_stacked_dispatches_each_trace_as_their_route(ks, residual):
     routes = [op for op in traced.graph.ops if op.kind == "route"]
     assert [op.attrs["top_dim"].base_size for op in routes] == list(ks)
     assert set(parameterize(derive_for(traced.graph, ADAM), ADAM)) == set(traced.graph.params)
-
-
-def test_slice_locality_along_a_dim():
-    """A feature slice keeps the coordinates of a dim it leaves whole (True), not of one it regroups away or moves
-    (False); of a dim it selects from, locality is not determined (None)."""
-    g = Graph()
-    group, inner = g.dim("group", base_size=4), g.dim("inner", base_size=6)
-    half, flat = g.dim("half", base_size=3), g.dim("flat", base_size=12)
-    x = g.input("x", (group, inner), encoding="dense")
-    kept = g.slice(x, (group, half), "kept", select={1: (0, 0.5)}).producer
-    merged = g.slice(x, (flat,), "merged", select={1: (0, 0.5)}).producer
-    moved = g.slice(x, (half, group), "moved", select={1: (0, 0.5)}).producer
-    sliced = g.slice(x, (group, half), "sliced", select={0: (0, 0.5)}).producer
-    assert Reshape.slice_local_along(kept, group) is True
-    assert Reshape.slice_local_along(merged, group) is False
-    assert Reshape.slice_local_along(moved, group) is False           # kept, but a different extent follows it
-    assert Reshape.slice_local_along(sliced, group) is None
 
 
 class _SharedRows(_Stack):

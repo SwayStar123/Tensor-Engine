@@ -10,13 +10,14 @@ namespace TensorEngine
     Used by: the dropout primitive's forward (y = m x / q) and backward (the input gradient is m g / q: the same map applied to the gradient, so the same identity with g in place of x).
     Read by (generated): primitives.dropout.Dropout.rule_set.forward, primitives.dropout.Dropout.rule_set.delta, primitives.dropout.Dropout.rule_set.backward. -/
 def dropout_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (q : ℝ) (m x : Ω → ℝ),
-    0 < q → q ≤ 1 →
-    Measurable m → Measurable x → MemLp x 2 →
-    (∀ ω, m ω = 0 ∨ m ω = 1) →
-    ∫ ω, m ω = q →
-    IndepFun m x →
+    ∀ (hf_positive_drop_keep : 0 < q), ∀ (hd_probability_range : q ≤ 1),
+    ∀ (hr_measurable : Measurable m), ∀ (hr_measurable : Measurable x),
+    ∀ (hr_memlp_two : MemLp x 2 volume),
+    ∀ (hd_bernoulli_mask : ∀ ω, m ω = 0 ∨ m ω = 1),
+    ∀ (hd_bernoulli_mask : ∫ ω, m ω = q),
+    ∀ (hp_fresh_masks : IndepFun m x volume),
     ∫ ω, m ω * x ω / q = ∫ ω, x ω ∧
     ∫ ω, (m ω * x ω / q) ^ 2 = (1 + (1 - q) / q) * ∫ ω, (x ω) ^ 2 ∧
     ∫ ω, (m ω * x ω / q) ^ 2 = (∫ ω, (x ω) ^ 2) / q
@@ -31,19 +32,19 @@ def dropout_forward_scaling : Prop :=
     Used by: the dropout primitive's noise channel (the noise nu = y - x it injects: mean zero given the input, uncorrelated across coordinates, second moment r^2 E[x^2]).
     Read by (generated): primitives.dropout.Dropout.rule_set.delta. -/
 def dropout_noise_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (m x : Fin n → Ω → ℝ),
-    (0 < q) → (q ≤ 1) →
-    (∀ i, Measurable (m i)) → (∀ i, Measurable (x i)) →
-    (∀ i, MemLp (x i) 2) →
-    (∀ i ω, m i ω = 0 ∨ m i ω = 1) →
-    (∀ i, ∫ ω, m i ω = q) →
-    (∀ i j, i ≠ j → IndepFun (m i) (m j)) →
-    IndepFun (fun ω j => m j ω) (fun ω j => x j ω) →
-    (∀ i (f : (Fin n → ℝ) → ℝ), Measurable f → (∃ C, ∀ v, |f v| ≤ C) →
+    ∀ (hf_positive_drop_keep : 0 < q), ∀ (hd_probability_range : (q ≤ 1)),
+    ∀ (hr_measurable : ∀ i, Measurable (m i)), ∀ (hr_measurable : ∀ i, Measurable (x i)),
+    ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume),
+    ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1),
+    ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m i ω = q),
+    ∀ (hp_fresh_masks : ∀ i j, i ≠ j → IndepFun (m i) (m j) volume),
+    ∀ (hp_fresh_masks : IndepFun (fun ω j => m j ω) (fun ω j => x j ω) volume),
+    (∀ i (f : (Fin n → ℝ) → ℝ), ∀ (hd_test_function : Measurable f), ∀ (hd_test_function : (∃ C, ∀ v, |f v| ≤ C)),
       ∫ ω, (m i ω * x i ω / q - x i ω) * f (fun j => x j ω) = 0) ∧
     (∀ i j, ∫ ω, (m i ω * x i ω / q - x i ω) * x j ω = 0) ∧
-    (∀ i j, i ≠ j →
+    (∀ i j, ∀ (hd_distinct_indices : i ≠ j),
       ∫ ω, (m i ω * x i ω / q - x i ω) * (m j ω * x j ω / q - x j ω) = 0) ∧
     (∀ i, ∫ ω, (m i ω * x i ω / q - x i ω) ^ 2 = (1 - q) / q * ∫ ω, (x i ω) ^ 2)
 
@@ -55,13 +56,14 @@ def dropout_noise_scaling : Prop :=
 /-- The heart of the noise channel: for ANY weights w_i, random, in L^2-compatible integrability (w_i x_i in L^2), depending arbitrarily on the input x (e.g. w_i = x_i, perfectly aligned with the signal) but independent of the mask vector (m_i)_i (masks pairwise independent, P(m_i = 1) = q), the mask noise nu_i = y_i - x_i satisfies, exactly, E[(sum_i w_i nu_i)^2] = r^2 sum_i E[w_i^2 x_i^2], r^2 = (1 - q) / q. The cross terms vanish because the centred masks (m_i / q - 1) are pairwise uncorrelated and independent of the integrable products w_i x_i w_j x_j, whatever their joint law. So the noise adds incoherently (CLT, ~ n) even through a sum that is aligned with the signal, where the signal part sum_i w_i x_i is a law of large numbers sum (~ n^2 in square). This is why fresh-per-step noise is independent through every contraction, including a weight's grown (aligned) part: the mask is new at every step, so it is independent of everything that produced the weights. Caveat: the weights must be independent of the current mask, true for weights from earlier steps, not for the same step's gradient or update (which saw this mask). Exponent reading with n = N^size terms, w_i x_i of scale N^(w + x), r = N^ratio: size / 2 + w + x + ratio (the square root of n r^2 (w x)^2).
     Used by: the dropout primitive's noise channel through every contraction (linear, attention, readout): the mask noise is incoherent (CLT) through a sum even when the weights are aligned with the signal, so the noise needs no alignment assumption. -/
 def dropout_noise_sum_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (m w x : Fin n → Ω → ℝ),
-    0 < q → q ≤ 1 →
-    (∀ i, Measurable (m i)) → (∀ i, Measurable (w i)) → (∀ i, Measurable (x i)) →
-    (∀ i, MemLp (fun ω => w i ω * x i ω) 2) →
-    (∀ i ω, m i ω = 0 ∨ m i ω = 1) →
-    (∀ i, ∫ ω, m i ω = q) →
+    0 < q → ∀ (hd_probability_range : q ≤ 1),
+    ∀ (hr_measurable : ∀ i, Measurable (m i)), ∀ (hr_measurable : ∀ i, Measurable (w i)),
+    ∀ (hr_measurable : ∀ i, Measurable (x i)),
+    ∀ (hr_memlp_two : ∀ i, MemLp (fun ω => w i ω * x i ω) 2 volume),
+    ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1),
+    ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m i ω = q),
     (∀ i j, i ≠ j → IndepFun (m i) (m j)) →
     IndepFun (fun ω j => m j ω) (fun ω j => (w j ω, x j ω)) →
     ∫ ω, (∑ i, w i ω * (m i ω * x i ω / q - x i ω)) ^ 2
@@ -76,16 +78,16 @@ def dropout_noise_sum_scaling : Prop :=
 /-- Two independent inverted-dropout masks m, m' (P = q, masks mutually independent across the 2n coordinates, jointly independent of the inputs x, x' in L^2) give (1) E[sum_i y_i y'_i] = E[sum_i x_i x'_i] exactly: the coherent part of an aligned sum survives a fresh mask with common factor exactly 1, because inverted dropout renormalises (E[m_i / q] = 1); with non-inverted masks the factor would be q^2. (2) With the SAME mask on both factors, E[sum_i y_i^2] = (1 + r^2) E[sum_i x_i^2], r^2 = (1 - q) / q: the self term is inflated by 1 + r^2 (the coherent part of a product of the same mask is q / q^2 = 1/q). (3) For deterministic x = a, x' = b: Var(sum_i y_i y'_i) = sum_i a_i^2 b_i^2 (1 / q^2 - 1): an incoherent (CLT) fluctuation around the coherent mean, a sum of independent per-coordinate variances. No exponent reading: the coherent part keeps the inputs' exponent (factor exactly 1), the fluctuation is `dropout_noise_sum` read with the product of the two inputs.
     Used by: the dropout primitive's coherence bookkeeping: an aligned sum's coherent part survives a fresh mask with common factor exactly 1; only the self term (the same mask on both factors) is inflated by 1 + r^2. -/
 def dropout_fresh_pair_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (m m' x x' : Fin n → Ω → ℝ),
-    0 < q → q ≤ 1 →
-    (∀ i, Measurable (m i)) → (∀ i, Measurable (m' i)) →
-    (∀ i, Measurable (x i)) → (∀ i, Measurable (x' i)) →
-    (∀ i, MemLp (x i) 2) → (∀ i, MemLp (x' i) 2) →
-    (∀ i ω, m i ω = 0 ∨ m i ω = 1) → (∀ i ω, m' i ω = 0 ∨ m' i ω = 1) →
-    (∀ i, ∫ ω, m i ω = q) → (∀ i, ∫ ω, m' i ω = q) →
-    iIndepFun (Sum.elim m m') →
-    IndepFun (fun ω (p : Fin n ⊕ Fin n) => Sum.elim m m' p ω) (fun ω j => (x j ω, x' j ω)) →
+    0 < q → ∀ (hd_probability_range : q ≤ 1),
+    ∀ (hr_measurable : ∀ i, Measurable (m i)), ∀ (hr_measurable : ∀ i, Measurable (m' i)),
+    ∀ (hr_measurable : ∀ i, Measurable (x i)), ∀ (hr_measurable : ∀ i, Measurable (x' i)),
+    ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume), ∀ (hr_memlp_two : ∀ i, MemLp (x' i) 2 volume),
+    ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1), ∀ (hd_bernoulli_mask : ∀ i ω, m' i ω = 0 ∨ m' i ω = 1),
+    ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m i ω = q), ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m' i ω = q),
+    ∀ (hp_fresh_masks : iIndepFun (Sum.elim m m') volume),
+    ∀ (hp_fresh_masks : IndepFun (fun ω (p : Fin n ⊕ Fin n) => Sum.elim m m' p ω) (fun ω j => (x j ω, x' j ω)) volume),
     ∫ ω, ∑ i, (m i ω * x i ω / q) * (m' i ω * x' i ω / q) = ∫ ω, ∑ i, x i ω * x' i ω ∧
     ∫ ω, ∑ i, (m i ω * x i ω / q) ^ 2 = (1 + (1 - q) / q) * ∫ ω, ∑ i, (x i ω) ^ 2 ∧
     (∀ a b : Fin n → ℝ,

@@ -44,23 +44,31 @@ class Skipped(NamedTuple):
 @dataclass
 class Site:
     """One executed op: ``model`` (a `GraphModel`), the op at ``layer``, its recorded inputs ``xs`` and used parameter
-    ``w`` (float64, detached), and the sequence length its model ran at (None: no input on the sequence)."""
+    ``w`` (float64, detached), the sequence length its model ran at (None: no input on the sequence) and the kinds
+    the inputs' producers prove of their varying entries (`Known.kind`; None: a graph input's)."""
     model: object
     op: object
     layer: int
     xs: tuple
     w: object
     seq: int | None = None
+    kinds: tuple = ()
 
-    def run(self, xs=None, w=..., seed: int = 0):
-        """The op's output on ``xs`` and ``w`` (default: the recorded ones), its randomness drawn from ``seed``."""
+    def ctx(self, dtype=None):
+        """The op's execution context, at ``dtype`` (default: the model's)."""
+        model, layer = self.model, self.layer
+        if dtype is None:
+            return replace(model.ctx, buffer=lambda name: model.fixed_buffer(name, layer))
+        return replace(model.ctx, dtype=dtype, buffer=lambda name: model.fixed_buffer(name, layer).to(dtype))
+
+    def run(self, xs=None, w=..., seed: int = 0, dtype=None):
+        """The op's output on ``xs`` and ``w`` (default: the recorded ones), its randomness drawn from ``seed``, at
+        ``dtype`` (default: the model's)."""
         xs = self.xs if xs is None else xs
         w = self.w if w is ... else w
-        model, layer = self.model, self.layer
-        ctx = replace(model.ctx, buffer=lambda name: model.fixed_buffer(name, layer))
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(seed)
-            return of(self.op).run(self.op, list(xs), w, ctx)
+            return of(self.op).run(self.op, list(xs), w, self.ctx(dtype))
 
     @property
     def free(self) -> list[int]:
@@ -83,9 +91,11 @@ def sites(model, tape) -> list[Site]:
     seq = next((x.shape[1] for op, _, xs, _ in tape for t, x in zip(op.inputs, xs) if t.producer is None
                 and tuple((t.physical_layout or ())[:2]) == ("batch", model.graph.counts.seq)
                 and len(t.physical_layout) == x.dim()), None)
+    from .liveness import forward_constants
+    steps, _ = forward_constants(model, tape)
     return [Site(model, op, layer, tuple(x.detach() for x in xs),
-                 None if op.param is None else model.used_parameter(op, layer).detach(), seq)
-            for op, layer, xs, _ in tape]
+                 None if op.param is None else model.used_parameter(op, layer).detach(), seq, step.kinds)
+            for (op, layer, xs, _), step in zip(tape, steps)]
 
 
 # ----- comparisons ---------------------------------------------------------------------------------------------------
@@ -788,7 +798,7 @@ def check_applies_matrix(site: Site):
 
 def check_bilinear_score(site: Site):
     """`Primitive.bilinear_score`: linear in each of its two activation inputs."""
-    if not of(site.op).bilinear_score:
+    if not of(site.op).bilinear_score(site.op):
         return None
     g = torch.Generator().manual_seed(6)
     if len(site.op.inputs) != 2 or site.free != [0, 1]:
@@ -998,7 +1008,7 @@ def check_multiplicative_inputs(site: Site):
     pairs = prim.multiplicative_inputs(op)
     found = [refute(site, "multiplicative_inputs", f"input {v} is not linear with a part input {f} moves")
              for v, f in pairs if not (_linear_part(site, v, g) and _modulates(site, v, f, g))]
-    if prim.bilinear_score:
+    if prim.bilinear_score(op):
         return found
     paired = {i for pair in pairs for i in pair}
     for v in [v for v in site.free if v not in paired and _linear_part(site, v, g)]:
@@ -1132,13 +1142,18 @@ def check_fact_producers(site: Site):
 
 
 def check_fixed_sums(site: Site):
-    """`Primitive.fixed_sums`: the sum over each declared axis does not depend on the input."""
+    """`Primitive.fixed_sums`: one constant across inputs and all slices, up to summation roundoff."""
     axes = of(site.op).fixed_sums(site.op)
     if not axes:
         return None
     outs = [site.run(xs) for xs in (site.xs, other_point(site, torch.Generator().manual_seed(11)))]
-    return [refute(site, "fixed_sums", f"the sum over output axis {k} depends on the input") for k in sorted(axes)
-            if not same(*(out.sum(feature_axis(site.op.output, outs[0], k)) for out in outs))]
+
+    def moves(k):       # beyond the rounding of a sum of its summands' scale (a centred norm's sums are 0)
+        axis = feature_axis(site.op.output, outs[0], k)
+        sums = torch.stack([out.sum(axis) for out in outs])
+        return sums.numel() and not (sums.max() - sums.min() <= TOL * scale_of(*outs) * outs[0].shape[axis])
+    return [refute(site, "fixed_sums", f"the sum over output axis {k} varies with the input or slice")
+            for k in sorted(axes) if moves(k)]
 
 
 def check_order_preserving(site: Site):
@@ -1288,25 +1303,93 @@ def _constant_patterns(site: Site):
         yield f"input {i} masked", site.with_slot(i, torch.full_like(site.xs[i], float("-inf")))[0], site.w
 
 
+# per input entry: the odds it is unknown, a known zero, a known -inf, or known as recorded
+_KNOWLEDGE = ((1.0, 0.0, 0.0), (0.5, 0.5, 0.0), (0.5, 0.15, 0.15), (0.15, 0.15, 0.1), (0.2, 0.0, 0.7))
+_DRAWS = ((None, 1.0), (torch.float32, 1.0), (torch.float32, 0.0))      # (dtype: None the model's, draw scale)
+
+
+def _partly_known(site: Site, g):
+    """Each floating input's constants with some entries unknown (NaN): mixtures of unknown, zero, -inf and recorded
+    entries, and each input unknown alone among inputs all -inf, all zero and all recorded."""
+    free = site.free
+    for unknown, zero, ninf in _KNOWLEDGE:
+        consts = [x.double() for x in site.xs]
+        for i in free:
+            r = torch.rand(site.xs[i].shape, generator=g)
+            consts[i] = torch.where(r < unknown, float("nan"), torch.where(
+                r < unknown + zero, 0.0, torch.where(r < unknown + zero + ninf, float("-inf"), consts[i])))
+        yield consts
+    for fill in (float("-inf"), 0.0, None):
+        for alone in free:
+            yield [torch.full(x.shape, float("nan"), dtype=torch.float64) if i == alone else x.double() if fill is None
+                   or i not in free else torch.full(x.shape, fill, dtype=torch.float64) for i, x in enumerate(site.xs)]
+
+
+def _kind_broken(out: torch.Tensor, known, certified: torch.Tensor) -> bool:
+    """Whether an uncertified entry executes outside the kind (`Known.kind`) the rule proves of it."""
+    from .primitives.dependence import ANY, LOW, NONNEG, POSITIVE
+    kinds = known.kind.expand(out.shape)
+    plain = (kinds != ANY) & (kinds != LOW)
+    return bool((~certified & (plain & ~out.isfinite() | (kinds == LOW) & (out.isnan() | (out == torch.inf))
+                               | (kinds == POSITIVE) & ~(out > 0) | (kinds == NONNEG) & ~(out >= 0))).any())
+
+
+def _inside(draw: torch.Tensor, kinds, g) -> torch.Tensor:
+    """``draw`` made to lie in the kind its producer proved: nonnegative with zeros, positive above a small floor,
+    finite or -inf with some -inf, anything with some infinities and NaN."""
+    from .primitives.dependence import ANY, LOW, NONNEG, POSITIVE
+    if kinds is None:
+        return draw
+    r = torch.rand(draw.shape, generator=g)
+    nonneg = torch.where(r < 0.3, 0.0, draw.abs())
+    positive = torch.where(r < 0.3, 1e-6, draw.abs().clamp(min=1e-6))
+    low = torch.where(r < 0.3, -torch.inf, draw)
+    anything = torch.where(r < 0.1, torch.inf, torch.where(r < 0.2, -torch.inf, torch.where(r < 0.25, torch.nan, draw)))
+    return torch.where(kinds == NONNEG, nonneg, torch.where(kinds == POSITIVE, positive, torch.where(
+        kinds == LOW, low, torch.where(kinds == ANY, anything, draw))))
+
+
 def check_constants(site: Site):
-    """`Primitive.constants`: given its inputs' values as known (each `_constant_patterns`'), every entry it certifies
-    is the executed output's."""
-    from .primitives.dependence import Step
+    """`Primitive.constants`: given its inputs' values as known (each `_constant_patterns`'), or some entries known
+    and the rest unknown (any finite draw, in the model's dtype and in float32), every entry it certifies is the
+    executed output's."""
+    from .primitives.dependence import Step, viewed
     prim, found, checked = of(site.op), [], False
-    for label, xs, w in _constant_patterns(site):
-        out = site.run(xs, w)
-        step = Step(site.op, site.model.ctx, [tuple(x.shape) for x in xs], tuple(out.shape),
-                    None if w is None else tuple(w.shape), [x.double() for x in xs],
-                    lambda values, weight: site.run(tuple(values), weight), (None,) * len(xs))
-        try:
-            known = prim.constants(site.op, step)
-        except DerivationError:
-            continue
-        if known is None or not (certified := ~known.isnan()).any():
-            continue
-        checked = True
-        if moved(out.double()[certified], known.expand(out.shape)[certified]).any():
-            found.append(refute(site, "constants", f"{label}: a certified entry is not executed"))
+    g = torch.Generator().manual_seed(17)
+    key = None if site.w is None else site.model._key(site.op, site.layer)
+    stored = None if key is None else tuple(site.model.params[key].shape)
+    cases = [(label, [x.double() for x in xs], [(None, xs, w)]) for label, xs, w in _constant_patterns(site)]
+    for k, consts in enumerate(_partly_known(site, g)):
+        draws = []
+        for dtype, scale in _DRAWS:
+            kinds = site.kinds or (None,) * len(consts)
+            noise = [torch.randn(c.shape, generator=g, dtype=torch.float64) * scale for c in consts]
+            xs = tuple(torch.where(c.isnan(), _inside(n, k, g), c).to(dtype if dtype and x.is_floating_point() else
+                                                                      x.dtype)
+                       for c, n, x, k in zip(consts, noise, site.xs, kinds))
+            draws.append((dtype, xs, None if site.w is None else noise_like(site.w, g).to(dtype or site.w.dtype)))
+        cases.append((f"partly known {k}", consts, draws))
+    for label, consts, draws in cases:
+        for dtype, xs, w in draws:
+            out = site.run(xs, w, dtype=dtype)
+            step = Step(site.op, site.ctx(dtype), [tuple(x.shape) for x in xs], tuple(out.shape), stored, consts,
+                        lambda values, weight: site.run(tuple(values), viewed(site.op, weight), dtype=dtype),
+                        (None,) * len(xs), site.kinds)
+            try:
+                known = prim.constants(site.op, step)
+            except DerivationError:
+                continue
+            if known is None:
+                continue
+            checked = True
+            certified = ~known.value.isnan()
+            tol = TOL if dtype is None else 64 * torch.finfo(dtype).eps / FLOOR      # rounding at the scale's FLOOR
+            if certified.any() and moved(out.double()[certified], known.value.expand(out.shape)[certified], tol).any():
+                found.append(refute(site, "constants", f"{label} ({dtype or 'model dtype'}): a certified entry is not "
+                                                       "executed"))
+            if _kind_broken(out.double(), known, certified.expand(out.shape)):
+                found.append(refute(site, "constants", f"{label} ({dtype or 'model dtype'}): an entry is not of its "
+                                                       "kind"))
     return found if checked else None
 
 
@@ -1374,22 +1457,6 @@ def check_noise_channel(site: Site):
         refute(site, "noise_channel", "the output depends on the random state")]
 
 
-def check_constant_param(site: Site):
-    """`Primitive.constant_param`: a parameter not zero-initialised starts with equal entries exactly where it is
-    declared constant."""
-    op = site.op
-    if op.param is None or op.param.zero_init or site.w.numel() < 2:
-        return None
-    if site.model.first_use[op.param.name] is not op or "parameter_map" in op.attrs:
-        return Skipped("not the use the parameter is initialised at, or a mapped parameter")
-    stored = site.model.params[site.model._key(op, site.layer)].detach()
-    equal = bool((stored == stored.flatten()[0]).all())
-    if equal != of(op).constant_param:
-        return [refute(site, "constant_param", f"declared {of(op).constant_param}, init entries "
-                                               f"{'equal' if equal else 'differ'}")]
-    return []
-
-
 def _axes_sum_to_one(out) -> list[int]:
     """The axes of size > 1 along which ``out``'s entries are nonnegative and sum to one at every other index."""
     finite = torch.isfinite(out).all()
@@ -1430,7 +1497,7 @@ def check_normalises(site: Site):
     """`Primitive.normalises` (default None): an op whose output is a distribution along some axis at a moved point,
     summing to one or less a hidden mass (a sink's, `_shared_divisor_axes`), declares the normalisation it is (a
     declared one is not probed: its count and logits are theory's)."""
-    if of(site.op).normalises is not None or not site.free:
+    if of(site.op).normalisation(site.op) is not None or not site.free:
         return None
     w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(18))
     xs = other_point(site, torch.Generator().manual_seed(18))
@@ -1446,7 +1513,7 @@ def check_contracts_pairs(site: Site):
     op, out = site.op, site.run()
     leads = [lead(op.inputs[i], site.xs[i]) for i in site.free]
     gained = lead(op.output, out) is not None and None not in leads and leads and lead(op.output, out) > max(leads)
-    declared = of(op).contracts_pairs
+    declared = of(op).contracts_pairs(op)
     if not (declared or gained):
         return None
     if not gained:
@@ -1530,7 +1597,7 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_unit_l2_over, check_fact_producers, check_fixed_sums, check_order_preserving,
     check_value_preserving_inputs, check_forward_zero,
     check_backward_zero, check_constants, check_changes, check_flat_at, check_normalises, check_contracts_pairs,
-    check_noise_channel, check_constant_param, check_eps_moment, check_added_table, check_dead_entries,
+    check_noise_channel, check_eps_moment, check_added_table, check_dead_entries,
     check_projects_backward, check_kinked, check_hidden_after, check_visible_keys)}
 
 

@@ -216,9 +216,51 @@ def parameter_labels(x, dims, channel_axis=None, *, name):
     return tuple(features[k] for k in axes)
 
 
-def weight(op) -> term.Param:
+def differential(op) -> term.Const | None:
+    """The derivative of the op's value-changing parameter map at its init value, a constant resolved through the
+    context; None without one."""
+    if not op.value_mapped:
+        return None
+
+    def derivative(ctx):
+        from ..primitives.base import init_gain, mapped_parameter
+        return mapped_parameter(op.attrs["parameter_map"], init_gain(op, ctx))[1]
+    return term.Const((), derivative)
+
+
+def weight(op, start=term.Start.DRAW) -> term.Param:
     labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"), name=op.param.name)
-    return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))))
+    return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))), differential=differential(op),
+                      start=start)
+
+
+def carries(out: term.Term) -> bool:
+    """Whether each output coordinate reads its inputs only at that coordinate (broadcasts allowed) and every table
+    varying over coordinates (a constant, buffer or predicate with labels) is only added: a first-step gradient's
+    per-coordinate scale then passes to each input unchanged."""
+    live, tables = set(), []
+    for t in term.walk(out):
+        if isinstance(t, (term.Const, term.Buf, term.Pred)) and t.labels:
+            tables.append(t)
+        if isinstance(t, term.Input) or any(a in live for a in t.operands):
+            if not isinstance(t, (term.Input, term.Co, term.Stop, term.Fold)) and not (
+                    isinstance(t, term.Move) and isinstance(t.ix, (term.Bc, term.Drop))):
+                return False
+            live.add(t)
+    return out in live and all(_added(out, table) for table in tables)
+
+
+def _added(t: term.Term, table: term.Term) -> bool:
+    """Whether every path from ``t`` down to ``table`` passes only sums, stops, folds and broadcasts."""
+    if t is table:
+        return True
+    below = [a for a in t.operands if a is table or table in term.walk(a)]
+    if not below:
+        return True
+    passing = (isinstance(t, term.Co) and t.fn in ("add", "sub", "neg", "identity")
+               or isinstance(t, (term.Stop, term.Fold))
+               or isinstance(t, term.Move) and isinstance(t.ix, (term.Bc, term.Drop)))
+    return passing and all(_added(a, table) for a in below)
 
 
 def same_coordinates(out: term.Term, *, layout=False) -> bool:
@@ -241,7 +283,7 @@ def same_coordinates(out: term.Term, *, layout=False) -> bool:
 def sources(op, out) -> tuple[int, ...]:
     """The inputs a coordinatewise ``out`` retains the live position sources of: all, none of those a zero-initialised
     parameter multiplies."""
-    from .structure import multiplied
-    if not same_coordinates(out) or op.param is not None and op.param.zero_init and multiplied(out):
+    from .slots import read
+    if not same_coordinates(out) or op.param is not None and op.param.zero_init and read(op, out).gates:
         return ()
     return tuple(range(len(op.inputs)))

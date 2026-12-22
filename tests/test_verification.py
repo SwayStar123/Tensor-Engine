@@ -72,7 +72,7 @@ def test_a_claim_without_a_credit_record_is_uncredited(mlp, monkeypatch):
 
 def _bare(graph, claims, stated=(), issues=()):
     return SimpleNamespace(source=graph, graph=graph, claims_read=frozenset(claims), stated=tuple(stated),
-                           unresolved=list(issues))
+                           unresolved=list(issues), decided=())
 
 
 def test_proved_needs_every_link_credited_and_nothing_stated_or_unresolved(mlp, monkeypatch):

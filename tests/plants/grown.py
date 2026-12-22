@@ -1,5 +1,6 @@
-"""Plants of the grown-input refusals (`measurable.Facts.grown`), of a reshape's injective selection
-(`measurable.selects_once`) and of reading a stream's start as executed (`Graph.executed`)."""
+"""Plants of the grown-input refusals (`measurable.Facts.grown`), of uncorrelated entries over several axes
+(`measurable.uncorrelated_over`), of uncorrelated summands (`measurable.uncorrelated_inputs`), of a reshape's
+injective selection (`measurable.selects_once`) and of reading a stream's start as executed (`Graph.executed`)."""
 from __future__ import annotations
 
 from tensor_engine import Mono, measurable
@@ -38,7 +39,39 @@ def _stream(both: bool):
     return g._executed()
 
 
+def _over_two(sliced_both: bool):
+    """`measurable.uncorrelated_over` two summed axes: a projection's output over both, else a vector broadcast along
+    one of them (only the projection's axis is sliced by a certified flip)."""
+    g = Graph()
+    d_in, a, b = g.dim("in"), g.dim("a", width=1), g.dim("b", width=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), (a,), "V")
+    t = g.linear(h, (a, b), "W") if sliced_both else g.expand(h, (a, b), "t", new=(1,))
+    g.loss(g.linear(t, g.dim("out"), "head"))
+    return measurable.uncorrelated_over(measurable.analyse(g), t, (0, 1))
+
+
+def _summed(shape: str):
+    """`measurable.uncorrelated_inputs` of h = W1 x plus a branch: ``stream`` relu(h) (no flip is the branch's alone),
+    ``scalar`` h times a fixed-size scalar k = W3 h (the flip W3 is shared by every term of the width average: the cross
+    average is k E h^2, O(1) and random per model), or ``fresh`` a fresh weight W2 times relu(h) (silent)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("din", width=1), encoding="dense"), d, "W1")
+    if shape == "scalar":
+        k = g.linear(h, g.dim("one"), "W3")
+        branch = g.mul(h, g.expand(k, (d,), "k_wide", new=()), "xj")
+    else:
+        branch = g.act(h, "relu", name="a")
+        branch = g.linear(branch, d, "W2") if shape == "fresh" else branch
+    out = g.add(h, branch, "sum")
+    g.loss(g.linear(out, g.dim("y"), "W_out"), CROSS_ENTROPY)
+    return measurable.uncorrelated_inputs(measurable.analyse(g), out.producer, (0, 1))
+
+
 PLANTS = {
+    "tensor_engine.measurable:uncorrelated_inputs": (Plant(lambda: _summed("stream"), lambda: _summed("fresh")),
+        Plant(lambda: _summed("scalar"), lambda: _summed("fresh"))),
+    "tensor_engine.measurable:uncorrelated_over": Plant(lambda: _over_two(False), lambda: _over_two(True)),
     "tensor_engine.measurable:independent_where_read": Plant(
         lambda: _read(measurable.independent_where_read, True, lambda g, h: g.linear(h, g.dim("out"), "W2")),
         lambda: _read(measurable.independent_where_read, False, lambda g, h: g.linear(h, g.dim("out"), "W2"))),

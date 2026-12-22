@@ -84,6 +84,12 @@ def overlapAnswer (text : String) : Except String String := do
     e.map fun e => row g (some e) none
   pure ("\n".intercalate (averages ++ pairs))
 
+/-- The moment premises the certificate would discharge on the same bound graph. -/
+def momentAnswer (text : String) : Except String String := do
+  let c ← parse text
+  pure ("\n".intercalate (c.ops.zipIdx.filterMap fun (g, j) =>
+    (c.moment j).map fun p => s!"{Protocol.pctEncode g.out} {Protocol.pctEncode p}"))
+
 /-- The product law decision (`Core/Product.lean`) of the same lines: the output of each op whose law the core decides,
     one per line. -/
 def productAnswer (text : String) : Except String String := do

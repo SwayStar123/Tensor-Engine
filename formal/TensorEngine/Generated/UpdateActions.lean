@@ -16,7 +16,8 @@ def bounded_matrix_action_identity : Prop :=
     ∑ i, (∑ j, W i j * u j) ^ 2 ≤ (∑ i, ∑ j, W i j ^ 2) * ∑ j, u j ^ 2) ∧
   (∀ (m n : ℕ) (q : ℝ) (W : Fin m → Fin n → ℝ), (∀ i j, W i j ^ 2 ≤ q) → ∀ u : Fin n → ℝ,
     ∑ i, (∑ j, W i j * u j) ^ 2 ≤ (m * n * q) * ∑ j, u j ^ 2) ∧
-  (∀ (m n : ℕ) (k s2 : ℝ) (W : Fin m → Fin n → ℝ), 0 < m → 0 < n →
+  (∀ (m n : ℕ) (k s2 : ℝ) (W : Fin m → Fin n → ℝ)
+    (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < n),
     (∀ u : Fin n → ℝ, ∑ i, (∑ j, W i j * u j) ^ 2 ≤ s2 * ∑ j, u j ^ 2) →
     ∀ u : Fin n → ℝ, Ops.meanSquare m (Ops.linear k W u) ≤ k ^ 2 * (s2 * ((n : ℝ) / m)) * Ops.meanSquare n u) ∧
   (∀ (m n T : ℕ) (W : Fin T → Fin m → Fin n → ℝ) (s2 : Fin T → ℝ),
@@ -26,18 +27,18 @@ def bounded_matrix_action_identity : Prop :=
 /-- The executed Muon direction `Ops.orthogonalise steps eps g` (= torch_optim.orthogonalise: x = g / (||g||_F + eps), transposed if rows > cols, `steps` Newton-Schulz steps x <- a x + (b x x^T + (c x x^T)(x x^T)) x with (a, b, c) = (3.4445, -4.7750, 2.0315)) has operator norm at most 121/100 for EVERY matrix g (any shape and entries, including the zero matrix, where torch gives nan for eps = 0 (0/0) and Lean 0 (x/0 = 0), both within the bound; any number of steps; eps >= 0): Sum_i (Sum_j O_ij u_j)^2 <= (121/100)^2 Sum_j u_j^2 for every u. No SVD of g is assumed: the Gram matrix X^T X of the normalised input (Frobenius norm <= 1) is diagonalised by Mathlib's spectral theorem, one step maps a Gram matrix V diag(d) V^T to V diag(d (a + b d + c d^2)^2) V^T (and the step commutes with transposition, so the transposed case is the same iterate), and the scalar orbit bound p^k(s) <= 121/100 on [0, 1] (p(t) = a t + b t^3 + c t^5, the upper half of `spectral_entry_scale`'s orbit bounds) bounds every eigenvalue d_j = s_j^2. An upper bound only: it does not say the singular values are near 1 (small ones come out as Theta(s) times a step-count constant, see `spectral_entry_scale`, `newton_schulz_band`). Exact real arithmetic: the float execution matches it to rounding only (tests/test_lean_differential_updates.py).
     Used by: `muon_actions` (the flat structure's action, calculus.Orthogonal / rules.update_gains 'flat'); `newton_schulz_band` (the lower band, which needs an SVD of the input and its smallest normalised singular value) is complemented by this upper bound for every input. -/
 def muon_operator_norm_identity : Prop :=
-  ∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ) (u : Fin n → ℝ),
+  ∀ (m n steps : ℕ) (eps : ℝ) (hf_nonnegative_eps : 0 ≤ eps) (g : Fin m → Fin n → ℝ) (u : Fin n → ℝ),
     ∑ i, (∑ j, Ops.orthogonalise steps eps g i j * u j) ^ 2 ≤ (121 / 100) ^ 2 * ∑ j, u j ^ 2
 
 /-- The executed Shampoo step with fresh roots on gradients diagonal in a common basis is, per entry, m^ / (v^ + eps)^e with m^, v^ Adam's bias-corrected moments (Lean `Rules.Actions.powerDir`), e = e_left + e_right; eps >= 0, 0 <= b1 < 1, 0 <= b2 < 1, b2 > 0 unless b1 = 0, every step count t. Its gradient degree is 1 - 2e, so a bound uniform in t is against a scale of the history: (a) 0 < e <= 1/2 and b1 < b2^e (or b2 = 0): |step| <= powerBound M^(1 - 2e), M the history's largest |g|, powerBound = (1 - b1) / ((1 - b1/b2^e)(1 - b2)^e) (each |g_k| <= M^(1 - 2e) (g_k^2)^e and (g_k^2)^e <= (v / ((1 - b2) b2^(t-1-k)))^e: an l1 sum of (b1/b2^e)^j); (b) e >= 1/2 and b1^2 < b2 (or b2 = 0): |step| <= adamBound mu^(1 - 2e) when every |g_k| >= mu > 0 (no zeros; Adam's ratio times (v^ + eps)^(1/2 - e) with v^ >= mu^2; Adam's uniform bound `Rules.Actions.abs_adamDir_le`); against the largest gradient no bound exists at e > 1/2 (a shrinking gradient grows the step); (c) b2^e < b1 (0 < b2 < 1, any e > 0): one unit gradient then zeros (largest gradient 1) give a step of at least (1 - b1)(b1/b2^e)^(t-1) at eps = 0, unbounded; (d) powerBound at e = 1/2 is adamBound, so at e = 1/2 the domain is Adam's b1^2 < b2. Not proved: the boundary b1 = b2^e at e < 1/2 (bounded on paper: split the sum at the lag where M^2 b2^j falls below v^), the general-matrix step, roots reused over `every` > 1 steps, and necessity at e > 1/2 (the witness's zero tail is outside (b)), so b2^(1/2) <= b1 is refused there conservatively. `powerDir` mirrors `Kronecker.execute` on that slice, checked only in Python (tests/test_claims_calculus.py). Lean reads x / 0 as 0 (torch: nan at eps = 0 and a zero state).
     Used by: `calculus.Kronecker.also_reads` at total exponent e = e_left + e_right > 0, e != 1/2: its beta domain (`BetaPowerStep`, e from the step's gradient degree 1 - 2e != 0; the degree-0 step at e = 1/2 is `step_bound`'s, decided by `check_betas`).
     Mentioned, not read, by (generated): calculus.Kronecker.also_reads. -/
 def power_direction_bound_identity : Prop :=
-  (∀ (b1 b2 ε e : ℝ), 0 < e → e ≤ 1 / 2 → 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → (b1 < b2 ^ min e (1 / 2) ∨ b2 = 0) → 0 ≤ ε →
-    ∀ (g : ℕ → ℝ) (M : ℝ), (∀ k, |g k| ≤ M) → ∀ t : ℕ,
+  (∀ (b1 b2 ε e : ℝ) (hf_power_direction : 0 < e), e ≤ 1 / 2 → 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → (b1 < b2 ^ min e (1 / 2) ∨ b2 = 0) →
+    ∀ (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (M : ℝ), (∀ k, |g k| ≤ M) → ∀ t : ℕ,
       |Rules.Actions.powerDir b1 b2 ε e g t| ≤ Rules.Actions.powerBound b1 b2 e * M ^ (1 - 2 * e)) ∧
-  (∀ (b1 b2 ε e : ℝ), 1 / 2 ≤ e → 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → (b1 < b2 ^ min e (1 / 2) ∨ b2 = 0) → 0 ≤ ε →
-    ∀ (g : ℕ → ℝ) (μ : ℝ), 0 < μ → (∀ k, μ ≤ |g k|) → ∀ t : ℕ,
+  (∀ (b1 b2 ε e : ℝ), 1 / 2 ≤ e → 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → (b1 < b2 ^ min e (1 / 2) ∨ b2 = 0) →
+    ∀ (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (μ : ℝ), 0 < μ → (∀ k, μ ≤ |g k|) → ∀ t : ℕ,
       |Rules.Actions.powerDir b1 b2 ε e g t| ≤ Rules.Actions.adamBound b1 b2 * μ ^ (1 - 2 * e)) ∧
   (∀ (b1 b2 e : ℝ), 0 < e → 0 < b2 → b2 < 1 → b2 ^ e < b1 → b1 < 1 → ∀ M : ℝ,
     ∃ t : ℕ, M < Rules.Actions.powerDir b1 b2 0 e (fun k => if k = 0 then 1 else 0) t) ∧
@@ -50,29 +51,35 @@ def adam_clock_bound_identity : Prop :=
   (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
   (∀ (a b ε : ℝ) (g : ℕ → ℝ) (t : ℕ),
     Rules.Actions.adamDirS (fun _ => a) (fun _ => b) ε g t = Rules.Actions.adamDir a b ε g t) ∧
-  (∀ (a b : ℕ → ℝ) (C ε : ℝ), 0 ≤ C → 0 ≤ ε → ∀ t : ℕ, 1 ≤ t → (∀ i < t, 0 ≤ a i) → (∀ i < t, a i < 1) →
+  (∀ (a b : ℕ → ℝ) (C ε : ℝ), 0 ≤ C → ∀ (hf_nonnegative_eps : 0 ≤ ε) (t : ℕ) (hd_step_count : 1 ≤ t),
+    (∀ i < t, 0 ≤ a i) → (∀ i < t, a i < 1) →
     (∀ i < t, 0 < b i) → (∀ i < t, b i < 1) → (∀ i < t, (1 - a i) ^ 2 ≤ C * ((1 - b i) * (1 - a i ^ 2 / b i))) →
     ∀ g : ℕ → ℝ, |Rules.Actions.adamDirS a b ε g t| ≤ Real.sqrt C) ∧
-  (∀ (a b ε lam : ℝ), 0 < b → b < 1 → 0 ≤ lam → ∀ t : ℕ, 1 ≤ t →
+  (∀ (a b ε lam : ℝ), 0 < b → ∀ (hf_optimizer_betas : b < 1), 0 ≤ lam → ∀ (t : ℕ) (hd_step_count : 1 ≤ t),
     Rules.Actions.adamDir a b ε (fun k => lam * (Rules.Actions.adamW a t k / Rules.Actions.adamW b t k)) t
       = lam * Rules.Actions.adamCS a b t ^ 2 / (lam * Rules.Actions.adamCS a b t + ε)) ∧
-  (∀ (a b ε : ℝ), 0 < b → b < 1 → 0 ≤ ε → ∀ t : ℕ, 1 ≤ t → ∀ δ : ℝ, 0 < δ →
+  (∀ (a b ε : ℝ), 0 < b → ∀ (hf_optimizer_betas : b < 1) (hf_nonnegative_eps : 0 ≤ ε) (t : ℕ) (hd_step_count : 1 ≤ t)
+    (δ : ℝ) (hd_approximation_gap : 0 < δ),
     ∃ g : ℕ → ℝ, Rules.Actions.adamCS a b t - δ < |Rules.Actions.adamDir a b ε g t|) ∧
-  (∀ (a b : ℝ), 0 ≤ a → a < 1 → 0 < b → b < 1 → ∀ t : ℕ, 1 ≤ t →
+  (∀ (a b : ℝ) (hf_optimizer_betas : 0 ≤ a) (hf_optimizer_betas : a < 1), 0 < b →
+    ∀ (hf_optimizer_betas : b < 1) (t : ℕ) (hd_step_count : 1 ≤ t),
     Rules.Actions.adamCS a b t ^ 2 = (1 - a) ^ 2 * (1 - b ^ t) / ((1 - a ^ t) ^ 2 * (1 - b)) *
       ∑ j ∈ Finset.range t, (a ^ 2 / b) ^ j) ∧
-  (∀ (a b ε : ℝ), 0 ≤ a → a ^ 2 < b → b < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
+  (∀ (a b ε : ℝ) (hf_optimizer_betas : 0 ≤ a), a ^ 2 < b →
+    ∀ (hf_optimizer_betas : b < 1) (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
     |Rules.Actions.adamDir a b ε g t| ≤ Real.sqrt (Rules.Actions.adamK a b)) ∧
-  (∀ (a b : ℝ), 0 ≤ a → a ^ 2 < b → b < 1 →
+  (∀ (a b : ℝ) (hf_optimizer_betas : 0 ≤ a), a ^ 2 < b → ∀ (hf_optimizer_betas : b < 1),
     Filter.Tendsto (fun t => Rules.Actions.adamCS a b t ^ 2) Filter.atTop (nhds (Rules.Actions.adamK a b))) ∧
-  (∀ (a b : ℝ), 0 ≤ a → a < 1 → 0 < b → b < 1 → b ≤ a ^ 2 → ∀ M : ℝ,
+  (∀ (a b : ℝ) (hf_optimizer_betas : 0 ≤ a) (hf_optimizer_betas : a < 1), 0 < b → ∀ (hf_optimizer_betas : b < 1), b ≤ a ^ 2 → ∀ M : ℝ,
     ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.adamDir a b 0 g t|) ∧
   (∀ (κ h : ℝ), h ≠ 0 → κ ≠ 0 → Rules.Actions.adamK (1 - h) (1 - κ * h) = Rules.Actions.clockK κ h) ∧
-  (∀ (κm κp h0 ε : ℝ), 0 < κm → κm ≤ κp → h0 ≤ 1 → κp * h0 < 1 → h0 < 2 - κp → 0 ≤ ε →
-    ∀ (h κ : ℕ → ℝ) (t : ℕ), 1 ≤ t → (∀ i < t, 0 < h i ∧ h i ≤ h0) → (∀ i < t, κm ≤ κ i ∧ κ i ≤ κp) →
+  (∀ (κm κp h0 ε : ℝ), 0 < κm → κm ≤ κp → h0 ≤ 1 → κp * h0 < 1 → h0 < 2 - κp → ∀ (hf_nonnegative_eps : 0 ≤ ε),
+    ∀ (h κ : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
+    (∀ i < t, 0 < h i ∧ h i ≤ h0) → (∀ i < t, κm ≤ κ i ∧ κ i ≤ κp) →
     ∀ g : ℕ → ℝ, |Rules.Actions.adamDirS (fun i => 1 - h i) (fun i => 1 - κ i * h i) ε g t|
       ≤ Real.sqrt (max (Rules.Actions.clockK κm h0) (Rules.Actions.clockK κp h0))) ∧
-  (∀ (κ ε : ℝ), 0 < κ → κ ≤ 1 → 0 ≤ ε → ∀ (h : ℕ → ℝ) (t : ℕ), 1 ≤ t → (∀ i < t, 0 < h i) →
+  (∀ (κ ε : ℝ), 0 < κ → κ ≤ 1 → ∀ (hf_nonnegative_eps : 0 ≤ ε) (h : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
+    (∀ i < t, 0 < h i) →
     (∀ i < t, h i ≤ 1) → (∀ i < t, κ * h i < 1) → ∀ g : ℕ → ℝ,
     |Rules.Actions.adamDirS (fun i => 1 - h i) (fun i => 1 - κ * h i) ε g t| ≤ (Real.sqrt κ)⁻¹) ∧
   (∃ κ h₀ : ℝ, 0 < κ ∧ κ < 2 ∧ 0 < h₀ ∧ h₀ ≤ 1 ∧ κ * h₀ < 1 ∧
@@ -90,23 +97,26 @@ def step_bound_identity : Prop :=
   (∀ (t : ℕ) (a b : ℕ → ℝ), (∀ k < t, 0 < b k) →
     (∑ k ∈ Finset.range t, a k * (a k / b k)) ^ 2
       = (∑ k ∈ Finset.range t, a k ^ 2 / b k) * ∑ k ∈ Finset.range t, b k * (a k / b k) ^ 2) ∧
-  (∀ (t : ℕ) (a b x : ℕ → ℝ) (ε : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) → 0 ≤ ε →
+  (∀ (t : ℕ) (a b x : ℕ → ℝ) (ε : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+    ∀ (hf_nonnegative_eps : 0 ≤ ε),
     |(∑ k ∈ Finset.range t, a k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b k * x k ^ 2) + ε)|
       ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k)) ∧
-  (∀ (t : ℕ) (a b x : ℕ → ℝ) (ε e : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) → 0 ≤ ε → 0 < e →
+  (∀ (t : ℕ) (a b x : ℕ → ℝ) (ε e : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+    ∀ (hf_nonnegative_eps : 0 ≤ ε), 0 < e →
     0 < ∑ k ∈ Finset.range t, b k * x k ^ 2 →
     |∑ k ∈ Finset.range t, a k * x k| / (∑ k ∈ Finset.range t, b k * x k ^ 2 + ε) ^ e
         ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k) * (∑ k ∈ Finset.range t, b k * x k ^ 2) ^ (1 / 2 - e) ∧
     |∑ k ∈ Finset.range t, a k * x k| / ((∑ k ∈ Finset.range t, b k * x k ^ 2) ^ e + ε)
         ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k) * (∑ k ∈ Finset.range t, b k * x k ^ 2) ^ (1 / 2 - e)) ∧
-  (∀ (t : ℕ) (a b x : ℕ → ℝ) (p q : ℝ), p.HolderConjugate q → (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+  (∀ (t : ℕ) (a b x : ℕ → ℝ) (p q : ℝ) (hd_holder_pair : p.HolderConjugate q),
+    (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
     |∑ k ∈ Finset.range t, a k * x k|
       ≤ (∑ k ∈ Finset.range t, |a k| ^ q * b k ^ (1 - q)) ^ (1 / q) * (∑ k ∈ Finset.range t, b k * |x k| ^ p) ^ (1 / p)) ∧
   (∀ (a b : ℕ → ℝ) (a' b' : ℕ → ℕ → ℝ) (φ : ℕ → ℝ → ℝ) (T : Set ℕ) (m mb M Φ : ℝ), 0 < m → 0 < mb → 0 < M →
-    (∀ k, 0 ≤ b k) → 0 < b 0 → (∀ n, ∃ t ∈ T, n ≤ t) →
+    ∀ (hf_step_refusal : ∀ k, 0 ≤ b k), 0 < b 0 → (∀ n, ∃ t ∈ T, n ≤ t) →
     (∀ t ∈ T, ∀ k < t, m * a k ^ 2 ≤ a' t k * a k) → (∀ t ∈ T, ∀ k < t, mb * b k ≤ b' t k ∧ b' t k ≤ M * b k) →
     (∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ) →
-    ((∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) ∨ ∃ k, a k ≠ 0 ∧ b k = 0) →
+    ∀ (hf_step_refusal : (∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) ∨ ∃ k, a k ≠ 0 ∧ b k = 0),
     ∀ B : ℝ, ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ k ∈ Finset.range t, b' t k * x k ^ 2 ∧
       ∑ k ∈ Finset.range t, b' t k * x k ^ 2 ≤ 1 ∧
       B < |∑ k ∈ Finset.range t, a' t k * x k| / φ t (∑ k ∈ Finset.range t, b' t k * x k ^ 2)) ∧
@@ -117,23 +127,26 @@ def step_bound_identity : Prop :=
       ≤ Real.sqrt (∑ k ∈ Finset.range t, a₁ k ^ 2 / b k) + α * Real.sqrt (∑ k ∈ Finset.range t, a₂ k ^ 2 / b k)) ∧
   (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ),
     Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
-  (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
+  (∀ (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1), 0 < b2 →
+    ∀ (hf_optimizer_betas : b2 < 1) (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
     |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t)
 
 /-- One output row of a step with bounded entries (the sign structure's action, from a coherence hypothesis, without Gaussianity): entries W_j with |W_j| <= b for every draw (measurable), inputs x_j in L^2, the pairs (x_j, W_j) independent across j (the positions enter through the pairs' law), and each input coordinate only weakly correlated with the entry it drives, (E W_j x_j)^2 <= (b^2 / P) E x_j^2 with P > 0 the effective number of positions (the engine's P_eff). Then E (Sum_j W_j x_j)^2 <= b^2 (1 + n/P) Sum_j E x_j^2, i.e. E ms(W x) <= b^2 (n + n^2/P) E ms(x) per row: the engine's sign gain n^2/P + n. Proof: expand the square; the diagonal terms give E W_j^2 x_j^2 <= b^2 E x_j^2, the cross terms factor by independence and are bounded by (Sum_j |E W_j x_j|)^2 <= n Sum_j (E W_j x_j)^2. The Gaussian sign model of `sign_update_coherence` (x_j ~ N(0,1), W_j = sign(c x_j + R_j)) satisfies the hypotheses with b = 1 and P = (pi/2) P_eff (`sign_stein_identity`: E x sign(c x + R) = sqrt(2/pi) c / sqrt(c^2 + v)); this P_eff is the covariance one only for Gaussian inputs (`sign_response_sum`). Not derived: that the hypotheses hold for a network trained by backpropagation (independence across positions and weak correlation are assumptions of the sign reading); without them the worst case is the aligned gain n^2.
     Used by: `sign_coherent_actions` (rules.update_gains 'sign': the diluted gain n^2/P + n); generalises `sign_update_coherence`'s Gaussian model. -/
 def sign_row_action_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (X W : Fin n → Ω → ℝ) (b P : ℝ), 0 < P →
-    (∀ j, MemLp (X j) 2) → (∀ j, AEStronglyMeasurable (W j) volume) → (∀ j ω, |W j ω| ≤ b) →
+    ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume) (hr_measurable : ∀ j, AEStronglyMeasurable (W j) volume),
+    (∀ j ω, |W j ω| ≤ b) →
     iIndepFun (fun j ω => (X j ω, W j ω)) →
-    (∀ j, (∫ ω, W j ω * X j ω) ^ 2 ≤ b ^ 2 / P * ∫ ω, X j ω ^ 2) →
+    ∀ (hp_independence_across_positions_and_weak_correlation_in_a_trained_network :
+      ∀ j, (∫ ω, W j ω * X j ω) ^ 2 ≤ b ^ 2 / P * ∫ ω, X j ω ^ 2),
     ∫ ω, (∑ j, W j ω * X j ω) ^ 2 ≤ b ^ 2 * (1 + n / P) * ∑ j, ∫ ω, X j ω ^ 2
 
 /-- The Gaussian sign model of `sign_update_coherence` satisfies the hypotheses of `sign_row_action` with b = 1 and P = (pi/2)(c^2 + v)/c^2: x_j ~ N(0, 1), R_j ~ N(0, v) (v > 0), the pairs (x_j, R_j) independent across j with x_j independent of R_j, W_j = sign(c x_j + R_j) (c != 0, sign(0) = 0). Then E (Sum_j W_j x_j)^2 <= (1 + n/P) Sum_j E x_j^2 = n + n^2/P, by `sign_stein_identity` (E x sign(c x + R) = sqrt(2/pi) c / sqrt(c^2 + v), whose square is (1/P) E x^2 exactly). So the engine's P_eff = (c^2 + v)/c^2 enters as the coherence (E W x)^2 / E x^2 = 1/P up to the constant pi/2; the exact value n^2 mu^2 + n (1 - mu^2) of `sign_update_coherence` lies below the bound.
     Used by: `sign_coherent_actions`: the sign structure's Gaussian model (claims.SIGN_UPDATE_COHERENCE) is a case of the hypotheses of `sign_row_action`. -/
 def sign_gaussian_model_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} {c : ℝ}, c ≠ 0 → ∀ {v : NNReal}, v ≠ 0 → ∀ (X R : Fin n → Ω → ℝ),
     iIndepFun (fun j ω => (X j ω, R j ω)) → (∀ j, IndepFun (X j) (R j)) → (∀ j, HasLaw (X j) (gaussianReal 0 1)) →
     (∀ j, HasLaw (R j) (gaussianReal 0 v)) →

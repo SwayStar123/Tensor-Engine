@@ -55,8 +55,90 @@ def _unplaced(defn):
 
 @dependent
 def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
-    labels: dict[term.Label, int] = {}
+    return _wire(op, defn, query, tiles, False)[0]
+
+
+def valued(op: Op, defn: term.Defn, query="term", *, axes=()) -> tuple[str, tuple[term.Label, ...]]:
+    """The term's wire with each node's value data (`Core/TermEvalApi.lean`), and its labels in wire order."""
+    return _wire(op, defn, query, None, True, axes)
+
+
+def _value(t, label) -> str:
+    """A node's value data: a leaf's source (a scalar constant exactly), a reduction's kind, a zero-padded affine move's
+    tap order, a predicate's expression (``label``: a label's wire index); `_` for none."""
+    if isinstance(t, term.Param):
+        return "p" if t.differential is None else "_"
+    if isinstance(t, term.Fac):
+        return "f"
+    if (isinstance(t, term.Const) and isinstance(t.value, (int, float, Fraction)) and not isinstance(t.value, bool)
+            and math.isfinite(t.value)):
+        return f"c {core._fraction(Fraction(t.value))}"
+    if isinstance(t, (term.Const, term.Buf)):
+        return "b"
+    if isinstance(t, term.Red) and t.groups == 1 and (t.how in ("sum", "mean") or t.how == "max" and t.first is None):
+        return t.how
+    if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.mode == "zeros" and t.ix.fill == 0:
+        return f"aff {int(t.ix.reverse)}"
+    if isinstance(t, term.Pred) and (e := _ix(t.pred, label)) is not None:
+        return f"pred {e}"
+    return "_"
+
+
+_BIN = {"<=": "<=", "<": "<", "=": "=", "add": "+", "mul": "*", "floordiv": "/", "mod": "%", "and": "&"}
+_RELATIONS = ("<=", "<", "=", "and")
+
+
+def _ix(e, label) -> str | None:
+    """A predicate expression (`Core/TermEvalApi.lean`), or None outside its grammar."""
+    if isinstance(e, term.Label):
+        return None if e.packed else f"l {label(e)}"
+    if isinstance(e, int) and not isinstance(e, bool):
+        return f"i {e}"
+    if not isinstance(e, tuple) or not e:
+        return None
+    op, *args = e
+    if op == "size":
+        return None if not isinstance(args[0], term.Label) or args[0].packed else f"s {label(args[0])}"
+    if op == "coord":
+        return _ix(args[0], label)
+    if op == "floor32":
+        inner = _ix(args[0], label)
+        return None if inner is None else f"f {core._fraction(Fraction(args[1]))} {inner}"
+    if op == "table":
+        # one integer axis: Lean reads off its end as 0 and wraps a negative index once, torch raises or wraps
+        import torch
+        data = torch.as_tensor(args[0])
+        if data.is_floating_point() or data.dtype == torch.bool or data.ndim != 1 or len(args) != 2:
+            return None
+        inner = _ix(args[1], label)
+        values = data.tolist()
+        return None if inner is None else " ".join(["t", str(len(values)), *map(str, values), inner])
+    # run.py's `and` is bitwise: Lean's logical one agrees only on relations (0 or 1)
+    if op == "and" and not all(isinstance(a, tuple) and a and a[0] in _RELATIONS for a in args):
+        return None
+    if op in _BIN and len(args) >= 2 and (len(args) == 2 or op in ("add", "mul", "and")):
+        parts = [_ix(a, label) for a in args]
+        if None in parts:
+            return None
+        out = parts[0]
+        for p in parts[1:]:
+            out = f"{_BIN[op]} {out} {p}"
+        return out
+    return None
+
+
+def boundary(axis, fraction):
+    """Fixed extents use the executed rounded boundary; growing axes retain their limiting fraction."""
+    n = axis.dim.extent if axis.dim is not None else None
+    return Fraction(round(n * fraction), n) if n else Fraction(fraction)
+
+
+def _wire(op, defn, query, tiles, values, axes=()):
+    labels = {lab: i for i, lab in enumerate(axes)}
     nodes = term.walk(defn.out)
+    if axes:
+        # TermEval indexes supplied leaves by node. Give them stable addresses across operand permutations.
+        nodes = sorted(nodes, key=lambda x: not isinstance(x, term.Param))
     ids = {id(t): k for k, t in enumerate(nodes)}
 
     def ls(labs) -> str:
@@ -76,8 +158,7 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
         if isinstance(e, tuple) and len(e) == 3:
             fn, a, b = e
             if fn == "round" and a in labels:
-                n = a.dim.extent if a.dim is not None else None
-                q = Fraction(round(n * b), n) if n else Fraction(b)
+                q = boundary(a, b)
                 return f"r {labels[a]} {q.numerator} {q.denominator}"
             if fn in ("add", "mul", "floordiv"):
                 symbol = {"add": "+", "mul": "*", "floordiv": "/"}[fn]
@@ -249,8 +330,15 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
                 shown = visible_keys(op.inputs[i])
                 if shown is not None:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
+    def index(lab):
+        return labels.setdefault(lab, len(labels))
+    vals = [str(len(nodes)), *(_value(t, index) for t in nodes)] if values else []
+    if query in ("fold", "fold.history"):
+        # A Bc's executed multiplicity is its own expression, not its label's extent.
+        vals.extend(f"1 {index(t.ix.axis)} {size(t.ix.extent)}"
+                    if isinstance(t, term.Move) and isinstance(t.ix, term.Bc) else "0" for t in nodes)
     return " ".join([query, str(len(labels)), *map(label, labels), str(len(masks)), *masks,
-                     str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y])
+                     str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y, *vals]), tuple(labels)
 
 
 def _weighted_sum(out: term.Term) -> bool:
@@ -330,14 +418,21 @@ def _crop(op):
         return None
     ix, x = out.ix, out.args[0]
     src, dst = ix.axis, ix.window
-    if (not isinstance(x, term.Input) or ix.tap is not None or ix.kernel != 1 or ix.stride != 1
-            or src.sort != term.FEATURE or dst.sort != term.FEATURE or dst.dim is None
+    if (not isinstance(x, term.Input) or dst.sort != term.FEATURE or dst.dim is None
             or out.labels != tuple(dst if l == src else l for l in x.labels)):
         return None
+    if (part := interval(ix)) is not None and all(isinstance(v, (int, Fraction)) for v in part):
+        return (op.inputs[0], x.labels.index(src), dst.dim), src, tuple(map(Fraction, part))
+    return None
+
+
+def interval(ix):
+    """The fractional endpoints of an affine feature crop, before rounding to executed coordinates."""
+    if ix.tap is not None or ix.kernel != 1 or ix.stride != 1 or ix.axis.sort != term.FEATURE:
+        return None
     match ix.lo, ix.hi:
-        case ("mul", -1, ("round", i, a)), ("add", ("round", j, b), ("mul", -1, k)):
-            if (src == i == j == k and isinstance(a, (int, Fraction)) and isinstance(b, (int, Fraction))):
-                return (op.inputs[0], x.labels.index(src), dst.dim), src, (Fraction(a), Fraction(b))
+        case ("mul", -1, ("round", i, a)), ("add", ("round", j, b), ("mul", -1, k)) if ix.axis == i == j == k:
+            return a, b
     return None
 
 
@@ -413,7 +508,7 @@ def _read(op, defn, tiles):
     point = rows == 1
     unary = isinstance(defn.out, term.Co) and len(defn.out.args) == 1 and isinstance(defn.out.args[0], term.Input)
     mapped = IndexMap(tuple(maps), rows, uniform=point, pairs=point and unary,
-                      origins=defn.origins if point else (), centres=defn.centres if point else None)
+                      origins=defn.origins, centres=defn.centres if point else None)
     return Reads(mapped, tuple(local), tuple(consumed))
 
 
@@ -451,3 +546,22 @@ def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
 def axis_links(op: Op, defn: term.Defn) -> list[list]:
     """The slots one label names, where it names more than one."""
     return [g for g in slots(op, defn).values() if len(g) > 1]
+
+
+@dependent
+def reduction_links(op, defn):
+    """Explicit reduction axes bind their attributes even without a complete output placement."""
+    from ..primitives.base import known_feature_axis
+    if defn is None:
+        return None
+    for node in term.walk(defn.out):
+        if isinstance(node, term.Red) and node.axes and isinstance(node.arg, term.Input) and all(
+                lab.attr for lab in node.over):
+            i = node.arg.index
+            x = op.inputs[i]
+            layout = x.physical_layout
+            if layout is None:
+                return ()
+            return tuple((("in", i, k), ("attr", *lab.attr)) for axis, lab in zip(node.axes, node.over, strict=True)
+                         if (k := known_feature_axis(layout, x.dims, axis)) is not None)
+    return None

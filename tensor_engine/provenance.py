@@ -54,7 +54,7 @@ from fractions import Fraction
 from functools import reduce
 from itertools import product
 
-from . import exponents, fixpoint, lineage, rule_memo
+from . import core, exponents, fixpoint, lineage, rule_memo
 from .assumptions import (BroadcastMean, OWN_ROW, Checked, FINITE_PRODUCT_MOMENTS, GRAM_ACROSS_POSITIONS,
                           GradientScale, NESTED_SHARE, Propagation, Stated, Structure,
                           Verdict)
@@ -253,6 +253,13 @@ def record_sum(op, out, over: tuple[Dim, ...], along: tuple[bool, ...], repeated
                                         operands=(0,), premises=premises * (coherent != over)))
 
 
+def _source_lists(*groups):
+    """Intern labels together across all operands of one core query."""
+    from .defn.scalar import _list
+    ids = {}
+    return " ".join(_list(ids.setdefault(k, len(ids)) for k in group) for group in groups)
+
+
 def correlated(t: Tensor, parity: Mapping, shared, out) -> bool:
     """Whether ``t``'s terms differing along a summed axis it reads the sources ``shared`` at several coordinates along
     (`repeated_axes`) may correlate (E[t_i t_j] != 0), so a sum over it is coherent: they share a source or their mean
@@ -260,7 +267,11 @@ def correlated(t: Tensor, parity: Mapping, shared, out) -> bool:
     values of a source ``t`` reads at distinct coordinates along it, which flips t_i and not t_j."""
     read = out.lineage[t.name]
     own = {k.removesuffix(OWN) for k in Parity.of(parity).odd_keys() if k.endswith(OWN)}
-    return (bool(shared) or feature_mean(t, out)[0] != ZERO) and not any(k in read and k not in shared for k in own)
+    from .defn.init import ask
+    if not core.available():
+        return True
+    zero = feature_mean(t, out)[0] == ZERO
+    return ask(f"uncorrelated {int(zero)} {_source_lists(read, own, shared)}") != "1"
 
 
 def repeated_axes(read: dict, t: Tensor, axes) -> tuple[list[str], ...]:
@@ -555,7 +566,7 @@ def _cached(kind: str, graph: Graph, init: dict | None, compute):
     if memo is None:
         return compute(init)
     mark_read(memo, graph)
-    key = (kind, id(graph), zero_params(graph, init))
+    key = (kind, id(graph), zero_params(graph, init), core.available())
     if key not in memo:
         memo[key] = (graph, compute(init))          # the graph is kept so its id is not reused
     return memo[key][1]
@@ -582,7 +593,6 @@ SWEEP_BUDGET = 16           # sweeps a stream's lineage gets to settle in (the z
 
 def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     from . import onset                     # cycle: onset reads provenance
-    from .primitives import of              # cycle: the primitives import provenance
     from .roles import blocks
     graph = graph.executed()                # a stream start read after its block is its final stream
     zeros = frozenset(name for name, flag in onset.zero_at_init(graph, zero)[1].items() if flag)
@@ -600,7 +610,7 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
             out.moving = sorted({k for parity, _, data in changed.values() for k in parity | data})
             out.unsettled = {name: sorted(lin) for name, (_, lin, _) in changed.items() if lin}
             out.writes = {name: without_sources(lineage.merged(out.lineage[t.name] for op in block.ops
-                                                               if of(op).stream_role == "update"
+                                                               if op.stream_role == "update"
                                                                for t in op.inputs[1:]), local[name])
                           for name, block in streams.items()}
             out.reads = _reads(graph, streams, out.deterministic)
@@ -813,6 +823,18 @@ def init_coherence(graph: Graph, init: dict | None = None) -> list[Contraction]:
 
 # ----- lineage: which source entries each tensor reads, coordinate by coordinate --------------------------------------
 
+PROJECTION_MOMENTS = Stated(
+    "conditional projection moments",
+    "Given the input, fresh symmetric projection rows have the declared variance and bounded kurtosis; "
+    "their row-average squared norm has relative variance O(1/row count), giving the conditional "
+    "Chebyshev and Paley-Zygmund floors. For a growing fan with an index without broadcast sources its mean square "
+    "concentrates conditional on the retained norm sources (no other common random scale). "
+    "At that limit uncorrelated queries of a random matrix have independent Gaussian images; "
+    "across C uncorrelated uses, pair contributions are O(C²/fan-in). These stochastic laws, "
+    "the slice and flip symmetries and the STREAM_MEAN_RETENTION transport estimates are premises, "
+    "not consequences of growth.")
+
+
 INDEPENDENT_DATA = Stated(
     "independent data coordinates",
     "operands an op reads as independent that read distinct graph inputs, or one graph input at distinct coordinates "
@@ -832,7 +854,11 @@ def distinct_uses(p: lineage.Piece, q: lineage.Piece) -> bool:
     """Whether two pieces read independent uses of one matrix: in the width limit its Gaussian products W x and W y
     with E[x y] = 0 there (an odd product, `source`) are independent; over a fixed summed side or of a pretrained
     matrix (``via`` None) they stay dependent (E[(w.x)^2 (w.y)^2] carries (x.y)^2; its rows are not independent)."""
-    return p.via is not None and q.via is not None and odd_product(dict(p.via), dict(q.via))
+    from .defn.init import ask
+    if not core.available() or p.via is None or q.via is None:
+        return False
+    a, b = Parity.of(dict(p.via)), Parity.of(dict(q.via))
+    return ask("opposite " + _source_lists(a.odd_keys(), a, b.odd_keys(), b)) == "1"
 
 
 def met_sources(a: Tensor, b: Tensor, la: dict, lb: dict) -> list[str]:
@@ -1398,13 +1424,15 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs
     whose forward scale its backward and its own gradient reading read; the tensors the loss's gradient reaches; per
     tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a
-    repeated block is upstream of its own stream."""
-    from . import backward_scale, rules
+    repeated block is upstream of its own stream. At init, a regime the op's certificates discharge
+    (`measurable.discharged`) is not read, as its hooks' (`measurable.stated`) are not."""
+    from . import backward_scale, measurable, rules
     from .claims.core import claims_used, regimes_read
     from .primitives import of
     from .roles import blocks
     training = assumptions.gradient_scale == GradientScale.TRAINING
     certified = backward_scale.budgets(graph, assumptions)
+    facts = None if training else measurable.analyse(graph)
 
     def readings(regimes, use=None):
         """At training gradient scale their trained readings; a certified ``use``'s backward its coefficient alone."""
@@ -1419,12 +1447,14 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, unit, ONE, p, factor, assumptions)
         use = op.output.name if op.param is not None and of(op).applies_matrix(op) else None     # W0^T g reaches input 0
-        flows[op] = [(t.name, readings((r for index, r in regimes if index == i), use if i == 0 else None))
+        held = () if facts is None else measurable.discharged(op, facts)
+        flows[op] = [(t.name, readings((r for index, r in regimes if index == i and r not in held),
+                                       use if i == 0 else None))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
         if trained:
             activation, regimes = own_reading(op, assumptions)
-            own[op] = readings(regimes)
+            own[op] = readings(r for r in regimes if r not in held)
         backward, param = set(), set()
         for i in range(len(op.inputs)):
             xs = unit[:i] + [_PROBE] + unit[i + 1:]
@@ -1625,7 +1655,7 @@ def contractions(graph: Graph) -> list:
     """The linear uses whose weight has more fan-in than fan-out on some axis (readouts, tied heads, a shared K / V
     projection into fixed kv heads, LoRA's A, routers). Only they can act faster on a coherent (W^T-built) change than on
     an independent one: the coherent gain fan_in - fan_out/2 exceeds the CLT gain fan_in/2 exactly where fan_in >
-    fan_out (`Linear.propagation_fans`: a broadcast stack's is the stacked matrix's)."""
+    fan_out (`Primitive.propagation_fans`: a broadcast stack's is the stacked matrix's)."""
     from .primitives import of
     out = []
     for op in graph.ops:

@@ -24,6 +24,28 @@ def Kernel.vjp : Kernel → ℝ → ℝ → ℝ
   | .tanh => Ops.tanhVjp
   | .silu => Ops.siluVjp
 
+def ScalarMap.fn : ScalarMap → ℝ → ℝ
+  | .rsqrt ε _ => fun x => 1 / Real.sqrt (max x 0 + (ε : ℝ))
+
+theorem ScalarMap.fn_continuous (f : ScalarMap) : Continuous f.fn := by
+  obtain ⟨ε, h⟩ := f
+  have hε : (0 : ℝ) < ε := by exact_mod_cast h
+  refine continuous_const.div (Real.continuous_sqrt.comp (continuous_id.max continuous_const |>.add continuous_const))
+    fun x => (Real.sqrt_pos.2 ?_).ne'
+  have := le_max_right x 0
+  show 0 < max x 0 + (ε : ℝ)
+  linarith
+
+theorem ScalarMap.fn_abs (f : ScalarMap) : ∃ C, ∀ x, |f.fn x| ≤ C := by
+  obtain ⟨ε, h⟩ := f
+  have hε : (0 : ℝ) < ε := by exact_mod_cast h
+  refine ⟨1 / Real.sqrt ε, fun x => ?_⟩
+  have h1 : 0 < Real.sqrt ε := Real.sqrt_pos.2 hε
+  have h2 : Real.sqrt ε ≤ Real.sqrt (max x 0 + ε) := Real.sqrt_le_sqrt (by linarith [le_max_right x 0])
+  show |1 / Real.sqrt (max x 0 + ε)| ≤ _
+  rw [abs_of_nonneg (by positivity)]
+  exact one_div_le_one_div_of_le h1 h2
+
 theorem Kernel.fn_continuous (k : Kernel) : Continuous k.fn := by
   cases k
   · exact continuous_id.max continuous_const
@@ -186,12 +208,14 @@ def Term.eval (u m : ℕ → ℝ) (r : ℕ) : Term → ℝ
   | .add a b => a.eval u m r + b.eval u m r
   | .mul a b => a.eval u m r * b.eval u m r
   | .neg a => -a.eval u m r
+  | .lit q => (q : ℝ)
+  | .smap f e => f.fn (e.eval u m r)
   | .sum e => ∑ r' : Fin μ.dOut, e.eval u m r'
   | .loss y => if h : r < μ.dOut then μ.loss (fun r' => y.eval (fun _ => 0) m r') ⟨r, h⟩ else 0
 
 /-- `e` reads a relu VJP at 0, its one discontinuity. -/
 def Term.Kinked (u m : ℕ → ℝ) (r : ℕ) : Term → Prop
-  | .act _ e | .neg e => e.Kinked u m r
+  | .act _ e | .neg e | .smap _ e => e.Kinked u m r
   | .vjp k dy x => dy.Kinked u m r ∨ x.Kinked u m r ∨ (k = .relu ∧ x.eval μ u m r = 0)
   | .add a b | .mul a b => a.Kinked u m r ∨ b.Kinked u m r
   | .sum e => ∃ r' : Fin μ.dOut, e.Kinked u m r'
@@ -250,6 +274,12 @@ theorem Term.regular (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q
     have hc := (continuous_coord (k := a) (i + r)).comp (continuous_fst (Y := Fin k → ℝ))
     exact ⟨hc.measurable, growth_mom _ p₀, fun _ _ _ => hc.continuousAt⟩
   | c q | lr q => exact ⟨measurable_const, Growth.const _ _, fun _ _ _ => continuousAt_const⟩
+  | lit q => exact ⟨measurable_const, Growth.const _ _, fun _ _ _ => continuousAt_const⟩
+  | smap f e ih =>
+    obtain ⟨h1, h2, h3⟩ := ih r
+    obtain ⟨C, hC⟩ := f.fn_abs
+    exact ⟨f.fn_continuous.measurable.comp h1, (Growth.const C p₀).of_le fun m u => (hC _).trans (le_abs_self C),
+      fun m u hk => f.fn_continuous.continuousAt.comp (h3 m u hk)⟩
   | act f e ih =>
     obtain ⟨h1, h2, h3⟩ := ih r
     refine ⟨f.fn_continuous.measurable.comp h1, ?_, fun m u hk => f.fn_continuous.continuousAt.comp (h3 m u hk)⟩

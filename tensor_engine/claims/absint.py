@@ -37,12 +37,14 @@ ABSINT_OF_KINDS = Claim(
     lean_identity=("∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop} "
                    "{S : String → ℝ → MeasurableSpace Ω}, "
                    "(∀ a, 0 ≤ r a) → ∀ (μ : Measure Ω) (X : Net Ω) (nodes : List (Node Ω)) (env : List Cert) "
-                   "(final : List (Except String Cert)), certRun env nodes = some final → "
+                   "(final : List (Except String Cert)), "
+                   "∀ (hd_certificate_run : certRun env nodes = some final), "
                    "(∀ i (hi : i < env.length), ConcF A r asm S μ (X.dim i) (X.val i) env[i]) → "
-                   "(∀ k (hk : k < nodes.length), X.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec) → "
+                   "∀ (hd_network_execution : ∀ k (hk : k < nodes.length), "
+                   "X.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec), "
                    "(∀ k (hk : k < nodes.length), ∃ pre, KindSound nodes[k].op.op.kind pre ∧ "
                    "pre A r asm S nodes[k] μ (X.inputs nodes[k].op.inputs) (X.dim (env.length + k))) → "
-                   "(∀ i (hi : i < final.length), ConcE A r asm S μ (X.dim i) (X.val i) final[i]) ∧ "
+                   "(∀ i (hd_value_index : i < final.length), ConcE A r asm S μ (X.dim i) (X.val i) final[i]) ∧ "
                    "((∀ v ∈ final, ∃ c, v = .ok c) → ∃ es, propagate (env.map (·.exp)) (nodes.map Node.rule) = "
                    "some es ∧ List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) final es)"),
 )
@@ -71,15 +73,16 @@ ABSINT_STEP_OF_KINDS = Claim(
                    "∀ (X0 X : Net Ω), (∀ a b e C, d.cross a b = some (e, C) → "
                    "CrossBound A r μ (.of X0 X a) (.of X0 X b) e C) → "
                    "∀ (nodes : List (StepNode Ω)) (env : List StepCert) (final : List (Except String StepCert)), "
-                   "stepRun d env nodes = some final → "
+                   "∀ (hd_certificate_run : stepRun d env nodes = some final), "
                    "(∀ i (hi : i < env.length), StepConc A r asm S μ (.of X0 X i) (.ok env[i])) → "
-                   "(∀ k (hk : k < nodes.length), X0.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec) → "
-                   "(∀ k (hk : k < nodes.length), X.Computes (env.length + k) nodes[k].op.inputs "
-                   "(nodes[k].execT U)) → "
+                   "∀ (hd_network_execution : ∀ k (hk : k < nodes.length), "
+                   "X0.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec), "
+                   "∀ (hd_network_execution : ∀ k (hk : k < nodes.length), "
+                   "X.Computes (env.length + k) nodes[k].op.inputs (nodes[k].execT U)), "
                    "(∀ k (hk : k < nodes.length), ∃ pre, StepKindSound nodes[k].op.op.kind pre ∧ "
                    "pre A r asm S d nodes[k] μ U (nodes[k].op.inputs.map fun j => (j, .of X0 X j)) "
                    "(X0.dim (env.length + k))) → "
-                   "∀ i (hi : i < final.length), StepConc A r asm S μ (.of X0 X i) final[i]"),
+                   "∀ i (hd_value_index : i < final.length), StepConc A r asm S μ (.of X0 X i) final[i]"),
 )
 
 ABSINT_STEP_SWEEP = Claim(
@@ -91,7 +94,8 @@ ABSINT_STEP_SWEEP = Claim(
                "residual streams): a stream op's change there is its stream's accumulated change, not its rule's."),
     terms=(),
     lean_identity=("∀ {Ω : Type} (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : List StepCert) "
-                   "(final : List (Except String StepCert)), stepRun d env nodes = some final → "
+                   "(final : List (Except String StepCert)), "
+                   "∀ (hd_certificate_run : stepRun d env nodes = some final), "
                    "(∀ v ∈ final, ∃ c, v = .ok c) → ∀ (S : Streams), ∃ vals, "
                    "sweep true (nodes.map fun n => ⟨n.op.op, n.op.inputs, n.op.p, n.op.ctx, none⟩) "
                    "(env.map StepCert.val) S = some (vals, S) ∧ "
@@ -110,8 +114,8 @@ ABSINT_WITNESS = Claim(
                "propagated Gaussian-mixture ratio (`linearLaw` of the entry fourth moment carried from the input)."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, certRun witnessEnv witnessNodes = some witnessFinal ∧ "
-                   "(∀ i (hi : i < witnessFinal.length), ConcE AbsInt.wA (fun _ => 1) asm witnessSrc gaussianEntries "
-                   "(witnessNet.dim i) (witnessNet.val i) witnessFinal[i]) ∧ "
+                   "(∀ i (hd_value_index : i < witnessFinal.length), ConcE AbsInt.wA (fun _ => 1) asm "
+                   "witnessSrc gaussianEntries (witnessNet.dim i) (witnessNet.val i) witnessFinal[i]) ∧ "
                    "∃ es, propagate (witnessEnv.map (·.exp)) (witnessNodes.map Node.rule) = some es ∧ "
                    "List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) witnessFinal es"),
 )
@@ -127,8 +131,8 @@ def _graph_witness(name: str, stem: str, ops: str, statement: str) -> Claim:
         terms=(),
         lean_identity=(f"∀ asm : String → Prop, {nodes}.map (·.op) = {ops}.map GOp.toFOp ∧ "
                        f"certRun [constCert 1 1] {nodes} = some {final} ∧ "
-                       f"(∀ i (hi : i < {final}.length), ConcE AbsInt.wA (fun _ => 1) asm (pairSrc {stem}Src) "
-                       f"gaussianEntries ({net}.dim i) ({net}.val i) {final}[i]) ∧ "
+                       f"(∀ i (hd_value_index : i < {final}.length), ConcE AbsInt.wA (fun _ => 1) asm "
+                       f"(pairSrc {stem}Src) gaussianEntries ({net}.dim i) ({net}.val i) {final}[i]) ∧ "
                        f"∃ es, propagate ([constCert 1 1].map (·.exp)) ({nodes}.map Node.rule) = some es ∧ "
                        f"List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) {final} es"))
 
@@ -190,8 +194,9 @@ ABSINT_STEP_WITNESS = Claim(
                "change), and every tensor's init and change lie within its step value in expected moment."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, stepRun stepDecl [stepIn] stepNodes = some stepFinal ∧ "
-                   "stepOut.2.changed ∧ stepOut.2.lo.isSome ∧ ∀ i (hi : i < stepFinal.length), StepConc AbsInt.wA (fun _ => 1) asm "
-                   "witnessSrc gaussianEntries (.of stepNet0 stepNet i) stepFinal[i]"),
+                   "stepOut.2.changed ∧ stepOut.2.lo.isSome ∧ ∀ i (hd_value_index : i < stepFinal.length), "
+                   "StepConc AbsInt.wA (fun _ => 1) asm witnessSrc gaussianEntries (.of stepNet0 stepNet i) "
+                   "stepFinal[i]"),
 )
 
 ABSINT_REDUCE_WITNESS = Claim(
@@ -208,7 +213,7 @@ ABSINT_REDUCE_WITNESS = Claim(
     lean_identity=("∀ (asm : String → Prop) (S : String → ℝ → MeasurableSpace WΩ), "
                    "certRun [reduceIn] [reduceNode] = some [.ok reduceIn, .ok reduceOut] ∧ "
                    "reduceOut.stated = statedOf \"position_reduce\" ∧ reduceOut.stated ≠ [] ∧ "
-                   "∀ i (hi : i < 2), ConcE AbsInt.wA (fun _ => 1) asm S gaussianEntries (reduceNet.dim i) "
+                   "∀ i (hd_value_index : i < 2), ConcE AbsInt.wA (fun _ => 1) asm S gaussianEntries (reduceNet.dim i) "
                    "(reduceNet.val i) [.ok reduceIn, .ok reduceOut][i]"),
 )
 
@@ -222,7 +227,7 @@ ABSINT_STEP_WITNESS_ALIGNED = Claim(
                "tensor's init and change within its step value in expected moment."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, stepRun stepDecl [stepIn] [alignedNode] = some alignedFinal ∧ "
-                   "alignedOut.2.changed ∧ alignedOut.2.lo.isSome ∧ ∀ i (hi : i < alignedFinal.length), "
+                   "alignedOut.2.changed ∧ alignedOut.2.lo.isSome ∧ ∀ i (hd_value_index : i < alignedFinal.length), "
                    "StepConc AbsInt.wA (fun _ => 1) asm witnessSrc gaussianEntries (.of stepNet0 alignedNet i) "
                    "alignedFinal[i]"),
 )
@@ -239,8 +244,8 @@ ABSINT_STEP_WITNESS_HIDDEN = Claim(
                "in expected moment."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, stepRun hidDecl [hidIn] [hidNode] = some hidFinal ∧ hidOut.2.changed ∧ "
-                   "hidOut.2.lo.isSome ∧ ∀ i (hi : i < hidFinal.length), StepConc AbsInt.wA (fun _ => 1) asm "
-                   "witnessSrc gaussianEntries (.of hidNet0 hidNet i) hidFinal[i]"),
+                   "hidOut.2.lo.isSome ∧ ∀ i (hd_value_index : i < hidFinal.length), "
+                   "StepConc AbsInt.wA (fun _ => 1) asm witnessSrc gaussianEntries (.of hidNet0 hidNet i) hidFinal[i]"),
 )
 
 ABSINT_STEP_WITNESS_CHAIN = Claim(
@@ -251,7 +256,7 @@ ABSINT_STEP_WITNESS_CHAIN = Claim(
                "and two-sided, every tensor within its step value in expected moment."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, stepRun stepDecl [stepIn] [alignedNode, chainScale] = some chainFinal ∧ "
-                   "chainOut.2.changed ∧ chainOut.2.lo.isSome ∧ ∀ i (hi : i < chainFinal.length), StepConc "
+                   "chainOut.2.changed ∧ chainOut.2.lo.isSome ∧ ∀ i (hd_value_index : i < chainFinal.length), StepConc "
                    "AbsInt.wA (fun _ => 1) asm witnessSrc gaussianEntries (.of chainNet0 chainNet i) "
                    "chainFinal[i]"),
 )
@@ -265,7 +270,8 @@ ABSINT_DEPS_RUN = Claim(
                "from the generated `drawOf` table)."),
     terms=(),
     lean_identity=("∀ {Ω : Type} {env : List Cert} {nodes : List (Node Ω)} {final : List (Except String Cert)}, "
-                   "certRun env nodes = some final → ∃ ds, depsRun (env.map (·.deps)) (nodes.map (·.op)) = some ds ∧ "
+                   "∀ (hd_certificate_run : certRun env nodes = some final), "
+                   "∃ ds, depsRun (env.map (·.deps)) (nodes.map (·.op)) = some ds ∧ "
                    "List.Forall₂ (fun v d => ∀ c, v = .ok c → c.deps = d) final ds"),
 )
 

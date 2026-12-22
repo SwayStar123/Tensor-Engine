@@ -185,7 +185,7 @@ def test_newton_schulz_band_drives_spectrum_status_and_the_stated(monkeypatch):
     assert "delta = 1/500" in shipped.statement and "at most delta^-2 = 250000 directions" in shipped.statement
     from tensor_engine.claims import CLAIMS
     assert {n for n, c in CLAIMS.items() if any(r.name == shipped.name for r in c.rests)} == {
-        "newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"}
+        "newton_schulz_spectral", "newton_schulz_band"}
     changed = with_constants(NEWTON_SCHULZ_BAND, delta=F(1, 100), lo=F(4, 5))
     patch_claim(monkeypatch, newton_schulz, "NEWTON_SCHULZ_BAND", changed)
     assert not newton_schulz.spectrum_status(flat).polar_like

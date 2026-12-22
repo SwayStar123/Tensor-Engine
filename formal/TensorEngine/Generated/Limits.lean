@@ -11,7 +11,7 @@ namespace TensorEngine
 /-- One layer at finite width, exact. Weights: an m x d matrix W with iid N(0, 1) entries (`Limits.weightLaw`), executed as `Ops.linear (σ/√d) W a` (the init std σ/√d fused into the op's factor), input a in R^d FIXED (deterministic; in a network: conditionally on the previous layers, which are independent of W). Then (1) the outputs h_i are iid N(0, σ² ms(a)) (ms = `Ops.meanSquare`; the law of h is the product measure); (2) E ms(h) = σ² ms(a); (3) E[(ms(h) - σ² ms(a))²] = 2 (σ² ms(a))² / m exactly (uses E Z⁴ = 3 v²), so ms(h) -> σ² ms(a) in L² at rate 1/m. Needs m > 0 for (2), (3); d = 0 is allowed (then everything is 0). Gaussian weights are assumed (for other iid laws (3) gains a term (E W⁴ - 3) Σ a_j⁴ (σ²/d)² / m). No exponent reading (the mean is `linear_init_forward` summed over rows).
     Used by: validation of rules.forward (linear, random init) at finite width: the mean square of a layer's output concentrates around the value the rule reads (tests/test_claims_limits.py). -/
 def mlp_layer_concentration_identity : Prop :=
-  ∀ (m d : ℕ) (σ : ℝ) (a : Fin d → ℝ), 0 < m →
+  ∀ (m d : ℕ) (σ : ℝ) (a : Fin d → ℝ) (hr_at_least_one_term : 0 < m),
     (Limits.weightLaw m d).map (fun W => Ops.linear (σ / Real.sqrt d) W a)
         = Measure.pi (fun _ : Fin m => gaussianReal 0 (σ ^ 2 * Ops.meanSquare d a).toNNReal) ∧
       ∫ W, Ops.meanSquare m (Ops.linear (σ / Real.sqrt d) W a) ∂(Limits.weightLaw m d)
@@ -26,7 +26,7 @@ def mlp_layer_concentration_identity : Prop :=
 def mlp_gaussian_process_limit_identity : Prop :=
   ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (Cφ : ℝ) (pφ : ℕ),
     Continuous φ → (∀ y, |φ y| ≤ Cφ * (1 + |y| ^ pφ)) →
-    (∀ (l : ℕ) (ε : ℝ), 0 < ε →
+    (∀ (l : ℕ) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Limits.law d0 n (l + 1)
           {z | ε ≤ |Ops.meanSquare n (Limits.pre d0 n σ φ x l z) - Limits.kernel σ φ (Ops.meanSquare d0 x) l|})
         Filter.atTop (nhds 0) ∧
@@ -39,7 +39,7 @@ def mlp_gaussian_process_limit_identity : Prop :=
 
 /-- Exponent reading of `mlp_gaussian_process_limit_identity` (coefficients generated from the engine). -/
 def mlp_gaussian_process_limit_scaling : Prop :=
-  ∀ (L : ℕ) (N f σe κ ξ : ℝ), 0 < N → σe + κ = -(f / 2) →
+  ∀ (L : ℕ) (N f σe κ ξ : ℝ) (hd_scale_base : 0 < N), σe + κ = -(f / 2) →
     (N ^ (Nat.iterate (fun ξ' => (1 : ℝ) * σe + ((1 : ℝ) / 2) * f + (1 : ℝ) * ξ' + (1 : ℝ) * κ) L ξ)) ^ 2
       = (N ^ ξ) ^ 2
 
@@ -50,7 +50,7 @@ def netsor_master_theorem_identity : Prop :=
     (∀ (k : ℕ) (m : Fin k), Limits.progVar σ φ (k + 1) m.castSucc = Limits.progVar σ φ k m) ∧
     (∀ k : ℕ, (Limits.progVar σ φ (k + 1) (Fin.last k) : ℝ)
         = σ k ^ 2 * ∫ u, φ k u ^ 2 ∂(Measure.pi fun m => gaussianReal 0 (Limits.progVar σ φ k m))) ∧
-    ∀ (k : ℕ) (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ), 0 < ε →
+    ∀ (k : ℕ) (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Limits.progLaw n k
           {ω | ε ≤ |(∑ i, ψ (Limits.gvars σ φ n k ω i)) / n
                     - ∫ u, ψ u ∂(Measure.pi fun m => gaussianReal 0 (Limits.progVar σ φ k m))|})

@@ -1,7 +1,7 @@
 name = "TensorEngine"
 defaultTargets = ["TensorEngine", "primcheck", "primcheck_norm", "primcheck_attention", "primcheck_elementwise",
                   "primcheck_updates", "primcheck_recurrence", "primcheck_sinkhorn", "primcheck_hyper_residual",
-                  "primcheck_route",
+                  "primcheck_route", "primcheck_term",
                   "rulecheck", "attnnetcheck"]
 # Lake keeps build outputs content-addressed in its cache: `tools/lean_cache.py` shares them module by module.
 enableArtifactCache = true
@@ -18,7 +18,8 @@ roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsRea
          "TensorEngine.OpsReal.HyperResidual",
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
          "TensorEngine.Rules.Protocol",
-         "TensorEngine.Core.Api"]  # the verified core's entry point (`tools/build_core.py`)
+         "TensorEngine.Core.Api",  # the verified core's entry point (`tools/build_core.py`)
+         "TensorEngine.Core.TermEvalApi"]  # the valued term wire (`primcheck_term`)
 
 # The two-step certificate's analysis, checker and data, and the LrTransfer claim proved from it (its axiom check
 # `Axioms.LrTransferTwoStepCert`, from `Claim.library`). Not a default target: `TensorEngine` does not import it.
@@ -73,6 +74,10 @@ root = "PrimCheck.HyperResidual"
 [[lean_exe]]
 name = "primcheck_route"
 root = "PrimCheck.Route"
+
+[[lean_exe]]
+name = "primcheck_term"
+root = "PrimCheck.Term"
 
 # Rule-level verification: the Lean model of the engine's exponent rules (TensorEngine/Rules), evaluated on
 # exponent vectors; compared with tensor_engine/rules.py by tests/test_rulecheck_differential.py.

@@ -11,7 +11,8 @@ def moments(rec: term.Rec, transition, op, xs, ctx):
     """Track diagonal state energy per gate-law atom under independent, isotropic keys.
     See DeltaMemory.erasure_predict_sigma for the one-law recursion; channel pooling is an assumption."""
     import numpy as np
-    from ..primitives.delta_rule import gate_atoms, energy_grows, gate_laws
+    from ..primitives.delta_rule import gate_atoms, energy_grows
+    from .scan import gate_laws
     erase, channel = transition.erase, transition.per == "channel"
     s = dict(zip(transition.slots, xs))
     dk = ctx.numel((rec.at[1].labels[-1].dim,))

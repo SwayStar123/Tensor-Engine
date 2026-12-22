@@ -6,6 +6,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-19)
 
+Oddness does not sign a trained matrix's own-update product: tanh(x) tanh(−x) < 0 for x ≠ 0.
+Without a joint input law the readout coherence assumption there is for generic constants only.
+
 A model-level loss-rate κ does not predict optimal-lr shifts: a pre-registered replication passes 3/9 (one global lr 5/9, shuffle p = 0.92); the first test's 11/12 most likely reflected the headline-definition choice and a pair set of common-Jacobian rescalings, argued, not tested ([log](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)).
 Adam's √B batch lr holds while B < B_simple at both ends (P135: η* = B^(1−a) g(D)). The duration power γ_D is not graph-determined: measured runs leave the matched horizon (γ_D = −½; optimum D^-0.37 → D^-0.11), so the engine takes γ_D as an assertion and leaves it undetermined without one; depth transfers. O19 ([premise](findings_log.md#2026-11-19--the-duration-lrs-token-power-is-an-asserted-exponent-γ_d-the-batch-power-needs-only-noise-dominance); [log](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime); [first miss](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)).
 SOAP's and Shampoo's flat U Vᵀ reading holds only while the gradient stays diagonal in the statistics' eigenbases and
@@ -738,6 +741,10 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A floored norm keeps shared input scale](findings_log.md#2026-12-18--a-floored-norm-keeps-shared-input-scale)
+- [Which propagation fallbacks real graphs reach](findings_log.md#2026-12-18--which-propagation-fallbacks-real-graphs-reach)
+- [No coefficient moved with the propagation iteration's path on the goldens (observed, not proved)](findings_log.md#2026-12-17--no-coefficient-moved-with-the-propagation-iterations-path-on-the-goldens-observed-not-proved)
+- [A sum's CLT term needs its terms not anticorrelated (fixed)](findings_log.md#2026-12-16--a-sums-clt-term-needs-its-terms-not-anticorrelated-fixed)
 - [An exactly cancelling sum was read under a noncancellation premise](findings_log.md#2026-12-16--an-exactly-cancelling-sum-was-read-under-a-noncancellation-premise)
 - [Non-lazy premises on readout_stack hold only past a width-growing horizon (open); step-1 gradient rows two-sided](findings_log.md#2026-12-16--non-lazy-premises-on-readout_stack-hold-only-past-a-width-growing-horizon-open-step-1-gradient-rows-two-sided)
 - (its conformance fix replaced by the entry above) [readout_stack/SGD joint ray: the stream-gradient miss was a step-1 row read at the steady scale](findings_log.md#2026-12-16--readout_stacksgd-joint-ray-the-stream-gradient-miss-was-a-step-1-row-read-at-the-steady-scale)

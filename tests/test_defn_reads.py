@@ -5,7 +5,7 @@ from collections import Counter
 import pytest
 
 from tensor_engine import derive
-from tensor_engine.defn import accumulate, pointwise, term
+from tensor_engine.defn import accumulate, contractions, counts, diff, pointwise, term
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import Primitive, gradient_formed
@@ -20,6 +20,14 @@ def named_sums(op, defn: term.Defn, formed, trained: bool, graph) -> tuple[dict,
     grads = [g for g in accumulate.gradients(defn, formed, trained) if not g.peer or len(op.inputs) > 1]
     lengths = Counter(pointwise.copies(op, graph, g.over) if g.peer else g.length for g in grads if g.port is not None)
     weights = sum(g.port is None for g in grads)
+    if weights:
+        # Before the weight sum over uses, its adjoint can contract other axes (e.g. entries of a stack).
+        adjoints = diff.adjoint(defn)
+        shared = {t for i, adj in adjoints.items() if i is not None and formed(i) for t in term.walk(adj)}
+        for t in term.walk(adjoints[None]):
+            if isinstance(t, diff.Differential) and t not in shared and (over := contractions.summed(t)):
+                if all(l.sort not in (term.BATCH, term.POSITION) for l in over):
+                    lengths[counts.length(t)] += 1
     return {s.what: s.length for s in of(op).forward_sums(op)}, lengths, weights
 
 
@@ -163,7 +171,7 @@ def _crops(monkeypatch, parts: dict):
         lo, hi = ("mul", -1, ("round", src, a)), ("add", ("round", src, b), ("mul", -1, src))
         ix = term.Aff(src, win, None, lo, hi, 1, 1, 1)
         return term.Defn(term.move((term.B, term.P, win), ix, term.Input((term.B, term.P, src), 0)))
-    monkeypatch.setattr(PRIMITIVES["linear"], "defn", crop)
+    monkeypatch.setitem(vars(PRIMITIVES["linear"]), "defn", crop)
     alone = {name: reads(t.producer, crop(t.producer)).index_map.inputs for name, t in outs.items()}
     return outs, alone
 

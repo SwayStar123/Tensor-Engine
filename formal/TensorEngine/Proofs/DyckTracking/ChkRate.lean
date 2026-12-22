@@ -227,45 +227,53 @@ lemma energy_cap {ch : Chains E K R} {i : Region U K R} {d : ℕ → ℕ} {s₁ 
   ring
 
 omit [Fintype C] [Nonempty C] in
-/-- Polynomial growth constants of the features of the first `K` steps within unit distance of any scalar vector `c`,
-total in the step. -/
-lemma exists_growth (h : Admissible U K) {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) :
-    ∃ (A : ℕ → ℝ) (d e : ℕ → ℕ), (∀ j, 0 ≤ A j) ∧ (∀ j, 1 ≤ d j) ∧ ∀ j < K, ∀ c θ : Row L, ‖θ - c‖ ≤ 1 → ∀ u,
-      |feature U j (tt j) θ u| ≤ A j * (2 + ‖c‖) ^ e j * (1 + ‖u‖) ^ d j := by
-  have H : ∀ j, ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧ (j < K → ∀ c θ : Row L, ‖θ - c‖ ≤ 1 → ∀ u,
-      |feature U j (tt j) θ u| ≤ A * (2 + ‖c‖) ^ e * (1 + ‖u‖) ^ d) := by
+/-- Polynomial growth constants of the features of the first `K` steps within the box radius of the population scalars
+of each profile, total in the step. -/
+lemma exists_growth {r : ι → ℝ} (h : Reusable U K) (hb : JetBoxes U K N r) {tt : ℕ → ℕ}
+    (htt : ∀ j < K, Link U j (tt j)) :
+    ∃ (A : ℕ → ℝ) (d e : ℕ → ℕ), (∀ j, 0 ≤ A j) ∧ (∀ j, 1 ≤ d j) ∧ ∀ j < K, ∀ i, ∀ θ : Row L,
+      ‖θ - thetaStar U (N i) j‖ ≤ r i → ∀ u,
+      |feature U j (tt j) θ u| ≤ A j * (2 + ‖thetaStar U (N i) j‖) ^ e j * (1 + ‖u‖) ^ d j := by
+  have H : ∀ j, ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧ (j < K → ∀ i, ∀ θ : Row L,
+      ‖θ - thetaStar U (N i) j‖ ≤ r i → ∀ u,
+      |feature U j (tt j) θ u| ≤ A * (2 + ‖thetaStar U (N i) j‖) ^ e * (1 + ‖u‖) ^ d) := by
     intro j
     by_cases hj : j < K
-    · obtain ⟨Γ, A, d, e, hA, hd, hT, -, -⟩ := (htt j hj).tjet h hj
-      refine ⟨A, d, e, hA, hd, fun _ c θ hθ u => ?_⟩
-      have hJ := hT c 1 one_pos le_rfl
+    · obtain ⟨S, Γ, A, d, e, hA, hd, hB, hT, -, -⟩ := (htt j hj).tjet hb h hj
+      refine ⟨A, d, e, hA, hd, fun _ i θ hθ u => ?_⟩
+      have hJ := hT _ (r i) (hb.pos i).1 (hb.pos i).2 (hB i)
       have := hJ.growth u (base L) θ hθ
       rwa [congrFun (hJ.at_base u) θ] at this
     · exact ⟨0, 1, 0, le_rfl, le_rfl, fun h' => absurd h' hj⟩
   choose A d e hA hd hg using H
   exact ⟨A, d, e, hA, hd, hg⟩
 
-/-- The features of a profile are bounded by the global growth at the population scalars of the last step, at every
-seed whose scalars are within `1`. -/
-lemma featBound_of_growth {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) {A : ℕ → ℝ} {d e : ℕ → ℕ}
-    (hg : ∀ j < K, ∀ c θ : Row L, ‖θ - c‖ ≤ 1 → ∀ u, |feature U j (tt j) θ u| ≤ A j * (2 + ‖c‖) ^ e j * (1 + ‖u‖) ^ d j)
-    (hA : ∀ j, 0 ≤ A j) (i : Region U K R) {εc : ℝ} (hε : εc ≤ 1) :
+/-- The features of a profile are bounded by the box growth at the population scalars of the last step, at every
+seed whose scalars are within the box radius. -/
+lemma featBound_of_growth {r : ι → ℝ} {ix : ι} {tt : ℕ → ℕ} (htt : ∀ j < K, Link U j (tt j)) {A : ℕ → ℝ}
+    {d e : ℕ → ℕ}
+    (hg : ∀ j < K, ∀ i, ∀ θ : Row L, ‖θ - thetaStar U (N i) j‖ ≤ r i → ∀ u,
+      |feature U j (tt j) θ u| ≤ A j * (2 + ‖thetaStar U (N i) j‖) ^ e j * (1 + ‖u‖) ^ d j)
+    (hA : ∀ j, 0 ≤ A j) (i : Region U K R) (hix : i.val = N ix) {εc : ℝ} (hr0 : 0 ≤ r ix) (hε : εc ≤ r ix) :
     FeatBound i tt (fun j => A j * (2 + ‖thetaStar U i.val K‖) ^ e j) d εc := by
   intro j hj x hθ u
   set c := thetaStar U i.val j with hc
   set θ' : Row L := fun ℓ => if U.skeleton.time ℓ ≤ j then thetaHat (⟨i, x⟩ : Sample U K R j) ℓ else c ℓ with hθ'
   have hvis : feature U j (tt j) (thetaHat (⟨i, x⟩ : Sample U K R j)) = feature U j (tt j) θ' :=
     feature_visible (htt j hj).le fun ℓ hℓ => by simp [hθ', hℓ]
-  have hball : ‖θ' - c‖ ≤ 1 := by
-    refine (pi_norm_le_iff_of_nonneg zero_le_one).mpr fun ℓ => ?_
+  have hball : ‖θ' - c‖ ≤ r ix := by
+    refine (pi_norm_le_iff_of_nonneg hr0).mpr fun ℓ => ?_
     by_cases hℓ : U.skeleton.time ℓ ≤ j
     · have := hθ ℓ hℓ
       simp only [Pi.sub_apply, hθ', hℓ, if_true, Real.norm_eq_abs]
       exact this.trans hε
-    · simp [hθ', hℓ]
+    · simp [hθ', hℓ, hr0]
   have hcK : ‖c‖ ≤ ‖thetaStar U i.val K‖ := norm_thetaStar_le (U := U) i.val hj.le
   rw [hvis]
-  refine (hg j hj c θ' hball u).trans ?_
+  have hc' : c = thetaStar U (N ix) j := by rw [hc, hix]
+  have hgj := hg j hj ix θ' (hc' ▸ hball) u
+  rw [← hc'] at hgj
+  refine hgj.trans ?_
   exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
     (pow_le_pow_left₀ (by positivity) (by linarith) _) (hA j)) (by positivity)
 
@@ -274,17 +282,6 @@ lemma stepPoly_le_of_poly (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V 
     (ch : Chains E K R) (i : Region U K R) (ix : ι) (hP : polyBound E ch.bounds V ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ))
     (k : ℕ) (hk : k < K) : stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ) :=
   (stepPoly_le h1 hB hV ch.bounds ⟨k, hk⟩ ix).trans hP
-
-/-- The step polynomial at the tolerance `ν^(-3/8)` is at most one under the polynomial bound `ν^(1/16)`. -/
-lemma stepCap_of_poly (h1 : ∀ m, 1 ≤ E.ρ m) (hB : ∀ j, 0 < E.B j) {V : ℕ → ℝ} (hV : ∀ j, 0 ≤ V j)
-    (ch : Chains E K R) (i : Region U K R) (ix : ι) (hν : 1 ≤ (least i : ℝ))
-    (hP : polyBound E ch.bounds V ix ≤ (least i : ℝ) ^ (1 / 16 : ℝ)) (k : ℕ) (hk : k < K) :
-    (least i : ℝ) ^ (-(3 / 8) : ℝ) * stepPoly E ch.bounds ⟨k, hk⟩ ix ≤ 1 := by
-  have hν0 : 0 < (least i : ℝ) := by linarith
-  refine (mul_le_mul_of_nonneg_left (stepPoly_le_of_poly h1 hB hV ch i ix hP k hk)
-    (Real.rpow_nonneg hν0.le _)).trans ?_
-  rw [← Real.rpow_add hν0]
-  exact Real.rpow_le_one_of_one_le_of_nonpos hν (by norm_num)
 
 /-- The facts of `ChkSetup` at tolerances `ν^(-3/8) ≤ εc` follow from the polynomial bound and `εc * stepPoly ≤ 1`. -/
 theorem chkSetup_of_poly (h : Admissible U K) (htt : ∀ j < K, Link U j (E.tt j)) (h1 : ∀ m, 1 ≤ E.ρ m)

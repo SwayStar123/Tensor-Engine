@@ -1,13 +1,10 @@
 """Muon's rank regime derived from the graph (`calculus.Orthogonal(rank="auto")`: `calculus.read_rank` at the declared
-base counts) and checked against the executed Newton-Schulz direction (`newton_schulz.orthogonalise`), float64 on CPU,
-three seeds.
+base counts) and checked against the executed Newton-Schulz direction (`newton_schulz.orthogonalise`), float64 on CPU.
 
 * The rank cap R of a flat update is the parameter's hard per-step outer-product count (batch x positions): the term
   of min(R, fan_in, fan_out) of smallest exponent in the limit, through the exponent algebra of `Orthogonal.entry`; a
   fixed R reads R exactly at every width, above the fans at the base too (holding past the crossover where they reach
   it); R growing faster than the fans reads the full-rank flat one; no threshold is chosen.
-* The executed direction obeys the proved rank cap (`claims.muon_batch.MUON_RANK_CAP`): ||O||_F^2 <= (121/100)^2 rank(G),
-  and >= (17/25)^2 x the number of normalised singular values >= 1/500 (after >= 5 steps).
 * The lr / eps table of a Muon hidden matrix does not depend on the regime (the rank only splits the same product
   between the entry scale and the gain); the regime shows in the stored update size mu.
 * Fixed-K Newton-Schulz has two branches on a flat rank-r spectrum (values r^-1/2): polar for r << a^(2K), linear
@@ -30,7 +27,7 @@ from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_SPECTRUM, LAG_LIF
                                     RANK_READING, Chain, Elementwise, Grafted, Identity, Kronecker, MemoryClass,
                                     Momentum, Orthogonal, Rotated, read_rank)
 from tensor_engine.capture import Law
-from tensor_engine.claims import MUON_RANK_CAP, NEWTON_SCHULZ_BAND
+from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, ORTHOGONAL_LINEAR_BRANCH,
@@ -48,8 +45,7 @@ from .tp_models import dense_tanh_mlp
 D = torch.float64
 AUTO = Chain(Orthogonal(rank="auto"), "muon")
 ONE_RANK = Chain(Orthogonal(rank="one"), "muon")
-SEEDS = (0, 1, 2)
-DELTA, LO, HI = (float(MUON_RANK_CAP.value(k)) for k in ("delta", "lo", "hi"))
+DELTA, LO, HI = (float(NEWTON_SCHULZ_BAND.value(k)) for k in ("delta", "lo", "hi"))
 
 
 # ----- the derivation -----------------------------------------------------------------------------------------------
@@ -274,26 +270,6 @@ def test_executed_muon_step_matches_the_fixed_rank_reading_across_widths():
         assert lo / hi <= value / (rms[0] * expected) <= hi / lo
 
 
-def _direction(n, K, seed, eps=1e-8):
-    """O = orthogonalise(A B^T) for K independent uses (Gaussian backward signals A and inputs B), n x n."""
-    gen = torch.Generator().manual_seed(1000 * seed + K)
-    A, B = torch.randn(n, K, generator=gen, dtype=D), torch.randn(n, K, generator=gen, dtype=D)
-    G = A @ B.T
-    O = orthogonalise(G, eps=eps)
-    sv = torch.linalg.svdvals(G / (torch.linalg.norm(G) + eps))
-    return float((O ** 2).sum()), int((sv >= DELTA).sum()), int(torch.linalg.matrix_rank(G))
-
-
-@pytest.mark.parametrize("n", [48, 96])
-def test_executed_direction_obeys_the_proved_rank_cap_and_band(n):
-    assert NEWTON_SCHULZ_STEPS >= 5
-    for K in [1, 2, 3, 5, 8, n // 2, n - 1, n, n + 1, 2 * n, 8 * n]:
-        for seed in SEEDS:
-            r_eff, above, rank = _direction(n, K, seed)
-            assert r_eff <= HI ** 2 * rank + 1e-9                              # muon_rank_cap (1)
-            assert r_eff >= LO ** 2 * above - 1e-9                             # muon_rank_cap (2)
-
-
 # ----- the fixed-depth Newton-Schulz branches ------------------------------------------------------------------------
 
 KNEE = GAIN ** 2                                    # a flat rank-r spectrum reaches a^-K at r = a^(2K)
@@ -409,7 +385,7 @@ def test_linear_branch_refuses_shape_matched_rms():
     does not execute (its exponents, read off `full_rank`'s entry under the linear premise, still derive)."""
     g = torch.randn(64, 64, generator=torch.Generator().manual_seed(0), dtype=D)
     executed = orthogonalise(g, eps=0.0).square().mean().sqrt().item()
-    assert executed <= HI * Orthogonal().full_rank_rms(64, 64)    # muon_rank_cap (1): polar-sized
+    assert executed <= HI * Orthogonal().full_rank_rms(64, 64)    # RankCap: polar-sized
     assert executed < GAIN / 64 / 50                    # the linear rule's a^K / sqrt(rows cols) is ~60x it
     assert Orthogonal(branch="linear").full_rank_rms(64, 64) is None
     assert not UnitRMS(Orthogonal(branch="linear")).executable

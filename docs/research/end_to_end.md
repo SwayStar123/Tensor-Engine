@@ -19,7 +19,7 @@ Status: P proved, ~ partly, O open. Paths under `formal/TensorEngine/`.
 | S6 | `plain`: SGD | optimizer calculus semantics for the other descriptors (leads 44, 47) | O |
 | S7 | `compiles` at some point | O34 compiler reach (attention, norms, biases with zero law trained, dense inputs refused today) | O |
 | S8 | `gaussFwd`, `bwdOk`, `fwdFresh` on the compiled program | decided by `Core/Witness.lean` (`witness_sound`); `compile` does not imply them (stacked acts, act→bias→W) | ~ |
-| T1 | `TrainNoKink`, P487's (8) (`RateNondeg`) | `TrainNoKink`: open premise of `train_converge`. (8) gives its `pivots` at T = 2 (`NetsorTrainPivots` `train_pivots`); sufficient, not necessary; `end_to_end`'s positive learning rates give (8) (`rateNondeg_of_sign`) | ~ |
+| T1 | `TrainNoKink`, P487's (8) (`RateNondeg`) | `TrainNoKink` at T = 2: `Prog.trainNoKink` under the witness conjuncts `kinkFree`, `kinkFresh` (`Scope.trainNoKink`). (8) gives its `pivots` at T = 2 (`NetsorTrainPivots` `train_pivots`); sufficient, not necessary; `end_to_end`'s positive learning rates give (8) (`rateNondeg_of_sign`) | ~ |
 
 ## Obligations (conclusion and bridges)
 
@@ -31,8 +31,8 @@ Status: P proved, ~ partly, O open. Paths under `formal/TensorEngine/`.
 | B3m | dropping the engine's exact-minimum rows (`M ≤ piece`, `Core/Divisor.lean` `free`) does not change a certified value | the core proves x* lex-maximal over a relaxation containing the engine's feasible set, and x* is the engine's point: a certified coefficient attains the relaxation's maximum, so no dropped M row bound it; one that needs an M row has no dual and stays uncertified. Cost: x* meeting the M rows is the engine's, unchecked | ~ |
 | B4 | checked replay = rule-model term at every point | `Proofs/Core/Replay.lean` `eval_subst` on `Expr.substFrag` only; link from `rowError = none` open | ~ |
 | B5 | dropped replay parts are summands | `Proofs/Core/Carries.lean` (comparison only); `dropOver`, `dropRoles` trusted | ~ |
-| B6 | compiled rows solve `Ops`; gradient rows sum consumer VJPs | `Proofs/Core/NetsorSound.lean` `compile_sound` | P |
-| B7 | program unshared and kink-free (every limit theorem's class) | unshared: `trainCheck`'s `firstUse` with `Prog.Good` (not proved); kink-free: S8, `TrainNoKink` | ~ |
+| B6 | compiled rows are their ops' terms' values; gradient rows sum consumer VJPs | `Proofs/Core/NetsorTermPasses.lean` `compile_sound` | P |
+| B7 | program unshared and kink-free (every limit theorem's class) | decided by the witness conjuncts `unshared`, `kinkFree` (sound by `witness_sound`); `Scope.env` gives `Prog.Env`; `TrainNoKink` is covered by `Scope.trainNoKink` | P |
 | C1a | every init row converges | `NetsorDenote` `Prog.rows_converge` (needs B7) | ~ |
 | C1b | forward init limits positive | `NetsorLimit` `limitOps_sound`: marked ops only (not tanh/silu outputs, sums, `c.indep` ops) | ~ |
 | C1c | backward init limits positive | `NetsorBackward` `bwdLimitOps_sound`: marked only (not multi-consumer sums, deep VJP chains) | ~ |
@@ -55,9 +55,10 @@ Proof shape for (3): C3c + C3d + B3 (B4, B5) bound every competitor; C3a, C3b at
 
 What a reader must accept for the statement to mean what it says:
 
-- `Ops.lean`: what `linear`, `biasAdd` and the kernels' `fn` / VJP compute (`Prog.Forward`, `Prog.vjp`, `NetsorSound.lean:58,71`).
-- `Core/CertData.lean:753` `parse`, and the op fields the compiler trusts: `law`, `square`, `lossLaw`, `lossDim`,
-  `live` (`Core/Netsor.lean` header).
+- `Core/TermEval.lean`: what each op's valued term computes (`Valued.eval`, `vjpInput`), differentially checked against
+  `defn/run.py` (`primcheck_term`).
+- `Core/CertData.lean:753` `parse`, and the op fields the compiler trusts: `vt`, `law`, `vd`, `lossLaw`, `lossDim`
+  (`Core/NetsorTermCompile.lean` header).
 - The op line's `kind`: the link from a forward rule's shape (`add_forward` of an input and the parameter's scale, `GOp.passes`) to the value `x + b`.
 - The op-line analyses `reads`, `budget`, `unit`, `zero`, `law`, `mapped`, `split`; `Expr.dropOver`, `dropRoles`
   (`Core/Cert.lean`, `Proofs/Core/Cert.lean` headers).

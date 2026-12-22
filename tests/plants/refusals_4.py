@@ -43,8 +43,9 @@ from tensor_engine.primitives.depth_stack import depth_stack
 from tensor_engine.primitives.hyper_residual import HyperResidual
 from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, members, visible
 from tensor_engine.primitives.linear import Linear, _row_gradient, spatial
-from tensor_engine.primitives.position_reduce import PositionReduce, fixed_reduction_dims, reduction_shape
-from tensor_engine.primitives.softmax import (ScoreClasses, classified, first_step_visibility, pairs_of, readable,
+from tensor_engine.primitives import position_reduce
+from tensor_engine.primitives.position_reduce import fixed_reduction_dims, reduction_shape
+from tensor_engine.primitives.softmax import (ScoreClasses, classified, first_step_visibility, pairs_of,
                                               row_law, row_visibility, softmax, softmax_pairs, visible_rows)
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import Coupling, step_constants
@@ -471,9 +472,6 @@ ATTENTION = {
               lambda: pairs_of(_masked()[0], _masked()[1], None, None, MASKED), raises=DerivationError),
         Plant(lambda: _mix_query_count(False, False), lambda: _mix_query_count(False, True), raises=DerivationError),
     ),
-    "tensor_engine.primitives.softmax:readable": Plant(lambda: readable("planted", torch.zeros(1, 2, 2)),
-                                                       lambda: readable("causal", torch.zeros(1, 2, 2)),
-                                                       raises=ValueError),
     "tensor_engine.primitives.softmax:row_law": guards(
         row_law, (ROWS, 1.0, 2, np.zeros(3)), ((np.ones(3), 1.0, 2), (ROWS, -1.0, 2), (ROWS, 1.0, 2, np.zeros(2)))),
     "tensor_engine.primitives.softmax:row_visibility": Plant(
@@ -557,11 +555,11 @@ def _growing(**args):
 
 @cache
 def _table_runs():
-    """`PositionReduce.run`'s arguments on a traced segment sum at the traced node count and at two more nodes."""
+    """`_reduce`'s arguments on a traced segment sum at the traced node count and at two more nodes."""
     traced = trace(lambda width: LikeNodes(width, "index_add"), EXAMPLES["TF"], (8, 16), {"x": "TF"})
     runs = []
     for nodes in (NODES, NODES + 2):
-        with mock.patch.object(PositionReduce, "run", autospec=True, side_effect=PositionReduce.run) as spy:
+        with mock.patch.object(position_reduce, "_reduce", side_effect=position_reduce._reduce) as spy:
             try:
                 _check_at(LikeNodes(8, "index_add"), (torch.randn(nodes, 4),), traced)
             except FrontendError:
@@ -571,8 +569,7 @@ def _table_runs():
 
 
 def _table_run(more_nodes: bool):
-    primitive, *args = _table_runs()[more_nodes]
-    return primitive.run(*args)
+    return position_reduce._reduce(*_table_runs()[more_nodes])
 
 
 POSITION_REDUCE = {
@@ -585,7 +582,7 @@ POSITION_REDUCE = {
                           ({"axes": (2,)}, DerivationError),
                           ({"laid": lambda: _laid(lambda g, width: ("batch", g.dim("pos"), width))}, ValueError),
                           ({"laid": lambda: _growing(linear=True)}, DerivationError))),
-    "tensor_engine.primitives.position_reduce:PositionReduce.run": Plant(
+    "tensor_engine.primitives.position_reduce:_reduce": Plant(
         lambda: _table_run(True), lambda: _table_run(False), raises=UnsupportedMeasurementError),
     "tensor_engine.primitives.position_reduce:fixed_reduction_dims": tuple(
         Plant(lambda x=x, a=a: fixed_reduction_dims(x, a, "m"), lambda: fixed_reduction_dims(_laid()[1], (1,), "m"),

@@ -66,8 +66,9 @@ from tensor_engine import measurable, onset, validate
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.defn.matrix import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, Run, SelectionTail,
-                                            eps_selections, row_keeping_use, moe_block, rebase_routes, route,
-                                            router_use_splits, selection_crossovers, support_stated)
+                                            eps_selections, moe_block, rebase_routes, route,
+                                            selection_crossovers, support_stated)
+from tensor_engine.defn.selected_updates import row_keeping_use, router_use_splits
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import nondegeneracy, torch_ops
 from tensor_engine.primitives.act import lipschitz_claim
@@ -427,7 +428,7 @@ def test_a_support_declared_without_a_route_states_its_spread():
         CROSS_ENTROPY)
     for optimizer in (SGD, ADAM, MUON):
         d = derive_for(g, optimizer)
-        assert y.producer.attrs["support_spreads"] == (SPREAD_ROUTING,)
+        assert d.graph.tensors[y.name].producer.attrs["support_spreads"] == (SPREAD_ROUTING,)
         assert SPREAD_ROUTING in d.stated
 
 
@@ -624,15 +625,16 @@ def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(
     routed parameter's gradient path: each is routed and its rule states the routed conditions it rests on; the
     coherence over a member's M positions only where they grow."""
     block = moe_block("sqrt_softplus", shared_act="softplus", positions=positions)
-    rules_by_param = parameterize(derive_for(block, ADAM), ADAM)
+    d = derive_for(block, ADAM)
+    rules_by_param = parameterize(d, ADAM)
     for name in ("W_router", "W_gate", "W_up", "W_down"):
-        assert _op_of(block, name).attrs["support_over"] is block.dims["experts"], name
+        assert _op_of(d.graph, name).attrs["support_over"] is d.graph.dims["experts"], name
         assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
         assert (ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes) == (positions != Mono()), name
     # the shared expert is not routed, yet reads rows resting on the route's premises and the routed members' change
     # (by dependency, `solve._premises_by_rule`: todo O32)
     shared = set(rules_by_param["W_shared_up"].assumes)
-    assert "support_over" not in _op_of(block, "W_shared_up").attrs and {BALANCED_EXPOSURE, SPREAD_ROUTING} <= shared
+    assert "support_over" not in _op_of(d.graph, "W_shared_up").attrs and {BALANCED_EXPOSURE, SPREAD_ROUTING} <= shared
     assert (ROUTED_SIGN_COHERENCE in shared) == (positions != Mono())
 
 
@@ -759,9 +761,9 @@ def _router_with(extra):
 def test_router_support_needs_every_consumer_and_op_to_keep_the_selection(extra):
     """A score read by a dense readout (or an auxiliary loss), or logits normalised over the members, give the router
     a dense gradient: it is not routed (P_eff and exposure of the graph), while the experts stay routed."""
-    graph = _router_with(extra).along({"positions": 1, "experts": 1, "top": 0})
-    rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
-    router, expert = _op_of(graph, "router"), _op_of(graph, "expert")
+    d = derive_for(_router_with(extra).along({"positions": 1, "experts": 1, "top": 0}), ADAM)
+    rules_by_param = parameterize(d, ADAM)
+    router, expert = _op_of(d.graph, "router"), _op_of(d.graph, "expert")
     assert "support_over" not in router.attrs and _positions(router) == Mono.of(t=1)    # the graph's P
     assert rules_by_param["router"].exposure == Exposure()
     assert _positions(expert) == Mono() and rules_by_param["expert"].exposure != Exposure()   # routed count 1
@@ -1160,10 +1162,26 @@ def test_member_vectors_and_detached_reads_keep_routed_support():
     routed = g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed")
     g.loss(g.add(routed, g.linear(g.stop_gradient(scores, "detached"), d, "readout"), "out"), CROSS_ENTROPY)
     graph = g.along({"positions": 1, "experts": 1, "top": 0})
-    derive_for(graph, ADAM)
+    derived = derive_for(graph, ADAM).graph
     for name in ("router", "expert", "expert_bias"):
-        assert _op_of(graph, name).attrs["support_over"] is graph.dims["experts"], name
+        assert _op_of(derived, name).attrs["support_over"] is derived.dims["experts"], name
 
+
+
+def test_param_groups_read_a_score_consumer_added_after_the_route(monkeypatch):
+    """The router's geometry `param_groups` reads on the caller's graph is the derivation's: a dense consumer of the
+    scores built after the route leaves it unrouted (`solve.refreshed`), as the derive reads it."""
+    import tensor_engine.torch_bridge as bridge
+    readout = (lambda g, logits, experts: (logits, lambda scores, d: g.linear(scores, d, "readout")))
+    graph = _router_with(readout).along({"positions": 1, "experts": 1, "top": 0})
+    d = derive_for(graph, ADAM)
+    read = []
+    monkeypatch.setattr(bridge, "param_geometry", lambda g: read.append(param_geometry(g)) or read[-1])
+    rule = parameterize(d, ADAM)["router"]
+    weight = torch.nn.Parameter(torch.zeros(8, 8))
+    param_groups({"router": weight}, {"router": rule}, dict.fromkeys(graph.scaling_axes, 1.0), 0.01, 1e-8,
+                 optimizer=ADAM, graph=graph, base_betas=(0.9, 0.99))
+    assert [found["router"] for found in read] == [param_geometry(d.graph)["router"]]
 
 def _reshaped_values(order):
     """A minimal route whose values are a (d, experts) projection regrouped to (experts, d)."""
@@ -1608,7 +1626,7 @@ def test_a_zero_router_with_a_selection_bias_is_refused_on_the_bias_condition():
 def test_a_route_ranking_copied_across_the_members_is_refused(reshaped):
     """One score per position broadcast to every member (an expand along the members dim) ties every position at any
     init: refused like a zero ranking (`onset.Onset.copied`), naming the copies, also through an identity reshape (a
-    copy-carrying op, `Primitive.carries_copies`); member-specific scores derive."""
+    kept label in `Primitive.copy_flow`); member-specific scores derive."""
     def graph(copied):
         g = Graph()
         members = g.dim("members", base_size=4, experts=1)
@@ -1843,7 +1861,7 @@ def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
     assert ratio.get("width") < 0
     (read, ray), = _margin_reads(d).items()
     assert read.diagnostic and not read.enforced and read.tensor == ranking and ray == _vanishing_ray(ratio)
-    (found,) = [f for f in lint(d.graph, ADAM, derivation=d)
+    (found,) = [f for f in lint(d.source, ADAM, derivation=d)
                 if f.kind == "vanishing" and "selection margin" in f.reason]
     assert found.scaling == f"the read is {ratio}, vanishing on the ray {ray_label(ray)}"
     assert [i for i in d.diagnostic_issues() if "selection margin" in i] and not d.degenerate_issues()
@@ -1878,7 +1896,7 @@ def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(grap
 
 
 def _replaced(d):
-    """The derivation's undecided replacements of boundary avoidance by two-scale selection (`Route.upstream_stated`)."""
+    """The derivation's undecided replacements of boundary avoidance by two-scale selection (`defn.selection.upstream`)."""
     return [o for o in d.decided if o.name == BOUNDARY_AVOIDANCE.name and o.outcome is Decision.UNDECIDED]
 
 

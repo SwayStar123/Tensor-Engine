@@ -6,7 +6,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Updates.lean`; pr
 from __future__ import annotations
 
 from .core import Bounds, Claim, Enclosure, F, PROBABILITY, claim_exports
-from ..assumptions import (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE,
+from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_STEP_ACTION,
+                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE,
                            UPDATE_INPUT_ALIGNMENT)
 
 AREA = "Updates"
@@ -51,8 +52,8 @@ INDEPENDENT_UPDATE_ACTION = Claim(
     terms=((("update", F(1)), ("fan_in", F(1, 2)), ("x", F(1))),),
     lean_identity=PROBABILITY + """
   (m n : ℕ) (k s : ℝ) (D : Fin m → Fin n → Ω → ℝ) (X : Fin n → Ω → ℝ) (i : Fin m),
-  (∀ j, MemLp (D i j) 2) →
-  (∀ j, MemLp (X j) 2) →
+  ∀ (hr_memlp_two : ∀ j, MemLp (D i j) 2 volume),
+  ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume),
   iIndepFun (D i) →
   IndepFun (fun ω j => D i j ω) (fun ω j => X j ω) →
   (∀ j, ∫ ω, D i j ω = 0) →
@@ -64,6 +65,7 @@ INDEPENDENT_UPDATE_ACTION = Claim(
 ∀ (N f α ξ : ℝ), 0 < N →
   (N ^ α) ^ 2 * (N ^ f * (N ^ ξ) ^ 2) = (N ^ ({c0_update} * α + {c0_fan_in} * f + {c0_x} * ξ)) ^ 2
 """,
+    rests=(ATTAINED_STEP_ACTION, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR),
 )
 
 SIGN_UPDATE_COHERENCE = Claim(
@@ -107,17 +109,19 @@ SIGN_UPDATE_COHERENCE = Claim(
   (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
   (i : Fin m),
   v ≠ 0 →
-  iIndepFun (fun j ω => (X j ω, R i j ω)) →
-  (∀ j, IndepFun (X j) (R i j)) →
-  (∀ j, HasLaw (X j) (gaussianReal 0 1)) →
-  (∀ j, HasLaw (R i j) (gaussianReal 0 v)) →
+  ∀ (hp_conditionally_gaussian_update_coherence : iIndepFun (fun j ω => (X j ω, R i j ω)) volume),
+  ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, IndepFun (X j) (R i j) volume),
+  ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (X j) (gaussianReal 0 1) volume),
+  ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (R i j) (gaussianReal 0 v) volume),
   ∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2
     = k ^ 2 * ((n : ℝ) ^ 2 * (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2
         + n * (1 - (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2))) ∧
-(∀ (b1 b2 : ℝ) (α mα vα : ℕ → ℝ), mα 0 = 0 → vα 0 = 0 →
-  (∀ t, mα (t + 1) = b1 * mα t + (1 - b1) * α t) → (∀ t, vα (t + 1) = b2 * vα t + (1 - b2) * α t ^ 2) →
-  ∀ (G : ℝ) (m v : ℕ → ℝ), m 0 = 0 → v 0 = 0 →
-    (∀ t, m (t + 1) = b1 * m t + (1 - b1) * (α t * G)) → (∀ t, v (t + 1) = b2 * v t + (1 - b2) * (α t * G) ^ 2) →
+(∀ (b1 b2 : ℝ) (α mα vα : ℕ → ℝ), ∀ (hd_ema_recursion : mα 0 = 0), ∀ (hd_ema_recursion : vα 0 = 0),
+  ∀ (hd_ema_recursion : ∀ t, mα (t + 1) = b1 * mα t + (1 - b1) * α t),
+  ∀ (hd_ema_recursion : ∀ t, vα (t + 1) = b2 * vα t + (1 - b2) * α t ^ 2),
+  ∀ (G : ℝ) (m v : ℕ → ℝ), ∀ (hd_ema_recursion : m 0 = 0), ∀ (hd_ema_recursion : v 0 = 0),
+    ∀ (hd_ema_recursion : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * (α t * G)),
+    ∀ (hd_ema_recursion : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * (α t * G) ^ 2),
     ∀ t : ℕ, m t = G * mα t ∧ v t = G ^ 2 * vα t ∧
       (∀ ε : ℝ, m t / (1 - b1 ^ t) / (Real.sqrt (v t / (1 - b2 ^ t)) + ε)
         = mα t / (1 - b1 ^ t) * G / (|G| * Real.sqrt (vα t / (1 - b2 ^ t)) + ε)) ∧
@@ -127,13 +131,13 @@ SIGN_UPDATE_COHERENCE = Claim(
   Ops.linear k (fun i' j => ρ * Real.sign (G i' j)) x i = ρ * Ops.linear k (fun i' j => Real.sign (G i' j)) x i
 """,
     lean_scaling="""
-∀ (N f p μ : ℝ), 0 < N → N ^ (-p) ≤ 1 → μ ^ 2 = 2 / Real.pi * N ^ (-p) →
+∀ (N f p μ : ℝ), 0 < N → N ^ (-p) ≤ 1 → ∀ (hp_conditionally_gaussian_update_coherence : μ ^ 2 = 2 / Real.pi * N ^ (-p)),
   (1 - 2 / Real.pi) * ((N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2)
       ≤ (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2) ∧
     (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
       ≤ (N ^ ({c0_fan_in} * f + {c0_positions} * p)) ^ 2 + (N ^ ({c1_fan_in} * f)) ^ 2
 """,
-    rests=(CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,),
+    rests=(CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR),
 )
 
 FLAT_UPDATE_ACTION = Claim(
@@ -162,16 +166,16 @@ FLAT_UPDATE_ACTION = Claim(
     terms_kind="alternatives",
     lean_identity="""
 ∀ (m n : ℕ) (k : ℝ) (Q : Fin m → Fin n → ℝ) (x : Fin n → ℝ),
-  ((∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0) →
+  (∀ (hd_partial_isometry : ∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0),
     ∑ i, (Ops.linear k Q x i) ^ 2
       = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ i, Q i j * ∑ j', Q i j' * x j') ^ 2) ∧
     ∑ i, ∑ j, Q i j ^ 2 = m) ∧
-  ((∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0) →
+  (∀ (hd_partial_isometry : ∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0),
     ∑ i, (Ops.linear k Q x i) ^ 2 = k ^ 2 * ∑ j, x j ^ 2 ∧
     ∑ i, ∑ j, Q i j ^ 2 = n) ∧
   (∀ (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ),
-    (∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0) →
-    (∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0) →
+    ∀ (hd_partial_isometry : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
+    ∀ (hd_partial_isometry : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
     ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * V j c) x i) ^ 2
       = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
     ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r)
@@ -199,7 +203,7 @@ NEWTON_SCHULZ_SPECTRAL = Claim(
     lean_identity="""
 ∀ (m n r steps : ℕ) (eps : ℝ) (U : Matrix (Fin m) (Fin r) ℝ) (s : Fin r → ℝ)
   (V : Matrix (Fin n) (Fin r) ℝ),
-  U.transpose * U = 1 → V.transpose * V = 1 →
+  ∀ (hd_singular_value_decomposition : U.transpose * U = 1), ∀ (hd_singular_value_decomposition : V.transpose * V = 1),
   Matrix.of (Ops.orthogonalise steps eps (Matrix.of.symm (U * Matrix.diagonal s * V.transpose)))
     = U * Matrix.diagonal (fun k => (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]
         (s k / (Real.sqrt (∑ k', s k' ^ 2) + eps))) * V.transpose
@@ -226,19 +230,20 @@ NEWTON_SCHULZ_BAND = Claim(
                "and p^k(t) <= hi for every k: smaller values grow at least g-fold per step until they enter the band. "
                f"(1) follows from (2) since g^{_BAND_STEPS} delta >= lo. (Numerically the band is [0.6818, 1.2024] and "
                "the threshold ~0.0015; the stated rational constants are slightly looser.) Applied to the executed op "
-               "by `orthogonal_pairing` (iii) (via `newton_schulz_spectral`) and `muon_rank_cap` (2) (via the Gram "
+               "by `orthogonal_pairing` (iii) (via `newton_schulz_spectral`) and `RankCap.nsIter_frobenius_ge` (via the Gram "
                "eigenvalues)."),
     terms=(),
     constants=(("delta", _DELTA), ("lo", _LO), ("hi", _HI), ("growth", _GROWTH), ("steps", F(_BAND_STEPS))),
     lean_identity="""
-(∀ (k : ℕ) (t : ℝ), {n_steps} ≤ k → {k_delta} ≤ t → t ≤ 1 →
+(∀ (k : ℕ) (t : ℝ), ∀ (hp_orthogonal_saturated_newton_schulz_branch : {n_steps} ≤ k),
+  ∀ (hp_orthogonal_saturated_newton_schulz_branch : {k_delta} ≤ t), ∀ (hd_normalized_spectrum : t ≤ 1),
   {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi}) ∧
-(∀ (k : ℕ) (t : ℝ), 0 ≤ t → t ≤ {k_hi} →
+(∀ (k : ℕ) (t : ℝ), ∀ (hd_nonnegative_singular_values : 0 ≤ t), ∀ (hd_normalized_spectrum : t ≤ {k_hi}),
   min ({k_growth} ^ k * t) {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi})
 """,
-    rests=(FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE),
+    rests=(ORTHOGONAL_SATURATED_BRANCH_PREMISE,),
 )
 
 CLAIMS = (ALIGNED_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION, SIGN_UPDATE_COHERENCE, FLAT_UPDATE_ACTION,

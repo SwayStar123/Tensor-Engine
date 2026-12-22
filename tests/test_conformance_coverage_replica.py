@@ -87,7 +87,7 @@ def _run_readings(target) -> dict:
     traced as a `RunModule` and observed on one eager forward of its example (`observed.observed`)."""
     from tensor_engine.observed import observed
     from tensor_engine.validate import _held_multipliers, build_readings, run_reader
-    instance, _, multipliers = target._recorded(0, False)
+    instance, multipliers = target._recorded(0, False)[::2]       # not the recorder: its values stay unused
     inputs = target.example(instance)
     with _held_multipliers(multipliers):
         run, found = run_reader(target.build, target.example, target.traced, target.derivation, target.rules,

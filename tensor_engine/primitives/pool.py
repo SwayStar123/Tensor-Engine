@@ -34,12 +34,11 @@ from dataclasses import replace
 from fractions import Fraction
 import functools
 import math
-import sys
 
 import numpy as np
 
 from .. import gram_softmax, provenance, rulelang, rules
-from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
+from ..assumptions import (PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
                            TRAINED_GAIN_READING,
                            Coherence, JointLaw, Stated)
 from ..capture import Law, averaged
@@ -48,11 +47,12 @@ from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And, Cat, Change, Do, Expr, Flag, If, Not,
                         Prune, Regime, Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present,
                         semantics)
+from ..defn import term
 from ..index_maps import IndexMap, Map
-from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
-                   Sums, UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
-                   weight_gradient, weight_std, use_positions, unmasked)
-from .base import ForwardSum, forward_accumulation
+from .base import (Accumulation, Dependence, Primitive,
+                   Sums, UnsupportedFirstStepError, backward_coherence, rescaled, stored_std,
+                   weight_gradient, weight_std, use_positions)
+from .base import forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
 POOLED_FIRST_STEP = Stated(
@@ -84,67 +84,27 @@ def _moved(change: Expr) -> Expr:
     return present("BLOCK_SOFTMAX_DERIVATIVE", v=change, size=SIZE)
 
 
-LOGIT_SHARE = 0.5   # the share of their base values' RMS a pool's values and logits are premised to keep
-
-
-def tail_mean(rho: float, c: float) -> float:
-    """E (rho N - c)_+ for a standard Gaussian N, rho > 0: a logit's given the input only for Gaussian logit-map
-    entries (`init_law.InitLaw.GAUSSIAN`); 0, a lower bound, past c / rho = 30 (below 1e-195), where the closed form
-    loses its relative precision in the subnormal range."""
-    a = c / rho
-    if a > 30:
-        return 0.0
-    return rho * math.exp(-a * a / 2) / math.sqrt(2 * math.pi) - c * math.erfc(a / math.sqrt(2)) / 2
-
-
-def _shared_fresh_maps(op):
-    """Pool ``op``'s values' and logits' producers where they are distinct fresh maps (`_fresh_map`) of one input;
-    else None."""
-    values, logits = (_fresh_map(t) for t in op.inputs)
-    if values is None or logits is None or values is logits or values.inputs[0] is not logits.inputs[0]:
-        return None
-    return values, logits
-
-
-def _fresh_map(t: Tensor):
-    """``t``'s producer where it is one untied use of a zero-mean random draw (`sign_symmetric_draw`) read through no
-    value-changing map, summing its whole input as a plain dense linear map (so each output entry is that draw's row
-    dotted with an input row, independent of the input and of every other parameter); else None."""
-    from .linear import executes_plain_linear, summed_side
-    from ..param_geometry import is_lookup_input
-    op = t.producer
-    if op is None or not executes_plain_linear(op) or op.param.tied or op.value_mapped or not sign_symmetric_draw(op):
-        return None
-    x = op.inputs[0]
-    return op if not is_lookup_input(x) and set(summed_side(op)) == set(x.dims) else None
-
-
 # an owned bias with an init or grown part: one frozen at zero (`solve.unstepped_graph`, a one-slot pool) reads nothing
 LIVE_BIAS = And(Flag("owns_param"), Not(And(Absent(Var("sigma")), Absent(Var("grown")))))
 
 
-class Pool(BaseValue, Primitive):
+def _overlap(x, both, channel, fill):
+    """The previous block's first half-channels beside this block's second half."""
+    _, blocks, slot, *dims = x.labels
+    side = term.Label("side", term.ENTRIES, extent=2)
+    halves = term.move((*x.labels[:-1], side, channel), term.Radix((dims[-1],), (side, channel), (2, "infer")), x)
+    labels = (*x.labels[:-1], channel)
+    first, second = (term.move(labels, term.Gat(side, None, i), halves) for i in range(2))
+    previous = term.move(labels, term.Aff(blocks, blocks, lo=1, hi=-1, fill=fill), first)
+    return term.move((*labels[:2], both, *dims[:-1], channel), term.Cat(both, (slot, slot)), previous, second)
+
+
+class Pool(Primitive):
     kind = "pool"
     sums_operands = False
     unit_constant = False
 
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        # values, logits: same dims; the output: theirs, its last halved with overlap; a bias (block, *values.dims)
-        rank = len(op.output.dims)
-        kept = rank - 1 if op.attrs["overlap"] else rank
-        links = [[("out", k), ("in", 0, k), ("in", 1, k)] for k in range(kept)]
-        if op.attrs["overlap"]:
-            links.append([("in", 0, rank - 1), ("in", 1, rank - 1)])
-        if op.param is not None:
-            for k in range(rank):
-                links[k].append(("param", "out_dims", k + 1))
-        return links
-
     assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
-    normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
 
     builders = ("pool",)
 
@@ -157,46 +117,9 @@ class Pool(BaseValue, Primitive):
         return IndexMap((values, replace(values, detached=one_slot(op))), None,
                         uniform=complete, origins=(0,) if complete else ())
 
-    def gradient_order(self, op, i):
-        # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
-        return None if one_slot(op) and i != 0 else 1
-
-    def output_layout(self, op):
-        # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size
-        x = op.inputs[0]
-        layout = x.physical_layout
-        if layout is None or len(layout) != 2 + len(x.dims) or layout[0] != "batch" or layout[2:] != x.dims:
-            return None
-        return ("batch", ("floordiv", layout[1], op.attrs["block"]), *op.output.dims)
-
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + (
             () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
-
-    def base_value(self, op, bases, graph):
-        """One slot a block (n = 1): its values'. Else, where the values and the logits are fresh maps of one input
-        (`_shared_fresh_maps`) and no bias moves the logits at init, claims.POOLED_BASE_LOWER at values and logits of
-        RMS `LOGIT_SHARE` times their base values', `PREMISED` on the executed output keeping it (`Premise`): the bound is
-        a population moment over the maps' Gaussian draws, not linear in the logit map's constant. A logit floor or
-        a bound that underflows (zero or subnormal) places nothing: None."""
-        block = op.attrs["block"].base_size
-        if block is None:
-            return None
-        n = block * (2 if op.attrs["overlap"] else 1)
-        if n == 1:
-            return bases[0]
-        maps, (v, z) = _shared_fresh_maps(op), bases[:2]
-        if (maps is None or None in (v, z) or {v.side, z.side} - {EXACT, AT_LEAST} or z.value <= 0 or op.value_mapped
-                or op.param is not None and not (op.param.zero_init and op.param.pretrained is None)):
-            return None
-        factor_v, factor_z = (abs(m.attrs.get("base_factor", 1.0)) for m in maps)
-        floor = LOGIT_SHARE * z.value
-        if floor < sys.float_info.min:
-            return None
-        low = factor_v / factor_z * tail_mean(floor, math.log(n)) / math.sqrt(n)
-        if not sys.float_info.min <= low < math.inf:
-            return None
-        return Base(low, PREMISED, low, premises=frozenset({Premise(POOL_OUTPUT_CHECK, op.output.name, low)}))
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
@@ -230,13 +153,6 @@ class Pool(BaseValue, Primitive):
     def capture_inputs(self, op, laws, scales):
         return (0,)
 
-    def capture_stated(self, op, laws, scales):
-        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
-
-    def forward_sums(self, op):
-        size = semantics.quantity(SIZE, op)       # the softmax's normaliser (convex weights) and the weighted values
-        return ForwardSum("denominator", size, True, None), ForwardSum("pooled values", size, False, None)
-
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
         spread weight times a value, their gain the forward and change rules': a trained reading once the values,
@@ -251,7 +167,7 @@ class Pool(BaseValue, Primitive):
                                      (SPREAD_POOLING,) + trained))
         if d.grad.get(out) is not None and d.grad.get(logits.name) is not None:
             how, stated = backward_coherence(d)
-            sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated, forward=False),)
+            sums += (Accumulation("denominator gradient", size, rules.aligned_gain(size, how), stated, forward=False),)
         if op.param is not None and op.param.trainable:
             # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
             sums += (weight_gradient(op, d, use_positions(op, d.graph), -size),)
@@ -280,25 +196,8 @@ class Pool(BaseValue, Primitive):
         param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
     claims = rule_set.claims()
 
-    def param_roles(self, op):
-        return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned
-
-    def linear_inputs(self, op):
-        return (0,)  # softmax(logits)-weighted sums of the values
-
-    def multiplicative_inputs(self, op):
-        # the logits' softmax weights multiply the values, and so does the bias added to the logits (a gate, as W_z);
-        # one slot a block: the weights are 1, nothing modulates the values
-        if one_slot(op):
-            return ()
-        return ((0, 1),) + (((0, PARAM),) if op.param is not None else ())
-
-    def flat_at(self, op, values, graph):
-        # one slot a block: the output reads no logit, nor the bias added to them
-        return [False, one_slot(op)], one_slot(op) and op.param is not None
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
@@ -314,19 +213,6 @@ class Pool(BaseValue, Primitive):
                           logits=op.inputs[1], across_moment=True, means=(0,))
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
-    def divisor_nonzero(self, op, z, step=None):
-        """A block's softmax sum: nonzero unless all its logits are masked (-inf; an unknown one is taken finite)."""
-        if step is None:
-            return unmasked(op.inputs[1])
-        return _slots(op, step)[3].any(2)
-
-    def forward_zero(self, op, z, pz):
-        return self.divisor_nonzero(op, z) and z[0]
-
-    def backward_zero(self, op, z, pz):
-        nonzero = self.divisor_nonzero(op, z)
-        return [False, nonzero and z[0]], (nonzero and z[0] if op.param is not None else None)
-
     def changes(self, op, d, z0, z1, dp, pz0):
         if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
             return True
@@ -348,14 +234,6 @@ class Pool(BaseValue, Primitive):
         slots = None if weight is None else extent(ctx, op.param.shape[:1]) ** 0.5
         return OpBound(("rms", "rms"), (spread, spread * top), least(top, spread * v.size_in("rms")),
                        weight=None if weight is None else slots * top, also={"max": top})
-
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import zero_unless
-        _, values, _, finite = _slots(op, step)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step))
-        return zero_unless((values & finite).any(2) | ~nonzero, step.out_shape)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -474,8 +352,28 @@ class Pool(BaseValue, Primitive):
                         uses=Uses(correlation, out_across), positions=keys.rows, rms=values.rms * math.sqrt(out_power))
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        return pool(xs[0], xs[1], ctx.size(op.attrs["block"]), w, op.attrs["overlap"])
+    def defn(self, op):
+        block, overlap = op.attrs["block"], op.attrs["overlap"]
+        dims = term.features(op.inputs[0].dims)
+        blocks = term.Label("blocks", term.POSITION)
+        slot = term.Label("slot", term.ENTRIES, count=block.size, extent=block)
+        windows = term.Aff(term.P, blocks, slot, stride=block, kernel=block)
+        lead = term.leading(op.inputs[0])
+        assert len(lead) == 2, lead
+        labels = (term.B, blocks, slot, *dims)
+        v, z = (term.move(labels, windows, term.Input((*lead, *dims), i)) for i in range(2))
+        if op.param is not None:
+            bias = term.Param((slot, *dims), tuple(("out_dims", k) for k in range(len(dims) + 1)))
+            z = term.co("add", z, bias)
+        if overlap:
+            channel = term.feature(op.output.dims[-1], "/half")
+            both = term.Label("both", term.ENTRIES, count=block.size)
+            v = _overlap(v, both, channel, 0.)
+            z = _overlap(z, both, channel, float("-inf"))
+            slot = both
+        weights = term.softmax(z, slot)
+        out = term.red("sum", (slot,), term.co("mul", weights, v), "pooled values")
+        return term.Defn(out, lambda xs, w, ctx: pool(*xs, ctx.size(block), w, overlap))
 
     def predict(self, op, xs, ctx):
         from .softmax import mean_sum_p2
@@ -752,17 +650,6 @@ def _sources(t: Tensor) -> set:
     return ({x for x in (t, *(i for op in ops for i in op.inputs)) if x.producer is None} |
             {op.param.name for op in ops if op.param is not None})
 
-
-def _slots(op, step):
-    """Each output's pool slots (`blocks`): which value and logit entry each slot copies, which values are not exact
-    zeros and which logits are not -inf."""
-    from .dependence import copies, gather_constants
-    ratio, overlap = step.ctx.size(op.attrs["block"]), op.attrs["overlap"]
-    (value_index, _), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[0], step.shapes)
-    values = gather_constants([value_index], inserted, step.constants[:1]) != 0
-    (_, logit_index), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[1], step.shapes)
-    finite = gather_constants([logit_index], inserted, step.constants[1:]) != float("-inf")
-    return value_index, values, logit_index, finite
 
 
 def pool(values, logits, ratio: int, bias=None, overlap: bool = False):

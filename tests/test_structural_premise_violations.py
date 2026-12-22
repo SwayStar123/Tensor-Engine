@@ -15,7 +15,8 @@ from tensor_engine.onset import copies_at_init
 from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import UndeclaredSums
-from tensor_engine.primitives.residual import UNCORRELATED_WRITES, _write_correlation_failure
+from tensor_engine.assumptions import UNCORRELATED_WRITES
+from tensor_engine.defn.fold import write_correlation_failure
 from tensor_engine.rules_data import _decided, _load_decided
 from tests.plants.premise_violations import model
 
@@ -61,7 +62,7 @@ def test_equal_scale_fresh_write_refutes_correlation_but_not_with_an_unattained_
     assert not rows(d).exact(op.inputs[0])  # the extra fact cannot admit a floor reading
     smaller = d.attained_forward[stream] + Mono.of(width=-1)
     bounded = replace(d, attained_forward={**d.attained_forward, stream: smaller})
-    assert _write_correlation_failure(op, bounded) is None
+    assert write_correlation_failure(op.inputs, bounded) is None
 
 
 @pytest.mark.parametrize("written,wrapper", [

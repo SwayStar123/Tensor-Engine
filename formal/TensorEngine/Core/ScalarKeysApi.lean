@@ -27,7 +27,8 @@ def layout : Parser Layout := do
   let pair := Prod.mk <$> nat <*> nat
   let triple := Prod.mk <$> nat <*> pair
   return ⟨← ids, ← ids, ← ids, ← expr (← get).length, ← optionalField nat, ← optionalField pair,
-    ← optionalField triple, ← optionalField triple, ← optionalField (Prod.mk <$> nat <*> ids)⟩
+    ← optionalField triple, ← optionalField triple, ← repeatP rat (← nat), ← token, ← optionalField nat,
+    ← optionalField (Prod.mk <$> nat <*> ids)⟩
 
 def action : Action → String
   | .lost => "_"
@@ -56,9 +57,14 @@ def keys : Parser String := do
     | .weighted i j => ("sum", [], [i,j])
     | _ => ("_", [], [])
   if !cap.all (· < counts) then throw "invalid count reference"
+  let diag := match pair with
+    | .mask _ g => g.diagonal
+    | _ => none
+  let sum := match result.extra with | .sum => true | _ => false
   let fields := fun (xs : List Nat) => (xs.length :: xs).map toString
-  return " ".intercalate ([kind, bit result.empty, action (pair.action true),
-    action (pair.action false)] ++ fields pair.inputs ++ fields cap ++ fields read ++ fields result.kept ++ fields result.axes)
+  return " ".intercalate ([kind, bit result.empty, action (result.action true),
+    action (result.action false), diag.elim "_" bit, bit sum] ++
+    fields pair.inputs ++ fields cap ++ fields read ++ fields result.kept ++ fields result.axes)
 
 def held : Parser Held := do
   let i ← nat
@@ -73,6 +79,12 @@ def held : Parser Held := do
   return ⟨i, masked, empty, state⟩
 
 def restrictions : Parser String := do
+  if (← get).head? == some "union" then
+    let _ ← token
+    let keys ← flag
+    let add ← flag
+    let xs ← repeatP (Prod.mk <$> flag <*> (Prod.mk <$> flag <*> flag)) (← nat)
+    return bit (unionEmpty keys add xs)
   let xs ← repeatP held (← nat)
   if !(← get).isEmpty then throw "trailing input"
   if !xs.zipIdx.all (fun (x,i) => x.index == i) then throw "invalid restriction index"

@@ -32,19 +32,45 @@ abbrev gate₀ (U : Usage C M 0) (k : ℕ) (u : Row k) : ℝ := gate U k u 0
 /-- The population scalars after the first `k` instructions. -/
 abbrev thetaStar (n : PosProfile C) (k : ℕ) : Row L := (U.skeleton.pop (moving U n) k).θ
 
-/-- Gates and moments have θ-jets, scalar maps have polynomial growth and polynomially bounded difference quotients,
-and reads cover the actual dependencies of the gates: any reuse of matrices, simple or not. -/
+/-- The frozen gates at the population scalars of a profile have polynomial growth. -/
+def FrozenAt (U : Usage C M L) (K : ℕ) (n : PosProfile C) : Prop :=
+  ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j)
+
+/-- The frozen gates at the population scalars of the profiles of `S` have polynomial growth. -/
+def FrozenPoly (U : Usage C M L) (K : ℕ) (S : Set (PosProfile C)) : Prop :=
+  ∀ n ∈ S, FrozenAt U K n
+
+/-- Gates are Borel and read only the coordinates their step reads, and scalar maps are locally bounded: any reuse of
+matrices, simple or not. -/
 structure Reusable (K : ℕ) : Prop where
   borel : U.skeleton.jointBorel K
   reads : ∀ k < K, ∀ (θ : Row L) (u v : Row k), (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
     gate U k u θ = gate U k v θ
-  gate_jet : ∀ k < K, PolyJet (gate U k)
-  moment_jet : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet fun u θ => ψ (u, θ)
-  map_lip : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → PolyLip Φ
+  map_bdd : ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → LocBdd Φ
+
+/-- Gates and moments have θ-jets on sets whose interior contains the population scalars of the profiles `N i`; the
+gate of step `k` is read at the scalars of every step `k` to `K`. -/
+structure Jetted {ι : Type} (K : ℕ) (N : ι → PosProfile C) : Prop where
+  gates : ∀ k < K, ∃ S, PolyJet S (gate U k) ∧ ∀ i j, k ≤ j → j ≤ K → thetaStar U (N i) j ∈ interior S
+  moments : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ S : Set (Row ℓ.val), PolyJet S (fun u θ => ψ (u, θ)) ∧
+    ∀ i, prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ)) ∈ interior S
+
+/-- The jets of `Jetted` hold on the balls of radius `r i` around those scalars, and the radii are positive and at most
+one. -/
+structure JetBoxes {ι : Type} (K : ℕ) (N : ι → PosProfile C) (r : ι → ℝ) : Prop where
+  pos : ∀ i, 0 < r i ∧ r i ≤ 1
+  gates : ∀ k < K, ∃ S, PolyJet S (gate U k) ∧
+    ∀ i j, k ≤ j → j ≤ K → Metric.closedBall (thetaStar U (N i) j) (r i) ⊆ S
+  moments : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → ∃ S : Set (Row ℓ.val), PolyJet S (fun u θ => ψ (u, θ)) ∧
+    ∀ i, Metric.closedBall (prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))) (r i) ⊆ S
 
 /-- Reusable, with every matrix orientation used at most once on the executed prefix. -/
 structure Admissible (K : ℕ) : Prop extends Reusable U K where
   simple : simplePrefix U K
+
+/-- Scalar maps with polynomial growth and polynomially bounded difference quotients: the hypothesis of the polynomial
+size rates, in place of continuity at the centres. -/
+def PolyMaps : Prop := ∀ ℓ Φ, U.skeleton.scalar ℓ = .map Φ → PolyLip Φ
 
 /-- Scalars are never overwritten, so the norm of the population scalars grows with the prefix. -/
 lemma norm_thetaStar_le (n : PosProfile C) {t k : ℕ} (htk : t ≤ k) : ‖thetaStar U n t‖ ≤ ‖thetaStar U n k‖ := by
@@ -95,7 +121,7 @@ lemma simplePrefix.pivot_eq (hs : simplePrefix U K) (n : PosProfile C) (hk : k <
 
 /-- A null pivot makes the frozen gate vanish almost everywhere. -/
 lemma gate_ae_zero_of (hs : simplePrefix U K) (hb : U.skeleton.jointBorel K) {n : PosProfile C}
-    (hg : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j)) (hk : k < K) (hz : pivot U n k = 0) :
+    (hg : FrozenAt U K n) (hk : k < K) (hz : pivot U n k = 0) :
     (fun u => gate U k u (thetaStar U n k)) =ᵐ[lawAt U n k] 0 := by
   have hi := population_resStar_integrable hb hg hk
   filter_upwards [resStar_ae_zero hi hz] with u hu
@@ -114,51 +140,75 @@ lemma Reusable.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skelet
   reads k hk θ u v h := by
     rw [Subsingleton.elim θ 0]
     exact hreads k hk u v h
-  gate_jet k hk := by
-    obtain ⟨A, d, hb⟩ := hr.2 k hk
-    exact ⟨A, d, 0, fun u _ θ => gate U k u θ, fun c r _ _ =>
-      { at_base := fun _ => rfl
-        meas := fun _ => (moment_free_borel hr.1).1.1 k hk
-        reg := fun _ => trivial
-        growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u }⟩
-  moment_jet ℓ := Fin.elim0 ℓ
-  map_lip ℓ := Fin.elim0 ℓ
+  map_bdd ℓ := Fin.elim0 ℓ
 
-section Gates
+/-- Without scalars, moment-free regularity gives every gate a global θ-jet. -/
+lemma PolyJet.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skeleton K) (hk : k < K) :
+    PolyJet Set.univ (gate U k) := by
+  obtain ⟨A, d, hb⟩ := hr.2 k hk
+  have hm := (moment_free_borel hr.1).1.1 k hk
+  refine ⟨A, d, 0, ?_, fun u _ θ => gate U k u θ, fun c r _ _ _ => ?_⟩
+  · exact hm
+  · exact { at_base := fun _ => rfl
+            meas := fun _ => hm
+            reg := fun _ => trivial
+            growth := fun u _ θ _ => by simpa [Subsingleton.elim θ 0] using hb u }
 
-variable (h : Reusable U K)
-include h
+/-- Gates and moments with polynomial jets on the whole scalar space are jetted at every family of profiles. -/
+lemma Jetted.of_univ {ι : Type} {N : ι → PosProfile C} (hg : ∀ k < K, PolyJet Set.univ (gate U k))
+    (hm : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet Set.univ fun u θ => ψ (u, θ)) : Jetted U K N where
+  gates k hk := ⟨Set.univ, hg k hk, fun _ _ _ _ => by simp⟩
+  moments ℓ ψ hs := ⟨Set.univ, hm ℓ ψ hs, fun _ => by simp⟩
+
+omit [Fintype C] [DecidableEq C] [Nonempty C] in
+/-- A ball inside a set puts its centre in the interior. -/
+lemma mem_interior_of_closedBall {m : ℕ} {S : Set (Row m)} {c : Row m} {ρ : ℝ} (hρ : 0 < ρ)
+    (h : Metric.closedBall c ρ ⊆ S) : c ∈ interior S :=
+  mem_interior.2 ⟨Metric.ball c ρ, Metric.ball_subset_closedBall.trans h, Metric.isOpen_ball,
+    Metric.mem_ball_self hρ⟩
 
 omit [Fintype C] [Nonempty C] in
-lemma Reusable.gate_meas (hk : k < K) (θ : Row L) : Measurable fun u => gate U k u θ :=
+lemma JetBoxes.jetted {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : JetBoxes U K N r) : Jetted U K N where
+  gates k hk := by
+    obtain ⟨S, hS, hB⟩ := h.gates k hk
+    exact ⟨S, hS, fun i j hkj hjK => mem_interior_of_closedBall (h.pos i).1 (hB i j hkj hjK)⟩
+  moments ℓ ψ hs := by
+    obtain ⟨S, hS, hB⟩ := h.moments ℓ ψ hs
+    exact ⟨S, hS, fun i => mem_interior_of_closedBall (h.pos i).1 (hB i)⟩
+
+omit [Fintype C] [Nonempty C] in
+lemma Reusable.gate_meas (h : Reusable U K) (hk : k < K) (θ : Row L) : Measurable fun u => gate U k u θ :=
   (h.borel.1.1 k hk).comp (measurable_id.prodMk measurable_const)
 
 omit [Fintype C] [Nonempty C] in
-lemma Reusable.gate_continuous (hk : k < K) (u : Row k) : Continuous (gate U k u) := by
-  obtain ⟨A, d, e, Γ, hT⟩ := h.gate_jet k hk
-  exact continuous_iff_continuousAt.mpr fun η =>
-    ((hT η 1 one_pos le_rfl).continuousOn one_pos u).continuousAt (Metric.closedBall_mem_nhds η one_pos)
+/-- Gates and moments with polynomial jets on the whole scalar space have jets on every box. -/
+lemma JetBoxes.of_univ {ι : Type} {N : ι → PosProfile C} {r : ι → ℝ} (hr : ∀ i, 0 < r i ∧ r i ≤ 1)
+    (hg : ∀ k < K, PolyJet Set.univ (gate U k))
+    (hm : ∀ ℓ ψ, U.skeleton.scalar ℓ = .moment ψ → PolyJet Set.univ fun u θ => ψ (u, θ)) : JetBoxes U K N r where
+  pos := hr
+  gates k hk := ⟨Set.univ, hg k hk, fun _ _ _ _ => Set.subset_univ _⟩
+  moments ℓ ψ hs := ⟨Set.univ, hm ℓ ψ hs, fun _ => Set.subset_univ _⟩
 
 omit [Fintype C] [Nonempty C] in
-/-- The envelope of a gate at a fixed scalar vector is polynomial in that vector. -/
-lemma Reusable.gate_bound (hk : k < K) :
-    ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |gate U k u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
-  exact (h.gate_jet k hk).bound
+lemma JetBoxes.comap {ι ι' : Type} {N : ι → PosProfile C} {r : ι → ℝ} (h : JetBoxes U K N r) (f : ι' → ι) :
+    JetBoxes U K (N ∘ f) (r ∘ f) where
+  pos i := h.pos (f i)
+  gates k hk := by
+    obtain ⟨S, hS, hB⟩ := h.gates k hk
+    exact ⟨S, hS, fun i j => hB (f i) j⟩
+  moments ℓ ψ hs := by
+    obtain ⟨S, hS, hB⟩ := h.moments ℓ ψ hs
+    exact ⟨S, hS, fun i => hB (f i)⟩
 
 omit [Fintype C] [Nonempty C] in
-/-- With `touched` weights, a gate has a coordinate oscillation at every scalar vector. -/
-lemma Reusable.gate_osc (hk : k < K) :
-    ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧
-      ∀ θ : Row L, Osc (A * (2 + ‖θ‖) ^ e) d (touched U k) fun u => gate U k u θ := by
-  obtain ⟨A, d, e, hA, hg⟩ := h.gate_bound hk
-  refine ⟨2 * A, d + 1, e, by positivity, by omega, fun θ => ?_⟩
-  have hE : 0 ≤ A * (2 + ‖θ‖) ^ e := by positivity
-  have h2 : 2 * A * (2 + ‖θ‖) ^ e = 2 * (A * (2 + ‖θ‖) ^ e) := by ring
-  rw [h2]
+/-- A gate polynomially bounded at one scalar has a coordinate oscillation with `touched` weights there. -/
+lemma Reusable.osc_of_bound (h : Reusable U K) (hk : k < K) (θ : Row L) {E : ℝ} {d : ℕ} (hE : 0 ≤ E)
+    (hg : ∀ u : Row k, |gate U k u θ| ≤ E * (1 + ‖u‖) ^ d) :
+    Osc (2 * E) (d + 1) (touched U k) fun u => gate U k u θ := by
   refine ⟨h.gate_meas hk θ, by linarith, fun j => ?_, fun u => ?_, fun j _ u v huv => ?_⟩
   · unfold touched
     split <;> simp
-  · refine (hg θ u).trans (mul_le_mul ?_ (pow_le_pow_right₀ (one_le_one_add_norm u) (Nat.le_succ d)) (by positivity)
+  · refine (hg u).trans (mul_le_mul ?_ (pow_le_pow_right₀ (one_le_one_add_norm u) (Nat.le_succ d)) (by positivity)
       (by positivity))
     linarith
   · by_cases hj : j ∈ U.reads k
@@ -167,27 +217,83 @@ lemma Reusable.gate_osc (hk : k < K) :
         (pow_le_pow_left₀ (by positivity) (by linarith) d).trans
           (pow_le_pow_right₀ (by linarith [norm_nonneg (u, v)]) (Nat.le_succ d))
       calc |gate U k u θ - gate U k v θ| ≤ |gate U k u θ| + |gate U k v θ| := abs_sub _ _
-        _ ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖(u, v)‖) ^ (d + 1) + A * (2 + ‖θ‖) ^ e * (1 + ‖(u, v)‖) ^ (d + 1) :=
-          add_le_add ((hg θ u).trans (mul_le_mul_of_nonneg_left (hn u (norm_fst_le (u, v))) hE))
-            ((hg θ v).trans (mul_le_mul_of_nonneg_left (hn v (norm_snd_le (u, v))) hE))
+        _ ≤ E * (1 + ‖(u, v)‖) ^ (d + 1) + E * (1 + ‖(u, v)‖) ^ (d + 1) :=
+          add_le_add ((hg u).trans (mul_le_mul_of_nonneg_left (hn u (norm_fst_le (u, v))) hE))
+            ((hg v).trans (mul_le_mul_of_nonneg_left (hn v (norm_snd_le (u, v))) hE))
         _ = _ := by ring
     · have eq := h.reads k hk θ u v fun i hi => huv i fun e => hj (e ▸ hi)
       simp [touched, hj, eq]
 
-omit h [Fintype C] [Nonempty C] in
-/-- Without scalars, a gate has a single coordinate oscillation. -/
-lemma Reusable.gate_osc₀ {U : Usage C M 0} (h : Reusable U K) (hk : k < K) :
-    ∃ (A : ℝ) (d : ℕ), 1 ≤ d ∧ Osc A d (touched U k) (gate₀ U k) :=
-  let ⟨_, d, _, _, hd, hg⟩ := h.gate_osc hk
-  ⟨_, d, hd, hg 0⟩
+section Gates
+
+variable {ι : Type} {N : ι → PosProfile C} (hj : Jetted U K N)
+include hj
 
 omit [Fintype C] [Nonempty C] in
-lemma Reusable.growth (n : PosProfile C) : ∀ j < K, PolyBounded (U.skeleton.freeze (moving U n) j) := by
-  intro j hj
-  obtain ⟨A, d, e, -, hb⟩ := h.gate_bound hj
-  exact ⟨A * (2 + ‖thetaStar U n j‖) ^ e, d, hb _⟩
+/-- The envelope of a gate at the population scalars of a profile, at every step that reads it, is polynomial in
+them. -/
+lemma Jetted.gate_bound (hk : k < K) :
+    ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (i : ι) (j : ℕ), k ≤ j → j ≤ K → ∀ u : Row k,
+      |gate U k u (thetaStar U (N i) j)| ≤ A * (2 + ‖thetaStar U (N i) j‖) ^ e * (1 + ‖u‖) ^ d := by
+  obtain ⟨S, hS, hB⟩ := hj.gates k hk
+  obtain ⟨A, d, e, hA, hb⟩ := hS.bound
+  exact ⟨A, d, e, hA, fun i j hkj hjK u => hb _ (hB i j hkj hjK) u⟩
+
+omit [Fintype C] [Nonempty C] in
+/-- The envelope of a moment function at the prior of the population scalars of its step is polynomial in them. -/
+lemma Jetted.moment_bound {ℓ : Fin L} {ψ : Row (U.skeleton.time ℓ) × Row ℓ.val → ℝ}
+    (hs : U.skeleton.scalar ℓ = .moment ψ) :
+    ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (i : ι) (u : Row (U.skeleton.time ℓ)),
+      |ψ (u, prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ)))| ≤
+        A * (2 + ‖prior ℓ (thetaStar U (N i) (U.skeleton.time ℓ))‖) ^ e * (1 + ‖u‖) ^ d := by
+  obtain ⟨S, hS, hB⟩ := hj.moments ℓ ψ hs
+  obtain ⟨A, d, e, hA, hb⟩ := hS.bound
+  exact ⟨A, d, e, hA, fun i u => hb _ (hB i) u⟩
+
+omit [Fintype C] [Nonempty C] in
+/-- With `touched` weights, a gate has a coordinate oscillation at the population scalars of every profile. -/
+lemma Jetted.gate_osc (h : Reusable U K) (hk : k < K) :
+    ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ 1 ≤ d ∧ ∀ (i : ι) (j : ℕ), k ≤ j → j ≤ K →
+      Osc (A * (2 + ‖thetaStar U (N i) j‖) ^ e) d (touched U k) fun u => gate U k u (thetaStar U (N i) j) := by
+  obtain ⟨A, d, e, hA, hg⟩ := hj.gate_bound hk
+  refine ⟨2 * A, d + 1, e, by positivity, by omega, fun i j hkj hjK => ?_⟩
+  rw [mul_assoc]
+  exact h.osc_of_bound hk _ (by positivity) (hg i j hkj hjK)
+
+omit [Fintype C] [Nonempty C] in
+lemma Jetted.growth (i : ι) : FrozenAt U K (N i) := by
+  intro j hj'
+  obtain ⟨A, d, e, -, hb⟩ := hj.gate_bound hj'
+  exact ⟨A * (2 + ‖thetaStar U (N i) j‖) ^ e, d, hb i j le_rfl hj'.le⟩
+
+omit [Fintype C] [Nonempty C] in
+lemma Jetted.frozenPoly : FrozenPoly U K (Set.range N) := by
+  rintro _ ⟨i, rfl⟩
+  exact hj.growth i
 
 end Gates
+
+/-- Without scalars, a reusable prefix with polynomially bounded gates. -/
+structure FreeReusable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) (K : ℕ) : Prop
+    extends Reusable U K where
+  poly : ∀ k < K, PolyBounded (gate₀ U k)
+
+lemma FreeReusable.of_moment_free {U : Usage C M 0} (hr : MomentFreeRegular U.skeleton K)
+    (hreads : ∀ k < K, ∀ u v : Row k, (∀ i : Fin k, i.val ∈ U.reads k → u i = v i) →
+      gate U k u 0 = gate U k v 0) : FreeReusable U K :=
+  ⟨.of_moment_free hr hreads, hr.2⟩
+
+lemma FreeReusable.growth {U : Usage C M 0} (h : FreeReusable U K) (n : PosProfile C) : FrozenAt U K n := by
+  intro j hj
+  have e : U.skeleton.freeze (moving U n) j = gate₀ U j := funext fun u => congrArg (gate U j u) (Subsingleton.elim _ _)
+  rw [e]
+  exact h.poly j hj
+
+/-- Without scalars, a gate has a single coordinate oscillation. -/
+lemma FreeReusable.gate_osc₀ {U : Usage C M 0} (h : FreeReusable U K) (hk : k < K) :
+    ∃ (A : ℝ) (d : ℕ), 1 ≤ d ∧ Osc A d (touched U k) (gate₀ U k) := by
+  obtain ⟨A, hA, d, hd⟩ := (h.poly k hk).exists_nonneg
+  exact ⟨_, d + 1, by omega, h.toReusable.osc_of_bound hk 0 hA hd⟩
 
 variable (n : PosProfile C) (hk : k < K)
 include hk
@@ -198,26 +304,26 @@ local notation "J" => VarDim.Program.keep P a k (oppClass U.skeleton.mat U.skele
 
 section Reuse
 
-variable (h : Reusable U K)
-include h
+variable (h : Reusable U K) (hg : FrozenAt U K n)
+include h hg
 
 /-- The positive-pivot opposite uses of an earlier step are retained. -/
 private lemma Reusable.mem_block (ht : U.Opp t k) (hp : 0 < pivot U n t) : t ∈ J :=
-  (mem_keep_iff_positive h.borel (h.growth n) hk).mpr ⟨ht.1,ht.2,hp⟩
+  (mem_keep_iff_positive h.borel hg hk).mpr ⟨ht.1,ht.2,hp⟩
 
 private lemma Reusable.stein_zero (hz : pivot U n t ≤ 0) : stein U n k t = 0 := by
   unfold stein VarDim.Program.stein dStar
   apply solveMat_of_not_mem
-  exact fun hi => hz.not_gt ((mem_keep_iff_positive h.borel (h.growth n) hk).mp hi).2.2
+  exact fun hi => hz.not_gt ((mem_keep_iff_positive h.borel hg hk).mp hi).2.2
 
 /-- The Gram solve defining the Stein vector on the retained opposite block. -/
 private lemma Reusable.stein_normal (ht : t ∈ J) :
     ∑ j ∈ J, popGram (a).σ ((P).freeze a) (lawAt U n k) t j * stein U n k j =
       (a).γ k * ∫ u, eg u t * resStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) u ∂lawAt U n k :=
-  sum_mul_solveMat (isUnit_det_gramMat_retained (population_inp_memLp h.borel (h.growth n) hk) subset_rfl)
+  sum_mul_solveMat (isUnit_det_gramMat_retained (population_inp_memLp h.borel hg hk) subset_rfl)
     (fun j => (a).γ k * ∫ u, eg u j * resStar (P).mat (P).tr (a).σ ((P).freeze a) (lawAt U n k) u ∂lawAt U n k) ht
 
-omit h hk [Fintype C] [Nonempty C] in
+omit h hg hk [Fintype C] [Nonempty C] in
 /-- The conditional mean: regression on the retained same-class hats plus the Stein sum over the opposite block. -/
 private lemma meanAt_eq (u : Row k) :
     meanAt U n k u = ∑ j ∈ (P).keep a k (cls (P).mat (P).tr k),
@@ -264,18 +370,18 @@ lemma Admissible.return_mean (u : Row k) :
     unfold VarDim.Program.keep at hn
     rw [solveMat_of_not_mem hn, zero_mul]
 
-lemma Admissible.regression :
+lemma Admissible.regression (hg : FrozenAt U K n) :
     (pivot U n t ≤ 0 → stein U n k t = 0) ∧
     (0 < pivot U n t → pivot U n t * stein U n k t =
       U.edgeRatio k n * ∫ u, eg u t * gate U k u (thetaStar U n k) ∂lawAt U n k) := by
   rw [show pivot U n t = (P).pivot a t from rfl]
-  refine ⟨h.toReusable.stein_zero n hk, fun hp => ?_⟩
-  have hj := h.toReusable.mem_block n hk ht hp
+  refine ⟨h.toReusable.stein_zero n hk hg, fun hp => ?_⟩
+  have hj := h.toReusable.mem_block n hk hg ht hp
   have hJ : J = {t} := by
     refine eq_singleton_iff_unique_mem.mpr ⟨hj,fun j hj' => ?_⟩
     obtain ⟨hl,he,_⟩ := mem_retained_iff.mp hj'
     exact h.simple (hl.trans hk) (ht.1.trans hk) (he.trans ht.2.symm)
-  have H := h.toReusable.stein_normal n hk hj
+  have H := h.toReusable.stein_normal n hk hg hj
   rw [hJ, sum_singleton, ← scaled_population_gram_stage h.borel ht.1.le hk.le (ht.1.trans hk) le_rfl le_rfl] at H
   have he : popGram (a).σ ((P).freeze a) (lawAt U n t) t t = (P).pivot a t := by
     rw [popGram, VarDim.Program.pivot, qStar]

@@ -137,6 +137,8 @@ structure Hit where
 
 def node (t : Term) (n : Nat) : Node := t.nodes.getD n (.opaque [] [])
 
+abbrev Coord := Nat → Nat
+
 def labelOf (t : Term) (l : Nat) : Label := t.labels.getD l {sort := .feature, base := 0, scale := 0, extent := .unknown}
 
 def onLabels (ls : List Nat) (f : Nat → Mode) : Ctx := ls.map fun l => (l, f l)
@@ -161,14 +163,16 @@ def Node.operands : Node → List Nat
   | .move _ es => es.map (·.1)
   | _ => []
 
-/-- The labels a `sel` at or below `n` selects along, a recurrence's body included (`fuel` bounds the depth: past it,
-    none; a deeper `sel` is out of reach). -/
-def selsBelow (t : Term) : Nat → Nat → List Nat
-  | 0, _ => []
-  | fuel + 1, n => match node t n with
-    | .sel _ along a => along :: selsBelow t fuel a
-    | .recur _ args _ _ next out => (args ++ [next, out]).flatMap (selsBelow t fuel)
-    | nd => nd.operands.flatMap (selsBelow t fuel)
+/-- The labels a `sel` at or below the roots selects along, a recurrence's body included: one descending sweep over a
+    visited mask, sound because operands precede their users (`Node.valid`: refs < i). -/
+def selsBelow (t : Term) (roots : List Nat) : List Nat :=
+  let mark := fun (seen : Array Bool) (ns : List Nat) => ns.foldl (fun s m => s.setIfInBounds m true) seen
+  let reached := (List.range t.nodes.size).foldr (fun n seen =>
+    if !seen.getD n false then seen else match node t n with
+      | .recur _ args _ _ next out => mark seen (args ++ [next, out])
+      | nd => mark seen nd.operands) (mark (Array.replicate t.nodes.size false) roots)
+  (List.range t.nodes.size).filterMap fun n =>
+    if reached.getD n false then match node t n with | .sel _ along _ => some along | _ => none else none
 
 /-- Nodes reachable from the roots, ignoring any edge blocked by a zero state. -/
 def below (t : Term) (roots : List Nat) (zero : Option Nat := none) : List Nat :=
@@ -289,7 +293,7 @@ structure Arc where
 
 /-- The labels a `sel` below any operand of an instruction selects along, cut for each (entries off the selection may
     be annihilated, read by none; over-approximated, so a cut label is never read whole). -/
-def besides (t : Term) (args : List Nat) : List Nat := args.flatMap (selsBelow t t.nodes.size)
+def besides (t : Term) (args : List Nat) : List Nat := selsBelow t args
 
 def arcs (t : Term) : Node → List Arc
   | .input .. | .slot _ | .leaf _ | .masked | .draw _ | .pred .. | .table .. | .recur .. => []
@@ -409,7 +413,7 @@ def send (t : Term) (body : Body) (h : Hit) : List Hit :=
           live sl b && sameCtx own b.ctx
         {node := a, ctx := c, sel := sel || (!hits.isEmpty && hits.all (·.sel)),
          realized := h.realized && witness && (!time.writes || carried),
-         lag := time.lag lag, cut := h.cut ++ selsBelow t t.nodes.size h.node}
+         lag := time.lag lag, cut := h.cut ++ selsBelow t [h.node]}
   | nd => (arcs t nd).map fun e => e.emit t h
 
 /-- One reverse sweep per body. Only crossing into a nested recurrence spends fuel. -/

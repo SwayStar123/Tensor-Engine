@@ -16,7 +16,7 @@ from . import rests as premises_table
 
 F = Fraction
 
-PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]"""
+PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]"""
 
 # placeholders filled in from the claim: {c<term>_<input>} (exponent coefficients), {k_<name>} (constants, real),
 # {n_<name>} (integer constants, a natural-number literal)
@@ -522,6 +522,7 @@ class Claim:
     lean_identity: str
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
+    parameterized: bool = False  # attainment is uniform in the formal exponent arguments
     unattained: str = ""
     regime: Stated | None = None
     over: str | None = None

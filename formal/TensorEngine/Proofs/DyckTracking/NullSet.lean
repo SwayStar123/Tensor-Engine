@@ -43,24 +43,32 @@ structure InactiveRadius (U : Usage C M L) (K : ℕ) (N : ι → PosProfile C) (
   dead : ∀ i, ∀ k < K, pivot U (N i) k = 0 → ∀ θ ∈ Metric.closedBall (thetaStar U (N i) k) (r i),
     (fun u => gate U k u θ) =ᵐ[lawAt U (N i) k] 0
 
-/-- On a profile with an inactivity radius, the input-class null function of a dead step exists for every scalar
-record of that radius. -/
-theorem DeadNull.of_inactive (h : Admissible U K) (hI : InactiveRadius U K N r) {i : Region U K R} {ix : ι}
-    (hix : i.val = N ix) {ε : ℝ} (hε : ε ≤ r ix) : DeadNull U K R ε i := by
+omit [Fintype C] [Nonempty C] in
+/-- An inactivity radius stays valid at every smaller radius at most one. -/
+lemma InactiveRadius.mono {ρ : ℝ} (hI : InactiveRadius U K N fun _ => ρ) {r' : ℝ} (hr : 0 < r') (hρ : r' ≤ ρ)
+    (h1 : r' ≤ 1) : InactiveRadius U K N fun _ => r' :=
+  ⟨fun _ => ⟨hr, h1⟩, fun i k hk hz θ hθ => hI.dead i k hk hz θ (Metric.closedBall_subset_closedBall hρ hθ)⟩
+
+/-- On a profile with an inactivity radius, which is also the jet radius, the input-class null function of a dead
+step exists for every scalar record of that radius. -/
+theorem DeadNull.of_inactive (h : Admissible U K) (hI : InactiveRadius U K N r) (hb : JetBoxes U K N r)
+    {i : Region U K R} {ix : ι} (hix : i.val = N ix) {ε : ℝ} (hε : ε ≤ r ix) : DeadNull U K R ε i := by
   intro k hk hz
-  obtain ⟨hr0, hr1⟩ := hI.pos ix
+  obtain ⟨hρ0, hρ1⟩ := hI.pos ix
   have hdead : ∀ θ ∈ Metric.closedBall (thetaStar U i.val k) (r ix),
       (fun u => gate U k u θ) =ᵐ[laws U K R k i] 0 := by
     have := hI.dead ix k hk
     rw [← hix] at this
-    exact this hz
-  obtain ⟨A, d, e, Γ, hT⟩ := h.gate_jet k hk
-  have hJ := hT (thetaStar U i.val k) (r ix) hr0 hr1
+    exact fun θ hθ => this hz θ hθ
+  obtain ⟨S, ⟨A, d, e, -, Γ, hT⟩, hB⟩ := hb.gates k hk
+  have hJ := hT (thetaStar U i.val k) (r ix) hρ0 hρ1 (by
+    rw [hix]
+    exact hB ix k le_rfl hk.le)
   have hm : Measurable (Function.uncurry (gate U k)) := by
     have := hJ.meas (base L)
     simp only [fun z : Row k × Row L => congrFun (hJ.at_base z.1) z.2] at this
     exact this
-  obtain ⟨D, hDc, hSm, hS0, hD0⟩ := common_null (μ := laws U K R k i) hm (fun u => hJ.continuousOn hr0 u) hdead
+  obtain ⟨D, hDc, hSm, hS0, hD0⟩ := common_null (μ := laws U K R k i) hm (fun u => hJ.continuousOn hρ0 u) hdead
   set S := {u : Row k | ∃ η ∈ D, gate U k u η ≠ 0}
   refine ⟨S.indicator 1, measurable_one.indicator hSm, fun u v huv => ?_, ?_, fun e hr hZ j hj => ?_⟩
   · have hiff : u ∈ S ↔ v ∈ S := by
@@ -72,9 +80,9 @@ theorem DeadNull.of_inactive (h : Admissible U K) (hI : InactiveRadius U K N r) 
       by_contra fun hx => hS ⟨η, hη, hx⟩
     rw [gate_visible U k _ (θ' := fun ℓ => if U.skeleton.time ℓ ≤ k then thetaHat (⟨i, e⟩ : Sample U K R k) ℓ
       else thetaStar U i.val k ℓ) fun ℓ hℓ => by simp [hℓ]]
-    refine hD0 _ hD _ (Metric.mem_closedBall.mpr ((dist_pi_le_iff hr0.le).mpr fun ℓ => ?_))
+    refine hD0 _ hD _ (Metric.mem_closedBall.mpr ((dist_pi_le_iff hρ0.le).mpr fun ℓ => ?_))
     by_cases hℓ : U.skeleton.time ℓ ≤ k
     · simpa [hℓ, Real.dist_eq, θerr] using (hr ℓ hℓ).trans hε
-    · simp [hℓ, hr0.le]
+    · simp [hℓ, hρ0.le]
 
 end TensorEngine.DyckTracking

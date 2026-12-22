@@ -675,10 +675,9 @@ def test_norm_overlap_carry_reads_its_own_gain_law(law, pretrained, zero, admitt
 
 
 def test_overlap_carries_refuse_outside_their_exact_cases():
-    """Each `overlap_carry` arm the core decides the overlap from
-    (tests.test_rulecheck.UNEXERCISED_BRANCHES): a zero-init map, a lookup over part of its ids, a norm whose
+    """The shared `overlap_carry` compiler rejects a zero-init map, a lookup over part of its ids, a norm whose
     executed axes are unverified (no layout) or another axis than its named one, and a softmax over upstream-masked
-    keys refuse; their exact counterparts carry."""
+    keys; their exact counterparts carry."""
     from tensor_engine.overlap import Role
     from tensor_engine.primitives import of
     carry = lambda t: of(t.producer).overlap_carry(t.producer, 0)  # noqa: E731

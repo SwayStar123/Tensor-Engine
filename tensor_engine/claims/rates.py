@@ -141,11 +141,12 @@ MLP_INIT_RATE = Claim(
   (∀ (Lψ : ℝ) (l : ℕ), Rates.testConst σ φ L Lψ q0 n l
       = Lψ ^ 2 * (3 * Limits.kernel σ φ q0 l / 2
           + (1 / (2 * n) + 1) * σ ^ 4 * Rates.postConst σ φ L q0 n l / Limits.kernel σ φ q0 l)) ∧
-  (0 ≤ L → 0 < n → ∀ l : ℕ, 0 ≤ Rates.postConst σ φ L q0 n l
+  (∀ (hf_activation_lipschitz : 0 ≤ L), ∀ (hr_at_least_one_term : 0 < n), ∀ l : ℕ, 0 ≤ Rates.postConst σ φ L q0 n l
       ∧ Rates.postConst σ φ L q0 n l ≤ Rates.postConst σ φ L q0 1 l
-      ∧ ∀ m : ℕ, n ≤ m → Rates.postConst σ φ L q0 m l ≤ Rates.postConst σ φ L q0 n l)) ∧
-∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (L : ℝ), (∀ y y', |φ y - φ y'| ≤ L * |y - y'|) →
-  ∀ (l n : ℕ), 0 < n →
+      ∧ ∀ m : ℕ, ∀ (hd_larger_width : n ≤ m), Rates.postConst σ φ L q0 m l ≤ Rates.postConst σ φ L q0 n l)) ∧
+∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (L : ℝ),
+  ∀ (hf_activation_lipschitz : ∀ y y', |φ y - φ y'| ≤ L * |y - y'|),
+  ∀ (l n : ℕ), ∀ (hr_at_least_one_term : 0 < n),
     ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (Limits.pre d0 n σ φ x l z)
         - Limits.kernel σ φ (Ops.meanSquare d0 x) l) ^ 2) ∂(Limits.law d0 n (l + 1))
       ≤ ENNReal.ofReal (Rates.msConst σ φ L (Ops.meanSquare d0 x) n l / n) ∧
@@ -352,8 +353,8 @@ USED_ONCE_INIT_RATE = Claim(
     ∀ j : Fin k, Rates.uoE σ φ Lφ w (k + 1) j.castSucc = Rates.uoE σ φ Lφ w k j) ∧
   (∀ (k : ℕ) (a : Fin k → ℝ), Rates.uoRead σ φ Lφ w k a = {render_lean(READ, _UO_LEAN)})) ∧
 {_PROGRAM},
-  (∀ k (u u' : Fin k → ℝ), |φ k u - φ k u'| ≤ Lφ k * |∑ j, w k j * (u j - u' j)|) →
-  ∀ n k : ℕ, 0 < n →
+  ∀ (hf_residual_input_lipschitz : ∀ k (u u' : Fin k → ℝ), |φ k u - φ k u'| ≤ Lφ k * |∑ j, w k j * (u j - u' j)|),
+  ∀ n k : ℕ, ∀ (hr_at_least_one_term : 0 < n),
     ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (fun i => φ k (Limits.gvars σ φ n k ω i)))
         - Real.sqrt (Rates.uoG σ φ k)) ^ 2) ∂(Limits.progLaw n k)
       ≤ ENNReal.ofReal (Rates.uoX σ φ Lφ w k (Rates.uoE σ φ Lφ w k) ^ 2 / n) ∧
@@ -382,16 +383,18 @@ RESIDUAL_INIT_RATE = Claim(
         "(lookup: s = std)."),
     terms=(),
     lean_identity="""
-∀ (act : ℝ → ℝ) (La s0 σw c : ℝ) (L : ℕ), (∀ x y, |act x - act y| ≤ La * |x - y|) →
-  ∀ n l : ℕ, 0 < n →
-    (l < L → ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n
+∀ (act : ℝ → ℝ) (La s0 σw c : ℝ) (L : ℕ),
+  ∀ (hf_activation_lipschitz : ∀ x y, |act x - act y| ≤ La * |x - y|),
+  ∀ n l : ℕ, ∀ (hr_at_least_one_term : 0 < n),
+    (∀ (hd_layer_index : l < L), ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n
           (Ops.linear (σw / Real.sqrt n) ω.2 (fun j => act (Programs.ResNet.execX act s0 σw c l ω.1 j))))
         - Real.sqrt (σw ^ 2 * Programs.ResNet.Fsq act (Programs.ResNet.resQ act s0 σw c l))) ^ 2)
         ∂(Limits.progLaw n (l + 2))
       ≤ ENNReal.ofReal (Rates.uoRead (Programs.ResNet.initσ s0 σw 0 L) (Programs.ResNet.initφ act c L)
           (fun k => if 1 ≤ k ∧ k ≤ L then La else 0) (fun _ j => Programs.ResNet.cf c j) (l + 2)
           (fun j => if (j : ℕ) = l + 1 then 1 else 0) ^ 2 / n)) ∧
-    (l ≤ L → ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (Programs.ResNet.execX act s0 σw c l ω))
+    (∀ (hd_layer_index : l ≤ L),
+      ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (Programs.ResNet.execX act s0 σw c l ω))
         - Real.sqrt (Programs.ResNet.resQ act s0 σw c l)) ^ 2) ∂(Limits.progLaw n (l + 1))
       ≤ ENNReal.ofReal (Rates.uoRead (Programs.ResNet.initσ s0 σw 0 L) (Programs.ResNet.initφ act c L)
           (fun k => if 1 ≤ k ∧ k ≤ L then La else 0) (fun _ j => Programs.ResNet.cf c j) (l + 1)
@@ -453,13 +456,15 @@ RMS_WINDOW = Claim(
     terms=(),
     lean_identity=f"""
 (∀ {{Ω ι : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (s : Finset ι) (X : ι → Ω → ℝ),
-  (∀ a ∈ s, AEMeasurable (X a) μ) → ∀ (r M w : ι → ℝ) (n : ℕ), (∀ a ∈ s, 0 ≤ w a) → (∀ a ∈ s, 0 ≤ M a) →
+  ∀ (hr_measurable : ∀ a ∈ s, AEMeasurable (X a) μ), ∀ (r M w : ι → ℝ) (n : ℕ),
+  ∀ (hd_nonnegative_weights : ∀ a ∈ s, 0 ≤ w a), (∀ a ∈ s, 0 ≤ M a) →
     (∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) →
     ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (∑ a ∈ s, w a * X a ω ^ 2) - Real.sqrt (∑ a ∈ s, w a * r a ^ 2)) ^ 2) ∂μ
       ≤ ENNReal.ofReal ((∑ a ∈ s, w a * M a) / n)) ∧
-(∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
-  ∀ (rlo rhi rt x F M : ℝ) (n : ℕ), 0 < rlo → rlo ≤ rt → rt ≤ rhi → rlo ≤ x → x ≤ rhi →
-    1 < F * min (rlo / rt) (rt / rhi) → {_UNIT_WINDOW} →
+(∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), ∀ (hr_measurable : AEMeasurable X μ),
+  ∀ (rlo rhi rt x F M : ℝ) (n : ℕ),
+    ∀ (hf_rms_window : 0 < rlo), ∀ (hf_rms_window : rlo ≤ rt), ∀ (hf_rms_window : rt ≤ rhi), rlo ≤ x → x ≤ rhi →
+    ∀ (hf_rms_window : 1 < F * min (rlo / rt) (rt / rhi)), {_UNIT_WINDOW} →
     μ {{ω | X ω < rt / F ∨ F * rt < X ω}}
       ≤ ENNReal.ofReal (M / (n * (rlo * (1 - 1 / (F * min (rlo / rt) (rt / rhi)))) ^ 2)))
 """,
@@ -488,11 +493,14 @@ RESIDUAL_INIT_WINDOW = Claim(
         "`rms_window` (1), windowed by `rms_window` (2))."),
     terms=(),
     lean_identity=f"""
-∀ (act : ℝ → ℝ) (La s σw c : ℝ) (L : ℕ), (∀ x y, |act x - act y| ≤ La * |x - y|) →
-  ∀ (d0 : ℕ) {{ι : Type*}} (P : Finset ι) (x : ι → Fin d0 → ℝ) (w : ι → ℝ), (∀ a ∈ P, 0 ≤ w a) →
-  ∀ n l : ℕ, 0 < n → l < L → ∀ rlo rhi rt F : ℝ, 0 < rlo → rlo ≤ rt → rt ≤ rhi →
+∀ (act : ℝ → ℝ) (La s σw c : ℝ) (L : ℕ),
+  ∀ (hf_activation_lipschitz : ∀ x y, |act x - act y| ≤ La * |x - y|),
+  ∀ (d0 : ℕ) {{ι : Type*}} (P : Finset ι) (x : ι → Fin d0 → ℝ) (w : ι → ℝ),
+  ∀ (hd_nonnegative_weights : ∀ a ∈ P, 0 ≤ w a),
+  ∀ n l : ℕ, ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_layer_index : l < L), ∀ rlo rhi rt F : ℝ,
+    ∀ (hf_rms_window : 0 < rlo), ∀ (hf_rms_window : rlo ≤ rt), ∀ (hf_rms_window : rt ≤ rhi),
     rlo ≤ Real.sqrt (∑ a ∈ P, w a * ({_WIN_V})) → Real.sqrt (∑ a ∈ P, w a * ({_WIN_V})) ≤ rhi →
-    1 < F * min (rlo / rt) (rt / rhi) →
+    ∀ (hf_rms_window : 1 < F * min (rlo / rt) (rt / rhi)),
       Limits.law d0 n (l + 2) {{ω | {_WIN_X} < rt / F ∨ F * rt < {_WIN_X}}}
         ≤ ENNReal.ofReal ((∑ a ∈ P, w a * Rates.uoRead (Programs.ResNet.initσ (s * Real.sqrt (Ops.meanSquare d0 (x a))) σw 0 L)
               (Programs.ResNet.initφ act c L) (fun k => if 1 ≤ k ∧ k ≤ L then La else 0)
@@ -512,9 +520,10 @@ MSE_WINDOW_INTERVAL = Claim(
                "F² r_t] on the mean square."),
     terms=(),
     lean_identity=f"""
-∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
-  ∀ (rlo rhi rt x F M : ℝ) (n : ℕ), 0 < rlo → rlo ≤ rt → rt ≤ rhi → rlo ≤ x → x ≤ rhi →
-    1 < F ^ 2 * min (rlo / rt) (rt / rhi) → {_UNIT_WINDOW} →
+∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), ∀ (hr_measurable : AEMeasurable X μ),
+  ∀ (rlo rhi rt x F M : ℝ) (n : ℕ),
+    ∀ (hf_mse_window : 0 < rlo), ∀ (hf_mse_window : rlo ≤ rt), ∀ (hf_mse_window : rt ≤ rhi), rlo ≤ x → x ≤ rhi →
+    ∀ (hf_mse_window : 1 < F ^ 2 * min (rlo / rt) (rt / rhi)), {_UNIT_WINDOW} →
     μ {{ω | X ω < rt / F ^ 2 ∨ F ^ 2 * rt < X ω}}
       ≤ ENNReal.ofReal (M / (n * (rlo * (1 - 1 / (F ^ 2 * min (rlo / rt) (rt / rhi)))) ^ 2))
 """,
@@ -579,10 +588,13 @@ MLP_INIT_RATE_HOMOGENEOUS = Claim(
   (∀ l : ℕ, Rates.homMs σ φ q0 n l = {render_lean(HOM_MS, _HOM_LEAN)})) ∧
 (∀ φ : ℝ → ℝ, Rates.homG φ = Limits.gaussAvg (fun z => φ z ^ 2) 1 ∧
   Rates.homKappa φ = {render_lean(HOM_VARIANCE, _HOM_LEAN)}) ∧
-(∀ (σ : ℝ) (φ : ℝ → ℝ) (q0 : ℝ), (∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y) →
-  ∀ n m : ℕ, 0 < n → n ≤ m → ∀ l : ℕ, Rates.homMs σ φ q0 m l ≤ Rates.homMs σ φ q0 n l) ∧
-∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ), (∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y) →
-  ∀ l n : ℕ, 0 < n →
+(∀ (σ : ℝ) (φ : ℝ → ℝ) (q0 : ℝ),
+  ∀ (hf_homogeneous_activation : ∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y),
+  ∀ n m : ℕ, ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_larger_width : n ≤ m),
+    ∀ l : ℕ, Rates.homMs σ φ q0 m l ≤ Rates.homMs σ φ q0 n l) ∧
+∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ),
+  ∀ (hf_homogeneous_activation : ∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y),
+  ∀ l n : ℕ, ∀ (hr_at_least_one_term : 0 < n),
     ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (Limits.pre d0 n σ φ x l z)
         - Limits.kernel σ φ (Ops.meanSquare d0 x) l) ^ 2) ∂(Limits.law d0 n (l + 1))
       ≤ ENNReal.ofReal (Rates.homMs σ φ (Ops.meanSquare d0 x) n l / n)
@@ -614,7 +626,7 @@ FIRST_LAYER_RATE = Claim(
                "exact χ² variance: h^1 is iid N(0, q_0) per coordinate)."),
     terms=(),
     lean_identity=f"""
-∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (n : ℕ), 0 < n →
+∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (n : ℕ), ∀ (hr_at_least_one_term : 0 < n),
   ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (Limits.pre d0 n σ φ x 0 z)
       - Limits.kernel σ φ (Ops.meanSquare d0 x) 0) ^ 2) ∂(Limits.law d0 n 1)
     ≤ ENNReal.ofReal ({render_lean(FIRST_LAYER_MS, _FIRST_LEAN)} / n)

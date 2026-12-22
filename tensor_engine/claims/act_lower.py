@@ -46,7 +46,8 @@ _SYMMETRIC_USE = ("at every input scale for a symmetric input: the per-entry ste
 
 def _pair_identity(op: str) -> str:
     """Lean: lower E z^2 <= E phi(z)^2 <= upper E z^2 on every symmetric measure (z =d -z) with finite E z^2."""
-    return f"""∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
+    return f"""∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
+    ∀ (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ),
     {{k_lower_coef}} * ∫ z, z ^ 2 ∂μ ≤ ∫ z, ({op}) ^ 2 ∂μ ∧
       ∫ z, ({op}) ^ 2 ∂μ ≤ {{k_upper_coef}} * ∫ z, z ^ 2 ∂μ"""
 
@@ -54,8 +55,9 @@ def _pair_identity(op: str) -> str:
 def _pair_scaling(op: str) -> str:
     """Lean: the pairing bounds read at E z^2 = N^(2 xi), every N > 0 and xi."""
     return f"""
-∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
-  ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2 →
+∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
+    ∀ (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ)
+      (hd_mean_square_scale : ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2),
   {{k_lower_coef}} * (N ^ ({{c0_x}} * ξ)) ^ 2 ≤ ∫ z, ({op}) ^ 2 ∂μ ∧
     ∫ z, ({op}) ^ 2 ∂μ ≤ {{k_upper_coef}} * (N ^ ξ) ^ 2
 """
@@ -80,7 +82,7 @@ ACT_TANH_LOWER = Claim(
                "law at init (the GP limit, `mlp_limit`); the moment form holds at any finite width given E[X^4]."),
     terms=ACT_BOUNDED_FORWARD.terms,
     constants=(("min_coef", F(1, 4)),),
-    lean_identity="(" + PROBABILITY + """ (X : Ω → ℝ), MemLp X 4 →
+    lean_identity="(" + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_four : MemLp X 4 volume),
     (∫ ω, (X ω) ^ 2) ^ 2 ≤ ((∫ ω, (X ω) ^ 2) + ∫ ω, (X ω) ^ 4) * ∫ ω, (Ops.tanhAct (X ω)) ^ 2) ∧
   ∀ (v : NNReal),
     (v : ℝ) / (1 + 3 * v) ≤ ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v) ∧
@@ -88,7 +90,7 @@ ACT_TANH_LOWER = Claim(
     ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v) ≤ 1 - 1 / Real.sqrt (1 + 2 * v)
 """,
     lean_scaling="""
-∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+∀ (N ξ : ℝ), 1 ≤ N → ∀ (hp_gaussian_activation_input : ξ ≤ 0),
   {k_min_coef} * (N ^ ({c0_x} * ξ)) ^ 2 ≤ ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
     ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ (N ^ ξ) ^ 2
 """,
@@ -113,7 +115,8 @@ ACT_SILU_LOWER = Claim(
     terms=ACT_BOUNDED_FORWARD.terms,
     constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
     lean_identity=("(" + _pair_identity("Ops.silu z") + ") ∧\n  " + PROBABILITY
-                   + """ (X : Ω → ℝ) (R : ℝ), MemLp X 4 → 0 < R →
+                   + """ (X : Ω → ℝ) (R : ℝ)
+    (hr_memlp_four : MemLp X 4 volume) (hd_cutoff_radius : 0 < R),
     ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) / (1 + Real.exp R) ^ 2 ≤ ∫ ω, (Ops.silu (X ω)) ^ 2
 """),
     lean_scaling=_pair_scaling("Ops.silu z"),
@@ -162,7 +165,9 @@ ACT_BACKWARD_LOWER = Claim(
                ("silu_coef", F(1, 8)), ("abs_moment", F(1)), ("relu6_coef", F(35, 72)),
                ("hardsigmoid_coef", F(2, 81)), ("hardswish_coef", F(1, 8)), ("gelu_tanh_coef", F(1, 8)),
                ("sin_coef", F(1, 2))),
-    lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
+    lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ)
+    (hr_measurable : Measurable G) (hr_measurable : Measurable X)
+    (hp_activation_gradient_independence : IndepFun G X volume),
 """ + _FACTOR + """) ∧
   (∀ v : NNReal, v ≠ 0 → ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = {k_relu_moment}) ∧
   (∀ v : NNReal, 1 / Real.sqrt (1 + 4 * v) ≤ ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
@@ -174,14 +179,14 @@ ACT_BACKWARD_LOWER = Claim(
   (∀ v : NNReal, v ≠ 0 → {k_hardswish_coef} ≤ ∫ z, (Ops.hardswishVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
   (∀ v : NNReal, v ≠ 0 → {k_gelu_tanh_coef} ≤ ∫ z, (Ops.geluTanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
   (∀ v : NNReal, ∫ z, (Ops.sinVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = (1 + Real.exp (-2 * (v : ℝ))) / 2) ∧
-  """ + PROBABILITY + """ (X : Ω → ℝ), MemLp X 2 →
+  """ + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
     Real.exp (-(2 * ∫ ω, (X ω) ^ 2)) ≤ ∫ ω, (Ops.tanhVjp 1 (X ω)) ^ 2 ∧
     Real.exp (-((∫ ω, (X ω) ^ 2) / 2)) / 16 ≤ ∫ ω, (Ops.sigmoidVjp 1 (X ω)) ^ 2
 """,
     lean_scaling=f"""
 (∀ (N γ ξ : ℝ), 0 < N →
 {_read(_EVERY_SCALE)}) ∧
-  ∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+  ∀ (N γ ξ : ℝ) (hd_scale_ray : 1 ≤ N) (hp_activation_gradient_independence : ξ ≤ 0),
 {_read(_BOUNDED_SCALE)}
 """,
     rests=(ACT_GRADIENT_INDEPENDENCE,),
@@ -206,7 +211,8 @@ ACT_GELU_LOWER = Claim(
     terms=ACT_BOUNDED_FORWARD.terms,
     constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
     lean_identity=("(" + _pair_identity("Ops.gelu z") + ") ∧\n  " + PROBABILITY
-                   + """ (X : Ω → ℝ) (R : ℝ), MemLp X 4 → 0 < R →
+                   + """ (X : Ω → ℝ) (R : ℝ)
+    (hr_memlp_four : MemLp X 4 volume) (hd_cutoff_radius : 0 < R),
     ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) * cdf (gaussianReal 0 1) (-R) ^ 2 ≤ ∫ ω, (Ops.gelu (X ω)) ^ 2
 """),
     lean_scaling=_pair_scaling("Ops.gelu z"),
@@ -226,7 +232,9 @@ ACT_GELU_BACKWARD_LOWER = Claim(
                "about 0.456 (and tends to 1/4 as v -> 0: gelu'(0) = 1/2)."),
     terms=ACT_BACKWARD.terms,
     constants=(("gelu_coef", F(1, 4)),),
-    lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
+    lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ)
+    (hr_measurable : Measurable G) (hr_measurable : Measurable X)
+    (hp_activation_gradient_independence : IndepFun G X volume),
     ∫ ω, (Ops.geluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.geluVjp 1 (X ω)) ^ 2) ∧
   ∀ v : NNReal, {k_gelu_coef} ≤ ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ∧
     ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ≤ 13 / 16
@@ -251,11 +259,12 @@ ACT_LEAKY_RELU_BACKWARD_LOWER = Claim(
                "ms(dy) = N^(2 gamma), ms(vjp) >= s^2 N^(2 gamma): the rule's [g] is attained with constant s^2."),
     terms=ACT_BACKWARD.terms,
     lean_identity="""
-∀ (s : ℝ), 0 ≤ s → s ≤ 1 → ∀ (n : ℕ) (dy x : Fin n → ℝ),
+∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (dy x : Fin n → ℝ),
   s ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))
 """,
     lean_scaling="""
-∀ (N γ s : ℝ), 0 < N → 0 < s → s ≤ 1 → ∀ (n : ℕ) (dy x : Fin n → ℝ), Ops.meanSquare n dy = (N ^ γ) ^ 2 →
+∀ (N γ s : ℝ), 0 < N → ∀ (hf_leaky_slope : 0 < s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (dy x : Fin n → ℝ)
+  (hd_mean_square_scale : Ops.meanSquare n dy = (N ^ γ) ^ 2),
   s ^ 2 * (N ^ ({c0_g} * γ)) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))
 """,
 )
@@ -272,11 +281,12 @@ ACT_LEAKY_RELU_CHANGE_LOWER = Claim(
                ">= s^2 N^(2 delta): the rule's [dx] is attained with constant s^2."),
     terms=ACT_LIPSCHITZ.terms,
     lean_identity="""
-∀ (s : ℝ), 0 ≤ s → s ≤ 1 → ∀ (n : ℕ) (x d : Fin n → ℝ),
+∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (x d : Fin n → ℝ),
   s ^ 2 * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
 """,
     lean_scaling="""
-∀ (N δ s : ℝ), 0 < N → 0 < s → s ≤ 1 → ∀ (n : ℕ) (x d : Fin n → ℝ), Ops.meanSquare n d = (N ^ δ) ^ 2 →
+∀ (N δ s : ℝ), 0 < N → ∀ (hf_leaky_slope : 0 < s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (x d : Fin n → ℝ)
+  (hd_mean_square_scale : Ops.meanSquare n d = (N ^ δ) ^ 2),
   s ^ 2 * (N ^ ({c0_dx} * δ)) ^ 2
     ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
 """,
@@ -297,13 +307,15 @@ ACT_BOUNDED_DECAY_BACKWARD_LOWER = Claim(
                "N^(2 gamma) and E[X^2] <= N^(2 xi), xi <= 0: E[vjp^2] >= (3 c / 4) N^(2 gamma), the rule's [g] "
                "attained."),
     terms=ACT_BACKWARD.terms,
-    lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
+    lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ)
+    (hr_measurable : Measurable G) (hr_measurable : Measurable X)
+    (hp_attained_gate_gradient : IndepFun G X volume),
     ∫ ω, (Ops.boundedDecayVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2) ∧
-  """ + PROBABILITY + """ (X : Ω → ℝ), MemLp X 2 →
+  """ + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
     25 * Real.exp (-10) / 121 * (1 - (∫ ω, (X ω) ^ 2) / 4) ≤ ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 """,
     lean_scaling="""
-∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 → """ + PROBABILITY + """ (X : Ω → ℝ), MemLp X 2 →
+∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 → """ + PROBABILITY + """ (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
   ∫ ω, (X ω) ^ 2 ≤ (N ^ ξ) ^ 2 →
   75 * Real.exp (-10) / 484 * (N ^ ({c0_g} * γ)) ^ 2 ≤ (N ^ γ) ^ 2 * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 """,
@@ -317,6 +329,7 @@ def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation
     `quadMoments`). The reading's constant is max over l of (l a - l^2 b), for v <= 1."""
     best = min(F(1), a / (2 * b))
     lower = best * a - best ** 2 * b
+    bounded = "∀ (hp_gaussian_activation_input : ξ ≤ 0)," if GAUSSIAN_ACT_INPUT in rests else "ξ ≤ 0 →"
     return Claim(
         name=f"act_{fn}_lower",
         used_by=f"ATTAINS (act forward, {fn}: the [x] term of its forward rule is attained, for x <= 0)",
@@ -330,12 +343,12 @@ def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation
         constants=(("linear_coef", a), ("quartic_coef", b), ("upper_coef", hi), ("lower_coef", lower)),
         rests=rests,
         lean_identity=f"""
-(∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
+(∀ (l : ℝ) (hd_interpolation : 0 ≤ l) (hd_interpolation : l ≤ 1) (v : NNReal),
     l * {{k_linear_coef}} * v ≤ ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * {{k_quartic_coef}} * (v : ℝ) ^ 2) ∧
   ∀ (v : NNReal), ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 v) ≤ {{k_upper_coef}} * v
 """,
         lean_scaling=f"""
-∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+∀ (N ξ : ℝ), 1 ≤ N → {bounded}
   {{k_lower_coef}} * (N ^ ({{c0_x}} * ξ)) ^ 2 ≤ ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
     ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ {{k_upper_coef}} * (N ^ ξ) ^ 2
 """,
@@ -394,7 +407,8 @@ ACT_ABS_MEAN = Claim(
 
 ACT_HOMOGENEOUS_MEAN = Claim(
     name="act_homogeneous_mean",
-    used_by=("`Act.centred_mean` (a homogeneous phi on a centred law has mean (phi(1) + phi(-1)) E|z| / 2), read by "
+    used_by=("`Primitive.centred_mean` (`defn.bounds.centred_mean`: a homogeneous phi on a centred law has mean "
+             "(phi(1) + phi(-1)) E|z| / 2), read by "
              "`roles._op_mean` (at init such a write of inputs mean zero given the earlier blocks adds a mean of a "
              "Theta(1) share, read coherently over depth at its output's scale) and `Act.capture_law` (Law.MEAN)"),
     statement=("(1) For every integrable law of z with mean zero, the executed homogeneous activations have "
@@ -410,15 +424,17 @@ ACT_HOMOGENEOUS_MEAN = Claim(
                "concentrates at large width). No exponent reading."),
     terms=(),
     lean_identity="""
-(∀ (μ : Measure ℝ) [IsProbabilityMeasure μ], Integrable (fun z => z) μ → ∫ z, z ∂μ = 0 →
+(∀ (μ : Measure ℝ) [hd_probability_space : IsProbabilityMeasure μ]
+  (hr_integrable : Integrable (fun z => z) μ), ∫ z, z ∂μ = 0 →
   ∫ z, Ops.relu z ∂μ = (∫ z, |z| ∂μ) / 2 ∧
   (∀ s : ℝ, ∫ z, Ops.leakyRelu s z ∂μ = (1 - s) * (∫ z, |z| ∂μ) / 2) ∧
   ∫ z, Ops.absAct z ∂μ = ∫ z, |z| ∂μ) ∧
-(∀ (μ : Measure ℝ) [IsProbabilityMeasure μ], MemLp (fun z => z) 4 μ →
+(∀ (μ : Measure ℝ) [hd_probability_space : IsProbabilityMeasure μ] (hr_memlp_four : MemLp (fun z => z) 4 μ),
   (∫ z, z ^ 2 ∂μ) ^ 3 ≤ (∫ z, |z| ∂μ) ^ 2 * ∫ z, z ^ 4 ∂μ) ∧
 (∀ v : NNReal, ∫ z, |z| ∂(gaussianReal 0 v) = 2 * Real.sqrt (v / (2 * Real.pi))) ∧
-(""" + PROBABILITY + """ (n M : ℕ) (y : Fin M → Fin n → Ω → ℝ) (c : Fin M → ℝ), 0 < n →
-  (∀ m i, MemLp (y m i) 2) → (∀ m, 0 ≤ c m) → (∀ m i, c m ≤ ∫ ω, y m i ω) →
+(""" + PROBABILITY + """ (n M : ℕ) (y : Fin M → Fin n → Ω → ℝ) (c : Fin M → ℝ)
+  (hr_at_least_one_term : 0 < n) (hr_memlp_two : ∀ m i, MemLp (y m i) 2),
+  (∀ m, 0 ≤ c m) → (∀ m i, c m ≤ ∫ ω, y m i ω) →
   (∑ m, c m) ^ 2 ≤ ∫ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω))
 """,
 )
@@ -446,32 +462,32 @@ ACT_GAUSSIAN_BRACKETS = Claim(
                "moments enter), never fitted. No exponent reading."),
     terms=(),
     lean_identity="""
-∀ (a b lo hi : ℚ) (v : ℝ), (a : ℝ) ≤ v → v ≤ b →
-  (ActLower.bracketOk .tanhSq a b lo hi = true →
+∀ (a b lo hi : ℚ) (v : ℝ) (hd_bracket_argument : (a : ℝ) ≤ v) (hd_bracket_argument : v ≤ b),
+  (∀ (hf_gaussian_bracket : ActLower.bracketOk .tanhSq a b lo hi = true),
     (lo : ℝ) ≤ ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
       ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-  (ActLower.bracketOk .siluSq a b lo hi = true →
+  (∀ (hf_gaussian_bracket : ActLower.bracketOk .siluSq a b lo hi = true),
     (lo : ℝ) ≤ ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
       ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-  (ActLower.bracketOk .sigmoidSq a b lo hi = true →
+  (∀ (hf_gaussian_bracket : ActLower.bracketOk .sigmoidSq a b lo hi = true),
     (lo : ℝ) ≤ ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
       ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-  (ActLower.bracketOk .reluD a b lo hi = true →
+  (∀ (hf_gaussian_bracket : ActLower.bracketOk .reluD a b lo hi = true),
     (lo : ℝ) ≤ ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
       ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-  (ActLower.bracketOk .tanhD a b lo hi = true →
+  (∀ (hf_gaussian_bracket : ActLower.bracketOk .tanhD a b lo hi = true),
     (lo : ℝ) ≤ ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
       ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-  (ActLower.bracketOk .sigmoidD a b lo hi = true →
+  (∀ (hf_gaussian_bracket : ActLower.bracketOk .sigmoidD a b lo hi = true),
     (lo : ℝ) ≤ ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
       ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-  (ActLower.bracketOk .siluD a b lo hi = true →
+  (∀ (hf_gaussian_bracket : ActLower.bracketOk .siluD a b lo hi = true),
     (lo : ℝ) ≤ ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
       ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-  (ActLower.bracketOk .geluSq a b lo hi = true →
+  (∀ (hf_gaussian_bracket : ActLower.bracketOk .geluSq a b lo hi = true),
     (lo : ℝ) ≤ ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
       ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-  (ActLower.bracketOk .geluD a b lo hi = true →
+  (∀ (hf_gaussian_bracket : ActLower.bracketOk .geluD a b lo hi = true),
     (lo : ℝ) ≤ ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
       ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi)
 """,
@@ -494,7 +510,8 @@ NORMAL_CDF_BRACKETS = Claim(
                "0.84134475]); valid but loose beyond. No exponent reading."),
     terms=(),
     lean_identity="""
-∀ (m : ℕ) (a b lo hi : ℚ) (v : ℝ), (a : ℝ) ≤ v → v ≤ b → ActLower.cdfOk m a b lo hi = true →
+∀ (m : ℕ) (a b lo hi : ℚ) (v : ℝ) (hd_bracket_argument : (a : ℝ) ≤ v) (hd_bracket_argument : v ≤ b)
+  (hf_cdf_bracket : ActLower.cdfOk m a b lo hi = true),
   (lo : ℝ) ≤ cdf (gaussianReal 0 1) v ∧ cdf (gaussianReal 0 1) v ≤ hi
 """,
 )

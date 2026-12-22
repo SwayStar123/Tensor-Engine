@@ -22,7 +22,7 @@ variable (D : FitData U N p)
 def withB (B' : ℕ → ℝ) (c' : ℕ → ℕ) : FitData U N p := { D with B := B', c := c' }
 
 lemma Jets.withB {D : FitData U N p} (hJ : D.Jets K) (B' : ℕ → ℝ) (c' : ℕ → ℕ) : (D.withB B' c').Jets K :=
-  ⟨hJ.mono, hJ.sep, hJ.rad, hJ.inv_rad, hJ.tjet, hJ.reads, hJ.zero⟩
+  ⟨hJ.mono, hJ.sep, hJ.inv_rad, hJ.boxes, hJ.tjet, hJ.reads, hJ.zero⟩
 
 lemma withB_Mn {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {j : ℕ} (hB : B' j = B j) (hc : c' j = c j) :
     (D.withB B' c').Mn j = (D.withB B c).Mn j := by
@@ -48,7 +48,7 @@ lemma SlotTest.congr {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {ix : ι} {a : C}
 
 lemma Fitted.withB {D : FitData U N p} (hF : D.Fitted K) {B' : ℕ → ℝ} (c' : ℕ → ℕ) (hB : ∀ j, 0 < B' j) :
     (D.withB B' c').Fitted K :=
-  ⟨hF.adm, hF.jets.withB B' c', hF.link, hB, hF.kap, hF.kap', hF.kapkap'⟩
+  ⟨hF.adm, hF.maps, hF.jets.withB B' c', hF.link, hB, hF.kap, hF.kap', hF.kapkap'⟩
 
 /-- The population scalars of a prefix up to `K` are controlled by the size. -/
 lemma ctl_thetaStar (H : Population U N D.ρ K) {j : ℕ} (hj : j ≤ K) : Ctl D.ρ fun m => ‖thetaStar U (N m) j‖ :=
@@ -205,7 +205,8 @@ lemma StepClaim.congr {B B' : ℕ → ℝ} {c c' : ℕ → ℕ} {k : ℕ} {b : F
     T y hx thr ε' ε hε hsm (hrec.congr y fun j hj => hBc j hj) hθ hdf hgood hη hS hSc hd1 hd2⟩
 
 /-- One step of the induction: constants fixed by the earlier steps and the step claim they give. -/
-theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ m, 1 ≤ D.ρ m)
+theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (hg : PolyMaps U ∨ ∃ s, ∀ i, D.ρ i ≤ s)
+    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ m, 1 ≤ D.ρ m)
     (hρ : ∀ m, size U K (N m) ≤ D.ρ m) (hB : ∀ j, 0 < D.B j) (H : Population U N D.ρ K)
     (hbr : ∀ j < K, Branched U N D.ρ j) (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j')
     (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j') (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (hk : k < K)
@@ -219,7 +220,7 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U 
   have hθ : ∀ j < K, Ctl D.ρ fun m => ‖thetaStar U (N m) j‖ := fun j hj => D.ctl_thetaStar H hj.le
   obtain ⟨Bt, ct, Bg, cg, r, v, G, hBt, hBg, hP, hR, T⟩ := D.tests_close (R := R) hJ hθ h htt h1 hρ
     (fun j => (hB j).le) H hk (zero_le_one.trans hDd1) cd
-  obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hk (htt k hk) hbr hθ h1 hρ hBt ct
+  obtain ⟨Bk, ck, hBk, Hs⟩ := step_record_close (R := R) h hJ.boxes.jetted hg hk (htt k hk) hbr hθ h1 hρ hBt ct
   refine ⟨Bk, ck, PkgBounds.append (2 * Bt + 2 * Dd) (ct + cd + 1) (by linarith) Bg cg r hBg b, hBk, fun S hSb => ?_⟩
   refine ⟨ChainPkg.ofFour (2 * Bt + 2 * Dd) (ct + cd + 1) (by linarith) Bg cg r v G hBg hP hR S,
     by simp [ChainPkg.ofFour, hSb],
@@ -255,14 +256,14 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U 
           ring
       _ ≤ ε * (Dd * D.ρ m ^ cd) := mul_le_mul_of_nonneg_left (mono_pow hρ1 (hB j).le hBj hcj) hε
   have he : ε ≤ 2 * D.rθ m * (ε * (Dd * D.ρ m ^ cd)) := by
-    have hrθ := hJ.rad m
+    have hrθ := hJ.boxes.pos m
     have hr1 := hJ.inv_rad m
     have hcd1 : D.ρ m ≤ D.ρ m ^ cd := le_self_pow₀ hρ1 (by omega)
     have h2 : 1 ≤ 2 * D.rθ m * (Dd * D.ρ m ^ cd) := by
       nlinarith [mul_le_mul_of_nonneg_left hcd1 hrθ.1.le, mul_nonneg hrθ.1.le (sub_nonneg.mpr hDd1),
         mul_nonneg (mul_nonneg hrθ.1.le (sub_nonneg.mpr hDd1)) (pow_nonneg hρ0.le cd)]
     nlinarith [mul_le_mul_of_nonneg_left h2 hε]
-  obtain ⟨z, hin, hz, hzt, hm⟩ := D.exists_param ⟨h, hJ, htt, hB, hκ, hκ', hκκ'⟩ m hρ1 (hρ m) hε hdl hdle he y hx hk.le
+  obtain ⟨z, hin, hz, hzt, hm⟩ := D.exists_param ⟨h, hg, hJ, htt, hB, hκ, hκ', hκκ'⟩ m hρ1 (hρ m) hε hdl hdle he y hx hk.le
     hd2' hrec hdf (fun _ => True) (fun _ _ => trivial) (fun ℓ _ hℓ => hθr ℓ hℓ)
   have TC := T y hx (fun i => thr (i.castAdd (L + 1))) (fun i => ε' (i.castAdd (L + 1))) ε _ z hε hd0 le_rfl hin hz
       (fun ℓ hℓ => hzt ℓ trivial hℓ) hm
@@ -272,7 +273,8 @@ theorem step_stmt (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U 
 
 /-- Constants for the first `m` steps, each step claim holding at the constants of the earlier ones, for slot constants
 `b` of a step that read only the slope-cube constants of the earlier steps. -/
-theorem exists_consts (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ m, 1 ≤ D.ρ m)
+theorem exists_consts (hJ : D.Jets K) (h : Admissible U K) (hg : PolyMaps U ∨ ∃ s, ∀ i, D.ρ i ≤ s)
+    (htt : ∀ j < K, Link U j (D.tt j)) (h1 : ∀ m, 1 ≤ D.ρ m)
     (hρ : ∀ m, size U K (N m) ≤ D.ρ m) (H : Population U N D.ρ K) (hbr : ∀ j < K, Branched U N D.ρ j)
     (hκ : ∀ j < K, ∀ j' < K, D.κ j = D.κ j' → j = j') (hκ' : ∀ j < K, ∀ j' < K, D.κ' j = D.κ' j' → j = j')
     (hκκ' : ∀ j < K, ∀ j' < K, D.κ j ≠ D.κ' j') (b : (ℕ → ℝ) → (ℕ → ℕ) → ℕ → Fin (L + 1) → SlotBounds)
@@ -287,7 +289,7 @@ theorem exists_consts (hJ : D.Jets K) (h : Admissible U K) (htt : ∀ j < K, Lin
   | succ m ih =>
     intro hn
     obtain ⟨B, c, Q, hB, hS⟩ := ih (Nat.le_of_succ_le hn)
-    obtain ⟨Bk, ck, Qk, hBk, hC⟩ := (D.withB B c).step_stmt (R := R) (hJ.withB B c) h htt h1 hρ hB H hbr hκ hκ' hκκ' hn
+    obtain ⟨Bk, ck, Qk, hBk, hC⟩ := (D.withB B c).step_stmt (R := R) (hJ.withB B c) h hg htt h1 hρ hB H hbr hκ hκ' hκκ' hn
         (b B c m)
     refine ⟨Function.update B m Bk, Function.update c m ck, Function.update Q m Qk, fun j => ?_, fun k hk => ?_⟩
     · by_cases hj : j = m

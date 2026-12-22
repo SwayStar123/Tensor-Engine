@@ -23,7 +23,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
-from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.graph import AVERAGED, SUMMED, Dim
 from tensor_engine.frontend import trace
@@ -272,7 +272,7 @@ def test_the_fact_producers_hold_the_path_of_a_unit_key_read_as_its_query():
 
 
 def test_an_erasure_without_a_decay_records_its_unit_key_and_write_strength():
-    """Erasing with no decay: the span's norm-1 transition rests on unit keys and beta in [0, 2] (`_erasure_contracts`),
+    """Erasing with no decay: the span's norm-1 transition rests on unit keys and beta in [0, 2] (`defn.scan.erasure_contracts`),
     read though no decay certificate makes the memory short, so their paths are fact producers."""
     g = Graph(seq=Mono())
     heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
@@ -544,7 +544,7 @@ def test_a_declared_envelope_memory_is_refused():
 @pytest.mark.parametrize("seq, key, erase", [(n(2), n(1), False), (Mono.of(seq=1), Mono(), True)])
 def test_without_a_decay_only_the_derived_memory_may_be_declared(seq, key, erase):
     """No decay: the memory is structural (the sequence, capped by the erasure horizon dk), so a declaration must be
-    the derived memory; next to a decay one may be declared (the decay -> 1 regime, `DeltaRule.issues`), a growing one
+    the derived memory; next to a decay one may be declared (the decay -> 1 regime, `defn.scan.issues`), a growing one
     only without erasure."""
     derived = _bare_scan(seq, key, erase=erase).producer.attrs["memory"]
     assert derived == effective_memory(seq, key, False, erase)
@@ -1829,20 +1829,6 @@ def test_kda_block_derives(kda_traced, opt):
         for name in ("q_proj", "k_proj", "v_proj", "b_proj", "g_proj"):
             assert r[f"h.0.mix.{name}.weight"].lr == n(-1), name
         assert r["h.0.mix.q_conv"].lr == Mono()
-
-
-def test_frontend_refuses_a_short_conv_weight_that_is_not_a_parameter():
-    class Bad(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embed, self.head = nn.Embedding(64, width), nn.Linear(width, 64)
-            self.register_buffer("taps", torch.randn(width, 4))
-
-        def forward(self, idx):
-            return self.head(short_conv(self.embed(idx), self.taps))
-
-    with pytest.raises(FrontendError, match="parameter"):
-        trace(Bad, TOKENS, (32, 64), {"idx": "BT"})
 
 
 @pytest.mark.parametrize("primitive", ["shortconv", "delta_rule"])

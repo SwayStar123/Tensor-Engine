@@ -17,10 +17,11 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.rules_data import _crossovers
 from tensor_engine.parameterization import DerivationError, require_branch
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.primitives import pool as pool_module
+from tensor_engine.defn import init as pool_module
 from tensor_engine.primitives.base import (AT_LEAST, UNIT, Premise, declared_base,
                                           floor_bound, lower_premises, premised_base)
-from tensor_engine.primitives.pool import LOGIT_SHARE, pool, tail_mean
+from tensor_engine.defn.init import LOGIT_SHARE, tail_mean
+from tensor_engine.primitives.pool import pool
 from tensor_engine.validate import ShippedModel, pool_output_floor
 from tests.test_norm_eps_dominance import Replayed, _base_sizes
 
@@ -167,8 +168,8 @@ def test_a_planted_shared_input_guard_makes_the_engine_claim_what_the_executed_p
     g, out, _, _ = _graph(2, other_logit_input=True)
     real = pool_module._fresh_map
 
-    def lax(op):
-        values, logits = (real(t) for t in op.inputs)
+    def lax(inputs):
+        values, logits = (real(t) for t in inputs)
         return None if values is None or logits is None else (values, logits)
 
     with mock.patch.object(pool_module, "_shared_fresh_maps", lax):

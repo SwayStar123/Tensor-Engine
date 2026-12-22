@@ -131,9 +131,9 @@ def selection_masks(t):
     return _masks(t, known)
 
 
-def length(t):
-    """Number of terms of a contraction, including a selection carried into an adjoint."""
-    masks = selection_masks(t)
+def length(t, masked: bool = True):
+    """Number of terms of a contraction, including a selection carried into an adjoint (``masked``), else its extent."""
+    masks = selection_masks(t) if masked else {}
     return sum((_terms(l, masks) for l in contractions.summed(t)), ONE)
 
 

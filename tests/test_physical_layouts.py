@@ -677,3 +677,21 @@ def test_permutation_refuses_a_placement_of_the_wrong_rank():
     assert move.output.placement is None
     with pytest.raises(UnlinkedAxes, match="does not permute"):
         of(move).axis_links(move)
+
+
+def test_a_positions_concat_of_channels_first_parts_joins_their_position_axis():
+    """A conv's output is placed channels-first, as torch's conv1d returns (N, C, L): a positions concat of two joins L
+    (axis 1 holds the channels), so the term binds every feature slot and executes as the torch concat along L."""
+    from tensor_engine import Graph
+    from tensor_engine.defn import reads, run, term
+    from tensor_engine.primitives import of
+    g = Graph()
+    x, n, kernel = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("kernel")
+    parts = [g.conv(x, n, kernel, f"C{i}") for i in range(2)]
+    op = g.concat(parts, (n,), "cat", along="positions").producer
+    defn = of(op).defn(op)
+    assert defn.out.ix.out.sort == term.POSITION
+    assert reads.axis_links(op, defn)
+    xs = [F.conv1d(torch.randn(2, 3, 6), torch.randn(5, 3, k)) for k in (2, 3)]
+    assert torch.equal(defn.executes_as(xs, None, None), torch.cat(xs, dim=-1))
+    assert torch.equal(run.interpret(defn, op, xs, None, None), torch.cat(xs, dim=-1))

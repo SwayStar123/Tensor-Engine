@@ -162,7 +162,7 @@ def _depth_units(graph) -> None:
     """Refuse a graph whose growing streams are not counted in units of the depth axis (L^1)."""
     from .primitives import of
     for op in graph.ops:
-        if of(op).stream_role == "start" and of(op).stream_depth(op) not in (Mono(), Mono.of(depth=1)):
+        if op.stream_role == "start" and of(op).stream_depth(op) not in (Mono(), Mono.of(depth=1)):
             raise DerivationError(f"stream {op.output.name} has depth {of(op).stream_depth(op)}: the law counts "
                                   "depth units L^1")
 

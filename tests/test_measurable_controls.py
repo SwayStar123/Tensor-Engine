@@ -414,3 +414,65 @@ def test_a_grown_operand_keeps_the_contraction_product_law_stated():
         assert LAW.name in {x.name for x in d.decided} and LAW.name not in {s.name for s in d.stated}
         ratio = num.mean() / den.mean()
         assert abs(ratio - 1) < bands.ratio(num, den, 1.0, tests=GROWN_BANDS), (n, ratio)
+
+
+class _OneMap(torch.nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc = torch.nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.fc(x)
+
+
+# the bands the capture control asserts: per optimizer, the own action's null 0 and the fresh input's fall; per-seed log
+# scatter of ms(dW x_fresh) / ms(dW x_own) ~0.45 (pilot), a band leaving the null at half the theory's fall log 16 (an
+# input outside the update's row space keeps ~ batch / n of its energy)
+CAPTURE_BANDS = 4
+CAPTURE_SEEDS = bands.seeds(math.log(16) / 2, 0.45, CAPTURE_BANDS)
+
+
+def _fresh_over_own(optimizer, width: int, seeds) -> tuple:
+    """The derivation and per seed ms(dW x) and ms(dW x') / ms(dW x): dW the shipped first step (`EngineOptimizer`)
+    built on batch x, x' an independent batch."""
+    from tensor_engine import EngineOptimizer, parameterize, trace
+    from tensor_engine.objectives import MSE
+    traced = trace(_OneMap, lambda m: (torch.randn(4, m.fc.in_features),), widths=(8, 16), layouts={"x": "BF"},
+                   objective=MSE)
+    d = derive_for(traced.graph, optimizer)
+    rules, scale, own, out = parameterize(d, optimizer), {"width": width}, [], []
+    for seed in seeds:
+        torch.manual_seed(seed)
+        model = _OneMap(width).double()
+        traced.init_(model, rules, scale)
+        step = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=1e-2, base_eps=1e-8,
+                                                   base_betas=(0.9, 0.99), optimizer=optimizer, reference={"width": 8}))
+        x, fresh, y = (torch.randn(4, n, dtype=torch.float64) for n in (width, width, 4))
+        before = model.fc.weight.detach().clone()
+        (model(x) - y).square().mean().backward()
+        step.step()
+        dw = model.fc.weight.detach() - before
+        own.append((x @ dw.T).square().mean().item())
+        out.append((fresh @ dw.T).square().mean().item() / own[-1])
+    return d, np.array(own), np.array(out)
+
+
+@pytest.mark.parametrize("optimizer", ["sgd", "muon"])
+def test_an_update_acting_on_an_input_it_was_not_built_from_keeps_its_attainment_premise_stated(optimizer):
+    """An update's own action dW x is read attained on the input it was built from (`positivity.OWN_UPDATE_READINGS`):
+    SGD's aligned u (v . x) under `UPDATE_INPUT_ALIGNMENT`, Muon's flat k ||V^T x|| under `ROW_SPACE_SHARE`.
+    On the input it was built from the action is width-free, as the rules read it; on an independent input it falls
+    with width (a CLT sum, a row space of rank 4 << n), so the premise really fails there, and the derivation states
+    it on the weight."""
+    from tensor_engine import MUON, SGD
+    from tensor_engine.assumptions import ROW_SPACE_SHARE, UPDATE_INPUT_ALIGNMENT
+    from tensor_engine.claims.positivity import READINGS
+    optimizer, premise, claim = {"sgd": (SGD, UPDATE_INPUT_ALIGNMENT, "aligned_update_action"),
+                                 "muon": (MUON, ROW_SPACE_SHARE, "flat_update_action")}[optimizer]
+    assert premise in READINGS[("linear", "delta", claim, 0, "factor+gain+mu+x0")]
+    (d, own_small, small), (_, own_large, large) = (_fresh_over_own(optimizer, n, range(CAPTURE_SEEDS))
+                                                    for n in (32, 512))
+    assert premise in d.param_stated["fc.weight"]
+    assert bands.within(bands.log_ratio(own_large, own_small, tests=CAPTURE_BANDS))
+    fall = bands.log_ratio(large, small, tests=CAPTURE_BANDS)
+    assert fall[0] + fall[1] < 0, fall

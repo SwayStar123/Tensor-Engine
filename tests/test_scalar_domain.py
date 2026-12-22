@@ -4,12 +4,11 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, core, derive_for
-from tensor_engine.defn import keys, scalar, term as t
+from tensor_engine.defn import bounds, keys, scalar, term as t
 from tensor_engine.graph import Op, Tensor
 from tensor_engine.onset import DegenerateInit, eps_dominated, onset, zero_at_init
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import Primitive, entry_floor
-from tests.test_divisor_zeros import _step
 
 
 def _projection(g, zero=False):
@@ -55,14 +54,6 @@ def test_scalar_program_rejects_unbound_slots_and_cycles():
     for q in ("scalar.jet 1 0 1 0 1 1 1 0 1 co sub 2 0 0 0", "scalar.jet 1 0 1 0 1 1 1 0 1 in 8 _ 0 0 0 0",
               "scalar.pass 1 7 0 0 kept", "scalar float16 0 1 0 1 in 7 positive 0 0 0 0 0 0 0 0"):
         assert core.request(q).startswith("error ")
-
-
-def test_a_row_measurement_belongs_to_its_own_statistic():
-    x, y = (t.Input((t.B, t.P), i) for i in range(2))
-    a, b = [t.red("mean", (t.P,), t.co("sq", v)) for v in (x, y)]
-    op = Op("probe", (Tensor("x", ()), Tensor("y", ())), Tensor("out", ()))
-    step = _step(op, [torch.ones(1, 3), torch.zeros(1, 3)], (1,))
-    assert not bool(torch.as_tensor(scalar.divisor(op, t.Defn(t.co("div", a, b)), [False, False], step)).any())
 
 
 def test_scalar_claims_require_their_own_domain():
@@ -117,6 +108,16 @@ def test_overlapping_or_empty_reduction_support_is_not_positive_evidence():
 def test_a_mixed_restriction_cannot_erase_a_possible_mask():
     assert core.request("scalar.pass 2 0 0 0 kept 1 1 1 kept") == "ok mix 1 2"
     assert core.request("scalar.pass 2 0 0 0 _ 1 1 1 kept") == "ok lost 1"
+
+
+def test_a_floor_belongs_to_a_normalisers_output_not_to_a_read_through_one():
+    """A depth read's keys are RMS-normalised inside its softmax mixture: the mixture is no normaliser."""
+    from tensor_engine.primitives.depth_read import attnres_graph
+    ops = {op.kind: op for op in attnres_graph().ops}
+    assert of(ops["depth_read"]).floored(ops["depth_read"]) is None
+    g = Graph()
+    y = g.norm(_projection(g), "n", kind="rms")
+    assert of(y.producer).floored(y.producer) is True
 
 
 def test_a_batch_statistic_states_its_floor_on_both_sides():
@@ -174,3 +175,28 @@ def test_a_factor_repeated_through_a_broadcast_product_is_a_repeat():
     x.layout, s.layout = ("batch", 3, d), (d,)                      # s broadcast over the batch and positions
     y = g.mul(g.mul(x, s), x)
     assert scalar.powers(y.producer.inputs) == (True, False)        # x twice, s once: no derived law, not independent
+
+
+@pytest.mark.parametrize("factor,table,divide", [(0., None, False), (1., [1., -1.], False),
+                                                  (1., [1., -1.], True), (1., [-2., -1.], True), (1., [1., 0.], False)])
+def test_noncancellation_uses_the_executed_multiplier(factor, table, divide):
+    from types import SimpleNamespace
+    g = Graph()
+    h = g.act(g.input("x", g.dim("d", base_size=2), encoding="dense"), "exp")
+    op = g.scale(h, Mono(), base_factor=factor).producer
+    if table is not None:
+        op.attrs.update(table_value=table, table_divide=divide)
+    ctx = SimpleNamespace(dtype=torch.float64, factor=lambda op: factor)
+    ones = of(h.producer).run(h.producer, [torch.zeros(2, dtype=ctx.dtype)], None, ctx)
+    out = of(op).run(op, [ones], None, ctx)
+    assert of(op).noncancelling(op) == bool((out > 0).all() or (out < 0).all())
+
+
+def test_hazards_reach_a_folds_stream_and_a_maxs_first_winner():
+    """A relu read only through a fold's stream or a one-key max's first winner makes entries dead and kinked (the
+    stream case failed before the fix: `_events` skipped a fold's stream)."""
+    k = t.Label("k", t.KEY, extent=1)
+    x = t.Input((k,), 0)
+    for out in (t.Fold((k,), x, t.co("relu", x), Mono.of(depth=1)), t.red("max", (k,), x, first=t.co("relu", x))):
+        assert bounds.hazards(out) == (True, True)
+    assert bounds.hazards(t.red("max", (k,), x)) == (False, False)

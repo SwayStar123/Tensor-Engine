@@ -36,26 +36,26 @@ import functools
 import math
 from fractions import Fraction
 
-from .. import certified, provenance, rulelang, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Stated
 from ..capture import join_scaled, leading_indices
-from ..crossover import BaseCount
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
-from ..graph import AVERAGED, Dim, Graph, Tensor
+from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, extent, normaliser
-from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
+from ..lipschitz import UNIT_BOUND, OpBound, extent, normaliser
+from ..rulelang import (DX, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
-from . import linear
+from ..defn import term
 from ..defn import matrix
+from ..defn.rules import Transfer
 from ..index_maps import position_wise
-from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum, floor_read,
-                   gradient_formed, product_sum, weight_gradient, same_axes, use_positions, declared_positions)
-from .base import ForwardSum, forward_accumulation
-from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
+from .base import (first_order, Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum,
+                   weight_gradient, use_positions, declared_positions)
+from .base import forward_accumulation
+from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from ..key_share import key_share
 from .stream import stream_updates
 
@@ -119,17 +119,25 @@ KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
 
 SOURCES = Need(Var("stack_depth"), "the depth stack's sources")      # entries mixed (the in-block partial sum adds one)
 RANDOM = Var("sigma")               # the query's random part (absent: zero init)
-WEIGHT = claim("DEPTHMIX_UNIFORM_WEIGHTS", sources=SOURCES)    # each source's weight at a zero query
+UNIFORM = claim("DEPTHMIX_UNIFORM_WEIGHTS", sources=SOURCES)
+# Spread (1): bounded logits give the 1/n scale, i.e. the claim's numerator has exponent zero.
+SPREAD = claim("DEPTHMIX_SPREAD_WEIGHTS", dl=ONE_, sources=SOURCES)
+INIT_WEIGHT = If(Absent(RANDOM), UNIFORM, SPREAD)
 PARTIAL = Each(Item("input"), first=1)        # the in-block partial sum, if any (the builder gives a read one or two inputs)
 CHANGED = present_(Each(Item("change")))
+
+
 # the stack's state over n, the partial at 1/n: exact at a zero query (claims.DEPTHMIX_UNIFORM_WEIGHTS); a random
 # query's logits sum over the features (CLT) and must be O(1), so every weight is within a constant of 1/n
 # (claims.DEPTHMIX_SPREAD_WEIGHTS (1)); over near-orthogonal entries, at most a width's worth, their spread re-weights
 # them within a constant of the state over n (`RANDOM_QUERY`)
-MEAN = Cat(Sum(X, WEIGHT), Each(Sum(Item("input"), WEIGHT), first=1))
-FORWARD = If(Absent(RANDOM), MEAN, Do(
+def mean(weight: Expr) -> Expr:
+    return Cat(Sum(X, weight), Each(Sum(Item("input"), weight), first=1))
+
+
+FORWARD = If(Absent(RANDOM), mean(UNIFORM), Do(
     Require(Sum(RANDOM, Term(claim("SUM_OF_MEAN_PLUS_NOISE", size=Var("output_size"), mean=ONE_, noise=ONE_), 1, 2)),
-            "{name}: the mixture's logits are O(1) at init"), MEAN))
+            "{name}: the mixture's logits are O(1) at init"), mean(SPREAD)))
 
 
 def logit_read(dls: Expr) -> Expr:
@@ -144,12 +152,14 @@ def logit_read(dls: Expr) -> Expr:
 # The logit change of the query: its update on the unit keys as a readout's update on its input (a pseudo-query's scalar
 # output makes every flat update rank one regardless of its use count), its init and grown parts on a changed key. A key
 # is its source RMS-normalised, so a changed source moves it by at most the unit scale, whatever the source's own change.
+# An input-only call has no parameter scales to establish a zero query.
+VALUE_WEIGHT = If(rulelang.Flag("has_param"), INIT_WEIGHT, SPREAD)
 DELTA = Let(
     "gains", UpdateGains(Var("output_size"), ONE_, Str("structure"), matrix.DENSE_POSITIONS, NOTHING),
     Let("key_gain", PropagationGain(Var("output_size"), ONE_, Var("share")),
         # sum_s alpha_s dv_s over the entries (the state's change over n) and the partial sum, then the weights'
         # change; the query's init and grown parts act on the sources' changes
-        Cat(Sum(DX, WEIGHT), Each(Sum(Item("change"), WEIGHT), first=1),
+        Cat(Sum(DX, VALUE_WEIGHT), Each(Sum(Item("change"), VALUE_WEIGHT), first=1),
             Acting(Cat(logit_read(Sum(UPDATE, Ref("gains"))),
                        logit_read(If(CHANGED, Sum(param_part("sigma"), Ref("key_gain")), NOTHING)),
                        logit_read(If(CHANGED, Sum(param_part("grown"), Ref("gains")), NOTHING))),
@@ -163,7 +173,8 @@ def source_read(features: Expr, entries: Expr | None = None) -> Expr:
     """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s (alpha_s's gradient) sums over the features as
     ``features``; weighted 1/n, the entries sum to the scale the solver reads the stack at (`STATE_DIRECTION`) times
     ``entries``, the partial sum is one more source."""
-    return Sum(MaxOf(Cat(X if entries is None else Sum(X, entries), PARTIAL)), features, WEIGHT)
+    # param_activation has no parameter scales; spread covers both initialisations as well as training.
+    return Sum(MaxOf(Cat(X if entries is None else Sum(X, entries), PARTIAL)), features, SPREAD)
 
 
 # The keys' matrix U (features x sources) acting on its own transpose's product, sum_s (g . u_s) u_s = U U^T g, over
@@ -190,18 +201,9 @@ class DepthRead(Primitive):
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
     assumes = (QUERY_UPDATE,)
-    normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        links = same_axes(op, list(range(len(op.inputs))))     # the stack (and the partial sum): the stack's dims
-        return links + [[("param", "out_dims", k), ("in", 0, k)] for k in range(len(op.param.out_dims))]
-
-    rule_set = rulelang.RuleSet(
-        "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, WEIGHT)),     # each source: its weight times g
-        param_activation=GRADIENT)
+    rule_set = Transfer(FORWARD, DELTA, lambda g: Each(Sum(g, If(TRAINING, SPREAD, VALUE_WEIGHT))),
+                        parameter=GRADIENT, state_direction=STATE_DIRECTION).rule_set(kind)
     claims = rule_set.claims()
 
     builders = ("depth_read",)
@@ -210,17 +212,6 @@ class DepthRead(Primitive):
 
     def index_map(self, op):
         return position_wise(op)  # mixes one position's entries
-
-    def forward_sums(self, op):
-        # each key's RMS norm over its features (unbounded), its logit w . u over them, then over the sources the
-        # softmax's normaliser (convex weights) and the mixture
-        n, features = semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)
-        axes = tuple(("param", "out_dims", k) for k in range(len(op.param.out_dims)))
-        return (ForwardSum("key mean square", features, False, axes), ForwardSum("logits", features, False, axes),
-                ForwardSum("denominator", n, True, None), ForwardSum("mixture", n, False, None))
-
-    def count_dims(self, op):
-        return (Dim(AVERAGED, semantics.quantity(SOURCES, op)),)
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
@@ -233,60 +224,20 @@ class DepthRead(Primitive):
         aligned = rules.aligned_gain(features, Coherence.ALIGNED)
         logits = (forward_accumulation(op, "logits", aligned, (TRAINED_GAIN_READING,)) if op.param.trainable else
                   forward_accumulation(op, "logits", rules.init_gain(features)))
-        weight = semantics.quantity(WEIGHT, op)
+        weight = semantics.quantity(SPREAD, op)
         term = weight + mono_max([d.trained(t.name) for t in op.inputs])
         sums = (forward_accumulation(op, "key mean square", aligned), logits,
                 forward_accumulation(op, "denominator", rules.aligned_gain(n, Coherence.ALIGNED)),
                 product_sum("mixture", term, op, d))
         inputs = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
         if d.grad.get(op.output.name) is not None and (inputs or op.param.trainable):
-            sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("weighted gradient", n, d))
+            sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("denominator gradient", n, d))
         if inputs:
             sums += (backward_sum("key radial gradient", features, d),)
         if op.param.trainable:
             sums += (backward_sum("query gradient", n, d),
                      weight_gradient(op, d, use_positions(op, d.graph)))
         return sums
-
-    def state_projection(self, op, i):
-        """The stack, whose start entry carries the state alone; the partial sum too where it is the start's value
-        (one key twice: Euler removes both)."""
-        start = stack_start(op.inputs[0]).inputs[0]
-        return tuple(j for j, t in enumerate(op.inputs) if j == i or t is start), STATE_DIRECTION
-
-    def base_counts(self, op, graph):
-        """The keys' gradient read's fans (over the sources, into the features: `KEYS`) and the query's update's fan-in
-        (its logits sum the features: `DELTA`, `update_fan_in`). No positions count: the query's sign read's P_eff is
-        not its use count's (`positions_law`)."""
-        blocks = graph.base_depths.get(stack_start(op.inputs[0]).output.name)
-        return (BaseCount("fan_in", "the depth stack's sources", semantics.quantity(SOURCES, op),
-                          None if blocks is None else blocks + 1),
-                BaseCount("fan_out", "the keys' features", semantics.quantity(FEATURES, op),
-                          linear._base_size(op.output.dims)),
-                self.update_fan_in(op, graph))
-
-    def update_fan_in(self, op, graph):
-        """The query's update moves each logit q . u_s, a sum over the features (`DELTA`)."""
-        return BaseCount("fan_in", "the query's features", semantics.quantity(FEATURES, op),
-                         linear._base_size(op.output.dims))
-
-    def positions_law(self, op, graph, ratios):
-        """`effective_positions.mixture` over the query's uses per step and `most_sources` at the build ``ratios``,
-        which it records (the bound moves with the uses and the stack's depth): its copies share one lr, and each row
-        behind them pools copies whose counts lie in the bracket. None where a count is unknown at the base or no copy
-        mixes two sources (one source: a zero gradient, no update). Not `DELTA`'s positions (depth^0): at fixed uses
-        those are an upper exponent for the coherence multiplier, and neither place the meeting nor order the
-        copies' gains."""
-        from ..effective_positions import mixture       # cycle: effective_positions imports the primitives
-        uses, sources = graph.base_uses.get(op.output.name), most_sources(op, graph, ratios)
-        if uses is None or sources is None or sources < 2:
-            return None
-        size = op.attrs.get("uses", ONE)
-        built = tuple(sorted((axis, float(ratios.get(axis, 1))) for axis in size.axes | stack_depth(op.inputs[0]).axes))
-        return mixture(_whole(uses * size.factor(ratios), f"{op.output.name}'s uses"), sources, built)
-
-    def gradient_positions(self, op, graph):
-        return op.attrs["positions"]
 
     def own_stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
@@ -295,18 +246,6 @@ class DepthRead(Primitive):
         random = () if op.param.zero_init else (RANDOM_QUERY,)
         return super().own_stated(op, assumptions) + random + update
 
-    def post_solve_premises(self, op, d, readers):
-        """The keys' divisor: their attenuation where the query's logits read them, their backward to the sources."""
-        return floor_read(op, d, readers, output=op.param.trainable or not op.param.zero_init)
-
-    def eps_moment(self, op, ins, bases):
-        """Each source's keys divide by sqrt(ms + eps). The sources' base values are not derived (the stack holds its
-        stream at every depth): the rule reads the keys at unit, the eps-free branch."""
-        return functools.reduce(Mono.min, ins) * 2, KEY_EPS, UNIT
-
-    def eps_statistic(self, op, xs, w, ctx):
-        values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)
-        return values.pow(2).mean(tuple(range(3, values.dim())), keepdim=True), KEY_EPS, 0.0     # as `source_keys`
 
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,
@@ -337,31 +276,14 @@ class DepthRead(Primitive):
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
 
-    def param_roles(self, op):
-        return ("in",) * len(op.param.shape)                # the query is summed against every source's unit key
-
     def carried(self, op):
         return op.inputs                    # mixes the sources' coordinates
 
     def dependence(self, op):
-        return Dependence()     # the state over n (a random query: within a constant of it), whatever the sources' law
+        # `predict` sums the partial's and the stack's second moments: given E[stack . partial] = 0 at a zero query only
+        return Dependence(((0, 1),), sum=provenance.zero_at_init(op.param)) if _partial(op) else Dependence()
 
     # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
-    def forward_zero(self, op, z, pz):
-        return all(z)
-
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), all(z)
-
-    def flat_at(self, op, values, graph):
-        # one source at every block (the start alone: no push on the stack, no partial): its weight is 1 whatever the
-        # logits, so the query's gradient is exactly zero
-        one = not _partial(op) and not stream_updates(Graph.stream_of(op.inputs[0]), graph)
-        return [False] * len(op.inputs), one and op.param is not None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d) or (dp and not all(z1))
-
     def init_parity(self, op, xs, sweep):
         # the logits w . u_s over the growing features, CLT: exactly zero at a zero query; a random one is the read's
         # own parameter (`Graph._param` refuses a reused name), which no key reads. The query gradient's feature sum
@@ -375,10 +297,6 @@ class DepthRead(Primitive):
             return functools.reduce(provenance.par_merge, xs)
         return provenance.par_generic(*xs)
 
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        return zero_unless((source_values(*step.constants) != 0).any(2), step.out_shape)     # every source zero there
-
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         # h = sum_s a_s v_s, a = softmax(w . u_s), u_s = v_s / sqrt(ms(v_s) + eps): ||u_s|| <= sqrt(N), Lipschitz
@@ -388,17 +306,24 @@ class DepthRead(Primitive):
         # as a row (sqrt(numel) |w|, `param_geometry.ParamNorm`)
         n = (extent(ctx, op.output.dims) / extent(ctx, op.param.shape)) ** 0.5
         size = sum((x.size_in("rms") for x in xs[1:]), xs[0].size_in("rms"))
-        lip = 1 + size * weight * n * normaliser(op, KEY_EPS)
+        lip = 1 + size * weight * n * normaliser(op, KEY_EPS, False, UNIT_BOUND)
         return OpBound(("rms",) * len(xs), (lip,) * len(xs), size, weight=size * n,
                        also={"max": sum((x.size_in("max") for x in xs[1:]), xs[0].size_in("max"))})
 
-    def normalised_rms(self, op, xs, w, ctx):
-        import torch
-        values = xs[0] if not _partial(op) else torch.cat([xs[0], xs[1].unsqueeze(2)], dim=2)
-        return values.pow(2).mean(tuple(range(3, values.dim()))).sqrt()
-
-    def run(self, op, xs, w, ctx):
-        return depth_read(xs[0], w, xs[1] if _partial(op) else None, KEY_EPS)
+    def defn(self, op):
+        _, values = appended(op)
+        entries, *over = values.labels[2:]
+        dims = tuple(lab for lab in over if lab.sort == term.FEATURE)
+        query = term.Param(dims, tuple(("out_dims", j) for j in range(len(dims))))
+        query = term.move((term.P, *dims), term.Bc(term.P, term.P), query)
+        query = term.move((term.B, term.P, *dims), term.Bc(term.B, term.B), query)
+        square = term.red("mean", tuple(over), term.co("sq", values), "key mean square")
+        inverse = term.co("rsqrt", term.co("add", square, term.Const((), KEY_EPS)))
+        keys = term.co("mul", values, inverse)
+        logits = term.ein(values.labels[:3], keys, query, name="logits")
+        weights = term.softmax(logits, entries)
+        out = term.ein((term.B, term.P, *over), weights, values, name="mixture")
+        return term.Defn(out, lambda xs, w, ctx: depth_read(xs[0], w, xs[1] if _partial(op) else None, KEY_EPS))
 
     def predict(self, op, xs, ctx):
         count = ctx.notes.get(_count_key(op.inputs[0]), 1)
@@ -410,10 +335,6 @@ class DepthRead(Primitive):
             power, weighted, m = power + partial * partial, weighted + partial * partial * rho_p, m + 1
         # the mean of m uncorrelated sources (exact at a zero query, the default)
         return math.sqrt(power) / m, (weighted / power if power > 0 else 0.0)
-
-    def base_gain(self, op, ctx):
-        """1/sqrt(base features): a random query's logits w . u then start O(1)."""
-        return certified.product([(Fraction(math.prod(ctx.base_size(dim) for dim in op.output.dims)), Fraction(-1, 2))])
 
     def limit(self, op, model, xs, layer, name):
         """The executed mixture as series operations: the sources (the stack's entries and the partial sum) side by side,

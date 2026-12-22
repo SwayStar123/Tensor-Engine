@@ -35,11 +35,15 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LOSS_INVARIANT_PARAMETER
+from tensor_engine.assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
+                                       ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_STEP_ACTION,
+                                       ATTAINED_TRAINING_GRADIENT_SUM, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
+                                       Beta, Structure)
 from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
 from tensor_engine.onset import zero_at_init
+from tensor_engine.parameterization import Status
 from tensor_engine.provenance import grows, memoized
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
@@ -48,6 +52,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
+from tensor_engine.defn.term import placement
 from tensor_engine.graph import AVERAGED, Tensor, total_size
 from tensor_engine import solve
 from tensor_engine.solve import derive, resolve_assumptions
@@ -474,7 +479,9 @@ COMPANIONS = {
         "out": _Derived(lambda a: (a["graph"].dims["kept"],)), "axes": (3,)},
     ("norm", "clamp", True): {"kind": "l2"},
     ("pool", "overlap", True): {"out": _Derived(lambda a: a["values"].dims)},
-    ("concat", "along", "positions"): {"dims": _Derived(lambda a: a["xs"][0].dims)},
+    # parts placed alike (a positions concat binds every part with one placement)
+    ("concat", "along", "positions"): {"dims": _Derived(lambda a: a["xs"][0].dims), "xs": _Derived(
+        lambda a: [a["xs"][0], *(a["graph"].act(a["xs"][0], "sigmoid", f"part{i}") for i in range(1, len(a["xs"])))])},
     ("keymask", "mode", "window"): {"selector": None, "block": None, "count": 4},
     ("keymask", "mode", "blocks"): {"selector": None, "count": None, "block": _Derived(lambda a: a["graph"].dim("variant_block"))},
     ("keymask", "mode", "topk"): {"selector": _Derived(lambda a: a["scores"]), "block": None, "count": 4},
@@ -536,9 +543,9 @@ def _variants(builder: str, args: dict) -> dict[str, dict]:
 
 
 def _as_tokens(g: Graph, x: Tensor) -> Tensor:
-    """``x``, where it has a physical layout, as a (batch, 1, *dims) tensor: a graph-API norm reduces the trailing axes
-    of the executed tensor, which a channel-first or multi-run layout does not keep as its feature dims."""
-    if x.physical_layout is None:
+    """``x``, where it has a placement, as a (batch, 1, *dims) tensor: a graph-API norm reduces the trailing axes of the
+    executed tensor, which a channel-first or multi-run layout does not keep as its feature dims."""
+    if placement(x) is None:
         return x
     tokens = g.reshape(x, x.dims, x.name + "_divisor_tokens")
     tokens.producer.attrs.update(physical_shape=("batch", 1, *x.dims), source_batch_axis=0)
@@ -879,10 +886,10 @@ def stated_by_kind():
 def test_attains_entry_is_well_formed(key, stated_by_kind):
     kind, direction, source, term, role = key
     assert direction in DIRECTIONS and role
-    if key in STREAMMIX_ATTAINS:
+    if key in STREAMMIX_ATTAINS:     # merged into the registry, a `positivity.Typed` row resolved there
         value = STREAMMIX_ATTAINS[key]
-        assert ATTAINS[key] == value
-        assert value.partition(":")[0] in ATTAIN_KINDS
+        typed = isinstance(value, positivity.Typed)
+        assert ATTAINS[key] == (f"conditional: {source} given {value.premise.name}" if typed else value)
     if source == "passthrough":
         assert term == 0
     else:
@@ -1054,6 +1061,166 @@ def _residual_conditions(g, zero=()):
     return {op.output.name: init.met(op) for op in g.ops if op.kind == "residual"}
 
 
+TYPED_ROWS = {      # an upper_only row of an EXACT or LOWER claim: the premise its attainment rests on
+    ("linear", "delta", "independent_update_action", 0, "factor+gain+mu+x0"): "attained step action",
+    ("linear", "forward", "linear_zero_init_grown", 0, "factor+gain+grown+x0"): "attained accumulated update",
+    ("linear", "backward", "sign_update_coherence", 1, "in0: factor+g+gain+grown"):
+        "attained grown action on a new vector",
+    ("attend", "delta", "equicorrelated_sum", 0, "dx0+dx1+gain"): "attained alignment",
+    ("bias", "param_activation", "broadcast_backward_sum", 0, "1"): "attained training-scale gradient sum",
+    # a depth read's query roles as their linear analogues: the step on the state, the grown query, either on a change
+    ("depth_read", "delta", "independent_update_action", 0, "gain+mu+x0"): "attained step action",
+    ("depth_read", "delta", "independent_update_action", 0, "gain+grown+x0"): "attained accumulated update",
+    ("depth_read", "delta", "independent_update_action", 0, "dx0+gain+mu"): "attained grown action on a new vector",
+    ("delta_rule", "backward", "delta_rule_backward_query", 0, "in_q: g+gain+x_beta+x_k+x_v"): "attained memory sum",
+}
+
+
+@pytest.mark.parametrize("key", TYPED_ROWS, ids=lambda k: "/".join(map(str, k)))
+def test_an_exact_claims_upper_only_row_is_conditional_on_its_premise(key):
+    """The engine reads these rows attained although their reading is an upper bound: each rests on a named premise
+    READINGS charges, not on an untyped read."""
+    how, detail = attains(*key)
+    assert how == "conditional" and detail == f"{key[2]} given {TYPED_ROWS[key]}"
+    assert {reading.name for reading in positivity.READINGS[key]} == {TYPED_ROWS[key]}
+    assert positivity.TYPED[key][0].name == TYPED_ROWS[key]
+
+
+# rows whose reason adds a clause no premise covers: a flat update's rank, a depth read query's step whose linear
+# analogue is conditional, a hyper mixing's change bounded by the stream's beside its ties
+FURTHER_CLAUSE = {
+    ("linear", "delta", "flat_update_action", 0, "emit prop_grown: dx0+factor+gain+grown"): "rank(G)",
+    ("depth_read", "delta", "flat_update_action", 0, "gain+mu+x0"):
+        "its linear analogue is conditional: flat_update_action given",
+    ("depth_read", "delta", "sign_update_coherence", 0, "gain+mu+x0"):
+        "its linear analogue is conditional: sign_update_coherence given",
+    ("hyper_residual", "delta", "fixed_sum_annihilation", 0, "dx1+gain+gain+x0"): "bounded by the stream",
+}
+
+
+@pytest.mark.parametrize("key", FURTHER_CLAUSE, ids=lambda k: "/".join(map(str, k)))
+def test_a_row_with_a_further_clause_stays_upper_only(key):
+    """A premise covers its own clause only: a row whose reason adds another (a flat update's rank, a bound by the
+    stream beside a tie) is not typed, though its siblings without that clause are."""
+    how, detail = attains(*key)
+    assert how == "upper_only" and FURTHER_CLAUSE[key] in detail, detail
+    assert key not in positivity.TYPED and key not in positivity.READINGS
+
+
+def test_a_term_has_one_status_on_every_channel():
+    """A term routed to another change channel (``emit <channel>: <role>``) is the term of ``<role>``: its rows
+    share one status and one premise."""
+    status: dict[tuple, set] = {}
+    for key, value in ATTAINS.items():
+        base = (*key[:4], key[4].split(": ", 1)[1] if key[4].startswith("emit ") else key[4])
+        status.setdefault(base, set()).add(value.partition(":")[0] + str(positivity.READINGS.get(key, ())))
+    assert not {base: found for base, found in status.items() if len(found) > 1}
+
+
+def _given(premise) -> set:
+    """The claims rows conditional on ``premise`` make conditional (a tie row's is `noncancel_sum`)."""
+    return {value.split()[1] for value in ATTAINS.values() if value.startswith("conditional: ")
+            and premise.name in value.partition(" given ")[2].split("; ")}
+
+
+TYPED_PREMISES = sorted({premise for premise, _ in positivity.TYPED.values()}, key=lambda p: p.name)
+
+
+@pytest.mark.parametrize("premise", TYPED_PREMISES, ids=lambda p: p.name)
+def test_a_typed_premise_links_exactly_the_claims_it_conditions(premise):
+    """A typed premise makes the claims of its rows conditional (`Claim.rests`, which `tools/formalization_map.py`
+    credits): exactly those claims rest on it, at exactly its rows' op kinds (`Stated.kinds`)."""
+    assert {name for name, claim in CLAIMS.items() if premise in claim.rests} == _given(premise)
+    assert set(premise.kinds) == {key[0] for key, (typed, _) in positivity.TYPED.items() if typed == premise}
+
+
+def test_every_typed_row_is_resolved_and_charges_its_own_premise():
+    """`type_upper_only` resolves every `positivity.Typed` row: none is left, and each typed row's READINGS holds the
+    premise its definition names."""
+    assert not [key for key, value in ATTAINS.items() if isinstance(value, positivity.Typed)]
+    for key, (premise, _) in positivity.TYPED.items():
+        assert premise in positivity.READINGS[key], key
+
+
+def _charged(graph, assumptions=Assumptions()) -> set[str]:
+    init = attainment.InitStructure(graph, *zero_at_init(graph, set()), assumptions)
+    return {reading.name for reading in init.charged()}
+
+
+def test_graphs_charge_the_typed_premises_of_their_ops():
+    """A typed premise is stated where an op of its rows' kind is: every dense layer's grown-part premises; the MLP's
+    bias broadcast its training-scale gradient sum, attention's changed sums their alignment (and neither the other)."""
+    mlp, transformer = _charged(M.mlp()), _charged(M.transformer())
+    grown = {ATTAINED_ACCUMULATED_UPDATE.name, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name}
+    assert grown <= mlp and grown <= transformer
+    assert ATTAINED_TRAINING_GRADIENT_SUM.name in mlp - transformer
+    assert ATTAINED_ALIGNMENT.name in transformer - mlp
+
+
+@pytest.mark.parametrize("structure", [*Structure, Beta("1/2")], ids=str)
+def test_the_step_action_is_charged_where_the_change_rule_reads_it(structure):
+    """`ATTAINED_STEP_ACTION` is stated exactly where a dense layer's change rule reads a claim it types
+    (`InitStructure.delta_claims`): `independent_update_action`, or a fractional update's `equicorrelated_sum`."""
+    graph = M.mlp()
+    init = attainment.InitStructure(graph, *zero_at_init(graph, set()), Assumptions(update_alignment=structure))
+    typed = {key[2] for key, (premise, _) in positivity.TYPED.items() if premise is ATTAINED_STEP_ACTION}
+    read = typed & {claim for o in graph.ops if o.kind == "linear" for claim in init.delta_claims(o) or ()}
+    assert bool(read) == (structure in (Structure.INDEPENDENT, Beta("1/2"))), read
+    assert (ATTAINED_STEP_ACTION.name in {reading.name for reading in init.charged()}) == bool(read)
+
+
+LERP_KEYS = (("lerp", "forward", "lerp_forward", 0, "x0"), ("lerp", "forward", "lerp_forward", 1, "sigma+x1"))
+
+
+def _lerp_reads(ends, frozen=None):
+    """How each lerp_lower row reads at the lerp of ``ends(g, x, n)`` (a builder of the two end tensors from the graph,
+    x and the dim), the parameter ``frozen`` pretrained."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    a, b = ends(g, g.input("x", n), n)
+    g.lerp(a, b, "y", "w")
+    if frozen:
+        g.freeze(frozen, pretrained=True)
+    op = next(o for o in g.ops if o.kind == "lerp")
+    init = attainment.InitStructure(g, *zero_at_init(g, set()), Assumptions())
+    return {key: attainment.gated(key, attains(*key), lambda: init.met(op))[0] for key in LERP_KEYS}
+
+
+def test_lerp_lower_needs_orthogonal_ends():
+    """`lerp_lower` reads orthogonal ends (E[XY] = 0): lerp(x, x) has equal ends, lerp(x, x + W x) a shared x, and
+    neither is attained; lerp(x, W x) is odd in the fresh W, so its ends are orthogonal (also outside a repeated
+    block), but not for a pretrained W (its flip is no symmetry of its law); the HDiT skip's two paths stay attained."""
+    assert set(positivity.STRUCTURAL[LERP_KEYS[0]]) == {"orthogonal ends"}
+    equal = _lerp_reads(lambda g, x, n: (x, x))
+    shared = _lerp_reads(lambda g, x, n: (x, g.add(x, g.linear(x, n, "W"), "xw")))
+    odd = _lerp_reads(lambda g, x, n: (x, g.linear(x, n, "W")))
+    pretrained = _lerp_reads(lambda g, x, n: (x, g.linear(x, n, "W")), frozen="W")
+    assert set(equal.values()) == set(shared.values()) == set(pretrained.values()) == {"upper_only"}
+    assert set(odd.values()) == {"lower"}
+    hourglass = M.hdit_graph()
+    init = attainment.InitStructure(hourglass, *zero_at_init(hourglass, set()), Assumptions())
+    skip = next(op for op in hourglass.ops if op.kind == "lerp")
+    assert {attainment.gated(key, attains(*key), lambda: init.met(skip))[0] for key in LERP_KEYS} == {"lower"}
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_a_depth_tied_weight_gives_a_repeated_lerp_no_orthogonal_ends(tied):
+    """lerp(h, W h) in a repeated block is odd in this layer's W, so its ends are orthogonal at every layer; tied
+    across depth, W also built the stream h, so its flip witnesses nothing (as for `_orthogonal_inputs`)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    y = g.lerp(h, g.linear(h, d, "W"), "y", "w")
+    g.loss(g.linear(g.residual(h, y, "res1"), vocab, "unembed"))
+    if tied:
+        g.tie_depth("W")
+    op = y.producer
+    init = attainment.InitStructure(g, *zero_at_init(g, set()), Assumptions())
+    assert ("W" in init.flip_sources(op)) is not tied
+    reads = {attainment.gated(key, attains(*key), lambda: init.met(op))[0] for key in LERP_KEYS}
+    assert reads == {"upper_only" if tied else "lower"}
+
+
 def test_normalized_residual_lower_matches_the_rule():
     op = next(op for op in M.deep_transformer(stream="normalized").ops if op.kind == "residual")
     assert NORMALIZED_RESIDUAL_FORWARD_LOWER.exponent() == rules.forward(op, [X, X], rules.ParamScales(SIGMA, None),
@@ -1093,8 +1260,9 @@ def test_the_spread_premises_are_exported_on_the_rules_reading_the_softmax_rows(
     """The weight bound (`SPREAD_MEMBERS`, on every row of the softmax) is in `Rule.assumes` of every rule reading
     them, the router readout W_out's included (its gradient reads the weights' forward); the derivative premise, charged
     over several members, in those reading its change or backward rows: W_logits's, the embedding's, and W_out's (its
-    training-scale gradient reads the weights' change). Over one member the weights are 1: what is upstream is
-    loss-invariant, its rule unstepped, and W_out reads the weight bound alone."""
+    training-scale gradient reads the weights' change). Over one member the rows are flat (the core's singleton cut,
+    `rows.flat_at`; exactly zero as torch executes it too): what is upstream is unstepped on no premise, and W_out
+    reads the weight bound alone."""
     g = Graph()
     n = g.dim("members", **members)
     x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), g.dim("source", width=1), "embed"), "ln")
@@ -1103,7 +1271,8 @@ def test_the_spread_premises_are_exported_on_the_rules_reading_the_softmax_rows(
     for name in ("W_logits", "embed"):
         assert (positivity.SPREAD_MEMBERS in found[name].assumes) is spread, name
         assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found[name].assumes) is spread, name
-        assert (LOSS_INVARIANT_PARAMETER in found[name].assumes) is not spread, name
+        assert (found[name].status is Status.UNSTEPPED) is not spread, name
+        assert (not found[name].assumes) is not spread, name
     assert positivity.SPREAD_MEMBERS in found["W_out"].assumes
     assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found["W_out"].assumes) is spread
 
@@ -1159,6 +1328,22 @@ def test_a_parameterless_ops_premise_reaches_every_rule_reading_its_rows():
     for name in ("embed", "W_a", "W_b", "W_out"):
         assert PRODUCT_CHANGE_MOMENTS in found[name].assumes, name
     assert PRODUCT_CHANGE_MOMENTS not in found["independent"].assumes
+
+
+@pytest.mark.parametrize("optimizer", ["sgd", "muon"])
+def test_a_grouped_update_rests_on_its_linear_twins_own_update_premises(optimizer):
+    """A grouped (expert) map's own update reads its linear twin's conditional row (`positivity.OWN_UPDATE_READINGS`),
+    so a graph of grouped maps only states that row's premises: SGD's alignment, Muon's row-space share, and the
+    change terms' noncancellation."""
+    from tensor_engine import MUON
+    from tensor_engine.assumptions import NONCANCELLING_CHANGE_TERMS, ROW_SPACE_SHARE, UPDATE_INPUT_ALIGNMENT
+    from tensor_engine.objectives import MSE
+    optimizer, premise = {"sgd": (SGD, UPDATE_INPUT_ALIGNMENT), "muon": (MUON, ROW_SPACE_SHARE)}[optimizer]
+    g = Graph()
+    d, experts, ff = g.dim("d", width=1), g.dim("experts", base_size=4), g.dim("ff", width=1)
+    h = g.act(g.grouped(g.input("x", d, encoding="dense"), experts, ff, "up"), "relu", "h")
+    g.loss(g.grouped(h, experts, g.dim("out", base_size=8), "down"), MSE)
+    assert {premise, NONCANCELLING_CHANGE_TERMS} <= set(derive_for(g, optimizer).stated)
 
 
 def test_a_parameters_own_gradient_reading_reaches_the_rules_upstream_of_it():
@@ -1528,3 +1713,60 @@ def test_change_claims_retire_the_lipschitz_upper_only_reading():
     names = lambda d: {s.name for s in d.stated}
     assert "relu change unmasked" in names(relu) and "relu change unmasked" not in names(relu6)
     assert all("activation change in range" in names(d) for d in (tanh, sigmoid))
+
+
+@pytest.mark.parametrize("source", ["projection", "layer_norm_gain", "layer_norm"])
+def test_a_feature_mean_rests_on_its_terms_not_anticorrelated(source):
+    """`equicorrelated_sum`'s CLT term is attained only on `NONCANCELLING_SUM_TERMS`: discharged over a projection's
+    coordinates (W's row flips make them uncorrelated), stated over a layer norm's with a gain (they sum to 0 at init),
+    and decided failed over a gainless one's (`Primitive.fixed_sums`: they always sum to 0): the rows read unattained."""
+    from tensor_engine import derive
+    from tensor_engine.assumptions import NONCANCELLING_SUM_TERMS
+    from tensor_engine.graph import DENSE
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
+    if source != "projection":
+        h = g.norm(h, "ln", gain=source == "layer_norm_gain", kind="layer")
+    mean = g.feature_reduce(h, width, g.dim("one", base_size=1), "mean", "mean", (2,), True)
+    g.loss(g.linear(mean, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    d = derive(g)
+    assert (NONCANCELLING_SUM_TERMS in d.stated) is (source == "layer_norm_gain")
+    failed = [x for x in d.decided if x.name == NONCANCELLING_SUM_TERMS.name and x.outcome == "failed"]
+    assert bool(failed) is (source == "layer_norm")
+
+
+def _read_stated(build):
+    from tensor_engine import derive
+    from tensor_engine.assumptions import NONCANCELLING_SUM_TERMS
+    g = Graph()
+    g.loss(build(g), CROSS_ENTROPY)
+    return NONCANCELLING_SUM_TERMS in derive(g).stated
+
+
+def test_a_two_axis_reduction_over_a_multi_dim_layer_norm_is_not_decided_held():
+    """A gainless layer norm over two dims sums to 0 in total, though not along either alone (`Primitive.fixed_sums` is
+    empty): the pairs differing in both reduced axes are not certified uncorrelated, so the premise stays stated."""
+    from tensor_engine.graph import DENSE
+
+    def build(g):
+        a, b = g.dim("a", width=1), g.dim("b", width=1)
+        h = g.norm(g.linear(g.input("x", g.dim("in"), encoding=DENSE), (a, b), "W_in"), "ln", gain=False, over=(a, b),
+                   kind="layer")
+        return g.linear(g.feature_reduce(h, (a, b), (g.dim("one", base_size=1), g.dim("two", base_size=1)), "mean", "mean",
+                                         (2, 3), True),
+                        g.dim("out"), "W_out")
+    assert _read_stated(build)
+
+
+def test_a_mix_states_the_sum_premise_for_its_delta_and_backward_rows():
+    """Only the forward rows are decided from the values' init coordinates: the delta rows sum w dv and dw v, and the
+    backward row w g, which init-uncorrelated values say nothing of."""
+    from tensor_engine.graph import DENSE
+
+    def build(g):
+        n, d = g.dim("n", base_size=4), g.dim("d", width=1)
+        x = g.linear(g.input("x", g.dim("in"), encoding=DENSE), (n, d), "W_x")
+        w = g.sinkhorn(g.linear(g.input("y", g.dim("in2"), encoding=DENSE), (n, n), "W_w"), n, n, "M")
+        return g.linear(g.mix(w, x, n, "mixed"), g.dim("out"), "W_out")
+    assert _read_stated(build)

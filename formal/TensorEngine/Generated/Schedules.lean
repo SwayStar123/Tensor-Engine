@@ -10,8 +10,9 @@ namespace TensorEngine
     Used by: sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step).
     Read by (generated): core.schedule. -/
 def sde_steps_identity : Prop :=
-  (∀ (B D : ℝ), 0 < B → D / B * B = D) ∧
-  ∀ (B D : ℝ), 0 < B → B ≤ D → D / B ≤ (⌈D / B⌉ : ℝ) ∧ (⌈D / B⌉ : ℝ) ≤ 2 * (D / B)
+  (∀ (B D : ℝ), ∀ (hr_at_least_one_term : 0 < B), D / B * B = D) ∧
+  ∀ (B D : ℝ), ∀ (hr_at_least_one_term : 0 < B),
+    ∀ (hp_at_least_one_full_step : B ≤ D), D / B ≤ (⌈D / B⌉ : ℝ) ∧ (⌈D / B⌉ : ℝ) ≤ 2 * (D / B)
 
 /-- Exponent reading of `sde_steps_identity` (coefficients generated from the engine). -/
 def sde_steps_scaling : Prop :=
@@ -20,9 +21,9 @@ def sde_steps_scaling : Prop :=
 /-- Model assumption of the SDE-matching principle: the minibatch gradient is the mean of n = B per-sample gradients whose noise parts xi_j are independent (as a family), mean zero, with the same second moment s^2 (each in L^2). Then E[(mean_j xi_j)^2] = s^2 / n exactly, so the per-step noise scale is sqrt(s^2 / n) = |s| n^(-1/2) (exponent -1/2 in the batch axis). Correlated samples (e.g. packed documents), non-identical per-sample variance scale across the compared batch sizes, or finite-population effects break the premise; the engine reads only the exponent.
     Used by: sde.schedule (sigma = -B/2: the per-step gradient noise is sigma ~ B^-1/2). -/
 def sde_gradient_noise_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ), 0 < n →
-    (∀ j, MemLp (ξ j) 2) →
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+    ∀ (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume),
     iIndepFun ξ →
     (∀ j, ∫ ω, ξ j ω = 0) →
     (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
@@ -124,7 +125,7 @@ def sde_decay_displacement_scaling : Prop :=
     Used by: core.schedule (the bias-corrected first moment's noise: noise + averaging / 2) and (the readout's filtered state, averaging = its filter's squared-weight ratio exponent; the Lean statement covers the EMA's).
     Read by (generated): core.schedule. -/
 def sde_filtered_noise_identity : Prop :=
-  ∀ (β : ℝ) (k : ℕ), 0 ≤ β → β < 1 → 0 < k →
+  ∀ (β : ℝ) (k : ℕ), ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), ∀ (hr_at_least_one_term : 0 < k),
     ∑ j ∈ Finset.range k, (1 - β) * β ^ j / (1 - β ^ k) = 1 ∧
     max (1 / (k : ℝ)) ((1 - β) / 2) ≤ ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ∧
     ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ≤ 2 * max (1 / (k : ℝ)) (1 - β)
@@ -149,8 +150,8 @@ def sde_step_rms_scaling : Prop :=
     Read by (generated): core.schedule. -/
 def sde_step_diffusion_identity : Prop :=
   (∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r)) ∧
-  (∀ (β : ℝ), 0 ≤ β → β < 1 → (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
-  (∀ (β : ℝ), 0 ≤ β → β < 1 → 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = 1 / (1 - β))
+  (∀ (β : ℝ), ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
+  (∀ (β : ℝ), ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = 1 / (1 - β))
 
 /-- Exponent reading of `sde_step_diffusion_identity` (coefficients generated from the engine). -/
 def sde_step_diffusion_scaling : Prop :=
@@ -159,13 +160,13 @@ def sde_step_diffusion_scaling : Prop :=
 /-- Lean: (1) for beta > 0, 1 - beta <= -log beta <= (1 - beta) / beta. (2) Rate = clock in exponents: for betas beta_K in (0, 1) with 1 - beta_K = Theta(K^-a), -log beta_K = Theta(K^-a) when a > 0 (then beta_K -> 1) or beta_K stays above some beta0 > 0. (3) At a = 0 the bound is exact: -log beta_K = Theta(1) iff beta_K stays above some beta0 > 0; (4) it can fail: beta_K = exp(-(K + 1)) has 1 - beta_K = Theta(1) but -log beta_K = K + 1 unbounded. A fixed clock's beta is a fixed number in (0, 1); at beta = 0 (no memory) the rate has no clock.
     Used by: sde.BETA_CLOCK_KEPT (a beta's memory rate -log beta follows its clock 1 - beta, which torch_bridge.param_groups transfers). -/
 def sde_beta_clock_identity : Prop :=
-  (∀ (β : ℝ), 0 < β → 1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β) ∧
-  (∀ (β : ℕ → ℝ) (a : ℝ), (∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1) →
-    (0 < a ∨ ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K) →
-    (fun K => 1 - β K) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a)) →
+  (∀ (β : ℝ), ∀ (hp_beta_clock_kept : 0 < β), 1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β) ∧
+  (∀ (β : ℕ → ℝ) (a : ℝ), ∀ (hp_beta_clock_kept : ∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1),
+    ∀ (hp_beta_clock_kept : (0 < a ∨ ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K)),
+    ∀ (hp_beta_clock_kept : (fun K => 1 - β K) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a))),
     (fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a))) ∧
-  (∀ (β : ℕ → ℝ), (∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1) →
-    (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) →
+  (∀ (β : ℕ → ℝ), ∀ (hp_beta_clock_kept : ∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1),
+    ∀ (hp_beta_clock_kept : (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ))),
     ((fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ↔
       ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K)) ∧
   (∃ β : ℕ → ℝ, (∀ K, 0 < β K ∧ β K < 1) ∧
@@ -175,27 +176,29 @@ def sde_beta_clock_identity : Prop :=
 /-- McCandlish et al. (2018), the quadratic model of one SGD step, proved for the executed step on the model. ASSUMPTIONS: (i) local quadratic: around theta0 the loss is EXACTLY L(theta) = L0 + G^T (theta - theta0) + (1/2) (theta - theta0)^T H (theta - theta0) (a Taylor model; real losses match it only to second order in the step); (ii) SGD: theta1 = theta0 - eps g with the minibatch gradient g = (1/B) sum_b (G + xi_b), B >= 1 per-sample noises xi_b that are independent (as a family of R^d-valued variables), mean zero, coordinates in L^2, with the same covariance E[xi_b xi_b^T] = Sigma (only these moments are used; no Gaussianity, no identical law). (a) EXACTLY E[L(theta1)] - L(theta0) = -eps |G|^2 + (eps^2 / 2) (G^T H G + tr(H Sigma) / B). (b) If the curvature along G is positive, G^T H G > 0, and tr(H Sigma) >= 0 (e.g. H positive semidefinite): the expected change is uniquely minimised over eps at eps* = eps_max / (1 + B_noise / B), with eps_max = |G|^2 / (G^T H G) and the gradient noise scale B_noise = tr(H Sigma) / (G^T H G), and its minimum is Delta L* = Delta L_max / (1 + B_noise / B), Delta L_max = -|G|^4 / (2 G^T H G) (every other eps gives a strictly larger expected loss). (c) Steps / examples trade-off: (iii) B_noise and the best step's expected progress p_max = -Delta L_max are constant over the run, and the number of steps is a real number (an engine sufficient condition for McCandlish et al.'s full-run trade-off). Then S(B) = Delta / (p_max / (1 + B_noise / B)) steps make expected progress Delta, E(B) = B S(B) examples; with S_min = Delta / p_max and E_min = B_noise S_min, exactly (S / S_min - 1)(E / E_min - 1) = 1 for every B > 0, S > S_min and E > E_min, S -> S_min as B -> infinity and E -> E_min as B -> 0+ (so S_min and E_min are the infima). B_noise varies during real training (it grows as the loss falls), so (c) holds piecewise at best; the per-transform (Adam / sign / Muon) version is not claimed. Exponent reading: the denominator 1 + B_noise / B is within a factor 2 of max(1, B_noise / B) = N^max(0, noise_scale - batch); the regime is NOISE where the batch-reading term dominates (eps* ~ B^1: the SDE rule's SGD learning rate at fixed tokens, `sde_learning_rate`) and SIGNAL where the constant term does (eps* ~ B^0: the stability limit), with the boundary at B = B_noise.
     Used by: research: the noise regime is where the batch-reading term of the denominator max(1, B_noise / B) dominates, i.e. B < B_noise; the engine states its regime through the SDE inputs, nothing reads this claim. -/
 def gradient_noise_scale_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (d B : ℕ) (G θ0 : Fin d → ℝ) (H C : Fin d → Fin d → ℝ) (L0 a c T : ℝ) (L : (Fin d → ℝ) → ℝ)
     (ξ : Fin B → Ω → Fin d → ℝ) (g : Ω → Fin d → ℝ),
-    0 < B →
+    ∀ (hr_at_least_one_term : 0 < B),
     (∀ θ : Fin d → ℝ, L θ = L0 + ∑ i, G i * (θ i - θ0 i) + 1 / 2 * ∑ i, ∑ j, (θ i - θ0 i) * H i j * (θ j - θ0 j)) →
-    (∀ b i, MemLp (fun ω => ξ b ω i) 2) →
+    ∀ (hr_memlp_two : ∀ b i, MemLp (fun ω => ξ b ω i) 2 volume),
     iIndepFun ξ →
     (∀ b i, ∫ ω, ξ b ω i = 0) →
     (∀ b i j, ∫ ω, ξ b ω i * ξ b ω j = C i j) →
-    (∀ ω i, g ω i = ((B : ℝ))⁻¹ * ∑ b, (G i + ξ b ω i)) →
-    a = ∑ i, G i ^ 2 → c = ∑ i, ∑ j, G i * H i j * G j → T = ∑ i, ∑ j, H i j * C j i →
+    ∀ (hd_batch_gradient : ∀ ω i, g ω i = ((B : ℝ))⁻¹ * ∑ b, (G i + ξ b ω i)),
+    ∀ (hd_quadratic_coefficients : a = ∑ i, G i ^ 2), ∀ (hd_quadratic_coefficients : c = ∑ i, ∑ j, G i * H i j * G j),
+    ∀ (hd_quadratic_coefficients : T = ∑ i, ∑ j, H i j * C j i),
     (∀ ε : ℝ, ∫ ω, (L (fun i => θ0 i - ε * g ω i) - L θ0) = -ε * a + ε ^ 2 / 2 * (c + T / B)) ∧
     (0 < c → 0 ≤ T →
-      (∀ ε : ℝ, ε ≠ a / c / (1 + T / c / B) →
+      (∀ ε : ℝ, ∀ (hd_other_step : ε ≠ a / c / (1 + T / c / B)),
         ∫ ω, (L (fun i => θ0 i - a / c / (1 + T / c / B) * g ω i) - L θ0)
           < ∫ ω, (L (fun i => θ0 i - ε * g ω i) - L θ0)) ∧
       ∫ ω, (L (fun i => θ0 i - a / c / (1 + T / c / B) * g ω i) - L θ0)
         = -(a ^ 2) / (2 * c) / (1 + T / c / B))) ∧
   ∀ (Δ pmax Bn Smin Emin : ℝ) (S : ℝ → ℝ), 0 < Δ → 0 < pmax → 0 < Bn →
-    (∀ B : ℝ, 0 < B → S B = Δ / (pmax / (1 + Bn / B))) → Smin = Δ / pmax → Emin = Bn * Smin →
-    (∀ B : ℝ, 0 < B →
+    ∀ (hd_noise_scale_curve : ∀ B : ℝ, 0 < B → S B = Δ / (pmax / (1 + Bn / B))),
+    ∀ (hd_noise_scale_curve : Smin = Δ / pmax), ∀ (hd_noise_scale_curve : Emin = Bn * Smin),
+    (∀ B : ℝ, ∀ (hr_at_least_one_term : 0 < B),
       (S B / Smin - 1) * (B * S B / Emin - 1) = 1 ∧ Smin < S B ∧ Emin < B * S B) ∧
     Filter.Tendsto S Filter.atTop (nhds Smin) ∧
     Filter.Tendsto (fun B => B * S B) (nhdsWithin 0 (Set.Ioi 0)) (nhds Emin)
@@ -211,7 +214,7 @@ def gradient_noise_scale_scaling : Prop :=
     Read by (generated): calculus.Optimizer.weight_decay. -/
 def weight_decay_equilibrium_identity : Prop :=
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (η wd U : ℝ) (W u : ℕ → E),
-    (∀ t, W (t + 1) = (1 - η * wd) • W t - η • u t) →
+    ∀ (hd_decay_recursion : ∀ t, W (t + 1) = (1 - η * wd) • W t - η • u t),
     (∀ t, inner ℝ (W t) (u t) = 0) →
     (∀ t, ‖u t‖ = U) →
     0 < η * wd → η * wd < 2 →
@@ -219,7 +222,7 @@ def weight_decay_equilibrium_identity : Prop :=
         = (1 - η * wd) ^ (2 * t) * (‖W 0‖ ^ 2 - η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2))) ∧
     Filter.Tendsto (fun t => ‖W t‖ ^ 2) Filter.atTop (nhds (η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2)))) ∧
   (∀ (η U r0 wd : ℝ), 0 < η → 0 < U → 0 < r0 → η * U < r0 →
-    wd = (1 - Real.sqrt (1 - (η * U / r0) ^ 2)) / η →
+    ∀ (hd_equilibrium_solution : wd = (1 - Real.sqrt (1 - (η * U / r0) ^ 2)) / η),
     η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2) = r0 ^ 2 ∧
     (η * U / r0) ^ 2 / 2 ≤ η * wd ∧ η * wd ≤ (η * U / r0) ^ 2 ∧ 0 < η * wd ∧ η * wd < 2) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (W u : E) (η wd r : ℝ),
@@ -228,7 +231,7 @@ def weight_decay_equilibrium_identity : Prop :=
       = (r / ‖W - (η / (1 - η * wd)) • u‖) • (W - (η / (1 - η * wd)) • u)) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
       (a η U : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ),
-    (∀ t, W (t + 1) = a • W t - η • u t) →
+    ∀ (hd_decay_recursion : ∀ t, W (t + 1) = a • W t - η • u t),
     (∀ j, inner ℝ (W 0) (u j) = 0) →
     (∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) →
     ρ 0 = 1 → (∀ d, |ρ d| ≤ 1) → |a| < 1 →
@@ -242,7 +245,7 @@ def weight_decay_equilibrium_identity : Prop :=
     1 + 2 * ∑' d : ℕ, a ^ (d + 1) * (κ * r ^ (d + 1)) = 1 + 2 * κ * a * r / (1 - a * r)) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
       (a η U κ r : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ),
-    (∀ t, W (t + 1) = a • W t - η • u t) →
+    ∀ (hd_decay_recursion : ∀ t, W (t + 1) = a • W t - η • u t),
     (∀ j, inner ℝ (W 0) (u j) = 0) →
     (∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) →
     ρ 0 = 1 → (∀ d, |ρ d| ≤ 1) → |a| < 1 →

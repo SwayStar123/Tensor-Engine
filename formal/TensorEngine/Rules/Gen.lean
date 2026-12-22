@@ -38,6 +38,7 @@ import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
 import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.BoundedDecayForward
 import TensorEngine.Rules.Claims.BroadcastBackwardSum
+import TensorEngine.Rules.Claims.ChartTransfer
 import TensorEngine.Rules.Claims.CoefficientGradient
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.ConcatForward
@@ -206,21 +207,29 @@ def deltaRuleGradient : Expr :=
 def depthReadSources : Expr :=
   (.need (.var .stackDepth) "the depth stack's sources")
 
-/-- `primitives.depth_read.WEIGHT` -/
-def depthReadWeight : Expr :=
+/-- `primitives.depth_read.UNIFORM` -/
+def depthReadUniform : Expr :=
   (.claim Claims.DEPTHMIX_UNIFORM_WEIGHTS (.cons "sources" depthReadSources .nil) false)
+
+/-- `primitives.depth_read.SPREAD` -/
+def depthReadSpread : Expr :=
+  (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" .unit (.cons "sources" depthReadSources .nil)) false)
+
+/-- `primitives.depth_read.INIT_WEIGHT` -/
+def depthReadInitWeight : Expr :=
+  (.ite (.absent (.var .sigma)) depthReadUniform depthReadSpread)
 
 /-- `primitives.depth_read.PARTIAL` -/
 def depthReadPartial : Expr :=
   (.each 1 (.item .input none))
 
-/-- `primitives.depth_read.MEAN` -/
-def depthReadMean : Expr :=
-  (.cat (.sum (.input 0) depthReadWeight) (.each 1 (.sum (.item .input none) depthReadWeight)))
-
 /-- `primitives.depth_read.FORWARD` -/
 def depthReadForward : Expr :=
-  (.ite (.absent (.var .sigma)) depthReadMean (.seq (.require (.sum (.var .sigma) (.term (.claim Claims.SUM_OF_MEAN_PLUS_NOISE (.cons "size" (.var .outputSize) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 (some 2))) .unit) depthReadMean))
+  (.ite (.absent (.var .sigma)) (.cat (.sum (.input 0) depthReadUniform) (.each 1 (.sum (.item .input none) depthReadUniform))) (.seq (.require (.sum (.var .sigma) (.term (.claim Claims.SUM_OF_MEAN_PLUS_NOISE (.cons "size" (.var .outputSize) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 (some 2))) .unit) (.cat (.sum (.input 0) depthReadSpread) (.each 1 (.sum (.item .input none) depthReadSpread)))))
+
+/-- `primitives.depth_read.VALUE_WEIGHT` -/
+def depthReadValueWeight : Expr :=
+  (.ite (.flag .hasParam) depthReadInitWeight depthReadSpread)
 
 /-- `primitives.linear.DENSE_POSITIONS` -/
 def linearDensePositions : Expr :=
@@ -228,7 +237,7 @@ def linearDensePositions : Expr :=
 
 /-- `primitives.depth_read.DELTA` -/
 def depthReadDelta : Expr :=
-  (.letE "gains" (.updateGains (.var .outputSize) .unit (.var .structure) linearDensePositions .none "whole") (.letE "key_gain" (.propagationGain (.var .outputSize) .unit (.var .share) "whole") (.cat (.cat (.sum (.change 0) depthReadWeight) (.each 1 (.sum (.item .change none) depthReadWeight))) (.acting (.cons (.letE "dl" (.sum (.ite (.flag .hasParam) (.var .mu) .none) (.ref "gains")) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .sigma) .none) (.ref "key_gain")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .grown) .none) (.ref "gains")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) .nil))) [1] [2] true))))
+  (.letE "gains" (.updateGains (.var .outputSize) .unit (.var .structure) linearDensePositions .none "whole") (.letE "key_gain" (.propagationGain (.var .outputSize) .unit (.var .share) "whole") (.cat (.cat (.sum (.change 0) depthReadValueWeight) (.each 1 (.sum (.item .change none) depthReadValueWeight))) (.acting (.cons (.letE "dl" (.sum (.ite (.flag .hasParam) (.var .mu) .none) (.ref "gains")) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .sigma) .none) (.ref "key_gain")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .grown) .none) (.ref "gains")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.cat (.cat (.input 0) (.change 0)) depthReadPartial) (.each 1 (.item .change none)))))) .nil))) [1] [2] true))))
 
 /-- `primitives.depth_read.KEYS` -/
 def depthReadKeys : Expr :=
@@ -236,7 +245,7 @@ def depthReadKeys : Expr :=
 
 /-- `primitives.depth_read.GRADIENT` -/
 def depthReadGradient : Expr :=
-  (.ite (.or (.flag .initCoherent) (.strIn (.var .gradientScale) ["training"])) (.sum (.sum (.maxOf (.cat (.input 0) depthReadPartial)) (.maxOf (.sumGains (.var .outputSize) (.lit "aligned")))) depthReadWeight) (.sum (.sum (.maxOf (.cat (.sum (.input 0) depthReadKeys) depthReadPartial)) (.maxOf (.sumGains (.var .outputSize) (.lit "independent")))) depthReadWeight))
+  (.ite (.or (.flag .initCoherent) (.strIn (.var .gradientScale) ["training"])) (.sum (.sum (.maxOf (.cat (.input 0) depthReadPartial)) (.maxOf (.sumGains (.var .outputSize) (.lit "aligned")))) depthReadSpread) (.sum (.sum (.maxOf (.cat (.sum (.input 0) depthReadKeys) depthReadPartial)) (.maxOf (.sumGains (.var .outputSize) (.lit "independent")))) depthReadSpread))
 
 /-- `primitives.grouped.MEMBERS` -/
 def groupedMembers : Expr :=
@@ -602,7 +611,7 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def depth_read : RuleSet where
   forward := depthReadForward
   delta := depthReadDelta
-  backward := .each (.sum (.var .grad) depthReadWeight)
+  backward := .each (.sum (.var .grad) (.ite (.strIn (.var .gradientScale) ["training"]) depthReadSpread depthReadValueWeight))
   paramActivation := some depthReadGradient
 
 /-- `depth_stack` -/
@@ -708,6 +717,13 @@ def sinkSoftmaxWeight : Expr :=
   forward := (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" .unit .nil)) false)
   delta := (.claim Claims.ADD_BOUND (.cons "a" (.change 0) .nil) true)
   backward := .inputs [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
+  paramActivation := none
+
+/-- `pointwise` -/
+@[simp] def pointwise : RuleSet where
+  forward := (.seq (.ite (.strIn (.var .chartMode) ["bounded", "unit"]) (.regime (.input 0) .unit true "input (no growing scalar chart certificate)") .none) (.seq (.ite (.strIn (.var .chartMode) ["unit", "growing"]) (.require (.sub .unit (.input 0)) .unit) .none) (.claim Claims.CHART_TRANSFER (.cons "factor" .unit (.cons "profile" (.cat (.ite (.strIn (.var .chartValue) ["flat"]) .unit (.times (.input 0) (.var .chartValue))) (.ite (.strIn (.var .chartValueOuter) ["same"]) .none (.times (.input 0) (.var .chartValueOuter)))) .nil)) true)))
+  delta := (.seq (.ite (.strIn (.var .chartMode) ["bounded", "unit"]) (.require (.change 0) .unit) .none) (.claim Claims.CHART_TRANSFER (.cons "factor" (.change 0) (.cons "profile" (.cat (.ite (.strIn (.var .chartSlope) ["flat"]) .unit (.times (.cat (.input 0) (.change 0)) (.var .chartSlope))) (.ite (.strIn (.var .chartSlopeOuter) ["same"]) .none (.times (.cat (.input 0) (.change 0)) (.var .chartSlopeOuter)))) .nil)) true))
+  backward := .inputs [(.claim Claims.CHART_TRANSFER (.cons "factor" (.var .grad) (.cons "profile" (.cat (.ite (.strIn (.var .chartSlope) ["flat"]) .unit (.times (.input 0) (.var .chartSlope))) (.ite (.strIn (.var .chartSlopeOuter) ["same"]) .none (.times (.input 0) (.var .chartSlopeOuter)))) .nil)) true)]
   paramActivation := none
 
 /-- `pool` -/
@@ -857,11 +873,11 @@ def sinkSoftmaxWeight : Expr :=
    depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("feature_softmax",
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv),
-   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
-   stream_map), ("unfold", unfold), ("zero", zero)]
+   ("pointwise", pointwise), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape),
+   ("residual", residual), ("rope", rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias",
+   score_bias), ("shortconv", shortconv), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax",
+   softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient",
+   stop_gradient), ("stream", stream), ("stream_map", stream_map), ("unfold", unfold), ("zero", zero)]
 
 @[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
 
@@ -872,11 +888,11 @@ def sinkSoftmaxWeight : Expr :=
    depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("feature_softmax",
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv),
-   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
-   stream_map), ("unfold", unfold), ("zero", zero)]
+   ("pointwise", pointwise), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape),
+   ("residual", residual), ("rope", rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias",
+   score_bias), ("shortconv", shortconv), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax",
+   softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient",
+   stop_gradient), ("stream", stream), ("stream_map", stream_map), ("unfold", unfold), ("zero", zero)]
 
 @[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
 
@@ -887,11 +903,11 @@ def sinkSoftmaxWeight : Expr :=
    depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("feature_softmax",
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv),
-   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
-   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
-   stream_map), ("unfold", unfold), ("zero", zero)]
+   ("pointwise", pointwise), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape),
+   ("residual", residual), ("rope", rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias",
+   score_bias), ("shortconv", shortconv), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax",
+   softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient",
+   stop_gradient), ("stream", stream), ("stream_map", stream_map), ("unfold", unfold), ("zero", zero)]
 
 @[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind
 

@@ -47,7 +47,8 @@ variable {mat tr σ φ ψ}
 
 /-- **A repeated use with a zero pivot repeats the earlier use.** Instruction `k`'s class has exactly one earlier use
     `s`, whose limit pivot is nonzero. If `k`'s limit pivot is zero, then with `c = Γ_ks / Γ_ss`: `Γ_kk ≤ c Γ_ks`,
-    `c Γ_ss = Γ_ks`, and at every later stage `k`'s limit G-var is `c` times `s`'s (the Ż coefficients cancel). -/
+    `c Γ_ss = Γ_ks` with `Γ_ss ≠ 0`, `k`'s input is a.e. `c` times `s`'s, and at every later stage `k`'s limit G-var is
+    `c` times `s`'s (the Ż coefficients cancel). -/
 theorem zG_repeat (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s < k) (hkm : k < m) (hmK : m ≤ K)
     (hcls : cls mat tr s = cls mat tr k) (hone : ∀ t < k, cls mat tr t = cls mat tr k → t = s)
     (hs : cholRec (cls mat tr) (gramG mat tr σ φ s (thetaStarG mat tr σ φ ψ K s)) s s ≠ 0)
@@ -56,6 +57,10 @@ theorem zG_repeat (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s < k) (h
         c * gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k s ∧
       c * gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) s s =
         gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k s ∧
+      gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) s s ≠ 0 ∧
+      (fun ξ => inpM σ φ (thetaStarG mat tr σ φ ψ K k) k k (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ))
+        =ᵐ[stdPi k] (fun ξ => c * inpM σ φ (thetaStarG mat tr σ φ ψ K k) k s
+          (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ)) ∧
       ∀ ξ, zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨k, hkm⟩ =
         c * zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨s, hsk.trans hkm⟩ := by
   have hkK : k < K := hkm.trans_le hmK
@@ -162,7 +167,8 @@ theorem zG_repeat (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s < k) (h
       simp only [oppClass, ((cls_eq_iff mat tr).1 hcls).1, ((cls_eq_iff mat tr).1 hcls).2]
     simp only [hopp]
     field_simp
-  refine ⟨c, ?_, by rw [hc, div_mul_cancel₀ _ (hπsq ▸ pow_ne_zero 2 hπ0)], hrow⟩
+  have hss : Γ s s ≠ 0 := hπsq ▸ pow_ne_zero 2 hπ0
+  refine ⟨c, ?_, by rw [hc, div_mul_cancel₀ _ hss], hss, hae, hrow⟩
   have : c * Γ k s = L ^ 2 := by
     rw [hLeq, div_pow, hπsq, hc]
     ring
@@ -178,7 +184,7 @@ theorem zG_repeat_sq_pos (hφ : PhiPB mat tr σ φ ψ K) {s k m : ℕ} (hsk : s 
     0 < ∫ ξ, (c * zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨k, hkm⟩) *
       (c * zG mat tr σ φ m (thetaStarG mat tr σ φ ψ K m) ξ ⟨k, hkm⟩) ∂(stdPi m) := by
   by_cases hk0 : cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k = 0
-  · obtain ⟨c', hle, -, hrow⟩ := zG_repeat hφ hsk hkm hmK hcls hone hs hk0
+  · obtain ⟨c', hle, -, -, -, hrow⟩ := zG_repeat hφ hsk hkm hmK hcls hone hs hk0
     have hc' : c' ≠ 0 := by
       rintro rfl
       linarith
@@ -200,23 +206,7 @@ theorem pivot_ne_of_indep (hφ : PhiPB mat tr σ φ ψ K) {s k : ℕ} (hsk : s <
         fun ξ => c * inpM σ φ (thetaStarG mat tr σ φ ψ K k) k s (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ)) :
     cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k ≠ 0 := by
   intro hk0
-  obtain ⟨c, hle, hcs, -⟩ := zG_repeat hφ hsk hkK le_rfl hcls hone hs hk0
-  refine hx c ?_
-  set x : ℕ → (Fin k → ℝ) → ℝ := fun a ξ => inpM σ φ (thetaStarG mat tr σ φ ψ K k) k a
-    (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ) with hxd
-  have hxpb : ∀ a, PB (x a) := fun a => pb_inp_star mat tr σ φ ψ hφ hkK a
-  have hint : ∫ ξ, (x k ξ - c * x s ξ) * (x k ξ - c * x s ξ) ∂(stdPi k) = 0 := by
-    refine le_antisymm ?_ (integral_nonneg fun ξ => mul_self_nonneg _)
-    rw [integral_sub_sq (hxpb k) (hxpb s)]
-    have h2 : c ^ 2 * gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) s s =
-        c * gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) k s := by
-      rw [← hcs]
-      ring
-    change gramG mat tr σ φ k _ k k - 2 * c * gramG mat tr σ φ k _ k s + c ^ 2 * gramG mat tr σ φ k _ s s ≤ 0
-    linarith
-  have h0 := (integral_eq_zero_iff_of_nonneg (fun ξ => mul_self_nonneg (x k ξ - c * x s ξ))
-    (((hxpb k).sub ((PB.const c).mul (hxpb s))).integrable_mul ((hxpb k).sub ((PB.const c).mul (hxpb s))))).1 hint
-  filter_upwards [h0] with ξ hξ
-  exact sub_eq_zero.1 (mul_self_eq_zero.1 hξ)
+  obtain ⟨c, -, -, -, hae, -⟩ := zG_repeat hφ hsk hkK le_rfl hcls hone hs hk0
+  exact hx c hae
 
 end TensorEngine.Programs.GenX.NonSmooth

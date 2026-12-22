@@ -72,7 +72,8 @@ from .input_set import further_uses
 from .calculus import (TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank,
                        update_descriptor)
 from .checks import Fired, Passed
-from .errors import REFUSALS, DerivationError, FrontendError, OpenBranchConstants, UnsupportedMeasurementError
+from .errors import (REFUSALS, DerivationError, FirstStepRefused, FrontendError, OpenBranchConstants,
+                     UnsupportedMeasurementError)
 from .crossover import FLOORED_DIVISOR, Crossover
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min, moved, search_steps_remaining
 from .graph import Dim, Graph, Op
@@ -1014,8 +1015,7 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
     its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
     at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
-    from .defn.selection import reference_top
-    from .primitives.route import Route, rebase_routes
+    from .primitives.route import Route, rebase_routes, reference_top
     for d in graph.dims.values():
         d.validate_extent(base[d.name])
     mono_tops = {op.output.name: reference_top(op) for op in graph.ops
@@ -1234,7 +1234,7 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
     or a stream's (its start, then each earlier layer's block output), or one computed before the block (read by
     every layer)."""
     xs = values(x)
-    if x.producer is not None and of(x.producer).stream_role == "start" and len(xs) != executions:
+    if x.producer is not None and x.producer.stream_role == "start" and len(xs) != executions:
         out = roles.blocks(graph)[x.name].output
         try:
             xs = [*xs[:1], *values(out)[:executions - 1]]
@@ -4615,7 +4615,7 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
 def _literal_starts(graph) -> dict[str, str]:
     """Each stream start with its input: it stands for a typical layer in the engine's sweeps but is recorded literally,
     so its measured change and gradient tracking are its input's."""
-    return {op.output.name: op.inputs[0].name for op in graph.ops if of(op).stream_role == "start"}
+    return {op.output.name: op.inputs[0].name for op in graph.ops if op.stream_role == "start"}
 
 
 def _structural_zeros(graph) -> Callable[[str, str], bool]:
@@ -5412,6 +5412,7 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool
                 margins[op.output.name].append(ratio)
                 zero_rows[op.output.name][0] += zero
                 zero_rows[op.output.name][1] += rows
+        del executed, found     # before the next seed's build: they hold its forward's values
     partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
                for name, (zero, rows) in zero_rows.items() if zero}
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
@@ -6114,7 +6115,7 @@ def _predicted_rms(model, scores: torch.Tensor, name: str, cache: dict) -> list 
     if shape not in cache:
         try:
             cache[shape] = model.predicted_rms(shape[1], shape[0])
-        except NotImplementedError as error:
+        except FirstStepRefused as error:
             cache[shape] = f"no predicted score RMS: {error}"
     found = cache[shape]
     return found if isinstance(found, str) else found[name]
@@ -6338,6 +6339,21 @@ def _row_overlap(values, members: int, features: int) -> float | str:
     return max(found)
 
 
+def _window_rows(op, x, size) -> torch.Tensor | str:
+    """A convolution's (its recorded `spatial` attributes, `torch_ops.convolution_patches`); a position-wise use's
+    rows are its input's, read without this."""
+    attrs = op.attrs.get("spatial") if op.attrs.get("kernel") is not None else None
+    if attrs is None:
+        return f"{op.output.name}: no convolution's spatial attributes recorded"
+    from .torch_ops import convolution_patches
+    channels = math.prod(map(size, op.inputs[0].dims))
+    if x.dim() != 2 + len(attrs["kernel_size"]) or x.shape[1] != channels:
+        return (f"{op.output.name}: its recorded input {tuple(x.shape)} is not laid out (batch, {channels} channels, "
+                f"*{len(attrs['kernel_size'])} spatial axes)")
+    return convolution_patches(x, **{key: size(value) if isinstance(value, Dim) else value
+                                     for key, value in attrs.items()})
+
+
 def _alignment_overlaps(graph, name: str, inputs: Callable, size: Callable) -> tuple[float, ...] | str:
     """Per stored copy of class ``name`` (each execution of an untied block parameter, else one), the largest nu over
     the rows its first update is built from, per block its uses read (`_row_overlap`: the uses reading one block, as a
@@ -6352,24 +6368,25 @@ def _alignment_overlaps(graph, name: str, inputs: Callable, size: Callable) -> t
             executed = inputs(op)
         except (KeyError, UnsupportedMeasurementError) as error:
             return f"its use {op.output.name}'s input is not recorded: {error}"
-        if further_uses(op) is None:        # a window: its rows are the primitive's (`Primitive.first_step_rows`)
-            executed = [primitive.first_step_rows(op, x, size) for x in executed]
+        if further_uses(op) is None:        # a window: use its executed patches
+            executed = [_window_rows(op, x, size) for x in executed]
             if reason := next((rows for rows in executed if isinstance(rows, str)), None):
                 return reason
             by_block.setdefault((("window",), *executed[0].shape[1:]), []).append(executed)
             continue
-        roles = list(zip(op.param.shape, primitive.param_roles(op)))
-        contracted = [dim for dim, role in roles if role == "in"]
+        from .defn.structure import use
+        p = use(op)
+        contracted = list(p.fans[0])
         x = op.inputs[0]
-        # members the input does not carry read the same rows; further uses (other dims) are rows
-        members = [dim for dim, role in roles if role == "diag" and dim in x.dims]
+        # Members the input does not carry read the same rows.
+        members = [l.dim for l in p.carried_members]
         read = len(contracted) + len(members)
         if Counter(x.dims[len(x.dims) - read:]) != Counter(contracted + members) \
                 or Counter(x.dims[len(x.dims) - len(contracted):]) != Counter(contracted):
             return (f"its use {op.output.name} does not contract its input's trailing dims, members before them: its "
                     "rows are not read")
         # a block: the stored axes the use contracts (a transposed read contracts the other side)
-        block = tuple(i for i, (_, role) in enumerate(roles) if role == "in")
+        block = tuple(i for i, role in enumerate(p.roles) if role == "in")
         by_block.setdefault((block, math.prod(map(size, members)), math.prod(map(size, contracted))), []).append(
             executed)
     if not by_block:

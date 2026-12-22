@@ -15,7 +15,7 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for,
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, Propagation, derive_for,
                            effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
@@ -25,6 +25,8 @@ from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise,
                                     Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
 from tensor_engine import contract, core
+from tensor_engine.defn.memo import term_for
+from tensor_engine.defn.structure import support
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.claims.core import BetaPowerStep
@@ -38,7 +40,6 @@ from tensor_engine.onset import DegenerateInit, onset, rows_recur
 from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets, of,
                                       forward_homogeneity_theorem)
-from tensor_engine.primitives.base import per_entry_support
 from tensor_engine.primitives.depth_read import _whole
 from tensor_engine.primitives.norm import not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
@@ -449,6 +450,14 @@ def _under_read(failed: bool):
     return solve.under_read(d, d.assumptions.propagation)
 
 
+W_HALF = Mono.of(width=Fraction(-1, 2))
+
+
+def _at_shares(share):
+    """A derivation stand-in at u's built share ``share``."""
+    return SimpleNamespace(assumptions=Assumptions(propagation=Propagation((("u", share),))))
+
+
 def _bounded(verdicts) -> bool:
     return any(v.kind is Checked.BOUNDED for v in verdicts.values())
 
@@ -609,6 +618,9 @@ SOLVE = {
         Plant(lambda: solve.eps_mismatch(_adam_transformer(), SHAMPOO2),
               lambda: solve.eps_mismatch(_adam_transformer(), SOAP)),
         Plant(_onset_claimed, lambda: solve.eps_mismatch(_adam_transformer(), SOAP))),
+    "tensor_engine.solve:start_independent": Plant(
+        lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(Mono.of(width=Fraction(-3, 4)))),
+        lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(W_HALF))),
     "tensor_engine.solve:under_read": Plant(lambda: _under_read(True), lambda: _under_read(False), fired=_bounded,
                                             silent=lambda v: bool(v) and not _bounded(v)),
 }
@@ -818,25 +830,40 @@ def _executed_axes():
 
 
 def _support(edit=lambda op: None):
-    """`per_entry_support` of chain()'s W, every attribute it holds declared, its use edited by ``edit``."""
+    """`structure.support` of chain()'s W, its use edited by ``edit``."""
     op = _use(chain(), "W")
-    declared = frozenset(op.attrs)
+    defn = term_for(of(op), op)
     edit(op)
-    return per_entry_support(op, declared)
+    return support(op, defn)
 
 
 def _stacked_support():
-    """`per_entry_support` of a broadcast stack's member matrices, every attribute declared: a slice of a larger
-    stored parameter."""
+    """`structure.support` of a broadcast stack's member matrices: a slice of a larger stored parameter."""
     g = Graph()
     y = g.grouped(g.input("x", g.dim("hidden", width=1), encoding="dense"), g.dim("experts", base_size=4),
                   g.dim("rows"), "W")
     g.loss(y)
-    return per_entry_support(y.producer, frozenset(y.producer.attrs))
+    return support(y.producer, term_for(of(y.producer), y.producer))
+
+
+def _activation_sign(fn):
+    graph = Graph()
+    op = graph.act(graph.input("x", graph.dim("d"), encoding="dense"), fn, name="y").producer
+    return of(op).coherence_sign(op, own=True)
+
+
+def _missing_slots():
+    with mock.patch.object(core, "_LIB", None):
+        op = _linear_op()
+        return of(op).bilinear_score(op)
 
 
 PRIMITIVE_CHECKS = {
-    "tensor_engine.primitives.base:per_entry_support": (
+    "tensor_engine.primitives.base:Primitive.coherence_sign": Plant(
+        lambda: _activation_sign("tanh"), lambda: _activation_sign("relu"), core=True),
+    "tensor_engine.primitives.base:Primitive.bilinear_score": Plant(
+        _missing_slots, lambda: of(_linear_op()).bilinear_score(_linear_op()), raises=core.CoreError, core=True),
+    "tensor_engine.defn.structure:support": (
         Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=lambda v: v is None,
               silent=lambda v: v == "full"),
         Plant(_stacked_support, _support, fired=lambda v: v is None, silent=lambda v: v == "full")),
@@ -1114,20 +1141,17 @@ NOT_CHECKS = {
     "tensor_engine.solve:_near_identity_checks": "the near-identity requirement labels of an op's change rule, a "
                                                  "lookup; `_bounds_grown_response` decides",
     "tensor_engine.primitives:_declared_homogeneity": "the theorem a primitive's rule set attaches to its forward",
-    "tensor_engine.primitives.base:Primitive.added_table": "the default: no fixed table added",
-    "tensor_engine.primitives.base:Primitive.centred_mean": "the default: no mean derived on centred inputs",
-    "tensor_engine.primitives.base:Primitive.coherence_sign": "the conservative base default, constant: an op "
-                                                              "without its own sign rule is read as able to flip signs",
+    "tensor_engine.primitives.base:Primitive.added_table": "the external name on the added fixed leaf",
+    "tensor_engine.primitives.base:Primitive.centred_mean": "a claim name read off the Defn (`bounds.centred_mean`)",
     "tensor_engine.primitives.base:Primitive.entry_floor": "the default: no entry floor derived",
     "tensor_engine.primitives.base:Primitive.entry_ceiling": "the default: no entry ceiling derived",
     "tensor_engine.primitives.base:Primitive.gradient_support": "the default: support undeclared",
-    "tensor_engine.primitives.base:Primitive.hidden_after": "the default: what the op does to held entries unknown",
+    "tensor_engine.primitives.base:Primitive.hidden_after": "the action on held entries the core derives from the "
+                                                            "term (`defn.keys`), relayed as a label",
     "tensor_engine.primitives.base:Primitive.law": "an output's init law label (gaussian, steady, or none known)",
     "tensor_engine.primitives.base:Primitive.role_path": "an operand's structural path label",
-    "tensor_engine.primitives.base:Primitive.variant": "the default: no variant",
+    "tensor_engine.primitives.base:Primitive.variant": "a variant label read off the Defn (`bounds.variant`)",
     "tensor_engine.primitives.base:entry_floor": "a tensor's entry floor label (positive, nonnegative or none)",
     "tensor_engine.primitives.base:entry_ceiling": "a tensor's entry ceiling label (nonpositive or none)",
-    "tensor_engine.primitives.base:multiplied_ceiling": "the entry ceiling label of a one-signed multiple",
     "tensor_engine.primitives.base:unknown_value": "what leaves a parameter's value unknown at init, as a label",
-    "tensor_engine.primitives.norm:_feature_group": "a norm statistic's feature group label (fixed or growing)",
 }

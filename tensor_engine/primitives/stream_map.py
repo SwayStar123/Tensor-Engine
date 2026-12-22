@@ -6,36 +6,17 @@ stream: the adds that follow update it and the map's ops lie in its repeated blo
 Read as the residual ``x + (N(x) - x)``, whose branch the exponents cannot form (a difference of equal scales): the
 map keeps the stream's scale (required both ways), a stream change passes through it once, and the changes its own
 parameters' updates build, one write per block, add over depth as a residual's (`rules.depth_coherence`). Both are
-upper bounds given `TRANSPORT`; `roles.maps_stream` says which maps are admitted, `roles.map_refusal` that
+upper bounds given `defn.fold.TRANSPORT`; `roles.maps_stream` says which maps are admitted, `roles.map_refusal` that
 two never meet.
 """
 from __future__ import annotations
 
-from ..assumptions import Stated
-from ..exponents import Mono, mono_max
+from ..exponents import Mono
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (CARRIES, Dependence, DepthShare, Primitive, Sums, rescaled)
-from .residual import SUMMED_BOUND
-
-TRANSPORT = Stated(
-    "stream map transport",
-    "along a mapped stream x_k+1 = N_k(x_k + c f_k(x_k)) the products over the blocks of J_N (I + c J_f) are "
-    "bounded uniformly in the depth, at init and after the updates: what a stream map's change rule reads (a stream "
-    "change passes once; the maps' own writes add to an upper bound). Stated. Proved only without writes, per stream "
-    "vector with a tangent direction (at least 2 entries for an RMS norm, 3 for a LayerNorm) and P x_0 != 0: "
-    "||J_N(y)|| = |N(y)| / |P y| (P the centring, none for an RMS norm), so the product telescopes to the last radius "
-    "over the first, the first LayerNorm's centring charged where RMS norms precede it; a batch's norm is the largest "
-    "vector's. Pointwise ||J_N|| <= 1 + O(c) is false off the invariant sphere (g = 1, eps = 1/16, mean square 1/4: "
-    "4 / sqrt 5). Assumed: the writes cost prod_k (1 + c ||J_f_k||) / (1 - c |P f_k| / |P x_k|), the relative "
-    "writes (a bias before N among them) uniformly below one and the centring losses where a LayerNorm follows an "
-    "RMS norm bounded, so O(1) at c = L^-1 (at L^-alpha, alpha < 1, the bound allows exp(O(L^(1 - alpha)))); a bias "
-    "after N costs 1 + |beta| / |x|; the trained gains' spread around their decayed baseline (1 + w (1 - lr wd)^t for "
-    "a gain map 1 + w, g (1 - lr wd)^t for a gain g) and the relative biases sum to O(1) over the blocks; the gains "
-    "stay above their eps floor; and attainment (a later normaliser erases a write's radial part)")
+from .base import (Dependence, Primitive, Sums, rescaled)
 
 
 def _expression(stream, value, depth=None):
@@ -47,9 +28,8 @@ class StreamMap(Primitive):
     rule_set, assumes, _ = exponents.declare(kind, exponents.summary(fold.through, 2))
     sums_operands = False
     unit_constant = False
-    first_step_profile = CARRIES  # `Stat.profile`: the identity on the map's value
     equivariant = True
-    stream_role = "update"
+    stream_hint = "update"
 
     builders = ("stream_map",)
 
@@ -74,28 +54,6 @@ class StreamMap(Primitive):
         return graph._op(StreamMap.kind, (stream, value), stream.dims, name, stream=start.name, map=found,
                          depth=of(start.producer).stream_depth(start.producer))
 
-    def upstream_stated(self, op, d, optimizer):
-        """`TRANSPORT`, carried by the parameters whose changes pass through the map (`premise_reach`); the stream
-        itself needs none."""
-        return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
-
-    def premise_reach(self, op, graph):
-        """The stream after its block's last update: every write into the stream reaches the map, those after it
-        through the next block."""
-        from ..roles import blocks
-        return (blocks(graph)[graph.stream_of(op.output).name].output,)
-
-    def depth_share(self, op, derivation):
-        """The changes the L maps' own parameters build, summed as the rule sums them; none at init."""
-        stream, value = op.inputs
-        own = derivation.own[value.name]
-        dxs = [None, own]
-        _, changes = self.depth_rules(op, derivation, dxs)
-        _, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
-        return DepthShare(stream, () if own is None else (value,), derivation.forward[value.name],
-                          mono_max(one_changes) if one_changes else None, None,
-                          mono_max(changes) if changes else None,
-                          "not derived: the map's write x -> T(x) - x is a difference of equal scales", SUMMED_BOUND)
 
     def capture_law(self, op, laws, scales):
         return laws[1]
@@ -106,12 +64,6 @@ class StreamMap(Primitive):
     def carried(self, op):
         return (op.inputs[1],)
 
-    def value_preserving_inputs(self, op):
-        return (1,)
-
-    def held_coordinates(self, op, held):
-        return held
-
     def entry_tail(self, op, tails):
         return tails[1]
 
@@ -120,24 +72,6 @@ class StreamMap(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[1]
-
-    def odd_slots(self, op):
-        return (1,)
-
-    def lipschitz_layouts(self, op):
-        return True
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return OpBound(("rms", "rms"), (const(0.0), const(1.0)), xs[1].size_in("rms"))
-
-    def constants(self, op, step):
-        return step.constants[1]
-
-    def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0), g), abs_mean=xs[1].abs,
-                        kurt=xs[1].kurt, inherit=True, structured=True, along=xs[1].along)
 
     def limit(self, op, model, xs, layer, name):
         return xs[1]

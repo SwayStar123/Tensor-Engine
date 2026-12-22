@@ -28,7 +28,7 @@ from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, RayLimit, Violation, derive,
-                    gradient_coefficients, resolve_assumptions)
+                    eps_sized_for, gradient_coefficients, resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
 SCHEMA_VERSION = 38
@@ -294,14 +294,13 @@ def _ablations(derivation: Derivation):
     graph = derivation.graph
     parameters = tuple(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))
     parameter_uses = tuple(op.output.name for op in graph.ops if op.param is not None)
-    from .primitives import of
     with scoped(zero_set(derivation)):       # the graph read at the derivation's zero set
         overlaps, coherent = across_overlaps(graph), coherent_at_init(graph, every=True)
     structural_items = {
         "across_overlaps": overlaps,
-        "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
+        "depth_tied": tuple(op.output.name for op in graph.ops if op.stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
-        "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
+        "grown_starts": tuple(op.output.name for op in graph.ops if op.stream_role == "start"),
     }
     # a member's label key: across_overlaps holds (op, Mono) pairs, the rest names
     member_key = {"across_overlaps": lambda pair: pair[0]}
@@ -667,14 +666,15 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "refused": list(rule.refused),
             "entries": entries,
         }
-    rests_on = [_stated(item) for item in charged(derivation, rules)]
+    sized = eps_sized_for(derivation, optimizer)        # what the rules rest on, as `parameterize` sizes it
+    rests_on = [_stated(item) for item in charged(sized, rules)]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
     # a factor rests on what every rule does (`statuses`, `failed`); without rules, on what the derivation read
     # its conformance is its parameter's own (`verification.conformed`): not the factor's
     shared = {replace(rule.verification["multiplier"], conformance=()) for rule in (rules or rendered).values()
               if not isinstance(rule.multiplier, Undetermined)} or {
-        verified(derivation, charged(derivation, {}))}
+        verified(sized, charged(sized, {}))}
     if len(shared) != 1:
         raise ValueError(f"the rules carry {len(shared)} verifications, not one to give the factors")
     factors = dict.fromkeys(derivation.factors, shared.pop())
@@ -688,10 +688,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
             "derivation_rests_on": rests_on,
-            "derivation_conventions": [_stated(item) for item in derivation.conventions],
-            "derivation_decided": [_decided(item) for item in derivation.decided],
-            "derivation_assumed": list(derivation.assumed),
-            "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
+            "derivation_conventions": [_stated(item) for item in sized.conventions],
+            "derivation_decided": [_decided(item) for item in sized.decided],
+            "derivation_assumed": list(sized.assumed),
+            "diagnostics": _diagnostics(sized), "unsound": _unsound(sized),
             "crossovers": _crossovers(derivation),
             "numeric_scales": numeric_scales, "parameters": parameters, "base_gains": gains,
             "factors": {name: {"expression": _share_data(factor),

@@ -11,14 +11,16 @@ open TensorEngine.Solver TensorEngine.Rules
 
 /-- The core shows a premise at an op only as the two forward premises at a use shown independent, the product law at
     a contraction whose product law it decides, the position premise at an average it decides whose counts are all
-    width-free, or the selection premise at an op whose term's moves read each input entry once. -/
+    width-free, or the selection premise at an op whose term's moves read each input entry once, or a moment fact. -/
 theorem discharged_iff (c : Cert) (op : Nat) (premise : String) :
     c.discharged op premise = true ↔
       c.indep.getD op false = true ∧ (premise = "random forward independence" ∨ premise = "vanishing Z-dot") ∨
         c.product.getD op false = true ∧ premise = "contraction forward product law" ∨
         ((c.coreAverage op).isSome = true ∧ c.freeCounts.getD op false = true ∧
           premise = "position-reduction initialization independence and trained-change coherence") ∨
-        (∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection") := by
+        (∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection") ∨
+        (premise ∈ ["orthogonal addends", "independent product factors", "nonzero norm rows"] ∧
+          c.moment op = some premise) := by
   have shows : (c.ops[op]?).any (·.shows premise) = true ↔
       ∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection" := by
     cases c.ops[op]? <;> simp [GOp.shows, selectionPremise, and_comm]
@@ -49,7 +51,7 @@ theorem withLimit_limit {c : Cert} {op : Nat}
   | error e => simp [hc] at h
   | ok p =>
     simp only [hc] at h ⊢
-    by_cases hu : (p.unshared && p.kinkFree) = true
+    by_cases hu : (p.unshared && p.atInit.kinkFree) = true
     · simp only [hu, ite_true, List.getD_eq_getElem?_getD] at h ⊢
       by_cases ho : op < c.ops.length
       · simp only [List.getElem?_map, List.getElem?_range ho, Option.map_some, Option.getD_some, Bool.and_eq_true] at h

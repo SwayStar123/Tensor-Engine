@@ -84,7 +84,7 @@ def test_an_init_that_consumes_rng_but_declares_a_constant_start_is_not_a_parity
     """A constant-param primitive whose initializer consumes the seeded stream and returns ones stays deterministic: the
     start is decided by the declared law, not by RNG consumption."""
     from tensor_engine.primitives import of
-    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and of(op).constant_param)
+    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and of(op).constant_param(op))
     calls, model = _init_draws(monkeypatch, [(cls, lambda self, op, shape, scale, ctx: (torch.randn(shape), torch.ones(shape))[1] * scale)])
     constant = {name for name, _, c in calls if c is cls}
     assert constant and all(not random for name, random, _ in calls if name in constant)
@@ -96,7 +96,7 @@ def test_an_init_on_another_generator_is_drawn_once_and_is_random_by_its_declare
     """A random initializer that draws from its own generator (leaving the seeded stream alone) is a parity source,
     drawn once."""
     from tensor_engine.primitives import of
-    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and not of(op).constant_param)
+    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and not of(op).constant_param(op))
     other = torch.Generator().manual_seed(7)
     calls, model = _init_draws(monkeypatch, [(cls, lambda self, op, shape, scale, ctx: torch.randn(shape, generator=other) * scale)])
     own = [name for name, _, c in calls if c is cls]

@@ -21,7 +21,6 @@ the linear map's rule.
 from __future__ import annotations
 
 import functools
-import math
 from dataclasses import replace
 
 from .. import rulelang
@@ -32,8 +31,8 @@ from ..index_maps import IndexMap, Map, keys_of, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from ..defn import matrix
-from .base import declared_positions, weight_std
-from .linear import MatrixUse, selects_rows, covers, spatial, summed_side
+from .base import declared_positions
+from .linear import MatrixUse, covers, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
@@ -59,11 +58,6 @@ class Grouped(MatrixUse):
     sums_operands = False
     unit_constant = False
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
-
-    def predict(self, op, xs, ctx):
-        x, rho = xs[0]
-        fan_in = ctx.numel(summed_side(op))
-        return weight_std(op, ctx) * (1.0 if selects_rows(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
 
     def index_map(self, op):
         # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;
@@ -118,8 +112,6 @@ class Grouped(MatrixUse):
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     # ----- theory: the linear map's per member; a broadcast use's backward and change rule are the stacked matrix's -
-    propagation_fan_out = PROPAGATION_FAN_OUT
-
     rule_set = rulelang.RuleSet(
         "grouped", forward=matrix.FORWARD, delta=DELTA,
         # batched: dx[g] = W_g^T dy[g], no sum over the members (the linear map's rule)
@@ -134,22 +126,6 @@ class Grouped(MatrixUse):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return (dp and not z1[0]) or (not pz0 and d[0])        # dW x1 + W0 dx
-
-    def constants(self, op, step):
-        if "kernel" in op.attrs:
-            from .dependence import convolution_constants
-            return convolution_constants(step, **spatial(op, step.ctx))
-        import math
-        from .dependence import zero_unless
-        n_group, n_out, n_in = (len(d) for d in (op.param.group_dims, op.param.out_dims, op.param.in_dims))
-        G = math.prod(step.w_shape[:n_group])
-        x = step.nonzero(0)
-        lead = step.out_shape[:len(step.out_shape) - n_group - n_out]
-        if op.attrs["batched"]:     # a member's outputs are zero where its own input is
-            reached = x.reshape(*lead, G, -1).any(-1)
-        else:
-            reached = x.reshape(*lead, -1).any(-1, keepdim=True).expand(*lead, G)
-        return zero_unless(reached.reshape(*lead, *step.w_shape[:n_group], *[1] * n_out), step.out_shape)
 
     # ----- frontend ------------------------------------------------------------------------------------------------
     def traced(self):

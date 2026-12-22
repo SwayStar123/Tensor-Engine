@@ -4,8 +4,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 `formal/TensorEngine/Proofs/Linear.lean`."""
 from __future__ import annotations
 
-from ..assumptions import (BACKWARD_ALIGNMENT, OWN_ROW, RANDOM_BACKWARD_INDEPENDENCE, RANDOM_FORWARD_INDEPENDENCE,
-                           UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
+from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, BACKWARD_ALIGNMENT, OWN_ROW, RANDOM_BACKWARD_INDEPENDENCE,
+                           RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
                            VANISHING_Z_DOT)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
@@ -35,11 +35,11 @@ LINEAR_INIT_FORWARD = Claim(
     terms=((("sigma", F(1)), ("fan_in", F(1, 2)), ("x", F(1)), ("factor", F(1))),),
     lean_identity=PROBABILITY + """
   (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m),
-  (∀ j, MemLp (W i j) 2) →
-  (∀ j, MemLp (x j) 2) →
+  ∀ (hr_memlp_two : ∀ j, MemLp (W i j) 2 volume),
+  ∀ (hr_memlp_two : ∀ j, MemLp (x j) 2 volume),
   (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
   (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
-  IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) →
+  ∀ (hp_random_forward_independence : IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) volume),
   ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
     = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2)
 """,
@@ -89,14 +89,14 @@ LINEAR_INIT_COHERENT = Claim(
     evaluator=_coherent_mean_square,
     lean_identity=PROBABILITY + """
   (m n : ℕ) (k c s m4 : ℝ) (W : Fin m → Fin n → Ω → ℝ) (z : Fin n → Ω → ℝ) (i : Fin m),
-  (∀ j, MemLp (W i j) 4) →
-  (∀ j, MemLp (z j) 2) →
+  ∀ (hr_memlp_four : ∀ j, MemLp (W i j) 4 volume),
+  ∀ (hr_memlp_two : ∀ j, MemLp (z j) 2 volume),
   (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
   (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
   (∀ j j', j ≠ j' → ∫ ω, (W i j ω) ^ 2 * (W i j' ω) ^ 2 = s ^ 4) →
   (∀ j, ∫ ω, (W i j ω) ^ 4 = m4) →
   (∀ j, ∫ ω, z j ω = 0) →
-  IndepFun (fun ω j => W i j ω) (fun ω j => z j ω) →
+  ∀ (hp_own_row_readout : IndepFun (fun ω j => W i j ω) (fun ω j => z j ω) volume),
   ∫ ω, Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i = k * (c * ((n : ℝ) * s ^ 2)) ∧
   ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i) ^ 2
     = k ^ 2 * (c ^ 2 * ((n : ℝ) * m4 + (n : ℝ) * ((n : ℝ) - 1) * s ^ 4) + s ^ 2 * ∑ j, ∫ ω, (z j ω) ^ 2)
@@ -182,20 +182,20 @@ LINEAR_LOOKUP_ROWS = Claim(
     terms_kind="alternatives",
     lean_identity="""
 ∀ (m V U : ℕ) (k B : ℝ) (ids : Fin U → Fin V) (g : Fin U → Fin m → ℝ) (c : Fin V → ℕ),
-  (∀ t, c t = (Finset.univ.filter (fun u => ids u = t)).card) →
+  ∀ (hd_lookup_multiplicity : ∀ t, c t = (Finset.univ.filter (fun u => ids u = t)).card),
   (∀ i t, Ops.linearWeightVjp k (fun u i' => g u i' / (U : ℝ))
       (fun u => (Pi.single (ids u) (1 : ℝ) : Fin V → ℝ)) i t =
     k * ((∑ u ∈ Finset.univ.filter (fun u => ids u = t), g u i) / (U : ℝ))) ∧
-  ((∀ u, (∑ i, g u i ^ 2) / (m : ℝ) ≤ B) → ∀ t,
+  (∀ (hd_norm_envelope : ∀ u, (∑ i, g u i ^ 2) / (m : ℝ) ≤ B), ∀ t,
     (∑ i, Ops.linearWeightVjp k (fun u i' => g u i' / (U : ℝ))
       (fun u => (Pi.single (ids u) (1 : ℝ) : Fin V → ℝ)) i t ^ 2) / (m : ℝ) ≤
     ((c t : ℝ) / (U : ℝ)) ^ 2 * (k ^ 2 * B)) ∧
   (∑ t, c t) = U ∧
-  (∀ t, 0 < c t → 1 / (U : ℝ) ≤ (c t : ℝ) / (U : ℝ) ∧ (c t : ℝ) / (U : ℝ) ≤ 1) ∧
+  (∀ t, ∀ (hd_read_row : 0 < c t), 1 / (U : ℝ) ≤ (c t : ℝ) / (U : ℝ) ∧ (c t : ℝ) / (U : ℝ) ≤ 1) ∧
   (Function.Injective ids → ∀ t, (c t : ℝ) / (U : ℝ) ≤ 1 / (U : ℝ))
 """,
     lean_scaling="""
-∀ (N s u C ρ : ℝ), 1 ≤ N → 0 ≤ ρ →
+∀ (N s u C ρ : ℝ), 1 ≤ N → ∀ (hd_lookup_share : 0 ≤ ρ),
   (ρ ≤ C * N ^ ({c0_share} * s) ∨ ρ ≤ C * N ^ ({c1_uses} * u)) →
   ρ ≤ C * N ^ max ({c0_share} * s) ({c1_uses} * u)
 """,
@@ -240,8 +240,8 @@ LINEAR_BACKWARD_RANDOM = Claim(
     terms=((("sigma", F(1)), ("fan_out", F(1, 2)), ("g", F(1)), ("factor", F(1))),),
     lean_identity=PROBABILITY + """
   (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → Ω → ℝ) (j : Fin n),
-  (∀ i, MemLp (W i j) 2) →
-  (∀ i, MemLp (g i) 2) →
+  ∀ (hr_memlp_two : ∀ i, MemLp (W i j) 2 volume),
+  ∀ (hr_memlp_two : ∀ i, MemLp (g i) 2 volume),
   (∀ i i', i ≠ i' → ∫ ω, W i j ω * W i' j ω = 0) →
   (∀ i, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
   IndepFun (fun ω i => W i j ω) (fun ω i => g i ω) →
@@ -353,9 +353,9 @@ LINEAR_ZERO_INIT_GROWN = Claim(
     ((SignType.sign (a i' * b j) : SignType) : ℝ)
       = ((SignType.sign (a i') : SignType) : ℝ) * ((SignType.sign (b j) : SignType) : ℝ)) ∧
   ∑ j, ((SignType.sign (x j) : SignType) : ℝ) * x j = ∑ j, |x j|) ∧
-∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+""" + PROBABILITY + """
   (T : ℕ) (c : Fin T → ℝ) (μ σ : ℝ) (ξ : Fin T → Ω → ℝ),
-  (∀ s, MemLp (ξ s) 2) → (∀ s t, s ≠ t → ∫ ω, ξ s ω * ξ t ω = 0) → (∀ s, ∫ ω, ξ s ω = 0) →
+  ∀ (hr_memlp_two : ∀ s, MemLp (ξ s) 2 volume), (∀ s t, s ≠ t → ∫ ω, ξ s ω * ξ t ω = 0) → (∀ s, ∫ ω, ξ s ω = 0) →
   (∀ s, ∫ ω, (ξ s ω) ^ 2 = σ ^ 2) →
   ∫ ω, (∑ s, c s * (μ + ξ s ω)) ^ 2 = (∑ s, c s) ^ 2 * μ ^ 2 + (∑ s, c s ^ 2) * σ ^ 2
 """,
@@ -364,6 +364,7 @@ LINEAR_ZERO_INIT_GROWN = Claim(
   N ^ κ * (N ^ α * (N ^ f * (N ^ ξ) ^ 2))
     = N ^ ({c0_grown} * (α + ξ) + {c0_gain} * f + {c0_x} * ξ + {c0_factor} * κ)
 """,
+    rests=(ATTAINED_ACCUMULATED_UPDATE,),
 )
 
 GROUPED_MEMBER_SUM = Claim(
@@ -385,9 +386,10 @@ GROUPED_MEMBER_SUM = Claim(
     term_constants=(F(1), F(1)),          # G^2 m^2 + G s^2 at equal moments
     lean_identity=PROBABILITY + """
   (G m n : ℕ) (k μ : ℝ) (W : Fin G → Fin m → Fin n → Ω → ℝ) (g : Fin G → Fin m → Ω → ℝ) (j : Fin n),
-  (∀ c, MemLp (fun ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) 2) →
-  (∀ c c', c ≠ c' → ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ)
-      * (Ops.linearT k (fun i j' => W c' i j' ω) (fun i => g c' i ω) j - μ) = 0) →
+  ∀ (hr_memlp_two : ∀ c, MemLp (fun ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) 2 volume),
+  ∀ (hp_uncorrelated_copy_gradients : ∀ c c', c ≠ c' →
+  ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ)
+      * (Ops.linearT k (fun i j' => W c' i j' ω) (fun i => g c' i ω) j - μ) = 0),
   (∀ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) = 0) →
   ∫ ω, (∑ c, Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j) ^ 2
     = (G : ℝ) ^ 2 * μ ^ 2 + ∑ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) ^ 2

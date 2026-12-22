@@ -66,7 +66,7 @@ lemma resStar_eq_sum {T : Finset ℕ} (hT : insert k (U.skeleton.keep (moving U 
 
 section Least
 
-variable (h : Reusable U K)
+variable (h : FreeReusable U K)
 include h
 
 lemma integrable_inp_mul (hk : k < K) (a b : ℕ) :
@@ -130,7 +130,7 @@ theorem pivot_pos_of_gateIndep (hli : GateIndep U K) (hk : k < K) (hp : ∀ j < 
     0 < pivot U n k := by
   refine (integral_nonneg fun _ => sq_nonneg _).lt_of_ne fun hz => ?_
   have hae := resStar_ae_zero (population_resStar_integrable h.borel (h.growth n) hk) hz.symm
-  have heq := (lawAt_equiv_live h hk.le n fun i hi => Or.inl (hp i hi)).2
+  have heq := (lawAt_equiv_live h.toReusable hk.le n fun i hi => Or.inl (hp i hi)).2
   rw [show live U n k = univ from filter_true_of_mem fun i _ => hp i i.2] at heq
   have hc (x : ℕ) (hx : x ∈ insert k (U.skeleton.keep (moving U n) k (cl k))) : cl x = cl k :=
     (mem_insert.1 hx).elim (fun e => e ▸ rfl) fun hm => (mem_keep_lt hm).2
@@ -165,7 +165,7 @@ theorem gateIndep_of_pivot (hp : ∀ j < K, 0 < pivot U n j) : GateIndep U K := 
   have hsum (u : Row k) : ∑ a ∈ s, v a * inpAt U n k a u = ∑ a ∈ T, v a * inpAt U n k a u :=
     (sum_subset (filter_subset _ _) fun a ha hna => by
       rw [hmax a ha (not_le.1 fun hle => hna (mem_filter.2 ⟨ha, hle⟩)), zero_mul]).symm
-  have hν := (lawAt_equiv_live h hk.le n fun i hi => Or.inl (hp i (hi.trans hk))).1
+  have hν := (lawAt_equiv_live h.toReusable hk.le n fun i hi => Or.inl (hp i (hi.trans hk))).1
   rw [show live U n k = univ from filter_true_of_mem fun i _ => hp i (i.2.trans hk)] at hν
   simp only [← inpAt_eq_xg (n := n)] at hae
   have hz : ∫ u, (∑ a ∈ T, v a * inpAt U n k a u) ^ 2 ∂lawAt U n k = 0 := by

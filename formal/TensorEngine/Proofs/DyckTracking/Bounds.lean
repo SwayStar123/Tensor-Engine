@@ -38,19 +38,19 @@ def SteinBound (k t : ℕ) : Prop :=
 def Branched (k : ℕ) : Prop :=
   RegularLaws ρ (lawsAt U N k) → (∀ i, pivot U (N i) k = 0) ∨ ∀ i, 0 < pivot U (N i) k
 
-variable {U N ρ} (h : Admissible U K) (hk : k < K)
-include h hk
+variable {U N ρ} (h : Admissible U K) (hj : Jetted U K N) (hk : k < K)
+include h hj hk
 
 omit [Fintype C] [Nonempty C] in
 /-- The squared frozen gate is a polynomially bounded Borel test, with amplitude polynomial in the scalars. -/
-lemma gate_sq : ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ θ : Row L, Measurable (fun u => gate U k u θ ^ 2) ∧
-    ∀ u, |gate U k u θ ^ 2| ≤ (A * (2 + ‖θ‖) ^ e) ^ 2 * (1 + ‖u‖) ^ (d * 2) := by
-  obtain ⟨A,d,e,hA,hg⟩ := h.gate_bound hk
-  refine ⟨A,d,e,hA,fun θ => ⟨(h.gate_meas hk θ).pow_const _, fun u => ?_⟩⟩
+lemma gate_sq : ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ i, Measurable (fun u => gate U k u (thetaStar U (N i) k) ^ 2) ∧
+    ∀ u, |gate U k u (thetaStar U (N i) k) ^ 2| ≤ (A * (2 + ‖thetaStar U (N i) k‖) ^ e) ^ 2 * (1 + ‖u‖) ^ (d * 2) := by
+  obtain ⟨A,d,e,hA,hg⟩ := hj.gate_bound hk
+  refine ⟨A,d,e,hA,fun i => ⟨(h.gate_meas hk _).pow_const _, fun u => ?_⟩⟩
   rw [abs_pow, pow_mul, ← mul_pow]
-  exact pow_le_pow_left₀ (abs_nonneg _) (hg θ u) _
+  exact pow_le_pow_left₀ (abs_nonneg _) (hg i k le_rfl hk.le u) _
 
-omit h hk in
+omit h hj hk in
 /-- Constants polynomial in the scalars are controlled by the size. -/
 lemma ctl_amp (h1 : ∀ i, 1 ≤ ρ i) {V : ι → ℝ} (hV : Ctl ρ V) (A : ℝ) (e : ℕ) :
     Ctl ρ fun i => A * (2 + V i) ^ e :=
@@ -62,12 +62,12 @@ lemma branched_of_zero_iff
     (hz : ∀ i j u, gate U k u (thetaStar U (N i) k) = 0 ↔ gate U k u (thetaStar U (N j) k) = 0) :
     Branched U N ρ k := by
   intro hu
-  obtain ⟨A,d,e,hA,hs⟩ := gate_sq h hk
+  obtain ⟨A,d,e,hA,hs⟩ := gate_sq h hj hk
   have he (i) : pivot U (N i) k = ∫ u, gate U k u (thetaStar U (N i) k) ^ 2 ∂lawsAt U N k i :=
     h.simple.pivot_eq (N i) hk
   have hn (i u) : 0 ≤ gate U k u (thetaStar U (N i) k) ^ 2 := sq_nonneg _
   have hI (i) : Integrable (fun u => gate U k u (thetaStar U (N i) k) ^ 2) (lawsAt U N k i) :=
-    (hu.poly i).integrable (hs _).1.aestronglyMeasurable ⟨_,_,(hs _).2⟩
+    (hu.poly i).integrable (hs i).1.aestronglyMeasurable ⟨_,_,(hs i).2⟩
   have hz' (i j) (hi : pivot U (N i) k = 0) : pivot U (N j) k = 0 := by
     rw [he i] at hi
     rw [he j, integral_eq_zero_iff_of_nonneg (hn j) (hI j)]
@@ -82,23 +82,23 @@ lemma branched_of_zero_iff
 omit [Fintype C] [Nonempty C] in
 lemma pivot_bounds (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaStar U (N i) k‖)
     (hu : RegularLaws ρ (lawsAt U N k)) (hbr : Branched U N ρ k) : PivotBounds U N ρ k := by
-  obtain ⟨A,d,e,hA,hs⟩ := gate_sq h hk
+  obtain ⟨A,d,e,hA,hs⟩ := gate_sq h hj hk
   have he (i) : pivot U (N i) k = ∫ u, gate U k u (thetaStar U (N i) k) ^ 2 ∂lawsAt U N k i :=
     h.simple.pivot_eq (N i) hk
   have hn (i u) : 0 ≤ gate U k u (thetaStar U (N i) k) ^ 2 := sq_nonneg _
   have hI (i) : Integrable (fun u => gate U k u (thetaStar U (N i) k) ^ 2) (lawsAt U N k i) :=
-    (hu.poly i).integrable (hs _).1.aestronglyMeasurable ⟨_,_,(hs _).2⟩
+    (hu.poly i).integrable (hs i).1.aestronglyMeasurable ⟨_,_,(hs i).2⟩
   refine ⟨hbr hu, ((ctl_amp h1 hθ A e).pow h1 2).mul h1 (hu.moments (d*2)) |>.mono fun i => ?_⟩
   have hM : 0 ≤ ∫ u, (1 + ‖u‖) ^ (d*2) ∂lawsAt U N k i := integral_nonneg fun u => by positivity
   rw [abs_of_nonneg (by rw [he]; exact integral_nonneg (hn i)), abs_of_nonneg (by positivity), he,
     ← integral_const_mul]
   exact integral_mono_of_nonneg (ae_of_all _ (hn i)) (((hu.poly i) (d*2)).const_mul _)
-    (ae_of_all _ fun u => (le_abs_self _).trans ((hs _).2 u))
+    (ae_of_all _ fun u => (le_abs_self _).trans ((hs i).2 u))
 
 variable (ht : U.Opp t k)
 include ht
 
-omit h hk [Fintype C] [Nonempty C] [DecidableEq C] in
+omit h hj hk [Fintype C] [Nonempty C] [DecidableEq C] in
 lemma budget_close (n : PosProfile C) :
   U.edgeRatio k n * budget U n k t (touched U k) = U.refocusSum n k t := by
   rw [Usage.refocusSum, ← refocusing_path_sum U ht, budget, wbudget, pathW_transfer]
@@ -112,11 +112,11 @@ include ht in
 lemma relative_bound (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaStar U (N i) k‖)
     (hu : PCancellation U ρ (popW U N) (popLaws U N) k)
     (hπ : ∀ i, 0 < pivot U (N i) t → 1 ≤ ρ i * pivot U (N i) t) : SteinBound U N ρ k t := by
-  obtain ⟨A,p,e,hA,-,hg⟩ := h.gate_osc hk
+  obtain ⟨A,p,e,hA,-,hg⟩ := hj.gate_osc h.toReusable hk
   obtain ⟨B,c,hB,hb⟩ := hu p
   obtain ⟨B',c',hB',hb'⟩ := ctl_amp h1 hθ A e
   refine ⟨B * B', c+c'+1, by positivity, fun i => ?_⟩
-  have H := h.regression (N i) hk ht
+  have H := h.regression (N i) hk ht (hj.growth i)
   have hm := refocus_nonneg U (N i) k t
   have hr : 0 ≤ ρ i := zero_le_one.trans (h1 i)
   rcases le_or_gt (pivot U (N i) t) 0 with hz | hz
@@ -125,7 +125,7 @@ lemma relative_bound (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaSta
   have he := budget_close ht (N i)
   have hγ : 0 ≤ U.edgeRatio k (N i) := sqrt_nonneg _
   have hAi : A * (2 + ‖thetaStar U (N i) k‖) ^ e ≤ B' * ρ i ^ c' := (le_abs_self _).trans (hb' i)
-  have hg' := hg (thetaStar U (N i) k)
+  have hg' := hg i k le_rfl hk.le
   generalize A * (2 + ‖thetaStar U (N i) k‖) ^ e = Ai at hg' hAi
   have hc : |∫ u, eg u t * gate U k u (thetaStar U (N i) k) ∂lawAt U (N i) k| ≤
       B * ρ i ^ c * Ai * budget U (N i) k t (touched U k) := by
@@ -148,21 +148,23 @@ lemma relative_bound (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaSta
     _ ≤ B * (B' * ρ i ^ c') * ρ i ^ (c+1) * U.refocusSum (N i) k t := by gcongr
     _ = B * B' * ρ i ^ (c+c'+1) * U.refocusSum (N i) k t := by ring
 
-lemma zero_stein (n : PosProfile C) (hz : pivot U n k = 0) : stein U n k t = 0 := by
-  obtain ⟨h0,h1⟩ := h.regression n hk ht
+omit hj in
+lemma zero_stein (n : PosProfile C) (hg : FrozenAt U K n)
+    (hz : pivot U n k = 0) : stein U n k t = 0 := by
+  obtain ⟨h0,h1⟩ := h.regression n hk ht hg
   rcases le_or_gt (pivot U n t) 0 with hp | hp
   · exact h0 hp
-  have he := gate_ae_zero_of h.simple h.borel (h.growth n) hk hz
+  have he := gate_ae_zero_of h.simple h.borel hg hk hz
   apply mul_left_cancel₀ hp.ne'
   rw [h1 hp, mul_zero, integral_congr_ae (g := fun _ => 0) (he.mono fun u hu => by simp [show gate U k u (thetaStar U n k) = 0 from hu])]
   simp
 
-omit h hk ht [Fintype C] [Nonempty C] [DecidableEq C] in
+omit h hj hk ht [Fintype C] [Nonempty C] [DecidableEq C] in
 lemma transfer_single (n : PosProfile C) (ht : U.partners k = {t}) (j) :
     transfer U n k j = U.refocusSum n k t * touched U t j := by
   simp [transfer, transferWith, ht, touched]
 
-omit h hk ht [Fintype C] [Nonempty C] [DecidableEq C] in
+omit h hj hk ht [Fintype C] [Nonempty C] [DecidableEq C] in
 lemma osc_restrict {A : ℝ} {d : ℕ} {g : Row t → ℝ} (htk : t ≤ k) (hg : Osc A d (touched U t) g) :
     Osc A d (touched U t) (fun u : Row k => g (GenX.restrRow htk u)) := by
   have hn := norm_restrRow_le htk
@@ -182,7 +184,7 @@ lemma osc_restrict {A : ℝ} {d : ℕ} {g : Row t → ℝ} (htk : t ≤ k) (hg :
 lemma return_osc (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaStar U (N i) k‖)
     (hr : ∀ i, U.refocusSum (N i) k t ≤ ρ i) (hD : SteinBound U N ρ k t) :
     ∃ (d : ℕ) (V : ι → ℝ), 1 ≤ d ∧ Ctl ρ V ∧ ∀ i, Osc (V i) d (transfer U (N i) k) (meanAt U (N i) k) := by
-  obtain ⟨A,d,e,ha,hd,hg⟩ := h.gate_osc (ht.1.trans hk)
+  obtain ⟨A,d,e,ha,hd,hg⟩ := hj.gate_osc h.toReusable (ht.1.trans hk)
   obtain ⟨B,c,hB,hb⟩ := hD
   have hρ i : 0 ≤ ρ i := zero_le_one.trans (h1 i)
   have hθt : Ctl ρ fun i => ‖thetaStar U (N i) t‖ := hθ.mono fun i => by
@@ -191,8 +193,8 @@ lemma return_osc (h1 : ∀ i, 1 ≤ ρ i) (hθ : Ctl ρ fun i => ‖thetaStar U 
   refine ⟨d, fun i => B * (A * (2 + ‖thetaStar U (N i) t‖) ^ e) * ρ i ^ (c+1), hd,
     ((Ctl.const ρ B).mul h1 (ctl_amp h1 hθt A e)).mul h1 ((Ctl.size ρ hρ).pow h1 (c+1)), fun i => ?_⟩
   beta_reduce
-  have hg' := osc_restrict ht.1.le (hg (thetaStar U (N i) t))
-  have hgt := hg (thetaStar U (N i) t)
+  have hg' := osc_restrict ht.1.le (hg i t le_rfl (ht.1.le.trans hk.le))
+  have hgt := hg i t le_rfl (ht.1.le.trans hk.le)
   generalize A * (2 + ‖thetaStar U (N i) t‖) ^ e = Ai at hg' hgt ⊢
   have ha := hgt.nonneg
   have he := h.return_mean (N i) hk ht

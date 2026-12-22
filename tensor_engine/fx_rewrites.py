@@ -6,11 +6,14 @@ computes, slice writes tiling a fresh tensor as ``torch.cat``, and elementwise m
 ones."""
 from __future__ import annotations
 
+import bisect
+import dis
 import functools
 import math
 import operator
 from fractions import Fraction
 import string
+import sys
 from typing import Any, Callable, Mapping
 
 import torch
@@ -24,9 +27,30 @@ from .fx_ops import (ARITHMETIC, IN_PLACE_OPERATORS, attribute, extent_term, fix
                      overwritten)
 
 
-class AugmentedProxy(fx.Proxy):
+class _Unpacking(fx.Proxy):
+    """fx's proxy, unpacking without a reference cycle; its attributes (``x.shape``) too."""
+
+    def __iter__(self):
+        """fx's, without holding its own frame in a local: that cycle keeps the whole traced stack (its modules and
+        tensors) alive until a full collection."""
+        caller = sys._getframe(1)
+        instructions = list(dis.get_instructions(caller.f_code))
+        at = instructions[bisect.bisect_left(instructions, caller.f_lasti, key=lambda i: i.offset)]
+        if at.opname == "UNPACK_SEQUENCE":
+            return (self[i] for i in range(at.argval))
+        return self.tracer.iter(self)
+
+    def __getattr__(self, k: str) -> "_Attribute":
+        return _Attribute(self, k)
+
+
+class AugmentedProxy(_Unpacking):
     """Records augmented assignment (``v += 1``) as the in-place operator it runs (`operator.iadd`), as Dynamo does;
     fx's own proxy records the out-of-place one, losing the write that another name or a view's base sees."""
+
+
+class _Attribute(_Unpacking, fx.proxy.Attribute):
+    """fx's attribute proxy, as `_Unpacking`."""
 
 
 for _name in IN_PLACE_OPERATORS:

@@ -152,12 +152,13 @@ ATTENTION_LIMIT = Claim(
 (∀ y : ℝ, Programs.GenX.Lip (fun f : ℝ => f - y)) ∧
 ∀ {S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ), (∀ p, Programs.GenX.Lip (dl p)) →
   (∀ (f : (Fin (Programs.AttnNet.nIns (Programs.AttnNet.numbering S d T)) → ℝ) → ℝ) (L : ℝ),
-    Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S d T) 4) n
           {Ws | ε ≤ |(∑ i, f (Programs.AttnNet.pG (Programs.AttnNet.numbering S d T)
               (Programs.AttnNet.attnSpec x η dl) Ws i)) / n - Programs.AttnNet.attnLimAvg x η dl f|})
         Filter.atTop (nhds 0)) ∧
-  (∀ b ≤ Programs.AttnNet.nIns (Programs.AttnNet.numbering S d T), ∀ (ε : ℝ), 0 < ε →
+  (∀ (b : ℕ) (hd_moment_index : b ≤ Programs.AttnNet.nIns (Programs.AttnNet.numbering S d T))
+      (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S d T) 4) n
         {Ws | ε ≤ |Programs.GenX.momF (Programs.AttnNet.pPsi (Programs.AttnNet.numbering S d T)
             (Programs.AttnNet.attnSpec x η dl))
@@ -322,15 +323,15 @@ ATTENTION_STEP2_LIMIT_GENERAL = Claim(
     Programs.AttnNet.Step2G.g y q ≠ ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q' →
     Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
       ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 2 p q)) ≠ 0)) ∧
-(∀ {S : ℕ} (hS : 3 ≤ S),
+(∀ {S : ℕ} (hd_query_index : 3 ≤ S),
   Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI (1 / 2 : ℝ)
       (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0)
-      ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 2 ⟨2, hS⟩ ⟨1, by omega⟩)) = 1 / 12 ∧
+      ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 2 ⟨2, hd_query_index⟩ ⟨1, by omega⟩)) = 1 / 12 ∧
   Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S S 2) 4) n)
       (fun n Ws => Programs.AttnNet.nSc (Programs.AttnNet.exSt Programs.AttnNet.Ch.xI (1 / 2 : ℝ)
           (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0) Ws ((2 : Fin 3) : ℕ))
         (Programs.AttnNet.Htok Programs.AttnNet.Ch.xI (1 / 2 : ℝ)
-          (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0) Ws) ⟨2, hS⟩ ⟨1, by omega⟩)
+          (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0) Ws) ⟨2, hd_query_index⟩ ⟨1, by omega⟩)
       (1 / 12))
 """,
 )
@@ -451,8 +452,8 @@ ATTENTION_STEP2_GENERAL_CLOSED_FORM = Claim(
   Programs.AttnNet.Step2G.c1 Programs.AttnNet.Step2G.δ η y p ≠ 0 → Programs.AttnNet.Step2G.P p q ≠ 0 →
   Programs.AttnNet.Step2G.g y q ≠ ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q' →
   Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ η y p q ≠ 0) ∧
-(∀ {S : ℕ} (hS : 2 ≤ S), Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ (1 / 2)
-  (fun p : Fin S => if p.val = 0 then 1 else 0) ⟨1, hS⟩ ⟨0, by omega⟩ ≠ 0)
+(∀ {S : ℕ} (hd_query_index : 2 ≤ S), Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ (1 / 2)
+  (fun p : Fin S => if p.val = 0 then 1 else 0) ⟨1, hd_query_index⟩ ⟨0, by omega⟩ ≠ 0)
 """,
 )
 
@@ -483,13 +484,13 @@ ATTENTION_ADAM_FIRST_STEP = Claim(
                "the MLP, would be needed)."),
     terms=(),
     lean_identity="""
-∀ {b1 b2 : ℝ}, b1 < 1 → b2 < 1 → ∀ (ε : ℝ) (g : ℕ → ℝ),
+∀ {b1 b2 : ℝ} (hf_optimizer_betas : b1 < 1) (hf_optimizer_betas : b2 < 1) (ε : ℝ) (g : ℕ → ℝ),
   Rules.Actions.adamDir b1 b2 ε g 1 = g 0 / (|g 0| + ε) ∧
   (g 0 ≠ 0 → Rules.Actions.adamDir b1 b2 0 g 1 = if 0 < g 0 then 1 else -1) ∧
   (0 < ε → |Rules.Actions.adamDir b1 b2 ε g 1| ≤ |g 0| / ε ∧ |Rules.Actions.adamDir b1 b2 ε g 1| ≤ 1) ∧
-  (∀ {n : ℕ} (a : ℝ), a ≠ 0 → ∀ (b : Fin n → ℝ) (gs : Fin n → ℕ → ℝ), (∀ j, gs j 0 = a * b j) →
+  (∀ {n : ℕ} (a : ℝ), a ≠ 0 → ∀ (b : Fin n → ℝ) (gs : Fin n → ℕ → ℝ) (hd_outer_product : ∀ j, gs j 0 = a * b j),
     ∑ j, Rules.Actions.adamDir b1 b2 0 (gs j) 1 * b j = (if 0 < a then 1 else -1) * ∑ j, |b j|) ∧
-  (0 < ε → ∀ {n : ℕ} (a : ℝ) (b : Fin n → ℝ) (gs : Fin n → ℕ → ℝ), (∀ j, gs j 0 = a * b j) →
+  (0 < ε → ∀ {n : ℕ} (a : ℝ) (b : Fin n → ℝ) (gs : Fin n → ℕ → ℝ) (hd_outer_product : ∀ j, gs j 0 = a * b j),
     |∑ j, Rules.Actions.adamDir b1 b2 ε (gs j) 1 * b j| ≤ |a| / ε * ∑ j, b j ^ 2)
 """,
 )

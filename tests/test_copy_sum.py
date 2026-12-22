@@ -1024,7 +1024,7 @@ def _reading(c) -> str:
 
 def _executed_off(graph: Graph, **scale) -> list[str]:
     """The init gradients of the trained parameters reading a copy sum and Adam's first change of their outputs (a sign
-    step acts on a coherent prefix as one position, `Linear.refreshed_positions`), against execution (`validate.off`)."""
+    step acts on a coherent prefix as one position, `defn.bases.refreshed_positions`), against execution (`validate.off`)."""
     readers = set().union(*(provenance.copy_sum_readers(graph, c.site, c.members) for c in provenance.copy_sums(graph)))
     outputs = {op.output.name for op in graph.ops if op.param is not None and op.param.name in readers}
     checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, batch=2, seq=8,
@@ -1252,7 +1252,7 @@ def test_a_prefix_confined_to_a_fixed_rank_span_counts_its_positions_by_that_ran
     from tensor_engine.assumptions import SPAN_RANK_POSITIONS
     g = _span_prefix(fixed, between)
     d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
-    w = g.tensors["W"].producer
+    w = d.graph.tensors["W"].producer
     assert w.attrs.get("span_rank", False) == fixed and (w.attrs["positions"] == ONE or not fixed)
     assert (SPAN_RANK_POSITIONS in d.param_stated["W"]) == fixed
     if not fixed:
@@ -1404,7 +1404,7 @@ def test_a_batched_groups_span_has_a_block_per_member():
 
 def test_a_scale_varying_along_the_copies_is_no_shared_map():
     """A free multiplier varying along d (as a fixed table may) scales each copy apart: their span is no longer U's,
-    so W2 is not capped (`Primitive.keeps_span`)."""
+    so W2 is not capped (`defn.structure.keeps_span`)."""
     from tensor_engine.primitives.linear import span_rank, use_axes
     g = _span_prefix(True)
     w = g.tensors["W"].producer
@@ -1438,8 +1438,8 @@ def test_an_incomparable_span_cap_refuses_only_a_sign_step():
     from tensor_engine import MUON
     from tests.plants.engine import _incomparable_span
     for optimizer in (SGD, MUON):
-        g = _incomparable_span()
-        assert derive_for(g, optimizer).params["W"].grad is not None and "incomparable" in g.tensors["W"].producer.attrs
+        d = derive_for(_incomparable_span(), optimizer)
+        assert d.params["W"].grad is not None and "incomparable" in d.graph.tensors["W"].producer.attrs
     with pytest.raises(DerivationError, match="a sign step's P_eff"):
         derive_for(_incomparable_span(), ADAM)
 

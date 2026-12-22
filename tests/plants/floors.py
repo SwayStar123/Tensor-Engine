@@ -15,7 +15,7 @@ from tensor_engine.assumptions import FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK, fl
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
-from tensor_engine.measurable import EVERY, rows
+from tensor_engine.measurable import EVERY, Rows
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inherited_premises, require_branch,
                                             require_factor_branch)
@@ -31,9 +31,6 @@ from tests.plants import Plant, guards
 NOT_CHECKS = {
     "tensor_engine.measurable:weakest": "the weakest of row-floor level labels",
     "tensor_engine.measurable:jointly": "the joint level of row-floor level labels",
-    "tensor_engine.primitives.base:InitRows.init_rows": "unplantable, found by its annotation only: the default always "
-                                                        "raises NotImplementedError (a primitive without a row rule), "
-                                                        "so no clean case returns",
 }
 NONE = {"fired": lambda level: level is None, "silent": lambda level: level is not None}   # None: no floor derived
 
@@ -67,7 +64,7 @@ def _rows(method: str, *names, level=EVERY):
     """``method`` of `measurable.Rows` on `_sums`'s tensors ``names`` at rows over the first one's last dim (`kept`:
     the second one a step reading the first)."""
     d = _sums()
-    found, t = rows(d), d.graph.tensors
+    found, t = Rows(d), d.graph.tensors   # exercise the rule, not the derivation's cached level
     over = (t[names[0]].dims[-1],)
     if method == "of":
         return found.of(t[names[0]], over)
@@ -258,6 +255,8 @@ PLANTS = {
               **NONE),
         Plant(lambda: _certificate("echo_norm"), lambda: _certificate("fresh_norm"), **NONE),
         Plant(lambda: _certificate("raw_norm"), lambda: _certificate("fresh_norm"), **NONE)),
+    "tensor_engine.primitives.base:Primitive.init_rows": Plant(
+        lambda: _rows("of", "echo_sum"), lambda: _rows("of", "fresh_sum"), **NONE),
     "tensor_engine.measurable:Rows.of": (Plant(lambda: _rows("of", "x"), lambda: _rows("of", "fresh_sum"), **NONE),
                                          Plant(lambda: _rows("of", "echo_sum"), lambda: _rows("of", "fresh_sum"),
                                                **NONE)),

@@ -1,15 +1,16 @@
-"""Break-it checks of the delta-rule gate channel law (`channel_law`, `primitives.delta_rule.gate_laws`): graphs whose
+"""Break-it checks of the delta-rule gate channel law (`channel_law`, `defn.scan.gate_laws`): graphs whose
 gate law is derived (no `pooled gate energy`) but whose executed scan misses `DeltaRule.predict`'s init energy beyond
 its sampling band, and an executed negative control just outside the guard. Harness as
 tests/test_delta_rule_gate_laws.py: the executed mean square of the scan's output over fresh weights and inputs."""
-import math
 
 import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
-from tensor_engine.primitives import delta_rule, of
-from tensor_engine.primitives.delta_rule import INDEPENDENT_INPUTS, POOLED_GATE_ENERGY, gate_laws
+from tensor_engine.primitives import of
+from tensor_engine.primitives.delta_rule import INDEPENDENT_INPUTS, POOLED_GATE_ENERGY
+from tensor_engine.defn import scan
+from tensor_engine.defn.scan import gate_laws
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.test_delta_mixers_gate import BASE as MIXER_BASE, mixer
 from tests.test_delta_rule_gate_laws import _mean_band
@@ -30,10 +31,10 @@ def _scan(g: Graph, base, scales, seeds, depth=None, layer=0):
     derived = model.predicted_rms(T, inputs=stated)["o"][layer] ** 2
     laws = gate_laws
     try:
-        delta_rule.gate_laws = lambda op: dict.fromkeys(laws(op))
+        scan.gate_laws = lambda op: dict.fromkeys(laws(op))
         pooled = model.predicted_rms(T, inputs=stated)["o"][layer] ** 2
     finally:
-        delta_rule.gate_laws = laws
+        scan.gate_laws = laws
     runs = []
     for seed in range(seeds):
         torch.manual_seed(seed)

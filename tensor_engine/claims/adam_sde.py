@@ -32,7 +32,7 @@ ADAM_SDE_SCALE_INVARIANCE = Claim(
                "the steps depends on (f, s, ε) only through r = f / s and e = ε / s."),
     terms=(),
     lean_identity="""
-∀ (n : ℕ) (a c ξ : Fin n → ℝ) (f s e : ℝ), 0 < s →
+∀ (n : ℕ) (a c ξ : Fin n → ℝ) (f s e : ℝ) (hd_positive_rescaling : 0 < s),
   (∑ k, a k * (f + s * ξ k)) / (Real.sqrt (∑ k, c k * (f + s * ξ k) ^ 2) + e * s) =
     (∑ k, a k * (f / s + ξ k)) / (Real.sqrt (∑ k, c k * (f / s + ξ k) ^ 2) + e)
 """,
@@ -49,7 +49,7 @@ ADAM_SDE_CENTRING = Claim(
                "coordinates, which preserves ⊗ μ_k)."),
     terms=(),
     lean_identity=PROBABILITY + """
-  (n : ℕ) (μ : Fin n → Measure ℝ) [∀ k, IsProbabilityMeasure (μ k)]
+  (n : ℕ) (μ : Fin n → Measure ℝ) [hd_probability_space : ∀ k, IsProbabilityMeasure (μ k)]
   (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),""" + INDEPENDENT_SYMMETRIC + """ 0 < e →
   let u : ℝ → Ω → ℝ := fun r ω =>
     (∑ k, a k * (r + ξ k ω)) / (Real.sqrt (∑ k, c k * (r + ξ k ω) ^ 2) + e)
@@ -68,7 +68,7 @@ ADAM_SDE_CROSS_COVARIANCE = Claim(
                "which is ≥ 0 when a₁_k a₂_k ≥ 0."),
     terms=(),
     lean_identity=PROBABILITY + """
-  (n : ℕ) (μ : Measure ℝ) [IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a₁ c₁ a₂ c₂ : Fin n → ℝ) (e : ℝ),
+  (n : ℕ) (μ : Measure ℝ) [hd_probability_space : IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a₁ c₁ a₂ c₂ : Fin n → ℝ) (e : ℝ),
   Integrable (fun y => y ^ 2) μ →""" + IID_SYMMETRIC + """ 0 < e →
   let ψ : (Fin n → ℝ) → Ω → ℝ := fun c ω => 1 / (Real.sqrt (∑ k, c k * ξ k ω ^ 2) + e)
   let u : (Fin n → ℝ) → (Fin n → ℝ) → Ω → ℝ := fun a c ω => (∑ k, a k * ξ k ω) * ψ c ω
@@ -195,7 +195,7 @@ ADAM_SDE_DENOMINATOR_WINDOW = Claim(
     terms=(),
     lean_identity=PROBABILITY + """
   (n K : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin K → Fin n → ℝ) (r lam : ℝ),""" + IID_GAUSSIAN + """
-  (∀ t, ∑ k, c t k = 1) → 0 < lam →
+  (∀ t, ∑ k, c t k = 1) → ∀ (hd_positive_tolerance : 0 < lam),
   let V : Fin K → Ω → ℝ := fun t ω => ∑ k, c t k * (r + ξ k ω) ^ 2
   volume.real {ω | ∃ t, lam ≤ |V t ω / (1 + r ^ 2) - 1|} ≤
     ∑ t, (48 * ∑ k, c t k ^ 4 + 12 * (∑ k, c t k ^ 2) ^ 2) / lam ^ 4
@@ -215,7 +215,8 @@ ADAM_SDE_EXECUTED_TIE = Claim(
                "tied."),
     terms=(),
     lean_identity="""
-∀ (K : ℕ) (b1 b2 f s e : ℝ) (ξ : ℕ → ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → 0 < s →
+∀ (K : ℕ) (b1 b2 f s e : ℝ) (ξ : ℕ → ℝ) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1)
+  (hf_optimizer_betas : 0 ≤ b2) (hf_optimizer_betas : b2 < 1), 0 < s →
   let a : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   let c : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   (∀ t k, 0 ≤ a t k) ∧ (∀ t, ∑ k, a t k = 1) ∧ (∀ t k, 0 ≤ c t k) ∧ (∀ t, ∑ k, c t k = 1) ∧
@@ -232,7 +233,7 @@ ADAM_SDE_EMA_RHO = Claim(
     statement="For 0 ≤ β < 1, t ≥ 1: Σ_{k=1}^t emaWeight β t k² = ((1 − β)/(1 + β)) ((1 + β^t)/(1 − β^t)).",
     terms=(),
     lean_identity="""
-∀ (b : ℝ) (t : ℕ), 0 ≤ b → b < 1 → 1 ≤ t →
+∀ (b : ℝ) (t : ℕ) (hf_optimizer_betas : 0 ≤ b) (hf_optimizer_betas : b < 1) (hd_step_count : 1 ≤ t),
   ∑ k ∈ Finset.Icc 1 t, Ops.emaWeight b t k ^ 2 = (1 - b) / (1 + b) * ((1 + b ^ t) / (1 - b ^ t))
 """,
 )
@@ -250,7 +251,8 @@ ADAM_SDE_EMA_LAMBDA = Claim(
                "bounded in t iff β1² < β2, and Σ_k a_k/√c_k iff β1 < √β2."),
     terms=(),
     lean_identity="""
-∀ (K : ℕ) (b1 b2 : ℝ) (t : Fin K), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 →
+∀ (K : ℕ) (b1 b2 : ℝ) (t : Fin K) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1), 0 < b2 →
+  ∀ (hf_optimizer_betas : b2 < 1),
   let a : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   (b1 ^ 2 < b2 → ∑ k, a k ^ 2 / c k ≤ b2 / ((1 - b2) * (b2 - b1 ^ 2))) ∧
@@ -305,7 +307,7 @@ ADAM_SDE_NEG_MOMENT = Claim(
     terms=(),
     lean_identity=PROBABILITY + """
   (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m p : ℕ),""" + IID_GAUSSIAN + """
-  (∀ k, 0 ≤ c k) → 0 < cs → 1 ≤ p → 2 * p < m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
+  (∀ k, 0 ≤ c k) → 0 < cs → ∀ (hd_inverse_order : 1 ≤ p), 2 * p < m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
   let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2
   Integrable (fun ω => 1 / V ω ^ p) ∧
     ∫ ω, 1 / V ω ^ p ≤ 1 / ∏ j ∈ Finset.range p, (((m : ℝ) - 2 * p + 2 * j) * cs)
@@ -332,7 +334,7 @@ ADAM_SDE_EMA_NEG_MOMENT = Claim(
     lean_identity=PROBABILITY + """
   (ξ : ℕ → Ω → ℝ) (b2 : ℕ → ℝ) (bmin : ℝ) (p : ℕ),
   iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-  0 < bmin → (∀ K, bmin ≤ b2 K ∧ b2 K < 1) → 1 ≤ p →
+  0 < bmin → (∀ K, bmin ≤ b2 K ∧ b2 K < 1) → ∀ (hd_inverse_order : 1 ≤ p),
   let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
     if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   let Kp := ((2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / ∏ i ∈ Finset.range p, (2 * (i : ℝ) + 1)
@@ -381,7 +383,8 @@ ADAM_SDE_EMA_LINEAR_RESPONSE = Claim(
     lean_identity=PROBABILITY + """
   (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 bmin e : ℝ) (t : Fin K),
   iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-  0 ≤ b1 → b1 < 1 → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e → 2 ≤ (t : ℕ) →
+  ∀ (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1), 0 < bmin → bmin ≤ b2 → ∀ (hf_optimizer_betas : b2 < 1),
+    0 < e → 2 ≤ (t : ℕ) →
   let a : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
   let KV := 3 * Real.exp (1 / bmin) / bmin ^ 2

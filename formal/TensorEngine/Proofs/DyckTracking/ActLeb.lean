@@ -235,10 +235,11 @@ variable (U) in
 /-- A step is live (positive pivot) or dead (zero pivot and zero conditional mean). -/
 def LiveOrDead (n : PosProfile C) (k : ℕ) : Prop := 0 < pivot U n k ∨ (pivot U n k = 0 ∧ meanAt U n k = 0)
 
-lemma Admissible.liveOrDead (h : Admissible U K) (hk : k < K) (n : PosProfile C) : LiveOrDead U n k := by
+lemma Admissible.liveOrDead (h : Admissible U K) (hk : k < K) (n : PosProfile C)
+    (hg : FrozenAt U K n) : LiveOrDead U n k := by
   rcases (pivot_nonneg h hk n).lt_or_eq with hp | hz
   · exact Or.inl hp
-  · exact Or.inr ⟨hz.symm, h.meanAt_zero hk n hz.symm⟩
+  · exact Or.inr ⟨hz.symm, h.meanAt_zero hk n hg hz.symm⟩
 
 /-- Each population row law has the triangular Gaussian density against `actLeb` of its live steps. -/
 theorem lawAt_withDensity_live (h : Reusable U K) (n : PosProfile C) :
@@ -276,10 +277,11 @@ theorem lawAt_equiv_live (h : Reusable U K) (hk : k ≤ K) (n : PosProfile C) (h
 
 /-- On a set of profiles whose live steps agree, the population row law and `actLeb` of the steps live on the set
 have the same null sets. -/
-theorem lawAt_equiv_actLeb (h : Admissible U K) (hk : k ≤ K) (hd : LiveAgree U S k) (hn : n ∈ S) :
+theorem lawAt_equiv_actLeb (h : Admissible U K) (hg : FrozenPoly U K S) (hk : k ≤ K) (hd : LiveAgree U S k)
+    (hn : n ∈ S) :
     lawAt U n k ≪ actLeb (act U S k) ∧ actLeb (act U S k) ≪ lawAt U n k := by
   rw [← live_eq_act hd hn]
-  exact lawAt_equiv_live h.toReusable hk n fun j hj => h.liveOrDead (hj.trans_le hk) n
+  exact lawAt_equiv_live h.toReusable hk n fun j hj => h.liveOrDead (hj.trans_le hk) n (hg n hn)
 
 end Population
 

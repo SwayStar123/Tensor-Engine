@@ -246,7 +246,7 @@ def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r
           | Option.none => (calls.flatMap (forwardRests c g)).map (·.2)
         (g.ins ++ needed, rests ++ used)
     | Option.none => (needed, used)
-  (used.filter fun p => c.stated.contains p || c.statedAt.any (·.1 == p)).eraseDups
+  (used.filter c.statedAny).eraseDups
 
 /-- The solve depends on the forward calls behind every divisor, even when its dual does not. -/
 def divisorPremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : List Source :=

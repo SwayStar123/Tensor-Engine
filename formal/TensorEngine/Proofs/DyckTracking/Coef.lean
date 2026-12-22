@@ -66,7 +66,7 @@ section Program
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k : ℕ} {U : Usage C M 0} {n : PosProfile C}
 
 /-- The entries of a row of the stage-`k` Cholesky factor are bounded by the root of its diagonal Gram entry. -/
-lemma cholRec_sq_le_popGram (h : Reusable U K) (hk : k < K) {t s : ℕ} (ht : t ≤ k) :
+lemma cholRec_sq_le_popGram (h : FreeReusable U K) (hk : k < K) {t s : ℕ} (ht : t ≤ k) :
     cholRec (cls U.skeleton.mat U.skeleton.tr) (popGram (moving U n).σ (frz U n) (lawAt U n k)) t s ^ 2 ≤
       popGram (moving U n).σ (frz U n) (lawAt U n k) t t := by
   have hL2 := population_inp_memLp h.borel (h.growth n) hk
@@ -82,7 +82,7 @@ lemma cholRec_sq_le_popGram (h : Reusable U K) (hk : k < K) {t s : ℕ} (ht : t 
     exact integral_nonneg fun u => mul_self_nonneg _
 
 /-- The pivot is at most the diagonal Gram entry of its input. -/
-lemma pivot_le_popGram (h : Reusable U K) (hk : k < K) :
+lemma pivot_le_popGram (h : FreeReusable U K) (hk : k < K) :
     pivot U n k ≤ popGram (moving U n).σ (frz U n) (lawAt U n k) k k := by
   have hL2 := population_inp_memLp h.borel (h.growth n) hk
   change qStar U.skeleton.mat U.skeleton.tr (moving U n).σ (frz U n) (lawAt U n k) ≤ _
@@ -90,7 +90,7 @@ lemma pivot_le_popGram (h : Reusable U K) (hk : k < K) :
   exact cholRec_sq_le_popGram h hk le_rfl
 
 /-- The diagonal Gram entries of the first `k` inputs are bounded by the moments of the hats and the row. -/
-lemma popGram_le_hatMoment (h : Reusable U K) (hk : k < K) (hp : ∀ j < k, 0 < pivot U n j) {A : ℝ} {d : ℕ}
+lemma popGram_le_hatMoment (h : FreeReusable U K) (hk : k < K) (hp : ∀ j < k, 0 < pivot U n j) {A : ℝ} {d : ℕ}
     (hg : ∀ r < K, Osc A d (touched U r) (gate₀ U r)) {t : ℕ} (ht : t ≤ k) :
     popGram (moving U n).σ (frz U n) (lawAt U n k) t t ≤ A ^ 2 * hatMoment U n k (2 * d) := by
   have htK : t < K := ht.trans_lt hk
@@ -132,7 +132,7 @@ lemma sum_abs_hatCoef (k : ℕ) : ∑ a, |hatCoef U n k a| =
   split_ifs <;> simp
 
 /-- The regression coefficients are polynomial in the diagonal Gram entries and the inverse root pivots. -/
-lemma sum_abs_hatCoef_le (h : Reusable U K) (hk : k < K) {Λ D : ℝ} (hΛ : 0 ≤ Λ) (hD : 0 ≤ D)
+lemma sum_abs_hatCoef_le (h : FreeReusable U K) (hk : k < K) {Λ D : ℝ} (hΛ : 0 ≤ Λ) (hD : 0 ≤ D)
     (hΓ : ∀ t ≤ k, popGram (moving U n).σ (frz U n) (lawAt U n k) t t ≤ Λ)
     (hDp : ∀ j < k, 1 ≤ D * √(pivot U n j)) : ∑ a, |hatCoef U n k a| ≤ (1 + D * (1 + Λ)) ^ k := by
   have hL2 := population_inp_memLp h.borel (h.growth n) hk

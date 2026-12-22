@@ -476,8 +476,13 @@ def test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects():
     assert set(found) == {"mul", "add_3"} and set(model.scalar_maps) == {"mul"}
     rms, _ = model.scalar_maps["mul"].moments((1.0, 0.0), model.ctx, lambda o: 1.0)
     assert rms == pytest.approx(math.sqrt(3 + 6 * 0.3025 ** 2 + 0.3025 ** 4), rel=1e-12)
-    with pytest.raises(DerivationError) as error:
+    # Coords now refuses the shifted operands first; unit inputs isolate the original non-affine kink.
+    with pytest.raises(DerivationError) as shifted:
         model.predicted_rms(4)
+    assert str(shifted.value) == ("add: its entries are uneven or have a mean (`laws.Coords`), which this "
+                                  "init moment reads as even and mean zero")
+    with pytest.raises(DerivationError) as error:
+        model.predicted_rms(4, unit_inputs=True)
     assert str(error.value) == str(found["add_3"]) + ": its init moment has no rule for correlated operands"
 
 
@@ -1030,11 +1035,17 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
     copies = {f"{op}{i}" for i in range(3) for op in ("read", "mixed")} | {"collapse"}
+    # From block two, the previous gate's broadcast over the entire growing fan is a shared norm source.
+    copies |= {"X2", "X3"}
     expected = {"completep_transformer": {"act_squared"}, "deep_transformer_tied": {"unembed"},
                 "deep_transformer_tied_depth": {"res_attn", "res_mlp"},
                 "deep_transformer_modern_tied_depth": {"res_attn", "res_mlp"},
                 "multi_stream": copies, "multi_stream_sigmoid": copies,
                 "tied_roundtrip": {"Wf", "logits"}, "untied_roundtrip": {"logits"}}
+    # Positive norm floors retain the shared scale of the fixed input (patches in HDiT).
+    expected.update({name: {"res"} for name in ("prenorm_mlp_stack", "prenorm_mlp_stack_gains",
+                                                "prenorm_mlp_stack_normalized")})
+    expected["hdit"] = {f"{stack}.{op}" for stack in ("enc", "dec") for op in ("res_attn", "geglu", "res_ff")}
     # an attention whose weights and values read one token input meets across the keys (`Dependence.across`)
     expected.update({name: {"attn"} for name in ("attention_heads", "attention_head_dim", "attention_norm_unit",
                                                  "attention_scaled", "dropout_attention", "dropout_attention_example")})
@@ -1060,8 +1071,8 @@ def test_one_derivation_sweeps_the_graph_once(monkeypatch):
         sweeps.append(g)
         return original(g, *args)
     monkeypatch.setattr(provenance, "_init_provenance", counted)
-    derive(graph)
-    assert sum(g is graph for g in sweeps) == 1
+    d = derive(graph)
+    assert sum(g is d.graph for g in sweeps) == 1
 
 
 def test_a_pretrained_zero_initialised_matrix_is_a_random_source():
@@ -1328,6 +1339,22 @@ def test_two_maps_over_a_fixed_fan_in_share_its_input_s_norm():
     rows = tokens / (1 + (tokens - 1) / VOCAB)
     error = (measured["mul"][0] / model.predicted_rms(8)["mul"][0]) ** 2 - 1
     assert abs(error) <= bands.second_moment_rel(round(rows) * 256, 9, sixth=225)    # mean of (u v)^2, rows' entries iid
+
+
+def test_only_a_homogeneous_divisor_cancels_the_shared_input_scale():
+    """Conditional on scalar x, each growing RMS-normalised projection has power x²/(x²+eps)."""
+    from tensor_engine.graph import Graph
+
+    def sources(eps):
+        g = Graph()
+        d = g.dim("d", width=1, base_size=32)
+        x = g.input("x", g.dim("f", base_size=1), encoding="dense")
+        a, b = [g.norm(g.linear(x, d, "W" + name), name, gain=False, eps=eps) for name in ("a", "b")]
+        g.loss(g.linear(g.mul(a, b, "prod"), g.dim("out", base_size=2), "head"))
+        return [str(c) for c in correlated_operands(g)[0]]
+
+    assert sources(0.) == []
+    assert sources(1.) == [_correlated("prod", "mul", "a", "b", "x")]
 
 
 def test_two_uses_of_a_matrix_over_a_fixed_side_on_inputs_of_odd_product_are_one_source():

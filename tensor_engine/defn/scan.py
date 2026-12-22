@@ -1,16 +1,18 @@
 """Rank-one writes and a bilinear read of a recurrent state, with optional decay and erasure."""
 from dataclasses import dataclass
 
-from .. import claims as claim_registry
-from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision
+from .. import claims as claim_registry, coordinates
+from ..graph import Tensor, total_size
+from ..primitives.base import backward_cuts, kept_inputs, read_through, upstream_fact
+from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision, Stated
 from ..primitives.delta_rule import (UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
                                      TRAINED_MEMORY)
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
-from ..rulelang import semantics
-from . import term
-from .rules import Transfer
+from . import evidence, term
+from .memo import fact, term_for
+from .rules import JointCapture, Transfer
 
 
 @dataclass(frozen=True)
@@ -19,12 +21,16 @@ class Transition:
     erase: bool
     per: str | None = None
 
+    def bind(self, op, rec):
+        return {slot: op.inputs[x.index] for slot, x in zip(self.slots, rec.args, strict=True)}
+
     def matches(self, op, rec):
         return (op.attrs.get("slots") == self.slots and op.attrs.get("erase") == self.erase
                 and op.attrs.get("per") == self.per and rec.labels[1].count == op.attrs.get("span")
                 and rec.memory in (op.attrs.get("span"), op.attrs.get("memory")))
 
 
+@fact
 def rank_one(t) -> Transition | None:
     """S' = A S + w vᵀ, y = qᵀ S'. An erasure uses the same write w and the same decayed state."""
     if t.reverse or len(t.at) < 3 or len(t.args) != len(t.at):
@@ -189,32 +195,138 @@ GRADIENT = Let("key", If(COHERENT, aligned_gain(KEY_SIZE, "aligned"),
                                                channel_sum=If(CHANNEL_DECAY, ONE_, Ref("key")))))))))
 
 
+def binding(op):
+    from ..primitives import of
+    rec = term_for(of(op), op).out
+    transition = rank_one(rec)
+    return transition, transition.bind(op, rec)
+
+
+def _other_sources(inputs, slot):
+    from ..solve import upstream_params
+    return upstream_params([t for name, t in inputs.items() if name != slot])
+
+def gate_laws(op) -> dict:
+    """The gates whose per-channel law the init energy reads (the decay; with erasure the write strength, whose energy
+    is then nonlinear in it), each its `channel_law`; None where not derived or not independent of the other inputs'
+    laws: its chain shares a parameter with another slot other than a widening map before its last (whose O(1 / n)
+    correlation `NORM_LIMIT` drops)."""
+    from ..channel_law import channel_law
+    transition, inputs = binding(op)
+    out = {}
+    for slot in ("decay", "beta") if transition.erase else ("decay",):
+        if slot in inputs:
+            law = channel_law(inputs[slot])
+            if law is not None and not law.directional:
+                others = _other_sources(inputs, slot)
+                last = () if law.last is None else (law.last,)
+                if evidence.proves("gate", *evidence.supports(law.params, law.grown, last, others)):
+                    out[slot] = law
+                    continue
+            out[slot] = None
+    return out
+
+
+def independent_inputs(inputs) -> bool:
+    """Check all slot supports, including dense origins and every shared parameter.
+    Widening alone does not make two readings of the same draw independent."""
+    from ..channel_law import channel_law
+    laws = {slot: channel_law(t) for slot, t in inputs.items()}
+    if None in laws.values():
+        return False
+    groups = [((t, "tensor"), (laws[slot].origin, "source"),
+               *((p, "parameter") for p in laws[slot].params)) for slot, t in inputs.items()]
+    fans = [evidence.powers(total_size(ds)) for ds in laws["k"].fan_ins]
+    return evidence.proves("scan", evidence.sequence(evidence.supports(*groups)), evidence.sequence(fans))
+
+
+def _kept_path(tensor: Tensor) -> tuple[list[tuple], Tensor]:
+    """The (producer, held input) pairs from ``tensor`` up its first held inputs (`kept_inputs`), and the tensor held."""
+    path = []
+    while tensor.producer is not None and (kept := kept_inputs(tensor.producer)):
+        path.append((tensor.producer, kept[0]))
+        tensor = tensor.producer.inputs[kept[0]]
+    return path, tensor
+
+
+def held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
+    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, the root coordinate each
+    of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and whether the loss
+    gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
+    on the path has no exact map (not guessed)."""
+    from ..primitives import of
+    path, tensor = _kept_path(tensor)
+    held, passes = coordinates.source(tensor.name, tensor.dims), True
+    for op, index in reversed(path):
+        if (held := of(op).held_coordinates(op, held)) is None:
+            return None
+        zero, _ = backward_cuts(op)
+        passes = passes and not zero[index]
+    return tensor, held, passes
+
+
+def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
+    """What a key's unit L2 norm over its last axis rests on (none: exactly); None unless that axis holds exactly a
+    unit-L2 root's normalised axes (`Primitive.unit_l2_over`, followed up exact maps)."""
+    from ..primitives import of
+    root_read = held(k)
+    if root_read is None or root_read[0].producer is None:
+        return None
+    root, coords, _ = root_read
+    unit = of(root.producer).unit_l2_over(root.producer)
+    if unit is None:
+        return None
+    axes = range(len(root.dims) - len(unit[0]), len(root.dims))
+    if not coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
+        return None
+    read_through((*(producer for producer, _ in _kept_path(k)[0]), root.producer))
+    return unit[1]
+
+
+def erasure_contracts(inputs) -> bool:
+    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: unit-L2 keys
+    (`_unit_key`; in exact arithmetic both executed l2 forms give ||k|| <= 1 at any eps, their rounding is checked at
+    execution, `_rounds_to_unit`) and a write strength within [0, 2] (`Primitive.value_bounds` along held values;
+    none: 1)."""
+    if _unit_key(inputs["k"]) is None:
+        return False
+    bounds = (1, 1) if "beta" not in inputs else upstream_fact(
+        inputs["beta"], lambda primitive, producer: primitive.value_bounds(producer))
+    return bounds is not None and evidence.proves("erasure", *map(evidence.number, bounds))
+
+
+def contraction_certificate(tensor: Tensor):
+    """A rule upstream that establishes a uniform executed gap."""
+    return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
+
+
 def _stated(self, op, assumptions=None):
-    from ..primitives.delta_rule import (gate_laws, independent_inputs, shared_gate_sources, _erasure_contracts,
-                                          POOLED_GATE_ENERGY, WRITE_ERASURE_NONCANCELLATION,
+    from ..primitives.delta_rule import (POOLED_GATE_ENERGY, WRITE_ERASURE_NONCANCELLATION,
                                           INDEPENDENT_INPUTS, CHANNEL_COUPLING)
     from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT
-    decay = "decay" in op.attrs["slots"]
+    transition, inputs = binding(op)
+    decay = "decay" in inputs
     laws = gate_laws(op)
     pooled = None in laws.values()
     chained = not pooled and any(law.fan_ins or law.sphere for law in laws.values())
-    limit = chained and any(law.sphere or shared_gate_sources(op, slot, law) for slot, law in laws.items())
-    coupled = (chained and op.attrs["erase"] and decay and semantics.condition(CHANNEL_DECAY, op)
+    limit = chained and any(law.sphere or not evidence.proves(
+        "apart", *evidence.supports(law.params, _other_sources(inputs, slot))) for slot, law in laws.items())
+    coupled = (chained and transition.erase and decay and transition.per == "channel"
                and bool(laws["decay"].fan_ins))
-    return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
-            + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
-            + ((CONTRACTION_PREMISE,) if op.attrs["erase"] and not _erasure_contracts(op) else ())
+    return (tuple(a for a in self.assumes if transition.erase or decay or a is not EFFECTIVE_MEMORY)
+            + ((WRITE_ERASURE_NONCANCELLATION,) if transition.erase else ())
+            + ((CONTRACTION_PREMISE,) if transition.erase and not erasure_contracts(inputs) else ())
             + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
-            + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(op) else (INDEPENDENT_INPUTS,))
+            + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(inputs) else (INDEPENDENT_INPUTS,))
             + ((CHANNEL_COUPLING,) if coupled else ()))
 
 
-def _decided(op):
+def _decided(op, assumptions):
     """An erasing scan's contraction premise, derived for a unit-L2 key and a write strength within [0, 2] (or none)."""
-    from ..primitives.delta_rule import _erasure_contracts
-    if not (op.attrs["erase"] and _erasure_contracts(op)):
+    transition, inputs = binding(op)
+    if not (transition.erase and erasure_contracts(inputs)):
         return ()
-    beta = "no write strength" if "beta" not in op.attrs["slots"] else "a write strength in [0, 2]"
+    beta = "no write strength" if "beta" not in inputs else "a write strength in [0, 2]"
     return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED,
                     f"{op.output.name}: a unit-L2 key (||k||^2 <= 1) and {beta}: 0 <= beta ||k||^2 <= 2"),)
 
@@ -223,4 +335,46 @@ def unroll():
     """The write has one path per factor. The transition adds the erasure and decay paths."""
     return Transfer(FORWARD, DELTA, lambda g: Each(GRADIENT),
                    (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ), stated=_stated,
-                    decided=_decided)
+                   decided=_decided, joint=JointCapture.KNOWN)
+
+
+def _self_read_issues(op, transition, inputs):
+    # The radial gradient cancels only with both paths intact (claims.DELTA_RULE_SELF_READ).
+    k = inputs["k"]
+    q_held, k_held = held(inputs["q"]), held(k)
+    if not (transition.erase and "beta" not in inputs and None not in (q_held, k_held)
+            and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
+        return ()
+    stated = _unit_key(k)
+    if stated is None:
+        return ()
+    read_through(producer for producer, _ in _kept_path(inputs["q"])[0])       # q holds k's values
+    rests = "".join(f" under `{s.name}`" for s in stated)
+    return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
+            f"theta = ||k||^2 = 1{rests}, so o_t = v_t and the read does not depend on the keys "
+            f"(claims.DELTA_RULE_SELF_READ): their gradient is {'negligible' if stated else 'zero'}, and what only "
+            "they read is degenerate",)
+
+
+def _decay_issues(op, inputs, memory):
+    from ..exponents import ONE
+    if "decay" not in inputs:
+        return ()
+    gate = inputs["decay"]
+    certificate = contraction_certificate(gate)
+    if memory.le(ONE):
+        return () if certificate is not None else (
+            f"{op.output.name}: delta_rule reads a fixed memory {memory} next to a decay gate whose primitive rule "
+            "establishes no contraction gap: the Theta(1) decay horizon (`EFFECTIVE_MEMORY`) is not certified",)
+    if certificate is not None and certificate.execution_dtype == "float32":
+        return (f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate "
+                f"whose primitive rule establishes the float32 contraction gap {certificate.gap:g}",)
+    return (f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
+            "primitive rule does not establish a contraction gap",)
+
+
+def issues(op, definition, transition):
+    rec = definition.out
+    inputs = transition.bind(op, rec)
+    memory = rec.memory if definition.coherence is None else definition.coherence
+    return _self_read_issues(op, transition, inputs) + _decay_issues(op, inputs, memory)

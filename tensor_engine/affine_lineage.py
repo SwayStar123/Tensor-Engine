@@ -8,7 +8,8 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from . import coordinates, provenance
+from . import coordinates, core, provenance
+from .errors import DerivationError
 from .checks import Fired
 from .exponents import ONE, mono_max, nonnegative_ray, ray_label, witness
 from .jets import Jet
@@ -27,6 +28,8 @@ class Term:
 
 def terms(t: Tensor, zero, *, stop: Tensor | None = None) -> dict[Term, Fraction]:
     """Scalar affine terms at init; coordinate maps stay attached to nonconstant terms."""
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot rule out a refuted affine premise at {t.name}")
     return _Lineage(zero, stop).read(t)
 
 
@@ -56,15 +59,25 @@ class _Lineage:
         if t is self.stop or op is None or self.fixed and op.param is not None:
             return leaf
         p = of(op)
-        if p.stream_role is not None:
+        if op.stream_role is not None:
             return leaf
-        if p.adds_param and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
+        if p.adds_param(op) and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
             return self.read(op.inputs[0])
         if multiplier := p.scalar_multiplier(op):
-            coef, power = multiplier
+            slot, coef, power = multiplier
             if not coef:
                 return {}
-            return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[0]).items()}
+            return {replace(term, power=term.power + power): c * coef for term, c in self.read(op.inputs[slot]).items()}
+        # A univariate affine program may have no Taylor instruction (e.g. a quotient).
+        if len(op.inputs) == 1 and op.param is None and not op.has_factor:
+            from .defn import regions
+            from .defn.memo import term_for
+            definition = term_for(p, op)
+            if definition is not None:
+                line, _ = regions.action(definition.out)
+                if line is not None:
+                    slope, bias = line
+                    return self.combine(op.inputs, bias, (slope,))
         if scalar_cone_op(op) and p.affine(op) and p.scalar_function(op) == () and not op.has_factor:
             affine = self.affine(op, p)
             return leaf if affine is None else affine
@@ -89,11 +102,14 @@ class _Lineage:
         slots = [primitive.jet(op, zeros[:i] + [Jet.source()] + zeros[i + 1:]) for i in range(len(zeros))]
         if origin is None or any(slot is None for slot in slots):
             return None
-        out = defaultdict(Fraction, {Term(None): origin.value[0]})
-        for x, slot in zip(op.inputs, slots):
-            if slot.value[1]:
+        return self.combine(op.inputs, origin.value[0], (slot.value[1] for slot in slots))
+
+    def combine(self, inputs, bias, slopes):
+        out = defaultdict(Fraction, {Term(None): bias})
+        for x, slope in zip(inputs, slopes, strict=True):
+            if slope:
                 for source, coef in self.read(x).items():
-                    out[source] += slot.value[1] * coef
+                    out[source] += slope * coef
         return {source: coef for source, coef in out.items() if coef}
 
 

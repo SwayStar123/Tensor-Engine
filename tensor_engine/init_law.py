@@ -46,11 +46,11 @@ def matrices(param, numel: Callable, transposed: bool = False) -> tuple[int, int
 def vector_like(graph) -> list[str]:
     """The randomly initialised parameters with a fan that does not grow along any scaling axis (tables, readouts, input
     maps, random biases): the limit depends on their entry law (not universal, Golikov-Yang Principle 2)."""
-    from .primitives import of
+    from .primitives.base import parameter_law
 
     return sorted({op.param.name for op in graph.ops
-                   if op.param is not None and not of(op).constant_param and not op.param.zero_init
-                   and not op.param.pretrained and not (op.param.fan_in.axes and op.param.fan_out.axes)})
+                   if op.param is not None and parameter_law(op) in ("normal", "rescaled")
+                   and not (op.param.fan_in.axes and op.param.fan_out.axes)})
 
 
 def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:

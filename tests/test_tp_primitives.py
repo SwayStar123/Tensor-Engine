@@ -2514,10 +2514,18 @@ def test_exact_dimension_extent_rejects_mismatched_executor_base_size():
         GraphModel(graph, None, {}, Shape({"singleton": 7}, {}, {}))
 
 
-# ----- coverage: every registered primitive has a limit, and a value check against finite width ---------------------
+# ----- coverage: finite-width comparisons or explicit TP refusals -----
 
-# Executed value comparisons: kind -> test.
+def test_scalar_charts_are_not_tp_series():
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.pointwise import conformance_graph
+    op = conformance_graph().tensors["gate"].producer
+    with pytest.raises(LimitRefusal, match="limit of op kind 'pointwise'"):
+        of(op).limit(op, None, [], 0, "gate")
+
+
 VALUE_CHECKED = {
+    "pointwise": "test_scalar_charts_are_not_tp_series",
     "feature_reduce": "test_feature_reduce_limit",
     "zero": "test_zero_limit_has_exact_values_and_backward_runs",
     "position_reduce": "test_position_reduce_limit",
@@ -2546,9 +2554,9 @@ VALUE_CHECKED = {
     "score_bias": "test_score_bias_limit_training",
     "stream_map": "test_stream_map_limit; test_stream_map_returns_the_mapped_value",
 }
-def test_every_primitive_has_a_limit():
+def test_every_primitive_has_a_limit_or_an_explicitly_checked_refusal():
     from tensor_engine.primitives import PRIMITIVES, Primitive
-    assert sorted(kind for kind, p in PRIMITIVES.items() if type(p).limit is Primitive.limit) == []
+    assert sorted(kind for kind, p in PRIMITIVES.items() if type(p).limit is Primitive.limit) == ["pointwise"]
 
 
 def test_every_primitive_limit_has_a_value_check():
@@ -3393,7 +3401,7 @@ def test_pairwise_integer_position_selection_removes_its_axis_and_matches_the_ex
 def test_pairwise_reshape_refuses_a_moved_position_axis():
     from tensor_engine.primitives import of
 
-    op, model, node = reshape_on_pairwise_scores(order=(0, 2, 1))
+    op, model, node = reshape_on_pairwise_scores(order=(0, 2, 1, 3))
     with pytest.raises(LimitRefusal, match="moving pairwise position axes"):
         of(op).limit(op, model, [node], 0, "mapped")
 

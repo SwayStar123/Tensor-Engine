@@ -16,7 +16,6 @@
 import TensorEngine.Core.CertData
 import TensorEngine.Core.Gradient
 import TensorEngine.Generated.Readings
-import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Core.Cert
 
@@ -378,17 +377,21 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot
   pure ((ps.map fun premise => ({ premise } : Source)) ++ rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)).eraseDups
 
+/-- Op `j`'s output gradient read as attained through the gradient route: where it marks the op (`c.limit.grad`) and
+    `limitPremise` is stated, undecided, as at a forward row the route reads (`gradNode_route_sound`). -/
+def routeGrad (c : Cert) (j : Nat) (g : GOp) : Option (List Source) :=
+  if c.limit.grad.getD j false && c.statedFor g.out limitPremise && (c.decided.lookup limitPremise).isNone then
+    some [{ premise := limitPremise, site := some (j, .gradient) }]
+  else none
+
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
-    scales, its parameter zero at init without a `sigma` variable. An edge is attained where the op sends a gradient
-    there outside a bounded copy sum and its backward rule gives one there on attained claims (`attainedRun`); its use
-    where it passes its parameter a gradient outside a bounded copy sum and its `param_activation` rule does, neither
-    reading a sum CLT where that is an upper bound only. What does not evaluate is not attained. Each premise carries
-    this op, the pass that read it and the claim resting on it (`Source`). -/
+    scales, its parameter zero at init without a `sigma` variable, and its output gradient's `routeGrad`. An edge is
+    attained where the op sends a gradient there outside a bounded copy sum and its backward rule gives one there on
+    attained claims (`attainedRun`); its use where it passes its parameter a gradient outside a bounded copy sum and its
+    `param_activation` rule does, neither reading a sum CLT where that is an upper bound only. What does not evaluate
+    is not attained. Each premise carries this op, the pass that read it and the claim resting on it (`Source`). -/
 def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
-  let base : Gradient.Node Source :=
-    { ins := g.ins, out := g.out, loss := g.loss, pass := [], attains := none,
-      param := g.param }
-  let built : Except String (Gradient.Node Source) := do
+  let built : Except String (List (Option (List Source)) × Option (List Source)) := do
     let (_, f, own) ← (fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩).mapError Rejection.text
     -- attainment needs lower bounds: a CLT reading over blocks is an upper bound only (`replay` blocks its witnesses)
     let own := { own with coherent := own.coherent && !c.coreUpperOnly j,
@@ -416,12 +419,16 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
       attainedRun c j g own .change "param_activation" Option.none
         { op, xs, p := Option.none, ctx := { assumptions := a, factor := some (factor.getD Exp.one) } }
         (← rs.paramActivation)
-    pure { base with pass := (List.range g.ins.length).map edge, attains := use }
-  built.toOption.getD base
+    pure ((List.range g.ins.length).map edge, use)
+  let (pass, attains) := built.toOption.getD ([], none)
+  { ins := g.ins, out := g.out, param := g.param, loss := g.loss, grad := routeGrad c j g, pass, attains }
+
+/-- The nodes of the update-attainment decision, one per op. -/
+def gradNodes (c : Cert) : List (Gradient.Node Source) := c.ops.mapIdx (gradNode c)
 
 /-- The parameters whose update the core shows attained (`Gradient.updateAttained`). -/
 def attainedUpdates (c : Cert) : List (String × List Source) :=
-  let ns := (List.range c.ops.length).zipWith (gradNode c) c.ops
+  let ns := gradNodes c
   (ns.filterMap (·.param)).eraseDups.filterMap fun p => (Gradient.updateAttained ns p).map (p, ·)
 
 end TensorEngine.Core.Cert

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import COMMON_PART, TIES_CONDITIONAL
+from .positivity import ALIGNED_ROW, COMMON_PART, TIES_CONDITIONAL
 from ..assumptions import (BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE, ORTHOGONAL_TERMS,
                           STREAM_GRADIENT_INDEPENDENCE)
 
@@ -57,9 +57,9 @@ WEIGHTED_SUM_ORTHOGONAL = Claim(
                "analysis decides between this and `weighted_sum_coherent`."),
     terms=((("size", F(1, 2)), ("weight", F(1)), ("x", F(1)), ("factor", F(1))),),
     lean_identity=PROBABILITY + """
-  (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ),
-  (∀ i, MemLp (u i) 2) →
-  (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
+  (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ)
+  (hr_memlp_two : ∀ i, MemLp (u i) 2 volume)
+  (hp_orthogonal_mixed_terms : ∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0),
   ∫ ω, (s * ∑ i, u i ω) ^ 2 = s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2
 """,
     lean_scaling="""
@@ -101,7 +101,7 @@ COEFFICIENT_GRADIENT = Claim(
                 "Where a use fails is its primitive's `unattained_inputs`"),
     lean_identity=PROBABILITY + """
   (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
-  (∀ c, MemLp (ξ c) 2) →
+  ∀ (hr_memlp_two : ∀ c, MemLp (ξ c) 2 volume),
   (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →
   (∀ c, ∫ ω, ξ c ω = 0) →
   (∀ c, ∫ ω, (ξ c ω) ^ 2 = σ ^ 2) →
@@ -170,11 +170,13 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                 "(`experiments/mhc_depth_checks.py`)"),
     lean_identity="""
 (∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
-    0 ≤ ε → (∀ k, 0 < x t₀ k) → (∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀) →
+    ∀ (hf_sinkhorn_epsilon : 0 ≤ ε), ∀ (hd_sinkhorn_positive : ∀ k, 0 < x t₀ k),
+    ∀ (hd_relative_velocity : ∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀),
     HasDerivAt (fun t : ℝ => x t i / ((∑ k, x t k) + ε))
       ((x t₀ i / ((∑ k, x t₀ k) + ε)) * (w i - (∑ k, x t₀ k * w k) / ((∑ k, x t₀ k) + ε))) t₀) ∧
   ∀ (n : ℕ) (ymax : ℝ) (y w : Fin n → ℝ),
-    (∀ k, 0 ≤ y k) → (∀ k, y k ≤ ymax) → ∑ k, y k ≤ 1 →
+    ∀ (hd_subprobability_row : ∀ k, 0 ≤ y k), ∀ (hd_entry_envelope : ∀ k, y k ≤ ymax),
+    ∀ (hd_subprobability_row : ∑ k, y k ≤ 1),
     ∑ i, (w i - ∑ k, y k * w k) ^ 2 ≤ 2 * (1 + n * ymax) * ∑ i, w i ^ 2 ∧
       ∑ i, (y i * (w i - ∑ k, y k * w k)) ^ 2 ≤ ymax ^ 2 * (2 * (1 + n * ymax) * ∑ i, w i ^ 2)
 """,
@@ -214,63 +216,66 @@ SINKHORN_EXECUTED = Claim(
     terms_kind="bound",
     lean_identity="""
 ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
-  (∀ i j, 0 < K i j) → (∀ i j k l, K i j ≤ κ * K k l) → (∀ i, 0 < a i) → (∀ j, 0 < b j) → 0 ≤ ε →
-  0 < ρlo → (∀ i, ρlo ≤ ∑ j, a i * K i j * b j) → (∀ i, ∑ j, a i * K i j * b j ≤ ρhi) →
-  0 < m → (∀ j, m ≤ ∑ i, a i * K i j * b j) →
-  (∑ i, ∑ j, a i * K i j * b j ≤ T) →
+  ∀ (hd_sinkhorn_positive : ∀ i j, 0 < K i j), (∀ i j k l, K i j ≤ κ * K k l) →
+  ∀ (hd_sinkhorn_positive : ∀ i, 0 < a i), ∀ (hd_sinkhorn_positive : ∀ j, 0 < b j), ∀ (hf_sinkhorn_epsilon : 0 ≤ ε),
+  ∀ (hd_sinkhorn_mass : 0 < ρlo), ∀ (hd_sinkhorn_mass : ∀ i, ρlo ≤ ∑ j, a i * K i j * b j), ∀ (hd_sinkhorn_mass : ∀ i,
+  ∑ j, a i * K i j * b j ≤ ρhi),
+  ∀ (hd_sinkhorn_mass : 0 < m), ∀ (hd_sinkhorn_mass : ∀ j, m ≤ ∑ i, a i * K i j * b j),
+  ∀ (hd_sinkhorn_mass : (∑ i, ∑ j, a i * K i j * b j ≤ T)),
   (∀ j, ∑ i, (a i * K i j * b j) / (∑ k, a k * K k j * b j + ε)
       = (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
   (∀ i j, (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε) * (ρlo / (n * κ ^ 2 * ρhi))
       ≤ (a i * K i j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
   (∀ j, ε / (T + ε) ≤ 1 - (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
   (∀ j, 1 - (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε) ≤ ε / (m + ε)) ∧
-  (∀ (s : ℝ → ℝ) (s' t : ℝ), HasDerivAt s s' t → m ≤ s t →
+  (∀ (s : ℝ → ℝ) (s' t : ℝ), ∀ (hd_curve_derivative : HasDerivAt s s' t), ∀ (hd_sinkhorn_mass : m ≤ s t),
     HasDerivAt (fun u => s u / (s u + ε)) (ε * s' / (s t + ε) ^ 2) t ∧
       ε / (s t + ε) ^ 2 ≤ ε / m ^ 2) ∧
-  (∀ s s' : ℝ, m ≤ s → m ≤ s' →
+  (∀ s s' : ℝ, ∀ (hd_sinkhorn_mass : m ≤ s), ∀ (hd_sinkhorn_mass : m ≤ s'),
     |s / (s + ε) - s' / (s' + ε)| ≤ (ε / m ^ 2) * |s - s'|) ∧
-  (∀ (d : ℝ) (A B : Fin n → Fin n → ℝ), 0 ≤ d →
-    (∀ i j, 0 < A i j) → (∀ i j, 0 < B i j) →
-    (∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j) →
+  (∀ (d : ℝ) (A B : Fin n → Fin n → ℝ), ∀ (hd_perturbation_radius : 0 ≤ d),
+    ∀ (hd_sinkhorn_positive : ∀ i j, 0 < A i j), ∀ (hd_sinkhorn_positive : ∀ i j, 0 < B i j),
+    ∀ (hd_perturbation_radius : ∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j),
     (∀ i j, Real.exp (-2 * d) * Ops.sinkhornRows ε A i j ≤ Ops.sinkhornRows ε B i j ∧
       Ops.sinkhornRows ε B i j ≤ Real.exp (2 * d) * Ops.sinkhornRows ε A i j) ∧
     (∀ i j, Real.exp (-2 * d) * Ops.sinkhornCols ε A i j ≤ Ops.sinkhornCols ε B i j ∧
       Ops.sinkhornCols ε B i j ≤ Real.exp (2 * d) * Ops.sinkhornCols ε A i j)) ∧
   (∀ (v : ℝ) (Z Z' : Fin n → Fin n → ℝ),
-    (∀ i j, |Z i j - Z' i j| ≤ v) →
+    ∀ (hd_perturbation_radius : ∀ i j, |Z i j - Z' i j| ≤ v),
     ∀ i j, Real.exp (-2 * v) * Ops.sinkhornSoftmax ε Z i j ≤ Ops.sinkhornSoftmax ε Z' i j ∧
       Ops.sinkhornSoftmax ε Z' i j ≤ Real.exp (2 * v) * Ops.sinkhornSoftmax ε Z i j) ∧
-  (∀ (r : ℕ) (d : ℝ) (A B : Fin n → Fin n → ℝ), 0 ≤ d →
-    (∀ i j, 0 < A i j) → (∀ i j, 0 < B i j) →
-    (∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j) →
+  (∀ (r : ℕ) (d : ℝ) (A B : Fin n → Fin n → ℝ), ∀ (hd_perturbation_radius : 0 ≤ d),
+    ∀ (hd_sinkhorn_positive : ∀ i j, 0 < A i j), ∀ (hd_sinkhorn_positive : ∀ i j, 0 < B i j),
+    ∀ (hd_perturbation_radius : ∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j),
     ∀ i j, Real.exp (-((4 : ℝ) ^ r * d)) * Ops.sinkhornRounds ε r A i j ≤ Ops.sinkhornRounds ε r B i j ∧
       Ops.sinkhornRounds ε r B i j ≤ Real.exp ((4 : ℝ) ^ r * d) * Ops.sinkhornRounds ε r A i j) ∧
   (∀ (r : ℕ) (v : ℝ) (Z Z' : Fin n → Fin n → ℝ),
-    (∀ i j, |Z i j - Z' i j| ≤ v) →
+    ∀ (hd_perturbation_radius : ∀ i j, |Z i j - Z' i j| ≤ v),
     ∀ i j, Real.exp (-((4 : ℝ) ^ (r + 1) * v)) *
         Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z)) i j ≤
       Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z')) i j ∧
       Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z')) i j ≤
         Real.exp ((4 : ℝ) ^ (r + 1) * v) *
           Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z)) i j) ∧
-  (∀ (d : ℝ) (A B : Fin n → Fin n → ℝ), 0 ≤ d → (∀ i j, 0 ≤ A i j) →
-    (∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j) →
+  (∀ (d : ℝ) (A B : Fin n → Fin n → ℝ), ∀ (hd_perturbation_radius : 0 ≤ d), (∀ i j, 0 ≤ A i j) →
+    ∀ (hd_perturbation_radius : ∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j),
     ∀ j, |(∑ i, A i j) - ∑ i, B i j| ≤ (Real.exp d - 1) * ∑ i, A i j) ∧
   (∀ (iters : ℕ) (Z : Fin n → Fin n → ℝ),
     (∀ i j, 0 < Ops.sinkhorn iters ε Z i j) ∧
     (∀ j, ∑ i, Ops.sinkhorn iters ε Z i j ≤ 1 - ε / (n * (1 + n * ε) + ε)) ∧
-    (ε = 0 → ∀ j, ∑ i, Ops.sinkhorn iters ε Z i j = 1)) ∧
-  (∀ (iters : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n →
-    (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
+    (∀ (hf_unit_sinkhorn_columns : ε = 0), ∀ j, ∑ i, Ops.sinkhorn iters ε Z i j = 1)) ∧
+  (∀ (iters : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), ∀ (hr_at_least_one_term : 1 ≤ n),
+    ∀ (hp_bounded_sinkhorn_logits : ∀ i j, |Z i j| ≤ H), ∀ (hp_bounded_sinkhorn_logits : 4 * Real.exp (8 * H) * ε ≤ 1),
     ∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn iters ε Z i j ∧
       Ops.sinkhorn iters ε Z i j ≤ 2 * Real.exp (8 * H) / n) ∧
-  (∀ (r : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n →
-    (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
+  (∀ (r : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), ∀ (hr_at_least_one_term : 1 ≤ n),
+    ∀ (hp_bounded_sinkhorn_logits : ∀ i j, |Z i j| ≤ H), ∀ (hp_bounded_sinkhorn_logits : 4 * Real.exp (8 * H) * ε ≤ 1),
     ∀ j, 1 / (4 * Real.exp (8 * H)) ≤ ∑ i, Ops.sinkhornRows ε
       (Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z))) i j) ∧
-  ∀ (r : ℕ) (H v : ℝ) (Z Z' : Fin n → Fin n → ℝ), 1 ≤ n →
-    (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) →
-    (∀ i j, |Z i j - Z' i j| ≤ v) → 4 * Real.exp (8 * H) * ε ≤ 1 →
+  ∀ (r : ℕ) (H v : ℝ) (Z Z' : Fin n → Fin n → ℝ), ∀ (hr_at_least_one_term : 1 ≤ n),
+    ∀ (hp_bounded_sinkhorn_logits : ∀ i j, |Z i j| ≤ H), ∀ (hp_bounded_sinkhorn_logits : ∀ i j, |Z' i j| ≤ H),
+    ∀ (hd_perturbation_radius : ∀ i j, |Z i j - Z' i j| ≤ v),
+    ∀ (hp_bounded_sinkhorn_logits : 4 * Real.exp (8 * H) * ε ≤ 1),
     let A := Ops.sinkhornRows ε (Ops.sinkhornRounds ε r
       (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z)))
     let B := Ops.sinkhornRows ε (Ops.sinkhornRounds ε r
@@ -306,7 +311,7 @@ FIXED_SUM_ANNIHILATION = Claim(
     lean_identity="""
 ∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
   (∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r) ∧
-    ((∀ k, ∑ j, D j k = 0) → ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))
+    (∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0), ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))
 """,
     lean_scaling="""
 ∀ (N c v : ℝ), 0 < N →
@@ -316,6 +321,7 @@ FIXED_SUM_ANNIHILATION = Claim(
 
 HYPER_STREAM_DEVIATION = Claim(
     name="hyper_stream_deviation",
+    rests=(BOUNDED_LOGITS,),
     bounds=Bounds.UPPER,
     used_by=("the multi-stream residual's deviation (`Channel.DEVIATION`) and mixing change: the streams' deviation "
              "from their mean over streams is the earlier blocks' contracted, one block's write and the column sums' "
@@ -331,9 +337,11 @@ HYPER_STREAM_DEVIATION = Claim(
     terms=((("eps", F(1)), ("change", F(1)), ("mean", F(1))),),
     lean_identity="""
 ∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
-    0 ≤ delta → 0 ≤ R → (∀ j k, delta ≤ M j k) →
-    (∀ k, 1 - etaHi ≤ ∑ j, M j k) → (∀ k, ∑ j, M j k ≤ 1 - etaLo) →
-    (∀ j r, |v j r - m r| ≤ R) →
+    ∀ (hp_bounded_sinkhorn_logits : 0 ≤ delta) (hd_entry_envelope : 0 ≤ R)
+      (hp_bounded_sinkhorn_logits : ∀ j k, delta ≤ M j k)
+      (hp_bounded_sinkhorn_logits : ∀ k, 1 - etaHi ≤ ∑ j, M j k)
+      (hp_bounded_sinkhorn_logits : ∀ k, ∑ j, M j k ≤ 1 - etaLo),
+    ∀ (hd_entry_envelope : ∀ j r, |v j r - m r| ≤ R),
     ∀ k r, |(∑ j, M j k * v j r) - (delta * ∑ j, v j r + (1 - n * delta - etaLo) * m r)|
       ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r|
 """,
@@ -354,13 +362,15 @@ COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
     terms=((("x", F(1)),),),
     lean_identity="""
 (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (v : Fin n → Fin d → ℝ) (B : ℝ),
-    (∀ j k, 0 ≤ M j k) → (∀ k, ∑ j, M j k ≤ 1) → 0 ≤ B → (∀ j r, |v j r| ≤ B) →
+    ∀ (hd_substochastic : ∀ j k, 0 ≤ M j k), ∀ (hd_substochastic : ∀ k, ∑ j, M j k ≤ 1), ∀ (hd_entry_envelope : 0 ≤ B),
+    ∀ (hd_entry_envelope : ∀ j r, |v j r| ≤ B),
     ∀ k r, |∑ j, M j k * v j r| ≤ B) ∧
   (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (g : Fin n → Fin d → ℝ),
-    (∀ j k, 0 ≤ M j k) → (∀ k, ∑ j, M j k ≤ 1) →
+    ∀ (hd_substochastic : ∀ j k, 0 ≤ M j k), ∀ (hd_substochastic : ∀ k, ∑ j, M j k ≤ 1),
     ∀ r, ∑ j, |∑ k, M j k * g k r| ≤ ∑ k, |g k r|) ∧
   ∀ (n : ℕ) (P Q : Fin n → Fin n → ℝ) (a b : ℝ),
-    0 ≤ a → 0 ≤ b → (∀ i j, 0 ≤ P i j) → (∀ j, ∑ i, P i j ≤ a) → (∀ i j, 0 ≤ Q i j) → (∀ j, ∑ i, Q i j ≤ b) →
+    ∀ (hd_column_mass : 0 ≤ a), ∀ (hd_column_mass : 0 ≤ b), (∀ i j, 0 ≤ P i j) → ∀ (hd_column_mass : ∀ j,
+    ∑ i, P i j ≤ a), (∀ i j, 0 ≤ Q i j) → ∀ (hd_column_mass : ∀ j, ∑ i, Q i j ≤ b),
     (∀ i j, 0 ≤ ∑ k, P i k * Q k j) ∧ ∀ j, ∑ i, ∑ k, P i k * Q k j ≤ a * b
 """,
     lean_scaling="""
@@ -383,7 +393,7 @@ HYPER_DEPTH_BOUND = Claim(
                "depth/2 + write + branch - stream <= 0 (the stream is not dominated by the writes)."),
     terms=((("factor", F(1)), ("depth", F(1, 2)), ("write", F(1)), ("branch", F(1)), ("stream", F(-1))),),
     lean_identity="""
-(∀ (L : ℕ) (c α s : ℝ), 1 ≤ L → 1 / 2 ≤ α →
+(∀ (L : ℕ) (c α s : ℝ), ∀ (hr_at_least_one_term : 1 ≤ L), 1 / 2 ≤ α →
     (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2) ≤ c ^ 2 * s ^ 2) ∧
   ∀ (c α s M : ℝ), α < 1 / 2 → c * s ≠ 0 → ∃ L0 : ℕ, ∀ L : ℕ, L0 ≤ L →
     M < (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2)
@@ -413,15 +423,16 @@ HYPER_DEPTH_SUM_COHERENT = Claim(
     lean_identity="""
 (∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
     (X Y : ℕ → Fin n → Fin d → ℝ),
-    (∀ l j k, 0 ≤ M l j k) → (∀ l k, ∑ j, M l j k ≤ 1) → Y 0 = X 0 →
-    (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l)) →
-    (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (c l) (b l)) →
+    ∀ (hd_substochastic : ∀ l j k, 0 ≤ M l j k), ∀ (hd_substochastic : ∀ l k, ∑ j, M l j k ≤ 1),
+    ∀ (hd_stream_trajectory : Y 0 = X 0),
+    ∀ (hd_stream_trajectory : ∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l)),
+    ∀ (hd_stream_trajectory : ∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (c l) (b l)),
     ∑ k, ∑ r, (X L k r - Y L k r) ^ 2
       ≤ (n : ℝ) * L * s ^ 2 * ∑ l ∈ Finset.range L, (∑ k, c l k ^ 2) * ∑ r, b l r ^ 2) ∧
   ∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (b : Fin d → ℝ) (X Y : ℕ → Fin n → Fin d → ℝ),
-    (∀ l k, ∑ j, M l j k = 1) → Y 0 = X 0 →
-    (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (fun _ => 1) b) →
-    (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (fun _ => 1) b) →
+    ∀ (hf_unit_sinkhorn_columns : ∀ l k, ∑ j, M l j k = 1), ∀ (hd_stream_trajectory : Y 0 = X 0),
+    ∀ (hd_stream_trajectory : ∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (fun _ => 1) b),
+    ∀ (hd_stream_trajectory : ∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (fun _ => 1) b),
     ∀ k r, X L k r - Y L k r = s * L * b r
 """,
     lean_scaling="""
@@ -451,7 +462,6 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
          "dominant term is attained by noncancel_strict_dominance")
-_ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
@@ -489,7 +499,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for term in (0, 1)},
     # orthogonal terms: E[y^2] = s^2 sum_i E[u_i^2] exactly, the term is the whole (nonnegative) sum
     ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x_values+x_weights"): "exact",
-    **{("mix", "delta", "equicorrelated_sum", 0, role): _ALIGNED
+    **{("mix", "delta", "equicorrelated_sum", 0, role): ALIGNED_ROW
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
                     "dx_values+factor+gain+x_weights")},
     **{("mix", "delta", "equicorrelated_sum", 1, role): "exact"
@@ -506,14 +516,14 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("mix", "backward", "coefficient_gradient", 1, "in_weights: factor+g+x_values"): "exact",
     # the values' gradient s sum_k w_ik g_k: exact per target, summed over the targets (one term without targets)
     ("mix", "backward", "weighted_sum_vjp", 0, "in_values: factor+g+gain+x_weights"): "exact",
-    ("mix", "backward", "equicorrelated_sum", 0, "in_values: factor+g+gain+x_weights"): _ALIGNED,
+    ("mix", "backward", "equicorrelated_sum", 0, "in_values: factor+g+gain+x_weights"): ALIGNED_ROW,
     ("mix", "backward", "equicorrelated_sum", 1, "in_values: factor+g+gain+x_weights"): "exact",
     # ----- sinkhorn -----
     # entries Theta(1/n): the claim's own lower half (bounded logits)
     ("sinkhorn", "forward", "sinkhorn_executed", 1, "1"): "lower: sinkhorn_executed",
     ("sinkhorn", "delta", "sinkhorn_step_derivative", 0, "dx0"): _SINKHORN,
     ("sinkhorn", "backward", "sinkhorn_step_derivative", 0, "in0: g"): _SINKHORN,
-    # the copy rule's source-constant part (`Sinkhorn.copy_backward`): the column defect's sensitivity times g
+    # the copy rule's source-constant part (`defn.alternating.copy_backward`): the column defect's sensitivity times g
     ("sinkhorn", "backward", "sinkhorn_executed", 0, "in0: g"):
         ("upper_only: sinkhorn_executed bounds the column defect's change by eps / m^2 times the pre-final column "
          "sums' change, not below (a logit change along a column's own scaling leaves the defect fixed)"),
@@ -547,7 +557,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: " + _HYPER_DEVIATION["dx1+gain+x0"] + _TIES,
     **{("hyper_residual", "delta", "equicorrelated_sum", term, prefix + "dev0+dx1+gain+gain"):
        _DEPTH_COHERENT if term == 0 else _DEPTH_CLT for term in (0, 1) for prefix in ("", "emit prop_grown: ")},
-    **{("hyper_residual", "delta", "equicorrelated_sum", term, role): _ALIGNED if term == 0 else _STREAMS_CLT
+    **{("hyper_residual", "delta", "equicorrelated_sum", term, role): ALIGNED_ROW if term == 0 else _STREAMS_CLT
        for term in (0, 1) for role in ("dx0+dx1+gain", "dx1+gain+x0")},
     ("hyper_residual", "backward", "column_substochastic_transport", 0, "in0: g"):
         "upper_only: the transport does not expand the gradient (sum over streams); no lower order is proved",

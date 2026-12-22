@@ -96,9 +96,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
-from tensor_engine.claims import credit, rests
+from tensor_engine.claims import credit, positivity, rests
 from tensor_engine.claims.core import TERMS_BOUNDS
-from tensor_engine.claims.lean_credit import own_conditions
+from tensor_engine.claims.lean_credit import own_conditions, rows as credit_rows, side as credit_side
 from tensor_engine.verification import CREDITED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,6 +129,7 @@ UPPER_PREDICATES = ("TensorEngine.Rules.Upper", "TensorEngine.Rules.ChangeR", "T
                     "TensorEngine.Rules.Bundles.ProdBound", "TensorEngine.Rules.TrainedDeep.FeatG",
                     "TensorEngine.Rules.TrainedDeep.SubBound")      # one-sided scale predicates (Lean's verdict)
 LOWER_PREDICATES = ("TensorEngine.Rules.Lower",)
+SIDE_MARKERS = ("TensorEngine.Serves.upper", "TensorEngine.Serves.lower")     # identity on `Prop`: the wrapped side only
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
 DEMOTED = (ONE_SIDED, CONDITIONAL, UNDECLARED)   # would verify the engine, but is demoted (`_demoted`)
 EXECUTOR_MODULES = ("torch_optim", "torch_model", "torch_ops", "torch_bridge",
@@ -194,6 +195,14 @@ STATED_FACTORIES = {"assumptions.per_op": 0}
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "independent product factors": "conditional init law — stated unless the core separates the random sources",
+    "conditional projection moments": "conditional init law — row concentration and Gaussian limits require the "
+                                      "stated independence, symmetry and moment bounds, not growth alone",
+    "orthogonal addends": "conditional init law — stated unless the core shows a vanishing cross moment",
+    "exp change moments": "conditional moment bounds — neither the changed input's tails nor kurtosis follows from init",
+    "nonzero norm rows": "conditional domain restriction — without a floor the row statistic must be positive",
+    "balanced row energy": "conditional attainment — a thresholded row has zero RMS, not unit RMS",
+    "route flip jump bounds": "conditional jump scale on flips — the margin law controls frequency, not jump size",
     "a shared input's Gram across positions": "conditional modelling assumption — averages meeting across positions through one input are read coherent while that input's Gram is Theta(1) in mean square; the rank bound it rests on is proved (claims.DELTA_RULE_SHARED_PROJECTION), its size is a data-law statistic",
     "position Gram at its mean": "conditional modelling assumption, not proved: a cross-position kernel reads the expected Gram; at joint Gaussian entries its relative variance is (1 + rho^2)/n, shared latent scales and lookup collisions need not obey it",
     "row energy at its mean": "conditional modelling assumption, not proved: a nonlinear read without a finite radial integral takes the row energy at its mean; relative variance (kurtosis - 1)/n for independent entries",
@@ -432,7 +441,7 @@ ASSUMPTION_DISPOSITIONS = {
         "Cauchy-Schwarz upper bound on its size; a supplied CLT reading of it is refused (`solve._check_undecided`). "
         "Attained only while its terms share a mean of their own size, which nothing checks"),
     "position-reduction initialization independence and trained-change coherence":
-        "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
+        "conditional modelling assumption, not proved, a model gap: `claims.EQUICORRELATED_SUM` holds for every c and the premise picks it (zero-mean initial positions c = 0, aligned trained changes c = v); zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "activation change in range": (
@@ -555,7 +564,7 @@ ASSUMPTION_DISPOSITIONS = {
     "expert contrast": "decided, never stated (`Derivation.decided`) — derived: the flip term's lower side, which `claims.route_flips.ROUTE_FLIP` (`Claim.unattained`) never reads",
     "gradient-linear step onset": "decided, never stated (`Derivation.decided`) — each step's shortfall below a peak-sized step's update, exact at step 1 and bounded by the smaller bracket of onset's recurrence after (`solve._peak_onset`): derived where none, bounded otherwise (a refused or cut recurrence leaves the derivation unsettled)",
     "route crossing": "decided, never stated (`Derivation.decided`) — derived: the flip term's lower side, which `claims.route_flips.ROUTE_FLIP` (`Claim.unattained`) never reads",
-    "contracted concat axis": "conditional modelling assumption — stated at any gradient scale, on the parameters upstream of a feature concat a reader does not contract along its joined axis (`concat.contracts_joined_axis`, from `Primitive.axis_links`): its parts' slices then follow the downstream rows' gradients (tests/test_rule_findings.py section 7)",
+    "contracted concat axis": "conditional modelling assumption — stated at any gradient scale, on the parameters upstream of a feature concat a reader does not contract along its joined axis (`contractions.contracts_joined_axis`, from `Primitive.axis_links`): its parts' slices then follow the downstream rows' gradients (tests/test_rule_findings.py section 7)",
     "input-proportional consumer update": "conditional modelling assumption — holds for SGD / Muon consumers, a column-normalised (Adam, sign, Lion) one violates it; decided where `solve._concat_built` derives the slices the readers build (a reading above them reported `assumptions.NotMaximal`); stated otherwise (tests/test_rule_findings.py section 7)",
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it",
@@ -571,7 +580,7 @@ ASSUMPTION_DISPOSITIONS = {
         "certified atlas covers its axes, or summed from its axis groups' rules, and checked at sampled rays' "
         "certificates only, not on the whole cone"),
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices; its width crossover is reported undetermined",
-    "eigenbasis_diagonal_gradient": "conditional modelling assumption — whether gradient noise exceeds eps in the statistics' eigenbases depends on data and batch; the stale-basis step-two algebra is exact (tested)",
+    "eigenbasis_diagonal_gradient": "conditional modelling assumption, a model gap — the executed statistics are beta2-EMAs refreshed every k steps while the Lean claims use the current gradient's Grams; whether the gradient is diagonal in their eigenbases to within eps depends on data and batch (the stale-basis step-two algebra is exact, tested)",
     "stable_eigenbases": "conditional modelling assumption with a known counterexample — `claims.ROTATED_DAMPING` bounds SOAP's step before its first refresh and, at beta1 = 0, across refreshes (proved); with beta1 > 0 an eigenvalue crossing at a refresh leaves it unbounded (executed witness, tests/test_claims_calculus.py)",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound (HDEPTH) is proved "
                                "for any Adam history only for the gain-free pre-norm ReLU MLP at alpha = 1/2 with "
@@ -674,7 +683,7 @@ ASSUMPTION_DISPOSITIONS = {
                              "engine's grown-map depth sum is attained"),
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "pooled gate energy": ("conditional modelling approximation — a delta-rule gate whose per-channel law is not "
-                           "derived (`primitives.delta_rule.gate_laws`) is read at its pooled moments; persistent unequal channel laws "
+                           "derived (`defn.scan.gate_laws`) is read at its pooled moments; persistent unequal channel laws "
                            "(a fixed-rank producer, P54) move the init energy either way"),
     "erasure channel coupling": ("conditional modelling approximation — an erasing scan's cross-channel coupling of a "
                                  "per-channel decay is read at its channel law's mean"),
@@ -783,6 +792,8 @@ ASSUMPTION_DISPOSITIONS = {
     "newton-schulz quintic not monotone": ("a refutation, not an assumption: an exact-rational witness and an "
                                            "executed pair (tests/test_orthogonaliser.py); it says why no "
                                            "monotone-map certificate covers the quintic"),
+    "offset mean not cancelled": "conditional modelling assumption, decided where the graph derives the input's mean or sign (`measurable.offset_mean`) — the attained side of `claims.OFFSET_LOWER` needs c E[x] >= 0; a cancelled mean reads unattained, an underived one is stated",
+    "uncorrelated summed coordinates": "conditional modelling assumption, decided where a certified flip slices every summed axis (`measurable.uncorrelated_over`) — the init reading of `claims.COEFFICIENT_GRADIENT` and `claims.ATTEND_BACKWARD_PROBS` needs the values' noise pairwise uncorrelated across the summed coordinates",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
@@ -791,6 +802,10 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption, not derived — a built share below 1 bounds the sizes reached from no "
         "change only where a built part passing its use again has at most that share; the same-share reading is not "
         "monotone in the change (gpt-6-pro P65 section 2.3), its monotone majorant min(h, d) is not implemented"),
+    "built shares' start": ("conditional modelling assumption, not derived — where the built shares' iteration is not "
+                            "a plain ascent and its runs from nothing built and from the whole change built settle "
+                            "apart, the rules read the first; no derivation selects between them (where both agree it is "
+                            "recorded derived, `solve.start_independent`)"),
     "readout coherence": ("conditional modelling assumption — a readout's coherent init gain is attained only while "
                           "its coherence coefficient stays away from zero; for one sample, one use per matrix and "
                           "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "
@@ -946,6 +961,9 @@ ASSUMPTION_DISPOSITIONS = {
     "change terms not anticorrelated": ("conditional modelling assumption — the terms a sum's or product's change rule "
                                         "adds are pairwise nonnegatively correlated, so a tie between them is "
                                         "attained (`positivity.TIES_CONDITIONAL`)"),
+    "summed terms not anticorrelated": ("conditional modelling assumption — a sum's terms' off-diagonal products sum "
+                                        "to at least zero, so its CLT term is attained "
+                                        "(`positivity.sum_term_readings`)"),
     "consumer-sum noncancellation": ("conditional modelling assumption — a gradient summed over several consumers "
                                      "is read at the largest contribution where no witness (one consumer, strict "
                                      "dominance, fresh weights at init) shows the sum attained "
@@ -953,10 +971,23 @@ ASSUMPTION_DISPOSITIONS = {
     "attained score scale": ("conditional modelling assumption — attention's overlap read (attend_mean_plus_noise, "
                              "attention_score_scale_moment) attains its upper bound: the softmax remainder stays "
                              "below a fixed fraction of the linearised output's proved lower bound"),
-    "attained memory sum": ("conditional modelling assumption — the delta rule's readout and state bounds "
-                            "(delta_rule_readout_moment, delta_rule_state_bound) are attained up to a constant"),
+    "attained memory sum": ("conditional modelling assumption — the delta rule's readout and state bounds and its "
+                            "query and value gradients (delta_rule_readout_moment, delta_rule_state_bound, "
+                            "delta_rule_backward_query, delta_rule_backward_value) are attained up to a constant"),
     "attained scan gradient": ("conditional modelling assumption — the delta rule's key, beta and decay gradient bounds "
-                               "(delta_rule_backward_*) are attained up to a constant"),
+                               "(delta_rule_backward_*) and their write- and erasure-path sums, backward and in the "
+                               "forward change, are attained up to a constant"),
+    "attained step action": ("conditional modelling assumption — one step's update acts on its layer's input at its "
+                             "structure's reading, uniformly in N and at every step read; the Pairing area proves "
+                             "only the first step's pairing"),
+    "attained accumulated update": ("conditional modelling assumption — a grown part's steps do not cancel one "
+                                    "another, so it acts as one update of its structure at the size grown reads"),
+    "attained grown action on a new vector": ("conditional modelling assumption — the input's change or the gradient "
+                                              "keeps a constant share in the grown part's row (column) space"),
+    "attained alignment": ("conditional modelling assumption — where activation_alignment is aligned the changed sums "
+                           "reach the coherent gain up to a constant"),
+    "attained training-scale gradient sum": ("conditional modelling assumption — at gradient_scale training the "
+                                             "backward sums add coherently up to a constant"),
     "attained gate change": ("conditional modelling assumption — a bounded decay gate's change attains its Lipschitz "
                              "bound (act_lipschitz on bounded_decay)"),
     "attained gate gradient": ("conditional modelling assumption — a bounded decay gate's backward (act_bounded_decay_"
@@ -1141,13 +1172,16 @@ ASSUMPTION_DISPOSITIONS = {
     "Kahan stall bound": "conditional numerical regime — derived sure-stall bound of a compensated update, checked by torch emulation (tests/test_precision_stagnation.py), not proved in Lean",
     "batch-noise entry scale": "conditional modelling assumption — the step's batch-noise part has the step's width and depth entry exponents",
     "bounded partial sums": "conditional modelling assumption — partial sums no larger than the result (true for nonnegative uncentred products), first order in u K",
+    "swamping read at RMS values": ("conditional modelling assumption — round-to-nearest swamping reads the partial "
+                                    "sums at the result's size and every term at its RMS; terms with mass near zero "
+                                    "are absorbed earlier"),
     "dominant weight part": "conditional modelling assumption — the stored weight RMS is the larger of its init and grown parts",
     "filtered step RMS": "conditional modelling assumption — a step's RMS is its declared first-moment filter's (bias-corrected or partial-sum gain); the filter law is Lean-proved (`claims.SDE_FILTERED_NOISE`), its use for the executed step is stated",
     "dense gradient support": "checked at init on the base build (`validate.dense_gradient_support`) — a coordinate the graph zeroes structurally gets no gradient signal",
     "dense gradient support beyond the sample": "conditional structural assumption, not derived — every coordinate of a parameter whose primitives declare full (or a lookup's column) gradient support gets gradient signal on the user's data and at every size (no structural zero in what its applications pair it with, or in its downstream reads); read by the batch law, the range rows and compounding's flush and eps onsets",
     "gaussian entries": "conditional modelling assumption — stored entries i.i.d. Gaussian (exact at a Gaussian init); sets event fractions and stall fractions, not exponents",
     "instantaneous second moment": "conditional modelling approximation — Adam's v read as one step's squared gradient; its EMA's narrower spread is not credited",
-    "linear step-diffusion response": "conditional modelling assumption — step diffusion linear in the filtered first moment (`claims.SDE_STEP_DIFFUSION`), else undetermined",
+    "linear step-diffusion response": "conditional modelling assumption, a model gap — `claims.SDE_STEP_DIFFUSION` proves only the filters' total weights; that a step's lifetime displacement is lr times the update's response times that weight is not modelled, and a non-linear update is undetermined",
     "mean loss": "conditional modelling assumption — the loss is the mean over the step's B tokens",
     "mean-independent rounding": "conditional numerical regime — Connolly-Higham-Mary's Model 4.7 for round to nearest (deterministic, so a model); stochastic rounding needs none",
     "normal-range storage": "conditional numerical regime — stepped values are normal numbers, so the grid spacing is relative (`claims.STOCHASTIC_ROUNDING_VARIANCE` proves the bound under it)",
@@ -1285,7 +1319,7 @@ RESEARCH_AREA_REASONS = {
     "VardimPoincare": "Gaussian Poincare and Lipschitz moment research for the pseudo-Lipschitz VarDim theorem, not a shipped rule",
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
     "VardimPL": "research infrastructure for the pseudo-Lipschitz VarDim master theorem (round D), not a shipped rule",
-    "HyperDepth": "executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule",
+    "HyperDepth": "executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`defn.alternating._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule",
     "Readouts": ("aligned-update exponent at a readout, a consequence of the stated update-input alignment that "
                  "`rules.tested_use_stated` records where `rules.update_gains` reads an aligned update (no rule "
                  "computes from it), and supporting lemmas toward p20 (in-law coupled composition) nothing cites"),
@@ -1508,7 +1542,7 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[
                    TE_MODEL_ENTRY=" ".join(MODEL_EVALUATOR), TE_MODEL_ALGEBRA=MODEL_ALGEBRA,
                    TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"), TE_DEMOTE=paths["demote"],
                    TE_UPPER=" ".join(UPPER_PREDICATES), TE_LOWER=" ".join(LOWER_PREDICATES),
-                   TE_ONE_SIDED_GROUP=ONE_SIDED, TE_EXACT=" ".join(EXACT_HEADS),
+                   TE_ONE_SIDED_GROUP=ONE_SIDED, TE_EXACT=" ".join(EXACT_HEADS), TE_SIDES=" ".join(SIDE_MARKERS),
                    **({"TE_STATEMENTS_ONLY": "1"} if total is None else {}))
         proc = subprocess.run([lake, "env", "lean", paths["deps"]], cwd=FORMAL, env=env,
                               capture_output=True, text=True, encoding="utf-8")
@@ -1554,17 +1588,30 @@ def read_requested_roots(path: Path) -> set[str]:
             if line.startswith("requested-root ")}
 
 
-def read_statements(path: Path) -> dict[str, tuple[list[tuple[str, str]], list[str]]]:
-    """Requested root -> (its hypotheses as (kind, text), its conclusions' heads): the dump's `hypothesis` and
-    `conclusion` lines."""
+class Hypothesis(NamedTuple):
+    kind: str
+    binder: str                  # its Lean binder name, - when anonymous
+    leaves: tuple[int, ...]      # the conclusions in its scope
+    text: str
+
+
+class Conclusion(NamedTuple):
+    leaf: int
+    head: str
+    side: str                    # exact, upper, lower or -
+
+
+def read_statements(path: Path) -> dict[str, tuple[list[Hypothesis], list[Conclusion]]]:
+    """Requested root -> (its hypotheses, its conclusions): the dump's `hypothesis` and `conclusion` lines."""
     out = {root: ([], []) for root in read_requested_roots(path)}
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("hypothesis "):
-            _, root, kind, text = line.split(" ", 3)
-            out[root][0].append((kind, text))
+            _, root, kind, binder, leaves, text = line.split(" ", 5)
+            out[root][0].append(Hypothesis(kind, binder, () if leaves == "-" else tuple(map(int, leaves.split(","))),
+                                           text))
         elif line.startswith("conclusion "):
-            _, root, head = line.split()
-            out[root][1].append(head)
+            _, root, leaf, head, side = line.split()
+            out[root][1].append(Conclusion(int(leaf), head, side))
     return out
 
 
@@ -1579,10 +1626,11 @@ def not_total(claim, statements) -> tuple[str, str] | None:
         hypotheses, conclusions = shape
         if not conclusions:
             raise ValueError(f"{theorem}: the dump has no conclusion line (a stale dump)")
-        for kind, text in hypotheses:
+        for kind, _, _, text in hypotheses:
+            kind = "bundle" if kind == "inhabited" else kind.partition("@")[0]      # the new kinds map back to `bundle`
             if kind != "base" or theorem != claim.scaling_theorem:
                 return HYPOTHESIS_TEXT[kind], text
-        for head in conclusions:
+        for _, head, _ in conclusions:
             if head not in EXACT_HEADS:
                 return "a conclusion that is no equation, equivalence or derivative", head
     return None
@@ -1591,6 +1639,392 @@ def not_total(claim, statements) -> tuple[str, str] | None:
 def total_claims(statements) -> frozenset[str]:
     """The claims without declared ``bounds`` that Lean's statements show exact on every input (`not_total`)."""
     return frozenset(c.name for c in CLAIMS.values() if c.bounds is None and not_total(c, statements) is None)
+
+
+# A claim hypothesis maps by its binder's prefix: `hp_<key>` a premise the claim declares (`tag_key`), else a tag below.
+DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, not a premise
+    "absolute_moment_order": "the absolute power or moment in the conclusion is indexed by a positive order",
+    "adam_direction": "U denotes the bias-corrected Adam direction or its first-step formula",
+    "aggregate_loss": "the representative loss derivative is defined by the signed batch mean over each fiber of the index map",
+    "approximation_gap": "the sharpness statement approximates the supremum to any positive tolerance",
+    "attention_row": "P denotes the causal softmax row at the given query and scores",
+    "average_order": "the empirical moment or absolute error is tested at a positive integer order",
+    "ball_radius": "a norm ball has nonnegative radius, here a product of powers of its positive dimensions",
+    "ball_rescaling": "s names the divisor that rescales the step into all the use balls",
+    "base_map": "A denotes the reconstruction map B at the reference parameter θ",
+    "basis_coordinates": "D denotes the coordinates of G in the two orthogonal bases",
+    "batch_gradient": "the stochastic gradient is the batch mean of the per-example gradients",
+    "batch_index": "b indexes a member of the batch in the conclusion",
+    "batch_map": "σ assigns each expanded example to an index of the original batch",
+    "bernoulli_mask": "a keep mask is an indicator with success probability q",
+    "block_index": "the term in the finite product is indexed by a block before the horizon",
+    "block_padding": "D is the common padding bound for all class block sizes",
+    "bound_constant": "the auxiliary constants in the depth bounds are nonnegative magnitudes of gains, errors or budgets",
+    "bracket_argument": "the enclosure is stated for each point of the bracket's closed interval",
+    "candidate_index": "quantifies over the finite set of candidate breakpoints",
+    "causal_position": "the weight is indexed by a position no later than the current scan step",
+    "certificate_box": "the certificate encloses coefficients at each assignment inside its box",
+    "certificate_member": "the bound is for a coefficient listed in the certificate",
+    "certificate_run": "final names the list returned by the init or step certificate run",
+    "change_exponent": "names the input perturbation's RMS as a power of the scale",
+    "change_scale": "the second moment or mean square defines the change exponent at base N",
+    "channel_bound": "squared-norm envelopes and gains in the sublayer bound are nonnegative by definition",
+    "channel_index": "the embedded channel being compared lies within the sampled row",
+    "class_mask": "two rows agree on the coordinates visible to the specified class",
+    "clip_branch": "distinguishes the active and inactive branches of the minimum",
+    "clip_maximum": "M bounds the absolute scores and equality identifies a maximizing entry",
+    "clipping_power": "the adaptive clipping level is parameterized by the reciprocal of a positive power 2a",
+    "column_inclusion": "the columns of a submatrix are indexed without repetition",
+    "column_mass": "names the upper bound on a nonnegative kernel's column sums",
+    "concat_max": "s denotes a common upper bound on the weighted part mean squares",
+    "conditioning_event": "conditioning is on a measurable event, of positive mass for a conditional probability",
+    "coupling_marginals": "a coupling of arbitrary measures has those measures as its marginals by definition",
+    "curve_derivative": "names the derivative along which the chain rule is stated",
+    "cutoff_gap": "G denotes a lower bound on the selected versus unselected score gaps",
+    "cutoff_neighborhood": "the cutoff estimate is local to the stated radius around the reference point",
+    "cutoff_radius": "the moment minorant is indexed by a positive cutoff radius R",
+    "damping_gap": "gamma names the relative loss in the damped oracle pairing",
+    "decay_recursion": "the weight sequence is the trajectory of the stated decoupled decay update",
+    "depth_envelope": "names an upper bound on a depth-rescaled gain or sum of channel bounds",
+    "depth_multiplier": "a names the residual multiplier c times depth to the power −α",
+    "derivative_expression": "e is the piecewise expression representing the configured activation derivative",
+    "diameter": "D bounds the diameter of the finite value set in the conclusion",
+    "dimension_classes": "the class index type is nonempty so there is a minimum class width",
+    "distinct_indices": "the off-diagonal conclusion concerns distinct indices",
+    "divided_difference_domain": "excludes the zeros of the displayed divided-difference denominator",
+    "divisor_floor": "a free positive level whose event (below the floor) appears in the conclusion's bound; never a floor some hypothesis places under a quantity",
+    "dual_bound": "each d is an upper bound on the support function of its use ball",
+    "ema_recursion": "the two EMA buffers start at zero and follow the first and second moment recursions",
+    "entry_envelope": "names a finite tensor's entrywise envelope, with no prescribed scale",
+    "entry_rms": "the entry mean square defines the magnitude of rho",
+    "equilibrium_solution": "wd names the small-root solution of the target-radius equation",
+    "event_fraction": "the tail bound tests a fraction of the mean below one, positive for the positive-threshold event",
+    "event_moment": "names the first or second moment used in the tail bound",
+    "example_index": "b indexes a training or evaluation example in the combined batch",
+    "exceptional_set": "the pointwise oscillation bound is stated outside the specified exceptional set",
+    "expanded_batch": "the expanded batch includes at least as many slots as the batch it expands",
+    "feasible_cone": "the step belongs to the feasible cone (all matrices or a tangent space)",
+    "finite_measure": "the event probabilities are taken under a finite measure",
+    "flip_event": "a flip means that the selected sets differ",
+    "flip_support": "the flip part is zero by definition where the selection stays fixed",
+    "floored_domain": "the scalar solver's domain is the nonnegative half-line",
+    "forced_response": "u is the response to forcing d under the given block maps",
+    "generator_range": "the flip sum ranges over a finite set of indices covering all generators of the program",
+    "gradient_coordinates": "the displayed coordinates represent the supplied loss differential",
+    "gram_eigendecomposition": "V and d give an orthonormal eigendecomposition of the (oriented) Gram matrix",
+    "gram_matrix": "C names the Gram matrix of the vectors",
+    "gram_system": "a denotes any solution of the normal equations for the Z-dot coefficients",
+    "grid_point": "w denotes a stored value on the floating-point grid",
+    "group_index": "the threshold is for one group of the given system",
+    "group_partition": "identifies the two subfamilies covering the scalar system",
+    "grown_block_map": "A names the identity plus the scaled change of the branch Jacobian",
+    "grown_history": "a history has an earlier update contributing to the grown part starting at step two",
+    "grown_sum": "the grown part of this additive trajectory is the sum of its earlier steps",
+    "hat_agreement": "the two samples represent the same Gaussian coordinates in the factorization statement",
+    "hidden_index": "the entry being masked lies outside the visible set",
+    "history_step": "the witness is indexed by completed updates starting at step one",
+    "holder_pair": "p and q are the conjugate exponents of the two norms in Hölder's inequality",
+    "instruction_index": "k indexes a program instruction and t an earlier one",
+    "interpolation": "the quadratic minorants are indexed by an interpolation parameter in [0, 1]",
+    "inverse_order": "the negative moment has order −p with p a positive integer",
+    "key_index": "the key or complete key block being counted is inside the sequence",
+    "larger_width": "the monotonicity comparison is with a width at least as large as the reference width",
+    "last_matrix": "the branch and its propagated change are the final matrix applied to the input and its change",
+    "layer_index": "l indexes a layer or stream boundary in the stated residual stack",
+    "layer_step": "the recurrence defines each successive layer output",
+    "layer_zero": "the initial state or first preactivation starts the layer recurrence",
+    "leading_vector": "the own rank-one eigenbasis is written with the normalised factor first",
+    "linear_oracle": "L denotes the specified linear oracle step, including its damping where present",
+    "lookup_multiplicity": "c counts the positions selecting each row",
+    "lookup_share": "a row's share of the uses is a nonnegative proportion",
+    "lp_exponent": "the envelope convergence statement ranges over Lᵠ orders q at least one",
+    "markov_threshold": "t is the positive multiple in the tail bound with term 1/t",
+    "matrix_count_bound": "J names an upper bound on the matrix count and one",
+    "matrix_instruction": "the matrix and row expression name the operands of the specified instruction",
+    "mean_square_scale": "the input exponent names the specified mean square as the square of a power of N",
+    "measurable_event": "G is an event in the probability space",
+    "moment_index": "the program has moments indexed from 0 through its length",
+    "moment_order": "the even moment and its root are indexed by a positive order 2r",
+    "moment_update": "the optimizer state is defined by its moment or momentum recurrence",
+    "multiplicity": "mult counts the nonzero copies of each example",
+    "muon_history": "the step is the scaled Muon direction and the grown part is the sum of earlier such steps",
+    "net_radius": "the covering radius a parametrizes the operator-norm level with positive denominators a and 1 − 2a",
+    "network_execution": "each non-input tensor is defined by executing its node on its inputs at the specified step",
+    "no_evaluation_inputs": "the representative batch for this expansion contains only training examples",
+    "noise_scale_curve": "names the step-count curve and its asymptotes in the noise-scale model",
+    "nonempty_classes": "the minimum width or ratio is taken over a nonempty class index type",
+    "nonempty_group": "each group represents a minimum of one or more affine forms",
+    "nonempty_index": "the empirical mean or minimum dimension is taken over a nonempty index type",
+    "nonempty_selection": "the selected or common set over which the gate is normalised is nonempty",
+    "nonnegative_rescaling": "positive homogeneity includes the zero dilation for these activations",
+    "nonnegative_singular_values": "s holds the singular values of G, so nonnegative",
+    "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
+    "norm_ball": "the matrix lies in the specified operator, line, entry or joint use ball",
+    "norm_cutoff": "the norm bound is indexed by a fractional loss δ in (0, 1), with cutoff proportional to (1 − δ)/δ",
+    "norm_envelope": "names a finite collection's norm or mean-square bound, with no prescribed scale",
+    "norm_scale": "a scaled norm has positive scale, the reciprocal of the use radius",
+    "normal_pairing": "a normal direction is orthogonal to each tangent competitor",
+    "normal_shift": "X denotes the gradient shifted by the normal direction",
+    "normalized_spectrum": "a singular value divided by the damped Frobenius norm is in the unit interval",
+    "ode_initial": "the initial value specifies the comparison trajectory at depth zero",
+    "ode_solution": "the differential equation defines the comparison trajectory on the unit depth interval",
+    "off_diagonal_average": "c is defined as the average off-diagonal product of the terms",
+    "one_step": "the one-step case fixes the training horizon to one update",
+    "opposite_use": "the coefficient is indexed by an opposite use of the same matrix",
+    "optimizer_trajectory": "the next state and weight are defined by the executor and the decoupled decay step",
+    "orthogonal_basis": "the rotation is expressed in orthonormal bases",
+    "orthogonal_projection": "symmetry and idempotence define the orthogonal projections in the conditioning formula",
+    "other_site": "the unchanged columns are those other than the rewritten site",
+    "other_step": "strict optimality compares against steps other than the optimizer",
+    "outer_product": "G names the outer product of the two supplied vectors",
+    "output_channel": "the covariance is stated for channels within the output dimension of each instruction",
+    "partial_isometry": "orthonormal rows or columns define the partial isometry in the action formula",
+    "perturbation_radius": "names the radius of the comparison in the stated metric",
+    "plane_rotation": "c and s define a plane rotation by the unit-circle equation",
+    "position_constant": "the tested direction has constant projection across positions by definition",
+    "position_scale": "P names the power of N for the position exponent along the ray",
+    "positive_argument": "strict positivity of ReLU on the positive half-line quantifies over positive arguments",
+    "positive_moment_order": "the norm moment is indexed by a positive real order",
+    "positive_rescaling": "a change of scale multiplies by a positive factor (a power of a positive base)",
+    "positive_scale_base": "the scale whose arbitrary real powers cancel is positive",
+    "positive_tolerance": "the conclusion holds at every positive tolerance (a convergence or exponent-estimate statement)",
+    "prefix_length": "a prefix ends at or before the end of the program",
+    "prefixed_comparison": "leastness compares the candidate against an arbitrary pre-fixed or fixed point",
+    "probability_range": "a selection or keep probability belongs to the unit interval",
+    "probability_space": "the terms are random variables on a probability space",
+    "program_index": "an instruction index is below the program length",
+    "program_prefix": "a prefix ends at or before the specified program horizon",
+    "propagation_result": "pg names the result of evaluating the propagation gain",
+    "quadratic_coefficients": "names the squared gradient, directional curvature and Hessian-covariance trace",
+    "query_index": "the displayed query position must lie inside the sequence",
+    "quintic_iteration": "defines the quintic and the paired divided-difference recursions",
+    "rate_ideal": "I indexes the mode of convergence, ranging over rate ideals of the indicated order",
+    "ratio_box_bound": "a nonempty box of widths normalized by their minimum has upper endpoint at least one",
+    "read_row": "a read row occurs at least once",
+    "relative_velocity": "w names the relative derivative of the positive input curve",
+    "relu_activation": "the ReLU network uses ReLU as its activation",
+    "relu_derivative": "the ReLU network uses the unit step, zero at the origin, for its backward pass",
+    "reshape": "a reshape reindexes the same entries bijectively",
+    "response_index": "the response is evaluated within the depth horizon",
+    "response_space": "the sharp response is attained on a nontrivial finite-dimensional inner product space",
+    "rewrite_site": "the rescaled column is the one at the rewritten site",
+    "rms_operator_ball": "the dual step's feasible set: the matrices of RMS to RMS operator norm at most 1, by definition",
+    "row_maximum": "names a maximizing index of the softmax row",
+    "same_initial_draws": "the compared inputs represent the same initial vector and the same remaining Gaussian coordinates",
+    "scale_base": "N is the positive base of the scaling powers, starting at one for the width family",
+    "scale_ray": "the scaling statement ranges over sizes at or above the base size",
+    "scaled_draws": "the initial weights are the named draws times their scale, separate from the law of the draws",
+    "scan_state": "the scan state starts at zero and follows its one-step recursion",
+    "scan_transition": "the transition propagator starts at the identity and composes one scan step at a time",
+    "score_tie": "z is the common score at the tie being evaluated",
+    "second_moment_average": "v is defined as the average second moment of the terms",
+    "selection_indicator": "a membership indicator takes only the values zero and one",
+    "selection_size": "k names the number selected, including the swapped member",
+    "share_case": "selects the present or absent case of the optional built share",
+    "significand_bits": "the significand bit count includes the implicit leading bit",
+    "singular_value_decomposition": "G = U diag(s) V^T with orthonormal columns in U and V is the matrix the step is taken at",
+    "sinkhorn_mass": "names bounds on the row, column or total mass of a positive matrix",
+    "sinkhorn_positive": "Sinkhorn acts on exponentiated scores and their positive row and column rescalings",
+    "softplus_linear_piece": "identifies the linear branch of the thresholded softplus",
+    "source_domain": "the composition bound compares two points of its source set",
+    "sparse_support": "T is the support set outside which the entries vanish",
+    "spectral_max": "smax denotes an upper bound on the singular values",
+    "sphere_example": "W and G name the two explicit diagonal matrices of the sphere counterexample",
+    "squared_alignment": "c names the squared cosine between the input and cotangent",
+    "squared_frobenius": "lambda names the squared Frobenius norm of the gradient",
+    "step_count": "the current update is numbered from one, after t - 1 earlier steps",
+    "step_envelope": "the auxiliary bounds name the range of a finite step over members",
+    "step_index": "the step lies within the stated training horizon",
+    "stream_trajectory": "the two streams compared start together and follow the stated hyperUpdate recursions",
+    "submatrix_dimensions": "the certified top-left block fits inside the ambient square matrix",
+    "subprobability_row": "a Sinkhorn step normalizes by at least the sum of its positive inputs",
+    "substochastic": "kernel entries are nonnegative and column masses at most one by definition of substochastic transport",
+    "swap": "the exchanged members lie outside the common set",
+    "sylvester_solution": "the projection multiplier solves the stated Sylvester equation or is given by its spectral formula",
+    "symmetric_multiplier": "the Stiefel normal is parametrised by a symmetric matrix",
+    "tail_threshold": "R is the magnitude threshold for the tail integral",
+    "tangent_gradient": "PG denotes the orthogonal projection of G onto the sphere tangent space",
+    "tangent_space": "the constraint differential vanishes on a tangent vector",
+    "test_function": "the conditional-mean characterization tests against bounded measurable functions",
+    "top_k": "the post-step selection is a top-k set of the updated scores",
+    "transposed_use": "k denotes a transpose instruction in the sandwich statement",
+    "truncation_event": "the pointwise bound or agreement is asserted on the specified truncation event",
+    "unit_direction": "the projection is onto the line specified by a unit vector",
+    "unit_rms_update": "the normalized update matrix has unit entry RMS by definition",
+    "update_gains": "gs names the gain list returned by the specified update structure",
+    "update_step": "the current step of this additive trajectory is minus the learning rate times the direction",
+    "use_norm": "use norms are nonnegative and positively homogeneous by definition",
+    "value_index": "the index into the evaluated list of tensor values is in bounds",
+    "value_projection": "V denotes the linear value projection of the given tokens",
+    "visible_agreement": "two score vectors represent the same restriction when they agree on the visible set",
+    "visible_index": "the entry being bounded belongs to the unmasked part of the row",
+    "weight_gradient": "the linear weight gradient is the sum of input and output-gradient outer products",
+    "weights_sum_to_one": "the weights are a convex combination's (a softmax's), so they sum to one",
+    "witness_size": "a positive amplitude specifies the nontrivial sharpness witness",
+    "zero_padding": "extension of a column part by zero vanishes outside that part",
+    "zero_state": "the optimizer moment or momentum buffer starts at zero",
+}
+REGULARITY_TAGS = {         # `hr_<key>`: key -> why every executed op meets it
+    "at_least_one_term": "every traced count is at least 1",
+    "block_width": "each traced block has at least one channel",
+    "class_batch_nonempty": "the representative batch has its own traced count of at least one example",
+    "group_count": "a traced group count is at least one",
+    "input_width": "a traced input has at least one channel",
+    "integrable": "finite float tensors have finite range, so their entries, products, powers and real exponentials are integrable",
+    "measurable": "executed tensor operations, selections and draws are measurable functions of the inputs and randomness",
+    "memlp_four": "executed tensors are finite floats, so every term has a finite fourth moment",
+    "memlp_two": "executed tensors are finite floats, so every term has a finite second moment",
+    "sqrt_width": "s is the square root of the traced hidden width, which is at least one",
+}
+FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`module.function`)
+    "activation_lipschitz": "primitives.act.Act.netsor",
+    "arctan_bracket": "claims.coefficient_certificates.atom_ok_arctan",
+    "candidate_search": "fixpoint._least_candidate",
+    "cdf_bracket": "claims.act_lower.cdf_ok",
+    "coefficient_certificate": "claims.coefficient_certificates.verify",
+    "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
+    "decay_log_floor": "activations._bounded_decay_core",
+    "exchangeable_norm_input": "measurable._sliced",
+    "exp_exponent_sign": "claims.lipschitz._growth",
+    "fixed_weight_sum": "rulelang.vocabulary.fixes_sums",
+    "gaussian_bracket": "claims.act_lower.bracket_ok",
+    "governing_use": "max_norm.governing",
+    "graft_direction": "calculus.Grafted.execute",
+    "group_threshold": "fixpoint._least",
+    "growing_stack": "lipschitz_growth.blocks_product",
+    "homogeneous_activation": "min_width._analyse",
+    "leaky_slope": "activations.member",
+    "margin_exponent": "assumptions.Assumptions.__post_init__",
+    "mix_weight": "filter_transforms.AdEMAMix.__post_init__",
+    "monotone_ranking": "selected_updates.row_keeping_use",
+    "monotone_system": "fixpoint.check_monotone",
+    "mse_window": "min_width._Chain._width",
+    "nonnegative_eps": "torch_optim.EngineOptimizer._validate",
+    "nonpositive_input": "primitives.act.input_regime",
+    "nonpositive_share": "core.witness",  # Propagation refuses any ray with a positive built share
+    "norm_epsilon": "primitives.norm.Norm.norm",
+    "optimizer_betas": "calculus.check_betas",
+    "positive_clip_threshold": "score_clip.ScoreClip.__init__",
+    "positive_drop_keep": ("primitives.dropout.Dropout.dropout", "defn.mask.probability"),
+    "positive_input_floor": "primitives.act.range_premises",
+    "positive_total_exponent": "claims.lipschitz._residual_product",
+    "power_direction": "calculus.Kronecker.also_reads",     # reads the power bound only at positive total power
+    "rendered_beta": "torch_bridge.param_groups",
+    "residual_epsilon": "primitives.residual.Residual.defn",
+    "residual_input_lipschitz": "min_width._used_once",
+    "rms_window": "min_width._UsedOnce.width",
+    "rotation_input_moments": "measurable._uncorrelated",
+    "route_capacity": "primitives.route.Route.route",
+    "sinkhorn_epsilon": "primitives.sinkhorn.Sinkhorn.sinkhorn",
+    "slice_flip_law": "measurable._sliced",
+    "slow_beta_floor": ("filter_transforms.AdEMAMix.slow_beta", "filter_transforms.AdEMAMix.__post_init__",
+                        "calculus.check_betas"),
+    "sqrt_bracket": "claims.coefficient_certificates.atom_ok_sqrt",
+    "step_refusal": "core.step_bound",     # growing or unsupported: nonnegative weights and divergence or a support gap
+    "tangent_nondegenerate": "tangent.normal",
+    "token_tail_parameter": "backward_scale._per_token",
+    "unit_sinkhorn_columns": "primitives.sinkhorn.Sinkhorn.fixed_sums",
+    "use_norm_bound": "max_norm.plan",
+}
+DATA_TYPES = {              # a bundle's type head -> why it restricts nothing about the engine's inputs
+    "MeasureTheory.Measure": "universally bound: every measure is admissible; restrictions come as separate tagged hypotheses",
+    "MeasurableSpace": "universally bound: every sigma-algebra is admissible; restrictions come as separate tagged hypotheses",
+}
+TAG = re.compile(r"(hp|hd|hr|hf)_(.+)")
+LEDGER = ROOT / "tools" / "hypothesis_ledger.txt"
+
+
+def tag_key(name: str) -> str:
+    """A premise's name as a binder-name key: lowercased, every run of non-alphanumerics one `_`."""
+    return re.sub(r"[^a-z0-9]+", "_", name.lower())
+
+
+COVERS = {"exact": ("upper", "lower"), "upper": ("upper",), "lower": ("lower",), None: ("upper", "lower")}
+
+
+def side_premises(claim) -> dict[str, set[str]]:
+    """The premise keys (`tag_key`) stated at some read of each side of a claim: its own on both, each credit row's
+    conditions on the sides it covers, and the attained rows' readings on the lower side only."""
+    out = {side: set(claim.premises) for side in ("upper", "lower")}
+    for kind, conditions, _ in credit_rows(claim):
+        for side in COVERS[kind]:
+            out[side] |= set(conditions)
+    out["lower"] |= {p.name for key, row in positivity.READINGS.items() if key[2] == claim.name for p in row}
+    return {side: {tag_key(name) for name in names} for side, names in out.items()}
+
+
+def served_sides(claim, theorem: str) -> set[str]:
+    """The sides the credit rows listing a theorem cover (the claim's declared side when none does)."""
+    rows = [kind for kind, _, theorems in credit_rows(claim) if f"TensorEngine.{theorem}" in (t for t, _ in theorems)]
+    return {side for kind in rows or [credit_side(claim)] for side in COVERS[kind]}
+
+
+def leaf_sides(claim, theorem: str, conclusion: Conclusion) -> set[str]:
+    """The sides a conclusion serves: its marked or head side, else lower for the claim's `lower` theorem, else the
+    claim's declared side (exact or undeclared: both)."""
+    if conclusion.side in ("upper", "lower"):
+        return {conclusion.side}
+    if theorem == f"{claim.name}_lower_holds":
+        return {"lower"}
+    return {credit_side(claim)} if credit_side(claim) in ("upper", "lower") else {"upper", "lower"}
+
+
+def read_ledger(path: Path = LEDGER) -> dict[str, int]:
+    """Theorem -> its count of untagged hypotheses the ledger allows."""
+    return {theorem: int(count) for line in path.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#") for theorem, count in [line.split()]}
+
+
+def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
+    """Each claim-theorem hypothesis (a `base` one of a scaling theorem aside) that maps to nothing: an unknown tag key,
+    and a theorem whose untagged count differs from its ledger count; and each listed tag no hypothesis uses. An `hp_`
+    tag must name a premise stated at some read of every side its hypothesis guards (`side_premises`, `leaf_sides`);
+    a marked side must lie in the claim's declared one; a bundle of an `inhabited` index or a `DATA_TYPES` head needs
+    no tag."""
+    out, seen, used, data = [], set(), set(), set()
+    for claim in CLAIMS.values():
+        stated = side_premises(claim)
+        tags = {"hp": stated["upper"] | stated["lower"], "hd": DEFINITION_TAGS.keys(),
+                "hr": REGULARITY_TAGS.keys(), "hf": FACT_TAGS.keys()}
+        for theorem in claim.theorems():
+            seen.add(theorem)
+            if (shape := statements.get(f"TensorEngine.{theorem}")) is None:
+                out.append(f"{theorem}: not in the dump (a stale dump)")
+                continue
+            untagged = []
+            allowed = served_sides(claim, theorem)
+            out += [f"{theorem}: conclusion {c.leaf} is marked {c.side}, outside the sides {sorted(allowed)} its credit "
+                    f"rows cover" for c in shape[1] if c.side in ("upper", "lower") and c.side not in allowed]
+            for kind, binder, leaves, text in shape[0]:
+                head = kind.removeprefix("bundle@") if kind.startswith("bundle@") else None
+                if kind == "inhabited" or kind == "base" and theorem == claim.scaling_theorem:
+                    continue
+                if head in DATA_TYPES:
+                    data.add(head)
+                elif (tag := TAG.fullmatch(binder)) is None:
+                    untagged.append(text)
+                elif tag[2] not in tags[tag[1]]:
+                    where = "declared by the claim" if tag[1] == "hp" else "listed"
+                    out.append(f"{theorem}: `{binder}`: {tag[1]}_ key not {where}: {text}")
+                else:
+                    used.add((tag[1], tag[2]))
+                    if tag[1] == "hp":      # a hypothesis in no conclusion's scope guards every leaf
+                        guarded = set().union(*(leaf_sides(claim, theorem, c) for c in shape[1]
+                                                if c.leaf in leaves or not leaves))
+                        out += [f"{theorem}: `{binder}`: premise at no read of the {side} side it guards: {text}"
+                                for side in sorted(guarded) if tag[2] not in stated[side]]
+            allowed = ledger.get(theorem, 0)
+            if len(untagged) > allowed:
+                out.append(f"{theorem}: {len(untagged)} untagged hypotheses, the ledger allows {allowed}: "
+                           f"{untagged[:3]}")
+            elif len(untagged) < allowed:
+                out.append(f"{theorem}: stale ledger entry {allowed}, {len(untagged)} untagged hypotheses left")
+    out += [f"{theorem}: ledger entry of no claim theorem" for theorem in sorted(ledger.keys() - seen)]
+    out += [f"{prefix}_{key}: listed, used by no hypothesis" for prefix, listed in
+            (("hd", DEFINITION_TAGS), ("hr", REGULARITY_TAGS), ("hf", FACT_TAGS)) for key in listed
+            if (prefix, key) not in used]
+    out += [f"{head}: listed data type, used by no bundle" for head in DATA_TYPES if head not in data]
+    return out
 
 
 class Uses(NamedTuple):
@@ -1702,8 +2136,8 @@ def file_areas() -> dict[str, str]:
             out[module] = stems[parts[2]]
         elif module in OPEN_STATEMENTS:
             out[module] = "open statement"
-        elif parts[1] == "Proofs" and parts[2:] == ["Common"]:
-            out[module] = "Common"
+        elif parts[1] == "Serves" or parts[1] == "Proofs" and parts[2:] == ["Common"]:
+            out[module] = "Common"          # `Serves` holds the side markers every claim statement may use
         elif len(owner[module]) == 1:
             out[module] = next(iter(owner[module]))
         elif owner[module]:

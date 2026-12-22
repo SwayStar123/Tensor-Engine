@@ -46,9 +46,19 @@ def progConjuncts (c : Cert) : List (String × Bool × String) :=
     [match trainCheck c p with
      | .ok () => ("compiles", true, "")
      | .error e => ("compiles", false, e),
-     ("gaussFwd", p.gaussFwd, "a forward instruction is not a Gaussian pre-activation through one map"),
-     ("bwdOk", p.bwdAll, "a backward instruction fails Prog.bwdOk"),
-     ("fwdFresh", p.fwdAll, "a forward instruction fails Prog.fwdFresh")]
+     ("gaussFwd", p.atInit.gaussFwd, "a forward instruction is not a Gaussian pre-activation through one map"),
+     ("bwdOk", p.atInit.bwdAll, "a backward instruction fails Prog.bwdOk"),
+     ("fwdFresh", p.fwdAll, "a forward instruction fails Prog.fwdFresh"),
+     ("gateFresh", p.gateFresh, "a backward VJP gate is not a fresh Gaussian pre-activation"),
+     ("unshared", p.unshared, "a matrix is applied twice in one pass, or the program reads a norm-only form"),
+     ("kinkFree", p.atInit.kinkFree, "gaussFwd fails, a relu VJP does not read a Gaussian pre-activation, or the readout applies a VJP"),
+     ("kinkFresh", p.trainKinkFresh, "a relu VJP's pre-activation is not moved freshly by step 1")]
+
+/-- `f` holds on the graph's program, if it compiles (`compiles` asks that it does). -/
+def onProg (c : Cert) (f : Prog → Bool) : Bool :=
+  match compile c with
+  | .ok p => f p
+  | .error _ => true
 
 /-- Each conjunct as `(name, holds, why not)`; one list, so what `answer` prints is what `all` conjoins. -/
 def conjuncts (c : Cert) : List (String × Bool × String) :=

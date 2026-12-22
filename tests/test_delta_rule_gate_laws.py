@@ -1,4 +1,4 @@
-"""Delta-rule gate laws (`channel_law`, `primitives.delta_rule.gate_laws`): a gate made by weights fixed across positions
+"""Delta-rule gate laws (`channel_law`, `defn.scan.gate_laws`): a gate made by weights fixed across positions
 has persistent channel laws. Along a chain of Gaussian maps from a dense input each channel's variance is the pooled one
 times prod_j chi^2_{n_j} / n_j over the maps' fan-ins, and `DeltaRule.predict` averages the channels' energies over
 that law. Checked against the executed scan: Kimi Delta Attention's fixed-rank bottleneck and a per-head decay of fixed
@@ -14,7 +14,9 @@ from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.errors import DerivationError
 from tensor_engine.channel_law import ISOTROPIC_SOURCE, NORM_LIMIT, ChannelLaw, channel_law, sphere_moment
 from tensor_engine.primitives import delta_rule, of
-from tensor_engine.primitives.delta_rule import CHANNEL_COUPLING, POOLED_GATE_ENERGY, gate_laws
+from tensor_engine.primitives.delta_rule import CHANNEL_COUPLING, POOLED_GATE_ENERGY
+from tensor_engine.defn import scan
+from tensor_engine.defn.scan import gate_laws
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import ERROR_RATE
 from tests import bands
@@ -157,7 +159,7 @@ def test_the_init_energy_follows_the_gate_law_where_the_pooled_one_misses(monkey
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
     derived = model.predicted_rms(T, inputs={"c": SCALE ** 2})["o"][0] ** 2
     laws = gate_laws
-    monkeypatch.setattr(delta_rule, "gate_laws", lambda op: dict.fromkeys(laws(op)))
+    monkeypatch.setattr(scan, "gate_laws", lambda op: dict.fromkeys(laws(op)))
     pooled = model.predicted_rms(T, inputs={"c": SCALE ** 2})["o"][0] ** 2
     mean, band = _mean_band(_measured(g, d, parameterize(d, ADAM)), 2)
     assert band < POWER_RESOLUTION * derived and abs(mean - derived) < band, (mean, derived, band)

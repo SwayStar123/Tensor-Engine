@@ -47,8 +47,8 @@ lemma li_gate_two (u : Row 2) : gate₀ liUsage 2 u = eg u 1 := rfl
 
 lemma li_gate_three (u : Row 3) : gate₀ liUsage 3 u = 1 + eg u 1 := rfl
 
-lemma li_reusable {K : ℕ} (hK : K ≤ 4) : Reusable liUsage K := by
-  refine Reusable.of_moment_free ⟨fun k hk => ?_, fun k hk => ?_⟩ fun k hk u v h => ?_
+lemma li_reusable {K : ℕ} (hK : K ≤ 4) : FreeReusable liUsage K := by
+  refine FreeReusable.of_moment_free ⟨fun k hk => ?_, fun k hk => ?_⟩ fun k hk u v h => ?_
   · have hk := hk.trans_le hK
     interval_cases k
     · exact measurable_const
@@ -159,12 +159,12 @@ lemma li_indep : GateIndep liUsage 3 := by
 
 /-- The gates `1`, `z₀`, `z₁` give a reusable program with every pivot positive at every profile, so
 `reuse_region` applies to it. -/
-theorem li_witness : Reusable liUsage 3 ∧ ∀ n : PosProfile Bool, ∀ j < 3, 0 < pivot liUsage n j := by
+theorem li_witness : FreeReusable liUsage 3 ∧ ∀ n : PosProfile Bool, ∀ j < 3, 0 < pivot liUsage n j := by
   exact ⟨li_reusable (by norm_num), pivot_pos_all_of_gateIndep (li_reusable (by norm_num)) li_indep⟩
 
 /-- Adding the gate `1 + z₁`, the sum of two earlier gates of its orientation, makes the fourth pivot zero at every
 profile although the first three are positive. -/
-theorem li_fails_witness : Reusable liUsage 4 ∧ ∀ n : PosProfile Bool,
+theorem li_fails_witness : FreeReusable liUsage 4 ∧ ∀ n : PosProfile Bool,
     (∀ j < 3, 0 < pivot liUsage n j) ∧ pivot liUsage n 3 = 0 := by
   have h := li_reusable (K := 4) le_rfl
   refine ⟨h, fun n => ⟨li_witness.2 n, le_antisymm ?_ (integral_nonneg fun _ => sq_nonneg _)⟩⟩

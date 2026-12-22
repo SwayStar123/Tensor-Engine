@@ -6,20 +6,20 @@ import math
 from typing import Literal, get_args
 
 from .. import provenance, rules
-from ..assumptions import TRAINED_GAIN_READING, Stated
-from ..errors import FirstStepRefused, UnlinkedAxes
+from ..assumptions import Stated
+from ..errors import UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
+from ..defn import term
+from ..defn.bounds import CountRatio
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
-from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from ..index_maps import position_wise
-from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
-                   Sums, Tail, bounded, derived_factor, feature_sum_axis, independent_along, passes, rescaled, restricted,
-                   scaled_tail, NONPOSITIVE)
-from .base import ForwardSum, PhysicalSumAxis, forward_accumulation
+from .base import (NORMALISED, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, feature_sum_axis,
+                   independent_along, passes, rescaled, restricted, scaled_tail)
+from .base import PhysicalSumAxis
 
 
 ALIGNED_CHANGES = Stated(
@@ -35,14 +35,6 @@ INIT_MEAN_READING = Stated(
     "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)")
 
 
-def reduction_sum(op, d, assumes: tuple[Stated, ...]) -> Accumulation:
-    """A linear reduction's declared sum (its gradient is broadcast: no backward sum), the gain read off the derived
-    scales, resting on the op's readings ``assumes`` and, once its input changes, a trained reading."""
-    x, y = op.inputs[0].name, op.output.name
-    trained = (TRAINED_GAIN_READING,) if d.delta.get(x) is not None else ()
-    return forward_accumulation(op, "reduction", d.trained(y) - derived_factor(op, d) - d.trained(x), assumes + trained)
-
-
 SIZE = Var("over_size")
 
 
@@ -54,20 +46,12 @@ class FeatureReduce(Primitive):
     kind = "feature_reduce"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     claims = ("EQUICORRELATED_SUM",)
     equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
     builders = ("feature_reduce",)
-    output_factor = True
     assumes = (ALIGNED_CHANGES,)
     # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
     rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
-
-    def affine(self, op):
-        return True
-
-    def keeps_entries(self, op):
-        return False
 
     def own_stated(self, op, assumptions=None):
         coherent = assumptions is None or rules.init_coherent(op, assumptions)
@@ -88,35 +72,10 @@ class FeatureReduce(Primitive):
                 else list(enumerate(axis for axis in slots if axis not in reduced)))
         return [[("out", i), slots[axis]] for i, axis in kept] + list(self.reduction_links(op))
 
-    def reduction_links(self, op):
-        slots = self._layout_slots(op)
-        return tuple((slot, ("attr", "over", i)) for i, axis in enumerate(op.attrs["reduce_axes"])
-                     if isinstance(slot := slots.get(axis), tuple))
-
     sums = Sums.DECLARED
 
     def index_map(self, op):
         return position_wise(op)  # sums feature entries of one position
-
-    def local_along(self, op, dim, index):
-        return dim not in op.attrs["over"]
-
-    def output_layout(self, op):
-        layout = op.inputs[0].physical_layout
-        if layout is None:
-            return None
-        reduced = {axis % len(layout) for axis in op.attrs["reduce_axes"]}
-        feature_slots = sum(isinstance(axis, Dim) and (op.attrs["keepdim"] or index not in reduced)
-                            for index, axis in enumerate(layout))
-        if feature_slots != len(op.output.dims):
-            return None
-        outputs = iter(op.output.dims)
-        result = []
-        for index, axis in enumerate(layout):
-            if index in reduced and not op.attrs["keepdim"]:
-                continue
-            result.append(next(outputs) if isinstance(axis, Dim) else axis)
-        return tuple(result)
 
     @staticmethod
     def feature_reduce(graph: Graph, x: Tensor, over, out, name: str, operation: Operation,
@@ -181,39 +140,6 @@ class FeatureReduce(Primitive):
             return kept
         return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
 
-    def forward_sums(self, op):
-        slots, reduced = self._layout_slots(op), op.attrs["reduce_axes"]
-        axes = tuple(slots.get(a, PhysicalSumAxis(0, a, d)) for a, d in zip(reduced, op.attrs["over"]))
-        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False, axes),)
-
-    def sum_rule(self, op, d):
-        return (reduction_sum(op, d, self.assumes),)
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from .. import copies, rules
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = copies.centered(self, op, xs, grads, p, factor, a, sym)
-        reduced = {dim.name for dim in op.attrs["over"]}
-        for axis in sym.axes[0] - sym.out_axes:
-            if axis in reduced:
-                centered[0][axis] = None
-        return grads, centered
-
-    def entry_floor(self, op, floors):
-        # c n^f sum_j x_j over n >= 1 entries each >= m > 0 is >= c n^(1+f) m, at least a constant while f >= -1 (a
-        # mean, a sum); a fixed multiplier keeps nonnegativity; a free one (derived, possibly shrinking) or a fused
-        # nonpositive constant keeps no floor
-        if op.factor is None or floors[0] is None or op.attrs.get("base_factor", 1.0) <= 0:
-            return None
-        keeps = floors[0] == POSITIVE and (-total_size(op.attrs["over"])).le(op.factor)
-        return POSITIVE if keeps else NONNEGATIVE
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # a positive multiple of a sum of nonpositive entries
-        positive = op.factor is not None and op.attrs.get("base_factor", 1.0) > 0
-        return NONPOSITIVE if positive and ceilings[0] is not None else None
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean
 
@@ -222,19 +148,12 @@ class FeatureReduce(Primitive):
 
     def dependence(self, op):
         slots = self._layout_slots(op)
-        return Dependence(along=tuple((0, s[2]) for a in op.attrs["reduce_axes"] if isinstance(s := slots.get(a), tuple)))
+        axes = [slots.get(a) for a in op.attrs["reduce_axes"]]
+        # a reduced axis without a logical slot leaves the sum's axes unknown: none declared
+        return Dependence(along=tuple((0, s[2]) for s in axes) if all(isinstance(s, tuple) for s in axes) else ())
 
     def invariance(self, op, out, copies):
         return [passes(out)]
-
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
@@ -263,25 +182,30 @@ class FeatureReduce(Primitive):
         k = c * (m * extent(ctx, op.inputs[0].dims) / extent(ctx, op.output.dims)) ** 0.5
         return OpBound(("rms",), (k,), k * x.size_in("rms"), also={"max": c * m * x.size_in("max")})
 
-    def constants(self, op, step):
-        from .dependence import reduced_constants
-        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
-
-    def run(self, op, xs, w, ctx):
+    def defn(self, op):
+        """Sum the recorded physical axes, restoring singleton axes in place for keepdim."""
+        x, axes = op.inputs[0], op.attrs["reduce_axes"]
         over = op.attrs["over"]
-        total = xs[0].sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
-        return total * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), ctx.numel(over))
+        labels = list(term.laid_out(x, term.features(x.dims), layout=x.physical_layout))
+        for j, axis in enumerate(axes):
+            labels[axis] = term.feature(over[j], f"/reduce{j}", attr=("over", j))
+        y = term.red("sum", tuple(labels[a] for a in axes), term.Input(tuple(labels), 0), "reduction", axes=axes)
+        if op.attrs["keepdim"]:
+            slots = [i for i, lab in enumerate(labels) if lab.sort == term.FEATURE]
+            for i in sorted(axes):
+                one = term.feature(op.output.dims[slots.index(i)], f"/singleton{i}")
+                kept = (*y.labels[:i], one, *y.labels[i:])
+                y = term.move(kept, term.Bc(one, 1), y)
 
-    def predict(self, op, xs, ctx):
-        # a CLT sum of n entries (a coherent one is `unpredicted`)
-        over = op.attrs["over"]
-        if len(self.dependence(op).along) != len(over):
-            raise FirstStepRefused(f"{op.output.name}: feature reduction has no logical slots for its CLT sum")
-        n = ctx.numel(over)
-        return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
+        scale = CountRatio(over) if op.attrs["operation"] == "mean" else None
 
-    def first_step(self, op, xs, y, sc):
-        raise FirstStepRefused(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
+        def execute(xs, w, ctx):
+            total = xs[0].sum(axes, keepdim=op.attrs["keepdim"])
+            return total * ctx.factor(op) * (scale(ctx) if scale else 1.)
+        y = term.co("mul", y, term.Fac())
+        if scale:
+            y = term.co("mul", y, term.Const((), scale, scale=ONE))      # the declared count over the executed one
+        return term.Defn(y, execute)
 
     def limit(self, op, model, xs, layer, name):
         # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s

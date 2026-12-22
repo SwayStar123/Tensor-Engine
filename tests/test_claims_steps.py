@@ -208,6 +208,27 @@ def test_split_is_max_of_clt_gain_on_the_change_and_coherent_gain_on_the_built_p
     assert rules.propagation_gain(fi, fo, share).le(rules.propagation_gain(fi, fo, ONE))
 
 
+def test_propagation_refuses_a_built_part_larger_than_the_change():
+    width, depth = Mono.of(width=1), Mono.of(depth=1)
+    with pytest.raises(ValueError, match="default.*width=1"):
+        Propagation(default=width)  # fixed fan-in, widening fan-out would miss the built part's CLT term
+    with pytest.raises(ValueError, match="read.*depth=.*width="):
+        Propagation((("read", width.min(depth)),))  # zero on both axes, positive on a joint ray
+    clean = Propagation((("read", -width.max(depth)),), default=-width)
+    assert clean.share("read") == -width.max(depth) and clean.share("other") == -width
+
+
+def test_without_the_core_a_monomial_share_is_checked_and_an_envelope_refused(monkeypatch):
+    from tensor_engine import core
+    width, depth = Mono.of(width=1), Mono.of(depth=1)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert Propagation(default=Mono()).share("x") == Mono() and Propagation(default=-width).share("x") == -width
+    with pytest.raises(ValueError, match="cannot verify"):
+        Propagation(default=width)
+    with pytest.raises(ValueError, match="cannot verify"):
+        Propagation((("read", -width.max(depth)),))
+
+
 def test_transpose_reuse_mean_is_the_coherent_term():
     """Backward through W (CLT over fan_out, `linear_backward_random`) then W acting on that change: the first
     (coherent) term gives 2 sigma + fan_in + dy + 2 factor, the exponent of the exact mean E z_i = k^2 m s^2 dy_i

@@ -100,7 +100,7 @@ TRAINED_OPNORM_GAIN = Claim(
                "readout). Not covered: a bound for the matrix itself; it is the hypothesis `OpBound` (for Gaussian "
                "entries on an event of probability 1 - (9 e^-8)^(m+n), `trained_gaussian_event`)."),
     terms=(),
-    lean_identity="""∀ (m nn : ℕ), 0 < m → 0 < nn → ∀ (k C : ℝ) (W : Fin m → Fin nn → ℝ),
+    lean_identity="""∀ (m nn : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < nn), ∀ (k C : ℝ) (W : Fin m → Fin nn → ℝ),
   Rules.Trained.OpBound m nn C W →
   ∀ u : Fin nn → ℝ,
     Ops.meanSquare m (Ops.linear k W u) ≤ k ^ 2 * C * ((nn : ℝ) + (nn : ℝ) ^ 2 / m) * Ops.meanSquare nn u""",
@@ -116,12 +116,12 @@ TRAINED_GAUSSIAN_EVENT = Claim(
                "(`transpose_reuse_spectral`'s operator-norm theorem, rectangular Gaussian matrices); 9 e^-8 < 1. "
                "Gaussian entries are assumed (the tail bound uses the Gaussian law)."),
     terms=(),
-    lean_identity="""∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    lean_identity="""∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
   (m nn : ℝ → ℕ) (Z : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ),
   (∀ N, iIndepFun (fun q : Fin (m N) × Fin (nn N) => Z N q.1 q.2)) →
   (∀ N i j, HasLaw (Z N i j) (gaussianReal 0 1)) →
   ∀ (sd N : ℝ),
-    (∀ ω ∈ Rules.Trained.GaussEv Z N,
+    (∀ ω (hd_truncation_event : ω ∈ Rules.Trained.GaussEv Z N),
       Rules.Trained.OpBound (m N) (nn N) (64 * sd ^ 2) (fun i j => sd * Z N i j ω)) ∧
     volume (Rules.Trained.GaussEv Z N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (nn N + m N)) ∧
     9 * Real.exp (-8) < 1""",
@@ -180,19 +180,20 @@ PROPAGATION_SPLIT = Claim(
     # `transpose_reuse_mixed`: k^2 s^2 ((m^2 / p) ms(b) + m ms(e)), the built part b of relative size share (read at 1)
     term_constants=(F(1), F(1)),
     lean_identity=PROBABILITY.replace("Type*", "Type") + """
-  (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
-  (∀ i j, Measurable (Z i j)) →
+  (m p : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < p),
+  ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
+  ∀ (hr_measurable : ∀ i j, Measurable (Z i j)),
   iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
   (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) →
-  (∀ j, MemLp (b j) 2) → (∀ j, MemLp (e j) 2) →
-  IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) →
+  ∀ (hr_memlp_two : ∀ j, MemLp (b j) 2 volume) (hr_memlp_two : ∀ j, MemLp (e j) 2 volume),
+  ∀ (hp_unbuilt_change_independence : IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) volume),
   (∫ ω in Rules.Trained.OpEv Z, Ops.meanSquare p (Ops.linear k (fun i' j => Z i' j ω) (fun j => b j ω + e j ω))
       ≤ 128 * k ^ 2 * (((m : ℝ) + (m : ℝ) ^ 2 / p) * ((∑ j, ∫ ω, (b j ω) ^ 2) / m))
         + 2 * (k ^ 2 * ((m : ℝ) * ((∑ j, ∫ ω, (e j ω) ^ 2) / m)))) ∧
   volume (Rules.Trained.OpEv Z)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p))
 """,
     lean_scaling="""
-∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 →
+∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → ∀ (hr_at_least_one_term : 1 ≤ N ^ fi) (hr_at_least_one_term : 1 ≤ N ^ fo), ς ≤ 0 →
   (N ^ ({c0_sigma} * σ + {c0_fan_in} * fi + {c0_fan_out} * fo + {c0_dx} * ε + {c0_factor} * κ + {c0_share} * ς)) ^ 2
       + (N ^ ({c1_sigma} * σ + {c1_fan_in} * fi + {c1_dx} * ε + {c1_factor} * κ)) ^ 2
     ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (128 * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2
@@ -206,7 +207,7 @@ PROPAGATION_SPLIT = Claim(
     rests=(SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE),
 )
 
-_RECT_HEAD = "∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.LabInj S → ∀ {K k : ℕ}, k < K →"
+_RECT_HEAD = "∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.LabInj S → ∀ {K k : ℕ}, ∀ (hd_instruction_index : k < K),"
 
 PROPAGATION_ZDOT = Claim(
     name="propagation_zdot",
@@ -244,7 +245,7 @@ PROPAGATION_ZDOT = Claim(
     (∑ a : Fin (S.outD k), ∫ ξ, Blocks.bZdot S K k (S.chO k a) ξ ^ 2 ∂(Programs.stdPi (K * (D * D)))) / S.outD k
       ≤ (S.inD k : ℝ) / S.dI (S.mat k) * ((S.inD k : ℝ) / S.outD k)
         * ((∑ b : Fin (S.inD k), Blocks.bBuilt S K k (S.chI k b)) / S.inD k)) ∧
-  ((∀ t : ℕ, t < k → Blocks.OppUse S t k →
+  ((∀ t : ℕ, ∀ (hd_instruction_index : t < k) (hd_opposite_use : Blocks.OppUse S t k),
     (∀ (a : Fin (S.outD k)) (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ) (x : ℝ),
       Blocks.bRes S K k (S.chI k b) (Blocks.updAt ξ (Blocks.eIdx t (S.chI k b) (S.chO k a)) x)
         = Blocks.bRes S K k (S.chI k b) ξ) →
@@ -254,7 +255,7 @@ PROPAGATION_ZDOT = Claim(
       Blocks.bRes S K k (S.chI k b) (Blocks.updAt ξ (Blocks.eIdx t (S.chI k b) (S.chO k a)) x)
         = Blocks.bRes S K k (S.chI k b) ξ) →
     ∀ (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ), Blocks.bZdot S K k (S.chO k a) ξ = 0)) ∧
-  (∀ m : ℝ, 0 < m → 0 < S.dI (S.mat k) → 0 < S.outD k →
+  (∀ m : ℝ, ∀ (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < S.dI (S.mat k)) (hr_at_least_one_term : 0 < S.outD k),
     (S.inD k : ℝ) / S.dI (S.mat k) = (1 / Real.sqrt (m * S.dI (S.mat k))) ^ 2 * (m * S.inD k) ∧
     (S.inD k : ℝ) / S.outD k = (m * S.inD k) / (m * S.outD k))""",
     lean_scaling="""
@@ -275,7 +276,7 @@ PROPAGATION_SPLIT_NONVACUOUS = Claim(
                "degenerate (neither part zero, the built part dependent on W). The `Ops.linear` output's exact second "
                "moment for such b is `transpose_reuse_mixed`'s; this claim is only that the hypotheses are met."),
     terms=(),
-    lean_identity="""∀ (m p : ℕ), 0 < m → 0 < p → ∀ k : ℝ, k ≠ 0 →
+    lean_identity="""∀ (m p : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < p), ∀ k : ℝ, k ≠ 0 →
   ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω))
     (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
   (∀ i j, Measurable (Z i j)) ∧ iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) ∧
@@ -294,7 +295,8 @@ TRAINED_PROPAGATION_GAIN = Claim(
                "of the change relative to the change, or none: nothing is built through W): if the Lean model of "
                "`rules.propagation_gain` returns pg, then pg >= fi/2 on every axis, and, when the share is s, "
                "pg >= fi - fo/2 + s on every axis (it is their componentwise maximum; claims.PROPAGATION_SPLIT's two "
-               "terms); with no built part pg = fi/2 exactly. With the whole change built (share 0: the "
+               "terms); with no built part pg = fi/2 exactly. For s <= 0 as required by the split, pg also dominates "
+               "fi/2 + s, the built part's other operator-norm term. With the whole change built (share 0: the "
                "operator-norm bound, `trained_opnorm_gain`) this is the old 'spectral' value max(fi/2, fi - fo/2), an "
                "upper bound for the action of the init matrix on every input change, for every shape. A share below 0 "
                "(only part of the change is built through W) lowers the coherent term by exactly that share: it is "
@@ -302,11 +304,13 @@ TRAINED_PROPAGATION_GAIN = Claim(
                "engine derives (`provenance.derive_propagation`); no share is claimed for a change in general."),
     terms=(),
     lean_identity="""∀ (fi fo pg : Rules.Exp) (s : Option Rules.Exp),
-  Rules.propagationGain fi fo s = pure pg →
+  ∀ (hd_propagation_result : Rules.propagationGain fi fo s = pure pg),
   (∀ x, Rules.Exp.get (Rules.Exp.smul (1 / 2) fi) x ≤ Rules.Exp.get pg x) ∧
-  (∀ t, s = some t → ∀ x, Rules.Exp.get (Rules.Exp.add (Rules.Exp.sub fi (Rules.Exp.smul (1 / 2) fo)) t) x
-    ≤ Rules.Exp.get pg x) ∧
-  (s = none → pg = Rules.Exp.smul (1 / 2) fi)""",
+  (∀ t, ∀ (hd_share_case : s = some t), ∀ x,
+    Rules.Exp.get (Rules.Exp.add (Rules.Exp.sub fi (Rules.Exp.smul (1 / 2) fo)) t) x ≤ Rules.Exp.get pg x ∧
+    (∀ (hf_nonpositive_share : ∀ a, Rules.Exp.get t a ≤ 0),
+      Rules.Exp.get (Rules.Exp.smul (1 / 2) fi) x + Rules.Exp.get t x ≤ Rules.Exp.get pg x)) ∧
+  (∀ (hd_share_case : s = none), pg = Rules.Exp.smul (1 / 2) fi)""",
 )
 
 TRAINED_CONDITIONING = Claim(
@@ -320,13 +324,14 @@ TRAINED_CONDITIONING = Claim(
                "agrees with a nonnegative integrable g on E, with E[g] <= B (B > 0), has P(f >= t B) <= 1/t + P(E^c). "
                "So the conclusions hold with probability >= 1 - 1/t - P(E^c) on the unconditioned space."),
     terms=(),
-    lean_identity="""∀ {α : Type*} [MeasureSpace α] [IsProbabilityMeasure (volume : Measure α)] (E : Set α),
-  (volume E ≠ 0 → IsProbabilityMeasure (volume[|E] : Measure α)) ∧
-  (MeasurableSet E → ∀ f : α → ℝ,
+    lean_identity="""∀ {α : Type*} [MeasureSpace α] [hd_probability_space : IsProbabilityMeasure (volume : Measure α)] (E : Set α),
+  (∀ (hd_conditioning_event : volume E ≠ 0), IsProbabilityMeasure (volume[|E] : Measure α)) ∧
+  (∀ (hd_conditioning_event : MeasurableSet E), ∀ f : α → ℝ,
     ∫ ω, f ω ∂(volume[|E] : Measure α) = ((volume E).toReal)⁻¹ * ∫ ω, E.indicator f ω) ∧
-  (MeasurableSet E → ∀ f : α → ℝ, (∀ ω, 0 ≤ f ω) → ∀ B δ : ℝ, ∫ ω, E.indicator f ω ≤ B → δ < 1 →
+  (∀ (hd_conditioning_event : MeasurableSet E), ∀ f : α → ℝ, (∀ ω, 0 ≤ f ω) → ∀ B δ : ℝ, ∫ ω, E.indicator f ω ≤ B → δ < 1 →
     volume.real Eᶜ ≤ δ → ∫ ω, f ω ∂(volume[|E] : Measure α) ≤ B / (1 - δ)) ∧
-  (∀ f g : α → ℝ, (∀ ω ∈ E, f ω = g ω) → (∀ ω, 0 ≤ g ω) → Integrable g → ∀ B t : ℝ, 0 < B → 0 < t →
+  (∀ f g : α → ℝ, (∀ ω ∈ E, f ω = g ω) → (∀ ω, 0 ≤ g ω) →
+    ∀ (hr_integrable : Integrable g volume), ∀ B t : ℝ, 0 < B → ∀ (hd_markov_threshold : 0 < t),
     ∫ ω, g ω ≤ B → volume.real {ω | t * B ≤ f ω} ≤ 1 / t + volume.real Eᶜ)""",
 )
 
@@ -341,8 +346,8 @@ TRAINED_IN_PROBABILITY = Claim(
                "P(ms(X_N) >= t C N^(2 val e)) <= 1/t + P(E_N^c). (Markov's inequality plus the event's complement.)"),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ) (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)]
-  [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (n : ℝ → ℕ) (X X' : ∀ N, Ω N → Fin (n N) → ℝ)
-  (E : ∀ N, Set (Ω N)), (∀ N ω, ω ∈ E N → X N ω = X' N ω) → Rules.MsInt Ω n X' →
+  [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (n : ℝ → ℕ) (X X' : ∀ N, Ω N → Fin (n N) → ℝ)
+  (E : ∀ N, Set (Ω N)), (∀ N ω, ω ∈ E N → X N ω = X' N ω) → ∀ (hr_integrable : Rules.MsInt Ω n X'),
   ∀ e : Rules.Exp, Rules.Upper A r (Rules.EQ Ω n X') e →
     ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
       volume.real {ω | t * (C * N ^ (2 * Rules.Exp.val A r e)) ≤ Ops.meanSquare (n N) (X N ω)}
@@ -379,10 +384,10 @@ RULE_MODEL_MLP2_TRAINED = Claim(
                "other graphs."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
   Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TClaims M A r E →
-    Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+    Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
       Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
 )
 
@@ -409,7 +414,7 @@ RULE_MODEL_MLP2_TRAINED_GAUSSIAN = Claim(
                "biases trained through the readout's init weights (docs/findings.md). " + _SCOPE),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (M : Rules.Mlp2Net Ω d0 n1 n2 n3)
     (Z1 : ∀ N, Fin (n1 N) → Fin (d0 N) → Ω N → ℝ) (Z2 : ∀ N, Fin (n2 N) → Fin (n1 N) → Ω N → ℝ)
     (Z3 : ∀ N, Fin (n3 N) → Fin (n2 N) → Ω N → ℝ),
@@ -419,12 +424,12 @@ RULE_MODEL_MLP2_TRAINED_GAUSSIAN = Claim(
   (∀ N i j, HasLaw (Z2 N i j) (gaussianReal 0 1)) →
   (∀ N, iIndepFun (fun q : Fin (n3 N) × Fin (n2 N) => Z3 N q.1 q.2)) →
   (∀ N i j, HasLaw (Z3 N i j) (gaussianReal 0 1)) →
-  Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3 →
+  ∀ (hd_scaled_draws : Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3),
   Rules.Trained.Mlp2TClaims (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) A r
     (Rules.Trained.Mlp2Event Z1 Z2 Z3) →
-  (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+  (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
     Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) Rules.Mlp2.vals[i]) ∧
-  (∀ N (ω : Ω N), ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N →
+  (∀ N (ω : Ω N) (hd_truncation_event : ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N),
     Rules.Trained.Mlp2Agree M (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) N ω) ∧
   (∀ N, volume (Rules.Trained.Mlp2Event Z1 Z2 Z3 N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n1 N))
     + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n1 N + n2 N)) + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n2 N + n3 N)))""",
@@ -455,11 +460,11 @@ RULE_MODEL_MLP2_ADAM_TRAINED = Claim(
                "change (on E) is at most a constant times width^(2e), e of the evaluation of `Mlp2.ops`."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
   Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TBase M A r → (∀ N, ∀ ω, ω ∉ E N → Rules.Trained.Mlp2Vanish M N ω) →
   Rules.Trained.Mlp2Adam M A r →
-    Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+    Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
       Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
 )
 
@@ -478,27 +483,28 @@ RULE_MODEL_MLP2_MUON_TRAINED = Claim(
                "(the differential test's `mlp2_relu_muon`; its values are Adam's). Not covered: the rank-capped Muon."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
   Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TBase M A r → (∀ N, ∀ ω, ω ∉ E N → Rules.Trained.Mlp2Vanish M N ω) →
   Rules.Trained.Mlp2Muon M A r →
-    Rules.EvaluatesTo 1 Rules.MlpMuon.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+    Rules.EvaluatesTo 1 Rules.MlpMuon.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
       Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
 )
 
 _GAUSS_BINDERS = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n1 n2 n3 : ℝ → ℕ) (M : Rules.Mlp2Net Ω d0 n1 n2 n3)
     (Z1 : ∀ N, Fin (n1 N) → Fin (d0 N) → Ω N → ℝ) (Z2 : ∀ N, Fin (n2 N) → Fin (n1 N) → Ω N → ℝ)
     (Z3 : ∀ N, Fin (n3 N) → Fin (n2 N) → Ω N → ℝ),
-  (∀ N i j, Measurable (Z1 N i j)) → (∀ N i j, Measurable (Z2 N i j)) → (∀ N i j, Measurable (Z3 N i j)) →
+  ∀ (hr_measurable : ∀ N i j, Measurable (Z1 N i j)) (hr_measurable : ∀ N i j, Measurable (Z2 N i j))
+    (hr_measurable : ∀ N i j, Measurable (Z3 N i j)),
   (∀ N, iIndepFun (fun q : Fin (n1 N) × Fin (d0 N) => Z1 N q.1 q.2)) →
   (∀ N i j, HasLaw (Z1 N i j) (gaussianReal 0 1)) →
   (∀ N, iIndepFun (fun q : Fin (n2 N) × Fin (n1 N) => Z2 N q.1 q.2)) →
   (∀ N i j, HasLaw (Z2 N i j) (gaussianReal 0 1)) →
   (∀ N, iIndepFun (fun q : Fin (n3 N) × Fin (n2 N) => Z3 N q.1 q.2)) →
   (∀ N i j, HasLaw (Z3 N i j) (gaussianReal 0 1)) →
-  Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3 →"""
+  ∀ (hd_scaled_draws : Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3),"""
 
 
 # the model's evaluation of each graph (`X.evaluates`; the strict run agrees, `X.evaluate_eq`)
@@ -509,9 +515,9 @@ def _gauss_concl(ops: str) -> str:
     vals = _VALS[ops]
     return f"""
   Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) A r →
-  (Rules.EvaluatesTo 1 Rules.{ops} Rules.{vals} ∧ ∀ i (hi : i < Rules.{vals}.length),
+  (Rules.EvaluatesTo 1 Rules.{ops} Rules.{vals} ∧ ∀ i (hd_value_index : i < Rules.{vals}.length),
     Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) Rules.{vals}[i]) ∧
-  (∀ N (ω : Ω N), ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N →
+  (∀ N (ω : Ω N) (hd_truncation_event : ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N),
     Rules.Trained.Mlp2Agree M (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) N ω) ∧
   (∀ N, volume (Rules.Trained.Mlp2Event Z1 Z2 Z3 N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n1 N))
     + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n1 N + n2 N)) + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n2 N + n3 N)))"""
@@ -596,7 +602,7 @@ TRAINED_NONVACUOUS = Claim(
   Rules.Trained.ThetaSize Rules.Trained.Witness.A Rules.Trained.Witness.r Rules.Trained.Witness.n1
     (Rules.Mlp2.width 1) ∧
   0 < Rules.Exp.val Rules.Trained.Witness.A Rules.Trained.Witness.r (Rules.Mlp2.width 1) ∧
-  (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+  (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
     Rules.ChangeR Rules.Trained.Witness.A Rules.Trained.Witness.r
       ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Rules.Trained.Witness.Z1 Rules.Trained.Witness.Z2
         Rules.Trained.Witness.Z3) Rules.Trained.Witness.net).q i) Rules.Mlp2.vals[i])""",
@@ -618,9 +624,9 @@ TRAINED_OUTPUT_IN_PROBABILITY = Claim(
                "specialised to the output.) " + _SCOPE),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ) (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)]
-  [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N))
+  [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N))
   (M T : Rules.Mlp2Net Ω d0 n1 n2 n3),
-  (∀ N (ω : Ω N), ω ∈ E N → Rules.Trained.Mlp2Agree M T N ω) → (∀ c, Rules.MsInt Ω n3 (T.dz3 c)) →
+  (∀ N (ω : Ω N), ω ∈ E N → Rules.Trained.Mlp2Agree M T N ω) → ∀ (hr_integrable : ∀ c, Rules.MsInt Ω n3 (T.dz3 c)),
   (∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (T.q i) Rules.Mlp2.vals[i]) →
   ∃ (h8 : 8 < Rules.Mlp2.vals.length), let v := Rules.Mlp2.vals[8]
   (∀ e, v.2.1 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
@@ -668,7 +674,8 @@ _HIST_COMMON = (
     "tails), as the natural theorem does.")
 
 _HIST_BINDERS_ADAM = (
-    "∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,\n")
+    "∀ (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1), b1 ^ 2 < b2 →\n"
+    "  ∀ (hf_optimizer_betas : b2 < 1) (hf_nonnegative_eps : 0 ≤ ε), ∀ (t : ℕ) (hd_history_step : 1 ≤ t), ∀ c : ℝ,\n")
 
 _W = "Rules.Trained.Witness"
 _EVENT = f"(Rules.Trained.Mlp2Event {_W}.Z1 {_W}.Z2 {_W}.Z3)"
@@ -680,9 +687,9 @@ def _hist_identity(binders: str, net: str, opt: str, ops: str) -> str:
             f"  Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc {_EVENT} ({net})) {_W}.A {_W}.r ∧\n"
             f"  Rules.Trained.Mlp2{opt} ({net}) {_W}.A {_W}.r ∧\n"
             f"  Rules.Trained.Mlp2IsGauss ({net}) {_W}.Z1 {_W}.Z2 {_W}.Z3 ∧\n"
-            f"  (Rules.EvaluatesTo 1 Rules.{ops} Rules.{vals} ∧ ∀ i (hi : i < Rules.{vals}.length),\n"
+            f"  (Rules.EvaluatesTo 1 Rules.{ops} Rules.{vals} ∧ ∀ i (hd_value_index : i < Rules.{vals}.length),\n"
             f"    Rules.ChangeR {_W}.A {_W}.r ((Rules.Trained.mlp2Trunc {_EVENT} ({net})).q i) Rules.{vals}[i]) ∧\n"
-            f"  (c ≠ 0 → ∀ N : ℝ, 1 ≤ N → {_W}.StepsNonzero ({net}) N)")
+            f"  (c ≠ 0 → ∀ N : ℝ, ∀ (hd_scale_base : 1 ≤ N), {_W}.StepsNonzero ({net}) N)")
 
 
 TRAINED_NONVACUOUS_HISTORY = Claim(
@@ -720,7 +727,7 @@ TRAINED_NONVACUOUS_HISTORY_MUON = Claim(
                   "e_0 e_0^T whose direction has entry p^ks(r) > 0 (`orthogonalise_single_pos`). "))),
     terms=(),
     lean_identity=_hist_identity(
-        "∀ (ks : ℕ) (eps : ℝ → ℝ), (∀ N, 0 ≤ eps N) → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,\n",
+        "∀ (ks : ℕ) (eps : ℝ → ℝ) (hf_nonnegative_eps : ∀ N, 0 ≤ eps N), ∀ (t : ℕ) (hd_history_step : 1 ≤ t), ∀ c : ℝ,\n",
         f"{_W}.histMuonE ks eps t c", "Muon", "MlpMuon.ops"),
 )
 

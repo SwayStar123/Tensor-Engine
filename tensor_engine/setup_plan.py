@@ -95,7 +95,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             key = f"{op.output.name}.{attribute}"
             if (law := traced.numeric_laws.get((op.output.name, attribute))) is None:
                 raise FrontendError(f"{key}: the derivation scales it, but the trace read no law for it: declare it in "
-                                    f"its primitive's `numeric_args`")
+                                    f"its surface's `numeric` arguments")
             forward = Mono.from_dict(law)       # the forward's own, over the probes
             constants[key] = MappingProxyType({
                 "value": moved(factor, ratios, key, op.attrs[attribute]), "traced": op.attrs[attribute],

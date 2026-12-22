@@ -28,11 +28,11 @@ from torch.utils._python_dispatch import (TorchDispatchMode, _get_current_dispat
                                           is_traceable_wrapper_subclass)
 from torch.utils.weak import WeakTensorKeyDictionary
 
-from . import frontend
+from . import frontend, fx_rewrites
 from .frontend import _leaf_functions, _state_restored, owned_inputs
 
-# frames of no user call site: torch's own, the tracer's and the observer's
-_SKIPPED = (os.path.dirname(torch.__file__) + os.sep, frontend.__file__, __file__)
+# frames of no user call site: torch's own, the tracer's (its proxies') and the observer's
+_SKIPPED = (os.path.dirname(torch.__file__) + os.sep, frontend.__file__, fx_rewrites.__file__, __file__)
 _FRAME = re.compile(r'File "(.+)", line (\d+)')
 
 

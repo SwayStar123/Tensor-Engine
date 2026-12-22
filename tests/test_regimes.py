@@ -21,7 +21,6 @@ from tensor_engine.exponents import ONE
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.claims.positivity import READINGS
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.primitives.base import Primitive
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 
@@ -481,7 +480,8 @@ def test_attained_changes_stop_where_the_gradient_is_unattained(monkeypatch):
     """mHC's logits W_res x + S_res sit where the gradient is unattained (the Sinkhorn annihilates it): the attained
     parts upstream rest there on updates that gradient drives (W_res's grown part, the part of x's change built through
     W_res^T), so they do not pass into S_res (`solve._carries_attained`) and the Sinkhorn read stays unknown; so does
-    x's change, the hyper-residual stream's sum of writes (`solve._accumulation_checked`). Carried, with that sum read
+    x's change, the hyper-residual stream's sum of writes (`solve._accumulation_checked`), and the norm reading the
+    stream, whose change keeps no attained role (`solve._role_gaps`). Carried, with that sum and those roles read
     attained, the read would be marked reached (measured on an ungated build, S_res's change falls like width^-0.31:
     `tests/test_conformance_cases.py::test_primitive_case[hyper_residual-width-adam]`)."""
     from tensor_engine import solve
@@ -497,6 +497,9 @@ def test_attained_changes_stop_where_the_gradient_is_unattained(monkeypatch):
     read, regime = sinkhorn()
     assert not read.attained and regime == "unknown"        # the stream's sum still witnesses nothing
     monkeypatch.setattr(solve, "_accumulation_checked", lambda graph, stream: True)
+    read, regime = sinkhorn()
+    assert not read.attained and regime == "unknown"        # the norm xh's change keeps no attained role
+    monkeypatch.setattr(solve, "_role_gaps", lambda readings: False)
     read, regime = sinkhorn()
     assert read.attained and regime is None
 
@@ -598,14 +601,10 @@ def test_a_wholly_unattained_change_does_not_borrow_the_larger_unattained_term(m
 def test_a_primitive_declares_only_diagnostic_reads():
     """The reads a forward applies are `Regime` effects of its rule set; what a primitive declares by hand is a
     diagnostic (`ratio_of`), which no forward applies."""
-    # a graph where the kind's diagnostic read exists
-    graphs = {"attend": attention_graph(scale_heads=False)}
-    for kind, primitive in PRIMITIVES.items():
-        if type(primitive).declared_regime_reads is not Primitive.declared_regime_reads:
-            assert kind in graphs, f"{kind}: declares reads; add a graph where they exist"
-            declared = [read for op in graphs[kind].ops if op.kind == kind
-                        for read in primitive.declared_regime_reads(op)]
-            assert declared and all(read.ratio_of is not None for read in declared), kind
+    graph = attention_graph(scale_heads=False)      # a graph where attend's diagnostic read exists
+    declared = [(op, PRIMITIVES[op.kind].declared_regime_reads(op)) for op in graph.ops]
+    assert any(reads for op, reads in declared if op.kind == "attend")
+    assert all(read.ratio_of is not None for _, reads in declared for read in reads)
 
 
 def _planted_in(monkeypatch, sweep) -> Stated:

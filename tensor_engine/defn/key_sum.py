@@ -1,24 +1,26 @@
 """A contraction over visible keys, with distinct counts in its two adjoints."""
 from .. import rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES,
-                           PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, VALUES_GRADIENT_INDEPENDENCE)
+                           PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, UNCORRELATED_SUMMED_COORDINATES,
+                           VALUES_GRADIENT_INDEPENDENCE)
 from ..graph import total_size
 from ..primitives import softmax
 from ..primitives.base import pairwise_contractions
 from ..rulelang import (COHERENT_AVERAGE, Absent, If, Input, Prune, Scale, Str, Sub, Sum, Under, Var,
-                        averaged_product_delta, claim, common_part, trained_common)
+                        averaged_product_delta, claim, common_part, init_under, trained_common)
 from . import term
 from .rules import Transfer
 
 
-def over_keys(out, p, v):
+def over_keys(out, p, v, *, secondary=False):
     """p[b,q,k,h] v[b,k,h,d] -> y[b,q,h,d], with h and d possibly empty."""
     if len(p.labels) < 3:
         return False
     b, q, k, *heads = p.labels
     return ((b.sort, q.sort, k.sort) == (term.BATCH, term.POSITION, term.KEY)
             and v.labels[:2 + len(heads)] == (b, k, *heads) and out.labels == (b, q, *v.labels[2:])
-            and all(lab.sort == term.FEATURE for lab in v.labels[2:]))
+            and all(l.sort == term.FEATURE or secondary and l.sort == term.POSITION and l in heads
+                    for l in v.labels[2:]))
 
 
 def grows_apart(grows, fixed) -> bool:
@@ -38,9 +40,9 @@ VALUES_COMMON = common_part(softmax.VISIBLE, Str("value_independence"))     # th
 OVERLAP_COMMON = Scale("EQUICORRELATED_SUM", "effective", Var("across_effective_count"), term=0)
 
 
-def score_sizes(op):
+def score_sizes(op, slot=0):
     """(scores, contracted sizes, retained size) when the scores are contractions behind a softmax, else None."""
-    normaliser = softmax.softmax_of(op.inputs[0])
+    normaliser = softmax.softmax_of(op.inputs[slot])
     if normaliser is None:
         return None
     scores = normaliser.inputs[0]
@@ -50,7 +52,7 @@ def score_sizes(op):
     return scores, [total_size(c.attrs["over"]) for c in contractions], total_size(scores.dims)
 
 
-def _stated(self, op, assumptions=None):
+def score_stated(self, op, assumptions=None):
     sizes = score_sizes(op)
     # a retained (head) axis grows at a fixed contracted size; the statement is needed if any contraction behind
     # the scores needs it
@@ -77,6 +79,31 @@ def key_sum(p, v):
                    mean=Sum(v.value, common_part(SUMMED, Str("gradient_coherence"))))
         dv = claim("ATTEND_BACKWARD_VALUES", weight=p.value, count=queries, noise=g,
                    mean=Sum(g, trained_common(queries, Str("value_independence"))))
-        yield from p.pull(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), dp, SUMMED))
+        yield from p.pull(init_under((UNCORRELATED_SUMMED_COORDINATES,),
+                                     Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), dp, SUMMED), SUMMED))
         yield from v.pull(Under((VALUES_GRADIENT_INDEPENDENCE,), dv, queries))
-    return Transfer(value, change, pull, (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS), stated=_stated, reads_logits=True)
+    return Transfer(value, change, pull, (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS), stated=score_stated, reads_logits=True)
+
+
+def diagnostics(op, slot):
+    from ..assumptions import ALIGNED_HEAD_CHANGE
+    from ..primitives.base import RegimeRead
+    sizes = score_sizes(op, slot)
+    if sizes is None or not any(grows_apart(c, sizes[2]) for c in sizes[1]):
+        return ()
+    return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
+                       ratio_of=sizes[0], diagnostic=True),)
+
+
+def averaging(op, out):
+    """The energy and conditional-law claims require a unit-mass softmax on a prefix."""
+    from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
+    from ..primitives.base import Averaging
+    p = out.args[0]      # p[b,q,k,...] (`over_keys`)
+    probs = op.inputs[p.index]
+    normalizer = softmax.softmax_of(probs)
+    if normalizer is None or not softmax.plain_rows(normalizer.inputs[0]):
+        return None
+    return Averaging(op.output.name, p.labels[2].count, probs.dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
+                     ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",
+                     "probabilities", "keys")

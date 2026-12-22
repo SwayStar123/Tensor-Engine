@@ -132,7 +132,11 @@ def _unfolded(**config):
     return replace(op, attrs={**op.attrs, "unfold": {**op.attrs["unfold"], **config}})
 
 
-TENSOR_UNFOLD = {"kind": "tensor", "dimension": 0, "size": 2, "step": 1}
+def _tensor_unfold(dimension: int):
+    g = unfold_graph()
+    x = _op(g, "unfold").inputs[0]
+    config = {"kind": "tensor", "dimension": dimension, "size": 2, "step": 1}
+    return Unfold.unfold(g, x, x.dims, "tensor_unfolded", config)
 
 
 @functools.cache
@@ -917,12 +921,10 @@ PLANTS = {
         [({"ghost": [1.0]},), ({"x": [-1.0]},), ({"x": []},)]),
     "tensor_engine.min_width:min_widths": guards(
         lambda factor, delta: min_widths(_dense_model(), factor, delta), (2.0, 0.25), [(1.0, 0.25), (2.0, 1.0)]),
-    "tensor_engine.primitives.unfold:Unfold.output_layout": Plant(
-        lambda: Unfold().output_layout(_unfolded(**TENSOR_UNFOLD)), lambda: Unfold().output_layout(_unfold()),
-        raises=DerivationError),
-    "tensor_engine.primitives.unfold:Unfold.run": Plant(
-        lambda: Unfold().run(_unfolded(kind="strided"), [torch.randn(1, 3, 2, 2)], None, None),
-        lambda: Unfold().run(_unfold(), [torch.randn(1, 3, 2, 2)], None, None), raises=ValueError),
+    "tensor_engine.primitives.unfold:Unfold.unfold": Plant(
+        lambda: _tensor_unfold(0), lambda: _tensor_unfold(2), raises=DerivationError),
+    "tensor_engine.primitives.unfold:Unfold.defn": Plant(
+        lambda: Unfold().defn(_unfolded(kind="strided")), lambda: Unfold().defn(_unfold()), raises=ValueError),
     "tensor_engine.input_set:further_uses": guards(
         further_uses, (_op(mlp(), "W_h1"),),
         [(_op(mlp(), "h1"),), (replace(_op(mlp(), "W_h1"), inputs=_op(mlp(), "W_h1").inputs * 2),)]),

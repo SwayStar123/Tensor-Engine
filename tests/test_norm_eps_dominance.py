@@ -26,8 +26,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.kernel_regularity import two_sided_hidden
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo.models import deep_transformer, tied_roundtrip
-from tensor_engine.primitives import PRIMITIVES, depth_read, of
-from tensor_engine.primitives.base import Primitive
+from tensor_engine.primitives import depth_read, of
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, above_floor, declared_base,
                                           floor_bound, fresh_use)
@@ -51,13 +50,6 @@ def test_the_diagnostic_checks_no_assumption_and_the_lower_side_is_stated_with_i
         init = floor_attained(side, "ln_f")
         assert init.rung is Rung.STATED and init.remainder.rung is Rung.STATED
         assert stated.index(init.remainder) == stated.index(init) + 1
-
-
-def test_every_primitive_with_an_eps_moment_executes_its_statistic():
-    with_moment = [p for p in PRIMITIVES.values() if type(p).eps_moment is not Primitive.eps_moment]
-    assert with_moment
-    for p in with_moment:
-        assert type(p).eps_statistic is not Primitive.eps_statistic, p.kind
 
 
 def _shipped(graph, base, depth=None, **kwargs):
@@ -1077,13 +1069,14 @@ def test_a_fresh_tied_read_has_a_base_value_only_at_its_initialising_uses_gain(c
 def test_a_tied_weight_is_drawn_and_derived_at_its_first_built_use(code, variant):
     """W's entries are drawn at its first built read (`Param.init_use`) after `Graph.reaching` drops that read from the
     derived graph: the source graph and the derived one execute the transpose at the same RMS sqrt(code / 64), the one
-    its base value is derived at. A topological reorder putting the transpose first (``reordered``, derived on the
-    graph itself) is the control."""
+    its base value is derived at. A topological reorder putting the transpose first (``reordered``, derived on a copy
+    of the whole graph) is the control."""
     g = _parallel_reads(code, reaching=variant == "reordered")
     if variant == "reordered":
         g.ops[:2] = g.ops[1::-1]
     d = derive_for(g, ADAM)
-    assert (d.graph is g) is (variant == "reordered") and d.graph.params["W"].init_use.output.name == "W"
+    whole = [op.output.name for op in d.graph.ops] == [op.output.name for op in g.ops]
+    assert d.graph is not g and whole is (variant == "reordered") and d.graph.params["W"].init_use.output.name == "W"
     t = next(op for op in d.graph.ops if op.output.name == "Wt")
     base = declared_base(t.output, d.graph)
     assert base == (Base(1.0, EXACT, centred=frozenset(t.output.dims)) if code == 64 else None)
@@ -2294,11 +2287,11 @@ def test_an_mhc_streams_mean_keeps_half_its_starts_moment_under_its_checked_sink
     from tensor_engine.assumptions import SINKHORN_RANGE_CHECK
     from tensor_engine.crossover import FLOORED_DIVISOR
     from tensor_engine.primitives.base import Premise, premised_base
-    from tensor_engine.primitives.sinkhorn import mean_retention
-    from tensor_engine.primitives.stream import _largest_bound
+    from tensor_engine.defn.alternating import mean_retention
+    from tensor_engine.defn.retention import largest_bound
     from tensor_engine.validate import _backward_pass
     d = _premised_mhc(logit_scale=0.05)
-    bound = _largest_bound((partial(mean_retention, 4, 1e-6, 20),), BLOCKS)
+    bound = largest_bound((partial(mean_retention, 4, 1e-6, 20),), BLOCKS)
     stream = d.graph.tensors["stream"]
     n = stream.dims[-2]
     start = declared_base(stream.producer.inputs[0], d.graph)
@@ -2330,7 +2323,7 @@ def test_the_executed_sinkhorn_meets_its_retention_terms_and_rho_is_its_claims_a
     its column sums in [1 - e, 1) and ||P M^T P|| <= tau (`retention_terms`); `mean_retention` is
     claims.STREAM_MEAN_RETENTION's rho at K = n (n - 1) and phi = delta x / (1 - delta), whose invariant holds at
     theta = e / (tau x); and copies mixed by 50 executed blocks keep at least rho^50 of their mean square."""
-    from tensor_engine.primitives.sinkhorn import mean_retention, retention_terms
+    from tensor_engine.defn.alternating import mean_retention, retention_terms
     n, eps, iters, blocks = 4, 1e-6, 20, 50
     e, delta, tau = retention_terms(n, eps, iters, h)
     generator = torch.Generator().manual_seed(0)
@@ -2460,12 +2453,12 @@ def test_a_stream_started_from_a_premised_streams_output_keeps_half_its_starts_m
 
     from tensor_engine.assumptions import SINKHORN_RANGE_CHECK
     from tensor_engine.primitives.base import AT_LEAST, Premise, premised_base
-    from tensor_engine.primitives.sinkhorn import mean_retention
-    from tensor_engine.primitives.stream import KEPT_SHARE, _largest_bound
+    from tensor_engine.defn.alternating import mean_retention
+    from tensor_engine.defn.retention import KEPT_SHARE, largest_bound
     from tensor_engine.validate import _backward_pass
     g = _two_updates("chained")
     d = derive_for(g, ADAM)
-    bound = _largest_bound((partial(mean_retention, 4, 1e-6, 20),), BLOCKS)
+    bound = largest_bound((partial(mean_retention, 4, 1e-6, 20),), BLOCKS)
     stream2 = d.graph.tensors["stream2"]
     start = premised_base(stream2.producer.inputs[0], d.graph)
     found = premised_base(stream2, d.graph)
@@ -2562,7 +2555,7 @@ def test_negative_control_a_start_outside_the_spread_invariant_gives_the_chained
     """A second stream started from an output no premise keeps spread-bounded gets no premised base: the first stream
     also carries a per-copy residual write, or the start is a tanh or a per-copy linear map of its output."""
     from tensor_engine.primitives.base import premised_base
-    from tensor_engine.primitives.stream import spread_bounded
+    from tensor_engine.defn.retention import spread_bounded
     g = _two_updates(second)
     n = g.tensors["copies"].dims[0]
     start = g.tensors["stream2"].producer.inputs[0]
@@ -2578,7 +2571,7 @@ def test_negative_control_a_doubly_stochastic_streams_output_fails_the_invariant
     stream's copy mean (about 1 over the seeds), the bound is conservative here."""
     from dataclasses import replace
 
-    from tensor_engine.primitives import stream
+    from tensor_engine.defn import retention as stream
     from tensor_engine.primitives.base import premised_base
     from tensor_engine.primitives.sinkhorn import Sinkhorn
     from tensor_engine.validate import _backward_pass
@@ -2608,7 +2601,7 @@ def test_negative_control_a_doubly_stochastic_streams_output_fails_the_invariant
 def test_spread_bounded_holds_at_copies_and_a_premised_streams_output_only():
     """True at an expand's copies and at the output of a Sinkhorn stream started from them; False at a tanh of that
     output and at the output of a stream with a zero-mean per-copy residual update."""
-    from tensor_engine.primitives.stream import spread_bounded
+    from tensor_engine.defn.retention import spread_bounded
     chained, residual = _two_updates("tanh chained"), _two_updates("residual")
     n = chained.tensors["copies"].dims[0]
     bounded = [spread_bounded(chained.tensors[name], n, chained) for name in ("copies", "ares", "t")]
@@ -2659,7 +2652,7 @@ def test_a_gain_read_through_a_value_changing_map_is_no_zero_write():
     import torch
 
     from tensor_engine.frontend import ParameterMap
-    from tensor_engine.primitives.base import PARAM, _passes_at_init, zero_write
+    from tensor_engine.primitives.base import PARAM, centred_write, zero_write
     g = Graph()
     d = g.dim("d", base_size=32, width=1)
     y = g.gain(g.input("x", d), "w", (d,))
@@ -2667,7 +2660,8 @@ def test_a_gain_read_through_a_value_changing_map_is_no_zero_write():
     op.param = replace(op.param, zero_init=True)
     assert zero_write(y)
     op.attrs["parameter_map"] = ParameterMap(1.0, 1.0, torch.exp, value_changing=True)
-    assert not zero_write(y) and not _passes_at_init(op) and PARAM not in of(op).linear_inputs(op)
+    # exp(0) = 1: the mapped weight supplies neither a zero nor a centred-write witness.
+    assert not zero_write(y) and centred_write(y) is None and PARAM not in of(op).linear_inputs(op)
 
 
 def test_negative_control_a_branch_computed_from_the_mixings_draw_does_not_keep_the_streams_mean():
@@ -2729,7 +2723,7 @@ def test_a_sinkhorn_matrix_shared_by_two_updates_runs_once_per_block_so_only_the
 
 def test_mean_retention_withholds_a_scalar_stream():
     """n = 1 has no x = sqrt(n - 1) > 0 for the proved closed form: no bound, and no division by zero."""
-    from tensor_engine.primitives.sinkhorn import mean_retention
+    from tensor_engine.defn.alternating import mean_retention
     assert mean_retention(1, 1e-6, 20, 0.1) is None
 
 
@@ -2897,10 +2891,10 @@ def test_a_sinkhorn_shared_by_streams_of_different_depths_is_checked_against_the
     from functools import partial
 
     from tensor_engine import validate
-    from tensor_engine.primitives.sinkhorn import mean_retention
-    from tensor_engine.primitives.stream import _largest_bound
+    from tensor_engine.defn.alternating import mean_retention
+    from tensor_engine.defn.retention import largest_bound
     d = derive_for(_shared_chain(256), ADAM)
-    tight, loose = (_largest_bound((partial(mean_retention, 4, 1e-6, 20),), blocks) for blocks in (256, BLOCKS))
+    tight, loose = (largest_bound((partial(mean_retention, 4, 1e-6, 20),), blocks) for blocks in (256, BLOCKS))
     assert {p.bound for ps in validate._premised(d).values() for p in ps if p.source == "B"} == {tight, loose}
     shipped = ShippedModel(d, ADAM, _base_sizes(d, 1), dict(d.graph.base_depths), batch=4, seq=4, inputs_are_data=True)
     sinkhorn, h = d.graph.tensors["B"].producer, math.sqrt(tight * loose)

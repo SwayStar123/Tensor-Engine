@@ -111,12 +111,19 @@ class _Unfixed(Exception):
     """A count expression's leaf with no value at every shape."""
 
 
-def exact_count(expr: CountExpr) -> int | None:
-    """``expr``'s value where it is the same at every shape (`count_value` over fixed dims only); None where it reads a
-    graph input's axis, the sequence length, the batch or a growing dim."""
+def exact_count(expr: CountExpr, *, positions=None, undeclared=None) -> int | None:
+    """The count at every shape. Optional fixed position bindings and a trial extent for
+    fixed dimensions lacking a declared size let a statistic distinguish those unknowns."""
     def leaf(value):
-        if isinstance(value, Dim) and value.extent is not None:
-            return value.extent
+        if isinstance(value, Dim) and not value.size.powers:
+            if value.extent is not None:
+                return value.extent
+            if undeclared is not None:
+                return undeclared
+        if isinstance(value, tuple) and positions is not None:
+            base, scale = positions.get(value[1:], (None, None))
+            if base is not None and scale == ONE:
+                return base
         raise _Unfixed
     try:
         return count_value(expr, leaf)
@@ -245,7 +252,7 @@ class Param(Editable):
     ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
-    init_constant: float | None = None      # its entries' value under a traced "const" init (`constant_start`)
+    init_constant: float | None = None      # its entries' value under a traced "const" init (`Primitive.init`)
     tied: bool = False              # read by more than one op, or depth-tied
     depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
     # the use its entries are drawn at (`base_std`): its first as built, kept through a reorder, a pruning (`reaching`,
@@ -365,6 +372,9 @@ class Op(Editable):
     attrs: dict = field(default_factory=dict)
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
     counts: CountContext | None = field(default=None, repr=False)
+
+    stream_input: int | None = None
+    stream_role: str | None = None     # invariant of the term, checked against the trace declaration at binding
 
     @property
     def has_copies(self) -> bool:
@@ -542,7 +552,6 @@ class Graph:
     def downstream_tensors(self, tensors) -> list[Tensor]:
         """``tensors`` and every tensor computed from them, each once; a stream block's update also reaches its stream
         start (whose change accumulates all the blocks') and what reads it."""
-        from .primitives import of
         consumers: dict[int, list[Op]] = {}
         for op in self.ops:
             for t in op.inputs:
@@ -555,20 +564,19 @@ class Graph:
                 continue
             found[id(t)] = t
             todo.extend(op.output for op in consumers.get(id(t), ()))
-            if t.producer is not None and of(t.producer).stream_role == "update":
+            if t.producer is not None and t.producer.stream_role == "update":
                 todo.append(Graph.stream_of(t))
         return list(found.values())
 
     @staticmethod
     def stream_of(t: Tensor) -> Tensor:
         """The stream-start tensor that ``t`` is a (typical-layer) view of: the output of a stream-starting op,
-        reached through the stream input (input 0) of the ops updating it (`Primitive.stream_role`)."""
-        from .primitives import of
-        role = of(t.producer).stream_role if t.producer is not None else None
+        reached through the stream input of the ops updating it (`Primitive.stream_role`)."""
+        role = t.producer.stream_role if t.producer is not None else None
         if role == "start":
             return t
         if role == "update":
-            return Graph.stream_of(t.producer.inputs[0])
+            return Graph.stream_of(t.producer.inputs[t.producer.stream_input])
         raise ValueError(f"{t.name} is not a residual stream; start one with graph.stream()")
 
     def tie_depth(self, *names: str) -> None:
@@ -694,6 +702,7 @@ class Graph:
             param: Param | None = None, **attrs) -> Tensor:
         from .primitives import of
         from .primitives.base import read_by, term_for
+        from .defn.fold import role
 
         reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
         if reductions:
@@ -710,10 +719,15 @@ class Graph:
         if param is not None and param.init_use is None:
             param.init_use = op
         op.output = self._tensor(name, dims, op)
-        op.output.layout = of(op).output_layout(op)
+        primitive = of(op)
+        op.output.layout = primitive.output_layout(op)
+        definition = term_for(primitive, op)
+        op.stream_role, op.stream_input = role(definition)
+        if op.stream_role != primitive.stream_role:
+            raise AssertionError(f"{name}: declared stream role {primitive.stream_role} but term gives {op.stream_role}")
         if op.output.layout is None or any(x.placement is not None for x in inputs):
             from .defn.layout import result_placement
-            op.output.placement = result_placement(op, term_for(of(op), op))
+            op.output.placement = result_placement(op, definition)
         self.ops.append(op)
         read_by(op)
         return op.output
@@ -954,6 +968,7 @@ class Graph:
         its depth-tied parameters, and renames a name a tensor and a parameter share alike. What the derivation reads
         beside the graph (the optimizer, given inits) is the caller's to check (`solve._order_choices`)."""
         from .primitives import of
+        from .defn.slots import permits
         if any(any(getattr(self.params[a], f.name) != getattr(self.params[b], f.name) for f in fields(Param)
                    if f.name != "name" and f.compare) for a, b in mapping.items()):
             return None
@@ -970,8 +985,9 @@ class Graph:
                 return (len(other.inputs) == len(inputs) and all(other.inputs[i] is inputs[i] for i in fixed)
                         and sorted(id(other.inputs[i]) for i in slots) == sorted(id(inputs[i]) for i in slots))
             match = next((o for o in free if o.kind == op.kind and o.attrs == op.attrs
-                          and (o.param.name if o.param is not None else None) == name and wired(o)), None)
-            if match is None:
+                          and o.own_pairs == op.own_pairs and wired(o)
+                          and (o.param.name if o.param is not None else None) == name), None)
+            if match is None or (list(match.inputs) != inputs and not permits(self, op)):
                 return None
             free.remove(match)
             matched[id(op)] = match

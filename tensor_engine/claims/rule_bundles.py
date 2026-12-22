@@ -84,12 +84,13 @@ ATTEND_COHERENT_BOUND = Claim(
                "case (that needs the values' independence, `attend_random_weights`)."),
     terms=(),
     lean_identity="""
-(∀ (T d : ℕ), 0 < T → 0 < d → ∀ (a : Fin T → ℝ) (b : Fin T → Fin d → ℝ),
+(∀ (T d : ℕ) (hr_at_least_one_term : 0 < T) (hr_at_least_one_term : 0 < d), ∀ (a : Fin T → ℝ) (b : Fin T → Fin d → ℝ),
     Ops.meanSquare d (fun j => Ops.attend a fun k => b k j)
       ≤ (T : ℝ) ^ 2 * Ops.meanSquare T a * Rules.Bundles.avgMs b) ∧
-  (∀ (T : ℕ), 0 < T → ∀ P : Fin T → ℝ, (∀ k, 0 ≤ P k) → ∑ k, P k = 1 →
+  (∀ (T : ℕ) (hr_at_least_one_term : 0 < T), ∀ P : Fin T → ℝ,
+    ∀ (hd_nonnegative_weights : ∀ k, 0 ≤ P k) (hd_weights_sum_to_one : ∑ k, P k = 1),
     1 / (T : ℝ) ^ 2 ≤ Ops.meanSquare T P ∧ ∀ k, P k ≤ 1) ∧
-  ∀ (T d : ℕ), 0 < T → ∀ v : Fin d → ℝ,
+  ∀ (T d : ℕ) (hr_at_least_one_term : 0 < T), ∀ v : Fin d → ℝ,
     Ops.meanSquare d (fun j => Ops.attend (fun _ : Fin T => 1 / (T : ℝ)) fun _ => v j)
       = (T : ℝ) ^ 2 * Ops.meanSquare T (fun _ : Fin T => 1 / (T : ℝ)) * Rules.Bundles.avgMs (fun _ : Fin T => v)
 """,
@@ -118,10 +119,10 @@ ATTEND_RANDOM_WEIGHTS = Claim(
     terms=(),
     lean_identity=PROBABILITY + """
   (T : ℕ) (P v : Fin T → Ω → ℝ),
-  (∀ k ω, 0 ≤ P k ω) →
-  (∀ ω, ∑ k, P k ω = 1) →
-  (∀ k, AEStronglyMeasurable (P k) volume) →
-  (∀ k, MemLp (v k) 2) →
+  ∀ (hd_nonnegative_weights : ∀ k ω, 0 ≤ P k ω),
+  ∀ (hd_weights_sum_to_one : ∀ ω, ∑ k, P k ω = 1),
+  ∀ (hr_measurable : ∀ k, AEStronglyMeasurable (P k) volume),
+  ∀ (hr_memlp_two : ∀ k, MemLp (v k) 2 volume),
   IndepFun (fun ω k => P k ω) (fun ω k => v k ω) →
   ∫ ω, (Ops.attend (fun k => P k ω) fun k => v k ω) ^ 2
       = ∑ k, ∑ k', (∫ ω, P k ω * P k' ω) * ∫ ω, v k ω * v k' ω ∧
@@ -155,7 +156,7 @@ ATTEND_LINEAR_VALUES = Claim(
     terms=(),
     lean_identity=PROBABILITY + """
   (n d T : ℕ) (kv sd2 zz : ℝ) (z : Fin T → Fin n → ℝ) (W : Fin d → Fin n → Ω → ℝ) (P : Fin T → Ω → ℝ),
-  (∀ j c, MemLp (W j c) 2) →
+  ∀ (hr_memlp_two : ∀ j c, MemLp (W j c) 2 volume),
   (∀ j c c', c ≠ c' → ∫ ω, W j c ω * W j c' ω = 0) →
   (∀ j c, ∫ ω, (W j c ω) ^ 2 = sd2) →
   (∀ k, ∑ c, z k c ^ 2 = zz) →
@@ -186,11 +187,11 @@ ATTEND_SPREAD_PRODUCT = Claim(
     lean_identity="""
 (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ),
     (∀ k, 0 ≤ Ops.causalSoftmaxRow q s k) ∧ ∑ k, Ops.causalSoftmaxRow q s k = 1) ∧
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (T : ℕ), 0 < T →
+  """ + PROBABILITY + """ (T : ℕ) (hr_at_least_one_term : 0 < T),
     ∀ (q : Fin T) (s : Ω → Fin T → ℝ) (M c : ℝ),
       (∀ ω j k, j ≤ q → k ≤ q → s ω j - s ω k ≤ 2 * M) → (T : ℝ) ≤ c * (((q : ℕ) : ℝ) + 1) →
-      AEStronglyMeasurable (fun ω => Ops.meanSquare T (Ops.causalSoftmaxRow q (s ω))) volume →
-      ∀ Y : Ω → ℝ, Integrable Y → (∀ ω, 0 ≤ Y ω) →
+      ∀ (hr_measurable : AEStronglyMeasurable (fun ω => Ops.meanSquare T (Ops.causalSoftmaxRow q (s ω))) volume),
+      ∀ Y : Ω → ℝ, ∀ (hr_integrable : Integrable Y volume), (∀ ω, 0 ≤ Y ω) →
         Rules.Bundles.ProdBound (fun ω => Ops.meanSquare T (Ops.causalSoftmaxRow q (s ω))) Y
           (Real.exp (4 * M) * |c|)
 """,
@@ -242,7 +243,7 @@ ATTEND_CLAIMS_REAL = Claim(
     terms=(),
     lean_identity="""
 ∀ {A : Finset String} {r : String → ℝ} {keys eff ag : Rules.Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
-    [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d : ℝ → ℕ}
+    [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d : ℝ → ℕ}
     (R : Rules.Bundles.AttendReal A r keys eff ag Ω T d),
   Rules.AttendClaims A r R.D.qP R.D.qV R.D.qZ keys eff ag
 """,
@@ -278,22 +279,22 @@ ATTEND_CLAIMS_SPREAD = Claim(
     terms=(),
     lean_identity="""
 ∀ {A : Finset String} {r : String → ℝ} {keys eff ag : Rules.Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
-    [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d n : ℝ → ℕ} (D : Rules.Bundles.AttendData Ω T d),
-  ag = keys → Rules.SizeTheta A r T keys → (∀ N : ℝ, 1 ≤ N → 0 < d N) →
+    [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {T d n : ℝ → ℕ} (D : Rules.Bundles.AttendData Ω T d),
+  ag = keys → Rules.SizeTheta A r T keys → ∀ (hr_at_least_one_term : ∀ N : ℝ, 1 ≤ N → 0 < d N),
   ∀ (q : ∀ N, Fin (T N)) (s : ∀ N, Ω N → Fin (T N) → ℝ) (M c : ℝ),
-  (∀ N ω, D.P N ω = Ops.causalSoftmaxRow (q N) (s N ω)) → (∀ N, AEMeasurable (s N) volume) →
+  ∀ (hd_attention_row : ∀ N ω, D.P N ω = Ops.causalSoftmaxRow (q N) (s N ω)) (hr_measurable : ∀ N, AEMeasurable (s N) volume),
   (∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M) →
   (∀ N, (T N : ℝ) ≤ c * (((q N : ℕ) : ℝ) + 1)) →
   ∀ (kv sd2 zz : ℝ → ℝ) (z : ∀ N, Fin (T N) → Fin (n N) → ℝ) (W : ∀ N, Ω N → Fin (d N) → Fin (n N) → ℝ),
-  (∀ N ω k j, D.V N ω k j = Ops.linear (kv N) (W N ω) (z N k) j) →
-  (∀ N j c, MemLp (fun ω => W N ω j c) 2) →
+  ∀ (hd_value_projection : ∀ N ω k j, D.V N ω k j = Ops.linear (kv N) (W N ω) (z N k) j),
+  ∀ (hr_memlp_two : ∀ N j c, MemLp (fun ω => W N ω j c) 2 volume),
   (∀ N j c c', c ≠ c' → ∫ ω, W N ω j c * W N ω j c' = 0) →
   (∀ N j c, ∫ ω, (W N ω j c) ^ 2 = sd2 N) →
   (∀ N k, ∑ c, z N k c ^ 2 = zz N) →
   (∀ N, IndepFun (s N) (W N)) →
   ∀ Km : ℝ, (∀ N : ℝ, 1 ≤ N →
     max (Rules.Bundles.gramMass (D.P N) (z N)) 0 * N ^ Rules.Exp.val A r eff ≤ Km * zz N) →
-  (∀ c N k j, MemLp (fun ω => D.DV c N ω k j) 2) →
+  ∀ (hr_memlp_two : ∀ c N k j, MemLp (fun ω => D.DV c N ω k j) 2 volume),
   ∀ K1 K3 : ℝ,
   (∀ c N, Rules.Bundles.ProdBound (fun ω => Ops.meanSquare (T N) (D.DP c N ω))
     (fun ω => Rules.Bundles.avgMs (D.V N ω)) K1) →
@@ -335,7 +336,7 @@ RESIDUAL_DEPTH_SUMS = Claim(
     terms=(),
     lean_identity=PROBABILITY + """
   (n M : ℕ) (y : Fin M → Fin n → Ω → ℝ),
-  (∀ m i, MemLp (y m i) 2) →
+  ∀ (hr_memlp_two : ∀ m i, MemLp (y m i) 2 volume),
   (∫ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω)
       = ∑ m, ∑ m', ∫ ω, Rules.Bundles.cross (fun i => y m i ω) (fun i => y m' i ω)) ∧
   (∀ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω) ≤ (M : ℝ) * ∑ m, Ops.meanSquare n (fun i => y m i ω)) ∧
@@ -356,9 +357,10 @@ FORCED_RESPONSE_EXACT = Claim(
                "of its response Gram norm, with a nonzero attaining forcing."),
     terms=(),
     lean_identity="""
-∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
-    (A : ℕ → E →L[ℝ] E) {L : ℕ}, 1 ≤ L → ∀ {m : ℕ}, m ≤ L →
-    (∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    [hd_response_space : FiniteDimensional ℝ E] [hd_response_space : Nontrivial E]
+    (A : ℕ → E →L[ℝ] E) {L : ℕ} (hr_at_least_one_term : 1 ≤ L), ∀ {m : ℕ} (hd_response_index : m ≤ L),
+    (∀ d u : ℕ → E, ∀ (hd_forced_response : ∀ l < L, u (l + 1) = A l (u l) + d l),
       ‖u m‖ ^ 2 ≤ ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
     ∃ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) ∧
       0 < HDepth.forcingSq L (u 0) d ∧
@@ -375,16 +377,16 @@ FORCED_RESPONSE_NEAR_IDENTITY = Claim(
     terms=((),),
     lean_identity="""
 ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
-    (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+    (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, ∀ (hp_grown_map_near_identity : 0 ≤ K) (hp_grown_map_near_identity : p ≤ -1),
+    ∀ (hp_grown_map_near_identity : ∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p),
     ∃ C : ℝ, C = Real.sqrt 2 * Real.exp K ∧ ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
       (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
         ‖u m‖ ≤ C * Real.sqrt (HDepth.forcingSq L (u 0) d)
 """,
     lean_scaling="""
 ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
-    (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+    (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, ∀ (hp_grown_map_near_identity : 0 ≤ K) (hp_grown_map_near_identity : p ≤ -1),
+    ∀ (hp_grown_map_near_identity : ∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p),
     ∃ C : ℝ, ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
       (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
         ‖u m‖ ≤ C * (L : ℝ) ^ (0 : ℝ) * Real.sqrt (HDepth.forcingSq L (u 0) d)
@@ -411,9 +413,9 @@ RESIDUAL_BRANCH_ORTHOGONAL = Claim(
     terms=(),
     lean_identity=PROBABILITY + """
   (n m : ℕ) (a : Fin n → Ω → ℝ) (w : Fin m → Ω → ℝ) (W : Fin n → Fin m → Ω → ℝ),
-  (∀ i, MemLp (a i) 2) →
-  (∀ c, MemLp (w c) 2) →
-  (∀ i c, MemLp (W i c) 2) →
+  ∀ (hr_memlp_two : ∀ i, MemLp (a i) 2 volume),
+  ∀ (hr_memlp_two : ∀ c, MemLp (w c) 2 volume),
+  ∀ (hr_memlp_two : ∀ i c, MemLp (W i c) 2 volume),
   IndepFun (fun ω i c => W i c ω) (fun ω => ((fun i => a i ω), (fun c => w c ω))) →
   (∀ i c, ∫ ω, W i c ω = 0) →
   ∀ kf : ℝ, ∫ ω, Rules.Bundles.cross (fun i => a i ω) (fun i => (∑ c, W i c ω * w c ω) * kf) = 0
@@ -434,10 +436,10 @@ RESIDUAL_STACK_FORWARD_REAL = Claim(
                "the exact value with the cross terms)."),
     terms=(),
     lean_identity="""
-∀ {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb : ℝ → ℕ}
+∀ {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb : ℝ → ℕ}
     (D : Rules.Bundles.ResData Ω n Lb) (N : ℝ),
-  (∀ i, MemLp (fun ω => D.X N ω i) 2) →
-  (∀ l i, MemLp (fun ω => D.B N l ω i) 2) →
+  ∀ (hr_memlp_two : ∀ i, MemLp (fun ω => D.X N ω i) 2 volume),
+  ∀ (hr_memlp_two : ∀ l i, MemLp (fun ω => D.B N l ω i) 2 volume),
   (∀ l, ∫ ω, Rules.Bundles.cross (fun i => D.X N ω i) (fun i => D.B N l ω i) = 0) →
   (∀ l l', l ≠ l' →
     ∫ ω, Rules.Bundles.cross (fun i => D.B N l ω i) (fun i => D.B N l' ω i) = 0) →
@@ -492,7 +494,7 @@ RESIDUAL_CLAIMS_REAL = Claim(
     terms=(),
     lean_identity="""
 ∀ {A : Finset String} {r : String → ℝ} {k d : Rules.Exp} {ods : Fin 4 → List Rules.Exp} {Ω : ℝ → Type}
-    [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb : ℝ → ℕ}
+    [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb : ℝ → ℕ}
     (R : Rules.Bundles.ResidualReal A r k d ods Ω n Lb),
   Rules.ResidualClaims A r R.D.qx R.D.qb R.D.qz k d ods
 """,
@@ -521,18 +523,19 @@ RESIDUAL_CLAIMS_LAST_MATRIX = Claim(
     terms=(),
     lean_identity="""
 ∀ {A : Finset String} {r : String → ℝ} {k : Rules.Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
-    [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb m : ℝ → ℕ} (D : Rules.Bundles.ResData Ω n Lb),
+    [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb m : ℝ → ℕ} (D : Rules.Bundles.ResData Ω n Lb),
   Rules.SizeTheta A r Lb (Rules.Deep.depth 1) → Rules.Upper A r (fun N => D.kf N ^ 2) k →
-  (∀ N i, MemLp (fun ω => D.X N ω i) 2) → (∀ N l i, MemLp (fun ω => D.B N l ω i) 2) →
-  (∀ c N i, MemLp (fun ω => D.DX c N ω i) 2) → (∀ c N l i, MemLp (fun ω => D.DB c N l ω i) 2) →
+  ∀ (hr_memlp_two : ∀ N i, MemLp (fun ω => D.X N ω i) 2 volume) (hr_memlp_two : ∀ N l i, MemLp (fun ω => D.B N l ω i) 2 volume),
+  ∀ (hr_memlp_two : ∀ c N i, MemLp (fun ω => D.DX c N ω i) 2 volume) (hr_memlp_two : ∀ c N l i, MemLp (fun ω => D.DB c N l ω i) 2 volume),
   ∀ (W : ∀ N, Fin (Lb N) → Ω N → Fin (n N) → Fin (m N) → ℝ) (w dw : ∀ N, Fin (Lb N) → Ω N → Fin (m N) → ℝ),
-  (∀ N l ω i, D.B N l ω i = ∑ c, W N l ω i c * w N l ω c) →
-  (∀ N l ω i, D.DB 2 N l ω i = ∑ c, W N l ω i c * dw N l ω c) →
-  (∀ N l i c, MemLp (fun ω => W N l ω i c) 2) → (∀ N l c, MemLp (fun ω => w N l ω c) 2) →
-  (∀ N l c, MemLp (fun ω => dw N l ω c) 2) → (∀ N l i c, ∫ ω, W N l ω i c = 0) →
+  ∀ (hd_last_matrix : ∀ N l ω i, D.B N l ω i = ∑ c, W N l ω i c * w N l ω c),
+  ∀ (hd_last_matrix : ∀ N l ω i, D.DB 2 N l ω i = ∑ c, W N l ω i c * dw N l ω c),
+  ∀ (hr_memlp_two : ∀ N l i c, MemLp (fun ω => W N l ω i c) 2 volume) (hr_memlp_two : ∀ N l c, MemLp (fun ω => w N l ω c) 2 volume),
+  ∀ (hr_memlp_two : ∀ N l c, MemLp (fun ω => dw N l ω c) 2 volume), (∀ N l i c, ∫ ω, W N l ω i c = 0) →
   (∀ N l, IndepFun (W N l) (fun ω => (D.X N ω, w N l ω))) →
   (∀ N l l', l' < l → IndepFun (W N l) (fun ω => (D.B N l' ω, w N l ω))) →
-  (∀ N l l', l' < l → IndepFun (W N l) (fun ω => (D.DB 2 N l' ω, dw N l ω))) →
+  ∀ (hp_gradient_independence_the_init_weights_independent_of_the_changes_reaching_them_gia_ :
+    ∀ N l l', l' < l → IndepFun (W N l) (fun ω => (D.DB 2 N l' ω, dw N l ω)) volume),
   Rules.ResidualClaims A r D.qx D.qb D.qz k (Rules.Deep.depth 1) Rules.Deep.ods
 """,
 )

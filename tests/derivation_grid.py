@@ -42,6 +42,7 @@ GRAPHS = {
     ),
     "moe": lambda: moe_block(),
     "moe_unnormalized": lambda: moe_block("sqrt_softplus", shared_act="softplus", normalize=False),
+    "moe_fixed_top": lambda: moe_block(fixed_top=True),    # the built shares revisit a state: damped
     "hourglass": M.hourglass,
     "readout_stack": lambda: M.readout_into_stack(),
     "readout_stack_final_norm": lambda: M.readout_into_stack(final_norm=True),
@@ -79,6 +80,7 @@ BASE_BUILDS = {
     "deep_normalized_alpha_half": (BASE, STACK),
     "moe": (MOE_BASE, {}),
     "moe_unnormalized": (MOE_BASE, {}),
+    "moe_fixed_top": (MOE_BASE, {}),
     "hourglass": (LEVELS_BASE, {}),
     "readout_stack": (LEVELS_BASE, {"mid": 2}),
     "readout_stack_final_norm": (LEVELS_BASE, {"mid": 2}),

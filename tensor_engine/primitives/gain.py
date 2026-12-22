@@ -2,14 +2,10 @@
 from __future__ import annotations
 
 from ..graph import Dim, Graph, Tensor, parameter_axes
-from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence,
-                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, mapped_parameter,
-                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
-                   sign_symmetric_draw, unit_start, unknown_value, NONNEGATIVE,
-                   multiplied_ceiling)
+from .base import (PARAM, POSITION, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, derived_scale_tail,
+                   param_along, passes, rescaled, sign_symmetric_draw)
 
 
 def aligned(op, w):
@@ -25,32 +21,24 @@ def aligned(op, w):
     return w.reshape([next(sizes) if axis in indexed else 1 for axis in range(len(dims))])
 
 
-def _map_sign(op) -> int | None:
-    """The sign of the gain's parameter map at every parameter value (`frontend.ParameterMap.sign`; none: unsigned)."""
-    parameter_map = op.attrs.get("parameter_map")
-    return None if parameter_map is None else parameter_map.sign
-
-
 def _expression(a, w):
     return term.co("mul", a, w)
 
 
-class Gain(BaseValue, Primitive):
+class Gain(Primitive):
     kind = "gain"
     rule_set, assumes, _ = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
     claims = rule_set.claims()
-    keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums_operands = False
     unit_constant = False
     sums = Sums.DECLARED
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
-    constant_param = True                   # starts at ones
+    initial = term.Start.ONES
 
     builders = ("gain",)
 
     def defn(self, op):
-        out = _expression(*pointwise.inputs(op), pointwise.weight(op))
+        out = _expression(*pointwise.inputs(op), pointwise.weight(op, self.initial))
 
         def execute(xs, w, ctx):
             from .. import torch_ops
@@ -90,35 +78,9 @@ class Gain(BaseValue, Primitive):
             return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
         return derived_scale_tail(tails[0])
 
-    def entry_floor(self, op, floors):
-        # x f(w) >= 0 for x >= 0 through a parameter map f >= 0 at every parameter value (exp(w), `ParameterMap.sign`)
-        return NONNEGATIVE if _map_sign(op) == 1 and floors[0] is not None else None
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # x f(w) <= 0 through a parameter map of one sign at every parameter value (-exp(w) <= 0)
-        return multiplied_ceiling(_map_sign(op), floors[0], ceilings[0])
-
-    def base_value(self, op, bases, graph):
-        """Its input's at a unit start; a drawn gain varies along its own dims, so no mean over them is kept."""
-        if not unit_start(op) or bases[0] is None:
-            return None
-        drawn = unknown_value(op) is not None
-        return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # x * w
 
-    def linear_inputs(self, op):
-        return (0,) if op.value_mapped else (0, "param")    # x * f(w): linear in w only for the identity map
-
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
-
-    def gradient_support(self, op):
-        return per_entry_support(op)
-
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # 0 g = 0 for a finite gain, as is w 0; -inf g has g's sign
 
     def carried(self, op):
         return op.inputs
@@ -132,40 +94,6 @@ class Gain(BaseValue, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # w multiplies, independent of x: x's oddness holds
-
-    def constants(self, op, step):
-        return step.constants[0].where(step.constants[0] == 0, float("nan"))
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        (x,) = xs
-        norm = "max" if x.norm == "max" else "rms"            # entrywise products hold in either
-        return OpBound((norm,), (weight,), weight * x.size_in(norm), norm, weight=x.size_in(norm),
-                       also={"max": weight * x.size_in("max")})
-
-    def init(self, op, shape, scale, ctx):
-        return constant_start(op, shape, scale, ctx)
-
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
-        refuse_unknown_gain(op)
-        ctx, x = sc.ctx, xs[0]
-        w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
-
-        def gradient(g):
-            rows = ctx.numel(op.param.shape)
-            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            derivative = (mapped_parameter(op.attrs["parameter_map"], init_gain(op, ctx))[1]
-                          if "parameter_map" in op.attrs else 1.0)
-            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
-                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
-        # one init value for every entry: second moments along fixed axes per unit mean square are x's
-        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
-                        structured=True, along=x.along)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),

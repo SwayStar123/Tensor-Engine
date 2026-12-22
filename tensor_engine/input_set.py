@@ -16,8 +16,6 @@ of x_u's factors and more) and of the loss's target, which the graph does not bo
 """
 from __future__ import annotations
 
-from collections import Counter
-
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Op, Tensor
 from .param_geometry import is_lookup_input
@@ -86,12 +84,12 @@ def _factors(graph: Graph) -> tuple[dict[str, Factors], dict[str, Bound]]:
             if op.output.name in unordered or any(t.name not in factors for t in op.inputs):
                 continue
             reads = _reads(op, factors, counts)
-            if of(op).stream_role == "start":
+            if op.stream_role == "start":
                 reads = _union(reads, written.get(op.output.name, frozenset()))
             factors[op.output.name] = reads
         writes: dict[str, Factors] = {}
         for op in graph.ops:
-            if of(op).stream_role == "update":
+            if op.stream_role == "update":
                 start = Graph.stream_of(op.output).name
                 if op.output.name not in factors:
                     unordered.add(start)
@@ -118,7 +116,7 @@ def drifting(graph: Graph) -> set[str]:
         for op in graph.ops:
             if (op.param is not None and op.param.trainable) or any(t.name in out for t in op.inputs):
                 out.add(op.output.name)
-            if of(op).stream_role == "update" and op.output.name in out:
+            if op.stream_role == "update" and op.output.name in out:
                 out.add(Graph.stream_of(op.output).name)
         if len(out) == known:
             return out
@@ -134,8 +132,9 @@ def further_uses(op: Op) -> list[Dim] | None:
         raise ValueError(f"{op.output.name}: a matrix use with {len(op.inputs)} inputs, not a single-input one")
     if position_map(op).rows is None:
         return None
-    read = Counter(d for d, role in zip(op.param.shape, primitive.param_roles(op)) if role in ("in", "diag"))
-    return list((Counter(op.inputs[0].dims) - read).elements())
+    from .defn.structure import use
+    p = use(op)
+    return [l.dim for l in p.source.labels if l.dim is not None and l not in p.weight.labels]
 
 
 def use_terms(op: Op) -> tuple[Tensor, list[Dim]]:

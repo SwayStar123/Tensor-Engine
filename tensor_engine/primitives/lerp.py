@@ -9,13 +9,10 @@ from fractions import Fraction
 from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
-from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (CARRIES, Dependence, Primitive, Sums, equal, rescaled, weight_std,
-                   per_entry_support)
+from .base import (Dependence, Primitive, Sums, equal, rescaled, weight_std)
 
 
 def _root_mean(ma: float, mb: float, s: float) -> float:
@@ -55,7 +52,6 @@ class Lerp(Primitive):
     claims = rule_set.claims()
     unit_constant = False
     sums = Sums.DECLARED
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums_operands = True
 
     builders = ("lerp",)
@@ -81,31 +77,6 @@ class Lerp(Primitive):
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Centre ``(1 - w) g`` and ``w g`` without losing the cancellation in the first Jacobian."""
-        from .. import rules
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}, {}]
-        for i in range(2):
-            for axis in sym.axes[i]:
-                if axis not in sym.out_axes:
-                    centered[i][axis] = grads[i]
-                    continue
-                part = sym.centered.get(axis)
-                terms = [] if part is None else [rules.backward(op, xs, part, p, factor, a)[i]]
-                relative = sym.param_relative.get(axis)
-                if relative is not None:
-                    terms.append(grads[1] + relative)
-                centered[i][axis] = mono_max(terms) if terms else None
-        return grads, centered
-
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # w (b - a): one scalar map per entry
-
-    def gradient_support(self, op):
-        return per_entry_support(op)
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned
 
@@ -119,21 +90,7 @@ class Lerp(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
 
-    def constants(self, op, step):
-        a, b = step.constants
-        return a.where((a == 0) & (b == 0), float("nan"))
-
     # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # y - y' = (1 - w)(a - a') + w (b - b') + (w - w')(b' - a') entrywise, with |w| <= W (its largest entry)
-        a, b = xs
-        norm = "max" if a.norm == b.norm == "max" else "rms"
-
-        def size(n):
-            return (1 + weight) * a.size_in(n) + weight * b.size_in(n)
-        return OpBound((norm, norm), (1 + weight, weight), size(norm), norm,
-                       weight=a.size_in(norm) + b.size_in(norm), also={"max": size("max")})
-
     def first_step(self, op, xs, y, sc):
         from ..use_kernels import mean_offdiagonal
         from ..step_constants import (GradientLaw, Stat, StepRule, affine_gaussian_moments, dense_columns,

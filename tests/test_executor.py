@@ -396,7 +396,7 @@ def test_graph_model_rejects_a_mismatched_feature_concat_extent():
 
 def test_a_feature_concat_joins_its_linked_axis_where_the_output_repeats_its_dim():
     """Two (n, h) parts joined into (n, n) along the second axis: run, shape check and lineage read the joined axis
-    from `Concat.axis_links`, not the first axis holding n."""
+    from its derived `axis_links`, not the first axis holding n."""
     g = Graph()
     one, n, h = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("h", width=1)
     x = g.input("x", one, encoding="dense")
@@ -689,7 +689,8 @@ def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     """The share variable `M[ln:shared]` is built in some solves of a derive and not others, so the solves' variables
     differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
     lookup (the norm's input is named `sum`, not `embed`); the premises of the sum's change row embed's change crosses
-    are carried, those the single lookup's own change replay does not already state gained."""
+    are carried, those the single lookup's own change replay does not already state gained; and the sum's forward row's
+    orthogonal addends: both addends read embed's rows, which coincide where the tokens do."""
     two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
     one = derive_for(_tied_head(_normed), optimizer)
     two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
@@ -698,7 +699,7 @@ def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
         assert replace(two_rules[name], assumes=()) == replace(one_rules[name], assumes=()), name
         assert set(one_rules[name].assumes) <= set(two_rules[name].assumes)
         two_names, one_names = ({s.name for s in r[name].assumes} for r in (two_rules, one_rules))
-        readings = sum_change_readings(two, "sum")
+        readings = sum_change_readings(two, "sum") | {r.name for r in two.row_regimes[("forward", "sum")]}
         assert readings <= two_names
         assert two_names - one_names == readings - one_names
     assert [i.replace("input sum", "input embed") for i in two.issues] == one.issues
@@ -990,7 +991,7 @@ def test_a_residual_refuses_operands_one_holding_pairs_the_other_lacks(stream_fr
 
 def test_chained_key_slices_keep_the_key_axis():
     """A slice of the keys keeps the key axis of scores laid out (batch, queries, keys): forty in a row read it in one
-    walk each (`laid_out_pairwise` follows `Primitive.pairwise_key_inputs`, not the gated `key_inputs`)."""
+    walk each (`laid_out_pairwise` follows `Primitive.key_inputs`)."""
     g = Graph()
     f, d = g.dim("f"), g.dim("d", width=1)
     copies = g.expand(g.input("x", f, encoding="dense"), (f, d), "copies", new=(1,))
@@ -998,6 +999,17 @@ def test_chained_key_slices_keep_the_key_axis():
     for k in range(40):
         t = g.slice(t, t.dims, f"keys{k}", position_index=(2, slice(0, None)))
     assert key_axis(t) is True
+
+
+def test_an_integer_pick_at_a_negative_key_axis_consumes_it():
+    """Base compared the pick's axis with 2 only, so axis -2 of (batch, queries, keys, f) kept the key axis."""
+    g = Graph()
+    f, d = g.dim("f"), g.dim("d", width=1)
+    copies = g.expand(g.input("x", f, encoding="dense"), (f, d), "copies", new=(1,))
+    scores = g.contract(copies, copies, d, "scores")
+    for name, axis in (("key", 2), ("last_key", -2)):
+        pick = g.slice(scores, (f,), name, position_index=(axis, 0)).producer
+        assert of(pick).key_consumed(pick) == (0,)
 
 
 def _residual_run(branch_shape: tuple[int, ...], stream_shape: tuple[int, ...] = (2, 2, 2, 5),

@@ -1785,8 +1785,20 @@ theorem reshape_backward_scatter_identity_holds : reshape_backward_scatter_ident
 
 theorem select_backward_scatter_identity_holds : select_backward_scatter_identity := by
   intro m n σ dy
-  refine ⟨?_, reshape_backward_scatter_identity_holds m n σ dy⟩
-  rw [nat_mul_meanSquare]
-  simp only [scatter, sumFin_eq_sum, ← Finset.sum_filter]
+  have hsc : (n : ℝ) * meanSquare n (scatter σ dy) = ∑ j, (∑ i ∈ Finset.univ.filter (fun i => σ i = j), dy i) ^ 2 := by
+    rw [nat_mul_meanSquare]
+    simp only [scatter, sumFin_eq_sum, ← Finset.sum_filter]
+  refine ⟨hsc, fun hσ => reshape_backward_scatter_identity_holds m n σ dy hσ, fun r hr => ?_⟩
+  rw [hsc, nat_mul_meanSquare dy, Finset.mul_sum]
+  calc ∑ j, (∑ i ∈ Finset.univ.filter (fun i => σ i = j), dy i) ^ 2
+      ≤ ∑ j, (r : ℝ) * ∑ i ∈ Finset.univ.filter (fun i => σ i = j), dy i ^ 2 := by
+        refine Finset.sum_le_sum fun j _ => ?_
+        have h := sq_sum_le_card_mul_sum_sq (s := Finset.univ.filter (fun i => σ i = j)) (f := dy)
+        exact h.trans (mul_le_mul_of_nonneg_right (by exact_mod_cast hr j)
+          (Finset.sum_nonneg fun _ _ => sq_nonneg _))
+    _ = ∑ i, (r : ℝ) * dy i ^ 2 := by
+        rw [← Finset.mul_sum, ← Finset.mul_sum]
+        congr 1
+        exact Finset.sum_fiberwise Finset.univ σ (fun i => dy i ^ 2)
 
 end TensorEngine

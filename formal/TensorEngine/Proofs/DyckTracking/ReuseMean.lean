@@ -41,7 +41,7 @@ lemma hatOf_rowOf (k : ℕ) (x : Row k) : hatOf U n k (rowOf U n k x) = x := by
 
 section Mean
 
-variable (h : Reusable U K)
+variable (h : FreeReusable U K)
 include h
 
 lemma measurable_yangShift (hk : k ≤ K) : Measurable (yangShift U n k) := by

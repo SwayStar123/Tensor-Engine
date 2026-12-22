@@ -19,12 +19,14 @@ its `Slot`s. ``name``: what a sum is called
 from __future__ import annotations
 
 from collections.abc import Callable
+from enum import Enum, auto
+from types import SimpleNamespace
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
 from .memo import fact
 from ..exponents import ONE, Mono, is_mono
-from ..graph import Dim
+from ..graph import Dim, Reduction
 
 BATCH, POSITION, KEY, FEATURE, ENTRIES, STORAGE = "b", "p", "k", "f", "e", "s"
 
@@ -110,7 +112,7 @@ def pair(t, query: Label, key: Label) -> tuple[Label, ...]:
 
 
 def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: Callable | None = None, *,
-             layout: tuple | None = None) -> tuple[Label, ...]:
+             layout: tuple | None = None, counted: bool = False) -> tuple[Label, ...]:
     """``t``'s labels (``features`` its dims') in its executed axis order: (batch, positions, *dims) unless its
     recorded layout places them otherwise (a lead dim the op is applied across, not among ``t``'s dims, a position label
     of its own). ``axis``: a label per executed position axis, ``axis(k)`` that of axis ``k`` (``p`` is axis 1's), a run
@@ -118,10 +120,10 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: C
     if layout is None:
         layout = placement(t)
     if layout is None or len(layout) < 2 or (list(layout[2:]) == list(t.dims) and layout[0] == "batch"
-                                             and not isinstance(layout[1], Dim)):
+                                             and not isinstance(layout[1], Dim) and not counted):
         return (b, p if axis is None else axis(1), *features)
     if axis is None:
-        labels = bind_axes(layout, t.dims, features, b, p)
+        labels = bind_axes(layout, t.dims, features, b, p, counted=counted)
         if len(set(labels)) != len(labels):
             raise ValueError(f"{t.name} has repeated coordinate labels")
         return labels
@@ -131,7 +133,7 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: C
     labels = []
     for entry in layout:
         if entry == "batch":
-            labels.append(b)
+            labels.append(_batch(b, labels, len(labels)))
         elif entry in t.dims:
             if not by_dim[entry]:
                 raise ValueError(f"{t.name}'s layout places {entry.name} more often than its dims")
@@ -145,8 +147,14 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: C
     return tuple(labels)
 
 
-def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag=""):
-    """Read each storage axis once, unpacking a packed feature into its ordered factors."""
+def _batch(b: Label, labels: list[Label], i: int, tag: str = "") -> Label:
+    """``b``, or at a later batch axis (the batch split into several) a batch label of its own."""
+    return Label(f"{b.name}{i}{tag}", BATCH) if b in labels else b
+
+
+def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag="", counted=False):
+    """Read each storage axis once, unpacking a packed feature into its ordered factors; ``counted``: the first
+    position too carries its axis's size as its count."""
     from ..physical_layout import factors
     placed = tuple(d for axis in layout for d in factors(axis) if isinstance(d, Dim) and d in dims)
     slots = iter(feature_order(dims, placed))
@@ -154,7 +162,7 @@ def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag=""):
     labels = []
     for i, entry in enumerate(layout):
         if entry == "batch":
-            labels.append(b)
+            labels.append(_batch(b, labels, i, tag))
         elif isinstance(entry, Dim):
             labels.append(features[next(slots)] if entry in dims else Label(f"lead{i}", POSITION, entry))
         elif len(parts := factors(entry)) > 1:
@@ -162,7 +170,7 @@ def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag=""):
             labels.append(Label(f"packed{i}{tag}", FEATURE, extent=entry, packed=packed))
         else:
             pos = next(spare)
-            if pos != p and (is_mono(entry) or isinstance(entry, int)):
+            if (pos != p or counted) and (is_mono(entry) or isinstance(entry, int)):
                 pos = Label(pos.name, POSITION, count=entry if is_mono(entry) else ONE,
                             extent=entry if isinstance(entry, int) else "infer", width=pos.width)
             if pairwise and i == 2:
@@ -188,11 +196,19 @@ class Input(Term):
     one_hot: bool = False
 
 
+class Start(Enum):
+    """Default stored entries per unit init scale, before traced laws and zero starts."""
+    DRAW = auto()
+    ONES = auto()
+    INVERSE_DEPTH = auto()    # unit total step across the stream at base depth
+
+
 @dataclass(frozen=True, eq=False)
 class Param(Term):
     """Read W, optionally as stop(W) + differential * (W - stop(W))."""
     slots: tuple[tuple[str, int] | None, ...] = ()     # per label its ("param", side, k) axis (None: a broadcast)
     differential: Term | None = None
+    start: Start = Start.DRAW
 
 
 @dataclass(frozen=True, eq=False)
@@ -201,10 +217,28 @@ class Fac(Term):
     labels: tuple[Label, ...] = ()
 
 
+@dataclass(frozen=True)
+class FixedRead:
+    """A shape or table callback that receives no op multiplier."""
+    read: Callable
+
+    def __call__(self, ctx):
+        fields = ("ratios", "dtype", "size", "buffer", "runtime_size")
+        return self.read(SimpleNamespace(**{k: getattr(ctx, k) for k in fields if hasattr(ctx, k)}))
+
+
+@dataclass(frozen=True)
+class Table:
+    """A fixed tensor source, even if recorded as one number. Only externally named sources have a name."""
+    name: str | None
+
+
 @dataclass(frozen=True, eq=False)
 class Const(Term):
     value: object = None        # fixed or ctx -> its value
     like: Input | None = None   # shape only
+    scale: Mono | None = None   # a ctx -> value's growth exponent (None: not stated)
+    table: Table | None = None
 
     def resolve(self, ctx):
         return self.value(ctx) if callable(self.value) else self.value
@@ -216,6 +250,8 @@ class Buf(Term):
     floor: str | None = None    # its entries' stated floor (`POSITIVE`, `NONNEGATIVE`; None: any finite)
     recorded: object = None     # values holding every entry it reads (a runtime selection's source), else None
     moving: bool = False        # updated between training steps (not held fixed like the batch)
+    whole: Callable | None = None   # ctx -> values holding every entry it reads at any extent (None: ``value``'s)
+    table: Table | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -247,6 +283,7 @@ class Red(Term):
     name: str | None = None
     groups: int = 1             # the first feature label's entries fall in this many contiguous groups (GroupNorm)
     axes: tuple = ()            # per ``over`` label the executed axis naming it in the input it names (None: none)
+    statistic: Reduction | None = field(default=None, kw_only=True)  # physical extents behind reduced label runs
     first: Term | None = None   # max: first eligible winner in axis order; None splits ties
 
     @property
@@ -487,9 +524,14 @@ class Rec(Term):
 class Defn:
     out: Term
     executes_as: Callable | None = None       # kernel for a primitive; absent for Graph.define
-    # Value contracts, used only when the term derives a position-wise map.
+    # Value contracts: origins hold on any derived map (point, table or draw rows); centres on point rows only.
     origins: tuple[int, ...] = ()
     centres: frozenset[int] | None = None
+    # Reading conventions, not part of the executed value compared by correspondence.agrees.
+    normalise: tuple[Label, ...] = ()    # base factor includes inverse square root of these extents
+    coherence: Mono | None = None        # effective horizon of the moment reading
+    tape_layout: bool = False   # lowering converts physical axes to the TP tape layout
+    domain: tuple[Ix, ...] = ()  # index requirements retained after simplifying the value
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,
@@ -512,20 +554,21 @@ def co(fn: str, *args: Term, attr=None) -> Co:
 
 
 def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, groups: int = 1,
-        axes: tuple = (), *, first: Term | None = None) -> Red:
+        axes: tuple = (), *, first: Term | None = None, statistic: Reduction | None = None) -> Red:
     """Grouped (``groups`` > 1), the first reduced feature label stays: each entry holds its group's statistic."""
     kept = next(lab for lab in over if lab.dim is not None) if groups != 1 else None
     return Red(tuple(lab for lab in arg.labels if lab not in over or lab is kept),
-               how, over, arg, name, groups, axes, first)
+               how, over, arg, name, groups, axes, first, statistic=statistic)
 
 
-def walk(t: Term, *, bodies: bool = True):
-    """Every term below ``t`` (itself included, a `Rec`'s body unless excluded), each once, operands first."""
-    return _walk(t, bodies)
+def walk(t: Term, *, bodies: bool = True, auxiliary: bool = False):
+    """Each node once, operands first. Include recurrence bodies by default; ``auxiliary`` also visits
+    max eligibility masks and parameter differentials."""
+    return _walk(t, bodies, auxiliary)
 
 
 @fact
-def _walk(t, bodies):
+def _walk(t, bodies, auxiliary):
     seen: dict[int, Term] = {}
 
     active = set()
@@ -542,14 +585,20 @@ def _walk(t, bodies):
             raise DerivationError("cycle in a definition; use Rec for recurrence")
         active.add(id(x))
         stack.append((x, True))
-        if bodies and isinstance(x, Rec):
-            stack.extend(((x.out, False), (x.next, False)))
-        if isinstance(x, Const) and x.like is not None:
-            stack.append((x.like, False))
-        if isinstance(x, Fold):
-            stack.append((x.stream, False))
-        stack.extend((a, False) for a in reversed(x.operands))
+        stack.extend((a, False) for a in reversed(children(x, bodies, auxiliary)))
     return tuple(seen.values())
+
+
+def children(x: Term, bodies: bool = True, auxiliary: bool = False) -> tuple[Term, ...]:
+    """The terms `walk` visits directly below ``x``, in its order."""
+    below = (*x.operands, *((x.stream,) if isinstance(x, Fold) else ()),
+             *((x.like,) if isinstance(x, Const) and x.like is not None else ()))
+    if auxiliary:
+        if isinstance(x, Red) and x.first is not None:
+            below += (x.first,)
+        if isinstance(x, Param) and x.differential is not None:
+            below += (x.differential,)
+    return (*below, x.next, x.out) if bodies and isinstance(x, Rec) else below
 
 
 def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:
@@ -557,6 +606,7 @@ def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:
     shift = red("max", (along,), x)
     if sink is not None:
         shift = co("max", shift, sink)
+    shift = Stop(shift)     # the shift cancels: its gradient is exactly zero, so no backward sum reads it
     e = co("exp", co("sub", x, shift))
     den = red("sum", (along,), e, name)
     if sink is not None:

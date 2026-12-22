@@ -12,7 +12,8 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import Affine, Var, mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
-from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
+from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, GROWN_MAP_ATTAINMENT,
+                                       LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.lp import verify
@@ -196,14 +197,14 @@ def test_preferred_duals_are_no_harder_than_highs(results, name):
 # the attained-change variables: a weight's own update is attained only where its update action is
 # (Adam's sign coherence; SGD's / Muon's update-action claims are upper-only, so the core drops that role)
 ATTAINED = {"MlpSgd": (62, ("b_h1", "b_in", "b_out", "h0", "h1")),
-            "MlpAdam": (64, ("W_h1", "W_out", "b_h1", "b_out", "h1")),
+            "MlpAdam": (66, ("W_h1", "W_out", "b_h1", "b_out", "h1")),
             "MlpMuon": (62, ("b_h1", "b_in", "b_out", "h0", "h1"))}
 
 
 def test_preferred_supports_are_short(results):
-    """The plan's prototype: 22 / 52 rows (MLPs; 62 / 64 with the attained-change variables and their bounds,
-    `solve._build_rows`' ``partial``, relu changes among them: attained by claims.ACT_RELU_CHANGE) and 38 / 198
-    (deep transformer, depth solve)."""
+    """The plan's prototype: 22 / 52 rows (MLPs; 62 / 66 with the attained-change variables and their bounds,
+    `solve._build_rows`' ``partial``, relu changes among them: attained by claims.ACT_RELU_CHANGE; Adam's two grown
+    rows below) and 38 / 198 (deep transformer, depth solve)."""
     for name, (rows, attained) in ATTAINED.items():
         _, (ws,) = results[name]
         used = {r for w in ws.witnesses.values() for r in w.rows}
@@ -212,6 +213,17 @@ def test_preferred_supports_are_short(results):
     _, sets = results["DeepTransformerAdam"]
     depth = next(ws for ws in sets if ws.axis == "depth")
     assert len({r for w in depth.witnesses.values() for r in w.rows}) <= 40
+
+
+def test_adams_grown_rows_rest_on_their_stated_premise(results):
+    """Adam's extra rows: W_h1's and W_out's update acting on their input's change, attained (sign coherence) given
+    `ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR`, which the derivation states; SGD's update action is upper-only."""
+    for name, owners in (("MlpAdam", ["W_h1", "W_out"]), ("MlpSgd", [])):
+        _, (ws,) = results[name]
+        grown = [r for r in ws.rows if r.cls == "grown" and r.why.startswith("term of Ashared[W")]
+        assert [(r.why, r.owner) for r in grown] == [(f"term of Ashared[{w}]", w) for w in owners]
+        assert all([(c.source, c.index) for c in r.cited] == [("sign_update_coherence", 0)] for r in grown)
+    assert ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name in {s.name for s in results["MlpAdam"][0].stated}
 
 
 def _path(ws, target):

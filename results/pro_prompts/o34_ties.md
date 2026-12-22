@@ -7,11 +7,11 @@ What is already proved: `ub_lift` (`Proofs/Core/NetsorLift.lean`). At every feas
 pins, `BwdLift` holds for the compiled program rescaled by `gaugeGain c p y`. The two ties below connect that rescaled
 program to the engine's network, and the gain to the row the report relabels.
 
-## Point-to-network tie (~250 lines): DONE (`network_at`, `gaugeGain_bwdClass`, `Proofs/Core/NetsorTie.lean`)
+## Point-to-network tie (~250 lines): DONE (`compile_sound`, `gaugeGain_bwdClass`, `Proofs/Core/NetsorTie.lean`)
 
     Prog.weightAt c p μ y n g q := μ.κ (p.params.idxOf q) * n ^ (evalR ((gaugeForm c q).getD []) y + fixedFactor c g)
 
-`network_at`: assume `compile c = .ok p`, `p.unshared` and `p.kinkFree`. Then for every y, every μ and every n > 0, the
+`compile_sound`: assume `compile c = .ok p`, `p.unshared` and `p.kinkFree`. Then for every y, every μ and every n > 0, the
 program at `μ.scaleκ (gaugeGain c p y n)` satisfies `ForwardW` and `vjpW` with weights `weightAt`. This covers ops that
 carry only a multiplier, and bias and input constants that move. Route: `compile_sound`, `gaugeForm_gauge` (its x*
 half is tied to `gauge`), `rpow_add`. `gaugeForm` reads the first op of a parameter; `sharedParam`'s refusal makes that
@@ -35,8 +35,8 @@ certified row, `ub` line or dual is yet shown to have `bwdForm`'s form.
 
 Needed theorem (shape): for a compiled `c`, a marked op `i` and a class rescaling (`BwdClass`, `gaugeGain_bwdClass`)
 whose logits gain is at most B·√n, the marked tensor's mean square over n·F_n² (F_n = `facK` of its row) converges in
-law to sᵀ K s with s = ℓ'(f) and K the backward Gram (`bwdLimitOps_gram`), jointly with the readout's √n-scaled limit
-f, and sᵀ K s > 0 a.s. (`Model.CrossEntropy.ne_zero`). Carries over unchanged: `network_at` (the rescaled program is the
+law to sᵀ K s with s = ℓ'(f) and K the backward Gram (`Prog.HomGrad.gram`), jointly with the readout's √n-scaled limit
+f, and sᵀ K s > 0 a.s. (`Model.CrossEntropy.ne_zero`). Carries over unchanged: `compile_sound` (the rescaled program is the
 engine's network), `row_tie` (its exponent is the rule form's), `gaugeGain_bwdClass`, `compile_sound`. New: the joint
 limit of a seed that is a function of an O(1) random logit and the chain's Gram (a master theorem with the readout's
 CLT term).
@@ -44,6 +44,6 @@ CLT term).
 ## Lands with the switch
 
 Bound independence: refuse a route whose bound's dual reads a marked op's backward edge. Credit kind: a master-theorem
-lift claim in `tensor_engine/claims/` whose identity composes the lift above, `network_at` and `row_tie`; `.exact`,
+lift claim in `tensor_engine/claims/` whose identity composes the lift above, `compile_sound` and `row_tie`; `.exact`,
 conditioned on Gaussian init draws (`GAUSSIAN_INIT_DRAWS.consequence`); in a read that lifts, `Solved.relabelled`
 reports it in place of `linear_backward_random`.

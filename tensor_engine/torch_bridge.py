@@ -23,6 +23,7 @@ from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
 from .roles import stream_sides
+from .solve import refreshed
 from .errors import DerivationError, UnsupportedMeasurementError
 
 
@@ -79,6 +80,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     if len(base_betas) != 2:
         raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
+    if optimizer is not None:
+        graph = refreshed(graph)            # the routed support param_geometry reads, as a derive reads it
     sides = stream_sides(graph) if optimizer is not None else {}
     geometry = param_geometry(graph) if optimizer is not None else {}
     run_steps = (base_steps.steps() if isinstance(base_steps, Run) else base_steps[0] if isinstance(base_steps, tuple)

@@ -37,7 +37,7 @@ def _ignores(kinds: frozenset, invariant: frozenset) -> bool:
 def _read(op: Op) -> bool:
     """Whether ``op``'s own rules are read: not a stream op (it carries the stream's change from every block) nor a
     ranked op (it reads a tensor beyond its inputs, `rules.operands`)."""
-    return of(op).stream_role is None and tuple(operands(op)) == tuple(op.inputs)
+    return op.stream_role is None and tuple(operands(op)) == tuple(op.inputs)
 
 
 def _invariant(op: Op, kind: str | None) -> list[frozenset]:
@@ -56,7 +56,7 @@ def contributions(graph: Graph) -> dict[str, dict[str, Kinds]]:
             found[op.output.name] = _through(op, [found[t.name] for t in op.inputs], streams)
         written = dict(streams)
         for op in graph.ops:
-            if of(op).stream_role == "update":
+            if op.stream_role == "update":
                 name = Graph.stream_of(op.output).name
                 parts = [k.part for t in op.inputs for k in found[t.name].values()]
                 written[name] = written.get(name, frozenset()).union(*parts)
@@ -70,7 +70,7 @@ def _through(op: Op, ins: list[dict[str, Kinds]], streams: dict[str, frozenset])
     sources = {s for c in ins for s in c} | ({own} if own else set())
     if not _read(op):
         out = {s: Kinds(frozenset(), frozenset().union(*(c[s].part for c in ins if s in c))) for s in sources}
-        if of(op).stream_role is not None:
+        if op.stream_role is not None:
             stream = Graph.stream_of(op.output).name
             out[f"stream {stream}"] = Kinds(frozenset(), streams.get(stream, frozenset()))
         return out

@@ -1,11 +1,9 @@
 """zero: an exact zero tensor with the shape and layout of an activation."""
 from __future__ import annotations
 
-from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import scaled
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import Dependence, Primitive, Sums, rescaled
@@ -45,25 +43,8 @@ class Zero(Primitive):
     def dependence(self, op):
         return Dependence()     # an exact zero
 
-    def lineage(self, op, ins, sweep):
-        return {}                           # an exact zero reads nothing
-
     def init_parity(self, op, xs, sweep):
         return xs[0]
-
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0], 0.0)                     # a constant output
-
-    def constants(self, op, step):
-        import torch
-        return torch.zeros(step.out_shape, dtype=torch.float64)
-
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),), abs_mean=0.0, kurt=0.0)
 
     def limit(self, op, model, xs, layer, name):
         from ..tp.series import Scalar

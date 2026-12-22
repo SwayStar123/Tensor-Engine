@@ -179,8 +179,6 @@ theorem reach_live {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
 
 /-! ### Dependence through a shared subterm -/
 
-abbrev Coord := Nat → Nat
-
 /-- A path to an operand entry follows one instruction's index relation at each step. -/
 inductive Depends (edge : Nat → Coord → Nat → Coord → Prop) (i : Nat) (x : Coord) : Nat → Coord → Prop
   | here : Depends edge i x i x

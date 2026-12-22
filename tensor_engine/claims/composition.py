@@ -50,12 +50,12 @@ MLP_INIT_FORWARD = Claim(
     lean_identity=PROBABILITY + """
   (n m p : ℕ) (k1 k2 s1 s2 : ℝ) (W1 : Fin m → Fin n → Ω → ℝ) (W2 : Fin p → Fin m → Ω → ℝ)
   (x : Fin n → ℝ) (i : Fin p),
-  (∀ j l, MemLp (W1 j l) 2) →
+  ∀ (hr_memlp_two : ∀ j l, MemLp (W1 j l) 2 volume),
   (∀ j, iIndepFun (W1 j)) →
   (∀ j l, ∫ ω, W1 j l ω = 0) →
   (∀ j l, ∫ ω, (W1 j l ω) ^ 2 = s1 ^ 2) →
   (∀ j l, Measure.map (fun ω => -W1 j l ω) volume = Measure.map (W1 j l) volume) →
-  (∀ i' j, MemLp (W2 i' j) 2) →
+  ∀ (hr_memlp_two : ∀ i' j, MemLp (W2 i' j) 2 volume),
   (∀ i', iIndepFun (W2 i')) →
   (∀ i' j, ∫ ω, W2 i' j ω = 0) →
   (∀ i' j, ∫ ω, (W2 i' j ω) ^ 2 = s2 ^ 2) →
@@ -106,12 +106,12 @@ MLP_INIT_BACKWARD = Claim(
     lean_identity=PROBABILITY + """
   (n m p : ℕ) (k1 k2 s1 s2 : ℝ) (W1 : Fin m → Fin n → Ω → ℝ) (W2 : Fin p → Fin m → Ω → ℝ)
   (x : Fin n → ℝ) (dy : Fin p → ℝ) (l : Fin n),
-  (∀ j l', MemLp (W1 j l') 2) →
+  ∀ (hr_memlp_two : ∀ j l', MemLp (W1 j l') 2 volume),
   (∀ j, iIndepFun (W1 j)) →
   (∀ j l', ∫ ω, (W1 j l' ω) ^ 2 = s1 ^ 2) →
   (∀ j l', Measure.map (fun ω => -W1 j l' ω) volume = Measure.map (W1 j l') volume) →
   (∀ j, ∀ᵐ ω, Ops.linear k1 (fun j' l' => W1 j' l' ω) x j ≠ 0) →
-  (∀ i j, MemLp (W2 i j) 2) →
+  ∀ (hr_memlp_two : ∀ i j, MemLp (W2 i j) 2 volume),
   iIndepFun (fun q : Fin p × Fin m => W2 q.1 q.2) →
   (∀ i j, ∫ ω, W2 i j ω = 0) →
   (∀ i j, ∫ ω, (W2 i j ω) ^ 2 = s2 ^ 2) →
@@ -147,13 +147,13 @@ RESIDUAL_DEPTH_BOUND = Claim(
                "differ`, `depth-tied blocks`)."),
     terms=((("factor", F(1)), ("depth", F(1, 2)), ("branch", F(1)), ("stream", F(-1))),),
     lean_identity="""
-(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+(""" + PROBABILITY + """
     (L : ℕ) (c α x0 slo shi : ℝ) (b : Fin L → Ω → ℝ),
-    (∀ l, MemLp (b l) 2) →
-    (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
-    (∀ l, ∫ ω, b l ω = 0) →
+    ∀ (hr_memlp_two : ∀ l, MemLp (b l) 2 volume),
+    ∀ (hp_writes_mean_zero_over_depth : ∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0),
+    ∀ (hp_writes_mean_zero_over_depth : ∀ l, ∫ ω, b l ω = 0),
     (∀ l, slo ^ 2 ≤ ∫ ω, (b l ω) ^ 2 ∧ ∫ ω, (b l ω) ^ 2 ≤ shi ^ 2) →
-    1 ≤ L →
+    ∀ (hr_at_least_one_term : 1 ≤ L),
     x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * slo ^ 2)
         ≤ ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ∧
       ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
@@ -161,7 +161,7 @@ RESIDUAL_DEPTH_BOUND = Claim(
       (1 / 2 ≤ α →
         ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ≤ x0 ^ 2 + c ^ 2 * shi ^ 2)) ∧
   ∀ (c α x0 slo M : ℝ), α < 1 / 2 → c * slo ≠ 0 → ∃ L0 : ℕ,
-    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (L : ℕ) (b : Fin L → Ω → ℝ),
+    """ + PROBABILITY + """ (L : ℕ) (b : Fin L → Ω → ℝ),
       (∀ l, MemLp (b l) 2) →
       (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
       (∀ l, ∫ ω, b l ω = 0) →
@@ -208,16 +208,16 @@ RESIDUAL_STREAM_FILTRATION = Claim(
     term_constants=(F(1), F(1)),          # (vi): ms(x0) + L a^2 k^2 s^2 n gamma^2 at eps = 0
     lean_identity=PROBABILITY + """
   (n : ℕ) (a k s eps γ : ℝ) (x0 : Fin n → ℝ) (W : ℕ → Ω → Fin n → Fin n → ℝ) (x : ℕ → Ω → Fin n → ℝ),
-  0 ≤ eps →
-  (∀ l, Measurable (W l)) →
+  ∀ (hf_norm_epsilon : 0 ≤ eps),
+  ∀ (hr_measurable : ∀ l, Measurable (W l)),
   iIndepFun W →
-  (∀ l i j, MemLp (fun ω => W l ω i j) 2) →
+  ∀ (hr_memlp_two : ∀ l i j, MemLp (fun ω => W l ω i j) 2 volume),
   (∀ l i, iIndepFun (fun j ω => W l ω i j)) →
   (∀ l i j, ∫ ω, W l ω i j = 0) →
   (∀ l i j, ∫ ω, (W l ω i j) ^ 2 = s ^ 2) →
-  (∀ ω, x 0 ω = x0) →
-  (∀ l ω i, x (l + 1) ω i
-      = Ops.residualAdd (x l ω i) (Ops.linear k (W l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω)) i) a) →
+  ∀ (hd_layer_zero : ∀ ω, x 0 ω = x0),
+  ∀ (hd_layer_step : ∀ l ω i, x (l + 1) ω i
+      = Ops.residualAdd (x l ω i) (Ops.linear k (W l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω)) i) a),
   (∀ l i, MemLp (fun ω => x l ω i) 2) ∧
   (∀ l, IndepFun (W l) (x l)) ∧
   (∀ l, ∫ ω, ∑ i, x l ω i * Ops.linear k (W l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω)) i = 0) ∧
@@ -226,7 +226,7 @@ RESIDUAL_STREAM_FILTRATION = Claim(
         + a ^ 2 * (k ^ 2 * (s ^ 2 * ((n : ℝ) * ∫ ω, Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => γ) (x l ω)))))) ∧
   (∀ L : ℕ, ∫ ω, Ops.meanSquare n (x L ω)
       ≤ Ops.meanSquare n x0 + (L : ℝ) * (a ^ 2 * (k ^ 2 * (s ^ 2 * ((n : ℝ) * γ ^ 2))))) ∧
-  (∀ (L : ℕ) (c α : ℝ), 1 ≤ L → 1 / 2 ≤ α → a = c * (L : ℝ) ^ (-α) →
+  (∀ (L : ℕ) (c α : ℝ) (hr_at_least_one_term : 1 ≤ L), 1 / 2 ≤ α → ∀ (hd_depth_multiplier : a = c * (L : ℝ) ^ (-α)),
     ∫ ω, Ops.meanSquare n (x L ω) ≤ Ops.meanSquare n x0 + c ^ 2 * (k ^ 2 * (s ^ 2 * ((n : ℝ) * γ ^ 2)))) ∧
   (eps = 0 → (∀ l, ∀ᵐ ω, x l ω ≠ 0) → ∀ L : ℕ, ∫ ω, Ops.meanSquare n (x L ω)
       = Ops.meanSquare n x0 + (L : ℝ) * (a ^ 2 * (k ^ 2 * (s ^ 2 * ((n : ℝ) * γ ^ 2)))))
@@ -272,16 +272,16 @@ DEEP_MLP_INIT = Claim(
     lean_identity=PROBABILITY + """
   (n : ℕ → ℕ) (k s : ℕ → ℝ) (C : ℝ) (act : ℝ → ℝ) (x : Fin (n 0) → ℝ)
   (W : (l : ℕ) → Ω → Fin (n (l + 1)) → Fin (n l) → ℝ) (h : (l : ℕ) → Ω → Fin (n (l + 1)) → ℝ),
-  Measurable act →
+  ∀ (hr_measurable : Measurable act),
   (∀ z, act z ^ 2 ≤ C * z ^ 2) →
-  (∀ l, Measurable (W l)) →
+  ∀ (hr_measurable : ∀ l, Measurable (W l)),
   iIndepFun W →
-  (∀ l i j, MemLp (fun ω => W l ω i j) 2) →
+  ∀ (hr_memlp_two : ∀ l i j, MemLp (fun ω => W l ω i j) 2 volume),
   (∀ l i, iIndepFun (fun j ω => W l ω i j)) →
   (∀ l i j, ∫ ω, W l ω i j = 0) →
   (∀ l i j, ∫ ω, (W l ω i j) ^ 2 = s l ^ 2) →
-  (∀ ω, h 0 ω = Ops.linear (k 0) (W 0 ω) x) →
-  (∀ l ω, h (l + 1) ω = Ops.linear (k (l + 1)) (W (l + 1) ω) (fun j => act (h l ω j))) →
+  ∀ (hd_layer_zero : ∀ ω, h 0 ω = Ops.linear (k 0) (W 0 ω) x),
+  ∀ (hd_layer_step : ∀ l ω, h (l + 1) ω = Ops.linear (k (l + 1)) (W (l + 1) ω) (fun j => act (h l ω j))),
   (∀ l i, MemLp (fun ω => h l ω i) 2) ∧
   (∀ l, IndepFun (W (l + 1)) (h l)) ∧
   (∀ l i, ∫ ω, (h (l + 1) ω i) ^ 2 = k (l + 1) ^ 2 * (s (l + 1) ^ 2 * ∑ j, ∫ ω, act (h l ω j) ^ 2)) ∧
@@ -331,28 +331,28 @@ RESIDUAL_MLP_STREAM = Claim(
                "fan_mid/2 + k1 + s1 + fan_in/2 + gain])."),
     terms=(),
     lean_identity="""
-(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+(""" + PROBABILITY + """
     (n m : ℕ) (a k1 k2 s1 s2 eps γ C : ℝ) (act : ℝ → ℝ) (x0 : Fin n → ℝ)
     (U : ℕ → Ω → Fin m → Fin n → ℝ) (V : ℕ → Ω → Fin n → Fin m → ℝ) (x : ℕ → Ω → Fin n → ℝ),
-    0 ≤ eps →
-    Measurable act →
+    ∀ (hf_norm_epsilon : 0 ≤ eps),
+    ∀ (hr_measurable : Measurable act),
     (∀ z, act z ^ 2 ≤ C * z ^ 2) →
-    (∀ l, Measurable (U l)) →
-    (∀ l, Measurable (V l)) →
+    ∀ (hr_measurable : ∀ l, Measurable (U l)),
+    ∀ (hr_measurable : ∀ l, Measurable (V l)),
     iIndepFun (fun l ω => (U l ω, V l ω)) →
     (∀ l, IndepFun (U l) (V l)) →
-    (∀ l j p, MemLp (fun ω => U l ω j p) 2) →
+    ∀ (hr_memlp_two : ∀ l j p, MemLp (fun ω => U l ω j p) 2 volume),
     (∀ l j, iIndepFun (fun p ω => U l ω j p)) →
     (∀ l j p, ∫ ω, U l ω j p = 0) →
     (∀ l j p, ∫ ω, (U l ω j p) ^ 2 = s1 ^ 2) →
-    (∀ l i j, MemLp (fun ω => V l ω i j) 2) →
+    ∀ (hr_memlp_two : ∀ l i j, MemLp (fun ω => V l ω i j) 2 volume),
     (∀ l i, iIndepFun (fun j ω => V l ω i j)) →
     (∀ l i j, ∫ ω, V l ω i j = 0) →
     (∀ l i j, ∫ ω, (V l ω i j) ^ 2 = s2 ^ 2) →
-    (∀ ω, x 0 ω = x0) →
-    (∀ l ω i, x (l + 1) ω i = Ops.residualAdd (x l ω i)
+    ∀ (hd_layer_zero : ∀ ω, x 0 ω = x0),
+    ∀ (hd_layer_step : ∀ l ω i, x (l + 1) ω i = Ops.residualAdd (x l ω i)
       (Ops.linear k2 (V l ω) (fun j => act (Ops.linear k1 (U l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω)) j)) i)
-      a) →
+      a),
     (∀ l i, MemLp (fun ω => x l ω i) 2) ∧
     (∀ l, IndepFun (fun ω => (U l ω, V l ω)) (x l)) ∧
     (∀ l, IndepFun (fun ω => (x l ω, U l ω)) (V l)) ∧
@@ -368,7 +368,7 @@ RESIDUAL_MLP_STREAM = Claim(
     (∀ L : ℕ, ∫ ω, Ops.meanSquare n (x L ω)
       ≤ Ops.meanSquare n x0
         + (L : ℝ) * (a ^ 2 * (k2 ^ 2 * (s2 ^ 2 * ((m : ℝ) * (C * (k1 ^ 2 * (s1 ^ 2 * ((n : ℝ) * γ ^ 2))))))))) ∧
-    (∀ (L : ℕ) (c α : ℝ), 1 ≤ L → 1 / 2 ≤ α → a = c * (L : ℝ) ^ (-α) →
+    (∀ (L : ℕ) (c α : ℝ) (hr_at_least_one_term : 1 ≤ L), 1 / 2 ≤ α → ∀ (hd_depth_multiplier : a = c * (L : ℝ) ^ (-α)),
       ∫ ω, Ops.meanSquare n (x L ω)
         ≤ Ops.meanSquare n x0 + c ^ 2 * (k2 ^ 2 * (s2 ^ 2 * ((m : ℝ) * (C * (k1 ^ 2 * (s1 ^ 2 * ((n : ℝ) * γ ^ 2)))))))) ∧
     (∀ c : ℝ, (∀ z, act z ^ 2 + act (-z) ^ 2 = c * z ^ 2) →
@@ -378,7 +378,7 @@ RESIDUAL_MLP_STREAM = Claim(
           + (L : ℝ) * (a ^ 2 * (k2 ^ 2 * (s2 ^ 2 * ((m : ℝ) * (c / 2 * (k1 ^ 2 * (s1 ^ 2 * ((n : ℝ) * γ ^ 2)))))))))) ∧
   ∀ (n m : ℕ) (k1 k2 s1 s2 γ c c0 α M : ℝ) (x0 : Fin n → ℝ),
     α < 1 / 2 → c0 * k1 * k2 * s1 * s2 * γ * c * (m : ℝ) * (n : ℝ) ≠ 0 → ∃ L0 : ℕ,
-    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (L : ℕ) (act : ℝ → ℝ)
+    """ + PROBABILITY + """ (L : ℕ) (act : ℝ → ℝ)
       (U : ℕ → Ω → Fin m → Fin n → ℝ) (V : ℕ → Ω → Fin n → Fin m → ℝ) (x : ℕ → Ω → Fin n → ℝ),
       L0 ≤ L →
       Measurable act →
@@ -434,32 +434,32 @@ RESIDUAL_ATTENTION_STREAM = Claim(
                "the norm's output (the attend step read at most [x], its sharp-attention end)."),
     terms=(),
     lean_identity="""
-∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+""" + PROBABILITY + """
     (T n dq d : ℕ) (a kq kk kv ko f sV sO eps γ : ℝ) (x0 : Fin T → Fin n → ℝ)
     (WQ WK : ℕ → Ω → Fin dq → Fin n → ℝ) (WV : ℕ → Ω → Fin d → Fin n → ℝ) (WO : ℕ → Ω → Fin n → Fin d → ℝ)
     (x : ℕ → Ω → Fin T → Fin n → ℝ),
-    0 ≤ eps →
-    (∀ l, Measurable (WQ l)) →
-    (∀ l, Measurable (WK l)) →
-    (∀ l, Measurable (WV l)) →
-    (∀ l, Measurable (WO l)) →
+    ∀ (hf_norm_epsilon : 0 ≤ eps),
+    ∀ (hr_measurable : ∀ l, Measurable (WQ l)),
+    ∀ (hr_measurable : ∀ l, Measurable (WK l)),
+    ∀ (hr_measurable : ∀ l, Measurable (WV l)),
+    ∀ (hr_measurable : ∀ l, Measurable (WO l)),
     iIndepFun (fun l ω => (WQ l ω, WK l ω, WV l ω, WO l ω)) →
     (∀ l, IndepFun (fun ω => (WQ l ω, WK l ω)) (WV l)) →
     (∀ l, IndepFun (fun ω => (WQ l ω, WK l ω, WV l ω)) (WO l)) →
-    (∀ l c j, MemLp (fun ω => WV l ω c j) 2) →
+    ∀ (hr_memlp_two : ∀ l c j, MemLp (fun ω => WV l ω c j) 2 volume),
     (∀ l c, iIndepFun (fun j ω => WV l ω c j)) →
     (∀ l c j, ∫ ω, WV l ω c j = 0) →
     (∀ l c j, ∫ ω, (WV l ω c j) ^ 2 = sV ^ 2) →
-    (∀ l i c, MemLp (fun ω => WO l ω i c) 2) →
+    ∀ (hr_memlp_two : ∀ l i c, MemLp (fun ω => WO l ω i c) 2 volume),
     (∀ l i, iIndepFun (fun c ω => WO l ω i c)) →
     (∀ l i c, ∫ ω, WO l ω i c = 0) →
     (∀ l i c, ∫ ω, (WO l ω i c) ^ 2 = sO ^ 2) →
-    (∀ ω, x 0 ω = x0) →
-    (∀ l ω t i, x (l + 1) ω t i = Ops.residualAdd (x l ω t i)
+    ∀ (hd_layer_zero : ∀ ω, x 0 ω = x0),
+    ∀ (hd_layer_step : ∀ l ω t i, x (l + 1) ω t i = Ops.residualAdd (x l ω t i)
       (Ops.linear ko (WO l ω) (Ops.attendMap (Ops.causalSoftmax (Ops.contract f
         (fun s => Ops.linear kq (WQ l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s)))
         (fun s => Ops.linear kk (WK l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s)))))
-        (fun s => Ops.linear kv (WV l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s))) t) i) a) →
+        (fun s => Ops.linear kv (WV l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s))) t) i) a),
     (∀ l t i, MemLp (fun ω => x l ω t i) 2) ∧
     (∀ l, IndepFun (fun ω => (WQ l ω, WK l ω, WV l ω, WO l ω)) (x l)) ∧
     (∀ l, IndepFun (fun ω => (x l ω, WQ l ω, WK l ω)) (WV l)) ∧
@@ -482,7 +482,7 @@ RESIDUAL_ATTENTION_STREAM = Claim(
     (∀ (L : ℕ) t, ∫ ω, Ops.meanSquare n (x L ω t)
       ≤ Ops.meanSquare n (x0 t) + (L : ℝ) * (a ^ 2 * (ko ^ 2 * (sO ^ 2 * ((d : ℝ) * (kv ^ 2 * (sV ^ 2
           * ((n : ℝ) * γ ^ 2)))))))) ∧
-    (∀ (L : ℕ) (c α : ℝ) t, 1 ≤ L → 1 / 2 ≤ α → a = c * (L : ℝ) ^ (-α) →
+    (∀ (L : ℕ) (c α : ℝ) t, ∀ (hr_at_least_one_term : 1 ≤ L), 1 / 2 ≤ α → ∀ (hd_depth_multiplier : a = c * (L : ℝ) ^ (-α)),
       ∫ ω, Ops.meanSquare n (x L ω t)
         ≤ Ops.meanSquare n (x0 t) + c ^ 2 * (ko ^ 2 * (sO ^ 2 * ((d : ℝ) * (kv ^ 2 * (sV ^ 2 * ((n : ℝ) * γ ^ 2)))))))
 """,

@@ -14,7 +14,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive_for, export_rules, load_rules, parameterize,
+from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, Mono, derive_for, export_rules, load_rules, parameterize,
                            provenance)
 from tensor_engine.assumptions import MAXIMALITY_UNCHECKED, Checked, Verdict
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
@@ -441,9 +441,12 @@ class FrozenHidden(torch.nn.Module):
 
 @pytest.mark.parametrize("generated", [False, True])
 def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
+    # set by hand: UnitInit derives a non-unit b.weight multiplier, but its unit factors refuse the pretrained b.bias
+    # first (unit_factors / predicted_rms)
     traced = trace(FrozenHidden, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
     d = derive_for(traced.graph, ADAM)
-    rules = parameterize(d, ADAM, gauge=UnitInit())
+    rules = parameterize(d, ADAM)
+    rules = {**rules, "b.weight": replace(rules["b.weight"], multiplier=Mono.of(width=-1))}
     model = FrozenHidden(64)
     with pytest.raises(FrontendError, match="pretrained checkpoint parameters require a unit multiplier"):
         if generated:
@@ -546,7 +549,6 @@ def mapped_setup():
                                               (True, "already_registered")])
 def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
     from dataclasses import replace
-    from tensor_engine import Mono
 
     class LateGain(MappedGain):
         def __init__(self, width):
@@ -589,7 +591,6 @@ def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
 
 @pytest.mark.parametrize("generated", [False, True])
 def test_unknown_factor_leaves_setup_atomic(generated):
-    from tensor_engine import Mono
 
     traced, derivation, rules = mapped_setup()
     model = MappedGain(64)

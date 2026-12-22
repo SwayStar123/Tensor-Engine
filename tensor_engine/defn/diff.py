@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from ..graph import Dim
 from .term import (POSITION, Aff, Co, Const, Defn, Ein, Fold, Input, Move, Param, Rec, Red, Sel, Slot, Stop, Term,
                    co, walk)
 
@@ -12,7 +13,7 @@ def _literal(x):
     return Const((), x)
 
 
-def _partial(t: Co, i: int):
+def partial(t: Co, i: int):
     """The local multiplier of operand i. Branches use the executed convention at ties."""
     fn, args = t.fn, t.args
     x = args[0]
@@ -100,7 +101,21 @@ def _weight(t):
     raise NotImplementedError(t.how)
 
 
+def _unit(lab) -> bool:
+    """Whether label ``lab`` has exactly one coordinate at every shape."""
+    extent = lab.dim if lab.extent == "infer" else lab.extent
+    return (extent.extent if isinstance(extent, Dim) else extent) == 1
+
+
+def _unit_ratio(t) -> bool:
+    """Whether ``t`` is a over its sum along labels of one coordinate: 1 wherever defined, so no change reaches it."""
+    den = t.args[1] if isinstance(t, Co) and t.fn == "div" else None
+    return isinstance(den, Red) and den.how == "sum" and den.arg is t.args[0] and all(map(_unit, den.over))
+
+
 def _push(t, ds, values):
+    if _unit_ratio(t):
+        return None
     if isinstance(t, Stop):
         return ds[0]
     if isinstance(t, Rec):
@@ -132,7 +147,7 @@ def _push(t, ds, values):
             continue
         if isinstance(t, Ein):
             out = _plus(out, Differential(t.labels, (*t.args[:i], d, *t.args[i + 1:]), like=t))
-        elif isinstance(t, Co) and (p := _partial(t, i)) is not None:
+        elif isinstance(t, Co) and (p := partial(t, i)) is not None:
             args = (d, p) if set(t.labels) <= set(d.labels + p.labels) else (d, p, co("ones_like", t))
             out = _plus(out, Differential(t.labels, args, like=t))
     return out
@@ -173,7 +188,7 @@ def _pull(t, g):
                 if set(a.labels).difference(*(x.labels for x in args)):
                     args += (co("ones_like", a),)
             else:
-                p = _partial(t, i)
+                p = partial(t, i)
                 if p is None:
                     continue
                 args = (g, p)
@@ -205,6 +220,15 @@ def _scaled(t, v):
     if isinstance(t, Param) and t.differential is not None:
         return co("mul", v, t.differential)
     return v
+
+
+def parameter_adjoint(defn: Defn) -> Term | None:
+    """The parameter's cotangent without its derivative factor (`_scaled`): its structure, not its scale."""
+    grad = adjoint(defn).get(None)
+    scales = [t.differential for i, t in _leaves(defn) if i is None and t.differential is not None]
+    if isinstance(grad, Co) and grad.fn == "mul" and any(grad.args[1] is s for s in scales):
+        return grad.args[0]
+    return grad
 
 
 def tangent(defn: Defn, index: int | None, seed: Term | None = None, *, values: bool = False) -> Term | None:

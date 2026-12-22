@@ -6,6 +6,17 @@
    `0 ≤ 0` or a listed row whose justification checked (`rowError` none). The rebuild is the checker's own, from the
    bound lines and the rule model, not proved equal to the engine's LP, and `Imposed` is relative to the bound operands:
    the op lines' `reads`, `budget`, `unit`, `zero` (sent only for an op without a term; else `decideZeros_spec`),
+   `sends` and `live` (likewise; else `decideLives_spec`: a `true`, the only value consumers read, is a may-reach
+   trusted as reach, the jet's live slots plus a complete `ign` and `cut`; the core proves only dead slots, so a
+   cancellation the jet does not see, e.g. a one-slot softmax or `x - copy(x)` without a `cut`, gives `true` on an
+   identically zero gradient), `sums` (`[[]]` without a term; else `decideSums_spec`, `Scalar.summedSlots_spec`:
+   proved only of the classification code, not against the term's value; trusted: the label sorts and their placement
+   on the inputs' axes, the whole-axis selections and the declared lookup encodings),
+   `odd` (none without a term; else `decideOdd_spec`, `Scalar.mem_oddSlots_some`: the parity table's, not the
+   term's value; its rules are `Interval.parity_sound`'s, over ℝ; trusted: that the kernels keep them),
+   `carry`, `blocks`, `regroup`, `joint` (none without a term; else `Term.Valued.mem_carries`, `mem_found`,
+   `mem_joint`, `sliceParity_odd`: proved against `Core/TermEval`'s value over ℝ; trusted: the term wire `vt` and that
+   `TermEval` is the op's value),
    `law`, `mapped` and `split` are Python analyses it trusts, as is each `prog` being the op's term (the encoder) and
    the kernel keeping the value laws the term decisions read (`Scalar.CopyLaw`, `Scalar.Sample.Equation`).
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.
@@ -14,6 +25,7 @@
    (`Proofs/Core/Replay.lean` proves replay commutes with substitution on `Expr.substFrag`; the link from `rowError`
    none to it is open). -/
 import TensorEngine.Proofs.Core.Divisor
+import TensorEngine.Proofs.Core.ScalarInit
 import TensorEngine.Proofs.Core.Verdict
 
 namespace TensorEngine.Core.Cert
@@ -835,6 +847,92 @@ theorem zeroFix_spec (ops : List GOp) (n : Nat) (prev : List ZeroKey) :
 theorem decideZeros_spec (ops : List GOp) :
     decideZeros ops = zeroSweep ops ((decideZeros ops).map zeroKey) ∨ decideZeros ops = zeroFallback ops :=
   zeroFix_spec ops _ _
+
+/-- A decided `sends` and `live`: with a term, each is its output `reached` from the ops after it and the slot read by
+    its term's tangent (`GOp.liveSlots`, whose dead slots have a zero tangent: `liveSlots_dead_input`,
+    `liveSlots_dead_param`), not `cut`; without one, the sent fields. A `true` is a may-reach, trusted as reach. -/
+theorem decideLive_spec (g : GOp) (later : List GOp) :
+    (g.liveSlots = none ∧ g.decideLive later = g) ∨
+      ∃ ins own, g.liveSlots = some (ins, own) ∧
+        g.decideLive later = { g with sends := ins.mapIdx fun i b => g.reached later && b && !g.cut.contains (some i),
+                                      live := g.reached later && own && !g.cut.contains none } := by
+  unfold GOp.decideLive
+  split
+  · rename_i e
+    exact .inl ⟨e, rfl⟩
+  · rename_i ins own e
+    exact .inr ⟨ins, own, e, rfl⟩
+
+/-- The step `GOp.liveSlots` reads: no slot assumed zero, none moved. -/
+def liveStep (g : GOp) (p : Scalar.Program) : Scalar.Step :=
+  let start := List.replicate (p.arity + (g.param.map fun _ => 1).getD 0) false
+  ⟨start, start, start⟩
+
+/-- An input slot `GOp.liveSlots` calls dead has a zero tangent on any execution of its term's program in that slot's
+    direction (`Scalar.Sample.liveSlots_dead`). -/
+theorem liveSlots_dead_input {A : Type} [AddCommGroup A] {g : GOp} {p : Scalar.Program} {masked empty : Bool}
+    {ins : List Bool} {own : Bool} {i : Nat} {o : Scalar.Sample A}
+    (hp : g.program = some (p, masked, empty)) (hl : g.liveSlots = some (ins, own)) (hi : ins[i]? = some false)
+    (run : Scalar.Sample.Execution (liveStep g p) i p.nodes o) : o.d = 0 := by
+  unfold GOp.liveSlots at hl
+  rw [hp] at hl
+  simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hl
+  rw [← hl.1, List.getElem?_take] at hi
+  split at hi
+  · exact Scalar.Sample.liveSlots_dead run hi
+  · cases hi
+
+/-- Its parameter's slot, where `GOp.liveSlots` calls it dead, has a zero tangent likewise. -/
+theorem liveSlots_dead_param {A : Type} [AddCommGroup A] {g : GOp} {p : Scalar.Program} {masked empty : Bool}
+    {ins : List Bool} {o : Scalar.Sample A} (hp : g.program = some (p, masked, empty))
+    (hl : g.liveSlots = some (ins, false)) (hq : g.param.isSome = true)
+    (run : Scalar.Sample.Execution (liveStep g p) p.arity p.nodes o) : o.d = 0 := by
+  unfold GOp.liveSlots at hl
+  rw [hp] at hl
+  simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, hq, Bool.true_and] at hl
+  have hn : (g.param.map fun _ => 1).getD 0 = 1 := by
+    cases e : g.param with
+    | none => simp [e] at hq
+    | some _ => rfl
+  refine Scalar.Sample.liveSlots_dead (masked := masked) (empty := empty) run ?_
+  rw [List.getD_eq_getElem?_getD] at hl
+  rw [hn] at hl ⊢
+  have hlen : p.arity < (Scalar.liveSlots p (p.arity + 1) masked empty).length := by
+    simp [Scalar.liveSlots]
+  rw [List.getElem?_eq_getElem hlen] at hl ⊢
+  simpa using hl.2
+
+/-- `decideLives`' op `j` is op `j` decided over the decided ops after it. -/
+theorem decideLives_spec (ops : List GOp) (j : Nat) :
+    (decideLives ops)[j]? = ops[j]?.map (·.decideLive ((decideLives ops).drop (j + 1))) := by
+  induction ops generalizing j with
+  | nil => simp [decideLives]
+  | cons g gs ih =>
+    have step : decideLives (g :: gs) = g.decideLive (decideLives gs) :: decideLives gs := rfl
+    cases j with
+    | zero => simp [step]
+    | succ j => simpa [step] using ih j
+
+/-- A decided `sums`: with a term, `Scalar.summedSlots` of its program and labelling, an input of a lookup encoding no
+    op produces reading one entry (`GOp.lookup`; what it lists: `Scalar.summedSlots_spec`); without one, `[[]]`. -/
+theorem decideSums_spec (g : GOp) (produced : String → Bool) :
+    (g.term = none ∧ g.decideSums produced = { g with sums := [[]] }) ∨
+      ∃ p lab, g.term = some (p, lab) ∧
+        g.decideSums produced = { g with sums := Scalar.summedSlots p.1 lab (g.lookup produced) } := by
+  unfold GOp.decideSums
+  cases e : g.term with
+  | none => exact .inl ⟨rfl, rfl⟩
+  | some t => exact .inr ⟨t.1, t.2, rfl, rfl⟩
+
+/-- A decided `odd`: with a term, `Scalar.oddSlots` of its program (`Scalar.mem_oddSlots_some`, `_none`); without
+    one, none. -/
+theorem decideOdd_spec (g : GOp) :
+    (g.program = none ∧ g.decideOdd = { g with odd := [] }) ∨
+      ∃ p, g.program = some p ∧ g.decideOdd = { g with odd := Scalar.oddSlots p.1 g.param.isSome } := by
+  unfold GOp.decideOdd
+  cases e : g.program with
+  | none => exact .inl ⟨rfl, rfl⟩
+  | some t => exact .inr ⟨t, rfl, rfl⟩
 
 /-- Where the core decides an op equals its input at init (`passes_spec`), it has that input's exact scale, no replay. -/
 theorem exactOf_passes (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) {i : Nat}

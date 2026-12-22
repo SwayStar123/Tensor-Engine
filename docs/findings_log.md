@@ -3,6 +3,69 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-18 — A bias with a nonzero constant draw was read as a zero-mean draw (now refused)
+
+The old `Bias.first_step` read a constant c != 0 bias (`bias_init` set) as a zero-mean random draw of std c. The derived
+rule (`linear_step._shifted`) reads only a zero-mean draw independent of x, certified by `measurable.independent_of_weight`
+(a tied or reread bias is refused), so such a bias now refuses until a deterministic-summand rule reads it.
+Under a positioned lead axis the derived gradient's K counted the lead copies (2.2x the measured bias response); both
+bias and gain refuse there (observed over 30 seeds, not proved).
+## 2026-12-18 — A floored norm keeps shared input scale
+
+Two independent growing Gaussian projections of the same scalar x, each RMS-normalised with ε = 1, were read
+as independent: lineage dropped x. Their conditional powers both converge to x²/(x²+1), so the product power
+exceeds the independent reading by the variance of that ratio. Drop a norm-only read only for a common scale
+and a homogeneous divisor (`Core.InitMoment.coupling_sound`; `test_lineage.py`).
+
+Repeating the scalar across a growing fan still gives exactly x² as its mean square. Growth alone cannot
+drop that source. The projection reading now checks for an index without broadcast sources and states
+conditional concentration and the row estimates it needs (`PROJECTION_MOMENTS`; `test_init_moment.py`).
+
+## 2026-12-18 — Which propagation fallbacks real graphs reach
+
+Follows up 2026-12-17's "untested". Traced: ~880 graph × optimizer (× assumption set) runs over MoE, top-k MoE,
+hourglass-like levels, readout stacks and stacks (fixed-top MoE with 1–2 layers under all 5 optimizers and assumption
+sets), plus the grid, the 27-model zoo and the replicas.
+
+| mechanism | reached by |
+|---|---|
+| damping | `moe_block(fixed_top=True)`, Adam and nGPT (grid: `moe_fixed_top`) |
+| flat-piece shortcut | entered only by `moe_block(shared_act=None, fixed_top=True, layers=2)`, Adam and nGPT, where its candidate is no fixed point: the damped envelope shares cycle (period ~6), extrapolation skips envelopes, the shares are read as the whole change built (reported) |
+| extrapolation | called there, returns None (envelopes); its success path nowhere |
+| scale-cap / search-budget pins | any graph past the bound (tractability: a cheap grid case cannot be); tests lower the bound |
+| `bounded` via `ScaleTooComplex` | a graph past the bound after a non-ascending iterate |
+| `under_read` pins, `bounded` at the iteration limit, restart | none found; not shown unreachable |
+
+None is dead (each is a sound fallback reachable in principle), so none is deleted; their synthetic tests stay
+(`tests/test_propagation.py`).
+
+## 2026-12-17 — No coefficient moved with the propagation iteration's path on the goldens (observed, not proved)
+
+Every `_derived_propagation` iteration of the 28 grid shards and 9 release replicas traced, then rerun with the path
+changed (step from the default only, on every grid shard; final step from the default or the step's starts, no cheap
+step, one use updated per iterate, on the 5 non-monotone shards; final step from the default and no cheap step, on the 4
+DeepSeek replicas): every run reproduces the golden bytes.
+- Replicas: Kimi K3 is fixed at the default shares on its first evaluation (its held inits come from a failed
+  evaluation there); DeepSeek V4.1 has only the default start and descends once.
+- Grid: hourglass, moe, moe_unnormalized and both readout stacks iterate non-monotonically (41 of 45 iterations: from
+  nothing built the step rises, then falls or moves to an incomparable point). In 15 of them moe's coupled map with
+  floated crossed inits cycles (granularity^-1/2 ↔ min(1, granularity^-1/2 n^1/2)) on all tried paths and is refused
+  before damping (the held verdict); the held retry converges.
+- Over every point a path reached, each converging map has one fixed point and moe's floated maps none, so every tried
+  path ends there or at the refusal. Damping, extrapolation, the flat-piece shortcut, pins and `bounded` fire on no
+  golden case (varying them changed no path): untested.
+
+## 2026-12-16 — A sum's CLT term needs its terms not anticorrelated (fixed)
+
+`equicorrelated_sum` gives E[S²] = K v + K(K−1) c; its CLT term K v is attained only for c ≥ 0, which 33 `exact` ATTAINS
+rows read unstated (attend / contract / mix / pool / delta_rule changes, depth_read, feature reductions; a position
+reduction's `INDEPENDENT_POSITIONS` already implied it).
+A layer norm's coordinates sum to exactly 0, so LN(W x) → feature mean measures ~1e-17 at widths 64–1024 (float64,
+three seeds) against the attained n^-1/2 reading; W x → mean measures slope −0.53. Now `summed terms not anticorrelated` is stated on those rows. Its forward rows are decided held where each summed
+axis is uncorrelated (all axes sliced together), failed (rows read unattained) over a gainless layer norm's axis
+(`Norm.fixed_sums`); delta and backward rows (dv, dw, g are not init-uncorrelated) and a position reduction (no
+summed axis declared) stay stated (`experiments/premises/anticorrelated_sum.py`).
+
 ## 2026-12-16 — An exactly cancelling sum was read under a noncancellation premise
 
 gpt-certificate audit: in norm((H + (-1)·H) + mean(Q)) the sum H - H is identically zero, yet the engine stated

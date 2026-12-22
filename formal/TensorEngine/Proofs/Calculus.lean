@@ -63,8 +63,21 @@ theorem spectral_entry_scale_scaling_holds : spectral_entry_scale_scaling := by
 
 
 
-theorem dual_step_identity_holds : dual_step_identity := by
-  intro m n r U V s hm hn hU hV
+/-- One block's steepest descent in the RMS to RMS ball (the first conjunct of `dual_step_identity`). -/
+theorem dual_block_step (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ)
+    (hm : 0 < m) (hn : 0 < n) (hU : Matrix.transpose U * U = 1) (hV : Matrix.transpose V * V = 1) :
+    (∀ x : Fin n → ℝ,
+      (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) ∧
+    (∀ y : Fin r → ℝ,
+      (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec (V.mulVec y) i) ^ 2) / m
+        = (∑ j, (V.mulVec y j) ^ 2) / n) ∧
+    ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j
+        * (Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)) i j
+      = Real.sqrt ((m : ℝ) / n) * ∑ k, s k ∧
+    ∀ D : Matrix (Fin m) (Fin n) ℝ, (∀ k, 0 ≤ s k) →
+      (∀ x : Fin n → ℝ, (∑ i, (D.mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) →
+      ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j
+        ≤ Real.sqrt ((m : ℝ) / n) * ∑ k, s k := by
   have hc : Real.sqrt ((m : ℝ) / n) ^ 2 = (m : ℝ) / n := Real.sq_sqrt (by positivity)
   have hcpos : 0 < Real.sqrt ((m : ℝ) / n) := Real.sqrt_pos.2 (by positivity)
   have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
@@ -92,6 +105,13 @@ theorem dual_step_identity_holds : dual_step_identity := by
     rw [div_le_div_iff₀ hmpos hnpos] at h
     rw [hc, div_mul_eq_mul_div, le_div_iff₀ hnpos]
     linarith
+
+theorem dual_step_identity_holds : dual_step_identity :=
+  ⟨fun m n r U V s hm hn hU hV => dual_block_step m n r U V s hm hn hU hV,
+   fun B m n r U V s hr hd =>
+    have hb := fun b => dual_block_step (m b) (n b) (r b) (U b) (V b) (s b) (hr b).1 (hr b).2 (hd b).1 (hd b).2
+    ⟨fun b x => (hb b).1 x, Finset.sum_congr rfl fun b _ => (hb b).2.2.1,
+      fun D hs hD => Finset.sum_le_sum fun b _ => (hb b).2.2.2 (D b) (hs b) (hD b)⟩⟩
 
 theorem dual_step_scaling_holds : dual_step_scaling := by
   intro N fo fi hN

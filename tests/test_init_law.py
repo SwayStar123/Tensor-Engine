@@ -335,6 +335,17 @@ def _hidden_only():
     return g
 
 
+def test_vector_like_follows_the_traced_draw_not_the_default():
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    g.init_laws.update(w="normal", c="const")
+    g.init_constants["c"] = 3
+    g.gain(x, "w", (d,))
+    g.linear(x, d, "c")
+    assert vector_like(g) == ["w"]
+
+
 def test_vector_like_parameters_are_those_whose_fan_does_not_grow():
     """Derived from the scaling axes of the fans: the fixed-fan input map and readout and the random biases are
     vector-like, the hidden matrix is not, a norm's gain and zero-initialised biases are not drawn at all. A graph with

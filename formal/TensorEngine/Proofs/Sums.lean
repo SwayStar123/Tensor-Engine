@@ -80,7 +80,7 @@ theorem equicorrelated_sum_identity_holds : equicorrelated_sum_identity := by
     have h := sum_offdiag (fun i j => ∫ ω, X i ω * X j ω)
     simp only [hdiag] at h
     linarith
-  refine ⟨htot, ?_, fun hc0 hcv => ⟨?_, ?_⟩, ?_, fun hK1 => ⟨?_, ?_⟩⟩
+  refine ⟨htot, ?_, ?_, fun hc0 hcv => ?_, ?_, fun hK1 => ⟨?_, ?_⟩⟩
   · -- K(K-1)c = Σ_{i≠j} E[X_i X_j] ≤ Σ_{i≠j} (E X_i² + E X_j²)/2 = (K - 1) Σ_j E X_j² = K(K-1)v
     rw [← hcorr]
     have hle : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω)
@@ -96,11 +96,19 @@ theorem equicorrelated_sum_identity_holds : equicorrelated_sum_identity := by
         nsmul_eq_mul, ← Finset.sum_div, ← Finset.mul_sum, hvar]
       ring
     linarith
-  · rcases Nat.eq_zero_or_pos K with h0 | hpos
+  · -- K(K-1)c ≤ K(K-1) max c 0 ≤ K² max c 0, for every c
+    unfold Serves.upper
+    rw [htot]
+    rcases Nat.eq_zero_or_pos K with h0 | hpos
+    · subst h0; simp
+    · have h1 : (1 : ℝ) ≤ K := by exact_mod_cast hpos
+      nlinarith [mul_nonneg (mul_nonneg hK (sub_nonneg.mpr h1)) (sub_nonneg.mpr (le_max_left c 0)),
+        mul_nonneg hK (le_max_right c 0)]
+  · rw [htot]
+    rcases Nat.eq_zero_or_pos K with h0 | hpos
     · subst h0; simp
     · have h1 : (1 : ℝ) ≤ K := by exact_mod_cast hpos
       nlinarith [mul_nonneg hK (sub_nonneg.mpr hcv), mul_nonneg (mul_nonneg hK hc0) (sub_nonneg.mpr h1)]
-  · nlinarith [mul_nonneg hK hc0]
   · rw [neg_zero, Real.rpow_zero]
     ring
   · have hKpos : (0 : ℝ) < K := by exact_mod_cast hK1

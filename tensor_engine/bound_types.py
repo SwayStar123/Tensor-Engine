@@ -251,7 +251,7 @@ def _depth_sums(d):
     from .rules import Channel
     from .solve import _accumulation_checked
     for op in d.graph.ops:
-        if primitives.of(op).stream_role != "update":
+        if op.stream_role != "update":
             continue
         start = d.graph.stream_of(op.output)
         channels = d.streams.get(start.name, {})

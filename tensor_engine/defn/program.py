@@ -14,7 +14,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
-from .correspondence import agrees, labelled, placed
+from .correspondence import agrees, labelled, placed, reduction_axes
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -55,8 +55,6 @@ class Reading:
     def bind(self, graph, inputs, name, factor=ONE):
         for leaf in term.walk(self.source):
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
-            if isinstance(leaf, term.Param):
-                require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
         values = {}
         resources = set()
         number = 0
@@ -67,6 +65,9 @@ class Reading:
                 return values[cell]
             t = cell.node
             if isinstance(t, term.Input):
+                source = cell.source
+                require(isinstance(source, term.Input) and source.index == t.index and source.labels == t.labels
+                        and source.one_hot == t.one_hot, t, "the same input port as the source")
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
@@ -193,7 +194,7 @@ def matmul(product, scaled, frames):
 
 def reduction(t):
     def build(g, name, factor, x):
-        axes = tuple(t.arg.labels.index(l) for l in t.over)
+        axes = reduction_axes(t)
         if all(l.sort == term.POSITION for l in t.over):
             return g.position_reduce(x, name, axes=axes, operation=t.how)
         require(all(l.sort == term.FEATURE for l in t.over), t, "a homogeneous reduction axis")
@@ -270,6 +271,6 @@ def constant(t, c, op, scaled=False):
 
 def mask(t, law, per):
     def build(g, name, factor, x):
-        require(isinstance(law.rate, (int, float)) and not law.attention_layout, t, "a fixed Bernoulli probability")
+        require(law.factor is None and not law.attention_layout, t, "a fixed Bernoulli probability")
         return g.dropout(x, law.rate, name, ratio=ONE, per=per)
     return build

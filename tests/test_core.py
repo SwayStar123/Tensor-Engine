@@ -16,7 +16,8 @@ from scipy.integrate import quad
 
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
                            measurable, mehler_tail, rule_memo, separable, solve, vanish)
-from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW, ExactRank, Structure
+from tensor_engine.assumptions import (CONTRACT_FORWARD_PRODUCT_LAW, READOUT_COHERENCE, READOUT_COHERENCE_GENERIC,
+                                       ExactRank, Structure)
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Elementwise, Identity, check_betas
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
@@ -49,6 +50,9 @@ def test_soundness_rests_on_the_standard_axioms_only():
         assert sorted(n.rsplit(".", 1)[-1] for n in own) == sorted(n.rsplit(".", 1)[-1] for n in expected), name
         printed |= own
     assert all(set(axioms.split(", ")) - {""} <= STANDARD for axioms in printed.values()), printed
+    assert set(core.proved()["moments"]) == {
+        "TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",
+        "TensorEngine.Core.Cert.moment_sound_norm"}
     proving = {theorem for theorems in core.proved().values() for theorem in theorems}      # `test_plants.proved`
     assert proving and proving <= printed.keys(), sorted(proving - printed.keys())
 
@@ -174,6 +178,7 @@ def test_count_expressions_outside_the_class_reach_the_core():
 
 
 def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
+    from tensor_engine.defn.term import Const, Input, co
     log = tmp_path / "core.log"
     core.clear_cache()                  # every call below reaches the library, so the log holds it
     monkeypatch.setenv("TE_CORE_LOG", str(log))
@@ -183,6 +188,10 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
         core.witness(y, x)
         core.scale_max(x, y)
     core.unit_shift(Mono.of(batch=1), scales[1])
+    # Sparse power, large exact coefficient: the chart round trip must not depend on decimal digit limits.
+    power = co("pow", Input((), 0), Const((), 2 ** 24))
+    chart = core.chart(co("mul", Const((), 2 ** 15000), power), 1)
+    assert chart.tail[1].terms == ((2 ** 24, 2 ** 15000, 0),)
     # Compare (a^3 + k)^(2/3) with a^2, including a hex operand past the decimal digit limit.
     a = (1 << 5633) + 1
     for k in (0, -1):
@@ -212,13 +221,16 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
-        "product_laws", "passes", "mehler_enclose",
-        "normalizers", "scalar", "covers_members", "affine",
+        "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
+        "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
+    separated, derived = transformer(), transformer()      # attention's key views need the core to build
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(ValueError, match=core.UNAVAILABLE.name):
+        transformer()
     batch = Mono.of(batch=1)
     assert Exposure().seen(batch) is batch
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
@@ -258,9 +270,10 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
-    assert separable.separable(transformer(), "W_up1") is False
+    assert separable.separable(separated, "W_up1") is False
     assert core.half_line_moments("pow relu 2") is None
     assert core.overlaps("op 0") == {}
+    assert core.moment_facts("op 0") == {}  # No moment premise can be discharged without the core.
     assert core.product_laws("op 0") == frozenset()
     unit, slope = [(Fraction(1), Fraction(1))], [(Fraction(1), Fraction(2))]
     assert mehler_tail.mehler_enclose(unit, slope, Fraction(1, 2)) == (-2, 2)
@@ -272,7 +285,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     scores_graph.loss(scores)
     assert CONTRACT_FORWARD_PRODUCT_LAW in measurable.stated(scores.producer, measurable.analyse(scores_graph))
     with pytest.raises(DerivationError, match=f"{core.UNAVAILABLE.name}: the score-value overlap"):
-        derive_for(transformer(), ADAM)
+        derive_for(derived, ADAM)
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     g = Graph()
@@ -472,7 +485,7 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_assumptions(monkeypatch):
     """The MLP keeps its init, step and gradient scales but loses epsilon sizing: its onset recurrence, which only
     the core steps, is refused (what it states of the regimes it reads goes with it), and some reads are unproven; it
-    states the rest of what an aligned-update derivation does (the structure fallback reads every update aligned)."""
+    reads every update aligned and lacks the slot sign proof for all-constants readout coherence."""
     graph = GRAPHS["mlp2_relu"]()
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
@@ -494,8 +507,14 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
     assert len(linted) == 1 and {w.filename for w in caught + linted} == {__file__}
     assert fallback.stated.count(core.UNAVAILABLE) == 1
     names = lambda d: {s.name for s in d.stated}
-    assert names(aligned) - names(fallback) == {"random backward independence"}      # a regime the recurrence reads
-    assert {"eps-damped onset", "attainment unknown: recurrence refused"} <= names(fallback) - names(aligned)
+    # Without the recurrence or a certified parameter-adjoint box, neither regime is read.
+    assert names(aligned) - names(fallback) == {
+        "random backward independence", "dense gradient support", "dense gradient support beyond the sample",
+        READOUT_COHERENCE}
+    assert names(fallback) - names(aligned) == {
+        "eps-damped onset", "attainment unknown: recurrence refused", core.UNAVAILABLE.name, READOUT_COHERENCE_GENERIC}
+    generic, = (s for s in fallback.stated if s.name == READOUT_COHERENCE_GENERIC)
+    assert generic.at == ("W_out",) and "linear has no sign rule" in generic.reasons[0]
     assert fallback.factors == verified.factors
     assert fallback.params.keys() == verified.params.keys()
     lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}
@@ -545,7 +564,7 @@ def test_without_the_core_a_non_norm_kind_with_a_radial_term_keeps_its_floor(mon
     index_maps.ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
     with rule_memo.scope(fresh=True), monkeypatch.context() as patch:
-        patch.setattr(PRIMITIVES["act"], "defn", lambda op: radial)
+        patch.setitem(vars(PRIMITIVES["act"]), "defn", lambda op: radial)
         assert of(activated.producer).floored(activated.producer) is True
 
 

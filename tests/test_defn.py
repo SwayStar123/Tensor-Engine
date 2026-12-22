@@ -2,7 +2,8 @@
 output its `executes_as` kernel does, on every op of a kind with a term in `defn_corpus`'s graphs, at float64
 (rounding of a different summation order only: 1e-12 of the output's scale); and, on ops with two position axes, a
 repeated dim, a zero divisor or embedding options (`ADVERSARIAL`), the same value and `axis_links` against the executed
-op; a default reduction over a channel-first layout is refused (`REFUSING`; the plants cover the other refusals)."""
+op; a default reduction over a channel-first layout is refused (`REFUSING`; the plants cover the other refusals); a
+callable constant grows as its stated scale."""
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -11,17 +12,18 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from tensor_engine.defn.run import interpret
-from tensor_engine.defn.term import Draw, walk
+from tensor_engine.defn.term import Const, Draw, walk
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Dim
 from tensor_engine.primitives import of
-from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph, head_selection, write_fold
+from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph, head_selection
 from tests.lipschitz_harness import build
 
-KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "feature_softmax", "gain", "grouped",
-         "hyper_residual", "keymask", "lerp", "linear", "mix", "mul", "norm", "offset", "reshape", "residual",
-         "route", "scale", "score_bias", "shortconv", "sink_softmax", "softmax", "stop_gradient", "stream",
-         "stream_map", "zero")
+KINDS = ("act", "add", "attend", "bias", "concat", "contract", "delta_rule", "depth_push", "depth_read", "depth_stack",
+         "dropout", "expand", "feature_reduce", "feature_softmax", "gain", "grouped", "hyper_residual", "keymask",
+         "lerp", "linear", "mix", "mul", "norm", "offset", "pool", "position_reduce", "reshape", "residual", "rope",
+         "route", "scale", "scan", "score_bias", "shortconv", "sink_softmax", "sinkhorn", "softmax", "spatial_pool",
+         "spatial_transform", "stop_gradient", "stream", "stream_map", "unfold", "zero")
 GRADIENT_KINDS = ("add",)       # the term differentiates as the kernel does: broadcast inputs get their summed gradient
 
 
@@ -65,24 +67,19 @@ def test_term_runs_as_its_kernel(make, base, inputs):
             for i, (a, b) in enumerate(zip(by_term, by_kernel)):
                 torch.testing.assert_close(a, b, rtol=0, atol=1e-12, msg=lambda m, i=i, op=op: (
                     f"{op.kind} {op.output.name} input {i} gradient: {m}"))
+        _constant_scales_hold(defn, ctx, g)
         checked += 1
     assert checked, "the model ran no op of a kind with a term"
 
 
-def test_a_fold_of_a_write_runs_as_the_residual_kernel():
-    """A fold's step is the residual kernel's value on every (unnormalised) residual of the zoo's deep transformer."""
-    make, base, inputs = corpus(())["deep"]
-    model = build(graph(make), base=base)
-    model.tape = []
-    model(None, inputs=inputs(model))
-    residuals = [(op, layer, xs, out) for op, layer, xs, out in model.tape
-                 if op.kind == "residual" and not op.attrs.get("normalized")]
-    assert residuals
-    for op, layer, xs, out in residuals:
-        ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
-        y = interpret(write_fold(op), op, xs, None, ctx)
-        torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(out.abs().max().item(), 1.0),
-                                   msg=lambda m, op=op: f"{op.output.name}: {m}")
+def _constant_scales_hold(defn, ctx, g):
+    """A callable constant's stated growth (`term.Const.scale`, which `defn.accumulate` reads gains off) is its value's
+    from the base shape to every scaling axis at 16."""
+    ratios = {axis: 16 for axis in g.scaling_axes}
+    grown = replace(ctx, ratios=ratios, size=lambda dim: dim.size.count(ratios, ctx.size(dim)))
+    for t in walk(defn.out):
+        if isinstance(t, Const) and t.scale is not None:
+            assert t.resolve(grown) / t.resolve(ctx) == pytest.approx(t.scale.factor(ratios), rel=1e-12), t
 
 
 def _executed_axes(t, rank: int) -> list[int]:
@@ -153,9 +150,9 @@ def test_a_norm_whose_named_axes_do_not_hold_its_extents_or_gain_is_refused(name
 
 def test_a_slice_without_coordinates_is_a_plain_regroup_only_where_its_feature_count_is_provably_kept():
     """`Reshape._run` refuses a slice that may change the feature count (which positions it folds in is not recorded):
-    its term regroups the innermost position axis and the features together, so it names no feature-only split; an
-    identical or equally sized feature set is a regroup."""
-    from tensor_engine.defn.structure import selects, splits
+    its term regroups the innermost position axis and the features together; an identical or equally sized feature set
+    is a regroup."""
+    from tensor_engine.defn.structure import selects
     from tensor_engine.graph import Graph
     g = Graph()
     a, b, c = (g.dim(name, width=1, base_size=size) for name, size in (("a", 4), ("b", 8), ("c", 4)))
@@ -164,7 +161,7 @@ def test_a_slice_without_coordinates_is_a_plain_regroup_only_where_its_feature_c
 
     def positions(op):
         return [l for l in of(op).defn(op).out.labels if l.sort == "p"]
-    assert splits(folded, of(folded).defn(folded).out) == () and selects(of(folded).defn(folded).out)
+    assert selects(of(folded).defn(folded).out)
     assert len(positions(folded)) == len(positions(same)) == len(positions(resized)) == 1
     assert positions(folded) != positions(same) == positions(resized)
 

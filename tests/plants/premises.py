@@ -1,5 +1,6 @@
 """Planted faults of the premise lint (`tests/premise_audit.py`): a hand site attaching route margin (by a module name or
-a local import), a second `Stated(` building it, and route margin stated where no row's read logged it."""
+a local import), a second `Stated(` building it, route margin stated where no row's read logged it, and a premise
+without a disposition."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -76,6 +77,12 @@ PLANTS = {
     # route margin built twice: two statements under one name
     "tests.premise_audit:check_built_once": Plant(
         lambda: _built('\nAGAIN = Stated("route margin", "the same premise, stated again")\n'), lambda: _built("")),
+    # a stated premise without a disposition, and a disposition naming no premise
+    "tests.premise_audit:check_dispositions": (
+        Plant(lambda: audit.check_dispositions({"route margin"}, {}),
+              lambda: audit.check_dispositions({"route margin"}, {"route margin": "x"})),
+        Plant(lambda: audit.check_dispositions(set(), {"route margin": "x"}),
+              lambda: audit.check_dispositions(set(), {}))),
     # route margin stated where no row logged it: on a route selecting every member, and at an op beside the route
     "tests.premise_audit:check_unlogged": (
         Plant(lambda: audit.check_unlogged(replace(_selecting_all(), stated=_selecting_all().stated + (ROUTE_MARGIN,))),

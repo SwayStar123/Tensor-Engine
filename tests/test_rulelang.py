@@ -458,7 +458,8 @@ def test_a_ported_kinds_acting_init_map_decorrelates_unless_its_parameter_starts
     from tensor_engine.primitives import PRIMITIVES
     acting = [(kind, n) for kind, n in _acting_nodes() if PRIMITIVES[kind].rule_set.param_activation is not None]
     assert acting
-    assert all(n.decorrelates != PRIMITIVES[kind].constant_param for kind, n in acting)
+    from tensor_engine.claims.obligations import draws
+    assert all(n.decorrelates == (draws().get(kind) == "param") for kind, n in acting)
 
 
 def test_an_acting_input_map_is_read_as_a_fixed_matrix():

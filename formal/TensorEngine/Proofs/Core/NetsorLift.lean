@@ -25,7 +25,7 @@ variable {p : Prog}
 theorem Expr.facK_atoms (e : ℕ → ℝ) {tg : ℕ → ℝ} {ta : ℕ → List ℕ} (h : ∀ j, tg j = ((ta j).map e).prod) :
     ∀ x : Expr, x.facK e tg = ((x.atoms ta).map e).prod
   | .g j => h j
-  | .v _ | .c _ | .add _ _ | .seed => by simp [Expr.facK, Expr.atoms]
+  | .v _ | .c _ | .add _ _ | .seed | .lit _ | .mom _ | .map .. => by simp [Expr.facK, Expr.atoms]
   | .act _ x => by simpa [Expr.facK, Expr.atoms] using Expr.facK_atoms e h x
   | .vjp _ dy _ => by simpa [Expr.facK, Expr.atoms] using Expr.facK_atoms e h dy
   | .mul a b => by cases a <;> cases b <;> simp [Expr.facK, Expr.atoms]
@@ -67,7 +67,7 @@ theorem evalR_flatMap {α : Type} (g : α → Form) (y : ℕ → ℝ) :
 
 /-- The gain form is the sum of the logits' base constants' gauge forms. -/
 theorem gainForm_eval {c : Cert} {f : Form} (h : gainForm c p = some f) (y : ℕ → ℝ) :
-    evalR f y = (p.logitAtoms.map fun q => evalR (gaugeOf c p q) y).sum := by
+    evalR f y = (p.atInit.logitAtoms.map fun q => evalR (gaugeOf c p q) y).sum := by
   unfold gainForm at h
   dsimp only at h
   split at h
@@ -85,7 +85,7 @@ theorem sameForm_eval {f g : Form} (h : sameForm f g = true) (y : ℕ → ℝ) :
 /-! ### The lift across the feasible set -/
 
 /-- Base constant `q`'s factor at the LP point `y` and width `n` (from 1 on), `n` to the change of its gauge form
-    (`gaugeOf`) from `x*`: the program at x* with these factors is the engine's network at `y` (`network_at`). -/
+    (`gaugeOf`) from `x*`: the program at x* with these factors is the engine's network at `y` (`compile_sound`). -/
 def gaugeGain (c : Cert) (p : Prog) (y : ℕ → ℝ) (n q : ℕ) : ℝ :=
   ((max n 1 : ℕ) : ℝ) ^ (evalR (gaugeOf c p q) y - evalR (gaugeOf c p q) (solved c))
 
@@ -108,12 +108,12 @@ theorem ub_lift {c : Cert} (hc : compile c = .ok p) {j : ℕ} {why : ℕ → Opt
   have hle := hb y hy hd hpins
   refine bwdLimitOps_lift_bounded hc hi μ hμ hκ hI hcl 1 fun n => ?_
   have hb1 : (1 : ℝ) ≤ ((max n 1 : ℕ) : ℝ) := by exact_mod_cast le_max_right n 1
-  rw [Prog.logit_atoms]
-  show (p.logitAtoms.map fun q => ((max n 1 : ℕ) : ℝ) ^
+  refine (Prog.logit_atoms p.atInit _).trans_le ?_
+  show (p.atInit.logitAtoms.map fun q => ((max n 1 : ℕ) : ℝ) ^
     (evalR (gaugeOf c p q) y - evalR (gaugeOf c p q) (solved c))).prod ≤ 1
-  rw [prod_rpow (by linarith) _ p.logitAtoms]
+  rw [prod_rpow (by linarith) _ p.atInit.logitAtoms]
   refine Real.rpow_le_one_of_one_le_of_nonpos hb1 ?_
-  have hsub := Multiset.sum_map_sub (m := (p.logitAtoms : Multiset ℕ)) (f := fun q => evalR (gaugeOf c p q) y)
+  have hsub := Multiset.sum_map_sub (m := (p.atInit.logitAtoms : Multiset ℕ)) (f := fun q => evalR (gaugeOf c p q) y)
     (g := fun q => evalR (gaugeOf c p q) (solved c))
   simp only [Multiset.map_coe, Multiset.sum_coe] at hsub
   rw [hsub, ← gainForm_eval hg, ← gainForm_eval hg, ← sameForm_eval hf, ← sameForm_eval hf]

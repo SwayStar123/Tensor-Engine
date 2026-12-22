@@ -14,7 +14,7 @@ import torch
 from tensor_engine.errors import DerivationError
 from tensor_engine import Mono, TrainingScale, core, derive_for, parameterize
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
-from tensor_engine.assumptions import CLIP_AS_MULTIPLIER, Assumptions, ExactRank, Structure
+from tensor_engine.assumptions import BALANCED_ROW_ENERGY, CLIP_AS_MULTIPLIER, Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, FULL_RANK_GRADIENT, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain,
                                     Elementwise, OneUseDirection, Identity, Orthogonal, executed_transforms,
                                     read_rank, transform_named, transform_rule_data, with_settings)
@@ -248,12 +248,14 @@ def test_balanced_rules_are_a_position_sum_like_adams():
     over positions (`BALANCED_POSITION_SUM`): every matrix's lr is Adam's sign step's, at fixed positions and at
     positions ~ width, with the uses below and above the fans, and with the fixed fan-out above the base width, where
     the readout reads full rank in the limit and its lr is the sign gain's."""
+    # Every structure reads unit RMS only on rows surviving the threshold.
     default = Balanced()
     assert (default.rank, default.cap, default.structure, default.assumes) == (
-        "full", None, Structure.SIGN, (BALANCED_POSITION_SUM,))
-    assert Balanced(rank="one").assumes == (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
+        "full", None, Structure.SIGN, (BALANCED_ROW_ENERGY, BALANCED_POSITION_SUM))
+    assert Balanced(rank="one").assumes == (BALANCED_ROW_ENERGY, RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
     one_pass = Balanced(rank="one", iterations=1)      # the sign fact is proved for three normalisations or more
-    assert (one_pass.structure, one_pass.cap, one_pass.assumes) == (Structure.FLAT, ONE, (RANK_ONE_GRADIENT,))
+    assert (one_pass.structure, one_pass.cap, one_pass.assumes) == (
+        Structure.FLAT, ONE, (BALANCED_ROW_ENERGY, RANK_ONE_GRADIENT))
     assert Balanced(tau=0, iterations=1).one_use_direction is None
     for sizes, uses in (({"in": 32, "hidden": 64, "out": 8}, 16), ({"in": 8, "hidden": 64, "out": 8}, 4096),
                         ({"in": 8, "hidden": 64, "out": 512}, 4096)):
@@ -287,15 +289,17 @@ def test_balanced_readings_follow_the_cores_structure(monkeypatch):
     """Rank one is the sign outer product where the core reads `balanced 1 n` aligned (from 2k + 3 normalisations,
     `Proofs/Core/Structure.lean`): its premises, the first step on a one-use gradient a sign step and its one-use
     direction at tau = 0; read flat, a rank-one update read on the gradient's draw. Either way cap 1 (the rank bound)."""
+    # Changing the action does not remove the final row-energy premise.
     one = Balanced(rank="one")
     x = Stat(1.0)
     one_use = GradientLaw(16, dense_columns(16, 1, x), 1.0, Stat(0.1), 1.0, True, x)
-    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.ALIGNED, (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR))
+    assert (one.cap, one.structure, one.assumes) == (
+        ONE, Structure.ALIGNED, (BALANCED_ROW_ENERGY, RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR))
     assert Balanced().first_step(one_use, BETAS) == Elementwise().first_step(one_use, BETAS)
     assert Balanced(tau=0).one_use_direction is OneUseDirection.SIGN
-    assert Balanced().assumes == (BALANCED_POSITION_SUM,) and Balanced().cap is None
+    assert Balanced().assumes == (BALANCED_ROW_ENERGY, BALANCED_POSITION_SUM) and Balanced().cap is None
     monkeypatch.setattr(core, "structure", lambda d: Structure.FLAT if d.startswith("balanced 1 ") else Structure.SIGN)
-    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (RANK_ONE_GRADIENT,))
+    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (BALANCED_ROW_ENERGY, RANK_ONE_GRADIENT))
     assert Balanced().first_step(one_use, BETAS) == drawn_step(one_use, Balanced(), BETAS)
     assert Balanced(tau=0).one_use_direction is None
 
@@ -887,9 +891,9 @@ def test_score_clip_rejects_conflicting_shared_component_actions():
         clip_plan(graph, score.producer)
 
 
-@pytest.mark.parametrize("transform", [("interpolate", (2, 3)), ("pad", (1, 0), 0)])
-def test_score_clip_retains_rows_through_homogeneous_spatial_transform(transform):
-    """Nearest resize and zero padding preserve each feature row's independent scale."""
+@pytest.mark.parametrize("transform,per_head", [(("interpolate", (2, 3)), False), (("pad", (1, 0), 0), True)])
+def test_score_clip_retains_rows_through_homogeneous_spatial_transform(transform, per_head):
+    """On (batch, position, head, feature), nearest doubles heads: two copies cannot be scaled independently."""
     from tensor_engine.score_clip import clip_plan
 
     g = Graph()
@@ -903,7 +907,7 @@ def test_score_clip_retains_rows_through_homogeneous_spatial_transform(transform
     g.loss(score)
 
     assert [(name, share, per) for name, _, share, per in clip_plan(g, score.producer).entries] == [
-        ("W_q", 0.5, True), ("W_k", 0.5, True)]
+        ("W_q", 0.5, per_head), ("W_k", 0.5, per_head)]
 
 
 def _attention(scale):

@@ -12,13 +12,13 @@ namespace TensorEngine
     Used by: rules.forward (linear, random init). The engine leaves row-input independence and vanishing Z-dot stated; selecting the noncoherent branch does not discharge either premise. rules.propagation_gain (a change no part of which is built through W^T: a noise channel's, a declared or derived share of None) states `unbuilt change independence`.
     Read by (generated): rules.propagation_gain, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.param_activation. -/
 def linear_init_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m),
-    (∀ j, MemLp (W i j) 2) →
-    (∀ j, MemLp (x j) 2) →
+    ∀ (hr_memlp_two : ∀ j, MemLp (W i j) 2 volume),
+    ∀ (hr_memlp_two : ∀ j, MemLp (x j) 2 volume),
     (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
     (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
-    IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) →
+    ∀ (hp_random_forward_independence : IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) volume),
     ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
       = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2)
 
@@ -32,16 +32,16 @@ def linear_init_forward_scaling : Prop :=
     Used by: rules.forward (linear, random init, a contraction coherent at init: the input carries the weights' own row, e.g. a tied unembedding acting on a stream holding its token's embedding; `provenance.init_coherence`). The reading is the largest entry (the input token's logit), at the own component's scale `solve._own_scales` derives, beside the remainder's CLT sum (`linear_init_forward`, `solve._forward`); where no own rule derives it, at the input's full scale, an overestimate `solve.evaluate` reports. Coherent along only some summed dims, each slice over them reads this at n = the coherent dims' size and the slices add as a CLT sum over the rest where the rest grows (`rulelang.COHERENT_SIZE`).
     Read by (generated): own_rows.OwnRow.moments, primitives.linear.Linear.rule_set.forward, primitives.grouped.Grouped.rule_set.forward. -/
 def linear_init_coherent_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k c s m4 : ℝ) (W : Fin m → Fin n → Ω → ℝ) (z : Fin n → Ω → ℝ) (i : Fin m),
-    (∀ j, MemLp (W i j) 4) →
-    (∀ j, MemLp (z j) 2) →
+    ∀ (hr_memlp_four : ∀ j, MemLp (W i j) 4 volume),
+    ∀ (hr_memlp_two : ∀ j, MemLp (z j) 2 volume),
     (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
     (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
     (∀ j j', j ≠ j' → ∫ ω, (W i j ω) ^ 2 * (W i j' ω) ^ 2 = s ^ 4) →
     (∀ j, ∫ ω, (W i j ω) ^ 4 = m4) →
     (∀ j, ∫ ω, z j ω = 0) →
-    IndepFun (fun ω j => W i j ω) (fun ω j => z j ω) →
+    ∀ (hp_own_row_readout : IndepFun (fun ω j => W i j ω) (fun ω j => z j ω) volume),
     ∫ ω, Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i = k * (c * ((n : ℝ) * s ^ 2)) ∧
     ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i) ^ 2
       = k ^ 2 * (c ^ 2 * ((n : ℝ) * m4 + (n : ℝ) * ((n : ℝ) - 1) * s ^ 4) + s ^ 2 * ∑ j, ∫ ω, (z j ω) ^ 2)
@@ -80,9 +80,9 @@ def linear_zero_init_grown_identity : Prop :=
       ((SignType.sign (a i' * b j) : SignType) : ℝ)
         = ((SignType.sign (a i') : SignType) : ℝ) * ((SignType.sign (b j) : SignType) : ℝ)) ∧
     ∑ j, ((SignType.sign (x j) : SignType) : ℝ) * x j = ∑ j, |x j|) ∧
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (c : Fin T → ℝ) (μ σ : ℝ) (ξ : Fin T → Ω → ℝ),
-    (∀ s, MemLp (ξ s) 2) → (∀ s t, s ≠ t → ∫ ω, ξ s ω * ξ t ω = 0) → (∀ s, ∫ ω, ξ s ω = 0) →
+    ∀ (hr_memlp_two : ∀ s, MemLp (ξ s) 2 volume), (∀ s t, s ≠ t → ∫ ω, ξ s ω * ξ t ω = 0) → (∀ s, ∫ ω, ξ s ω = 0) →
     (∀ s, ∫ ω, (ξ s ω) ^ 2 = σ ^ 2) →
     ∫ ω, (∑ s, c s * (μ + ξ s ω)) ^ 2 = (∑ s, c s) ^ 2 * μ ^ 2 + (∑ s, c s ^ 2) * σ ^ 2
 
@@ -119,21 +119,21 @@ def linear_lookup_scaling : Prop :=
     Read by (generated): rulelang.vocabulary.read_share. -/
 def linear_lookup_rows_identity : Prop :=
   ∀ (m V U : ℕ) (k B : ℝ) (ids : Fin U → Fin V) (g : Fin U → Fin m → ℝ) (c : Fin V → ℕ),
-    (∀ t, c t = (Finset.univ.filter (fun u => ids u = t)).card) →
+    ∀ (hd_lookup_multiplicity : ∀ t, c t = (Finset.univ.filter (fun u => ids u = t)).card),
     (∀ i t, Ops.linearWeightVjp k (fun u i' => g u i' / (U : ℝ))
         (fun u => (Pi.single (ids u) (1 : ℝ) : Fin V → ℝ)) i t =
       k * ((∑ u ∈ Finset.univ.filter (fun u => ids u = t), g u i) / (U : ℝ))) ∧
-    ((∀ u, (∑ i, g u i ^ 2) / (m : ℝ) ≤ B) → ∀ t,
+    (∀ (hd_norm_envelope : ∀ u, (∑ i, g u i ^ 2) / (m : ℝ) ≤ B), ∀ t,
       (∑ i, Ops.linearWeightVjp k (fun u i' => g u i' / (U : ℝ))
         (fun u => (Pi.single (ids u) (1 : ℝ) : Fin V → ℝ)) i t ^ 2) / (m : ℝ) ≤
       ((c t : ℝ) / (U : ℝ)) ^ 2 * (k ^ 2 * B)) ∧
     (∑ t, c t) = U ∧
-    (∀ t, 0 < c t → 1 / (U : ℝ) ≤ (c t : ℝ) / (U : ℝ) ∧ (c t : ℝ) / (U : ℝ) ≤ 1) ∧
+    (∀ t, ∀ (hd_read_row : 0 < c t), 1 / (U : ℝ) ≤ (c t : ℝ) / (U : ℝ) ∧ (c t : ℝ) / (U : ℝ) ≤ 1) ∧
     (Function.Injective ids → ∀ t, (c t : ℝ) / (U : ℝ) ≤ 1 / (U : ℝ))
 
 /-- Exponent reading of `linear_lookup_rows_identity` (coefficients generated from the engine). -/
 def linear_lookup_rows_scaling : Prop :=
-  ∀ (N s u C ρ : ℝ), 1 ≤ N → 0 ≤ ρ →
+  ∀ (N s u C ρ : ℝ), 1 ≤ N → ∀ (hd_lookup_share : 0 ≤ ρ),
     (ρ ≤ C * N ^ ((1 : ℝ) * s) ∨ ρ ≤ C * N ^ ((-1 : ℝ) * u)) →
     ρ ≤ C * N ^ max ((1 : ℝ) * s) ((-1 : ℝ) * u)
 
@@ -149,10 +149,10 @@ def linear_backward_adjoint_identity : Prop :=
     Used by: rules.backward (linear, random part: CLT over fan_out).
     Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/
 def linear_backward_random_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → Ω → ℝ) (j : Fin n),
-    (∀ i, MemLp (W i j) 2) →
-    (∀ i, MemLp (g i) 2) →
+    ∀ (hr_memlp_two : ∀ i, MemLp (W i j) 2 volume),
+    ∀ (hr_memlp_two : ∀ i, MemLp (g i) 2 volume),
     (∀ i i', i ≠ i' → ∫ ω, W i j ω * W i' j ω = 0) →
     (∀ i, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
     IndepFun (fun ω i => W i j ω) (fun ω i => g i ω) →
@@ -185,11 +185,12 @@ def linear_backward_aligned_scaling : Prop :=
     Used by: rules.backward (grouped, broadcast input: its gradient summed over the members).
     Read by (generated): primitives.grouped.Grouped.rule_set.backward. -/
 def grouped_member_sum_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (G m n : ℕ) (k μ : ℝ) (W : Fin G → Fin m → Fin n → Ω → ℝ) (g : Fin G → Fin m → Ω → ℝ) (j : Fin n),
-    (∀ c, MemLp (fun ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) 2) →
-    (∀ c c', c ≠ c' → ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ)
-        * (Ops.linearT k (fun i j' => W c' i j' ω) (fun i => g c' i ω) j - μ) = 0) →
+    ∀ (hr_memlp_two : ∀ c, MemLp (fun ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) 2 volume),
+    ∀ (hp_uncorrelated_copy_gradients : ∀ c c', c ≠ c' →
+    ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ)
+        * (Ops.linearT k (fun i j' => W c' i j' ω) (fun i => g c' i ω) j - μ) = 0),
     (∀ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) = 0) →
     ∫ ω, (∑ c, Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j) ^ 2
       = (G : ℝ) ^ 2 * μ ^ 2 + ∑ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) ^ 2

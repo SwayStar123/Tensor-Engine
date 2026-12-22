@@ -11,7 +11,7 @@ namespace TensorEngine
     Used by: Elementwise.response_claims, read by sde.schedule; with adam_sde_var_m_lower, Var M_K = Σ W² = Θ(K) for every β1 (so in every memory class, β1 may depend on K): the diffusion scale behind adam_sde_limit_classes.
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_limit_column_sums_identity : Prop :=
-  ∀ (K : ℕ) (b : ℝ), 0 ≤ b → b < 1 →
+  ∀ (K : ℕ) (b : ℝ) (hf_optimizer_betas : 0 ≤ b) (hf_optimizer_betas : b < 1),
     let a : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     (∀ k, ∑ t, a t k ≤ 1 + ∑ t : Fin K, if k ≤ t then 1 / ((t : ℝ) + 1) else 0) ∧
       (K : ℝ) ≤ ∑ k, (∑ t, a t k) ^ 2 ∧ ∑ k, (∑ t, a t k) ^ 2 ≤ 6 * K
@@ -20,7 +20,7 @@ def adam_sde_limit_column_sums_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule: cited as proved, under the default Gaussian innovations, for fixed (the derived response) and for hybrid and slow memory (next to their stated joint limit); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's Adam lr for all three under TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)).
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_limit_classes_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 s : ℕ → ℝ) (e φ bmin : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
     0 < e → 0 ≤ φ → 0 < bmin →
@@ -44,7 +44,7 @@ def adam_sde_limit_classes_identity : Prop :=
 
 /-- Exponent reading of `adam_sde_limit_classes_identity` (coefficients generated from the engine). -/
 def adam_sde_limit_classes_scaling : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 s : ℕ → ℝ) (e φ bmin : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
     0 < e → 0 ≤ φ → 0 < bmin →

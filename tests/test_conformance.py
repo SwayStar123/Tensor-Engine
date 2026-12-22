@@ -1750,7 +1750,7 @@ def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_
 
 @pytest.mark.parametrize("copied", [True, False])
 def test_a_multi_stream_mixing_s_own_gradient_is_an_upper_bound_where_its_reading_is_the_bound(copied):
-    """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`HyperResidual.unattained_inputs`),
+    """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`defn.contract_premises.unattained_inputs`),
     on streams that start apart too (findings_log 2026-11-24). Grad B is an upper bound where its exponent is the
     full count's Cauchy-Schwarz bound: along depth, and along width in the training reading. Along width at init it is
     the sqrt(count) reading of `COEFFICIENT_GRADIENT_INDEPENDENCE`, stated and two-sided. The write's (C) gradient is
@@ -2655,8 +2655,12 @@ def _broken(m, name: str) -> list[str]:
     return failures
 
 
-def test_primitive_bounds_hold():
-    failures = _broken(made("mlp"), "mlp")
+# the term-derived rules (`defn.lipschitz`): activations, fixed tables, parameters entrywise and cropped, draws, a
+# non-trailing layout, normalisers (every norm kind, grouped, clamped; nGPT's renormalised residual)
+@pytest.mark.parametrize("name", ["mlp", "acts", "fixed_maps", "coordinatewise", "dropout_attention", "traced_cnn",
+                                  "norms", "ngpt_stack"])
+def test_primitive_bounds_hold(name):
+    failures = _broken(made(name), name)
     assert not failures, "\n".join(failures)
 
 
@@ -2884,7 +2888,7 @@ def test_kimi_k2_mla_qk_clip_follows_the_decoupled_split():
     traced = trace(lambda width: kimi.KimiK2MLA(width), lambda model: (torch.randint(0, 64, (2, 8)),),
                    (32, 64), {"idx": "BT"})
     model, _ = _build_check_graph(traced, replica)
-    score = next(op for op in traced.graph.ops if of(op).bilinear_score)
+    score = next(op for op in traced.graph.ops if of(op).bilinear_score(op))
     plan = clip_plan(traced.graph, score)
     shares = {name.removesuffix(".weight"): share for name, _, share, _ in plan.entries}
     assert shares == {name: float(share) for name, share in KIMI_K2_MLA_QK_CLIP.items() if share}

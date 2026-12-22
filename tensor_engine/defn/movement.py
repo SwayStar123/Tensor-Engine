@@ -20,4 +20,3 @@ def at(axis):
     count = axis + 1 if axis >= 0 else -axis
     slots = tuple(term.Label(f"axis{i}", term.STORAGE) for i in range(count))
     return (*slots, term.UNPLACED) if axis >= 0 else (term.UNPLACED, *slots)
-

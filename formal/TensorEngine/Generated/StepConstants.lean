@@ -44,7 +44,7 @@ def step_first_order_gain_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the expected gain of a weight used at K positions (`Elementwise.first_step`, `Identity.first_step`).
     Read by (generated): step_constants.expected_l1. -/
 def step_gain_gaussian_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m K n : ℕ) (k σ : ℝ) (Z : Fin m → Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ),
     (∀ i, AdamPositions.StdNoise (Z i)) →
     (∀ (i : Fin m) (j : Fin n), ∫ ω, |k * ∑ u, (σ * Z i u ω) * x u j|
@@ -58,7 +58,7 @@ def step_gain_gaussian_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the aligned and incoherent parts of a sign step's function-space change; the check that the first-order gain is the whole aligned part.
     Read by (generated): step_constants.sign_function_space. -/
 def step_function_space_sign_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m V : ℕ) (σ : ℝ) (l : Fin V → ℝ) (Z : Fin m → Fin V → Ω → ℝ) (v : Fin V),
     0 < σ → ∑ w, l w ^ 2 ≠ 0 →
     (∀ i, AdamPositions.StdNoise (Z i)) → iIndepFun (fun i ω w => Z i w ω) →
@@ -73,21 +73,21 @@ def step_function_space_sign_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the expected input norm of a weight used at K positions with Gaussian inputs.
     Read by (generated): step_constants.chi_mean. -/
 def step_norm_mean_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (σ : ℝ) (Z : Fin K → Ω → ℝ), AdamPositions.StdNoise Z →
     (∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) ≤ |σ| * Real.sqrt K) ∧
     (|σ| * K / Real.sqrt (K + 2) ≤ ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2)) ∧
     (K = 1 → σ ≠ 0 → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) = |σ| * (Real.sqrt (2 / Real.pi))) ∧
-    (0 < K → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) =
+    (∀ (hr_at_least_one_term : 0 < K), ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) =
       |σ| * (Real.sqrt 2 * Real.Gamma (((K : ℝ) + 1) / 2) / Real.Gamma ((K : ℝ) / 2)))
 
 /-- The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated with second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2) (the masked keys have P = 0, so the sum runs over the unmasked ones and a masked key's gradient is 0). Summed over the row: Sum_k E dS_k^2 = sigma^2 Sum_k P_k^2 (1 - 2 P_k + S) with S = Sum_j P_j^2; at uniform weights P = 1/K it is sigma^2 (K - 1) / K^2, matching `softmax_derivative` (Sum_k dS_k^2 = (Sum dP^2 - (Sum dP)^2 / K) / K^2) in expectation. The identity takes P as fixed (deterministic): the weights' dependence on the scores, which the engine averages over the assumed score law by quadrature, is not part of it.
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of softmax attention (the score gradient of uncorrelated weight gradients).
     Read by (generated): primitives.feature_softmax.member_moments, primitives.pool.Pool.first_step, primitives.pool._shared_input, primitives.softmax.Softmax.first_step. -/
 def softmax_backward_second_moment_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
-    (∀ k, MemLp (dP k) 2) →
+    ∀ (hr_memlp_two : ∀ k, MemLp (dP k) 2 volume),
     (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
     (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
     ∀ k, ∫ ω, (Ops.causalSoftmaxBackRow q s (fun k' => dP k' ω) k) ^ 2
@@ -98,9 +98,9 @@ def softmax_backward_second_moment_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of sink attention (part 1: the score gradient of uncorrelated weight gradients; part 2, the sink logit's, is generalised to correlated values by `sink_moments`, checked against it in tests).
     Read by (generated): primitives.sink_softmax.SinkSoftmax.first_step. -/
 def sink_softmax_backward_second_moment_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (b σ : ℝ) (dP : Fin T → Ω → ℝ),
-    (∀ k, MemLp (dP k) 2) →
+    ∀ (hr_memlp_two : ∀ k, MemLp (dP k) 2 volume),
     (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
     (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
     (∀ k, ∫ ω, (Ops.causalSinkBackRow q s b (fun k' => dP k' ω) k) ^ 2
@@ -113,9 +113,9 @@ def sink_softmax_backward_second_moment_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the kurtoses of a pool's output and gradients (`pool._slot_kurtoses`).
     Mentioned, not read, by (generated): primitives.pool._slot_kurtoses. -/
 def weighted_sum_fourth_moment_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (v : Fin n → Ω → ℝ) (c : Fin n → ℝ) (κ : ℝ),
-    iIndepFun v → (∀ k, MemLp (v k) 4) → (∀ k, ∫ ω, v k ω = 0) → (∀ k, ∫ ω, v k ω ^ 2 = 1) →
+    iIndepFun v → ∀ (hr_memlp_four : ∀ k, MemLp (v k) 4 volume), (∀ k, ∫ ω, v k ω = 0) → (∀ k, ∫ ω, v k ω ^ 2 = 1) →
     (∀ k, ∫ ω, v k ω ^ 4 = κ) →
     ∫ ω, (∑ k, c k * v k ω) ^ 4 = 3 * (∑ k, c k ^ 2) ^ 2 + (κ - 3) * ∑ k, c k ^ 4
 
@@ -123,7 +123,7 @@ def weighted_sum_fourth_moment_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the function-space energy of a step beyond its aligned part (`ParamStep.shared_factor`, `StepConstants.function_space`).
     Read by (generated): step_constants.shared_factor, step_constants.ParamStep.shared_factor. -/
 def step_function_space_coherent_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {K R n m : ℕ} (A : Fin K → Fin R → ℝ) (q : Fin K) (J : Fin m → ℝ) (g : Fin m → Fin K → ℝ)
     (Z : Fin n → Fin R → Ω → ℝ), (∀ j, AdamPositions.StdNoise (Z j)) →
     iIndepFun (fun j ω l => Z j l ω) → (∀ i, AdamPositions.posVar A (g i) ≠ 0) →
@@ -137,7 +137,7 @@ def step_function_space_coherent_identity : Prop :=
         ≤ ∫ ω, (∑ j, ∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2) ∧
       (∀ j, ∫ ω, (∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2
         ≤ (∑ i, |J i|) ^ 2 * ∑ l, A q l * A q l)) ∧
-    (∀ {V : ℕ} (W : Fin K → Fin V → Fin m → Ω → ℝ), (∀ k v i, MemLp (W k v i) 2) →
+    (∀ {V : ℕ} (W : Fin K → Fin V → Fin m → Ω → ℝ), ∀ (hr_memlp_two : ∀ k v i, MemLp (W k v i) 2 volume),
       ∀ (σ2 : ℝ) (ρ : Fin K → Fin K → ℝ) (S : Fin K → Fin K → ℝ) (l : Fin K → Fin V → ℝ),
       (∀ k k' v w i i', ∫ ω, W k v i ω * W k' w i' ω = if v = w ∧ i = i' then σ2 * ρ k k' else 0) →
       ∀ (v : Fin V) (i : Fin m),
@@ -147,7 +147,7 @@ def step_function_space_coherent_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the anisotropy of the Jacobian to the logits (`step_constants.logit_moment`, `Stat.inv_width`), which multiplies the coherent part of a step's function-space change (`StepConstants.function_space`).
     Read by (generated): step_constants.wishart_inv_width. -/
 def readout_coherence_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), (∀ a, AdamPositions.StdNoise (W a)) → iIndepFun (fun a ω i => W a i ω) →
     ∀ (A : Fin p → Fin p → ℝ), (∀ i j, A i j = A j i) →
     (∫ ω, ∑ a, ∑ i, ∑ j, W a i ω * A i j * W a j ω = n * ∑ i, A i i) ∧
@@ -158,14 +158,14 @@ def readout_coherence_identity : Prop :=
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): `ns_divided_difference`, the composed Newton--Schulz quintic's scalar divided difference.
     Read by (generated): step_constants.ns_divided_difference. -/
 def quintic_divided_difference_identity : Prop :=
-  (∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5) →
-    ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = 1 ∧ C 0 s t = 0) →
-    (∀ k s t, D (k + 1) s t = (a + b * (p^[k] s ^ 2 + p^[k] t ^ 2) + c * (p^[k] s ^ 4 + p^[k] s ^ 2 * p^[k] t ^ 2 + p^[k] t ^ 4)) * D k s t + p^[k] s * p^[k] t * (b + c * (p^[k] s ^ 2 + p^[k] t ^ 2)) * C k s t ∧
-      C (k + 1) s t = (a + b * (p^[k] s ^ 2 + p^[k] t ^ 2) + c * (p^[k] s ^ 4 + p^[k] s ^ 2 * p^[k] t ^ 2 + p^[k] t ^ 4)) * C k s t + p^[k] s * p^[k] t * (b + c * (p^[k] s ^ 2 + p^[k] t ^ 2)) * D k s t) →
-    ∀ k, (∀ s t, s ≠ t → s ≠ -t →
+  (∀ (a b c : ℝ) (p : ℝ → ℝ), ∀ (hd_quintic_iteration : ∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5),
+    ∀ (D C : ℕ → ℝ → ℝ → ℝ), ∀ (hd_quintic_iteration : ∀ s t, D 0 s t = 1 ∧ C 0 s t = 0),
+    ∀ (hd_quintic_iteration : ∀ k s t, D (k + 1) s t = (a + b * (p^[k] s ^ 2 + p^[k] t ^ 2) + c * (p^[k] s ^ 4 + p^[k] s ^ 2 * p^[k] t ^ 2 + p^[k] t ^ 4)) * D k s t + p^[k] s * p^[k] t * (b + c * (p^[k] s ^ 2 + p^[k] t ^ 2)) * C k s t ∧
+      C (k + 1) s t = (a + b * (p^[k] s ^ 2 + p^[k] t ^ 2) + c * (p^[k] s ^ 4 + p^[k] s ^ 2 * p^[k] t ^ 2 + p^[k] t ^ 4)) * C k s t + p^[k] s * p^[k] t * (b + c * (p^[k] s ^ 2 + p^[k] t ^ 2)) * D k s t),
+    ∀ k, (∀ s t, ∀ (hd_divided_difference_domain : s ≠ t), ∀ (hd_divided_difference_domain : s ≠ -t),
         D k s t = (t * p^[k] t - s * p^[k] s) / (t ^ 2 - s ^ 2) ∧
         C k s t = (s * p^[k] t - t * p^[k] s) / (t ^ 2 - s ^ 2)) ∧
-      (∀ s, s ≠ 0 → D k s s = (p^[k] s + s * deriv (p^[k]) s) / (2 * s) ∧
+      (∀ s, ∀ (hd_divided_difference_domain : s ≠ 0), D k s s = (p^[k] s + s * deriv (p^[k]) s) / (2 * s) ∧
         C k s s = (s * deriv (p^[k]) s - p^[k] s) / (2 * s)) ∧
       (D k 0 0 = a ^ k ∧ C k 0 0 = 0 ∧ deriv (p^[k]) 0 = a ^ k)) ∧
   (∀ x : ℝ, Updates.nsPoly x = ((6889 : ℝ) / 2000) * x + ((-191 : ℝ) / 40) * x ^ 3 + ((4063 : ℝ) / 2000) * x ^ 5)

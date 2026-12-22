@@ -468,14 +468,30 @@ def upstream_tails_graph() -> Graph:
     return g
 
 
+def chart_graph() -> Graph:
+    """A two-degree profile and a unit-only profile exercise both arms of the chart rules."""
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    skip = t.co("add", x, t.co("pow", x, t.Const((), 3)))
+    out = g.dim("out")
+    for i, expr in enumerate((skip, t.co("exp", t.co("neg", x)))):
+        y = g.define(t.Defn(expr), [h], f"region{i}")
+        g.loss(g.linear(y, out, f"head{i}"), CROSS_ENTROPY)
+    return g
+
+
 def selections_graph() -> Graph:
     """Selections of every index-map kind `defn.structure.repeats_positions` decides: an integer, a range, distinct
-    and repeated indices, a mask, and no table; each is a `reshape` op with `slice`, read through `select_forward`."""
+    and repeated indices, and no table (a mask enters as its table, `frontend._mask_positions`); each is a `reshape` op
+    with `slice`, read through `select_forward`."""
     g = Graph()
     width, out = g.dim("width", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "tanh", "act")
     index = {"one": (1, 0), "range": (1, slice(0, 2)), "distinct": (1, [0, 2]), "repeated": (1, [0, 0, 2]),
-             "mask": (1, [True, False, True, False]), "unrecorded": None}
+             "unrecorded": None}
     parts = [g.slice(h, (width,), name, position_index=selector) for name, selector in index.items()]
     for k, part in enumerate(parts):
         g.loss(g.linear(part, out, f"W_{k}"))
@@ -493,7 +509,7 @@ GRAPHS = {
     "frontier_stop_gradient": stop_gradient_graph,
     "frontier_keymask": keymask_graph,
     "frontier_keymask_hidden_diagonal": self_masked_attention,
-    # a self-contraction's diagonal shown (window) and value dependent (top-k): `Keymask.own_position`'s other arms
+    # a self-contraction's diagonal shown (window) and value dependent (top-k): `own_position`'s other arms
     "frontier_keymask_shown_diagonal": lambda: self_masked_attention("window"),
     "frontier_keymask_selected_diagonal": lambda: self_masked_attention("topk"),
     "frontier_keymask_kept_axis": kept_axis_self_attention,     # a contracted coordinate the map keeps: no Gram
@@ -530,6 +546,7 @@ GRAPHS = {
     "frontier_feature_reduce": feature_reduce_graph,
     "frontier_unfold": unfold_graph,
     "frontier_zero": zero_graph,
+    "frontier_chart": chart_graph,
     "frontier_scan": scan_graph,
     "frontier_layer_norm": layer_norm_graph,
     "frontier_zero_gain_norm": zero_gain_norm_graph,
@@ -1111,13 +1128,14 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
     query = rf.query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
                              "ops": ",".join(encoded) or "-"})
-    converged = updated == streams_in
-    final = streams_in if converged else updated
+    # a pass from no change that repeats at its result skips the confirming pass the Lean model runs (`ctx.repeats`)
+    confirmed = ctx.repeats and updated != streams_in
+    converged = confirmed or updated == streams_in
     vals = ";".join("~".join([rf.mono(fwd[t]), *(rf.opt(change[t][c]) for c in rules.CHANGE_CHANNELS)])
                     for t in order) or "-"
     streams = "|".join(f"{rf.token(k)}>{rf.opt(v[rules.Channel.PROP])}~{rf.opt(v[rules.Channel.PROP_GROWN])}"
-                       for k, v in final.items()) or "-"
-    return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
+                       for k, v in updated.items()) or "-"
+    return query, ("sweep", f"ok iters={len(calls) + int(confirmed)} conv={int(converged)} vals={vals} streams={streams}")
 
 
 def _sweep_queries(args, calls=None) -> list[tuple[str, tuple]]:
@@ -1980,6 +1998,7 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
 
 
 NEW_KIND_GRAPHS = {
+    "pointwise": chart_graph,
     "stop_gradient": stop_gradient_graph,
     "keymask": keymask_graph,
     "pool": pool_graph,

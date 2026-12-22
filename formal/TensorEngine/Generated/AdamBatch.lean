@@ -24,23 +24,24 @@ def adam_batch_gradient_identity : Prop :=
     Used by: the limit outer functions of `adam_batch_limit` and `adam_batch_pw_limit` exist (the ideal program is well defined); non-vacuity of their hypotheses on Fs, Gs. -/
 def adam_batch_outer_consistent_identity : Prop :=
   ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamBatch.RegA c →
-    (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
+    (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
     Programs.AdamBatch.OuterPL (Programs.AdamBatch.Fstar c T) ∧ Programs.AdamBatch.OuterPL (Programs.AdamBatch.Gstar c T) ∧ Programs.AdamBatch.Consistent c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)
 
 /-- Network (`Programs.AdamBatch`, `Cfg d` = (B > 0, act, act', per-sample loss derivatives ℓ'_b, inputs x_b ∈ ℝ^d (only b < B used), η, β₁, β₂, ε)): f = ⟨v, act(W act(U x)/√n)⟩_n (`BatchLimit.netOut`, readout multiplier 1/n, U : n × d, W : n × n, v : n; executed `Ops.linear` / `Ops.linearT`), trained on the fixed batch x_0, ..., x_(B−1) by T steps of the shipped Adam (`calculus.Elementwise.execute`, update `Training.adamUpd`) on the batch-mean loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)) with the μP lr / eps of this gauge: lr η, eps ε/n on U and v; lr η/√n, eps ε/(n√n) on W (`AdamBatch.step`, `run`). The gradients are the batch means `gradU/W/V` of the per-sample backward maps (δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n), the derivatives of L when act', ℓ'_b are derivatives (`adam_batch_gradient`). Lean reads x/0 as 0: it is torch's update only when 1 − β₁^t ≠ 0 ≠ 1 − β₂^t (e.g. 0 ≤ β₁ < 1, 0 < β₂ < 1). Hypotheses: act and ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamBatch.RegA`); act' bounded and equal to e, a piecewise expression whose function nodes are Lipschitz (`NonSmooth.PExpr.LipWF`: Lipschitz maps and unit steps 1[κ > 0], relu'(0) = 0 as torch); no atom of e along the limit pre-activations (`AdamBatch.KinkFree`: every step of e has P(κ(h1*_(r,b)) = 0) = 0 for r < T and P(κ(h2*_(t,b)) = 0) = 0 for t ≤ T, b < B, under the limit law), a SUFFICIENT proof device (the claim does not say the limit fails at an atom). act need not be bounded. No pivot or rank condition. For the step-free e = `fnE act' (var 0)` (`adam_batch_limit`) repeated, dependent, zero and antipodal inputs and cancelling classes are covered; for a step e (relu') `KinkFree` can fail (a zero input gives h1*_(0,b) = 0, an atom; the limit there is not proved): see `adam_batch_relu_limit` and `adam_batch_relu_limit_disjoint`. Then (1) the executed output on every training input x_b after t ≤ T steps converges in probability to E[v*_t act(h2*_(t,b))] over the limit rows (`uStar`, `zStar` of the ideal program; ξ ~ N(0, I_K)); (2) every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the executed network's trained quantities q ∈ {h1_(t,b) = BatchLimit.netH1, act(h1_(t,b)), h2_(t,b) = BatchLimit.netH2, v_t, δh2_(t,b) = BatchLimit.netDelta2 : t ≤ T, b < B} (`netQ`) converges in probability to E f(q(limit row)) (`trainQ`). No hypothesis on β₁; ε → 0 (pure sign) is excluded (ε > 0 makes Adam's update Lipschitz in the gradient history). Not covered: test functions of degree > 1; the first-layer weights U_t themselves are not among the selectable quantities (their products with the inputs h1_(t,b) are). From iid N(0, 1) weights: `adam_batch_network_law`.
     Used by: the act-generic batch Adam limit: under the engine's μP Adam rules T executed batch-mean Adam steps of an MLP with an n x n hidden matrix have a width-independent limit; `adam_batch_limit` (Lipschitz act') is its instance with e = `fnE act' (var 0)`, and `adam_batch_relu_limit` (act' = relu' = step(var 0), `NullTop` for `KinkFree`) is its relu instance. -/
 def adam_batch_pw_limit_identity : Prop :=
   ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamBatch.RegA c →
-    (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
+    (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
     Programs.AdamBatch.KinkFree c T e (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) →
-    (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamBatch.K c.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
           (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).W (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).U (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).v (c.xs b)
         - ∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
             * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b)
             ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < c.B) →
-      ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hd_step_index : ∀ e, (sel e).2.1 ≤ T)
+      (hd_batch_index : ∀ e, (sel e).2.2 < c.B),
+      ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamBatch.K c.B d T + 1) n {Ws | ε ≤ |(∑ i, f fun e =>
           Programs.AdamBatch.netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n
         - ∫ ξ, f (fun e => Programs.AdamBatch.trainQ c (sel e).1 (sel e).2.1 (sel e).2.2
@@ -51,14 +52,15 @@ def adam_batch_pw_limit_identity : Prop :=
     Used by: validation (tests/test_claims_adam_batch.py): the infinite-width limit of T executed μP Adam steps (entrywise, with ε, batch-mean gradient) of an MLP with an n x n hidden matrix on a batch of B > 1 inputs exists and is the ideal NETSOR⊤+ program's limit (Tensor Programs IVb): under the engine's μP Adam rules the training dynamics of a hidden matrix trained by Adam on a batch have a finite, width-independent limit (O(1)); that the limit moves (Θ(1) feature learning) is checked numerically, not proved; it is the instance of `adam_batch_pw_limit` with e = `fnE act' (var 0)`. -/
 def adam_batch_limit_identity : Prop :=
   ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), Programs.AdamBatch.RegA c → (∃ B, ∀ x, |c.dact x| ≤ B) → Programs.GenX.Lip c.dact →
-    (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamBatch.K c.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
           (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).W (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).U (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).v (c.xs b)
         - ∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
             * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b)
             ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < c.B) →
-      ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hd_step_index : ∀ e, (sel e).2.1 ≤ T)
+      (hd_batch_index : ∀ e, (sel e).2.2 < c.B),
+      ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamBatch.K c.B d T + 1) n {Ws | ε ≤ |(∑ i, f fun e =>
           Programs.AdamBatch.netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n
         - ∫ ξ, f (fun e => Programs.AdamBatch.trainQ c (sel e).1 (sel e).2.1 (sel e).2.2
@@ -68,16 +70,19 @@ def adam_batch_limit_identity : Prop :=
 /-- Network and conclusion of `adam_batch_pw_limit` with act = `Ops.relu` and act' = relu' = 1[· > 0] = `NonSmooth.heav` = step(var 0) (relu'(0) = 0 as torch), so `KinkFree` is `NullTop`: P(h1*_(r,b) = 0) = 0 for r < T and P(h2*_(t,b) = 0) = 0 for t ≤ T, b < B, under the limit law. `NullTop` is a SUFFICIENT device of the proof (it makes relu' of a close pre-activation close); the claim does not say that the limit fails without it. Hypotheses: ℓ'_b Lipschitz (b < B), 0 < β₂ < 1, ε > 0, `NullTop`. No condition on η, β₁, the inputs or the labels. Conclusion and scope as `adam_batch_pw_limit`. From iid N(0, 1) weights: `adam_batch_relu_limit_network_law`.
     Used by: the relu batch Adam limit under the engine's μP Adam rules (the instance of `adam_batch_pw_limit` with e = step(var 0)), the form that keeps the no-atom condition `NullTop` as a hypothesis: for the batches (repeated, overlapping, cancelling) outside `adam_batch_relu_limit_disjoint` it is conditional on `NullTop`, open there. -/
 def adam_batch_relu_limit_identity : Prop :=
-  ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
-    (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε → Programs.AdamBatch.NullTop c T →
-    (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
+  ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ)
+    (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
+    (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → 0 < c.β₂ →
+    ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε → Programs.AdamBatch.NullTop c T →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamBatch.K c.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
           (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).W (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).U (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).v (c.xs b)
         - ∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
             * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b)
             ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < c.B) →
-      ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hd_step_index : ∀ e, (sel e).2.1 ≤ T)
+      (hd_batch_index : ∀ e, (sel e).2.2 < c.B),
+      ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamBatch.K c.B d T + 1) n {Ws | ε ≤ |(∑ i, f fun e =>
           Programs.AdamBatch.netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n
         - ∫ ξ, f (fun e => Programs.AdamBatch.trainQ c (sel e).1 (sel e).2.1 (sel e).2.2
@@ -87,30 +92,35 @@ def adam_batch_relu_limit_identity : Prop :=
 /-- Network and conclusion of `adam_batch_pw_limit` with act = `Ops.relu` and act' = relu' = 1[· > 0] = `NonSmooth.heav` = step(var 0) (relu'(0) = 0 as torch), so `KinkFree` is `NullTop`: P(h1*_(r,b) = 0) = 0 for r < T and P(h2*_(t,b) = 0) = 0 for t ≤ T, b < B, under the limit law. `NullTop` is a SUFFICIENT device of the proof (it makes relu' of a close pre-activation close); the claim does not say that the limit fails without it. Hypotheses: act = relu, act' = relu' = `NonSmooth.heav`, ℓ'_b Lipschitz (b < B) and nonzero at the limit outputs f*_(t,b) = E[v*_t relu(h2*_(t,b))] (t < T, b < B; implied by ℓ'_b never 0; a proof device), η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, every input nonzero (x_b ≠ 0, b < B) and the inputs have pairwise DISJOINT supports (x_(b,j) x_(b',j) = 0 for b ≠ b'), a PROOF DEVICE of unknown necessity that together with x_b ≠ 0 forces B ≤ d. The witness `adam_batch_relu_witness` is one-hot (x_b = e_b). Repeated, overlapping or cancelling batches: `adam_batch_relu_limit` with `NullTop` as a hypothesis; `NullTop` for overlapping supports is open. Then `NullTop` holds for every T (`AdamBatch.relu_piv_all`: nonzero pivots make h2*_(t,b) affine and the level sets of h1*_(r,b) null along a Gaussian coordinate).
     Used by: the no-atom hypothesis `NullTop` of `adam_batch_relu_limit` discharged for disjoint supports (`adam_batch_relu_limit_disjoint`). -/
 def adam_batch_relu_null_top_identity : Prop :=
-  ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
+  ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), ∀
+    (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
     (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → (∀ t : ℕ, t < T → ∀ b < c.B, c.dl b (∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
         * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b)
-        ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) → c.η ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ →
-    c.β₂ < 1 → 0 < c.ε → (∀ b < c.B, c.xs b ≠ 0) →
+        ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) → c.η ≠ 0 →
+    ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ →
+    ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε → (∀ b < c.B, c.xs b ≠ 0) →
     (∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j * c.xs b' j = 0) → Programs.AdamBatch.NullTop c T
 
 /-- Network and conclusion of `adam_batch_pw_limit` with act = `Ops.relu` and act' = relu' = 1[· > 0] = `NonSmooth.heav` = step(var 0) (relu'(0) = 0 as torch), so `KinkFree` is `NullTop`: P(h1*_(r,b) = 0) = 0 for r < T and P(h2*_(t,b) = 0) = 0 for t ≤ T, b < B, under the limit law. `NullTop` is a SUFFICIENT device of the proof (it makes relu' of a close pre-activation close); the claim does not say that the limit fails without it. Hypotheses: act = relu, act' = relu' = `NonSmooth.heav`, ℓ'_b Lipschitz (b < B) and nonzero at the limit outputs f*_(t,b) = E[v*_t relu(h2*_(t,b))] (t < T, b < B; implied by ℓ'_b never 0; a proof device), η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, every input nonzero (x_b ≠ 0, b < B) and the inputs have pairwise DISJOINT supports (x_(b,j) x_(b',j) = 0 for b ≠ b'), a PROOF DEVICE of unknown necessity that together with x_b ≠ 0 forces B ≤ d. The witness `adam_batch_relu_witness` is one-hot (x_b = e_b). Repeated, overlapping or cancelling batches: `adam_batch_relu_limit` with `NullTop` as a hypothesis; `NullTop` for overlapping supports is open. Conclusion and scope as `adam_batch_pw_limit`; proof: `adam_batch_relu_null_top` and `adam_batch_relu_limit`. From iid N(0, 1) weights: `adam_batch_relu_network_law`.
     Used by: executed batch Adam on relu MLPs under the engine's μP rules has a finite, width-independent limit equal to the frozen ideal program's (Tensor Programs IVb) for nonzero inputs with disjoint supports (validation: tests/test_claims_adam_batch.py checks that the executed outputs concentrate and approach the frozen program's Monte Carlo limit). -/
 def adam_batch_relu_limit_disjoint_identity : Prop :=
-  ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav →
+  ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), ∀
+    (hd_relu_activation : c.act = Ops.relu) (hd_relu_derivative : c.dact = Programs.GenX.NonSmooth.heav),
     (∀ b < c.B, Programs.GenX.Lip (c.dl b)) → (∀ t : ℕ, t < T → ∀ b < c.B, c.dl b (∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
         * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b)
-        ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) → c.η ≠ 0 → 0 ≤ c.β₁ → c.β₁ < 1 → 0 < c.β₂ →
-    c.β₂ < 1 → 0 < c.ε → (∀ b < c.B, c.xs b ≠ 0) →
+        ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) → c.η ≠ 0 →
+    ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1), 0 < c.β₂ →
+    ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε → (∀ b < c.B, c.xs b ≠ 0) →
     (∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j * c.xs b' j = 0) →
-    (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamBatch.K c.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
           (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).W (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).U (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).v (c.xs b)
         - ∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
             * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b)
             ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < c.B) →
-      ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hd_step_index : ∀ e, (sel e).2.1 ≤ T)
+      (hd_batch_index : ∀ e, (sel e).2.2 < c.B),
+      ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamBatch.K c.B d T + 1) n {Ws | ε ≤ |(∑ i, f fun e =>
           Programs.AdamBatch.netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n
         - ∫ ξ, f (fun e => Programs.AdamBatch.trainQ c (sel e).1 (sel e).2.1 (sel e).2.2
@@ -141,7 +151,7 @@ def adam_batch_pivots_identity : Prop :=
             (Programs.GenX.thetaStarG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T))
               (Programs.AdamBatch.idealPsi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.K c.B d T) (Programs.AdamBatch.fI c.B d t b)))
           (Programs.AdamBatch.fI c.B d t b) (Programs.AdamBatch.fI c.B d t b) ≠ 0) →
-    ∀ t : ℕ, t ≤ T → ∀ b < c.B, Programs.cholRec (Programs.cls (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d))
+    ∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B), Programs.cholRec (Programs.cls (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d))
           (Programs.GenX.gramG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.bI c.B d t b)
             (Programs.GenX.thetaStarG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T))
               (Programs.AdamBatch.idealPsi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.K c.B d T) (Programs.AdamBatch.bI c.B d t b)))
@@ -150,8 +160,8 @@ def adam_batch_pivots_identity : Prop :=
 /-- Configuration c = (B > 0, tanh, 1 − tanh², ℓ'_b = y_b · dlogistic(y_b ·) of the logistic loss ℓ_b(f) = log(1 + e^(−y_b f)), inputs x_b, η, β₁, β₂, ε) (`AdamBatch.tanhCfg`) with 0 < β₂ < 1, ε > 0: `Reg c` holds (tanh, tanh', ℓ'_b Lipschitz, |tanh| ≤ 1, |tanh'| ≤ 1). So by `adam_batch_limit` its executed outputs and trained averages converge for every T, whatever the inputs (repeated, dependent, zero, antipodal) and labels.
     Used by: non-vacuity of `adam_batch_limit` and `adam_batch_network_law`: every tanh / logistic batch (any inputs, any labels, any η, β₁) meets their hypothesis. -/
 def adam_batch_tanh_logistic_identity : Prop :=
-  ∀ {d : ℕ} (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ),
-    0 < β₂ → β₂ < 1 → 0 < e0 → Programs.AdamBatch.Reg (Programs.AdamBatch.tanhCfg B hB ys xs η β₁ β₂ e0)
+  ∀ {d : ℕ} (B : ℕ) (hr_at_least_one_term : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ),
+    0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 → Programs.AdamBatch.Reg (Programs.AdamBatch.tanhCfg B hr_at_least_one_term ys xs η β₁ β₂ e0)
 
 /-- For DIAGONAL inputs (`DiagInputs`: every x_b, b < B, is a nonzero multiple of one standard basis vector, distinct inputs use distinct basis vectors: x_b = λ_b e_(σ b), σ injective, so d ≥ B), the limit pivots of ALL uses of W in the ideal batch Adam program of the consistent pair (the forward uses fI t b and the transposed uses bI t b, t ≤ T, b < B) are nonzero, under: `Reg c`; η ≠ 0; act injective; act' never 0 and not constant; ℓ'_b nonzero at the limit outputs E[v*_t act(h2*_(t,b))] (implied by ℓ'_b never 0); 0 ≤ β₁ < 1 (`AdamBatch.diag_pivots`). Inputs that act' separates, of any rank: `adam_batch_sep_pivots`.
     Used by: the pivot structure of the moment-reading ideal program: every limit pivot is nonzero for diagonal inputs and any act meeting its hypotheses (no differentiability), so that program is rank stable there; for tanh, diagonal inputs are sign-distinct (`DiagInputs.signDistinct`, `adam_batch_tanh_dependent`). -/
@@ -160,8 +170,9 @@ def adam_batch_diag_pivots_identity : Prop :=
       (∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j ≠ 0 → c.xs b' j = 0) → c.η ≠ 0 → Function.Injective c.act →
     (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → (∀ t : ℕ, t ≤ T → ∀ b < c.B, c.dl b (∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
         * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b)
-        ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →
-    ∀ t : ℕ, t ≤ T → ∀ b < c.B, (Programs.cholRec (Programs.cls (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d))
+        ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) →
+    ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1),
+    ∀ (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B), (Programs.cholRec (Programs.cls (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d))
           (Programs.GenX.gramG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.fI c.B d t b)
             (Programs.GenX.thetaStarG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T))
               (Programs.AdamBatch.idealPsi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.K c.B d T) (Programs.AdamBatch.fI c.B d t b)))
@@ -179,7 +190,9 @@ def adam_batch_gram_pivots_identity : Prop :=
     c.η ≠ 0 → (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) →
     (∀ t : ℕ, t ≤ T → ∀ b < c.B, c.dl b (∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
         * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b)
-        ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 → ∀ t : ℕ, t ≤ T → ∀ b < c.B, (Programs.cholRec (Programs.cls (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d))
+        ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) →
+    ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1)
+      (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B), (Programs.cholRec (Programs.cls (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d))
           (Programs.GenX.gramG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.fI c.B d t b)
             (Programs.GenX.thetaStarG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T))
               (Programs.AdamBatch.idealPsi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.K c.B d T) (Programs.AdamBatch.fI c.B d t b)))
@@ -197,7 +210,9 @@ def adam_batch_sep_pivots_identity : Prop :=
     c.η ≠ 0 → (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) →
     (∀ t : ℕ, t ≤ T → ∀ b < c.B, c.dl b (∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
         * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b)
-        ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 → ∀ t : ℕ, t ≤ T → ∀ b < c.B, (Programs.cholRec (Programs.cls (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d))
+        ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) →
+    ∀ (hf_optimizer_betas : 0 ≤ c.β₁) (hf_optimizer_betas : c.β₁ < 1)
+      (t : ℕ) (hd_step_index : t ≤ T) (b : ℕ) (hd_batch_index : b < c.B), (Programs.cholRec (Programs.cls (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d))
           (Programs.GenX.gramG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.fI c.B d t b)
             (Programs.GenX.thetaStarG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T))
               (Programs.AdamBatch.idealPsi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.K c.B d T) (Programs.AdamBatch.fI c.B d t b)))
@@ -211,9 +226,10 @@ def adam_batch_sep_pivots_identity : Prop :=
 /-- Configuration c = (B > 0, tanh, 1 − tanh², ℓ'_b = y_b · dlogistic(y_b ·) with labels y_b ≠ 0, inputs x_b, η, β₁, β₂, ε) with η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0 (`AdamBatch.tanhCfg`), and inputs that are nonzero with x_a ≠ x_b and x_a ≠ −x_b for a ≠ b < B (`SignDistinct`; any rank: linearly dependent inputs and B > d are allowed): every limit pivot of the forward and transposed uses is nonzero (`adam_batch_sep_pivots` with `ridgeSep_tanh`). The condition cannot be dropped by this argument (not proved here): a zero input has act(h1) = 0, and x_a = ±x_b gives act(h1_a) = ±act(h1_b) exactly at every width and step (tanh is odd), so a forward pivot is 0. It contains the nonsingular-Gram and the diagonal tanh batches (`signDistinct_of_gram`, `DiagInputs.signDistinct`). Non-vacuity (second conjunct): x_b = (b + 1) ∈ ℝ¹ satisfies the input condition for every B (B > d = 1 on the whole ray), and its Gram matrix is singular at B = 2.
     Used by: the pivot structure of the moment-reading ideal program for tanh: nonzero limit pivots for every batch of nonzero inputs pairwise distinct up to sign, with no rank condition (B > d allowed). -/
 def adam_batch_tanh_dependent_identity : Prop :=
-  (∀ {d : ℕ} (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
-    (∀ b < B, ys b ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 → Programs.AdamBatch.SignDistinct B xs →
-    let c := Programs.AdamBatch.tanhCfg B hB ys xs η β₁ β₂ e0
+  (∀ {d : ℕ} (B : ℕ) (hr_at_least_one_term : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
+    (∀ b < B, ys b ≠ 0) → η ≠ 0 →
+    ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 → Programs.AdamBatch.SignDistinct B xs →
+    let c := Programs.AdamBatch.tanhCfg B hr_at_least_one_term ys xs η β₁ β₂ e0
     ∀ t : ℕ, t ≤ T → ∀ b < c.B, (Programs.cholRec (Programs.cls (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d))
           (Programs.GenX.gramG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.fI c.B d t b)
             (Programs.GenX.thetaStarG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T))
@@ -231,7 +247,7 @@ def adam_batch_tanh_dependent_identity : Prop :=
 def adam_batch_dedup_identity : Prop :=
   ∀ {d : ℕ} (c c' : Programs.AdamBatch.Cfg d) (σ : ℕ → ℕ) (s : ℕ → ℝ), Programs.AdamBatch.Dedup c c' σ s →
     (∀ {n : ℕ} (S0 : Programs.AdamBatch.Net n d) (t : ℕ), Programs.AdamBatch.run c' S0 t = Programs.AdamBatch.run c S0 t) ∧
-    (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ), b < c.B →
+    (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ) (hd_batch_index : b < c.B),
       Programs.InProb.ToConst (M := Programs.AdamBatch.K c'.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (Programs.AdamBatch.K c'.B d T + 1) n → ℝ) =>
         BatchLimit.netOut c'.act (Programs.AdamBatch.run c' (Programs.AdamBatch.init c' T Ws) t).W (Programs.AdamBatch.run c' (Programs.AdamBatch.init c' T Ws) t).U
             (Programs.AdamBatch.run c' (Programs.AdamBatch.init c' T Ws) t).v (c'.xs (σ b))) L →
@@ -247,7 +263,7 @@ def adam_batch_dedup_identity : Prop :=
 /-- Exact, every width and network state: under `Dedup c c' σ s`, if sample b's loss derivative at s_b f is s_b r times its class's at f (s_b ≠ 0), each of the five quantities selected by `adam_batch_limit` (h1, act(h1), h2, v, δh2) of sample b is a fixed multiple (`qCoef`: s_b, s_b, s_b, 1, s_b r) of the same quantity of its class; for a zero sample (s_b = 0) h1, act(h1), h2 vanish and δh2 = ℓ'_b(0) act'(0) v (`qIdx` reads v). The finite-width identification behind the empirical averages of expanded batches.
     Used by: the empirical averages of expanded batches, `adam_batch_tanh_weighted_limit`. -/
 def adam_batch_dedup_quantities_identity : Prop :=
-  ∀ {d n : ℕ} (c c' : Programs.AdamBatch.Cfg d) (σ : ℕ → ℕ) (s : ℕ → ℝ), Programs.AdamBatch.Dedup c c' σ s → ∀ (S : Programs.AdamBatch.Net n d) (b : ℕ), b < c.B →
+  ∀ {d n : ℕ} (c c' : Programs.AdamBatch.Cfg d) (σ : ℕ → ℕ) (s : ℕ → ℝ), Programs.AdamBatch.Dedup c c' σ s → ∀ (S : Programs.AdamBatch.Net n d) (b : ℕ) (hd_batch_index : b < c.B),
     ∀ r : ℝ, (s b ≠ 0 → ∀ f, c.dl b (s b * f) = s b * r * c'.dl (σ b) f) → ∀ (k : Fin 5) (i : Fin n),
     ![BatchLimit.netH1 S.U (c.xs b) i, c.act (BatchLimit.netH1 S.U (c.xs b) i),
       BatchLimit.netH2 c.act S.W S.U (c.xs b) i, S.v i,
@@ -260,24 +276,30 @@ def adam_batch_dedup_quantities_identity : Prop :=
 /-- Exact at every width and for every number of steps: if sample b of an expanded batch has the input s_b x_(σ b) (s_b ∈ {1, −1, 0}: a copy, an antipodal copy or a zero input of one of B' distinct inputs) and the label y_b, the signed labels agree on each class (s_b y_b = κ_(σ b) when s_b ≠ 0), and class u has m_u samples with s_b ≠ 0, Adam on the expanded batch (`expCfg`) equals Adam on the distinct inputs with labels κ_u and logistic loss derivatives weighted by B' m_u / B (`adam_batch_dedup`: tanh odd, tanh' even, s ylogistic(y)(s f) = ylogistic(s y)(f)). No Gram, regularity or Gaussian hypothesis. The weighted pivots and limit: `adam_batch_tanh_weighted_limit`.
     Used by: expanded batches (repeated, antipodal and zero inputs, unequal multiplicities) trained by Adam. -/
 def adam_batch_tanh_weighted_identity : Prop :=
-  ∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
+  ∀ {d : ℕ} (B B' : ℕ) (hr_at_least_one_term : 0 < B) (hr_class_batch_nonempty : 0 < B')
+    (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ)
+    (xs : ℕ → Fin d → ℝ)
     (η β₁ β₂ e0 : ℝ),
-    (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
-    (∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
+    ∀ (hd_batch_map : ∀ b < B, σ b < B'),
+    (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
+    ∀ (hd_multiplicity : ∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u),
     ∀ {n : ℕ} (S : Programs.AdamBatch.Net n d) (t : ℕ),
-      Programs.AdamBatch.run (Programs.AdamBatch.weightedTanhCfg B' hB' κ xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ e0) S t =
-        Programs.AdamBatch.run (Programs.AdamBatch.expCfg hB σ s ys xs η β₁ β₂ e0) S t
+      Programs.AdamBatch.run (Programs.AdamBatch.weightedTanhCfg B' hr_class_batch_nonempty κ xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ e0) S t =
+        Programs.AdamBatch.run (Programs.AdamBatch.expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) S t
 
 /-- Configuration: B' ≥ 1 distinct inputs x_u ∈ ℝ^d and an expanded batch of B samples b with input s_b x_(σ b) (s_b ∈ {1, −1, 0}) and label y_b (`expCfg`), signed labels agreeing on each class (s_b y_b = κ_(σ b) when s_b ≠ 0), class u with m_u samples of nonzero sign, tanh with the logistic loss, 0 < β₂ < 1, ε > 0. With `wCfg` the distinct configuration with labels κ_u and loss derivatives weighted by B' m_u / B (`adam_batch_tanh_weighted`), every degree-1 pseudo-Lipschitz average of the expanded network's executed quantities h1, tanh(h1), h2, v, δh2 (times t ≤ T, samples b < B) converges in probability to the weighted limit expectation (`adam_batch_limit`) at the class σ b of the quantity `qIdx (s_b) k` times `sCoef` (s_b for h1, tanh(h1), h2; 1 for v; s_b / w_u for δh2, w_u = B' m_u / B, with m_u ≥ 1; for a zero sample δh2 = ℓ'_b(0) tanh'(0) v). Non-vacuity (second conjunct): the four samples of `signed_fibers_witness` (σ = 0, 0, 0, 1; signs 1, −1, 0, 1; labels 1, −1, 1, 1; multiplicities 2, 1). Not covered: signed labels inconsistent within a class (their outputs: `adam_batch_cancel_pivot_zero` (4)).
     Used by: the trained averages of an expanded tanh / logistic batch (repeated, antipodal and zero inputs, unequal multiplicities) in terms of the weighted distinct batch; its outputs: `adam_batch_cancel_pivot_zero` (4). -/
 def adam_batch_tanh_weighted_limit_identity : Prop :=
-  (∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
+  (∀ {d : ℕ} (B B' : ℕ) (hr_at_least_one_term : 0 < B) (hr_class_batch_nonempty : 0 < B')
+    (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ)
+    (xs : ℕ → Fin d → ℝ)
     (η β₁ β₂ e0 : ℝ) (T : ℕ),
-    (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
-    (∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
-    (∀ u < B', 0 < mult u) → 0 < β₂ → β₂ < 1 → 0 < e0 →
-    let c := Programs.AdamBatch.wCfg B hB' mult κ xs η β₁ β₂ e0
-    let ce := Programs.AdamBatch.expCfg hB σ s ys xs η β₁ β₂ e0
+    ∀ (hd_batch_map : ∀ b < B, σ b < B'),
+    (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
+    ∀ (hd_multiplicity : ∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u),
+    (∀ u < B', 0 < mult u) → 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
+    let c := Programs.AdamBatch.wCfg B hr_class_batch_nonempty mult κ xs η β₁ β₂ e0
+    let ce := Programs.AdamBatch.expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0
     ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < B) →
       ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
       Programs.InProb.ToConst (M := Programs.AdamBatch.K B d T + 1)
@@ -296,7 +318,7 @@ def adam_batch_tanh_weighted_limit_identity : Prop :=
 /-- (1) For every configuration with `Reg c`, every T and every class b < B, the step-0 limit output f*_(0,b) = E[v_0 act(h2*_(0,b))] is 0 (`mom_out0`: the integrand is odd in v_0); hence if ℓ'_b(0) = 0 the limit input of the step-0 transposed use bI 0 b is identically 0 and its limit pivot is 0 (`bI0_pivot_zero`). (2) Every signed expanded tanh / logistic batch (input s_b x_(σ b), s_b ∈ {1, −1, 0}, label y_b; labels not required consistent) deduplicates exactly to `aggTanhCfg`, class u with the loss derivative (B' / B) Σ_(σ b = u) ℓ'_(s_b y_b)(f), regular for 0 < β₂ < 1, ε > 0. If class u cancels (Σ_(σ b = u) s_b y_b = 0), the bI 0 u pivot of `aggTanhCfg` is 0, in the given class order. (3) Non-vacuity at a class u ≠ 0 after a non-cancelling class: (x_0, 1), (x_1, 1), (−x_1, 1), x_u = u + 1 ∈ ℝ¹: class 1 cancels and its bI 0 1 pivot is 0, while class 0 has ℓ̃'_0(0) ≠ 0 and a nonzero bI 0 0 pivot (`bI00_pivot_ne`). (4) Every signed expanded batch, cancelling classes included, has a limit: its executed output on sample b after t ≤ T steps converges in probability to s_b times the aggregated limit E[v*_t tanh(h2*_(t,σ b))] (B' ≤ B; `adam_batch_limit` needs no pivots). (5) If every aggregated class derivative is nonzero at the limit outputs E[v*_t tanh(h2*_(t,u))] (t ≤ T), all pivots of `aggTanhCfg` are nonzero (nonzero inputs pairwise distinct up to sign, any rank, η ≠ 0, 0 ≤ β₁ < 1). (6) Non-vacuity of (5) for every T, with a non-cancelling inconsistent class: eight copies of (x, 1) and one (−x, 1) (`wS`), whose derivative (e^f − 8) / (9 (1 + e^f)) changes sign at log 8; for |η| ≤ η₀(T, β₂, ε) every limit output is at most 2 (`abs_outLim_le`), so the derivative avoids 0 there.
     Used by: the boundary of the pivot theory: a class whose signed labels cancel has a zero transposed pivot, so the moment-reading ideal program is not rank stable; the limit still holds (`adam_batch_limit` needs no pivots, (4)); inconsistent classes that do not cancel have nonzero pivots when the aggregated derivative avoids 0 at the limit outputs (witnessed for small η). -/
 def adam_batch_cancel_pivot_zero_identity : Prop :=
-  (∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), Programs.AdamBatch.Reg c → ∀ b < c.B,
+  (∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), Programs.AdamBatch.Reg c → ∀ (b : ℕ) (hd_batch_index : b < c.B),
     ∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) 0
         * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) 0 b)
         ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T)) = 0 ∧ (c.dl b 0 = 0 →
@@ -305,17 +327,21 @@ def adam_batch_cancel_pivot_zero_identity : Prop :=
             (Programs.GenX.thetaStarG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T))
               (Programs.AdamBatch.idealPsi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.K c.B d T) (Programs.AdamBatch.bI c.B d 0 b)))
           (Programs.AdamBatch.bI c.B d 0 b) (Programs.AdamBatch.bI c.B d 0 b) = 0)) ∧
-  (∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
-    (η β₁ β₂ e0 : ℝ), (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → 0 < β₂ → β₂ < 1 → 0 < e0 →
-    Programs.AdamBatch.Dedup (Programs.AdamBatch.expCfg hB σ s ys xs η β₁ β₂ e0) (Programs.AdamBatch.aggTanhCfg B hB' σ s ys xs η β₁ β₂ e0) σ s ∧ Programs.AdamBatch.Reg (Programs.AdamBatch.aggTanhCfg B hB' σ s ys xs η β₁ β₂ e0) ∧
-      ∀ u < B', ∑ b ∈ (Finset.range B).filter (fun b => σ b = u), s b * ys b = 0 →
-        ∀ T : ℕ, let c := (Programs.AdamBatch.aggTanhCfg B hB' σ s ys xs η β₁ β₂ e0)
+  (∀ {d : ℕ} (B B' : ℕ) (hr_at_least_one_term : 0 < B) (hr_class_batch_nonempty : 0 < B')
+    (σ : ℕ → ℕ) (s ys : ℕ → ℝ)
+    (xs : ℕ → Fin d → ℝ)
+    (η β₁ β₂ e0 : ℝ) (hd_batch_map : ∀ b < B, σ b < B'),
+    (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → 0 < β₂ →
+    ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
+    Programs.AdamBatch.Dedup (Programs.AdamBatch.expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) (Programs.AdamBatch.aggTanhCfg B hr_class_batch_nonempty σ s ys xs η β₁ β₂ e0) σ s ∧ Programs.AdamBatch.Reg (Programs.AdamBatch.aggTanhCfg B hr_class_batch_nonempty σ s ys xs η β₁ β₂ e0) ∧
+      ∀ (u : ℕ) (hd_batch_index : u < B'), ∑ b ∈ (Finset.range B).filter (fun b => σ b = u), s b * ys b = 0 →
+        ∀ T : ℕ, let c := (Programs.AdamBatch.aggTanhCfg B hr_class_batch_nonempty σ s ys xs η β₁ β₂ e0)
         Programs.cholRec (Programs.cls (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d))
               (Programs.GenX.gramG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.bI c.B d 0 u)
                 (Programs.GenX.thetaStarG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T))
                   (Programs.AdamBatch.idealPsi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.K c.B d T) (Programs.AdamBatch.bI c.B d 0 u)))
               (Programs.AdamBatch.bI c.B d 0 u) (Programs.AdamBatch.bI c.B d 0 u) = 0) ∧
-  (Programs.AdamBatch.SignDistinct 2 Programs.AdamBatch.depXs ∧ ∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
+  (Programs.AdamBatch.SignDistinct 2 Programs.AdamBatch.depXs ∧ ∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
     let σ : ℕ → ℕ := fun b => if b = 0 then 0 else 1
     let s : ℕ → ℝ := fun b => if b = 2 then -1 else 1
     let c := Programs.AdamBatch.aggTanhCfg 3 two_pos σ s (fun _ => 1) Programs.AdamBatch.depXs η β₁ β₂ e0
@@ -330,22 +356,27 @@ def adam_batch_cancel_pivot_zero_identity : Prop :=
             (Programs.GenX.thetaStarG (Programs.AdamBatch.aMat c.B 1 T) (Programs.AdamBatch.aTr 1) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T))
               (Programs.AdamBatch.idealPsi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.K c.B 1 T) (Programs.AdamBatch.bI c.B 1 0 0)))
           (Programs.AdamBatch.bI c.B 1 0 0) (Programs.AdamBatch.bI c.B 1 0 0) ≠ 0) ∧
-  (∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
-    (η β₁ β₂ e0 : ℝ) (T : ℕ), (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → B' ≤ B →
-    0 < β₂ → β₂ < 1 → 0 < e0 →
-    let c := (Programs.AdamBatch.aggTanhCfg B hB' σ s ys xs η β₁ β₂ e0)
+  (∀ {d : ℕ} (B B' : ℕ) (hr_at_least_one_term : 0 < B) (hr_class_batch_nonempty : 0 < B')
+    (σ : ℕ → ℕ) (s ys : ℕ → ℝ)
+    (xs : ℕ → Fin d → ℝ)
+    (η β₁ β₂ e0 : ℝ) (T : ℕ) (hd_batch_map : ∀ b < B, σ b < B'), (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → B' ≤ B →
+    0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
+    let c := (Programs.AdamBatch.aggTanhCfg B hr_class_batch_nonempty σ s ys xs η β₁ β₂ e0)
     ∀ t : ℕ, t ≤ T → ∀ b < B, ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamBatch.K B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut Real.tanh
-          (Programs.AdamBatch.run (Programs.AdamBatch.expCfg hB σ s ys xs η β₁ β₂ e0) (Programs.AdamBatch.init (Programs.AdamBatch.expCfg hB σ s ys xs η β₁ β₂ e0) T Ws) t).W
-          (Programs.AdamBatch.run (Programs.AdamBatch.expCfg hB σ s ys xs η β₁ β₂ e0) (Programs.AdamBatch.init (Programs.AdamBatch.expCfg hB σ s ys xs η β₁ β₂ e0) T Ws) t).U
-          (Programs.AdamBatch.run (Programs.AdamBatch.expCfg hB σ s ys xs η β₁ β₂ e0) (Programs.AdamBatch.init (Programs.AdamBatch.expCfg hB σ s ys xs η β₁ β₂ e0) T Ws) t).v
+          (Programs.AdamBatch.run (Programs.AdamBatch.expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) (Programs.AdamBatch.init (Programs.AdamBatch.expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) T Ws) t).W
+          (Programs.AdamBatch.run (Programs.AdamBatch.expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) (Programs.AdamBatch.init (Programs.AdamBatch.expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) T Ws) t).U
+          (Programs.AdamBatch.run (Programs.AdamBatch.expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) (Programs.AdamBatch.init (Programs.AdamBatch.expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0) T Ws) t).v
           (fun j => s b * xs (σ b) j)
         - s b * ∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
             * Real.tanh (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
               (σ b)) ∂(Programs.stdPi (Programs.AdamBatch.K B' d T))|}) Filter.atTop (nhds 0)) ∧
-  (∀ {d : ℕ} (B B' : ℕ) (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
-    Programs.AdamBatch.SignDistinct B' xs → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →
-    let c := (Programs.AdamBatch.aggTanhCfg B hB' σ s ys xs η β₁ β₂ e0)
+  (∀ {d : ℕ} (B B' : ℕ) (hr_class_batch_nonempty : 0 < B')
+    (σ : ℕ → ℕ) (s ys : ℕ → ℝ)
+    (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
+    Programs.AdamBatch.SignDistinct B' xs → η ≠ 0 →
+    ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
+    let c := (Programs.AdamBatch.aggTanhCfg B hr_class_batch_nonempty σ s ys xs η β₁ β₂ e0)
     (∀ t : ℕ, t ≤ T → ∀ b < c.B, c.dl b (∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
         * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b)
         ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) →
@@ -359,7 +390,7 @@ def adam_batch_cancel_pivot_zero_identity : Prop :=
             (Programs.GenX.thetaStarG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T))
               (Programs.AdamBatch.idealPsi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.K c.B d T) (Programs.AdamBatch.bI c.B d t b)))
           (Programs.AdamBatch.bI c.B d t b) (Programs.AdamBatch.bI c.B d t b) ≠ 0)) ∧
-  (∀ {d : ℕ} (xs : ℕ → Fin d → ℝ) (β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
+  (∀ {d : ℕ} (xs : ℕ → Fin d → ℝ) (β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
     ∃ η₀ > 0, ∀ η : ℝ, |η| ≤ η₀ →
       let c := Programs.AdamBatch.aggTanhCfg 9 one_pos (fun _ => 0) Programs.AdamBatch.wS (fun _ => 1) xs η β₁ β₂ e0
       ∑ b ∈ Finset.range 9, Programs.AdamBatch.wS b * 1 ≠ 0 ∧ (∀ t : ℕ, t ≤ T → ∀ b < c.B, c.dl b (∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t

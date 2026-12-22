@@ -15,7 +15,7 @@ namespace TensorEngine
 /-- Deterministic. If an m x n matrix W (m, n >= 1) has |W v|^2 <= C (m + n) |v|^2 for every vector v (`OpBound`: squared operator norm at most C (m + n)), then for every factor k and EVERY vector u (no hypothesis on how u was produced: it may be built from W^T by backpropagation, depend on W through training, anything), the executed `Ops.linear k W u` has ms <= k^2 C (n + n^2/m) ms(u). Exponent reading: with C = 64 sd^2, W of fan_in n = N^fi and fan_out m = N^fo, the squared RMS gain 64 k^2 sd^2 (n + n^2/m) has scale sigma + factor + max(fi - fo/2, fi/2) - the engine's spectral propagation gain exactly (it exceeds the 'independent' reading n only when fi > fo, e.g. a readout). Not covered: a bound for the matrix itself; it is the hypothesis `OpBound` (for Gaussian entries on an event of probability 1 - (9 e^-8)^(m+n), `trained_gaussian_event`).
     Used by: rules.propagation_gain ('spectral', the default): the gain of a random init matrix on an input change that may depend on the matrix in any way (backpropagation through it included); `LinLayer.TClaims` / `nodeHyp_linear_trained`. -/
 def trained_opnorm_gain_identity : Prop :=
-  ∀ (m nn : ℕ), 0 < m → 0 < nn → ∀ (k C : ℝ) (W : Fin m → Fin nn → ℝ),
+  ∀ (m nn : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < nn), ∀ (k C : ℝ) (W : Fin m → Fin nn → ℝ),
     Rules.Trained.OpBound m nn C W →
     ∀ u : Fin nn → ℝ,
       Ops.meanSquare m (Ops.linear k W u) ≤ k ^ 2 * C * ((nn : ℝ) + (nn : ℝ) ^ 2 / m) * Ops.meanSquare nn u
@@ -23,12 +23,12 @@ def trained_opnorm_gain_identity : Prop :=
 /-- Let Z be an m x n matrix (at each width N) of independent N(0, 1) entries and W0 = sd Z. On the event Ev = {|Z v|^2 <= 64 (m + n) |v|^2 for every v}, W0 has `OpBound` with constant 64 sd^2 (deterministic consequence), and the complement of Ev has probability at most (9 e^-8)^(n + m) (`transpose_reuse_spectral`'s operator-norm theorem, rectangular Gaussian matrices); 9 e^-8 < 1. Gaussian entries are assumed (the tail bound uses the Gaussian law).
     Used by: the operator-norm event of the Gaussian init matrices in `rule_model_mlp2_trained_gaussian`. -/
 def trained_gaussian_event_identity : Prop :=
-  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (m nn : ℝ → ℕ) (Z : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ),
     (∀ N, iIndepFun (fun q : Fin (m N) × Fin (nn N) => Z N q.1 q.2)) →
     (∀ N i j, HasLaw (Z N i j) (gaussianReal 0 1)) →
     ∀ (sd N : ℝ),
-      (∀ ω ∈ Rules.Trained.GaussEv Z N,
+      (∀ ω (hd_truncation_event : ω ∈ Rules.Trained.GaussEv Z N),
         Rules.Trained.OpBound (m N) (nn N) (64 * sd ^ 2) (fun i j => sd * Z N i j ω)) ∧
       volume (Rules.Trained.GaussEv Z N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (nn N + m N)) ∧
       9 * Real.exp (-8) < 1
@@ -37,13 +37,14 @@ def trained_gaussian_event_identity : Prop :=
     Used by: rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, `Assumptions.propagation`); `Linear.rule_set` and `ShortConv.rule_set` (delta).
     Read by (generated): rules.propagation_gain, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.delta, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.param_activation. -/
 def propagation_split_identity : Prop :=
-  ∀ {Ω : Type} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
-    (∀ i j, Measurable (Z i j)) →
+  ∀ {Ω : Type} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (m p : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < p),
+    ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
+    ∀ (hr_measurable : ∀ i j, Measurable (Z i j)),
     iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
     (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) →
-    (∀ j, MemLp (b j) 2) → (∀ j, MemLp (e j) 2) →
-    IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) →
+    ∀ (hr_memlp_two : ∀ j, MemLp (b j) 2 volume) (hr_memlp_two : ∀ j, MemLp (e j) 2 volume),
+    ∀ (hp_unbuilt_change_independence : IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) volume),
     (∫ ω in Rules.Trained.OpEv Z, Ops.meanSquare p (Ops.linear k (fun i' j => Z i' j ω) (fun j => b j ω + e j ω))
         ≤ 128 * k ^ 2 * (((m : ℝ) + (m : ℝ) ^ 2 / p) * ((∑ j, ∫ ω, (b j ω) ^ 2) / m))
           + 2 * (k ^ 2 * ((m : ℝ) * ((∑ j, ∫ ω, (e j ω) ^ 2) / m)))) ∧
@@ -51,7 +52,7 @@ def propagation_split_identity : Prop :=
 
 /-- Exponent reading of `propagation_split_identity` (coefficients generated from the engine). -/
 def propagation_split_scaling : Prop :=
-  ∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 →
+  ∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → ∀ (hr_at_least_one_term : 1 ≤ N ^ fi) (hr_at_least_one_term : 1 ≤ N ^ fo), ς ≤ 0 →
     (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ + (1 : ℝ) * ς)) ^ 2
         + (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * fi + (1 : ℝ) * ε + (1 : ℝ) * κ)) ^ 2
       ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (128 * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2
@@ -65,7 +66,7 @@ def propagation_split_scaling : Prop :=
 /-- For every sizes m, p >= 1 and every k != 0 there is a probability space with a p x m matrix Z of independent N(0, 1) entries, b = k Z^T 1 (b_j = k sum_i Z_ij: built from W^T, so NOT independent of Z: E[Z_0j b_j] = k != 0) and e a vector of independent N(0, 1) entries independent of Z, satisfying every hypothesis of `propagation_split`, with E b_j^2 = k^2 p and E e_j^2 = 1 both nonzero: the split is not degenerate (neither part zero, the built part dependent on W). The `Ops.linear` output's exact second moment for such b is `transpose_reuse_mixed`'s; this claim is only that the hypotheses are met.
     Used by: `propagation_split`: its hypotheses are satisfiable by a built part that depends on W. -/
 def propagation_split_nonvacuous_identity : Prop :=
-  ∀ (m p : ℕ), 0 < m → 0 < p → ∀ k : ℝ, k ≠ 0 →
+  ∀ (m p : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < p), ∀ k : ℝ, k ≠ 0 →
     ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω))
       (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
     (∀ i j, Measurable (Z i j)) ∧ iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) ∧
@@ -77,7 +78,7 @@ def propagation_split_nonvacuous_identity : Prop :=
 /-- The fixed-ratio limit special case of `propagation_split`'s coherent term. Class-level Ż of a rectangular use k of the dense matrix w ((m dO) x (m dI), factor κ = 1/√(m dI)) in any block program (`Blocks.Spec`), in the embedded LIMIT program (not the executed network at finite width). `bZdot` is the Ż term of the Gram-Schmidt residual (innovation) of k's input along the earlier uses t of w in the other orientation: the theorem bounds the innovation's Ż only, not the whole built part of the input (earlier same-class uses carry their own Ż). The innovation's built part is its class-filtered projection on the opposite uses' Gaussians (`rect_zdot_coef`), at most the residual (Bessel). The Ż term's mean square over the outD output channels is at most (inD / dI)(inD / outD) times the built part's mean; equality is attained by a forward use (`rect_zdot_witness`, inD / dI = 1) and by a transposed one (`rect_zdot_witness_tr`, inD / dI = dO / dI). Gradient independence: a residual independent of the Gaussians of one opposite use has no Ż coefficient on it, and one independent of every opposite use's Gaussians has Ż identically 0 (`rect_zdot_gia_all`); the hypothesis is on the residual, not on the change, so it does not by itself justify the engine's share `none`. The last conjunct is only the algebraic identity naming the constant κ² n_in (n_in / n_out) in the op's factor and fans n_in = m inD, n_out = m outD; it says nothing about the program. At a fixed ratio the coherent exponent fan_in - fan_out/2 + share never exceeds the CLT's fan_in/2, so every case where the coherent term binds (fans growing at different rates) rests on `propagation_split` (operator norm, finite width). The built part's size in a TRAINED network is not computed here.
     Used by: read by no rule: the fixed-aspect-ratio limit special case of `propagation_split`'s coherent term (where it never exceeds the CLT term), for the Gram-Schmidt innovation's Ż only. -/
 def propagation_zdot_identity : Prop :=
-  ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.LabInj S → ∀ {K k : ℕ}, k < K →
+  ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → Blocks.LabInj S → ∀ {K k : ℕ}, ∀ (hd_instruction_index : k < K),
     ((∀ b : Fin (S.inD k), Blocks.bBuilt S K k (S.chI k b)
           ≤ ∫ ξ, Blocks.bRes S K k (S.chI k b) ξ ^ 2 ∂(Programs.stdPi (K * (D * D)))) ∧
       ∑ a : Fin (S.outD k), ∑ t : Fin k, (if Blocks.OppUse S t k then Blocks.bZdotC S K k t (S.chO k a) ^ 2 else 0)
@@ -89,7 +90,7 @@ def propagation_zdot_identity : Prop :=
       (∑ a : Fin (S.outD k), ∫ ξ, Blocks.bZdot S K k (S.chO k a) ξ ^ 2 ∂(Programs.stdPi (K * (D * D)))) / S.outD k
         ≤ (S.inD k : ℝ) / S.dI (S.mat k) * ((S.inD k : ℝ) / S.outD k)
           * ((∑ b : Fin (S.inD k), Blocks.bBuilt S K k (S.chI k b)) / S.inD k)) ∧
-    ((∀ t : ℕ, t < k → Blocks.OppUse S t k →
+    ((∀ t : ℕ, ∀ (hd_instruction_index : t < k) (hd_opposite_use : Blocks.OppUse S t k),
       (∀ (a : Fin (S.outD k)) (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ) (x : ℝ),
         Blocks.bRes S K k (S.chI k b) (Blocks.updAt ξ (Blocks.eIdx t (S.chI k b) (S.chO k a)) x)
           = Blocks.bRes S K k (S.chI k b) ξ) →
@@ -99,7 +100,7 @@ def propagation_zdot_identity : Prop :=
         Blocks.bRes S K k (S.chI k b) (Blocks.updAt ξ (Blocks.eIdx t (S.chI k b) (S.chO k a)) x)
           = Blocks.bRes S K k (S.chI k b) ξ) →
       ∀ (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ), Blocks.bZdot S K k (S.chO k a) ξ = 0)) ∧
-    (∀ m : ℝ, 0 < m → 0 < S.dI (S.mat k) → 0 < S.outD k →
+    (∀ m : ℝ, ∀ (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < S.dI (S.mat k)) (hr_at_least_one_term : 0 < S.outD k),
       (S.inD k : ℝ) / S.dI (S.mat k) = (1 / Real.sqrt (m * S.dI (S.mat k))) ^ 2 * (m * S.inD k) ∧
       (S.inD k : ℝ) / S.outD k = (m * S.inD k) / (m * S.outD k))
 
@@ -110,34 +111,37 @@ def propagation_zdot_scaling : Prop :=
       = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ
           + (1 : ℝ) * ς)) ^ 2
 
-/-- For any exponent vectors fi (fan-in) and fo (fan-out) and any share s (the exponent of the built part of the change relative to the change, or none: nothing is built through W): if the Lean model of `rules.propagation_gain` returns pg, then pg >= fi/2 on every axis, and, when the share is s, pg >= fi - fo/2 + s on every axis (it is their componentwise maximum; claims.PROPAGATION_SPLIT's two terms); with no built part pg = fi/2 exactly. With the whole change built (share 0: the operator-norm bound, `trained_opnorm_gain`) this is the old 'spectral' value max(fi/2, fi - fo/2), an upper bound for the action of the init matrix on every input change, for every shape. A share below 0 (only part of the change is built through W) lowers the coherent term by exactly that share: it is sound only if the built part's size is, which is the hypothesis `nodeHyp_linear_split` takes and the engine derives (`provenance.derive_propagation`); no share is claimed for a change in general.
+/-- For any exponent vectors fi (fan-in) and fo (fan-out) and any share s (the exponent of the built part of the change relative to the change, or none: nothing is built through W): if the Lean model of `rules.propagation_gain` returns pg, then pg >= fi/2 on every axis, and, when the share is s, pg >= fi - fo/2 + s on every axis (it is their componentwise maximum; claims.PROPAGATION_SPLIT's two terms); with no built part pg = fi/2 exactly. For s <= 0 as required by the split, pg also dominates fi/2 + s, the built part's other operator-norm term. With the whole change built (share 0: the operator-norm bound, `trained_opnorm_gain`) this is the old 'spectral' value max(fi/2, fi - fo/2), an upper bound for the action of the init matrix on every input change, for every shape. A share below 0 (only part of the change is built through W) lowers the coherent term by exactly that share: it is sound only if the built part's size is, which is the hypothesis `nodeHyp_linear_split` takes and the engine derives (`provenance.derive_propagation`); no share is claimed for a change in general.
     Used by: `rules.propagation_gain`: the exponent the model returns dominates both terms of `propagation_split` (the CLT gain of the independent part and the coherent gain of the built part), for every fan-in, fan-out and share. -/
 def trained_propagation_gain_identity : Prop :=
   ∀ (fi fo pg : Rules.Exp) (s : Option Rules.Exp),
-    Rules.propagationGain fi fo s = pure pg →
+    ∀ (hd_propagation_result : Rules.propagationGain fi fo s = pure pg),
     (∀ x, Rules.Exp.get (Rules.Exp.smul (1 / 2) fi) x ≤ Rules.Exp.get pg x) ∧
-    (∀ t, s = some t → ∀ x, Rules.Exp.get (Rules.Exp.add (Rules.Exp.sub fi (Rules.Exp.smul (1 / 2) fo)) t) x
-      ≤ Rules.Exp.get pg x) ∧
-    (s = none → pg = Rules.Exp.smul (1 / 2) fi)
+    (∀ t, ∀ (hd_share_case : s = some t), ∀ x,
+      Rules.Exp.get (Rules.Exp.add (Rules.Exp.sub fi (Rules.Exp.smul (1 / 2) fo)) t) x ≤ Rules.Exp.get pg x ∧
+      (∀ (hf_nonpositive_share : ∀ a, Rules.Exp.get t a ≤ 0),
+        Rules.Exp.get (Rules.Exp.smul (1 / 2) fi) x + Rules.Exp.get t x ≤ Rules.Exp.get pg x)) ∧
+    (∀ (hd_share_case : s = none), pg = Rules.Exp.smul (1 / 2) fi)
 
 /-- On a probability space and an event E: (1) if P(E) > 0 the conditional measure P(. | E) is a probability measure; (2) for measurable E, E[f | E] = E[1_E f] / P(E): a bound on the truncated expectation E[1_E f] <= B is a conditional bound B / P(E); (3) for f >= 0, E[1_E f] <= B and P(E^c) <= delta < 1 give E[f | E] <= B / (1 - delta); (4) (Markov with truncation) a quantity f that agrees with a nonnegative integrable g on E, with E[g] <= B (B > 0), has P(f >= t B) <= 1/t + P(E^c). So the conclusions hold with probability >= 1 - 1/t - P(E^c) on the unconditioned space.
     Used by: reading `rule_model_mlp2_trained_gaussian`'s bounds on the event E as conditional expectations and as in-probability bounds on the unconditioned space. -/
 def trained_conditioning_identity : Prop :=
-  ∀ {α : Type*} [MeasureSpace α] [IsProbabilityMeasure (volume : Measure α)] (E : Set α),
-    (volume E ≠ 0 → IsProbabilityMeasure (volume[|E] : Measure α)) ∧
-    (MeasurableSet E → ∀ f : α → ℝ,
+  ∀ {α : Type*} [MeasureSpace α] [hd_probability_space : IsProbabilityMeasure (volume : Measure α)] (E : Set α),
+    (∀ (hd_conditioning_event : volume E ≠ 0), IsProbabilityMeasure (volume[|E] : Measure α)) ∧
+    (∀ (hd_conditioning_event : MeasurableSet E), ∀ f : α → ℝ,
       ∫ ω, f ω ∂(volume[|E] : Measure α) = ((volume E).toReal)⁻¹ * ∫ ω, E.indicator f ω) ∧
-    (MeasurableSet E → ∀ f : α → ℝ, (∀ ω, 0 ≤ f ω) → ∀ B δ : ℝ, ∫ ω, E.indicator f ω ≤ B → δ < 1 →
+    (∀ (hd_conditioning_event : MeasurableSet E), ∀ f : α → ℝ, (∀ ω, 0 ≤ f ω) → ∀ B δ : ℝ, ∫ ω, E.indicator f ω ≤ B → δ < 1 →
       volume.real Eᶜ ≤ δ → ∫ ω, f ω ∂(volume[|E] : Measure α) ≤ B / (1 - δ)) ∧
-    (∀ f g : α → ℝ, (∀ ω ∈ E, f ω = g ω) → (∀ ω, 0 ≤ g ω) → Integrable g → ∀ B t : ℝ, 0 < B → 0 < t →
+    (∀ f g : α → ℝ, (∀ ω ∈ E, f ω = g ω) → (∀ ω, 0 ≤ g ω) →
+      ∀ (hr_integrable : Integrable g volume), ∀ B t : ℝ, 0 < B → ∀ (hd_markov_threshold : 0 < t),
       ∫ ω, g ω ≤ B → volume.real {ω | t * B ≤ f ω} ≤ 1 / t + volume.real Eᶜ)
 
 /-- Let X' be random tensors (one per width N) with integrable mean squares and E[ms X'] <= C0 N^(2 val e) for all N >= 1 (`Upper A r (EQ X') e`), and X random tensors that agree with X' on the events E_N. Then there is C > 0 such that for every t > 0 and N >= 1, P(ms(X_N) >= t C N^(2 val e)) <= 1/t + P(E_N^c). (Markov's inequality plus the event's complement.)
     Used by: turning any `Upper` component of `rule_model_mlp2_trained` (the expected mean square of a truncated tensor or change) into an in-probability bound on the network's own tensor. -/
 def trained_in_probability_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ) (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)]
-    [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (n : ℝ → ℕ) (X X' : ∀ N, Ω N → Fin (n N) → ℝ)
-    (E : ∀ N, Set (Ω N)), (∀ N ω, ω ∈ E N → X N ω = X' N ω) → Rules.MsInt Ω n X' →
+    [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (n : ℝ → ℕ) (X X' : ∀ N, Ω N → Fin (n N) → ℝ)
+    (E : ∀ N, Set (Ω N)), (∀ N ω, ω ∈ E N → X N ω = X' N ω) → ∀ (hr_integrable : Rules.MsInt Ω n X'),
     ∀ e : Rules.Exp, Rules.Upper A r (Rules.EQ Ω n X') e →
       ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
         volume.real {ω | t * (C * N ^ (2 * Rules.Exp.val A r e)) ≤ Ops.meanSquare (n N) (X N ω)}
@@ -147,9 +151,9 @@ def trained_in_probability_identity : Prop :=
     Used by: reading the trained theorems' bounds on the output (logit) change as an in-probability bound for the untruncated network M, per channel of its output-change decomposition (M.dz3 c: shared / local / prop / prop_grown). -/
 def trained_output_in_probability_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ) (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)]
-    [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N))
+    [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N))
     (M T : Rules.Mlp2Net Ω d0 n1 n2 n3),
-    (∀ N (ω : Ω N), ω ∈ E N → Rules.Trained.Mlp2Agree M T N ω) → (∀ c, Rules.MsInt Ω n3 (T.dz3 c)) →
+    (∀ N (ω : Ω N), ω ∈ E N → Rules.Trained.Mlp2Agree M T N ω) → ∀ (hr_integrable : ∀ c, Rules.MsInt Ω n3 (T.dz3 c)),
     (∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (T.q i) Rules.Mlp2.vals[i]) →
     ∃ (h8 : 8 < Rules.Mlp2.vals.length), let v := Rules.Mlp2.vals[8]
     (∀ e, v.2.1 = some e → ∃ C : ℝ, 0 < C ∧ ∀ t : ℝ, 0 < t → ∀ N : ℝ, 1 ≤ N →
@@ -169,17 +173,17 @@ def trained_output_in_probability_identity : Prop :=
     Used by: solve.evaluate on the derived 2-hidden-layer ReLU MLP + Adam (the dump's mlp2_relu): soundness for a network trained by backpropagation, with no gradient independence. -/
 def rule_model_mlp2_trained_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
       (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
     Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TClaims M A r E →
-      Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+      Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
         Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]
 
 /-- Gaussian instance of `rule_model_mlp2_trained`. The init matrices are W0_l = sd_l Z_l with independent standard Gaussian entries Z_l (`Mlp2IsGauss`). Let E be the event on which all three Z_l have |Z v|^2 <= 64 (m + n) |v|^2 for every v. For ANY network M of the shape (any random grown parts, steps, bias steps: any training history), let T = `mlp2Trunc E M` be M with those trained quantities replaced by zero off E. If T satisfies `Mlp2TClaims` (the claims of `rule_model_mlp2_trained` for T and E, minus the operator-norm hypothesis, which is derived), then: (1) every tensor's expected mean square at the base point and each channel's change of T are at most a constant times width^(2e) (e of the evaluation of `Mlp2.ops`, as there); (2) on E, T's change tensors in every channel ARE M's own (`Mlp2Agree`), so (1) bounds E[1_E ms(change of M)] <= E[ms(change of T)], which is P(E) E[ms(change of M) | E] (it does NOT bound the unconditional E[ms(change of M)]; the in-probability form does); (3) the complement of E has probability at most (9 e^-8)^(d0 + n1) + (9 e^-8)^(n1 + n2) + (9 e^-8)^(n2 + n3). `trained_conditioning` and `trained_in_probability` convert (1)-(3) to conditional and in-probability bounds. The base point's forward hypotheses (rows of W0 independent of the layer's input at the base point) remain hypotheses of `Mlp2TClaims`: they hold at initialisation (B = 0) and fail for grown biases trained through the readout's init weights (docs/findings.md). SCOPE of the bounded quantities: they are the Lean MODEL's channel decomposition at the hybrid base point (each linear layer at its init weights W0, biases at their base value, the activations of that point), NOT the executed activations of the trained network. For a linear layer y = k W x the decomposition is shared: k dW x + k dW dx_S + k G dx_S, local: k W0 dx_L + k G dx_L + k W0 dx_S, prop: k W0 dx_P + k G dx_P; it drops dW dx_L and dW dx_P (second order) and G x (the grown part acting on the base input). 
     Used by: solve.evaluate on the derived MLP + Adam, Gaussian init: the bounds hold for the network's own changes on an event of probability 1 - O((9 e^-8)^width). -/
 def rule_model_mlp2_trained_gaussian_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
       (d0 n1 n2 n3 : ℝ → ℕ) (M : Rules.Mlp2Net Ω d0 n1 n2 n3)
       (Z1 : ∀ N, Fin (n1 N) → Fin (d0 N) → Ω N → ℝ) (Z2 : ∀ N, Fin (n2 N) → Fin (n1 N) → Ω N → ℝ)
       (Z3 : ∀ N, Fin (n3 N) → Fin (n2 N) → Ω N → ℝ),
@@ -189,12 +193,12 @@ def rule_model_mlp2_trained_gaussian_identity : Prop :=
     (∀ N i j, HasLaw (Z2 N i j) (gaussianReal 0 1)) →
     (∀ N, iIndepFun (fun q : Fin (n3 N) × Fin (n2 N) => Z3 N q.1 q.2)) →
     (∀ N i j, HasLaw (Z3 N i j) (gaussianReal 0 1)) →
-    Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3 →
+    ∀ (hd_scaled_draws : Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3),
     Rules.Trained.Mlp2TClaims (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) A r
       (Rules.Trained.Mlp2Event Z1 Z2 Z3) →
-    (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+    (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
       Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) Rules.Mlp2.vals[i]) ∧
-    (∀ N (ω : Ω N), ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N →
+    (∀ N (ω : Ω N) (hd_truncation_event : ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N),
       Rules.Trained.Mlp2Agree M (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) N ω) ∧
     (∀ N, volume (Rules.Trained.Mlp2Event Z1 Z2 Z3 N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n1 N))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n1 N + n2 N)) + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n2 N + n3 N)))
@@ -203,45 +207,46 @@ def rule_model_mlp2_trained_gaussian_identity : Prop :=
     Used by: solve.evaluate on the derived MLP + Adam: no gradient independence and no assumed actions (UpdateActions' `actions_of_adam` discharges them). -/
 def rule_model_mlp2_adam_trained_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
       (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
     Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TBase M A r → (∀ N, ∀ ω, ω ∉ E N → Rules.Trained.Mlp2Vanish M N ω) →
     Rules.Trained.Mlp2Adam M A r →
-      Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+      Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
         Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]
 
 /-- Same semantics and hypotheses as `rule_model_mlp2_trained` for the base point (`Mlp2TBase`: forward claims of claims.LINEAR_INIT_FORWARD at the base point, sizes, scales, entries of every change in L^2, integrability), the operator-norm event E (`Mlp2Hop`) and the vanishing of the trained quantities off E, EXCEPT that the update structure's actions are no longer assumed: they are derived from the executed optimizer step (UpdateActions: `actions_of_adam` / `actions_of_muon`, which hold for every input and every change however they depend on anything, because the executed step has entries bounded by a constant of the betas (Adam, any gradient sequence) resp. operator norm at most 1.21 (Muon's Newton-Schulz direction of any matrix)). Their only use of independence (the integrability of the init part's action) is replaced by the operator-norm event (`msInt_init_of_event`, applied to the layer with a zero init matrix). The gradients (momentum matrices) are ARBITRARY: the statement is worst-case over arbitrary sequences, which are not required to be true gradients of any loss. The learning rates eta_s are deterministic functions of the width (random or omega-dependent step sizes are not covered). For Adam, eta_max^2 having the step's scale (W_h1, W_out: width^-1) means eta ~ 1/width, the engine's learning rate. The shipped Adam needs epsilon > 0; for epsilon = 0 Lean's 0/0 = 0 convention applies (the executed update would be nan). Complete base-point hypotheses (`Mlp2TBase`): the input's expected mean square has scale 1; for each of the three linear layers: the sizes are positive for ALL N and Theta bounds c1 N^e <= n <= c2 N^e on N >= 1 (an integer size cannot equal c N^e exactly); the init matrix has entries in L^2 (hW2), orthogonal within each row and of second moment sd^2 (derived for Gaussian init); each row of W0 is independent of the layer's base-point input (claims.LINEAR_INIT_FORWARD); the entries of the layer's base-point input (hX2) and of each channel's change (hD2) are in L^2; sd^2 has the scale sigma and the multiplier^2 the scale k (hk2; the multiplier is 1); for each bias the expected mean squares of its base value and of its step have scale 1; and the mean squares are integrable (MsInt): of every bias value and step, of y1, z1, y2, z2, y3, of every channel change dy / dz of the three layers, and of h1, h2, z3 and the changes dh1, dh2, dz3. SCOPE of the bounded quantities: they are the Lean MODEL's channel decomposition at the hybrid base point (each linear layer at its init weights W0, biases at their base value, the activations of that point), NOT the executed activations of the trained network. For a linear layer y = k W x the decomposition is shared: k dW x + k dW dx_S + k G dx_S, local: k W0 dx_L + k G dx_L + k W0 dx_S, prop: k W0 dx_P + k G dx_P; it drops dW dx_L and dW dx_P (second order) and G x (the grown part acting on the base input). Muon (plain): `Mlp2Muon`: each matrix's step at count t >= 1 is -eta_t `Ops.orthogonalise` (the executed Newton-Schulz direction) of an ARBITRARY matrix (the optimizer's combination of gradient and momentum) and its grown part the sum of the earlier steps, |eta_s| <= eta_max; with the rank scale min(n, m) the flat entry scale (1.21 eta_max)^2 min(n, m) / (m n) has the scales of W_in 1, W_h1 width^-1/2, W_out width^-1; the model's flat update gains n^2 / min(n, m) (kernel-checked: [1], [width^1/2], [width^1]). Conclusion as `rule_model_mlp2_trained`, for the evaluation of `MlpMuon.ops` (the differential test's `mlp2_relu_muon`; its values are Adam's). Not covered: the rank-capped Muon.
     Used by: solve.evaluate on the derived MLP + Muon (`MlpMuon.ops`): no gradient independence and no assumed actions (UpdateActions' `actions_of_muon`). -/
 def rule_model_mlp2_muon_trained_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
       (d0 n1 n2 n3 : ℝ → ℕ) (E : ∀ N, Set (Ω N)) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
     Rules.Trained.Mlp2Hop M E → Rules.Trained.Mlp2TBase M A r → (∀ N, ∀ ω, ω ∉ E N → Rules.Trained.Mlp2Vanish M N ω) →
     Rules.Trained.Mlp2Muon M A r →
-      Rules.EvaluatesTo 1 Rules.MlpMuon.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+      Rules.EvaluatesTo 1 Rules.MlpMuon.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
         Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]
 
 /-- NATURAL FORM. The network M is ANY network (any random gradients, any training history) whose layers' steps and grown parts have the optimizer's form below, with Gaussian init matrices W0_l = sd_l Z_l (measurable standard Gaussian Z_l with independent entries). Let E be the event on which all three Z_l have |Z v|^2 <= 64 (m + n) |v|^2 for all v (measurable), T = `mlp2Trunc E M` the network with its trained quantities replaced by zero off E. Truncation preserves the optimizer's form (off E the step is the optimizer's direction of the zero gradient / matrix, which is zero). If T satisfies the base-point hypotheses `Mlp2TBase`, then (1) every tensor's expected mean square at the base point and each channel's change of T are at most a constant times width^(2e), e of the model's evaluation of the graph (`Mlp2.ops`; Muon: `MlpMuon.ops`), which the differential test checks equal to the engine's; (2) on E, T's change tensors in every channel are M's own (`Mlp2Agree`); (3) E fails with probability at most (9 e^-8)^(d0 + n1) + (9 e^-8)^(n1 + n2) + (9 e^-8)^(n2 + n3). The base point's forward hypotheses (rows of W0 independent of the layer's input at the base point) hold at initialisation (biases at their initial value) and fail for grown biases trained through the readout's init weights (docs/findings.md). It bounds E[1_E ms(change of M)] (<= E[ms(change of T)]), not the unconditional E[ms]. The gradients (momentum matrices) are ARBITRARY: the statement is worst-case over arbitrary sequences, which are not required to be true gradients of any loss. The learning rates eta_s are deterministic functions of the width (random or omega-dependent step sizes are not covered). For Adam, eta_max^2 having the step's scale (W_h1, W_out: width^-1) means eta ~ 1/width, the engine's learning rate. The shipped Adam needs epsilon > 0; for epsilon = 0 Lean's 0/0 = 0 convention applies (the executed update would be nan). Complete base-point hypotheses (`Mlp2TBase`): the input's expected mean square has scale 1; for each of the three linear layers: the sizes are positive for ALL N and Theta bounds c1 N^e <= n <= c2 N^e on N >= 1 (an integer size cannot equal c N^e exactly); the init matrix has entries in L^2 (hW2), orthogonal within each row and of second moment sd^2 (derived for Gaussian init); each row of W0 is independent of the layer's base-point input (claims.LINEAR_INIT_FORWARD); the entries of the layer's base-point input (hX2) and of each channel's change (hD2) are in L^2; sd^2 has the scale sigma and the multiplier^2 the scale k (hk2; the multiplier is 1); for each bias the expected mean squares of its base value and of its step have scale 1; and the mean squares are integrable (MsInt): of every bias value and step, of y1, z1, y2, z2, y3, of every channel change dy / dz of the three layers, and of h1, h2, z3 and the changes dh1, dh2, dz3. SCOPE of the bounded quantities: they are the Lean MODEL's channel decomposition at the hybrid base point (each linear layer at its init weights W0, biases at their base value, the activations of that point), NOT the executed activations of the trained network. For a linear layer y = k W x the decomposition is shared: k dW x + k dW dx_S + k G dx_S, local: k W0 dx_L + k G dx_L + k W0 dx_S, prop: k W0 dx_P + k G dx_P; it drops dW dx_L and dW dx_P (second order) and G x (the grown part acting on the base input). Adam form: `Mlp2Adam` (as in `rule_model_mlp2_adam_trained`: each step is -eta_t adamDir of arbitrary gradient sequences, eta_max^2 of the engine's learning-rate scales). Not covered: the update's actions are derived, the forward claims at the base point are hypotheses, Muon (see `rule_model_mlp2_muon_trained_gaussian`), attention, other graphs.
     Used by: the end-to-end statement for the derived MLP + Adam with Gaussian init: no gradient independence, no assumed actions, the bounds on an event of probability 1 - O((9 e^-8)^width). -/
 def rule_model_mlp2_adam_trained_gaussian_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
       (d0 n1 n2 n3 : ℝ → ℕ) (M : Rules.Mlp2Net Ω d0 n1 n2 n3)
       (Z1 : ∀ N, Fin (n1 N) → Fin (d0 N) → Ω N → ℝ) (Z2 : ∀ N, Fin (n2 N) → Fin (n1 N) → Ω N → ℝ)
       (Z3 : ∀ N, Fin (n3 N) → Fin (n2 N) → Ω N → ℝ),
-    (∀ N i j, Measurable (Z1 N i j)) → (∀ N i j, Measurable (Z2 N i j)) → (∀ N i j, Measurable (Z3 N i j)) →
+    ∀ (hr_measurable : ∀ N i j, Measurable (Z1 N i j)) (hr_measurable : ∀ N i j, Measurable (Z2 N i j))
+      (hr_measurable : ∀ N i j, Measurable (Z3 N i j)),
     (∀ N, iIndepFun (fun q : Fin (n1 N) × Fin (d0 N) => Z1 N q.1 q.2)) →
     (∀ N i j, HasLaw (Z1 N i j) (gaussianReal 0 1)) →
     (∀ N, iIndepFun (fun q : Fin (n2 N) × Fin (n1 N) => Z2 N q.1 q.2)) →
     (∀ N i j, HasLaw (Z2 N i j) (gaussianReal 0 1)) →
     (∀ N, iIndepFun (fun q : Fin (n3 N) × Fin (n2 N) => Z3 N q.1 q.2)) →
     (∀ N i j, HasLaw (Z3 N i j) (gaussianReal 0 1)) →
-    Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3 →
+    ∀ (hd_scaled_draws : Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3),
     Rules.Trained.Mlp2Adam M A r →
     Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) A r →
-    (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+    (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
       Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) Rules.Mlp2.vals[i]) ∧
-    (∀ N (ω : Ω N), ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N →
+    (∀ N (ω : Ω N) (hd_truncation_event : ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N),
       Rules.Trained.Mlp2Agree M (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) N ω) ∧
     (∀ N, volume (Rules.Trained.Mlp2Event Z1 Z2 Z3 N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n1 N))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n1 N + n2 N)) + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n2 N + n3 N)))
@@ -250,23 +255,24 @@ def rule_model_mlp2_adam_trained_gaussian_identity : Prop :=
     Used by: the end-to-end statement for the derived MLP + Muon with Gaussian init: no gradient independence, no assumed actions. -/
 def rule_model_mlp2_muon_trained_gaussian_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
       (d0 n1 n2 n3 : ℝ → ℕ) (M : Rules.Mlp2Net Ω d0 n1 n2 n3)
       (Z1 : ∀ N, Fin (n1 N) → Fin (d0 N) → Ω N → ℝ) (Z2 : ∀ N, Fin (n2 N) → Fin (n1 N) → Ω N → ℝ)
       (Z3 : ∀ N, Fin (n3 N) → Fin (n2 N) → Ω N → ℝ),
-    (∀ N i j, Measurable (Z1 N i j)) → (∀ N i j, Measurable (Z2 N i j)) → (∀ N i j, Measurable (Z3 N i j)) →
+    ∀ (hr_measurable : ∀ N i j, Measurable (Z1 N i j)) (hr_measurable : ∀ N i j, Measurable (Z2 N i j))
+      (hr_measurable : ∀ N i j, Measurable (Z3 N i j)),
     (∀ N, iIndepFun (fun q : Fin (n1 N) × Fin (d0 N) => Z1 N q.1 q.2)) →
     (∀ N i j, HasLaw (Z1 N i j) (gaussianReal 0 1)) →
     (∀ N, iIndepFun (fun q : Fin (n2 N) × Fin (n1 N) => Z2 N q.1 q.2)) →
     (∀ N i j, HasLaw (Z2 N i j) (gaussianReal 0 1)) →
     (∀ N, iIndepFun (fun q : Fin (n3 N) × Fin (n2 N) => Z3 N q.1 q.2)) →
     (∀ N i j, HasLaw (Z3 N i j) (gaussianReal 0 1)) →
-    Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3 →
+    ∀ (hd_scaled_draws : Rules.Trained.Mlp2IsGauss M Z1 Z2 Z3),
     Rules.Trained.Mlp2Muon M A r →
     Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) A r →
-    (Rules.EvaluatesTo 1 Rules.MlpMuon.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+    (Rules.EvaluatesTo 1 Rules.MlpMuon.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
       Rules.ChangeR A r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M).q i) Rules.Mlp2.vals[i]) ∧
-    (∀ N (ω : Ω N), ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N →
+    (∀ N (ω : Ω N) (hd_truncation_event : ω ∈ Rules.Trained.Mlp2Event Z1 Z2 Z3 N),
       Rules.Trained.Mlp2Agree M (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Z1 Z2 Z3) M) N ω) ∧
     (∀ N, volume (Rules.Trained.Mlp2Event Z1 Z2 Z3 N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n1 N))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n1 N + n2 N)) + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n2 N + n3 N)))
@@ -284,7 +290,7 @@ def trained_nonvacuous_identity : Prop :=
     Rules.Trained.ThetaSize Rules.Trained.Witness.A Rules.Trained.Witness.r Rules.Trained.Witness.n1
       (Rules.Mlp2.width 1) ∧
     0 < Rules.Exp.val Rules.Trained.Witness.A Rules.Trained.Witness.r (Rules.Mlp2.width 1) ∧
-    (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+    (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
       Rules.ChangeR Rules.Trained.Witness.A Rules.Trained.Witness.r
         ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Rules.Trained.Witness.Z1 Rules.Trained.Witness.Z2
           Rules.Trained.Witness.Z3) Rules.Trained.Witness.net).q i) Rules.Mlp2.vals[i])
@@ -292,23 +298,24 @@ def trained_nonvacuous_identity : Prop :=
 /-- Non-vacuity of `rule_model_mlp2_adam_trained_gaussian` with a NONZERO training history (extends `trained_nonvacuous`, whose history is trivial: learning rate 0). Same witness: one axis `width` of rate 1; sizes d0 = 1, n1 = n2 = ceil(N) + 1 (Theta(N)), n3 = 1; independent standard Gaussians per entry of the three init matrices, W0_1 = Z1, W0_2 = N^(-1/2) Z2, W0_3 = N^(-1) Z3; input all-ones; biases and bias steps 0 (the base point is the initial point, so the forward claims' independence holds: they are base-point hypotheses and the witness only has to satisfy them at init). HISTORY: t >= 1 optimizer steps on the loss l(f) = sum_i z3_i at the witness input, the gradient of each weight matrix being the closed-form backprop gradient AT THE INITIAL POINT: dW_out = 1 h2^T, dW_h1 = delta2 h1^T, dW_in = delta1 x^T with delta2_j = (sum_i W3_ij) 1[y2_j > 0] and delta1_i = (sum_j delta2_j W2_ji) 1[y1_i > 0] (`Witness.grad1/2/3`): nonconstant measurable functions of the Gaussian init, and the steps of the earlier layers depend on the readout's init weights (the dependence gradient independence would forbid; `Witness.StepsNonzero`). The gradient is FROZEN: the same gradient at all t steps, whereas gradient descent would re-evaluate it at the updated weights (the natural theorems' form allows arbitrary gradient sequences, so this is a legitimate instance of the form, not the trajectory of gradient flow). OPTIMIZER: Adam (`Witness.histAdamE`): the step at count t is -eta adamDir of the (constant) gradient sequence and the grown part the sum of the t - 1 earlier steps, with any betas 0 <= b1, b1^2 < b2 < 1, eps >= 0 and ANY c, with the engine's learning-rate scales eta = c (W_in), c / N (W_h1, W_out) at every step. Executed Adam on a constant gradient gamma has direction gamma / (|gamma| + eps) (`adamDir_const`). THEOREM (for all such parameters): (1) every hypothesis of the natural theorem holds: `Mlp2TBase` of the truncated network (forward claims at the base point, sizes, scales, and the L^2 entries and integrable mean squares of EVERY change in EVERY channel, which the generic lemmas of History.lean derive from the measurability and entrywise boundedness of the steps: bounded step times L^2 activation, or operator-norm-bounded init matrix times a change that vanishes off the event E), `Mlp2Adam` (the layers' steps and grown parts ARE the executed optimizer's: `Witness.adamStep`), `Mlp2IsGauss`; (2) hence its conclusion: the engine's exponents bound every tensor and change of the truncated network; (3) for c != 0 the steps are nonzero and depend on the readout's init (`StepsNonzero` at every width N >= 1: two draws in E agreeing on Z1, Z2 and differing in Z3, with the (0,0) entries of the steps of W_in and W_h1 nonzero in the first and zero in the second, and W_out's nonzero in the first). NOT shown: one frozen gradient of one specific loss (no loss-dependent or multi-step trajectory), the base point is the init and the biases are not trained (bias steps 0; the forward hypotheses fail at a grown base point, docs/findings.md), a single input, nonzero-ness is checked only at the two single-entry draws and at the (0,0) entries (the SIZE of the steps is the theorem's content, checked numerically in tests/test_claims_trained_rules.py), and the conclusion bounds the truncation to E (probability >= 1 - the three tails), as the natural theorem does.
     Used by: the satisfiability of `rule_model_mlp2_adam_trained_gaussian`'s hypotheses with a NONZERO training history whose steps depend on the init weights. -/
 def trained_nonvacuous_history_identity : Prop :=
-  ∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+  ∀ (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1), b1 ^ 2 < b2 →
+    ∀ (hf_optimizer_betas : b2 < 1) (hf_nonnegative_eps : 0 ≤ ε), ∀ (t : ℕ) (hd_history_step : 1 ≤ t), ∀ c : ℝ,
     Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Rules.Trained.Witness.Z1 Rules.Trained.Witness.Z2 Rules.Trained.Witness.Z3) (Rules.Trained.Witness.histAdamE b1 b2 ε t c)) Rules.Trained.Witness.A Rules.Trained.Witness.r ∧
     Rules.Trained.Mlp2Adam (Rules.Trained.Witness.histAdamE b1 b2 ε t c) Rules.Trained.Witness.A Rules.Trained.Witness.r ∧
     Rules.Trained.Mlp2IsGauss (Rules.Trained.Witness.histAdamE b1 b2 ε t c) Rules.Trained.Witness.Z1 Rules.Trained.Witness.Z2 Rules.Trained.Witness.Z3 ∧
-    (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+    (Rules.EvaluatesTo 1 Rules.Mlp2.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
       Rules.ChangeR Rules.Trained.Witness.A Rules.Trained.Witness.r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Rules.Trained.Witness.Z1 Rules.Trained.Witness.Z2 Rules.Trained.Witness.Z3) (Rules.Trained.Witness.histAdamE b1 b2 ε t c)).q i) Rules.Mlp2.vals[i]) ∧
-    (c ≠ 0 → ∀ N : ℝ, 1 ≤ N → Rules.Trained.Witness.StepsNonzero (Rules.Trained.Witness.histAdamE b1 b2 ε t c) N)
+    (c ≠ 0 → ∀ N : ℝ, ∀ (hd_scale_base : 1 ≤ N), Rules.Trained.Witness.StepsNonzero (Rules.Trained.Witness.histAdamE b1 b2 ε t c) N)
 
 /-- Non-vacuity of `rule_model_mlp2_muon_trained_gaussian` with a NONZERO training history (extends `trained_nonvacuous`, whose history is trivial: learning rate 0). Same witness: one axis `width` of rate 1; sizes d0 = 1, n1 = n2 = ceil(N) + 1 (Theta(N)), n3 = 1; independent standard Gaussians per entry of the three init matrices, W0_1 = Z1, W0_2 = N^(-1/2) Z2, W0_3 = N^(-1) Z3; input all-ones; biases and bias steps 0 (the base point is the initial point, so the forward claims' independence holds: they are base-point hypotheses and the witness only has to satisfy them at init). HISTORY: t >= 1 optimizer steps on the loss l(f) = sum_i z3_i at the witness input, the gradient of each weight matrix being the closed-form backprop gradient AT THE INITIAL POINT: dW_out = 1 h2^T, dW_h1 = delta2 h1^T, dW_in = delta1 x^T with delta2_j = (sum_i W3_ij) 1[y2_j > 0] and delta1_i = (sum_j delta2_j W2_ji) 1[y1_i > 0] (`Witness.grad1/2/3`): nonconstant measurable functions of the Gaussian init, and the steps of the earlier layers depend on the readout's init weights (the dependence gradient independence would forbid; `Witness.StepsNonzero`). The gradient is FROZEN: the same gradient at all t steps, whereas gradient descent would re-evaluate it at the updated weights (the natural theorems' form allows arbitrary gradient sequences, so this is a legitimate instance of the form, not the trajectory of gradient flow). OPTIMIZER: plain Muon (`Witness.histMuonE`, no momentum: the matrix whose direction is taken IS the gradient matrix): the step at count t is -eta `Ops.orthogonalise ks eps` (the executed Newton-Schulz direction) of the gradient matrix, the grown part the sum of the t - 1 earlier steps, any ks, any eps >= 0, ANY c, with the learning rates whose flat entry scale (1.21 eta)^2 min(n, m) / (m n) has the model's scales: eta = c sqrt(N) (W_in), c (W_h1), c / sqrt(N) (W_out) (`upper_muon1/2/3`). Nonzero-ness of the steps rests on the Newton-Schulz spectral identity: at the single-entry draw each gradient matrix is a positive multiple of e_0 e_0^T whose direction has entry p^ks(r) > 0 (`orthogonalise_single_pos`). THEOREM (for all such parameters): (1) every hypothesis of the natural theorem holds: `Mlp2TBase` of the truncated network (forward claims at the base point, sizes, scales, and the L^2 entries and integrable mean squares of EVERY change in EVERY channel, which the generic lemmas of History.lean derive from the measurability and entrywise boundedness of the steps: bounded step times L^2 activation, or operator-norm-bounded init matrix times a change that vanishes off the event E), `Mlp2Muon` (the layers' steps and grown parts ARE the executed optimizer's: `Witness.muonStep`), `Mlp2IsGauss`; (2) hence its conclusion: the engine's exponents bound every tensor and change of the truncated network; (3) for c != 0 the steps are nonzero and depend on the readout's init (`StepsNonzero` at every width N >= 1: two draws in E agreeing on Z1, Z2 and differing in Z3, with the (0,0) entries of the steps of W_in and W_h1 nonzero in the first and zero in the second, and W_out's nonzero in the first). NOT shown: one frozen gradient of one specific loss (no loss-dependent or multi-step trajectory), the base point is the init and the biases are not trained (bias steps 0; the forward hypotheses fail at a grown base point, docs/findings.md), a single input, nonzero-ness is checked only at the two single-entry draws and at the (0,0) entries (the SIZE of the steps is the theorem's content, checked numerically in tests/test_claims_trained_rules.py), and the conclusion bounds the truncation to E (probability >= 1 - the three tails), as the natural theorem does.
     Used by: the satisfiability of `rule_model_mlp2_muon_trained_gaussian`'s hypotheses with a NONZERO training history whose steps depend on the init weights. -/
 def trained_nonvacuous_history_muon_identity : Prop :=
-  ∀ (ks : ℕ) (eps : ℝ → ℝ), (∀ N, 0 ≤ eps N) → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+  ∀ (ks : ℕ) (eps : ℝ → ℝ) (hf_nonnegative_eps : ∀ N, 0 ≤ eps N), ∀ (t : ℕ) (hd_history_step : 1 ≤ t), ∀ c : ℝ,
     Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Rules.Trained.Witness.Z1 Rules.Trained.Witness.Z2 Rules.Trained.Witness.Z3) (Rules.Trained.Witness.histMuonE ks eps t c)) Rules.Trained.Witness.A Rules.Trained.Witness.r ∧
     Rules.Trained.Mlp2Muon (Rules.Trained.Witness.histMuonE ks eps t c) Rules.Trained.Witness.A Rules.Trained.Witness.r ∧
     Rules.Trained.Mlp2IsGauss (Rules.Trained.Witness.histMuonE ks eps t c) Rules.Trained.Witness.Z1 Rules.Trained.Witness.Z2 Rules.Trained.Witness.Z3 ∧
-    (Rules.EvaluatesTo 1 Rules.MlpMuon.ops Rules.Mlp2.vals ∧ ∀ i (hi : i < Rules.Mlp2.vals.length),
+    (Rules.EvaluatesTo 1 Rules.MlpMuon.ops Rules.Mlp2.vals ∧ ∀ i (hd_value_index : i < Rules.Mlp2.vals.length),
       Rules.ChangeR Rules.Trained.Witness.A Rules.Trained.Witness.r ((Rules.Trained.mlp2Trunc (Rules.Trained.Mlp2Event Rules.Trained.Witness.Z1 Rules.Trained.Witness.Z2 Rules.Trained.Witness.Z3) (Rules.Trained.Witness.histMuonE ks eps t c)).q i) Rules.Mlp2.vals[i]) ∧
-    (c ≠ 0 → ∀ N : ℝ, 1 ≤ N → Rules.Trained.Witness.StepsNonzero (Rules.Trained.Witness.histMuonE ks eps t c) N)
+    (c ≠ 0 → ∀ N : ℝ, ∀ (hd_scale_base : 1 ≤ N), Rules.Trained.Witness.StepsNonzero (Rules.Trained.Witness.histMuonE ks eps t c) N)
 
 end TensorEngine

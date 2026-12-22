@@ -20,7 +20,8 @@ namespace TensorEngine
 def as_rate_ideals_identity : Prop :=
   Rate.RateIdeal Rate.ProbRate 2 ∧ Rate.RateIdeal Rate.SummableRate 2 ∧
     Rate.RateIdeal Rate.InvSqRate 2 ∧
-    ∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
+    ∀ (I : (ℕ → ENNReal) → Prop) (hd_rate_ideal : Rate.RateIdeal I 2),
+      ∀ a : ℕ → ENNReal, (∀ n, a n ≤ 1) →
       (Rate.InvSqRate a → I a) ∧ (I a → Rate.ProbRate a)
 
 /-- (1) First Borel–Cantelli under any coupling: if X_n on (Ω_n, μ_n) has ∑_n μ_n(|X_n − c| >= ε) < ∞ for every ε > 0, then for every space (Ω', P) with measurable W_n : Ω' → Ω_n of law μ_n (no independence across n, X_n need not be measurable), X_n(W_n ω) → c for P-a.e. ω. (2) Under the independent product coupling (`Measure.infinitePi`, μ_n probability measures, X_n measurable) a.s. convergence is EQUIVALENT to that summability (second Borel–Cantelli on the independent coordinate events). So complete convergence is the coupling-free form of Yang's a.s. statement, not a stronger one.
@@ -28,10 +29,12 @@ def as_rate_ideals_identity : Prop :=
 def as_coupling_identity : Prop :=
   (∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) (X : ∀ n, Ω n → ℝ) (c : ℝ),
     (∀ (ε : ℝ), 0 < ε → ∑' n, μ n {x | ε ≤ |X n x - c|} ≠ ⊤) →
-    ∀ {Ω' : Type*} [MeasurableSpace Ω'] (P : Measure Ω') (W : ∀ n, Ω' → Ω n), (∀ n, Measurable (W n)) →
-      (∀ n, P.map (W n) = μ n) → ∀ᵐ ω ∂P, Filter.Tendsto (fun n => X n (W n ω)) Filter.atTop (nhds c)) ∧
-  (∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
-    (X : ∀ n, Ω n → ℝ) (c : ℝ), (∀ n, Measurable (X n)) →
+    ∀ {Ω' : Type*} [MeasurableSpace Ω'] (P : Measure Ω') (W : ∀ n, Ω' → Ω n) (hr_measurable : ∀ n, Measurable (W n)),
+      ∀ (hd_coupling_marginals : ∀ n, P.map (W n) = μ n),
+      ∀ᵐ ω ∂P, Filter.Tendsto (fun n => X n (W n ω)) Filter.atTop (nhds c)) ∧
+  (∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n))
+    [hd_probability_space : ∀ n, IsProbabilityMeasure (μ n)]
+    (X : ∀ n, Ω n → ℝ) (c : ℝ) (hr_measurable : ∀ n, Measurable (X n)),
     ((∀ᵐ ω ∂(Measure.infinitePi μ), Filter.Tendsto (fun n => X n (ω n)) Filter.atTop (nhds c)) ↔
       ∀ (ε : ℝ), 0 < ε → ∑' n, μ n {x | ε ≤ |X n x - c|} ≠ ⊤))
 
@@ -41,12 +44,12 @@ def netsor_general_master_as_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
     (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
     ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
-      (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+      (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw M n {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n
             - ∫ ξ, ψ (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ) ∂(Programs.stdPi K)|}
           ≤ C / (n : ENNReal) ^ 2) ∧
       (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw M n) →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
           (nhds (∫ ξ, ψ (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ) ∂(Programs.stdPi K))))
 
@@ -60,11 +63,11 @@ def netsor_bplike_master_as_identity : Prop :=
       (∀ a b : Fin K, ∫ ξ, Programs.mv (Programs.limStage (Programs.cls mat tr) σ φ K) ξ a * Programs.mv (Programs.limStage (Programs.cls mat tr) σ φ K) ξ b ∂(Programs.stdPi K)
         = if Programs.cls mat tr a = Programs.cls mat tr b then Programs.limGram σ φ (Programs.limStage (Programs.cls mat tr) σ φ K) a b else 0) ∧
       ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
-        (∀ (ε : ℝ), 0 < ε → ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
+        (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε), ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
           Programs.matsLaw M n {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n - ∫ ξ, ψ (Programs.mv (Programs.limStage (Programs.cls mat tr) σ φ K) ξ) ∂(Programs.stdPi K)|}
             ≤ C / (n : ENNReal) ^ 2) ∧
         (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw M n) →
           ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, ψ (Programs.gvarsT mat tr σ φ n K (W n ω) i)) / n) Filter.atTop
             (nhds (∫ ξ, ψ (Programs.mv (Programs.limStage (Programs.cls mat tr) σ φ K) ξ) ∂(Programs.stdPi K))))
 
@@ -83,13 +86,13 @@ def netsor_bplike_witness_identity : Prop :=
 def netsor_moment_master_rate_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
     Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
-    (∀ (I : (ℕ → ENNReal) → Prop) {s : ℕ}, Rate.RateIdeal I s → Rate.RankStableI I mat tr σ φ ψ K →
-      (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (I : (ℕ → ENNReal) → Prop) {s : ℕ} (hd_rate_ideal : Rate.RateIdeal I s), Rate.RankStableI I mat tr σ φ ψ K →
+      (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       I (fun n => Programs.matsLaw M n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n
         - ∫ ξ, f (Programs.GenX.zG mat tr σ φ K
           (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
           ∂(Programs.stdPi K)|})) ∧
-    (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+    (∀ (b : ℕ) (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       I (fun n => Programs.matsLaw M n {Ws | ε ≤ |Programs.GenX.momF ψ
           (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b
         - ∫ ξ, ψ b
@@ -98,7 +101,7 @@ def netsor_moment_master_rate_identity : Prop :=
           ∂(Programs.stdPi b)|}))) ∧
     (Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K →
       ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw M n) →
       (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K (W n ω) i)) / n) Filter.atTop
           (nhds (∫ ξ, f (Programs.GenX.zG mat tr σ φ K
@@ -118,19 +121,19 @@ def netsor_moment_master_stable_as_identity : Prop :=
     (K : ℕ),
     (∀ k < K, ProgramsAS.StableLipAt 0 (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) →
     (∀ b ≤ K, ProgramsAS.StableLipAt 1 (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr σ φ ψ K c)) →
-    ((∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    ((∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw M n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n
         - ∫ ξ, f (Programs.GenX.zG mat tr σ φ K
           (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
           ∂(Programs.stdPi K)|} ≤ C / (n : ENNReal) ^ 2) ∧
-     (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+     (∀ (b : ℕ) (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw M n {Ws | ε ≤ |Programs.GenX.momF ψ
           (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b
         - Programs.GenX.momStar mat tr σ φ ψ K b|} ≤ C / (n : ENNReal) ^ 2)) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw M n) →
       (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K (W n ω) i)) / n) Filter.atTop
           (nhds (∫ ξ, f (Programs.GenX.zG mat tr σ φ K
@@ -145,25 +148,25 @@ def netsor_moment_master_stable_as_identity : Prop :=
 def netsor_moment_master_complete_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
     Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
-    ((∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    ((∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw M n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n
         - ∫ ξ, f (Programs.GenX.zG mat tr σ φ K
           (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
           ∂(Programs.stdPi K)|} ≤ C / (n : ENNReal) ^ 2) ∧
-     (∀ (h : (Fin K → ℝ) → (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (fun v : Fin (K + K) → ℝ => h (fun b => v (Fin.castAdd K b)) (fun c => v (Fin.natAdd K c))) L p → ∀ (ε : ℝ), 0 < ε →
+     (∀ (h : (Fin K → ℝ) → (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (fun v : Fin (K + K) → ℝ => h (fun b => v (Fin.castAdd K b)) (fun c => v (Fin.natAdd K c))) L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw M n {Ws | ε ≤ |(∑ i, h (fun c : Fin K => Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) c) (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n
         - (∫ ξ, h (fun c : Fin K => Programs.GenX.momStar mat tr σ φ ψ K c)
           (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
           ∂(Programs.stdPi K))|} ≤ C / (n : ENNReal) ^ 2) ∧
-     (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+     (∀ (b : ℕ) (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw M n {Ws | ε ≤ |Programs.GenX.momF ψ
           (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b
         - Programs.GenX.momStar mat tr σ φ ψ K b|} ≤ C / (n : ENNReal) ^ 2)) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw M n) →
       (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K (W n ω) i)) / n) Filter.atTop
           (nhds (∫ ξ, f (Programs.GenX.zG mat tr σ φ K
@@ -183,7 +186,7 @@ def netsor_moment_master_complete_identity : Prop :=
 def netsor_moment_norm_complete_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
     Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
-    ∀ q : ℝ, 0 < q → ∀ (ε : ℝ), 0 < ε →
+    ∀ (q : ℝ) (hd_positive_moment_order : 0 < q) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw M n {Ws | ε ≤ |(∑ i, ‖Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i‖ ^ q) / n
         - ∫ ξ, ‖Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ‖ ^ q ∂(Programs.stdPi K)|} ≤ C / (n : ENNReal) ^ 2
@@ -194,7 +197,7 @@ def netsor_rank_stability_rate_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
     Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
     (Rate.RankStableI Rate.ProbRate mat tr σ φ ψ K ↔ Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
-    ∀ (I : (ℕ → ENNReal) → Prop) {s : ℕ}, Rate.RateIdeal I s →
+    ∀ (I : (ℕ → ENNReal) → Prop) {s : ℕ} (hd_rate_ideal : Rate.RateIdeal I s),
       (Programs.GenX.NonDegenerateG mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
       (Programs.GenX.DegMomentFree mat tr σ φ ψ K → Rate.RankStableI I mat tr σ φ ψ K) ∧
       (Programs.GenX.MomentFree φ → Rate.RankStableI I mat tr σ φ ψ K) ∧
@@ -205,8 +208,9 @@ def netsor_rank_stability_rate_identity : Prop :=
 def netsor_asrankstab_bridge_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
     Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
-    (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+    (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P]
+      (W : ∀ n, Ω → Programs.Idx M n → ℝ),
+      ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw M n) →
       ProgramsAS.YangRankStable mat tr σ φ ψ P W K → Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
     (ProgramsAS.YangRankStable mat tr σ φ ψ (Measure.infinitePi fun n => Programs.matsLaw M n) (fun n ω => ω n) K →
       Rate.RankStableI Rate.SummableRate mat tr σ φ ψ K) ∧
@@ -227,13 +231,13 @@ def netsor_asrankstab_witness_identity : Prop :=
 def netsor_mlp_sgd_step_rate_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl →
     (∃ x, act x ≠ 0) → (∃ y, dact y ≠ 0) → dl 0 ≠ 0 →
-    (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw 5 n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 Ws i)) / n
         - ∫ ξ, f (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) 7
           (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 7) ξ)
           ∂(Programs.stdPi 7)|} ≤ C / (n : ENNReal) ^ 2) ∧
-    (∀ b ≤ 7, ∀ (ε : ℝ), 0 < ε →
+    (∀ (b : ℕ) (hd_moment_index : b ≤ 7) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw 5 n {Ws | ε ≤ |Programs.GenX.momF (Programs.GenX.mlpPsi act dact dl ρ s η)
           (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 Ws) b
@@ -242,7 +246,7 @@ def netsor_mlp_sgd_step_rate_identity : Prop :=
           (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) b (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 b) ξ)
           ∂(Programs.stdPi b)|} ≤ C / (n : ENNReal) ^ 2) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx 5 n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw 5 n) →
+      ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw 5 n) →
       (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, f (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 (W n ω) i)) / n) Filter.atTop
           (nhds (∫ ξ, f (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) 7
@@ -261,13 +265,13 @@ def netsor_mlp_t_steps_as_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ),
     Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → η ≠ 0 → Function.Injective act →
     (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) → (∃ B, ∀ x, |act x| ≤ B) →
-    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)) n (Programs.GenX.tK T) Ws i)) / n
         - ∫ ξ, f (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tK T)
           (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) (Programs.GenX.tK T)) ξ)
           ∂(Programs.stdPi (Programs.GenX.tK T))|} ≤ C / (n : ENNReal) ^ 2) ∧
-    (∀ b ≤ (Programs.GenX.tK T), ∀ (ε : ℝ), 0 < ε →
+    (∀ (b : ℕ) (hd_moment_index : b ≤ (Programs.GenX.tK T)) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |Programs.GenX.momF (Programs.GenX.tPsi act dact dl η T)
           (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)) n (Programs.GenX.tK T) Ws) b
@@ -276,7 +280,7 @@ def netsor_mlp_t_steps_as_identity : Prop :=
           (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) b (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) b) ξ)
           ∂(Programs.stdPi b)|} ≤ C / (n : ENNReal) ^ 2) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx (Programs.GenX.tK T + 1) n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw (Programs.GenX.tK T + 1) n) →
+      ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw (Programs.GenX.tK T + 1) n) →
       (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, f (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)) n (Programs.GenX.tK T) (W n ω) i)) / n) Filter.atTop
           (nhds (∫ ξ, f (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tK T)
@@ -293,13 +297,13 @@ def netsor_mlp_t_steps_as_identity : Prop :=
     Used by: the engine's SGD μP exponents (lr ∝ n on the input layer, Θ(1) on the hidden matrix, ∝ 1/n on the readout) give a deterministic O(1) limit, a.s., of one SGD step of an MLP (output after the step, feature changes) with no nondegeneracy assumption: strengthens `netsor_mlp_sgd_step_limit_free` to O(n⁻²) and a.s., and extends `netsor_mlp_sgd_step_rate` to the degenerate cases. -/
 def netsor_mlp_sgd_step_free_as_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) →
-    (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw 5 n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 Ws i)) / n
         - ∫ ξ, f (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) 7
           (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 7) ξ)
           ∂(Programs.stdPi 7)|} ≤ C / (n : ENNReal) ^ 2) ∧
-    (∀ b ≤ 7, ∀ (ε : ℝ), 0 < ε →
+    (∀ (b : ℕ) (hd_moment_index : b ≤ 7) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw 5 n {Ws | ε ≤ |Programs.GenX.momF (Programs.GenX.mlpPsi act dact dl ρ s η)
           (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 Ws) b
@@ -308,7 +312,7 @@ def netsor_mlp_sgd_step_free_as_identity : Prop :=
           (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) b (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 b) ξ)
           ∂(Programs.stdPi b)|} ≤ C / (n : ENNReal) ^ 2) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx 5 n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw 5 n) →
+      ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw 5 n) →
       (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, f (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 (W n ω) i)) / n) Filter.atTop
           (nhds (∫ ξ, f (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) 7
@@ -325,13 +329,13 @@ def netsor_mlp_sgd_step_free_as_identity : Prop :=
     Used by: the engine's SGD μP exponents give a deterministic O(1) limit, a.s., of T SGD steps of an MLP (the outputs f_0, ..., f_T along training) with no nondegeneracy assumption: strengthens `netsor_mlp_t_steps_free` to O(n⁻²) and a.s., and extends `netsor_mlp_t_steps_as` to the squared loss and the degenerate cases with act' bounded (degree-1 tests). -/
 def netsor_mlp_t_steps_free_as_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) →
-    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)) n (Programs.GenX.tK T) Ws i)) / n
         - ∫ ξ, f (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tK T)
           (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) (Programs.GenX.tK T)) ξ)
           ∂(Programs.stdPi (Programs.GenX.tK T))|} ≤ C / (n : ENNReal) ^ 2) ∧
-    (∀ b ≤ (Programs.GenX.tK T), ∀ (ε : ℝ), 0 < ε →
+    (∀ (b : ℕ) (hd_moment_index : b ≤ (Programs.GenX.tK T)) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |Programs.GenX.momF (Programs.GenX.tPsi act dact dl η T)
           (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)) n (Programs.GenX.tK T) Ws) b
@@ -340,7 +344,7 @@ def netsor_mlp_t_steps_free_as_identity : Prop :=
           (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) b (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) b) ξ)
           ∂(Programs.stdPi b)|} ≤ C / (n : ENNReal) ^ 2) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx (Programs.GenX.tK T + 1) n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw (Programs.GenX.tK T + 1) n) →
+      ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw (Programs.GenX.tK T + 1) n) →
       (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, f (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)) n (Programs.GenX.tK T) (W n ω) i)) / n) Filter.atTop
           (nhds (∫ ξ, f (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tK T)
@@ -359,7 +363,7 @@ def netsor_mlp_t_steps_executed_as_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ),
     Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → η ≠ 0 → Function.Injective act →
     (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) → (∃ B, ∀ x, |act x| ≤ B) →
-    (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η θ t).2.1 (Programs.GenX.sgdRun act dact dl η θ t).1 (Programs.GenX.sgdRun act dact dl η θ t).2.2 ![1, 0]
         - ∫ ξ, (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.outIdx T t)
@@ -368,7 +372,7 @@ def netsor_mlp_t_steps_executed_as_identity : Prop :=
           ∂(Programs.stdPi (Programs.GenX.outIdx T t))|} ≤ C / (n : ENNReal) ^ 2) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
         (Θ : ∀ n, Ω → (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)),
-      (∀ n, Measurable (Θ n)) → (∀ n, P.map (Θ n) = Programs.GenX.netLawD 2 n) →
+      ∀ (hr_measurable : ∀ n, Measurable (Θ n)), (∀ n, P.map (Θ n) = Programs.GenX.netLawD 2 n) →
       ∀ᵐ ω ∂P, ∀ t ≤ T, Filter.Tendsto (fun n => Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η (Θ n ω) t).2.1 (Programs.GenX.sgdRun act dact dl η (Θ n ω) t).1 (Programs.GenX.sgdRun act dact dl η (Θ n ω) t).2.2 ![1, 0]) Filter.atTop
         (nhds (∫ ξ, (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.outIdx T t)
           (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) 4 c c)
@@ -379,7 +383,7 @@ def netsor_mlp_t_steps_executed_as_identity : Prop :=
     Used by: the EXECUTED network's outputs from iid N(0, 1) weights along T μP SGD steps converge a.s. and with O(n⁻²) bad events with no nondegeneracy assumption (the engine's SGD μP exponents, squared loss included): strengthens `netsor_mlp_t_steps_executed_free` and `netsor_mlp_t_steps_network_law` (exactly its hypotheses, law and event, now with O(n⁻²) and a.s.). -/
 def netsor_mlp_t_steps_executed_free_as_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) →
-    (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+    (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η θ t).2.1 (Programs.GenX.sgdRun act dact dl η θ t).1 (Programs.GenX.sgdRun act dact dl η θ t).2.2 ![1, 0]
         - ∫ ξ, (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.outIdx T t)
@@ -388,7 +392,7 @@ def netsor_mlp_t_steps_executed_free_as_identity : Prop :=
           ∂(Programs.stdPi (Programs.GenX.outIdx T t))|} ≤ C / (n : ENNReal) ^ 2) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
         (Θ : ∀ n, Ω → (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)),
-      (∀ n, Measurable (Θ n)) → (∀ n, P.map (Θ n) = Programs.GenX.netLawD 2 n) →
+      ∀ (hr_measurable : ∀ n, Measurable (Θ n)), (∀ n, P.map (Θ n) = Programs.GenX.netLawD 2 n) →
       ∀ᵐ ω ∂P, ∀ t ≤ T, Filter.Tendsto (fun n => Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η (Θ n ω) t).2.1 (Programs.GenX.sgdRun act dact dl η (Θ n ω) t).1 (Programs.GenX.sgdRun act dact dl η (Θ n ω) t).2.2 ![1, 0]) Filter.atTop
         (nhds (∫ ξ, (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.outIdx T t)
           (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) 4 c c)
@@ -399,7 +403,7 @@ def netsor_mlp_t_steps_executed_free_as_identity : Prop :=
     Used by: a concrete executed network (tanh, logistic loss) whose output after one μP SGD step (the engine's SGD μP exponents) from iid N(0, 1) weights converges a.s. and with O(n⁻²) bad events: strengthens the limit part of `netsor_mlp_tanh_logistic`. -/
 def netsor_mlp_tanh_logistic_as_identity : Prop :=
   ∀ (ρ s η : ℝ),
-    (∀ (ε : ℝ), 0 < ε →
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.GenX.netOut Real.tanh (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η θ 1).2.1 (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η θ 1).1 (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η θ 1).2.2 ![ρ, s]
         - ∫ ξ, (Programs.GenX.mlpPsi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ρ s η) 7
@@ -408,7 +412,7 @@ def netsor_mlp_tanh_logistic_as_identity : Prop :=
           ∂(Programs.stdPi 7)|} ≤ C / (n : ENNReal) ^ 2) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
         (Θ : ∀ n, Ω → (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)),
-      (∀ n, Measurable (Θ n)) → (∀ n, P.map (Θ n) = Programs.GenX.netLawD 2 n) →
+      ∀ (hr_measurable : ∀ n, Measurable (Θ n)), (∀ n, P.map (Θ n) = Programs.GenX.netLawD 2 n) →
       ∀ᵐ ω ∂P, Filter.Tendsto (fun n => Programs.GenX.netOut Real.tanh (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η (Θ n ω) 1).2.1 (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η (Θ n ω) 1).1 (Programs.GenX.sgdRun Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η (Θ n ω) 1).2.2 ![ρ, s]) Filter.atTop (nhds (∫ ξ, (Programs.GenX.mlpPsi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ρ s η) 7
           (fun c : Fin 7 => Programs.GenX.pg (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ρ s η) (Programs.GenX.mlpPsi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ρ s η) 7 7) 4 c c)
           (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ρ s η) 7 (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ρ s η) (Programs.GenX.mlpPsi Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ρ s η) 7 7) ξ)
@@ -418,7 +422,7 @@ def netsor_mlp_tanh_logistic_as_identity : Prop :=
     Used by: the EXECUTED network's output after one μP SGD step (the engine's SGD μP exponents) from iid N(0, 1) weights, for any activation, derivative and loss satisfying the `_free` hypotheses, converges a.s. and with O(n⁻²) bad events: the general form of `netsor_mlp_tanh_logistic_as` (tanh with the logistic loss is an instance). -/
 def netsor_mlp_step_executed_free_as_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) →
-    (∀ (ε : ℝ), 0 < ε →
+    (∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η θ 1).2.1 (Programs.GenX.sgdRun act dact dl η θ 1).1 (Programs.GenX.sgdRun act dact dl η θ 1).2.2 ![ρ, s]
         - ∫ ξ, (Programs.GenX.mlpPsi act dact dl ρ s η) 7
@@ -427,7 +431,7 @@ def netsor_mlp_step_executed_free_as_identity : Prop :=
           ∂(Programs.stdPi 7)|} ≤ C / (n : ENNReal) ^ 2) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
         (Θ : ∀ n, Ω → (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)),
-      (∀ n, Measurable (Θ n)) → (∀ n, P.map (Θ n) = Programs.GenX.netLawD 2 n) →
+      ∀ (hr_measurable : ∀ n, Measurable (Θ n)), (∀ n, P.map (Θ n) = Programs.GenX.netLawD 2 n) →
       ∀ᵐ ω ∂P, Filter.Tendsto (fun n => Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η (Θ n ω) 1).2.1 (Programs.GenX.sgdRun act dact dl η (Θ n ω) 1).1 (Programs.GenX.sgdRun act dact dl η (Θ n ω) 1).2.2 ![ρ, s]) Filter.atTop (nhds (∫ ξ, (Programs.GenX.mlpPsi act dact dl ρ s η) 7
           (fun c : Fin 7 => Programs.GenX.pg (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 7) 4 c c)
           (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) 7 (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 7) ξ)
@@ -438,11 +442,11 @@ def netsor_mlp_step_executed_free_as_identity : Prop :=
 def rank_stability_witness_identity : Prop :=
   (Programs.GenX.RankStableG ProgramsAS.Witness.wMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.wPhi ProgramsAS.Witness.wPsi 5 ∧
     ¬ Rate.RankStableI Rate.SummableRate ProgramsAS.Witness.wMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.wPhi ProgramsAS.Witness.wPsi 5 ∧
-    (∀ k < 5, ProgramsAS.StableLipAt 0 (ProgramsAS.Witness.wPhi k) (fun c : Fin k => Programs.GenX.momStar ProgramsAS.Witness.wMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.wPhi ProgramsAS.Witness.wPsi 5 c)) ∧
-      (∀ b ≤ 5, ProgramsAS.StableLipAt 1 (ProgramsAS.Witness.wPsi b) (fun c : Fin b => Programs.GenX.momStar ProgramsAS.Witness.wMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.wPhi ProgramsAS.Witness.wPsi 5 c))) ∧
+    (∀ (k : ℕ) (hd_program_index : k < 5), ProgramsAS.StableLipAt 0 (ProgramsAS.Witness.wPhi k) (fun c : Fin k => Programs.GenX.momStar ProgramsAS.Witness.wMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.wPhi ProgramsAS.Witness.wPsi 5 c)) ∧
+      (∀ (b : ℕ) (hd_moment_index : b ≤ 5), ProgramsAS.StableLipAt 1 (ProgramsAS.Witness.wPsi b) (fun c : Fin b => Programs.GenX.momStar ProgramsAS.Witness.wMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.wPhi ProgramsAS.Witness.wPsi 5 c))) ∧
   (¬ Programs.GenX.RankStableG ProgramsAS.Witness.vMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.vPhi ProgramsAS.Witness.wPsi 5 ∧
-    ((∀ k < 5, ProgramsAS.StableLipAt 0 (ProgramsAS.Witness.vPhi k) (fun c : Fin k => Programs.GenX.momStar ProgramsAS.Witness.vMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.vPhi ProgramsAS.Witness.wPsi 5 c)) ∧
-      (∀ b ≤ 5, ProgramsAS.StableLipAt 1 (ProgramsAS.Witness.wPsi b) (fun c : Fin b => Programs.GenX.momStar ProgramsAS.Witness.vMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.vPhi ProgramsAS.Witness.wPsi 5 c))) ∧
+    ((∀ (k : ℕ) (hd_program_index : k < 5), ProgramsAS.StableLipAt 0 (ProgramsAS.Witness.vPhi k) (fun c : Fin k => Programs.GenX.momStar ProgramsAS.Witness.vMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.vPhi ProgramsAS.Witness.wPsi 5 c)) ∧
+      (∀ (b : ℕ) (hd_moment_index : b ≤ 5), ProgramsAS.StableLipAt 1 (ProgramsAS.Witness.wPsi b) (fun c : Fin b => Programs.GenX.momStar ProgramsAS.Witness.vMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.vPhi ProgramsAS.Witness.wPsi 5 c))) ∧
     ∫ ξ, (Programs.GenX.zG ProgramsAS.Witness.vMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.vPhi 5
         (Programs.GenX.thetaStarG ProgramsAS.Witness.vMat ProgramsAS.Witness.wTr ProgramsAS.Witness.wSig ProgramsAS.Witness.vPhi ProgramsAS.Witness.wPsi 5 5) ξ ⟨3, by norm_num⟩) ^ 2 ∂(Programs.stdPi 5) = 1)
 
@@ -450,15 +454,15 @@ def rank_stability_witness_identity : Prop :=
     Used by: reading the hidden vectors of transformer-shaped programs (rectangular weights, MLP expansion ratios, per-head nonlinearities; head_dim fixed, number of blocks m growing) as converging a.s., with bad events in every rate ideal: strengthens `block_master_theorem`, `block_moments` and `block_master_free`. -/
 def block_master_rate_identity : Prop :=
   ∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ (K : ℕ),
-    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 →
+    (∀ (I : (ℕ → ENNReal) → Prop) (hd_rate_ideal : Rate.RateIdeal I 2),
       (Blocks.BlockMomentFree S ∨ Rate.RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D))) →
-      (∀ (f : (Fin K → Fin D → ℝ) → ℝ), (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
+      (∀ (f : (Fin K → Fin D → ℝ) → ℝ), (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         I (fun m => Blocks.denseLaw S m {Wd | ε ≤ |(∑ j, f (Blocks.bvars S m Wd K j)) / m - Blocks.blockLimit S K f|})) ∧
-      (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+      (∀ (b : ℕ) (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         I (fun m => Blocks.denseLaw S m {Wd | ε ≤ |Blocks.bmom S m (Blocks.bvars S m Wd K) b - Blocks.blockMomLimit S K b|}))) ∧
     ((Blocks.BlockMomentFree S ∨ Rate.RankStableI Rate.SummableRate (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D))) →
       ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ m, Ω → Blocks.DIdx S m → ℝ),
-      (∀ m, Measurable (W m)) → (∀ m, P.map (W m) = Blocks.denseLaw S m) →
+      ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, P.map (W m) = Blocks.denseLaw S m) →
       (∀ (f : (Fin K → Fin D → ℝ) → ℝ), (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun m => (∑ j, f (Blocks.bvars S m (W m ω) K j)) / m) Filter.atTop
           (nhds (Blocks.blockLimit S K f))) ∧
@@ -479,23 +483,23 @@ def netsor_initial_vectors_identity : Prop :=
           (Programs.IV.gvarsV mat tr σ φ ψ n (Programs.IV.vOf μ (CFC.sqrt S) Ws) K (Programs.IV.restr Ws) j)) ∧
     (∀ (ξ : Fin (d + K) → ℝ) (i : Fin d), Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ (Fin.castAdd K i)
       = μ i + ∑ l, CFC.sqrt S i l * ξ (Fin.castAdd K l)) ∧
-    (∀ ξ ξ' : Fin (d + K) → ℝ, (∀ i : Fin K, ξ (Fin.natAdd d i) = ξ' (Fin.natAdd d i)) →
-      Matrix.mulVec (CFC.sqrt S) (fun l => ξ (Fin.castAdd K l))
-        = Matrix.mulVec (CFC.sqrt S) (fun l => ξ' (Fin.castAdd K l)) →
+    (∀ ξ ξ' : Fin (d + K) → ℝ, ∀ (hd_same_initial_draws : ∀ i : Fin K, ξ (Fin.natAdd d i) = ξ' (Fin.natAdd d i)),
+      ∀ (hd_same_initial_draws : Matrix.mulVec (CFC.sqrt S) (fun l => ξ (Fin.castAdd K l))
+        = Matrix.mulVec (CFC.sqrt S) (fun l => ξ' (Fin.castAdd K l))),
       Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ = Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ') ∧
     (Programs.IV.JointPLV φ → Programs.IV.JointPLV ψ →
-      ((∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+      ((∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
           ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.IV.ivLaw M n μ S {q | ε ≤ |(∑ j, f (Fin.append (q.1 j) (Programs.IV.gvarsV mat tr σ φ ψ n q.1 K q.2 j))) / n - ∫ ξ, f (Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))|} ≤ C / (n : ENNReal) ^ 2) ∧
-        (∀ (h : (Fin K → ℝ) → (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (fun w : Fin (K + (d + K)) → ℝ => h (fun b => w (Fin.castAdd (d + K) b)) (fun c => w (Fin.natAdd K c))) L p → ∀ (ε : ℝ), 0 < ε →
+        (∀ (h : (Fin K → ℝ) → (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (fun w : Fin (K + (d + K)) → ℝ => h (fun b => w (Fin.castAdd (d + K) b)) (fun c => w (Fin.natAdd K c))) L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
           ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.IV.ivLaw M n μ S {q | ε ≤ |(∑ j, h (fun c : Fin K => Programs.IV.momV ψ q.1 (Programs.IV.gvarsV mat tr σ φ ψ n q.1 K q.2) c) (Fin.append (q.1 j) (Programs.IV.gvarsV mat tr σ φ ψ n q.1 K q.2 j))) / n - (∫ ξ, h (fun c : Fin K => Programs.IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) K c) (Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K)))|} ≤ C / (n : ENNReal) ^ 2) ∧
-        (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+        (∀ (b : ℕ) (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
           ∃ C : ENNReal, C ≠ ⊤ ∧ ∀ n : ℕ, 1 ≤ n →
         Programs.IV.ivLaw M n μ S {q | ε ≤ |Programs.IV.momV ψ q.1 (Programs.IV.gvarsV mat tr σ φ ψ n q.1 K q.2) b - Programs.IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) K b|} ≤ C / (n : ENNReal) ^ 2)) ∧
       (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
           (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
-        (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
+        ∀ (hr_measurable : ∀ n, Measurable (q n)), (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
         (∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
           ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ j, f (Fin.append ((q n ω).1 j) (Programs.IV.gvarsV mat tr σ φ ψ n (q n ω).1 K (q n ω).2 j))) / n) Filter.atTop (nhds (∫ ξ, f (Programs.IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))))) ∧
         (∀ (h : (Fin K → ℝ) → (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (fun w : Fin (K + (d + K)) → ℝ => h (fun b => w (Fin.castAdd (d + K) b)) (fun c => w (Fin.natAdd K c))) L p →
@@ -522,11 +526,12 @@ def netsor_bplike_inputs_identity : Prop :=
         * ∫ ξ, φ s (fun c => Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.castLE (Nat.add_le_add_left s.isLt.le d) c))
           * φ t (fun c => Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ (Fin.castLE (Nat.add_le_add_left t.isLt.le d) c)) ∂(Programs.stdPi (d + K))
         else 0) ∧
-    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 → ∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (I : (ℕ → ENNReal) → Prop) (hd_rate_ideal : Rate.RateIdeal I 2),
+      ∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       I (fun n => Programs.IV.ivLaw M n μ S {q | ε ≤ |(∑ j, f (Fin.append (q.1 j) (Programs.IV.gvarsV mat tr σ (Programs.IV.liftV φ) Programs.IV.zeroV n q.1 K q.2 j))) / n - ∫ ξ, f (Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))|})) ∧
     ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
       (q : ∀ n, Ω → (Fin n → Fin d → ℝ) × (Programs.Idx M n → ℝ)),
-      (∀ n, Measurable (q n)) → (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
+      ∀ (hr_measurable : ∀ n, Measurable (q n)), (∀ n, P.map (q n) = Programs.IV.ivLaw M n μ S) →
       ∀ (f : (Fin (d + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ j, f (Fin.append ((q n ω).1 j) (Programs.IV.gvarsV mat tr σ (Programs.IV.liftV φ) Programs.IV.zeroV n (q n ω).1 K (q n ω).2 j))) / n) Filter.atTop (nhds (∫ ξ, f (Programs.IV.zBP mat tr σ φ μ (CFC.sqrt S) K ξ) ∂(Programs.stdPi (d + K))))
 
 /-- NETSOR⊤+ whose inputs and moments read r deterministic scalars c n at width n (`ProgramsAS.xS`: σ_k φ_k(c n; m; g_j), ψ_b(c n; m; g_j)) with c n → c₀. Hypotheses: (scalars, moments) as one coefficient vector (`joinS`) is `StableLipAt 0` for the inputs and `StableLipAt 1` for the moments at (c₀, m*), m* the limit moments of the program at c₀ (`atS`). No rank hypothesis. (0) Witness: c_i · g(u), g PL of degree q, is `StableLipAt q` at every point. (1) For every rate ideal I, degree-1 test averages and every moment have bad events in I against the limits of the program at c₀; (2) a.s. under any coupling. Proof: `scalar_close_I` (`frozen_close_I` is its scalar-free case). On the JointPL route the in-probability case, random scalars included, is `netsor_moment_random_scalars`. The `master_initial_*` claims cover JointPL with initial vectors and scalars a.s. on the given space, or completely under complete scalar convergence; in the outer-program formulation `nexort_scalar_rate_as` propagates the a.s. Õ(n^-1/2) rate with Gaussian vector inputs. The arbitrary rate ideal here is specific to the `StableLipAt` result.
@@ -541,13 +546,13 @@ def netsor_initial_scalars_identity : Prop :=
       (Fin.append c₀ fun b : Fin k => Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K b)) →
     (∀ b ≤ K, ProgramsAS.StableLipAt 1 (ProgramsAS.joinS ψ b)
       (Fin.append c₀ fun b' : Fin b => Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K b')) →
-    (∀ (I : (ℕ → ENNReal) → Prop), Rate.RateIdeal I 2 →
-      (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    (∀ (I : (ℕ → ENNReal) → Prop) (hd_rate_ideal : Rate.RateIdeal I 2),
+      (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         I (fun n => Programs.matsLaw M n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (ProgramsAS.xS σ φ ψ c) n K Ws i)) / n - ∫ ξ, f (Programs.GenX.zG mat tr σ (ProgramsAS.atS φ c₀) K (Programs.GenX.thetaStarG mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K K) ξ) ∂(Programs.stdPi K)|})) ∧
-      (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+      (∀ (b : ℕ) (hd_moment_index : b ≤ K) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
         I (fun n => Programs.matsLaw M n {Ws | ε ≤ |Programs.GenX.momF (ProgramsAS.atS ψ (c n)) (Programs.GenX.gvarsT mat tr (ProgramsAS.xS σ φ ψ c) n K Ws) b - Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K b|}))) ∧
     (∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) (W : ∀ n, Ω → Programs.Idx M n → ℝ),
-      (∀ n, Measurable (W n)) → (∀ n, P.map (W n) = Programs.matsLaw M n) →
+      ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, P.map (W n) = Programs.matsLaw M n) →
       (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
         ∀ᵐ ω ∂P, Filter.Tendsto (fun n => (∑ i, f (Programs.GenX.gvarsT mat tr (ProgramsAS.xS σ φ ψ c) n K (W n ω) i)) / n) Filter.atTop (nhds (∫ ξ, f (Programs.GenX.zG mat tr σ (ProgramsAS.atS φ c₀) K (Programs.GenX.thetaStarG mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K K) ξ) ∂(Programs.stdPi K)))) ∧
       ∀ᵐ ω ∂P, ∀ b ≤ K, Filter.Tendsto (fun n => Programs.GenX.momF (ProgramsAS.atS ψ (c n)) (Programs.GenX.gvarsT mat tr (ProgramsAS.xS σ φ ψ c) n K (W n ω)) b) Filter.atTop (nhds (Programs.GenX.momStar mat tr σ (ProgramsAS.atS φ c₀) (ProgramsAS.atS ψ c₀) K b)))

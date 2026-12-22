@@ -130,6 +130,8 @@ from . import zero_pivot_nogo
 from . import dyck_converse
 from . import dyck_tower
 from . import dyck_tracking
+from . import chart
+from .chart import CHART_TRANSFER as CHART_TRANSFER
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -309,7 +311,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
                              tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot,
                              vardim_modes, vardim_stretched, char_support, dyck_region, width_region, zero_pivot_exec,
-                             zero_pivot_nogo, dyck_converse, dyck_tower, dyck_tracking)}
+                             zero_pivot_nogo, dyck_converse, dyck_tower, dyck_tracking, chart)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
@@ -320,8 +322,12 @@ for _m in AREAS.values():
     positivity.STRUCTURAL.update(getattr(_m, "STRUCTURAL", {}))
 positivity.add_readings(positivity.gradient_readings())
 positivity.add_readings(positivity.gaussian_readings())
+positivity.add_readings(positivity.sum_term_readings())
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
+for _key, (_premise, _reason) in positivity.type_upper_only(positivity.ATTAINS, CLAIMS).items():
+    positivity.add_readings({_key: _premise})
+    positivity.TYPED[_key] = _premise, _reason
 
 FORMAL = Path(__file__).resolve().parents[2] / "formal"
 LEAN_DIR = FORMAL / "TensorEngine"

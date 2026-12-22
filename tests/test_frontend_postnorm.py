@@ -10,7 +10,7 @@ from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import (_block_calls, _check_graph, _check_stack_edges, _exact_record, _fx_trace,
                                     _stream_leaves, _symbolic_trace, trace)
-from tensor_engine.primitives.stream_map import TRANSPORT
+from tensor_engine.defn.fold import TRANSPORT
 from tensor_engine.roles import blocks
 
 

@@ -63,7 +63,7 @@ def blocks(graph: Graph) -> dict[str, Block]:
     encoder's output computed before the stream: written inside the block, it is repeated with its own parameters).
     A tensor computed before the stream starts is computed once and read by every block."""
     out = {}
-    for start in [op for op in graph.ops if of(op).stream_role == "start"]:
+    for start in [op for op in graph.ops if op.stream_role == "start"]:
         name = start.output.name
         residuals = stream_updates(start.output, graph)
         if not residuals:
@@ -232,7 +232,7 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     block's own symmetric draws (provenance's parity);
     ``draws``: the block's own symmetric draws no other op reads, whose sign flip negates an output linear in them;
     ``zero``: the parameters zero at init, ``fixed``: the tensors fixed at init (mean zero: zero)."""
-    if of(op).stream_role is not None:
+    if op.stream_role is not None:
         return _Mean(False, f"{op.kind} {op.output.name} is a stream, which evolves with depth")
     per_block, param = _per_block(op, graph, buffers_differ), _per_block_param(op, graph)
     if all(x == WHOLE for x in xs) and not per_block:
@@ -309,11 +309,11 @@ def summed_writes(op: Op) -> tuple[int, ...]:
     them as one vector or as a CLT sum (`Flag("depth_tied")`); none for one interpolating its stream (nGPT, its own
     stated reading) or stacking entries."""
     primitive = of(op)
-    if primitive.stream_role != "update" or not any(
+    if op.stream_role != "update" or not any(
             isinstance(n, Flag) and n.name == "depth_tied" for n in walk(primitive.rule_set.forward)):
         return ()
     writes = primitive.capture_write_inputs(op, None, None)
-    return () if 0 in writes else writes
+    return () if op.stream_input in writes else writes
 
 
 def _update_means(graph: Graph):
@@ -323,7 +323,7 @@ def _update_means(graph: Graph):
         means = _block_means(graph, block, False)
         for op in block.updates:
             if writes := summed_writes(op):
-                others = [i for i in range(1, len(op.inputs)) if i not in writes]
+                others = [i for i in range(len(op.inputs)) if i != op.stream_input and i not in writes]
                 yield (block, op, [means.get(id(op.inputs[i]), WHOLE) for i in writes],
                        [means.get(id(op.inputs[i]), WHOLE) for i in others])
 
@@ -397,7 +397,7 @@ def _contribution_mean(graph: Graph, block: Block, use: Op, means: dict[int, _Me
                 id(t) not in jac and means.get(id(t), WHOLE) == WHOLE for t in weighs)
             at_writes += path if summed else [(_Mean(False, f"{op.kind} {op.output.name} does not sum the write it "
                                                             "reads with a weight identical in every block"), frozenset())]
-        elif of(op).stream_role is not None:
+        elif op.stream_role is not None:
             at_writes.append((_Mean(False, f"{op.kind} {op.output.name} is a stream, which evolves with depth"),
                               frozenset()))
         else:
@@ -562,7 +562,7 @@ IDENTITY, NORMALISER = "identity", "normaliser"      # `maps_stream`: what a str
 
 def maps_stream(graph: Graph, value: Tensor, stream: Tensor) -> str | None:
     """What ``value`` is as a map of ``stream`` in its own coordinates, applied in every block; None: no map
-    `stream_map.TRANSPORT` is stated for.
+    `defn.fold.TRANSPORT` is stated for.
 
     A chain of ops each reading only the stream so far and its own parameter (a second input would be written or
     multiplied in at every block, a noise draw added over depth: none summed by the rule), all the identity at init
@@ -593,10 +593,14 @@ def identity_at_init(op: Op) -> bool:
     """Whether the one-input ``op`` is the identity at init, forward and back: it returns that input's values
     (`Primitive.value_preserving_inputs`) and passes it its gradient (`Primitive.backward_zero`: no stop-gradient), or
     adds it a zero-init parameter (`Rescaling.param_summand`, as `solve.unstepped_graph` reads a zero parameter's
-    identity; trained: `stream_map.TRANSPORT`'s stated half)."""
+    identity; trained: `defn.fold.TRANSPORT`'s stated half)."""
     primitive = of(op)
     if 0 in primitive.value_preserving_inputs(op):
-        return not primitive.backward_zero(op, [False], None if op.param is None else op.param.zero_init)[0][0]
+        from . import coordinates
+        x, = op.inputs
+        held = coordinates.source(x.name, x.dims)
+        return (primitive.held_coordinates(op, held) == held
+                and not primitive.backward_zero(op, [False], None if op.param is None else op.param.zero_init)[0][0])
     return op.param is not None and op.param.zero_init and op.inputs[0].dims == op.output.dims \
         and primitive.rescaling(op).param_summand
 
@@ -667,7 +671,7 @@ def map_refusal(graph: Graph, op: Op, zero: frozenset[str]) -> str | None:
     `Primitive.value_preserving_inputs`), is not derived where it sits: not one map between residual updates as the
     blocks repeat (`unmapped_composition`), or its normaliser's gain set to zero by the derivation's init (``zero``: the
     parameters it overrides to zero). None: admitted, or no map."""
-    if of(op).stream_role != "update" or not any(of(op).value_preserving_inputs(op)):
+    if op.stream_role != "update" or not any(of(op).value_preserving_inputs(op)):
         return None
     stream, value = op.inputs
     before = set(Graph.upstream_ops((stream,)))
@@ -703,7 +707,7 @@ def stream_maps(graph: Graph) -> dict[int, Mono]:
     def compute() -> dict[int, Mono]:
         out: dict[int, Mono] = {}
         for op in graph.ops:
-            if of(op).stream_role != "update":
+            if op.stream_role != "update":
                 continue
             stream = op.inputs[0]
             todo = [op.inputs[i] for i in of(op).value_preserving_inputs(op) if i]
@@ -731,8 +735,8 @@ def keeps_stream(op: Op) -> bool:
 def identity_streams(graph: Graph) -> frozenset[Tensor]:
     """The stream starts every update of whose stream keeps it (`keeps_stream`): each view of the stream is its start
     plus the blocks' writes, with no map between."""
-    updates = [op for op in graph.ops if of(op).stream_role == "update"]
-    starts = [op.output for op in graph.ops if of(op).stream_role == "start"]
+    updates = [op for op in graph.ops if op.stream_role == "update"]
+    starts = [op.output for op in graph.ops if op.stream_role == "start"]
     return frozenset(start for start in starts
                      if all(keeps_stream(op) for op in updates if Graph.stream_of(op.output) is start))
 
@@ -740,7 +744,7 @@ def identity_streams(graph: Graph) -> frozenset[Tensor]:
 def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:
     """``(skip, branch)`` when ``op`` writes a branch into a stream: a declared update, or an op summing operands one
     of which is used to compute the other (the skip); else ``None``."""
-    if of(op).stream_role == "update":
+    if op.stream_role == "update":
         return op.inputs[0], op.inputs[1]
     if of(op).sums_operands:
         a, b = op.inputs
@@ -757,7 +761,7 @@ def stream_tensors(graph: Graph) -> set[int]:
     out: set[int] = set()
     for op in graph.ops:
         split = _skip_branch(op)
-        if of(op).stream_role is not None:
+        if op.stream_role is not None:
             out |= {id(op.inputs[0]), id(op.output)}
         elif split is not None:
             out |= {id(split[0]), id(op.output)}
@@ -820,7 +824,7 @@ def stream_sides(graph: Graph) -> dict[str, str]:
 
 
 def _stream_dims(graph: Graph) -> set:
-    return {d for op in graph.ops if of(op).stream_role == "start" for d in op.output.dims}
+    return {d for op in graph.ops if op.stream_role == "start" for d in op.output.dims}
 
 
 def _side(contacts: set[str], in_dims, out_dims, stream_dims: set) -> str:
@@ -841,7 +845,7 @@ class _RoleStructure:
         for op in graph.ops:
             for index, value in enumerate(op.inputs):
                 self.consumers.setdefault(id(value), []).append((op, index))
-        self.starts = [op.output for op in graph.ops if of(op).stream_role == "start"]
+        self.starts = [op.output for op in graph.ops if op.stream_role == "start"]
         for op in graph.ops:
             if id(op) in self.writes and all(self.write_stream(op) is not item for item in self.starts):
                 self.starts.append(self.write_stream(op))
@@ -869,7 +873,7 @@ class _RoleStructure:
         return reaching
 
     def write_stream(self, op: Op) -> Tensor:
-        if of(op).stream_role == "update":
+        if op.stream_role == "update":
             return self.graph.stream_of(op.output)
         skip = self.writes[id(op)][0]
         if skip.producer is not None and id(skip.producer) in self.writes:

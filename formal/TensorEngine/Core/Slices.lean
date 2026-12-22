@@ -5,16 +5,17 @@
    lower side (`slicedSum true`); a larger block may cancel inside, so it bounds the sum from above only. Two class
    partitions meet only where one is trivial, so a block never grows past the largest op's. A regroup (a row-major
    split of one axis) reads a digit of a coordinate: flipping the slices with that digit is one flip, so it passes
-   only a one-coordinate slice. Trusted: the per-op odd slots (`Node.odd`), carries (`Node.carry`), class sizes
-   (`Node.blocks`, width-independent), regroups (`Node.regroup`) and summed coordinates (`Node.sums`), and the flip
-   symmetry of a draw. Soundness: Proofs/Core/Slices.lean (the decisions supply the hypotheses of
-   Proofs/Core/Orthogonal.lean's second-moment lemmas).
+   only a one-coordinate slice. Trusted: the per-op odd slots (`Node.odd`: `GOp.decideOdd`, its parity table's
+   kernels), carries, class sizes, regroups and joint carries (`Node.carry`, `Node.blocks`, `Node.regroup`,
+   `Node.joint`: `Core/SliceParity.lean`, proved against the op's term's value), summed coordinates (`Node.sums`), the
+   flip symmetry of a draw, and that an op reads its inputs only through its slots (`through` does not see an input
+   read through `reads=`). Soundness: Proofs/Core/Slices.lean (the decisions
+   supply the hypotheses of Proofs/Core/Orthogonal.lean's second-moment lemmas).
 
-   A fact's draw is a set: a `flip_sum` op's output (a sum of one term per slot, each odd in its own slot) is
-   negated in a class by flipping that class of every slot's slice together, since the flips of independent draws
-   compose to a measure-preserving involution. The union flip fixes slot j's term because slot j reads none of the
-   other slots' draws (`through`), and disjointness keeps a draw from being flipped twice. Trusted: the declared
-   joint carries (`Node.joint`). -/
+   A fact's draw is a set: a joint carry's output is negated in a class by flipping that class of every slot's slice
+   together, since the flips of independent draws compose to a measure-preserving involution. Each slot reads none of
+   the other slots' draws (`through`), so the union flip negates each slot's class alone, and disjointness keeps a
+   draw from being flipped twice. -/
 import TensorEngine.Core.Dependence
 
 namespace TensorEngine.Core.Slices

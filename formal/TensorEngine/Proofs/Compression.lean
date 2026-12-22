@@ -212,7 +212,7 @@ theorem block_softmax_derivative_scaling_holds : block_softmax_derivative_scalin
 
 theorem convex_mean_plus_noise_identity_holds : convex_mean_plus_noise_identity := by
   refine ⟨?_, ?_, ?_, ?_⟩
-  · intro Ω _ _ n w m s ξ hL2 horth hmean hvar
+  · intro Ω _ _ n w m s ξ hL2 ⟨horth, hmean⟩ hvar
     have h := (Gram.mean_noise_moment w (fun _ => m) ξ s hL2 horth hmean hvar).1
     rw [← Finset.sum_mul, mul_pow] at h
     exact h
@@ -227,13 +227,16 @@ theorem convex_mean_plus_noise_identity_holds : convex_mean_plus_noise_identity 
     have hle : ∀ j, w j ≤ 1 := fun j => by
       rw [← hsum]
       exact Finset.single_le_sum (f := w) (fun i _ => hw i) (Finset.mem_univ j)
-    constructor
+    refine ⟨?_, ?_, fun b hspread => ?_⟩
     · calc ∑ j, w j ^ 2 ≤ ∑ j, w j :=
             Finset.sum_le_sum fun j _ => by nlinarith [hw j, hle j]
         _ = 1 := hsum
     · have h := sq_sum_le_card_mul_sum_sq (s := (Finset.univ : Finset (Fin n))) (f := w)
       rw [hsum, Finset.card_univ, Fintype.card_fin] at h
       simpa using h
+    · calc ∑ j, w j ^ 2 ≤ ∑ j, w j * (b / n) :=
+            Finset.sum_le_sum fun j _ => by rw [sq]; exact mul_le_mul_of_nonneg_left (hspread j) (hw j)
+        _ = b / n := by rw [← Finset.sum_mul, hsum, one_mul]
   · intro n hn
     have hn' : (0 : ℝ) < n := by exact_mod_cast hn
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]

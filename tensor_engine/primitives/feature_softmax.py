@@ -32,10 +32,10 @@ from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (ANY, FEATURES, POSITION, SCALE, Dependence, Primitive, Sums,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes)
+                   attr_axes, coupled_examples, own_first, passes)
 from ..constants import checked, midpoint, correlation_midpoint
 from ..softmax_moments import BACKWARD, FORWARD, KEY, MehlerSeries, expect, row_moments
-from .softmax import mean_sum_p2, softmax_sums
+from .softmax import mean_sum_p2
 
 OVER = Var("over_size")
 PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
@@ -51,7 +51,6 @@ class FeatureSoftmax(Primitive):
         "a softmax over the groups of a position axis mixes positions: the weights' law over each group and their "
         "covariance across positions are not derived")
     assumes = (SPREAD_MEMBERS,)
-    normalises = (OVER, (0,))
 
     def defn(self, op):
         x, = op.inputs
@@ -102,9 +101,6 @@ class FeatureSoftmax(Primitive):
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
 
-    def logits(self, op):
-        return op.inputs[0]
-
     @staticmethod
     def feature_softmax(graph: Graph, x: Tensor, over: Dim, name: str) -> Tensor:
         """Softmax of ``x`` along its last dim ``over``, executed along the last axis."""
@@ -148,12 +144,6 @@ class FeatureSoftmax(Primitive):
             return True
         return SCALE if op.output.dims == (dim,) else False
 
-    def order_preserving(self, op, dim):
-        return dim == op.attrs["over"]          # e^x_e over one normaliser per position
-
-    def sum_rule(self, op, d):
-        return softmax_sums(op, d, gradient_formed(op, d, 0))
-
     rule_set = rulelang.RuleSet(
         "feature_softmax",
         # N weights summing to 1, each within e^{+-2M}/N for a logit range <= 2M (spread: assumed)
@@ -187,17 +177,6 @@ class FeatureSoftmax(Primitive):
         return OpBound(("max",), (unit,), unit, also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / n})
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import softmax_constants
-        finite = step.constants[0] != float("-inf")
-        if "groups" in op.attrs:
-            out = torch.where(finite, float("nan"), 0.0).to(torch.float64)
-            out[finite & (_in_groups(op, finite) == 1)] = 1.0       # a group's lone finite logit
-        else:
-            out = softmax_constants(finite, -1)
-        return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
 
     def predict(self, op, xs, ctx):
         if "groups" in op.attrs:

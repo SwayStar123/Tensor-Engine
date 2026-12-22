@@ -2,18 +2,17 @@
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
+from ..defn import movement, term
 from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
 from ..index_maps import IndexMap, Map, keys_of
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 from .reshape import _linked
 from .spatial_pool import _pair, covers
-
-EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
 
 def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
@@ -22,22 +21,15 @@ def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
 
 
 class Unfold(Gather, Primitive):
-    limit_masked = False
     kind = "unfold"
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-    tp_layout_transform = True
     first_step_excluded = "unfold requires first-step gradient statistics"
     builders = ("unfold",)
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
-    carries_copies = True                   # its linked channel axis takes identical slices to identical slices
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
-
-    def affine(self, op):
-        return True     # a gather (padding adds zeros)
 
     def carried(self, op):
         return op.inputs                    # its channel coordinates, regrouped with the taps
@@ -48,17 +40,13 @@ class Unfold(Gather, Primitive):
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     @staticmethod
     def unfold(graph, x, dims, name, config):
+        layout = x.physical_layout
+        if config["kind"] == "tensor" and layout is not None:
+            axis = layout[config["dimension"] % len(layout)]
+            if isinstance(axis, Dim) or axis == "batch":
+                raise DerivationError(f"{name}: unfold requires a fixed position axis")
         return graph._op(Unfold.kind, (x,), tuple(dims), name, unfold=dict(config))
 
     def index_map(self, op):
@@ -76,32 +64,6 @@ class Unfold(Gather, Primitive):
             kept = [p for p in range(len(before)) if p != config["dimension"] % len(before)]
             return _linked(op, tuple(before), tuple(after), [(p, p) for p in kept])
         return _linked(op, expanded(before), expanded(after), [(0, 0), (1, 1)])
-
-    def output_layout(self, op):
-        # a spatial gather with split taps: (batch, channel, tap, window); a tensor unfold replaces its axis by the
-        # window count and appends the taps (extents in the language of `Reshape.run`'s physical shapes)
-        config, taps = op.attrs["unfold"], op.output.dims[-1]
-        layout = op.inputs[0].physical_layout
-        if layout is None:
-            return None
-        if config["kind"] == "tensor":
-            axis, size, step = config["dimension"], config["size"], config["step"]
-            axis %= len(layout)
-            if isinstance(layout[axis], Dim) or layout[axis] == "batch":
-                raise DerivationError(f"{op.output.name}: unfold requires a fixed position axis")
-            windows = ("add", ("floordiv", ("add", layout[axis], -size), step), 1)
-            return (*layout[:axis], windows, *layout[axis + 1:], taps)
-        if len(layout) != 4 or layout[0] != "batch" or tuple(expanded(layout)[1:2]) != op.inputs[0].dims:
-            return None
-        extents = [("conv", layout[2 + a], *(_pair(config.get(k, d))[a] for k, d in EXTENT_DEFAULTS.items()))
-                   for a in range(2)]
-        windows = ("mul", *extents)
-        if config.get("split_taps"):
-            return (layout[0], layout[1], taps, windows)
-        return (layout[0], ("mul", layout[1], taps), windows)
-
-    def keeps_entries(self, op):
-        return False
 
     def dependence(self, op):
         # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
@@ -132,21 +94,58 @@ class Unfold(Gather, Primitive):
         norm = xs[0].norm if xs[0].norm in ("rms", "max") else "rms"
         return OpBound((norm,), (const(1.0),), xs[0].size_in(norm), norm, also={"max": xs[0].size_in("max")})
 
-    def run(self, op, xs, w, ctx):
-        import torch.nn.functional as F
+    def defn(self, op):
+        def execute(xs, w, ctx):
+            import torch.nn.functional as F
 
-        config = dict(op.attrs["unfold"])
-        kind = config.pop("kind")
-        if kind == "spatial":
+            config = dict(op.attrs["unfold"])
+            if config.pop("kind") == "tensor":
+                return xs[0].unfold(**config)
             split = config.pop("split_taps", False)
             output = F.unfold(xs[0], **config)
             if split:
                 taps = _pair(config["kernel_size"])[0] * _pair(config["kernel_size"])[1]
                 return output.reshape(output.shape[0], output.shape[1] // taps, taps, output.shape[2])
             return output
-        if kind == "tensor":
-            return xs[0].unfold(**config)
-        raise ValueError(f"{op.output.name}: unknown unfold kind {kind!r}")
+
+        config = op.attrs["unfold"]
+        x = op.inputs[0]
+        tap = term.feature(op.output.dims[-1], ":tap")
+        if config["kind"] == "tensor":
+            layout = term.placement(x)
+            labels = movement.axes(layout) if layout is not None else movement.at(config["dimension"])
+            axis = labels[config["dimension"]]
+            window = term.Label("window", term.POSITION)
+            ix = term.Aff(axis, window, tap, stride=config["step"], kernel=config["size"])
+            kept = tuple(window if l == axis else l for l in labels)
+            out = term.move((*kept, tap), ix, term.Input(labels, 0))
+        elif config["kind"] == "spatial":
+            channel, = term.features(x.dims)
+            positions = term.positions(2)
+            value = term.Input((term.B, channel, *positions), 0)
+            windows, taps = [], []
+            kernel = _pair(config["kernel_size"])
+            pad, stride, dilation = (_pair(config.get(k, default)) for k, default in
+                                     (("padding", 0), ("stride", 1), ("dilation", 1)))
+            for i, src in enumerate(positions):
+                window = term.Label(f"window{i}", term.POSITION)
+                offset = term.Label(f"offset{i}", term.FEATURE, extent=kernel[i])
+                ix = term.Aff(src, window, offset, lo=pad[i], hi=pad[i], stride=stride[i], dilation=dilation[i],
+                              kernel=kernel[i])
+                labels = tuple(window if l == src else l for l in value.labels)
+                value = term.move((*labels, offset), ix, value)
+                windows.append(window)
+                taps.append(offset)
+            patches = term.move((term.B, channel, tap, *windows), term.Radix(tuple(taps), (tap,), ("infer",)), value)
+            flat = term.Label("flat", term.POSITION)
+            ix = term.Radix(tuple(windows), (flat,), (("mul", *windows),))
+            out = term.move((term.B, channel, tap, flat), ix, patches)
+            if not config.get("split_taps"):
+                packed = term.Label("packed", term.FEATURE, packed=(channel, tap))
+                out = term.move((term.B, packed, flat), term.Radix((channel, tap), (packed,), ("infer",)), out)
+        else:
+            raise ValueError(f"{op.output.name}: unknown unfold kind {config['kind']!r}")
+        return term.Defn(out, execute, tape_layout=True)
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: unfold moment statistics are not implemented")

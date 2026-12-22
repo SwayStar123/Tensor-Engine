@@ -7,12 +7,21 @@ masked score, NaN for an entry that varies). It never reads the model's values.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, NamedTuple
 
 if TYPE_CHECKING:
     import torch
 
 LABEL = 2.0 ** 32       # copy labels start here: exact in float64, far from any constant an op inserts
+
+
+KNOWN, FINITE, POSITIVE, ANY, NONNEG, LOW = range(6)     # an unknown entry's kind: LOW is finite or -inf
+
+
+class Known(NamedTuple):
+    """An op's output constants: the value (NaN: varies) and the kind of each varying entry (int64, as `Flags` read)."""
+    value: "torch.Tensor"
+    kind: "torch.Tensor"
 
 
 @dataclass(frozen=True)
@@ -25,14 +34,28 @@ class Step:
     constants: list         # the inputs' structural constants (float64 tensors of their shapes; NaN: varies)
     run: Callable           # (inputs, parameter) -> the op's output, the executor's own function
     sources: tuple          # per input: the tape entry that computed its executed tensor (None: a graph input)
+    kinds: tuple = ()       # per input: its varying entries' kinds (`Known.kind`; None: a graph input's, finite)
 
     def same(self, i: int, j: int) -> bool:
         """Whether inputs ``i`` and ``j`` are one executed tensor (so their difference is an exact zero)."""
         return self.sources[i] == self.sources[j] and self.sources[i] is not None
 
+    def kind_of(self, slot: int) -> torch.Tensor:
+        """Input ``slot``'s varying entries' kinds (a graph input's: finite)."""
+        import torch
+        kinds = self.kinds[slot] if self.kinds else None
+        return torch.full(self.shapes[slot], FINITE) if kinds is None else kinds
+
     def nonzero(self, slot: int) -> torch.Tensor:
         """Input ``slot``'s entries that are not an exact structural zero."""
         return self.constants[slot] != 0
+
+
+def viewed(op, w):
+    """The op's stored parameter (or its entries' labels) as the op reads it through a view (`ParameterMap`); a
+    value-changing map is the op's own to apply."""
+    view = op.attrs.get("parameter_map")
+    return w if view is None or view.value_changing else view.apply(w)
 
 
 def varying(shape) -> torch.Tensor:
@@ -102,13 +125,9 @@ def gather_constants(index: list, inserted: torch.Tensor, constants: list) -> to
 
 
 class Gather:
-    """The liveness rules of an op without a parameter whose executed function is a gather (`copies`); a mixin listed
-    before `Primitive`."""
-    flip_sum = True             # each output entry is a sum of input entries (`Primitive.flip_sum`)
+    """A gather: an op without a parameter whose executed function copies its entries; a mixin listed before
+    `Primitive`."""
 
-    def constants(self, op, step):
-        index, inserted = copies(lambda xs: step.run(xs, None), step.shapes)
-        return gather_constants(index, inserted, step.constants)
 
 def windows(n_in: int, n_out: int, kernel: int = 1, stride: int = 1, padding: int = 0, dilation: int = 1,
             adaptive: bool = False) -> torch.Tensor:
@@ -123,15 +142,6 @@ def windows(n_in: int, n_out: int, kernel: int = 1, stride: int = 1, padding: in
     else:
         position = o * stride - padding + torch.arange(kernel)[None] * dilation
     return position[..., None] == torch.arange(n_in)
-
-
-def softmax_constants(finite: torch.Tensor, axis: int, sink: bool = False) -> torch.Tensor:
-    """Structural constants of a softmax's weights: 0 at a -inf logit, 1 at a row's lone finite logit (no sink)."""
-    import torch
-    out = torch.where(finite, float("nan"), 0.0).to(torch.float64)
-    if not sink:
-        out[finite & (finite.sum(axis, keepdim=True) == 1).expand_as(finite)] = 1.0
-    return out
 
 
 def _windows(step: Step, out_shape, kernel_size, stride=1, padding=0, dilation=1, groups: int = 1,
@@ -170,13 +180,6 @@ def convolution_constants(step: Step, **spatial) -> torch.Tensor:
     groups = step.out_shape[1] // per_out
     reached = [einsum(spec, *axes, nonzero[:, g * per_in:(g + 1) * per_in]) for g in range(groups)]
     return zero_unless(torch.stack(reached, 1).repeat_interleave(per_out, 1), step.out_shape)
-
-
-def reduced_constants(step: Step, axes, keepdim: bool) -> torch.Tensor:
-    """A reduction's output is an exact zero where every reduced entry is."""
-    n = len(step.shapes[0])
-    axes = tuple(a % n for a in ((axes,) if isinstance(axes, int) else axes))
-    return zero_unless((step.constants[0] != 0).any(axes, keepdim=keepdim), step.out_shape)
 
 
 def zero_unless(reached: torch.Tensor, shape) -> torch.Tensor:

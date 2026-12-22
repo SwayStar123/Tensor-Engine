@@ -8,6 +8,7 @@ mean square, its step a quarter of the entries).
 """
 from tensor_engine.objectives import CROSS_ENTROPY
 import math
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -105,7 +106,8 @@ def test_a_feature_slice_pads_its_gradient_and_keeps_a_position_selection():
     x = graph.input("x", width, encoding="dense")
     op = graph.slice(x, (graph.dim("half"),), "half", select={0: (Fraction(1, 2), Fraction(1))},
                      position_index=(1, [0, 2])).producer
-    step = SimpleNamespace(ctx=_context({"width": 4, "half": 2}), uses_of=lambda stat: stat.uses)
+    step = SimpleNamespace(ctx=_context({"width": 4, "half": 2}), uses_of=lambda stat: stat.uses,
+                           extent=lambda stat: stat.positions)
     source = Stat(2.0, uses=Uses(np.eye(3), 0.0), positions=3)
     rule = PRIMITIVES["reshape"].first_step(op, [source], None, step)
     assert (rule.positions, rule.rms) == (2, 2.0)
@@ -122,12 +124,12 @@ def test_an_unbind_of_a_feature_axis_pads_the_other_entries():
     x = graph.input("x", (three, width), encoding="dense")
     op = graph.reshape(x, (width,), "second")
     op.producer.attrs["physical_index"] = (2, 1)
-    step = SimpleNamespace(ctx=_context({"three": 3, "width": 2}))
+    step = SimpleNamespace(ctx=_context({"three": 3, "width": 2}), extent=lambda stat: 4)
     g = PRIMITIVES["reshape"].first_step(op.producer, [Stat(1.0)], None, step).backward(Stat(1.0))[0]
     np.testing.assert_array_equal(g.profile, [0.0, 0.0, 3.0, 3.0, 0.0, 0.0])
     assert g.rms ** 2 == pytest.approx(1 / 3)
     op.producer.attrs["physical_index"] = (1, 0)
-    with pytest.raises(UnsupportedFirstStepError, match="executed axis 1, which is not one of its features"):
+    with pytest.raises(UnsupportedFirstStepError, match="depends on the output's other coordinates"):
         PRIMITIVES["reshape"].first_step(op.producer, [Stat(1.0)], None, step)
 
 
@@ -170,26 +172,26 @@ def test_a_concat_of_parts_of_different_scale_or_several_signal_positions_is_ref
 
 
 def test_a_profiled_gradient_needs_its_primitives_declared_map():
-    """A primitive that declares no map of a profile refuses it (an expand: its copies' sum, not composed), a carrying
-    one refuses an input of other features, and a regroup through an axis order refuses it."""
+    """A primitive that declares no map of a profile refuses it (a softmax: its row's normalisation, not composed), a
+    carrying one refuses an input of other features, and a permutation of the features carries it to the permuted
+    coordinates."""
     graph = Graph()
     a, b = graph.dim("a"), graph.dim("b")
     y = graph.input("y", a, encoding="dense")
     g = Stat(1.0, profile=np.array([2.0, 0.0, 1.0, 1.0]))
-    step = SimpleNamespace(ctx=_context({"a": 2, "b": 2}))
-    expanded = graph.expand(y, (a, b), "expanded", new=(1,)).producer
+    step = SimpleNamespace(ctx=_context({"a": 2, "b": 2}), extent=lambda stat: 4)
+    normalised = graph.softmax(graph.input("s", (a, b), encoding="dense"), "normalised").producer
     identity = SimpleNamespace(backward=lambda g: (g,))
     with pytest.raises(UnsupportedFirstStepError, match="declares no map of a gradient's per-coordinate scale"):
-        sc_module._profiled(expanded, g, identity, step)
+        sc_module._profiled(normalised, g, identity, step)
     z = graph.input("z", (a, b), encoding="dense")
-    added = SimpleNamespace(kind="add", attrs={}, inputs=(z, y), output=z)      # a broadcast add (`Graph.add` refuses)
+    added = replace(graph.add(z, z, "added").producer, inputs=(z, y))      # a broadcast add (`Graph.add` refuses)
     with pytest.raises(UnsupportedFirstStepError, match="y has other features than its output"):
         sc_module._profiled(added, g, SimpleNamespace(backward=lambda g: (g, g)), step)
     x = graph.input("x", (a, b), encoding="dense")
     moved = graph.reshape(x, (b, a), "moved", order=(0, 1, 3, 2)).producer
     rule = PRIMITIVES["reshape"].first_step(moved, [Stat(1.0)], None, step)
-    with pytest.raises(UnsupportedFirstStepError, match="coordinate profile through"):
-        rule.backward(g)
+    np.testing.assert_array_equal(rule.backward(g)[0].profile, g.profile.reshape(2, 2).T.reshape(-1))
 
 
 @pytest.mark.parametrize("index", [[0, 2, 1], [0, 2, 0], [-1, 1, 2]], ids=["distinct", "repeated", "may coincide"])

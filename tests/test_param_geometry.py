@@ -196,7 +196,7 @@ def test_a_lookups_column_support_states_the_dense_premise():
 
 
 def test_per_entry_maps_declare_full_support_unless_sliced():
-    """Norm gains, gains, lerp weights, nGPT steps and sink logits declare full support (`per_entry_support`), also
+    """Norm gains, gains, lerp weights, nGPT steps and sink logits declare full support (`defn.structure.support`), also
     where two such applications share one (HDiT's q / k scale); a slice of a larger stored parameter does not, nor a
     lookup beside a dense use (a tied embedding: two entry laws on the read columns)."""
     from tensor_engine.primitives import sink_softmax
@@ -213,7 +213,7 @@ def test_per_entry_maps_declare_full_support_unless_sliced():
 
 @pytest.mark.parametrize("change", ["unknown attribute", "silent", "routed member", "grouped bias"])
 def test_unread_applications_declare_no_support(change):
-    """`per_entry_support` is an allow-list: an attribute it has not read, a silent op (no output change though the
+    """`defn.structure.support` is an allow-list: an attribute it has not read, a silent op (no output change though the
     parameter moves), a routed member's application (`support_over`) and a grouped parameter declare none."""
     from tensor_engine.primitives import of
 

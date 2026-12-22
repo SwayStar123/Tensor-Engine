@@ -3,6 +3,8 @@ in the kernel dtype. Signs, floors and divisor decisions live in Core/Scalar and
 from __future__ import annotations
 
 import math
+import threading
+import weakref
 from collections import Counter
 from numbers import Real
 from dataclasses import dataclass
@@ -11,7 +13,7 @@ from functools import lru_cache
 
 from .. import core
 from ..activations import ACTIVATIONS
-from . import contractions, term
+from . import term
 from .memo import dependent
 
 
@@ -26,6 +28,8 @@ def machine_epsilon(ctx):
 
 
 def _function(t):
+    # A family member (`fn@value`) is sent by its family's name: a core table keyed by name (`ScalarParity.fnParity`)
+    # must list no family.
     name = t.fn.partition("@")[0]
     if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
         return "?"
@@ -53,16 +57,42 @@ def _number(x):
     return core._fraction(Fraction(x))
 
 
+def _extent(lab):
+    if isinstance(lab.extent, int):
+        return lab.extent
+    return lab.dim.extent if lab.dim else None
+
+
+def _nonempty(lab) -> bool:
+    """Whether a reduced label has a positive extent at every build (the core's sums assume a nonempty support)."""
+    n = _extent(lab)
+    if n is not None:
+        return n > 0
+    if lab.dim is not None or lab.sort in (term.ENTRIES, term.KEY):
+        return True
+    if lab.extent in ("infer", "unplaced") or isinstance(lab.extent, term.Label):
+        return False
+    from ..index_maps import at_least
+    return at_least(lab.extent, 1)
+
+
 def program(op, defn, floors=None, ceilings=None, precision="exact"):
     """Reuse the wire DAG while the graph is immutable, never across derivations."""
     return _encode(op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision)
 
 
+def _dtype(precision: str):
+    """The kernel dtype named ``precision``."""
+    import torch
+    return next(t for t in (torch.float16, torch.bfloat16, torch.float32, torch.float64)
+                if str(t) == f"torch.{precision}")
+
+
 @dependent
 def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
-    from ..primitives.base import unknown_value
-    nodes = term.walk(out)
+    from .bounds import fixed_gain
+    nodes = term.walk(out, auxiliary=True)
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
     labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
@@ -82,9 +112,7 @@ def _encode(op, out, floors, ceilings, precision):
     def literal(x):
         if precision != "exact":
             import torch
-            formats = (torch.float16, torch.bfloat16, torch.float32, torch.float64)
-            dtype = next(t for t in formats if str(t) == f"torch.{precision}")
-            x = float(torch.tensor(float(x), dtype=dtype))
+            x = float(torch.tensor(float(x), dtype=_dtype(precision)))
         return _number(x) if math.isfinite(x) else None
 
     def table(value, fixed=True):
@@ -95,28 +123,13 @@ def _encode(op, out, floors, ceilings, precision):
             import torch
             x = torch.as_tensor(value, dtype=torch.float64)
             if precision != "exact":
-                x = x.to(getattr(torch, precision)).double()
+                x = x.to(_dtype(precision)).double()
             if not x.isfinite().all():
                 return "?"
             if x.numel():
                 lo, hi = x.min().item(), x.max().item()
                 sign = f"{int(lo >= 0)} {int(hi <= 0)} {int(lo > 0)} {int(hi < 0)}"
         return f"leaf {sign} {int(fixed)}"
-
-    def extent(l):
-        if isinstance(l.extent, int):
-            return l.extent
-        return l.dim.extent if l.dim else None
-
-    def positive_extent(lab, n):
-        if n is not None:
-            return n > 0
-        if lab.dim is not None or lab.sort in (term.ENTRIES, term.KEY):
-            return True
-        if lab.extent in ("infer", "unplaced") or isinstance(lab.extent, term.Label):
-            return False
-        from ..index_maps import at_least
-        return at_least(lab.extent, 1)
 
     def instruction(t):
         if isinstance(t, term.Input):
@@ -127,8 +140,9 @@ def _encode(op, out, floors, ceilings, precision):
             lower = floors[k] if floors else None
             return f"in {k} {lower or '_'} {int(bool(ceilings and ceilings[k]))} {interval}"
         if isinstance(t, term.Param):
-            fixed = not op.param.zero_init and unknown_value(op) is None
-            return f"param {len(op.inputs)} {int(fixed)}"
+            if floors and (mapping := op.attrs.get("parameter_map")) is not None:
+                return f"leaf {int(mapping.sign == 1)} {int(mapping.sign == -1)} 0 0 0"
+            return f"param {len(op.inputs)} {int(fixed_gain(op))}"
         if isinstance(t, term.Const):
             if t.value is machine_epsilon:
                 return "eps"
@@ -153,7 +167,8 @@ def _encode(op, out, floors, ceilings, precision):
         if isinstance(t, (term.Fac, term.Pred)):
             return "leaf 0 0 0 0 1"
         if isinstance(t, term.Draw):
-            return "draw"
+            from .mask import Inverted
+            return "leaf 1 0 0 0 1" if floors and isinstance(t.law, Inverted) else "draw"
         if isinstance(t, term.Co):
             if t.fn == "clamp":
                 q = literal(t.attr)
@@ -165,8 +180,10 @@ def _encode(op, out, floors, ceilings, precision):
                     return "square"
             return "co " + _function(t)
         if isinstance(t, term.Red):
-            sizes = [extent(lab) for lab in t.over]
-            nonempty = all(positive_extent(lab, n) for lab, n in zip(t.over, sizes))
+            if t.first is not None:
+                return "?"   # eligibility can exclude the maximum: not a full-row reduction
+            sizes = [_extent(lab) for lab in t.over]
+            nonempty = all(map(_nonempty, t.over))
             local = all(lab.sort == term.FEATURE for lab in t.over)
             one = None not in sizes and math.prod(sizes) == t.groups
             return f"red {t.how} {_list(map(axis, t.over))} {int(local)} {int(one)} {t.groups} {int(nonempty)}"
@@ -198,6 +215,8 @@ def _encode(op, out, floors, ceilings, precision):
         return "?"
 
     def args(t):
+        if isinstance(t, term.Red) and t.first is not None:
+            return t.arg, t.first
         if isinstance(t, term.Fold):
             return t.step, t.stream
         if t in slots:
@@ -231,7 +250,7 @@ def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="exact"):
 @dependent
 def _scalar(op, defn, floors, ceilings, zeros, precision):
     nodes, wire, _ = _encode(op, defn.out, floors, ceilings, precision)
-    return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, nodes)} 0 0")
+    return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, defn, nodes)} 0 0")
 
 
 def _port(arg, out):
@@ -286,6 +305,9 @@ def powers(inputs):
 
 
 def lower(op, defn, floors, precision="exact"):
+    from .bounds import scaled
+    if precision == "exact" and (result := scaled(op, defn.out, tuple(floors))):
+        return result.lower
     bound = scalar(op, defn, floors, None, (), precision).lower
     if bound is None and (slots := _operands(defn.out)):
         facts = powers([op.inputs[i] for i, _ in slots])
@@ -294,124 +316,40 @@ def lower(op, defn, floors, precision="exact"):
     return bound
 
 
-def _visibility(op, nodes):
-    from ..primitives.base import visible_keys
-    shown = visible_keys(op.inputs[0]) if any(isinstance(t, term.Red) and t.how == "max" for t in nodes) else None
-    masked = shown is not None and shown.hidden == "-inf"
-    key_rows = all(l.sort == term.KEY for t in nodes if isinstance(t, term.Red) and t.how == "max" for l in t.over)
-    empty = shown is not None and (not key_rows or shown.empty or shown.pairs is None)
+def _visibility(op, defn, nodes):
+    from ..primitives.base import MASKED, visible_keys
+    from .rows import row
+    if not any(isinstance(t, term.Red) and t.how == "max" for t in nodes):
+        return "0 0"
+    r = row(op, defn)
+    if r is None or len(r.inputs) != 1:
+        return "1 1"   # no single row restriction to supply
+    slot, = r.inputs
+    shown = visible_keys(op.inputs[slot])
+    masked = shown is not None and shown.hidden == MASKED
+    empty = shown is not None and (r.axis.sort != term.KEY or shown.empty or shown.pairs is None)
     return f"{int(masked)} {int(empty)}"
 
 
-def _rows(request, a, b, statistic):
-    import torch
-
-    raw = torch.stack((a, b), -1).reshape(-1, 2)
-    finite = raw.isfinite().all(-1)
-    pairs, inverse = torch.unique(raw[finite], dim=0, return_inverse=True)
-
-    def evidence(x, y):
-        pair = f"1 {_number(x)} {_number(y)}"
-        return f"0 {pair}" if statistic else f"{pair} 0"
-
-    bits = core.ask(request + _list(["0 0", *(evidence(*pair) for pair in pairs.tolist())]))
-    result = torch.tensor([b == "1" for b in bits], device=a.device)
-    index = torch.zeros_like(finite, dtype=torch.long)
-    index[finite] = inverse + 1
-    return result[index].reshape(a.shape)
+def divisor(op, defn, z):
+    return core.available() and _guard(op, defn, tuple(map(bool, z)))
 
 
-def _row_axes(labels, over, rank, explicit=False):
-    """A row probe may omit positions before a feature suffix, never an explicitly numbered axis."""
-    if len(labels) == rank and term.UNPLACED not in labels:
-        return tuple(labels.index(lab) for lab in over)
-    if explicit:
-        return None
-    suffix = tuple(reversed(labels))
-    axes = tuple(suffix.index(lab) for lab in over)
-    if not axes or max(axes) >= rank or any(lab.sort != term.FEATURE for lab in suffix[:max(axes) + 1]):
-        return None
-    return tuple(rank - 1 - i for i in axes)
-
-
-def _measure(request, nodes, step):
-    import torch
-
-    from ..torch_ops import per_group
-    from .run import _Interpreter, _aligned, _spread
-    for idx, t in enumerate(nodes):
-        if isinstance(t, term.Red) and t.how == "max":
-            # The maximum witnesses a finite key. Unknown logits are finite; -inf is structural.
-            data = [x.masked_fill(x.isnan(), 0) for x in step.constants]
-            labels = next(n.labels for n in nodes if isinstance(n, term.Input))
-            if isinstance(t.arg, term.Input) and t.groups == 1 and all(l.sort == term.FEATURE for l in t.over):
-                row = data[t.arg.index]
-                axes = _row_axes(t.arg.labels, t.over, row.ndim, bool(t.axes))
-                if not axes or any(row.shape[i] == 0 for i in axes):
-                    return False
-                maxima = row.amax(axes, keepdim=True)
-                return _rows(f"{request}{idx} ", maxima, maxima, False)
-            # A row probe may omit the trailing feature axes, never the query or key.
-            pad = max(0, len(labels) - data[0].ndim) if any(l.sort == term.KEY for l in labels) else 0
-            if pad and any(l.sort != term.FEATURE for l in labels[-pad:]):
-                return False
-            data[0] = data[0].reshape(*data[0].shape, *((1,) * pad))
-            interp = _Interpreter(step.op, data, None, step.ctx)
-            for x in nodes:
-                if isinstance(x, term.Input):
-                    interp.value(x)
-            maxima = interp.value(t)
-            layout = _spread(data[0], labels)
-            axes = [(next((l for l in t.labels if l.extent == lab), lab), n) for lab, n in layout.axes]
-            rows = _aligned(maxima, axes)
-            if pad:
-                rows = rows.reshape(rows.shape[:-pad])
-            return _rows(f"{request}{idx} ", rows, rows, False)
-        if isinstance(t, term.Sel) and not t.finite:
-            # Bound the selected scores by the whole unbiased row. Mixed signs leave the sum unknown.
-            scores = next((x for x in nodes if isinstance(x, term.Input) and x.index == 0), None)
-            if scores is None or t.along not in scores.labels:
-                return False
-            row = step.constants[0].to(getattr(step.ctx, "dtype", step.constants[0].dtype))
-            axes = _row_axes(scores.labels, (t.along,), row.ndim)
-            if axes is None:
-                return False
-            axis, = axes
-            return _rows(f"{request}{nodes.index(scores)} ", row.amin(axis), row.amax(axis), False)
-        if not (isinstance(t, term.Red) and isinstance(t.arg, term.Co) and t.arg.fn == "sq"):
-            continue
-        x = t.arg.args[0]
-        source = contractions.centred_source(t)
-        centre = source is not None
-        if not centre:
-            source = x
-        if not isinstance(source, term.Input):
-            return False
-        row = step.constants[source.index].to(step.ctx.dtype)
-        axes = _row_axes(source.labels, t.over, row.ndim, bool(t.axes))
-        if axes is None:
-            return False
-        split = None if t.groups == 1 else (next(i for i, lab in zip(axes, t.over) if lab.sort == term.FEATURE),
-                                           t.groups)
-
-        def measure(group, dims):
-            ms = group.square().mean(dims, keepdim=True)
-            data = group - group.mean(dims, keepdim=True) if centre else group
-            stat = data.square().mean(dims, keepdim=True)
-            return _rows(f"{request}{idx} ", stat, ms * torch.finfo(group.dtype).eps, True).expand_as(group)
-
-        return per_group(row, axes, split, measure)
-    return _reply(request + "0 0").safe
-
-
-def divisor(op, defn, z, step):
-    if not core.available():
-        return False
-    precision = str(getattr(step.ctx, "dtype", "exact")).split(".")[-1] if step else "exact"
-    nodes, request, global_facts = _guard(op, defn, tuple(map(bool, z)), precision)
-    if step is None or global_facts.floor:
-        return global_facts.safe
-    return _measure(request, nodes, step)
+@dependent
+def _window(op, defn):
+    """Supply raw mask and layout evidence. Only a nonempty piece on the summed axis can witness a joined row."""
+    from ..primitives.base import MASKED, visible_keys
+    nodes, wire, labels = program(op, defn)
+    index = {x: j for j, x in enumerate(nodes)}
+    masked = _list(int(h is not None and h.hidden == MASKED) for h in map(visible_keys, op.inputs))
+    pieces, pads = [], []
+    for j, t in enumerate(nodes):
+        move = isinstance(t, term.Move)
+        pads.append(int(move and isinstance(t.ix, term.Aff) and math.isinf(t.ix.fill) and t.ix.fill < 0))
+        if move and isinstance(t.ix, term.Cat):
+            axes = t.ix.axes or (t.ix.out,) * len(t.args)
+            pieces.extend(f"{j} {labels[t.ix.out]} {index[x]}" for x, a in zip(t.args, axes) if _nonempty(a))
+    return core.ask(f"scalar.window {wire} {masked} {_list(pieces)} {_list(pads)}")
 
 
 @dependent
@@ -424,37 +362,55 @@ def _guarded(op, defn, precision):
                 isinstance(t.args[0], term.Input) for t in nodes)
     if signs:
         _, wire, _ = program(op, defn, [entry_floor(t, precision) for t in op.inputs], precision=precision)
-    return nodes, wire, _visibility(op, nodes)
+    return nodes, wire, _visibility(op, defn, nodes)
 
 
 @dependent
-def _guard(op, defn, z, precision):
-    nodes, wire, visibility = _guarded(op, defn, precision)
-    request = f"scalar {precision} {_list(map(int, z))} {wire} {visibility} "
-    return nodes, request, _reply(request + "0 0")
+def _guard(op, defn, z):
+    if isinstance(defn.out, term.Red) and defn.out.how == "sum":
+        if (window := _window(op, defn)) != "_":
+            return window == "1"
+    _, wire, visibility = _guarded(op, defn, "exact")
+    return _reply(f"scalar exact {_list(map(int, z))} {wire} {visibility} 0 0").safe
 
 
 def guarded(op, defn) -> str:
-    """The op's exact program and key visibility: a certificate op line's `prog` (`Core/ScalarApi.lean` `guarded`)."""
+    """The op's exact program, key visibility and labelling: a certificate op line's `prog` (`Core/ScalarApi.lean`
+    `guarded`)."""
     _, wire, visibility = _guarded(op, defn, "exact")
-    return f"{wire} {visibility}"
+    return f"{wire} {visibility} {_labelling(op, defn)}"
+
+
+def _labelling(op, defn) -> str:
+    """Its feature labels, its selections keeping the whole axis (node numbers) and, per input, the label at each
+    logical axis (`Scalar.Labelling`); none for an input read through storage or packed labels (`reads.slots`)."""
+    from .reads import feature_labels
+    nodes, _, ids = program(op, defn)     # numbered as `_guarded`'s wire: by first occurrence in node order
+    features = _list(i for lab, i in ids.items() if lab.sort == term.FEATURE)
+    whole = _list(j for j, t in enumerate(nodes) if isinstance(t, term.Sel) and t.every)
+    leaves = {t.index: t for t in nodes if isinstance(t, term.Input)}
+    axes = [feature_labels(op.inputs[k], leaves[k].labels)
+            if k in leaves and not any(l.sort == term.STORAGE or l.packed for l in leaves[k].labels) else []
+            for k in range(len(op.inputs))]
+    return " ".join([features, whole, *(_list(ids[lab] for lab in ax) for ax in axes)])
 
 
 @dataclass(frozen=True)
 class Jet:
     zero: bool
     changes: bool
+    still: bool     # nothing it reads moves: no change, whatever its divisors (`Sample.still_sound`)
     dead: tuple[bool, ...]
 
 
 @lru_cache(maxsize=16384)
 def _jet(request):
-    zero, changes, *dead = (b == "1" for b in core.ask(request))
-    return Jet(zero, changes, tuple(dead))
+    zero, changes, still, *dead = (b == "1" for b in core.ask(request))
+    return Jet(zero, changes, still, tuple(dead))
 
 
 def jet(op, defn, z, pz, d=(), z1=(), dp=False):
-    """The first differential and finite step, conditional on both divisor guards."""
+    """The first differential and finite step, conditional on both divisor guards but for ``still``."""
     return _step(op, defn, tuple(z), pz, tuple(d), tuple(z1), dp)
 
 
@@ -491,11 +447,68 @@ def _bits(request):
     return affine == "1", plain == "1"
 
 
-def uniform(defn, values):
-    from ..uniform_value import Uniform
+_standalone = threading.local()
+
+
+def _paths(key):
+    """Standalone zero readers also walk producers first, without a memo
+    scope. Each visit replaces the fact; never retain the graph between reads."""
+    from . import memo
+    if memo._current.get() is not None:
+        return memo.table(key)
+    if not hasattr(_standalone, key):
+        setattr(_standalone, key, weakref.WeakKeyDictionary())
+    return getattr(_standalone, key)
+
+
+def uniform_paths():
+    return _paths("uniform_paths")
+
+
+def chart_paths():
+    return _paths("chart_paths")
+
+
+def copy_paths():
+    return _paths("copy_paths")
+
+
+def uniform(op, defn, values):
+    from ..uniform_value import Uniform, ZERO_VALUE
+    # Carry uncertainty across boundaries even when the value reader returns None.
+    # Overwrite on every visit: the live zero flags can change between onset steps.
     if not core.available():
         return None
+    copy_paths().pop(op, None)
+    paths = uniform_paths()
+    paths[op.output] = any(v is not None or paths.get(t, t.producer is not None)
+                           for t, v in zip(op.inputs, values))
+    from .structure import activation, added
+    from .entrywise import program
+    from .program import require
+    charts = chart_paths()
+    charts.pop(op.output, None)
+    # ZERO_VALUE can bypass uniform() altogether. Such an edge
+    # terminates an earlier path unless the chart itself just emitted it.
+    if any(t in charts and (v is not ZERO_VALUE or charts[t]) for t, v in zip(op.inputs, values)):
+        charts[op.output] = False
+        if (leaf := activation(defn.out)) and leaf.flat:
+            require(all(v is not None for v in values), defn.out,
+                    f"a support law across a flat registry boundary at {op.output.name}")
     t = defn.out
+    if isinstance(added(t), term.Const) and not op.has_factor:
+        from ..jets import Jet
+        slot, = (a.index for a in t.args if isinstance(a, term.Input))
+        x = values[slot]
+        if x is not None:
+            inputs = [Jet.constant(0)] * len(values)
+            inputs[slot] = Jet.constant(x.exact)
+            if series := program(op, t).jet(inputs):
+                def execute(v):
+                    xs = [None] * len(values)
+                    xs[slot] = v
+                    return defn.executes_as(xs, None, None)
+                return x.through(execute, series.value[0])
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
         v = values[t.args[0].index]
         if v is not None:

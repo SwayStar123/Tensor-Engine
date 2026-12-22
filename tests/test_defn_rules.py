@@ -61,7 +61,7 @@ def test_a_scan_cannot_borrow_a_different_transition_in_the_same_family(monkeypa
     primitive = of(erased)
     assert primitive._rules(erased) is primitive.rule_set
     changed = primitive.defn(kept)
-    monkeypatch.setattr(primitive, "defn", lambda op: changed)
+    monkeypatch.setitem(vars(primitive), "defn", lambda op: changed)
     with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
         primitive._rules(erased)
 
@@ -80,7 +80,7 @@ def test_a_selection_contracts_the_executed_member_axis(monkeypatch):
 
     op = graph.define(selection(i, j), (scores, values), "routed").producer
     primitive = of(op)
-    monkeypatch.setattr(primitive, "defn", lambda op: selection(j, i))
+    monkeypatch.setitem(vars(primitive), "defn", lambda op: selection(j, i))
     with pytest.raises(DerivationError):
         primitive._rules(op)
 
@@ -116,13 +116,11 @@ def _horizon(op):
     return t.Defn(t.Fold(labels, t.Input(labels, 1), t.Input(labels, 0), op.attrs["depth"]))
 
 
-def test_a_fold_that_adds_to_its_stream_counts_its_blocks_as_a_sum(monkeypatch):
+def test_a_fold_that_adds_to_its_stream_counts_its_blocks_as_a_sum():
     from tensor_engine.defn import bases, contractions, counts
     from tensor_engine.graph import SUMMED, Dim
-    from tensor_engine.primitives import PRIMITIVES, of
-    from tests.defn_corpus import write_fold
+    from tensor_engine.primitives import of
     g, op = _deep_residual()
-    monkeypatch.setattr(PRIMITIVES["residual"], "defn", write_fold)
     defn, depth = of(op).defn(op), op.attrs["depth"]
     assert contractions.fold_sum(defn.out) and not contractions.stream_horizon(defn.out)
     assert of(op).count_dims(op) == (Dim(SUMMED, depth),)
@@ -137,27 +135,164 @@ def test_a_fold_whose_step_is_no_write_on_its_stream_is_a_stream_horizon(monkeyp
     from tensor_engine.primitives import PRIMITIVES, of
     from tensor_engine.primitives.base import StreamHorizon, growth_sources
     _, op = _deep_residual()
-    monkeypatch.setattr(PRIMITIVES["residual"], "defn", _horizon)
+    monkeypatch.setitem(vars(PRIMITIVES["residual"]), "defn", _horizon)
     out = of(op).defn(op).out
     assert contractions.stream_horizon(out) and not contractions.fold_sum(out)
     assert (op, StreamHorizon(op.attrs["depth"])) in list(growth_sources(op.output))
 
 
-def test_a_fold_of_a_write_reads_as_the_residual(monkeypatch):
+def test_a_fold_of_a_write_reads_as_the_residual():
     """`rules.read` and `Graph.define` build the write's residual op (its branch the fold's second operand, the same
     depth)."""
-    from tensor_engine.defn import fold, rules
+    from tensor_engine.defn import rules
     from tensor_engine.exponents import ONE
-    from tensor_engine.primitives import PRIMITIVES, of
-    from tests.defn_corpus import write_fold
+    from tensor_engine.primitives import of
     g, op = _deep_residual()
-    monkeypatch.setattr(PRIMITIVES["residual"], "defn", write_fold)
-    term = of(op).defn(op)
-    out = term.out
-    assert fold.write(out) == (out.step.args[1].args[0], None)
+    out = of(op).defn(op).out
     reading = rules.read(out)
     assert [x.node.index for x in reading.operands] == [0, 1]
     built = reading.build(g, "refolded", ONE, *op.inputs).producer
     assert (built.kind, built.attrs["depth"], built.inputs) == ("residual", op.attrs["depth"], op.inputs)
-    defined = g.define(term, op.inputs, "bound").producer      # binds under residual's hand rule
+    defined = g.define(t.Defn(out), op.inputs, "bound").producer
     assert (defined.kind, defined.attrs["depth"], defined.inputs) == ("residual", op.attrs["depth"], op.inputs)
+
+
+def test_a_feature_softmax_term_reads_as_a_feature_softmax():
+    """`rules.read` recognises `term.softmax` (its max shift stopped) and rebuilds the feature softmax."""
+    from tensor_engine.defn import rules
+    from tensor_engine.exponents import ONE
+    from tensor_engine.primitives import of
+    from tests.defn_corpus import graph, per_head
+    g = graph(per_head)
+    op = next(op for op in g.ops if op.kind == "feature_softmax")
+    built = rules.read(of(op).defn(op).out).build(g, "reread", ONE, *op.inputs).producer
+    assert (built.kind, built.inputs, built.output.dims) == ("feature_softmax", op.inputs, op.output.dims)
+
+
+@pytest.mark.parametrize("kind", ["sum", "history"])
+def test_stream_solve_refuses_unverified_scope(monkeypatch, kind):
+    from tensor_engine import ADAM, CoreUnavailableWarning, core, derive_for, rule_memo
+    from tensor_engine.model_zoo.models import prenorm_mlp_stack
+    if kind == "history":
+        # No update: the only scope requested is the history projection itself.
+        graph = Graph()
+        x = graph.input("x", graph.dim("d", base_size=4), encoding="dense")
+        stack = graph.depth_stack(x, "stack", depth=Mono.of(depth=1))
+        graph.loss(graph.norm(graph.depth_read(stack, "read"), "norm", gain=False))
+    else:
+        graph = prenorm_mlp_stack()
+    monkeypatch.setattr(core, "_LIB", None)
+    with rule_memo.scope(fresh=True), pytest.warns(CoreUnavailableWarning, match=core.UNAVAILABLE.name):
+        with pytest.raises(DerivationError, match="verified core unavailable; cannot establish stream"):
+            derive_for(graph, ADAM)
+
+
+@pytest.mark.parametrize("fault", ["pick", "negative_eps", "wrong_axes"])
+def test_unproved_interpolation_cannot_release_an_imposed_scale(monkeypatch, fault):
+    """The parameter is a free step only on the certified state and projection."""
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    g, (x, y), _ = _repeated()
+    s = g.stream(x, "s", depth=Mono.of(depth=1))
+    op = g.residual(s, y, "write", normalized="step").producer
+    p = of(op)
+    assert p.parameter_scaled_inputs(op) == (1,)
+    out = p.defn(op).out
+    state = out.stream
+    _, increment = out.step.args[0].args
+    coefficient, difference = increment.args
+    if fault == "pick":
+        extra = t.Label("more", t.POSITION, extent=2)
+        source = replace(state, labels=(*state.labels, extra))
+        state = t.move(state.labels, t.Drop(extra), source)
+    h = t.co("add", state, t.co("mul", coefficient, t.co("sub", difference.args[0], state)))
+    axes = h.labels[-1:] if fault == "wrong_axes" else h.labels[2:]
+    square = t.red("mean", axes, t.co("sq", h))
+    eps = t.Const((), -1. if fault == "negative_eps" else 1.)
+    step = t.co("mul", h, t.co("rsqrt", t.co("add", square, eps)))
+    malformed = t.Defn(replace(out, stream=state, step=step))
+    monkeypatch.setitem(vars(p), "defn", lambda _: malformed)
+    with pytest.raises(DerivationError, match="no verified stream write"):
+        p.parameter_scaled_inputs(op)
+
+
+def test_an_unbound_feature_contraction_cannot_defer_its_weight():
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    op = conformance_graph().tensors["res"].producer
+    p = of(op)
+    assert p.deferred_inputs(op) == (1,)
+    del op.attrs["mixing_bound"]
+    with pytest.raises(DerivationError, match="no verified stream write"):
+        p.deferred_inputs(op)
+
+
+@pytest.mark.parametrize("fault", ["wrong_port", "unbounded"])
+def test_transport_uses_the_bounded_operand(monkeypatch, fault):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    graph = conformance_graph()
+    op = graph.tensors["res"].producer
+    p = of(op)
+    assert p.deferred_inputs(op) == (1,)
+    assert p.input_composition_depth(op, 1) == op.attrs["depth"]
+    raw = graph.input("raw", op.inputs[1].dims, encoding="dense")
+    if fault == "wrong_port":
+        out = p.defn(op).out
+        mix, write = out.step.args
+        state, matrix = mix.args
+        mix = replace(mix, args=(state, replace(matrix, index=len(op.inputs))))
+        bad = replace(out, step=t.co("add", mix, write))
+        monkeypatch.setitem(vars(p), "defn", lambda _: t.Defn(bad))
+        op = replace(op, inputs=(*op.inputs, raw))
+    else:
+        op = replace(op, inputs=(op.inputs[0], raw, *op.inputs[2:]))
+    with pytest.raises(DerivationError, match="no verified stream write"):
+        p.deferred_inputs(op)
+
+
+def test_push_checks_the_executed_entry_count(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    g, (x, y), _ = _repeated()
+    op = g.depth_push(g.depth_stack(x, "stack"), y, "push").producer
+    p = of(op)
+    assert p.capture_write_inputs(op, None, None) == (1,)
+    out = p.defn(op).out
+    stack, new = out.step.args
+    repeated = replace(new, ix=replace(new.ix, extent=2))
+    bad = replace(out, step=replace(out.step, args=(stack, repeated)))
+    monkeypatch.setitem(vars(p), "defn", lambda _: t.Defn(bad))
+    with pytest.raises(DerivationError, match="no verified stream write"):
+        p.capture_write_inputs(op, None, None)
+
+
+@pytest.mark.parametrize("fault", ["changed_start", "repeated_partial"])
+def test_history_projection_requires_the_same_key(monkeypatch, fault):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives import depth_read
+    g, (x, y), _ = _repeated()
+    stack = g.depth_stack(x, "stack")
+    op = g.depth_read(stack, "read", partial=x).producer
+    p = of(op)
+    assert p.state_projection(op, 0)[0] == (0, 1)
+    assert p.state_projection(replace(op, inputs=(stack, y)), 0)[0] == (0,)
+    if fault == "changed_start":
+        start = of(stack.producer)
+        out = start.defn(stack.producer).out
+        first = replace(out.step, args=(t.co("neg", *out.step.args),))
+        bad = replace(out, step=first, stream=first)
+        monkeypatch.setitem(vars(start), "defn", lambda _: t.Defn(bad))
+    else:
+        appended = depth_read.appended
+
+        def repeated(reader):
+            old, values = appended(reader)
+            _, new = values.args
+            return old, replace(values, args=(old, replace(new, ix=replace(new.ix, extent=2))))
+
+        monkeypatch.setattr(depth_read, "appended", repeated)
+    with pytest.raises(DerivationError, match="no verified stream write"):
+        p.state_projection(op, 0)

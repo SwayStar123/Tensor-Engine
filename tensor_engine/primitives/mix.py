@@ -28,7 +28,7 @@ from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
-                           VALUES_GRADIENT_INDEPENDENCE, Coherence, Stated)
+                           UNCORRELATED_SUMMED_COORDINATES, VALUES_GRADIENT_INDEPENDENCE, Stated)
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -36,12 +36,11 @@ from ..graph import Dim, Graph, Tensor, as_dims, exact_count
 from ..lipschitz import OpBound, extent, factor, least
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
-                        activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
+                        activation_gain, aligned_gain, claim, common_part, init_under, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
-from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
-                   UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum, rescaled, conditional_mean, weights_logits)
+from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums,
+                   UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, rescaled, weights_logits)
 from .base import coherent_sum
 
 
@@ -55,22 +54,10 @@ STREAM_MOMENTS = Stated(
     "projection (exact for copies)")
 
 
-def _streamed(op, xs) -> bool:
-    """Whether a mix's first step reads its operands' second moments along the summed axis (`mixed_stream`): fixed
-    summed and target dims, growing other value dims, weights and values with derived means, and values correlated
-    along the summed axis, one source (the sum is its own scaled copy) or target dims to feed."""
-    w, x = (t.along for t in xs)
-    fixed = all(not d.size.powers for d in (*op.attrs["over"], *op.attrs["targets"]))
-    rest = op.inputs[1].dims[len(op.attrs["over"]):]
-    return (fixed and all(d.size.powers for d in rest) and "values_order" not in op.attrs and op.attrs.get("keys") is None
-            and w is not None and w.mean is not None and x is not None and x.mean is not None
-            and (x.cov is not None or all(d.extent == 1 for d in op.attrs["over"]) or bool(op.attrs["targets"])))
-
-
 def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
-    the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
+    the backward map g -> (dw, dx), plus the value input if its explicit covariance was consumed."""
     from ..step_constants import UNPROJECTED, Stat, _correlation, inherited_atoms, product_stat, scaled, varies
     from ..use_kernels import Uses
     mw, mx = w.along.mean, x.along.mean
@@ -141,7 +128,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         return (replace(scaled(dw, abs(scale)), along=dw_along, **UNPROJECTED),
                 replace(scaled(dx, abs(scale)), along=dx_along,
                         radial=g.radial if over == 1 or not g.projected else None))
-    return out, backward
+    return out, backward, x if x.along.cov is not None else None
 
 
 VALUES, OVER = Input(1), Var("over_size")
@@ -160,18 +147,6 @@ def annihilated(seen):
     """The change when the weights' sums over the summed dim stay fixed and the values are copies along it: the weights'
     change acts on the values' deviation ``seen`` only (claims.FIXED_SUM_ANNIHILATION)."""
     return Cat(VALUES_CHANGE, Sum(present("FIXED_SUM_ANNIHILATION", change=DX, deviation=seen), Ref("gain")))
-
-
-def _laid_out(op, step):
-    """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
-    pairs, order = op.attrs.get("keys") is not None, op.attrs.get("values_order")
-    n_over, n_targets = len(op.attrs["over"]), len(op.attrs["targets"])
-    w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
-    x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
-    lead = w.dim() - n_targets - n_over
-    laid_w = w.reshape(*w.shape, *[1] * (x.dim() - lead - n_over))
-    laid_x = x.reshape(*x.shape[:lead + n_over], *[1] * n_targets, *x.shape[lead + n_over:])
-    return laid_w, laid_x, tuple(range(lead, lead + n_over))
 
 
 def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_targets: int = 0):
@@ -204,14 +179,13 @@ def mix(weights, values):
     return (w * values).sum(dim=weights.dim() - 1)
 
 
-class Mix(BaseValue, Primitive):
+class Mix(Primitive):
     kind = "mix"
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (PRODUCT_CHANGE_MOMENTS,)
-    output_factor = True
 
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
@@ -237,10 +211,11 @@ class Mix(BaseValue, Primitive):
         # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP); values:
         # dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
-        backward=(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                        claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED,
-                              mean=Sum(VALUES, common_part(SUMMED, Str("gradient_coherence"))), noise=VALUES, factor=K),
-                        SUMMED),
+        backward=(init_under((UNCORRELATED_SUMMED_COORDINATES,), Under(
+                      (COEFFICIENT_GRADIENT_INDEPENDENCE,),
+                      claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED,
+                            mean=Sum(VALUES, common_part(SUMMED, Str("gradient_coherence"))), noise=VALUES, factor=K),
+                      SUMMED), SUMMED),
                   Under((VALUES_GRADIENT_INDEPENDENCE,), Sum(claim("WEIGHTED_SUM_VJP", grad=G, weight=X, factor=K),
                                                              aligned_gain(Var("targets_size"), Str("gradient_coherence"))),
                         Var("targets_size"))))
@@ -259,36 +234,6 @@ class Mix(BaseValue, Primitive):
         return IndexMap((Map(), Map(passes=True)), None, pairs=op.attrs["preserves_value_pairs"],
                         origins=(0, 1))
 
-    def pair_inputs(self, op):
-        if op.attrs.get("keys") is None:
-            return super().pair_inputs(op)
-        return (1,)
-
-    def pair_pullback_inputs(self, op):
-        if op.attrs.get("keys") is None:
-            return super().pair_pullback_inputs(op)
-        values = self.index_map(op).inputs[1]
-        return (1,) if op.attrs["preserves_value_pairs"] and values.kind == values.keys == "identity" else ()
-
-    def sum_rule(self, op, d):
-        """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
-        coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the
-        values' sum_k w_ik g_k over the targets, if any (`backward_sum`)."""
-        w, x = op.inputs
-        term = derived_factor(op, d) + d.trained(w.name) + d.trained(x.name)
-        assumes = () if coherent_sum(op, d.assumptions, OVER) else (ORTHOGONAL_TERMS,)
-        sums = (product_sum("forward", term, op, d, assumes),)
-        if gradient_formed(op, d, 0):
-            sums += (backward_sum("weights gradient", semantics.quantity(SUMMED, op), d),)
-        if op.attrs["targets"] and gradient_formed(op, d, 1):
-            sums += (backward_sum("values gradient", semantics.quantity(Var("targets_size"), op), d),)
-        return sums
-
-    def multiplicative_inputs(self, op):
-        return ((1, 0),)
-
-    def linear_inputs(self, op):
-        return (0, 1)  # sum_i w_i x_i: bilinear in the weights and values
 
     @staticmethod
     def mix(graph: Graph, weights: Tensor, values: Tensor, over: Dim | tuple[Dim, ...], name: str,
@@ -325,19 +270,6 @@ class Mix(BaseValue, Primitive):
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies, **pair_map)
 
-    def base_value(self, op, bases, graph):
-        """One sum y = sum_i w_i x_i over n terms whose weights have a constant mean c given the values at init
-        (`conditional_mean`): E[y | x] = c n mean_i x_i, so E y^2 >= c^2 n^2 E (mean_i x_i)^2: at least |c| n times the
-        values' base where it bounds their mean over the summed dims (``Base.mean_over``); else not derived."""
-        w, x = op.inputs
-        over, base = op.attrs["over"], bases[1]
-        if (op.attrs["targets"] or op.attrs.get("keys") is not None or base is None
-                or base.side not in (EXACT, AT_LEAST) or not set(over) <= base.mean_over
-                or any(d.base_size is None for d in over)):
-            return None
-        c = conditional_mean(w, x)
-        return None if not c else Base(abs(c) * math.prod(d.base_size for d in over) * base.value, AT_LEAST)
-
     def capture_law(self, op, laws, scales):
         # per position a mixture over a feature-like dim (streams, heads), or with ``keys`` an average over positions
         return averaged(laws[1]) if op.attrs.get("keys") is not None else laws[1]
@@ -352,12 +284,6 @@ class Mix(BaseValue, Primitive):
         identical = set(range(len(op.attrs["over"]))) <= copies[1]          # the values: (*over, *rest)
         null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs["targets"]))
         return [ALL if null else passes(out), passes(out)]
-
-    def unattained_inputs(self, op, claim, graph):
-        """None for claims.COEFFICIENT_GRADIENT: for values that are not copies, the weights' gradient's mean term is
-        the aligned (LLN) training reading that `COEFFICIENT_GRADIENT_INDEPENDENCE` states (independent terms at init),
-        a stated assumption, not an unattained bound."""
-        return frozenset() if claim.name == COEFFICIENT_GRADIENT.name else super().unattained_inputs(op, claim, graph)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
@@ -375,7 +301,7 @@ class Mix(BaseValue, Primitive):
         over = {d.name for d in op.attrs["over"]}
         targets = {d.name for d in op.attrs["targets"]}
         count = semantics.quantity(SUMMED, op)
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
+        common = rules.gradient_common(count, a)       # backward's reading of the same gradient: it states the premise
         for axis in sym.axes[0]:
             grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
             cen[0][axis] = None if grad is None or dev is None else mono_max(
@@ -391,13 +317,6 @@ class Mix(BaseValue, Primitive):
                 [] if part is None else [rules.backward(op, xs, part, p, factor, a)[1]])
             cen[1][axis] = mono_max(terms) if terms else None
         return grads, cen
-
-    def upstream_stated(self, op, d, optimizer):
-        # what `copy_backward`'s read "seen only up to a rescaling" rests on (a floored norm's)
-        from ..onset import invariances
-        found = provenance.cached(("invariances",), d.graph, lambda: invariances(d.graph))
-        scaled = not op.attrs.get("targets") and SCALE in found.kinds[op.output.name]
-        return tuple(found.relies[op.output.name]) if scaled else ()
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear in the weights and the values, times a fixed factor
@@ -456,20 +375,6 @@ class Mix(BaseValue, Primitive):
             out = provenance.own_mixed(out)
         return out
 
-    def change_coherence(self, op, trained, assumptions, zero):
-        if not provenance.grows(op.attrs["over"]):
-            return None
-        w, x = op.inputs
-        derived = Coherence.ALIGNED if (trained[w.name] or trained[x.name]) else Coherence.INDEPENDENT
-        reason = "dw ~ sum_r g_r x_r, dx ~ w g" if derived == Coherence.ALIGNED else "operands not trained"
-        return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
-                                          rules.activation_alignment(op, assumptions), reason)
-
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        w, x, axes = _laid_out(op, step)
-        return zero_unless((w & x).any(axes), step.out_shape)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         # per slot (a pairwise X: per key pair) y = c W^T X, W terms x targets, X terms x rest: ||W^T X||_F <= ||W||_F
@@ -508,22 +413,14 @@ class Mix(BaseValue, Primitive):
             return mix_values(xs[0], x, len(over), ctx.factor(op), pairs=bool(key), n_targets=len(targets))
         return term.Defn(term.co("mul", y, term.Fac()), execute)
 
-    def predict(self, op, xs, ctx):
-        """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source
-        (streams that are copies) add coherently, up to sqrt(n) more."""
-        (rw, pw), (rx, px) = xs
-        return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
-
-    def first_step_reads_along(self, op, xs):
-        streamed = _streamed(op, xs) and xs[1].along.cov is not None
-        return frozenset((1, d.name) for d in op.attrs["over"]) if streamed else frozenset()
-
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, product_stat, scaled, varies
         from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
             raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
-        if _streamed(op, xs):
+        from ..defn.contract_premises import product, streamed
+        from ..defn.memo import term_for
+        if streamed(product(term_for(self, op).out), xs):
             from . import of
             producer = op.inputs[0].producer
             if op.attrs["targets"] and (producer is None or of(producer).mixing_bound(
@@ -534,10 +431,10 @@ class Mix(BaseValue, Primitive):
                                                 "mixing through them, which second moments do not carry")
             ctx = sc.ctx
             sc.state(STREAM_MOMENTS)
-            out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
-                                         ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
+            out, backward, read = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
+                                               ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                            structured=True, along=out.along, gated=out.gated, atom=out.atom,
+                            structured=True, mixed_values=read, along=out.along, gated=out.gated, atom=out.atom,
                             row_atom=out.row_atom, random_gram=xs[1].random_gram)
         if op.attrs["targets"]:
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")

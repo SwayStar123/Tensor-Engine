@@ -18,7 +18,7 @@ from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 from .checks import Passed
-from .exponents import ONE, Envelope, Mono, Var, is_mono
+from .exponents import ONE, Envelope, Mono, Var, is_mono, ray_label
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -66,11 +66,22 @@ class Propagation:
     some axis are sensitive to it (otherwise the coherent gain does not exceed the CLT one)."""
     shares: tuple[tuple[str, Mono | Envelope | None], ...] = field(
         default=(), metadata={"names": "tensor", "fallback": "default"})
-    default: Mono | None = field(default=Mono(), metadata=UNNAMED)
+    default: Mono | Envelope | None = field(default=ONE, metadata=UNNAMED)
 
     def __post_init__(self):
+        from . import core
+        shares = tuple(self.shares)
+        for use, share in (("default", self.default), *shares):
+            if share is None or is_mono(share) and all(share.get(axis) <= 0 for axis in share.axes):
+                continue        # a monomial is <= 0 on every ray exactly when no power is positive
+            ray = core.witness(share, ONE)
+            if ray is core.UNKNOWN:
+                raise ValueError(f"propagation share for {use}: cannot verify {share} <= 0 without the verified core")
+            if ray is not None:
+                raise ValueError(f"propagation share for {use} must be <= 0 on every ray; {share} is positive on "
+                                 f"{ray_label(ray)}")
         # one entry per use (the last given wins), in name order: equal assumptions compare equal
-        object.__setattr__(self, "shares", tuple(sorted(dict(self.shares).items(), key=lambda item: item[0])))
+        object.__setattr__(self, "shares", tuple(sorted(dict(shares).items())))
 
     def share(self, use: str) -> Mono | Envelope | None:
         return dict(self.shares).get(use, self.default)
@@ -264,7 +275,8 @@ class Stated:
     the claims resting on it (`Claim.rests`) rest on it (empty: every op's). ``reasons``: why the engine states it
     there (e.g. a verdict per parameter), free text shown after the statement. ``convention``: engine bookkeeping, not a
     premise on the user's model or data: a derivation records it in `Derivation.conventions`, never in ``stated``,
-    and a rule never rests on it; not part of its identity."""
+    and a rule never rests on it; not part of its identity. ``whole``: a premise on the whole model, stated for the
+    whole derivation and never for one op (the core's `wholePremises`); not part of its identity."""
     name: str
     statement: str
     special_cases: tuple[str, ...] = ()
@@ -284,6 +296,7 @@ class Stated:
     reasons: tuple[str, ...] = ()
     family: str | None = field(default=None, compare=False, repr=False)
     convention: bool = field(default=False, compare=False, repr=False)
+    whole: bool = field(default=False, compare=False, repr=False)
 
     def __post_init__(self):
         if self.irreducible is not None:
@@ -643,6 +656,17 @@ def nested_share(names, given: bool) -> Stated:
                   "derived).", at=tuple(names))
 
 
+PROPAGATION_START = "built shares' start"
+
+
+def propagation_start(names, bottom: str, whole: str) -> Stated:
+    """``bottom``, ``whole``: what the runs from nothing built and from the whole change built reached (or why not)."""
+    return Stated(PROPAGATION_START,
+                  f"The built shares' iteration is not a monotone ascent and reaches {bottom} from nothing built but, "
+                  f"from the whole change built, {whole}: the rules read the first; no derivation selects it.",
+                  at=tuple(names))
+
+
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 
@@ -661,8 +685,11 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
     out = []
     if covered:
         out.append(Stated(READOUT_COHERENCE, condition + ". For the first step on one sample at one position (which "
-                          "the exponents do not record), one use per matrix, every op and update on dx's path keeps "
-                          "each term's sign, so it is assumed at every base constant. Proved at every depth for the "
+                          "the exponents do not record), one use per matrix, assume the path decomposes into "
+                          "same-vector Gram actions, additive increments and paired monotone slopes, with "
+                          "one-signed inputs to own-update products. These local contributions are nonnegative; "
+                          "their composition and nonvanishing at every base constant are assumptions. "
+                          "Proved at every depth for the "
                           "bias-free MLP with a scalar readout under Soundness.Hyp (claims.SOUNDNESS_STAGE1). Checked "
                           "numerically at the derived exponents over a small grid of init and step constants, k = 2 "
                           "and 3, SGD and Adam, two seeds, for relu, bounded_decay, hardsigmoid, relu6, sqrt_softplus, "
@@ -742,10 +769,12 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
 
 GAUSSIAN_INIT_DRAWS = Stated(
     "Gaussian init draws",
-    "At a drawn matrix that is square (ungrouped), every draw the compiled init program (`Core/Netsor.lean`) reads is "
-    "i.i.d. Gaussian (the default `InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a "
-    "nonzero base constant: the weights, the input embedding's column and any drawn bias; a zero-law bias reads as "
-    "identically zero. The certificate checker then reads the square op's init forward row through the master theorem.",
+    "Every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. Gaussian (the default "
+    "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: each "
+    "matrix, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero. The "
+    "certificate checker then reads through the master theorem the init forward rows and output gradients the "
+    "program's class allows (`Netsor.limitOps`; an output gradient where its row tie holds, `gradNode_route_sound`).",
+    whole=True,
 )
 
 SPLIT_DRAW_LAW = Stated(
@@ -886,8 +915,9 @@ REPEATED_SELECTION = Stated(
     "repeated selection",
     "A selection whose fixed table may take an entry twice (a repeated position, or indices of mixed signs) "
     "accumulates the copies' gradients there (`Ops.scatter`, the executed backward): at most r times the injective "
-    "scatter's mean square (Cauchy-Schwarz, r the largest multiplicity), so the scatter's exponent is an upper "
-    "bound, read as attained: the copies' gradients are read as not cancelling.",
+    "scatter's mean square (Cauchy-Schwarz, r the largest multiplicity, fixed: independent of the scaling axes), "
+    "so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read as not "
+    "cancelling.",
 )
 
 INJECTIVE_SELECTION = Stated(
@@ -971,6 +1001,14 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "routing weight), a sum over a growing number of coordinates, is read with the output gradient fixed, independent "
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
     "reading takes as complete alignment.")
+
+UNCORRELATED_SUMMED_COORDINATES = Stated(
+    "uncorrelated summed coordinates",
+    "At init a coefficient's gradient d = sum_c g_c v_c is read as a sum of independent terms (+count/2): the noise "
+    "of the vector v it multiplies is pairwise uncorrelated across the summed coordinates c, the hypothesis of the "
+    "claims' identities (claims.ATTEND_BACKWARD_PROBS, claims.COEFFICIENT_GRADIENT). A random part the coordinates "
+    "share (a scalar broadcast across them) under a gradient correlated across them reads count instead. Decided "
+    "where v's entries differing along the summed dims have zero cross moments at init (`measurable.uncorrelated_over`).")
 
 SGD_PEAK = Stated(
     "sgd sized by its largest gradient",
@@ -1416,6 +1454,46 @@ MOMENTUM_NONCANCELLATION = Stated(
     "coefficients of different steps do not cancel.",
 )
 
+INDEPENDENT_FACTORS = Stated(
+    "independent product factors",
+    "At init the two entries of an elementwise product are independent. Shared random inputs can violate this "
+    "even for projections with independent weights: conditional independence alone does not factor the moments.")
+
+ORTHOGONAL_ADDENDS = Stated(
+    "orthogonal addends",
+    "At init the entries X and Y added have E[XY] = 0 (for a fixed offset, E[X] = 0). Independence only "
+    "suffices with a centred summand.")
+
+EXP_CHANGE_MOMENTS = Stated(
+    "exp change moments",
+    "For exp on a sub-Gaussian input x, the changed input x + d also has E exp(±4(x + d)) <= exp(8v) and "
+    "E d^4 <= k^2 (E d^2)^2 for nonnegative v, k bounded uniformly in size.")
+
+NONZERO_NORM_ROWS = Stated(
+    "nonzero norm rows",
+    "Every normalising denominator is positive: with zero epsilon every row has nonzero energy, after "
+    "centering for a centred norm (no constant row).")
+
+BALANCED_ROW_ENERGY = Stated(
+    "balanced row energy",
+    "Each row read at unit RMS has nonzero energy at the last normalisation (columns when balancing out): "
+    "its initial norm exceeds tau times the mean. Thresholded rows instead stay zero.")
+
+FLIP_JUMP_BOUNDS = Stated(
+    "route flip jump bounds",
+    "On flipping tokens the post-step jump has conditional RMS at most the swapped members' routed scale, "
+    "with a nonnegative jump envelope. The Gram bracket uses bounded score span on the union of selections "
+    "and bounded post-step Gram form on zero-sum weights there (nonnegative upper constant). A positive lower "
+    "Gram bound and matching lower jump bounds would be needed for attainment, not read by the upper rule.")
+
+
+CHART_LAW = Stated(
+    "scalar chart law",
+    "Squared-multiplier weighted law: bounded 2*growth moment, fixed supported-annulus mass; unit second moments converge to positive Gaussian or signed-atom multiples with tail/inverse control. "
+    "FTC holds; signed secant RMS tracks slopes at the larger scale; rounding preserves comparisons, with no extra onset cancellations.",
+)
+
+
 PRODUCT_CHANGE_MOMENTS = Stated(
     "product change moments",
     "Each term of a product's change (da b, a db, da db) has mean square within constant factors of the product of its "
@@ -1636,6 +1714,25 @@ UPDATE_INPUT_ALIGNMENT = Stated(
     "given the weights, that the batch average approaches) to have a nonzero width-free limit; where that limit is "
     "zero the exponent depends on how the batch grows with width, and the coefficient is undetermined.",
 )
+
+
+def _row_space_share(op, size, uses: int, degrees) -> float:
+    """`ROW_SPACE_SHARE`'s factor at most: (r / s)^1/2, r = min(R, fan_in, fan_out), s = min(R, fan_in), the rank cap R
+    at most the uses per step."""
+    from .primitives.linear import fan_dims
+    fan_in, fan_out = (math.prod(size(d) for d in dims) for dims in fan_dims(op))
+    return math.sqrt(min(uses, fan_in, fan_out) / min(uses, fan_in))
+
+
+ROW_SPACE_SHARE = Stated(
+    "row-space share",
+    "The update row space contains a width-uniform positive share of the input energy. A flat update has rank "
+    "r = min(R, fan_in, fan_out), R the rank cap (the outer-product terms of the step's gradient: the distinct inputs "
+    "per step), and holds about r / s (or more) of a training input, s the directions the inputs span (at most "
+    "min(R, fan_in)): all of it once r >= s, the asymptote the rules read (claims.FLAT_UPDATE_ACTION's maximum). Since "
+    "s <= min(R, fan_in), r < s means fan_out < s; along an axis growing fan_out from such a base the change rises "
+    "toward the rule by up to sqrt(s / r), which a base tuned there does not see (findings 2026-10-31).",
+    rise=_row_space_share)
 
 COPY_TIE_PAIRING = Stated(
     "tied update read whole",
@@ -2020,7 +2117,7 @@ INPUT_PROPORTIONAL_UPDATE = Stated(
     "stated where the engine does not decide those slices; the slices are read as the whole gradient's scale.")
 
 
-# stated by `Concat.upstream_stated` (the concat's backward at any gradient scale)
+# stated by `defn.premises.upstream_stated` (the concat's backward at any gradient scale)
 CONTRACTED_CONCAT_AXIS = Stated(
     "contracted concat axis",
     "A feature concatenation's backward reads each part's gradient slice from the whole gradient (at init alike, in "
@@ -2141,7 +2238,7 @@ def pool_output_floored(name: str, premises: list) -> Stated:
     """What placing ``name``'s crossover location from a softmax pool's lower base value rests on
     (`primitives.pool.Pool.base_value`): its executed output's RMS. claims.POOLED_BASE_LOWER bounds a population moment
     over Gaussian logit-map entries, which no sampled input RMS certifies for the executed weights."""
-    from .primitives.pool import LOGIT_SHARE
+    from .defn.init import LOGIT_SHARE
     return Stated("pool output at its premised base value",
                   "The listed executed pooled outputs have RMS at least the lower base value read, "
                   f"claims.POOLED_BASE_LOWER at values and logits keeping a declared share {LOGIT_SHARE:g} of their "
@@ -2279,6 +2376,14 @@ RELU_CHANGE_UNMASKED = Stated(
     "by relu'(-x) in place of relu'(x), differ). It fails where the change sits on the inactive half (x, x + d < 0), "
     "which relu removes.")
 
+UNCORRELATED_WRITES = Stated(
+    "normalised-stream writes uncorrelated",
+    "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
+    "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
+    "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
+    "declared length is then an upper bound; the init moments of the interpolation (its predicted RMS and position "
+    "correlation, `defn.laws`) read them as independent")
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "For every normalised residual, at every interpolation point of a fixed number of optimizer steps, initialization "
@@ -2314,6 +2419,14 @@ SYMMETRIC_ACT_INPUT = Stated(
     "input entry's sign flips alone under a law-preserving slice flip, the slices growing along every axis the input "
     "grows along, so a width average reads the symmetric law (`measurable.symmetric_input`).")
 
+OFFSET_MEAN_KEPT = Stated(
+    "offset mean not cancelled",
+    "An offset x + c is read attaining both x and c (`offset_lower`: E[(x + c)^2] >= E[x^2] + c^2) only where its "
+    "constant does not oppose its input's mean, c E[x] >= 0; against an opposite mean it can cancel down to x's "
+    "fluctuation (c = -E[x]: sigmoid(z) - 1/2 or exp(z) - 1 of a vanishing z). Decided where the input's mean is "
+    "derived (`measurable.offset_mean`): kept where it is zero or of c's sign, the terms read unattained where it "
+    "opposes c.")
+
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
     "The terms a sum's, a product's or a linear's change rule adds (an input's change beside another's, a factor's "
@@ -2321,14 +2434,66 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "update dW x beside the grown part acting on the input's change, and their product) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it.")
 
+NONCANCELLING_SUM_TERMS = Stated(
+    "summed terms not anticorrelated",
+    "A sum's CLT term K v (`equicorrelated_sum`'s sqrt(K) term) is attained only where its K terms' off-diagonal "
+    "products sum to at least zero (sum_{i != j} E[X_i X_j] >= 0): anticorrelated terms cancel below it (a layer "
+    "norm's coordinates sum to exactly 0). Decided from the graph (`measurable.summed_terms`): held where a sign flip "
+    "makes the summed coordinates uncorrelated at init, failed where an input's sums over them are fixed "
+    "(`Primitive.fixed_sums`), stated otherwise.")
+
+# the typed upper_only rows of non-UPPER claims (`claims.positivity.type_upper_only`): what each attainment rests on;
+# the claims the rows make conditional name it in `Claim.rests`, at the rows' op kinds (``kinds``; a test checks both;
+# their product can over-state, demanding a premise at a pair no row reads: sound)
+ATTAINED_STEP_ACTION = Stated(
+    "attained step action",
+    "One step's update of a linear use (or of a depth read's pseudo-query, read as a readout's by `query update as a "
+    "readout`) acts on the layer's input at its structure's reading up to a constant uniform in N, at every step read. "
+    "The Pairing area proves only that the first step pairs with its gradient (nonzero whenever G != 0): no constant "
+    "uniform in N (that needs the step-k coefficient certificates), no pairing at t >= 2 with momentum "
+    "(`momentum_late_step_no_pairing`).",
+    kinds=("depth_read", "grouped", "linear"))
+
+ATTAINED_ACCUMULATED_UPDATE = Stated(
+    "attained accumulated update",
+    "A grown part (a zero-init or pretrained weight's accumulated updates, a zero-init bias's, a depth read's grown "
+    "pseudo-query) reaches the size `grown` reads and acts on the current input as one update of its structure, up to "
+    "a constant uniform in N: the steps do not cancel one another. `linear_zero_init_grown` proves only W x = sum_s "
+    "dW_s x and the aligned case of past inputs proportional to the current one; a later step need not pair with its "
+    "gradient (`momentum_late_step_no_pairing`).",
+    kinds=("bias", "depth_read", "grouped", "linear", "score_bias"))
+
+ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR = Stated(
+    "attained grown action on a new vector",
+    "A grown part or one step's update (of a linear use or a depth read's pseudo-query) acting on a vector it was not "
+    "built from (the input's change, the gradient) reaches its structure's reading up to a constant uniform in N: that "
+    "vector keeps a constant share in the grown part's row (column) space. The update claims read an update acting on "
+    "the input it was built from; no Lean statement bounds that share below.",
+    kinds=("depth_read", "grouped", "linear"))
+
+ATTAINED_ALIGNMENT = Stated(
+    "attained alignment",
+    "Where `activation_alignment` is aligned, the changed sums reach the coherent gain K up to a constant: training "
+    "correlates them, uniformly in N. `activation alignment` itself reads aligned as an upper bound only.",
+    kinds=("attend", "contract", "delta_rule", "hyper_residual", "mix", "pool"))
+
+ATTAINED_TRAINING_GRADIENT_SUM = Stated(
+    "attained training-scale gradient sum",
+    "At `gradient_scale` training the backward sums over copies, consumers or members add coherently, so the aligned "
+    "reading is attained up to a constant, not only an upper bound.",
+    kinds=("bias", "delta_rule", "expand", "score_bias"))
+
 # the conditional rows of the delta rule's memory sums and gradient paths (claims.recurrence, `positivity.ATTAINS`)
 ATTAINED_MEMORY_SUM = Stated(
     "attained memory sum",
-    "A delta rule's sums over its memory's positions reach their read scale up to a constant, uniformly along the ray: "
-    "the read sum_s a_s v_s (and the value gradient's) its Cauchy-Schwarz bound where read aligned and its CLT second "
-    "moment where read uncorrelated (claims.delta_rule_readout_moment), and the state ||S_t|| its bound b min(t, 1 / "
-    "(1 - a)) (claims.delta_rule_state_bound): the writes over the effective memory do not cancel below the reading. "
-    "Exact in mean square under readout_moment (2)'s hypothesis; assumed elsewhere.")
+    "A delta rule's sums over its memory's positions reach their read scale up to a constant, uniformly along the "
+    "ray: the read sum_s a_s v_s (and the query and value gradients' sums) its Cauchy-Schwarz bound where read "
+    "aligned and its CLT second moment where read uncorrelated (claims.delta_rule_readout_moment), and the state "
+    "||S_t|| its bound b min(t, 1 / (1 - a)) (claims.delta_rule_state_bound): the writes over the effective memory do "
+    "not cancel below the reading, and Phi(t, s) carries each k_s at its own norm up to a constant (no contraction "
+    "below delta_rule_contraction's bound). Exact in mean square under readout_moment (2)'s hypothesis; assumed "
+    "elsewhere.",
+    kinds=("delta_rule",))
 
 ATTAINED_GATE_CHANGE = Stated(
     "attained gate change",
@@ -2346,11 +2511,13 @@ ATTAINED_GATE_GRADIENT = Stated(
 
 ATTAINED_SCAN_GRADIENT = Stated(
     "attained scan gradient",
-    "A delta rule's key, write-strength and decay gradients reach the larger of their write- and erasure-path readings "
-    "up to a constant, uniformly along the ray (claims.delta_rule_backward_key / _beta / _decay bound them above by "
-    "sqrt(2) times it): each path's pairing of the state gradient with the state, key and value over the key and value "
-    "channels does not cancel below its read channel sums, and with erasure the two paths do not cancel each other "
-    "(write/erasure path noncancellation).")
+    "A delta rule's key, write-strength and decay gradients reach the larger of their write- and erasure-path "
+    "readings up to a constant, uniformly along the ray (claims.delta_rule_backward_key / _beta / _decay bound "
+    "them above by sqrt(2) times it): each path's pairing of the state gradient with the state, key and value over "
+    "the key and value channels does not cancel below its read channel sums, and with erasure the two paths do not "
+    "cancel each other (write/erasure path noncancellation). Likewise a key's or write strength's change through the "
+    "state reaches the larger of its two paths' readings up to a constant (no cancellation between them).",
+    kinds=("delta_rule",))
 
 ACT_GRADIENT_INDEPENDENCE = Stated(
     "activation gradient independence",
@@ -2424,8 +2591,8 @@ BOUNDED_CENTRED_SHARE = Stated(
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",
     "A batch-statistics norm's input entries of one feature share a nonzero mean across examples and positions (what "
-    "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound, so its "
-    "round-to-nearest stagnation size (`breaks`) is early there.")
+    "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound, so the "
+    "round-to-nearest swamping size read from it is early there.")
 
 BATCH_COUPLED_STATISTICS = Stated(
     "batch-coupled statistics",
@@ -2456,14 +2623,21 @@ BOUNDED_PARTIAL_SUMS = Stated(
     "when the terms' uncentered products E[x_i x_l] are nonnegative, e.g. the `rules.sum_gains` model); the computed "
     "partial sums are read as the exact ones, to first order in u K.")
 
+SWAMPING_AT_RMS_VALUES = Stated(
+    "swamping read at RMS values",
+    "Round-to-nearest swamping compares the result's RMS with a typical term's: the partial sums are read as reaching "
+    "the result's size (`BOUNDED_PARTIAL_SUMS` only bounds them above) and every term as its RMS. Terms with mass near "
+    "zero are absorbed earlier; smaller partial sums let terms through later. A size read from it is where absorption "
+    "of a typical term becomes possible (the `move` bound) or happens (the `stall` bound), under that reading.")
+
 GAUSSIAN_ENTRIES = Stated(
     "gaussian entries",
     "A stored tensor's entries are i.i.d. N(0, rms^2) rounded to the format (exact for a weight at a Gaussian init).")
 TRAINED_GAIN_READING = Stated(
     "trained gain reading",
     "A sum's gain |result| / |term| is read at the derivation's trained scales or training gradients, where training "
-    "has made it as coherent as it gets: an upper bound at init, so its round-to-nearest stagnation size (`breaks`) is "
-    "early there.")
+    "has made it as coherent as it gets: an upper bound at init, so the round-to-nearest swamping size read from it "
+    "is early there.")
 
 VISIBLE_TOKEN_VARIATION = Stated(
     "visible token variation",
@@ -2703,11 +2877,11 @@ class Assumptions:
     sinkhorn_defect_decay: declared growth of the Sinkhorn iteration count: the copied-stream column-sum defect
         eps C rho^(K-1), C with any matrix-size factor (claims.SINKHORN_COLUMN_SENSITIVITY: C n-free in l1 over
         the logits, not per entry), is at most c eps prod N_axis^(-gamma_axis), a Mono of the gammas > 0
-        (`Sinkhorn.copy_backward`).
+        (`defn.alternating.copy_backward`).
         Default: fixed K, the defect keeps the gradient's scale. A stated modelling choice, not derived; each axis
         must be a scaling axis of the graph and the graph must have a Sinkhorn with eps > 0 (else `resolve_assumptions`
         raises). On the reachable fixed-size path only whether it is declared matters (the centered part dominates the
-        maximum), the exponents gamma only through `Sinkhorn._source_constant`.
+        maximum), the exponents gamma only through `defn.alternating._source_constant`.
     broadcast_means: per-use overrides for broadcast parameter-gradient means. Missing uses derive exact zeros from
         loss invariances and otherwise state a Theta(1) loss/data mean (`provenance.broadcast_parameter_means`).
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
@@ -3005,7 +3179,7 @@ GRAM_ACROSS_POSITIONS = Stated(
     "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
     "and it omits the score-value covariance. A keymask hiding a self-contraction's diagonal "
     "(`keymask.hidden_diagonal`) reads its P from the maps' input (Theta(1) for a dense Gram, max(pi, 1 / width) for "
-    "ids), resting on fresh maps (`linear.overlap_carry`) whose entries are zero-mean, uncorrelated and of equal "
+    "ids), resting on fresh maps (`defn.queries.carries`) whose entries are zero-mean, uncorrelated and of equal "
     "variance, a lookup's i.i.d. of fixed kurtosis (not an orthogonal table).")
 
 
@@ -3048,7 +3222,7 @@ UNCORRELATED_OWN_CHANGES = Stated(
 NORMALIZER_EPS = Stated(
     "normaliser eps",
     "a constant eps > 0 in w = s / (S + eps), S the selected scores' sum: the exponents read S + eps = Theta(S), which "
-    "holds while S does not vanish (a selected mass shrinking on some ray is refused, `Route.upstream_stated`). No "
+    "holds while S does not vanish (a selected mass shrinking on some ray is refused, `defn.selection.upstream`). No "
     "rule reads the eps-free weights' exact identities: their invariance under a scale of the scores, the constant "
     "weight of one selected member, the centred change (`selected-mean centering`); with eps far below S these hold "
     "up to eps / S, which the exponents do not see")
@@ -3092,7 +3266,7 @@ EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "The state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` unless "
     "declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a contraction "
-    "gap (`DeltaRule.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's is read Theta(dk), certified "
+    "gap (`defn.scan.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's is read Theta(dk), certified "
     "(on paper; tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
     "r = dk, theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to "
     "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), gamma = rho^2 "
@@ -3161,9 +3335,8 @@ FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
     "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
     "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
-    "in part (the upper half for any spectrum, `muon_rank_cap` (1); the lower half under the saturated branch's "
-    "hypothesis); nothing is "
-    "proved for calculus.Rotated.",
+    "in part (the upper half for any spectrum, `RankCap.orthogonalise_frobenius_le`; the lower half under the "
+    "saturated branch's hypothesis); nothing is proved for calculus.Rotated.",
     gradient_rank=True)
 
 
@@ -3202,7 +3375,7 @@ CONTRACTION_PREMISE = Stated(
     "erasure within its contraction",
     "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
     "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: derived only for a unit-L2 key and "
-    "a write strength a rule bounds in [0, 2] (or none), each read along held values (`_erasure_contracts`)")
+    "a write strength a rule bounds in [0, 2] (or none), each read along held values (`defn.scan.erasure_contracts`)")
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",

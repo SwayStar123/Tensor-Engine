@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import Literal, get_args
 
 from .. import provenance, rules, rulelang
-from ..assumptions import BALANCED_EXPOSURE, TYPICAL_MASK_COUNTS, Decided, Decision, Stated
+from ..assumptions import BALANCED_EXPOSURE, TYPICAL_MASK_COUNTS, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..defn import term
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
@@ -45,8 +45,8 @@ from ..lipschitz import no_rule, scaled
 from ..overlap import Role, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from ..index_maps import FREE, IndexMap, Map, RowSupport, entry, extents, mask_lag
-from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
-                   key_position_count, own_first, visible_counts, visible_keys)
+from .base import (first_order, MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
+                   key_position_count, own_first, own_position, visible_counts, visible_keys)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -56,46 +56,7 @@ SELECTION_FIXED = Stated(
     "selection fixed over a step",
     "The held-selection change is read as the change itself. Re-selection can cancel it, so attainment remains "
     "stated even where the upper bound is derived. The selector gets no gradient through selection.")
-RESELECTION_UPPER_BOUND = Stated(
-    "re-selection bounded by the held change",
-    "The re-selection path takes convex combinations over fixed counts, and the held change reaches the values' scale.")
-RESELECTION_VALUE_SCALE = Stated(
-    "re-selection values at tensor scale",
-    "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
-    "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
-    "including the zero-valued sink.")
-
 HIDDEN = Var("hidden_diagonal")
-
-
-def _selection_readers(scores, readers, roots):
-    """Follow all paths from the scores to their first weighted sum."""
-    from . import of
-
-    pending, seen, sums = [(scores, False)], set(), []
-    while pending:
-        t, weights = pending.pop()
-        if (t, weights) in seen:
-            continue
-        seen.add((t, weights))
-        consumers = readers.get(t, ())
-        if t in roots or not consumers:
-            return (), f"{t.name} reaches an output or has no reader before a weighted sum"
-        for op in consumers:
-            read = of(op).convex_read(op, t, weights)
-            if read is None:
-                return (), (f"{op.output.name} ({op.kind}) reads {t.name} outside a convex-combination path "
-                            "with a guaranteed finite slot")
-            for count in read.key_counts:
-                if count is None:
-                    return (), f"{op.output.name}: visible key count not derived"
-                if count != ONE:
-                    return (), f"{op.output.name}: attended key count {count} is not fixed"
-            if read.values is not None:
-                sums.append((op.output, read.values))
-            else:
-                pending.append((op.output, read.weights))
-    return sums, None
 
 
 def _within(count: Mono, bound: Mono, name: str) -> Mono:
@@ -118,7 +79,7 @@ def declared_key_extent(op):
     if extent is None and layout is not None and len(layout) == len(scores.dims) + 3:
         extent = layout[2]
     producer = scores.producer
-    if extent is None and producer is not None and of(producer).contracts_pairs:
+    if extent is None and producer is not None and of(producer).contracts_pairs(producer):
         extent = key_position_count(producer)
     return extent
 
@@ -145,8 +106,6 @@ class Keymask(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    carries_copies = True                   # one mask per position pair for every slice of the dims
-    first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
 
     def defn(self, op):
         query = term.position(op.attrs["queries"])
@@ -170,21 +129,6 @@ class Keymask(Primitive):
 
         return term.Defn(out, execute)
 
-    def visible_key_extent(self, op):
-        # the term's cap is its mask's count: a one-key row (`RowSupport.singleton`) caps at 1, which the core does not
-        if _support(op).singleton:
-            return 1
-        count, block = op.attrs["count"], op.attrs["block"]
-        if op.attrs["mode"] == "blocks":
-            return None
-        return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
-
-    def dead_entries(self, op):
-        return op.attrs["mode"] == "topk"       # an unselected key passes no gradient
-
-    def multiplicative_inputs(self, op):
-        return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
-
     def index_map(self, op):
         scores = Map(unsure=True, passes=True)
         return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None, mask=_support(op))
@@ -198,45 +142,6 @@ class Keymask(Primitive):
         # it read, typical
         hidden = (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op, assumptions) is not None else ()
         return hidden + (() if all(op.attrs.get("given", (False, False))) else (TYPICAL_MASK_COUNTS,))
-
-    def post_solve_premises(self, op, d, readers):
-        if op.attrs["mode"] != "topk":
-            return ()
-
-        def failed(reason):
-            return (Decided(RESELECTION_UPPER_BOUND.name, Decision.FAILED, f"{op.output.name}: {reason}"),)
-
-        count = op.attrs["count"]
-        if isinstance(count, Dim) and count.size != ONE:
-            return failed(f"top-k count {count.size} is not fixed")
-        if op.attrs["keys"] != ONE:
-            return failed(f"top-k declared key count {op.attrs['keys']} is not fixed")
-        roots = set(d.graph.loss_inputs + d.graph.return_inputs)
-        sums, reason = _selection_readers(op.output, readers, roots)
-        if reason is not None:
-            return failed(reason)
-        if not d.settled:
-            return failed("held change not derived because the derivation is unsettled")
-
-        for output, values in sums:
-            held, scale = d.delta.get(output.name), d.trained(values.name)
-            if held is None:
-                return failed(f"{output.name}: no held change to cover the values' scale {scale}")
-            if not scale.le(held):
-                return failed(f"{output.name}: held change {held} falls below the values' scale {scale} on some ray")
-
-        from ..claims import CONVEX_COMBINATION_DIAMETER      # cited in the reason, read by no rule
-        sources = provenance.upstream_sources(d.graph, op.inputs[1])
-        dependent = [output.name for output, values in sums if sources & provenance.upstream_sources(d.graph, values)]
-        outputs = ", ".join(output.name for output, _ in sums)
-        reason = (f"{op.output.name} at {outputs}: convex combinations over fixed key counts and a held change "
-                  "reaching the values' scale. "
-                  f"{CONVEX_COMBINATION_DIAMETER.name} bounds the re-selection by the value diameter.")
-        decision = Decided(RESELECTION_UPPER_BOUND.name, Decision.DERIVED, reason + (
-            f" The premise '{RESELECTION_VALUE_SCALE.name}' is stated at {', '.join(dependent)}." if dependent else
-            " The selector and values have disjoint upstream sources: distinct graph inputs read as independent "
-            "(the data law's assumption)."))
-        return (decision, RESELECTION_VALUE_SCALE) if dependent else (decision,)
 
     builders = ("keymask",)
 
@@ -325,21 +230,6 @@ class Keymask(Primitive):
     claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS",       # its builder reads
                                   "ROUTED_EFFECTIVE_POSITIONS")                               # the counts
 
-    @staticmethod
-    def own_position(op: Op) -> bool | None:
-        """Whether every query sees its own position on matching axes (None: value dependent)."""
-        mode = op.attrs["mode"]
-        if mode == "window":
-            return True
-        if mode == "blocks":            # k < q // r <= q: never k = q
-            return False
-        return None                     # top-k: the selector decides
-
-    def pair_restriction(self, op):
-        own = shows_every_row(op)
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
-                              MASKED, empty=not own, diagonal=own)
-
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
 
@@ -358,13 +248,6 @@ class Keymask(Primitive):
             return no_rule(op, "no finite bound: the top-k selection jumps where the selector's scores tie")
         # a fixed mask: the identity on the visible slots, the masked ones absent (-inf at every point)
         return scaled(xs[0])
-
-    def constants(self, op, step):
-        c = step.constants[0]
-        shown = _visible(op, step)
-        if op.attrs["mode"] == "topk":          # which selectable entries are masked is value dependent
-            return c.where(~shown | (c == float("-inf")), float("nan")).where(shown, float("-inf"))
-        return c.where(shown, float("-inf"))
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
@@ -484,7 +367,7 @@ def _hiding(op: Op) -> Op | None:
         return None
     pairs, masks = behind
     a, b = (through(t) for t in pairs.inputs)
-    return pairs if a is b and masks == (op,) and Keymask.own_position(op) is False else None
+    return pairs if a is b and masks == (op,) and own_position(op) is False else None
 
 
 def hidden_diagonal(op: Op, assumptions) -> Mono | None:
@@ -515,7 +398,7 @@ def keeps_input_scale(op: Op, assumptions) -> bool:
     if behind is None:
         return False
     pairs, masks = behind
-    shown = [Keymask.own_position(m) for m in masks]
+    shown = [own_position(m) for m in masks]
     windows, blocks = (all(s is kind for s in shown) for kind in (True, False))
     if not (windows or blocks or masks == (op,) and op.attrs["mode"] == "topk"):
         return False
@@ -562,8 +445,8 @@ def shows_every_row(op) -> bool:
     """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
     over unmasked scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count),
     reached through ops keeping both. The matching extents ensure key t exists."""
-    axes = op.attrs["score_axes"]
-    return Keymask.own_position(op) is True and axes is not None and axes[0] == axes[1] and _own_pairs(op.inputs[0])
+    from . import of
+    return of(op).pair_restriction(op).diagonal
 
 
 def _unchanged_pairs(t) -> tuple[Op, ...]:
@@ -577,7 +460,7 @@ def _unchanged_pairs(t) -> tuple[Op, ...]:
         seen.add(x)
         if (op := x.producer) is None:
             return ()
-        if of(op).contracts_pairs:
+        if of(op).contracts_pairs(op):
             sources.append(op)
             continue
         maps, passed = of(op).index_map(op), of(op).pair_pullback_inputs(op)
@@ -585,11 +468,6 @@ def _unchanged_pairs(t) -> tuple[Op, ...]:
             return ()
         pending.extend(op.inputs[i] for i in passed)
     return tuple(sources)
-
-
-def _own_pairs(t) -> bool:
-    sources = _unchanged_pairs(t)
-    return bool(sources) and all(key_position_count(op) is None for op in sources)
 
 
 def score_axes(graph, scores):
@@ -747,16 +625,3 @@ class Visibility:
         if self.mode == "joint":
             return np.concatenate([p.mask(T) for p in self.parts], axis=1)
         raise ValueError(f"unknown visibility {self.mode!r}")
-
-
-def _visible(op, step):
-    """The scores (batch, queries, keys, *lead) a keymask may show: a top-k selection is value dependent, so any key
-    whose selector entry (its group's) is not infinite (NaN: unknown, so selectable)."""
-    mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
-    shape = step.shapes[0]
-    block = None if block is None else step.ctx.size(block)
-    if mode == "topk":
-        selectable = members(~step.constants[1].isinf().movedim(2, -1), block, shape[2]).movedim(-1, 2)
-        return selectable.reshape(*selectable.shape, *[1] * (len(shape) - selectable.dim()))
-    shown = visible(mode, shape[1], shape[2], step.ctx.size(count) if isinstance(count, Dim) else count, block)
-    return shown.reshape(1, *shape[1:3], *[1] * (len(shape) - 3))

@@ -30,8 +30,8 @@ from . import copies as copy_sets, core, provenance, roles, rule_memo, rules
 from .defn import memo as structural
 from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY,
                           FIXED_ID_LAW, NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED,
-                          NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, ROW_MEMORY, UPDATE_INPUT_ALIGNMENT,
-                          ZERO_PRODUCTS,
+                          NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, PROPAGATION_START, ROW_MEMORY,
+                          UPDATE_INPUT_ALIGNMENT, ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, attained_change_uncancelled,
                           floor_attained, joint_rule)
 from .checks import Passed
@@ -136,7 +136,7 @@ def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
     """The ops updating each stream (by the stream-start tensor's name)."""
     out: dict[str, list[Op]] = {}
     for op in graph.ops:
-        if of(op).stream_role == "update":
+        if op.stream_role == "update":
             out.setdefault(Graph.stream_of(op.output).name, []).append(op)
     return out
 
@@ -151,7 +151,7 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
     for _ in range(len(graph.ops) + 2):
         for op in graph.ops:
             value = rule(op, flags)
-            if of(op).stream_role == "start" and previous:
+            if op.stream_role == "start" and previous:
                 stream_ops = residuals.get(op.output.name, ())
                 value = combine(value, previous, op, stream_ops)
             flags[op.output.name] = value
@@ -412,18 +412,34 @@ def gradient_cut(graph: Graph) -> frozenset[str]:
     return loss_read(graph) - reached
 
 
+def gradient_cuts(graph: Graph) -> tuple[frozenset[str], dict[str, frozenset]]:
+    """What zeroes a loss gradient beyond the ops' terms (the certificate's trusted `ign` and `cut`): the tensors the
+    loss ignores (`loss_ignored`), and per op (by output name) the slots (input index, `PARAM`) whose gradient is zero
+    at any value: flat (`Primitive.flat_at`), a detached parameter use, or one the loss is invariant to in its
+    parameter (`Invariances.null_uses`)."""
+    null = invariances(graph, dominated=eps_dominated(graph)).null_uses
+
+    def cut(op):
+        flats, param_flat = of(op).flat_at(op, [None] * len(op.inputs), graph)
+        detached = bool(op.attrs.get("parameter_detached"))
+        own = op.param is not None and (param_flat or detached or op.output.name in null)
+        return frozenset([i for i, flat in enumerate(flats) if flat] + [PARAM] * own)
+    return loss_ignored(graph), {op.output.name: cut(op) for op in graph.ops}
+
+
 def gradient_reach(graph: Graph) -> tuple[frozenset[str], frozenset[str]]:
     """`gradient_free`'s reach once every zero-init parameter has grown (no ``zero`` set): the tensors whose loss
     gradient is not identically zero, neither cut by the graph's structure (`Primitive.backward_zero`) nor ignored by
     the loss (`loss_ignored`); and the parameter uses (by output name) among them passing one to their parameter
-    (`gets_gradient`), not one the loss is invariant to in it (`Invariances.null_uses`)."""
+    (`gets_gradient`) through no parameter cut (`gradient_cuts`: flat, detached or one the loss is invariant to in
+    it). The certificate's core decides both for an op with a term (`Cert.decideLives`, from `gradient_cuts`)."""
     def compute():
+        ignored, cuts = gradient_cuts(graph)
         _, gzero = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False),
-                                   ignored=loss_ignored(graph))
+                                   ignored=ignored)
         reached = frozenset(t for t, zero in gzero.items() if not zero)
-        null = invariances(graph, dominated=eps_dominated(graph)).null_uses
         return reached, frozenset(op.output.name for op in graph.ops if op.output.name in reached
-                                  and op.output.name not in null and gets_gradient(op, backward_cuts(op)[1]))
+                                  and PARAM not in cuts[op.output.name] and gets_gradient(op, backward_cuts(op)[1]))
     return rule_memo.once(("gradient reach", graph), graph, compute)
 
 
@@ -1299,7 +1315,7 @@ def _start(derivation, reading) -> tuple:
         shares = (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
                   *(joint_rule(Checked.BOUNDED, (), (note.reason,)) for note in evaluated.joint_optimality_unchecked
                     if note.kind is Checked.BOUNDED),
-                  *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
+                  *(s for s in evaluated.stated if s.name in (NESTED_BUILT_SHARE, PROPAGATION_START)))
     return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]
 
 
@@ -1357,12 +1373,17 @@ def _moved_by(graph, params: set[str]) -> set[str]:
 
 
 def _singular_kinks(graph) -> list[str]:
-    """The inputs of kinked ops (`Primitive.scalar_function`) that are not an affine function of one Gaussian tensor
-    (`scalar_maps.scalar_map_of`): their density at the kink is not shown bounded (`INIT_KINK_DENSITY`)."""
+    """Scalar breakpoints whose input density is not shown bounded (`INIT_KINK_DENSITY`).
+    Selection margins and norm floors are not scalar breakpoints. Without the core we cannot exclude either."""
     from .scalar_maps import scalar_map_of      # cycle: scalar_maps reads provenance, which reads solve
     prov = provenance.init_provenance(graph)
-    return list(dict.fromkeys(op.inputs[0].name for op in graph.ops if of(op).scalar_function(op)
-                              and scalar_map_of(graph, op, prov, lambda t: False) is None))
+
+    def scalar_kink(op):
+        p = of(op)
+        return p.kinked(op) and (not core.available() or p.scalar_function(op) is not None)
+
+    return list(dict.fromkeys(t.name for op in graph.ops if scalar_kink(op)
+                              and scalar_map_of(graph, op, prov, lambda t: False) is None for t in op.inputs))
 
 
 def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change: Scale | None,

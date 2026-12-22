@@ -1,13 +1,12 @@
 """Per-parameter Muon input-capture certificates derived from graph structure; see adam_clock_rule.md for the four obligations."""
 from __future__ import annotations
 
-import math
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .assumptions import (Choice, DEPTH_CONE_GEOMETRY, DICTIONARY_GAP, ExactRank, NORMALISATION_FLOOR, OWN_FRAME_GAP,
-                          Stated)
+                          ROW_SPACE_SHARE, Stated)
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
@@ -142,23 +141,6 @@ DIFFUSE_LAW = Stated(
     "The input law is jointly sign-symmetric (x and -x are equally likely), its mean is an O(1/n) energy share, "
     "||C_c||_op <= c+ tr C / n, and sample energies obey ||x||^2 >= a E||x||^2 almost surely for a > 0 "
     "independent of width.")
-def _row_space_share(op, size, uses: int, degrees) -> float:
-    """`ROW_SPACE_SHARE`'s factor at most: (r / s)^1/2, r = min(R, fan_in, fan_out), s = min(R, fan_in), the rank cap R
-    at most the uses per step."""
-    from .primitives.linear import fan_dims
-    fan_in, fan_out = (math.prod(size(d) for d in dims) for dims in fan_dims(op))
-    return math.sqrt(min(uses, fan_in, fan_out) / min(uses, fan_in))
-
-
-ROW_SPACE_SHARE = Stated(
-    "row-space share",
-    "The update row space contains a width-uniform positive share of the input energy. A flat update has rank "
-    "r = min(R, fan_in, fan_out), R the rank cap (the outer-product terms of the step's gradient: the distinct inputs "
-    "per step), and holds about r / s (or more) of a training input, s the directions the inputs span (at most "
-    "min(R, fan_in)): all of it once r >= s, the asymptote the rules read (claims.FLAT_UPDATE_ACTION's maximum). Since "
-    "s <= min(R, fan_in), r < s means fan_out < s; along an axis growing fan_out from such a base the change rises "
-    "toward the rule by up to sqrt(s / r), which a base tuned there does not see (findings 2026-10-31).",
-    rise=_row_space_share)
 MOMENTUM_LEDGER = Stated(
     "momentum frame ledger",
     "With P_T the projection off step T's input frame, q_s the backward RMS and d_k the per-position input drift "
@@ -174,6 +156,10 @@ DEPTH_RESIDUAL_SHARE = Stated(
     "The residual direction has a depth-uniform positive share rho* in every block gradient.")
 
 
+class CaptureScales(dict):
+    """Tensor scales with the factor and parameter scales of the same sweep."""
+
+
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,
                param_scales: dict[str, Mono] | None = None, assumptions=None,
                stated: dict[str, tuple[Stated, ...]] | None = None) -> dict[str, Law]:
@@ -187,8 +173,6 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
         t = graph.tensors[name]
         return Law.DIFFUSE if t.encoding == DENSE else Law.FRAME if is_lookup_input(t) and not lookup_ids(t).axes \
             else Law.UNKNOWN
-    class CaptureScales(dict):
-        pass
 
     @dataclass(frozen=True)
     class Result:

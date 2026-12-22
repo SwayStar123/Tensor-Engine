@@ -3,13 +3,14 @@ are controlled there; their cube form and the pull of cube jets into larger cube
 import TensorEngine.Proofs.DyckTracking.POsc
 
 open MeasureTheory Set Finset Real
-open scoped Classical
+open scoped Classical Topology
 
 noncomputable section
 
 namespace TensorEngine.DyckTracking
 
 open BorelFeedback (Row)
+open Programs.Measurable
 
 variable {k L p : ℕ}
 
@@ -206,6 +207,13 @@ lemma TJet.comp {k' : ℕ} (h : TJet A d c r g Γ) (hr : 0 ≤ r) (φ : Row k' �
   growth u a θ hθ := (h.growth (φ u) a θ hθ).trans (mul_le_mul_of_nonneg_left
     (pow_le_pow_left₀ (by positivity) (add_le_add_right (hn u) 1) d) (h.nonneg hr))
 
+/-- A θ-jet keeps its envelope at a larger amplitude. -/
+lemma TJet.mono_amp {A' : ℝ} (h : TJet A d c r g Γ) (hA : A ≤ A') : TJet A' d c r g Γ where
+  at_base := h.at_base
+  meas := h.meas
+  reg := h.reg
+  growth u a θ hθ := (h.growth u a θ hθ).trans (mul_le_mul_of_nonneg_right hA (by positivity))
+
 /-- A θ-jet keeps its envelope at a larger input degree. -/
 lemma TJet.mono_deg {d' : ℕ} (h : TJet A d c r g Γ) (hr : 0 ≤ r) (hd : d ≤ d') : TJet A d' c r g Γ where
   at_base := h.at_base
@@ -280,25 +288,92 @@ lemma TJet.continuousOn (h : TJet A d c r g Γ) (hr : 0 < r) (u : Row k) :
   calc _ ≤ _ := mul_le_mul_of_nonneg_left hs hB0
     _ = _ := by ring
 
-/-- A polynomial θ-jet with the given envelope constants. -/
-def PolyJetBy (A : ℝ) (d e : ℕ) (g : Row k → Row L → ℝ) : Prop :=
-  ∃ Γ : Row k → Mask L → Row L → ℝ, ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 → TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
+/-- A Borel family with a polynomial θ-jet on the set `S`: on every box of radius at most one inside `S`, with a
+constant polynomial in the centre. -/
+def PolyJetBy (A : ℝ) (d e : ℕ) (S : Set (Row L)) (g : Row k → Row L → ℝ) : Prop :=
+  (Measurable fun z : Row k × Row L => g z.1 z.2) ∧
+    ∃ Γ : Row k → Mask L → Row L → ℝ, ∀ (c : Row L) (r : ℝ), 0 < r → r ≤ 1 → Metric.closedBall c r ⊆ S →
+      TJet (A * (2 + ‖c‖) ^ e) d c r g Γ
 
-/-- Jets on every box of radius at most one, with a constant polynomial in the centre. Shrinking a radius-one jet needs
-`JReg` of an affine sub-cube, an absolutely continuous change of variable on every slice (not proved; well over the
-size worth carrying here), and the rate theorems (S4-S8) need boxes of radius `r n ≤ 1` around the population scalars. -/
-def PolyJet (g : Row k → Row L → ℝ) : Prop :=
-  ∃ (A : ℝ) (d e : ℕ), PolyJetBy A d e g
+/-- Some envelope constants make `g` a polynomial θ-jet on `S`. Shrinking a radius-one jet needs `JReg` of an affine
+sub-cube, an absolutely continuous change of variable on every slice (not proved; well over the size worth carrying
+here), so jets are asked on every box of radius at most one inside `S`. -/
+def PolyJet (S : Set (Row L)) (g : Row k → Row L → ℝ) : Prop :=
+  ∃ (A : ℝ) (d e : ℕ), PolyJetBy A d e S g
 
-/-- A polynomial jet is bounded by a polynomial in the scalars and the input. -/
-lemma PolyJet.bound {g : Row k → Row L → ℝ} (h : PolyJet g) :
-    ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ (θ : Row L) (u : Row k), |g u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
-  obtain ⟨A, d, e, Γ, hT⟩ := h
-  refine ⟨A, d, e, ?_, fun θ u => ?_⟩
-  · exact (mul_nonneg_iff_of_pos_right (by positivity : 0 < (2 + ‖(0 : Row L)‖) ^ e)).mp
-      ((hT 0 1 one_pos le_rfl).nonneg zero_le_one)
-  · have := (hT θ 1 one_pos le_rfl).growth u (base L) θ (by simp)
-    rwa [congrFun ((hT θ 1 one_pos le_rfl).at_base u) θ] at this
+/-- A polynomial jet on a set is one on every smaller set. -/
+lemma PolyJet.mono_set {S S' : Set (Row L)} {g : Row k → Row L → ℝ} (h : PolyJet S g) (hS : S' ⊆ S) : PolyJet S' g :=
+  let ⟨A, d, e, hm, Γ, hT⟩ := h
+  ⟨A, d, e, hm, Γ, fun c r hr hr1 hc => hT c r hr hr1 (hc.trans hS)⟩
+
+/-- A polynomial jet is jointly measurable. -/
+lemma PolyJet.measurable {S : Set (Row L)} {g : Row k → Row L → ℝ} (h : PolyJet S g) :
+    Measurable fun z : Row k × Row L => g z.1 z.2 :=
+  let ⟨_, _, _, hm, _⟩ := h
+  hm
+
+/-- Around an interior point of its set, a polynomial jet is a jet on a box of radius at most one. -/
+lemma PolyJetBy.ball {A : ℝ} {d e : ℕ} {S : Set (Row L)} {g : Row k → Row L → ℝ} (h : PolyJetBy A d e S g) {θ : Row L}
+    (hθ : θ ∈ interior S) : ∃ (ρ : ℝ) (Γ : Row k → Mask L → Row L → ℝ), 0 < ρ ∧ ρ ≤ 1 ∧
+      TJet (A * (2 + ‖θ‖) ^ e) d θ ρ g Γ := by
+  obtain ⟨-, Γ, hT⟩ := h
+  obtain ⟨r, hr, hrS⟩ := Metric.isOpen_iff.mp isOpen_interior θ hθ
+  have hρ : 0 < min (r / 2) 1 := lt_min (half_pos hr) one_pos
+  exact ⟨min (r / 2) 1, Γ, hρ, min_le_right _ _, hT θ _ hρ (min_le_right _ _) fun x hx =>
+    interior_subset (hrS (Metric.mem_ball.mpr
+      (lt_of_le_of_lt (Metric.mem_closedBall.mp hx) ((min_le_left _ _).trans_lt (half_lt_self hr)))))⟩
+
+/-- A polynomial jet is bounded by a polynomial in the scalars and the input at every interior point of its set. -/
+lemma PolyJet.bound {S : Set (Row L)} {g : Row k → Row L → ℝ} (h : PolyJet S g) :
+    ∃ (A : ℝ) (d e : ℕ), 0 ≤ A ∧ ∀ θ ∈ interior S, ∀ u : Row k, |g u θ| ≤ A * (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by
+  obtain ⟨A, d, e, hA⟩ := h
+  refine ⟨|A|, d, e, abs_nonneg _, fun θ hθ u => ?_⟩
+  obtain ⟨ρ, Γ, hρ, hρ1, hT⟩ := hA.ball hθ
+  have h1 := hT.growth u (base L) θ (by simpa using hρ.le)
+  rw [congrFun (hT.at_base u) θ] at h1
+  refine h1.trans ?_
+  have : 0 ≤ (2 + ‖θ‖) ^ e * (1 + ‖u‖) ^ d := by positivity
+  nlinarith [le_abs_self A, abs_nonneg A]
+
+/-- A polynomial jet is continuous in `θ` at every interior point of its set. -/
+lemma PolyJet.continuousAt {S : Set (Row L)} {g : Row k → Row L → ℝ} (h : PolyJet S g) {θ : Row L}
+    (hθ : θ ∈ interior S) (u : Row k) : ContinuousAt (g u) θ := by
+  obtain ⟨A, d, e, hA⟩ := h
+  obtain ⟨ρ, Γ, hρ, hρ1, hT⟩ := hA.ball hθ
+  exact (hT.continuousOn hρ u).continuousAt (Metric.closedBall_mem_nhds θ hρ)
+
+/-- A polynomially bounded Borel gate that ignores the scalars is a polynomial jet: its mixed derivatives vanish. -/
+lemma polyJet_indep {α : Row k → ℝ} (hα : Measurable α) (hb : PolyBounded α) :
+    PolyJet Set.univ fun (u : Row k) (_ : Row L) => α u := by
+  obtain ⟨A, hA, d, hd⟩ := hb.exists_nonneg
+  refine ⟨A, d, 0, hα.comp measurable_fst, fun u a _ => if a = base L then α u else 0, fun c r hr hr1 _ => ?_⟩
+  refine ⟨fun u => ?_, fun a => ?_, fun u => ?_, fun u a θ _ => ?_⟩
+  · funext θ
+    simp
+  · by_cases ha : a = base L
+    · simp only [ha, ↓reduceIte]
+      exact hα.comp measurable_fst
+    · simp [ha]
+  · have : cubeJ c r (fun a _ => if a = base L then α u else 0) = pullJ (Fin.elim0 : Fin 0 → Fin L) fun _ _ => α u := by
+      funext a x
+      by_cases ha : a = base L
+      · subst ha
+        simp [cubeJ, pullJ, base]
+      · have : ¬ ∀ i, a i = true → i ∈ range (Fin.elim0 : Fin 0 → Fin L) := fun h' => ha (funext fun i => by
+          cases hai : a i
+          · rfl
+          · exact absurd (h' i hai) (by simp))
+        simp only [pullJ, this, cubeJ, ha, ite_false, mul_zero]
+    rw [this]
+    exact JReg.pull (fun a => a.elim0) trivial
+  · by_cases ha : a = base L
+    · simpa [ha] using hd u
+    · simp only [ha, ite_false, abs_zero]
+      positivity
+
+/-- A constant is a polynomial jet. -/
+lemma polyJet_const (c : ℝ) : PolyJet Set.univ fun (_ : Row k) (_ : Row L) => c :=
+  polyJet_indep measurable_const (PolyBounded.const c)
 
 end Cube
 
@@ -411,5 +486,18 @@ end POscCalc
 def PolyLip (Φ : Row L → ℝ) : Prop :=
   ∃ (A : ℝ) (e : ℕ), 0 ≤ A ∧ (∀ x, |Φ x| ≤ A * (1 + ‖x‖) ^ e) ∧
     ∀ x y, |Φ x - Φ y| ≤ A * (1 + ‖x‖ + ‖y‖) ^ e * ‖x - y‖
+
+/-- Every point has a neighbourhood on which the function is bounded. -/
+def LocBdd (Φ : Row L → ℝ) : Prop := ∀ x, ∃ V ∈ 𝓝 x, ∃ B, ∀ y ∈ V, |Φ y| ≤ B
+
+/-- A locally bounded function is bounded on every compact set. -/
+lemma LocBdd.bddOn {Φ : Row L → ℝ} (h : LocBdd Φ) {S : Set (Row L)} (hS : IsCompact S) :
+    ∃ B, ∀ x ∈ S, |Φ x| ≤ B := by
+  refine hS.induction_on (p := fun S => ∃ B, ∀ x ∈ S, |Φ x| ≤ B) ⟨0, by simp⟩
+    (fun s t hst ⟨B, hB⟩ => ⟨B, fun x hx => hB x (hst hx)⟩)
+    (fun s t ⟨B, hB⟩ ⟨B', hB'⟩ => ⟨max B B', fun x hx => hx.elim (fun hx => (hB x hx).trans (le_max_left _ _))
+      fun hx => (hB' x hx).trans (le_max_right _ _)⟩) fun x _ => ?_
+  obtain ⟨V, hV, B, hB⟩ := h x
+  exact ⟨S ∩ V, inter_mem_nhdsWithin S hV, B, fun y hy => hB y hy.2⟩
 
 end TensorEngine.DyckTracking

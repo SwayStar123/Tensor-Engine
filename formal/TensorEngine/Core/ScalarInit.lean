@@ -1,5 +1,6 @@
 /- An op's value at init from its term's scalar program: exactly zero (the jet's `now`) or an exact copy of one input,
-   both under the divisor guard (`analyze`'s `safe`, the jet's kernel premise on division). -/
+   and the slots its tangent reads (the jet's `live`), all under the divisor guard (`analyze`'s `safe`, the jet's kernel
+   premise on division). -/
 import TensorEngine.Core.ScalarKeys
 
 namespace TensorEngine.Core.Scalar
@@ -38,5 +39,13 @@ def atInit (p : Program) (start : List Bool) (masked empty : Bool) : AtInit :=
   let copy := (copies p.labels (sweep s p.nodes nilJet).zeroAt p.nodes).back?.join
   { zero := guard && (jet s p.nodes).now,
     passes := if guard && (p.nodes.filterMap nextState).isEmpty then copy else none }
+
+/-- Per slot (`slots` of them: its inputs, then its parameter's), whether the output's tangent may read it, no slot
+    assumed zero and none moved: the jet's `live`, every slot where the divisor guard fails. -/
+def liveSlots (p : Program) (slots : Nat) (masked empty : Bool) : List Bool :=
+  let start := List.replicate slots false
+  let guard := (analyze p { precision := .exact, zeros := start.take p.arity } masked empty).value.safe
+  let live := (jet ⟨start, start, start⟩ p.nodes).live
+  (List.range slots).map fun i => !guard || live.contains i
 
 end TensorEngine.Core.Scalar

@@ -228,7 +228,8 @@ def use_norm(op) -> ParamNorm:
     """The norm one use applies its parameter (or, sliced, its slice) in: `ParamNorm` of that use alone. The norm
     `lipschitz` measures the use's weight in (`Primitive.weight_norm`)."""
     lookup = any(is_lookup_input(t) for t in op.inputs)
-    return _block_norm(op.param, *_use_read(op, lookup), f"{op.kind} {op.output.name}")
+    return dataclasses.replace(_block_norm(op.param, *_use_read(op, lookup), f"{op.kind} {op.output.name}"),
+                               slice=op.attrs.get("param_slice"))
 
 
 def contracted(op) -> Mono:

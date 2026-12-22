@@ -5148,7 +5148,7 @@ def test_gated_deltanet_decay_is_bounded_by_its_composition():
     """GDN's exp(-e^A softplus(a)) with A_log = log U(1, 16) traces as softplus, a gain through the parameter map
     -exp(A_log) (sign -1, a bounded random init: `frontend.BOUNDED_PARAMETER_MAP`) and exp read on a nonpositive input:
     capped and bounded like `bounded_decay`, floored at 0 rather than at e^-5, and with no float32 contraction gap
-    (it reaches 1 as softplus -> 0), which a delta rule's decay horizon reads (`DeltaRule._decay_issues`)."""
+    (it reaches 1 as softplus -> 0), which a delta rule's decay horizon reads (`defn.scan.issues`)."""
     decays = {"GDN": NONPOSITIVE_EXPS["GDN decay"], "bounded_decay": lambda m, h: bounded_decay(h)}
     traced = {name: trace(lambda w: Decayed(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
               for name, fn in decays.items()}
@@ -5597,6 +5597,8 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
     (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant .* no positive floor for its input"),
     (lambda x: (x * x).sqrt(), "no positive floor"), (lambda x: torch.sqrt(torch.sigmoid(x)), "no positive floor"),
     (lambda x: x.rsqrt(), "rsqrt"),
+    (lambda x: (1 + x*x).rsqrt(), "rsqrt"),
+    (lambda x: (x.square() + .5)**.25, "only literal integer powers"),
     (lambda x: x ** 0.5, "only literal integer powers.*write x \\*\\* 0.5 as torch.sqrt"),
     (lambda x: x ** -1, "only literal integer powers"),
     (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base"),
@@ -5657,8 +5659,7 @@ def test_a_one_signed_activation_floors_only_as_declared_nonnegative(monkeypatch
 
 def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
     """c n^f sum_j x_j over n entries each >= m > 0 is >= c n^(1+f) m: a mean (f = -1) or a sum (f = 0) of floored
-    entries keeps the floor, a fixed shrinking multiplier (f < -1) only nonnegativity, and a freed one (derived, as
-    `rescaling` frees it) none."""
+    entries keeps the floor; a shrinking or free multiplier preserves only the sign."""
     g = Graph()
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
     h = g.linear(g.input("x", d_in), n, "W")
@@ -5671,7 +5672,8 @@ def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
             op.attrs["factor"] = total_size((n,)) * -2
             assert entry_floor(reduced) == NONNEGATIVE
             op.attrs["factor"] = None
-            assert entry_floor(reduced) is None
+            # derived: base_factor (1) times a Mono's positive value (`GraphModel.factor`); it may shrink
+            assert entry_floor(reduced) == NONNEGATIVE
 
 
 @pytest.mark.parametrize(("fn", "kind", "slope"), [

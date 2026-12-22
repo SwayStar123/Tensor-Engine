@@ -3,6 +3,7 @@ is built by one `Stated(` call, no hand site attaches it, and a derivation state
 from __future__ import annotations
 
 import ast
+from collections.abc import Iterable
 import importlib
 from dataclasses import replace
 from pathlib import Path
@@ -98,6 +99,14 @@ def check_built_once(sources: dict[str, str]) -> list[str]:
             for name in names:
                 calls.setdefault(name, []).append(site)
     return [f"{name}: built at {calls.get(name, [])}" for name in sorted(DERIVED) if len(calls.get(name, [])) != 1]
+
+
+def check_dispositions(names: Iterable[str], dispositions: dict[str, str]) -> list[str]:
+    """Each stated premise without an audited disposition (`tools.formalization_map.ASSUMPTION_DISPOSITIONS`), and each
+    disposition naming no stated premise."""
+    return ([f"{name!r}: add its disposition to ASSUMPTION_DISPOSITIONS in tools/formalization_map.py"
+             for name in sorted(set(names) - set(dispositions))]
+            + [f"{name!r}: its disposition names no Stated; delete it" for name in sorted(set(dispositions) - set(names))])
 
 
 def logged(d) -> dict[str, set[str]]:

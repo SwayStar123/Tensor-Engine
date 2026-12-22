@@ -246,7 +246,7 @@ STEP_NORM_MEAN = ConstClaim(
   (∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) ≤ |σ| * Real.sqrt K) ∧
   (|σ| * K / Real.sqrt (K + 2) ≤ ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2)) ∧
   (K = 1 → σ ≠ 0 → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) = |σ| * {k_sign_mean}) ∧
-  (0 < K → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) =
+  (∀ (hr_at_least_one_term : 0 < K), ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) =
     |σ| * (Real.sqrt 2 * Real.Gamma (((K : ℝ) + 1) / 2) / Real.Gamma ((K : ℝ) / 2)))
 """,
 )
@@ -278,7 +278,7 @@ SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
     formula=softmax_row_backward_energy,
     lean_identity=PROBABILITY + """
   (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
-  (∀ k, MemLp (dP k) 2) →
+  ∀ (hr_memlp_two : ∀ k, MemLp (dP k) 2 volume),
   (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
   (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
   ∀ k, ∫ ω, (Ops.causalSoftmaxBackRow q s (fun k' => dP k' ω) k) ^ 2
@@ -303,7 +303,7 @@ SINK_SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
     formula=softmax_row_backward_energy,
     lean_identity=PROBABILITY + """
   (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (b σ : ℝ) (dP : Fin T → Ω → ℝ),
-  (∀ k, MemLp (dP k) 2) →
+  ∀ (hr_memlp_two : ∀ k, MemLp (dP k) 2 volume),
   (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
   (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
   (∀ k, ∫ ω, (Ops.causalSinkBackRow q s b (fun k' => dP k' ω) k) ^ 2
@@ -331,7 +331,7 @@ WEIGHTED_SUM_FOURTH_MOMENT = ConstClaim(
     formula=weighted_sum_fourth_moment,
     lean_identity=PROBABILITY + """
   (n : ℕ) (v : Fin n → Ω → ℝ) (c : Fin n → ℝ) (κ : ℝ),
-  iIndepFun v → (∀ k, MemLp (v k) 4) → (∀ k, ∫ ω, v k ω = 0) → (∀ k, ∫ ω, v k ω ^ 2 = 1) →
+  iIndepFun v → ∀ (hr_memlp_four : ∀ k, MemLp (v k) 4 volume), (∀ k, ∫ ω, v k ω = 0) → (∀ k, ∫ ω, v k ω ^ 2 = 1) →
   (∀ k, ∫ ω, v k ω ^ 4 = κ) →
   ∫ ω, (∑ k, c k * v k ω) ^ 4 = 3 * (∑ k, c k ^ 2) ^ 2 + (κ - 3) * ∑ k, c k ^ 4
 """,
@@ -389,7 +389,7 @@ STEP_FUNCTION_SPACE_COHERENT = ConstClaim(
       ≤ ∫ ω, (∑ j, ∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2) ∧
     (∀ j, ∫ ω, (∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2
       ≤ (∑ i, |J i|) ^ 2 * ∑ l, A q l * A q l)) ∧
-  (∀ {V : ℕ} (W : Fin K → Fin V → Fin m → Ω → ℝ), (∀ k v i, MemLp (W k v i) 2) →
+  (∀ {V : ℕ} (W : Fin K → Fin V → Fin m → Ω → ℝ), ∀ (hr_memlp_two : ∀ k v i, MemLp (W k v i) 2 volume),
     ∀ (σ2 : ℝ) (ρ : Fin K → Fin K → ℝ) (S : Fin K → Fin K → ℝ) (l : Fin K → Fin V → ℝ),
     (∀ k k' v w i i', ∫ ω, W k v i ω * W k' w i' ω = if v = w ∧ i = i' then σ2 * ρ k k' else 0) →
     ∀ (v : Fin V) (i : Fin m),
@@ -504,14 +504,14 @@ QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
     evaluator=quintic_divided_difference,
     bounds=Bounds.EXACT,
     lean_identity=f"""
-(∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = {_POLYNOMIAL}) →
-  ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = {_DIVIDED_START} ∧ C 0 s t = {_COMPANION_START}) →
-  (∀ k s t, D (k + 1) s t = {_DIVIDED_NEXT} ∧
-    C (k + 1) s t = {_COMPANION_NEXT}) →
-  ∀ k, (∀ s t, s ≠ t → s ≠ -t →
+(∀ (a b c : ℝ) (p : ℝ → ℝ), ∀ (hd_quintic_iteration : ∀ x, p x = {_POLYNOMIAL}),
+  ∀ (D C : ℕ → ℝ → ℝ → ℝ), ∀ (hd_quintic_iteration : ∀ s t, D 0 s t = {_DIVIDED_START} ∧ C 0 s t = {_COMPANION_START}),
+  ∀ (hd_quintic_iteration : ∀ k s t, D (k + 1) s t = {_DIVIDED_NEXT} ∧
+    C (k + 1) s t = {_COMPANION_NEXT}),
+  ∀ k, (∀ s t, ∀ (hd_divided_difference_domain : s ≠ t), ∀ (hd_divided_difference_domain : s ≠ -t),
       D k s t = (t * p^[k] t - s * p^[k] s) / (t ^ 2 - s ^ 2) ∧
       C k s t = (s * p^[k] t - t * p^[k] s) / (t ^ 2 - s ^ 2)) ∧
-    (∀ s, s ≠ 0 → D k s s = (p^[k] s + s * deriv (p^[k]) s) / (2 * s) ∧
+    (∀ s, ∀ (hd_divided_difference_domain : s ≠ 0), D k s s = (p^[k] s + s * deriv (p^[k]) s) / (2 * s) ∧
       C k s s = (s * deriv (p^[k]) s - p^[k] s) / (2 * s)) ∧
     (D k 0 0 = a ^ k ∧ C k 0 0 = 0 ∧ deriv (p^[k]) 0 = a ^ k)) ∧
 (∀ x : ℝ, Updates.nsPoly x = {{k_ns_a}} * x + {{k_ns_b}} * x ^ 3 + {{k_ns_c}} * x ^ 5)

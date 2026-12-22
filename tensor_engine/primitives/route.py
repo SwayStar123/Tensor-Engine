@@ -38,49 +38,31 @@ from ..objectives import CROSS_ENTROPY
 import dataclasses
 import functools
 import math
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from fractions import Fraction
 from types import MappingProxyType
 
 from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
-                           TAIL_SHORTFALL, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
-                           ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
-                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
-                           NORMALIZER_EPS, NotDerived, SELECTION_BIAS, SPREAD_ROUTING, Stated, Structure,
-                           UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
+                           TAIL_SHORTFALL, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS,
+                           ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, GradientScale, JointLaw,
+                           NORMALIZER_EPS, SELECTION_BIAS, SPREAD_ROUTING, Stated, UNCORRELATED_MEMBERS,
+                           UNCORRELATED_OWN_CHANGES)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..param_geometry import UNRECORDED, op_share, step_uses
+from ..param_geometry import routed_share, UNRECORDED, op_share, step_uses
 from ..defn import reads, selection, term
+from ..defn.selected_updates import spreads, update_stated
 from ..defn import rules as exponents
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import term_for
-from .base import (ALL, LOCAL, PARAM, POSITIVE, SCALE, Dependence, Primitive,
-                   Sums, entry_floor, passes, rescaled)
-
-def spreads(op: Op) -> tuple[Stated, ...]:
-    """`SPREAD_ROUTING` unless `spread_decided`."""
-    return () if spread_decided(op) else (SPREAD_ROUTING,)
-
-
-def spread_decided(op: Op) -> bool:
-    """Whether route ``op``'s members are fixed in number and its scores, selected without a bias, lie in a bracket
-    [a, b] of fixed ratio (claims.ROUTE_NORMALIZER's hypothesis): a floor at a positive constant (`base.entry_floor`)
-    and a cap (`act.capped`). Each is necessary (tests/test_measurable_breakit.py): an uncapped growing part, and a
-    sigmoid of a growing signed sum (no positive floor), spread the selected weights with width."""
-    from .act import capped
-    scores = op.inputs[0]
-    return (not provenance.count_grows(scores.dims[0].size) and not op.attrs["selection_bias"]
-            and entry_floor(scores) == POSITIVE and capped(scores))
-
+from .base import (ALL, LOCAL, SCALE, Dependence, Primitive,
+                   Sums, passes, rescaled)
 
 def _centering(op: Op, size, uses: int, degrees) -> float:
     """`SELECTED_MEAN_CENTERING`'s factor in RMS: the root of the smaller of its proved mean-square factors, (k - 1) / k
@@ -96,6 +78,21 @@ def selection_constant(op: Op) -> bool:
     """Whether the normalised weights' simplex has dimension k - 1 = 0 at every size: k fixed at one member, whose
     weight s / s is 1 (s / (s + eps) is not)."""
     return op.attrs["top"] == ONE and top_base(op) == 1 and not op.attrs["eps"]
+
+
+def reference_top(op) -> int:
+    """Route ``op``'s reference k: its top Dim's base size, else the k its exposure was built with."""
+    top = op.attrs["top_dim"]
+    if top is not None:
+        return top.base_size
+    from ..rules import ranked
+    member, = ranked(op).dims
+    return routed_share(member.base_size, op.attrs["exposure_constant"],
+                        f"route {op.output.name}: reference k")
+
+
+def selection_count(op):
+    return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], reference_top(op))
 
 
 def top_base(op: Op) -> Fraction:
@@ -121,150 +118,9 @@ def _product_read(op: Op) -> bool:
     return not op.attrs["normalize"] and _trained_upstream(op, 0) and _trained_upstream(op, 1)
 
 
-SPLIT_STRUCTURES = {Structure.SIGN, Structure.ALIGNED}       # those `rules.update_gains` splits or sums
-
-
-def _score_uses(route: Op) -> set[int]:
-    """The parameter uses whose outputs reach the route's scores along their member axis (the router's rows)."""
-    over, pending, seen, uses = route.inputs[0].dims[0], [route.inputs[0]], set(), set()
-    while pending:
-        t = pending.pop()
-        if id(t) in seen or t.producer is None or over not in t.dims:
-            continue
-        seen.add(id(t))
-        if t.producer.param is not None:
-            uses.add(id(t.producer))
-        pending += t.producer.inputs
-    return uses
-
-
-def router_use_splits(route: Op, use: Op, structure: Structure | str) -> bool:
-    """Whether the use supports the route's split reading of its scores' change: a flat one only where it is not
-    the router's (it reaches the scores through the router's rows) or it carries the route's selection on its rows
-    (`defn.matrix.ROUTED`: read on the selected rows)."""
-    if structure != Structure.FLAT:
-        return structure in SPLIT_STRUCTURES
-    if id(use) not in _score_uses(route):
-        return True
-    over = route.inputs[0].dims[0]
-    rows = use.param.in_dims if use.attrs.get("transpose") else use.param.out_dims
-    return use.attrs.get("support_over") == over and over in rows
-
-
 def _weights_split(op: Op, assumptions) -> bool:
     """Whether the route reads its weights' change split on member-private values at the init reading (`WEIGHTS`)."""
     return op.attrs["member_values"] and (assumptions is None or assumptions.gradient_scale != GradientScale.TRAINING)
-
-
-def _fixed_selection(op: Op) -> bool:
-    """With fixed k and N, the split weights' change reads the coherent sum up to a constant and exposure is fixed."""
-    return op.attrs["top"] == ONE and not provenance.count_grows(op.inputs[0].dims[0].size)
-
-
-RESCALED = " rescaled by the whole step"      # `_trained_uses`: a split structure its executed step does not keep
-
-
-def _trained_uses(op: Op, index: int, assumptions, routed: bool) -> Iterator[tuple[Op, Structure | str]]:
-    """The trained parameters upstream of the route's input ``index`` (``routed``: the routed members' only), by the
-    update structure their executed step keeps: a split one (`SPLIT_STRUCTURES`) rescaled by a size of the whole step
-    (`Assumptions.fraction_steps`) keeps none, its size read off the whole step while the route reaches only the
-    selected members' rows and positions (a flat one's support is its counted rank's, `Manifold.stated_for`)."""
-    from ..solve import upstream_ops
-    rescaled = set(assumptions.fraction_steps)
-    for use in upstream_ops([op.inputs[index]]):
-        if use.param is not None and use.param.trainable and (not routed or "support_over" in use.attrs):
-            how = rules.param_structure(use, assumptions)
-            yield use, f"{how.value}{RESCALED}" if use.param.name in rescaled and how in SPLIT_STRUCTURES else how
-
-
-def row_keeping_use(op: Op, graph: Graph) -> Op | None:
-    """The op whose parameter's never-selected rows the graph keeps at their init (p34 Lemmas 1 and 5), or None: it
-    reads each member's own parameter row against a shared input (a use linear in both whose input lacks the member
-    axis), only strictly monotone entrywise maps (`Primitive.order_preserving`) lead from it to the route, no other op
-    or output reads a tensor on that chain, and no other op or layer (`Param.tied`) uses the parameter. A coupling map (a softmax's shared
-    denominator) or another reader gives the unselected rows a gradient."""
-    from . import of                    # cycle: the registry imports this module
-    readers: dict[int, list[Op]] = {}
-    for o in graph.ops:
-        for t in o.inputs:
-            readers.setdefault(id(t), []).append(o)
-    ends = {id(t) for t in (*graph.loss_inputs, *graph.return_inputs)}
-    t, reader = rules.ranked(op), op
-    while True:
-        if readers.get(id(t)) != [reader] or id(t) in ends:
-            return None
-        p = t.producer
-        if p is None or p.param is not None or not of(p).order_preserving(p, t.dims[-1]):
-            break
-        if of(p).scalar_function(p) is None or len(p.inputs) != 1:
-            return None
-        t, reader = p.inputs[0], p
-    kept = (p is not None and p.param is not None and {0, PARAM} <= set(of(p).linear_inputs(p))
-            and t.dims[-1] not in p.inputs[0].dims and not p.param.tied
-            and sum(o.param is p.param for o in graph.ops) == 1)
-    return p if kept else None
-
-
-def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
-    """State the members' aligned sum and the router's split or fixed-count reading where supported."""
-    refused = _rescaled_members(op, assumptions)
-    members = {how for use, how in _trained_uses(op, 1, assumptions, True) if use.param.name not in refused}
-    router = [(router_use_splits(op, use, how), how) for use, how in _trained_uses(op, 0, assumptions, False)]
-    return (((UNSPLIT_ROUTED_UPDATE,) if members - SPLIT_STRUCTURES else ())
-            + ((SUMMED_ROUTER_UPDATE,) if split and any(splits for splits, _ in router) else ())
-            + ((FIXED_COUNT_ROUTER_UPDATE,) if _fixed_selection(op) and not all(splits for splits, _ in router) else ()))
-
-
-def _unsplit(op: Op, assumptions) -> dict[str, Structure | str]:
-    """The router updates lacking a derived reading of the weights' change."""
-    if assumptions is None or _fixed_selection(op) or _scores_unread(op, assumptions):
-        return {}
-    return {use.param.name: how for use, how in _trained_uses(op, 0, assumptions, False)
-            if not router_use_splits(op, use, how)}
-
-
-def _scores_unread(op: Op, assumptions) -> bool:
-    """Whether the route reads no change of its scores (`Route.invariance`): normalised weights over one selected
-    member are identically 1, exactly for small changes (`LOCAL`), and at every change where the selection is held."""
-    kinds = Route().invariance(op, frozenset(), [frozenset(), frozenset()])[0]
-    return ALL <= kinds and (LOCAL not in kinds or assumptions.held_selection)
-
-
-def _unsplit_reason(op: Op, unsplit: dict[str, Structure | str]) -> str:
-    reasons = [f"{name} (flat): its output carries the members without the route's selection on its rows, so its "
-               "selected-row change is not read" if how == Structure.FLAT else
-               f"{name} ({getattr(how, 'value', how)}): no derived bound over a growing selection or member count"
-               for name, how in unsplit.items()]
-    return f"route {op.output.name}: updates of parameters upstream of its scores " + ", ".join(reasons)
-
-
-def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
-    """`_unsplit`: their coefficients are not derived (`Route.decided` records the failure)."""
-    unsplit = _unsplit(op, assumptions)
-    return (NotDerived(f"coefficients not derived: {_unsplit_reason(op, unsplit)}", tuple(unsplit)),) if unsplit else ()
-
-
-def _rescaled_members(op: Op, assumptions) -> dict[str, str]:
-    """The routed members whose sign or aligned step is rescaled by the whole step (`_trained_uses`), the selection
-    not fixed (`_fixed_selection`; a fixed one fixes the selected share the rescale reads, up to a constant):
-    `RESCALED_ROUTED_UPDATE`. The scores' reading (`_scores_unread`) does not enter: the members' change is read."""
-    if assumptions is None or _fixed_selection(op):
-        return {}
-    return {use.param.name: how for use, how in _trained_uses(op, 1, assumptions, True) if str(how).endswith(RESCALED)}
-
-
-def _rescaled_reason(op: Op, rescaled: dict) -> str:
-    names = ", ".join(f"{name} ({how})" for name, how in rescaled.items())
-    return (f"route {op.output.name}: its routed members {names} step by a size of the whole step, which reads only "
-            "the selected members' positions; neither the coherent / own split nor the aligned sum over the selected "
-            "members is shown a bound for it")
-
-
-def _rescaled_refused(op: Op, assumptions) -> tuple[NotDerived, ...]:
-    """`_rescaled_members`: their coefficients are not derived (`Route.decided` records the failure)."""
-    rescaled = _rescaled_members(op, assumptions)
-    return ((NotDerived(f"coefficients not derived: {_rescaled_reason(op, rescaled)}", tuple(rescaled)),)
-            if rescaled else ())
 
 
 SELECTED_MEAN_CENTERING = Stated(
@@ -321,15 +177,10 @@ class Route(Primitive):
     kind = "route"
     sums_operands = False
     unit_constant = False
-    carries_copies = True                   # one selection per position for every slice of the values' axes
     first_step_excluded = (
         "top-k routing sends each expert a data-dependent fraction of the positions, so an expert's "
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
         "`StepContext.uses`, and the selected weights depend on the router's scores")
-    output_factor = True
-
-    def dead_entries(self, op):
-        return not op.attrs["selects_all"]      # an unselected member passes no gradient
 
     def defn(self, op):
         """c sum over the k members of the largest scores (plus a selection bias) of their score (over eps plus the
@@ -338,10 +189,10 @@ class Route(Primitive):
         n, *d = term.features(values.dims)
         s = term.Input(term.laid_out(scores, (n,)), 0)
         v = term.Input(term.laid_out(values, (n, *d)), 1)
-        bias = (term.Buf((n,), lambda ctx: executed_bias(op, ctx.buffer), moving=True)     # aux-free balancing
+        bias = (term.Buf((n,), term.FixedRead(lambda ctx: executed_bias(op, ctx.buffer)), moving=True)
                 if op.attrs["selection_bias"] else None)
         out = _expression(op.attrs["normalize"], n, s, v, tuple(lab for lab in v.labels if lab != n), bias=bias,
-                          count=selection.selection_count(op),
+                          count=selection_count(op),
                           eps=op.attrs["eps"], scale=op.attrs["base_scale"])
 
         return term.Defn(out, lambda xs, w, ctx: _run(op, xs, ctx))
@@ -364,7 +215,7 @@ class Route(Primitive):
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
                 + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
-                + (() if assumptions is None else _update_stated(op, assumptions, split)))
+                + (() if assumptions is None else update_stated(op, assumptions, split)))
 
     sums = Sums.DECLARED
 
@@ -392,63 +243,6 @@ class Route(Primitive):
         return tuple(sums)
 
     builders = ("route",)
-
-    def decided(self, op, assumptions=None):
-        spread = (Decided(SPREAD_ROUTING.name, Decision.DERIVED, f"{op.output.name}: fixed members, positive scores "
-                          "selected without a bias"),) if spread_decided(op) else ()
-        if unsplit := _unsplit(op, assumptions):       # refused (`_unsplit_router`): a failure, counted unchecked
-            spread += (Decided(UNSPLIT_ROUTER_UPDATE.name, Decision.FAILED, _unsplit_reason(op, unsplit)),)
-        if rescaled := _rescaled_members(op, assumptions):       # refused (`_rescaled_refused`)
-            spread += (Decided(RESCALED_ROUTED_UPDATE.name, Decision.FAILED, _rescaled_reason(op, rescaled)),)
-        if not _flips(op, assumptions):
-            return spread
-        # the flip term's lower sides: route_flip is unattained (`Claim.unattained`), so no rule reads them
-        unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
-        return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
-
-    def upstream_stated(self, op, d, optimizer):
-        """`TWO_SCALE_SELECTION`, with `BOUNDARY_AVOIDANCE` beside it, where the graph keeps never-selected rows at init
-        (`row_keeping_use`), the optimizer steps them by no gradient-coupled L2, and their init reading of the shared
-        input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
-        that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
-        replacement there is recorded failed: p34 Theorem 8 is not formalised."""
-        shrinking = self.eps_refused(op, d)
-        reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
-        r = None if reader is None else d.params.get(reader.param.name)
-        if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
-            return shrinking
-        t, x = reader.output.name, reader.inputs[0].name
-        if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):
-            return shrinking
-        replaced = () if op.attrs["selection_bias"] else (Decided(
-            BOUNDARY_AVOIDANCE.name, Decision.UNDECIDED, f"{op.output.name}: two-scale selection would order its "
-            "vanishing margin's ties (not formalised)"),)
-        return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
-
-    @staticmethod
-    def eps_refused(op, d) -> tuple[NotDerived, ...]:
-        """With eps > 0, the refusal where the selected scores' sum S (claims.ROUTE_NORMALIZER) vanishes on some ray,
-        at init or trained: there w = s / (S + eps) leaves s / S for s / eps, which no rule reads, so the route's
-        output scale the solve read is not derived. It names every parameter upstream of the route or of an op its
-        output reaches (those ops' own included): a superset of those whose rows read that scale, since one joining a
-        branch the route does not dominate may not. (Stable scores are O(1), so one selected
-        member's S is Theta(1) wherever it does not vanish: its weight's change eps ds / (s + eps)^2 has the rules'
-        exponent ds / S.)"""
-        scores = op.inputs[0].name
-        if not op.attrs["eps"] or all(ONE.le(semantics.quantity(selection.NORMALIZER, op, [scale]))
-                                      for scale in (d.forward[scores], d.trained(scores))):
-            return ()
-        from ..solve import upstream_params
-        reached, readers = {op.output}, []
-        for later in d.graph.ops:
-            if reached.intersection(later.inputs):
-                reached.add(later.output)
-                readers.append(later)
-        read = upstream_params([*op.inputs, *(t for r in readers for t in r.inputs)])
-        names = tuple(sorted((read | {r.param.name for r in readers if r.param is not None}) & d.params.keys()))
-        return (NotDerived(f"coefficients not derived: route {op.output.name}: the selected scores' sum under its "
-                           f"normaliser's eps = {op.attrs['eps']} vanishes on some ray: the weights leave s / S for "
-                           "s / eps, which no rule reads", names),)
 
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
@@ -501,14 +295,6 @@ class Route(Primitive):
         refresh_routed_support(graph)
         return out
 
-    def issues(self, op, assumptions):
-        reference = (f"route {op.output.name}: k = 1 at the reference renormalises the weight to 1, so the router "
-                     "gets no gradient there (nor along any axis k does not grow with) and its base constants cannot "
-                     "be tuned at the reference; declare a reference k >= 2",)
-        exact = op.attrs["normalize"] and not op.attrs["eps"]
-        return ((reference if exact and op.attrs["top"] != ONE and top_base(op) == 1 else ())
-                + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
-
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
             return Law.UNKNOWN
@@ -516,9 +302,6 @@ class Route(Primitive):
 
     def capture_inputs(self, op, laws, scales):
         return (1,)
-
-    def capture_stated(self, op, laws, scales):
-        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     def rescaling(self, op):
         return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)
@@ -557,17 +340,6 @@ class Route(Primitive):
         c = abs(op.attrs["base_scale"]) * factor(ctx, op) * members          # |`executed_scale`| N
         s, v = (x.size_in("rms") for x in xs)
         return OpBound(("rms", "rms"), (c * v, c * s), c * s * v)
-
-    def constants(self, op, step):
-        import torch
-        from .dependence import zero_unless
-        scores, values = step.nonzero(0), step.nonzero(1)
-        lead = scores.dim() - 1
-        rest = [1] * (values.dim() - lead - 1)
-        reached = (scores.reshape(*scores.shape, *rest) & values).any(lead)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step)).expand(scores.shape[:lead])
-        reached = reached | ~nonzero.reshape(*scores.shape[:lead], *rest)       # s / sum(s) at a zero sum: 0 / 0
-        return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
@@ -678,7 +450,7 @@ def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
 
 def rebase_routes(graph: Graph, mono_tops: dict[str, int]) -> None:
     """Re-derive every route's exposure at its dims' current base sizes, and its members' (`refresh_routed_support`);
-    ``mono_tops``: the reference k of each route (by output name) whose top is a Mono (`selection.reference_top`)."""
+    ``mono_tops``: the reference k of each route (by output name) whose top is a Mono (`reference_top`)."""
     for op in graph.ops:
         if op.kind == Route.kind:
             top = op.attrs["top_dim"]
@@ -1042,7 +814,7 @@ def members_sum(weights, values):
 def executed_k(op, ctx) -> int:
     """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
     which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
-    count = selection.selection_count(op)
+    count = selection_count(op)
     k = ctx.size(count) if isinstance(count, Dim) else count.resolve(ctx, f"route {op.output.name}")
     members = ctx.size(op.inputs[0].dims[0])
     if not 0 < k <= members:
@@ -1137,7 +909,7 @@ def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normaliz
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
     # the reference point is `MOE_BASE`'s: exposure constant k / N = 2 / 4, and k >= 2 so the renormalised router
-    # has a gradient there (`Route.issues`)
+    # has a gradient there (`defn.selection.issues`)
     experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
     top, grows = ((MOE_BASE["experts"], {"experts": 1, "granularity": 1}) if every_member
                   else (MOE_BASE["topk"], {} if fixed_top else {"granularity": 1}))
