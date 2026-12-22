@@ -603,11 +603,6 @@ ASSUMPTION_DISPOSITIONS = {
                                "init, graph and optimizer do not determine it",
     "asserted depth coherence": "user assertion — the blocks' changes add over depth as the user's stated beta reads "
                                 "them, outside the coherent sum's proven bound",
-    "run depth coherence": "user assertion — the target run's horizon Gram ratio (rho_0, g) and write norms per unit "
-                           "factor over the trained embedding norm depth-free, supplied, never derived",
-    "depth-free stream makeup": "unproved premise with a known counterexample class — the stream's makeup at the tuned "
-                                "factor is depth-free; no Gram statistic implies it, and solvable models (pre-norm "
-                                "stacks under Adam included) break it",
     "built read coherence": "conditional modelling assumption — a zero-gated read's built part adds over depth as "
                             "the trained reads do, at init too (backward alignment, not proved)",
     "random reader before a zero gate": "not derived, stated where it applies — a read past a random parameter "
@@ -623,6 +618,7 @@ ASSUMPTION_DISPOSITIONS = {
     "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands, and dense data as sign-symmetric (an odd map of it keeps mean zero); a property of the data law",
     "correlated operands do not cancel": "conditional modelling assumption — ops reading operands that share a source as independent keep the exponents of a non-cancelling sum or product; their constants reject (an init moment of a scalar function of one tensor is computed under the activations' Gaussian law) and averages over a growing count are read coherent",
     "uncancelled entrywise paths": "conditional modelling assumption — entrywise paths of one tensor that meet again and that no primitive's exact expansion resolves are read at their max, an upper bound where they cancel",
+    "sum term moments": "conditional modelling assumption — the per-term part of every counted premise, stated at every count: product moments within constants of the factors' (and, attained, no cancellation); independence gives it with constant 1",
     "coherent averages": "conditional modelling assumption — an average over a growing count whose operands meet at init is read as its Cauchy-Schwarz (coherent) bound, attained while their cross moment is Theta(1); the cross moment's size is not derived and its constants refuse",
     "pretrained weights as sources": "conditional modelling assumption — a pretrained weight's grown part is read as adding no correlation with the operands it is combined with; the engine's pretrained model fixes only its size and alignment",
     "own-row readout": "approximation, leading order in the width limit — the input's coefficient on the own rows is read as deterministic and the rest as independent of the row (a norm's spread and LayerNorm's centring are O(1/n)); given that, the mean square is `claims.LINEAR_INIT_COHERENT`'s exact identity",
@@ -1112,6 +1108,13 @@ ASSUMPTION_DISPOSITIONS = {
                                 "tails, proved in the docstring, not in Lean"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
+    "independent input coordinates": ("modelling premise of the first-step action, not proved — the action ratio's "
+                                      "closed forms read the input's coordinates as independent "
+                                      "(`action.action_ratio`)"),
+    "lookup column action": ("approximation, no error bound — a lookup's selected column read at the average column "
+                             "energy where its action has no closed form (`action.action_ratio`)"),
+    "undrawn action": ("approximation, no error bound — an action neither closed nor drawn read as isotropic, R = 1 "
+                       "(`step_constants.drawn_action`)"),
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
                          "law (`step_constants.drawn_step`); random matrix theory, not proved; its Gaussian rows and "
                          "columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP)"),

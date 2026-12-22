@@ -1159,6 +1159,14 @@ ALIGNED_MEMBERS = Stated(
     "aligned (a coherent sum over the active blocks, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated "
     "inputs would add incoherently.")
 
+SUM_TERM_MOMENTS = Stated(
+    "sum term moments",
+    "A sum a rule reads over a count (`claims.core.read_under`) is read at its terms' scales: each term's mean square "
+    "is at most a constant times the product of its factors' mean squares and, where the reading is attained, at least "
+    "such a constant times it, with the terms not cancelling. Independent factors meet it; dependent ones need not (a "
+    "gradient built from the operand it multiplies). This part binds at every count; what the terms' correlations do "
+    "to the count's exponent is the counted regime's and binds only where the count grows.")
+
 PER_BLOCK_ACTION = Stated(
     "per-block grown action",
     "A grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "
@@ -1190,11 +1198,8 @@ TRAINED_DEPTH_COHERENCE = Stated(
     "write minus its init write, V_l, in the stream metric before the final norm) have a Gram ratio rho_V (sum_{l != "
     "l'} <V_l, V_l'> = (L - 1) rho_V sum_l ||V_l||^2) bounded below uniformly in L. Then L of them add as L and alpha "
     "+ gamma = 1 (alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike; the coherent "
-    "sum is also a proven upper bound whatever rho_V (claims.RESIDUAL_DEPTH_SUMS (2)). The whole writes' ratio rho_T "
-    "is smaller by the learned share e_V / (e_I + e_V) (e_I, e_V the init and learned writes' energies; init writes "
-    "uncorrelated across blocks and with the learned ones) and tends to 0 at alpha < 1; `depth_law`'s finite-depth "
-    "factor reads rho_T only where every write carries the depth factor. A per-step coherence of the updates is a "
-    "different quantity.")
+    "sum is also a proven upper bound whatever rho_V (claims.RESIDUAL_DEPTH_SUMS (2)). A per-step coherence of the "
+    "updates is a different quantity.")
 
 ASSERTED_DEPTH_COHERENCE = Stated(
     "asserted depth coherence",
@@ -2153,6 +2158,26 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) "
     "as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; "
     "not proved, not exact at a fixed number of uses.")
+
+INDEPENDENT_INPUT_COORDINATES = Stated(
+    "independent input coordinates",
+    "A first step's action on its own input (`action.action_ratio`) reads the input's coordinates as independent, each "
+    "with the uses' correlation S: ties between them (a fixed norm, a covariance along fixed axes) are not read, and "
+    "non-Gaussian entries at partially correlated uses take Gaussian moments beyond their own kurtosis.")
+
+LOOKUP_COLUMN_ACTION = Stated(
+    "lookup column action",
+    "A first step on a lookup's gradient without a closed action (`action.action_ratio`: no declared map, a polar step "
+    "on fewer rows than columns, a linear map scaled by a norm of G) reads the column a use selects at the active "
+    "columns' average energy, R = 1: the size bias of a column many uses select (E c^2 / E c of the counts over their "
+    "mean, which SGD's closed form reads) is omitted.")
+
+UNDRAWN_ACTION = Stated(
+    "undrawn action",
+    "A first step's action on its own inputs (`action.action_ratio`) that has no closed form and that the gradient's "
+    "draw cannot read (a gradient over the draw's cap of entries, or correlated uses that a draw of many uses does not "
+    "keep) is read as isotropic, R = 1: the step's concentration on its own inputs is omitted, not bounded (R - 1 is "
+    "of order cols / uses for uncorrelated uses, of order cols times the uses' shared share for correlated ones).")
 
 # the dropped cross term is E[(p_a - E y_a)^T M (p_b - E y_b)] (M the two Jacobians' product), the overlap of the
 # population parts: positive at O(1) logits, of their order; related targets (multi-token heads) break independence
