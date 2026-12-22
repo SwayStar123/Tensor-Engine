@@ -348,3 +348,20 @@ def test_respelt_position_rays(monkeypatch, eps):
         action = rule.rescaling(op)
         assert (x.index in action.degrees) == (eps < 1)
         assert bool(action.stated) == (0 < eps < 1)
+
+
+def test_signal_branch_keeps_a_gain_shared_with_the_floor():
+    import torch
+    from tensor_engine.defn.normalise import projected, without_floor
+    from tensor_engine.defn.run import interpret
+
+    g, h, x = _problem()
+    shared = c(.25)
+    s = red("mean", x.labels[2:], co("sq", x))
+    y = co("mul", x, co("rsqrt", co("add", s, shared)))
+    source = t.Defn(co("mul", y, shared))
+    op = g.define(source, [h], "probe").producer
+    data = torch.arange(16., dtype=torch.float64).reshape(1, 2, 8)
+    signal = without_floor(source, projected(source.out))
+    expected = data * shared.value / data.square().mean(dim=-1, keepdim=True).sqrt()
+    torch.testing.assert_close(interpret(signal, op, [data], None, SimpleNamespace(dtype=data.dtype)), expected)

@@ -779,7 +779,8 @@ class Primitive:
         over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         from ..defn import laws, queries
-        defn = term_for(self, op)
+        from ..defn.normalise import divisor_term
+        defn = divisor_term(self, op)
         if defn is None:
             return None
         if r := laws.radial(defn.out):
@@ -804,7 +805,8 @@ class Primitive:
     def floored(self, op: Op, precision: str = "exact") -> bool | None:
         """A positive norm floor (None: no norm). Where the core decides nothing a norm is floored unless proven not,
         so only a proven False reads as scale-free. Scale equations use exact constants, kernels their dtype."""
-        defn = term_for(self, op)
+        from ..defn.normalise import divisor_term
+        defn = divisor_term(self, op)
         if defn is None:
             return None
         floor = scalar(op, defn, None, None, (), precision).floor

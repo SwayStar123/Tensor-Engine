@@ -11,7 +11,7 @@ from .. import affine_lineage, measurable, provenance
 from ..checks import Record
 from ..graph import Count, Dim, Graph, Reduction, exact_count
 
-from .memo import fact
+from .memo import dependent, fact, term_for
 from ..assumptions import (BATCH_COUPLED_STATISTICS, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
                            LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS)
 from ..exponents import ONE
@@ -148,13 +148,36 @@ def trailing(r):
         return r.dims
 
 
+@dependent
+def divisor_term(rule, op):
+    """Use one verified representation for the floor, its moment and its signal branch."""
+    from ..errors import DerivationError
+    from .correspondence import agrees
+    from .rules import read
+
+    definition = term_for(rule, op)
+    if (definition is None or rule.rule_set is None or rule.rule_set.source is None
+            or projected(definition.out) is not None
+            or not any(isinstance(n, term.Red) for n in term.walk(definition.out))):
+        return definition
+    try:
+        rule._rules(op)
+    except DerivationError:
+        return definition
+    cell = read(definition.out)
+    if projected(cell.node) is not None and agrees(cell, cell.node, op):
+        return term.Defn(cell.node)
+    return definition
+
+
 @fact
 def without_floor(definition, projection):
     """The admitted quadratic map under NORM_EPS_NEGLIGIBLE, not the executed value."""
     changed = {}
     for node in term.walk(definition.out):
-        if node is projection.floor:
-            changed[node] = term.Const((), 0.)
+        # Drop the floor edge, never the literal (which may also be a gain).
+        if isinstance(node, term.Co) and node.fn == "add" and projection.square in node.args:
+            changed[node] = projection.square
         elif projection.clamp and isinstance(node, term.Co) and node.fn == "clamp":
             changed[node] = replace(node, attr=0.)
         elif any(a in changed for a in term.children(node)):
