@@ -116,7 +116,7 @@ class Reading:
                 require(core.available(), t, core.UNAVAILABLE.name + ": product support separation")
                 from . import evidence
                 samples = [product_sources(x, supports) for x in xs]
-                require(evidence.proves("apart", *evidence.supports(*(s for s, _, _ in samples))), t,
+                require(evidence.proves("apart", *evidence.supports(*(s for s, _ in samples))), t,
                         "a joint fourth-moment bound for a product sharing a source")
                 products.add(cell)
             if any(child in products for child in cell.operands):

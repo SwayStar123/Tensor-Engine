@@ -18,7 +18,7 @@ from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, 
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
-from .vocabulary import FLAGS, ITEMS, STRS, VARS, Size, attr, current_item, fixes_sums, slot_index
+from .vocabulary import FLAGS, ITEMS, STRS, VARS, Size, attr, current_item, direct_attr, fixes_sums, slot_index
 
 _recording: list[set] = []
 
@@ -535,8 +535,8 @@ def _shape(node, known):
                 pure = isinstance(VARS.get(name), Size)
             case Item(what=what, slot=slot):
                 pure = slot is not None and isinstance(ITEMS.get(what), Size)
-            case Attr():
-                pure = True
+            case Attr(name=name):
+                pure = direct_attr(name)
             case Sum(parts=parts):
                 pure = all(_shape(x, known) for x in parts)
             case Sub(a=a, b=b):

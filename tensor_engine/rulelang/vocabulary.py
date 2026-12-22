@@ -100,10 +100,17 @@ def earliest(op, t, a) -> bool:
     return a is not None and op.output.name in a.earliest and Graph.stream_of(t).name in a.earliest
 
 
+def direct_attr(name: str) -> bool:
+    """Only direct attribute reads are invariant across rule contexts."""
+    return name != "depth"
+
+
 def attr(env, name: str):
     """The op's attribute as the evaluation reads it: a stream op's ``depth`` (its stream's blocks so far) is O(1) at
     its block's earliest layer."""
-    return ONE if name == "depth" and earliest(env.op, env.op.output, env.a) else env.op.attrs.get(name)
+    if not direct_attr(name) and earliest(env.op, env.op.output, env.a):
+        return ONE
+    return env.op.attrs.get(name)
 
 
 def _stack_depth(env):

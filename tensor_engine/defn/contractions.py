@@ -248,7 +248,7 @@ def count_program(op, expr, ports, target, source, symbols=None):
             case r.Item(what=what, slot=slot) if slot is not None:
                 if vocabulary.ITEMS.get(what) == vocabulary.Size():
                     return inputs.get(vocabulary.slot_index(op, slot))
-            case r.Attr(name=name):
+            case r.Attr(name=name) if vocabulary.direct_attr(name):
                 return positions.get(name)
         return None
 

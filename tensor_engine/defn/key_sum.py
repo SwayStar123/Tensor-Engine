@@ -32,12 +32,27 @@ def row_source(weights):
     return None
 
 
+@dataclass(frozen=True)
+class UnknownRow:
+    """Keep disclosures for possible score inputs, without granting a unit-mass law."""
+    inputs: tuple
+
+
 def score_sizes(op, slot):
-    """(scores, contracted sizes, retained size) when the scores are contractions behind a softmax, else None."""
-    scores = row_source(op.inputs[slot])
-    if scores is None:
-        return None
+    """Return None only outside the score law; a failed row check is not negative evidence."""
     from ..primitives import of
+    from .memo import term_for
+    from .rows import candidate
+    weights = op.inputs[slot]
+    scores = row_source(weights)
+    if scores is None:
+        parent = weights.producer
+        if parent is None:
+            return None
+        definition = term_for(of(parent), parent)
+        if definition is not None and not candidate(definition.out):
+            return None
+        return UnknownRow(tuple(parent.inputs))
     sources = pairwise_contractions(scores)
     if not sources:
         return None
@@ -60,7 +75,7 @@ class RowPremises(contractions.Premises):
             require(False, out, "the labelled row and value edges of a key sum")
         sizes = score_sizes(op, ports.left.index)
         # Some retained axis grows at a fixed contracted size behind the scores.
-        heads = not core.available() or (sizes is not None and any(
+        heads = not core.available() or isinstance(sizes, UnknownRow) or (sizes is not None and any(
             grows_apart(sizes[2], contracted) for contracted in sizes[1]))
         values = ()
         if assumptions is not None:
@@ -77,10 +92,14 @@ def diagnostics(op, slot):
     from ..assumptions import ALIGNED_HEAD_CHANGE
     from ..primitives.base import RegimeRead
     sizes = score_sizes(op, slot)
-    if sizes is None or not any(grows_apart(c, sizes[2]) for c in sizes[1]):
+    if isinstance(sizes, UnknownRow):
+        sources = sizes.inputs
+    elif sizes is not None and any(grows_apart(c, sizes[2]) for c in sizes[1]):
+        sources = (sizes[0],)
+    else:
         return ()
-    return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
-                       ratio_of=sizes[0], diagnostic=True),)
+    return tuple(RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
+                            ratio_of=score, diagnostic=True) for score in sources)
 
 
 def averaging(op, out):

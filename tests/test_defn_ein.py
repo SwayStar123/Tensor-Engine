@@ -1306,19 +1306,32 @@ def test_a_weaker_remainder_cannot_bind_the_row_law(monkeypatch):
         g.define(source, [p, v], "missing")
 
 
-def test_row_evidence_needs_full_eligibility_and_the_core(monkeypatch):
+@pytest.mark.parametrize("heads", [False, True])
+def test_row_evidence_needs_full_eligibility_and_the_core(monkeypatch, heads):
+    from tensor_engine.assumptions import ALIGNED_HEAD_CHANGE, HEAD_AVERAGED_SCORES
     from tensor_engine.defn.key_sum import row_source
     from tensor_engine.primitives import of
 
     g = Graph()
-    d = g.dim("d", width=1)
-    q, k = [g.input(s, d, encoding="dense") for s in ("q", "k")]
+    d = g.dim("d", base_size=4) if heads else g.dim("d", width=1)
+    dims = (g.dim("heads", heads=1), d) if heads else (d,)
+    q, k, v = [g.input(s, dims, encoding="dense") for s in ("q", "k", "v")]
     scores = g.contract(q, k, d, "scores")
     weights = g.softmax(scores, "row", mask="none")
-    assert row_source(weights) is scores
+    op = g.attend(weights, v, "read").producer
+    reader = of(op)
+
+    def disclosed():
+        if heads:
+            return HEAD_AVERAGED_SCORES in reader.own_stated(op)
+        return any(r.ratio_of is scores and ALIGNED_HEAD_CHANGE in r.assumes for r in reader.declared_regime_reads(op))
+
+    assert row_source(weights) is scores and disclosed()
+    assert reader.averaging(op, 1) is not None
     with monkeypatch.context() as m:
         m.setattr(core, "_LIB", None)
-        assert row_source(weights) is None
+        assert row_source(weights) is None and reader.averaging(op, 1) is None
+        assert disclosed()
     primitive = of(weights.producer)
     definition = primitive.defn(weights.producer)
     from tensor_engine.defn.canonical import rebuild
@@ -1329,7 +1342,8 @@ def test_row_evidence_needs_full_eligibility_and_the_core(monkeypatch):
             new = replace(new, first=t.Const(node.arg.labels, 0.))
         rebuilt[node] = new
     monkeypatch.setattr(primitive, "defn", lambda op: replace(definition, out=rebuilt[definition.out]))
-    assert row_source(weights) is None
+    assert row_source(weights) is None and reader.averaging(op, 1) is None
+    assert disclosed()
 
 
 def test_row_consumers_share_the_checked_product_under_multiplier_reordering(monkeypatch):
@@ -1379,3 +1393,41 @@ def test_a_projection_without_execution_metadata_cannot_borrow_room():
     rule = of(op)
     assert unattained_inputs(rule, rule.defn(op).out, replace(op, attrs={}),
                              claims.RMS_NORM_BACKWARD, g) == {0}
+
+
+def test_earliest_layer_cannot_change_a_certified_write_count(monkeypatch):
+    from tensor_engine import rulelang as r
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.claims import COEFFICIENT_GRADIENT
+    from tensor_engine.defn import ein
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+
+    g = conformance_graph()
+    op = g.tensors["res"].producer
+    primitive = of(op)
+    rule = primitive.rule_set
+    stream, mixing, write, branch = rule.backward
+    a = Assumptions(earliest=(op.output.name, Graph.stream_of(op.output).name))
+
+    def executed(assumptions):
+        return primitive.backward(op, [Mono()] * len(op.inputs), Mono(), None, Mono(), assumptions)
+
+    clean = executed(a)
+    assert 2 not in primitive.unattained_inputs(op, COEFFICIENT_GRADIENT, g)
+    count = r.If(r.Le(r.Attr("depth"), r.Var("copy_axis_size")), r.ONE_, write.over)
+    changed = ein.emit(ein.coefficient_sum(r.G, r.Input(3), r.K, count, collapse=True))
+    monkeypatch.setattr(primitive, "rule_set", replace(rule, backward=(stream, mixing, changed, branch)))
+    assert executed(Assumptions()) == clean
+    assert executed(a)[2] != clean[2]
+    assert 2 in primitive.unattained_inputs(op, COEFFICIENT_GRADIENT, g)
+
+
+def test_separated_pointwise_product_executes():
+    g = Graph()
+    d = g.dim("d", width=1, base_size=5)
+    xs = [g.input(s, d, encoding="dense") for s in ("x", "z")]
+    x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
+    product = t.co("mul", x, z)
+    y = g.define(t.Defn(product), xs, "separated")
+    _execution("separated", product, xs, g.ops, y)
