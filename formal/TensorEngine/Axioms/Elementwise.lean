@@ -84,11 +84,8 @@ namespace TensorEngine
 #print axioms residual_backward_identity_holds
 #print axioms residual_backward_scaling_holds
 #print axioms lerp_forward_identity_holds
-#print axioms lerp_forward_scaling_holds
 #print axioms lerp_backward_identity_holds
-#print axioms lerp_backward_scaling_holds
 #print axioms lerp_delta_identity_holds
-#print axioms lerp_delta_scaling_holds
 #print axioms reshape_forward_identity_holds
 #print axioms reshape_forward_scaling_holds
 #print axioms reshape_backward_scatter_identity_holds

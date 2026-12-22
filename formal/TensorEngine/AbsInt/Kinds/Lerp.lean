@@ -19,11 +19,11 @@ variable {A : Finset String} {r : String → ℝ}
 theorem lerp_terms {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx} (hk : op.kind = "lerp")
     {σ : Exp} {mu g : Option Exp} (hp : p = some ⟨some σ, mu, g⟩) (hng : pretrainedShape p = false) {x y m : Exp}
     (h : (forwardNode op inputs p ctx).rule [x, y] = some m) :
-    maxList [one.add x, (one.add σ).add y, (one.add σ).add x] = some m := by
+    maxList [one.add x, one.add ((one.add σ).add y), one.add ((one.add σ).add x)] = some m := by
   obtain ⟨ts, eff, hrun, -, hmax⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
   subst hp
-  simp [forwardPrim, hk, nth, need, Claim.exponent, LERP_FORWARD, Claim.termValue] at hrun
+  simp [forwardPrim, hk, nth, need, Claim.present, Claim.exponent, ADD_BOUND, GAIN_FORWARD, Claim.termValue] at hrun
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
   exact hmax
 
