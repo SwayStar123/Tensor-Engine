@@ -663,6 +663,11 @@ def composed(tensor: str, quantity: str, outer, inputs: dict, slot: str, inner, 
     return out
 
 
+def is_composed(c: Crossover) -> bool:
+    """Whether ``c`` is a composed claim's (`composed_claim`; a claim's own name has no space)."""
+    return " of " in c.claim
+
+
 def composed_claim(outer, inner) -> str:
     """The `Crossover.claim` of claim ``outer`` read at claim ``inner``'s dropped term (`composed`)."""
     return f"{outer.name} of {inner.name}"

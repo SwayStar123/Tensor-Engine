@@ -283,7 +283,8 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
                "sign coherence by the gains that read P_eff where M grows), so P_eff = 1 / E[1 / M], the harmonic "
                "count, not E M = 1 + n q. Exactly E[1 / M] = (1 - (1 - q)^(n + 1)) / ((n + 1) q) (a binomial sum), "
                "and max(1, (n + 1) q) <= P_eff <= 1 + n q <= 2 max(1, (n + 1) q) for q in (0, 1] (Bernoulli's "
-               "inequality; the upper end is Jensen's): E M exceeds P_eff by at most 1.30 (at (n + 1) q near 1.8). "
+               "inequality; the upper end is Jensen's). E M exceeds P_eff by at most a factor of 1.30 (at (n + 1) q near "
+               "1.8; numerical, not proved in Lean). "
                "Lean proves the binomial sum and the bounds; the binomial law is balanced exposure's. Exponent "
                "reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + "
                "top - members); its terms' constants are 1 (P_eff tends to 1 and to P q)."),

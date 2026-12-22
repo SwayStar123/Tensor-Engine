@@ -44,7 +44,8 @@ from types import MappingProxyType
 
 from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
-                           LIMITING_MEMBER_TAIL, TAIL_CHANCE, TAIL_SHORTFALL, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS,
+                           LIMITING_MEMBER_TAIL, TAIL_CHANCE, TAIL_SHORTFALL, PRODUCT_CHANGE_MOMENTS,
+                           RESONANT_BASE_CONSTANTS,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, GradientScale, JointLaw,
                            NORMALIZER_EPS, SELECTION_BIAS, SPREAD_ROUTING, Stated, UNCORRELATED_MEMBERS,
                            UNCORRELATED_OWN_CHANGES)
@@ -533,14 +534,20 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
                  for axis in sorted(size.axes) if size.get(axis) < 0)
 
 
+def _routed_member(op: Op) -> bool:
+    """Whether ``op`` is a routed member's parameter use, reading claims.ROUTED_EFFECTIVE_POSITIONS: not a dense use
+    or one with a declared P_eff."""
+    return (op.param is not None and "action_positions" not in op.attrs and "support_over" in op.attrs
+            and "support" in op.attrs)
+
+
 def coherence_crossovers(op: Op, graph: Graph, structure) -> tuple[Crossover, ...]:
     """Where a routed member's sign-update gain (claims.SIGN_UPDATE_COHERENCE read at P_eff =
     claims.ROUTED_EFFECTIVE_POSITIONS, `defn.matrix.POSITIONS`) turns coherent along an axis P_eff shrinks along: below
     P_eff's own crossover (P k / N = 1, recorded from the rule's reading) P_eff ~ P k / N, and the gain's coherent term
     (2/pi) n^2 / P_eff overtakes its incoherent n where P k / N falls to (2/pi) n (`crossover.composed`). None for a
     use not reading P_eff (another structure, a declared P_eff, a dense use)."""
-    if (structure != rules.Structure.SIGN or op.param is None or "action_positions" in op.attrs
-            or "support_over" not in op.attrs or "support" not in op.attrs):
+    if structure != rules.Structure.SIGN or not _routed_member(op):
         return ()
     from . import of        # cycle: the registry imports this module
     counts = of(op).base_counts(op, graph)
@@ -940,8 +947,7 @@ def coherence_offset(graph, kwargs: dict, axis: str) -> float | None:
     ray = {axis: Fraction(1)}
     slopes = set()
     for op in built.ops:
-        if (op.param is None or "action_positions" in op.attrs or "support_over" not in op.attrs
-                or "support" not in op.attrs):
+        if not _routed_member(op):
             continue
         counts = {c.input: c for c in of(op).base_counts(op, built) if c.input in ("fan_in", "positions", "top",
                                                                                      "members")}
