@@ -305,6 +305,7 @@ class Rescaling:
     degrees: Mapping[int | str, Fraction]
     ties: tuple[Mapping[int | str, Fraction], ...]
     stated: Mapping[int | str, tuple[Stated, ...]] = field(default_factory=dict)
+    missing_law: str | None = None  # a pin is insufficient when the loss actually ignores scale
 
     @property
     def homogeneous(self) -> tuple:
@@ -1002,7 +1003,8 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        return semantics.forward(self._rules(op), op, xs, p, ctx)
+        from ..defn.rules import forward
+        return forward(self._rules(op), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
@@ -1031,7 +1033,7 @@ class Primitive:
         from ..defn.rules import instantiate
         memo = scoped_memo("term exponent rules", declared)
         if op not in memo:
-            memo[op] = instantiate(op, term_for(self, op).out, declared)
+            memo[op] = instantiate(op, None, declared)
         return memo[op]
 
     def runs_rule_set(self, direction: str) -> bool:
@@ -1786,6 +1788,12 @@ class Primitive:
     def operand_invariances(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """`derived_invariance`, with the output's `LOCAL` on each operand ignored only through the output's invariances
         (not ignored at out=∅): those hold of small changes only."""
+        # Probe calls to derived_invariance (e.g. absorption) do not assert downstream scale invariance.
+        if SCALE in out and ANY not in out:
+            from ..defn.program import require
+            missing = self.rescaling(op).missing_law
+            if missing is not None:
+                require(False, term_for(self, op).out, missing)
         own = self.derived_invariance(op, frozenset(), copies)
         return [kinds | (out & {LOCAL}) if ANY in kinds and ANY not in exact else kinds
                 for kinds, exact in zip(self.derived_invariance(op, out, copies), own)]
