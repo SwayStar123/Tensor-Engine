@@ -2999,7 +2999,7 @@ def _build_attribute_corpus(units=None):
             module._call = record
         original = args[2]
         versions = snapshots.setdefault(id(original), [])
-        state = {owner: owner.attrs.copy() for owner in (*reads, original)}
+        state = {o: {k: _shallow(v) for k, v in o.attrs.items()} for o in (*reads, original)}
         version = next((version for version in versions if version[0] == state), None)
         if version is None:
             op, owners = copies((original, tuple(state)))
