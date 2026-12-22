@@ -13,6 +13,7 @@ from .. import core
 from ..activations import ACTIVATIONS
 from ..checks import Passed
 from ..graph import total_size
+from ..uniform_value import host_tensor
 from . import term
 from .memo import dependent, fact, term_for
 from .scalar import _function, _list, _nonempty, _number
@@ -75,7 +76,7 @@ def _extrema(table):
     if table is None or callable(table):
         return None
     import torch
-    x = torch.as_tensor(table, dtype=torch.float64, device="cpu")     # host numbers, whatever the ambient device
+    x = host_tensor(table, dtype=torch.float64)
     if x.numel():
         return x.min().item(), x.max().item(), x.abs().min().item()
 
@@ -135,7 +136,7 @@ def precisions(value):
     except ImportError:
         return
     for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
-        yield torch.as_tensor(value, dtype=dtype)
+        yield host_tensor(value, dtype=dtype)
 
 
 @dependent

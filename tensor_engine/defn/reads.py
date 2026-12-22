@@ -13,6 +13,7 @@ from ..assumptions import DROPOUT_EVAL_SUPPORT
 from ..errors import DerivationError
 from ..graph import Dim, Op, exact_count
 from ..index_maps import IndexMap, Map, ask, unknown
+from ..uniform_value import host_tensor
 from . import term
 from .memo import dependent
 
@@ -107,7 +108,7 @@ def _ix(e, label) -> str | None:
     if op == "table":
         # one integer axis: Lean reads off its end as 0 and wraps a negative index once, torch raises or wraps
         import torch
-        data = torch.as_tensor(args[0], device="cpu")
+        data = host_tensor(args[0])
         if data.is_floating_point() or data.dtype == torch.bool or data.ndim != 1 or len(args) != 2:
             return None
         inner = _ix(args[1], label)
@@ -196,7 +197,7 @@ def _wire(op, defn, query, tiles, values, axes=()):
         data = t.value
         if isinstance(t, term.Const) and not callable(data):
             import torch
-            values = torch.as_tensor(data, dtype=torch.float64, device="cpu")
+            values = host_tensor(data, dtype=torch.float64)
             if values.ndim == len(t.labels) and values.numel() and values.isfinite().all():
                 matrix = len(t.labels) == 2 and all(l.sort == term.POSITION for l in t.labels)
                 if not matrix:
