@@ -616,11 +616,19 @@ def uniform(op, defn, values):
         if (leaf := activation(defn.out)) and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS):
             require(all(v is not None for v in values), defn.out,
                     f"a support law across a flat registry boundary at {op.output.name}")
+    # A missing uniform image is not evidence that a later arithmetic expression is live.
+    unresolved = _paths("unresolved_uniform")
+    unresolved.pop(op.output, None)
+    if values and all(v is not None or t in unresolved for t, v in zip(op.inputs, values)):
+        unresolved[op.output] = True
     from .transport import values as aliases
     if slots := aliases(defn):
         slot, = slots
         return values[slot]
     t = defn.out
+    if op.output in unresolved and isinstance(t, term.Co):
+        require(all(v is not None for v in values), t,
+                "a uniform-input onset support law across an unresolved image")
     if isinstance(added(t), term.Const) and not op.has_factor:
         from ..jets import Jet
         slot, = (a.index for a in t.args if isinstance(a, term.Input))
@@ -642,6 +650,9 @@ def uniform(op, defn, values):
             if reply != "_":
                 exact, *executed = reply.split()
                 return Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed))
-            # The input is uniform but the executed image is unknown. A later flat piece needs support.
+            # Without a certified flat value, a nonmonotone map may still have stationary points.
+            leaf = activation(t)
+            require(v.zero or leaf is None or leaf.monotone, t,
+                    "derivative support at a nonzero uniform input")
             charts[op.output] = False
     return None

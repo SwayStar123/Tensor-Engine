@@ -2033,3 +2033,30 @@ def test_coordinate_locality_does_not_require_bitwise_lane_equality():
     assert torch.equal(actual[..., (0, -1)], changed[..., (0, -1)])
     assert any("lane" in s.statement for s in p.stated(op))
     _coefficients(g, y)
+
+
+def test_unresolved_uniform_image_cannot_cancel_before_a_readout(monkeypatch):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    half = _fresh_map(monkeypatch, g, h, lambda x: co("mul", x, c(.5)))
+    centred = g.offset(g.act(half, "sigmoid"), "shift", value=-.5)
+    g.loss(g.linear(centred, g.dim("out"), "last", zero_init=True))
+    a, b = torch.zeros(3, 5, requires_grad=True), torch.zeros(5, 2, requires_grad=True)
+    out = (torch.sigmoid(.5*(torch.ones(2, 3) @ a))-.5) @ b
+    assert not any(v.any() for v in torch.autograd.grad(out.sum(), (a, b)))
+    with pytest.raises(DerivationError, match="uniform-input onset|saddle"):
+        derive_for(g, ADAM)
+
+
+def test_uniform_nonmonotone_interior_needs_a_derivative_law():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    a = g.act(g.offset(h, "shift", value=-1.5), "identity")
+    y = g.act(a, "hardswish")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    z = torch.tensor(-1.5, requires_grad=True)
+    assert torch.autograd.grad(F.hardswish(z), z)[0] == 0
+    with pytest.raises(DerivationError, match="derivative support"):
+        derive_for(g, ADAM)
