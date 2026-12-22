@@ -12,6 +12,7 @@ from .. import claims as claims_package
 from .. import rules
 from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
 from ..assumptions import GradientScale
+from ..defn import memo
 from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Bound, ByPort, Case, Cat, Change, Claim, Cond,
@@ -601,6 +602,7 @@ def _regime_effects(rs: RuleSet) -> tuple:
     return effects if held else ()
 
 
+@memo.scope()
 def regime_reads(rs: RuleSet, op) -> tuple:
     """The operand reads (`RegimeRead`) ``op``'s forward rule declares, by evaluating its effects on unit scales with a
     recording context (the declared reads depend on the op alone, so the values, which may read the assumptions, are not
@@ -617,16 +619,19 @@ def regime_reads(rs: RuleSet, op) -> tuple:
     return tuple(recorder.reads)
 
 
+@memo.scope()
 def forward(rs: RuleSet, op, xs: list, p, ctx) -> list:
     env = _Env(rs, "forward", op, xs, [], None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op))
     return evaluate(rs.forward, env)
 
 
+@memo.scope()
 def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
     env = _Env(rs, "delta", op, xs, dxs, None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op))
     return evaluate(rs.delta, env)
 
 
+@memo.scope()
 def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
     each = isinstance(rs.backward, Each)
@@ -637,6 +642,7 @@ def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     return out
 
 
+@memo.scope()
 def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):
     if rs.param_activation is None:
         raise AssertionError(f"{op.kind} has no parameter")

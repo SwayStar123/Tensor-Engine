@@ -26,6 +26,7 @@ from unittest import mock
 import pytest
 import torch
 
+from tensor_engine.defn import memo
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, parameterize, primitives,
@@ -270,6 +271,7 @@ def _default_assumptions(graph, defaults):
     return defaults[graph]
 
 
+@memo.scope()  # All symbolic calls share the same graph bindings, never their claim logs.
 def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
     the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
