@@ -31,7 +31,7 @@ from tests import bands
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, parameterize, primitives,
                            roles, rules, torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
-                                  L2_NORM_OUTPUT, GAIN_FORWARD, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
+                                  L2_NORM_OUTPUT, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
@@ -46,7 +46,7 @@ from tensor_engine.onset import zero_at_init
 from tensor_engine.parameterization import Status
 from tensor_engine.provenance import grows, memoized
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
-                                             L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
+                                             L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER,
                                              MUL_LOWER_GLU, NONCANCEL_CORRELATED, NORMALIZED_RESIDUAL_FORWARD_LOWER,
                                              OFFSET_LOWER,
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
@@ -174,19 +174,13 @@ def test_attention_lower_claims_match_the_rules():
         a=X, b=X, size=over, factor=SIGMA)
 
 
-def test_lerp_and_mul_lower_claims_match_the_rules():
+def test_mul_lower_claim_matches_the_rule():
     g = Graph()
     d = g.dim("d", width=1)
     a, b = g.input("a", d), g.input("b", d)
-    g.lerp(a, b, "mix", "w")
     g.mul(a, b, "prod")
     ops = {op.output.name: op for op in g.ops}
     A, B = Mono.of(width=F(1, 5)), Mono.of(width=F(-1, 3))
-    rule = rules.forward(ops["mix"], [A, B], rules.ParamScales(SIGMA, None), _Ctx())
-    # The skip reads the sum bound and the weighted end now uses GAIN_FORWARD's argument x.
-    assert LERP_LOWER.terms == LERP_FORWARD.terms[:1] + GAIN_FORWARD.terms
-    assert all(ATTAINS[key] == "lower: lerp_lower" for key in LERP_KEYS)
-    assert LERP_LOWER.exponent(a=A, x=B, sigma=SIGMA) == rule[:2]
     assert MUL_LOWER_GLU.exponent(a=A, b=B) == rules.forward(ops["prod"], [A, B], None, _Ctx())
 
 
@@ -917,49 +911,10 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
         # upper claim itself also states the lower bound (gain_forward, concat_forward, act_bounded_forward, ...)
         if source in CLAIMS and detail != source:
             assert term < len(CLAIMS[source].terms), f"a lower bound of {source}, which has no term {term}"
-            if lower.terms:
-                program = primitives.PRIMITIVES[kind].rule_set
-                _check_lower_term(program, direction, source, term, lower)
+            assert CLAIMS[source].terms[term] in lower.terms or not lower.terms, (key, detail)
     else:
         assert len(detail) > 10, f"upper_only needs a reason: {key}"
         assert "part ii" not in detail
-
-
-def _check_lower_term(program, direction, source, term, lower):
-    """Compare coefficients in the lower claim's coordinates, substituting nested claim arguments."""
-    from tensor_engine import claims, rulelang as r
-
-    def substitute(reading, args):
-        from itertools import product
-        parts = []
-        for name, coefficient in reading:
-            nested = args.get(name)
-            if isinstance(nested, r.Claim):
-                paths = [path for t in getattr(claims, nested.name).terms
-                         for path in substitute(t, dict(nested.args))]
-                parts.append([tuple((k, coefficient * v) for k, v in path) for path in paths])
-            else:
-                parts.append([((name, coefficient),)])
-        return [sum(choice, ()) for choice in product(*parts)]
-
-    reading = CLAIMS[source].terms[term]
-    if reading in lower.terms:
-        return
-    roots = dict(program.roots())[direction]
-    calls = [node for root in roots for node in r.walk(root) if isinstance(node, r.Claim)
-             and getattr(claims, node.name) is CLAIMS[source] and set(dict(reading)) <= dict(node.args).keys()]
-    assert calls and all(set(substitute(reading, dict(node.args))) <= set(lower.terms) for node in calls), source
-
-
-def test_nested_lower_reading_checks_the_substituted_coefficient():
-    from dataclasses import replace
-    from tensor_engine import rulelang as r
-    from tensor_engine.claims import ADD_BOUND
-    program = primitives.PRIMITIVES["lerp"].rule_set
-    _check_lower_term(program, "forward", ADD_BOUND.name, 1, LERP_LOWER)
-    wrong = replace(program, forward=r.present("ADD_BOUND", b=r.Input(1)))
-    with pytest.raises(AssertionError):
-        _check_lower_term(wrong, "forward", ADD_BOUND.name, 1, LERP_LOWER)
 
 
 def test_attains_counts_match_the_named_statuses():
@@ -1209,59 +1164,6 @@ def test_the_step_action_is_charged_where_the_change_rule_reads_it(structure):
     read = typed & {claim for o in graph.ops if o.kind == "linear" for claim in init.delta_claims(o) or ()}
     assert bool(read) == (structure in (Structure.INDEPENDENT, Beta("1/2"))), read
     assert (ATTAINED_STEP_ACTION.name in {reading.name for reading in init.charged()}) == bool(read)
-
-
-LERP_KEYS = (("lerp", "forward", "add_bound", 0, "x0"), ("lerp", "forward", "add_bound", 1, "sigma+x1"),
-             ("lerp", "forward", "gain_forward", 0, "sigma+x1"))
-
-
-def _lerp_reads(ends, frozen=None):
-    """How each lerp_lower row reads at the lerp of ``ends(g, x, n)`` (a builder of the two end tensors from the graph,
-    x and the dim), the parameter ``frozen`` pretrained."""
-    g = Graph()
-    n = g.dim("hidden", width=1)
-    a, b = ends(g, g.input("x", n), n)
-    g.lerp(a, b, "y", "w")
-    if frozen:
-        g.freeze(frozen, pretrained=True)
-    op = next(o for o in g.ops if o.kind == "lerp")
-    init = attainment.InitStructure(g, *zero_at_init(g, set()), Assumptions())
-    return {key: attainment.gated(key, attains(*key), lambda: init.met(op))[0] for key in LERP_KEYS}
-
-
-def test_lerp_lower_needs_orthogonal_ends():
-    """`lerp_lower` reads orthogonal ends (E[XY] = 0): lerp(x, x) has equal ends, lerp(x, x + W x) a shared x, and
-    neither is attained; lerp(x, W x) is odd in the fresh W, so its ends are orthogonal (also outside a repeated
-    block), but not for a pretrained W (its flip is no symmetry of its law); the HDiT skip's two paths stay attained."""
-    assert set(positivity.STRUCTURAL[LERP_KEYS[0]]) == {"orthogonal ends"}
-    equal = _lerp_reads(lambda g, x, n: (x, x))
-    shared = _lerp_reads(lambda g, x, n: (x, g.add(x, g.linear(x, n, "W"), "xw")))
-    odd = _lerp_reads(lambda g, x, n: (x, g.linear(x, n, "W")))
-    pretrained = _lerp_reads(lambda g, x, n: (x, g.linear(x, n, "W")), frozen="W")
-    assert set(equal.values()) == set(shared.values()) == set(pretrained.values()) == {"upper_only"}
-    assert set(odd.values()) == {"lower"}
-    hourglass = M.hdit_graph()
-    init = attainment.InitStructure(hourglass, *zero_at_init(hourglass, set()), Assumptions())
-    skip = next(op for op in hourglass.ops if op.kind == "lerp")
-    assert {attainment.gated(key, attains(*key), lambda: init.met(skip))[0] for key in LERP_KEYS} == {"lower"}
-
-
-@pytest.mark.parametrize("tied", [False, True])
-def test_a_depth_tied_weight_gives_a_repeated_lerp_no_orthogonal_ends(tied):
-    """lerp(h, W h) in a repeated block is odd in this layer's W, so its ends are orthogonal at every layer; tied
-    across depth, W also built the stream h, so its flip witnesses nothing (as for `_orthogonal_inputs`)."""
-    g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("d", width=1)
-    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
-    y = g.lerp(h, g.linear(h, d, "W"), "y", "w")
-    g.loss(g.linear(g.residual(h, y, "res1"), vocab, "unembed"))
-    if tied:
-        g.tie_depth("W")
-    op = y.producer
-    init = attainment.InitStructure(g, *zero_at_init(g, set()), Assumptions())
-    assert ("W" in init.flip_sources(op)) is not tied
-    reads = {attainment.gated(key, attains(*key), lambda: init.met(op))[0] for key in LERP_KEYS}
-    assert reads == {"upper_only" if tied else "lower"}
 
 
 def test_normalized_residual_lower_matches_the_rule():
@@ -1830,3 +1732,21 @@ def test_orthogonality_does_not_protect_a_cancelled_direct_path():
     init = attainment.InitStructure(g, *zero_at_init(g, set()), Assumptions())
     key = (op.kind, "forward", "add_bound", 0, "x0")
     assert attainment.gated(key, attains(*key), lambda: init.met(op))[0] == "upper_only"
+
+
+def test_signed_path_readings_follow_the_program_under_renaming_and_port_exchange():
+    from tensor_engine.defn import rules as compiler, term as t
+    a, b = t.Input((), 0), t.Input((), 1)
+    w = t.Param(())
+
+    def rows(name, start, end):
+        expr = t.co("add", start, t.co("mul", t.co("sub", end, start), w))
+        program = compiler.read(expr, local=True).transfer.rule_set(name)
+        return attainment.Symbolic().arithmetic_entries(program)
+
+    direct = rows("first", a, b)
+    assert direct == rows("unrelated", a, b)
+    swapped = rows("third", b, a)
+    assert {(*k[:3], k[3].translate(str.maketrans("01", "10"))): v for k, v in direct.items()} == swapped
+    assert {key[-1] for key in direct if key[0] == "forward"} == {"x0", "sigma+x0", "sigma+x1"}
+    assert all(status.startswith("upper_only:") and premise is None for status, premise in direct.values())

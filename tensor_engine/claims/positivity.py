@@ -32,7 +32,7 @@ from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDAT
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
-from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, GAIN_FORWARD, LERP_FORWARD, MUL_FORWARD
+from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, MUL_FORWARD
 from .sums import EQUICORRELATED_SUM
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
                    RMS_NORM_OUTPUT)
@@ -490,28 +490,17 @@ CONTRACT_SELF_LOWER = Claim(
 LERP_LOWER = Claim(
     name="lerp_lower",
     bounds=Bounds.LOWER,
-    used_by="ATTAINS (lerp forward: the terms a and sigma + b of `lerp_forward` are attained; sigma + a is not)",
+    used_by="Fixed-weight reference only; not a lower certificate for a drawn action",
     statement=("`torch.lerp` as executed (`Ops.lerpMix`) of orthogonal X, Y (L^2, E[XY] = 0) with a fixed weight w: "
                "E[lerp^2] >= (1 - w)^2 E[X^2] and >= w^2 E[Y^2] (both summands of the exact `lerp_forward` "
-               "identity are nonnegative); for |w| <= 1/2 (the HDiT skips' O(1) learned weight at init) "
-               "E[lerp^2] >= E[X^2] / 4. Side conditions: |1 - w| bounded below for the start's term a (it "
-               "DEGENERATES at w = 1, where lerp = Y), w != 0 for the end's term sigma + b (degenerate at w = 0). "
-               "The rule's third term sigma + a is an artefact of the upper bound (1 - w) a = a - w a and is "
-               "never the attained one (ATTAINS: upper_only)."),
-    terms=LERP_FORWARD.terms[:1] + GAIN_FORWARD.terms,
-    counts=(),
-    terms_kind="lower",
+               "identity are nonnegative); for |w| <= 1/2 the start contributes at least E[X^2] / 4."),
+    terms=(),
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (w : ℝ),
   ∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), ∫ ω, X ω * Y ω = 0 →
   (1 - w) ^ 2 * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
     w ^ 2 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
     (|w| ≤ 1 / 2 → (∫ ω, (X ω) ^ 2) / 4 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2)
-""",
-    lean_scaling="""
-∀ (N α β σ : ℝ), 0 < N →
-  (N ^ α) ^ 2 / 4 = (N ^ ({c0_a} * α)) ^ 2 / 4 ∧
-    (N ^ σ) ^ 2 * (N ^ β) ^ 2 = (N ^ ({c1_sigma} * σ + {c1_x} * β)) ^ 2
 """,
 )
 
@@ -736,8 +725,6 @@ STRUCTURAL = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
-    **{('lerp', 'forward', source, index, role): {"orthogonal ends": _flipped}
-       for source, index, role in (('add_bound', 0, 'x0'), ('add_bound', 1, 'sigma+x1'), ('gain_forward', 0, 'sigma+x1'))},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -947,8 +934,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- add -----
     ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',
     ('add', 'forward', 'add_forward', 1, 'x1'): 'exact',
-    ('add', 'delta', 'add_bound', 0, 'dx0'): SIGNED_CHANGE,
-    ('add', 'delta', 'add_bound', 1, 'dx1'): SIGNED_CHANGE,
     ('add', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
     ('add', 'backward', 'add_backward', 0, 'in1: g'): 'exact',
     # ----- attend -----
@@ -1101,37 +1086,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: coherent term needs sum_c x_c not to cancel (assumption)',
     ('gain', 'param_activation', 'gain_param_gradient', 1, 'x0'): 'exact',
     # ----- lerp -----
-    ('lerp', 'forward', 'add_bound', 0, 'x0'): 'lower: lerp_lower',
-    ('lerp', 'forward', 'add_bound', 1, 'sigma+x1'): 'lower: lerp_lower',
-    ('lerp', 'forward', 'add_bound', 1, 'sigma+x0'):
-        'upper_only: sigma + a can cancel the direct path',
-    ('lerp', 'forward', 'gain_forward', 0, 'sigma+x1'): 'lower: lerp_lower',
-    ('lerp', 'forward', 'gain_forward', 0, 'sigma+x0'):
-        'upper_only: sigma + a is an artefact of (1 - w) a = a - w a, never the attained term (R4)',
-    ('lerp', 'delta', 'passthrough', 0, 'dx0'):
-        ("upper_only: degenerate at w = 1 (the start's change is multiplied by 1 - w); "
-         + _TIES),
-    ('lerp', 'delta', 'gain_delta', 0, 'dx1+sigma'): 'upper_only: degenerate at w = 0; ' + _TIES,
-    ('lerp', 'delta', 'gain_delta', 0, 'dx0+sigma'): 'upper_only: artefact of (1 - w) da = da - w da (R4)',
-    # the same terms of a grown-map change sent through the weight's random part to "prop"
-    ('lerp', 'delta', 'gain_delta', 0, 'emit prop: dx1+sigma'): 'upper_only: degenerate at w = 0; ' + _TIES,
-    ('lerp', 'delta', 'gain_delta', 0, 'emit prop: dx0+sigma'): 'upper_only: artefact of (1 - w) da = da - w da (R4)',
-    ('lerp', 'delta', 'gain_delta', 1, 'mu+x0'):
-        'upper_only: dw (b - a) cancels for b = a; the update itself: ' + OWN_STEP,
-    ('lerp', 'delta', 'gain_delta', 1, 'mu+x1'):
-        'upper_only: dw (b - a) cancels for b = a; the update itself: ' + OWN_STEP,
-    ('lerp', 'delta', 'gain_delta', 2, 'dx1+grown'): 'upper_only: second-order grown term (training)',
-    ('lerp', 'delta', 'gain_delta', 2, 'dx0+grown'): 'upper_only: second-order grown term (training)',
-    ('lerp', 'delta', 'gain_delta', 2, 'emit prop_grown: dx1+grown'):
-        'upper_only: second-order grown term routed through a decorrelating map (training)',
-    ('lerp', 'delta', 'gain_delta', 2, 'emit prop_grown: dx0+grown'):
-        'upper_only: second-order grown term routed through a decorrelating map (training)',
-    ('lerp', 'backward', 'gain_backward', 0, 'in0: g+sigma'):
-        ('upper_only: to the start, dy (1 - w) ~ g + sigma only for a large weight (|1 - w| ~ |w|); '
-         'degenerate at w = 1'),
-    ('lerp', 'backward', 'gain_backward', 0, 'in1: g+sigma'):
-        ('upper_only: to the end, ms(dy w) = sum dy^2 w^2 / n exactly (lerp_backward): attained for '
-         'weights bounded below, degenerate at w = 0'),
     ('lerp', 'backward', 'passthrough', 0, 'in0: g'):
         ('upper_only: to the start, dy (1 - w) ~ g for an O(1) weight bounded away from 1 (|w| <= 1/2 '
          'gives |1 - w| >= 1/2); degenerate at w = 1'),
@@ -1541,7 +1495,6 @@ def tie_readings(entries: dict) -> dict:
 # key -> the premises its attained entry rests on (one or more `Stated`)
 READINGS = {key: (reading,) for key, reading in {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
-    **{key: SUM_SEPARATION for key, how in ATTAINS.items() if how == SIGNED_CHANGE},
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,
     **OFFSET_FORWARD_READINGS, SCATTER_KEY: REPEATED_SELECTION}.items()} | OWN_UPDATE_READINGS

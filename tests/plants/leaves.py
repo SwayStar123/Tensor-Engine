@@ -62,6 +62,13 @@ def _offset(value, change=lambda a: a):
     return rules.instantiate(op, t.co("add", change(a), t.Const((), value)), p.rule_set)
 
 
+def _source_product(multiplier):
+    g, x = _input()
+    a = t.Input((t.B, t.P, *t.features(x.dims)), 0)
+    out = t.co("mul", t.co("mul", a, t.Const((), 255.9453125)), t.Const((), multiplier))
+    return g.define(t.Defn(out), [x], "scaled")
+
+
 def _divisor(value, certify):
     g, x = _input()
     op = g.scale(x, Mono(), "scale").producer
@@ -88,6 +95,7 @@ PLANTS = {
         *guards(_offset, (1.,), [
             (0.,), (1., lambda a: replace(a, labels=a.labels[1:])),
             (1., lambda a: replace(a, one_hot=not a.one_hot))], DerivationError),
+        Plant(lambda: _source_product(255.953125), lambda: _source_product(2.), raises=DerivationError, core=True),
         Plant(lambda: _divisor(0., False), lambda: _divisor(2., False), raises=DerivationError, core=True)),
     "tensor_engine.defn.bounds:fixed_scalar": Plant(
         lambda: bounds.fixed_scalar(1e-8), lambda: bounds.fixed_scalar(2.), core=True),

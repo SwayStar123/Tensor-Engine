@@ -48,10 +48,11 @@ class Transfer:
     state_direction: Stated | None = None
     draw: bool = False
     sum_ports: bool = False
+    signed_paths: bool = False
 
     def rule_set(self, name, forward_homogeneity=None, *, source=None):
         """The declaration alone doesn't make a hand transfer an instruction selected by read."""
-        program_type = SumRules if self.sum_ports else r.RuleSet
+        program_type = SignedPaths if self.signed_paths else SumRules if self.sum_ports else r.RuleSet
         if self.joint is JointCapture.DIFFUSE_PRODUCT:
             program_type = ProductRules
         return program_type(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
@@ -108,7 +109,7 @@ def _binary(fn, a, b):
             # Keep signed paths separate until addition. The upper bound must reach divisors too.
             value = (Cat(a.value, b.value) if fn == "sub" else
                      Cat(present("ADD_BOUND", a=a.value), present("ADD_BOUND", b=b.value)))
-            return Transfer(value, Cat(a.change, b.change), pull, assumptions, parameter)
+            return Transfer(value, Cat(a.change, b.change), pull, assumptions, parameter, signed_paths=True)
 
         pull = _Pull((a, b), lambda g: (claim("ADD_BACKWARD", g=g),) * 2)
         value = claim("ADD_FORWARD", a=a.value, b=b.value)
@@ -123,7 +124,8 @@ def _binary(fn, a, b):
         return Transfer(claim("GAIN_FORWARD", sigma=r.K, x=a.value),
                         present("GAIN_FORWARD", sigma=r.K, x=a.change),
                         _Pull((a,), lambda g: (claim("GAIN_BACKWARD", g=g, sigma=r.K),)),
-                        assumptions, _times(a.parameter, r.K), _fixed_stated, _fixed_decided)
+                        assumptions, _times(a.parameter, r.K), _fixed_stated, _fixed_decided,
+                        signed_paths=a.signed_paths)
 
     if b.change is r.UPDATE:
         if a.parameter is not None:
@@ -139,7 +141,7 @@ def _binary(fn, a, b):
             assumptions += (DRAW_ACTION,)
         return Transfer(claim("GAIN_FORWARD", sigma=SIGMA, x=a.value), action,
                         _Pull((a,), lambda g: (claim("GAIN_BACKWARD", g=g, sigma=SIGMA),)), assumptions,
-                        broadcast(_single(a.value)))
+                        broadcast(_single(a.value)), signed_paths=a.signed_paths)
 
     # A moment reply is about the two immediate graph ports, never an internal product.
     if not isinstance(a.value, r.Input) or not isinstance(b.value, r.Input):
@@ -576,7 +578,8 @@ def read(t: term.Term, *, local=False) -> Reading:
                     for node, cell in known.items() if node is not t), t,
                 "a separate graph instruction for each product with its own ports")
     if not local and any(isinstance(v, term.Param) for v in nodes):
-        carriers.update(program.scaled_shifts(term.walk(t)))
+        # Only ports visited by the arithmetic reader are free to allocate; opaque cuts own their internals.
+        carriers.update(program.scaled_shifts(term.walk(t)).intersection(known))
     if carriers:
         result = replace(result, carriers=frozenset(carriers))
     if local and result.build is None:
@@ -644,6 +647,10 @@ class ProductRules(r.RuleSet):
     def claims(self, direction=None, lean=False):
         names = super().claims(direction, lean)
         return names + (self.joint_value.name,) if not lean and direction in (None, "forward") else names
+
+
+class SignedPaths(r.RuleSet):
+    """Triangle bounds on composed paths. No lower bound survives a possible cancellation."""
 
 
 class SumRules(r.RuleSet):

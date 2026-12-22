@@ -128,6 +128,16 @@ def fixed_scalar(value) -> Passed:
     return known_scalar(rounded)
 
 
+def precisions(value):
+    """The executable representations used for both table and scalar scale checks."""
+    try:
+        import torch
+    except ImportError:
+        return
+    for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
+        yield torch.as_tensor(value, dtype=dtype)
+
+
 @dependent
 def known_scale(op, out=None) -> Passed:
     """The rule is reused at every supported execution precision. Certify the converted entries."""
@@ -143,19 +153,16 @@ def known_scale(op, out=None) -> Passed:
     _, table, divide, _ = spine(out)
     if isinstance(table, Real) and table == 1:
         return True
-    try:
-        import torch
-    except ImportError:
-        return False
     # A finite divisor need not have a finite inverse.
-    for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
-        entries = torch.as_tensor(table, dtype=dtype)
+    checked = False
+    for entries in precisions(table):
+        checked = True
         gain = entries.reciprocal() if divide else entries
         for values in (entries, gain, gain * base):
             low, high = values.abs().aminmax()
             if not known_scalar(low.item()) or not known_scalar(high.item()):
                 return False
-    return True
+    return checked
 
 
 def image(out):

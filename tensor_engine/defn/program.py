@@ -143,19 +143,27 @@ class Reading:
 
 def _source_scales(root):
     """Check literals and intervening scales before reassociation or reciprocal folding can erase them."""
-    from .bounds import fixed_scalar
+    from .bounds import fixed_scalar, known_scalar, precisions
     from .canonical import number
     factors = {}
+    literal = {}
+    unit = None
     for x in term.walk(root):
         if (q := number(x)) is not None:
-            factors[x] = q
+            literal[x] = q
         elif (isinstance(x, term.Co) and x.fn in ("mul", "div") and len(x.args) == 2
-              and any(a in factors for a in x.args)):
-            a, b = x.args
-            left, right = factors.get(a, 1), factors.get(b, 1)
-            require(fixed_scalar(left) and fixed_scalar(right), x, "a certified nonzero constant scale")
-            factors[x] = left * right if x.fn == "mul" else left / right
-            require(fixed_scalar(factors[x]), x, "a certified nonzero constant scale")
+              and any(a in literal or a in factors for a in x.args)):
+            for arg in x.args:
+                if arg in literal and arg not in factors:
+                    q = literal[arg]
+                    require(fixed_scalar(q), x, "a certified nonzero constant scale")
+                    factors[arg] = tuple(precisions(float(q)))
+            if unit is None:
+                unit = tuple(precisions(1.))
+                require(unit, x, "execution precisions for the source scale")
+            left, right = (factors.get(a, unit) for a in x.args)
+            factors[x] = tuple(a * b if x.fn == "mul" else a / b for a, b in zip(left, right, strict=True))
+            require(all(known_scalar(v.item()) for v in factors[x]), x, "a certified nonzero constant scale")
 
 
 def scaled_shifts(nodes):
@@ -176,8 +184,7 @@ def scaled_shifts(nodes):
                 scaled.add(b)
             if b in ports:
                 scaled.add(a)
-    return {a for x in scaled if isinstance(x, term.Co) and x.fn in ("add", "sub")
-            for a in x.args if isinstance(a, term.Param) and a.start == term.Start.DRAW}
+    return {a for a in nodes if a in scaled and isinstance(a, term.Param) and a.start == term.Start.DRAW}
 
 
 def _carriers(root, draws):

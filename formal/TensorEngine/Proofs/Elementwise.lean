@@ -1516,11 +1516,6 @@ theorem residual_backward_identity_holds : residual_backward_identity := by
 
 /-! ### lerp -/
 
-theorem lerp_forward_scaling_holds : lerp_forward_scaling := by
-  intro N α β σ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 4 <;> ring
-
 theorem lerp_forward_identity_holds : lerp_forward_identity := by
   intro Ω _ _ X Y w
   refine ⟨fun a b => lerpMix_real a b w, fun a b => ?_, ?_⟩
@@ -1550,11 +1545,6 @@ theorem lerp_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω] [IsProbabi
   obtain ⟨h1, h2, h3⟩ := lerp_forward_identity_holds X Y w
   exact ⟨h1, h2, fun hX hY hind hXm _ => h3 hX hY (Elementwise.orth_of_indepFun hX hY hind hXm)⟩
 
-theorem lerp_backward_scaling_holds : lerp_backward_scaling := by
-  intro N γ σ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
-
 theorem lerp_backward_identity_holds : lerp_backward_identity := by
   intro n dy a b w v u
   have hmsB : meanSquare n (fun i => Ops.lerpVjpB (dy i) (w i)) = (∑ i, dy i ^ 2 * w i ^ 2) / n := by
@@ -1582,11 +1572,6 @@ theorem lerp_backward_identity_holds : lerp_backward_identity := by
     exact Finset.sum_le_sum fun i _ => by
       simp only [lerpVjpA]
       nlinarith [sq_nonneg (dy i + dy i * w i)]
-
-theorem lerp_delta_scaling_holds : lerp_delta_scaling := by
-  intro N α β σ δa δb μ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (congr 1; ring)
 
 theorem lerp_delta_identity_holds : lerp_delta_identity := by
   have hid : ∀ a b w da db dw : ℝ, Ops.lerpMix (a + da) (b + db) (w + dw) - Ops.lerpMix a b w
