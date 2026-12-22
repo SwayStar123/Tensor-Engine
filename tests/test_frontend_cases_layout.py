@@ -88,7 +88,7 @@ def test_literal_grid_survives_convolution_for_the_broadcast():
 
 def test_literal_grid_without_core_keeps_the_unknown_broadcast(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
-    with pytest.raises(FrontendError, match="the axes of operand .* are unknown"):
+    with pytest.raises(FrontendError, match=r"the axes of operand conv\.bias are unknown"):
         _fixed_grid()
 
 
