@@ -618,6 +618,137 @@ def test_a_dim_lead_axis_counts_its_base_size():
     assert measured_graph.base_uses == {"W": 2 * 5 * 3}
 
 
+@pytest.mark.parametrize("keep_placement", [False, True])
+def test_regrouped_lead_dim_without_a_recorded_layout_counts_each_executed_row(keep_placement):
+    """The projection and its pointwise image still have one row per group when the layout is absent."""
+    from tensor_engine.calculus import read_rank
+    from tensor_engine.param_geometry import param_geometry
+
+    g = Graph()
+    group, d, out = g.dim("group"), g.dim("d", width=1), g.dim("out", width=1)
+    x = g.input("x", (d, group), encoding="dense")
+    rows = g.reshape(x, (d,), "rows", order=(0, 1, 3, 2))
+    if keep_placement:
+        rows.placement = rows.layout
+    rows.layout = None
+    y = g.linear(rows, out, "W")
+    hidden = g.act(g.add(y, y, "twice"), "relu", "hidden")
+    g.loss(g.linear(hidden, d, "V"))
+
+    base = {"group": 3, "d": 32, "out": 32}
+    measured = validate.at_measurement(g, base, {}, batch=2, seq=5)
+    geometry = param_geometry(measured)
+    ctx = SimpleNamespace(size=lambda dim: base[dim.name], factor=lambda op: 1)
+    data = torch.eye(32)[:30].reshape(2, 5, 3, 32).transpose(2, 3)
+    values = of(rows.producer).run(rows.producer, [data], None, ctx)
+    projected = of(y.producer).run(y.producer, [values], torch.eye(32), ctx)
+    for name, inputs in (("W", values), ("V", (projected + projected).relu())):
+        vectors = inputs.flatten(0, -2)
+        assert measured.base_uses[name] == len(vectors)
+        assert read_rank(geometry[name], None).base == torch.linalg.matrix_rank(vectors).item()
+
+
+@pytest.mark.parametrize("order", [(0, 1, 3, 2, 4), (0, 1, 3, 4, 2)])
+def test_a_repeated_dim_counts_its_lead_occurrence_only(order):
+    g = Graph()
+    d, group, out = g.dim("d", width=1), g.dim("group"), g.dim("out")
+    x = g.input("x", (d, group, group), encoding="dense")
+    rows = g.reshape(x, (group, d), "rows", order=order)
+    rows.layout = None
+    y = g.linear(rows, out, "W")
+    g.loss(y)
+    base = {"group": 3, "d": 8, "out": 4}
+    measured = validate.at_measurement(g, base, {}, batch=2, seq=5)
+    ctx = SimpleNamespace(size=lambda dim: base[dim.name], factor=lambda op: 1)
+    values = of(rows.producer).run(rows.producer, [torch.ones(2, 5, 8, 3, 3)], None, ctx)
+    result = of(y.producer).run(y.producer, [values], torch.ones(4, 3, 8), ctx)
+    assert measured.base_uses == {"W": result.numel() // base["out"]}
+
+
+def test_group_axis_restored_to_the_features_is_not_a_further_position():
+    g = Graph()
+    d, group = g.dim("d", width=1), g.dim("group")
+    x = g.input("x", (d, group), encoding="dense")
+    rows = g.reshape(x, (d,), "rows", order=(0, 1, 3, 2))
+    restored = g.reshape(rows, x.dims, "restored", order=(0, 1, 3, 2))
+    restored.placement, restored.layout = restored.layout, None
+    g.loss(g.linear(restored, d, "W"))
+    measured = validate.at_measurement(g, {"d": 8, "group": 3}, {}, batch=2, seq=5)
+    assert measured.base_uses == {"W": 10}
+
+
+def test_unrecorded_join_of_different_position_links_refuses_a_use_count():
+    g = Graph()
+    d = g.dim("d", width=1)
+
+    def branch(name):
+        x = g.input(name, (d, g.dim(name + "_group")), encoding="dense")
+        return g.reshape(x, (d,), name + "_rows", order=(0, 1, 3, 2))
+
+    joined = g.add(branch("a"), branch("b"), "joined")
+    assert joined.physical_layout is None
+    g.loss(g.linear(joined, d, "W"))
+    measured = validate.at_measurement(g, {"d": 8, "a_group": 3, "b_group": 3}, {}, batch=2, seq=5)
+    assert "W" not in measured.base_uses
+
+
+def test_unrecorded_broadcast_cannot_count_a_single_operands_positions():
+    g = Graph()
+    d, group = g.dim("d", width=1), g.dim("group")
+    x = g.input("x", (d, group), encoding="dense")
+    rows = g.reshape(x, (d,), "rows", order=(0, 1, 3, 2))
+    rows.placement, rows.layout = rows.layout, None
+    other = g.input("other", d, encoding="dense")
+    other.layout = None
+    joined = g.add(rows, other, "joined")
+    g.loss(g.linear(joined, d, "W"))
+    measured = validate.at_measurement(g, {"d": 8, "group": 3}, {}, batch=2, seq=1)
+    actual = of(joined.producer).run(joined.producer, [torch.ones(2, 1, 3, 8), torch.ones(2, 1, 8)], None, None)
+    assert actual.shape == (2, 2, 3, 8)
+    assert "W" not in measured.base_uses
+
+
+def test_a_sequence_dimension_in_input_placement_is_not_an_extra_axis():
+    g = Graph()
+    d, seq = g.dim("d", width=1), g.dim("seq")
+    x = g.input("x", d, encoding="dense")
+    x.placement, x.layout = ("batch", seq, d), None
+    g.loss(g.linear(x, d, "W"))
+    measured = validate.at_measurement(g, {"seq": 3, "d": 8}, {}, batch=2, seq=3)
+    assert measured.base_uses == {"W": 6}
+
+
+def test_a_query_position_link_does_not_count_broadcast_pairwise_leads():
+    g = Graph()
+    h, d = g.dim("h"), g.dim("d", width=1)
+
+    def branch(name):
+        x = g.input(name, (h, d, g.dim(name + "_a"), g.dim(name + "_b")), encoding="dense")
+        return g.reshape(x, (h, d), name + "_rows", order=(0, 1, 4, 5, 2, 3))
+
+    scores = g.contract(branch("q"), branch("k"), d, "scores")
+    g.loss(g.linear(scores, h, "W"))
+    base = {"q_a": 2, "q_b": 1, "k_a": 1, "k_b": 3, "h": 4, "d": 8}
+    measured = validate.at_measurement(g, base, {}, batch=2, seq=5)
+    operands = [torch.ones(2, 5, 2, 1, 4, 8), torch.ones(2, 5, 1, 3, 4, 8)]
+    values = of(scores.producer).run(scores.producer, operands, None, SimpleNamespace(factor=lambda op: 1))
+    assert values.shape == (2, 5, 5, 2, 3, 4)
+    assert "W" not in measured.base_uses
+
+
+def test_a_crop_of_a_group_does_not_inherit_the_full_group_count():
+    g = Graph()
+    d, group = g.dim("d", width=1), g.dim("group")
+    x = g.input("x", (d, group), encoding="dense")
+    rows = g.reshape(x, (d,), "rows", order=(0, 1, 3, 2))
+    crop = g.spatial_transform(rows, "crop", ("pad", (0, 0, 0, -2), 0.))
+    g.loss(g.linear(crop, d, "W"))
+    measured = validate.at_measurement(g, {"d": 8, "group": 3}, {}, batch=2, seq=5)
+    values = of(crop.producer).run(crop.producer, [torch.ones(2, 5, 3, 8)], None, None)
+    assert values.shape == (2, 5, 1, 8)
+    assert "W" not in measured.base_uses
+
+
 def test_measurement_keeps_a_fixed_dims_exact_extent():
     """A fixed dim's declared extent is its executed size at every shape: a measurement base contradicting it raises,
     and the graph measured is a copy whose every dim use is its one re-based dim (the original's keep their base
