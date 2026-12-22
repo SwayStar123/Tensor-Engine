@@ -610,10 +610,12 @@ def test_closed_arithmetic_needs_a_common_precision_budget():
         a = co("add", big, c(1)) if computed else c(n + 1)
         return t.Defn(co("mul", x, co("sub", a, big)))
 
-    for n, computed in ((2**24, False), (2**53, True), (2**8, True)):
-        with pytest.raises(DerivationError, match="precision"):
-            g.define(multiplier(n, computed), [h], "unsafe")
-    y = g.define(multiplier(8, True), [h], "small")
+    # The model can be shape-only, but the literal casts and closed arithmetic need actual values.
+    with torch.device("meta"):
+        for n, computed in ((2**24, False), (2**53, True), (2**8, True)):
+            with pytest.raises(DerivationError, match="precision"):
+                g.define(multiplier(n, computed), [h], "unsafe")
+        y = g.define(multiplier(8, True), [h], "small")
     _execution(g, h, y, lambda a: a)
     _coefficients(g, y)
 

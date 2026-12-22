@@ -14,6 +14,7 @@ from ..errors import DerivationError
 from ..exponents import Mono
 from ..lipschitz import (UNIT, UNIT_BOUND, ZERO, Bound, OpBound, const, extent, factor, feature_axes, layout_of, least,
                          no_rule, normaliser, unbounded)
+from ..uniform_value import host_tensor
 from . import contractions, term
 from .memo import term_for
 from .run import is_run, node_value
@@ -285,7 +286,7 @@ class _Walk:
     def table(self, value, literal: bool) -> _State:
         """Fixed entries: size-free only for a literal scalar (one computed from the context may grow with it)."""
         import torch
-        v = torch.as_tensor(value, dtype=torch.float64)
+        v = host_tensor(value, dtype=torch.float64)
         if not v.numel():
             return self.fixed(_Fixed(0.0, 0.0, 0.0, UNIT))
         scale = UNIT if literal and v.numel() == 1 else f"{self.op.output.name}: computed or tabled entries"

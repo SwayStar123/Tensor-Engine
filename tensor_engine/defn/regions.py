@@ -326,7 +326,9 @@ def _executed_constants(out, tangent, atom=None):
                 value = term.co(n.fn, *(mapped[a] for a in n.args), attr=n.attr)
             if isinstance(value, term.Const) or (isinstance(value, term.Co) and
                                                 all(isinstance(a, term.Const) for a in value.args)):
-                q = float(interpret(term.Defn(value), None, [], None, ctx))
+                # There is no input to supply the execution device for a closed subexpression.
+                with torch.device("cpu"):
+                    q = float(interpret(term.Defn(value), None, [], None, ctx))
                 require(math.isfinite(q), n, f"finite constants at {name} precision")
                 if q != number(n):
                     value = term.Const((), q)

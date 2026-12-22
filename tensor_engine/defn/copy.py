@@ -7,6 +7,7 @@ from functools import lru_cache
 
 from .. import core
 from ..errors import DerivationError
+from ..uniform_value import host_tensor
 from . import contractions, diff, term
 from .memo import dependent, fact
 from .reads import feature_labels
@@ -37,7 +38,7 @@ def _rows(t, lab):
     if callable(t.value):
         return None
     import torch
-    table = torch.as_tensor(t.value, dtype=torch.float64, device="cpu")
+    table = host_tensor(t.value, dtype=torch.float64)
     if table.ndim > len(t.labels):
         return None
     i = next(i for i, l in enumerate(t.labels) if lab in (l.packed or (l,)))
