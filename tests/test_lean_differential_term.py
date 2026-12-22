@@ -279,7 +279,8 @@ def evaluate(ops):
         except Excluded as e:
             results.append(str(e))
     cases = [r for r in results if isinstance(r, Case)]
-    for case, out in zip(cases, runner(PRIMCHECK)([c.tokens for c in cases], timeout=300), strict=True):
+    outputs = runner(PRIMCHECK)([c.tokens for c in cases], timeout=300, labels=[(c.kind, c.name) for c in cases])
+    for case, out in zip(cases, outputs, strict=True):
         case.got = out
     return results
 

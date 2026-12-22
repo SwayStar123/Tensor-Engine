@@ -116,12 +116,14 @@ def runner(exe_name: str):
     list, op name first)."""
     exe = build_exe(exe_name)
 
-    def run(cases: list[list[str]], *, timeout=120) -> list[torch.Tensor]:
+    def run(cases: list[list[str]], *, timeout=120, labels=None) -> list[torch.Tensor]:
         queries = [" ".join(c) for c in cases]
         lines = run_exe(exe, queries, timeout=timeout)
         outs = []
-        for query, line in zip(queries, lines, strict=True):
-            assert not line.startswith("error"), line
+        if labels is None:
+            labels = ((query,) for query in queries)
+        for query, line, label in zip(queries, lines, labels, strict=True):
+            assert not line.startswith("error"), (*label, line)
             out = decode(line)
             out.primcheck_case = (exe_name, query, line)    # what `check` records once it has compared `out`
             outs.append(out)
