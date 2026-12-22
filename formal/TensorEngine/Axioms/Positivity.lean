@@ -33,7 +33,6 @@ namespace TensorEngine
 #print axioms contract_self_lower_identity_holds
 #print axioms contract_self_lower_scaling_holds
 #print axioms lerp_lower_identity_holds
-#print axioms lerp_lower_scaling_holds
 #print axioms offset_lower_identity_holds
 #print axioms offset_lower_scaling_holds
 #print axioms mul_lower_glu_identity_holds

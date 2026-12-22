@@ -18,7 +18,7 @@ from ..defn.term import Start
 from ..primitives.base import backward_cuts, default_start, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
-from .positivity import OFFSET_FORWARD_READINGS, READINGS, STRUCTURAL, SYMMETRIC_READS
+from .positivity import OFFSET_FORWARD_READINGS, READINGS, STRUCTURAL, SYMMETRIC_READS, render_role
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -528,6 +528,7 @@ class _Log:
         self.maxes = []            # (a, b, result) of the rule's own componentwise maxes over symbolic terms
         self.consumed = set()      # maxes the rule passed into a claim (inputs, not returned terms)
         self.deviations = []       # (input index, axis) of the deviations the rule asked for (`_SymbolicContext`)
+        self.formals = {}          # tag -> (actual reading, expression in formal arguments)
         self.readings = set()      # tag axes of the claim outputs read outside a helper
         self.in_gains = set()      # those of them a gain helper's value carries
         self.depth = 0
@@ -584,6 +585,9 @@ class Symbolic:
         for i, v in read:
             axis = self._axis("claim")
             rec.claims[axis] = ((((claim.name, i),),), reading)
+            if claim.parameterized:
+                formal = sum((sym(k) * p for k, p in claim.terms[i]), Mono())
+                rec.formals[axis] = v, formal
             rec.readings.add(axis)
             out.append(v + Mono.of(**{axis: 1}))
         return out
@@ -647,6 +651,50 @@ class Symbolic:
         axis = self._axis("gain" if gain else "claim")
         (rec.gains if gain else rec.claims)[axis] = (factors, call)
         return v + Mono.of(**{axis: 1})
+
+    def arithmetic_entries(self, program):
+        """Attribute the composed paths with every scale live. Absent updates only remove terms.
+
+        Only the two-port sum has a change lower theorem, conditional on separation. A composed
+        signed path has no lower theorem, even if a factor in it separately has one.
+        """
+        from ..defn.rules import SignedPaths, SumRules
+        from ..rulelang import semantics
+        from .positivity import SIGNED_CHANGE, SUM_SEPARATION
+        if not isinstance(program, (SignedPaths, SumRules)):
+            return {}
+        ports = range(len(program.backward))
+        xs = [sym(f"x{i}") for i in ports]
+        dxs = [sym(f"dx{i}") for i in ports]
+        p = rules.ParamScales(sym("sigma"), sym("mu"), sym("grown"))
+        entries = {}
+        reading = ((SIGNED_CHANGE, SUM_SEPARATION) if isinstance(program, SumRules) else
+                   ("upper_only: signed paths can cancel without a lower bound for their sum", None))
+
+        def collect(direction, slot, value):
+            for factors, _, term in self._attribute(value):
+                role = slot + self._role(term, {})
+                for factor in factors:
+                    for source, index in factor:
+                        entries[direction, source, index, role] = reading
+
+        self.log = _Log()
+        assumptions = Assumptions()
+        with attributing(self), maxes_reported(self.max), unlogged():
+            for channel in CHANGE_CHANNELS:
+                ctx = _SymbolicContext(None, assumptions, channel, None, {}, self.log)
+                for value in semantics.delta(program, None, xs, dxs, p, ctx):
+                    collect("delta", "", value)
+                for target, value in ctx.emitted:
+                    collect("delta", f"emit {target}: ", value)
+            if isinstance(program, SignedPaths):
+                for value in semantics.forward(program, None, xs, p, ctx):
+                    collect("forward", "", value)
+                gradients = semantics.backward(program, None, xs, sym("g"), p, sym("factor"), assumptions)
+                for i, value in enumerate(gradients):
+                    if value is not None:
+                        collect("backward", f"in{i}: ", value)
+        return entries
 
     def run(self, op: Op, direction: str, channel: str | None, a, params, present: tuple, sign: int = 1,
             deviation_axis: str | None = None, deviating: dict | None = None,
@@ -718,6 +766,12 @@ class Symbolic:
 
     def _role(self, t: Mono, signs: dict, order: dict | None = None) -> str:
         """``order``: an exchangeable op's input numbering (`RuleSet.exchangeable`), filled in order of appearance."""
+        # Abstract only the tagged occurrence, with its multiplicity. Additional factors
+        # and returned symbolic terms keep their ordinary roles and concretizations.
+        for axis, power in t.powers:
+            if axis in self.log.formals:
+                actual, formal = self.log.formals[axis]
+                t = t + (formal - actual) * power
         parts = []
         for axis, p in t.powers:
             if not axis.startswith(SYM):
@@ -732,8 +786,7 @@ class Symbolic:
             parts.append((name, p))
         if order is not None:
             parts = sorted((_renumbered(name, order), p) for name, p in parts)
-        return "".join(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{'+' if p >= 0 else ''}{p}*{name}"
-                       for name, p in parts).lstrip("+") or "1"
+        return render_role(parts)
 
     def _attribute(self, t, used: frozenset = frozenset()) -> list[tuple[tuple, frozenset, Mono]]:
         rec = self.log

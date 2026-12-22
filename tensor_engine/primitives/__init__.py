@@ -6,6 +6,7 @@ builders (the `Graph` methods that add its ops) are installed on `Graph` by `ins
 from __future__ import annotations
 
 from .. import rules
+from ..claims import positivity
 from ..defn import slots
 from .act import Act
 from .add import Add
@@ -33,6 +34,7 @@ from .mul import Mul
 from .norm import Norm
 from .offset import Offset
 from .pool import Pool
+from .pointwise import Pointwise
 from .position_reduce import PositionReduce
 from .reshape import Reshape
 from .residual import Residual
@@ -58,7 +60,7 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
     Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient(),
     DepthStack(), DepthPush(), DepthRead(), SpatialPool(), SpatialTransform(), Unfold(), PositionReduce(),
-    FeatureReduce(), FeatureSoftmax(), Zero(), ScoreBias(), Scan(), StreamMap())}
+    FeatureReduce(), FeatureSoftmax(), Zero(), ScoreBias(), Scan(), StreamMap(), Pointwise())}
 KINDS = frozenset(PRIMITIVES)
 
 
@@ -79,6 +81,7 @@ def check_rule_sets(primitives: dict[str, Primitive]) -> None:
 
 
 check_rule_sets(PRIMITIVES)
+positivity.ATTAINS.update(positivity.parameterized_readings(PRIMITIVES))
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items() if p.defines("param_activation"))
 # the names of every claim the rules read: the primitives' and the shared helpers' (`rules.HELPER_CLAIMS`)
@@ -163,7 +166,13 @@ def conformance_cases() -> dict:
 def install(graph_class: type) -> None:
     """Install every primitive's builders (`Primitive.builders`: names of static methods taking the graph first) as
     methods of ``graph_class``, so ``graph.linear(...)`` calls `Linear.linear(graph, ...)`."""
-    for primitive in PRIMITIVES.values():
+    from ..claims import attainment, positivity
+    for kind, primitive in PRIMITIVES.items():
+        for row, (status, premise) in attainment.Symbolic().arithmetic_entries(primitive.rule_set).items():
+            key = (kind, *row)
+            positivity.ATTAINS.setdefault(key, status)
+            if premise is not None:
+                positivity.add_readings({key: premise})
         for name in primitive.builders:
             if name in vars(graph_class):
                 raise RuntimeError(f"Graph.{name} is defined twice (by {primitive.kind} and before it)")

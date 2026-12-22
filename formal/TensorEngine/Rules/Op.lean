@@ -98,6 +98,11 @@ structure OpInfo where
   selects : Bool := false            -- op.inputs[0] is a one-hot graph input (a linear map of it: a column lookup)
   readShare : Option Exp := none     -- a lookup row's share of the uses (`linear.read_share`)
   meanCollision : Option Exp := none -- certified shared lookup's mean-square floor (`overlap.mean_collision`)
+  chartMode : String := ""
+  chartValue : String := ""
+  chartSlope : String := ""
+  chartValueOuter : String := ""
+  chartSlopeOuter : String := ""
   hiddenDiagonal : Option Exp := none -- keymask: P^1/2 below a hidden self-contraction diagonal (`keymask.hidden_diagonal`)
   slots : List String := []          -- attrs["slots"], in input order
   memory : Option Exp := none        -- attrs.get("memory")
