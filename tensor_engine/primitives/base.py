@@ -736,8 +736,12 @@ class Primitive:
         """The declared instruction supplies its obligations even before their domains are checked.
         `rules.instantiate` must recover this same transfer to use its coefficient rules."""
         instruction = self._transfer()
-        if instruction is not None and instruction.stated is not None:
-            return instruction.stated(self, op, assumptions)
+        if instruction is not None:
+            if not all(s in self.assumes for s in instruction.assumes):
+                from ..defn.program import require
+                require(False, _out(self, op), "the mandatory assumptions of the declared transfer")
+            if instruction.stated is not None:
+                return instruction.stated(self, op, assumptions)
         return self._standard_stated(op, assumptions)
 
     def _standard_stated(self, op, assumptions=None):

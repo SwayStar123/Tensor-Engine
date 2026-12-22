@@ -13,7 +13,7 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from ..activations import ACTIVATIONS
+from ..activations import ACTIVATIONS, resolve
 from . import term
 from .memo import dependent
 
@@ -31,7 +31,7 @@ def machine_epsilon(ctx):
 def _binding(t):
     """Resolve a scalar constructor, validating any family member and its actual execution table."""
     from .program import require
-    from .regions import _ARITY, _original
+    from .regions import _ARITY
     fn = t.fn
     name = fn
     if "@" in fn and fn not in ACTIVATIONS:
@@ -40,21 +40,28 @@ def _binding(t):
             ACTIVATIONS[fn]  # validate the generated member against the registered open interval
         except (KeyError, ValueError):
             require(False, t, "a registered scalar family member")
-    executor = sys.modules.get("tensor_engine.torch_ops")
+    if name not in ACTIVATIONS:
+        return None if name in _KERNELS else name
     if name in _KERNELS:
-        # A generated member is resolved from the family, not a separately installed kernel.
-        require(_original(name, _KERNELS[name], executor)
-                and (fn == name or executor is None or fn not in executor.ACTIVATIONS),
-                t, f"an execution contract for the replacement of {fn}")
-    elif name in ACTIVATIONS:
+        # Metadata (e.g. a readout certificate) can change without changing execution.
+        original, current = _KERNELS[name], ACTIVATIONS[name]
+        if current.torch is not original.torch or current.parameter != original.parameter:
+            return None
+    else:
         require(name not in _ARITY and "@" not in name, t,
                 "an unambiguous registration distinct from arithmetic and family keys")
+    executor = sys.modules.get("tensor_engine.torch_ops")
+    # A generated member is resolved from the family, not a separately installed kernel.
+    if executor is not None and fn in executor.ACTIVATIONS:
+        require(name == fn and executor.ACTIVATIONS[fn] is resolve(ACTIVATIONS[fn].torch),
+                t, f"an execution contract for the replacement of {fn}")
     return name
 
 
 def _function(t):
     """Share family-wide properties only after checking the exact executed member."""
-    return core._name(_binding(t))
+    name = _binding(t)
+    return "?" if name is None else core._name(name)
 
 
 @dataclass(frozen=True)
@@ -191,6 +198,7 @@ def _encode(op, out, floors, ceilings, precision):
             from .mask import Inverted
             return "leaf 1 0 0 0 1" if floors and isinstance(t.law, Inverted) else "draw"
         if isinstance(t, term.Co):
+            fn = _function(t)
             if t.fn == "clamp":
                 q = literal(t.attr)
                 return "clamp " + q if q is not None else "?"
@@ -199,7 +207,7 @@ def _encode(op, out, floors, ceilings, precision):
                 if (isinstance(a, term.Input) and isinstance(b, term.Input) and a.labels == b.labels
                         and op.inputs[a.index] is op.inputs[b.index]):
                     return "square"
-            return "co " + _function(t)
+            return "co " + fn
         if isinstance(t, term.Red):
             if t.first is not None:
                 return "?"   # eligibility can exclude the maximum: not a full-row reduction
@@ -432,6 +440,11 @@ def _jet(request):
 
 def jet(op, defn, z, pz, d=(), z1=(), dp=False):
     """The first differential and finite step, conditional on both divisor guards but for ``still``."""
+    from .program import require
+    # Unlike a missing sign, an unknown zero can make a dormant parameter appear trainable.
+    for n in term.walk(defn.out):
+        if isinstance(n, term.Co):
+            require(_binding(n) is not None, n, f"an onset law for the replacement of {n.fn}")
     return _step(op, defn, tuple(z), pz, tuple(d), tuple(z1), dp)
 
 
@@ -475,7 +488,7 @@ def uniform_map(op, defn):
             code = "const " + _number(q)
         elif isinstance(n, term.Co) and n.attr is None:
             name = _binding(n)
-            if name in ACTIVATIONS and name not in _KERNELS:
+            if name is None or name in ACTIVATIONS and name not in _KERNELS:
                 return False
             binding = name in _KERNELS
             code = "co " + core._name(n.fn)

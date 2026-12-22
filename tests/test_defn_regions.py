@@ -1466,6 +1466,7 @@ def test_unary_map_refuses_cross_coordinate_reads(monkeypatch, native):
 @pytest.mark.parametrize("alias,original,options", [
     ("identity@0.3", "sigmoid", {}),
     ("neg", "leaky_relu", {"negative_slope": .3}),
+    ("clamp", "tanh", {}),
 ])
 def test_registry_name_is_not_an_arithmetic_certificate(monkeypatch, alias, original, options):
     from tensor_engine.activations import ACTIVATIONS
@@ -1530,9 +1531,9 @@ def test_nondefault_family_member_preserves_structural_zero():
 def test_registry_cannot_replace_the_interpreters_arithmetic(monkeypatch):
     from tensor_engine.activations import ACTIVATIONS
     from tests.patching import register_activation
-    register_activation(monkeypatch, "sq", ACTIVATIONS["identity"], "identity")
     g, h, _ = _lift()
     op = _fresh_map(monkeypatch, g, h, lambda x: co("sq", x)).producer
+    register_activation(monkeypatch, "sq", ACTIVATIONS["identity"], "identity")
     p = of(op)
     z = torch.tensor([[[-2., 2.]]])
     torch.testing.assert_close(p.run(op, [z], None, None), z.square())
@@ -1599,21 +1600,25 @@ def test_unbound_registry_member_cannot_decide_onset(monkeypatch, replacement):
     from tensor_engine.activations import ACTIVATIONS
     from tests.patching import register_activation
     name = "leaky_relu" if replacement else "neg"
-    if not replacement:
-        register_activation(monkeypatch, name, ACTIVATIONS["leaky_relu"], "leaky_relu")
     g = Graph()
     d = g.dim("hidden", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    if not replacement:
+        register_activation(monkeypatch, name, ACTIVATIONS["leaky_relu"], "leaky_relu")
+        with pytest.raises(DerivationError, match="unambiguous registration"):
+            y = g.act(h, name, negative_slope=.3)
+            g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+            derive_for(g, ADAM)
+        return
     y = g.act(h, name, negative_slope=.3)
     g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
     op = y.producer
-    if replacement:
-        assert of(op).forward_zero(op, [True], None)
-        monkeypatch.setitem(torch_ops.ACTIVATIONS, "leaky_relu@0.3", torch.sigmoid)
+    assert of(op).forward_zero(op, [True], None)
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "leaky_relu@0.3", torch.sigmoid)
     a, b = torch.zeros(3, 5, requires_grad=True), torch.zeros(5, 2, requires_grad=True)
     out = of(op).run(op, [torch.ones(2, 3) @ a], None, None) @ b
     da, db = torch.autograd.grad(out.sum(), (a, b))
-    assert not da.any() and bool(db.any()) == replacement
+    assert not da.any() and db.any()
     with pytest.raises(DerivationError, match="replacement|unambiguous"):
         of(op).forward_zero(op, [True], None)
     with pytest.raises(DerivationError, match="replacement|unambiguous"):
@@ -1628,4 +1633,30 @@ def test_map_needs_physical_placement_at_every_node(monkeypatch, malformed):
     g, h, _ = _lift()
     y = _fresh_map(monkeypatch, g, h, malformed)
     with pytest.raises(DerivationError, match="coordinate|labelled"):
+        _coefficients(g, y)
+
+
+def test_dynamic_registration_requires_the_current_executor(monkeypatch):
+    from tensor_engine import torch_ops
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    name = "dynamic_gate"
+    register_activation(monkeypatch, name, ACTIVATIONS["identity"], "identity")
+    g, h, _ = _lift()
+    y = g.act(h, name)
+    # A table materialized before the registration changed still executes the sigmoid.
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, name, torch.sigmoid)
+    op = y.producer
+    assert of(op).run(op, [torch.tensor(0.)], None, None).item() == .5
+    with pytest.raises(DerivationError, match="replacement"):
+        of(op).odd_slots(op)
+    with pytest.raises(DerivationError, match="replacement"):
+        _coefficients(g, y)
+
+
+def test_declared_transfer_cannot_lose_its_assumptions(monkeypatch):
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("sq", co("sub", co("sq", x), c(1))))
+    monkeypatch.setattr(of(y.producer), "assumes", ())
+    with pytest.raises(DerivationError, match="declared transfer"):
         _coefficients(g, y)
