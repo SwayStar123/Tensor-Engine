@@ -2411,7 +2411,8 @@ def _binding_reads(ctx: _LPContext) -> list[Var]:
 
 
 def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], frozen_terms: frozenset[Var],
-                 pieces: dict[Var, tuple], held: frozenset[Var] = frozenset()) -> tuple[Desideratum, ...]:
+                 pieces: dict[Var, tuple], held: frozenset[Var] = frozenset(), *,
+                 recheck: bool = False) -> tuple[Desideratum, ...]:
     """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms, and
     so on through those terms and the pieces of exact minimums (`_LPContext.minimum`); pruned as the desiderata are
     (`_pruned`). Only the desiderata solve needs them: every point of the rows has a completion meeting them with the
@@ -2419,8 +2420,9 @@ def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], fr
     `_frozen_note`), so a split on one (the second result, last in the first) can cut a point whose true divisor is
     smaller (marked ``frozen``). A stream's variables (S, N, V) have no terms and stay loose: its change is the fixed
     point's. Variables the build already ``held`` (`build`: their splits are its rows and stability) are skipped."""
-    return _held_at_terms([v for d in desiderata for alternative in d.alternatives for v, c in alternative.coeffs
-                           if c < 0], terms, frozen_terms, pieces, held)[0]
+    alternatives = (alt for d in desiderata for alt in d.alternatives + (d.change_bounds if recheck else ()))
+    todo = [v for alt in alternatives for v, c in alt.coeffs if c < 0]
+    return _held_at_terms(todo, terms, frozen_terms, pieces, held)[0]
 
 
 def _held_at_terms(todo, terms: dict[Var, list], frozen_terms: frozenset[Var], pieces: dict[Var, tuple],
@@ -6652,8 +6654,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         # change at its bound, before pruning (a weakened row need no longer imply another one).
         build = desiderata_build()
         items = build.pruning.before
-        todo = [v for item in items for alt in item.alternatives + item.change_bounds for v, c in alt.coeffs if c < 0]
-        splits, _ = _held_at_terms(todo, build.terms, build.frozen_terms, build.pieces, build.held)
+        splits = _term_splits(items, build.terms, build.frozen_terms, build.pieces, build.held, recheck=True)
         relaxed = stability + mandatory(axis) + items + splits
         try:
             proof = _named_conflict(rows, variables, axis, pinned, relaxed, error._reason, recheck=True)
