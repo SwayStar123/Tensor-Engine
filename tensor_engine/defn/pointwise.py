@@ -7,7 +7,6 @@ from ..errors import DerivationError
 from ..exponents import ONE, is_mono
 from ..graph import Dim, exact_count, parameter_axes, position_pick
 from . import term
-from .memo import fact
 
 
 def _unit_slice(start, stop, step):
@@ -235,51 +234,33 @@ def weight(op, start=term.Start.DRAW) -> term.Param:
                       start=start)
 
 
-@fact
-def coordinate_slots(out):
-    """Live operand ports reached only through same-coordinate instructions and broadcasts."""
-    nodes = term.walk(out)
-    live = set()
-    for t in nodes:
-        if isinstance(t, term.Input):
-            live.add(t)
-        elif any(a in live for a in t.operands):
-            if not isinstance(t, (term.Co, term.Stop, term.Fold)) and not (
-                    isinstance(t, term.Move) and isinstance(t.ix, (term.Bc, term.Drop))):
-                return frozenset()
-            live.add(t)
-    # walk also visits shape and scope references. Only operands reach the result.
-    needed = {out}
-    for t in reversed(nodes):
-        if t in needed:
-            needed.update(a for a in t.operands if a in live)
-    return frozenset(t.index for t in needed if isinstance(t, term.Input))
-
-
 def carries(out: term.Term) -> bool:
-    """A first-step per-coordinate gradient scale passes only through additive uses of varying tables."""
-    if not coordinate_slots(out):
-        return False
-    varying = set()
+    """Whether each output coordinate reads its inputs only at that coordinate (broadcasts allowed) and every table
+    varying over coordinates (a constant, buffer or predicate with labels) is only added: a first-step gradient's
+    per-coordinate scale then passes to each input unchanged."""
+    live, tables = set(), []
     for t in term.walk(out):
         if isinstance(t, (term.Const, term.Buf, term.Pred)) and t.labels:
-            varying.add(t)
-        elif any(a in varying for a in t.operands):
-            passing = (isinstance(t, term.Co) and t.fn in ("add", "sub", "neg", "identity")
-                       or isinstance(t, (term.Stop, term.Fold))
-                       or isinstance(t, term.Move) and isinstance(t.ix, (term.Bc, term.Drop)))
-            if not passing:
+            tables.append(t)
+        if isinstance(t, term.Input) or any(a in live for a in t.operands):
+            if not isinstance(t, (term.Input, term.Co, term.Stop, term.Fold)) and not (
+                    isinstance(t, term.Move) and isinstance(t.ix, (term.Bc, term.Drop))):
                 return False
-            varying.add(t)
-    return True
+            live.add(t)
+    return out in live and all(_added(out, table) for table in tables)
 
 
-@fact
-def uniform_scalar(out):
-    """A fixed scalar function applied identically at every coordinate, with no gradient stops."""
-    from .canonical import number
-    return same_coordinates(out) and all(
-        isinstance(n, (term.Input, term.Co)) or number(n) is not None for n in term.walk(out))
+def _added(t: term.Term, table: term.Term) -> bool:
+    """Whether every path from ``t`` down to ``table`` passes only sums, stops, folds and broadcasts."""
+    if t is table:
+        return True
+    below = [a for a in t.operands if a is table or table in term.walk(a)]
+    if not below:
+        return True
+    passing = (isinstance(t, term.Co) and t.fn in ("add", "sub", "neg", "identity")
+               or isinstance(t, (term.Stop, term.Fold))
+               or isinstance(t, term.Move) and isinstance(t.ix, (term.Bc, term.Drop)))
+    return passing and all(_added(a, table) for a in below)
 
 
 def same_coordinates(out: term.Term, *, layout=False) -> bool:

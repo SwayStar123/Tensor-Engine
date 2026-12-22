@@ -115,6 +115,11 @@ def jets : Parser String := do
   let dead := (List.range n).map fun i => bit (!j.live.contains i)
   return String.join (bit j.now :: bit (!j.same) :: bit (still s p.nodes) :: dead)
 
+def uniformMap : Parser String := do
+  let p ← program
+  if !(← get).isEmpty then throw "trailing input"
+  return bit (Scalar.uniformMap p)
+
 def affinity : Parser String := do
   let p ← program
   if !(← get).isEmpty then throw "trailing input"

@@ -87,4 +87,25 @@ def Degree.reply (d : Degree) : Bool × Bool := (d != .other, d.lin)
 def affinity (p : Program) : Bool × Bool :=
   (((degrees p.labels p.nodes).back?).getD .other).reply
 
+/-- Fragment executed by applying a scalar function independently at every ordered coordinate.
+    Only rank-zero operands may broadcast. The auxiliary winner instruction consults a whole axis. -/
+def Op.scalarApplication : Op → Bool
+  | .co fn => fn != "winner"
+  | .sharedMul => true
+  | _ => false
+
+def Program.axesAt (p : Program) (i : Nat) := p.labels[i]?.getD []
+
+def Program.mapNode (p : Program) (i : Nat) (n : Node) : Bool :=
+  let ls := p.axesAt i
+  match n.op with
+  | .input k _ => k == 0 && ls == p.axesAt (p.nodes.length - 1)
+  | .const _ => ls.isEmpty
+  | op => op.scalarApplication && n.args.all fun j =>
+      j < i && ((p.axesAt j).isEmpty || p.axesAt j == ls)
+
+def uniformMap (p : Program) : Bool :=
+  p.arity == 1 && p.nodes.any (fun n => match n.op with | .input .. => true | _ => false) &&
+    p.nodes.zipIdx.all fun (n,i) => p.mapNode i n
+
 end TensorEngine.Core.Scalar

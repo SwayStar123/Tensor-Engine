@@ -222,7 +222,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
-        "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile",
+        "normalizers", "scalar", "covers_members", "affine", "uniform_map", "chart", "chart_profile",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -291,6 +291,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     g = Graph()
     op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
     assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
+    assert not defn_scalar.uniform_map(op, of(op).defn(op))
     add = g.add(op.output, op.inputs[0], "z").producer
     assert defn_scalar.affine(add, of(add).defn(add)) == (False, False)
     term_reads = defn_reads.reads(op, of(op).defn(op))

@@ -424,6 +424,12 @@ def _step(op, defn, z, pz, d, z1, dp):
     return _jet(f"scalar.jet {flags} {wire}")
 
 
+def uniform_map(op, defn):
+    """One ordered input entry, no draw and only scalar broadcasts (`Scalar.uniformMap_sound`)."""
+    _, wire, _ = program(op, defn)
+    return core.uniform_map(wire)
+
+
 def _never(*args):
     return False, False
 

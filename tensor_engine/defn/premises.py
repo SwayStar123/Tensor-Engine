@@ -20,8 +20,8 @@ def _transfer(out):
 def capture_stated(out, primitive, op, laws, scales):
     if out is None:
         return ()
-    if primitive.rule_set.source is not None:
-        guard = _transfer(out).joint
+    if (instruction := primitive.rule_set.source) is not None:
+        guard = instruction.joint
     elif isinstance(out, term.Red) and contractions.mixture_axis(out):
         guard = rules.JointCapture.KNOWN
     else:

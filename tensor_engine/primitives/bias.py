@@ -9,8 +9,10 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Primitive, Tail, equal, heavier,
-                   pairwise_contractions, param_along, passes, rescaled, scaled_tail, sign_symmetric_draw)
+from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
+                   Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
+                   passes, rescaled, scaled_tail,
+                   sign_symmetric_draw)
 from ..defn.extents import crop_bounds
 
 
@@ -36,6 +38,13 @@ class AddedParameter(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 0}, equal(0, PARAM))     # x + b
+
+    def carried(self, op):
+        return op.inputs
+
+    def dependence(self, op):
+        # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
+        return Dependence()
 
     def init_parity(self, op, xs, sweep):
         # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read

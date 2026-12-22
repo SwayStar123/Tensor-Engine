@@ -11,7 +11,7 @@
    `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
    The scalar projection (`scalar`, `scalar.*`): `Core/ScalarApi.lean`; `scalar.affine <program>` answers two bits
    (`Core/ScalarAffine.lean`): the output is affine in the inputs at a fixed parameter, and its input Jacobian reads
-   no labelled constant.
+   no labelled constant. `scalar.uniformMap <program>` checks a uniform unary scalar application.
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
@@ -82,6 +82,7 @@ def proved : List (String × List String) :=
                     "TensorEngine.Core.Scalar.shift_action_sound"]),
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound", "TensorEngine.Core.Scalar.Sample.still_sound"]),
+   ("scalar.uniformMap", ["TensorEngine.Core.Scalar.uniformMap_sound"]),
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),
    ("slots", [
      "TensorEngine.Core.Slots.Diagram.shift_sound",
@@ -206,6 +207,7 @@ def query (request : String) : Except String String :=
     | some "scalar.window" => ScalarApi.window.run' tokens.tail
     | some "scalar.powers" => ScalarApi.powers.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
+    | some "scalar.uniformMap" => ScalarApi.uniformMap.run' tokens.tail
     | some "scalar.affine" => ScalarApi.affinity.run' tokens.tail
     | some "slots" => Slots.answer.run' tokens.tail
     | some "scalar.bounds" => ScalarApi.bounds.run' tokens.tail

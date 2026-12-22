@@ -336,4 +336,51 @@ theorem plain_sound {v : Valuation T X A} {p : Program} (h : Laws v p) (ok : (af
       v (p.nodes.length - 1) τ' (x + d) - v (p.nodes.length - 1) τ' x :=
   Degree.reply_plain (result_holds h) ok
 
+/-- Execution of scalar instructions. Entries use ordered physical coordinates;
+    rank-zero values are repeated at every coordinate. As in the tensor interpreter, a scalar
+    operation sees its operands at the very same address only if their axes match or are empty.
+    No equation is required of permutations, reductions or other non-scalar operations. -/
+def MapRun {C V : Type} (p : Program) (literal : Rat → V) (apply : Op → List V → V)
+    (x : C → V) (v : Nat → C → V) : Prop :=
+  ∀ (i : Nat) (n : Node), p.nodes[i]? = some n → ∀ r,
+    match n.op with
+    | .input k _ => k = 0 → p.axesAt i = p.axesAt (p.nodes.length - 1) → v i r = x r
+    | .const q => p.axesAt i = [] → v i r = literal q
+    | op => op.scalarApplication = true →
+        (∀ j ∈ n.args, p.axesAt j = [] ∨ p.axesAt j = p.axesAt i) →
+        v i r = apply op (n.args.map (v · r))
+
+/-- The output depends only on the lone input's value here, by the same law at every coordinate.
+    In particular there is no second entry or draw whose independence the scalar hook could use. -/
+theorem uniformMap_sound {C V : Type} {p : Program} {literal : Rat → V} {apply : Op → List V → V}
+    {x y : C → V} {v w : Nat → C → V} (ok : uniformMap p = true)
+    (hv : MapRun p literal apply x v) (hw : MapRun p literal apply y w)
+    {r s : C} (same : x r = y s) :
+    v (p.nodes.length - 1) r = w (p.nodes.length - 1) s := by
+  obtain ⟨hall, hnodes⟩ := Bool.and_eq_true_iff.mp ok
+  have hpos : 0 < p.nodes.length := by
+    obtain ⟨n, hn, _⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp hall).2
+    exact List.length_pos_of_mem hn
+  suffices ∀ i, i < p.nodes.length → v i r = w i s from this _ (by omega)
+  intro i
+  induction i using Nat.strongRecOn with
+  | ind i ih =>
+    intro hi
+    let n := p.nodes[i]
+    have hn : p.nodes[i]? = some n := List.getElem?_eq_getElem hi
+    have hc : p.mapNode i n = true :=
+      List.all_eq_true.mp hnodes (n,i) (List.mem_zipIdx_iff_getElem?.mpr hn)
+    have a := hv i n hn r
+    have b := hw i n hn s
+    unfold Program.mapNode at hc
+    cases e : n.op <;> simp [e, Op.scalarApplication, List.all_eq_true] at hc a b
+    · exact (a hc.1 hc.2).trans (same.trans (b hc.1 hc.2).symm)
+    · exact (a hc).trans (b hc).symm
+    · have hls := fun j hj => (hc.2 j hj).2
+      rw [a hc.1 hls, b hc.1 hls]
+      exact congrArg _ (List.map_congr_left fun j hj => ih _ (hc.2 j hj).1 (Nat.lt_trans (hc.2 j hj).1 hi))
+    · have hls := fun j hj => (hc j hj).2
+      rw [a hls, b hls]
+      exact congrArg _ (List.map_congr_left fun j hj => ih _ (hc j hj).1 (Nat.lt_trans (hc j hj).1 hi))
+
 end TensorEngine.Core.Scalar

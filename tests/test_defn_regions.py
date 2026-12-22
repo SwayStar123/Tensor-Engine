@@ -1305,3 +1305,83 @@ def test_unknown_dilation_is_only_required_by_an_actual_scale_invariance():
     g.loss(g.linear(g.norm(y, "norm", eps=0.), g.dim("out"), "last"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="exact dilation law"):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("expr,reference,named", [
+    pytest.param(lambda x: co("sin", co("add", co("sq", x), c(.5))),
+                 lambda x: (x*x+.5).sin(), None, id="biased_chirp"),
+    pytest.param(lambda x: co("mul", x, co("tanh", co("add", x, c(.25)))),
+                 lambda x: x*(x+.25).tanh(), None, id="shifted_tanh_gate"),
+    pytest.param(lambda x: co("div", co("sin", x), co("add", c(2), co("sq", x))),
+                 lambda x: x.sin()/(2+x*x), None, id="damped_sine"),
+    pytest.param(lambda x: co("div", x, co("add", co("exp", co("neg", x)), c(1))),
+                 F.silu, "silu", id="silu_denominator_order"),
+    pytest.param(lambda x: co("sub", c(0), co("sin", co("mul", x, c(-1)))),
+                 torch.sin, "sin", id="sine_reflected_product"),
+    pytest.param(lambda x: co("add", co("mul", c(.5), co("tanh", co("mul", x, c(.5)))), c(.5)),
+                 torch.sigmoid, "sigmoid", id="sigmoid_distributed"),
+])
+def test_unary_map_base_rules(expr, reference, named, monkeypatch):
+    """Run the actual derivation through the base, even on a registry with subclass overrides."""
+    from tensor_engine.primitives.base import Primitive
+    g, h, x = _lift()
+    y = g.define(t.Defn(expr(x)), [h], "region")
+    op = y.producer
+    primitive = of(op)
+    with monkeypatch.context() as base:
+        for hook in ("carried", "dependence", "invariance", "init_parity", "own_stated", "rescaling"):
+            base.setattr(type(primitive), hook, getattr(Primitive, hook))
+        _execution(g, h, y, reference)
+        actual = _coefficients(g, y)
+    g, h, x = _lift()
+    assert actual == _coefficients(g, g.act(h, named or "identity", "named"))
+    monkeypatch.setattr(core, "_LIB", None)
+    for hook in (primitive.own_stated, primitive.carried, primitive.dependence):
+        with pytest.raises(DerivationError, match="core unavailable"):
+            hook(op)
+    with pytest.raises(DerivationError, match="core unavailable"):
+        primitive.init_parity(op, [{}], None)
+    assert not primitive.rescaling(op).degrees and primitive.rescaling(op).missing_law
+
+
+def test_declared_transfer_survives_copy(monkeypatch):
+    g, h, x = _lift()
+    op = g.define(t.Defn(co("add", x, c(1))), [h], "shift").producer
+    p = of(op)
+    before = p.own_stated(op)
+    assert any("scalar support" in s.name for s in before)
+    monkeypatch.setattr(p, "rule_set", replace(p.rule_set))
+    assert p.own_stated(op) == before
+    assert p.rescaling(op).missing_law
+
+
+@pytest.mark.parametrize("native", [True, False])
+def test_unary_map_refuses_cross_coordinate_reads(monkeypatch, native):
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.primitives.base import Primitive
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    a = g.input("a", (d, d), encoding="dense")
+    b = g.input("b", (d, d), encoding="dense")
+    i, j = t.features(a.dims)
+    x = t.Input((t.B, t.P, i, j), 0)
+    y = t.Input((t.B, t.P, j, i), 1)
+    pair, single = g.add(a, b).producer, g.act(a, "relu").producer
+    values = torch.tensor([[[[1., 3.], [2., 4.]]]])
+    ctx = Context(lambda _: 2, lambda _: 2, lambda _: 1., lambda _: 1., lambda _: 1., lambda _: 1, {},
+                  dtype=values.dtype)
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    for op, out, args, expected in (
+        (pair, co("add", x, y), [values, values], values + values.mT),
+        (single, co("winner", x, co("ones_like", x), attr=(j,)), [values],
+         (values == values.amax(-1, keepdim=True)).float()),
+        (single, t.Co((t.B, t.P, j, i), "neg", (x,)), [values], -values.mT),
+    ):
+        p = Primitive()
+        p.kind = "probe"
+        p.defn = lambda op: t.Defn(out)
+        torch.testing.assert_close(interpret(p.defn(op), op, args, None, ctx), expected)
+        for hook in (p.carried, p.dependence):
+            with pytest.raises(DerivationError, match="coordinate"):
+                hook(op)

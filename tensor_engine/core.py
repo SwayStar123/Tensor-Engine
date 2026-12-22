@@ -817,6 +817,13 @@ def _patch(tokens) -> Patch | None:
     return Patch(gap, threshold, terms)
 
 
+@verified(lambda wire: False)
+@lru_cache(maxsize=1024)
+def uniform_map(wire):
+    """Whether this labelled program applies one fixed unary function at each coordinate."""
+    return ask("scalar.uniformMap " + wire) == "1"
+
+
 def chart_leaf(fn):
     """Decoded unary vocabulary, for proposing a cut only; a profile checks the actual domain."""
     return ask(f"chart.leaf {fn}") if available() and fn.isidentifier() else "_"

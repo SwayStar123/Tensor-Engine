@@ -544,29 +544,35 @@ def _out(primitive, op):
     return None if definition is None else definition.out
 
 
-@memo.dependent
-def _instruction(out, declared):
-    from ..defn.rules import read
-    return read(out, local=True, declared=declared).transfer
-
-
-def _transfer(primitive, op):
-    """Read obligations before checking their domains. If the core cannot bind a region,
-    retain its declared premises, not a transfer proposed for a different cut."""
-    declared = primitive.rule_set
-    if declared is None:
-        return None
-    if declared.source is None or not core.available():
-        return declared.source
-    return _instruction(term_for(primitive, op).out, declared)
-
-
 def _unary(primitive, op):
-    if len(op.inputs) == 1 and op.param is None:
-        out = _out(primitive, op)
-        if out is not None and pointwise.uniform_scalar(out):
+    """The executed scalar map. Without Lean only a literal registry application is available."""
+    from ..defn import structure
+    from ..defn.scalar import uniform_map
+    if len(op.inputs) != 1 or op.param is not None:
+        return None
+    x, = op.inputs
+    if x.dims != op.output.dims:
+        return None
+    definition = term_for(primitive, op)
+    if definition is None:
+        return None
+    out = definition.out
+    if core.available():
+        return out if uniform_map(op, definition) else None
+    if structure.activation(out):
+        port, = out.args
+        if port.labels == out.labels:
             return out
     return None
+
+
+def _require_map(primitive, op):
+    from ..defn.program import require
+    out = _out(primitive, op)
+    if out is None:
+        raise NotImplementedError("no term for a coordinate law")
+    reason = "" if core.available() else core.UNAVAILABLE.name + ": "
+    require(_unary(primitive, op) is not None, out, reason + "a uniform unary coordinate law")
 
 
 class Primitive:
@@ -733,9 +739,14 @@ class Primitive:
                 items += (SHIFTED_ZEROS,)
         return beside(items)
 
+    def _transfer(self):
+        declared = self.rule_set
+        return None if declared is None else declared.source
+
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """The selected instruction's premise reader, or the common obligations."""
-        instruction = _transfer(self, op)
+        """The declared instruction supplies its obligations even before their domains are checked.
+        `rules.instantiate` must recover this same transfer to use its coefficient rules."""
+        instruction = self._transfer()
         if instruction is not None and instruction.stated is not None:
             return instruction.stated(self, op, assumptions)
         return self._standard_stated(op, assumptions)
@@ -766,7 +777,7 @@ class Primitive:
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
         """The obligations this op's rules decide in place of stating them (`Derivation.decided`): where its rules are an
         instruction transfer, the instruction's (`defn.rules.Transfer.decided`)."""
-        instruction = _transfer(self, op)
+        instruction = self._transfer()
         if instruction is None or instruction.decided is None:
             return ()
         return instruction.decided(op, assumptions)
@@ -1117,15 +1128,15 @@ class Primitive:
         Uniform scalar terms use exact dilation or slot linearity. Otherwise the slots stay pinned."""
         from ..defn import regions
         out = _unary(self, op)
-        if out is None:
-            return rescaled(op, {})
-        _, degree = regions.action(out)
-        if degree is not None:
-            return rescaled(op, dict.fromkeys(range(len(op.inputs)), degree))
-        rule = rescaled(op, dict.fromkeys(self.linear_inputs(op), 1))
-        if rule.degrees:
-            return rule
-        instruction = _transfer(self, op)
+        rule = rescaled(op, {})
+        if out is not None:
+            _, degree = regions.action(out)
+            if degree is not None:
+                return rescaled(op, dict.fromkeys(range(len(op.inputs)), degree))
+            rule = rescaled(op, dict.fromkeys(self.linear_inputs(op), 1))
+            if rule.degrees:
+                return rule
+        instruction = self._transfer()
         return rule if instruction is None else replace(rule, missing_law=instruction.dilation_law)
 
     def linear_inputs(self, op: Op) -> tuple:
@@ -1440,21 +1451,15 @@ class Primitive:
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
         sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
-        out = _out(self, op)
-        if (out is not None and op.inputs and pointwise.coordinate_slots(out) == frozenset(range(len(op.inputs)))
-                and all(x.dims == op.output.dims for x in op.inputs)):
-            return op.inputs
-        raise NotImplementedError(f"{self.kind}: carried")
+        _require_map(self, op)
+        return op.inputs
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
-        out = _out(self, op)
-        if (len(op.inputs) == 1 and out is not None and pointwise.same_coordinates(out)
-                and not any(isinstance(n, (term.Draw, term.Fold)) for n in term.walk(out))):
-            return Dependence()
-        raise NotImplementedError(f"{self.kind}: dependence")
+        _require_map(self, op)
+        return Dependence()
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
@@ -1956,12 +1961,9 @@ class Primitive:
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
-        out = _out(self, op)
-        if (len(op.inputs) == 1 and op.param is None and out is not None and pointwise.same_coordinates(out)
-                and all(isinstance(t, (term.Input, term.Co, term.Const, term.Stop, term.Fac)) for t in term.walk(out))):
-            x, = xs
-            return x if self.odd_slots(op) else provenance.par_generic(x)
-        raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
+        _require_map(self, op)
+        x, = xs
+        return x if self.odd_slots(op) else provenance.par_generic(x)
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``

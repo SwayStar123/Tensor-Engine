@@ -89,7 +89,9 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
             elif name == "init_parity":
                 from tensor_engine import provenance
                 inputs = [provenance.source(x.name) for x in op.inputs]
-                assert set(primitive.init_parity(op, inputs, None)) == set().union(*inputs)
+                source, = inputs
+                expected = source if primitive.odd_slots(op) else provenance.par_generic(source)
+                assert primitive.init_parity(op, inputs, None) == expected
             elif name == "forward_zero":
                 assert isinstance(primitive.forward_zero(op, z, pz), bool)
             elif name == "backward_zero":
