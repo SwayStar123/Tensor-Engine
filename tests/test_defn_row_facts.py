@@ -2258,3 +2258,79 @@ def test_interpreted_counts_share_broadcast_and_round_on_deep_dags():
     for _ in range(600):
         depth = ("add", depth, 1)
     assert count_value(depth, None) == 601
+
+
+def test_real_row_facts_refuse_complex_storage():
+    from tensor_engine.graph import Op, Tensor
+    value = torch.tensor(1j)
+    buf = t.Buf((), value=lambda ctx: value, recorded=value)
+    op = Op("", (), Tensor("product", ()))
+    square = t.Defn(t.co("sq", buf))
+    assert interpret(square, op, [], None, CTX).item() == -1
+    assert not core.row_facts(op, square)
+    assert not core.row_facts(op, t.Defn(t.Const((), [1j])))
+
+
+def test_current_shape_rechecks_equated_key_sources():
+    from tensor_engine.primitives import of
+    from tests.plants.refusals_3 import context
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    g.counts.position_extents.update({(x.name, 1): (2, g.counts.seq) for x in (q, k)})
+    scores = g.contract(q, k, d, "scores", key_count=2)
+    op = g.softmax(scores, "weights", mask="none", key_count=2).producer
+    ctx = context(seq_len=2, position_extents=g.counts.position_extents.copy())
+    of(op).predict(op, [(1., 0.)], ctx)
+    ctx.position_extents["k", 1] = (4, g.counts.seq)
+    with pytest.raises(DerivationError, match="key extent"):
+        of(op).predict(op, [(1., 0.)], ctx)
+
+
+def test_mutating_shape_invalidates_count_results():
+    from tensor_engine import Mono
+    from tests.plants.refusals_3 import context
+    ctx = context(seq_len=2, ratios={"width": 1}, position_extents={("x", 1): (3, Mono.of(width=1))})
+    expr = ("add", None, ("input", "x", 1))
+    assert ctx.position_count(expr) == 5
+    ctx.seq_len = 7
+    assert ctx.position_count(expr) == 10
+    ctx.ratios["width"] = 2
+    assert ctx.position_count(expr) == 13
+    ctx.position_extents["x", 1] = (4, Mono.of(width=1))
+    assert ctx.position_count(expr) == 15
+
+
+def test_remapping_deep_and_oversized_counts():
+    from tensor_engine.graph import count_value, physical_count, exact_count
+    from tensor_engine.primitives.base import key_position_count
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    deep = 1
+    for _ in range(300):
+        deep = ("add", deep, 1)
+    g.contract(q, k, d, "scores", key_count=deep)
+    mapped = g.along({})
+    assert count_value(key_position_count(mapped.tensors["scores"].producer), None) == 301
+    big = 2
+    for _ in range(20):
+        big = ("mul", big, big)
+    expr = physical_count(g, ("mod", big, 3))
+    assert exact_count(expr[1]) is None and exact_count(expr) is None
+
+
+def test_no_core_cannot_silently_drop_normalized_selection_obligations(monkeypatch):
+    from tensor_engine import Assumptions
+    from tensor_engine.primitives import of
+    g = Graph()
+    m, k = (g.dim(name, base_size=base, width=1) for name, base in (("members", 4), ("k", 1)))
+    s = g.input("s", m, encoding="dense")
+    v = g.input("v", (m, g.dim("d", base_size=1)), encoding="dense")
+    op = g.route(s, v, m, k, "out").producer
+    assert any("no gradient" in issue for issue in of(op).issues(op, Assumptions()))
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match="selection"):
+        of(op).issues(op, Assumptions())
+    with pytest.raises(DerivationError, match="selection"):
+        of(op).upstream_stated(op, None, None)

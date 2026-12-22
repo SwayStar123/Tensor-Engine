@@ -307,16 +307,17 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     return value
 
 
-def local_axis(t, counts, cache):
+def local_axis(t, counts, cache, *, physical=False):
     """The same extent pass for a standalone prediction, where only the upstream ops are available."""
     from .counts import CountAnalysis
     from .graph import CountDAG
     from .primitives.base import _upstream
     if counts is None:
         return None
-    if id(counts) not in cache:
-        cache[id(counts)] = CountAnalysis(counts), CountDAG(), {}, {}
-    analysis, dag, shared, known = cache[id(counts)]
+    key = id(counts), physical
+    if key not in cache:
+        cache[key] = CountAnalysis(counts), CountDAG(), None if physical else {}, {}
+    analysis, dag, shared, known = cache[key]
 
     def read(x):
         return _source(x, analysis, shared) if x.producer is None else known[x.producer]
@@ -374,7 +375,7 @@ def _shared(counts, expr, known):
     """``expr`` with each graph input axis named by the first recording its extent law
     (`Graph.counts.position_extents`, a known scale: equal at every shape), as `frontend` names input layouts, so one
     extent has one name."""
-    if not isinstance(expr, tuple):
+    if known is None or not isinstance(expr, tuple):
         return expr
     if expr[0] == "input":
         recorded = counts.position_extents.get(expr[1:])

@@ -519,8 +519,9 @@ def _positions(op, i, ctx):
     from ..graph import count_value
     from ..index_maps import FREE, local_axis
     source = op.inputs[i]
+    cache = getattr(ctx, "shape_cache", {})
     axis = (ctx.position_axis(source) if ctx.position_axis is not None else
-            local_axis(source, op.counts, ctx.notes.setdefault(local_axis, {})))
+            local_axis(source, op.counts, cache.setdefault(local_axis, {}), physical=True))
     if axis is None or axis is FREE:
         raise FirstStepRefused(f"{source.name}: no finite position extent for the row moments")
 
@@ -531,7 +532,7 @@ def _positions(op, i, ctx):
                 raise FirstStepRefused(f"{source.name}: position growth {e} has no finite extent")
             e = None
         return ctx.position_count(e)
-    return count_value(axis, leaf, _memo=getattr(ctx, "_axis_values", None))
+    return count_value(axis, leaf, _memo=cache.setdefault(_positions, {}))
 
 
 def _input_keys(source, counts, ctx):
@@ -561,7 +562,7 @@ def score_key_counts(op, ctx):
     from .memo import term_for
 
     scores, = op.inputs
-    known = getattr(ctx, "_pair_extents", {})
+    known = getattr(ctx, "shape_cache", {}).setdefault(score_key_counts, {})
     pending = [(scores, False)]
     while pending:
         x, done = pending.pop()

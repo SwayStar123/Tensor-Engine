@@ -123,6 +123,19 @@ class ExtentTuple(tuple):
             nodes.append(tuple(f"@{ids[id(a)]}" if isinstance(a, ExtentTuple) else a for a in x))
         return f"CountDAG({nodes!r})"
 
+    def __deepcopy__(self, memo):
+        pending = [(self, False)]
+        while pending:
+            node, done = pending.pop()
+            if id(node) in memo:
+                continue
+            if not done:
+                pending.append((node, True))
+                pending.extend((a, False) for a in node if isinstance(a, ExtentTuple))
+                continue
+            memo[id(node)] = type(node)(copy.deepcopy(x, memo) for x in node)
+        return memo[id(self)]
+
     def __reduce__(self):
         return type(self), (tuple(self),)
 
@@ -230,7 +243,10 @@ def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -
     return ("add", ("floordiv", ("add", source, 2 * padding - dilation * (kernel - 1) - 1), stride), 1)
 
 
-def count_value(expr: CountExpr, leaf, *, _memo=None, _special=None) -> int:
+_MAX_COUNT_BITS = 4096  # decline before a shared product creates an exponentially large integer
+
+
+def count_value(expr: CountExpr, leaf, *, _memo=None, _special=None, _fixed=False) -> int:
     """The value of a count or traced extent expression; ``leaf`` gives that of a graph input's axis
     ``("input", name, axis)``, of a `Dim` (its size), of None (the sequence length) and of "batch"."""
     if isinstance(expr, int):
@@ -260,9 +276,12 @@ def count_value(expr: CountExpr, leaf, *, _memo=None, _special=None) -> int:
                 continue
             values = [None if kind == "slice" and i and a is None else memo[id(a)][1]
                       for i, a in enumerate(children)]
-            value = _count_step(node, values, _special)
+            oversized = kind == "mul" and sum(abs(int(x)).bit_length() for x in values) > _MAX_COUNT_BITS
+            if oversized and _fixed:
+                return None
+            value = NotImplemented if oversized else _count_step(node, values, _special)
             if value is NotImplemented:
-                raise ValueError(f"unknown count expression {node!r}")
+                raise ValueError(f"unsupported or oversized count operation {kind!r}")
         memo[id(node)] = node, value
     return memo[id(expr)][1]
 
@@ -314,7 +333,7 @@ def exact_count(expr: CountExpr, *, positions=None, undeclared=None) -> int | No
                 return base
         raise _Unfixed
     try:
-        return count_value(expr, leaf)
+        return count_value(expr, leaf, _fixed=True)
     except _Unfixed:
         return None
 
@@ -974,11 +993,25 @@ class Graph:
         def mapped(m: Mono) -> Mono:
             return along_scale(m, rates, axis)
 
+        layouts = {}
+
         def mapped_entry(entry):
-            # a layout entry: a scale, or a count expression over entries (`counts.raw_scale`), e.g. a concat's add
-            if is_mono(entry):
-                return mapped(entry)
-            return tuple(map(mapped_entry, entry)) if isinstance(entry, tuple) else entry
+            # Share remapped layout/count prefixes across the graph.
+            pending = [(entry, False)]
+            while pending:
+                x, done = pending.pop()
+                if id(x) in layouts:
+                    continue
+                if not isinstance(x, tuple):
+                    result = mapped(x) if is_mono(x) else x
+                elif done:
+                    result = tuple(layouts[id(arg)][1] for arg in x)
+                else:
+                    pending.append((x, True))
+                    pending.extend((arg, False) for arg in x)
+                    continue
+                layouts[id(x)] = x, result
+            return layouts[id(entry)][1]
 
         g = copy.deepcopy(self)
         g.counts.seq = mapped(g.counts.seq)

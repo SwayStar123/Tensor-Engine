@@ -436,11 +436,13 @@ def finite_literal(node):
         return True
     if isinstance(value, Real):
         return isinstance(value, (int, Fraction)) or math.isfinite(value)
-    if hasattr(value, "isfinite"):
-        return bool(value.isfinite().all())
+    torch = sys.modules.get("torch")
+    if torch is not None and isinstance(value, torch.Tensor):
+        return not value.is_complex() and bool(value.isfinite().all())
     import numpy as np
     try:
-        return bool(np.isfinite(value).all())
+        a = np.asarray(value)
+        return a.dtype.kind in "biuf" and bool(np.isfinite(a).all())
     except (TypeError, ValueError):
         return False
 
