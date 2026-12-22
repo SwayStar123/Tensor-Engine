@@ -225,6 +225,7 @@ def _answer(op: str, fx, fy):
 
 
 def clear_cache() -> None:
+    _action.cache_clear()
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
     _sign_reply.cache_clear()
@@ -847,6 +848,26 @@ def _chart_nodes(expr):
     return " ".join(wire)
 
 
+def chart_action(out):
+    """Exact (slope, intercept) and dilation degree, independently optional; not chart asymptotics."""
+    if not available() or (wire := _chart_nodes(out)) is None:
+        return None, None
+    return _action(wire)
+
+
+@lru_cache(maxsize=1024)
+def _action(wire):
+    tokens = iter(ask("chart.action " + wire).split())
+
+    def number():
+        n = next(tokens)
+        return None if n == "_" else Fraction(int(n, 0), int(next(tokens), 0))
+
+    slope = number()
+    line = None if slope is None else (slope, _read_fraction(tokens))
+    return line, number()
+
+
 @dataclass(frozen=True)
 class Profile:
     mode: str
@@ -930,7 +951,7 @@ def replay(log: Path) -> int:
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
         if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
-                            "chart ", "chart.leaf ", "chart.profile ")):
+                            "chart ", "chart.leaf ", "chart.action ", "chart.profile ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

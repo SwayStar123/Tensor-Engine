@@ -255,5 +255,242 @@ theorem profile_sound {v d sign r} (h : checkedProfile v sign = some (r,d)) :
     contradiction
   contradiction
 
+
+private theorem project_eval {α : Type} {a : Algebra α} {small : α → Bool} {p : List Code}
+    {x : α} (hp : project a small p = some x) :
+    (table a p).all Option.isSome ∧ eval a p = some x := by
+  let next := fun (st : Array (Option α)) (c : Code) => do
+    let y ← step a st c
+    guard (small y)
+    return st.push (some y)
+  have aux (cs : List Code) (st) (h : cs.foldlM next #[] = some st) :
+      table a cs = st ∧ st.all Option.isSome := by
+    induction cs using List.reverseRecOn generalizing st with
+    | nil =>
+      simp at h
+      subst st
+      simp [table]
+    | append_singleton cs c ih =>
+      rw [List.foldlM_append] at h
+      obtain ⟨u,hu,h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨eq,ok⟩ := ih u hu
+      simp only [List.foldlM_cons, List.foldlM_nil, next, bind, pure,
+        Option.bind_eq_some_iff, Option.some.injEq] at h
+      obtain ⟨_,⟨y,hy,_,_,rfl⟩,rfl⟩ := h
+      have push : table a (cs ++ [c]) = (table a cs).push (step a (table a cs) c) := by
+        simp [table, List.foldl_append]
+      rw [push, eq, hy]
+      simp at ok ⊢
+      grind
+  obtain ⟨st,hst,he⟩ := Option.bind_eq_some_iff.mp hp
+  obtain ⟨rfl,ok⟩ := aux p st hst
+  exact ⟨ok,he⟩
+
+private structure Representation {α : Type} (a : Algebra α) (R : α → Fn → Prop) : Prop where
+  input : R a.input id
+  const : ∀ q, R (a.const q) (fun _ => q)
+  unary : ∀ {op x f y g}, R x f → a.unary op x = some y → realUnary op f = some g → R y g
+  binary : ∀ {op x f y g z h}, R x f → R y g → a.binary op x y = some z →
+    realBinary op f g = some h → R z h
+
+private theorem represents {α : Type} [Inhabited α] {a : Algebra α} {R : α → Fn → Prop}
+    (law : Representation a R) {p : List Code} {f : Nat → Fn} {small : α → Bool}
+    (hr : Runs reals f p.toArray) {x : α} (h : project a small p = some x) (hn : 0 < p.length) :
+    R x (f (p.length - 1)) := by
+  obtain ⟨ha,he⟩ := project_eval h
+  let v : Nat → α := fun i => (table a p)[i]?.join.getD default
+  have hv : Runs a v p.toArray := runs_of_all ha
+  have valid (i : Nat) (hi : i < p.length) : R (v i) (f i) := by
+    induction i using Nat.strong_induction_on with
+    | h i ih =>
+      have hc : p.toArray[i]? = some p[i] := by simp
+      have ha' := hv.read hc
+      have hr' := hr.read hc
+      generalize p[i] = c at ha' hr'
+      cases c <;> simp only [Reads, reals] at ha' hr'
+      · rw [← ha', ← hr']
+        exact law.input
+      · rw [← ha', ← hr']
+        exact law.const _
+      · exact law.unary (ih _ ha'.1 (ha'.1.trans hi)) ha'.2 hr'.2
+      · exact law.binary (ih _ ha'.1 (ha'.1.trans hi)) (ih _ ha'.2.1 (ha'.2.1.trans hi))
+          ha'.2.2 hr'.2.2
+  have hx := hv.last (by simpa)
+  simp only [List.size_toArray, he, Option.some.injEq] at hx
+  rw [hx]
+  exact valid _ (by omega)
+
+def Line.Means (x : Line) (f : Fn) := ∀ z, f z = x.slope * z + (x.bias : ℝ)
+
+private lemma inv_eq {f h : Fn} (he : inverse f = some h) : h = (fun z => (f z)⁻¹) := by
+  unfold inverse at he
+  split at he
+  · exact (Option.some.inj he).symm
+  contradiction
+
+private lemma Line.inv_means {x y : Line} {f h : Fn} (hx : x.Means f) (hy : x.inv = some y)
+    (he : inverse f = some h) : y.Means h := by
+  unfold Line.inv at hy
+  split at hy
+  next ok =>
+    cases hy
+    rw [inv_eq he]
+    intro z
+    simp [hx z, ok.1]
+  contradiction
+
+private lemma Line.mul_means {x y w : Line} {f g : Fn} (hx : x.Means f) (hy : y.Means g)
+    (he : x.mul y = some w) : w.Means (fun z => f z * g z) := by
+  unfold Line.mul at he
+  split at he
+  next ok =>
+    cases he
+    intro z
+    rcases ok with e|e <;> simp [hx z, hy z, e] <;> ring
+  contradiction
+
+private lemma lines_sound : Representation lines Line.Means := by
+  constructor
+  · intro z
+    simp [lines]
+  · intro q z
+    simp [lines]
+  · intro op x f y g hx he hg
+    cases op <;> simp only [lines, reduceCtorEq] at he <;> try contradiction
+    case inv => exact Line.inv_means hx he hg
+    case natPow =>
+      split at he
+      next h =>
+        subst_vars
+        cases he
+        cases hg
+        simpa [Line.Means] using hx
+      contradiction
+    cases he
+    cases hg
+    intro z
+    simp [Line.neg, hx z, add_comm]
+  · intro op x f y g w h hx hy he hh
+    cases op <;> simp only [lines, realBinary] at he hh
+    case div =>
+      obtain ⟨u,hu,rfl⟩ := Option.map_eq_some_iff.mp hh
+      obtain ⟨l,hl,e⟩ := Option.bind_eq_some_iff.mp he
+      exact Line.mul_means hx (Line.inv_means hy hl hu) e
+    case mul =>
+      cases hh
+      exact Line.mul_means hx hy he
+    all_goals
+      cases he
+      cases hh
+      intro z
+      simp [Line.add, Line.neg, hx z, hy z]
+      ring
+
+def Dilation (d : Rat) (f : Fn) := ∀ c : ℝ, 0 < c → ∀ x, f (c*x) = c ^ (d:ℝ) * f x
+
+private lemma power_nn {f g : Fn} {q : Rat} (h : realUnary (.power q) f = some g) :
+    ∀ z, 0 ≤ f z := by
+  simp only [realUnary, inverse, power] at h
+  split at h
+  · split at h
+    · simp only [Option.bind_some] at h
+      split at h
+      next hp => exact fun z => inv_nonneg.mp (hp z)
+      contradiction
+    contradiction
+  split at h
+  · assumption
+  contradiction
+
+private lemma weights_sound : Representation weights Dilation := by
+  constructor
+  · intro c hc x
+    simp [weights]
+  · intro q c hc x
+    simp [weights]
+  · intro op d f e g hd he hg c hc x
+    cases op <;> simp only [weights] at he
+    case neg =>
+      cases he
+      cases hg
+      simp [hd c hc x]
+    case rect b =>
+      cases he
+      cases hg
+      have hp := (Real.rpow_pos_of_pos hc (d:ℝ)).le
+      cases b
+      · simp [rect, hd c hc x, mul_max_of_nonneg _ _ hp]
+      · simp [rect, hd c hc x, abs_mul, abs_of_nonneg hp]
+    case inv =>
+      cases he
+      rw [inv_eq hg]
+      simp [hd c hc x, Real.rpow_neg hc.le, mul_comm]
+    case natPow =>
+      cases he
+      cases hg
+      simp [hd c hc x, mul_pow, Real.rpow_mul hc.le]
+    case power =>
+      cases he
+      rw [(power_eq hg).1]
+      simp only [hd c hc x, Rat.cast_mul, Real.rpow_mul hc.le,
+        Real.mul_rpow (Real.rpow_pos_of_pos hc _).le (power_nn hg x)]
+    all_goals
+      split at he
+      · subst d
+        cases he
+        cases hg
+        simp [hd c hc x]
+      contradiction
+  · intro op d f e g k h hd he hk hh c hc x
+    cases op <;> simp only [weights, realBinary] at hk hh
+    case div =>
+      obtain ⟨u,hu,rfl⟩ := Option.map_eq_some_iff.mp hh
+      cases hk
+      rw [inv_eq hu]
+      simp only [hd c hc x, he c hc x, Rat.cast_sub, Real.rpow_sub hc, mul_inv_rev, div_eq_mul_inv]
+      ring
+    case mul =>
+      cases hk
+      cases hh
+      simp only [hd c hc x, he c hc x, Rat.cast_add, Real.rpow_add hc]
+      ring
+    all_goals
+      split at hk
+      · subst e
+        cases hk
+        cases hh
+        simp only [hd c hc x, he c hc x]
+        ring
+      contradiction
+
+theorem action_sound {p : List Code} {m : Option Line} {d : Option Rat} (h : action p = some (m,d)) :
+    ∃ f, eval reals p = some f ∧
+      (∀ l, m = some l → l.Means f) ∧ (∀ k, d = some k → Dilation k f) := by
+  let _ : Inhabited Line := ⟨⟨0,0⟩⟩
+  simp only [action, bind, pure, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
+  obtain ⟨_,hg,rfl,rfl⟩ := h
+  unfold guard at hg
+  split at hg
+  next ok =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at ok
+    have hn := List.length_pos_iff.mpr ok.1
+    obtain ⟨v,hv⟩ := runs_real ok.2
+    refine ⟨v (p.length - 1), by simpa using hv.last (by simpa), ?_⟩
+    generalize hx : project lines _ p = r
+    have line : ∀ l, r = some l → l.Means (v (p.length - 1)) := by
+      rintro l rfl
+      exact represents lines_sound hv hx hn
+    refine ⟨line, fun k hk => ?_⟩
+    split at hk
+    next ok =>
+      cases hk
+      simp only [Option.any_eq_true, beq_iff_eq] at ok
+      obtain ⟨l,hl,hb⟩ := ok
+      intro c _ x
+      rw [line l hl (c*x), line l hl x, hb, Rat.cast_zero, Rat.cast_one, Real.rpow_one]
+      ring
+    exact represents weights_sound hv hk hn
+  contradiction
+
 end
 end TensorEngine.Core.Chart

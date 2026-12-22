@@ -523,6 +523,62 @@ def checkedProfile (v : List Code) (sign : Option Bool) : Option (Profile × Lis
   guard (admitted d && (table calculus d).all Option.isSome)
   return (profile v d sign, d)
 
+/-- Exact laws are independent of leading powers at zero and infinity. -/
+structure Line where
+  slope : Rat
+  bias : Rat
+
+def Line.neg (x : Line) : Line := ⟨-x.slope, -x.bias⟩
+def Line.add (x y : Line) : Line := ⟨x.slope + y.slope, x.bias + y.bias⟩
+def Line.mul (x y : Line) : Option Line :=
+  if x.slope = 0 ∨ y.slope = 0 then
+    some ⟨x.slope*y.bias + x.bias*y.slope, x.bias*y.bias⟩
+  else none
+
+def Line.inv (x : Line) : Option Line :=
+  if x.slope = 0 ∧ x.bias ≠ 0 then some ⟨0, x.bias⁻¹⟩ else none
+
+def lines : Algebra Line where
+  input := ⟨1, 0⟩
+  const q := ⟨0, q⟩
+  unary op x := match op with
+    | .neg => some x.neg
+    | .inv => x.inv
+    | .natPow n => if n = 1 then some x else none
+    | _ => none
+  binary op x y := match op with
+    | .add => some (x.add y)
+    | .sub => some (x.add y.neg)
+    | .mul => x.mul y
+    | .div => y.inv.bind x.mul
+
+def weights : Algebra Rat where
+  input := 1
+  const _ := 0
+  unary op d := match op with
+    | .neg | .rect _ => some d
+    | .inv => some (-d)
+    | .natPow n => some (d*n)
+    | .power q => some (d*q)
+    | _ => if d = 0 then some 0 else none
+  binary op d e := match op with
+    | .add | .sub => if d = e then some d else none
+    | .mul => some (d+e)
+    | .div => some (d-e)
+
+/-- Stop a projection at the first missing law or oversized rational. -/
+def project {α} (a : Algebra α) (small : α → Bool) (p : List Code) : Option α := do
+  let st ← p.foldlM (fun st c => do
+    let x ← step a st c
+    guard (small x)
+    return st.push (some x)) #[]
+  st.back?.join
+
+def action (p : List Code) : Option (Option Line × Option Rat) := do
+  guard (!p.isEmpty && (table calculus p).all Option.isSome)
+  let line := project lines (fun l => fits l.slope && fits l.bias) p
+  return (line, if line.any (fun l => l.bias == 0) then some 1 else project weights fits p)
+
 open Protocol
 
 def readNode : Parser Scalar.Node := do
@@ -543,6 +599,14 @@ def readCode : Parser (Option (List Code)) := do
   let nodes ← repeatP readNode (← nat)
   let some p := nodes.mapM (decode nodes.toArray) | return none
   return if admitted p then some p else none
+
+def runAction : Parser String := do
+  let some p ← readCode | return "_ _"
+  if !(← get).isEmpty then throw "trailing input"
+  let some (m,d) := action p | return "_ _"
+  let showQ := fun q => (Option.map showRat q).getD "_"
+  let affine := m.map fun l => showRat l.slope ++ " " ++ showRat l.bias
+  return affine.getD "_" ++ " " ++ showQ d
 
 def Profile.show (r : Profile) : String :=
   let emit := fun (mode : String) (a b : Degrees) =>

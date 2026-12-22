@@ -212,6 +212,28 @@ def _premises(out, x, name):
     return (*[regime_premise(regime, name, key) for key in keys], *map(bounded_data, data_premises(x)))
 
 
+def action(out):
+    """Only dense same-place reads, fixed literals and the original scalar functions."""
+    if not isinstance(out, term.Co) or not core.available():
+        return None, None
+    torch_ops = sys.modules.get("tensor_engine.torch_ops")
+    for n in term.walk(out):
+        if isinstance(n, term.Input):
+            if n.labels != out.labels:
+                return None, None
+        elif isinstance(n, term.Co):
+            if (leaf := _REGISTERED.get(n.fn)) is not None and not _original(n.fn, leaf, torch_ops):
+                return None, None
+        elif number(n) is None:
+            return None, None
+    return core.chart_action(out)
+
+
+def _original(key, leaf, torch_ops):
+    return ACTIVATIONS.get(key) is leaf and (
+        torch_ops is None or torch_ops.ACTIVATIONS.get(key) is resolve(leaf.torch))
+
+
 def _input_law(out, x):
     """A signed unit atom is not evidence against cancellation of a producer's mean."""
     from ..primitives.base import POSITIVE, centred_write, conditional_mean, entry_floor
@@ -236,9 +258,7 @@ def certificates(out, x):
     result, tangent, keys = _programs(out, positive, negative)
     for key in keys:
         leaf = _REGISTERED[key]
-        require(ACTIVATIONS.get(key) is leaf and
-                (torch_ops is None or torch_ops.ACTIVATIONS.get(key) is resolve(leaf.torch)),
-                out, f"a chart certificate for the replacement of {key}")
+        require(_original(key, leaf, torch_ops), out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
     _profile(out, result, tangent, positive, negative)
     _premises(out, x, x.name)

@@ -7,7 +7,7 @@ from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import ANY, FEATURES, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, rescaled
+from .base import ANY, FEATURES, SCALE, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, rescaled
 
 
 def _copy_path(source):
@@ -87,10 +87,16 @@ class Pointwise(Primitive):
         return value
 
     def rescaling(self, op):
-        # The verified slot reader establishes linearity, not merely affinity.
-        return rescaled(op, dict.fromkeys(self.linear_inputs(op), 1))
+        from ..defn.memo import term_for
+        _, degree = regions.action(term_for(self, op).out)
+        if degree is None:
+            return rescaled(op, dict.fromkeys(self.linear_inputs(op), 1))
+        return rescaled(op, dict.fromkeys(range(len(op.inputs)), degree))
 
     def invariance(self, op, out, copies):
+        if SCALE in out and ANY not in out:
+            require(self.rescaling(op).degrees, op.attrs["region"].out,
+                    "an exact dilation law across a scale-invariant reader")
         # The same affine scalar at every coordinate maps a shared shift to a shared shift.
         return [passes(out, SHIFTS | {FEATURES} if self.affine(op) else ())]
 

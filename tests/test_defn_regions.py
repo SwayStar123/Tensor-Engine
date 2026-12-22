@@ -1209,3 +1209,90 @@ def test_cross_region_closed_fanout_needs_shared_execution():
     with pytest.raises(DerivationError, match="shared closed scalar"):
         g.define(t.Defn(out), [h, other], "fanout")
     assert "fanout" not in g.tensors
+
+
+@pytest.mark.parametrize("expr,scale", [
+    (lambda x: co("div", x, c(-2)), .5),
+    (lambda x: co("mul", c(-.5), x), .5),
+    (lambda x: co("neg", co("identity", x)), 1.),
+])
+def test_cancelled_join(expr, scale):
+    g, h, x = _lift()
+    negative = g.define(t.Defn(expr(x)), [h], "opposite")
+    positive = h if scale == 1 else g.scale(h, Mono(), "positive", base_factor=scale)
+    y = g.add(negative, positive, "dead")
+    g.loss(g.linear(y, g.dim("out", base_size=3), "last"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    params = parameterize(d, ADAM)
+    assert set(params) == {"lift", "last"}
+    for param in params.values():
+        assert any("identically zero" in reason for reason in param.refused)
+
+
+@pytest.mark.parametrize("expr,power", [
+    (lambda x: co("mul", x, x), 2),
+    (lambda x: co("sq", x), 2),
+    (lambda x: co("pow", x, c(2)), 2),
+    (lambda x: co("pow", x, c(3)), 3),
+    (lambda x: co("add", co("sq", x), co("mul", c(2), co("pow", x, c(2)))), 2),
+])
+def test_homogeneous_region_before_rms(expr, power):
+    from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
+    from tensor_engine.parameterization import Status
+    # The normalized direction is independent of every positive scalar gain.
+    a = torch.tensor(1.25, dtype=torch.float64, requires_grad=True)
+    v = (a * torch.arange(-3, 5, dtype=a.dtype)) ** power
+    normalized = v / v.square().mean().sqrt()
+    grad, = torch.autograd.grad(normalized.sum(), a)
+    torch.testing.assert_close(grad, torch.zeros_like(a))
+    g, h, x = _lift()
+    gain = g.gain(h, "gate", ())
+    y = g.define(t.Defn(expr(x)), [gain], "region")
+    g.loss(g.linear(g.norm(y, "norm", eps=0.), g.dim("out"), "last"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    rule = parameterize(d, ADAM)["gate"]
+    assert (rule.status, rule.lr) == (Status.UNSTEPPED, None)
+    assert d.unstepped["gate"] == (LOSS_INVARIANT_PARAMETER,)
+
+
+def test_deep_region_forward_and_statements():
+    from tests.test_claims_elementwise import _Ctx
+    g, h, x = _lift()
+    for i in range(1100):
+        h = g.scale(h, Mono(), f"s{i}", base_factor=1.)
+    op = g.define(t.Defn(co("mul", x, c(.5))), [h], "chart").producer
+    width = Mono.of(width=1)
+    assert rules.forward(op, [width], None, _Ctx()) == [width]
+    assert set(of(op).assumes) <= set(of(op).stated(op))
+
+
+def test_affine_join_keeps_the_intercept():
+    g, h, x = _lift()
+    shifted = co("div", co("add", x, c(2)), c(-2))
+    negative = g.define(t.Defn(shifted), [h], "opposite")
+    positive = g.offset(g.scale(h, Mono(), "half", base_factor=.5), "positive", value=1.)
+    y = g.add(negative, positive, "dead")
+    _execution(g, h, y, lambda a: a - a)
+    g.loss(g.linear(y, g.dim("out", base_size=3), "last"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert "identically zero" in " ".join(parameterize(d, ADAM)["lift"].refused)
+
+
+def test_chart_actions_are_not_leading_terms(monkeypatch):
+    x = t.Input((t.B,), 0)
+    # Both asymptotes can be monomials without giving a global dilation identity.
+    assert core.chart_action(co("add", x, co("sq", x))) == (None, None)
+    expr = co("div", co("neg", x), c(2))
+    assert core.chart_action(expr) == ((Fraction(-1, 2), 0), 1)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert core.chart_action(expr) == (None, None)
+
+
+def test_deep_shifted_mean_refuses_without_recursion():
+    from tests.test_claims_elementwise import _Ctx
+    g, h, x = _lift()
+    for i in range(1100):
+        h = g.offset(h, f"s{i}", value=.5)
+    op = g.define(t.Defn(co("sub", x, c(2))), [h], "chart").producer
+    with pytest.raises(DerivationError, match="cancellation law"):
+        rules.forward(op, [Mono()], None, _Ctx())
