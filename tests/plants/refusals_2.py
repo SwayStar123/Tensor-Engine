@@ -343,6 +343,12 @@ def _again(method: str, source, edit=lambda args: args, **keywords):
     return getattr(_Builder, method)(*edit(list(args)), **{**recorded, **keywords})
 
 
+def _model_input(args):
+    """An edit of a recorded call's node to the traced model's first input."""
+    builder = args[0]
+    return [builder, next(n for n in builder.gms[0].graph.nodes if n.op == "placeholder"), *args[2:]]
+
+
 def _changed(k: int, **fields):
     """An edit of argument ``k`` (a `Value`) to ``fields``, each a value or a function of the old `Value`."""
     return lambda args: [*args[:k], replace(args[k], **{name: field(args[k]) if inspect.isfunction(field) else field
@@ -543,7 +549,10 @@ BUILDER = {
         _b(lambda m, q, k: torch.maximum(q, m.q.bias)), _b(lambda m, q, k: torch.maximum(q, torch.tensor(-math.inf))))),
     "extent_free": (_b(lambda m, q, k: q * torch.ones(q.shape[0], q.shape[1], 1)), (       # a batch-shaped mask
         _b(lambda m, q, k: q / q.new_full((), q.shape[0])), _b(lambda m, q, k: q * torch.ones(q.shape[0]).reshape(2)[0]),
-        _b(lambda m, q, k: q * torch.ones(q.shape[0], 1, 1).add_(q.shape[0])))),
+        _b(lambda m, q, k: q * torch.ones(q.shape[0], 1, 1).add_(q.shape[0])),
+        _b(lambda m, q, k: q * torch.ones(q.shape[0]).cumsum(0).reshape(-1, 1, 1)),     # a batch-index table
+        _b(lambda m, q, k: q.masked_fill(torch.ones(1, 1, 1, dtype=torch.bool), torch.numel(q))),
+        _a("extent_free", lambda m, q, k: q * torch.ones(q.shape[0], q.shape[1], 1), _model_input))),
     "lerp": (F_ + "test_mean_equal_shape_broadcast_layout_values_and_both_gradients[False-False-lerp]",
              (_b(lambda m, q, k: torch.lerp(q, k, 0.5)),)),
     "canonical_operand": (_b(lambda m, q, k: q @ k.transpose(-1, -2)),

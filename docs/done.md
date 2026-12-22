@@ -3205,3 +3205,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   record and holds its value with the inputs' batch axes grown, then position axes cut (`_Builder.extent_free`); else
   refused naming the extent. Replaces the denylist `reads_extent` and closes `a / a.new_full((), a.shape[0])` and
   `addcmul`'s tables; batch-shaped masks pass.
+- ATen lowering I1, certificate fixes (2026-12-22): `extent_free`'s batch step requires equivariance (the replay
+  equals the record with rows repeated alike), so batch-index tables (`ones(B).cumsum(0)`) refuse; it refuses a
+  value read from a model input's values (`_value_inputs`), runs under `fork_rng`, and certifies every literal
+  scalar node (`reject_runtime_literal`; `torch.numel(a)` fills), keeping the denylist only for view sizes.

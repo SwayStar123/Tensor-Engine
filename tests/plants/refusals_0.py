@@ -976,10 +976,10 @@ PLANTS = {
          lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] * (self.width // 8)))[:, :4]),
          lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[0]))[:, :4])),
         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, 1))[:, :4])),
-    "tensor_engine.frontend:_Builder.reject_runtime_literal": _faults(
-        (lambda: _block(lambda self, y: F.dropout(y, 0.0 * y.shape[1])),
-         lambda: _block(lambda self, y: F.dropout(y, 0.0 * y.shape[0]))),
-        lambda: _block(lambda self, y: F.dropout(y, 0.0))),
+    "tensor_engine.frontend:_Builder.reject_runtime_literal": _faults(     # view sizes; other literals: `extent_free`
+        (lambda: _block(lambda self, y: y * self.gain.expand(y.shape[1], self.width), _gain()),
+         lambda: _block(lambda self, y: y * self.gain.repeat(y.shape[1], 1), _gain())),
+        lambda: _block(lambda self, y: y * self.gain.expand(1, self.width), _gain())),
     "tensor_engine.frontend:_Builder.find_stream_inputs": _faults((lambda: _stack(_Plain), _unread_stack), _stack),
     "tensor_engine.frontend:_Builder.start_stream": _faults(
         (lambda: _input_stack(_early),), lambda: _input_stack(lambda width: InputReadingStackNet(width, "embedding"))),

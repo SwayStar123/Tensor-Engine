@@ -1542,9 +1542,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (without the core the lowered chart refuses), and `ACTIVATION_FUNCTIONS/METHODS` (coefficients match with and
   without the core; still read by `_activation_names`, capped-node analysis, the layout `entrywise` check and
   `_leaf_functions`). `2**x` refuses lowered (exp of a computed argument) while `exp(x*ln 2)` derives.
-- **Extent certificate (`_Builder.extent_free`) is a finite check.** A lowered call's baked operands and the
-  arithmetic arms' fixed tables replay at batch extent 2B + 1 and position extents n // 2 only; a value equal there
-  but not at every extent (`B // k`, k > 2B + 1) passes. A symbolic replay (sizes as symbols) would close it.
+- **Extent certificate (`_Builder.extent_free`) is a finite check.** Baked operands, fixed tables and literal
+  scalars replay at batch extent 2B + 1 (rows repeated) and position extent T // 2 only: any value equal there to the
+  record (grown alike, or on the common prefix) passes though it depends on the extent elsewhere, e.g. a saturating
+  `min(B, c)` or `B // k` (k > 2B + 1). A symbolic replay (sizes as symbols) would close it.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
 
 - **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop
