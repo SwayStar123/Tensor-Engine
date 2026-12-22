@@ -488,18 +488,32 @@ def test_a_planted_eps_fault_fires_on_exactly_the_parameters_it_moves(monkeypatc
 
 # a stack read from an outer readout: the solver derives no reading Adam's eps is sized on (`solve.eps_readings`)
 STACK = dict(ratios=(2, 4, 8), base={"a": 32, "b": 32, "f": 32, "in": 32, "out": 32}, base_depth={"mid": 2}, batch=1,
-             seq=1, seeds=8, step=2)
+             seq=1, seeds=8)
+
+
+def test_an_unsettled_init_gradient_leaves_the_first_damped_rows_undetermined():
+    rows = _damped(conformance(readout_into_stack(), ADAM, "depth", **STACK))
+    assert rows and all(c.undetermined and "measured at init, where its reading does not settle" in c.undetermined
+                        for c in rows)
 
 
 def test_a_sizing_reading_the_steps_do_not_observe_leaves_the_row_one_sided_and_incomplete(monkeypatch):
-    """Step one has no gradient reading (the init stream gradients diverge). At step two the training reading
-    exists, but eps still has no settled sizing reading, so the damped row is a lower bound
-    reporting incomplete coverage. An eps planted too small (its open side) fires nothing."""
-    assert not _gated(conformance(readout_into_stack(), ADAM, "depth", **STACK))[0]
-    _planted(monkeypatch, Elementwise, -Mono.of(depth=Fraction(1, 2)))
-    checks = conformance(readout_into_stack(), ADAM, "depth", **STACK)
+    """Withhold only the sizing reading: the same planted small eps that fails a two-sided check
+    now lies on the open side of a lower bound, with incomplete coverage reported."""
+    _planted(monkeypatch, Elementwise, -SHIFT)
+    d, rules, data, executed = validate.measure(mlp(), ADAM, "width", base_depth={}, **MLP)
+
+    def compare():
+        return validate.compare(d.graph, d, "width", MLP["ratios"], data, rules, executed=executed)
+
+    observed = compare()
+    rejected = _gated(observed)[0]
+    assert rejected and rejected == {c.name for c in _damped(observed)}
+    monkeypatch.setattr(validate, "executed_eps_readings", lambda *args: None)
+    checks = compare()
     rows = _damped(checks)
-    assert rows and all(c.bound is not None and c.bound.side == "lower" and c.incomplete for c in rows)
+    assert {c.name for c in rows} == rejected
+    assert all(c.bound is not None and c.bound.side == "lower" and c.incomplete for c in rows)
     assert not _gated(checks)[0]
 
 
