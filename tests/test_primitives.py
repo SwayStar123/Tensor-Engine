@@ -90,7 +90,8 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
                 from tensor_engine import provenance
                 x, = op.inputs
                 source = provenance.source(x.name)
-                assert primitive.init_parity(op, [source], None) in (source, provenance.par_generic(source))
+                # This sample is the half-scale map; the non-odd case is exercised in test_defn_regions.
+                assert primitive.init_parity(op, [source], None) == source
             elif name == "forward_zero":
                 assert isinstance(primitive.forward_zero(op, z, pz), bool)
             elif name == "backward_zero":

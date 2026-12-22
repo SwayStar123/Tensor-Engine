@@ -1660,3 +1660,51 @@ def test_declared_transfer_cannot_lose_its_assumptions(monkeypatch):
     monkeypatch.setattr(of(y.producer), "assumes", ())
     with pytest.raises(DerivationError, match="declared transfer"):
         _coefficients(g, y)
+
+
+@pytest.mark.parametrize("direct", [True, False])
+def test_transfer_construction_preserves_chart_obligations(monkeypatch, direct):
+    g, h, _ = _lift()
+    gain = g.gain(h, "gate", ())
+    y = _fresh_map(monkeypatch, g, gain, lambda x: co("add", co("sq", x), x))
+    p = of(y.producer)
+    if direct:
+        monkeypatch.setattr(p, "rule_set", p.transfer.rule_set(p.kind))
+    assert CHART_LAW in p.own_stated(y.producer)
+    g.loss(g.linear(g.norm(y, "norm", eps=0.), g.dim("out"), "last"), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="exact dilation law"):
+        derive_for(g, ADAM)
+    monkeypatch.setattr(p, "assumes", ())
+    with pytest.raises(DerivationError, match="declared transfer"):
+        p.own_stated(y.producer)
+
+
+@pytest.mark.parametrize("name", ["sign", "erf"])
+def test_runtime_activation_cannot_borrow_a_certificate(monkeypatch, name):
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.defn import scalar
+    from tests.patching import register_activation
+    register_activation(monkeypatch, name, ACTIVATIONS["sigmoid"], "sigmoid")
+    g, h, _ = _lift()
+    op = g.act(h, name).producer
+    rule = of(op)
+    assert rule.run(op, [torch.tensor(0.)], None, None).item() == .5
+    assert "co registered:" + name + " " in scalar.guarded(op, rule.defn(op))
+    assert not rule.odd_slots(op)
+
+
+def test_same_executor_cannot_borrow_a_parity_program(monkeypatch):
+    from tensor_engine import provenance
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives.base import FEATURES
+    g, h, _ = _lift()
+    op = _fresh_map(monkeypatch, g, h, lambda x: co("relu", x)).producer
+    p = of(op)
+    source = provenance.source(h.name)
+    monkeypatch.setitem(ACTIVATIONS, "relu", replace(ACTIVATIONS["relu"], preserves_values=True,
+                                                      program=ACTIVATIONS["identity"].program))
+    z = torch.tensor([[[-1., 1.]]])
+    torch.testing.assert_close(p.run(op, [z], None, None), z.relu())
+    with pytest.raises(DerivationError, match="coordinate|contract"):
+        p.init_parity(op, [source], None)
+    assert p.invariance(op, frozenset({FEATURES}), [frozenset()]) == [frozenset()]

@@ -45,7 +45,9 @@ def _binding(t):
     if name in _KERNELS:
         # Metadata (e.g. a readout certificate) can change without changing execution.
         original, current = _KERNELS[name], ACTIVATIONS[name]
-        if current.torch is not original.torch or current.parameter != original.parameter:
+        if (current.torch is not original.torch or current.parameter != original.parameter
+                or current.program is not original.program or current.preserves_values != original.preserves_values
+                or current.monotone != original.monotone or current.one_signed != original.one_signed):
             return None
     else:
         require(name not in _ARITY and "@" not in name, t,
@@ -61,7 +63,11 @@ def _binding(t):
 def _function(t):
     """Share family-wide properties only after checking the exact executed member."""
     name = _binding(t)
-    return "?" if name is None else core._name(name)
+    if name is None:
+        return "?"
+    if name in ACTIVATIONS and name not in _KERNELS:
+        return core._name("registered:" + t.fn)
+    return core._name(name)
 
 
 @dataclass(frozen=True)

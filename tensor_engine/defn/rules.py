@@ -52,14 +52,9 @@ class Transfer:
     onset: Callable | None = None  # check support and propagate uncertainty at each onset sweep
     dilation_law: str | None = None  # needed if a reader ignores scale and no exact degree was proved
 
-    def rule_set(self, name, forward_homogeneity=None, *, source=None):
-        """The declaration alone doesn't make a hand transfer an instruction selected by read."""
-        program_type = SignedPaths if self.signed_paths else SumRules if self.sum_ports else r.RuleSet
-        if self.joint is JointCapture.DIFFUSE_PRODUCT:
-            program_type = ProductRules
-        return program_type(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
-                            forward_homogeneity=forward_homogeneity, reads_logits=self.reads_logits,
-                            ranks=self.ranks, source=source, state_direction=self.state_direction)
+    def rule_set(self, name, forward_homogeneity=None):
+        """One export path, including the obligations and local replay requirement."""
+        return declare(name, self, forward_homogeneity)[0]
 
 
 @dataclass(frozen=True, eq=False)
@@ -657,13 +652,17 @@ def arithmetic(name, expression, *leaves):
 
 
 def declare(name, result, forward_homogeneity=None):
-    return _export(name, result, forward_homogeneity)
+    return _export(name, result, forward_homogeneity), result.assumes
 
 
 @cache
 def _export(name, result, forward_homogeneity):
-    rules = result.rule_set(name, forward_homogeneity, source=result)
-    return rules, result.assumes
+    program_type = SignedPaths if result.signed_paths else SumRules if result.sum_ports else r.RuleSet
+    if result.joint is JointCapture.DIFFUSE_PRODUCT:
+        program_type = ProductRules
+    return program_type(name, result.value, result.change, _backward(result.pull(G)), result.parameter,
+                        forward_homogeneity=forward_homogeneity, reads_logits=result.reads_logits,
+                        ranks=result.ranks, source=result, state_direction=result.state_direction)
 
 
 def _replay_program(rules):
@@ -683,7 +682,8 @@ def _replay_program(rules):
             return tuple(map(operand, value))
         return value
 
-    header = tuple(operand(v) for v in vars(rules).values())
+    # Compare the claim program, not the generating transfer (absent on hand programs).
+    header = tuple(operand(v) for v in vars(replace(rules, source=None)).values())
     return header, tuple(registers)
 
 
