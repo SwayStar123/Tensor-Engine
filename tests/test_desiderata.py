@@ -640,21 +640,24 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         (Mono.of(width=-1), Mono.of(depth=-1, width=-1)),
     ]
     assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
-    # the canonical conflict: the scores read against the q / k norms' exchange midpoint; W_v's non-laziness has no
-    # desideratum (`PROPAGATION_ROWS`: W_v is exempt)
+    # The initial search rejects the scores read against the exchange (certificate below). Even allowing
+    # every score change, unit changes of probs would cost L * L^-1/2 in the stream at the imposed step.
     every_case = ("no stable parameterization exists: every case of the stability and desiderata constraints is "
                   "infeasible; conflicting ")
-    read = "scores is Theta(1) in training (read by probs)"
-    assert set(derived.unmet()["conflict"]) == {"depth=1", "depth=1, width=1"}
-    assert derived.unmet()["conflict"]["depth=1, width=1"] == (
-        f"{CONFLICT} ({every_case}desiderata: {read}, under the pinned values of alpha[scores], sigma[k_norm], "
-        "sigma[q_norm])")
-    assert derived.unmet()["conflict"]["depth=1"] == str(derived.desiderata_conflicts["depth=1"]) == (
-        f"{CONFLICT} ({every_case}rows: term of F[k_norm]; k_norm is O(1) at init; the exchange of k_norm, q_norm at "
-        f"its midpoint, with desiderata: {read}, under the pinned values of alpha[scores])")
-    recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
-    assert {item.why for item in recorded.desiderata} == {read}
-    assert "the exchange of k_norm, q_norm at its midpoint" in recorded.rows
+    path = ("rows: term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is O(1) per step; "
+            "term of F[W_v]; term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; term of "
+            "Dlocal[W_o]; term of Dlocal[res_attn_norm]; grown-map change of stream stream, with desiderata: ")
+    saturated = "saturated change of res_attn_norm"
+    imposed = "residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn')"
+    non_lazy = "probs's own change is not below its init scale"
+    assert derived.unmet()["conflict"] == {
+        "depth=1": f"{CONFLICT} ({every_case}{path}{saturated}; {imposed}; {non_lazy})",
+        "depth=1, width=1": (
+            f"{CONFLICT} ({every_case}{path}{saturated}; {non_lazy}, under the pinned values of sigma[step_attn])"),
+    }
+    recorded = derived.desiderata_conflicts["depth=1"].conflict
+    assert {item.why for item in recorded.desiderata} == {saturated, imposed, non_lazy}
+    assert "stream stream's grown-map change is O(1) per step" in recorded.rows
     assert "W_v" in derived.exempt
     assert not any(CONFLICT in issue for issue in derived.issues)
 
