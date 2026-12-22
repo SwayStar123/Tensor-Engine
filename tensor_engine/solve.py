@@ -990,7 +990,9 @@ class _LPContext(_Channels):
         its path is single-term (`divisors`), else its variable held at one of its terms (`held`); a trained scale read
         negatively takes the previous solve's (`derive` iterates to the fixed point; the rows are `Frozen`); a change
         read negatively is an error. A forward scale read positively is its ``exact`` affine form where given
-        (`build`'s exact-scale terms)."""
+        (`build`'s exact-scale terms). A constant (a rule's unit term) is its affine form."""
+        if isinstance(expr, Mono):
+            return Affine(expr)
         if not isinstance(expr, Affine):
             return expr
         expr = self._known_reads(expr)

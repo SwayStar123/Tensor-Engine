@@ -124,6 +124,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.direction_sound
 #print axioms Scalar.windowGuard_sound
 #print axioms Scalar.facts_sound
+#print axioms Scalar.step_activation_sound
 #print axioms Scalar.Sample.jet_sound
 #print axioms Scalar.Sample.still_sound
 #print axioms Slots.Diagram.shift_sound

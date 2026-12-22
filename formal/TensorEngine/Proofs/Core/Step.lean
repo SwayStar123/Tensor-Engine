@@ -1,7 +1,8 @@
 /- The step leaves' real semantics as torch executes them (comparisons as 0/1 indicators, false at NaN, which no real
    is; floor, ceil, round half to even, trunc) and the laws `step.leaf`'s reply gives the rule (`defn.rules.step`): the
    residual phi x - slope x lies in [low, high], so a change is at most |slope| |dx| + (high - low) and a value at most
-   |slope| |x| + max |low| |high|, never through phi'. -/
+   |slope| |x| + max |low| |high|, never through phi'. Over ℝ only: a lowered comparison reads the indicator of a
+   difference, which differs from torch at infinities (`aten_lowering._compare`). -/
 import Mathlib.Algebra.Order.Floor.Ring
 import Mathlib.Algebra.Order.Archimedean.Real.Basic
 import TensorEngine.Core.Step

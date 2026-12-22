@@ -177,6 +177,44 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     assert _rules(lowered) == _rules(spelled)
 
 
+class _Block(nn.Module):
+    def __init__(self, width, body):
+        super().__init__()
+        self.body, self.a, self.b = body, nn.Linear(width, width), nn.Linear(width, width)
+
+    def forward(self, h):
+        return h + self.b(self.body(self.a(h)))
+
+
+class _Stack(nn.Module):
+    """A residual stack of ``depth`` blocks applying ``body`` between two projections."""
+
+    def __init__(self, width, depth, body):
+        super().__init__()
+        self.inp, self.out = nn.Linear(8, width), nn.Linear(width, 4)
+        self.blocks = nn.ModuleList(_Block(width, body) for _ in range(depth))
+
+    def forward(self, x):
+        h = self.inp(x)
+        for block in self.blocks:
+            h = block(h)
+        return self.out(h)
+
+
+def _depth_rules(body):
+    traced = trace(lambda width, depth: _Stack(width, depth, body), lambda m: (torch.randn(2, 5, 8),), None,
+                   {"x": "BTF"}, objective=CROSS_ENTROPY, axes={"width": (8, 16), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    assert not d.issues and not d.unsound
+    return {name: tuple(getattr(r, c) for c in COEFFICIENTS) for name, r in parameterize(d, ADAM).items()}
+
+
+def test_a_gate_by_an_indicator_in_a_residual_stack_derives_as_relu():
+    """x 1[x > 0] with a depth axis: the indicator's O(1) change row (it reads no continuity at 0) loosens no block's
+    rules, and its unit change term reaches the LP as an affine row (it once crashed `read_vars`)."""
+    assert _depth_rules(lambda a: a * (a > 0)) == _depth_rules(torch.relu)
+
+
 @pytest.mark.parametrize("body,reason", [
     (lambda a: a - torch.amin(a, -1, keepdim=True), r"amin .*need a max reduction moment bound"),
     (lambda a: a * torch.var(a, -1, keepdim=True), r"var .*extent-dependent n / \(n - c\)"),
@@ -186,6 +224,14 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     (lambda a: (1 + a * a) ** -0.5, r"pow .*need a value and derivative in the verified scalar chart calculus"),
     (lambda a: 2 ** a, r"Co\(exp\).*bounded range law for a computed argument"),
     (lambda a: torch.atan(a), r"aten\.atan\.default \(Core ATen\) has no scalar law"),
+    # where's c x + (1 - c) y is exact at finite branches only: an unselected entry outside log's or the reciprocal's
+    # domain gives 0 NaN, so the safe-log and safe-divide idioms are refused by those leaves' domains
+    (lambda a: torch.where(a > 0, a.log(), 0.0), r"log .*need a value and derivative in the verified scalar chart"),
+    (lambda a, b: torch.where(b != 0, b.reciprocal(), 0.0) * a,
+     r"reciprocal .*need a value and derivative in the verified scalar chart"),
+    (lambda a, b: torch.where(b != 0, a / b, 0.0), r"truediv: division of two tensors is not supported"),
+    # a comparison reads the indicator of a difference, exact on reals only: an infinite literal is refused
+    (lambda a: a * (a < math.inf), r"lt .*the non-finite literal inf: a term states finite rationals only"),
     (lambda a: a * F.one_hot(a.argmax(-1), a.shape[-1]), r"aten\.argmax\.default \(Core ATen\) has no scalar law"),
     (lambda a: F.elu(a, alpha=a.shape[1]), r"elu: getitem is computed from the runtime position extent"),
     (lambda a, b: a.shape[1] ** b, r"pow_1: getitem is computed from the runtime position extent"),

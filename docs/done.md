@@ -3208,3 +3208,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   equals the record with rows repeated alike), so batch-index tables (`ones(B).cumsum(0)`) refuse; it refuses a
   value read from a model input's values (`_value_inputs`), runs under `fork_rng`, and certifies every literal
   scalar node (`reject_runtime_literal`; `torch.numel(a)` fills), keeping the denylist only for view sizes.
+- ATen lowering I2, review fixes (2026-12-22): a fill of -inf or the dtype's lowest, or one read by a softmax or exp,
+  goes to `score_mask` again (`masks_scores`; HF's `finfo.min` causal mask had reached the lowering); comparisons and
+  `where` state they are exact on finite reals only, and the safe-log / safe-divide idioms refuse by their leaves'
+  domains; `x * (x > 0)` derives as relu with a depth axis too (a unit change term crashed `read_vars`: `sound` lifts
+  a constant to its affine form); the scalar kernel contract takes step leaves from `Step.sem`, their ranges proved
+  (`step_activation_sound`), not assumed.

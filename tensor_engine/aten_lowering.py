@@ -84,12 +84,14 @@ def _difference(a):
 
 
 def _compare(leaf):
-    """The indicator ``leaf`` of self - other: torch's comparison (gt: positive, ..., le: nonpositive), false at NaN."""
+    """The indicator ``leaf`` of self - other: torch's comparison (gt: positive, ..., le: nonpositive) on reals, false
+    at NaN. Not at infinities (inf - inf is NaN where eq(inf, inf) is true): a term's literals are finite (`literal`)
+    and the derivation reads its operands as reals; the user's model executes torch's own op."""
     return lambda a: co(leaf, _difference(a))
 
 
 def _equal(a):
-    """1[d >= 0] 1[d <= 0] of d = self - other: false at NaN, as torch's eq."""
+    """1[d >= 0] 1[d <= 0] of d = self - other: torch's eq on reals (`_compare`), false at NaN."""
     d = _difference(a)
     return co("mul", co("nonnegative", d), co("nonpositive", d))
 
@@ -134,7 +136,9 @@ def _select(c, x):
 
 
 def _where(a):
-    """condition self + (1 - condition) other: exact at finite branches (a non-finite literal one is refused)."""
+    """condition self + (1 - condition) other: exact where every entry of both branches is finite (a non-finite
+    literal is refused); an unselected log or division outside its domain (``where(x > 0, x.log(), 0)``) gives
+    0 NaN, which the chart calculus refuses (`tests/test_aten_lowering.py`)."""
     c, x, y = a["condition"], _t(a["self"]), _t(a["other"])
     if any(isinstance(v, term.Const) and not math.isfinite(v.value) for v in (x, y)):
         return None
