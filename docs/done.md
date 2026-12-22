@@ -3208,3 +3208,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   parsers `param_copies`, `reject_fixed_count` and the ids size lists; closes counts spelled as `torch.ones(B, W).shape`
   or `torch.full((), B)`. A parameter copied along the batch axis now executes as one copy broadcast (its map baked
   the traced batch); a position table broadcast over the batch traces as the batch axis.
+- Extent certificate, second batch point: replays also run at batch n - 1, so a count saturating at the traced batch
+  (`min(B, 4)` at B = 4) refuses; `repeat_interleave` of counts alone (length = their sum, uncertified) refuses.
