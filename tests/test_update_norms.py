@@ -955,13 +955,17 @@ def test_clip_factors_are_empty_without_a_score():
 
 
 def test_post_second_moment_is_not_spectral_and_its_action_is_its_executed_steps():
-    """D Q is not U f(S) V^T, and its action ratio is not the inner's: it is read on the gradient's draw."""
+    """D Q is not U f(S) V^T, and its action ratio is not the inner's: it declares no step map, so it is read on the
+    gradient's draw, even over the exact polar factor, whose own is a closed form."""
+    from tensor_engine.action import action_ratio
+    from tensor_engine.newton_schulz import Orthogonaliser
     from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_action
-    t = PostSecondMoment(Orthogonal(), "rows")
+    polar = Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)
+    t = PostSecondMoment(polar, "rows")
     assert Orthogonal().spectral and not t.spectral
     x = Stat(1.0)
     law = GradientLaw(16, dense_columns(24, 4, x), 1.0, Stat(0.1), 4.0, True, x)
-    assert t.action_ratio(law, BETAS) == drawn_action(law, t, BETAS) != Orthogonal().action_ratio(law, BETAS)
+    assert action_ratio(law, t, BETAS) == drawn_action(law, t, BETAS) != action_ratio(law, polar, BETAS)
 
 
 def test_a_shared_beta_over_a_filter_of_two_tails_refuses_at_construction():

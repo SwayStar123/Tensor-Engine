@@ -931,11 +931,14 @@ def chi2_mean(coefficients: Sequence[float], ms: float, dof: float, eps: float) 
 class Column:
     """``count`` input columns of a weight with the same law of their energy X = Sum_u x_uj^2 over the K uses:
     its mean ``energy`` E X, the mean of its square root ``root`` E sqrt(X), and the fraction ``active`` of them that are
-    not identically zero (a one-hot input's column that no position selects has X = 0)."""
+    not identically zero (a one-hot input's column that no position selects has X = 0). A one-hot input's columns also
+    carry ``selected``, E c X for the number c of uses selecting the column: the energy of the column a use selects,
+    summed over the uses (None: not derived)."""
     count: float
     energy: float
     root: float
     active: float = 1.0
+    selected: float | None = None
 
 
 def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
@@ -963,7 +966,8 @@ def lookup_columns(counts: Sequence[float], delta: Stat, corr: float = 0.0) -> t
     """The columns of a one-hot input: column j has energy equal to the number of positions that select it (times 1 + (c - 1)
     ``corr`` for backward signals correlated across uses)."""
     counts = np.asarray(counts, dtype=float)
-    return tuple(Column(1, float(c) * (1.0 + (c - 1) * corr), sum_root(int(round(c)), delta, corr), 1.0 if c > 0 else 0.0)
+    return tuple(Column(1, float(c) * (1.0 + (c - 1) * corr), sum_root(int(round(c)), delta, corr), 1.0 if c > 0 else 0.0,
+                        float(c * c * (1.0 + (c - 1) * corr)))
                  for c in counts)
 
 
@@ -972,7 +976,9 @@ def _binomial_column(n: float, k: int, p: float, delta: Stat, corr: float = 0.0,
     pmf = np.exp(_log_binom_pmf(k, p))
     root = float(sum(pmf[c] * sum_root(fixed + c, delta, corr) for c in range(k + 1)))
     pairs = k * (k - 1) * p * p + 2 * fixed * k * p + fixed * (fixed - 1)
-    return Column(n, fixed + k * p + corr * pairs, root, 1.0 if fixed else 1.0 - float(pmf[0]))
+    c = fixed + np.arange(k + 1)
+    selected = float(np.sum(pmf * c * c * (1.0 + (c - 1) * corr)))
+    return Column(n, fixed + k * p + corr * pairs, root, 1.0 if fixed else 1.0 - float(pmf[0]), selected)
 
 
 def uniform_token_columns(n: int, uses: float, delta: Stat, corr: float = 0.0) -> tuple[Column, ...]:
@@ -1194,7 +1200,7 @@ def expected_l1(law: GradientLaw) -> float:
     Gaussian; `TARGET_MEAN_COHERENCE`), not as the scale mixture."""
     if law.mean or law.mean_sd:
         entries = law.numel
-        noise = math.sqrt(_noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0
+        noise = math.sqrt(noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0
         return entries * folded_mean(law.mean, noise)
     k, d, x = abs(law.multiplier), law.delta, law.x
     c = STEP_GAIN_GAUSSIAN.value("sign_mean")
@@ -1212,10 +1218,11 @@ def expected_f2(law: GradientLaw) -> float:
     """E ||G||_F^2 = m k^2 sigma^2 Sum_j E X_j (claim `step_gain_gaussian`, part 4: uncorrelated uses; the constant 1 of
     this second moment has nothing to read), times sum(Gamma o S) / K for correlated uses (a lookup's columns carry it), plus
     the population gradient's square (`GradientLaw.mean`)."""
-    return _noise_f2(law) + law.numel * (law.mean ** 2 + law.mean_sd ** 2)
+    return noise_f2(law) + law.numel * (law.mean ** 2 + law.mean_sd ** 2)
 
 
-def _noise_f2(law: GradientLaw) -> float:
+def noise_f2(law: GradientLaw) -> float:
+    """E ||G||_F^2 without the population mean (`expected_f2`)."""
     factor = 1.0 if law.x is None or law.uses == 0 else law.effective_uses / law.uses
     return factor * law.rows * law.multiplier ** 2 * law.delta_ms * sum(c.count * c.energy for c in law.columns)
 
@@ -1364,7 +1371,8 @@ class StepContext:
             used = min(positions, n)
             across = float(np.diag(u.across_matrix).mean())
             energy = self.batch * (1.0 + (self.batch - 1) * across)
-            return (Column(used, energy, sum_root(self.batch, delta, across)), Column(n - used, 0.0, 0.0, 0.0))
+            return (Column(used, energy, sum_root(self.batch, delta, across), 1.0, self.batch * energy),
+                    Column(n - used, 0.0, 0.0, 0.0, 0.0))
         corr = self.pair_correlation(delta)         # the signals of two random uses
         if tensor.ids is not None:      # computed ids: their map's rows, grouped by law and fixed reads; the rest none
             from .torch_ops import id_reads
@@ -1377,7 +1385,7 @@ class StepContext:
                                          if p > 0 or row in pads)
             active = sum(groups.values())
             return (*(_binomial_column(count, steady, p, delta, corr, fixed) for (p, fixed), count in groups.items()),
-                    Column(n - active, 0.0, 0.0, 0.0))
+                    Column(n - active, 0.0, 0.0, 0.0, 0.0))
         if self.token_probs is not None:
             if len(self.token_probs) != n:
                 raise ValueError(f"token_probs has {len(self.token_probs)} entries for an input of size {n}")
@@ -1610,7 +1618,7 @@ def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
     if a is not None:
         noise = a if b is None else a @ b.T
         norm = float(np.linalg.norm(noise))
-        g[:, :noise.shape[1]] = noise * (math.sqrt(_noise_f2(law)) / norm if norm > 0 else 0.0)
+        g[:, :noise.shape[1]] = noise * (math.sqrt(noise_f2(law)) / norm if norm > 0 else 0.0)
     if law.mean or law.mean_sd:
         g += law.mean + law.mean_sd * np.random.default_rng(1).standard_normal(g.shape)
     return g, b
@@ -1678,7 +1686,7 @@ def drawn_signs(law: GradientLaw, transform, betas) -> tuple[float, int]:
 
 
 def drawn_action(law: GradientLaw, transform, betas) -> float:
-    """`Transform.action_ratio` of a drawn step (`drawn_step`): E_u ||U x_u||^2 / (||U||_F^2 E x^2) on the draw's own
+    """`action.action_ratio` of a drawn step (`drawn_step`): E_u ||U x_u||^2 / (||U||_F^2 E x^2) on the draw's own
     inputs x_u, which carry the uses' correlations. A draw of many i.i.d. uses keeps no inputs, and a zero step weighs
     no input: both refused."""
     g, x = gradient_matrix(law)
@@ -1821,10 +1829,9 @@ class ParamStep:
 
     def incoherent(self, classes: int) -> float:
         """The part of the step's function-space change that is not aligned with the loss gradient, summed over the V logits
-        of one use and per unit base lr squared: V sigma_J^2 k^2 ||step||_F^2 E ||dW x||^2 / ||dW||_F^2. The update is read as
-        independent of a use's input beyond its aligned share (isotropic: for the sign step exactly claim
-        `positions_sign_action`'s second term n S_qq per output), and the logit Jacobian as independent of it (claim
-        `step_function_space_sign`'s second term m sigma^2 per logit)."""
+        of one use and per unit base lr squared: V sigma_J^2 k^2 ||step||_F^2 E ||dW x||^2 / ||dW||_F^2, the step's action on
+        its own input over the isotropic value (`action.action_ratio`), and the logit Jacobian read as independent of it
+        (claim `step_function_space_sign`'s second term m sigma^2 per logit)."""
         return (classes * self.jacobian_ms * self.law.multiplier ** 2 * self.step_fro ** 2 * self.input_energy
                 * self.action_ratio)
 
@@ -2058,8 +2065,9 @@ class _Entry:
 
     def response(self, law: GradientLaw, sc: StepContext) -> tuple[StepResponse, float]:
         """The transform's first step on ``law`` and its action ratio (a step read on a draw states it in ``sc``)."""
+        from .action import action_ratio
         in_context = replace(law, context=sc)
-        return self.transform.first_step(in_context, self.betas), self.transform.action_ratio(in_context, self.betas)
+        return self.transform.first_step(in_context, self.betas), action_ratio(in_context, self.transform, self.betas)
 
     def step(self, key: tuple[str, int], law: GradientLaw, sc: StepContext) -> ParamStep:
         response, ratio = self.response(law, sc)
