@@ -469,6 +469,21 @@ def upstream_tails_graph() -> Graph:
     return g
 
 
+def chart_graph() -> Graph:
+    """A two-degree profile and a unit-only profile exercise both arms of the chart rules."""
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    skip = t.co("add", x, t.co("pow", x, t.Const((), 3)))
+    out = g.dim("out")
+    for i, expr in enumerate((skip, t.co("exp", t.co("neg", x)))):
+        y = g.define(t.Defn(expr), [h], f"region{i}")
+        g.loss(g.linear(y, out, f"head{i}"), CROSS_ENTROPY)
+    return g
+
+
 def selections_graph() -> Graph:
     """Selections of every index-map kind `defn.structure.repeats_positions` decides: an integer, a range, distinct
     and repeated indices, and no table (a mask enters as its table, `frontend._mask_positions`); each is a `reshape` op
@@ -532,6 +547,7 @@ GRAPHS = {
     "frontier_feature_reduce": feature_reduce_graph,
     "frontier_unfold": unfold_graph,
     "frontier_zero": zero_graph,
+    "frontier_chart": chart_graph,
     "frontier_scan": scan_graph,
     "frontier_layer_norm": layer_norm_graph,
     "frontier_zero_gain_norm": zero_gain_norm_graph,
@@ -1983,6 +1999,7 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
 
 
 NEW_KIND_GRAPHS = {
+    "pointwise": chart_graph,
     "stop_gradient": stop_gradient_graph,
     "keymask": keymask_graph,
     "pool": pool_graph,
@@ -2937,7 +2954,7 @@ class _RecordedAttrs:
 @contextlib.contextmanager
 def _attribute_accesses(active_reads):
     """Record binding separately from rule reads; the serializer cannot define the rule's obligations."""
-    from tensor_engine.defn import rules as term_rules
+    from tensor_engine.defn import regions, rules as term_rules
     graph_module = importlib.import_module("tensor_engine.graph")
     keymask_module = importlib.import_module("tensor_engine.primitives.keymask")
 
@@ -2968,6 +2985,8 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", recorded, raising=False)
+        # OpInfo carries the certified profile, not its producer's support-law inputs.
+        patch_everywhere(patch, "profile", regions.profile, recorded.structural(regions.profile, "profile"))
         instantiate = term_rules.instantiate
         patch_everywhere(patch, "instantiate", instantiate, recorded.structural(instantiate, "admit"))
         for primitive in primitives.PRIMITIVES.values():
@@ -3418,8 +3437,16 @@ def _binding_inputs(op, recorded):
         assert primitive._rules(op) is declared
         assert ("define", op) in recorded.entered
         assert declared.source is None or ("admit", op) in recorded.entered
+        if fields := rf._chart_fields(declared):
+            from types import SimpleNamespace
+            for field in fields:
+                vocabulary.STRS[field](SimpleNamespace(op=op))
+            assert "profile" in audit
     finally:
         recorded.audit = recorded.entered = None
+    for owner, attrs in audit.get("profile", {}).items():
+        for attr in attrs:
+            yield _binding_key(op, owner, attr)
     for owner, attrs in audit["define"].items():
         for attr in attrs - audit.get("admit", {}).get(owner, set()):
             yield _binding_key(op, owner, attr)

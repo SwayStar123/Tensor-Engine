@@ -1,5 +1,5 @@
 from tests.rulecheck_differential_shared import (
-    helper_only_attribute_read_test,
+    helper_only_attribute_read_test, requires_lean,
     test_a_coherent_mean_witnessed_on_a_snapshot_of_its_op_agrees_with_lean,
     test_every_attribute_witness_pair_is_consumed_by_protocol,
     test_every_modelled_rule_attribute_has_a_protocol_encoding,
@@ -82,7 +82,7 @@ lerp: channel_axis parameter_map
 lerp<-reshape,residual: physical_index physical_shape position_index
 linear: batched kernel physical_shape spatial
 linear<-act,add,attend,concat,dropout,expand,feature_reduce,linear,mul,norm: physical_shape
-linear<-pool,position_reduce,reshape,residual,rope,route,scale,scan,shortconv: physical_shape
+linear<-pointwise,pool,position_reduce,reshape,residual,rope,route,scale,scan,shortconv: physical_shape
 linear<-sink_softmax,stop_gradient,stream,stream_map: physical_shape
 mix: values_order
 mix<-act,sinkhorn: physical_shape
@@ -92,6 +92,8 @@ norm: channel_axis parameter_map
 norm<-add,depth_read,hyper_residual,linear,mix,norm,pool,reshape,residual,scale,stream: physical_shape
 offset: buffer channel_axis table table_value value
 offset<-act,linear: physical_shape
+pointwise: region
+pointwise<-linear: batched embedding kernel parameter_map physical_shape support_over transpose
 pool: overlap
 pool<-linear: physical_shape
 position_reduce: keepdim operation reduce_axes
@@ -159,3 +161,26 @@ zero<-linear: physical_shape
         _assert_binding_inputs([op], witnesses, clean)
     assert "unencoded_view_input" in str(failure.value)
     assert "unencoded_pop_input" in str(failure.value)
+
+
+@requires_lean
+def test_certified_profile_fields_reach_the_rule():
+    """x+x³ has degrees 1,3 and slope degrees 0,2. exp(-x) on signed inputs has only the unit regime."""
+    from tests import rulecheck_differential_shared as shared
+
+    names = ("chart_mode", "chart_value", "chart_value_outer", "chart_slope", "chart_slope_outer")
+    profiles = (("free", "1", "3", "flat", "2"), ("unit", "flat", "same", "flat", "same"))
+    regions = [op for op in shared.chart_graph().ops if shared.rf._chart_fields(shared.primitives.of(op).rule_set)]
+    queries, swapped = {}, {}
+    for op, expected, other in zip(regions, profiles, reversed(profiles), strict=True):
+        for fn in ("forward", "backward", "delta"):
+            args = next(shared._attribute_rule_args({fn: getattr(shared.rules, fn)}, op))
+            query, answer = shared._call(*args)
+            fields = dict(token.split("=", 1) for token in query.split()[1:])
+            assert tuple(fields[name] for name in names) == expected
+            assert answer != shared.ERROR
+            queries[query] = answer
+            fields.update(zip(names, other))
+            swapped[shared.rf.query(fn, fields)] = answer
+    assert not shared._mismatches(queries)
+    assert shared._mismatches(swapped)
