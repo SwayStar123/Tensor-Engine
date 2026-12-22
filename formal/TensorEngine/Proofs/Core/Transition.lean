@@ -1,10 +1,9 @@
-import TensorEngine.Core.Transition
-import TensorEngine.Proofs.Core.TermEval
-import TensorEngine.Proofs.Transition
-import TensorEngine.Proofs.Core.NetsorTermFwd
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
+import TensorEngine.Core.Transition
+import TensorEngine.Proofs.Core.NetsorTermFwd
+import TensorEngine.Proofs.Transition
 
 namespace TensorEngine.Core.Transition
 noncomputable section
