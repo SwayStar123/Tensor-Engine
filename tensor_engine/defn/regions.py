@@ -183,7 +183,7 @@ def _stated(self, op, assumptions=None):
 def _support(out, result, tangent, side, name):
     details = ["unit: Gaussian" if side is None else f"unit: atom at {side:+d}"]
     for scale, regime in ((-1, "shrinking"), (1, "growing")):
-        if result.mode not in ("free", "bounded" if scale < 0 else "growing"):
+        if unit_only(out) or result.mode not in ("free", "bounded" if scale < 0 else "growing"):
             continue
         for what, node in (("value", out), ("slope", tangent)):
             witness = core.chart(node, scale)
@@ -241,6 +241,17 @@ def _input_law(out, x):
             out, "a cancellation law for a positive floor or a derived input mean")
 
 
+def below_budget(node):
+    q = number(node)
+    return q is not None and 0 < abs(q) < Fraction(1, 2**14)
+
+
+@lru_cache(maxsize=512)
+def unit_only(out):
+    """Consumer restriction, not a replacement for the core's asymptotic witnesses."""
+    return any(map(below_budget, term.walk(out)))
+
+
 def profile(out, x):
     result, _, _ = certificates(out, x)
     _input_law(out, x)
@@ -260,7 +271,7 @@ def certificates(out, x):
         leaf = _REGISTERED[key]
         require(_original(key, leaf, torch_ops), out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
-    result = _profile(out, result, tangent, positive, negative)
+    _profile(out, result, tangent, positive, negative)
     _premises(out, x, x.name)
     return result, tangent, 1 if positive else -1 if negative else None
 
@@ -305,7 +316,7 @@ def _executed_constants(out, tangent, atom=None):
     # unless at least one operation can execute without the input.
     def needs_cast(n):
         if (q := number(n)) is not None:
-            return q.numerator.bit_length() > 8 or q.denominator.bit_length() > 15
+            return q.numerator.bit_length() > 8 or below_budget(n)
         return isinstance(n, term.Co) and all(isinstance(a, term.Const) for a in n.args)
 
     if atom is None and not any(map(needs_cast, nodes)):
@@ -338,23 +349,27 @@ def _executed_constants(out, tangent, atom=None):
 def _profile(out, result, tangent, positive, negative):
     side = 1 if positive else -1 if negative else None
     _unit((out, tangent), side)
-    nodes = term.walk(out)
-    for n in nodes:
+    limited = unit_only(out)
+    if limited:
+        # Only an affine map can use a disappearing shift. Consume no asymptotic
+        # witnesses; the value and derivative need unit moments at every cast.
+        require(action(out)[0] is not None, out, "an affine action within the common precision budget")
+    shifts = set()
+    for n in term.walk(out):
         if (q := number(n)) is not None:
-            if 0 < abs(q) < Fraction(1, 2**14):
-                # A terminal shift may round away. Use only the independently checked unit
-                # moments, never extrapolate the nonzero intercept to shrinking inputs.
-                require(out.fn in ("add", "sub") and n in out.args
-                        and not any(n in a.operands for a in nodes if a is not out), n,
-                        "a literal within the common precision budget")
-                result = core.Profile("unit", Fraction(0), Fraction(0), None, None)
             require(abs(q) <= 256, n, "a literal within the common precision budget")
+            if below_budget(n):
+                shifts.add(n)
+        elif any(a in shifts for a in n.operands):
+            require(isinstance(n, term.Co) and n.fn in ("add", "sub", "neg"), n,
+                    "an additive path within the common precision budget")
+            shifts.add(n)
     for dtype, rounded, slope in _executed_constants(out, tangent):
         if rounded is out and slope is tangent:
             continue
         reply = core.chart_profile(rounded, positive, negative, slope)
         # The unit regime consumes no asymptotic witnesses, only domain and moment certificates.
-        require(reply is not None and (reply[0] == result or result.mode == "unit"),
+        require(reply is not None and (limited or reply[0] == result or result.mode == "unit"),
                 out, f"the same certified scalar profile at {dtype} precision")
         _unit((rounded, reply[1]), side, dtype)
         _unit((rounded, slope), side, dtype)
@@ -362,7 +377,6 @@ def _profile(out, result, tangent, positive, negative):
         # The signed unit law is a single atom. Its entire pullback is closed.
         for dtype, value, slope in _executed_constants(out, tangent, side):
             _unit((value, slope), side, dtype)
-    return result
 
 
 class _Quadrature(gauss_quad.Program):

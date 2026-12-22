@@ -153,10 +153,16 @@ def _source_scales(root):
     factors = {}
     literal = {}
     unit = None
-    for x in term.walk(root):
+    nodes = term.walk(root)
+    products = set()
+    for x in reversed(nodes):
+        if isinstance(x, term.Co) and (x.fn in ("mul", "div") or x in products and x.fn == "neg"):
+            products.update(x.args)
+    for x in nodes:
         if (q := number(x)) is not None:
             literal[x] = q
         elif (isinstance(x, term.Co) and (apply := product.get((x.fn, len(x.args)))) is not None
+              and (x.fn != "neg" or x in products)
               and (x.fn == "neg" or any(a in literal or a in factors for a in x.args))):
             for arg in x.args:
                 if arg in literal and arg not in factors:

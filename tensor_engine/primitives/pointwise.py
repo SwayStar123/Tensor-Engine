@@ -75,11 +75,15 @@ class Pointwise(Primitive):
         source, = op.inputs
         # A constant Jacobian cannot acquire a new root. Otherwise an unknown
         # value after a zero start may hide a saddle across a graph boundary.
+        limited = regions.unit_only(op.attrs["region"].out)
         if x is not None:
-            ok = value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0]))
+            ok = not limited and value is not None and (self.affine(op) or all(self.backward_zero(op, [x.zero], pz)[0]))
         else:
             paths = scalar.uniform_paths()
-            ok = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
+            # For a certified affine map the derivative is constant. The unit-only
+            # reading still states input variation across joins and refuses uniform starts.
+            ok = (op.output in paths and not paths.get(source, source.producer is not None)
+                  and (limited and self.affine(op) or not _copy_path(source)))
         require(ok, op.attrs["region"].out, "a uniform-input onset certificate for the value and derivative")
         # A local moment does not certify support at a later flat piece.
         scalar.uniform_paths()[op.output] = True

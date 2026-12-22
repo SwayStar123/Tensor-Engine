@@ -742,15 +742,15 @@ def test_tiny_offset_keeps_the_additive_law(joined, native, monkeypatch):
     expr = t.Defn(co("add", source, t.Const((), 1e-8)))
     if not native:
         monkeypatch.setattr(core, "_LIB", None)
-        with pytest.raises(DerivationError):
+        with pytest.raises(DerivationError, match="core unavailable"):
             g.define(expr, inputs, "shift")
+        assert "shift" not in g.tensors
         return
     start = len(g.ops)
     out = g.define(expr, inputs, "shift")
     _execute(inputs, g.ops[start:], lambda *xs: sum(xs) + 1e-8, atol=0, rtol=0)
-    if not joined:
-        from tensor_engine.defn import regions
-        assert regions.profile(of(out.producer).defn(out.producer).out, inputs[0]).mode == "unit"
+    from tensor_engine.defn import regions
+    assert regions.unit_only(of(out.producer).defn(out.producer).out)
     ref, xs, _ = _graph(joined)
     value = ref.add(*xs, "sum") if joined else xs[0]
     assert _coefficients(g, out) == _coefficients(ref, ref.offset(value, "shift", value=1e-8))
@@ -839,3 +839,52 @@ def test_shared_scalar_under_a_constant_has_the_same_distributed_start():
         return _coefficients(g, out)
 
     assert coefficients(False) == coefficients(True)
+
+
+@pytest.mark.parametrize("formula", [
+    lambda x, c: co("add", c, x),
+    lambda x, c: co("sub", x, co("neg", c)),
+    lambda x, c: co("neg", co("sub", co("neg", x), c)),
+])
+def test_tiny_translation_respelling(formula):
+    g, inputs, (x,) = _graph(False)
+    start = len(g.ops)
+    y = g.define(t.Defn(formula(x, t.Const((), 1e-8))), inputs, "shift")
+    _execute(inputs, g.ops[start:], lambda u: u + 1e-8, atol=0, rtol=0)
+    ref, (source,), _ = _graph(False)
+    assert _coefficients(g, y) == _coefficients(ref, ref.offset(source, "shift", value=1e-8))
+
+
+def test_a_shared_shift_cannot_be_a_vanishing_gain():
+    g, inputs, (x,) = _graph(False)
+    c = t.Const((), 1e-8)
+    with pytest.raises(DerivationError, match="precision|nonzero"):
+        g.define(t.Defn(co("add", co("mul", x, c), c)), inputs, "lost")
+    assert "lost" not in g.tensors
+
+
+def test_a_vanishing_shift_after_a_zero_join_cannot_open_an_update_path():
+    from tensor_engine.onset import onset
+    g, inputs, (x, y) = _graph(True)
+    z = torch.ones(8, dtype=torch.float16, requires_grad=True)
+    zero = torch.zeros_like(z)
+    product = ((zero + zero) + 1e-8) * z
+    assert torch.equal(torch.autograd.grad(product.sum(), z)[0], zero)
+    out = g.define(t.Defn(co("add", co("add", x, y), t.Const((), 1e-8))), inputs, "shift")
+    g.loss(g.linear(g.mul(out, g.tensors["lift"], "product"), g.dim("out"), "head"))
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(g, zero={"a", "b"})
+
+
+def test_tiny_shift_after_a_join_cannot_supply_a_shrinking_intercept():
+    from tests.test_claims_elementwise import _Ctx
+
+    class Fixed(_Ctx):
+        def require_le(self, value, bound, why):
+            if not value.le(bound):
+                raise DerivationError(why)
+
+    g, inputs, (x, y) = _graph(True)
+    shifted = g.define(t.Defn(co("sub", co("mul", x, y), t.Const((), 1e-8))), inputs, "shift")
+    with pytest.raises(DerivationError, match="nonshrinking"):
+        of(shifted.producer).forward(shifted.producer, [Mono.of(width=-1)], None, Fixed())

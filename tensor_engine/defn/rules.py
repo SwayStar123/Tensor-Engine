@@ -581,7 +581,10 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         base = cuts.get(node)
         on_join = not local and any(a in joins for a in node.args)
         if not local and base in joins and node.fn in ("add", "sub", "mul"):
-            return None
+            # Keep the ordinary offset contract for every shift that survives conversion.
+            if node.fn == "mul" or not any(regions.below_budget(a) and not bounds.fixed_scalar(a.value)
+                                           for a in node.args):
+                return None
         registered = on_join and structure.activation(replace(node, args=tuple(
             term.Input(a.labels, i) for i, a in enumerate(node.args))))
         if base in boundaries and not local and not registered:
