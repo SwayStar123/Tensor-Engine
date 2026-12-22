@@ -357,3 +357,23 @@ def test_repeated_recurrence_binders_are_rejected_by_the_valued_parser():
         wire, _ = valued(op, t.Defn(bad), "transition")
         with pytest.raises(core.CoreError, match="malformed term DAG"):
             core.ask(wire + " 0 0 0 0 0")
+
+
+def test_standalone_adjoint_binds_its_recurrence_once(monkeypatch):
+    from tensor_engine import Assumptions
+    from tensor_engine.defn import scan
+    from tensor_engine.rulelang import semantics
+    from tests.rulecheck_differential_shared import delta_rule_variant
+    op = delta_rule_variant().tensors["scan"].producer
+    checked = []
+    bind = scan.require_transition
+
+    def trace(rec):
+        checked.append(rec)
+        return bind(rec)
+
+    monkeypatch.setattr(scan, "require_transition", trace)
+    xs = [Mono()] * len(op.inputs)
+    grads = semantics.backward(of(op).rule_set, op, xs, Mono(), None, Mono(), Assumptions())
+    assert len(checked) == 1 and checked[0].labels == of(op).defn(op).out.labels
+    assert grads == [Mono.of(width=p) for p in (1, 2, 1, 3, 2)]
