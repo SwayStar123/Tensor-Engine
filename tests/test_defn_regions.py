@@ -1396,6 +1396,8 @@ def test_unary_map_base_rules(expr, reference, named, monkeypatch):
     op = y.producer
     _execution(g, h, y, reference)
     actual = _coefficients(g, y)
+    # The lift has unit-scale Gaussian entries. A fixed scalar with nonzero finite value
+    # and slope moments changes neither width order nor either linear layer's update order.
     g, h, _ = _lift()
     assert actual == _coefficients(g, g.act(h, named or "identity", "named"))
     monkeypatch.setattr(core, "_LIB", None)
@@ -1814,3 +1816,41 @@ def test_approximate_odd_program_does_not_certify_an_odd_activation(monkeypatch)
     assert not p.odd_slots(op)
     source = provenance.source(h.name)
     assert p.init_parity(op, [source], None) == provenance.par_generic(source)
+
+
+def test_interpreted_transfer_cannot_be_shadowed(monkeypatch):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("pow", x, c(2)))
+    monkeypatch.setattr(of(y.producer), "_transfer", lambda *args: None, raising=False)
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("reader,wrong", [
+    ("_standard_stated", ()), ("linear_inputs", (0,)), ("value_preserving_inputs", (0,)),
+    ("affine", True), ("odd_slots", (0,)),
+])
+def test_interpreted_facts_cannot_be_replaced_by_helpers(monkeypatch, reader, wrong):
+    g, h, _ = _lift()
+    gain = g.gain(h, "gate", ())
+    y = _fresh_map(monkeypatch, g, gain, lambda x: co("add", co("sq", x), c(1)))
+    g.loss(g.linear(g.norm(y, "norm", eps=0.), g.dim("out"), "last"), CROSS_ENTROPY)
+    monkeypatch.setattr(of(y.producer), reader, lambda *args: wrong)
+    with pytest.raises(DerivationError, match="interpreted"):
+        derive_for(g, ADAM)
+
+
+def test_an_interpreted_term_requires_a_complete_transfer(monkeypatch):
+    from tensor_engine.defn import rules as instructions
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("tanh", x))
+    p = of(y.producer)
+    # A registered leaf transfer does not supply the interpreter's scalar onset contract.
+    monkeypatch.setattr(p, "rule_set", instructions.activation().rule_set(p.kind))
+    with pytest.raises(DerivationError, match="interpreted"):
+        p.own_stated(y.producer)
+    with pytest.raises(DerivationError, match="interpreted"):
+        _coefficients(g, y)

@@ -546,20 +546,35 @@ def _out(primitive, op):
 
 def _interpreter_contract(primitive, definition):
     """The execution path and obligations that an interpreted instruction actually uses."""
-    from inspect import getattr_static
+    from inspect import getattr_static, isfunction
     from ..defn.program import require
     declared = primitive.rule_set
     instruction = declared.source if declared is not None else None
-    require(instruction is not None, definition.out, "an instruction transfer for an interpreted kernel")
-    require(getattr_static(primitive, "run") is Primitive.run, definition.out,
-            "the interpreted execution method or a correspondence proof")
-    require(getattr_static(primitive, "stated") is Primitive.stated
-            and getattr_static(primitive, "own_stated") is Primitive.own_stated, definition.out,
-            "the interpreted transfer's premise readers")
-    onset = getattr_static(primitive, "forward_value")
-    require(onset is Primitive.forward_value or onset is instruction.onset, definition.out,
-            "the interpreted transfer's onset guard")
+    require(instruction is not None and instruction.onset is not None, definition.out,
+            "an instruction transfer with an onset law for an interpreted kernel")
+    # The proof covers the complete reader, including helpers called by the public methods.
+    # Only the definition and the transfer's own onset method are supplied by the kernel.
+    base = vars(Primitive)
+    for owner in (primitive, *type(primitive).__mro__):
+        if owner is Primitive:
+            break
+        for name in base.keys() & vars(owner).keys():
+            method = base[name]
+            if isfunction(method) and method is not Primitive.defn:
+                bound = getattr_static(primitive, name)
+                require(bound is method or method is Primitive.forward_value and bound is instruction.onset,
+                        definition.out, f"correspondence for the interpreted kernel's replacement of {name}")
     return instruction
+
+
+def _transfer(primitive, op):
+    """Hand expressions alone cannot authorize an interpreted instruction."""
+    from ..defn.run import Interpreted
+    definition = term_for(primitive, op)
+    if definition is not None and isinstance(definition.executes_as, Interpreted):
+        return _interpreter_contract(primitive, definition)
+    declared = primitive.rule_set
+    return None if declared is None else declared.source
 
 
 def _unary(primitive, op, *, required=False):
@@ -747,19 +762,10 @@ class Primitive:
                 items += (SHIFTED_ZEROS,)
         return beside(items)
 
-    def _transfer(self, op):
-        """Hand expressions alone cannot authorize an interpreted instruction."""
-        from ..defn.run import Interpreted
-        definition = term_for(self, op)
-        if definition is not None and isinstance(definition.executes_as, Interpreted):
-            return _interpreter_contract(self, definition)
-        declared = self.rule_set
-        return None if declared is None else declared.source
-
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The declared instruction supplies its obligations even before their domains are checked.
         `rules.instantiate` must recover this same transfer to use its coefficient rules."""
-        instruction = self._transfer(op)
+        instruction = _transfer(self, op)
         if instruction is not None:
             if not all(s in self.assumes for s in instruction.assumes):
                 from ..defn.program import require
@@ -794,7 +800,7 @@ class Primitive:
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
         """The obligations this op's rules decide in place of stating them (`Derivation.decided`): where its rules are an
         instruction transfer, the instruction's (`defn.rules.Transfer.decided`)."""
-        instruction = self._transfer(op)
+        instruction = _transfer(self, op)
         if instruction is None or instruction.decided is None:
             return ()
         return instruction.decided(op, assumptions)
@@ -1087,7 +1093,7 @@ class Primitive:
         declared = self.rule_set
         if declared is None:
             raise NotImplementedError(self.kind)
-        if self._transfer(op) is None:
+        if _transfer(self, op) is None:
             return declared
         from ..defn.rules import instantiate
         memo = scoped_memo("term exponent rules", declared)
@@ -1153,7 +1159,7 @@ class Primitive:
             rule = rescaled(op, dict.fromkeys(self.linear_inputs(op), 1))
             if rule.degrees:
                 return rule
-        instruction = self._transfer(op)
+        instruction = _transfer(self, op)
         return rule if instruction is None else replace(rule, missing_law=instruction.dilation_law)
 
     def linear_inputs(self, op: Op) -> tuple:
@@ -1745,7 +1751,7 @@ class Primitive:
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
         not known one). Default: zero where `forward_zero` holds."""
-        instruction = self._transfer(op)
+        instruction = _transfer(self, op)
         if instruction is not None and instruction.onset is not None:
             return instruction.onset(self, op, values, pz)
         return self._standard_forward_value(op, values, pz)
