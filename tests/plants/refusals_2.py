@@ -452,6 +452,14 @@ def _wide_table(args):
                                           for record in builder.records]), *args[1:]]
 
 
+def _unbroadcastable(args):
+    """An edit of `lowered`'s recorded builder to records holding its second operand cut to 3 features."""
+    builder, n = args[:2]
+    second = n.args[1].name
+    return [_Overridden(builder, records=[{**record, second: record[second][..., :3]} for record in builder.records]),
+            *args[1:]]
+
+
 def _grid(view):
     """`tests.test_frontend_reach`'s width x width buffer added through ``view``."""
     return trace(lambda width: _Grid(width, view), lambda m: (torch.randn(2, m.width ** 2),), (8, 16), {"x": "BF"},
@@ -525,12 +533,12 @@ BUILDER = {
     "power": (F_ + "test_a_shape_derived_constant_exponent_traces_as_a_product", tuple(
         F_ + test for test in (
             "test_a_power_of_a_non_activation_is_refused_by_its_kind",
-            "test_powers_without_a_scale_rule_are_refused[<lambda>-literal base]",
-            "test_powers_without_a_scale_rule_are_refused[<lambda>-only literal integer powers.*write x \\\\*\\\\* 0.5 "
-            "as torch.sqrt]",
-            "test_powers_without_a_scale_rule_are_refused[<lambda>-tensor exponent]",
             "test_powers_without_a_scale_rule_are_refused[<lambda>-varies with a scaling axis \\\\(read from a "
             "shape]"))),
+    "lowered": (_b(lambda m, q, k: torch.expm1(q)), (
+        _b(lambda m, q, k: torch.atan(q)), _b(lambda m, q, k: F.elu(q, alpha=m.width / 8)),
+        _a("lowered", lambda m, q, k: torch.maximum(q, k), _unbroadcastable))),
+    "lowered_operand": (_b(lambda m, q, k: torch.maximum(q, k)), (_b(lambda m, q, k: torch.maximum(q, m.q.bias)),)),
     "lerp": (F_ + "test_mean_equal_shape_broadcast_layout_values_and_both_gradients[False-False-lerp]",
              (_b(lambda m, q, k: torch.lerp(q, k, 0.5)),)),
     "canonical_operand": (_b(lambda m, q, k: q @ k.transpose(-1, -2)),

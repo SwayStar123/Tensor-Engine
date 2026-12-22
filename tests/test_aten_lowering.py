@@ -1,0 +1,160 @@
+"""Calls no frontend arm reads, lowered to Core ATen and read as terms (`aten_lowering`): each definition over
+existing leaves against the torch op it replaces, the registry's ATen keys, and coefficient probes (novel ops and
+respellings)."""
+from types import SimpleNamespace
+
+import pytest
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import ADAM, Graph, aten_lowering, core, derive_for, parameterize, trace
+from tensor_engine.defn import term
+from tensor_engine.defn.run import interpret
+from tensor_engine.errors import FrontendError
+from tensor_engine.objectives import CROSS_ENTROPY
+
+COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+_D = Graph().dim("d", base_size=6)
+_LABELS = (term.B, term.P, term.feature(_D))
+
+
+def _evaluate(fn, *xs):
+    """``fn`` lowered and read as a term, executed by the engine's term interpreter."""
+    gm = aten_lowering.lower(fn, [x.detach() for x in xs])
+    out = aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, i), list(_LABELS))
+                                       for i in range(len(xs))])
+    port = SimpleNamespace(dims=(_D,))
+    op = SimpleNamespace(inputs=(port,) * len(xs), output=port, attrs={})
+    return interpret(term.Defn(out.term), op, list(xs), None, SimpleNamespace(dtype=torch.float64))
+
+
+# a torch call per `SCALAR` law and reduction; each is read by that law (`test_every_law_is_spot_checked`)
+SPOT = {
+    "add": lambda x, y: torch.add(x, y, alpha=-0.5), "sub": lambda x, y: torch.sub(x, 2.0, alpha=3),
+    "mul": torch.mul, "div": lambda x, y: x / (y.abs() + 1), "neg": lambda x, y: -x, "cos": lambda x, y: x.cos(),
+    "rsqrt": lambda x, y: (x * x + 1).rsqrt(), "reciprocal": lambda x, y: (x * x + 1).reciprocal(),
+    "log": lambda x, y: (x * x + 1).log(), "expm1": lambda x, y: x.expm1(), "sinh": lambda x, y: x.sinh(),
+    "cosh": lambda x, y: x.cosh(), "elu": lambda x, y: F.elu(x, 0.7), "selu": lambda x, y: F.selu(x),
+    "hardtanh": lambda x, y: F.hardtanh(x, -0.5, 1.5), "clamp": lambda x, y: x.clamp(-1, 0.5),
+    "clamp_tensor": lambda x, y: x.clamp(min=y), "maximum": torch.maximum, "minimum": torch.minimum,
+    "pow": lambda x, y: x ** 3, "pow_base": lambda x, y: 3 ** x, "clone": lambda x, y: x.clone(),
+    "detach": lambda x, y: x * x.detach(), "sum": lambda x, y: x.sum(-1, keepdim=True) * y,
+    "mean": lambda x, y: x - x.mean((1, 2), keepdim=True), "amax": lambda x, y: x - x.amax(-1, keepdim=True),
+    "amin": lambda x, y: x.amin(-1), "var": lambda x, y: x.var(-1, keepdim=True),
+    "var0": lambda x, y: x.var(1, correction=0),
+}
+
+
+@pytest.mark.parametrize("case", SPOT)
+def test_definitions_match_the_torch_op(case):
+    """Each definition over existing leaves (`SCALAR`, `_reduce`) has torch's value and VJP off its kinks."""
+    gen = torch.Generator().manual_seed(0)
+    xs = [(torch.randn(2, 3, 6, generator=gen, dtype=torch.float64) + 0.05).requires_grad_() for _ in range(2)]
+    got, want = _evaluate(SPOT[case], *xs), SPOT[case](*xs)
+    want = want.reshape(got.shape)          # a kept reduced axis is a label the term lacks
+    cotangent = torch.randn_like(want)
+    torch.testing.assert_close(got, want)
+    for a, b in zip(torch.autograd.grad(got, xs, cotangent, allow_unused=True, materialize_grads=True),
+                    torch.autograd.grad(want, xs, cotangent, allow_unused=True, materialize_grads=True)):
+        torch.testing.assert_close(a, b)
+
+
+def test_every_law_is_spot_checked():
+    """A new `SCALAR` law or reduction joins `SPOT`: its torch spelling lowers to it."""
+    seen = set()
+    for fn in SPOT.values():
+        gm = aten_lowering.lower(fn, [torch.randn(2, 3, 6)] * 2)
+        seen |= {aten_lowering.packet(n.target) for n in gm.graph.nodes if n.op == "call_function"}
+    assert set(aten_lowering.SCALAR) | set(aten_lowering.REDUCTIONS) | {"var"} <= seen
+
+
+def test_registered_activations_keep_their_registry_name():
+    """An activation's public spelling lowers to the one ATen call the registry keys it by, at its options; a family
+    member to the member at its parameter."""
+    assert {name: key for key, name in aten_lowering.registered().items()}.items() >= {
+        "relu6": ("hardtanh", (("max_val", 6), ("min_val", 0))), "gelu_tanh": ("gelu", (("approximate", "tanh"),)),
+        "silu": ("silu", ()), "leaky_relu": ("leaky_relu", ())}.items()
+    for fn, name in ((lambda x: F.leaky_relu(x, 0.2), "leaky_relu@0.2"), (lambda x: F.relu6(x), "relu6"),
+                     (lambda x: F.silu(x), "silu"),
+                     (lambda x: F.gelu(x, approximate="tanh"), "gelu_tanh")):
+        call, = (n for n in aten_lowering.lower(fn, [torch.randn(4)]).graph.nodes if n.op == "call_function")
+        assert aten_lowering.activation(call) == name
+
+
+class _Net(nn.Module):
+    """``body`` of one or two projections of the input, read out."""
+
+    def __init__(self, width, body):
+        super().__init__()
+        self.body = body
+        self.inputs = nn.ModuleList(nn.Linear(8, width) for _ in range(body.__code__.co_argcount))
+        self.out = nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.out(self.body(*(linear(x) for linear in self.inputs)))
+
+
+def _rules(body):
+    traced = trace(lambda width: _Net(width, body), lambda m: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"},
+                   objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    assert not d.issues and not d.unsound
+    return {name: tuple(getattr(r, c) for c in COEFFICIENTS) for name, r in parameterize(d, ADAM).items()}
+
+
+def _relu_exp(x):
+    r = torch.relu(x)
+    return r + torch.exp(x - r) - 1
+
+
+# (lowered spelling, a spelling the shipped arms trace); each pair derives the same rules
+SAME = {
+    "expm1": (lambda a: torch.expm1(a), lambda a: torch.exp(a) - 1),
+    "sinh": (lambda a: torch.sinh(a), lambda a: (torch.exp(a) - torch.exp(-a)) / 2),
+    "cosh": (lambda a: torch.cosh(a), lambda a: (torch.exp(a) + torch.exp(-a)) / 2),
+    "elu": (lambda a: F.elu(a), _relu_exp),
+    "maximum": (lambda a, b: torch.maximum(a, b), lambda a, b: (a + b + (a - b).abs()) / 2),
+    "minimum": (lambda a, b: torch.minimum(a, b), lambda a, b: -torch.maximum(-a, -b)),
+}
+
+
+@pytest.mark.parametrize("case", SAME)
+def test_lowered_ops_derive_as_their_spelled_out_forms(case):
+    lowered, spelled = SAME[case]
+    assert _rules(lowered) == _rules(spelled)
+
+
+@pytest.mark.parametrize("body,reason", [
+    (lambda a: a - torch.amin(a, -1, keepdim=True), r"amin .*need a max reduction moment bound"),
+    (lambda a: a * torch.var(a, -1, keepdim=True), r"var .*extent-dependent n / \(n - c\)"),
+    (lambda a, b: a ** b, r"pow\.Tensor_Tensor: no scalar law for these operands"),
+    (lambda a: torch.log(a), r"log .*need a value and derivative in the verified scalar chart calculus"),
+    (lambda a: torch.rsqrt(1 + a * a), r"rsqrt .*need a value and derivative in the verified scalar chart calculus"),
+    (lambda a: (1 + a * a) ** -0.5, r"pow .*need a value and derivative in the verified scalar chart calculus"),
+    (lambda a: 2 ** a, r"Co\(exp\).*bounded range law for a computed argument"),
+    (lambda a: torch.atan(a), r"aten\.atan\.default \(Core ATen\) has no scalar law"),
+    (lambda a, b: torch.where(a > 0, a, b), r"aten\.gt\.Scalar computes a torch\.bool value"),
+])
+def test_lowered_ops_without_a_law_are_refused_naming_it(body, reason):
+    with pytest.raises(FrontendError, match=reason):
+        _rules(body)
+
+
+def test_a_call_lowering_differently_between_builds_is_refused():
+    class Scaled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.a, self.out = width, nn.Linear(8, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            return self.out(F.elu(self.a(x), alpha=self.width / 8))
+
+    with pytest.raises(FrontendError, match="lowers to different Core ATen graphs in different builds"):
+        trace(Scaled, lambda m: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+
+
+def test_without_the_core_a_lowered_region_is_refused(monkeypatch):
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(FrontendError, match=r"expm1 .*need a support and cotangent transfer across a registry"):
+        _rules(lambda a: torch.expm1(a))

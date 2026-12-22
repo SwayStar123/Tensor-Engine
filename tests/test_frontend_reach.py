@@ -103,7 +103,7 @@ def test_mean_square_without_keepdim_is_not_an_rms_norm():
     the per-token statistic it leaves is refused."""
     def body(self, y):
         return y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None]
-    with pytest.raises(FrontendError, match="rsqrt: rsqrt of a computed tensor has no scale rule"):
+    with pytest.raises(FrontendError, match=r"rsqrt lowered to Core ATen: Co\(rsqrt\).*verified scalar chart"):
         _trace(body)
 
 
@@ -2347,7 +2347,8 @@ def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
                                            ("base_width_cut", "the slice keeps a different part of its axis"),
                                            ("in_place", "writes in place while another node reads it"),
                                            ("operand_written", "writes in place while another node reads it"),
-                                           ("promoted", "unsupported op double"), ("runtime_split", None)])
+                                           ("promoted", "double lowered to Core ATen: aten._to_copy.default .*no scalar law"),
+                                           ("runtime_split", None)])
 def test_a_concat_piece_is_kept_unless_it_is_one_operand_in_every_build(form, refusal):
     """A piece straddling the operands, a cut of positions and a split at a runtime size (both fixed by the example,
     not the build) keep their concat;

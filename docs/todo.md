@@ -1531,6 +1531,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered reductions refuse in `Graph.define`:
+  it binds a lone `Red(sum)` only (`Red(mean)` disagrees with `feature_reduce`'s `sum·Fac·CountRatio`, a `CountRatio`
+  is no fixed scalar, a reduced value broadcast into a pointwise region is unread), so the frontend `reduction` arm
+  stays; then var / amin. Kept until the lowered path matches: `CLAMPS` (clamp_max(x, 0) refuses lowered: a kink off a
+  port), `neg`, `SHIFTED_*`, the integer-power product (without the core the lowered chart refuses), and
+  `ACTIVATION_FUNCTIONS/METHODS` (coefficients match with and without the core; still read by `_activation_names`,
+  capped-node analysis, the layout `entrywise` check and `_leaf_functions`). `2**x` refuses lowered (exp of a computed
+  argument) while `exp(x*ln 2)` derives.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
 
 - **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop

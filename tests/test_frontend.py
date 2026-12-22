@@ -279,7 +279,7 @@ def test_runtime_id_comparison_is_rejected():
             return self.embed(ids) * (ids <= 2).unsqueeze(-1)
 
     examples = iter((torch.zeros(2, 4, dtype=torch.long), *(torch.full((2, 4), 3, dtype=torch.long),) * 2))
-    with pytest.raises(FrontendError, match=r"unsupported op.*le"):
+    with pytest.raises(FrontendError, match=r"le at le .*reads ids, a 'ids' value: a lowered call reads computed"):
         trace(RuntimeMask, lambda _: (next(examples),), (8, 16), {"ids": "BT"})
 
 
@@ -313,7 +313,8 @@ def test_keyword_runtime_id_comparison_is_rejected(operation, operand, all_keywo
             return self.embed(ids) * mask.unsqueeze(-1)
 
     # against a buffer the comparison is a feature map of the ids (`frontend.FEATURE_MAP_USE`)
-    reason = rf"unsupported op.*{operation}" if operand == "positions" else "only through a linear map"
+    lowered = rf"{operation} at {operation} .*a lowered call reads computed floats"
+    reason = lowered if operand == "positions" else "only through a linear map"
     with pytest.raises(FrontendError, match=reason):
         trace(RuntimeMask, lambda _: (torch.zeros(2, 4, dtype=torch.long),), (8, 16), {"ids": "BT"})
 
@@ -5596,12 +5597,13 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
 @pytest.mark.parametrize(("fn", "reason"), (
     (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant .* no positive floor for its input"),
     (lambda x: (x * x).sqrt(), "no positive floor"), (lambda x: torch.sqrt(torch.sigmoid(x)), "no positive floor"),
-    (lambda x: x.rsqrt(), "rsqrt"),
-    (lambda x: (1 + x*x).rsqrt(), "rsqrt"),
-    (lambda x: (x.square() + .5)**.25, "only literal integer powers"),
-    (lambda x: x ** 0.5, "only literal integer powers.*write x \\*\\* 0.5 as torch.sqrt"),
-    (lambda x: x ** -1, "only literal integer powers"),
-    (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base"),
+    (lambda x: x.rsqrt(), r"Co\(rsqrt\).*verified scalar chart calculus"),
+    (lambda x: (1 + x*x).rsqrt(), r"Co\(rsqrt\).*verified scalar chart calculus"),
+    (lambda x: (x.square() + .5)**.25, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** 0.5, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** -1, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** x, "pow.Tensor_Tensor: no scalar law"),
+    (lambda x: 2 ** x, r"Co\(exp\).*bounded range law for a computed argument"),
     (lambda x: x ** x.shape[-1], r"varies with a scaling axis \(read from a shape")))
 def test_powers_without_a_scale_rule_are_refused(fn, reason):
     """A power with no rule, and sqrt of an input the graph does not floor at a positive constant (h * h is only

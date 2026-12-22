@@ -3181,3 +3181,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (the hand rule refused); sums over a growing axis still refuse, naming the gradient identical along it.
   Plants (`tests/plants/step_transport.py`) found a port error in the copy rule (the projected gradient read the `Stat` for
   its along), fixed.
+- ATen lowering I1 (2026-12-22): a traced call no frontend arm reads is lowered to Core ATen on each build's recorded
+  operands (`aten_lowering`) and read as one term: registry activations by their ATen key, `SCALAR` definitions over
+  existing leaves (each value/VJP spot-checked), reductions, Scalar literals. Newly derived: expm1, sinh, cosh, elu
+  (selu), maximum, minimum; reciprocal, tan, rsqrt, log, fractional / negative / literal-base powers, amin and var now
+  refuse naming the missing law. Deleted the `unsupported op` fallback and the log, rsqrt and power refusal arms
+  (each replaced spelling refuses on both paths, with and without the core); what stays is in `todo.md`.

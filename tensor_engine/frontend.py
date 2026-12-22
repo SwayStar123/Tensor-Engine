@@ -68,13 +68,14 @@ from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
-from . import certified
+from . import aten_lowering, certified
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
                           traced_power_law)
 from .buffers import BufferFamily
 from .checks import Fired
+from .defn import term
 from .defn.surface import numeric_args
 from .errors import DerivationError, FrontendError
 from .read_log import REGISTRIES, Reads, kind_of
@@ -436,9 +437,6 @@ GATHERED_USE = ("a parameter table read at a fixed index table (e.g. relative-po
                 "only added to attention scores, as a learned score bias")
 GATHERED_MAP = ("an op on a parameter table read at a fixed index table must copy its entries or fill fixed values "
                 "(a layout change, a mask fill)")
-FRACTIONAL_POWER = ("a non-integer or negative power is finite and Lipschitz only on an input bounded away from 0 (a "
-                    "non-integer one is NaN below 0, a negative power is unbounded near it); only sqrt has a rule (on "
-                    "a floored input, `activations.ACTIVATIONS['sqrt']`): write x ** 0.5 as torch.sqrt(x)")
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
@@ -472,6 +470,15 @@ TRAILING_FEATURE_TARGETS = (F.layer_norm, F.rms_norm, F.normalize, F.linear, tor
 # methods whose other arguments give only a dtype, device or shape
 FIRST_ARGUMENT_VALUES = {*IDENTITY_METHODS, "expand_as", "view_as", "reshape_as"}
 SCORE_CONTRACTIONS = {"matmul", "bmm", "einsum", "baddbmm"}
+
+
+def _recorded_call(node, record, operands, *xs):
+    """fx ``node``'s call on ``record``'s values, tensor ``operands`` replaced by ``xs``."""
+    env = dict(zip(operands, xs))
+    args, kwargs = fx.map_arg((node.args, node.kwargs), lambda m: env.get(m, record[m.name]))
+    if node.op == "call_method":
+        return getattr(args[0], node.target)(*args[1:], **kwargs)
+    return node.target(*args, **kwargs)
 
 
 def _unsupported(op, node) -> str:
@@ -7299,16 +7306,8 @@ class _Builder:
         if t in (operator.neg, torch.neg, "neg"):
             output = self.g.scale(args[0].tensor, Mono(), n1.name, base_factor=-1.0)
             return replace(args[0], tensor=output)
-        if t is torch.log or t == "log":
-            raise FrontendError(f"{n1.name}: log has no scale rule (unbounded near 0, undefined below it: not an "
-                                "O(1)-preserving map of an O(1) input; on a positively floored input it would be, "
-                                "but log has no floored claims, as sqrt has); log(sigmoid(x)) traces as "
-                                "F.logsigmoid(x)")
         if t in (torch.pow, operator.pow, torch.square) or t in ("pow", "square"):
             return self.power(n1, args)
-        if t is torch.rsqrt or t == "rsqrt":
-            raise FrontendError(f"{n1.name}: rsqrt of a computed tensor has no scale rule: {FRACTIONAL_POWER} "
-                                "(a hand-written RMS norm x * rsqrt(mean(x ** 2) + eps) traces as F.rms_norm)")
         if t is torch.lerp:
             return self.lerp(n1, args)
         if t is F.group_norm:
@@ -7564,8 +7563,61 @@ class _Builder:
         if t is torch.einsum:           # the others are matmuls (`einsums_as_matmul`)
             raise FrontendError(f"{n1.name}: an einsum with no contracted label (an outer product) is modelled only as "
                                 "rope's angle table")
-        hint = f"; {MASK_HINT}" if t in (torch.where, "masked_fill") else ""
-        raise FrontendError(f"unsupported op {_unsupported(t, n1)}{hint}")
+        return self.lowered(n1)
+
+    def lowered(self, n) -> Value:
+        """A call no arm reads, lowered to Core ATen on each build's recorded operands and bound as the one term the
+        base build's lowering reads (`aten_lowering`); every build must lower to the same graph up to extents."""
+        hint = f"; {MASK_HINT}" if n.target in (torch.where, "masked_fill") else ""
+        where = _unsupported(n.target, n)
+        operands = [[m for m in node.all_input_nodes if isinstance(record[m.name], torch.Tensor)]
+                    for node, record in zip(self.groups[n.name], self.records)]
+        try:
+            graphs = [aten_lowering.lower(functools.partial(_recorded_call, node, record, tensors),
+                                          [record[m.name].detach().clone() for m in tensors])
+                      for node, record, tensors in zip(self.groups[n.name], self.records, operands)]
+        except Exception as error:      # noqa: BLE001 - torch's reason, named
+            raise FrontendError(f"{where} does not lower to Core ATen ({type(error).__name__}: {error}){hint}") \
+                from error
+        if len({aten_lowering.signature(gm) for gm in graphs}) != 1:
+            raise FrontendError(f"{where} lowers to different Core ATen graphs in different builds")
+        read = []
+        for m in operands[0]:       # graph inputs numbered in operand order
+            read.append(self.lowered_operand(n, m, sum(value is not None for _, value in read)))
+        values = [value for _, value in read if value is not None]
+        labels = next((operand.labels for operand, value in read if value is not None), [])
+        try:
+            out = aten_lowering.to_term(graphs, [operand for operand, _ in read])
+            axes = [values[0].axes[k] if lab is not None else Axis("pos", inserted=True)
+                    for k, lab in aten_lowering.result_axes(out, labels)]
+            y = out.term if isinstance(out.term, term.Input) else self.g.define(
+                term.Defn(out.term), [value.tensor for value in values], n.name)
+        except (FrontendError, DerivationError) as error:
+            raise FrontendError(f"{where} lowered to Core ATen: {error}{hint}") from None
+        if isinstance(y, term.Input):
+            return replace(values[y.index], axes=axes)
+        if axes == values[0].axes:
+            return replace(values[0], tensor=y)
+        return Value(y, axes, physical_axes=[axis.role for axis in axes])
+
+    def lowered_operand(self, n, m, index: int) -> tuple[aten_lowering.Lowered, Value | None]:
+        """Tensor operand ``m`` of a lowered call: a computed float as its graph input (labelled in torch axis order),
+        a fixed table holding one literal in every build as that literal."""
+        x = self.val(m)
+        entries = {v for record in self.records for v in record[m.name].reshape(-1).tolist()} if x.kind == "const" \
+            else set()
+        if x.kind == "float" and tuple(axis.role for axis in x.axes) != x.storage_axes:
+            x = self.materialize_layout(n, x, m, force=True, suffix=f"_{m.name}")
+        labels = term.laid_out(x.tensor, term.features(x.tensor.dims)) if x.kind == "float" else ()
+        reason = ("" if x.kind == "float" and len(labels) == len(x.axes) or x.kind == "const" and len(entries) == 1
+                  else "a fixed table whose entries are not one literal in every build" if x.kind == "const"
+                  else "a value whose stored axes do not place its torch axes" if x.kind == "float"
+                  else f"a {x.kind!r} value: a lowered call reads computed floats and fixed literals")
+        if reason:
+            raise FrontendError(f"{_unsupported(n.target, n)} lowered to Core ATen reads {m.name}, {reason}")
+        if x.kind == "const":
+            return aten_lowering.Lowered(aten_lowering.literal(entries.pop()), []), None
+        return aten_lowering.Lowered(term.Input(labels, index), list(labels)), x
 
     def spatial_pad(self, n, x: Value) -> Value:
         """Constant padding of physical position axes (a zero pad of any other axis is the identity); amounts computed
@@ -8879,26 +8931,21 @@ class _Builder:
 
     def power(self, n, args) -> Value:
         """``x ** k`` (``pow``, ``square``) for a literal integer k >= 1: exactly the product of k copies of x, traced
-        as that chain of `mul` ops, whose rules read the correlated operands (no rule of its own)."""
+        as that chain of `mul` ops, whose rules read the correlated operands (no rule of its own); other powers are
+        lowered (`lowered`)."""
         x, exponent = args[0], self.val(node_argument(n, "exponent", 1))
-        if not isinstance(x, Value):
-            raise FrontendError(f"{n.name}: a power of a literal base (c ** x) is not supported; write it as "
-                                "torch.exp(x * math.log(c))")
+        if not isinstance(x, Value) or isinstance(exponent, Value):
+            return self.lowered(n)          # c ** x, x ** y
         if x.kind != "float":
             raise FrontendError(f"{n.name}: a power of a value of kind {x.kind!r} (not a computed activation) has no "
                                 "traced rule: integer powers trace as products of computed activations only")
-        if isinstance(exponent, Value):
-            raise FrontendError(f"{n.name}: a power x ** y with a tensor exponent has no scale rule: it is "
-                                "exp(y log x), and log of a computed tensor has none; write exp(y * l) with l a map "
-                                "the engine reads, e.g. F.logsigmoid(s) = log(sigmoid(s))")
         ks = (2,) * len(self.records) if op_key(n) == "square" else self.literal(n, 1, "exponent")
         if len(set(ks)) != 1:
             raise FrontendError(f"{n.name}: the exponent of pow varies with a scaling axis (read from a shape or the "
                                 f"configuration): {ks}")
         k = ks[0]
         if isinstance(k, bool) or not isinstance(k, numbers.Real) or k != int(k) or k < 1:
-            raise FrontendError(f"{n.name}: x ** {k!r} has no scale rule: only literal integer powers k >= 1 (the "
-                                f"product of k copies) are supported; {FRACTIONAL_POWER}")
+            return self.lowered(n)          # the scalar chart's power law
         y = x.tensor
         for i in range(2, int(k) + 1):
             y = self.g.mul(y, x.tensor, n.name if i == k else f"{n.name}_power{i}")
