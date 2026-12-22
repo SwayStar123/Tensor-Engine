@@ -47,7 +47,7 @@ def test_reverse_scan_is_not_a_forward_prefix():
     graph = Graph()
     dk, dv = [graph.dim(key, base_size=1) for key in ("dk", "dv")]
     inputs = [graph.input(key, d, encoding="dense") for key, d in zip("qkv", (dk, dk, dv))]
-    rec = _expression(("q", "k", "v"), False, False, dk=t.feature(dk), dv=t.feature(dv), memory=Mono())
+    rec = _expression(inputs, False, (0, 1, 2, None, None), Mono())
     with pytest.raises(DerivationError, match="transition"):
         graph.define(t.Defn(replace(rec, reverse=True)), inputs, "backwards")
     assert graph.define(t.Defn(rec), inputs, "forward").dims == (dv,)
