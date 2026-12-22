@@ -83,8 +83,8 @@ from .objectives import at_shape, batch_scale, seed as objective_seed
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks,
-                    null_changes, onset, zero_init_params)
+from .onset import (change_through, changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored,
+                    null_blocks, null_changes, onset, orders, zero_init_params)
 from .param_geometry import ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_branches, inherited_premises,
                                parameterize)
@@ -1600,6 +1600,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             MappingProxyType(unread[s]), _alignment_by_ratio(alignment[s], ratios), row_keyed=frozenset(keyed[s]),
             lost=MappingProxyType(dict.fromkeys(mixed, Unresolved.MIXED_ROUNDOFF)),
             optimizer=optimizer, steps=s, unmeasured=_unmeasured(units_unread[s]), stepped=stepped,
+            trained=optimizer,
             probed=stepped, probed_first=first[s], earliest=earliest[s],
             blocks=_fewest_blocks(graph, axis, ratios, base, base_depth), dtype=torch.get_default_dtype(),
             on_branch=evidence[s].on_branch(graph), above_eps=evidence[s].above_eps(graph),
@@ -1907,6 +1908,9 @@ class Executed:
     # an isolated class step can move a moment the full update leaves on its side
     class_off: Mapping[tuple[str, str], frozenset[str]] = field(default_factory=lambda: MappingProxyType({}))
     stepped: Optimizer | None = None
+    # the optimizer whose onset recurrence a later step's change rows read (`onset.change_through`); None: their steady
+    # order (a `compare` given no run names none; `measure` always sets it)
+    trained: Optimizer | None = None
     probed: Optimizer | None = None
     probed_first: Optimizer | None = None
     # (class, coefficient) -> the branch of its open envelope a declared P_eff decided (`finite_width.Branch`)
@@ -2506,7 +2510,17 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity == "grad":
             m = grads.grad.get(name)
         elif quantity == "delta":
-            m = changes.delta.get(name)
+            m, reread = changes.delta.get(name), False
+            if executed.stepped is None and executed.trained is not None:     # the order onset reaches by this step
+                steady, m = m, change_through(d, executed.trained, name, step)
+                if isinstance(m, str) or m is None:
+                    checks.append(undetermined(m or "onset's recurrence reads it exactly zero through this step"))
+                    continue
+                reread = m != steady
+                if reread and one_sided.get(key) is not None:
+                    checks.append(undetermined("its one-sided bound is derived at its steady order, not at the order "
+                                               "onset reaches by this step"))
+                    continue
         elif quantity == "damped":
             m = rules[name].eps
             if isinstance(m, Undetermined):
@@ -2588,7 +2602,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 # its attained part leads over these ratios: two-sided here, but for a raising lift
                 bound, floor = None if bound.lift is None else replace(bound, side=LOWER, floor=None), None
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ()) + (
-            own_stated if quantity == "own" else ())
+            own_stated if quantity == "own" else ()) + (
+            orders(d, executed.trained).stated if quantity == "delta" and reread else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying, ceiling=ceiling,
                             incomplete=incomplete,
@@ -3755,7 +3770,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                         "cannot be matched draw for draw" for name in unmatched})
     return (out, Executed(tuple(np.log(np.array(ratios, dtype=float))), first, True, NullCheck(), _varying(pooled),
                           _by_ratio(retraction, ratios), MappingProxyType(unread), _alignment_by_ratio(alignment, ratios),
-                          row_keyed=frozenset(keyed), optimizer=optimizer, steps=steps,
+                          row_keyed=frozenset(keyed), optimizer=optimizer, steps=steps, trained=optimizer,
                           unmeasured=_unmeasured(units_unread), stepped=optimizer if steps == 1 else None,
                           probed=optimizer, probed_first=probed_first, earliest=earliest,
                           on_branch=evidence.on_branch(d.graph), above_eps=evidence.above_eps(d.graph),

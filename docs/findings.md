@@ -741,6 +741,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [readout_stack's rules mix two times in one solve; the horizon is stated, later steps read onset](findings_log.md#2026-12-22--readout_stacks-rules-mix-two-times-in-one-solve-the-horizon-is-stated-later-steps-read-onset)
 - [A floored norm keeps shared input scale](findings_log.md#2026-12-18--a-floored-norm-keeps-shared-input-scale)
 - [Which propagation fallbacks real graphs reach](findings_log.md#2026-12-18--which-propagation-fallbacks-real-graphs-reach)
 - [No coefficient moved with the propagation iteration's path on the goldens (observed, not proved)](findings_log.md#2026-12-17--no-coefficient-moved-with-the-propagation-iterations-path-on-the-goldens-observed-not-proved)

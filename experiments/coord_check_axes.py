@@ -18,11 +18,12 @@ reports it refused.
 Criterion (engine arm, per module): |slope - predicted slope| <= ``FINITE_SIZE`` plus the slope's margin
 (`validate.Check`: the Student-t quantile times the standard error of the seeds' slopes, `validate.fit`'s reading, at
 `validate.ERROR_RATE` split over the quantity's checks), the slope being the exponent p of change ~ ratio^p. The
-prediction is the exponent of ``Derivation.delta`` of the module's output tensor on the condition's joint ray (every
-grown axis at rate 1). ``FINITE_SIZE`` is a stated, hand-set, uncalibrated allowance (nothing derives it). A module
-whose margin exceeds ``FINITE_SIZE`` is underpowered (reported noise-limited with the seeds it needs, not passed:
-`validate.gate`), so ``run`` needs ``--seeds``: take it from the seeds `analyze` reports a pilot needs. Modules that are
-exactly zero get a zero check; the standard arm gets no verdict.
+prediction is the order onset's recurrence gives the module's output change through the steps run
+(`onset.change_through`) on the condition's joint ray (every grown axis at rate 1). ``FINITE_SIZE`` is a stated,
+hand-set, uncalibrated allowance (nothing derives it). A module whose margin exceeds ``FINITE_SIZE`` is underpowered
+(reported noise-limited with the seeds it needs, not passed: `validate.gate`), so ``run`` needs ``--seeds``: take it
+from the seeds `analyze` reports a pilot needs. Modules that are exactly zero get a zero check; the standard arm gets
+no verdict.
 It replaced the pre-baseline criterion (|slope| <= 0.2 for every module) after the baseline run; that verdict is
 reproducible from commit e1ccd29e7. `conformance` checks the engine's per-quantity predictions along each single axis.
 
@@ -51,6 +52,7 @@ from torch.nn.utils import parametrize
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, DerivationError, Undetermined, factor_branches, validate
+from tensor_engine.onset import change_through
 from experiments.hdit_diffusion import (BASES, TRACE_CHECK, build_hdit, eval_batch, example, hdit_engine,
                                         load_cifar, loss_fn, train_batch)
 from experiments.hf_transfer import code_version, tree_hash, write_atomic
@@ -311,14 +313,19 @@ class Prediction:
     undetermined: dict = field(default_factory=dict)
 
 
-def predict(derivation, tensors, expected, condition):
-    """Read each row on the condition's joint ray, keeping domain refusals separate from absent signals."""
+def predict(derivation, tensors, expected, condition, steps):
+    """Read each row on the condition's joint ray, keeping domain refusals separate from absent signals: a change at
+    the order onset reaches through ``steps`` Adam steps (`onset.change_through`)."""
     ray = {axis: Fraction(1) for axis in condition}
     exponents, zeros, refusals = {}, {}, {}
     for quantity, row in (("delta", "delta"), ("init_rms", "forward")):
         exponents[quantity], zeros[quantity], refusals[quantity] = {}, set(), {}
         for module, tensor in tensors.items():
             value = derivation.exponent_at(row, tensor, ray)
+            if row == "delta" and value is not None and not isinstance(value, Undetermined):
+                order = change_through(derivation, ADAM, tensor, steps)
+                value = (Undetermined(order) if isinstance(order, str) else order.at(ray) if order is not None
+                         else Undetermined("onset's recurrence reads it exactly zero through the steps run"))
             if isinstance(value, Undetermined):
                 refusals[quantity][module] = value.reason
             elif (row, tensor) not in expected:
@@ -607,7 +614,7 @@ def analysis_text(records, engine):
         if (arm, condition) not in groups:
             lines.append(f"engine   {name_of(condition)}  refused, not run: {refused[condition]}")
             continue
-        prediction = predict(derivation, tensors, expected, condition)
+        prediction = predict(derivation, tensors, expected, condition, records[0]["settings"]["steps"])
         lines += condition_lines(arm, condition, groups[arm, condition], prediction,
                                  groups.get(("standard", condition)))
     return "\n".join(lines)

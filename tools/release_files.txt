@@ -5209,6 +5209,7 @@ tests/test_hdit_tables.py
 tests/test_head_score_tails.py
 tests/test_held_init_certificates.py
 tests/test_held_rules.py
+tests/test_horizon_premise.py
 tests/test_hyper_depth_tied.py
 tests/test_id_law_premises.py
 tests/test_identity_streams.py

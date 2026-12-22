@@ -3,6 +3,32 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-22 — readout_stack's rules mix two times in one solve; the horizon is stated, later steps read onset
+
+One solve reads the stream `mid` at two times: the residual depth bound (`defn/fold.py`, RESIDUAL_DEPTH_BOUND) reads
+the zero-init writer's write at full mu against the stream at its init order (t^-1/2 on the ray depth = outer = t),
+the other rows at its steady order Θ(1); under SGD `solve._for` forces `grown_starts=()`. Class over the 185 grid cases:
+readout_stack and readout_stack_final_norm under SGD only; the release models none (scratch/mix).
+
+Rules on that ray (inner fixed, mid.res t^-1): A (shipped) mid.up lr t^3/2, mid.down t^1/2; B (non_lazy dropped)
+W_in lr 1, W_a t^-1, merge init t^-1/2, mid.up/down t; C (one time, `grown_starts=("mid",)`, also a blind Opus
+derivation) A with mid.up and mid.down lr t. Executed (fixed batch, lr 0.03, 3 seeds, scratch/abc), slope of each
+layer's own-update effect over its forward share: A over-steps mid.up late (+0.34 at step 64, +0.29 at 128) and leaves
+mid.down lazy (-0.17/-0.25); C maximal at steady everywhere; B leaves W_in / W_a lazy for good (-0.61 / -0.47). Loss
+at ratio 32, step 16: B 0.395, C 2.00, A 2.65 (ratio 1: 0.193). Fresh random labels: the blocks' write over the stream
+grows +0.26 (B), +0.30/+0.39 (C), -0.21 (A), unexplained. Proposed criterion (not applied): one time per solve,
+stable at every step in both brackets, then the most layers maximal at steady, then the smaller horizon; it picks C.
+
+`onset.LOGARITHMIC_HORIZON` ("steady order at no fixed step") now qualifies every parameter whose update or output
+change onset's fixed point leaves below steady (or at zero; every trained one if the run is cut), with the deficit
+(`horizon_params`): readout_stack under SGD, Adam, Muon and nGPT (not HyperP), every parameter, deficit
+max(1, (outer/inner)^1/2) ((outer/inner) for mid.up's update); readout_stack_final_norm is steady at step 3; MLPs, the
+release Llama and the replicas none. Later-step change rows (`conformance` past step 1, `release/coord.py`,
+`coord_check_axes.py`) read onset's order through the measured step (`onset.change_through`), undetermined where it
+refuses (HDiT, the coord SP / muP arms) or where a steady-derived bound or crossover would be read at another order.
+readout_stack/SGD at step 3 along outer: onset -0.5 for W_in, merge, mid, split, W_out (steady 0), measured -0.42,
+-0.38, -0.38, -1.07, -1.29 (2 seeds, ratios 1-4).
+
 ## 2026-12-18 — A bias with a nonzero constant draw was read as a zero-mean draw (now refused)
 
 The old `Bias.first_step` read a constant c != 0 bias (`bias_init` set) as a zero-mean random draw of std c. The derived

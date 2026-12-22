@@ -1,4 +1,7 @@
 # Done
+- **Horizon premise, later-step reading (2026-12-22).** `onset.LOGARITHMIC_HORIZON` with its derived deficit on every
+  parameter whose change onset converges short of steady (readout_stack); later-step change rows read
+  `onset.change_through` in `conformance` and both coord experiments. No coefficient moves.
 - **Scalar regions (2026-12-20).** `Graph.define` reads one-input coordinate DAGs through verified signed charts and certified unit moments; unsupported slopes refuse.
 - **depth_read's partial pair (2026-12-19).** `DepthRead.dependence` declared nothing, so a partial sharing the stack's
   source went unrecorded: `depth_read(depth_stack(x), partial=x)` executes to x but was predicted at RMS 1/sqrt(2). It

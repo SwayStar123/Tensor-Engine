@@ -23,6 +23,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, Mono, crossover
+from tensor_engine.onset import change_through
 from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.checks import Fired, Passed, Record
@@ -1099,10 +1100,10 @@ def decay_bound_rejects(bound, level) -> Passed:
 
 def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
-    (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
-    measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
-    row reports the slope of the seeds' mean RMS) (the delta measured is the cumulative change after ``--steps``
-    steps, compared with the one-step prediction). The crossovers along width that bound a change through ``steps``
+    (forward: `Derivation.forward`; delta: onset's order through the measured steps, `onset.change_through`, as
+    `validate.compare` reads it past step 1) and the measured slope over all widths, the mean of per-seed slopes with its
+    standard error (``slope``; an undetermined row reports the slope of the seeds' mean RMS) (the delta measured is
+    the cumulative change after ``--steps`` steps). The crossovers along width that bound a change through ``steps``
     steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
     `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`, `slope_check`):
     none, two-sided within SLOPE_TOLERANCE plus its margin of e; lowering it, at most that above e and, below, their
@@ -1126,7 +1127,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
-    reasons, comparable, violations, laws = {}, [], {}, {}
+    reasons, comparable, violations, laws, orders = {}, [], {}, {}, {}
     ray = {"width": Fraction(1)}
     refused = str(derivation) if isinstance(derivation, REFUSALS) else derivation.ray_refusal(ray)
     if refused:
@@ -1144,6 +1145,11 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
             reasons[quantity, name] = str(refused)
             continue
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
+        if quantity == "delta":     # the order onset reaches through the measured steps
+            exponent, steady = change_through(derivation, ADAM, name, steps), exponent
+            if exponent != steady and (reach.get((quantity, name)) or past.get((quantity, name))):
+                exponent = "derived at its steady order only: its crossovers' reach"
+        orders[quantity, name] = exponent
         unsound = unsound_along_width.get((quantity, name))
         if unsound:
             violations[quantity, name] = _violations(unsound)
@@ -1161,7 +1167,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
     checks = {(check.quantity, check.name): check
               for check in compare(derivation.graph, derivation, "width", ratios, data, executed=Executed(
                   tuple(np.log(np.array(ratios, dtype=float))), ADAM if steps == 1 else None,  # AdamW, as `measure` runs
-                  True, steps=steps))     # the forward rows are read before any step (`measure`)     # width at a fixed depth: no pooled copy count varies
+                  True, steps=steps, trained=ADAM))     # the forward rows are read before any step (`measure`)     # width at a fixed depth: no pooled copy count varies
               } if comparable else {}
     rows = []
     for key in keys:
@@ -1185,7 +1191,7 @@ def criteria(arm, derivation, widths, rms, steps) -> list[dict]:
         seeds = [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]
         fits, bound = [], None
         if reason is None:
-            engine = derivation.exponent_at(*key, ray)
+            engine = orders[key].at(ray)
             end = None
             if direction is not None:
                 reason, fits, seed_limited = law_fit(reached, engine, ratios, seeds)

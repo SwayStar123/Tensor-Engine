@@ -4533,7 +4533,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _state_eps_damped(d, size_eps(d, optimizer, damped, other))
     if not d.unsettled:
         _steps_hold(d, optimizer)
-    from .onset import alignment_params, gradient_rests, interval_params, onset
+    from .onset import alignment_params, gradient_rests, horizon_params, interval_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
     # an exact-zero gradient a normaliser reads (`ZERO_PRODUCTS`), whether or not coupled decay moves the parameter
@@ -4577,6 +4577,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
+    short, horizon = horizon_params(d, optimizer)
+    for name in short & by_param.keys():        # steady only after Θ(log deficit) steps
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + (horizon,)))
     for name, stated in interval_params(d, optimizer).items():      # its interval reads' premises (`onset.orders`)
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))

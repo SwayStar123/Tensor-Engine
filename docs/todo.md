@@ -1565,13 +1565,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Graph inputs as normed lineage sources.** codex-N's projection lineage (`defn.stochastic._project`) adds a
   dense graph input's norm to every nonzero projection reading it; master routed graph inputs to INDEPENDENT_DATA.
   Only the zero-projection case was fixed (2026-12-19); decide whether two nonzero maps of one input may meet.
-- **Non-lazy premises past a width-growing horizon are stated without it.** readout_stack's lr / init / eps / decay
-  rest on non-lazy tensors whose change `Orders.first` never reaches at a fixed step (findings_log 2026-12-16); state
-  the horizon (steps growing with the width) as a premise of the coefficients that read them, or refute the premise in
-  the fixed-step limit. Decide which limit the rules claim before changing either.
-- **Later-step change rows read the steady order.** `conformance` at `step` > 1, `experiments/release/coord.py` and
-  `experiments/coord_check_axes.py` compare a cumulative change with `Derivation.delta` without `onset.orders`; no
-  gated row differs today (findings_log 2026-12-16), but nothing guards one whose steps 1..k read below steady.
+- **One time per solve (rule C).** readout_stack(_final_norm)/SGD read the stream at init in the residual depth bound
+  and at steady elsewhere (findings_log 2026-12-22). Reading it at its start's change (`grown_starts`, refused under
+  SGD by `parameterize`) gives C: mid.up and mid.down lr move, both shards' goldens change. Decide after explaining the
+  fresh-label growth of the blocks' write under B and C.
 - **The step-1 gradient check's allowance hides departures under 0.25.** A wrong step-1 rule 0.3 off passes at
   conformance sizes where a finite-size term moves the slope (readout_stack: -0.39 against -0.5); a certified
   finite-size term (`act_derivative_rms` at `predicted_rms`) would let the band shrink where it is derived.

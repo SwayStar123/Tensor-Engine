@@ -79,6 +79,14 @@ TRAINED_ALIGNMENT = Stated(
     "parameter whose update, or whose op's output change, is listed (`alignment_params`).",
 )
 
+LOGARITHMIC_HORIZON = Stated(
+    "steady order at no fixed step",
+    "onset's recurrence reaches the rules' steady order of the changes named in the reasons at no fixed step (short "
+    "by the deficit given at its fixed point, never moving, or cut first): the rules claim the training-scale limit, "
+    "reached after a number of steps growing with the sizes (linearised onset: the log of the deficit; not derived "
+    "here). Stated on a parameter whose update, or whose op's output change, is named (`horizon_params`).",
+)
+
 REFUSED_RECURRENCE = Stated(
     "attainment unknown: recurrence refused",
     "onset's recurrence refuses a state (its rules raise issues there, `solve.InvalidState`, its forward has no "
@@ -918,6 +926,50 @@ def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     coupled = {p for p in rests.get("grad", ()) if p in derivation.params
                and optimizer.gradient_coupled_l2_for(derivation.params[p].param, derivation.params[p].geometry)}
     return frozenset(rests.get("update", frozenset()) | changed | coupled), _alignment(out)
+
+
+def horizon_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
+    """(parameters, `LOGARITHMIC_HORIZON` at them with why): those whose update or op output change onset's fixed
+    point leaves below its steady order on some ray (at least so where read as an upper bound) or at zero; every
+    trained one where the recurrence is cut first. Nothing where it refuses (`alignment_params` states that)."""
+    try:
+        out = orders(derivation, optimizer)
+    except DerivationError:
+        return frozenset(), LOGARITHMIC_HORIZON
+    if not out.converged:
+        cut = f"the recurrence is cut at step {len(out.delta)} still changing"
+        return frozenset(derivation.stepped), replace(LOGARITHMIC_HORIZON, reasons=(cut,))
+    writer = {op.output.name: op.param.name for op in derivation.graph.ops if op.param is not None}
+    found, why = {}, []
+    for quantity, owner in (("update", lambda n: n), ("delta", writer.get)):
+        last = len(getattr(out, quantity))
+        for name, steady in out.steady[quantity].items():
+            fixed, p = out.at(quantity, name, last), owner(name)
+            if p is None or steady is None or fixed is not None and steady.le(fixed):
+                continue
+            found[p] = None
+            at_least = " at least" if out.upper_at(quantity, name, last) else ""
+            why.append(f"{quantity} of {name} never moves" if fixed is None
+                       else f"{quantity} of {name} short by{at_least} {steady - fixed}")
+    return frozenset(found), replace(LOGARITHMIC_HORIZON, at=tuple(found), reasons=tuple(why))
+
+
+def change_through(derivation, optimizer, name: str, k: int) -> Scale | None | str:
+    """The order of ``name``'s change accumulated over steps 1..k in onset's recurrence (the largest step's; None:
+    exactly zero); a string: why it is not derived (the recurrence refuses, is cut before k, or reads a step as an
+    upper bound only)."""
+    try:
+        out = orders(derivation, optimizer)
+    except DerivationError as error:
+        return f"onset's recurrence refuses: {type(error).__name__}: {error}"
+    last = len(out.delta)
+    if not out.converged and k > last:
+        return f"onset's recurrence is cut at step {last}, before the measured step {k}"
+    steps = range(1, min(k, last) + 1)
+    if bounded := [j for j in steps if out.upper_at("delta", name, j)]:
+        return f"onset reads its change at step {bounded[0]} as an upper bound only"
+    reads = [m for m in (out.at("delta", name, j) for j in steps) if m is not None]
+    return mono_max(reads) if reads else None
 
 
 def _alignment(out: Orders) -> Stated:
