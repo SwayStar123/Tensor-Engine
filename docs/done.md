@@ -3197,3 +3197,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Deleted the `reduction` arm's amax branch (its growing-count refusal moved to the lowered reader); what stays is in
   `todo.md`.
 
+- ATen lowering I1, batch literals (2026-12-22): a scalar argument or position pad read from the batch size refuses
+  (`reject_runtime_literal`, `extent_expression`); it was baked in as a Θ(1) constant (`a * a.shape[0]`,
+  `F.elu(a, alpha=a.shape[0])`). The fixed-table route stays open (`todo.md`).
