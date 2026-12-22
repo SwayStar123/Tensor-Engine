@@ -3192,3 +3192,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - ATen lowering I1, batch literals (2026-12-22): a scalar argument or position pad read from the batch size refuses
   (`reject_runtime_literal`, `extent_expression`); it was baked in as a Θ(1) constant (`a * a.shape[0]`,
   `F.elu(a, alpha=a.shape[0])`). The fixed-table route stays open (`todo.md`).
+- ATen lowering I1, extent certificate (2026-12-22): a lowered call's baked operands and the arithmetic arms' fixed
+  tables (`fixed_table_values`) are accepted only if their ancestor computation, replayed on clones, reproduces the
+  record and holds its value with the inputs' batch, then position, axes grown (`_Builder.extent_free`); else refused
+  naming the extent. Replaces the denylist `reads_extent` and closes `a / a.new_full((), a.shape[0])`; batch-shaped
+  masks pass.
