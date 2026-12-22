@@ -609,7 +609,7 @@ def _tables(root):
 def read(t: term.Term, *, local=False, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     from . import regions
-    regions.validate_inputs(t)
+    depth = regions.validate_inputs(t)
     ports, paths = regions.registry_paths(t)
     known, sources = {}, {}
     for node in term.walk(t, auxiliary=True):
@@ -620,7 +620,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     # The correspondence wire can name only one stored weight. Never reorder across allocations.
     nodes = term.walk(t)
     scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
-    if not scoped:
+    # Keep iterative certificates on their original DAG, not a second deep proposal.
+    if not scoped and depth <= regions.MAX_DEPTH:
         proposal = canonical(t, sources=sources, port=_peer_source)
         regions.validate_inputs(proposal)  # reassociation can deepen a balanced product
         if sum(isinstance(x, term.Param) for x in nodes) <= 1:
@@ -698,8 +699,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     if not local and any(isinstance(v, term.Param) for v in nodes):
         # Only ports visited by the arithmetic reader are free to allocate; opaque cuts own their internals.
         carriers.update(program.scaled_shifts(term.walk(t)).intersection(known))
-    if carriers:
-        result = replace(result, carriers=frozenset(carriers))
+        result = replace(result, carriers=frozenset(carriers),
+                         arithmetic_ports=frozenset(a for a in known if isinstance(a, term.Param)))
     if local and result.build is None:
         ports = {x.index: cell for x, cell in known.items() if isinstance(x, term.Input)}
         result = replace(result, operands=tuple(ports[i] for i in sorted(ports)))

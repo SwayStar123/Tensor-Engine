@@ -51,8 +51,28 @@ def validate_inputs(out):
             if key in _ARITY:
                 require(len(n.args) == _ARITY[key], n, "the scalar constructor's arity")
         depth[n] = max((depth[a] + 1 for a in term.children(n, auxiliary=True)), default=0)
-        require(depth[n] <= MAX_DEPTH, n, "shallower definition nesting for recursive extraction")
         require(literal_bits.get(n, 0) <= 1023, n, "a scalar literal within the execution budget")
+    if depth[out] > MAX_DEPTH:
+        require(_extraction_depth(out) <= MAX_DEPTH, out, "shallower definition nesting for recursive extraction")
+    return depth[out]
+
+
+def _extraction_depth(out):
+    """The row certificate consumes shifts iteratively. Only retained logits recurse into rule extraction."""
+    from .bounds import ratio
+    known, pending = {}, [(out, None)]
+    while pending:
+        node, args = pending.pop()
+        if node in known:
+            continue
+        if args is None:
+            row = ratio(node)
+            args = (row.logits,) if row else term.children(node, auxiliary=True)
+            pending.append((node, args))
+            pending.extend((a, None) for a in args)
+        else:
+            known[node] = max((known[a] + 1 for a in args), default=0)
+    return known[out]
 
 
 def _reflection(n, ports):

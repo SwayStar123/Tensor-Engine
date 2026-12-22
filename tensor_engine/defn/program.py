@@ -45,6 +45,7 @@ class Reading:
     table: bool = False
     materialize: bool = False
     carriers: frozenset = frozenset()
+    arithmetic_ports: frozenset = frozenset()
     domain: Callable | None = None
     premises: tuple = ()
 
@@ -65,7 +66,7 @@ class Reading:
             if isinstance(leaf, term.Param):
                 require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
         if not storage:
-            expanded, lifted = _carriers(self.source, self.carriers)
+            expanded, lifted = _carriers(self.source, self.carriers, self.arithmetic_ports)
             if lifted:
                 from .rules import read
                 return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
@@ -210,7 +211,7 @@ def scaled_shifts(nodes):
     return {a for a in nodes if a in scaled and isinstance(a, term.Param) and a.start == term.Start.DRAW}
 
 
-def _carriers(root, draws):
+def _carriers(root, draws, ports):
     """Allocate storage used on several edges once. Broadcast on a zero with the output layout."""
     # Allocation uses the original edges and the binding's draw policy; canonicalisation may fuse those edges.
     from collections import Counter
@@ -222,6 +223,8 @@ def _carriers(root, draws):
         if isinstance(x, term.Co):
             needed.update(a for a in x.args if isinstance(a, term.Param)
                           and (x.fn == "sub" or x.labels != root.labels and set(x.labels) == set(root.labels)))
+    # References inside a summary cut are not independent arithmetic uses of its storage.
+    needed.intersection_update(ports)
     if not needed:
         return root, frozenset()
     carrier = next((v for v in nodes if isinstance(v, term.Input) and v.labels == root.labels), None)
@@ -278,12 +281,12 @@ def arithmetic(t, args):
             return (g.add if fn == "add" else g.mul)(*xs, name)
         if resource is not None:
             if fn == "add":
-                require(leaf.start == term.Start.DRAW, leaf, "a non-draw additive initialization law")
+                require(leaf.start == term.Start.DRAW, leaf, "a non-draw additive initialization law for this start")
                 axes = dims(leaf)
                 require(not axes or x.dims[-len(axes):] == axes, leaf, "a storage law for non-trailing bias axes")
                 # Only a multiplicative use needs a draw. Carrier allocation does not change a shift's zero start.
                 return g.bias(x, name, axes, zero_init=not draw, param_name=storage_name)
-            require(leaf.start == term.Start.ONES, leaf, "a diagonal initialization law")
+            require(leaf.start == term.Start.ONES, leaf, "a diagonal initialization law for this start")
             return g.gain(x, name, dims(leaf))
         if isinstance(leaf, term.Fac):
             require(fn == "mul", t, "a multiplicative use of the output factor")
@@ -462,10 +465,8 @@ def selected(t, parts):
                 t, "finite selection operands even outside the gathered support")
         require(len(v.dims) >= 2, t, "a selection law for scalar member values")
         # A gather takes its complete leading shape from the indices, unlike a broadcasting Ein.
-        left, right = s.physical_layout, v.physical_layout
-        require(left is not None and right is not None and None not in left
-                and left[-len(s.dims):] == s.dims and right[-len(v.dims):] == v.dims
-                and left[:-len(s.dims)] == right[:-len(v.dims)], t,
+        from .selection import matching_positions
+        require(matching_positions(s, v, g.counts), t,
                 "matching executed score and value positions or a broadcast adjoint law")
         k = sel.executed_k
         require(sel.arg is scores, t, "a ranking correspondence for an external selection bias")
