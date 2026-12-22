@@ -46,7 +46,7 @@ from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
-from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
+from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled, nondegenerate_read
 from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
@@ -1807,7 +1807,9 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch)
     d = derive_for(_stacked_moe(), ADAM)
     _check_routed_changes(d)
     assert d.attained_delta["up1"] is None and d.attained_delta["view1"] is None
-    assert d.delta["view1"] == Mono() and set(d.desiderata_conflicts) == {"width=1"}
+    (read,) = [r for r in d.reads if r.tensor == "view1"]
+    assert d.delta["view1"] == Mono() and read.change is None and d.regimes()[read] == "unknown"
+    assert nondegenerate_read(read.tensor, read.op, read.input_index, read.what) in d.stated
     _exempt(monkeypatch, *EXPERT_OWN)
     d = derive_for(_stacked_moe(), ADAM)
     _check_routed_changes(d)
@@ -2276,6 +2278,8 @@ def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
     # Only U's own step witnesses a unit sigmoid input: mu_U >= 0, hence mu_A <= -1 by stability of grown U on dA.
     assert (default.params["U"].mu, default.params["A"].mu) == (ONE, Mono.of(t=-1))
     assert TWO_SCALE_SELECTION in default.stated and BOUNDARY_AVOIDANCE in default.stated
+    assert default.trained("detached") == default.forward["detached"] == Mono.of(t=-1)
+    assert default.forward["U"] - default.trained("U") == Mono.of(t=-1)
     (read, ray), = _margin_reads(d).items()
     assert row_keeping_use(next(op for op in g.ops if op.kind == "route"), g).output.name == "U"
     moved = d.forward["U"] - d.trained("U") + d.trained("detached") - d.forward["detached"]
