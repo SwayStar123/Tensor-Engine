@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
+
+`solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the
+router's trained gradient (moe golden: ε = experts^-1/2 granularity^-1 n^-1/2 against grad experts^-1/2 granularity^-1).
+Master asserts no trained top-k limit: `TWO_SCALE_SELECTION` is only stated (`defn/selection.py`), its joint-convergence
+hypothesis is the one P441's R-regular counterexamples violate, and the proved init limit (`moe_topk_limit`) reads no ε.
+Stability and maximality admit every γ >= 0, so the coefficient is not wrong; γ = 0 (ε at the trained gradient) is the
+choice with a limit theorem (B5/B6, not on master) and would move every ε sized below its trained gradient, not only the
+router's. The owner's call (branch `cl-eps-trained-scale`, unverified).
+
 ## 2026-12-18 — A bias with a nonzero constant draw was read as a zero-mean draw (now refused)
 
 The old `Bias.first_step` read a constant c != 0 bias (`bias_init` set) as a zero-mean random draw of std c. The derived
