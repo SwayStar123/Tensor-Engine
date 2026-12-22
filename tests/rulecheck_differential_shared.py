@@ -2973,7 +2973,7 @@ class _SharedCopies:
 
 def _shallow(value):
     """``value``, a container copied (its items not)."""
-    return type(value)(value) if type(value) in (list, dict, set) else value
+    return value.copy() if isinstance(value, (list, dict, set)) else value
 
 
 def _fields(obj) -> dict:
@@ -3016,7 +3016,7 @@ def _build_attribute_corpus(units=None):
             module._call = record
         original = args[2]
         versions = snapshots.setdefault(id(original), [])
-        state = {owner: owner.attrs.copy() for owner in (*reads, original)}
+        state = {o: {k: _shallow(v) for k, v in o.attrs.items()} for o in (*reads, original)}
         version = next((version for version in versions if version[0] == state), None)
         if version is None:
             op, owners = copies((original, tuple(state)))
