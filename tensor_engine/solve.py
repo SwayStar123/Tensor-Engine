@@ -226,6 +226,19 @@ class DesiderataConflict:
     conflict: Conflict | None
     unnamed: str | None = None
     frozen: str = ""
+    rates: tuple[tuple[str, Fraction], ...] = ()
+
+    def relies_on_missing_change(self, d: Derivation) -> bool:
+        """The LP refuted an init-only row whose omitted change can reach the target on this ray."""
+        terms = self.conflict.desiderata if self.conflict is not None else d.desiderata
+        weights = dict(self.rates)
+        for item in terms:
+            read = item.init_only
+            if read is not None and read.missing_change(d):
+                init = read.witnessed_scale(d)
+                if init is not None and init.at(weights) < 0 <= read.scale(d).at(weights):
+                    return True
+        return False
 
     def __str__(self) -> str:
         reason = _infeasible_reason(self.message, self.conflict, self.unnamed)
@@ -2200,7 +2213,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             witness = lower(forward_scale + change_scale, why)
             if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                              why, witness=witness, form=Below(Affine(-gain))))
+                                              why, witness=witness, form=Below(Affine(-gain)),
+                                              init_only=None if change_scale else read))
         for read in primitives.of(op).regime_reads(op):
             if read.ratio_of is not None:
                 t = read.ratio_of
@@ -5805,6 +5819,11 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 derivation.decided += _decided_by_ops(graph, assumptions)
                 derivation.stated += exact_copies(graph)
                 _check_previous_solve(graph, assumptions, known, zero, grown, derivation, builds[0])
+                # Fixed-point certification needs every refused search. Only now separate the open reads
+                # (already stated by _decide_desiderata) from the conflicts the search actually proves.
+                derivation.desiderata_conflicts = {
+                    ray: failure for ray, failure in derivation.desiderata_conflicts.items()
+                    if not failure.relies_on_missing_change(derivation)}
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
         known = _known(graph, derivation)
@@ -6629,7 +6648,9 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
 
     def conflict(error: Infeasible, axis) -> DesiderataConflict:
         requested = stability + mandatory(axis) + enforced()
-        return _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
+        rates = ((axis, Fraction(1)),) if isinstance(axis, str) else tuple(axis.items())
+        frozen = _frozen_note(error, requested, tuple(item for item in requested if item.frozen))
+        return replace(_conflict(error, frozen), rates=rates)
 
     abandoned: dict[str, str] = {}
     conflicts: dict[str, DesiderataConflict] = {}

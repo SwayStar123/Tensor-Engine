@@ -85,6 +85,12 @@ class Read:
             alternatives.append(derivation.attained_delta[self.tensor])
         return mono_max(alternatives) + self.gain if alternatives else None
 
+    def missing_change(self, derivation) -> bool:
+        """The read sees a change but neither the LP nor the evaluation witnesses any of it."""
+        return (not self.parameter and not self.ratio and self.change_seen and self.change is None
+                and not self.change_open and derivation.delta.get(self.tensor) is not None
+                and derivation.attained_delta.get(self.tensor) is None)
+
     def witnessed_scale(self, derivation):
         """`attained_scale` with an open change (`change_open`) as an alternative, as the read's nondegenerate row
         has it: what the solver checks that row against."""
@@ -126,6 +132,7 @@ class Desideratum:
     frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
     witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
     form: Callable | None = field(default=None, compare=False, repr=False)  # a witness term -> its alternatives
+    init_only: Read | None = None     # a nondegeneracy row with no witnessed change alternative
 
     def __post_init__(self):
         if self.family not in WITNESSED:
@@ -226,7 +233,10 @@ class DesiderataReport:
         or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
         desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
         self._structure()
-        found = {"nondegenerate": self.unwitnessed(),
+        # A vanishing init alone does not refute an open read. Keep the search diagnostic in unwitnessed().
+        failed = {r: s for r, s in self.unwitnessed().items()
+                  if not r.missing_change(self) or not ONE.le(r.scale(self))}
+        found = {"nondegenerate": failed,
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:

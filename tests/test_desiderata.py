@@ -413,7 +413,7 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     """muP's vanishing initial logits have a Theta(1) change under the stated update alignment, driven by W_q / W_k's
     gradients, whose mean terms (`SCORE_GRADIENT_ROWS`) are attained under the alignment their rules state
     (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read rests on
-    its vanishing init alone and its desideratum conflicts with stability; the rules are the order's either way."""
+    its vanishing init alone, leaving nondegeneracy open; the rules are the order's either way."""
     d = derive_for(transformer(), optimizer)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
     assert d.delta["scores0"] == Mono() and d.enforced == {} and d.unmet() == {}
@@ -425,11 +425,21 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
         monkeypatch.setitem(positivity.ATTAINS, key, "upper_only: the mean term read without its alignment")
     d = derive_for(transformer(), optimizer)
     assert {"W_q0", "W_k0", "W_q1", "W_k1"} <= d.unattained_grads[0]
-    unmet = d.unmet()
-    assert set(unmet) == {"conflict", "nondegenerate"}
-    assert {(read.tensor, read.change is not None, scale) for read, scale in unmet["nondegenerate"].items()} == {
-        (name, False, d.forward[name]) for name in ("scores0", "scores1")}
+    assert {(r.tensor, r.change, scale) for r, scale in d.unwitnessed().items()} == {
+        (name, None, d.forward[name]) for name in ("scores0", "scores1")}
+    assert not d.unmet()
+    assert _listed(d, "nondegenerate read") == ({"scores0 (read by probs0)", "scores1 (read by probs1)"}, set())
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
+
+
+def test_missing_norm_change_is_a_premise_not_a_stability_conflict():
+    """A radial change can disappear at normalization. The coherent bound still allows a unit change."""
+    d = derive_for(transformer(qk_norm=True), ADAM)
+    read = next(r for r in d.reads if r.tensor == "scores0")
+    assert read.attained_scale(d) == Mono.of(width=F(-1, 2)) and read.scale(d) == ONE
+    assert d.attained_delta[read.tensor] is None and d.regimes()[read] == "unknown"
+    assert "scores0 (read by probs0)" in _listed(d, "nondegenerate read")[0]
+    assert not d.desiderata_conflicts and not d.unmet()
 
 
 def test_an_open_read_is_premised_not_violated():

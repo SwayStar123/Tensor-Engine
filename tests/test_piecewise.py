@@ -248,7 +248,7 @@ ROUTED_OWN_UPDATE = tuple(("linear", "delta", "routed_effective_positions", term
 def test_a_routed_block_with_small_scores_reads_them_at_their_scale(monkeypatch):
     """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
     The router's own update unattained (`ROUTED_OWN_UPDATE`), the read rests on its vanishing init: unknown, its
-    desideratum unmet. Read attained, its Theta(1) change makes the read nondegenerate."""
+    desideratum stated, not refuted. Read attained, its Theta(1) change makes the read nondegenerate."""
     def derived():
         d = derive_for(_routed_block(-N), ADAM)
         assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
@@ -256,7 +256,9 @@ def test_a_routed_block_with_small_scores_reads_them_at_their_scale(monkeypatch)
         assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE
         return d, next(read for read in d.reads if read.op == "gate")
     d, read = derived()
-    assert d.regimes()[read] == "unknown" and set(d.unmet()) == {"conflict", "nondegenerate"}
+    assert d.regimes()[read] == "unknown" and not d.unmet()
+    assert read in d.unwitnessed()
+    assert solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what) in d.stated
     _exempt(monkeypatch, *ROUTED_OWN_UPDATE)
     d, read = derived()
     assert d.regimes()[read] is None and d.unmet() == {}
