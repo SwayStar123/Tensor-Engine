@@ -6,7 +6,7 @@ import threading
 import traceback
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import fields, replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -30,6 +30,7 @@ from tensor_engine.model_zoo.models import (attention_block, deep_transformer, h
                                            mlp_with_positions, prenorm_tanh_stack, readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
+from tests.derive_cache import encode_plain
 from tests.witnessed_rows import witnessed
 from tests.test_stream_fixed_point import CAPPED, capped_stream
 
@@ -118,9 +119,17 @@ def test_matches_a_dense_linprog_oracle():
 
 
 def _params_on(d, graph):
-    """Check each result belongs to its refreshed graph, then identify corresponding parameters by name."""
-    assert all(r.param is d.graph.params[name] for name, r in d.params.items())
-    return {name: replace(r, param=graph.params[name]) for name, r in d.params.items()}
+    """Match refreshed parameters by name and value before identifying their graph-local references."""
+    params = {}
+    for name, result in d.params.items():
+        param = result.param
+        assert param is d.graph.params[name]
+        other = graph.params[name]
+        for field in fields(Param):
+            if field.compare:
+                assert getattr(param, field.name) == getattr(other, field.name)
+        params[name] = replace(result, param=other)
+    return params
 
 
 def test_derive_memo_is_exact_and_per_call(monkeypatch):
@@ -144,7 +153,7 @@ def test_derive_memo_is_exact_and_per_call(monkeypatch):
     calls.clear()
     without_memo = derive_for(graph, ADAM)
     assert memo_calls < len(calls)
-    assert _params_on(with_memo, graph) == _params_on(without_memo, graph)
+    assert with_memo.params == _params_on(without_memo, with_memo.graph)
     assert with_memo.factors == without_memo.factors
     assert (with_memo.forward, with_memo.delta, with_memo.grad) == (without_memo.forward, without_memo.delta,
                                                                     without_memo.grad)
@@ -157,7 +166,7 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     """A second `derive` of the same graph is a fresh memo; a failing `derive` resets it too."""
     graph = mlp()
     first, second = derive(graph), derive(graph)
-    assert first is not second and _params_on(first, graph) == _params_on(second, graph)
+    assert first is not second and first.params == _params_on(second, first.graph)
     assert solve._solve_memo.get() is None
     with pytest.raises(solve.DerivationError):
         derive(Graph())                   # no loss
@@ -213,12 +222,9 @@ def test_solver_memory_optimizations_preserve_results_and_search_charges(monkeyp
     monkeypatch.setattr(solve, "_built", build_without_row_keys)
     reference, reference_steps = derive_with_search_charge()
 
-    from tests.derive_cache import encode_plain
-
-    original = encode_plain(optimized.graph)
-    assert original is not None and original == encode_plain(reference.graph)
-    assert replace(optimized, params=_params_on(optimized, graph), graph=graph) == replace(
-        reference, params=_params_on(reference, graph), graph=graph)
+    optimized_graph = encode_plain(optimized.graph)
+    assert optimized_graph is not None and optimized_graph == encode_plain(reference.graph)
+    assert optimized == replace(reference, graph=optimized.graph, params=_params_on(reference, optimized.graph))
     assert optimized.certificates and optimized.certificates == reference.certificates
     assert optimized_steps == reference_steps
     if optimizer is ADAM:
