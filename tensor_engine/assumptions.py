@@ -1952,7 +1952,8 @@ ROUTER_MAXIMALITY = Stated(
 
 BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",
-    "Trained scores keep a positive selection margin almost surely (a theorem on paper assumes it): stated, neither "
+    "Trained scores keep a positive selection margin almost surely (a theorem on paper assumes it; where `two-scale "
+    "selection` is stated, a strict lexicographic (coarse, fine) cutoff, coarse ties allowed): stated, neither "
     "established nor refuted in general (training can collapse the scores onto a boundary: a counterexample on paper). "
     "Known evidence: where the init margin vanishes with N - k >= 2, under a model on paper the k-th slot is contested "
     "by two vanishing-score members, measured on the engine's own router with gap slopes -0.46 SGD / -0.50 Adam "
@@ -1968,18 +1969,27 @@ BOUNDARY_AVOIDANCE = Stated(
 TWO_SCALE_SELECTION = Stated(
     "two-scale selection",
     "Where the ranking's init margin vanishes against its trained scale, a theorem on paper, not verified, makes the "
-    "selection the lexicographic top-k of (coarse score, fresh readout) at a fixed step (of their negations through a "
-    "decreasing map): a member never selected keeps its init row and coarse score 0. Checked from the graph: each "
-    "member's own parameter row reads a shared input, only strictly monotone entrywise maps lead to the route, nothing "
-    "else reads that chain or uses the parameter; from the derivation: the init row's reading of the input's change "
-    "vanishes too; from the optimizer: no gradient-coupled L2. Assumed, the result's hypotheses: the coarse and fresh "
-    "fields converge jointly on every frozen selection history (worked out for router SGD only); the never-selected "
-    "rows' init entries are iid Gaussian, independent of the rest; a zero-state optimizer, whose state and step stay 0 "
-    "on a row with no gradient up to a rescaling common to those rows (a sphere retraction's, decoupled weight "
-    "decay's; not decided from the descriptor beyond L2, and false for a polar or Stiefel retraction, a spectral ball, "
-    "a matrix sphere's tangent step and an eigenbasis-rotated step); the router input's trained RMS positive; a strict "
-    "coarse cutoff where a trained row ties; a selection bias equal across the members. Its lr -> 0 limit differs "
-    "(shown on paper).")
+    "selection the lexicographic top-k of (coarse score, fine field) at a fixed step (of their negations through a "
+    "decreasing map), the fine field being each score's deviation from its coarse limit at the fresh readout's scale: "
+    "a member never selected keeps its init row and coarse score 0. Checked from the graph: each member's own "
+    "parameter row reads a shared input, only strictly monotone entrywise maps lead to the route, nothing else reads "
+    "that chain or uses the parameter; from the derivation: the init row's reading of the input's change vanishes too; "
+    "from the optimizer: no gradient-coupled L2. Assumed, the result's hypotheses: the coarse and fine fields of every "
+    "ranked score, trained rows' included, converge jointly on every frozen selection history (the never-selected "
+    "rows' fresh readout worked out for router SGD only); coarse ties need no strict coarse cutoff, the fine field "
+    "orders them (`boundary avoidance`, claims.ROUTE_TWO_SCALE); the never-selected rows' init entries are iid "
+    "Gaussian, independent of the rest; a zero-state optimizer, whose state and step stay 0 on a row with no gradient "
+    "up to a rescaling common to those rows (a sphere retraction's, decoupled weight decay's; not decided from the "
+    "descriptor beyond L2, and false for a polar or Stiefel retraction, a spectral ball, a matrix sphere's tangent "
+    "step and an eigenbasis-rotated step); the router input's trained RMS positive; a selection bias equal across the "
+    "members. Its lr -> 0 limit differs (shown on paper).")
+
+ORDERED_SCORE_RANGE = Stated(
+    "ordered score range",
+    "At every visited step, the inputs of each map on a route's ranking chain whose executed order holds only up to a "
+    "bound (`Primitive.ordered_below`: torch's softplus returns x above 20, below its value at 20) stay within it, so "
+    "the executed selection is the ideal score's, which the margin, `two-scale selection` and `boundary avoidance` "
+    "read. Stated, not checked: scales bound an RMS, not every entry.")
 
 RESONANT_BASE_CONSTANTS = Stated(
     "resonant base constants",
