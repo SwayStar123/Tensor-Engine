@@ -282,17 +282,18 @@ def shared_free(scale):
 
 
 def test_a_tied_parameter_with_only_free_uses_trades_nothing():
-    """A tied weight whose uses all carry free multipliers has no fixed use to hold, so nothing is traded; but the
-    fixed scores' multiplier is no rescaling (derived with the weight's given init, as the derivation was): every
-    gradient upstream of the zero-init W_out is only an upper bound (`Derivation.unattained_grads`), so W_q's update
-    witnesses no non-lazy row, and the free multiplier's derivation has no desiderata conflict where the fixed one's
-    has the scores' nondegeneracy against stability."""
+    """Neither free use of W_s trades. The zero head leaves both score reads open, not in conflict:
+    the fixed multiplier's difference is carried entirely by the two projections."""
     init = {"W_s": ONE}
     free = derive_for(shared_free(None), ADAM, init=init)
     fixed = derive_for(shared_free(ONE), ADAM, init=init)
     assert {"W_q", "W_k"} <= free.unattained_grads[0] and free.factors["scores"] != ONE
-    assert not free.desiderata_conflicts and fixed.desiderata_conflicts
-    assert placements(fixed, ADAM) == NoPlacement("the desiderata conflicts differ", True)
+    for d in (free, fixed):
+        assert not d.desiderata_conflicts
+        assert [d.regimes()[r] for r in d.reads if r.enforced] == ["unknown"]
+    (placement,) = placements(fixed, ADAM).placements
+    assert placement.sites == {"scores": (ONE, free.factors["scores"])}
+    assert placement.moved == dict.fromkeys(("W_q", "W_k"), free.factors["scores"] / 2)
 
 
 def test_a_factor_named_as_its_parameter_shares_its_premises(monkeypatch):
