@@ -26,12 +26,12 @@ import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
+import TensorEngine.Proofs.Core.ScalarDirection
 import TensorEngine.Proofs.Core.ScalarFlat
-import TensorEngine.Proofs.Core.ScalarSeries
-import TensorEngine.Proofs.Core.ScalarSupport
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarRows
-import TensorEngine.Proofs.Core.ScalarDirection
+import TensorEngine.Proofs.Core.ScalarSeries
+import TensorEngine.Proofs.Core.ScalarSupport
 import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -153,6 +153,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.Support.chart_sound
 #print axioms Scalar.Support.boundary_sound
 #print axioms Scalar.Support.join_sound
+#print axioms Scalar.Support.kernel_sound
 #print axioms Scalar.Support.consistent_sound
 #print axioms Scalar.Support.margin_sound
 #print axioms Scalar.uniformMap_sound

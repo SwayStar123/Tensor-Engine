@@ -589,6 +589,30 @@ def copy_paths():
     return _paths("copy_paths")
 
 
+def _image_budget(out, values, base):
+    """Bound bit growth before requesting an exact series, even through shared squares."""
+    from .canonical import number
+    from .program import require
+
+    def bits(q):
+        return max(q.numerator.bit_length(), q.denominator.bit_length())
+
+    sizes = {}
+    for n in term.walk(out):
+        if isinstance(n, term.Input):
+            size = bits(values[n.index].exact)
+        elif isinstance(n, term.Fac):
+            size = bits(Fraction(base))
+        elif (q := number(n)) is not None:
+            size = bits(q)
+        else:
+            # One product, common-denominator sum, or square in the exact series language.
+            operands = [sizes[a] for a in n.operands]
+            size = max(sum(operands) + 1, 2 * max(operands, default=0))
+        require(size <= 2048, n, "a uniform exact image within the rational bit budget")
+        sizes[n] = size
+
+
 def uniform(op, defn, values, pz=None):
     from ..uniform_value import Uniform, ZERO_VALUE
     from .program import require
@@ -619,10 +643,11 @@ def uniform(op, defn, values, pz=None):
              for flag in (v is not None, v is ZERO_VALUE, t in charts, charts.get(t, False), t in unresolved))
     from ..primitives.base import sign_symmetric_draw
     drawn = op.param is not None and sign_symmetric_draw(op)
+    zero_start = op.param is not None and op.param.zero_init
     starts = (isinstance(n, term.Param) and drawn for n in nodes)
     leaf = activation(defn.out)
     sensitive = bool(leaf and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS))
-    flags = " ".join(str(int(x)) for x in (*ports, bool(pz), *starts, sensitive))
+    flags = " ".join(str(int(x)) for x in (*ports, bool(pz), zero_start, *starts, sensitive))
     chart, pending, closed, boundary, need = core.uniform_support(f"frame {wire} {flags}")
     if chart == "1":
         charts[op.output] = False
@@ -640,6 +665,8 @@ def uniform(op, defn, values, pz=None):
             and (not activation(t) or all(values[i].zero for i in ports))):
         from ..jets import Jet
         expression = series_program(op, t)
+        if expression.series is not None:
+            _image_budget(t, values, expression.base)
         series = expression.jet([Jet.constant(0 if v is None else v.exact) for v in values])
         if series is not None:
             return _uniform_image(defn, values, series.value[0], expression.base)

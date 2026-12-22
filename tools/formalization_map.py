@@ -1904,6 +1904,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "activation_lipschitz": "primitives.act.Act.netsor",
     "arctan_bracket": "claims.coefficient_certificates.atom_ok_arctan",
     "candidate_search": "fixpoint._least_candidate",
+    "chart_reply": "core.chart",
     "cdf_bracket": "claims.act_lower.cdf_ok",
     "coefficient_certificate": "claims.coefficient_certificates.verify",
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v

@@ -19,18 +19,15 @@ import TensorEngine.Core.Alternating
 import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
 import TensorEngine.Core.Canonical
-import TensorEngine.Core.Chart
-import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Fold
-import TensorEngine.Core.MehlerApi
+import TensorEngine.Core.InitMoment
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Premises
 import TensorEngine.Core.Projection
 import TensorEngine.Core.Rank
-import TensorEngine.Core.ReadsApi
 import TensorEngine.Core.ScalarBoundsApi
 import TensorEngine.Core.ScalarKeysApi
 import TensorEngine.Core.ScalarSeries
@@ -84,7 +81,7 @@ def proved : List (String × List String) :=
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound", "TensorEngine.Core.Scalar.Sample.still_sound"]),
    ("scalar.support", ["TensorEngine.Core.Scalar.Support.chart_sound", "TensorEngine.Core.Scalar.Support.boundary_sound",
-      "TensorEngine.Core.Scalar.Support.join_sound",
+      "TensorEngine.Core.Scalar.Support.join_sound", "TensorEngine.Core.Scalar.Support.kernel_sound",
       "TensorEngine.Core.Scalar.Support.consistent_sound", "TensorEngine.Core.Scalar.Support.margin_sound"]),
    ("scalar.uniformMap", ["TensorEngine.Core.Scalar.uniformMap_sound"]),
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),

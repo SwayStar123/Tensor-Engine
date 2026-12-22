@@ -2265,3 +2265,58 @@ def test_interpreted_map_cannot_redirect_evidence_or_changes(monkeypatch, reader
     monkeypatch.setattr(p, reader, wrong)
     with pytest.raises(DerivationError, match="interpreted"):
         _coefficients(g, y)
+
+
+@pytest.mark.parametrize("p", [0., .5])
+def test_random_mask_cannot_clear_uniform_support(p):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(g.dropout(g.offset(h, "shift", value=20.), p=p), "tanh")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    z = torch.tensor(20., requires_grad=True)
+    mask = torch.tensor([1., 0.]) if p else torch.ones(2)
+    assert not torch.autograd.grad(torch.tanh(z*mask/(1-p)).sum(), z)[0]
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("multiply", [False, True])
+def test_uniform_parameter_needs_its_executed_value_before_a_readout(multiply):
+    g = Graph()
+    h = g.zero(g.input("x", g.dim("in", width=1), encoding="dense"))
+    q = 2**-14 if multiply else 1.
+    g.init_laws["w"], g.init_constants["w"] = "const", q
+    a = g.offset(h, "shift", value=q if multiply else -q)
+    y = g.gain(a, "w", a.dims) if multiply else g.bias(a, "w", zero_init=False)
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    x = torch.tensor(q if multiply else -q, dtype=torch.float16)
+    assert not (x*q if multiply else x+q)
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+def test_literal_wire_and_interpreter_share_the_stored_value():
+    from types import SimpleNamespace
+    g, h, x = _lift()
+    exponent = t.Const((), 3.)
+    object.__setattr__(exponent, "resolve", lambda ctx: 2.)
+    y = g.define(t.Defn(co("pow", x, exponent)), [h], "power")
+    op = y.producer
+    z = torch.full((1, 1, 8), -2.)
+    assert of(op).rescaling(op).degrees == {0: 3}
+    torch.testing.assert_close(of(op).run(op, [z], None, SimpleNamespace(dtype=z.dtype)), z**3)
+    _coefficients(g, y)
+
+
+def test_successive_uniform_squares_need_a_bounded_exact_image():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    z = g.offset(h, "shift", value=1.000001)
+    for i in range(10):
+        z = g.mul(z, z, f"square{i}")
+    out = g.dim("out")
+    g.loss(g.add(g.linear(z, out, "last"), g.linear(h, out, "aux"), "loss"))
+    with pytest.raises(DerivationError, match="uniform.*budget"):
+        derive_for(g, ADAM)

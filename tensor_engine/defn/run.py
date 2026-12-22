@@ -113,7 +113,8 @@ class _Interpreter:
         if isinstance(t, Fac):
             return _Value(torch.tensor(self.ctx.factor(self.op), dtype=self.ctx.dtype, device=self.device), [])
         if isinstance(t, Const):
-            data = t.resolve(self.ctx)
+            # A wire literal is the stored value, not an independently replaceable method.
+            data = Const.resolve(t, self.ctx)
             v = torch.as_tensor(data, dtype=self.ctx.dtype, device=self.device)
             if v.ndim and not all(l in self.shapes for l in t.labels):
                 return _spread(v, t.labels)

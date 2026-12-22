@@ -26,16 +26,16 @@ theorem boundary_sound (f : Frame) (a : Port) (ha : a ∈ f.ports)
     obligation. An application cannot consume it without knowing every input value. -/
 theorem join_sound (f : Frame) (hne : f.ports ≠ [])
     (hn : ∀ i n, f.program.nodes[i]? = some n →
-      fresh f.zeroParam (f.drawStart.getD i true) n.op = false)
+      fresh f.zeroParam f.zeroStart (f.drawStart.getD i true) n.op = false)
     (hp : ∀ p ∈ f.ports, p.known = true ∨ p.pending = true) :
     (decideFrame f).pending = true ∧
     (∀ n, f.program.nodes.getLast? = some n → application n.op = true →
       (decideFrame f).needImage = false → ∀ p ∈ f.ports, p.known = true) := by
   have hclosed : f.program.nodes.zipIdx.all (fun (n,i) =>
-      !fresh f.zeroParam (f.drawStart.getD i true) n.op) = true := by
+      !fresh f.zeroParam f.zeroStart (f.drawStart.getD i true) n.op) = true := by
     refine List.all_eq_true.mpr ?_
     rintro ⟨n,i⟩ he
-    change (!fresh f.zeroParam (f.drawStart.getD i true) n.op) = true
+    change (!fresh f.zeroParam f.zeroStart (f.drawStart.getD i true) n.op) = true
     rw [hn i n (List.mem_zipIdx_iff_getElem?.mp he)]
     rfl
   have pending : f.ports.all (fun p => p.known || p.pending) = true := by
@@ -45,9 +45,20 @@ theorem join_sound (f : Frame) (hne : f.ports ≠ [])
     simp [hne]
   refine ⟨marked, ?_⟩
   intro n hn' ha ok
-  change ((decideFrame f).pending && f.program.nodes.getLast?.any (fun n => application n.op)
-          && !f.ports.all (·.known)) = false at ok
-  simpa [marked, hn', ha, List.all_eq_true] using ok
+  change ((decideFrame f).pending && (f.program.nodes.any (fun n => needsKernel n.op) ||
+          (f.program.nodes.getLast?.any (fun n => application n.op) && !f.ports.all (·.known)))) = false at ok
+  simp [marked, hn', ha, List.all_eq_true] at ok
+  exact ok.2
+
+/-- Neither a deterministic mask nor a constant parameter releases a pending image. -/
+theorem kernel_sound (f : Frame) (pending : (decideFrame f).pending = true)
+    (n : Node) (hn : n ∈ f.program.nodes) (hk : needsKernel n.op = true) :
+    (decideFrame f).needImage = true := by
+  have found : f.program.nodes.any (fun n => needsKernel n.op) = true :=
+    List.any_eq_true.mpr ⟨n, hn, hk⟩
+  change ((decideFrame f).pending && (f.program.nodes.any (fun n => needsKernel n.op) ||
+          (f.program.nodes.getLast?.any (fun n => application n.op) && !f.ports.all (·.known)))) = true
+  simp only [pending, found, Bool.true_or, Bool.true_and]
 
 /-- No mixed zero verdict can be consumed as a nonzero update. -/
 theorem consistent_sound (xs : List Rat) (ok : consistent xs = true) :
