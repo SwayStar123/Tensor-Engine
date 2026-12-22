@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from enum import Enum, auto
+from fractions import Fraction
 from types import SimpleNamespace
 from dataclasses import dataclass, field
 
@@ -521,6 +522,13 @@ class Rec(Term):
 
 
 @dataclass(frozen=True)
+class L2Rounding:
+    """The squared-norm bound when the kernel guard accepts (entries, dtype, ctx)."""
+    squared_cap: Fraction
+    check: Callable
+
+
+@dataclass(frozen=True)
 class Defn:
     out: Term
     executes_as: Callable | None = None       # kernel for a primitive; absent for Graph.define
@@ -532,7 +540,7 @@ class Defn:
     coherence: Mono | None = None        # effective horizon of the moment reading
     tape_layout: bool = False   # lowering converts physical axes to the TP tape layout
     domain: tuple[Ix, ...] = ()  # index requirements retained after simplifying the value
-    l2_rounding: Callable | None = None  # (entries, dtype, ctx) certifies squared norm ≤ 2 after rounding
+    l2_rounding: L2Rounding | None = None
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,

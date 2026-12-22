@@ -275,8 +275,10 @@ class Norm(Primitive):
             y = term.co("mul", y, term.Const((), constant_gain))
         rounding = None
         if square.how == "sum" and op.param is None and constant_gain is None:
-            def rounding(n, dtype, ctx):
+            def guard(n, dtype, ctx):
                 return _rounds_to_unit(op, n, dtype, _eps(op, ctx))
+
+            rounding = term.L2Rounding(Fraction(2), guard)
 
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx),
                          origins=() if _centred_single(op) else (0,), centres=centres, l2_rounding=rounding)

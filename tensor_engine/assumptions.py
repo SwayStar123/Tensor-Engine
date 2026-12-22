@@ -3367,8 +3367,8 @@ EIGENBASIS_DIAGONAL_GRADIENT = Stated(
 CONTRACTION_PREMISE = Stated(
     "erasure within its contraction",
     "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
-    "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: derived only for a unit-L2 key and "
-    "a write strength a rule bounds in [0, 2] (or none), each read along held values (`defn.scan.erasure_contracts`)")
+    "the rule's beta ||k||^2 = O(1) alone does not give it), derived only when the nonnegative strength interval "
+    "(default 1) times the executed key's squared-norm cap is at most 2 (`defn.scan.erasure_contracts`)")
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",

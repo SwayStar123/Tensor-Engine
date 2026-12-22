@@ -65,7 +65,7 @@ def proved : List (String × List String) :=
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("equivalent", ["TensorEngine.Core.Term.Canonical.equivalent_sound"]),
    ("transition", ["TensorEngine.Core.Transition.check_sound", "TensorEngine.Core.Transition.unitBall_sound",
-                   "TensorEngine.Core.Transition.directSum_sound"]),
+                   "TensorEngine.Core.Transition.Cap.erase", "TensorEngine.Core.Transition.directSum_sound"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
    ("transport.project", ["TensorEngine.Core.Projection.paired_sound", "TensorEngine.Core.Projection.place_sound"]),

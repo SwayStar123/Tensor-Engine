@@ -488,6 +488,58 @@ def test_failed_erasure_proofs_do_not_suppress_unit_scaling():
             assert {o.output.name for o in p.fact_producers(op, Assumptions())} == expected
 
 
+def test_rounded_key_can_expand_at_strength_two(monkeypatch):
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
+    from tests.test_recurrence import _premise_graph
+    g, op = _premise_graph(beta=lambda g, b: g.add(b, b, "twice"))
+    _, key, _, gate = op.inputs
+    # Supply the exact interval at the producer boundary: scalar doesn't propagate through add.
+    monkeypatch.setattr(of(gate.producer), "value_bounds", lambda _: (0, 2))
+    ctx = SimpleNamespace(dtype=torch.float32)
+    k = of(key.producer).run(key.producer, [torch.ones(1, 2, 1, 7)], None, ctx)
+    b = g.tensors["beta"].producer
+    unit = of(b).run(b, [torch.full((1, 2, 1), 30.)], None, ctx)
+    strength = of(gate.producer).run(gate.producer, [unit, unit], None, ctx)
+    eigenvalue = 1 - strength * k.double().square().sum(-1)
+    assert (eigenvalue < -1).all()
+    primitive = of(op)
+    definition = primitive.defn(op)
+    impulse = torch.tensor([1., 0.]).view(1, 2, 1, 1)
+    read = primitive.run(op, [k, k, impulse, strength], None, ctx)
+    assert read[:, 1] < -read[:, 0]
+    assert CONTRACTION_PREMISE in primitive.stated(op)
+    assert not primitive.decided(op)
+    assert core.transition_radius(op, definition) is None
+
+
+@pytest.mark.parametrize("strength", [None, lambda g, b: b])
+def test_erasure_reads_the_executed_guard_cap(monkeypatch, strength):
+    from tensor_engine.assumptions import CONTRACTION_PREMISE
+    from tests.test_recurrence import _premise_graph
+    g, op = _premise_graph(beta=strength)
+    primitive = of(op)
+    definition = primitive.defn(op)
+    assert core.transition_radius(op, definition) == 1
+    assert CONTRACTION_PREMISE not in primitive.stated(op)
+    decision, = primitive.decided(op)
+    assert decision.name == CONTRACTION_PREMISE.name
+    assert "squared-norm cap" in decision.reason
+    key = g.tensors["k"].producer
+    norm = of(key)
+    original = norm.defn
+    source = original(key)
+    # A weaker (still valid) guarantee from the same kernel must withhold both verdicts.
+    weaker = replace(source.l2_rounding, squared_cap=Fraction(5, 2))
+    monkeypatch.setattr(norm, "defn", lambda x: replace(source, l2_rounding=weaker) if x is key else original(x))
+    assert core.transition_radius(op, definition) is None
+    assert CONTRACTION_PREMISE in primitive.stated(op)
+    assert not primitive.decided(op)
+    monkeypatch.setattr(norm, "defn", original)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert CONTRACTION_PREMISE in primitive.stated(op)
+    assert not primitive.decided(op)
+
+
 def test_strength_interval_is_part_of_the_transition_reply(monkeypatch):
     from tests.test_recurrence import _premise_graph
     from tensor_engine.assumptions import CONTRACTION_PREMISE
@@ -500,10 +552,9 @@ def test_strength_interval_is_part_of_the_transition_reply(monkeypatch):
         write = g.delta_rule(q, k, v, None, gate, gate.name + "_write", erase=False).producer
         definition = of(write).defn(write)
         assert core.transition_radius(write, definition) == 1
-        assert core.transition_radius(write, definition, (write.inputs.index(gate), 2)) == expected
-    assert core.transition_radius(write, definition, (write.inputs.index(strength), 3)) is None
+        assert core.transition_radius(write, definition, (write.inputs.index(k), write.inputs.index(gate))) == expected
     monkeypatch.setattr(core, "_LIB", None)
-    assert core.transition_radius(write, definition, (write.inputs.index(strength), 2)) is None
+    assert core.transition_radius(write, definition, (write.inputs.index(k), write.inputs.index(strength))) is None
     assert CONTRACTION_PREMISE in of(op).stated(op)
 
 

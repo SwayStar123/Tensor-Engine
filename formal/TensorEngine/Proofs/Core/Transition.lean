@@ -28,8 +28,8 @@ def Flat (y : Vec d) : Prop := ∃ a, y = fill a
 def Equation (p : State →ₗ[ℝ] Vec d) (v : Trace d) (f : State → Vec d) : Op → Prop
   | .unknown => True
   | .state => f = p
-  | .slot flat unit band =>
-    (∀ x, f x = f 0) ∧ (flat → Flat (f 0)) ∧ (unit → ‖f 0‖ ≤ 1) ∧
+  | .slot flat cap band =>
+    (∀ x, f x = f 0) ∧ (flat → Flat (f 0)) ∧ (∀ c, cap = some c → ‖f 0‖ ^ 2 ≤ (c : ℝ)) ∧
       ∀ l h, band = some (l,h) → InBand (f 0) l h
   | .literal q => f = fun _ => fill q
   | .alias i => f = v i
@@ -127,8 +127,10 @@ private lemma Cap.diagonal [NeZero d] (hf : Cap p f r) (y : Vec d) {l h : ℚ}
   rw [mul_pow]
   exact mul_le_mul_of_nonneg_right (by simpa using pow_le_pow_left₀ (abs_nonneg _) (hy' i) 2) (sq_nonneg _)
 
-private lemma Cap.erase (hf : Cap p f r) (k : Vec d) (β : ℝ)
-    (hk : ‖k‖ ≤ 1) (hl : 0 ≤ β) (hu : β ≤ 2) :
+/-- Erasure preserves the incoming affine gain, including any certified diagonal
+    decay. The key can be rounded, and an absent strength is β = 1. -/
+theorem Cap.erase (hf : Cap p f r) (k : Vec d) (β c : ℝ)
+    (hk : ‖k‖ ^ 2 ≤ c) (hl : 0 ≤ β) (hu : β * c ≤ 2) :
     Cap p (fun x => f x - (β * inner ℝ k (f x)) • k) r := by
   let B : Vec d →ₗ[ℝ] Vec d := {
     toFun := fun x => x - (β * inner ℝ k x) • k
@@ -142,8 +144,7 @@ private lemma Cap.erase (hf : Cap p f r) (k : Vec d) (β : ℝ)
   have step := tied_write_identity_holds x k β 0
   simp only [mul_zero, zero_smul, add_zero, zero_sub, mul_neg, neg_sq, mul_pow] at step
   rw [step]
-  have h : β * ‖k‖ ^ 2 ≤ 2 := (mul_le_of_le_one_right hl
-    (pow_le_one₀ (norm_nonneg _) hk)).trans hu
+  have h := (mul_le_mul_of_nonneg_left hk hl).trans hu
   linarith [mul_nonneg (mul_nonneg hl (sub_nonneg.mpr h)) (sq_nonneg (inner ℝ k x))]
 
 variable {v : Trace d} {i j : Nat}
@@ -154,9 +155,9 @@ def Detail (v : Trace d) (y : Vec d) : Data → Prop
   | .square a => y = diag (v a 0) (v a 0)
   | .energy a pos => ∀ i, ‖v a 0‖ ^ 2 ≤ y i ∧ (pos → 0 < y i)
   | .inverse a => ∀ i, 0 ≤ y i ∧ y i * ‖v a 0‖ ≤ 1
-  | .unit => ‖y‖ ≤ 1
+  | .key c => ‖y‖ ^ 2 ≤ (c : ℝ)
   | .complement a => ∃ c : ℝ, v a 0 = fill c ∧ 0 ≤ c ∧ c ≤ 1 ∧ y = fill (1-c)
-  | .scaled k => ∃ β : ℝ, 0 ≤ β ∧ β ≤ 2 ∧ y = β • v k 0
+  | .scaled k => ∃ β c : ℝ, ‖v k 0‖ ^ 2 ≤ c ∧ 0 ≤ β ∧ β * c ≤ 2 ∧ y = β • v k 0
 
 def Holds (p : State →ₗ[ℝ] Vec d) (v : Trace d) (f : State → Vec d) : Fact → Prop
   | .unknown => True
@@ -164,8 +165,8 @@ def Holds (p : State →ₗ[ℝ] Vec d) (v : Trace d) (f : State → Vec d) : Fa
   | .affine r => Cap p f r
   | .part a flip r => 0 ≤ (r : ℝ) ∧ ∃ c : ℝ, v a 0 = fill c ∧ 0 ≤ c ∧ c ≤ 1 ∧
       Cap p f ((if flip then 1-c else c) * r)
-  | .probe k b => ‖v k 0‖ ≤ 1 ∧ ∀ x, f x = fill (inner ℝ (v k 0) (v b x))
-  | .rank b => ∃ (k : Vec d) (β : ℝ), ‖k‖ ≤ 1 ∧ 0 ≤ β ∧ β ≤ 2 ∧
+  | .probe k b => ∀ x, f x = fill (inner ℝ (v k 0) (v b x))
+  | .rank b => ∃ (k : Vec d) (β c : ℝ), ‖k‖ ^ 2 ≤ c ∧ 0 ≤ β ∧ β * c ≤ 2 ∧
       ∀ x, f x = (β * inner ℝ k (v b x)) • k
 
 private lemma diag_comm (x y : Vec d) : diag x y = diag y x := by
@@ -238,12 +239,21 @@ private lemma Detail.add {x y : Vec d} {a b : Data} (ha : Detail v x a) (hb : De
       exact ⟨h1.trans (le_add_of_nonneg_left h2.le), fun _ => add_pos_of_pos_of_nonneg h2
         ((sq_nonneg _).trans h1)⟩
 
-private lemma scaled [NeZero d] {l h : ℚ} {y : Vec d} (hy : Detail v y (.band true l h))
-    (ok : 0 ≤ l ∧ h ≤ 2) : Detail v (diag y (v j 0)) (.scaled j) := by
+private lemma covers_sound {c l h : ℚ} (ok : covers c l h) {β : ℝ}
+    (lo : l ≤ β) (hi : β ≤ h) : 0 ≤ β ∧ β * c ≤ 2 := by
+  simp only [covers, decide_eq_true_eq] at ok
+  obtain ⟨hc, hl, _, hu⟩ := ok
+  exact ⟨le_trans (by exact_mod_cast hl) lo,
+    (mul_le_mul_of_nonneg_right hi (by exact_mod_cast hc)).trans (by exact_mod_cast hu)⟩
+
+private lemma scaled [NeZero d] {c l h : ℚ} {y : Vec d} (hy : Detail v y (.band true l h))
+    (hk : Detail v (v j 0) (.key c)) (ok : covers c l h) :
+    Detail v (diag y (v j 0)) (.scaled j) := by
   obtain ⟨hf, hb⟩ := hy
-  obtain ⟨c, rfl⟩ := hf rfl
-  have p : (l : ℝ) ≤ c ∧ c ≤ (h : ℝ) := hb 0
-  exact ⟨c, le_trans (by exact_mod_cast ok.1) p.1, p.2.trans (by exact_mod_cast ok.2), rfl⟩
+  obtain ⟨β, rfl⟩ := hf rfl
+  have p : (l : ℝ) ≤ β ∧ β ≤ (h : ℝ) := hb 0
+  obtain ⟨hl, hu⟩ := covers_sound ok p.1 p.2
+  exact ⟨β, c, hk, hl, hu, rfl⟩
 
 private lemma Detail.mul [NeZero d] {a b : Data} (ha : Detail v (v i 0) a) (hb : Detail v (v j 0) b) :
     Detail v (diag (v i 0) (v j 0)) (fixedMul i j a b) := by
@@ -251,12 +261,12 @@ private lemma Detail.mul [NeZero d] {a b : Data} (ha : Detail v (v i 0) a) (hb :
   split <;> try split
   all_goals try exact fun h => by contradiction
   all_goals subst_vars
-  · exact normalized _ _ ha
+  · simpa only [Detail, Rat.cast_one] using pow_le_one₀ (norm_nonneg _) (normalized _ _ ha) (n := 2)
   · rw [diag_comm]
-    exact normalized _ _ hb
-  · exact scaled ha (by assumption)
+    simpa only [Detail, Rat.cast_one] using pow_le_one₀ (norm_nonneg _) (normalized _ _ hb) (n := 2)
+  · exact scaled ha hb (by assumption)
   · rw [diag_comm]
-    exact scaled hb (by assumption)
+    exact scaled hb ha (by assumption)
 
 variable {a b : Fact}
 
@@ -330,9 +340,9 @@ private lemma Holds.minus [NeZero d] (ha : Holds p v (v i) a) (hb : Holds p v (v
     · exact ⟨fixed, fun h => by contradiction⟩
   · split
     · subst_vars
-      obtain ⟨k, β, hk, hl, hu, he⟩ := hb
+      obtain ⟨k, β, c, hk, hl, hu, he⟩ := hb
       simp_rw [he]
-      exact Cap.erase ha k β hk hl hu
+      exact Cap.erase ha k β c hk hl hu
     · trivial
   · simpa only [sub_eq_add_neg] using ha.plus hb.neg
 
@@ -359,18 +369,18 @@ private lemma Holds.scale [NeZero d] {u : Data} (ha : Holds p v (v i) (.fixed u)
     rw [hw]
     exact ⟨(show Cap p g _ from hb).1, c, hc, hl, hh, Cap.smul hb _ (sub_nonneg.mpr hh)⟩
   · split
-    · subst_vars
-      obtain ⟨hk, hp⟩ := hb
-      refine ⟨_, 1, hk, by norm_num, by norm_num, fun x => ?_⟩
-      simp only [hp, one_mul]
+    · rename_i c k base ok
+      obtain ⟨rfl, hc⟩ := ok
+      have ⟨hl, hh⟩ := covers_sound hc (β := 1) (by norm_num) (by norm_num)
+      refine ⟨_, 1, c, hu, hl, hh, fun x => ?_⟩
+      simp only [hb x, one_mul]
       rw [diag_comm, diag_fill]
     · trivial
   · split
     · subst_vars
-      obtain ⟨hk, hp⟩ := hb
-      obtain ⟨β, hl, hh, hw⟩ := hu
-      refine ⟨_, β, hk, hl, hh, fun x => ?_⟩
-      simp only [hp, hw]
+      obtain ⟨β, c, hk, hl, hh, hw⟩ := hu
+      refine ⟨_, β, c, hk, hl, hh, fun x => ?_⟩
+      simp only [hb x, hw]
       rw [diag_comm, diag_fill, smul_smul, mul_comm]
     · trivial
   · trivial
@@ -390,9 +400,9 @@ private lemma Holds.dot (ha : Holds p v (v i) a) (hb : Holds p v (v j) b) :
   unfold Transition.dot
   split
   · exact ⟨fun x => congrArg total (congrArg₂ diag (ha.1 x) (hb.1 x)), fun _ => ⟨_, rfl⟩⟩
-  · refine ⟨ha.2, fun x => ?_⟩
+  · intro x
     simp only [inner_sum, ha.1 x]
-  · refine ⟨hb.2, fun x => ?_⟩
+  · intro x
     simp only [inner_sum, hb.1 x, real_inner_comm (v j 0)]
   · trivial
 
@@ -410,12 +420,12 @@ private lemma step_sound [NeZero d] (get : Nat → Fact) (op : Op) (h : Equation
   case state =>
     simp only [Holds, Rat.cast_one]
     exact ⟨zero_le_one, LinearMap.id, by simp, by simp⟩
-  case slot flat unit band =>
+  case slot flat cap band =>
     obtain ⟨hf, hu, hk, hb⟩ := h
     refine ⟨hf, ?_⟩
     unfold slot
     split
-    · exact hk (by assumption)
+    · exact hk _ rfl
     · split
       · exact hu
       · exact ⟨hu, hb _ _ rfl⟩
@@ -716,8 +726,7 @@ def InputsAt (t : Valued) (inputs : Array Port) (args ats : List Nat)
   ∀ a n, (a,n) ∈ args.zip ats → ∀ i ls, t.nd a = .input i ls →
     let port := inputs.getD i {}
     let y := fibre env axis c fun z => slots n ((t.labelsOf n).map z)
-    (port.unit → port.features.getLast?.map Prod.snd = some axis →
-      (t.labelsOf n).getLast? = some axis → ‖y‖ ≤ 1) ∧
+    (∀ bound, port.capOn axis (t.labelsOf n) = some bound → ‖y‖ ^ 2 ≤ (bound : ℝ)) ∧
     ∀ l h, port.band = some (l,h) → InBand y l h
 
 private lemma bindPorts_mem {ins : Array Port} {pairs : List (Nat × Nat)} {n : Nat} {port : Port}
@@ -768,9 +777,7 @@ private lemma decode_eq (ht : Term.wellFormed t.term xs out) (env : Env ℝ) (ax
         have hport := hs a n hm i labs ha
         simp only [Valued.labelsOf, he, Node.labels] at hport
         simp only [trace, eq, Equation]
-        refine ⟨fun _ => trivial, fun hf => flat_of_absent hf env c _, fun hu => ?_, hport.2⟩
-        simp only [Bool.and_eq_true, beq_iff_eq] at hu
-        exact hport.1 hu.1.1 hu.1.2 hu.2
+        exact ⟨fun _ => trivial, fun hf => flat_of_absent hf env c _, hport.1, hport.2⟩
   · apply ordinary_eq ht env axis hc _ hn
     intro x
     rw [stepValue_eq ht env slots state x hn]
@@ -811,7 +818,8 @@ theorem unitBall_sound {t : Valued} {xs : Array Dims} {out dst : Dims}
     suffices run : Executes (fibre env axis c) b (trace (fibre env axis c) (fun _ => t.v env)) by
       have hh := output_sound run
       rw [ho, ← hb] at hh
-      exact hh.2
+      have hsq : ‖fibre env axis c (t.eval env)‖ ^ 2 ≤ ((1 : ℚ) : ℝ) := hh.2
+      simpa using hsq
     rw [← hb]
     apply range_executes
     intro n hn
@@ -823,7 +831,7 @@ theorem unitBall_sound {t : Valued} {xs : Array Dims} {out dst : Dims}
       · simp only [Valued.step, he] at fix
         simp only [Equation, trace, fix]
         exact ⟨fun _ => trivial, fun hf => flat_of_absent hf env c _,
-          fun h => by contradiction, fun _ _ h => by contradiction⟩
+          fun _ h => by contradiction, fun _ _ h => by contradiction⟩
       · trivial
     · exact ordinary_eq ht env axis hc (fun _ => t.v env) hn (fun _ => fix)
   · contradiction
@@ -841,38 +849,36 @@ theorem directSum_sound {ι S : Type} [Fintype ι] [AddCommMonoid S] [Module ℝ
   exact pow_le_pow_left₀ (norm_nonneg _)
     ((ha _).trans (mul_le_mul_of_nonneg_right (le j) (norm_nonneg _))) _
 
-/-- The extra interval obligation uses the very same port band as InputsAt.
-    It does not infer a sign from non-expansion (the key may be zero). -/
-def StrengthSafe (inputs : Array Port) (request : Option (Nat × ℚ)) : Prop :=
-  ∀ i c, request = some (i, c) → ∃ l h, (inputs.getD i {}).band = some (l, h) ∧
-    ∀ β : ℝ, l ≤ β → β ≤ h → 0 ≤ β ∧ β ≤ 2 ∧
-      ∀ s : ℝ, 0 ≤ s → s ≤ c → 0 ≤ β * s ∧ β * s ≤ 2
+/-- The premise needs the sign even at a zero key. It uses the executed
+    cap and strength band of the requested ports, never a real-only bound. -/
+def ErasureSafe (inputs : Array Port) (request : Option Erasure) : Prop :=
+  ∀ e, request = some e → ∃ c l h,
+    (inputs.getD e.key {}).key = some (.guarded c) ∧ e.band inputs = some (l, h) ∧
+    ∀ (d : ℕ) (k : Vec d) (β : ℝ), ‖k‖ ^ 2 ≤ (c : ℝ) → l ≤ β → β ≤ h →
+      0 ≤ β ∧ β * c ≤ 2 ∧ |1 - β * ‖k‖ ^ 2| ≤ 1
 
-private lemma strength_safe {inputs : Array Port} {request : Option (Nat × ℚ)}
-    (ok : strengthOK inputs request) : StrengthSafe inputs request := by
-  intro i c eq
+private lemma erasure_safe {inputs : Array Port} {request : Option Erasure}
+    (ok : erasureOK inputs request) : ErasureSafe inputs request := by
+  intro e eq
   subst request
-  cases hb : (inputs.getD i {}).band with
-  | none => simp only [strengthOK, hb, Bool.false_eq_true] at ok
-  | some band =>
-    obtain ⟨l, h⟩ := band
-    simp only [strengthOK, hb, decide_eq_true_eq] at ok
-    obtain ⟨hl, _, hu, hc⟩ := ok
-    refine ⟨l, h, rfl, ?_⟩
-    intro β lo hi
-    have nonneg : (0 : ℝ) ≤ l := by exact_mod_cast hl
-    have pos := nonneg.trans lo
-    refine ⟨pos, hi.trans (by exact_mod_cast hu), ?_⟩
-    intro s hs le
-    exact ⟨mul_nonneg pos hs, (mul_le_mul hi le hs (pos.trans hi)).trans (by exact_mod_cast hc)⟩
+  simp only [erasureOK] at ok
+  split at ok
+  · rename_i c l h hk hb
+    refine ⟨c, l, h, hk, hb, ?_⟩
+    intro d k β hsq lo hi
+    obtain ⟨hl, hu⟩ := covers_sound ok lo hi
+    refine ⟨hl, hu, abs_le.mpr ⟨?_, ?_⟩⟩
+    · linarith [(mul_le_mul_of_nonneg_left hsq hl).trans hu]
+    · exact sub_le_self _ (mul_nonneg hl (sq_nonneg _))
+  · contradiction
 
 /-- For each position and each in-box fibre, the actual slot evaluation is
     affine in that fibre of the incoming state, uniformly over *all* old states. -/
 theorem check_sound {t : Valued} {inputs : Array Port} {out : Dims} {r : ℚ}
-    {request : Option (Nat × ℚ)}
+    {request : Option Erasure}
     (ht : Term.wellFormed t.term (inputs.toList.map Port.features) out)
     (h : check t inputs request = some r) :
-    StrengthSafe inputs request ∧
+    ErasureSafe inputs request ∧
     0 ≤ r ∧ r ≤ 1 ∧ ∃ ls args state ats next read axis,
       t.nd t.term.root = .recur ls args state ats next read ∧ axis ∈ t.labelsOf state ∧
       ∀ (env : Env ℝ) [NeZero (env.ext axis)] (slots : Nat → List Nat → ℝ),
@@ -885,7 +891,7 @@ theorem check_sound {t : Valued} {inputs : Array Port} {out : Dims} {r : ℚ}
             (r : ℝ)^2 * ∑ i, ‖fibre env axis (cs i) x‖^2 := by
   unfold check at h
   split at h <;> try contradiction
-  refine ⟨strength_safe (by assumption), ?_⟩
+  refine ⟨erasure_safe (by assumption), ?_⟩
   unfold radius at h
   simp only [bind, Option.bind_eq_some_iff] at h
   obtain ⟨b, hb, q, hq, hg⟩ := h

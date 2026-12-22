@@ -32,17 +32,30 @@ namespace TensorEngine.Core.Transition
 
 open Term
 
-/-- An upstream interval and the unit-ball verdict from the producer fold. -/
+/-- A real unit-ball producer can also supply a kernel rounding contract. -/
+inductive Key where
+  | exactUnit
+  | guarded (squaredCap : Rat)
+
+def Key.cap : Key → Rat
+  | .exactUnit => 1
+  | .guarded c => c
+
 structure Port where
   band : Option (Rat × Rat) := none
-  unit : Bool := false
+  key : Option Key := none
   features : Dims := []
   deriving Inhabited
+
+def Port.capOn (p : Port) (axis : Nat) (ls : List Nat) : Option Rat :=
+  if p.features.getLast?.map Prod.snd == some axis && ls.getLast? == some axis then
+    p.key.map Key.cap
+  else none
 
 inductive Op where
   | unknown
   | state
-  | slot (flat unit : Bool) (band : Option (Rat × Rat))
+  | slot (flat : Bool) (cap : Option Rat) (band : Option (Rat × Rat))
   | literal (q : Rat)
   | alias (i : Nat)
   | permute (i : Nat)
@@ -105,9 +118,7 @@ def decode (t : Valued) (axis state : Nat) (ports : Array (Option Port)) (n : Na
     if n = state then .state else
     match ports.getD n none with
     | none => .unknown
-    | some p =>
-      let unit := p.unit && (p.features.getLast?.map Prod.snd == some axis) && ls.getLast? == some axis
-      .slot (!ls.contains axis) unit p.band
+    | some p => .slot (!ls.contains axis) (p.capOn axis ls) p.band
   | _ => ordinary t axis n
 
 def portOf (t : Valued) (inputs : Array Port) (arg : Nat) : Option Port :=
@@ -154,15 +165,14 @@ def body (t : Valued) (inputs : Array Port) : Option Body := do
   let ports := bindPorts t inputs (args.zip slots)
   return ⟨axis, next, (ids.map (decode t axis state ports)).toArray⟩
 
-/-- Refinements of state-independent values. A key need only be in the unit
-    ball; equality (e.g. for a tied write) is *not* inferred through a floor. -/
+/-- A squared-norm cap is an upper bound, not a tied-write equality. -/
 inductive Data where
   | raw (flat : Bool := false)
   | band (flat : Bool) (lo hi : Rat)
   | square (source : Nat)
   | energy (source : Nat) (positive : Bool)
   | inverse (source : Nat)
-  | unit
+  | key (cap : Rat)
   | scaled (key : Nat)
   | complement (gate : Nat)
   deriving Inhabited
@@ -189,10 +199,12 @@ def Data.flat : Data → Bool
   | .band f .. | .raw f => f
   | _ => false
 
-def slot (flat unit : Bool) (band : Option (Rat × Rat)) : Data :=
-  if unit then .unit else match band with
-  | none => .raw flat
-  | some (l,h) => .band flat l h
+def slot (flat : Bool) (cap : Option Rat) (band : Option (Rat × Rat)) : Data :=
+  match cap with
+  | some c => .key c
+  | none => match band with
+    | none => .raw flat
+    | some (l,h) => .band flat l h
 
 def gate (name : String) : Fact → Fact
   | .fixed d =>
@@ -245,18 +257,21 @@ def minus (i j : Nat) (x y : Fact) : Fact :=
   | .affine r, .rank b => if i = b then .affine r else .unknown
   | _, _ => plus x (neg y)
 
+def covers (c l h : Rat) : Bool :=
+  decide (0 ≤ c ∧ 0 ≤ l ∧ l ≤ h ∧ h * c ≤ 2)
+
 def fixedMul (i j : Nat) : Data → Data → Data
-  | .inverse a, _ => if a = j then .unit else .raw
-  | _, .inverse a => if a = i then .unit else .raw
-  | .band true l h, .unit => if 0 ≤ l ∧ h ≤ 2 then .scaled j else .raw
-  | .unit, .band true l h => if 0 ≤ l ∧ h ≤ 2 then .scaled i else .raw
+  | .inverse a, _ => if a = j then .key 1 else .raw
+  | _, .inverse a => if a = i then .key 1 else .raw
+  | .band true l h, .key c => if covers c l h then .scaled j else .raw
+  | .key c, .band true l h => if covers c l h then .scaled i else .raw
   | _, _ => .raw
 
 def scale (i : Nat) : Data → Fact → Fact
   | .band f l h, .affine r =>
     if f ∧ l = 0 ∧ h = 1 then .part i false r else .affine (max (-l) h * r)
   | .complement a, .affine r => .part a true r
-  | .unit, .probe k b => if i = k then .rank b else .unknown
+  | .key c, .probe k b => if i = k ∧ covers c 1 1 then .rank b else .unknown
   | .scaled a, .probe k b => if a = k then .rank b else .unknown
   | _, _ => .unknown
 
@@ -268,8 +283,8 @@ def times (i j : Nat) : Fact → Fact → Fact
 
 def dot (i j : Nat) : Fact → Fact → Fact
   | .fixed _, .fixed _ => .fixed (.raw true)
-  | .fixed .unit, .affine _ => .probe i j
-  | .affine _, .fixed .unit => .probe j i
+  | .fixed (.key _), .affine _ => .probe i j
+  | .affine _, .fixed (.key _) => .probe j i
   | _, _ => .unknown
 
 def permute (x : Fact) : Fact :=
@@ -317,14 +332,14 @@ def producer (t : Valued) (xs : Array Dims) (out dst : Dims) : Option Body := do
     | .input i ls =>
       let dims := xs.getD i []
       if !ls.contains axis || ((dims.map Prod.snd).isSuffixOf ls &&
-          dims.filter (·.2 == axis) == [(name, axis)]) then Op.slot (!ls.contains axis) false none
+          dims.filter (·.2 == axis) == [(name, axis)]) then Op.slot (!ls.contains axis) none none
       else .unknown
     | _ => ordinary t axis n
   return ⟨axis, t.term.root, ((List.range t.term.nodes.size).map parse).toArray⟩
 
 def unitBall (t : Valued) (xs : Array Dims) (out dst : Dims) : Bool :=
   match (producer t xs out dst).map output with
-  | some (.fixed .unit) => true
+  | some (.fixed (.key 1)) => true
   | _ => false
 
 def radius (b : Body) : Option Rat := do
@@ -332,28 +347,41 @@ def radius (b : Body) : Option Rat := do
   guard (0 ≤ r ∧ r ≤ 1)
   return r
 
-/-- Optional independent strength obligation: port index and an upper bound
-    on the squared key norm, including the execution guard's rounding slack. -/
-def strengthOK (inputs : Array Port) : Option (Nat × Rat) → Bool
-  | none => true
-  | some (i, c) =>
-    match (inputs.getD i {}).band with
-    | none => false
-    | some (l, h) => decide (0 ≤ l ∧ l ≤ h ∧ h ≤ 2 ∧ h * c ≤ 2)
+/-- The extra premise asks about ports, not a caller-chosen norm bound. -/
+structure Erasure where
+  key : Nat
+  strength : Option Nat
 
-def check (t : Valued) (inputs : Array Port) (request : Option (Nat × Rat)) :=
-  if strengthOK inputs request then (body t inputs).bind radius else none
+def Erasure.band (e : Erasure) (inputs : Array Port) : Option (Rat × Rat) :=
+  match e.strength with
+  | none => some (1, 1)
+  | some i => (inputs.getD i {}).band
+
+def erasureOK (inputs : Array Port) : Option Erasure → Bool
+  | none => true
+  | some e =>
+    match (inputs.getD e.key {}).key, e.band inputs with
+    | some (.guarded c), some (l, h) => covers c l h
+    | _, _ => false
+
+def check (t : Valued) (inputs : Array Port) (request : Option Erasure) :=
+  if erasureOK inputs request then (body t inputs).bind radius else none
 
 def reply : Protocol.Parser String := do
   let (t, xs, _) ← Valued.parseDims
   let ps ← xs.mapM fun features => do
-    let unit ← if ← Protocol.flag then do
+    let key ← if ← Protocol.flag then do
       let (src, args, out) ← Valued.parseDims
-      pure (unitBall src args.toArray out features)
-    else pure false
+      let bound ← if ← Protocol.flag then Key.guarded <$> Protocol.rat else pure Key.exactUnit
+      pure (if unitBall src args.toArray out features then some bound else none)
+    else pure none
     let band ← if ← Protocol.flag then some <$> (Prod.mk <$> Protocol.rat <*> Protocol.rat) else pure none
-    pure (⟨band, unit, features⟩ : Port)
-  let request ← if ← Protocol.flag then some <$> (Prod.mk <$> Protocol.nat <*> Protocol.rat) else pure none
+    pure (⟨band, key, features⟩ : Port)
+  let request ← if ← Protocol.flag then do
+    let i ← Protocol.nat
+    let strength ← if ← Protocol.flag then some <$> Protocol.nat else pure none
+    pure (some (Erasure.mk i strength))
+  else pure none
   return match check t ps.toArray request with
   | some r => s!"{ScaleCodec.showInt r.num} {ScaleCodec.showInt r.den}"
   | none => "_"

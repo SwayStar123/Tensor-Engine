@@ -187,17 +187,18 @@ def _transition_port(x) -> str:
             wire, _ = valued(x.producer, producer, "transition")
         except DerivationError:
             return "0 0"   # Unknown port evidence need not invalidate an unrelated state update.
-        body = "1 " + wire.partition(" ")[2]
+        rounding = producer.l2_rounding
+        cap = "0" if rounding is None else "1 " + _fraction(rounding.squared_cap)
+        body = f"1 {wire.partition(' ')[2]} {cap}"
     band = "0" if bounds is None else "1 " + " ".join(_fraction(Fraction(q)) for q in bounds)
     return f"{body} {band}"
 
 
-@verified(lambda op, definition, strength=None: None)
-def transition_radius(op, definition, strength: tuple[int, int] | None = None) -> Fraction | None:
-    """Real state gain on the declared layout and producer intervals, or None (not evidence of expansion).
-    Optional (strength port, squared key norm cap) also requires β in [0,2] and β times the cap ≤ 2.
-    Unit-ball evidence is on the producer's last axis. Its use at a slot relies on the wire's
-    physical axis order and matching feature names between producer and consumer."""
+@verified(lambda op, definition, erasure=None: None)
+def transition_radius(op, definition, erasure: tuple[int, int | None] | None = None) -> Fraction | None:
+    """Real step gain on the declared layout, producer intervals and guarded key caps.
+    Without a rounding contract a real unit ball alone never certifies the extra
+    (key port, optional strength port) premise for executed keys."""
     from .defn import memo, term
     from .defn.reads import valued
     from .defn.scan import physical_axes
@@ -205,7 +206,10 @@ def transition_radius(op, definition, strength: tuple[int, int] | None = None) -
         return None
     try:
         wire, _ = valued(op, definition, "transition")
-        request = "0" if strength is None else f"1 {strength[0]} {_fraction(Fraction(strength[1]))}"
+        request = "0"
+        if erasure is not None:
+            key, strength = erasure
+            request = f"1 {key} " + ("0" if strength is None else f"1 {strength}")
         with memo.scope():
             answer = ask(" ".join([wire, *map(_transition_port, op.inputs), request]))
         if answer == "_":

@@ -224,7 +224,7 @@ def energy_grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
 
 
 def _scan(op, rec, xs, ctx):
-    """`torch_ops.delta_rule`, refused where the erasure's unit keys do not round to unit in the executed dtype."""
+    """`torch_ops.delta_rule`, refused where rounded keys lack the required squared-norm bound."""
     from ..torch_ops import delta_rule
     from ..defn.program import require
     from ..defn.run import matching_extents
@@ -240,7 +240,7 @@ def _scan(op, rec, xs, ctx):
     rounding = scan_rules.rounding_source(transition, transition.bind(op.inputs))
     if rounding is not None:
         root, guard = rounding
-        if not guard(key.shape[-1], key.dtype, ctx):
+        if not guard.check(key.shape[-1], key.dtype, ctx):
             raise DerivationError(f"{op.output.name}: {root.output.name} ({key.shape[-1]} entries) does not round to "
                                   f"the erasure bound in {key.dtype}: the erasure may amplify")
     return delta_rule(s[transition.probe], key, s[transition.value], s.get(transition.decay),

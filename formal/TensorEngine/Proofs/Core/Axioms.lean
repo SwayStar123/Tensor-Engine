@@ -84,6 +84,7 @@ namespace TensorEngine.Core
 #print axioms Term.Canonical.equivalent_sound
 #print axioms Transition.check_sound
 #print axioms Transition.unitBall_sound
+#print axioms Transition.Cap.erase
 #print axioms Transition.directSum_sound
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads

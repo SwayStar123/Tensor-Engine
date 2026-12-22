@@ -628,11 +628,8 @@ def _erasure_evidence(key, strength):
 
     k, *gates = args
     rec = term.recurrence(args, (term.B, *k.labels[2:]), k.labels, ONE, step, "erasure")
-    # The executed L2 guard (_rounds_to_unit) bounds the squared norm by 2, not 1.
-    request = (gates[0].index, 2) if gates else None
+    request = (k.index, gates[0].index if gates else None)
     if core.transition_radius(Op("", xs, Tensor("", key.dims)), term.Defn(rec), request) is None:
-        return None
-    if _rounding_contract(transition_source(key).producer) is None:
         return None
     # Failed proposals must not suppress the producers' unit-scaling constants.
     path = []
@@ -697,9 +694,9 @@ def _decided(op, assumptions):
     transition, inputs = binding(op)
     if not (transition.erase and erasure_contracts(inputs[transition.key], inputs.get(transition.strength))):
         return ()
-    beta = "no write strength" if transition.strength is None else "a write strength in [0, 2]"
     return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED,
-                    f"{op.output.name}: a non-expansive erasure and {beta}: 0 <= beta ||k||^2 <= 2"),)
+                    f"{op.output.name}: for the executed key's squared-norm cap c, "
+                    "the write strength (default 1) satisfies beta >= 0 and beta c <= 2"),)
 
 
 def unroll():
