@@ -520,27 +520,6 @@ theorem adds_sound {v : Nat → A → X → A} (h : t.adds = true)
     exact congrArg (x + ·) ((hu x 0).trans (he w))
   exact ⟨image,L,decomposed,fun x => by simp [decomposed]⟩
 
-/-- At a zero input a raw additive port transports a flip on each linked storage label.
-    At one output coordinate, v evaluates each node as a function of its raw parameter entry. -/
-theorem rawShift_sound (h : t.rawShift = true) (v : Nat → ℝ → ℝ)
-    (zero : ∀ i, t.input i = some 0 → t.ls i = t.ls t.root → ∀ w, v i w = 0)
-    (raw : t.e.storageView = false → ∀ j, t.param j = true →
-      (∀ l ∈ t.ls j, l ∈ t.ls t.root) → ∀ w, v j w = w)
-    (add : t.co t.root "add" = true → ∀ w,
-      v t.root w = v (t.arg t.root 0) w + v (t.arg t.root 1) w) :
-    ∀ (w : ℝ) (hit : Bool), v t.root (if hit then -w else w) =
-      if hit then -v t.root w else v t.root w := by
-  simp only [rawShift, rawPorts, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-    beq_iff_eq, List.all_eq_true, List.contains_iff_mem] at h
-  obtain ⟨⟨⟨hc, _⟩, stored⟩, ports⟩ := h
-  have entry (w : ℝ) : v t.root w = w := by
-    rw [add hc]
-    rcases ports with ⟨⟨⟨hi, li⟩, hp⟩, lp⟩ | ⟨⟨⟨hi, li⟩, hp⟩, lp⟩
-    · rw [zero _ hi li, raw stored _ hp lp, zero_add]
-    · rw [zero _ hi li, raw stored _ hp lp, add_zero]
-  intro w hit
-  simp only [entry]
-
 theorem shift_sound (h : t.shift = true) :
     t.co t.root "add" = true ∧ (t.plain = true ∨ t.adds = true) := by
   have cases := Bool.or_eq_true_iff.mp h
@@ -619,7 +598,7 @@ inductive Symmetry (t : Diagram) (rs : List Reader) : Action → Prop
   | blocks {dim} : (t.atN t.root).op = .cat → t.e.inputShapes.eraseDups.length = 1 →
       (t.atN t.root).args.map t.input = (List.range t.p.arity).map some →
       (t.occurrences t.root dim).length = 1 →
-      (∀ r ∈ rs, r.tied = false ∧ r.pretrained = false ∧ r.term.e.storageView = false ∧ r.term.absorbs dim = true) →
+      (∀ r ∈ rs, r.tied = false ∧ r.pretrained = false ∧ r.mapped = false ∧ r.term.absorbs dim = true) →
       (∀ x y : List (List ℝ), x.Perm y → x.flatten.Perm y.flatten) →
       (∀ n : Nat, ∀ σ : Equiv.Perm (Fin n), ∀ W x : Fin n → ℝ,
         (∑ i, W (σ i) * x (σ i)) = ∑ i, W i * x i) → Symmetry t rs (.blocks dim)
@@ -741,7 +720,6 @@ end TensorEngine.Core.Slots
 #print axioms TensorEngine.Core.Slots.Diagram.pairs_complete
 #print axioms TensorEngine.Core.Slots.Diagram.score_sound
 #print axioms TensorEngine.Core.Slots.Diagram.adds_sound
-#print axioms TensorEngine.Core.Slots.Diagram.rawShift_sound
 #print axioms TensorEngine.Core.Slots.Diagram.plain_sound
 #print axioms TensorEngine.Core.Slots.Diagram.gates_sound
 #print axioms TensorEngine.Core.Slots.Diagram.pairs_sound

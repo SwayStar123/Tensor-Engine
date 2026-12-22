@@ -139,7 +139,6 @@ namespace TensorEngine.Core
 #print axioms Slots.Diagram.pairs_complete
 #print axioms Slots.Diagram.score_sound
 #print axioms Slots.Diagram.adds_sound
-#print axioms Slots.Diagram.rawShift_sound
 #print axioms Slots.Diagram.plain_sound
 #print axioms Slots.Diagram.gates_sound
 #print axioms Slots.Diagram.pairs_sound

@@ -25,7 +25,6 @@ class Facts:
     keeps: bool = False
     own: bool = False
     activation: bool = False
-    raw_shift: bool = False
     gates: tuple = ()
     pairs: tuple = ()
     radial: tuple = ()
@@ -44,8 +43,6 @@ def _unknown(op):
 def _reply(request):
     from ..primitives.base import PARAM
     degrees, flags, gates, pairs, radial = core.ask(request).split("|")
-    if len(flags) != 10:
-        raise core.CoreError("unexpected slot flags; rebuild the verified core")
     slots = (*range(len(degrees) - 1), PARAM)
 
     def matching(chars):
@@ -92,9 +89,7 @@ def _wire(op, out, dims):
             laws.append("1")
         else:
             laws.append("0")
-    view = "parameter_map" in op.attrs
-    return " ".join([wire, str(int(op.value_mapped)), str(int(view)), _list(ids), acts, *axes, single,
-                     factors, predicates, cats, sizes, named,
+    return " ".join([wire, str(int(op.value_mapped)), _list(ids), acts, *axes, single, factors, predicates, cats, sizes, named,
                      bounded, own, inputs, *laws])
 
 
@@ -153,7 +148,8 @@ def permits(graph, op):
         if decl is None:
             return False
         p = r.param
-        properties = (p is not None and p.tied, p is not None and p.pretrained is not None)
+        properties = (p is not None and p.tied, p is not None and p.pretrained is not None,
+                      "parameter_map" in r.attrs)
         body = _wire(r, decl.out, dims)
         readers.append(" ".join([body, *(str(int(b)) for b in properties)]))
     return _reply(f"slots {wire} {_list(readers)}").swap

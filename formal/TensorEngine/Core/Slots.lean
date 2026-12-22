@@ -36,7 +36,6 @@ def D.apply (odd : Bool) : D → D
 
 structure Evidence where
   mapped : Bool
-  storageView : Bool
   ids : List Nat
   acts : Array (Bool × Bool × Bool) -- registry contracts: odd, monotone, one-signed
   features : List Nat
@@ -284,16 +283,6 @@ def adds :=
     t.p.arity == 1 && get (run t.p t.e (· == a) .unknown) j == .fixed &&
     get (run t.p t.e (· == t.p.arity) .unknown) j == .linear
 
-/-- The parameter uses output coordinates directly, not through a view or a gather. -/
-def rawPorts (i j : Nat) :=
-  t.input i == some 0 && t.ls i == t.ls t.root && t.param j && (t.ls j).all (t.ls t.root).contains
-
-def rawShift :=
-  let i := t.arg t.root 0
-  let j := t.arg t.root 1
-  t.co t.root "add" && t.p.arity == 1 && !t.e.storageView &&
-    (t.rawPorts i j || t.rawPorts j i)
-
 /-- Only a pointwise sum in the very same coordinates can carry the common
     slice without a separate transport proof. -/
 def plain :=
@@ -401,13 +390,13 @@ structure Reader where
   term : Diagram
   tied : Bool
   pretrained : Bool
+  mapped : Bool
 
 def allowed (rs : List Reader) : Bool :=
   match t.exchange with
   | .none => false
   | .same => true
-  | .blocks dim => (t.occurrences t.root dim).length == 1 &&
-      rs.all fun r => !r.tied && !r.pretrained && !r.term.e.storageView && r.term.absorbs dim
+  | .blocks dim => (t.occurrences t.root dim).length == 1 && rs.all fun r => !r.tied && !r.pretrained && !r.mapped && r.term.absorbs dim
   | .transpose => rs.isEmpty
 
 end Diagram
@@ -415,7 +404,6 @@ end Diagram
 def read : Parser Diagram := do
   let p ← ScalarApi.program
   let mapped ← flag
-  let storageView ← flag
   let ids_ ← ids
   let acts ← repeatP (Prod.mk <$> flag <*> (Prod.mk <$> flag <*> flag)) p.nodes.length
   let features ← ids
@@ -425,14 +413,14 @@ def read : Parser Diagram := do
   let factors ← ids
   let predicates ← ids
   let cats ← repeatP (Prod.mk <$> nat <*> nat) (← nat)
-  let e ← Evidence.mk mapped storageView ids_ acts.toArray features keys positions singleton factors predicates cats <$>
+  let e ← Evidence.mk mapped ids_ acts.toArray features keys positions singleton factors predicates cats <$>
     (List.toArray <$> ids) <*> (List.toArray <$> ids) <*>
     ids <*> ids <*> ids <*> flag <*> flag
   return diagram p e
 
 def answer : Parser String := do
   let t ← read
-  let readers ← repeatP (Diagram.Reader.mk <$> read <*> flag <*> flag) (← nat)
+  let readers ← repeatP (Diagram.Reader.mk <$> read <*> flag <*> flag <*> flag) (← nat)
   if !(← MonadState.get).isEmpty then throw "trailing slot evidence"
   let slots := (List.range (t.p.arity + 1)).map fun i => match individual t.p t.e i with
     | .linear => "l"
@@ -445,7 +433,7 @@ def answer : Parser String := do
       pure (Poly.gates f t.p.arity, Poly.pairs f t.p.arity)
     else pure (t.gates, t.pairs)
   let flags := [joint t.p t.e, t.adds, t.score, t.allowed readers, t.plain, t.shift,
-    t.keepsSign false, t.keepsSign true, t.activation, t.rawShift]
+    t.keepsSign false, t.keepsSign true, t.activation]
   let numbers := fun (xs : List Nat) => ",".intercalate (xs.map toString)
   return "|".intercalate [String.join slots, String.join (flags.map ScalarApi.bit), numbers gates,
     ",".intercalate (pairs.map fun (a,b) => s!"{a}:{b}"), numbers t.radial]
