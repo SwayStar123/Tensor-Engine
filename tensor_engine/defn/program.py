@@ -143,16 +143,18 @@ class Reading:
 
 def _source_scales(root):
     """Check literals and intervening scales before reassociation or reciprocal folding can erase them."""
+    from operator import mul, neg, truediv
     from .bounds import fixed_scalar, known_scalar, precisions
     from .canonical import number
+    product = {("neg", 1): neg, ("mul", 2): mul, ("div", 2): truediv}
     factors = {}
     literal = {}
     unit = None
     for x in term.walk(root):
         if (q := number(x)) is not None:
             literal[x] = q
-        elif (isinstance(x, term.Co) and x.fn in ("mul", "div") and len(x.args) == 2
-              and any(a in literal or a in factors for a in x.args)):
+        elif (isinstance(x, term.Co) and (apply := product.get((x.fn, len(x.args)))) is not None
+              and (x.fn == "neg" or any(a in literal or a in factors for a in x.args))):
             for arg in x.args:
                 if arg in literal and arg not in factors:
                     q = literal[arg]
@@ -161,8 +163,8 @@ def _source_scales(root):
             if unit is None:
                 unit = tuple(precisions(1.))
                 require(unit, x, "execution precisions for the source scale")
-            left, right = (factors.get(a, unit) for a in x.args)
-            factors[x] = tuple(a * b if x.fn == "mul" else a / b for a, b in zip(left, right, strict=True))
+            args = (factors.get(a, unit) for a in x.args)
+            factors[x] = tuple(apply(*values) for values in zip(*args, strict=True))
             require(all(known_scalar(v.item()) for v in factors[x]), x, "a certified nonzero constant scale")
 
 

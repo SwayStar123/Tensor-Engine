@@ -662,7 +662,8 @@ def test_local_offset_binds_the_fixed_operand(monkeypatch, native):
 
 
 @pytest.mark.parametrize("factor", [1e-8, 1e9, 2.])
-def test_multiplier_precision_binds_origin_base_and_rows(factor):
+def test_multiplier_precision_does_not_erase_a_known_base(factor):
+    from tensor_engine.primitives.base import floor_bound
     from types import SimpleNamespace
     g, (x,), _ = _graph(False)
     op = g.scale(x, Mono(), "scale", base_factor=factor).producer
@@ -673,9 +674,11 @@ def test_multiplier_precision_binds_origin_base_and_rows(factor):
     assert any(d.name == MULTIPLIER_SCALE_BOUNDS.name for d in p.decided(op)) == known
     assert p.defn(op).origins == ((0,) if known else ())
     rows = SimpleNamespace(d=None, of=lambda source, over: "positive")
-    assert p.init_rows(op, x.dims, rows) == ("positive" if known else None)
+    norm = g.norm(op.output, "norm", gain=False, eps=1e-12).producer
+    assert floor_bound(norm) == (factor ** 2 <= 1e-12)
+    assert p.init_rows(op, x.dims, rows) == "positive"
     base = object()
-    assert p.base_value(op, [base], g) is (base if known else None)
+    assert p.base_value(op, [base], g) is base
 
 
 def test_sum_separation_does_not_authorize_the_nonnegative_inner_product_theorem():
@@ -770,6 +773,7 @@ def test_scalar_spelling_does_not_change_a_distributed_shift():
 @pytest.mark.parametrize("formula", [
     lambda x: co("div", x, t.Const((), 65536.)),
     lambda x: co("mul", co("mul", x, t.Const((), 255.9453125)), t.Const((), 255.953125)),
+    lambda x: co("mul", co("neg", co("mul", x, t.Const((), 255.9453125))), t.Const((), 255.953125)),
     lambda x: co("mul", co("mul", x, t.Const((), 2. ** -26)), t.Const((), 1024.)),
     lambda x: co("mul", co("mul", co("mul", x, t.Const((), 256.)), t.Const((), 256.)), t.Const((), .5)),
 ])
