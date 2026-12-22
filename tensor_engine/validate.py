@@ -1045,7 +1045,7 @@ def _linked_positions(graph: Graph) -> dict[Tensor, tuple[Dim, ...] | None]:
     from .defn import pointwise, structure, term
     from .physical_layout import expanded
 
-    def links(t, layout=None):
+    def links(t, layout=None) -> tuple[Dim, ...] | None:
         if t.producer is None and t.physical_layout is None:
             return ()  # _inputs builds batch, sequence, then the input's dims
         axes = expanded(layout or t.physical_layout or t.placement or ())
@@ -1064,7 +1064,7 @@ def _linked_positions(graph: Graph) -> dict[Tensor, tuple[Dim, ...] | None]:
             return None
         return extra
 
-    def transfer(op, inputs):
+    def transfer(op, inputs) -> tuple[Dim, ...] | None:
         # A recorded permutation's image can reclassify a position as a feature or vice versa.
         # Reconstruct the verified axes before falling back to inherited links.
         layout = op.output.physical_layout
