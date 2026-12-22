@@ -2864,29 +2864,6 @@ class _AttributeReads(dict):
         self.reads.add(key)
         return key, value
 
-    def __or__(self, other):
-        return _AttributeReads(super().__or__(other), self.reads)
-
-    def __ror__(self, other):
-        return _AttributeReads(super().__ror__(other), self.reads)
-
-    def __eq__(self, other):
-        self.reads.add("<comparison>")
-        return super().__eq__(other)
-
-    def __ne__(self, other):
-        self.reads.add("<comparison>")
-        return super().__ne__(other)
-
-    def __iter__(self):
-        self.reads.add("<iteration>")
-        self.reads.update(dict.keys(self))
-        return super().__iter__()
-
-    def __len__(self):
-        self.reads.add("<length>")
-        return super().__len__()
-
     def copy(self):
         return _AttributeReads(self, self.reads)
 

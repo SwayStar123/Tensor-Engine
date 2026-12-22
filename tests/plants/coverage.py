@@ -116,7 +116,7 @@ def binding_only_read(monkeypatch, primitive):
     def planted(self, op):
         assert isinstance(op.attrs, dict)
         op.attrs.get("unencoded_binding_input")
-        _ = "unencoded_view_input" in op.attrs.copy().keys()
+        assert "unencoded_view_input" not in op.attrs.copy().keys()
         op.attrs.copy().pop("unencoded_pop_input", None)
         return original(self, op)
 
