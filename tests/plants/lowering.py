@@ -23,6 +23,14 @@ def _read(fn, *shapes, labels=(_X, _X)):
                                        for k, lab in enumerate(labels[:len(shapes[0])])])
 
 
+def _listed():
+    """A lowered maximum with its second operand wrapped in a list (no Core ATen tensor op lowers with one)."""
+    gm = aten_lowering.lower(torch.maximum, [torch.randn(shape) for shape in _TWO])
+    node = next(n for n in gm.graph.nodes if n.op == "call_function")
+    node.args = (node.args[0], [node.args[1]])
+    return aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_X, k), list(_X)) for k in range(2)])
+
+
 _TABLE = torch.arange(6.0)       # a tensor constant of the lowered graph
 _ONE = ((2, 3, 6),)
 _TWO = ((2, 3, 6), (2, 3, 6))
@@ -50,8 +58,7 @@ PLANTS = {
         raises=FrontendError),
     "tensor_engine.aten_lowering:to_term": tuple(
         Plant(fault, lambda: _read(torch.expm1, _ONE), raises=FrontendError) for fault in (
-            lambda: _read(lambda x: x > 0, _ONE), lambda: _read(torch.atan, _ONE),
-            lambda: _read(lambda x, y: torch.div(x, y, rounding_mode="floor"), _TWO),
+            lambda: _read(torch.atan, _ONE), lambda: _read(lambda x: torch.complex(x, x), _ONE), _listed,
             lambda: _read(torch.pow, _TWO),
             lambda: _read(lambda x: x + _TABLE, _ONE),
             lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE),
