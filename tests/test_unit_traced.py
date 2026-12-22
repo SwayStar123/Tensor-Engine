@@ -151,7 +151,7 @@ def test_unit_execution_refuses_what_graph_model_cannot_predict():
     rules = parameterize(d, ADAM, UnitInit())
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     shape = Shape(base, traced.ratios({"width": 64}), {s: 1 for s in roles.blocks(traced.graph)})
-    with pytest.raises(FirstStepRefused) as engine_refusal:
+    with pytest.raises(FirstStepRefused, match="repeat_interleave: .*uneven or nonzero-mean entries") as engine_refusal:
         GraphModel(traced.graph, d, rules, shape, unit=True, seq_len=32)
     with pytest.raises(FirstStepRefused) as refusal:
         traced.apply_multipliers(Llama(64), rules, {"width": 64}, d.factors, branches=factor_branches(d), derivation=d,
