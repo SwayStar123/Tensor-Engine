@@ -652,6 +652,50 @@ class Symbolic:
         (rec.gains if gain else rec.claims)[axis] = (factors, call)
         return v + Mono.of(**{axis: 1})
 
+    def arithmetic_entries(self, program):
+        """Attribute the composed paths with every scale live. Absent updates only remove terms.
+
+        Only the two-port sum has a change lower theorem, conditional on separation. A composed
+        signed path has no lower theorem, even if a factor in it separately has one.
+        """
+        from ..defn.rules import SignedPaths, SumRules
+        from ..rulelang import semantics
+        from .positivity import SIGNED_CHANGE, SUM_SEPARATION
+        if not isinstance(program, (SignedPaths, SumRules)):
+            return {}
+        ports = range(len(program.backward))
+        xs = [sym(f"x{i}") for i in ports]
+        dxs = [sym(f"dx{i}") for i in ports]
+        p = rules.ParamScales(sym("sigma"), sym("mu"), sym("grown"))
+        entries = {}
+        reading = ((SIGNED_CHANGE, SUM_SEPARATION) if isinstance(program, SumRules) else
+                   ("upper_only: signed paths can cancel without a lower bound for their sum", None))
+
+        def collect(direction, slot, value):
+            for factors, _, term in self._attribute(value):
+                role = slot + self._role(term, {})
+                for factor in factors:
+                    for source, index in factor:
+                        entries[direction, source, index, role] = reading
+
+        self.log = _Log()
+        assumptions = Assumptions()
+        with attributing(self), maxes_reported(self.max), unlogged():
+            for channel in CHANGE_CHANNELS:
+                ctx = _SymbolicContext(None, assumptions, channel, None, {}, self.log)
+                for value in semantics.delta(program, None, xs, dxs, p, ctx):
+                    collect("delta", "", value)
+                for target, value in ctx.emitted:
+                    collect("delta", f"emit {target}: ", value)
+            if isinstance(program, SignedPaths):
+                for value in semantics.forward(program, None, xs, p, ctx):
+                    collect("forward", "", value)
+                gradients = semantics.backward(program, None, xs, sym("g"), p, sym("factor"), assumptions)
+                for i, value in enumerate(gradients):
+                    if value is not None:
+                        collect("backward", f"in{i}: ", value)
+        return entries
+
     def run(self, op: Op, direction: str, channel: str | None, a, params, present: tuple, sign: int = 1,
             deviation_axis: str | None = None, deviating: dict | None = None,
             copy: bool = False, tied: bool = False) -> list[Attributed] | None:

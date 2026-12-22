@@ -1166,16 +1166,17 @@ def test_reassociated_transports_and_multiple_writes_use_the_recorded_edges():
         (1, 0, True), (2, 3, False), (4, 5, False)}
 
 
-def test_unverified_pointwise_and_reduced_products_report_the_missing_core(monkeypatch):
+def test_the_pointwise_monomial_fallback_cannot_certify_a_reduced_product(monkeypatch):
     g = Graph()
     d = g.dim("d", width=1)
     xs = [g.input(s, d, encoding="dense") for s in ("x", "z")]
     a, b = [t.Input((t.B, t.P, t.feature(d)), i) for i in range(2)]
     product = t.co("mul", a, b)
     monkeypatch.setattr(core, "_LIB", None)
-    for node in (product, t.red("sum", (t.feature(d),), product)):
+    pointwise = g.define(t.Defn(product), xs, "monomial")
+    for node, inputs in ((product, xs), (a, [pointwise])):
         with pytest.raises(DerivationError, match="verified core unavailable"):
-            g.define(t.Defn(node), xs, "unverified")
+            g.define(t.Defn(t.red("sum", (t.feature(d),), node)), inputs, "unverified")
 
 
 def test_row_specific_alignment_controls_the_value_change_premise():

@@ -1003,7 +1003,8 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        return semantics.forward(self._rules(op), op, xs, p, ctx)
+        from ..defn.rules import forward
+        return forward(self._rules(op), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
@@ -1032,7 +1033,7 @@ class Primitive:
         from ..defn.rules import instantiate
         memo = scoped_memo("term exponent rules", declared)
         if op not in memo:
-            memo[op] = instantiate(op, term_for(self, op).out, declared)
+            memo[op] = instantiate(op, None, declared)
         return memo[op]
 
     def runs_rule_set(self, direction: str) -> bool:
@@ -3111,6 +3112,7 @@ class ProductSources:
     draws: frozenset
     risk: Op | None = None
     multiplied: bool = False
+    separated: bool = True
 
 
 def product_sources(t, memo):
@@ -3118,7 +3120,8 @@ def product_sources(t, memo):
     centring over a group. This is a conservative barrier, never a proof of cancellation.
     """
     from . import of
-    from ..defn import contractions, normalise
+    from ..defn import contractions, evidence, normalise
+    from ..defn.rules import ProductRules
 
     def known(x):
         if x.producer is None:
@@ -3132,9 +3135,12 @@ def product_sources(t, memo):
         inputs = [known(x) for x in op.inputs]
         primitive = of(op)
         definition = term_for(primitive, op)
-        multiplied = any(x.multiplied for x in inputs) or (
-            len(inputs) > 1 and definition is not None and isinstance(definition.out, term.Co)
-            and definition.out.fn == "mul")
+        # A monomial law covers the pointwise product, not the sum over its entries.
+        product = isinstance(primitive.rule_set, ProductRules)
+        multiplied = product or any(x.multiplied for x in inputs)
+        separated = all(x.separated for x in inputs)
+        if product:
+            separated = separated and evidence.proves("apart", *evidence.supports(*(x.draws for x in inputs)))
         risk = next((x.risk for x in inputs if x.risk is not None), None)
         if risk is None:
             projection = normalise.parts(definition.out) if definition else None
@@ -3143,7 +3149,7 @@ def product_sources(t, memo):
                 risk = op
         for source in inputs:
             own = source.draws if not own else own | source.draws
-        memo[op] = ProductSources(own, risk, multiplied)
+        memo[op] = ProductSources(own, risk, multiplied, separated)
     return known(t)
 
 
