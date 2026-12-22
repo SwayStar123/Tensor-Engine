@@ -558,23 +558,12 @@ class DeltaRule(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
+        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         return ConformanceCase(
             conformance_graph, allowance=SMALL_SIZES, axes=("width",), optimizers=("adam",),
             kwargs=(("base", {"in": 16, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16}),
                     ("ratios", (1, 4, 16)), ("seq", 16), ("batch", 1), ("seeds", powered_seeds(9)),
-                    ("gradient_scale", "init")),
-            deviations=lambda: (Deviation("delta", "W_out", "upper",
-                       "the readout's change after one step is ~ n^-1/2 (measured -0.6 to -0.7), not the engine's "
-                       "Theta(1) from spectral propagation (W_out acting on the read's Theta(1) change, attained by "
-                       "changes built by backprop through W_out^T): the read's change from its scores, sum_s dc_ts v_s, "
-                       "lies in the span of the memory's few values, a random subspace of R^dv, so it overlaps W_out's "
-                       "rows only by ~ (memory / dv)^1/2. The derived built part (`provenance.built_parts`) cannot see it: the "
-                       "readout is the loss's only consumer, so its share is 0, and a built part keeps its size through "
-                       "the read's pooling over the memory (a scalar score times a value: its dependence on W_out^T y "
-                       "vanishes coordinatewise in the Tensor Programs limit, which the engine does not model). The K3 "
-                       "regime (heads grow, head dim fixed) has no such deviation (tests/test_recurrence.py::"
-                       "test_heads_regime_conforms)"),))
+                    ("gradient_scale", "init")))
 
 
 def conformance_graph() -> Graph:
