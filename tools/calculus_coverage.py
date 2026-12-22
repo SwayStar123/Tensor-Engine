@@ -101,7 +101,9 @@ def signature(o, live=False):
     try: return o if live else source(o), of(o), o.param, tuple((t.source, t.dims) for t in (*o.inputs, o.output)), tuple((k, (float, v.hex()) if type(v) is float else rule_memo._exact(v)) for k, v in o.attrs.items())
     except rule_memo._Unkeyable: return o
 def freeze(v): return tuple((id(x), x) for x in v) if isinstance(v, (list, tuple)) else (id(v), v) if v is not None else None
-def context(ctx): return id(ctx), {k: freeze(v) for k, v in vars(ctx).items() if callable(v)}
+def context(ctx, op):
+    state, notes = getattr(ctx, "moments", None), getattr(ctx, "notes", {})
+    return id(ctx), {k: freeze(v) for k, v in vars(ctx).items()}, tuple((freeze(notes.get(t)), (freeze(law), law.moments) if state and (law := state.get(t)) else None) for t in op.inputs)
 def emitted(ctx): return {k: freeze(v) for k, v in data.items()} if isinstance(data := inspect.getattr_static(ctx, "emitted", None), dict) else freeze(data)
 def returned(local, value): return (freeze(value), emitted(local["ctx"])) if "ctx" in local else freeze(value)
 def operands(frame, snapshot=freeze, start=1):
@@ -112,11 +114,11 @@ def operands(frame, snapshot=freeze, start=1):
         args += tuple(inspect.getattr_static(values["ctx"], k, None) for k in (*rules.Context.__annotations__, *callbacks))
         return (*map(snapshot, args), emitted(values["ctx"]))
     bound = tuple(map(snapshot, args))
-    if frame.f_code in (Primitive.first_step.__code__, read_step): return bound + (context(args[2].ctx),)
+    if frame.f_code in (Primitive.first_step.__code__, read_step): return bound + (context(args[2].ctx, args[0]),)
     if frame.f_code not in (steps._rule.__code__, compose): return bound
     op, _, _, sc, ctx1, probe, layer = args
     spectrum = None if probe is None else probe.forward.get((op.output.name, layer))
-    return bound + (context(sc.ctx), context(ctx1), freeze(spectrum))
+    return bound + (context(sc.ctx, op), context(ctx1, op), freeze(spectrum))
 class Evidence:
     def __init__(self):
         self.hooks, self.info = hook_names(Primitive, PRIMITIVES), {}
@@ -129,9 +131,8 @@ class Evidence:
         self.calls = {id(f.__code__): k for p in PRIMITIVES.values() for k in self.hooks if (k in declarations or owner(type(p), k) not in (None, Primitive))
                       and not builds(p, k) and hasattr(f := getattr(type(p), k), "__code__")}
         self.codes = set(self.calls) | self.defns | set(map(id, (*self.outer, *self.consumers)))
-        self.targets, self.sites, self.nodes, self.rules = {}, {}, defaultdict(list), defaultdict(set)
-        self.seen, self.hand, self.uncertain = defaultdict(set), set(), set()
-        self.transforms, self.export, self.terms = defaultdict(dict), None, {}
+        self.targets, self.sites, self.nodes, self.rules, self.seen, self.hand, self.uncertain = {}, {}, defaultdict(list), defaultdict(set), defaultdict(set), set(), set()
+        self.transforms, self.export, self.terms, self.bound = defaultdict(dict), None, {}, {}
     def record(self, key, group, detail):
         group.add(key)
         self.rules[key].add(detail)
@@ -149,9 +150,10 @@ class Evidence:
         if event not in ("call", "return") or (code.co_name not in watched and id(code) not in self.codes): return
         local = frame.f_locals
         if code in self.outer.values() and event == "call" and self.pending: self.evaluating[frame] = operands(frame)
-        if code is pointwise.sources.__code__ and event == "return" and result is not None and self.coords.pop(frame.f_back, None) is local["out"]:
-            self.coords[frame.f_back] = tuple(local["op"].inputs[i] for i in result)
-        if code is provenance.par_generic.__code__ and event == "return" and self.calls.get(id(frame.f_back.f_code)) == Primitive.init_parity.__name__: self.coords[frame.f_back] = result
+        if event == "call" and id(code) in self.calls: self.bound[frame] = dict(local, original=freeze(local.get("xs")))
+        if event == "return" and (binding := self.bound.get(parent := frame.f_back)) and result is not None:
+            if code is pointwise.sources.__code__ and self.coords.pop(parent, None) is local["out"] and binding.get("op") is local["op"]: self.coords[parent] = tuple(local["op"].inputs[i] for i in result)
+            if code is provenance.par_generic.__code__ and self.calls[id(parent.f_code)] == Primitive.init_parity.__name__ and binding["original"] == freeze(local["ps"]): self.coords[parent] = result
         if event == "call" and (id(code) in self.defns or code is Primitive._rules.__code__): self.providers[frame] = tuple(local.values())[:2]
         if code is frontend.stacks_as_cat.__code__ and event == "call" and self.export is None:
             self.export, marker = local["gm"].graph, f"in {Sandwich.probe_site.__name__}"
@@ -172,7 +174,7 @@ class Evidence:
             key, args, _ = next(reversed(self.consuming.values()))
             op, out = self.terms.pop(frame.f_back, (None, None))
             xs, ctx = [x for _, x in args[1]], args[-2 if self.moments else -3]
-            if op is not args[0][1] or local["op"] is not op or local["out"] is not out or context(local["ctx"]) != ctx: self.uncertain.add(key)
+            if op is not args[0][1] or local["op"] is not op or local["out"] is not out or context(local["ctx"], op) != ctx: self.uncertain.add(key)
             if local["xs"] != [(x.rms, x.rho if not self.moments or x.rho_across is None else x.rho_across) for x in xs]: self.uncertain.add(key)
             self.moments.append((source(local["op"]), result))
         elif code is steps._correlated.__code__ and event == "return" and self.consuming and frame.f_back.f_code is compose:
@@ -204,7 +206,7 @@ class Evidence:
                     else: state[2] = value
         elif event == "return" and (frame in self.providers or code in self.outer.values()):
             provider, inputs = self.providers.pop(frame, None), self.evaluating.pop(frame, None)
-            if provider and result and id(code) in self.defns and self.calls.get(id(frame.f_back.f_code)) == Primitive.carried.__name__ and provider == (frame.f_back.f_locals.get("self"), frame.f_back.f_locals.get("op")): self.coords[frame.f_back] = result.out
+            if provider and result and id(code) in self.defns and binding and self.calls[id(parent.f_code)] == Primitive.carried.__name__ and provider == (binding.get("self"), binding.get("op")): self.coords[parent] = result.out
             caller = frame.f_back if self.pending else None
             while caller and caller not in self.pending and caller.f_code is not code: caller = caller.f_back
             if caller not in self.pending: return
@@ -223,12 +225,12 @@ class Evidence:
             elif selected.source: self.rules[key].add(f"RuleSet {selected.name}: {selected.source}")
             else: self.uncertain.add(key)
         elif event == "return" and (hook := self.calls.get(id(code))):
-            _, args, kwargs, _ = inspect.getargvalues(frame)
+            local, (_, args, kwargs, _) = self.bound.pop(frame), inspect.getargvalues(frame)
             ops = {o for o in (*local.values(), *local.get(args, ()), *local.get(kwargs, {}).values()) if isinstance(o, graph.Op)}
             if not ops and self.consuming: self.uncertain.add(next(reversed(self.consuming.values()))[0])
             for o in ops:
                 if getattr(getattr(type(of(o)), hook, None), "__code__", None) is not code: self.uncertain.add(source(o))
-                elif hook in declarations and local.get("self") is of(o) and result == declarations[hook](self, frame): self.rules[source(o)].add(f"structural {hook}")
+                elif hook in declarations and local.get("self") is of(o) and result == (base.Dependence() if hook == Primitive.dependence.__name__ else self.coords.pop(frame, object())): self.rules[source(o)].add(f"structural {hook}")
                 else: self.record(source(o), self.hand, f"hook {hook}")
             if (node := local.get("node")) in self.sites: self.record(node, self.hand, f"hook {code.co_name}")
     def optimizer(self, frame, event, result):
@@ -259,7 +261,7 @@ class Evidence:
                 if operands(frame, lambda v: v) != expected: return self.uncertain.add(role)
             a["key"], seen[role] = (param.name, t), result
     def report_op(self, op, status, reason, frames):
-        origin, rules, members = {}, {}, defaultdict(list)
+        origin, rules, members, failed = {}, {}, defaultdict(list), None
         def complete(o):
             required = (f.__code__ for f in evaluators[:3 + int(o.param is not None)])
             return not self.uncertain.intersection((source(o), of(o))) and read_step in self.seen[signature(o, True)] and self.seen[signature(o)].issuperset(required)
@@ -273,7 +275,6 @@ class Evidence:
                 origin[source(o)] = site
                 rules[o.output.name] = sorted(self.rules[source(o)] | self.rules[node] | self.rules[of(o)])
         parts = {s: max(members[s], key=ORDER.index, default="no_probe") for s in self.targets}
-        failed = None
         for frame in frames:
             node = frame.f_locals["n1"] if frame.f_code is visit else frame.f_locals.get("node")
             if isinstance(node, torch.fx.Node): failed = self.sites.get(node)
@@ -362,8 +363,7 @@ class Fixture(Primitive):
     def carried(self, op): return tuple(op.inputs[i] for i in pointwise.sources(op, self.defn(op).out))
     def dependence(self, op): return base.Dependence()
     def init_parity(self, op, xs, sweep): return provenance.par_generic(*xs)
-declarations = {Primitive.carried.__name__: lambda e, f: e.coords.pop(f, object()), Primitive.dependence.__name__: lambda e, f: base.Dependence(),
-                Primitive.init_parity.__name__: lambda e, f: e.coords.pop(f, object()) if f.f_locals.get("xs") is not None and provenance.par_generic(*f.f_locals["xs"]) == e.coords.get(f) else object()}
+declarations = {f.__name__ for f in (Primitive.carried, Primitive.dependence, Primitive.init_parity)}
 callbacks = {k for k, v in vars(rules.Context).items() if not k.startswith("_") and callable(v)}
 effects = callbacks - {rules.Context.factor.__name__, rules.Context.deviation.__name__}
 def control():
