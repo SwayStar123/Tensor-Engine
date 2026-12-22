@@ -76,7 +76,7 @@ from .errors import (REFUSALS, DerivationError, FirstStepRefused, FrontendError,
                      UnsupportedMeasurementError)
 from .crossover import FLOORED_DIVISOR, Crossover
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min, moved, search_steps_remaining
-from .graph import Dim, Graph, Op
+from .graph import Dim, Graph, Op, Tensor
 from .objectives import Objective
 from .objectives import law as objective_law
 from .objectives import at_shape, batch_scale, seed as objective_seed
@@ -1013,8 +1013,8 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     """A copy of ``graph`` with a measurement's base counts declared: each dim's ``base`` size (a fixed dim's exact
     extent must agree), each route's exposure re-derived at them (`route.rebase_routes`), each stream's ``base_depth``
     blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
-    its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
-    at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
+    its placement-only positions and free feature sizes; none recorded where they cannot be counted). A rank "auto" is
+    read at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
     from .primitives.route import Route, rebase_routes, reference_top
     for d in graph.dims.values():
         d.validate_extent(base[d.name])
@@ -1024,13 +1024,67 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     rebase_routes(g, mono_tops)
     g.base_depths = dict(base_depth)
     g.base_uses = {}
+    leads = _linked_positions(g)
     for op in g.ops:
         if op.param is not None and of(op).applies_matrix(op) and len(op.inputs) == 1:
             further = further_uses(op)
-            entries = _lead_entries(g, op.inputs[0], batch, seq)
-            if further is not None and entries is not None:
-                g.base_uses[op.output.name] = entries * math.prod(d.base_size for d in further)
+            x, = op.inputs
+            entries = _lead_entries(g, x, batch, seq)
+            extra = leads[x] if x.physical_layout is None else ()  # a recorded lead already includes these
+            if further is not None and entries is not None and extra is not None:
+                sizes = [d.base_size for d in (*extra, *further)]
+                if None not in sizes:
+                    g.base_uses[op.output.name] = entries * math.prod(sizes)
     return g
+
+
+def _linked_positions(graph: Graph) -> dict[Tensor, tuple[Dim, ...] | None]:
+    """Position dims linked by layout or placement. A position-preserving map may collapse its lead
+    to one label; keep its links here, without reinterpreting a repeated output feature as a position."""
+    from . import dataflow
+    from .defn import pointwise, structure, term
+    from .physical_layout import expanded
+
+    def links(t, layout=None) -> tuple[Dim, ...] | None:
+        if t.producer is None and t.physical_layout is None:
+            return ()  # _inputs builds batch, sequence, then the input's dims
+        axes = expanded(layout or t.physical_layout or t.placement or ())
+        start = len(axes) - len(t.dims)
+        if start <= 0:
+            return ()
+        # A permuted feature suffix has the same volume; account for every occurrence before it.
+        if Counter(axes[start:]) != Counter(t.dims):
+            return None
+        lead = axes[:start]
+        extra = tuple(a for a in lead if isinstance(a, Dim))
+        if not extra:
+            return ()
+        # Only dimensions beyond the established batch and sequence are additional positions.
+        if lead[0] != "batch" or isinstance(lead[1], Dim) or lead[2:] != extra:
+            return None
+        return extra
+
+    def transfer(op, inputs) -> tuple[Dim, ...] | None:
+        # A recorded permutation's image can reclassify a position as a feature or vice versa.
+        # Reconstruct the verified axes before falling back to inherited links.
+        layout = op.output.physical_layout
+        if layout is None and len(inputs) == 1:
+            layout = of(op).output_layout(op)
+        found = links(op.output, layout)
+        if layout is not None or all(ds == () for ds in inputs):
+            return found
+        if len(set(op.inputs)) != 1 or not position_map(op).keeps:
+            return None  # keeping a query axis does not rule out a broadcast on another axis
+        # A map can keep the sequence but crop an extra dimension. Only inherit an unchanged lead.
+        primitive = of(op)
+        definition = structural.term_for(primitive, op)
+        if definition is None or not (pointwise.same_coordinates(definition.out, layout=True)
+                                      or primitive.applies_matrix(op) and isinstance(structure.use(op).source, term.Input)):
+            return None
+        inherited, = set(inputs)
+        return inherited if found == () or found == inherited else None
+
+    return dataflow.forward(graph, "linked position dims", links, transfer)
 
 
 def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
