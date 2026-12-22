@@ -196,23 +196,52 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     (lambda a: 2 ** a, r"Co\(exp\).*bounded range law for a computed argument"),
     (lambda a: torch.atan(a), r"aten\.atan\.default \(Core ATen\) has no scalar law"),
     (lambda a, b: torch.where(a > 0, a, b), r"aten\.gt\.Scalar computes a torch\.bool value"),
-    (lambda a: F.elu(a, alpha=a.shape[1]), r"elu: resolving a runtime position extent"),
-    (lambda a, b: a.shape[1] ** b, r"pow_1: resolving a runtime position extent"),
-    (lambda a: F.elu(a, alpha=a.shape[0]), r"elu: resolving a runtime batch extent"),
-    (lambda a, b: a.shape[0] ** b, r"pow_1: resolving a runtime batch extent"),
+    (lambda a: F.elu(a, alpha=a.shape[1]), r"elu: getitem is computed from the runtime position extent"),
+    (lambda a, b: a.shape[1] ** b, r"pow_1: getitem is computed from the runtime position extent"),
+    (lambda a: F.elu(a, alpha=a.shape[0]), r"elu: getitem is computed from the runtime batch extent"),
+    (lambda a, b: a.shape[0] ** b, r"pow_1: getitem is computed from the runtime batch extent"),
     (lambda a: a / a.shape[0], r"truediv: resolving a runtime batch extent"),
     (lambda a: torch.maximum(a, torch.tensor(-math.inf)), r"maximum lowered to Core ATen reads .*, a fixed table whose entries are not one finite literal"),
-    *[(body, r"maximum lowered to Core ATen reads .*, a fixed table computed from a batch or position extent") for body in (
+    *[(body, r"maximum: \w+ is computed from the runtime batch extent") for body in (
         lambda a: torch.maximum(a, a.new_full((), a.shape[0])),
         lambda a: torch.maximum(a, torch.ones(()) * a.shape[0]),
         lambda a: torch.maximum(a, torch.ones(a.shape[0]).sum()),
-        lambda a: torch.maximum(a, torch.ones_like(a).sum()))],
-    (lambda a: torch.maximum(a, a.new_full((), a.shape[1])), r"new_full: resolving a runtime position extent"),
-    (lambda a: torch.maximum(a, torch.zeros_like(a)), r"Co\(abs\).*across a registry boundary"),  # the table is read
+        lambda a: torch.maximum(a, torch.ones_like(a).sum()),
+        lambda a: torch.maximum(a, torch.arange(a.shape[0]).sum()))],
+    *[(body, r"maximum: \w+ is computed from the runtime position extent") for body in (
+        lambda a: torch.maximum(a, torch.ones(a.shape[1]).sum()),
+        lambda a: torch.maximum(a, (torch.arange(a.shape[1]) + 0).sum()))],
+    (lambda a: torch.maximum(a, a.new_full((), a.shape[1])), r"new_full: getitem is computed from the runtime position"),
+    *[(body, r"\w+: \w+ is computed from the runtime batch extent") for body in (     # the arithmetic arms' tables
+        lambda a: a / a.new_full((), a.shape[0]), lambda a: a * (torch.ones(()) * a.shape[0]),
+        lambda a: a + torch.ones(a.shape[0]).sum())],
+    *[(body, r"Co\(abs\).*across a registry boundary") for body in (     # the table is certified and read
+        lambda a: torch.maximum(a, torch.zeros_like(a)), lambda a: torch.maximum(a, torch.zeros_like(a) + 1),
+        lambda a: torch.maximum(a, torch.zeros_like(a).float()), lambda a: torch.maximum(a, torch.tensor(0.5)))],
 ])
 def test_lowered_ops_without_a_law_are_refused_naming_it(body, reason):
     with pytest.raises(FrontendError, match=reason):
         _rules(body)
+
+
+class _Counted(nn.Module):
+    """A projection of the input maxed with ``fill(h, x)``."""
+
+    def __init__(self, width, fill):
+        super().__init__()
+        self.fill, self.a, self.out = fill, nn.Linear(8, width), nn.Linear(width, 4)
+
+    def forward(self, x):
+        h = self.a(x)
+        return self.out(torch.maximum(h, self.fill(h, x)))
+
+
+@pytest.mark.parametrize("fill", [lambda h, x: h.new_full((), torch.numel(x[..., 0])),
+                                  lambda h, x: h.new_full((), x.numel())])
+def test_a_lowered_constant_counting_the_input_is_refused(fill):
+    with pytest.raises(FrontendError, match=r"is computed from the runtime batch extent"):
+        trace(lambda width: _Counted(width, fill), lambda m: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"},
+              objective=CROSS_ENTROPY)
 
 
 def test_a_call_lowering_differently_between_builds_is_refused():
