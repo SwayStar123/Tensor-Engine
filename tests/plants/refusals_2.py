@@ -303,6 +303,7 @@ GATHER = lambda m, q, k: q[:, torch.tensor([0, 2, 4])]  # noqa: E731
 GATHERED_CAT = lambda m, q, k: torch.cat([GATHER(m, q, k), GATHER(m, k, q)], 1)  # noqa: E731
 CROP = lambda m, q, k: q[:, None][:, :, 1:3]  # noqa: E731
 COPIES = lambda m, q, k: q[:, :, None].expand(2, 5, 3, m.width).flatten(2)  # noqa: E731
+BATCH_MASK = lambda m, q, k: q * torch.ones(q.shape[0], q.shape[1], 1)  # noqa: E731
 HEADS_FIRST = lambda m, q, k: q.view(2, 5, 2, m.width // 2).permute(0, 2, 1, 3)  # noqa: E731
 
 
@@ -547,13 +548,25 @@ BUILDER = {
         _a("lowered", lambda m, q, k: torch.maximum(q, k), _unbroadcastable))),
     "lowered_operand": (_b(lambda m, q, k: torch.maximum(q, k)), (
         _b(lambda m, q, k: torch.maximum(q, m.q.bias)), _b(lambda m, q, k: torch.maximum(q, torch.tensor(-math.inf))))),
-    "extent_free": (_b(lambda m, q, k: q * torch.ones(q.shape[0], q.shape[1], 1)), (       # a batch-shaped mask
-        _b(lambda m, q, k: q / q.new_full((), q.shape[0])), _b(lambda m, q, k: q * torch.ones(q.shape[0]).reshape(2)[0]),
+    "extent_free": (_b(BATCH_MASK), (
+        _b(lambda m, q, k: q / q.new_full((), q.shape[0])),
         _b(lambda m, q, k: q * torch.ones(q.shape[0], 1, 1).add_(q.shape[0])),
         _b(lambda m, q, k: q * torch.ones(q.shape[0]).cumsum(0).reshape(-1, 1, 1)),     # a batch-index table
-        _b(lambda m, q, k: q.masked_fill(torch.ones(1, 1, 1, dtype=torch.bool), torch.numel(q))),
-        _b(lambda m, q, k: q / q.new_full((), torch.rand(()).item())),                  # one sample of a draw
-        _a("extent_free", lambda m, q, k: q * torch.ones(q.shape[0], q.shape[1], 1), _model_input))),
+        _b(lambda m, q, k: q.masked_fill(torch.ones(1, 1, 1, dtype=torch.bool), torch.numel(q))))),
+    "value_free": (_b(BATCH_MASK), (_a("value_free", BATCH_MASK, lambda args: [args[0], [_model_input(args)[1]],
+                                                                                *args[2:]]),)),
+    "replays": (_b(BATCH_MASK), (
+        _b(lambda m, q, k: q * torch.ones(q.shape[0]).reshape(2)[0]),
+        _b(lambda m, q, k: q / q.new_full((), torch.rand(()).item())))),                 # one sample of a draw
+    "copy_extents": (_b(COPIES), (                       # sizes of any spelling, replayed
+        _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[0] + 1).sum(-1, keepdim=True)),
+        _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[0] * q.shape[1]).sum(-1, keepdim=True)),
+        _b(lambda m, q, k: q.expand(q.shape[0] // 2 * 2, -1, -1)))),
+    "check_copy_roles": (_b(lambda m, q, k: q + q.mean(1, keepdim=True).expand(-1, q.shape[1], -1)), (
+        _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[1]).sum(-1, keepdim=True)),
+        _b(lambda m, q, k: q * q.sum(-1, keepdim=True).repeat_interleave(torch.full((), q.shape[0]), dim=-1)
+           .sum(-1, keepdim=True)),
+        _b(lambda m, q, k: q + m.q.bias.expand(q.shape[1], -1)))),
     "lerp": (F_ + "test_mean_equal_shape_broadcast_layout_values_and_both_gradients[False-False-lerp]",
              (_b(lambda m, q, k: torch.lerp(q, k, 0.5)),)),
     "canonical_operand": (_b(lambda m, q, k: q @ k.transpose(-1, -2)),
@@ -623,15 +636,14 @@ BUILDER = {
     "repeat": (F_ + "test_mean_unsqueeze_repeat_shapes_values_input_gradients[feature_chain-False]",
                (R_ + "test_tensor_repeats_are_refused", _b(lambda m, q, k: q.transpose(0, 2).repeat_interleave(2)))),
     "copies": (_b(COPIES), (
-        _b(lambda m, q, k: q.expand(3, 2, 5, m.width).sum(0)),
-        _b(lambda m, q, k: q[:, :, None].expand(size=(2, 5, 3, m.width)).flatten(2)),
-        _b(lambda m, q, k: q.repeat(1, 1, 2)))),
+        _b(lambda m, q, k: q.expand(3, 2, 5, m.width).sum(0)), _b(lambda m, q, k: q.repeat(1, 1, 2)))),
     "expand_copies": (_b(COPIES), (_a("expand_copies", COPIES, lambda a: [*a[:4], _node(a, "q"), *a[5:]]),
                                    _a("expand_copies", COPIES, _rekeyed(_batch_second, renamed=True)))),
     "copy_axis": (_b(COPIES), (
         _b(lambda m, q, k: q.repeat(1, 2, 1)), "test_frontend_reach::test_copies_over_a_runtime_extent_stay_ambiguous",
         _b(lambda m, q, k: q.mean(1, keepdim=True).expand(2, 3, m.width)),
-        _b(lambda m, q, k: q.mean(1)[:, None].expand(2, 3, m.width)))),
+        _b(lambda m, q, k: q.mean(1)[:, None].expand(2, 3, m.width)),
+        _b(lambda m, q, k: q[:, :, None].expand(-1, -1, q.shape[0], -1).sum(2)))),       # a second batch axis
     "index": (_b(lambda m, q, k: q[:, :, : m.width // 2]), (
         _b(lambda m, q, k: q[:, :, : q.shape[1]]), F_ + "test_position_selector_variation_reject[int-False]",
         F_ + "test_growing_position_selection_is_rejected[False-0]",
