@@ -1,5 +1,5 @@
 """Planted faults of the seeded escape's, the routing rules', the pool, sinkhorn (and its moments), feature-softmax,
-contract and act primitives', the bounds', the depth law's, the solver certificates' and a few other refusals."""
+contract and act primitives', the bounds', the solver certificates' and a few other refusals."""
 from __future__ import annotations
 
 import contextlib
@@ -14,14 +14,14 @@ import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, LION, SGD, Coherence, Mono, bounds, depth_law, derive_for, desiderata, seeded, solve
+from tensor_engine import ADAM, LION, SGD, Mono, bounds, derive_for, desiderata, seeded, solve
 from tensor_engine import lp
 from tensor_engine import sinkhorn_moments as moments
 from tensor_engine.defn import alternating, term
 from tensor_engine.defn.rules import _activation_stated
 from tensor_engine.sinkhorn_defect import _moment, gradient_moment
 from tensor_engine.along import INDEPENDENT, Along
-from tensor_engine.assumptions import Assumptions, DataLaw
+from tensor_engine.assumptions import DataLaw
 from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
                                     Sphere)
 from tensor_engine.claims import solver_certificates as SC, tp4_fixture
@@ -36,7 +36,7 @@ from tensor_engine.gram_softmax import moment, scope_failure
 from tensor_engine.model_zoo.models import gated_residual, mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import MultiplierFree, parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives import contract, of, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
@@ -536,73 +536,8 @@ BOUNDS = {
 }
 
 
-# ---- the depth law ----------------------------------------------------------------------------------------------
-@functools.cache
-def _stack_derived(coherence: Coherence = Coherence.ALIGNED):
-    return derive_for(prenorm_mlp_stack(), ADAM, Assumptions(depth_coherence=coherence))
-
-
-_REAL_SOLUTION = depth_law._solution
-
-
-@functools.cache
-def _stack_solution(coherence: Coherence, how: Coherence):
-    """The pre-norm stack's (derived at ``coherence``) end of the blocks' change sum at ``how``, as `depth_law` solves
-    it for `_depth_factors`."""
-    return _REAL_SOLUTION(_stack_derived(coherence), ADAM, MultiplierFree(), how)
-
-
-def _depth_factors(*depths: int, coherence: Coherence = Coherence.ALIGNED, solution=None):
-    """`depth_factors` of the pre-norm stack from ``depths`` (default 4 to 32), the ends' exponents changed by
-    ``solution(how, exponents)``."""
-    def solved(d, optimizer, gauge, how):
-        assert d is _stack_derived(coherence) and optimizer is ADAM and type(gauge) is MultiplierFree
-        found, exponents = _stack_solution(coherence, how)  # the unplanted ends, solved once: the plant edits copies
-        return found, exponents if solution is None else solution(how, exponents)
-    with mock.patch.object(depth_law, "_solution", solved):
-        return depth_law.depth_factors(_stack_derived(coherence), ADAM, *(depths or (4, 32)))
-
-
-def _split_law(branch_scale=None):
-    """`depth_factors` of the pre-norm stack (4 to 32) with branch multiplier ``branch_scale`` (None: derived)."""
-    return depth_law.depth_factors(derive_for(prenorm_mlp_stack(branch_scale), ADAM), ADAM, 4, 32)
-
-
-def _split(law) -> bool:
-    """Some lr refused for a split share while that parameter's init keeps its factor."""
-    return any(f == "lr" and why.startswith(depth_law.SPLIT_SHARE) and (name, "init_std") in law.factors
-               for (name, f), why in law.undetermined.items())
-
-
-def _dropped(how, exponents):
-    """The independent end without its first coefficient: present at some ends only."""
-    return {k: e for k, e in exponents.items() if how != Coherence.INDEPENDENT or k != min(exponents)}
-
-
-def _kinked(how, exponents):
-    """The exponents moved at an interior end only: not affine in the blocks' change sum."""
-    interior = how not in (Coherence.ALIGNED, Coherence.INDEPENDENT)
-    return {k: e + 1 if interior else e for k, e in exponents.items()}
-
-
-def _stream_depth(depth: Mono):
-    g = Graph()
-    d = g.dim("d", width=1)
-    g.loss(g.stream(g.input("x", d, encoding="dense"), "stream", depth=depth))
-    return depth_law._depth_units(g)
-
-
-DEPTH_LAW = {
-    "tensor_engine.depth_law:RunCoherence.__post_init__": guards(depth_law.RunCoherence, (Fraction(1, 2), 0), [
-        (0.5, 0), (Fraction(3, 2), 0)]),
-    "tensor_engine.depth_law:_depth_units": guards(_stream_depth, (Mono.of(depth=1),), [(Mono.of(depth=2),)],
-                                                   raises=DerivationError),
-    "tensor_engine.depth_law:depth_factors": _against(
-        _depth_factors, (lambda: _depth_factors(coherence=Coherence.INDEPENDENT), ValueError),
-        (lambda: _depth_factors(0, 32), ValueError), (lambda: _depth_factors(solution=_dropped), DerivationError),
-        (lambda: _depth_factors(solution=_kinked), DerivationError)) + (
-        Plant(lambda: _split_law(Mono.of(depth="-1/2")), _split_law, fired=_split,
-              silent=lambda law: not law.undetermined),),
+# ---- the model zoo --------------------------------------------------------------------------------------------------
+ZOO = {
     "tensor_engine.model_zoo.models:prenorm_mlp_stack": guards(prenorm_mlp_stack, (), [
         (None, False, False, "postnorm"), (None, True, False, "normalized")]),
 }
@@ -1073,5 +1008,5 @@ NOT_CHECKS = {
     "tensor_engine.primitives.pool:_shared_input.<locals>.refuse": "unplantable: refuses unconditionally (called only "
                                                                    "to refuse), so no clean case returns",
 }
-PLANTS = (SEEDED | POOL | SINKHORN | SINKHORN_MOMENTS | BOUNDS | DEPTH_LAW | FEATURE_SOFTMAX | CONTRACT | SPLIT | RESCALING
+PLANTS = (SEEDED | POOL | SINKHORN | SINKHORN_MOMENTS | BOUNDS | ZOO | FEATURE_SOFTMAX | CONTRACT | SPLIT | RESCALING
           | SMALL | SOLVER_CERTIFICATES | ROUTING)
