@@ -236,9 +236,10 @@ def test_position_reduce_rejects_verified_pool_output(kind, intervening, axes, m
 def test_position_reduce_requires_recorded_layout_for_unknown_op(intervening):
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
-    unverified = graph.slice(x, x.dims, "unverified")
+    unverified = graph.slice(x, x.dims, "unverified", position_index=(1, slice(None, None, 2)))
     if intervening:
         unverified = graph.act(unverified, "relu", "activation")
+    assert unverified.physical_layout is None
     with pytest.raises(ValueError, match="mean:.*unverified reduction layout"):
         graph.position_reduce(unverified, "mean", input_shape=("batch", Mono(), *x.dims))
 
