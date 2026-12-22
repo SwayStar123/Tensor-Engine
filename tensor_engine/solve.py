@@ -110,7 +110,7 @@ from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidation
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         normal, search_steps_remaining, sweeping, unswept, vanishes_where_grows, witness)
-from .bound_types import Divisors, Typed, lower, marked, quantity_types, typed, typed_run
+from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
@@ -1680,12 +1680,11 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     return set(weak) | params, set(unattained) | tensors
 
 
-def _attained_terms(replay: Typed | None) -> dict | None:
-    """On attained inputs a re-run can skip the upper-only claim entirely: its untagged result is then witnessed
-    (still subject to role gaps). Keep the conservative no-core fallback and reject inconclusive tag runs."""
-    if replay is None or not replay.tagged and not core_available():
-        return None
-    return replay.lo
+def _attained_terms(unattained: Unattained, op: Op, run: Callable[[], dict]) -> dict | None:
+    """The witnessed terms per channel of ``run()`` (a delta rule call reading an upper-only claim term,
+    `bound_types.typed_run`); None where none is witnessed or it reads none (conservative)."""
+    typed = typed_run(unattained, op, "delta", run)
+    return None if typed is None or not typed.tagged else typed.lo
 
 
 def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
@@ -1833,7 +1832,7 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
         runs.append(scratch)
         return _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name),
                             scratch)
-    terms = run() if claims_ok else _attained_terms(typed_run(unattained, op, "delta", run))
+    terms = run() if claims_ok else _attained_terms(unattained, op, run)
     if terms is None:
         return {}
     _keep_minimums(ctx, runs[0])
@@ -10642,7 +10641,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                 typed = None if claims_ok else rule_memo.typed_delta(
                     lambda view: typed_run(unattained, op, "delta", lambda: run(view)), op, operand_xs, inputs, live,
                     frozen.get(name), scratch, zero_inits)
-                found = run(scratch) if claims_ok else _attained_terms(typed)
+                found = run(scratch) if claims_ok else None if typed is None or not typed.tagged else typed.lo
                 if found is not None and _role_gaps(readings := _delta_readings(unattained, op, inputs, params,
                                                                                  ctx.assumptions)):
                     found = _attained_roles(op, found, readings, [operand_xs], inputs, params, scratch)
