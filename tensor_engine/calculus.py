@@ -1174,15 +1174,18 @@ class Identity(Transform):
         return StepResponse(gain, math.sqrt(gain))
 
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
-        """dW = -G: dW x_u = -k Sum_u' delta_u' <x_u', x_u>, so E ||dW x_u||^2 = k^2 m ms_delta [E |x|^4 + (K - 1) E <x_u', x_u>^2]
-        with E <x, x'>^2 = n^2 rho^2 S^2 + n S^2 (1 + rho^2) (Gaussian inputs of pair correlation rho): the isotropic
-        value times 1 + rho^2 + n (rho^2 + 1/K) (a lookup: 1)."""
-        if law.x is None or law.uses <= 1:
+        """dW = -G: dW x_q = -k Sum_u delta_u <x_u, x_q>. For Gaussian inputs of use covariance S and signals of covariance
+        Gamma, Wick gives E <x_u, x_q><x_v, x_q> = n^2 S_uq S_vq + n (S_uv S_qq + S_uq S_qv), so the ratio is
+        1 + (n + 1) t with t = tr(S Gamma S) / (K tr(S Gamma)) of the model correlations (`Coherence.linear_action`;
+        equicorrelated inputs, independent signals: rho^2 + (1 - rho^2) / K). The realised Gram's fluctuation is the
+        leading 1: a finite-width S would count it twice. Entries of kurtosis kappa: n + kappa - 2 for n + 1, exact for
+        one use (n + kappa - 1), independent zero-mean uses and a constant input (n = kappa = 1: 1); a Gaussian-moment
+        reading for other correlated uses. A lookup: 1 (not derived)."""
+        if law.x is None:
             return 1.0
         n, k, rho = law.cols, law.uses, law.corr
-        if law.coherence is not None:      # the same with correlated backward signals and any correlation structure of the uses
-            return 1.0 + (n + 1) * law.coherence.sign_action
-        return 1.0 + rho ** 2 + n * (rho ** 2 + 1.0 / k)
+        t = rho ** 2 + (1.0 - rho ** 2) / k if law.coherence is None else law.coherence.linear_action
+        return 1.0 + (n + law.x.kurt - 2.0) * t
 
     def momentum_filter(self, betas):
         return Momentum.HEAVY_BALL.filter(betas[0])

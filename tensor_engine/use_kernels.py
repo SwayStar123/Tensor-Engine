@@ -134,6 +134,7 @@ class Coherence:
     effective_uses: float       # tr(Gamma S) = sum(Gamma o S): the gradient's variance over ms_delta ms_x
     sign_action: float          # tr(M S Gamma S) / (K tr(Gamma S)): per use, E gamma_q^2 / (w ms_x) summed over the keys' mixing M
     shared: float               # K tr(M S Gamma S) / tr(S Gamma)^2 (Gamma = M without a kernel), at least 1
+    linear_action: float        # `sign_action` at the model correlations, without `finite_width`'s spread (SGD's action)
     mixed_uses: float = 1.0     # tr(S M) / K: the cross-use terms of E sum_uu' M_uu' <x_u, x_u'> over the diagonal's (1: none)
     inputs: Uses | None = field(default=None, compare=False, repr=False)      # the structures it was computed from
     signals: Uses | None = field(default=None, compare=False, repr=False)
@@ -202,6 +203,7 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     Jacobian isotropic over features, J_vu^T J_vu' = M_uu' I); so the coherent energy over the aligned one is
     K tr(M S Gamma S) / tr(S Gamma)^2, invariant to the scale of M and Gamma (both carried at unit mean diagonal, as every
     `Uses`)."""
+    model = s
     if inputs is not None:
         s = finite_width(s, inputs)
     t = s.seq
@@ -214,8 +216,9 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     tr_sm, zeroed_sm = _variance(sm.trace(), s, m, batch, "tr(S M)")
     rounded = zeroed or zeroed_sm
     tr_smsm = (sm @ sm).trace() + yy
-    ysy = (bm @ bs @ bg @ bs).trace() + ysy_extra
-    sign_action = float(ysy / (k * effective)) if effective > 0 else 1.0 / k
+    ysy = (bm @ bs @ bg @ bs).trace()
+    sign_action = float((ysy + ysy_extra) / (k * effective)) if effective > 0 else 1.0 / k
+    linear_action = float((ysy + _spread_terms(model, m, g, batch)[1]) / (k * effective)) if effective > 0 else 1.0 / k
     shared = float(k * tr_smsm / tr_sm ** 2) if tr_sm > 0 else 1.0
     mixed = float(tr_sm / k) if tr_sm > 0 else 1.0
     template = Template(sm, sm, tr_sm)
@@ -229,7 +232,8 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
         # tr(S Gamma) = 0: the gradient has no aligned part against these inputs (e.g. sum-zero signals on a constant
         # input), so no coherent excess over it is defined: 1, as for tr(S M) = 0 above
         shared = float(k * ((bm @ bs @ bk @ bs).trace() + kernel_extra) / tr_t ** 2) if tr_t > 0 else 1.0
-    return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, gamma, rounded)
+    return Coherence(float(effective), sign_action, max(shared, 1.0), linear_action, mixed, s, g, batch, template, gamma,
+                     rounded)
 
 
 def project(matrix: np.ndarray, batch: int) -> Block:

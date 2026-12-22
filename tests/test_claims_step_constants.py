@@ -326,10 +326,29 @@ def test_uncorrelated_uses_have_no_coherence():
     assert coh.sign_action == pytest.approx(1.0 / 8.0)
 
 
+@pytest.mark.parametrize("batch, rho", [(1, 0.0), (8, 0.0), (8, 0.5)])
+def test_sgd_action_ratio_is_its_gaussian_wick_value(batch, rho):
+    """One SGD step's action on its own input over its isotropic value: 1 + (n + 1) (rho^2 + (1 - rho^2) / K), n + 2 for
+    one use, with and without the finite-width spread of the sign step's coherence; a constant input's is 1."""
+    from tensor_engine.calculus import Identity
+    from tensor_engine.use_kernels import Uses, coherence, equicorrelated
+    n, x = 24, sc.Stat(1.0, rho)
+    s, g = Uses(equicorrelated(1, 0.0), rho), Uses(equicorrelated(1, 0.0), 0.0)
+    expected = 1.0 + (n + 1) * (rho ** 2 + (1.0 - rho ** 2) / batch)
+    for coh in (None, coherence(s, g, batch), coherence(s, g, batch, inputs=n)):
+        law = sc.GradientLaw(16, sc.dense_columns(n, batch, x), 1.0, sc.Stat(0.1), float(batch), True, x,
+                             corr=rho if batch > 1 else 0.0, coherence=coh)
+        assert Identity().action_ratio(law, DEFAULT_BETAS) == pytest.approx(expected, rel=1e-12)
+    ones = sc.Stat(1.0, 1.0, 1.0, 1.0)
+    bias = sc.GradientLaw(16, (sc.Column(1, batch, batch ** 0.5),), 1.0, sc.Stat(0.1), float(batch), False, ones,
+                          coherence=coherence(Uses(np.ones((1, 1)), 1.0), g, batch))
+    assert Identity().action_ratio(bias, DEFAULT_BETAS) == pytest.approx(1.0, rel=1e-12)
+
+
 def test_the_coherent_energy_factor_reads_its_claim(monkeypatch):
     from tensor_engine.claims.step_constants import STEP_FUNCTION_SPACE_COHERENT
     from tensor_engine.use_kernels import Coherence
-    coh = Coherence(effective_uses=4.0, sign_action=0.1, shared=3.0)
+    coh = Coherence(effective_uses=4.0, sign_action=0.1, shared=3.0, linear_action=0.1)
     assert sc.shared_factor(coh, 0.5) == pytest.approx(1 + 0.25 * (3.0 - 1.0))
     assert sc.shared_factor(coh, 0.0) == 1.0 and sc.shared_factor(None, 1.0) == 1.0
     changed = replace(STEP_FUNCTION_SPACE_COHERENT, formula=lambda shared, share: 2 * shared)
