@@ -293,7 +293,7 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     shared = {}
 
     def source(t):
-        extent = _source(graph, t, analysis, shared)
+        extent = _source(t, analysis, shared)
         return extent._replace(axis=physical_count(graph, extent.axis))
 
     def transfer(op, ins):
@@ -307,16 +307,37 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     return value
 
 
-def _source(graph: Graph, t: Tensor, analysis, shared) -> Extent:
+def local_axis(t, counts, cache):
+    """The same extent pass for a standalone prediction, where only the upstream ops are available."""
+    from .counts import CountAnalysis
+    from .graph import CountDAG
+    from .primitives.base import _upstream
+    if counts is None:
+        return None
+    if id(counts) not in cache:
+        cache[id(counts)] = CountAnalysis(counts), CountDAG(), {}, {}
+    analysis, dag, shared, known = cache[id(counts)]
+
+    def read(x):
+        return _source(x, analysis, shared) if x.producer is None else known[x.producer]
+
+    for op in _upstream(t, known):
+        extent = _transfer(op, [read(x) for x in op.inputs], analysis, False, shared)
+        known[op] = extent._replace(axis=dag.emit(dag.read(extent.axis)))
+    return read(t).axis
+
+
+def _source(t: Tensor, analysis, shared) -> Extent:
     from .counts import POSITION_FREE, Positions, layout_positions, layout_lead
     from .exponents import ONE
     count = layout_positions(t, analysis) or Positions(layout_lead(t) or t.name, ONE)
     layout = t.physical_layout
-    sequence = layout is None or tuple(layout[:2]) == ("batch", graph.counts.seq) and len(layout) == 2 + len(t.dims)
-    return Extent(FREE if count == POSITION_FREE else _shared(graph.counts, _input_axis(graph, t), shared), count, sequence)
+    sequence = layout is None or tuple(layout[:2]) == ("batch", analysis.counts.seq) and len(layout) == 2 + len(t.dims)
+    axis = FREE if count == POSITION_FREE else _shared(analysis.counts, _input_axis(analysis.counts, t), shared)
+    return Extent(axis, count, sequence)
 
 
-def _input_axis(graph: Graph, t: Tensor):
+def _input_axis(counts, t: Tensor):
     """A graph input's position axis extent: its layout's after the batch's (a traced one its runtime extent, which a run
     may change; one rewritten to its scale, a position reduction's, the recorded axis it is); None where it has none
     there."""
@@ -324,7 +345,7 @@ def _input_axis(graph: Graph, t: Tensor):
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch" or any(layout[1] is d for d in t.dims):
         return None
-    return ("input", t.name, 1) if is_mono(layout[1]) and (t.name, 1) in graph.counts.position_extents else layout[1]
+    return ("input", t.name, 1) if is_mono(layout[1]) and (t.name, 1) in counts.position_extents else layout[1]
 
 
 def _transfer(op: Op, ins: list, analysis, building: bool, shared) -> Extent:
@@ -973,6 +994,23 @@ def rests_on_counts(graph: Graph, cut) -> Fired:
                for t, read in reads(graph, cut)[0].items())
 
 
+def _floor_join(parts):
+    """max is associative and idempotent. Keep common lower bounds once, without hashing their trees."""
+    from .counts import MAX_COUNT_TERMS
+    if len(parts) < 2:
+        return parts[0] if parts else 0
+    terms = {}
+    for part in parts:
+        joined = isinstance(part, tuple) and part[0] == "max"
+        if joined and len(part) > MAX_COUNT_TERMS + 1:
+            return ("max", *parts)
+        for x in (part[1:] if joined else (part,)):
+            terms[id(x)] = x
+            if len(terms) > MAX_COUNT_TERMS:
+                return ("max", *parts)  # retain the DAG; the bounded wire may decline it
+    return next(iter(terms.values())) if len(terms) == 1 else ("max", *terms.values())
+
+
 def _floors(graph: Graph, spans: dict) -> dict:
     """Per tensor, (a lower bound on its position count, as an expression in the free counts (None: no positions); the
     `fitted_blocks` outputs its expression contains). An underived input's is a free count; an op's underived axis has
@@ -992,7 +1030,7 @@ def _floors(graph: Graph, spans: dict) -> dict:
         # a kept input's positions are the output's; a regroup or covering windows leave at least one
         found = [(n if m.keeps else ("min", n, 1), basis) for m, (n, basis) in zip(of(op).index_map(op).inputs, ins)
                  if n is not None and (m.keeps or m.kind == "regroup" or m.positions == ("window", True))]
-        floor = 0 if not found else found[0][0] if len(found) == 1 else ("max", *(n for n, _ in found))
+        floor = _floor_join([n for n, _ in found])
         return floor, frozenset().union(*(basis for _, basis in found))
     return dataflow.forward(graph, "position floors", lambda t: (None, frozenset()) if spans[t] is FREE else (
         (_Count(t.name), frozenset({_Count(t.name)})) if spans[t] is None else (_Bound(spans[t]), frozenset())), least)
