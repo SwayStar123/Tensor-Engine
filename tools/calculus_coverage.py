@@ -740,17 +740,16 @@ def measure(target, metric=DIRECT):
         )
     finally:
         sys.setprofile(previous)
-    if not stock:
-        try:
+    try:
+        if not stock:
             return evidence.info | evidence.report_op(op, status, reason, frames, metric == PUBLIC)
-        except Exception:
-            # A damaged engine registration may also fail during attribution.
-            if status != "crash":
-                raise
-            return {"class": status, "reason": reason, "export": {}, "rules": {}}
-    return dict(evidence.info, reason=reason, rules={f"{n}: {t!r}": v for (n, t), v in evidence.transforms.items()}) | {
-        "class": status
-    }
+        rules = {f"{n}: {t!r}": v for (n, t), v in evidence.transforms.items()}
+        return evidence.info | {"class": status, "reason": reason, "rules": rules}
+    except Exception:
+        # A damaged engine registration may also fail during attribution.
+        if status != "crash":
+            raise
+        return {"class": status, "reason": reason, "export": {}, "rules": {}}
 
 
 def summary(rows, extra=()):
@@ -764,10 +763,12 @@ def summary(rows, extra=()):
 def valid_result(row, aten):
     if not isinstance(row, dict) or not isinstance(row.get("reason"), str) or not isinstance(row.get("rules"), dict):
         return False
+    status = row.get("class")
     if not aten:
-        return row.get("class") in (*ORDER, "unmapped")
-    return (row.get("class") in (*ORDER, "decomposed") and isinstance(row.get("export"), dict)
-            and row.get("worst", row["class"]) in ORDER)
+        return status in (*ORDER, "unmapped")
+    if not isinstance(row.get("export"), dict) or row.get("worst", status) not in ORDER:
+        return False
+    return status in ORDER or (status == "decomposed" and isinstance(row.get("parts"), dict))
 
 
 def isolated(name, metric=DIRECT):
