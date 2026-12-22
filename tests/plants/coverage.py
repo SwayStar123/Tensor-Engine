@@ -107,3 +107,17 @@ PLANTS = {
     "tests.primcheck_audit:coverage_failure": Plant(lambda: coverage_failure([export(axioms=("sorryAx",))]),
                                                     lambda: coverage_failure([export()])),
 }
+
+
+def binding_only_read(monkeypatch, primitive):
+    """The binder alone consults an unencoded, even absent attribute."""
+    original = type(primitive).defn
+
+    def planted(self, op):
+        assert isinstance(op.attrs, dict)
+        op.attrs.get("unencoded_binding_input")
+        _ = "unencoded_view_input" in op.attrs.copy().keys()
+        op.attrs.copy().pop("unencoded_pop_input", None)
+        return original(self, op)
+
+    monkeypatch.setattr(type(primitive), "defn", planted)

@@ -51,6 +51,7 @@ import itertools
 import pickle
 import re
 from collections import Counter
+from collections.abc import MutableMapping
 from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
@@ -2798,26 +2799,6 @@ def test_linear_output_routing_changes_query_and_answer(transpose):
     assert not _mismatches({routed: routed_answer, dense: dense_answer})
 
 
-class _AttributeReads(dict):
-    """Record lookups, including absent keys, only while a rule executes."""
-
-    def __init__(self, attrs, reads):
-        super().__init__(attrs)
-        self.reads = reads
-
-    def __getitem__(self, key):
-        self.reads.add(key)
-        return super().__getitem__(key)
-
-    def get(self, key, default=None):
-        self.reads.add(key)
-        return super().get(key, default)
-
-    def __contains__(self, key):
-        self.reads.add(key)
-        return super().__contains__(key)
-
-
 def _attribute_rule_args(impl, op):
     assumptions = (*ASSUME.values(), Assumptions(propagation=Propagation(default=None)))
     ranks = ((op.param.name, Mono.of(positions=1)),) if op.param else ()
@@ -2833,18 +2814,75 @@ def _attribute_rule_args(impl, op):
                     yield impl, fn, op, list(xs), list(dxs), Mono(), scales, Mono(), Mono(), variant, channel
 
 
+class _AttributeReads(dict):
+    """Keep dict semantics; mapping views, copies and absent-key probes use the same read sink."""
+
+    def __init__(self, attrs, reads):
+        # A replaced graph object can inherit the view, not its original owner's read sink.
+        super().__init__(dict.items(attrs))
+        self.reads = reads
+
+    def __getitem__(self, key):
+        self.reads.add(key)
+        return super().__getitem__(key)
+
+    get = MutableMapping.get
+    __contains__ = MutableMapping.__contains__
+    keys = MutableMapping.keys
+    items = MutableMapping.items
+    values = MutableMapping.values
+    pop = MutableMapping.pop
+    setdefault = MutableMapping.setdefault
+
+    def popitem(self):
+        self.reads.add("<popitem>")
+        key, value = super().popitem()
+        self.reads.add(key)
+        return key, value
+
+    def __or__(self, other):
+        return _AttributeReads(super().__or__(other), self.reads)
+
+    def __ror__(self, other):
+        return _AttributeReads(super().__ror__(other), self.reads)
+
+    def __eq__(self, other):
+        self.reads.add("<comparison>")
+        return super().__eq__(other)
+
+    def __ne__(self, other):
+        self.reads.add("<comparison>")
+        return super().__ne__(other)
+
+    def __iter__(self):
+        self.reads.add("<iteration>")
+        self.reads.update(dict.keys(self))
+        return super().__iter__()
+
+    def __len__(self):
+        self.reads.add("<length>")
+        return super().__len__()
+
+    def copy(self):
+        return _AttributeReads(self, self.reads)
+
+
 class _RecordedAttrs:
     """Data descriptor standing in for an owner's ``attrs`` instance attribute: wraps it while a rule executes."""
 
     def __init__(self, active_reads):
         self.active_reads = active_reads
-        self.binding = False
+        self.binding = None
         self.probes = {}
+        self.audit = None
 
-    def structural(self, fn):
-        """Binding checks the original graph; the protocol evaluates the resulting rule, not its admission test."""
+    def structural(self, fn, phase):
+        """Keep term construction and admission on the original graph."""
         def bound(*args, **kwargs):
-            saved, self.binding = self.binding, True
+            saved, self.binding = self.binding, phase
+            if self.audit is not None:
+                self.audit.setdefault(phase, {})
+                self.entered.add((phase, args[0] if phase == "admit" else args[1]))
             try:
                 with outside():     # graph construction and admission are not branches of the exponent rule
                     return fn(*args, **kwargs)
@@ -2854,7 +2892,7 @@ class _RecordedAttrs:
 
     @contextlib.contextmanager
     def probe(self, owner, attrs=None):
-        """Vary the rule and encoder's view of one owner without rebuilding a different graph."""
+        """Perturb OpInfo inputs, not the graph whose binding selected the rule."""
         self.probes[owner] = (owner.attrs if attrs is None else attrs).copy()
         try:
             yield
@@ -2868,8 +2906,13 @@ class _RecordedAttrs:
             value = vars(owner)["attrs"]
         except KeyError:
             raise AttributeError("attrs") from None
-        if self.binding:
-            return value
+        # Binding always sees originals; only rule and serializer see the probe.
+        if self.binding is not None:
+            if self.active_reads[0] is not None:
+                self.active_reads[0].setdefault(owner, set())  # version this owner without inventing rule reads
+            if self.audit is None:
+                return value
+            return _AttributeReads(value, self.audit[self.binding].setdefault(owner, set()))
         if self.probes:
             value = self.probes.get(owner, value)
         reads = self.active_reads[0]
@@ -2887,8 +2930,7 @@ class _RecordedAttrs:
 
 @contextlib.contextmanager
 def _attribute_accesses(active_reads):
-    """Record rule reads on every graph class. Binding and serialization are not rule reads: the encoder must
-    carry every witnessed difference, not decide which differences the rule owes a witness for."""
+    """Record binding separately from rule reads; the serializer cannot define the rule's obligations."""
     from tensor_engine.defn import rules as term_rules
     graph_module = importlib.import_module("tensor_engine.graph")
     keymask_module = importlib.import_module("tensor_engine.primitives.keymask")
@@ -2920,9 +2962,13 @@ def _attribute_accesses(active_reads):
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", recorded, raising=False)
-        patch.setattr(term_rules, "instantiate", recorded.structural(term_rules.instantiate))
-        for cls in {type(p) for p in primitives.PRIMITIVES.values()}:
-            patch.setattr(cls, "defn", recorded.structural(cls.defn))
+        instantiate = term_rules.instantiate
+        patch_everywhere(patch, "instantiate", instantiate, recorded.structural(instantiate, "admit"))
+        for primitive in primitives.PRIMITIVES.values():
+            cls = type(primitive)
+            wrapped = recorded.structural(cls.defn, "define")
+            patch.setattr(cls, "defn", wrapped)
+            assert primitive.defn.__func__ is wrapped
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(keymask_module, "hidden_diagonal", snapshot(keymask_module.hidden_diagonal))
@@ -2961,16 +3007,21 @@ _GRAPH_OBJECTS = (Op, Tensor, Param, Graph)      # the mutable ones
 
 class _SharedCopies:
     """Deep copies sharing what they reach in common (two versions of an op with unchanged attrs share one copy, so
-    their calls of one query merge) while every graph object copied so far is as it was then, its fields and ``attrs``'
-    values compared one level deep; a change starts fresh copies."""
+    their calls of one query merge) while every copied field and mutable container is unchanged. Each container
+    is compared one level deep, at every depth in deepcopy's memo."""
 
     def __init__(self):
         self.memo: dict = {}
         self.copied: list = []      # the graph objects copied so far
         self.fields: list = []      # their fields when copied
+        self.containers: list = []
+        self.contents: list = []
+
+    def current(self):
+        return self.containers == self.contents and list(map(vars, self.copied)) == self.fields
 
     def __call__(self, value):
-        if list(map(vars, self.copied)) != self.fields:        # the snapshots' copied containers compare by value
+        if not self.current():
             self.__init__()
         kept = self.memo.setdefault(id(self.memo), [])      # deepcopy's list of every object it copied
         start, entries = len(kept), len(self.memo)
@@ -2978,7 +3029,13 @@ class _SharedCopies:
         # CPython's `copy` keeps each object it copies there: a copy it did not list would go unchecked
         assert len(kept) - start == len(self.memo) - entries, (
             "copy.deepcopy no longer keeps what it copies in memo[id(memo)]: list the copies another way")
-        self.copied += [obj for obj in kept[start:] if isinstance(obj, _GRAPH_OBJECTS)]
+        # Include nested containers once per identity; recursive walks would expand shared subgraphs.
+        for obj in kept[start:]:
+            if isinstance(obj, _GRAPH_OBJECTS):
+                self.copied.append(obj)
+            elif isinstance(obj, (dict, list, set)):
+                self.containers.append(obj)
+                self.contents.append(obj.copy())
         self.fields += map(_fields, self.copied[len(self.fields):])
         return out
 
@@ -3027,6 +3084,8 @@ def _build_attribute_corpus(units=None):
         finally:
             module._call = record
         original = args[2]
+        if not copies.current():    # e.g. a changed input layout with identical op attributes
+            snapshots.clear()
         versions = snapshots.setdefault(id(original), [])
         state = {owner: owner.attrs.copy() for owner in (*reads, original)}
         version = next((version for version in versions if version[0] == state), None)
@@ -3306,13 +3365,42 @@ def test_a_call_answers_what_expected_answer_does():
     assert compared > 500 and 0 < errors < compared
 
 
-def _attribute_supplemental_calls():
-    impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+def _attribute_candidates():
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
                  asymmetric_grouped_graph]
     graphs = [factory() for factory in factories]
-    candidates = [(graph, op) for graph in graphs for op in graph.ops]
+    return [(graph, op) for graph in graphs for op in graph.ops]
+
+
+def _attribute_supplemental_calls():
+    impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+    candidates = _attribute_candidates()
     return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
+
+
+def _binding_key(op, owner, attr):
+    return (op.kind if owner is op else f"{op.kind}<-{owner.kind}"), attr
+
+
+def _binding_inputs(op, recorded):
+    """Cold binding on a real snapshot. Rules/Forward.forwardPrim runs Gen's declared rule on OpInfo;
+    defn.rules.instantiate must return that very rule. This is not a claim that a perturbed OpInfo is a graph.
+    """
+    primitive = primitives.of(op)
+    declared = primitive.rule_set
+    recorded.audit = audit = {}
+    recorded.entered = set()
+    try:
+        if declared.source is None:
+            primitive.defn(op)  # hand rules can still use the term for a pullback or an axis link
+        assert primitive._rules(op) is declared
+        assert ("define", op) in recorded.entered
+        assert declared.source is None or ("admit", op) in recorded.entered
+    finally:
+        recorded.audit = recorded.entered = None
+    for owner, attrs in audit["define"].items():
+        for attr in attrs - audit.get("admit", {}).get(owner, set()):
+            yield _binding_key(op, owner, attr)
 
 
 def _attribute_reads(active_reads, *, trust_recorded_reads):
@@ -3369,8 +3457,9 @@ def _encoding_witness(key, args, owner, values, fields, recorded):
         else:
             pair = values.get(key, values.get(attr, (Mono(), Mono.of(width=1))))
         if attr in {"over", "targets"}:          # mutated in the representation the op stores (a dim, or dims)
-            pair = tuple(Reduction((value,)) if owner.kind == "norm" else
-                         (value,) if isinstance(owner.attrs.get(attr), tuple) else value for value in pair)
+            stored = owner.attrs.get(attr)
+            pair = tuple(Reduction((value,)) if isinstance(stored, Reduction) else
+                         (value,) if isinstance(stored, tuple) else value for value in pair)
         calls = []
         try:
             # queries are serialized only where the answers differ: a pair rejected on its answers is rejected by
@@ -3466,13 +3555,11 @@ def _equal_reading_exemption(key, args, owner, values, recorded) -> bool:
 
 
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
-    """A witness per (kind, attribute) the rules read, restricted to ``only`` in focused mutation tests.
+    """A witness per (consumer and owner, attribute), restricted to ``only`` in focused mutation tests.
 
     Keep just the first witness per key as the calls stream through one chunk at a time.
     """
-    from tests.test_rulecheck import MODELLED_KINDS
-
-    reads = {kind: set() for kind in MODELLED_KINDS}
+    reads = set()
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "member_values": (False, True), "private_input": (False, True), "selects_all": (False, True),
@@ -3495,17 +3582,17 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     active_reads = [None]
     with _attribute_accesses(active_reads) as recorded:
         for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
-            key = (args[2].kind, attr)
+            key = _binding_key(args[2], owner, attr)
             if only is not None and key != only:
                 continue
-            reads[key[0]].add(attr)
+            reads.add(key)
             if key in witnesses:
                 continue
             if witness := _encoding_witness(key, args, owner, values, fields, recorded):
                 witnesses[key] = witness
             elif key not in exempt and _equal_reading_exemption(key, args, owner, values, recorded):
                 exempt.add(key)     # owed no differing answer: it only chooses between identical readings
-    missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys() - exempt
+    missing = reads - witnesses.keys() - exempt
     assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
     return witnesses
 
@@ -3619,7 +3706,7 @@ def test_every_attribute_read_is_owed_a_witness(monkeypatch, dependency):
         terms = real(op, xs, p, ctx)
         if dependency == "upstream":
             gate.attrs.get("fn")
-        if dependency == "current":
+        if dependency in ("current", "upstream"):  # the local fn witness cannot discharge the gate's fn
             terms = [term + (Mono() if op.attrs.get("fn", "identity") == "identity"
                              else Mono.of(width=1)) for term in terms]
         if dependency == "other":
@@ -3680,7 +3767,7 @@ def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch):
         return real(env) + stack_start(env.op.inputs[0]).attrs.get("helper_stack_depth", Mono())
 
     monkeypatch.setitem(vocabulary.VARS, "output_size", output_size)
-    key = ("depth_read", "helper_stack_depth")
+    key = _binding_key(op, stack_start(op.inputs[0]), "helper_stack_depth")
     witnesses = _build_attribute_encoding_witnesses(only=key)
     assert key in witnesses
     args, owner, *_ = witnesses[key]
@@ -3749,14 +3836,22 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
 
     args = next(_attribute_rule_args({"forward": unread}, op))
 
+    before = op.inputs[0].layout
+    op.attrs["cfg"] = {"axes": []}
+
     def collect_probe():
         module._call(*args)
         module._call({"forward": read}, *args[1:])
+        op.inputs[0].layout = ("changed",)
+        module._call(*args)
+        op.attrs["cfg"]["axes"].append(1)
+        module._call(*args)
         return {}, []
 
     monkeypatch.setattr(module, "collect", collect_probe)
     calls = _build_attribute_corpus()[3]
-    assert len(calls) == 1
+    assert [(a[2].inputs[0].layout, a[2].attrs["cfg"]["axes"]) for a, _ in calls] == [
+        (before, []), (("changed",), []), (("changed",), [1])]
     recorded_args, reads = calls[0]
     assert reads[recorded_args[2]] == {"probe"}
 
@@ -3831,7 +3926,13 @@ def test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_v
     monkeypatch.setattr(module, "_SharedCopies", Counted)
     shared = _build_attribute_corpus(units)
     assert any(restarts) and any(reused), (restarts, reused)        # both paths of `_SharedCopies` are exercised
-    monkeypatch.setattr(module, "_SharedCopies", lambda: copy.deepcopy)
+
+    class Fresh(_SharedCopies):
+        def __call__(self, value):
+            super().__call__(value)  # track the same version boundaries, but never use a shared copy
+            return copy.deepcopy(value)
+
+    monkeypatch.setattr(module, "_SharedCopies", Fresh)
     fresh = _build_attribute_corpus(units)
     assert shared[:3] == fresh[:3] and shared[4] == fresh[4] and shared[0] and shared[3]
 
@@ -3903,7 +4004,7 @@ def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
     _instrument_attribute_call(corpus_args, reads)
     _use_attribute_call(monkeypatch, corpus_args, reads=reads, supplemental=supplemental)
     witnesses = _build_attribute_encoding_witnesses(trust_recorded_reads=True)
-    for key, owner in ((("linear", "transpose"), linear), (("depth_read", "depth"), stack)):
+    for key, owner in ((("linear", "transpose"), linear), (_binding_key(read, stack, "depth"), stack)):
         assert witnesses[key][1] is owner and witnesses[key][2] != owners[owner]
     for owner, attrs in owners.items():
         assert owner.attrs == attrs
@@ -3970,12 +4071,13 @@ def helper_only_attribute_read_test(*accesses):
                 except KeyError:
                     extra = Mono()
             else:
-                extra = Mono.of(width=1) if "helper_only" in op.attrs else Mono()
+                keys = op.attrs.copy().keys() if access == "view" else op.attrs
+                extra = Mono.of(width=1) if "helper_only" in keys else Mono()
             return real(env) + extra
 
         monkeypatch.setitem(vocabulary.VARS, "param_fan_in", fan_in)
         key = ("linear", "helper_only")
-        if access == "contains":
+        if access in ("contains", "view"):
             with pytest.raises(AssertionError, match="No differing Python answers for attributes: .*helper_only"):
                 _build_attribute_encoding_witnesses(only=key)
         else:
@@ -4017,9 +4119,8 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
         *_, field, _ = witness
         def discard(op, a):
             result = real(op, a)
-            if op.kind == key[0]:
-                for name in (field,) if isinstance(field, str) else field:
-                    result.pop(name, None)
+            for name in (field,) if isinstance(field, str) else field:
+                result.pop(name, None)
             return result
 
         monkeypatch.setattr(rf, "op_fields", discard)
