@@ -3,16 +3,19 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+import torch.nn.functional as F
+from torch import nn
 
-from tensor_engine import SGD, Assumptions, Graph, Mono, core, derive, derive_for
+from tensor_engine import Assumptions, Graph, Mono, core, derive
 from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
 from tensor_engine.defn import term as t
 from tensor_engine.defn.queries import composed_moment
+from tensor_engine.defn.rows import candidate
 from tensor_engine.defn.run import interpret
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.frontend import trace
 from tensor_engine.graph import AVERAGED
 from tensor_engine.model_zoo.models import attention_block
-from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import UNIT, count_rate_stated
 
@@ -144,60 +147,105 @@ def test_order_requires_a_shared_shift_and_divisor(monkeypatch):
         assert rule.order_preserving(op, d) == bool(y[0] < y[1])
 
 
-_RESPELLINGS = {
-    "pow": lambda e, total: t.co("mul", e, t.co("pow", total, t.Const((), -1))),
-    "reciprocal": lambda e, total: t.co("mul", t.co("reciprocal", total), e),
-    "log": lambda e, total: t.co("exp", t.co("sub", e.args[0], t.co("log", total))),
-}
-
-
-def _per_key_softmax():
-    g = Graph(seq=Mono.of(seq=1))
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
-    h = g.linear(g.input("tokens", vocab), d, "embed")
-    weights = g.softmax(g.linear(h, heads, "W_score"), "probs", mask="none")
-    pooled = g.attend(weights, g.linear(h, (heads, head_dim), "W_v"), "pool")
-    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"), CROSS_ENTROPY)
-    return g, weights.producer
-
-
-def _feature_softmax():
+def _router(between=None):
+    """A router's logits z, then ``between(g, z)`` (if given) and a consumer reading its result."""
     g = Graph()
     vocab, d, experts = g.dim("vocab"), g.dim("d", width=1), g.dim("experts", base_size=4, experts=1)
-    x = g.linear(g.input("tokens", vocab), d, "embed")
-    p = g.feature_softmax(g.linear(x, experts, "W_router"), experts, "p")
-    g.loss(g.linear(p, vocab, "W_out"))
-    return g, p.producer
+    z = g.linear(g.linear(g.input("tokens", vocab), d, "embed"), experts, "W_router")
+    y = z if between is None else between(g, z)
+    return g.linear(y, vocab, "W_out").producer
 
 
-def _respell(monkeypatch, op, spelling):
-    canonical = type(of(op)).defn
-    monkeypatch.setattr(type(of(op)), "defn",
-                        lambda self, op: t.Defn(_RESPELLINGS[spelling](*canonical(self, op).out.args)))
+def _normalisers(x):
+    axis = x.labels[-1]
+
+    def total(e):
+        return t.red("sum", (axis,), e)
+    exp, two = t.co("exp", x), t.co("pow", t.Const((), 2.), x)
+    return {
+        "literal base": t.co("div", two, total(two)),
+        "negative power": t.co("mul", exp, t.co("pow", total(exp), t.Const((), -1))),
+        "reciprocal first": t.co("mul", t.co("reciprocal", total(exp)), exp),
+        "log-sum-exp": t.co("exp", t.co("sub", x, t.co("log", total(exp)))),
+        "sigmoid weights": t.co("div", t.co("sigmoid", x), total(t.co("sigmoid", x))),
+    }
 
 
-@pytest.mark.parametrize("spelling", _RESPELLINGS)
-def test_a_respelled_normaliser_keeps_the_score_rate(monkeypatch, spelling):
-    _respell(monkeypatch, _feature_softmax()[1], spelling)       # the canonical one: test_spread_attention
-    assert KEY_COUNT_SCORE_RATE in derive_for(_feature_softmax()[0], SGD).stated
+def _others(x):
+    rms = t.co("rsqrt", t.co("add", t.red("mean", x.labels[-1:], t.co("sq", x)), t.Const((), 1e-6)))
+    return {
+        "softplus": t.co("log", t.co("add", t.Const((), 1.), t.co("exp", x))),
+        "rms norm": t.co("mul", x, rms),
+        "exp beside a norm": t.co("mul", t.co("exp", x), rms),
+        "signed sum": t.co("div", t.co("exp", x), t.red("sum", x.labels[-1:], x)),
+    }
 
 
-@pytest.mark.parametrize("spelling", _RESPELLINGS)
-def test_a_respelled_attention_softmax_refuses_rather_than_drop_the_score_rate(monkeypatch, spelling):
-    g, op = _per_key_softmax()
-    assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
-    _respell(monkeypatch, op, spelling)
-    with pytest.raises(DerivationError, match="unknown exponential row at probs: .*verified source of the weights"):
-        derive_for(_per_key_softmax()[0], SGD)
+def _input(op):
+    return t.Input((t.B, t.P, *t.features(op.inputs[0].dims)), 0)
 
 
-@pytest.mark.parametrize("spelling", _RESPELLINGS)
-def test_without_the_core_a_respelled_attention_softmax_refuses_as_the_canonical_one(monkeypatch, spelling):
-    """The canonical refusal: `test_without_logit_evidence_attention_cannot_substitute_the_probability_scale`."""
-    g, op = _per_key_softmax()
-    _respell(monkeypatch, op, spelling)
-    core.clear_cache()
-    monkeypatch.setattr(core, "_LIB", None)
-    with pytest.raises(DerivationError, match="verified core unavailable: .*verified source of the weights' logits"):
-        derive_for(g, SGD)
+def test_a_normaliser_in_any_spelling_is_a_row_candidate():
+    """A sum of strictly positive entries reaching an operand singular at zero; not a positive term with no such sum,
+    nor a sum of entries of unknown sign."""
+    op = _router()
+    x = _input(op)
+    assert {k: candidate(op, t.Defn(v)) for k, v in _normalisers(x).items()} == dict.fromkeys(_normalisers(x), True)
+    assert {k: candidate(op, t.Defn(v)) for k, v in _others(x).items()} == dict.fromkeys(_others(x), False)
+
+
+@pytest.mark.parametrize("producer", ["exp", "softmax"])
+def test_positive_weights_are_read_across_ops(producer):
+    """``define(e / sum(e))`` reading an exp or a softmax made by another op is a candidate; reading the logits not."""
+    def positive(g, z):
+        if producer == "exp":
+            return g.act(g.act(z, "tanh", "bounded"), "exp", "e")
+        return g.feature_softmax(z, z.dims[-1], "p")
+    op, logits = _router(positive), _router()
+    x = _input(op)
+    split = t.Defn(t.co("div", x, t.red("sum", x.labels[-1:], x)))
+    assert candidate(op, split) and not candidate(logits, split)
+
+
+class _HandSoftmax(nn.Module):
+    def __init__(self, width, form):
+        super().__init__()
+        self.form = form
+        self.embed = nn.Embedding(32, width)
+        self.router = nn.Linear(width, 4, bias=False)
+        self.head = nn.Linear(4, 32, bias=False)
+
+    def forward(self, tokens):
+        h = self.embed(tokens)
+        z = self.router(F.rms_norm(h, h.shape[-1:]))
+        if self.form == "literal base":
+            e = 2.0 ** z
+            return self.head(e / e.sum(-1, keepdim=True))
+        if self.form == "split":
+            e = z.exp()
+            return self.head(e * e.sum(-1, keepdim=True).reciprocal())
+        return self.head(F.log_softmax(z, -1).exp())
+
+
+@pytest.mark.parametrize("form, refusal", [("literal base", "a power of a literal base"),
+                                           ("split", "reciprocal does not handle"),
+                                           ("log-sum-exp", "unsupported op log_softmax")])
+def test_a_traced_hand_softmax_is_refused_before_any_derivation(form, refusal):
+    """No traced spelling of a normaliser reaches `derive_for` with the row analysis skipped."""
+    with pytest.raises(FrontendError, match=refusal):
+        trace(lambda width: _HandSoftmax(width, form), lambda _m: (torch.randint(0, 32, (2, 4)),), (8, 16),
+              {"tokens": "BT"})
+
+
+@pytest.mark.parametrize("spelling", ["div", "reciprocal"])
+def test_a_defined_split_normaliser_is_refused_at_build(spelling):
+    """``define(e / sum(e))`` over another op's exponentials: the quotient's chart refuses it (no derivation runs)."""
+    g = Graph()
+    vocab, d, experts = g.dim("vocab"), g.dim("d", width=1), g.dim("experts", base_size=4, experts=1)
+    z = g.linear(g.linear(g.input("tokens", vocab), d, "embed"), experts, "W_router")
+    e = g.act(g.act(z, "tanh", "bounded"), "exp", "e")
+    x = t.Input((t.B, t.P, *t.features(e.dims)), 0)
+    total = t.red("sum", x.labels[-1:], x)
+    out = t.co("div", x, total) if spelling == "div" else t.co("mul", x, t.co("reciprocal", total))
+    with pytest.raises(DerivationError, match=f"Co\\({spelling}\\).*: need"):
+        g.define(t.Defn(out), [e], "p")

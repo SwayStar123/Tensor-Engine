@@ -1153,5 +1153,10 @@ NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.variant": "a variant label read off the Defn (`bounds.variant`)",
     "tensor_engine.primitives.base:entry_floor": "a tensor's entry floor label (positive, nonnegative or none)",
     "tensor_engine.primitives.base:entry_ceiling": "a tensor's entry ceiling label (nonpositive or none)",
+    "tensor_engine.primitives.base:entry_sign": "a tensor's real sign label (positive, nonnegative or none)",
+    "tensor_engine.defn.signs:_node": "a term node's real sign label",
+    "tensor_engine.defn.signs:_scalar": "a scalar instruction's real sign label",
+    "tensor_engine.defn.signs:_weakest": "the weakest of some sign labels",
+    "tensor_engine.defn.signs:_strongest": "the strongest of some sign labels",
     "tensor_engine.primitives.base:unknown_value": "what leaves a parameter's value unknown at init, as a label",
 }

@@ -3,10 +3,12 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from .. import core
-from . import bounds, contractions, term
+from ..primitives.base import POSITIVE
+from . import bounds, term
 from .canonical import number
-from .memo import dependent, fact, term_for
+from .memo import dependent, term_for
 from .scalar import _extent, _list, divisor, program
+from .signs import signs
 
 
 @dataclass(frozen=True)
@@ -18,22 +20,41 @@ class Row:
     ordered: bool
 
 
-def _singular(n) -> bool:
-    """Whether ``n`` is singular where an operand vanishes, as a normaliser in any spelling is: a quotient, reciprocal,
-    log, or a power whose exponent is not a nonnegative literal."""
+def _singular(n) -> tuple:
+    """The operands of ``n`` it is singular at where they vanish: a divisor, the argument of a reciprocal, rsqrt or log,
+    a power's base unless its exponent is a nonnegative literal."""
     if not isinstance(n, term.Co):
+        return ()
+    match n.fn:
+        case "div":
+            return n.args[1:]
+        case "reciprocal" | "rsqrt" | "log":
+            return n.args
+        case "pow" if (q := number(n.args[1])) is None or q < 0:
+            return n.args[:1]
+    return ()
+
+
+def _summed(n, sign) -> bool:
+    """Whether ``n`` sums strictly positive entries over an axis: a sum or mean reduction, or a contraction."""
+    if isinstance(n, term.Red) and n.how in ("sum", "mean"):
+        return sign[id(n.arg)] == POSITIVE
+    if isinstance(n, term.Ein) and {a for x in n.args for a in x.labels} - set(n.labels):
+        return all(sign[id(x)] == POSITIVE for x in n.args)
+    return False
+
+
+@dependent
+def candidate(op, defn):
+    """Unknown row analyses must not suppress a score premise or substitute the weight scale: a weight row is any sum
+    of strictly positive entries (`signs`, real arithmetic) that reaches an operand singular at zero."""
+    from ..primitives.base import entry_sign
+    reached = {id(n): n for s in term.walk(defn.out, auxiliary=True) for o in _singular(s)
+               for n in term.walk(o, auxiliary=True) if isinstance(n, term.Red | term.Ein)}
+    if not reached:
         return False
-    if n.fn == "pow":
-        q = number(n.args[1])
-        return q is None or q < 0
-    return n.fn in ("div", "reciprocal", "rsqrt", "log")
-
-
-@fact
-def candidate(out):
-    """Unknown row analyses must not suppress a score premise or substitute the weight scale."""
-    nodes = term.walk(out, auxiliary=True)
-    return contractions.has_exponential(nodes) and any(map(_singular, nodes))
+    sign = signs(defn.out, lambda i: entry_sign(op.inputs[i]))
+    return any(_summed(n, sign) for n in reached.values())
 
 
 @dependent
@@ -68,7 +89,7 @@ def _ask(wire):
 
 
 def row(op, defn, graph=None):
-    if not core.available() or not candidate(defn.out):
+    if not core.available() or not candidate(op, defn):
         return None
     return _row(op, defn, graph)
 

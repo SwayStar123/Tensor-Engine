@@ -43,11 +43,6 @@ def probabilities(x, *, axes=None, shift=None):
     return co("div", e, red("sum", axes, e))
 
 
-def pow_softmax(x):
-    e, total = t.softmax(x, x.labels[-1]).args
-    return co("mul", e, co("pow", total, c(-1)))
-
-
 def sigmoid(x):
     return co("div", co("add", co("tanh", co("div", x, c(2))), c(1)), c(2))
 
@@ -125,7 +120,6 @@ RESPELLINGS = {
     "softmax_noshift": Probe(probabilities, lambda x: x.softmax(-1), shipped=softmax),
     "softmax_mean_shift": Probe(lambda x: probabilities(x, shift="mean"), lambda x: x.softmax(-1), shipped=softmax),
     "softmax_live_max": Probe(lambda x: probabilities(x, shift="max"), lambda x: x.softmax(-1), shipped=softmax),
-    "softmax_pow": Probe(pow_softmax, lambda x: x.softmax(-1), shipped=softmax),
     "half_mul": Probe(lambda x: co("mul", x, c(.5)), lambda x: x / 2, shipped=half, also_first_step=True),
     "half_div": Probe(lambda x: co("div", x, c(2)), lambda x: x / 2, shipped=half),
     "half_left": Probe(lambda x: co("mul", c(.5), x), lambda x: x / 2, shipped=half),
