@@ -24,6 +24,7 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, 
                                     _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
                                     full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
+from tensor_engine.stock_reading import _rmsprop
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
@@ -79,6 +80,7 @@ NOT_CHECKS = {
 # ----- calculus -------------------------------------------------------------------------------------------------------
 W = Mono.of(width=1)
 BETAS = (0.9, 0.99)
+RMSPROP = {"alpha": 0.99, "centered": False, "momentum": 0.0, "weight_decay": 0.0}   # a torch.optim.RMSprop group
 
 
 @cache
@@ -173,7 +175,10 @@ CALCULUS = {
     "tensor_engine.calculus:Elementwise.__post_init__": tuple(
         Plant(lambda f=f: Elementwise(**f), lambda: Elementwise(memory_class="fixed", moment="factored", power=2),
               raises=ValueError)
-        for f in ({"moment": "planted"}, {"power": 3}, {"damped": False, "power": 2})),
+        for f in ({"moment": "planted"}, {"power": 3}, {"damped": False, "power": 2}, {"amsgrad": True, "power": 2})),
+    "tensor_engine.stock_reading:_rmsprop": tuple(
+        Plant(lambda f=f: _rmsprop({**RMSPROP, **f}), lambda: _rmsprop(RMSPROP), raises=ValueError)
+        for f in ({"centered": True}, {"momentum": 0.9})),
     "tensor_engine.calculus:Elementwise._resolved": Plant(lambda: Elementwise(moment="block").transposed(),
                                                           lambda: Elementwise().transposed(), raises=ValueError),
     "tensor_engine.calculus:Elementwise.limit_rule": Plant(lambda: Elementwise(damped=False).limit_rule(),

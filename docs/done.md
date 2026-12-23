@@ -3186,3 +3186,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Adam and AdamW (L2 coupled unless decoupled), ASGD with `lambd=0`; groups reading different descriptors key an
   `Assignment` by parameter name. NAdam, RAdam, Adamax, Adagrad, Adadelta, RMSprop, Rprop, SparseAdam, LBFGS, Muon,
   Adafactor, `amsgrad`, `dampening` and `maximize` are refused naming the missing rule. `tests/test_stock_reading.py`.
+- Stock readings, round 2 (2026-12-23): `amsgrad` derives as `Elementwise(amsgrad=True)` (Adam's exponents, stated
+  `RUN_MAX_SECOND_MOMENT`: the run max tracks V); RMSprop (uncentred, momentum 0) as `PostSecondMoment` over plain SGD
+  (alpha fixed; a post-moment over an entrywise inner now normalises vectors too). Adamax, Adagrad, NAdam, RAdam,
+  Muon, centred RMSprop and its momentum keep sharper refusals naming the missing claim or rule.
+  `tests/test_stock_reading.py`.

@@ -1404,6 +1404,13 @@ SIGN_MONOTONICITY = Monotonicity(True, Stated(
     "Sign(A) is a subgradient of the l1 norm (|Sign(A)|_inf <= 1, <Sign(A), A> = |A|_1), so by the l1 / l-infinity "
     "duality |B|_1 >= <Sign(A), B> = |A|_1 + <Sign(A), B - A>; exchanging A and B and adding gives "
     "<Sign(A) - Sign(B), A - B> >= 0."))
+RUN_MAX_SECOND_MOMENT = Stated(
+    "run-max second moment tracks V",
+    "AMSGrad divides by the root of the running max of V over the run, max_s V_s >= V_t, so its step is at most Adam's "
+    "(the step bound holds) and degree 0; it reads that bound as attained, which needs max_s V_s = Theta(V_t): the "
+    "gradient's entry scale at its run's peak and in training share one exponent. Where the gradient falls below its "
+    "peak the step falls by g / g_peak, below the derived update (the run max never forgets, unlike an EMA on any "
+    "clock); its step one is Adam's (max V_1 = V_1).")
 LINE_MONOTONICITY = Monotonicity(True, Stated(
     "unit lines monotone",
     "Each line u / (|u| + eps) is the gradient of the convex phi(u) = |u| - eps log(1 + |u| / eps) (at eps = 0 a "
@@ -1416,7 +1423,8 @@ class Elementwise(Transform):
     """The Adam family: Q(G) = m_hat / (sqrt(V_hat) + eps), every entry normalised by a running second moment, so
     entries are O(1). ``moment`` (`SecondMoment`): V per entry (Adam), factored (Adafactor, Shazeer & Stern 2018,
     Alg. 4) or per block (Adam-mini, Zhang et al. 2025; "block" is read off the parameter, `resolved`, before it
-    executes). ``power``: where eps sits (1: sqrt(V) + eps; 2: Adafactor's eps1 on g^2). ``damped=False``: sign descent
+    executes). ``amsgrad``: divide by the running max of the per-entry V (Reddi et al. 2018; `RUN_MAX_SECOND_MOMENT`).
+    ``power``: where eps sits (1: sqrt(V) + eps; 2: Adafactor's eps1 on g^2). ``damped=False``: sign descent
     and Lion (executed as Lion). Vectors run the same transform as a (1, n) row.
 
     Every estimator keeps Adam's exponents: degree 0 (`ADAM_STEP_BOUND`'s scaling reading), eps tracking g^power, a
@@ -1427,6 +1435,7 @@ class Elementwise(Transform):
     damped: bool = True
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
+    amsgrad: bool = False
     descriptor = "elementwise"
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
@@ -1448,6 +1457,8 @@ class Elementwise(Transform):
             raise ValueError(f"Elementwise power {self.power}: eps is added to sqrt(V) (1) or to g^2 (2)")
         if not self.damped and (not self.moment.entrywise or self.power != 1):
             raise ValueError("an undamped (sign) step has no second moment to shape and no damping to place")
+        if self.amsgrad and not (self.damped and self.moment.entrywise and self.power == 1):
+            raise ValueError("amsgrad keeps the running max of a per-entry V with eps on its root")
 
     @property
     def entrywise(self):
@@ -1520,7 +1531,9 @@ class Elementwise(Transform):
         # not identical, laws; tests/test_adam_sde_variants.py ties the executed step); not factored, not eps on g²
         if self.step_form is StepForm.ADAM:
             return ADAM_SDE_EXECUTED_TIE, ADAM_SDE_CENTRING
-        return (ADAM_SDE_CENTRING,) if self.damped and self.power == 1 and self.moment.squares_mean else ()
+        # amsgrad's run max is no window's EMA: not that form
+        forms = self.damped and self.power == 1 and self.moment.squares_mean and not self.amsgrad
+        return (ADAM_SDE_CENTRING,) if forms else ()
 
     @property
     def response_claims(self):
@@ -1548,14 +1561,15 @@ class Elementwise(Transform):
         assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + (() if self.damped else (NONZERO_SIGN_ARGUMENTS,))
         if self.moment.assumption is not None:
             assumptions += (self.moment.assumption,)
-        return assumptions
+        return assumptions + ((RUN_MAX_SECOND_MOMENT,) if self.amsgrad else ())
 
     @property
     def name(self):
         """By estimator, with the damping's place when it is not the published one (Adafactor: g^2; else sqrt(V))."""
         if not self.damped:
             return "lion"
-        return self.moment.family + ("" if self.power == self.moment.published_power else f"_power{self.power}")
+        return (self.moment.family + ("" if self.power == self.moment.published_power else f"_power{self.power}")
+                + ("_amsgrad" if self.amsgrad else ""))
 
     @property
     def executable(self):
@@ -1563,7 +1577,8 @@ class Elementwise(Transform):
 
     @property
     def plain_step(self):
-        return self.entrywise and self.power == 1     # torch's Adam (eps on sqrt(v)) or Lion
+        # torch's Adam (eps on sqrt(v)) or Lion; amsgrad is a setting beyond the group's lr, betas, eps and decay
+        return self.entrywise and self.power == 1 and not self.amsgrad
 
     @property
     def stock(self):
@@ -1581,7 +1596,8 @@ class Elementwise(Transform):
     @classmethod
     def variants(cls):
         # Adafactor's estimator unclipped (`update_norms.ADAFACTOR` adds the clip)
-        return (cls(), cls(damped=False), cls(power=2, moment="factored"), cls(moment="rows"), cls(moment="columns"))
+        return (cls(), cls(damped=False), cls(power=2, moment="factored"), cls(moment="rows"), cls(moment="columns"),
+                cls(amsgrad=True))
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         moment = self.moment.resolved(geometry)
@@ -1628,6 +1644,8 @@ class Elementwise(Transform):
     def moments(self, g, state: dict, betas, eps: float):
         """Adam's step on g as (m_hat, its divisor sqrt(V_hat) + eps, or sqrt(V_hat) with eps on g^2), updating
         ``state``: what `execute` divides, read by transforms that add to the numerator (`AdEMAMix`)."""
+        import torch
+
         self._resolved()
         if not self.damped:
             raise ValueError(f"transform {self.name}: an undamped step has no second moment")
@@ -1637,6 +1655,9 @@ class Elementwise(Transform):
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
         on_square = (lambda operand: consumed(eps, self._estimate, operand, rows=True)) if self.power == 2 else None
         v = self.moment.update(g, state, b2, on_square)
+        if self.amsgrad:
+            state["v_max"] = v.clone() if "v_max" not in state else torch.maximum(state["v_max"], v)
+            v = state["v_max"]
         m_correction = _bias_correction(state, "m", b1)
         v_correction = _bias_correction(state, "v", b2)
         root = (v / v_correction).sqrt()

@@ -8,8 +8,9 @@ from torch import nn
 
 from tensor_engine import ADAM, MSE, SGD, derive_for, parameterize, trace
 from tensor_engine.sde import TrainingScale
-from tensor_engine.calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Momentum
+from tensor_engine.calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Momentum, SecondMoment
 from tensor_engine.stock_reading import READERS, REFUSED, read_optimizer
+from tensor_engine.update_norms import PostSecondMoment
 
 
 class MLP(nn.Module):
@@ -40,6 +41,9 @@ READINGS = [
     (lambda: torch.optim.AdamW(_params(), weight_decay=0.1), ADAM),
     (lambda: torch.optim.ASGD(_params(), lambd=0.0, weight_decay=0.01),
      Chain(PLAIN, gradient_coupled_l2=True, coupled_decay=0.01)),
+    (lambda: torch.optim.AdamW(_params(), amsgrad=True), Chain(Elementwise(amsgrad=True))),
+    (lambda: torch.optim.RMSprop(_params(), alpha=0.9, weight_decay=0.01),
+     Chain(PostSecondMoment(PLAIN, SecondMoment.ENTRY, beta=0.9), gradient_coupled_l2=True, coupled_decay=0.01)),
 ]
 
 
@@ -69,7 +73,8 @@ def test_every_stock_class_is_read_or_refused():
 
 @pytest.mark.parametrize("build, setting", [
     (lambda: torch.optim.SGD(_params(), lr=0.1, momentum=0.9, dampening=0.5), "dampening=0.5"),
-    (lambda: torch.optim.Adam(_params(), amsgrad=True), "amsgrad=True"),
+    (lambda: torch.optim.RMSprop(_params(), centered=True), "centered=True"),
+    (lambda: torch.optim.RMSprop(_params(), momentum=0.9), "momentum=0.9"),
     (lambda: torch.optim.AdamW(_params(), maximize=True), "maximize=True"),
     (lambda: torch.optim.ASGD(_params()), "lambd=0.0001"),
 ])
@@ -125,3 +130,43 @@ def test_nesterov_derives_heavy_balls_rules():
     read, shipped = parameterize(derive_for(graph, nesterov), nesterov), parameterize(derive_for(graph, SGD), SGD)
     assert {n: (r.lr, r.eps, r.weight_decay) for n, r in read.items()} == \
         {n: (r.lr, r.eps, r.weight_decay) for n, r in shipped.items()}
+
+
+EXECUTED = [
+    (lambda params: torch.optim.AdamW(params, lr=0.01, weight_decay=0.0, amsgrad=True), (0.9, 0.999)),
+    (lambda params: torch.optim.RMSprop(params, lr=0.01, alpha=0.9), (0.0, 0.0)),
+]
+
+
+@pytest.mark.parametrize("build, betas", EXECUTED, ids=["amsgrad", "rmsprop"])
+def test_a_reading_executes_its_class_step(build, betas):
+    """The read transform's executed step is the torch class's own, a gradient spike included (the run max holds it)."""
+    torch.manual_seed(0)
+    weight = nn.Parameter(torch.randn(4, 3))
+    optimizer = build([weight])
+    transform = read_optimizer(optimizer).transform
+    ours, state = weight.detach().clone(), {}
+    for step in range(1, 9):
+        grad = torch.randn(4, 3) * (10.0 if step == 3 else 1.0)
+        weight.grad = grad.clone()
+        optimizer.step()
+        ours -= 0.01 * transform.execute(grad, state, step, betas, optimizer.param_groups[0]["eps"])
+    torch.testing.assert_close(ours, weight.detach())
+
+
+@pytest.mark.parametrize("build", [lambda: torch.optim.AdamW(_params(), amsgrad=True),
+                                   lambda: torch.optim.RMSprop(_params())], ids=["amsgrad", "rmsprop"])
+def test_degree_zero_readings_derive_adams_width_rules(build):
+    """The calculus predicts a degree-0 step with eps on a degree-1 quantity (`noise_powers`), Adam's: so every
+    parameter's lr and eps, biases included (a post-moment over an entrywise inner normalises vectors too), are Adam's.
+    amsgrad states its run-max premise."""
+    graph = _traced().graph
+    descriptor = read_optimizer(build())
+    derivation = derive_for(graph, descriptor)
+    adam = derive_for(graph, ADAM)
+    for name, r in derivation.params.items():
+        assert descriptor.noise_powers(r.param, r.geometry) == ADAM.noise_powers(r.param, r.geometry)
+    read, shipped = parameterize(derivation, descriptor), parameterize(adam, ADAM)
+    assert {n: (r.lr, r.eps) for n, r in read.items()} == {n: (r.lr, r.eps) for n, r in shipped.items()}
+    amsgrad = descriptor.transform == Elementwise(amsgrad=True)
+    assert ("run-max second moment tracks V" in {s.name for s in derivation.stated}) is amsgrad
