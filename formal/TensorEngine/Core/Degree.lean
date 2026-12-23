@@ -1,0 +1,255 @@
+/- Positive rescaling of one value slot, over the valued Defn DAG. At s + ε we
+   can factor out either s's power or ε's. Keep the two residual powers on
+   the *edges* of the addition: shared operands elsewhere remain untouched.
+   Soundness, including the two exact interpolation identities: Proofs/Core/Degree. -/
+import TensorEngine.Core.ScaleCodec
+import TensorEngine.Core.TermEvalApi
+
+namespace TensorEngine.Core.Degree
+
+open Term
+
+abbrev Slot := Option Nat  -- none scales every Param occurrence, not Fac
+abbrev Shift := Rat × Rat
+
+structure Fact where
+  degree : Option Rat := none
+  literal : Option Rat := none
+  constant : Bool := false
+  shift : Shift := (0, 0)
+  deriving Inhabited
+
+def known (d : Rat) : Fact := {degree := some d}
+
+def equal (x y : Rat) : Fact := if x = y then known x else {}
+
+/-- Extract d from c^x a + c^y b, leaving c^(x-d) a + c^(y-d) b. -/
+def splitAtDegree (x y d : Rat) : Fact :=
+  {degree := some d, shift := (x - d, y - d)}
+
+def plus (dominant : Bool) (a b : Fact) (x y : Rat) : Fact :=
+  if a.literal = some 0 then known y
+  else if b.literal = some 0 then known x
+  else if a.constant then splitAtDegree x y (if dominant then x else y)
+  else if b.constant then splitAtDegree x y (if dominant then y else x)
+  else equal x y
+
+/-- Extensions to TermEval's function vocabulary, value only. -/
+inductive Function where
+  | basic (f : Fn)
+  | power | inv | leaky | other
+
+def function (fn : String) (attr : Val) : Function :=
+  match Fn.ofName fn with
+  | some f => .basic f
+  | none =>
+    if fn == "clamp" && attr == .lit 0 then .basic .relu
+    else if fn == "pow" then .power
+    else if fn == "reciprocal" then .inv
+    else if fn == "sqrt0" then .basic .sqrt
+    else if fn == "leaky_relu" then .leaky
+    else .other
+
+def fixed (x : Rat) : Fact := if x = 0 then known 0 else {}
+
+def unary (x : Rat) : Function → Fact
+  | .basic .sq => known (x * 2)
+  | .basic .sqrt => known (x * (1/2))
+  | .basic .rsqrt => known (x * (-(1/2)))
+  | .inv => known (-x)
+  | .basic .abs | .basic .relu | .basic .neg | .basic .identity | .leaky => known x
+  | _ => fixed x
+
+def binary (dominant : Bool) (a b : Fact) (x y : Rat) : Function → Fact
+  | .basic .mul => known (x + y)
+  | .basic .div => known (x - y)
+  | .basic .add => plus dominant a b x y
+  | .basic .sub | .basic .max | .basic .min => equal x y
+  | .power => match b.literal with
+    | some q => known (x * q)
+    | none => if x = 0 then fixed y else {}
+  | _ => if x = 0 then fixed y else {}
+
+def coordinate (dominant : Bool) (fn : Function) (get : Nat → Fact) : List Nat → Fact
+  | [a] => match (get a).degree with
+    | some x => unary x fn
+    | none => {}
+  | [a,b] => match (get a).degree, (get b).degree with
+    | some x, some y => binary dominant (get a) (get b) x y fn
+    | _, _ => {}
+  | args => if args.all fun a => (get a).degree == some 0 then known 0 else {}
+
+def total (get : Nat → Fact) : List Nat → Option Rat
+  | [] => some 0
+  | a :: as => return (← (get a).degree) + (← total get as)
+
+/-- Value data absent from the VJP wire: products, group indexing and nonliteral constants. -/
+inductive Extra where
+  | prod | group | const | pad (mode : String) | none
+  deriving BEq, Inhabited
+
+structure Diagram extends Valued where
+  extra : Array Extra
+
+def Diagram.tag (t : Diagram) (n : Nat) : Extra := t.extra.getD n .none
+
+/-- Product degrees need the executed cardinality unless each factor
+    is invariant. The label declaration alone does not establish that count. -/
+def reduction (t : Diagram) (n : Nat) (x : Rat) : Fact :=
+  if t.tag n == .prod then fixed x
+  else match t.val n with
+    | .how _ => known x
+    | _ => {}
+
+/-- The context routes a read to an operand or to zero. A nonzero
+    constant pad does not implement such a map. -/
+def movable (v : Val) : Extra → Bool
+  | .pad "zeros" => v == .lit 0
+  | .pad mode => ["circular","reflect","replicate"].contains mode
+  | _ => true
+
+def common : List (Option Rat) → Option Rat
+  | some d :: ds => if ds.all (· == some d) then some d else none
+  | _ => none
+
+def transfer (t : Diagram) (i : Slot) (dominant : Bool) (get : Nat → Fact) (n : Nat) : Fact :=
+  match t.nd n with
+  | .input j _ => known (if i = some j then 1 else 0)
+  | .leaf _ => match t.val n with
+    | .param => known (if i = none then 1 else 0)
+    | .lit q => {degree := some 0, literal := some q, constant := true}
+    | .buffer => {degree := some 0, constant := t.tag n == .const}
+    | .factor => known 0
+    | _ => {}
+  | .draw _ | .shape .. | .table .. => known 0
+  | .pred .. => match t.val n with
+    | .pred _ => known 0
+    | _ => {}
+  | .stop _ a => {degree := (get a).degree}
+  | .co _ name args => coordinate dominant (function name (t.val n)) get args
+  | .ein _ args => {degree := total get args}
+  | .red _ _ a _ => match (get a).degree with
+    | some x => reduction t n x
+    | none => {}
+  | .move _ es =>
+    if movable (t.val n) (t.tag n) then {degree := common (es.map fun e => (get e.1).degree)} else {}
+  | .sel _ _ a => if (get a).degree == some 0 then known 0 else {}
+  | _ => {}
+
+def scan (t : Diagram) (i : Slot) (dominant : Bool) : Array Fact :=
+  (List.range t.term.nodes.size).foldl
+    (fun ds n => ds.push (transfer t i dominant (ds.getD · {}) n)) #[]
+
+structure Profile where
+  degree : Rat
+  shifts : Array Shift
+
+def profile (t : Diagram) (i : Slot) (dominant : Bool) : Option Profile := do
+  let ds := scan t i dominant
+  let d ← (ds.getD t.term.root {}).degree
+  return ⟨d, ds.map (·.shift)⟩
+
+inductive Answer where
+  | exact (d : Rat)
+  | floor (signal dominant : Profile)
+
+def read (t : Diagram) (i : Slot) : Option Answer := do
+  let a ← profile t i false
+  if a.shifts.all (· == (0,0)) then return .exact a.degree
+  return .floor a (← profile t i true)
+
+/-- A fibre fixes the labels in keep. Reductions must stay inside it.
+    Only the scaled input can introduce a kept axis, so pointwise broadcasts
+    leave those coordinates alone. Grouping only reindexes reduced labels. -/
+def withinRow (t : Diagram) (i : Nat) (keep : List Nat) (n : Nat) : Bool :=
+  match t.nd n with
+  | .input j ls => if j == i then ls == (t.nd t.term.root).labels else ls.all fun l => !keep.contains l
+  | .leaf ls | .draw ls | .pred ls _ => ls.all fun l => !keep.contains l
+  | .stop .. => true
+  | .co _ name _ => match function name (t.val n) with
+    | .other => false
+    | _ => true
+  | .red _ over .. => t.tag n != .prod && over.all fun l => !keep.contains l
+  | _ => false
+
+def ray (t : Diagram) (i : Nat) (keep : List Nat) : Bool :=
+  keep.all (t.nd t.term.root).labels.contains &&
+    (List.range t.term.nodes.size).all (withinRow t i keep) &&
+    match read t (some i) with
+    | some (.exact d) => d == 0
+    | _ => false
+
+open Protocol
+
+def showRat (q : Rat) := s!"{ScaleCodec.showInt q.num} {ScaleCodec.showInt q.den}"
+
+def Profile.tokens (p : Profile) : List String :=
+  showRat p.degree :: toString p.shifts.size ::
+    p.shifts.toList.flatMap fun (x,y) => [showRat x, showRat y]
+
+def tokensOf : Option Answer → List String
+  | none => ["_"]
+  | some (.exact d) => [showRat d]
+  | some (.floor a b) => "floor" :: a.tokens ++ b.tokens
+
+/-- Moves need only the operands: routing includes broadcasting a resized
+    singleton at every coordinate of a subsequent use. An ordinary TermEval
+    pull is not sufficient, even for some single-operand gathers. -/
+def parseNode : Parser Node := do
+  if (← get).head? == some "route" then
+    let _ ← token
+    let ls ← ids
+    return .move ls ((← ids).map fun a => (a, [], .unknown))
+  ReadsApi.node
+
+/-- Only the split label of a grouped reduction survives among the reduced
+    axes. The input labels determine the exact order of the result. -/
+def reductionLabels (t : Diagram) (n a : Nat) (ls over : List Nat) : Bool :=
+  let split := if t.tag n == .group then
+    over.find? (fun l => (labelOf t.term l).sort == .feature)
+    else none
+  (t.tag n != .group || split.isSome) &&
+    ls == (t.nd a).labels.filter (fun l => !over.contains l || split == some l)
+
+/-- Bound the reused parsers' lookahead (size and predicate fuel) to
+    this record, never the remaining DAG. -/
+def record (parser : Parser α) : Parser α := do
+  let k ← nat
+  let ts ← get
+  set (ts.drop k)
+  match parser.run (ts.take k) with
+  | .ok (a, []) => return a
+  | .ok _ => throw "trailing record input"
+  | .error msg => throw msg
+
+/-- The valued wire without read-specific masks or dimension links. Multiple
+    Input nodes can name the same scaled slot. -/
+def run (rows : Bool) : Parser String := do
+  let arity ← nat
+  let labels ← repeatP (record ReadsApi.label) (← nat)
+  let nodes ← repeatP (record parseNode) (← nat)
+  let t : Term := ⟨labels.toArray, nodes.toArray, nodes.length - 1, []⟩
+  let vs ← repeatP (record Val.parse) nodes.length
+  let extra ← repeatP (do
+    match ← token with
+    | "prod" => pure Extra.prod
+    | "pad" => Extra.pad <$> token
+    | "const" => pure Extra.const
+    | "group" => pure Extra.group
+    | "_" => pure Extra.none
+    | tag => throw s!"bad degree tag {tag}") nodes.length
+  let scope ← if rows then do pure (some (← nat, ← ids)) else pure none
+  if !(← get).isEmpty then throw "trailing input"
+  let slots := (List.range arity).map some ++ [none]
+  let diagram : Diagram := ⟨⟨t, vs.toArray⟩, extra.toArray⟩
+  let valid := nodes.zipIdx.all fun (nd, n) => match nd with
+    | .input j _ => j < arity
+    | .move .. => nd.refs.all (· < n)
+    | .red ls over a _ => nd.valid t [] n && over.Nodup && reductionLabels diagram n a ls over
+    | _ => nd.valid t [] n
+  if let some (i, keep) := scope then
+    return if valid && i < arity && ray diagram i keep then "1" else "_"
+  if !valid then return " ".intercalate (slots.map fun _ => "_")
+  return " ".intercalate (slots.flatMap fun i => tokensOf (read diagram i))
+
+end TensorEngine.Core.Degree
