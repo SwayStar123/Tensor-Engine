@@ -10,6 +10,7 @@ import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
+import TensorEngine.Proofs.Core.IndexTable
 import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
@@ -62,6 +63,7 @@ namespace TensorEngine.Core
 #print axioms Transport.analyse_sound
 #print axioms Transport.separate_sound
 #print axioms Transport.fixes_sound
+#print axioms IndexTable.check_sound
 #print axioms InitMoment.opposite_sound
 #print axioms InitMoment.uncorrelated_sound
 #print axioms InitMoment.combine_sound

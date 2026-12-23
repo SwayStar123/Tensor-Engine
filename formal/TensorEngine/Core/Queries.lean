@@ -9,7 +9,8 @@
    `Core/Step.lean`;
    `time.clock`, `time.filter` and `time.stepbound`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and
    `time.clip`:
-   `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
+   `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`; the index-table certificate (`index.table`):
+   `Core/IndexTable.lean`.
    The scalar projection (`scalar`, `scalar.*`): `Core/ScalarApi.lean`; `scalar.affine <program>` answers two bits
    (`Core/ScalarAffine.lean`): the output is affine in the inputs at a fixed parameter, and its input Jacobian reads
    no labelled constant.
@@ -21,6 +22,7 @@ import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
 import TensorEngine.Core.Canonical
 import TensorEngine.Core.Chart
+import TensorEngine.Core.IndexTable
 import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
@@ -175,7 +177,8 @@ def proved : List (String × List String) :=
    ("quad.cells", interval ["cellsInt_mem"]),
    ("quad", interval ["expectRat_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"]),
-   ("solver", ["TensorEngine.Core.SolverData.answer_sound"])]
+   ("solver", ["TensorEngine.Core.SolverData.answer_sound"]),
+   ("index.table", ["TensorEngine.Core.IndexTable.check_sound"])]
 
 /-- The quad format, integrating only between the given endpoints against the standard normal density. -/
 def cells : Protocol.Parser String := do
@@ -237,6 +240,7 @@ def query (request : String) : Except String String :=
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "init.moment" => InitMoment.run.run' tokens.tail
+    | some "index.table" => IndexTable.run.run' tokens.tail
     | some "param.support" => ParamUse.run.run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)

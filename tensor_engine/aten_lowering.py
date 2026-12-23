@@ -10,6 +10,7 @@ import math
 from fractions import Fraction
 import functools
 from functools import lru_cache
+from types import SimpleNamespace
 
 import torch
 import torch.fx as fx
@@ -19,6 +20,7 @@ from torch.utils._pytree import tree_map
 from . import activations
 from .defn import term
 from .defn.term import co
+from .primitives.reshape import regrouped
 from .assumptions import Stated
 from .errors import FrontendError
 from .steps import STEPS
@@ -242,6 +244,190 @@ REDUCTIONS = {
 }
 
 
+# ----- index-only ops (reader (b)) ------------------------------------------------------------------------------------
+# An index-only op reads one operand entry per output entry. Its law proposes `Move`s over the operand's labels (a
+# torch axis per label, None for a singleton); the core certifies at every build that they read what torch's op reads
+# on an injective encoding of the operand (`certify`, `Core/IndexTable.lean`). New feature axes take the frontend's dim
+# for their sizes over the builds (``dim``).
+
+def _ones(sizes) -> bool:
+    return set(sizes) == {1}
+
+
+def _fresh(d, used) -> term.Label:
+    """A feature label of dim ``d`` no label in ``used`` is."""
+    lab, k = term.feature(d), 1
+    while lab in used:
+        lab, k = term.feature(d, f"#{k}"), k + 1
+    used.add(lab)
+    return lab
+
+
+def _relabel(t: term.Term, labels) -> term.Term:
+    """``t`` with its labels in the order ``labels`` (a coordinate-preserving relabel), itself where already so."""
+    labels = tuple(lab for lab in labels if lab is not None)
+    return t if tuple(t.labels) == labels else term.move(labels, term.Radix((), ()), t)
+
+
+def _groups(ins: list, outs: list) -> list[tuple[list[int], list[int]]]:
+    """Row-major runs of input and output axes (axes of extent 1 in every build left out) whose extents have equal
+    products in every build (a view keeps each build's element count, so the last run closes)."""
+    i = [k for k, sizes in enumerate(ins) if not _ones(sizes)]
+    j = [k for k, sizes in enumerate(outs) if not _ones(sizes)]
+    runs, a, b = [], [], []
+
+    def product(axes, sizes):
+        return tuple(math.prod(s) for s in zip(*(sizes[k] for k in axes))) if axes else (1,) * len(ins[0] or outs[0])
+    while i or j:
+        pa, pb = product(a, ins), product(b, outs)
+        if a and b and pa == pb:
+            runs.append((a, b))
+            a, b = [], []
+        elif j and (not i or a and pa[0] > pb[0] or not b and a):
+            b = b + [j.pop(0)]
+        else:
+            a = a + [i.pop(0)]
+    if a or b:
+        runs.append((a, b))
+    return runs
+
+
+def _view(x: Lowered, a, ins, outs, dim) -> Lowered:
+    """A row-major regroup of the trailing feature axes (`reshape.regrouped`, the reshape primitive's own term), the
+    batch and position axes passing through: each run of axes of equal extent products keeps its label where it is
+    one non-feature axis of unchanged extent, else holds features only."""
+    if any(lab is not None and _ones(sizes) for lab, sizes in zip(x.labels, ins)):
+        raise FrontendError("a view of a labelled axis of extent 1 in every build")
+    labels = [None] * len(outs)
+    for run_in, run_out in _groups(ins, outs):
+        if all(x.labels[k].sort == term.FEATURE for k in run_in):
+            continue
+        if not (len(run_in) == len(run_out) == 1 and ins[run_in[0]] == outs[run_out[0]]):
+            raise FrontendError("a view regrouping the batch or a position axis: its extents would be read off the "
+                                "traced builds")
+        labels[run_out[0]] = x.labels[run_in[0]]
+    features = [k for k, lab in enumerate(labels) if lab is None and not _ones(outs[k])]
+    source = [lab for lab in x.term.labels if lab.sort == term.FEATURE]
+    lead = len(x.term.labels) - len(source)
+    if any(lab.sort == term.FEATURE for lab in x.term.labels[:lead]):
+        raise FrontendError("a view of a layout whose features do not trail its batch and position axes")
+    before, after = tuple(lab.dim for lab in source), tuple(dim(outs[k]) for k in features)
+    if before == after:
+        targets, t = source, x.term
+    else:
+        used = set(x.term.labels)
+        t = regrouped(x.term, before, after, tuple(_fresh(d, used) for d in after), after)
+        targets = t.labels[lead:]
+    for k, lab in zip(features, targets, strict=True):
+        labels[k] = lab
+    return Lowered(t, labels)
+
+
+def _permute(x: Lowered, a, ins, outs, dim) -> Lowered:
+    labels = [x.labels[d % len(x.labels)] for d in a["dims"]]
+    return Lowered(_relabel(x.term, labels), labels)
+
+
+def _unsqueeze(x: Lowered, a, ins, outs, dim) -> Lowered:
+    labels = list(x.labels)
+    labels.insert(a["dim"] % (len(labels) + 1), None)
+    return Lowered(x.term, labels)
+
+
+def _squeeze(x: Lowered, a, ins, outs, dim) -> Lowered:
+    """Axes of extent 1 in every build removed (one of extent 1 in some builds only changes the rank, which `to_term`
+    refuses); a removed axis must be a singleton."""
+    dims = a.get("dim")
+    named = range(len(ins)) if dims is None else [d % len(ins) for d in ((dims,) if isinstance(dims, int) else dims)]
+    gone = {k for k in named if _ones(ins[k])}
+    if any(x.labels[k] is not None for k in gone):
+        raise FrontendError("a squeeze of a labelled axis of extent 1 in every build")
+    return Lowered(x.term, [lab for k, lab in enumerate(x.labels) if k not in gone])
+
+
+def _grow(x: Lowered, a, ins, outs, dim) -> Lowered:
+    """A singleton (or new leading) axis grown to a feature axis of the frontend's dim for its sizes, by `Bc`."""
+    lead = len(outs) - len(ins)
+    used, labels, grown = set(x.term.labels), [], []
+    for k, sizes in enumerate(outs):
+        source = x.labels[k - lead] if k >= lead else None
+        if source is None and not _ones(sizes):
+            source = _fresh(dim(sizes), used)
+            grown.append(source)
+        labels.append(source)
+    t = x.term
+    for new in grown:
+        t = term.move([lab for lab in labels if lab in t.labels or lab is new], term.Bc(new, new.dim), t)
+    return Lowered(t, labels)
+
+
+def _fixed_feature(x: Lowered, k: int, what: str) -> term.Label:
+    lab = x.labels[k]
+    if lab is None or lab.sort != term.FEATURE or lab.dim.size.powers:
+        kind = "a growing feature" if lab is not None and lab.sort == term.FEATURE else "the batch or a position"
+        raise FrontendError(f"a {what} of {kind} axis: only a fixed-count feature axis is selected by literal indices")
+    return lab
+
+
+def _pick(x: Lowered, a, ins, outs, dim) -> Lowered:
+    k = a["dim"] % len(ins)
+    if _ones(ins[k]):
+        return Lowered(x.term, [lab for j, lab in enumerate(x.labels) if j != k])
+    lab = _fixed_feature(x, k, "select")
+    labels = [other for j, other in enumerate(x.labels) if j != k]
+    return Lowered(term.move([v for v in labels if v is not None], term.Gat(lab, None, a["index"] % ins[k][0]), x.term),
+                   labels)
+
+
+# Core ATen packet -> (operand, arguments by schema name, per torch axis its sizes over the builds for the operand and
+# the output, the frontend's dim for a run of sizes) -> its `Move`s
+INDEX = {
+    "view": _view, "permute": _permute, "unsqueeze": _unsqueeze, "squeeze": _squeeze,
+    "expand": _grow, "select": _pick, "alias": lambda x, a, ins, outs, dim: x,
+}
+
+
+def _encoded(node: fx.Node, operand: torch.Tensor) -> torch.Tensor:
+    args, kwargs = tree_map(lambda v: operand if isinstance(v, fx.Node) else v, (node.args, node.kwargs))
+    return node.target(*args, **kwargs)
+
+
+def certify(node: fx.Node, builds: list[fx.Node], x: Lowered, read) -> None:
+    """Refuse unless the core certifies, at every build, that ``read``'s moves over the operand read at each output
+    entry the operand entry torch's op reads on ``arange`` (agreeing on a fixed non-monotone permutation of it, so
+    the op reads no values) (`Core/IndexTable.lean`)."""
+    from . import core
+    from .defn import reads
+    if not core.available():
+        raise FrontendError(f"{node.target}: its index map needs the verified core's index-table certificate "
+                            f"({core.UNAVAILABLE.name})")
+    source = term.Input(tuple(lab for lab in x.labels if lab is not None), 0)
+    local = read(Lowered(source, x.labels))
+    ports = [SimpleNamespace(dims=tuple(lab.dim for lab in t.labels if lab.sort == term.FEATURE))
+             for t in (source, local.term)]
+    wire, labels = reads.valued(SimpleNamespace(inputs=ports[:1], output=ports[1], attrs={}), term.Defn(local.term),
+                                "")
+    for build in builds:
+        shape, out = tuple(build.args[0].meta["val"].shape), tuple(build.meta["val"].shape)
+        sizes = {lab: n for lab, n in zip(x.labels, shape) if lab is not None}
+        sizes |= {lab: n for lab, n in zip(local.labels, out) if lab is not None}
+        encoding = torch.arange(math.prod(shape), dtype=torch.int64)
+        shuffled = torch.randperm(encoding.numel(), generator=torch.Generator().manual_seed(0))
+        table = _encoded(build, encoding.reshape(shape))
+        if not torch.equal(_encoded(build, shuffled.reshape(shape)), shuffled[table]):
+            raise FrontendError(f"{node.target}: it reads operand values, not only their positions")
+
+        def axes(ls, extents):
+            return " ".join([str(len(ls)), *(f"{'_' if lab is None else labels.index(lab)} {n}"
+                                             for lab, n in zip(ls, extents))])
+        request = " ".join(["index.table" + wire, str(len(labels)), *(str(sizes.get(lab, 0)) for lab in labels),
+                            axes(local.labels, out), "1", axes(x.labels, shape), str(table.numel()),
+                            *(f"0 {v}" for v in table.reshape(-1).tolist())])
+        if core.ask(request) != "1":
+            raise FrontendError(f"{node.target}: the core does not certify its proposed index map "
+                                f"{type(local.term).__name__} at the build of operand shape {list(shape)}")
+
+
 def packet(target) -> str:
     return target.overloadpacket.__name__.removesuffix("_")
 
@@ -370,21 +556,25 @@ def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
     return Lowered(REDUCTIONS[packet(node.target)](over, x.term, a, counts), labels)
 
 
-def result_axes(out: Lowered, labels: list) -> list[tuple[int, term.Label | None]]:
-    """Per torch axis of a lowered result, the axis of the operand labelled ``labels`` it is (None: a kept reduced
-    singleton): the operand's axes, some reduced away or kept as singletons, in their order."""
-    kept = [lab for lab in out.labels if lab is not None]
-    same_rank = len(out.labels) == len(labels) and all(lab in (k, None) for k, lab in zip(labels, out.labels))
-    if not labels or tuple(out.term.labels) != tuple(kept) or not (same_rank or len(kept) == len(out.labels)
-                                                                  and set(kept) <= set(labels)):
-        raise FrontendError("its result's axes are not its first computed operand's, some reduced or kept as "
-                            "singletons, in their order")
-    return list(enumerate(out.labels)) if same_rank else [(labels.index(lab), lab) for lab in kept]
+def result_axes(out: Lowered, operands: list[tuple[list, list]], feature, singleton) -> list:
+    """Per torch axis of a lowered result, its axis: a computed operand's (``operands``: each one's labels and axes, by
+    torch axis), ``feature(label)`` for a new feature label, ``singleton`` for a singleton; the term's labels must be
+    the result's in torch order."""
+    kept = tuple(lab for lab in out.labels if lab is not None)
+    if not operands or tuple(out.term.labels) != kept:
+        raise FrontendError("its result's term does not label its torch axes in order")
+    own = {}
+    for labels, axes in operands:
+        for lab, axis in zip(labels, axes):
+            own.setdefault(lab, axis)
+    if any(lab not in own and lab.sort != term.FEATURE for lab in kept):
+        raise FrontendError("its result has a batch or position axis none of its operands has")
+    return [singleton if lab is None else own[lab] if lab in own else feature(lab) for lab in out.labels]
 
 
-def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
+def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], dim) -> Lowered:
     """Read the base build's lowered graph (``gms[0]``, agreeing with every build's by `signature`) as a term over
-    ``inputs``, one per placeholder."""
+    ``inputs``, one per placeholder; ``dim`` gives a new feature axis's dim from its sizes over the builds."""
     graphs = [list(gm.graph.nodes) for gm in gms]
     placeholders = iter(inputs)
     env, stated = {}, set()
@@ -403,6 +593,17 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
         a = {name: env[v] if isinstance(v, fx.Node) else v for name, v in arguments(node).items()}
         tensors = [v for v in a.values() if isinstance(v, Lowered)]
         key = packet(node.target)
+        if key in INDEX:
+            x = a["self"]
+            builds = [nodes[k] for nodes in graphs]
+            ins = list(zip(*(tuple(b.args[0].meta["val"].shape) for b in builds)))
+            outs = list(zip(*(tuple(b.meta["val"].shape) for b in builds)))
+            if len({len(b.meta["val"].shape) for b in builds}) != 1:
+                raise FrontendError(f"{node.target}: an output rank that differs between builds")
+            read = functools.partial(lambda law, v: law(v, a, ins, outs, dim), INDEX[key])
+            certify(node, builds, x, read)
+            env[node] = read(Lowered(_relabel(x.term, x.labels), x.labels, x.stated))
+            continue
         if key in REDUCTIONS:
             dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))
             counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]

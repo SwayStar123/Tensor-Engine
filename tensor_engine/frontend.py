@@ -4892,6 +4892,7 @@ class _Builder:
         self.streams: dict[str, Value] = {}        # stack container -> its stream value
         self._ancestors: dict = {}                 # `ancestors`
         self.certified: dict[str, list] = {}       # fx node -> its `extent_free` replays
+        self.lowerings: dict[str, tuple] = {}      # fx node -> its operands and Core ATen lowering (`lowering`)
         self.handed_on: list[tuple] = []           # `note_feedback`
         self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
@@ -5797,7 +5798,9 @@ class _Builder:
         return (n1.op in ("call_function", "call_method") and target in LAYOUT_NAMES or n1.target in LAYOUT_TARGETS
                 or op_key(n1) in LAYOUT_KEYS or trailing and n1.target in TRAILING_FEATURE_TARGETS
                 or n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target)
-                or _is_interpolate_target(n1.target))
+                or _is_interpolate_target(n1.target)
+                # a lowered index-only call reads its operands in their torch order (`lowered_operand`)
+                or n1.op in ("call_function", "call_method") and bool(physical) and self.moves_only(n1))
 
     def visit_materialized(self, n1):
         if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS:
@@ -7681,39 +7684,84 @@ class _Builder:
         base build's lowering reads (`aten_lowering`); every build must lower to the same graph up to extents."""
         hint = f"; {MASK_HINT}" if n.target in (torch.where, "masked_fill") else ""
         where = _unsupported(n.target, n)
-        operands = [[m for m in node.all_input_nodes if isinstance(record[m.name], torch.Tensor)]
-                    for node, record in zip(self.groups[n.name], self.records)]
+        # an index-only call may size its batch and position axes by their runtime extents (`follows_extents`)
+        moves = self.moves_only(n)
+        # every list a lowered op reads is its output shape (-1 inferred): a node in a list argument is a size
+        shaped = moves and all(
+            len(arg) == m.meta["val"].dim() and all(a in (-1, k) for a, k in zip(arg, m.meta["val"].shape))
+            for m in self.lowering(n)[1][0].graph.nodes if m.op == "call_function"
+            for arg in m.args if isinstance(arg, (list, tuple)))
+        lists = [arg for arg in (*n.args, *n.kwargs.values()) if isinstance(arg, (list, tuple))]
         for m in n.all_input_nodes:
-            if m not in operands[0]:    # baked in from the record
-                self.extent_free(m, where)
-        try:
-            graphs = [aten_lowering.lower(functools.partial(_recorded_call, node, record, tensors),
-                                          [record[m.name].detach().clone() for m in tensors])
-                      for node, record, tensors in zip(self.groups[n.name], self.records, operands)]
-        except Exception as error:      # noqa: BLE001 - torch's reason, named
-            raise FrontendError(f"{where} does not lower to Core ATen ({type(error).__name__}: {error}){hint}") \
-                from error
-        if len({aten_lowering.signature(gm) for gm in graphs}) != 1:
-            raise FrontendError(f"{where} lowers to different Core ATen graphs in different builds")
+            if isinstance(self.records[0][m.name], torch.Tensor):
+                continue
+            if shaped and any(m in arg for arg in lists) and m not in (*n.args, *n.kwargs.values()):
+                self.value_free([m], where)     # a size: `follows_extents` certifies the axis it sizes
+            else:
+                self.extent_free(m, where)      # baked in from the record
+        operands, graphs = self.lowering(n, hint)
         read = []
         for m in operands[0]:       # graph inputs numbered in operand order
             read.append(self.lowered_operand(n, m, sum(value is not None for _, value in read)))
         values = [value for _, value in read if value is not None]
-        labels = next((operand.labels for operand, value in read if value is not None), [])
         try:
-            out = aten_lowering.to_term(graphs, [operand for operand, _ in read])
-            axes = [values[0].axes[k] if lab is not None else Axis("pos", inserted=True)
-                    for k, lab in aten_lowering.result_axes(out, labels)]
+            out = aten_lowering.to_term(graphs, [operand for operand, _ in read], lambda sizes: self.dim(*sizes))
+            axes = aten_lowering.result_axes(out, [(operand.labels, value.axes) for operand, value in read
+                                                   if value is not None], lambda lab: Axis("feat", lab.dim),
+                                             Axis("pos", inserted=True))
             y = out.term if isinstance(out.term, term.Input) else self.g.define(
                 term.Defn(out.term), [value.tensor for value in values], self.definition_name(n))
         except (FrontendError, DerivationError) as error:
             raise FrontendError(f"{where} lowered to Core ATen: {error}{hint}") from None
+        if moves:
+            self.follows_extents(n, operands[0][0], read[0][0].labels, out.labels, where)
         self.g.stated.extend(premise for premise in out.stated if premise not in self.g.stated)
         if isinstance(y, term.Input):
             return replace(values[y.index], axes=axes)
         if axes == values[0].axes:
             return replace(values[0], tensor=y)
         return Value(y, axes, physical_axes=[axis.role for axis in axes])
+
+    def lowering(self, n, hint: str = "") -> tuple[list, list[fx.GraphModule]]:
+        """Each build's tensor operands of call ``n`` and its Core ATen lowering on their records (memoised); every
+        build must lower to the same graph up to extents."""
+        if n.name not in self.lowerings:
+            where = _unsupported(n.target, n)
+            operands = [[m for m in node.all_input_nodes if isinstance(record[m.name], torch.Tensor)]
+                        for node, record in zip(self.groups[n.name], self.records)]
+            try:
+                graphs = [aten_lowering.lower(functools.partial(_recorded_call, node, record, tensors),
+                                              [record[m.name].detach().clone() for m in tensors])
+                          for node, record, tensors in zip(self.groups[n.name], self.records, operands)]
+            except Exception as error:      # noqa: BLE001 - torch's reason, named
+                raise FrontendError(f"{where} does not lower to Core ATen ({type(error).__name__}: {error}){hint}") \
+                    from error
+            if len({aten_lowering.signature(gm) for gm in graphs}) != 1:
+                raise FrontendError(f"{where} lowers to different Core ATen graphs in different builds")
+            self.lowerings[n.name] = operands, graphs
+        return self.lowerings[n.name]
+
+    def moves_only(self, n) -> bool:
+        """Whether call ``n`` lowers to index-only Core ATen ops (`aten_lowering.INDEX`)."""
+        try:
+            _, graphs = self.lowering(n)
+        except FrontendError:
+            return False
+        return all(aten_lowering.packet(m.target) in aten_lowering.INDEX
+                   for m in graphs[0].graph.nodes if m.op == "call_function")
+
+    def follows_extents(self, n, m, labels: list, out: list, what: str) -> None:
+        """Certificate that index-only call ``n`` of operand ``m`` (its torch axes labelled ``labels``, the result's
+        ``out``) sizes each result axis of an operand label by that axis's extent and the others as traced, at the
+        replayed batch and position extents (`replays`): its term reads them as those labels. A finite check, as
+        `extent_free`'s."""
+        for k, (extent, _), (y, x) in self.replays([n], [n, m], what):
+            traced = self.records[k][self.groups[n.name][k].name].shape
+            want = [x.shape[labels.index(lab)] if lab is not None and lab in labels else size
+                    for lab, size in zip(out, traced)]
+            if extent and list(y.shape) != want:
+                raise FrontendError(f"{what}: at a replayed {extent} extent its result has shape {list(y.shape)}, not "
+                                    f"{want}: an axis it labels from its operand does not follow that axis's extent")
 
     def definition_name(self, n) -> str:
         """``n``'s name, suffixed until neither it nor its definition's intermediates (``name_k``) name another traced
@@ -7732,11 +7780,14 @@ class _Builder:
         tables = [*(record[m.name] for record in self.records), *self.extent_free(m, _unsupported(n.target, n))] \
             if x.kind == "const" else []
         entries = {v for table in tables for v in table.reshape(-1).tolist()}
-        if x.kind == "float" and tuple(axis.role for axis in x.axes) != x.storage_axes:
+        # a size-1 axis the model inserted is a singleton (None) where the others are as stored
+        stored = [axis for axis in x.axes if not axis.inserted] if x.physical_axes is None else x.axes
+        if x.kind == "float" and tuple(axis.role for axis in stored) != x.storage_axes:
             x = self.materialize_layout(n, x, m, force=True, suffix=f"_{m.name}")
+            stored = x.axes
         labels = term.laid_out(x.tensor, term.features(x.tensor.dims)) if x.kind == "float" else ()
         finite = x.kind == "const" and len(entries) == 1 and math.isfinite(next(iter(entries)))
-        reason = ("" if x.kind == "float" and len(labels) == len(x.axes) or finite
+        reason = ("" if x.kind == "float" and len(labels) == len(stored) or finite
                   else "a fixed table whose entries are not one finite literal in every build" if x.kind == "const"
                   else "a value whose stored axes do not place its torch axes" if x.kind == "float"
                   else f"a {x.kind!r} value: a lowered call reads computed floats and fixed literals")
@@ -7744,7 +7795,9 @@ class _Builder:
             raise FrontendError(f"{_unsupported(n.target, n)} lowered to Core ATen reads {m.name}, {reason}")
         if x.kind == "const":
             return aten_lowering.Lowered(aten_lowering.literal(entries.pop()), []), None
-        return aten_lowering.Lowered(term.Input(labels, index), list(labels)), x
+        placed = iter(labels)
+        return aten_lowering.Lowered(term.Input(labels, index), [next(placed) if any(axis is a for a in stored) else None
+                                                                  for axis in x.axes]), x
 
     def extent_free(self, m, what: str) -> list:
         """Certificate that fx node ``m``'s value, baked in as a constant, is the same at every input: it reads no

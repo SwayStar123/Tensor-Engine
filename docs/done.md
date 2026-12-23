@@ -3244,3 +3244,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   source, stand in as their records sized at the step by the extents their traced axes carry (`_Builder.stand_in`;
   replayed where the trace does not give every axis's). Llama's and HDiT's fixed rope / position tables no longer fail
   a replay at extents the model cannot run. A fixed table's copies are certified by its readers (T5's mask).
+- ATen lowering index reader (2026-12-23): index-only Core ATen calls (`view`, `permute`, `unsqueeze`, `squeeze`,
+  `expand`, `select`, `alias`) lower to moves the core certifies against torch's index table at every build
+  (`index.table`, `Proofs/Core/IndexTable.lean`); head splits by `aten.view`/`permute`, `swapaxes`, `select` pairs and
+  `expand`+`sum` derive as their arm spellings; slices, batch/position regroups and extent-baked shapes are refused.

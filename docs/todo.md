@@ -1548,6 +1548,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **ATen lowering I2 leftovers.** argmax/argmin (a winner index read as `Stop`) and the `max_eq` mask (needs amax);
   isnan/isinf; the score-mask `masked_fill`/`where` arm and `MASK_HINT` (a non-finite fill) stay until step 5; the
   `clamp` arm refuses bounds that `where`-spelt clamps derive. The jump law (§4) would tighten the O(1) step change.
+- **ATen lowering index-reader leftovers.** Laws for `slice` (an `Aff` range), `cat` (multi-operand `Cat`, not yet
+  in `TermEval`'s pull), fixed-table `index_select`/`gather`, `flip`/`roll`; a view regrouping batch or position axes
+  (sizes as extents, not records); feature transposes bind through a `Radix` relabel only where features trail. The
+  index-only membership bit (`aten_lowering.INDEX`) and the two-encoding value guard are declared, not proved. The
+  frontend arms these respell (`reshape`, `permute`, `unsqueeze`, `copies`) stay until the reader covers their layouts.
 
 - **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop
   the eval-mode premise edge by edge; check that a life carried through dropout's origins is withdrawn with it.

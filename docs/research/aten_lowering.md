@@ -78,6 +78,11 @@ logarithmic scale. The 22 rows left out are listed in §4.
 
 ## 4. Gaps
 
+- **Index reader (b), landed in part**: `view`, `permute` (`transpose`, `swapaxes`), `unsqueeze`, `squeeze`,
+  `expand`, `select`, `alias` propose `Radix/Gat/Bc` moves; the core's `index.table` certifies the moves' table at
+  every build (`Core/IndexTable.lean`, `check_sound`). A shape list sized by the runtime extents is certified by
+  replay (`_Builder.follows_extents`). Not yet: `slice`, `cat`, `index_select`/`gather`, batch/position regroups.
+
 - **I1b reductions** (done): mean = sum times the builder's `Fac` and count correction (`correspondence._checked_unscaled`),
   broadcast back by `Bc`, squares of graph operands as graph products. Open: `Red(max)` over a fixed count, var with
   correction c != 0, position reductions (runtime extents in lowered operands), no-core means.

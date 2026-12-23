@@ -1,6 +1,7 @@
 """Calls no frontend arm reads, lowered to Core ATen and read as terms (`aten_lowering`): each definition over
 existing leaves against the torch op it replaces, the registry's ATen keys, and coefficient probes (novel ops and
 respellings)."""
+import functools
 import math
 from types import SimpleNamespace
 
@@ -19,17 +20,25 @@ from tensor_engine.frontend import (Axis, Value, _Builder, _check_graph, _exact_
 from tensor_engine.objectives import CROSS_ENTROPY
 
 COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
-_D = Graph().dim("d", base_size=6)
+_GRAPH = Graph()
+_D = _GRAPH.dim("d", base_size=6)
 _LABELS = (term.B, term.P, term.feature(_D))
+
+
+@functools.cache
+def _dim(sizes):
+    """A fixed-count dim for a new feature axis of ``sizes``, as the frontend's `_Builder.dim`."""
+    return _GRAPH.dim(f"n{sizes[0]}", base_size=sizes[0])
 
 
 def _evaluate(fn, *xs):
     """``fn`` lowered and read as a term, executed by the engine's term interpreter."""
     gm = aten_lowering.lower(fn, [x.detach() for x in xs])
     out = aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, i), list(_LABELS))
-                                       for i in range(len(xs))])
+                                       for i in range(len(xs))], _dim)
     port = SimpleNamespace(dims=(_D,))
-    op = SimpleNamespace(inputs=(port,) * len(xs), output=port, attrs={})
+    output = SimpleNamespace(dims=tuple(lab.dim for lab in out.term.labels if lab.sort == term.FEATURE))
+    op = SimpleNamespace(inputs=(port,) * len(xs), output=output, attrs={})
     return interpret(term.Defn(out.term), op, list(xs), None,
                      SimpleNamespace(dtype=torch.float64, size=lambda d: d.base_size))
 
@@ -100,7 +109,7 @@ def test_a_clamp_tie_splits_the_gradient_as_its_premise_states():
     x[..., 0], x[..., 1] = -1.0, 0.5
     x.requires_grad_()
     gm = aten_lowering.lower(lambda v: v.clamp(-1, 0.5), [x.detach()])
-    assert aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS))]).stated == {
+    assert aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS))], _dim).stated == {
         aten_lowering.TIES}
     got, want = _evaluate(lambda v: v.clamp(-1, 0.5), x), x.clamp(-1, 0.5)
     torch.testing.assert_close(got, want)
@@ -114,6 +123,35 @@ def test_signature_reads_a_tensor_constant_by_value():
     tables = torch.tensor([1.0, 2, 3]), torch.tensor([1.0, 2, 4])
     graphs = [aten_lowering.lower(lambda v: v + tables[k], [torch.randn(3)]) for k in range(2)]
     assert aten_lowering.signature(graphs[0]) != aten_lowering.signature(graphs[1])
+
+
+# a torch call per index-only law (`aten_lowering.INDEX`), each certified by the core's `index.table`
+INDEX_SPOT = {
+    "view": lambda x: torch.ops.aten._unsafe_view(x, [2, 3, 3, 2]),     # Core ATen decomposes it to a view
+    "permute": lambda x: x.view(2, 3, 2, 3).permute(0, 1, 3, 2), "unsqueeze": lambda x: x.unsqueeze(2) * 2,
+    "squeeze": lambda x: (x.unsqueeze(-1) * 2).squeeze(-1), "expand": lambda x: x.unsqueeze(2).expand(2, 3, 4, 6),
+    "select": lambda x: x.view(2, 3, 2, 3).select(-1, 1), "alias": torch.ops.aten.alias,
+}
+
+
+@pytest.mark.parametrize("case", INDEX_SPOT)
+def test_index_laws_read_what_torch_reads(case):
+    """The engine's executor runs the certified moves: torch's values and VJP (the core certifies the index map, this
+    checks the term interpreter's `Move` execution against torch's op)."""
+    x = torch.randn(2, 3, 6, generator=torch.Generator().manual_seed(0), dtype=torch.float64, requires_grad=True)
+    got, want = _evaluate(INDEX_SPOT[case], x), INDEX_SPOT[case](x)
+    torch.testing.assert_close(got.reshape(-1), want.reshape(-1))
+    cotangent = torch.randn(want.shape, dtype=torch.float64)
+    torch.testing.assert_close(torch.autograd.grad(got, x, cotangent.reshape(got.shape))[0],
+                               torch.autograd.grad(want, x, cotangent)[0])
+
+
+def test_every_index_law_is_spot_checked():
+    seen = set()
+    for fn in INDEX_SPOT.values():
+        gm = aten_lowering.lower(fn, [torch.randn(2, 3, 6)])
+        seen |= {aten_lowering.packet(n.target) for n in gm.graph.nodes if n.op == "call_function"}
+    assert set(aten_lowering.INDEX) <= seen
 
 
 def test_every_law_is_spot_checked():
@@ -206,6 +244,71 @@ SAME = {
 def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     lowered, spelled = SAME[case]
     assert _rules(lowered) == _rules(spelled)
+
+
+def _heads(a):
+    return _ATEN.view(a, [a.shape[0], a.shape[1], -1, 4])
+
+
+def _pair(a):
+    return _ATEN.view(a, [a.shape[0], a.shape[1], 2, -1])
+
+
+def _halves(a):
+    return a.unflatten(-1, (2, -1))
+
+
+# index-only calls certified by the core's `index.table` (respellings of shipped arms, then novel layouts each against
+# an arm spelling of the same computation)
+INDEX = {
+    "head_split_view": (lambda a: _ATEN.view(_centred(_heads(a), -1), [a.shape[0], a.shape[1], -1]),
+                        lambda a: _centred(_grouped(a), -1).flatten(-2)),
+    "head_split_permute": (lambda a: _ATEN.permute(_centred(_ATEN.permute(_heads(a), [0, 2, 1, 3]), -1),
+                                                   [0, 2, 1, 3]).flatten(-2),
+                           lambda a: _centred(_grouped(a).transpose(1, 2), -1).transpose(1, 2).flatten(-2)),
+    "swapaxes": (lambda a: torch.swapaxes(torch.softmax(torch.swapaxes(_grouped(a), 1, 2), -1), 1, 2).flatten(-2),
+                 lambda a: torch.softmax(_grouped(a).transpose(1, 2), -1).transpose(1, 2).flatten(-2)),
+    "select_pair": (lambda a: torch.cat([_ATEN.select(_pair(a), 2, 0) * torch.sigmoid(_ATEN.select(_pair(a), 2, 1)),
+                                         _ATEN.select(_pair(a), 2, 1)], -1),
+                    lambda a: torch.cat([_halves(a)[:, :, 0] * torch.sigmoid(_halves(a)[:, :, 1]),
+                                         _halves(a)[:, :, 1]], -1)),
+    "expand_sum": (lambda a: torch.softmax(_ATEN.expand(_ATEN.unsqueeze(_grouped(a), 3),
+                                                        [a.shape[0], a.shape[1], -1, 2, 4]), -1).sum(3).flatten(-2),
+                   lambda a: (2 * torch.softmax(_grouped(a), -1)).flatten(-2)),
+    # no arm reorders two feature axes: a softmax over strided groups of width / 4 against one over contiguous groups
+    "feature_transpose": (lambda a: torch.softmax(_ATEN.permute(_grouped(a), [0, 1, 3, 2]), -1).transpose(-1, -2)
+                          .flatten(-2), lambda a: torch.softmax(a.view(*a.shape[:-1], 4, -1), -1).flatten(-2)),
+    "select_gate": (lambda a: a * torch.sigmoid(_ATEN.select(_pair(a), 2, 1)).repeat_interleave(2, -1),
+                    lambda a: a * torch.sigmoid(_halves(a)[:, :, 1]).repeat_interleave(2, -1)),
+    "expand_copies": (lambda a: (_ATEN.expand(_ATEN.unsqueeze(_grouped(a), 3), [a.shape[0], a.shape[1], -1, 2, 4])
+                                 * torch.softmax(_grouped(a), -1).unsqueeze(3)).mean(3).flatten(-2),
+                      lambda a: (_grouped(a).unsqueeze(3).expand(-1, -1, -1, 2, -1)
+                                 * torch.softmax(_grouped(a), -1).unsqueeze(3)).mean(3).flatten(-2)),
+    "unsqueeze_squeeze": (lambda a: _ATEN.squeeze.dim(_ATEN.unsqueeze(a, 2) * 2, 2), lambda a: a * 2),
+}
+
+
+@pytest.mark.parametrize("case", INDEX)
+def test_index_only_calls_derive_as_their_arm_spellings(case):
+    lowered, spelled = INDEX[case]
+    assert _rules(lowered) == _rules(spelled)
+
+
+@pytest.mark.parametrize("body,reason", [
+    (lambda a: a * _ATEN.slice(_grouped(a), 3, 0, 2).sum(-1).repeat_interleave(4, -1),
+     r"aten\.slice\.Tensor \(Core ATen\) has no scalar law"),
+    (lambda a: a * _ATEN.view(a, [a.shape[0], -1]).mean(-1, keepdim=True).unsqueeze(1),
+     r"a view regrouping the batch or a position axis"),
+    (lambda a: _ATEN.view(_centred(_ATEN.view(a, [2, 5, -1, 4]), -1), [2, 5, -1]),
+     r"at a replayed batch extent its result has shape"),
+    (lambda a: a * _ATEN.select(_pair(a), 2, a.shape[1] - 4).repeat_interleave(2, -1),
+     r"sub is computed from the runtime position extent"),
+])
+def test_index_only_calls_off_the_certified_maps_are_refused(body, reason):
+    """Slices have no law yet; a view merging the batch or a position axis, a shape baked at the traced extents and
+    an index computed from an extent are not index maps of the shipped kind."""
+    with pytest.raises(FrontendError, match=reason):
+        _rules(body)
 
 
 class _Block(nn.Module):
@@ -498,6 +601,7 @@ def test_a_call_lowering_differently_between_builds_is_refused():
     (SAME["mean"][0], r"mean.*verified core unavailable: cannot establish mean correspondence"),
     (SAME["var"][0], r"var .*verified core unavailable: cannot establish mean correspondence"),
     (lambda a: a * (a > 0), r"step leaf positive needs its range from the verified core"),
+    (INDEX["head_split_permute"][0], r"view.*needs the verified core's index-table certificate"),
 ])
 def test_without_the_core_a_lowered_region_is_refused(monkeypatch, body, reason):
     monkeypatch.setattr(core, "_LIB", None)
