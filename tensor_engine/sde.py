@@ -124,12 +124,23 @@ class BaseHyperparameters:
             raise ValueError(f"base eps must be finite and >= 0, got {self.eps}")
 
 
+def base_of(value, name: str, setting: str):
+    """``name``'s own base ``setting`` value: ``value`` itself, one for every parameter, or its entry where ``value``
+    maps engine names to their own (a torch optimizer's groups, `stock_reading.read_optimizer`)."""
+    if not isinstance(value, Mapping):
+        return value
+    if name not in value:
+        raise ValueError(f"{name}: {setting} gives no base value for it")
+    return value[name]
+
+
 def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
                         parameter_scales: Mapping[str, Mono] | None = None,
-                        base: BaseHyperparameters | None = None) -> dict[str, ScheduleExponents]:
+                        base: BaseHyperparameters | Mapping[str, BaseHyperparameters] | None = None
+                        ) -> dict[str, ScheduleExponents]:
     """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
     ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); ``base``: the
-    groups' base betas and eps (None: not given, so nothing is decided at them); each carries
+    groups' base betas and eps, one or one per parameter (None: not given, so nothing is decided at them); each carries
     `BATCH_COUPLED_STATISTICS` where the derivation states it."""
     if IN_BATCH_SCORES in d.stated:
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
@@ -149,9 +160,10 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
             raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
+        own = base_of(base, name, "base")
         try:
-            scheduled = schedule(data, group, betas=None if base is None else base.betas,
-                                 eps=None if base is None else base.eps, exposure=exposures[name],
+            scheduled = schedule(data, group, betas=None if own is None else own.betas,
+                                 eps=None if own is None else own.eps, exposure=exposures[name],
                                  unit_error=unit_errors.get(name), summed=summed,
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:

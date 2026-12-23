@@ -572,13 +572,8 @@ class SignOrthogonal(Orthogonal):
         p = float(self.orthogonaliser.rules.singular_value_map(1.0)) if nonzero > 0 else 0.0
         return StepResponse(p * law.grad_l1() / math.sqrt(nonzero) if nonzero > 0 else 0.0, p)
 
-    def action_ratio(self, law, betas):
-        """Read on the gradient's draw (`drawn_action`): Sign(M) leaves G's row space, so Muon's rule does not carry
-        over (`SIGN_SHARED_INPUT`); a lookup's is 1."""
-        if law.x is None:
-            return 1.0
-        from .step_constants import drawn_action
-        return drawn_action(law, self, betas)
+    def step_map(self, law):
+        return None         # the orthogonaliser acts on Sign(M), which mixes G's singular directions
 
 BLOCK_MOMENTS_COMPARABLE = Stated(
     "block_moments_comparable",
@@ -775,13 +770,6 @@ class PostSecondMoment(Wrapper):
             return drawn_step(law, self, betas)
         agreement, nonzero = drawn_signs(law, self.inner, betas)
         return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(nonzero))
-
-    def action_ratio(self, law, betas):
-        """Read on the gradient's draw (`drawn_action`): a block rescaling is not the inner's action; a lookup's is 1."""
-        if law.x is None:
-            return 1.0
-        from .step_constants import drawn_action
-        return drawn_action(law, self, betas)
 
     def vectors(self):
         # an inner that vectors run unchanged (an entrywise step) keeps its normaliser on them; else the inner's rule

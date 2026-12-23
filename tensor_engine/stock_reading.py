@@ -5,14 +5,27 @@ name), so each class maps to a reader of its settings; a subclass, whose step ma
 change only how the step is computed (``foreach``, ``fused``, ``capturable``, ``differentiable``) are not read."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import torch
 
 from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Momentum, Optimizer, SecondMoment
 from .frontend import Traced
 from .update_norms import PostSecondMoment
 
-# a group's base values, which `param_groups` takes once for every group
-BASE_SETTINGS = ("lr", "betas", "eps", "momentum", "weight_decay")
+# each group's base values, as `Traced.param_groups` takes them, by the group setting holding each; SGD's and RMSprop's
+# torch groups hold no betas, so their base betas are the caller's
+BASES = {"base_lr": "lr", "base_eps": "eps", "base_weight_decay": "weight_decay", "base_betas": "betas"}
+
+
+@dataclass(frozen=True)
+class Reading:
+    """A torch optimizer as the engine reads it: the descriptor to derive with (`derive_for`, `parameterize`) and its
+    groups' base values, the keywords `Traced.param_groups` and `codegen.generate` take (each one value where every
+    trained parameter's group holds the same, else one per engine name). A group without weight decay reads None: its
+    parameters get none."""
+    optimizer: Optimizer
+    bases: dict
 
 
 def _coupled(transform, decay: float) -> Chain:
@@ -107,16 +120,24 @@ _REFUSALS = {
 REFUSED = {cls: _REFUSALS[name] for name, cls in vars(torch.optim).items() if name in _REFUSALS}
 
 
-def _base_value(value):
-    return tuple(map(float, value)) if isinstance(value, (tuple, list)) else float(value)
+def _base(setting: str, value):
+    """A group's base value of ``setting``: betas as a tuple, no weight decay as None."""
+    if setting == "betas":
+        return tuple(map(float, value))
+    return None if setting == "weight_decay" and not value else float(value)
 
 
-def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torch.nn.Module) -> Optimizer:
-    """The engine descriptor executing ``optimizer``'s update on ``model``, the module ``traced`` traced (for
-    `derive_for`, `parameterize`). Its base values (lr, betas or momentum as beta1, eps, decay) are the user's constants,
-    one of each for every group. Groups reading different descriptors (Nesterov on some) give an `Assignment` by the
-    trace's engine names. Raises ValueError naming why a class or a setting is refused, or a parameter the trace trains
-    and ``optimizer`` does not."""
+def _bases(group: dict) -> dict:
+    return {key: _base(setting, group[setting]) for key, setting in BASES.items() if setting in group}
+
+
+def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torch.nn.Module) -> Reading:
+    """``optimizer``'s update on ``model``, the module ``traced`` traced, as the engine reads it (`Reading`): each
+    parameter's descriptor and base values (lr, eps, betas, weight decay) its own group's. Groups reading different
+    descriptors (Nesterov on some, coupled L2 on some) give an `Assignment` by the trace's engine names. Raises
+    ValueError naming why a class or a setting is refused, a parameter the trace trains and ``optimizer`` does not,
+    an engine name (a stacked block, a tied weight) two groups read differently, or SGD groups differing in momentum
+    (its beta1: torch holds no beta2, so the caller passes one ``base_betas``)."""
     kind = type(optimizer)
     name = f"torch.optim.{kind.__name__}"
     if kind in REFUSED:
@@ -133,18 +154,17 @@ def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torc
             descriptors.append(READERS[kind](group))
         except ValueError as refusal:
             raise ValueError(f"{name} group {index}: {refusal}") from None
-    for setting in BASE_SETTINGS:
-        # a group without momentum reads no beta1, so it may sit beside one with
-        values = {_base_value(g[setting]) for g in optimizer.param_groups
-                  if setting in g and (setting != "momentum" or g[setting])}
-        if len(values) > 1:
-            raise ValueError(f"{name}: its groups differ in {setting} ({sorted(values)}): the rules scale one base value "
-                             "(`param_groups` takes a single base_lr, base_betas, base_eps and base_weight_decay)")
-    read = {id(p): descriptor for group, descriptor in zip(optimizer.param_groups, descriptors) for p in group["params"]}
+    # a group without momentum reads no beta1, so it may sit beside one with
+    momenta = {float(g["momentum"]) for g in optimizer.param_groups if g.get("momentum")}
+    if len(momenta) > 1:
+        raise ValueError(f"{name}: its groups differ in momentum ({sorted(momenta)}), its beta1: torch.optim.SGD holds "
+                         "no beta2, so the reading gives no base betas and the caller's one base_betas reads one beta1")
+    read = {id(p): (descriptor, _bases(group))
+            for group, descriptor in zip(optimizer.param_groups, descriptors) for p in group["params"]}
     named = list(model.named_parameters(remove_duplicate=False))
     if not read.keys() <= {id(p) for _, p in named}:
         raise ValueError(f"{name}: a parameter of its groups is not one of model's")
-    held: dict[str, Optimizer] = {}
+    held: dict[str, tuple[Optimizer, dict]] = {}
     for torch_name, p in named:
         engine = traced.engine_name(torch_name)
         param = traced.graph.params.get(engine)
@@ -155,13 +175,21 @@ def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torc
                              f"({'requires_grad=False' if id(p) in read else 'in no group'}): add it, or trace it with "
                              "requires_grad=False")
         if held.setdefault(engine, read[id(p)]) != read[id(p)]:
-            raise ValueError(f"{name}: {torch_name} reads {read[id(p)].name} where another parameter the engine derives "
-                             f"as {engine} (a stacked block, a tied weight) reads {held[engine].name}")
+            (own, own_bases), (other, other_bases) = read[id(p)], held[engine]
+            mine, theirs = (own.name, other.name) if own != other else (f"base values {own_bases}", other_bases)
+            raise ValueError(f"{name}: {torch_name} reads {mine} where another parameter the engine derives as {engine} "
+                             f"(a stacked block, a tied weight) reads {theirs}")
+    bases = {}
+    for key in BASES:
+        values = {engine: own[key] for engine, (_, own) in held.items() if key in own}
+        if values:
+            bases[key] = next(iter(values.values())) if len(set(values.values())) == 1 else values
+    chosen = {engine: descriptor for engine, (descriptor, _) in held.items()}
     if all(d == descriptors[0] for d in descriptors):
-        return descriptors[0]
+        return Reading(descriptors[0], bases)
     rules = []
-    for descriptor in dict.fromkeys(held.values()):
-        names = frozenset(engine for engine, own in held.items() if own == descriptor)
+    for descriptor in dict.fromkeys(chosen.values()):
+        names = frozenset(engine for engine, own in chosen.items() if own == descriptor)
         rules.append((lambda param, geometry, names=names: param.name in names, descriptor, None))
     rules.append((lambda param, geometry: not param.trainable, descriptors[0], None))     # frozen: takes no step
-    return Assignment(rules, f"{kind.__name__.lower()} groups")
+    return Reading(Assignment(rules, f"{kind.__name__.lower()} groups"), bases)
