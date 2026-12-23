@@ -3236,3 +3236,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the traced batch); a position table broadcast over the batch traces as the batch axis.
 - Extent certificate, second batch point: replays also run at batch n - 1, so a count saturating at the traced batch
   (`min(B, 4)` at B = 4) refuses; `repeat_interleave` of counts alone (length = their sum, uncertified) refuses.
+- Routed crossovers (2026-12-22, referee #586): `ROUTED_EFFECTIVE_POSITIONS` states P_eff = 1/E[1/M] (Lean: the binomial
+  sum and max(1, P q) <= P_eff <= 1 + n q); each routed sign member records its coherence onset along experts
+  (`crossover.composed`, `route.coherence_crossovers`, reported as a band), and the MoE case gates its routed row at the
+  sum law's slope (`route.coherence_offset`): the route/experts known miss is retired, no coefficient changed.

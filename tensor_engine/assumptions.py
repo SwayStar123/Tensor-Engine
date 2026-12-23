@@ -1909,8 +1909,9 @@ LIMITING_MEMBER_TAIL = Stated(
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
     "A routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
-    "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
-    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated). It needs the M summands' sizes, "
+    "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions, "
+    "so P_eff = 1 / E[1 / M] (claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves E[1 / M] and its bounds, this step is "
+    "stated). It needs the M summands' sizes, "
     "each scaled by its position's routing weight, to differ by bounded factors: a router whose weight on the member "
     "concentrates on a few positions lowers the effective count below M at any member count N.")
 
