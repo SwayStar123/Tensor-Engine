@@ -498,7 +498,7 @@ lemma Ix.eval_congr (e : Ix) {c c' : Coord} (h : ∀ l ∈ e.labels, c l = c' l)
 def Fn.Smooth : Fn → List ℝ → (Nat → Prop) → Prop
   | .relu, [a], _ | .abs, [a], _ => a ≠ 0
   | .max, [a, b], _ | .min, [a, b], _ => a ≠ b
-  | .sqrt, [a], _ | .rsqrt, [a], _ => 0 < a
+  | .sqrt, [a], _ | .sqrt0, [a], _ | .rsqrt, [a], _ => 0 < a
   | .div, [_, b], _ => b ≠ 0
   | .where, [c, _, _], held => c ≠ 0 ∨ held 0
   | _, _, _ => True
@@ -538,6 +538,10 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
       simp
       ring
     case sqrt =>
+      convert (Real.hasDerivAt_sqrt hs.ne').comp 0 ha using 1
+      rfl
+    case sqrt0 =>
+      rw [ite_eq_left ((nonzero_iff _).2 hs.ne')]
       convert (Real.hasDerivAt_sqrt hs.ne').comp 0 ha using 1
       rfl
     case rsqrt =>

@@ -8,7 +8,7 @@ namespace TensorEngine.Core.Term.Member
     The member query encodes an ungrouped mean as a sum (its divisor is constant). -/
 def edges (t : Term) (l : Nat) : Node → List (Nat × Bool)
   | .co _ f args =>
-    if ["add", "sub", "mul", "div", "sq", "sqrt", "rsqrt", "neg", "exp"].contains f
+    if ["add", "sub", "mul", "div", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "exp"].contains f
     then args.map (·, false) else []
   | .red _ over a true => [(a, over.contains l && (node t a).labels.contains l)]
   | .ein ls args => args.map fun a => (a, !ls.contains l && (node t a).labels.contains l)

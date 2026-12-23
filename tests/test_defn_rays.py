@@ -105,7 +105,7 @@ def test_no_core_keeps_norm_conditional(monkeypatch, variant, clamp, eps):
     op = y.producer
     assert core.degrees(op, of(op).defn(op)) is None
     scale = of(op).rescaling(op)
-    assert PARAM not in scale.degrees and {PARAM: 1} in scale.ties
+    assert scale.degrees == {0: 0, PARAM: 1} and not scale.ties
     assert scale.stated[0] == (NORM_EPS_NEGLIGIBLE,)
     share = BOUNDED_CENTRED_SHARE if variant == "layer" else BOUNDED_RADIAL_SHARE
     assert {share, NONZERO_NORM_ROWS} <= set(of(op).own_stated(op))

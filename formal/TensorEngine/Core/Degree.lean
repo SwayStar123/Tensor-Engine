@@ -1,7 +1,5 @@
-/- Positive rescaling of one value slot, over the valued Defn DAG. At s + ε we
-   can factor out either s's power or ε's. Keep the two residual powers on
-   the *edges* of the addition: shared operands elsewhere remain untouched.
-   Soundness, including the two exact interpolation identities: Proofs/Core/Degree. -/
+/- Positive rescaling of one slot in a valued Defn DAG. Extract the signal power at a
+   floor, keeping residual powers local to addition edges. Proofs/Core/Degree. -/
 import TensorEngine.Core.ScaleCodec
 import TensorEngine.Core.TermEvalApi
 
@@ -27,11 +25,11 @@ def equal (x y : Rat) : Fact := if x = y then known x else {}
 def splitAtDegree (x y d : Rat) : Fact :=
   {degree := some d, shift := (x - d, y - d)}
 
-def plus (dominant : Bool) (a b : Fact) (x y : Rat) : Fact :=
+def plus (a b : Fact) (x y : Rat) : Fact :=
   if a.literal = some 0 then known y
   else if b.literal = some 0 then known x
-  else if a.constant then splitAtDegree x y (if dominant then x else y)
-  else if b.constant then splitAtDegree x y (if dominant then y else x)
+  else if a.constant then splitAtDegree x y y
+  else if b.constant then splitAtDegree x y x
   else equal x y
 
 /-- Extensions to TermEval's function vocabulary, value only. -/
@@ -46,7 +44,6 @@ def function (fn : String) (attr : Val) : Function :=
     if fn == "clamp" && attr == .lit 0 then .basic .relu
     else if fn == "pow" then .power
     else if fn == "reciprocal" then .inv
-    else if fn == "sqrt0" then .basic .sqrt
     else if fn == "leaky_relu" then .leaky
     else .other
 
@@ -54,28 +51,28 @@ def fixed (x : Rat) : Fact := if x = 0 then known 0 else {}
 
 def unary (x : Rat) : Function → Fact
   | .basic .sq => known (x * 2)
-  | .basic .sqrt => known (x * (1/2))
+  | .basic .sqrt | .basic .sqrt0 => known (x * (1/2))
   | .basic .rsqrt => known (x * (-(1/2)))
   | .inv => known (-x)
   | .basic .abs | .basic .relu | .basic .neg | .basic .identity | .leaky => known x
   | _ => fixed x
 
-def binary (dominant : Bool) (a b : Fact) (x y : Rat) : Function → Fact
+def binary (a b : Fact) (x y : Rat) : Function → Fact
   | .basic .mul => known (x + y)
   | .basic .div => known (x - y)
-  | .basic .add => plus dominant a b x y
+  | .basic .add => plus a b x y
   | .basic .sub | .basic .max | .basic .min => equal x y
   | .power => match b.literal with
     | some q => known (x * q)
     | none => if x = 0 then fixed y else {}
   | _ => if x = 0 then fixed y else {}
 
-def coordinate (dominant : Bool) (fn : Function) (get : Nat → Fact) : List Nat → Fact
+def coordinate (fn : Function) (get : Nat → Fact) : List Nat → Fact
   | [a] => match (get a).degree with
     | some x => unary x fn
     | none => {}
   | [a,b] => match (get a).degree, (get b).degree with
-    | some x, some y => binary dominant (get a) (get b) x y fn
+    | some x, some y => binary (get a) (get b) x y fn
     | _, _ => {}
   | args => if args.all fun a => (get a).degree == some 0 then known 0 else {}
 
@@ -112,7 +109,7 @@ def common : List (Option Rat) → Option Rat
   | some d :: ds => if ds.all (· == some d) then some d else none
   | _ => none
 
-def transfer (t : Diagram) (i : Slot) (dominant : Bool) (get : Nat → Fact) (n : Nat) : Fact :=
+def transfer (t : Diagram) (i : Slot) (get : Nat → Fact) (n : Nat) : Fact :=
   match t.nd n with
   | .input j _ => known (if i = some j then 1 else 0)
   | .leaf _ => match t.val n with
@@ -126,7 +123,7 @@ def transfer (t : Diagram) (i : Slot) (dominant : Bool) (get : Nat → Fact) (n 
     | .pred _ => known 0
     | _ => {}
   | .stop _ a => {degree := (get a).degree}
-  | .co _ name args => coordinate dominant (function name (t.val n)) get args
+  | .co _ name args => coordinate (function name (t.val n)) get args
   | .ein _ args => {degree := total get args}
   | .red _ _ a _ => match (get a).degree with
     | some x => reduction t n x
@@ -136,27 +133,18 @@ def transfer (t : Diagram) (i : Slot) (dominant : Bool) (get : Nat → Fact) (n 
   | .sel _ _ a => if (get a).degree == some 0 then known 0 else {}
   | _ => {}
 
-def scan (t : Diagram) (i : Slot) (dominant : Bool) : Array Fact :=
+def scan (t : Diagram) (i : Slot) : Array Fact :=
   (List.range t.term.nodes.size).foldl
-    (fun ds n => ds.push (transfer t i dominant (ds.getD · {}) n)) #[]
-
-structure Profile where
-  degree : Rat
-  shifts : Array Shift
-
-def profile (t : Diagram) (i : Slot) (dominant : Bool) : Option Profile := do
-  let ds := scan t i dominant
-  let d ← (ds.getD t.term.root {}).degree
-  return ⟨d, ds.map (·.shift)⟩
+    (fun ds n => ds.push (transfer t i (ds.getD · {}) n)) #[]
 
 inductive Answer where
   | exact (d : Rat)
-  | floor (signal dominant : Profile)
+  | floor (signal : Rat)
 
-def read (t : Diagram) (i : Slot) : Option Answer := do
-  let a ← profile t i false
-  if a.shifts.all (· == (0,0)) then return .exact a.degree
-  return .floor a (← profile t i true)
+def read (t : Diagram) (i : Slot) : Option Answer :=
+  let ds := scan t i
+  (ds.getD t.term.root {}).degree.map fun d =>
+    if ds.all (fun a => a.shift == (0,0)) then .exact d else .floor d
 
 /-- A fibre fixes the labels in keep. Reductions must stay inside it.
     Only the scaled input can introduce a kept axis, so pointwise broadcasts
@@ -183,14 +171,10 @@ open Protocol
 
 def showRat (q : Rat) := s!"{ScaleCodec.showInt q.num} {ScaleCodec.showInt q.den}"
 
-def Profile.tokens (p : Profile) : List String :=
-  showRat p.degree :: toString p.shifts.size ::
-    p.shifts.toList.flatMap fun (x,y) => [showRat x, showRat y]
-
 def tokensOf : Option Answer → List String
   | none => ["_"]
   | some (.exact d) => [showRat d]
-  | some (.floor a b) => "floor" :: a.tokens ++ b.tokens
+  | some (.floor d) => ["floor", showRat d]
 
 /-- Moves need only the operands: routing includes broadcasting a resized
     singleton at every coordinate of a subsequent use. An ordinary TermEval

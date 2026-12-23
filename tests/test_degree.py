@@ -100,21 +100,19 @@ def test_floor_interpolates_instead_of_granting_a_gauge(reverse):
     floor = t.co("add", *(reversed(terms) if reverse else terms))
     out = t.co("mul", x, t.co("rsqrt", floor))
     definition = t.Defn(out)
-    result, = core.degrees(op, definition).inputs
+    degrees = core.degrees(op, definition)
+    result, = degrees.inputs
     assert isinstance(result, core.FloorDegree)
-    nodes = t.walk(out)
-    # Each branch extracts the character of one addend, leaving its edge unshifted.
-    assert not result.signal.shifts[nodes.index(floor)][int(reverse)]
-    assert not result.dominant.shifts[nodes.index(floor)][int(not reverse)]
+    # The signal is the only degree exported. In this example a positive
+    # scaling c divides the effective epsilon by c², on either operand order.
+    wire, _ = reads.valued(op, definition, "degrees")
+    assert core.ask(wire) == f"floor {core._fraction(result.degree)} {core._fraction(degrees.parameter)}"
     stat = X.square().mean(dim=1, keepdim=True)
     for c in SCALES:
         actual = interpret(definition, op, [c * X], None, CTX)
         assert not torch.allclose(actual, interpret(definition, op, [X], None, CTX))
-        for branch in (result.signal, result.dominant):
-            left, right = branch.shifts[nodes.index(floor)]
-            a, b = (right, left) if reverse else (left, right)
-            adjusted = X / (c ** float(a) * stat + c ** float(b) * eps).sqrt()
-            torch.testing.assert_close(actual, c ** float(branch.degree) * adjusted)
+        adjusted = X / (stat + eps / c ** 2).sqrt()
+        torch.testing.assert_close(actual, c ** float(result.degree) * adjusted)
 
 
 def test_product_character_requires_no_unproved_cardinality():
@@ -496,7 +494,7 @@ def test_explicit_norm_axes_are_only_valid_at_the_declared_rank():
         torch.testing.assert_close(interpret(p.defn(op), op, [changed], None, CTX), expected)
 
 
-def test_omitting_a_position_cannot_move_a_trailing_statistic():
+def test_trailing_axes_follow_the_runtime_rank_but_named_axes_do_not():
     from tensor_engine.graph import Reduction
 
     g = Graph()
@@ -506,8 +504,8 @@ def test_omitting_a_position_cannot_move_a_trailing_statistic():
     over = Reduction.of(g, (d,), "stat", rank=2)
     op = g.norm(h, "probe", over=over, gain=False, eps=0.).producer
     data = torch.tensor([[[2., 1.], [2., 1.]]], dtype=CTX.dtype)
-    with pytest.raises(ValueError, match="requires rank 2"):
-        of(op).run(op, [data], None, CTX)
+    actual = of(op).run(op, [data], None, CTX)
+    torch.testing.assert_close(actual, data / data.square().mean(-1, keepdim=True).sqrt())
     flat = data[:, :, 0]
     torch.testing.assert_close(of(op).run(op, [flat], None, CTX), interpret(of(op).defn(op), op, [flat], None, CTX))
     explicit = Reduction.of(g, (d,), "stat", executed=((1,), 3))
@@ -660,7 +658,12 @@ def test_a_singular_centred_statistic_never_supplies_a_live_gauge(monkeypatch, g
         else:
             assert result.isnan().all()
             assert not {ANY, SCALE} & of(op).invariance(op, frozenset(), [set()])[0]
-            assert not of(op).rescaling(op).degrees
+            action = of(op).rescaling(op)
+            if native:
+                assert not action.degrees
+            else:
+                from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE
+                assert action.degrees == {0: 0} and action.stated == {0: (NORM_EPS_NEGLIGIBLE,)}
 
 
 def test_position_scale_needs_feature_roles_not_position_extents(monkeypatch):
@@ -739,3 +742,54 @@ def test_global_character_alone_cannot_cancel_position_scales(monkeypatch):
     moved[:, 1] *= 3
     assert not torch.allclose(*(interpret(definition, op, [v], None, CTX) for v in (data, moved)))
     assert SCALE not in rule.invariance(op, frozenset(), [set()])[x.index]
+
+
+def test_packed_position_links_allow_a_trailing_feature_block():
+    g = Graph()
+    d, e = (g.dim(name, base_size=n) for name, n in (("d", 2), ("e", 3)))
+    x = g.input("x", (d, e), encoding="dense")
+    x.layout = None
+    x.placement = ("batch", ("position", x.name, 1), ("mul", d, e))
+    op = g.norm(x, "packed", over=(d, e), eps=0.).producer
+    data = torch.arange(1., 13., dtype=CTX.dtype).view(1, 2, 2, 3)
+    gain = torch.ones(2, 3, dtype=CTX.dtype)
+    expected = data / data.square().mean((-2, -1), keepdim=True).sqrt()
+    torch.testing.assert_close(of(op).run(op, [data], gain, CTX), expected)
+    torch.testing.assert_close(interpret(of(op).defn(op), op, [data], gain, CTX), expected)
+
+
+def test_numpy_real_values_and_negative_infinity_masks():
+    import numpy as np
+
+    op, x = unary()
+    for dtype in (np.float16, np.float32, np.float64):
+        q = dtype(.25)
+        powered = t.Defn(t.co("pow", t.co("sq", x), t.Const((), q)))
+        check(op, powered, [X])
+        mask, _ = reads.valued(op, t.Defn(t.co("add", x, t.Const((), dtype(-np.inf)))))
+        assert "masked" in mask.split()
+
+
+def test_valued_shape_preserving_differential_has_the_ein_read():
+    from tensor_engine.defn.diff import Differential
+
+    op, x = unary()
+    projected = t.Defn(Differential(x.labels, (x, x), like=x))
+    plain = t.Defn(t.ein(x.labels, x, x))
+    torch.testing.assert_close(interpret(projected, op, [X], None, CTX), X.square())
+    assert reads.valued(op, projected) == reads.valued(op, plain)
+    assert core.degrees(op, projected).inputs == (None,)  # no grid proof for the shape witness
+
+
+def test_zero_safe_length_preserves_member_coverage_and_equivalence():
+    op, x = unary()
+    d = x.labels[-1]
+
+    def normalise(square):
+        return t.Defn(t.co("div", x, t.co("sqrt0", t.red("sum", (d,), square))))
+
+    left, right = normalise(t.co("sq", x)), normalise(t.co("mul", x, x))
+    assert reads.covers_members(op, left, x.index, d.dim)
+    assert core.equivalent(*(reads.valued(op, candidate, "", axes=x.labels)[0] for candidate in (left, right)))
+    for candidate in (left, right):
+        torch.testing.assert_close(interpret(candidate, op, [X], None, CTX), torch.nn.functional.normalize(X))

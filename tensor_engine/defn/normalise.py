@@ -187,6 +187,13 @@ def rescaling(rule, op):
     # Exact characters only. The approximate input gauge comes from the
     # quadratic law with its own premise, never from a floor factorization.
     definition = term_for(rule, op)
+    if not verified.available() and definition.executes_as is not None:
+        # Keep the shipped quadratic rule without the degree reader, including
+        # its negligible-floor premise. No exact input symmetry follows.
+        if floor_bound(op):
+            return rescaled(op, {PARAM: 1})
+        return rescaled(op, {0: 0, PARAM: 1},
+                        stated=None if rule.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
     # The emitted kernel explicitly withholds its input lineage for a
     # collapsed statistic. Neither a zero denominator nor 0/0 grants a gauge.
     if definition.executes_as is not None and not definition.origins:
@@ -211,7 +218,7 @@ def rescaling(rule, op):
     # untracked floor (e.g. clamp) the quadratic law supplies the degree.
     i = projection.source.index
     slot = ds.inputs[i] if ds is not None else None
-    exact[i] = slot.signal.degree if isinstance(slot, verified.FloorDegree) else 0
+    exact[i] = slot.degree if isinstance(slot, verified.FloorDegree) else 0
     return rescaled(op, exact, stated={i: (NORM_EPS_NEGLIGIBLE,)})
 
 
