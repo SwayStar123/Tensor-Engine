@@ -545,8 +545,8 @@ BUILDER = {
     "lowered": (_b(lambda m, q, k: torch.expm1(q)), (
         _b(lambda m, q, k: torch.atan(q)), _b(lambda m, q, k: F.elu(q, alpha=m.width / 8)),
         _a("lowered", lambda m, q, k: torch.maximum(q, k), _unbroadcastable))),
-    "lowered_operand": (_b(lambda m, q, k: torch.maximum(q, k)), (
-        _b(lambda m, q, k: torch.maximum(q, m.q.bias)), _b(lambda m, q, k: torch.maximum(q, torch.tensor(-math.inf))))),
+    "lowered_input": (_b(lambda m, q, k: torch.maximum(q, k)), (
+        _b(lambda m, q, k: torch.maximum(q, torch.tensor(-math.inf))),)),
     "extent_free": (_b(BATCH_MASK), (
         _b(lambda m, q, k: q / q.new_full((), q.shape[0])),
         _b(lambda m, q, k: q * torch.ones(q.shape[0], 1, 1).add_(q.shape[0])),

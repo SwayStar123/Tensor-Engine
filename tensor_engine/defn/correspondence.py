@@ -25,7 +25,9 @@ def _frames(ix):
 
 
 def _axis(a, b):
-    return (isinstance(b, term.Label) and a.sort == b.sort and a.dim == b.dim
+    """Whether ``b`` names ``a``'s coordinates; a key label is a position axis read as pairwise scores' keys."""
+    return (isinstance(b, term.Label) and (a.sort == b.sort or {a.sort, b.sort} == {term.POSITION, term.KEY})
+            and a.dim == b.dim
             and (b.count is None or b.count == a.count) and (b.extent == "infer" or b.extent == a.extent)
             and (b.width is None or b.width == (a.width or 1)) and not a.packed and not b.packed)
 

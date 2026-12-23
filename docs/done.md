@@ -3244,3 +3244,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   source, stand in as their records sized at the step by the extents their traced axes carry (`_Builder.stand_in`;
   replayed where the trace does not give every axis's). Llama's and HDiT's fixed rope / position tables no longer fail
   a replay at extents the model cannot run. A fixed table's copies are certified by its readers (T5's mask).
+- ATen lowering, reader (c) contractions (2026-12-23): `mm`, `bmm` and `addmm` (`baddbmm`, `dot`, `mv` decompose onto
+  them or onto `mul`+`sum`) lower to one `Ein` labelled by role (`aten_lowering.CONTRACTIONS`); a second free position
+  becomes the key axis. A parameter operand binds as `F.linear`'s matrix action, an `addmm` bias and literal `alpha` as
+  its bias and multiplier; activation pairs read by `defn.rules` (key sum, new Gram law → `contract`, a literal factor
+  fused into the contraction's multiplier). Derive-must-match: `bmm(q, kᵀ)`, `bmm(p, v)`, `baddbmm` (alpha, sum),
+  `bmm / c`, `mm(x, Wᵀ).view + b`, `addmm(b, x, Wᵀ[, alpha])` give the shipped `@` / `F.linear` coefficients. Refused,
+  naming the law: a parameter not acting on the trailing axis, a non-unit or non-vector `addmm` bias, a feature held
+  twice. `scores_ein` / `scores_reduce` leave the generality known failures.

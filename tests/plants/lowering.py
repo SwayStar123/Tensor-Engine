@@ -5,13 +5,14 @@ import math
 from types import SimpleNamespace
 
 import torch
+import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import Graph, aten_lowering
+from tensor_engine import Graph, aten_lowering, frontend, trace
 from tensor_engine.defn import correspondence, term
 from tensor_engine.defn.bounds import CountRatio, NominalCount
 from tensor_engine.errors import FrontendError
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
 from tests.plants import Plant
 
 _GRAPH = Graph()
@@ -57,6 +58,37 @@ def _mean(out):
     return isinstance(out, term.Red) and out.how == "mean"
 
 
+_S = (term.Label("w#0", term.STORAGE), term.Label("w#1", term.STORAGE))         # a parameter's axes
+_ROWS = (term.B, term.feature(_D))
+_K = term.Label("k", term.KEY)
+_BOUND = SimpleNamespace(matrix=lambda x, w, axis: x, bias=lambda y, b: y)        # a contraction's binders
+
+
+def _lowered(labels, index=0, torch_order=None):
+    return aten_lowering.Lowered(term.Input(labels, index), list(torch_order or labels))
+
+
+def _addmm(beta=1, bias=_S[:1]):
+    return aten_lowering._addmm({"self": _lowered(bias, 2), "mat1": _lowered(_ROWS), "mat2": _lowered(_S, 1),
+                                 "beta": beta, "alpha": 1, "parameters": _BOUND})
+
+
+def _scale(free=False):
+    """`_LoweredRegion.scale` of a traced linear op, its multiplier made free if ``free``."""
+    traced = trace(lambda w: nn.Sequential(nn.Linear(8, w), nn.Linear(w, 4)), lambda m: (torch.randn(2, 8),), (8, 16),
+                   {"input_1": "BF"})
+    op = next(op for op in traced.graph.ops if op.has_factor)
+    if free:
+        op.attrs["factor"] = None
+    region = SimpleNamespace(bound=lambda y: SimpleNamespace(tensor=SimpleNamespace(producer=op)),
+                             b=SimpleNamespace(factor=lambda *values: Mono.from_dict({}), records=[None]))
+    return frontend._LoweredRegion.scale(region, "y", 2.0)
+
+
+def _bound(torch_order=None):
+    return frontend._LoweredRegion.bound(SimpleNamespace(inputs=[(None, "value")]), _lowered(_X, 0, torch_order))
+
+
 NOT_CHECKS = {"tensor_engine.aten_lowering:activation": "the registry activation an ATen call executes, or None"}
 
 PLANTS = {
@@ -87,14 +119,35 @@ PLANTS = {
         lambda: _read(lambda x: F.hardtanh(x, -math.inf, 1), _ONE), lambda: _read(lambda x: F.hardtanh(x, -1, 1), _ONE),
         raises=FrontendError),
     "tensor_engine.aten_lowering:result_axes": Plant(
-        lambda: aten_lowering.result_axes(aten_lowering.Lowered(term.Input(_X, 0), list(_X)), list(_X[:2])),
-        lambda: aten_lowering.result_axes(aten_lowering.Lowered(term.Input(_X, 0), list(_X)), list(_X)),
-        raises=FrontendError),
+        lambda: aten_lowering.result_axes(_lowered(_X), [list(_X[:2])]),
+        lambda: aten_lowering.result_axes(_lowered(_X), [list(_X)]), raises=FrontendError),
+    "tensor_engine.aten_lowering:_ein": tuple(
+        Plant(fault, clean, raises=FrontendError) for fault, clean in (
+            (lambda: aten_lowering._ein("ij,jk->ik", _lowered(_S, 1), _lowered(_ROWS), parameters=_BOUND),
+             lambda: aten_lowering._ein("ij,jk->ik", _lowered(_ROWS), _lowered(_S, 1), parameters=_BOUND)),
+            (lambda: aten_lowering._ein("ij,jk->ki", _lowered(_ROWS), _lowered(_S, 1), parameters=_BOUND),
+             lambda: aten_lowering._ein("ij,jk->ik", _lowered(_ROWS), _lowered(_S, 1), parameters=_BOUND)),
+            (lambda: aten_lowering._ein("bji,bjk->bik", _lowered(_X), _lowered(_X, 1)),             # a feature twice
+             lambda: aten_lowering._ein("bij,bkj->bik", _lowered(_X), _lowered(_X, 1))),            # pairwise scores
+            (lambda: aten_lowering._ein("bij,bkj->bik", _lowered(_X), _lowered((*_X[:2], term.feature(_E)), 1)),
+             lambda: aten_lowering._ein("bij,bkj->bik", _lowered(_X), _lowered(_X, 1))),
+            (lambda: aten_lowering._ein("bij,bjk->bik", _lowered(_X, 0, (term.B, None, _X[2])),
+                                        _lowered(_X[::-1], 1, (term.B, _X[2], term.P))),
+             lambda: aten_lowering._ein("bij,bjk->bik", _lowered(_X), _lowered(_X[::-1], 1, (term.B, _X[2], term.P)))))),
+    "tensor_engine.aten_lowering:_named": Plant(
+        lambda: aten_lowering._named(term.co("mul", term.Input(_X, 0), term.Input(_X, 0)), {term.P: _K}),
+        lambda: aten_lowering._named(term.Input(_X, 0), {term.P: _K}), raises=FrontendError),
+    "tensor_engine.aten_lowering:_addmm": tuple(
+        Plant(fault, _addmm, raises=FrontendError) for fault in (lambda: _addmm(beta=0.5), lambda: _addmm(bias=_S))),
+    "tensor_engine.frontend:_LoweredRegion.scale": Plant(lambda: _scale(free=True), _scale, raises=FrontendError),
+    "tensor_engine.frontend:_LoweredRegion.bound": Plant(
+        lambda: _bound((term.B, _X[2], term.P)), _bound, raises=FrontendError),
     "tensor_engine.aten_lowering:to_term": tuple(
         Plant(fault, lambda: _read(torch.expm1, _ONE), raises=FrontendError) for fault in (
             lambda: _read(torch.atan, _ONE), lambda: _read(lambda x: torch.complex(x, x), _ONE), _listed,
             lambda: _read(torch.pow, _TWO),
             lambda: _read(lambda x: x + _TABLE, _ONE),
             lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE),
-            lambda: _read(lambda x: x.dim(), _ONE))),
+            lambda: _read(lambda x: x.dim(), _ONE),
+            lambda: aten_lowering.to_term([aten_lowering.lower(torch.exp, [torch.randn(6, 6)])], [_lowered(_S)]))),
 }

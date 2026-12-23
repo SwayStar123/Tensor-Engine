@@ -481,6 +481,108 @@ FIRST_ARGUMENT_VALUES = {*IDENTITY_METHODS, "expand_as", "view_as", "reshape_as"
 SCORE_CONTRACTIONS = {"matmul", "bmm", "einsum", "baddbmm"}
 
 
+def _transposed(apply, value):
+    return apply(value).transpose(0, 1)
+
+
+def _role_input(x: Value, index: int) -> aten_lowering.Lowered:
+    """Lowered graph input ``index`` labelled by its torch axes' roles, not placed in storage: a value only a
+    parameter's matrix action or bias reads (`_LoweredRegion`); a definition reading it fails `Graph.define`'s
+    placement check."""
+    labels = [term.B if axis.role == "batch" else term.feature(axis.dim) if axis.role == "feat" else term.P
+              for axis in x.axes]
+    return aten_lowering.Lowered(term.Input(tuple(labels), index), labels)
+
+
+class _LoweredRegion:
+    """One lowered call's graph inputs (per input its operand and value) and the parameter reads its contractions bind
+    (`aten_lowering.to_term`): a parameter's matrix action and an added bias, by the builders ``F.linear`` uses."""
+
+    def __init__(self, builder: "_Builder", n):
+        self.b, self.n, self.inputs, self.parts = builder, n, [], 0
+
+    def read(self, m, contracted: bool, acted: bool) -> aten_lowering.Lowered:
+        operand, value = self.b.lowered_operand(self.n, m, len(self.inputs), contracted, acted)
+        if value is not None:
+            self.inputs.append((operand, value))
+        return operand
+
+    def add(self, value: Value) -> aten_lowering.Lowered:
+        """A value the region bound, as its next graph input: labelled by its stored axes where they are its torch axes,
+        else by their roles (`_role_input`: read only by the region's binders)."""
+        labels = term.laid_out(value.tensor, term.features(value.tensor.dims))
+        operand = aten_lowering.Lowered(term.Input(labels, len(self.inputs)), list(labels)) \
+            if len(labels) == len(value.axes) and value.storage_axes == tuple(axis.role for axis in value.axes) \
+            else _role_input(value, len(self.inputs))
+        self.inputs.append((operand, value))
+        return operand
+
+    def bound(self, x: aten_lowering.Lowered) -> Value:
+        """``x``'s value, a computed one defined first; its torch axes must be its stored ones."""
+        if not isinstance(x.term, term.Input):
+            self.parts += 1
+            return self.value(x, f"{self.b.definition_name(self.n)}_part{self.parts}")
+        if tuple(x.term.labels) != tuple(x.labels):
+            raise FrontendError("a parameter acts on a permuted view")
+        return self.inputs[x.term.index][1]
+
+    def matrix(self, x: aten_lowering.Lowered, w: aten_lowering.Lowered, axis: int) -> aten_lowering.Lowered:
+        """x's trailing axis contracted with axis ``axis`` of parameter (view) ``w``: ``F.linear`` of its other axis."""
+        weight = self.inputs[w.term.index][1]
+        if axis == 0:
+            base = weight.parameter_map or ParameterMap(
+                0.0, 1.0, _identity, tuple(self.b.params[0][weight.param].shape), False,
+                self.b.parameter_storage_shape(weight.param), tuple(range(self.b.params[0][weight.param].ndim)))
+            weight = replace(weight, parameter_map=replace(base, apply=functools.partial(_transposed, base.apply),
+                                                           axes=base.axes[::-1]))
+        out = self.b.dim(*(p.shape[1 - axis] for p in self.b.mapped_parameter(weight)))
+        return self.add(self.b.linear_use(self.n, self.bound(x), weight, None, out))
+
+    def scale(self, y: aten_lowering.Lowered, c: float) -> aten_lowering.Lowered:
+        """A matrix action ``y`` the region bound times the literal ``c``, fused into its multiplier as
+        `_Builder.multiply` fuses one."""
+        op = self.bound(y).tensor.producer
+        if not (op.has_factor and of(op).output_factor(op) and op.factor is not None):
+            raise FrontendError(f"{op.output.name}: a literal scale of a matrix action whose multiplier is derived")
+        op.attrs["factor"] = op.factor + self.b.factor(*[float(c)] * len(self.b.records))     # equal in every build
+        op.attrs["base_factor"] = op.attrs.get("base_factor", 1.0) * float(c)
+        return y
+
+    def bias(self, y: aten_lowering.Lowered, b: aten_lowering.Lowered) -> aten_lowering.Lowered:
+        """Parameter (view) ``b`` added along the trailing feature of matrix action ``y``: ``F.linear``'s bias."""
+        x = self.bound(y)
+        features = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+        return self.add(replace(x, tensor=self.b.parameter_bias(self.n, x.tensor, self.inputs[b.term.index][1],
+                                                                 self.n.name, features, dims=(x.axes[-1].dim,))))
+
+    def key_axis(self, t: term.Term, key: term.Label) -> Axis:
+        """The key axis a lowered contraction introduced (`aten_lowering.CONTRACTIONS`): the position axis of the graph
+        input it renames, as pairwise scores' keys."""
+        x, k = next((x, k) for x in term.walk(t) if isinstance(x, term.Input) for k, lab in enumerate(x.labels)
+                    if lab == key)
+        operand, value = self.inputs[x.index]
+        return replace(value.axes[operand.labels.index(operand.term.labels[k])], keys=True)
+
+    def value(self, out: aten_lowering.Lowered, name: str) -> Value:
+        """The value of ``out``, a term over the region's inputs: defined (`Graph.define`) unless an input."""
+        values = [value for _, value in self.inputs]
+        operand_axes = {}
+        for operand, value in self.inputs:
+            operand_axes.update((lab, axis) for lab, axis in zip(operand.labels, value.axes) if lab not in operand_axes)
+        computed = [(operand, value) for operand, value in self.inputs if value.kind != "param"]
+        axes = [Axis("pos", inserted=True) if lab is None else operand_axes[lab] if lab in operand_axes
+                else self.key_axis(out.term, lab)
+                for lab in aten_lowering.result_axes(out, [operand.labels for operand, _ in computed])]
+        if isinstance(out.term, term.Input):
+            return replace(values[out.term.index], axes=axes)
+        y = self.b.g.define(term.Defn(out.term), [value.tensor for value in values], name)
+        if axes == computed[0][1].axes:
+            return replace(computed[0][1], tensor=y)
+        roles = [axis.role for axis in axes]
+        stored = sorted(roles, key=("batch", "pos", "feat").index)
+        return Value(y, axes, physical_axes=None if roles == stored else roles)     # an executor order only if not stored
+
+
 def _recorded_call(node, record, operands, *xs):
     """fx ``node``'s call on ``record``'s values, tensor ``operands`` replaced by ``xs``."""
     env = dict(zip(operands, xs))
@@ -7262,6 +7364,28 @@ class _Builder:
             self.use_raw_parameter_storage(owner)
         return y
 
+    def linear_use(self, n1, x: Value, weight, bias, out: Dim) -> Value:
+        """``F.linear(x, weight, bias)`` of a parameter ``weight`` (a view of one) onto the feature ``out``."""
+        if x.kind == "feature_map":
+            x = self.feature_input(n1.args[0])
+        if not isinstance(weight, Value) or weight.kind != "param":
+            raise FrontendError(f"{n1.name}: F.linear weight must be a parameter")
+        if x.axes and x.axes[-1].role == "pos":
+            raise FrontendError(TOKEN_MIXING.format(f"{n1.name}: F.linear over a position axis"))
+        if not x.axes or x.axes[-1].role != "feat":
+            raise FrontendError(f"{n1.name}: F.linear requires a trailing feature axis")
+        use_module = next((path for path in module_paths(n1) if path in self.free), None)
+        features = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+        y = self.param_linear(x.tensor, out, weight.param, self.params[0][weight.param], n1.name,
+                              use_module=use_module, over=(x.axes[-1].dim,), feature_axes=features,
+                              parameter_map=weight.parameter_map)
+        self.parameter_use(y, weight)
+        if bias is not None:
+            if bias.kind != "param":
+                raise FrontendError(f"{n1.name}: F.linear bias must be a parameter")
+            y = self.parameter_bias(n1, y, bias, n1.name, features, dims=(out,))
+        return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
+
     def parameter_orientation(self, name: str, parameter_map: ParameterMap | None) -> tuple[int, ...]:
         parameter = self.params[0][name]
         if parameter.ndim != 2:
@@ -7519,30 +7643,9 @@ class _Builder:
             self.limit_lookup_rows(result.tensor, max_norm[0], norm_type[0])
             return result
         if t is F.linear:
-            x, weight = args[:2]
-            if x.kind == "feature_map":
-                x = self.feature_input(n1.args[0])
-            if not isinstance(weight, Value) or weight.kind != "param":
-                raise FrontendError(f"{n1.name}: F.linear weight must be a parameter")
-            if x.axes and x.axes[-1].role == "pos":
-                raise FrontendError(TOKEN_MIXING.format(f"{n1.name}: F.linear over a position axis"))
-            if not x.axes or x.axes[-1].role != "feat":
-                raise FrontendError(f"{n1.name}: F.linear requires a trailing feature axis")
-            out = self.dim(*self.sizes(n1, -1))
-            use_module = next((path for path in module_paths(n1) if path in self.free), None)
-            y = self.param_linear(x.tensor, out, weight.param, self.params[0][weight.param], n1.name,
-                                  use_module=use_module, over=(x.axes[-1].dim,),
-                                  feature_axes=tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat"),
-                                  parameter_map=weight.parameter_map)
-            self.parameter_use(y, weight)
-            bias_node = node_argument(n1, "bias", 2)
-            bias = self.val(bias_node) if isinstance(bias_node, fx.Node) else None
-            if bias is not None:
-                if bias.kind != "param":
-                    raise FrontendError(f"{n1.name}: F.linear bias must be a parameter")
-                y = self.parameter_bias(n1, y, bias, n1.name, tuple(i for i, axis in enumerate(x.axes)
-                                                                    if axis.role == "feat"), dims=(out,))
-            return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
+            bias = node_argument(n1, "bias", 2)
+            return self.linear_use(n1, args[0], args[1], self.val(bias) if isinstance(bias, fx.Node) else None,
+                                   self.dim(*self.sizes(n1, -1)))
         if t is F.normalize:
             x = args[0]
             p = node_argument(n1, "p", 1, 2.0)
@@ -7695,25 +7798,17 @@ class _Builder:
                 from error
         if len({aten_lowering.signature(gm) for gm in graphs}) != 1:
             raise FrontendError(f"{where} lowers to different Core ATen graphs in different builds")
-        read = []
-        for m in operands[0]:       # graph inputs numbered in operand order
-            read.append(self.lowered_operand(n, m, sum(value is not None for _, value in read)))
-        values = [value for _, value in read if value is not None]
-        labels = next((operand.labels for operand, value in read if value is not None), [])
+        region = _LoweredRegion(self, n)
+        contracted, acted = aten_lowering.contracted_only(
+            graphs[0], {k for k, m in enumerate(operands[0]) if self.val(m).kind == "param"})
+        read = [region.read(m, k in contracted, k in acted) for k, m in enumerate(operands[0])]     # in operand order
         try:
-            out = aten_lowering.to_term(graphs, [operand for operand, _ in read])
-            axes = [values[0].axes[k] if lab is not None else Axis("pos", inserted=True)
-                    for k, lab in aten_lowering.result_axes(out, labels)]
-            y = out.term if isinstance(out.term, term.Input) else self.g.define(
-                term.Defn(out.term), [value.tensor for value in values], self.definition_name(n))
+            out = aten_lowering.to_term(graphs, read, region)
+            value = region.value(out, self.definition_name(n))
         except (FrontendError, DerivationError) as error:
             raise FrontendError(f"{where} lowered to Core ATen: {error}{hint}") from None
         self.g.stated.extend(premise for premise in out.stated if premise not in self.g.stated)
-        if isinstance(y, term.Input):
-            return replace(values[y.index], axes=axes)
-        if axes == values[0].axes:
-            return replace(values[0], tensor=y)
-        return Value(y, axes, physical_axes=[axis.role for axis in axes])
+        return value
 
     def definition_name(self, n) -> str:
         """``n``'s name, suffixed until neither it nor its definition's intermediates (``name_k``) name another traced
@@ -7724,27 +7819,55 @@ class _Builder:
             name += "_lowered"
         return name
 
-    def lowered_operand(self, n, m, index: int) -> tuple[aten_lowering.Lowered, Value | None]:
-        """Tensor operand ``m`` of a lowered call: a computed float as its graph input (labelled in torch axis order),
-        a fixed table holding one finite literal in every build and at other extents (`extent_free`) as that
-        literal."""
+    def lowered_operand(self, n, m, index: int, contracted: bool = False,
+                        acted: bool = False) -> tuple[aten_lowering.Lowered, Value | None]:
+        """Tensor operand ``m`` of a lowered call: a computed float or a parameter (a view of one) as its graph input,
+        a fixed table holding one finite literal in every build and at other extents (`extent_free`) as that literal.
+        ``acted``: read only by a parameter's matrix action, which reads it as ``F.linear`` does (`_LoweredRegion`):
+        unmaterialised, its labels its axes' roles."""
         x = self.val(m)
         tables = [*(record[m.name] for record in self.records), *self.extent_free(m, _unsupported(n.target, n))] \
             if x.kind == "const" else []
         entries = {v for table in tables for v in table.reshape(-1).tolist()}
-        if x.kind == "float" and tuple(axis.role for axis in x.axes) != x.storage_axes:
+        if x.kind == "param":
+            labels = [term.Label(f"{x.param}#{k}", term.STORAGE) for k in range(self.mapped_parameter(x)[0].dim())]
+            return aten_lowering.Lowered(term.Input(tuple(labels), index), labels), x
+        if x.kind == "const" and len(entries) == 1 and math.isfinite(next(iter(entries))):
+            return aten_lowering.Lowered(aten_lowering.literal(entries.pop()), []), None
+        if acted and x.kind == "float":
+            return _role_input(x, index), x
+        return self.lowered_input(n, m, x, index, contracted)
+
+    def mapped_parameter(self, x: Value) -> list[torch.Tensor]:
+        """Per build, the parameter value ``x`` reads (its view applied)."""
+        mapped = _identity if x.parameter_map is None else x.parameter_map.apply
+        return [mapped(parameters[x.param]) for parameters in self.params]
+
+    def lowered_input(self, n, m, x: Value, index: int, contracted: bool = False) -> tuple[aten_lowering.Lowered,
+                                                                                         Value]:
+        """A computed float as lowered graph input ``index`` (and the value it reads, laid out): its labels in its
+        stored order, a key axis of pairwise scores as `term.KEY`; per torch axis its label, the same order unless
+        ``contracted`` (read only by contractions, whose `Ein` joins axes by label) leaves a permuted view
+        unmaterialised."""
+        roles = tuple(axis.role for axis in x.axes)
+        order = [k for role in ("batch", "pos", "feat") for k, r in enumerate(roles) if r == role]
+        permuted = contracted and x.kind == "float" and x.physical_axes is None \
+            and x.storage_axes == tuple(roles[k] for k in order) \
+            and [x.axes[k].dim for k in order if roles[k] == "feat"] == list(x.tensor.dims)
+        if x.kind == "float" and roles != x.storage_axes and not permuted:
             x = self.materialize_layout(n, x, m, force=True, suffix=f"_{m.name}")
+            order = list(range(len(x.axes)))
         labels = term.laid_out(x.tensor, term.features(x.tensor.dims)) if x.kind == "float" else ()
-        finite = x.kind == "const" and len(entries) == 1 and math.isfinite(next(iter(entries)))
-        reason = ("" if x.kind == "float" and len(labels) == len(x.axes) or finite
+        reason = ("" if x.kind == "float" and len(labels) == len(x.axes)
                   else "a fixed table whose entries are not one finite literal in every build" if x.kind == "const"
                   else "a value whose stored axes do not place its torch axes" if x.kind == "float"
-                  else f"a {x.kind!r} value: a lowered call reads computed floats and fixed literals")
+                  else f"a {x.kind!r} value: a lowered call reads computed floats, parameters and fixed literals")
         if reason:
             raise FrontendError(f"{_unsupported(n.target, n)} lowered to Core ATen reads {m.name}, {reason}")
-        if x.kind == "const":
-            return aten_lowering.Lowered(aten_lowering.literal(entries.pop()), []), None
-        return aten_lowering.Lowered(term.Input(labels, index), list(labels)), x
+        keys = {order.index(k) for k, axis in enumerate(x.axes) if axis.keys}
+        labels = tuple(term.Label("k", term.KEY) if k in keys else lab for k, lab in enumerate(labels))
+        return aten_lowering.Lowered(term.Input(labels, index),
+                                     [labels[order.index(k)] for k in range(len(labels))]), x
 
     def extent_free(self, m, what: str) -> list:
         """Certificate that fx node ``m``'s value, baked in as a constant, is the same at every input: it reads no

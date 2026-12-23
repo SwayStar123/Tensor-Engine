@@ -325,6 +325,104 @@ def test_lowered_ops_without_a_law_are_refused_naming_it(body, reason):
         _rules(body)
 
 
+class _Attention(nn.Module):
+    """Attention over the projected input: ``scores`` of ``heads`` query-key pairs softmaxed and mixed into the values by ``mix``."""
+
+    def __init__(self, width, scores, mix, heads):
+        super().__init__()
+        self.scores, self.mix = scores, mix
+        self.inp, self.out, self.v = nn.Linear(8, width), nn.Linear(width, 4), nn.Linear(width, width, bias=False)
+        self.qk = nn.ModuleList(nn.Linear(width, width, bias=False) for _ in range(2 * heads))
+
+    def forward(self, x):
+        h = self.inp(x)
+        p = self.scores(*(f(h) for f in self.qk)).softmax(-1)
+        return self.out(self.mix(p, self.v(h)))
+
+
+class _Projected(nn.Module):
+    """``body(h, W, b)`` of the projected input h and a square parameter W with bias b, read out."""
+
+    def __init__(self, width, body):
+        super().__init__()
+        self.body, self.inp, self.out = body, nn.Linear(8, width), nn.Linear(width, 4)
+        self.W, self.b = nn.Parameter(torch.randn(width, width) / width ** 0.5), nn.Parameter(torch.zeros(width))
+
+    def forward(self, x):
+        return self.out(self.body(self.inp(x), self.W, self.b))
+
+
+def _coefficients(model):
+    traced = trace(model, lambda m: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    assert not d.issues and not d.unsound
+    return {name: tuple(getattr(r, c) for c in COEFFICIENTS) for name, r in parameterize(d, ADAM).items()}
+
+
+def _attention(scores, mix=lambda p, v: p @ v, heads=1):
+    return lambda width: _Attention(width, scores, mix, heads)
+
+
+def _projected(body):
+    return lambda width: _Projected(width, body)
+
+
+def _rows(h):
+    return h.reshape(-1, h.shape[-1])
+
+
+def _scores(q, k):
+    return q @ k.transpose(-1, -2)
+
+
+# (a spelling the shipped arms trace, one lowered to a Core ATen contraction read by `aten_lowering.CONTRACTIONS`)
+CONTRACTED = {
+    "bmm_scores": (_attention(_scores), _attention(lambda q, k: torch.bmm(q, k.transpose(1, 2)))),     # Gram law
+    "bmm_values": (_attention(_scores), _attention(_scores, torch.bmm)),                                   # key sum
+    "baddbmm_alpha": (_attention(lambda q, k: _scores(q, k) * 0.25),          # a literal fused into the contract
+                      _attention(lambda q, k: torch.baddbmm(torch.zeros(()), q, k.transpose(1, 2), beta=0,
+                                                                alpha=0.25))),
+    "bmm_divided": (_attention(lambda q, k: _scores(q, k) / 2),
+                    _attention(lambda q, k: torch.bmm(q, k.transpose(1, 2)) / 2)),
+    "baddbmm_sum": (_attention(lambda q, k, q2, k2: _scores(q, k) + _scores(q2, k2), heads=2),
+                    _attention(lambda q, k, q2, k2: torch.baddbmm(_scores(q2, k2), q, k.transpose(1, 2)), heads=2)),
+    # a parameter's matrix action and bias, bound as F.linear's
+    "mm": (_projected(F.linear), _projected(lambda h, W, b: torch.mm(_rows(h), W.t()).view(h.shape) + b)),
+    "addmm": (_projected(F.linear), _projected(lambda h, W, b: torch.addmm(b, _rows(h), W.t()).view(h.shape))),
+    "addmm_alpha": (_projected(lambda h, W, b: 2 * F.linear(h, W) + b),
+                    _projected(lambda h, W, b: torch.addmm(b, _rows(h), W.t(), alpha=2.0).view(h.shape))),
+}
+
+
+@pytest.mark.parametrize("case", CONTRACTED)
+def test_lowered_contractions_derive_as_the_shipped_contraction(case):
+    shipped, lowered = CONTRACTED[case]
+    assert _coefficients(lowered) == _coefficients(shipped)
+
+
+@pytest.mark.parametrize("body,reason", [
+    (lambda h, W, b: torch.mm(W, _rows(h).t()).t().reshape(h.shape),
+     r"mm .*reads a parameter other than as a matrix acting on its other operand's trailing axis"),
+    (lambda h, W, b: torch.addmm(b, _rows(h), W.t(), beta=0.5).view(h.shape),
+     r"addmm .*reads a parameter other than as the bias of a matrix action, added whole along its trailing axis"),
+    (lambda h, W, b: h * torch.bmm(h.transpose(1, 2), h).sum(-1).unsqueeze(1),
+     r"bmm .*result holds the axis \w+ twice: only a second position is read, as the keys of pairwise scores"),
+])
+def test_lowered_contractions_without_a_law_are_refused_naming_it(body, reason):
+    with pytest.raises(FrontendError, match=reason):
+        _coefficients(_projected(body))
+
+
+def test_without_the_core_lowered_contractions_answer_as_their_shipped_spelling(monkeypatch):
+    """A parameter's matrix action reads no core reply (as ``F.linear``); the scores refuse as the shipped ``@``'s."""
+    monkeypatch.setattr(core, "_LIB", None)
+    shipped, lowered = CONTRACTED["addmm"]
+    assert _coefficients(lowered) == _coefficients(shipped)
+    for model in CONTRACTED["bmm_scores"]:
+        with pytest.raises(FrontendError, match="keeps_entries` undeclared"):
+            _coefficients(model)
+
+
 class _Gained(nn.Module):
     """The projected input scaled by ``copy(gain, h)``, a copy of a row of gains."""
 

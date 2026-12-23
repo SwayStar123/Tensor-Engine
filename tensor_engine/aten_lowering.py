@@ -242,6 +242,100 @@ REDUCTIONS = {
 }
 
 
+def _named(t: term.Term, labels: dict) -> term.Term:
+    """A graph input read under other coordinate names (``labels``: old label -> new)."""
+    if not labels:
+        return t
+    if not isinstance(t, term.Input):
+        raise FrontendError("a contraction joins a position axis of a computed operand to another position: only a "
+                            "graph input's coordinates are renamed")
+    return term.Input(tuple(labels.get(lab, lab) for lab in t.labels), t.index, t.one_hot)
+
+
+def _parameter(x) -> bool:
+    """Whether ``x`` reads a parameter: its axes have no coordinates of their own (`term.STORAGE`)."""
+    return isinstance(x, Lowered) and any(lab is not None and lab.sort == term.STORAGE for lab in x.labels)
+
+
+def _ein(subscripts: str, *operands: Lowered, parameters=None) -> Lowered:
+    """The contraction ``subscripts`` (an einsum over the operands' torch axes) as one `Ein`. A letter is one
+    coordinate: its feature and batch axes must carry one label in every operand; a position label names an operand's
+    own position axis, so each letter's position axes are renamed to one label, a second free position becoming the key
+    axis of the pairwise result (`term.KEY`). A parameter operand acts as a matrix on the other's trailing axis, bound
+    by ``parameters.matrix`` (the frontend's ``F.linear``)."""
+    inputs, out = subscripts.split("->")
+    if any(map(_parameter, operands)):
+        (x, w), (xs, ws) = operands, inputs.split(",")
+        joined = set(xs) & set(ws)
+        if _parameter(x) or len(ws) != 2 or len(joined) != 1 or xs[-1] not in joined or out != xs[:-1] + \
+                ws.replace(xs[-1], ""):
+            raise FrontendError("it reads a parameter other than as a matrix acting on its other operand's trailing "
+                                "axis")
+        return parameters.matrix(x, w, ws.index(xs[-1]))
+    letters: dict[str, term.Label] = {}
+    renames = []
+    for x, letters_of in zip(operands, inputs.split(",")):
+        rename = {}
+        for c, lab in zip(letters_of, x.labels, strict=True):
+            if lab is None:
+                raise FrontendError("a contraction over a broadcast singleton axis")
+            known = letters.get(c)
+            if known is None and lab in letters.values():       # another letter's coordinates
+                if lab.sort != term.POSITION or any(k.sort == term.KEY for k in letters.values()):
+                    raise FrontendError(f"a contraction whose result holds the axis {lab.name} twice: only a second "
+                                        "position is read, as the keys of pairwise scores")
+                known = term.Label("k", term.KEY)
+            if known is None:
+                letters[c] = lab
+            elif known != lab:
+                if {lab.sort, known.sort} - {term.POSITION, term.KEY}:
+                    raise FrontendError(f"a contraction joins the different axes {known.name} and {lab.name}")
+                rename[lab] = letters.setdefault(c, known)
+        renames.append(rename)
+    args = tuple(_named(x.term, rename) for x, rename in zip(operands, renames))
+    labels = [letters[c] for c in out]
+    return Lowered(term.ein(tuple(labels), *args), labels)
+
+
+def _addmm(a) -> Lowered:
+    """beta self + alpha mat1 mat2, a unit coefficient left out and self ignored at beta 0 (torch's, NaN included)."""
+    def scaled(t, c):
+        return t if c == 1 else co("mul", t, literal(c))
+    product = _ein("ij,jk->ik", a["mat1"], a["mat2"], parameters=a["parameters"])
+    acting = _parameter(a["mat1"]) or _parameter(a["mat2"])       # a matrix action, bound (`_ein`)
+    out = Lowered(scaled(product.term, a["alpha"]), product.labels) if a["alpha"] == 1 or not acting \
+        else a["parameters"].scale(product, a["alpha"])
+    if a["beta"] != 0 and _parameter(a["self"]):
+        if a["beta"] != 1 or len(a["self"].labels) != 1 or not acting:
+            raise FrontendError("it reads a parameter other than as the bias of a matrix action, added whole along "
+                                "its trailing axis")
+        return a["parameters"].bias(out, a["self"])
+    if a["beta"] != 0:
+        return Lowered(co("add", out.term, scaled(_expand(a["self"].term, product.labels), a["beta"])), out.labels)
+    return out
+
+
+# ATen contraction packet -> its arguments by schema name (tensors as `Lowered`) -> its value over one `Ein`, the
+# contraction's subscripts over its operands' torch axes (`_ein`)
+CONTRACTIONS = {
+    "mm": lambda a: _ein("ij,jk->ik", a["self"], a["mat2"], parameters=a["parameters"]),
+    "bmm": lambda a: _ein("bij,bjk->bik", a["self"], a["mat2"], parameters=a["parameters"]),
+    "addmm": _addmm,
+}
+
+
+def contracted_only(gm: fx.GraphModule, parameters: set[int]) -> tuple[set[int], set[int]]:
+    """The placeholders (by position; ``parameters``: those reading a parameter) every use of which is a
+    `CONTRACTIONS` call, and among them those every such call also reads a parameter (its matrix acts on them)."""
+    placeholders = [node for node in gm.graph.nodes if node.op == "placeholder"]
+    read = {node: k for k, node in enumerate(placeholders)}
+    contracted = {k for k, node in enumerate(placeholders) if node.users and all(
+        user.op == "call_function" and packet(user.target) in CONTRACTIONS for user in node.users)}
+    acted = {k for k in contracted - parameters if all(
+        any(read.get(m) in parameters for m in user.all_input_nodes) for user in placeholders[k].users)}
+    return contracted, acted
+
+
 def packet(target) -> str:
     return target.overloadpacket.__name__.removesuffix("_")
 
@@ -370,21 +464,24 @@ def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
     return Lowered(REDUCTIONS[packet(node.target)](over, x.term, a, counts), labels)
 
 
-def result_axes(out: Lowered, labels: list) -> list[tuple[int, term.Label | None]]:
-    """Per torch axis of a lowered result, the axis of the operand labelled ``labels`` it is (None: a kept reduced
-    singleton): the operand's axes, some reduced away or kept as singletons, in their order."""
+def result_axes(out: Lowered, operands: list[list]) -> list[term.Label | None]:
+    """Per torch axis of a lowered result its label (None: a kept singleton): an axis of an operand (``operands``: each
+    one's labels) or a key axis its contraction introduced, in the term's order; with kept singletons the first
+    operand's axes, some reduced or kept as singletons, in their order."""
     kept = [lab for lab in out.labels if lab is not None]
-    same_rank = len(out.labels) == len(labels) and all(lab in (k, None) for k, lab in zip(labels, out.labels))
-    if not labels or tuple(out.term.labels) != tuple(kept) or not (same_rank or len(kept) == len(out.labels)
-                                                                  and set(kept) <= set(labels)):
-        raise FrontendError("its result's axes are not its first computed operand's, some reduced or kept as "
-                            "singletons, in their order")
-    return list(enumerate(out.labels)) if same_rank else [(labels.index(lab), lab) for lab in kept]
+    first = operands[0] if operands else []
+    known = {lab for labels in operands for lab in labels} - {None}
+    same_rank = len(out.labels) == len(first) and all(lab in (k, None) for k, lab in zip(first, out.labels))
+    if not first or tuple(out.term.labels) != tuple(kept) or len(kept) != len(out.labels) and not same_rank \
+            or any(lab not in known and lab.sort != term.KEY for lab in kept):
+        raise FrontendError("its result's axes are not its operands' axes, some reduced or kept as singletons, and key "
+                            "axes it contracts into, in their order")
+    return out.labels
 
 
-def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
+def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], parameters=None) -> Lowered:
     """Read the base build's lowered graph (``gms[0]``, agreeing with every build's by `signature`) as a term over
-    ``inputs``, one per placeholder."""
+    ``inputs``, one per placeholder; ``parameters`` binds a contraction's parameter reads (`_ein`, `_addmm`)."""
     graphs = [list(gm.graph.nodes) for gm in gms]
     placeholders = iter(inputs)
     env, stated = {}, set()
@@ -403,6 +500,11 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
         a = {name: env[v] if isinstance(v, fx.Node) else v for name, v in arguments(node).items()}
         tensors = [v for v in a.values() if isinstance(v, Lowered)]
         key = packet(node.target)
+        if key in CONTRACTIONS:
+            env[node] = CONTRACTIONS[key](a | {"parameters": parameters})
+            continue
+        if any(map(_parameter, tensors)):
+            raise FrontendError(f"{node.target} reads a parameter, which only a contraction reads")
         if key in REDUCTIONS:
             dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))
             counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]
