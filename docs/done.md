@@ -3186,3 +3186,40 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
   regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
   do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
+- ATen lowering I1 (2026-12-22): a traced call no frontend arm reads is lowered to Core ATen on each build's recorded
+  operands (`aten_lowering`) and read as one term: registry activations by their ATen key, `SCALAR` definitions over
+  existing leaves (each value/VJP spot-checked), Scalar literals; reductions (`REDUCTIONS`: amin = −amax(−x), var over
+  `Red`) are read but refuse in `Graph.define` until it binds `Red`. Newly derived: expm1, sinh, cosh, elu (selu),
+  maximum, minimum; clamp / hardtanh read through max/min state their tie gradient (`aten_lowering.TIES`).
+  Reciprocal, tan, rsqrt, log, fractional / negative / literal-base powers, amin and var refuse naming the missing law;
+  runtime extents, non-finite literals, tensor constants and multi-result calls refuse by name. Deleted the `unsupported op` fallback and the log, rsqrt and power refusal arms
+  (each replaced spelling refuses on both paths, with and without the core); what stays is in `todo.md`.
+- ATen lowering I1b (2026-12-22): lowered reductions read in `Graph.define`. A sum builder's emitted multiplier is
+  stripped when `Fac` times its count correction is 1 or exactly 1 / the executed count (`correspondence._checked_unscaled`:
+  sum to mean); a reduced value read back in a pointwise region is broadcast by explicit `Bc`; a square of a graph
+  operand binds as the graph product, as the hand arm does. Derive-must-match (with the core; without it both refuse):
+  `aten.mean` / `x.mean` / `sum / n`, `torch.var` / mean of squared deviations, centring and variance over two axes.
+  Deleted the `reduction` arm's amax branch (its growing-count refusal moved to the lowered reader); what stays is in
+  `todo.md`.
+
+- ATen lowering I1, batch literals (2026-12-22): a scalar argument or position pad read from the batch size refuses
+  (`reject_runtime_literal`, `extent_expression`); it was baked in as a Θ(1) constant (`a * a.shape[0]`,
+  `F.elu(a, alpha=a.shape[0])`). The fixed-table route stays open (`todo.md`).
+- ATen lowering I1, extent certificate (2026-12-22): a lowered call's baked operands and the arithmetic arms' fixed
+  tables (`fixed_table_values`) are accepted only if their ancestor computation, replayed on clones, reproduces the
+  record and holds its value with the inputs' batch axes grown, then position axes cut (`_Builder.extent_free`); else
+  refused naming the extent. Replaces the denylist `reads_extent` and closes `a / a.new_full((), a.shape[0])` and
+  `addcmul`'s tables; batch-shaped masks pass.
+- ATen lowering I1, certificate fixes (2026-12-22): `extent_free`'s batch step requires equivariance (the replay
+  equals the record with rows repeated alike), so batch-index tables (`ones(B).cumsum(0)`) refuse; it refuses a
+  value read from a model input's values (`_value_inputs`), runs under `fork_rng`, and certifies every literal
+  scalar node (`reject_runtime_literal`; `torch.numel(a)` fills), keeping the denylist only for view sizes.
+- ATen lowering I1, copy sizes certified (2026-12-22): every copy / broadcast (`expand`, `expand_as`, `broadcast_to`,
+  `repeat`, `tile`, `repeat_interleave`) has its sizes certified by replay whatever their spelling
+  (`_Builder.copy_extents`): each output axis keeps its extent, carries its source's, or follows the batch (n -> 2n + 1)
+  or position extents, and the traced value must give it that role (`check_copy_roles`). Replaces the spelling
+  parsers `param_copies`, `reject_fixed_count` and the ids size lists; closes counts spelled as `torch.ones(B, W).shape`
+  or `torch.full((), B)`. A parameter copied along the batch axis now executes as one copy broadcast (its map baked
+  the traced batch); a position table broadcast over the batch traces as the batch axis.
+- Extent certificate, second batch point: replays also run at batch n - 1, so a count saturating at the traced batch
+  (`min(B, 4)` at B = 4) refuses; `repeat_interleave` of counts alone (length = their sum, uncertified) refuses.

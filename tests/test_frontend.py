@@ -279,7 +279,7 @@ def test_runtime_id_comparison_is_rejected():
             return self.embed(ids) * (ids <= 2).unsqueeze(-1)
 
     examples = iter((torch.zeros(2, 4, dtype=torch.long), *(torch.full((2, 4), 3, dtype=torch.long),) * 2))
-    with pytest.raises(FrontendError, match=r"unsupported op.*le"):
+    with pytest.raises(FrontendError, match=r"le at le .*reads ids, a 'ids' value: a lowered call reads computed"):
         trace(RuntimeMask, lambda _: (next(examples),), (8, 16), {"ids": "BT"})
 
 
@@ -313,7 +313,8 @@ def test_keyword_runtime_id_comparison_is_rejected(operation, operand, all_keywo
             return self.embed(ids) * mask.unsqueeze(-1)
 
     # against a buffer the comparison is a feature map of the ids (`frontend.FEATURE_MAP_USE`)
-    reason = rf"unsupported op.*{operation}" if operand == "positions" else "only through a linear map"
+    lowered = rf"{operation} at {operation} .*a lowered call reads computed floats"
+    reason = lowered if operand == "positions" else "only through a linear map"
     with pytest.raises(FrontendError, match=reason):
         trace(RuntimeMask, lambda _: (torch.zeros(2, 4, dtype=torch.long),), (8, 16), {"ids": "BT"})
 
@@ -5596,12 +5597,13 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
 @pytest.mark.parametrize(("fn", "reason"), (
     (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant .* no positive floor for its input"),
     (lambda x: (x * x).sqrt(), "no positive floor"), (lambda x: torch.sqrt(torch.sigmoid(x)), "no positive floor"),
-    (lambda x: x.rsqrt(), "rsqrt"),
-    (lambda x: (1 + x*x).rsqrt(), "rsqrt"),
-    (lambda x: (x.square() + .5)**.25, "only literal integer powers"),
-    (lambda x: x ** 0.5, "only literal integer powers.*write x \\*\\* 0.5 as torch.sqrt"),
-    (lambda x: x ** -1, "only literal integer powers"),
-    (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base"),
+    (lambda x: x.rsqrt(), r"Co\(rsqrt\).*verified scalar chart calculus"),
+    (lambda x: (1 + x*x).rsqrt(), r"Co\(rsqrt\).*verified scalar chart calculus"),
+    (lambda x: (x.square() + .5)**.25, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** 0.5, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** -1, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** x, "pow.Tensor_Tensor: no scalar law"),
+    (lambda x: 2 ** x, r"Co\(exp\).*bounded range law for a computed argument"),
     (lambda x: x ** x.shape[-1], r"varies with a scaling axis \(read from a shape")))
 def test_powers_without_a_scale_rule_are_refused(fn, reason):
     """A power with no rule, and sqrt of an input the graph does not floor at a positive constant (h * h is only
@@ -5729,8 +5731,8 @@ def test_a_power_of_a_non_activation_is_refused_by_its_kind():
 
 
 def test_a_shape_derived_constant_exponent_traces_as_a_product():
-    """x ** x.shape[0] at a fixed batch of 2 is x ** 2 at every build: one `mul` of x with itself."""
-    t = trace(lambda w: Elementwise(w, lambda x: x ** x.shape[0]), lambda m: (torch.randn(2, 32),), (32, 64),
+    """x ** x.ndim of a rank-2 x is x ** 2 at every build: one `mul` of x with itself."""
+    t = trace(lambda w: Elementwise(w, lambda x: x ** x.ndim), lambda m: (torch.randn(2, 32),), (32, 64),
               {"x": "BF"})
     (mul,) = [op for op in t.graph.ops if op.kind == "mul"]
     assert mul.inputs[0] is mul.inputs[1]
@@ -9382,7 +9384,7 @@ def test_reduction_missing_rules_reject_precisely():
 
     with pytest.raises(FrontendError, match="mean.*dtype must equal the input dtype"):
         trace(DtypeChange, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
-    with pytest.raises(FrontendError, match="amax.*winner-dependent reduction and backward rule"):
+    with pytest.raises(FrontendError, match=r"amax.*need a max reduction moment bound and a bound on its adjoint"):
         trace(Maximum, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BFT"})
 
 
@@ -9398,7 +9400,7 @@ def test_growing_maximum_is_rejected_without_a_stated_tail_law():
     def inputs(model):
         return (torch.randn(2, model.width, 3),)
 
-    with pytest.raises(FrontendError, match=r"amax.*depends on the input law.s tail.*no such law is stated"):
+    with pytest.raises(FrontendError, match=r"amax.*depends on the input law.s tail .*no such law is stated"):
         trace(Maximum, inputs, (4, 8), {"x": "BTF"})
 
 
