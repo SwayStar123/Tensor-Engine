@@ -5,18 +5,17 @@ one label names). Without the core every read is the top: `index_maps.unknown`, 
 from __future__ import annotations
 
 import math
-import sys
 from dataclasses import dataclass
 from fractions import Fraction
 
 from .. import core
-from ..activations import ACTIVATIONS, resolve
 from ..assumptions import DROPOUT_EVAL_SUPPORT
 from ..errors import DerivationError
 from ..graph import Dim, Op, exact_count
 from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
 from .memo import dependent
+from .scalar import _kernel
 
 SORTS = {term.BATCH: "b", term.POSITION: "p", term.KEY: "k", term.FEATURE: "f", term.ENTRIES: "e"}
 RELATIONS = {"identity": "identity", "pfx": "prefix", "across": "across", "all": "all", "top": "top"}
@@ -150,29 +149,6 @@ def boundary(axis, fraction):
 VALUE_NODES = {term.Input, term.Param, term.Const, term.Fac, term.Buf, term.Draw, term.Sel,
                 term.Co, term.Red, term.Move, term.Ein, term.Stop}
 CONSTRUCTORS = VALUE_NODES | {term.Pred, term.Slot, term.Fold, term.Rec}
-_BUILTINS = ACTIVATIONS.copy()
-
-
-def _kernel(fn) -> str | None:
-    """The original executor's validated family name, or None for a replacement."""
-    # Until torch_ops is loaded its table comes from the registry.
-    table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
-    family, member, _ = fn.partition("@")
-    original = _BUILTINS.get(family)
-    if original is None:
-        return fn if family not in ACTIVATIONS and fn not in ACTIVATIONS and fn not in table else None
-    current = ACTIVATIONS.get(family)
-    if current is None or current.torch is not original.torch:
-        return None
-    if not member:
-        return fn if fn not in table or table[fn] is resolve(original.torch) else None
-    if current.parameter is not original.parameter or fn in ACTIVATIONS or fn in table:
-        return None
-    try:
-        ACTIVATIONS[fn]  # The registry validates the parameter and constructs the member.
-    except (KeyError, ValueError):
-        return None
-    return family
 
 
 def _wire(op, defn, query, tiles, values, axes=()):

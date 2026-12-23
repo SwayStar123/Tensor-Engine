@@ -3,6 +3,7 @@ in the kernel dtype. Signs, floors and divisor decisions live in Core/Scalar and
 from __future__ import annotations
 
 import math
+import sys
 import threading
 import weakref
 from collections import Counter
@@ -12,13 +13,35 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from ..activations import ACTIVATIONS
+from ..activations import ACTIVATIONS, resolve
 from . import term
 from .memo import dependent
 
 
-# A replacement executor under an old registry key does not inherit the original function's guarantees.
-_KERNELS = {name: act.torch for name, act in ACTIVATIONS.items()}
+_BUILTINS = ACTIVATIONS.copy()
+
+
+def _kernel(fn, *, registry=False) -> str | None:
+    """The original executor's validated family name, or None for a replacement."""
+    # Until torch_ops is loaded its table comes from the registry.
+    table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
+    family, member, _ = fn.partition("@")
+    current = ACTIVATIONS.get(family)
+    # A new registration may carry its own executor contract, never a built-in wire law.
+    original = _BUILTINS.get(family, current if registry else None)
+    if original is None:
+        return fn if family not in ACTIVATIONS and fn not in ACTIVATIONS and fn not in table else None
+    if current is None or current.torch is not original.torch:
+        return None
+    if not member:
+        return fn if fn not in table or table[fn] is resolve(original.torch) else None
+    if current.parameter is not original.parameter or fn in ACTIVATIONS or fn in table:
+        return None
+    try:
+        ACTIVATIONS[fn]  # The registry validates the parameter and constructs the member.
+    except (KeyError, ValueError):
+        return None
+    return family
 
 
 def machine_epsilon(ctx):
@@ -30,10 +53,8 @@ def machine_epsilon(ctx):
 def _function(t):
     # A family member (`fn@value`) is sent by its family's name: a core table keyed by name (`ScalarParity.fnParity`)
     # must list no family.
-    name = t.fn.partition("@")[0]
-    if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
-        return "?"
-    return core._name(name)
+    name = _kernel(t.fn, registry=True)
+    return "?" if name is None else core._name(name.partition("@")[0])
 
 
 @dataclass(frozen=True)

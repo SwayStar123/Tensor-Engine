@@ -497,6 +497,40 @@ def test_failed_erasure_proofs_do_not_suppress_unit_scaling():
             assert {o.output.name for o in p.fact_producers(op, Assumptions())} == expected
 
 
+def test_transition_cannot_follow_a_replaced_identity(monkeypatch):
+    from tensor_engine import torch_ops
+    from tests.test_recurrence import _premise_graph
+    _, op = _premise_graph(key_map=lambda g, k: g.act(k, "identity", "held"))
+    definition = of(op).defn(op)
+    assert core.transition_radius(op, definition) == 1
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "identity", torch.exp)
+    assert core.transition_radius(op, definition) is None
+    assert not of(op).decided(op)
+
+
+def test_short_memory_needs_the_executed_decay_gap(monkeypatch):
+    from tensor_engine import torch_ops
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d")
+    q, k, v, raw = (g.input(s, d, encoding="dense") for s in "qkva")
+    decay = g.act(raw, "bounded_decay", "gate")
+    op = g.delta_rule(q, k, v, decay, None, "out", erase=False).producer
+    definition = of(op).defn(op)
+    assert definition.out.memory == Mono()
+    x = torch.ones(1, 2, 1, dtype=torch.float16)
+    ctx = SimpleNamespace(dtype=x.dtype)
+
+    def run():
+        gate = of(decay.producer).run(decay.producer, [x], None, ctx)
+        return definition.executes_as([x, x, x, gate], None, ctx)
+
+    assert run()[0, 1, 0] < 2
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "bounded_decay", torch.ones_like)
+    with pytest.raises(DerivationError, match="gate interval"):
+        run()
+    assert of(op).defn(op).out.memory == g.counts.seq
+
+
 def test_rounded_key_can_expand_at_strength_two(monkeypatch):
     from tensor_engine.assumptions import CONTRACTION_PREMISE
     from tests.test_recurrence import _premise_graph
@@ -647,7 +681,7 @@ def test_erasure_checks_executed_rounding_even_at_full_memory(decay, clamp, eps)
     ctx = SimpleNamespace(dtype=torch.float32)
     x = torch.tensor([(1.49 * 2**-149)**.5] + [(.49 * 2**-149)**.5] * 7, dtype=ctx.dtype).reshape(1, 1, 8)
     key = of(k.producer).run(k.producer, [x], None, ctx)
-    xs = [key, key, x] + ([torch.ones_like(x)] if decay else [])
+    xs = [key, key, x] + ([of(a.producer).run(a.producer, [x], None, ctx)] if decay else [])
     if eps == 1e-12:
         assert torch.isfinite(of(op).run(op, xs, None, ctx)).all()
         return

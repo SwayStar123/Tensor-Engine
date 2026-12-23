@@ -223,7 +223,7 @@ def energy_grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _gate_intervals(rec, xs):
+def _gate_intervals(rec, xs, certificate):
     """Bind the producer intervals while the same evidence is available as for the transition."""
     from .. import core
     from . import of
@@ -238,12 +238,15 @@ def _gate_intervals(rec, xs):
         producer = scan_rules.transition_source(inputs[slot]).producer
         if producer is not None and not core.available():
             return None  # A fresh binding cannot distinguish an unbounded gate from a lost contract.
-        bands[slot] = of(producer).value_bounds(producer) if producer is not None else None
+        band = of(producer).value_bounds(producer) if producer is not None else None
+        cap = certificate.consumer_bound if slot is transition.decay and certificate is not None else None
+        bands[slot] = band, cap
     return bands
 
 
 def _scan(op, rec, bands, xs, ctx):
     """Run the bound transition under its key and gate contracts."""
+    import torch
     from ..torch_ops import delta_rule
     from ..defn.program import require
     from ..defn.run import matching_extents
@@ -264,12 +267,15 @@ def _scan(op, rec, bands, xs, ctx):
             raise DerivationError(f"{op.output.name}: {root.output.name} ({key.shape[-1]} entries) does not round to "
                                   f"the erasure bound in {key.dtype}: the erasure may amplify")
     require(bands is not None, rec, "verified producer evidence for the gate interval")
-    for slot, band in bands.items():
+    for slot, (band, cap) in bands.items():
         gate = s[slot]
         valid = gate.isfinite()
         if band is not None:
             lo, hi = band
             valid = valid & (gate >= lo) & (gate <= hi)
+        if cap is not None:
+            # Comparing in a narrow gate dtype could round the certified cap back to one.
+            valid = valid & (gate.to(torch.promote_types(gate.dtype, torch.float32)).abs() <= cap)
         if not valid.all():
             raise DerivationError(f"{op.output.name}: {inputs[slot].name} must be finite and satisfy its gate interval")
     return delta_rule(s[transition.probe], key, s[transition.value], s.get(transition.decay),
@@ -344,8 +350,9 @@ class DeltaRule(Primitive):
         from ..defn.memo import scope
         out = _expression(op.inputs, op.attrs["erase"], op.attrs["operand_indices"], op.attrs["span"])
         with scope():
-            bands = _gate_intervals(out, op.inputs)
-            if scan_rules.short_memory(out, op.inputs):
+            certificate = scan_rules.memory_certificate(out, op.inputs)
+            bands = _gate_intervals(out, op.inputs, certificate)
+            if certificate is not None:
                 out = replace(out, memory=op.attrs["memory"])
         return term.Defn(out, lambda xs, w, ctx: _scan(op, out, bands, xs, ctx), coherence=op.attrs["memory"])
 

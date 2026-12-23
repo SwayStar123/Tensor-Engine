@@ -498,14 +498,15 @@ def binding(op):
     return transition, transition.bind(op.inputs)
 
 
-def short_memory(rec, xs):
+def memory_certificate(rec, xs):
     """Only a certified gap shortens memory. The full span still reads the erasure certificate."""
     transition = rank_one(rec)
     if transition is None or not physical_axes(rec, xs):
-        return False
+        return None
     inputs = transition.bind(xs)
     safe = not transition.erase or erasure_contracts(inputs[transition.key], inputs.get(transition.strength))
-    return safe and transition.decay is not None and contraction_certificate(inputs[transition.decay]) is not None
+    if safe and transition.decay is not None:
+        return contraction_certificate(inputs[transition.decay])
 
 
 def _other_sources(inputs, slot):
