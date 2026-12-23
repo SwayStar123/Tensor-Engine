@@ -7724,7 +7724,9 @@ def test_functional_pool_rejects_runtime_extent_configuration():
             return F.max_pool2d(self.conv(x), x.shape[-1])
 
     examples = lambda _: (torch.randn(2, 3, 4, 4),)
-    with pytest.raises(FrontendError, match="max_pool2d: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"max_pool2d: getitem(?:_\d+)?"
+                                             r" is computed from the runtime position extent: its traced value "
+                                             r"would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BCHW"})
 
     model = Model(4)
@@ -7742,7 +7744,9 @@ def test_functional_pool_rejects_runtime_shape_slice_configuration():
             return F.avg_pool2d(y, y.shape[-2:])
 
     examples = lambda _: (torch.randn(2, 3, 4, 4),)
-    with pytest.raises(FrontendError, match="avg_pool2d: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"avg_pool2d: getitem(?:_\d+)?"
+                                             r" is computed from the runtime position extent: its traced value "
+                                             r"would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BCHW"})
 
     model = Model(4)
@@ -7760,7 +7764,9 @@ def test_scalar_literal_rejects_runtime_extent_value(extent):
             return self.proj(x) * extent(x)
 
     examples = lambda _: (torch.randn(2, 4, 3),)
-    with pytest.raises(FrontendError, match="mul: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"mul: (?:getitem|numel)(?:_\d+)?"
+                                             r" is computed from the runtime (?:position|batch) extent: its traced "
+                                             r"value would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BTF"})
 
     model = Model(4)
@@ -7988,7 +7994,9 @@ def test_position_integer_index_rejects_runtime_extent_value():
             return self.proj(x)[:, x.shape[1] // 2]
 
     examples = lambda _: (torch.randn(2, 4, 3),)
-    with pytest.raises(FrontendError, match=r"getitem(?:_\d+)?: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"getitem(?:_\d+)?: floordiv(?:_\d+)?"
+                                             r" is computed from the runtime position extent: its traced value "
+                                             r"would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BTF"})
 
     model = Model(4)

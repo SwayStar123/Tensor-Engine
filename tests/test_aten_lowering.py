@@ -427,7 +427,7 @@ def _noised(x):
 def test_the_extent_certificate_s_replay_leaves_the_global_rng_as_it_was():
     gm = fx.symbolic_trace(_noised)
     before = torch.random.get_rng_state()
-    _replay(gm, set(gm.graph.nodes), list(gm.graph.nodes)[-2:-1], {"x": torch.zeros(3)}, lambda name, x: x)
+    _replay(gm, set(gm.graph.nodes), list(gm.graph.nodes)[-2:-1], {"x": torch.zeros(3)}, {})
     assert torch.equal(before, torch.random.get_rng_state())
 
 

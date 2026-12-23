@@ -3240,3 +3240,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   sum and max(1, P q) <= P_eff <= 1 + n q); each routed sign member records its coherence onset along experts
   (`crossover.composed`, `route.coherence_crossovers`, reported as a band), and the MoE case gates its routed row at the
   sum law's slope (`route.coherence_offset`): the route/experts known miss is retired, no coefficient changed.
+- Extent certificate replays only the values it reads (2026-12-23): a tensor read only for its metadata, and a copy's
+  source, stand in as their records sized at the step by the extents their traced axes carry (`_Builder.stand_in`;
+  replayed where the trace does not give every axis's). Llama's and HDiT's fixed rope / position tables no longer fail
+  a replay at extents the model cannot run. A fixed table's copies are certified by its readers (T5's mask).
