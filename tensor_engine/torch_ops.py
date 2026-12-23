@@ -22,13 +22,14 @@ import torch.nn.functional as F
 
 from .activations import function, resolve, torch_functions
 from .errors import UnsupportedMeasurementError
+from .executors import Executors, Table
 from .primitives.rope import ROPE_BASE
 from .exponents import Mono
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, count_value
 from .init_law import InitLaw
 from .primitives.base import Moments
 
-ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
+ACTIVATIONS = Table(torch_functions)  # name -> executed function (`activations.ACTIVATIONS`)
 
 
 def delta_rule(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, decay: torch.Tensor | None = None,
@@ -435,6 +436,7 @@ class Context:
     factor_scale: Callable[[Op], Mono] | None = None  # how `factor` grows (`lipschitz.factor`)
     forward_scale: Callable[[str], Mono | None] | None = None  # how a tensor's init RMS grows (`GraphModel.forward_scale`)
     init_growth: Callable[[str], Mono | None] | None = None  # the same, no grown part read (`GraphModel.init_growth`)
+    executors: Executors | None = None            # what the kernels run from (None: the current tables)
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

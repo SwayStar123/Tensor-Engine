@@ -23,13 +23,14 @@ from __future__ import annotations
 import math
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from functools import cached_property
+from functools import cached_property, wraps
 from typing import Mapping
 
 import torch
 import torch.nn.functional as F
 
 from .assumptions import Assumptions
+from . import executors
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -117,6 +118,15 @@ class _Params(torch.nn.ParameterDict):
         return [(k.replace(self.DOT, "."), v) for k, v in super().items()]
 
 
+def _from_executors(method):
+    """``method`` read from the model's executors: the constants of what it runs."""
+    @wraps(method)
+    def held(model, *args, **kwargs):
+        with executors.bound(model.executors):
+            return method(model, *args, **kwargs)
+    return held
+
+
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
@@ -136,6 +146,8 @@ class GraphModel(torch.nn.Module):
             limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
             require_ray_domain(limits, shape.ratios, refused)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
+        # what every op runs from: the derivation's executors, else (rules alone) the tables as they are now
+        self.executors = executors.capture() if derivation is None else derivation.executors
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
@@ -220,7 +232,7 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth)
+                           init_growth=self.init_growth, executors=self.executors)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -322,6 +334,7 @@ class GraphModel(torch.nn.Module):
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
         return weight_std(op, self.ctx)
 
+    @_from_executors
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
                       with_rho: bool = False, make_unit: bool = False, batch: int | None = None,
                       inputs: Mapping[str, float] | None = None, with_laws: bool = False):

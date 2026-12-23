@@ -75,6 +75,7 @@ from __future__ import annotations
 
 import importlib
 import math
+from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 from fractions import Fraction as F
 from functools import cached_property, lru_cache
@@ -85,6 +86,7 @@ from scipy.special import ndtr
 
 from .closed_forms import Exp, Gelu, Piecewise, Sin
 from .errors import DerivationError
+from .executors import Executors, Table, capture
 
 
 SCALE_CLASSES = ("homogeneous", "bounded_input")
@@ -490,15 +492,13 @@ def _leaky_relu(slope: float) -> Activation:
                       program=lambda b, x: _leaky_relu_program(b, x, F(slope)))
 
 
-class _Registry(dict):
-    """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
-
-    def __missing__(self, name: str) -> Activation:
-        family, _, value = name.partition("@")
-        parameter = self[family].parameter if value and dict.__contains__(self, family) else None
-        if parameter is None or not parameter.low < float(value) < parameter.high:
-            raise KeyError(name)
-        return parameter.member(float(value))
+def _family_member(entries: Mapping, name: str) -> Activation:
+    """A key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
+    family, _, value = name.partition("@")
+    parameter = entries[family].parameter if value and family in entries else None
+    if parameter is None or not parameter.low < float(value) < parameter.high:
+        raise KeyError(name)
+    return parameter.member(float(value))
 
 
 def _parameter(fn: str, options: dict):
@@ -534,7 +534,8 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
     return fn, {parameter.option: value}
 
 
-ACTIVATIONS: dict[str, Activation] = _Registry({
+# name -> `Activation`, family members included (`_family_member`)
+ACTIVATIONS: MutableMapping[str, Activation] = Table({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",),
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
                            derivative=IDENTITY.derivative(), gaussian=IDENTITY,
@@ -685,7 +686,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        forward_claim="ACT_SQRT_FORWARD", derivative=lambda x: 0.5 / np.sqrt(x),
                        lipschitz_claim="ACT_SQRT_LIPSCHITZ", backward_claim="ACT_SQRT_BACKWARD",
                        gaussian_mean_nonzero=True, floored=True),
-})
+}.copy, _family_member)
 
 
 @dataclass(frozen=True)
@@ -713,13 +714,17 @@ def resolve(ref: Callable | str) -> Any:
     return getattr(importlib.import_module(module), attr)
 
 
-@lru_cache(maxsize=None)
 def at_zero(fn: str) -> tuple[bool, bool]:
     """(phi(0) == 0, phi'(0) == 0) for an activation, evaluated (value and autograd at 0, float64) on the executed
     function (`torch_functions`): the same functions `GraphModel` runs (e.g. torch's relu'(0) = 0). An activation
     missing from the registry is an error, never a guess."""
     if fn not in ACTIVATIONS:
         raise DerivationError(f"onset: activation {fn!r} is not in activations.ACTIVATIONS")
+    return _value_and_slope_vanish(fn, capture())
+
+
+@lru_cache(maxsize=None)
+def _value_and_slope_vanish(fn: str, executors: Executors) -> tuple[bool, bool]:
     import torch                                    # only when a graph has activations at an exact zero
     x = torch.zeros((), dtype=torch.float64, requires_grad=True)
     y = resolve(ACTIVATIONS[fn].torch)(x)

@@ -11,6 +11,7 @@ from .. import core, gauss_quad, rulelang as r
 from ..activations import ACTIVATIONS, resolve
 from ..assumptions import CHART_LAW, per_op
 from ..errors import DerivationError
+from ..executors import capture
 from . import term
 from .canonical import number
 from .correspondence import _local
@@ -62,11 +63,11 @@ def _reflection(n, ports):
     args = [a for a in n.args if number(a) is None]
     if len(args) != 1 or args[0] not in ports:
         return False
-    return _negates(n.fn, tuple(number(a) for a in n.args))
+    return _negates(n.fn, tuple(number(a) for a in n.args), capture())
 
 
 @lru_cache(maxsize=256)
-def _negates(fn, literals):
+def _negates(fn, literals, executors):
     from .reads import valued
     x = term.Input((), 0)
     port = SimpleNamespace(dims=())
@@ -260,7 +261,7 @@ def certificates(out, x):
         leaf = _REGISTERED[key]
         require(_original(key, leaf, torch_ops), out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
-    _profile(out, result, tangent, positive, negative)
+    _profile(out, result, tangent, positive, negative, capture())
     _premises(out, x, x.name)
     return result, tangent, 1 if positive else -1 if negative else None
 
@@ -335,7 +336,7 @@ def _executed_constants(out, tangent, atom=None):
 
 
 @lru_cache(maxsize=512)
-def _profile(out, result, tangent, positive, negative):
+def _profile(out, result, tangent, positive, negative, executors):
     side = 1 if positive else -1 if negative else None
     _unit((out, tangent), side)
     for n in term.walk(out):

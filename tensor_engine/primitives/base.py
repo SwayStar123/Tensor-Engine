@@ -63,7 +63,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Callable, Mapping, NamedTuple
 
-from .. import core, measurable, provenance, rules
+from .. import core, executors, measurable, provenance, rules
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import Flag, semantics
@@ -2020,11 +2020,12 @@ class Primitive:
 
     def run(self, op: Op, xs: list, w, ctx):
         """The output from the input values and the parameter as used (multiplier x stored; None without one): its
-        term's kernel (`Defn.executes_as`)."""
-        defn = term_for(self, op)
-        if defn is None:
-            raise NotImplementedError(self.kind)
-        return defn.executes_as(xs, w, ctx)
+        term's kernel (`Defn.executes_as`), bound and run from the context's executors."""
+        with executors.bound(getattr(ctx, "executors", None)):
+            defn = term_for(self, op)
+            if defn is None:
+                raise NotImplementedError(self.kind)
+            return defn.executes_as(xs, w, ctx)
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
         """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the

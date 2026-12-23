@@ -3186,3 +3186,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
   regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
   do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
+- **Executors are frozen per reading (2026-12-23).** A swap in `activations.ACTIVATIONS` or `torch_ops.ACTIVATIONS` could
+  change what an existing scan or `GraphModel` ran (a decay cap dropped on rebind, memoised evidence unchecked). Each
+  reading now takes a snapshot (`executors`): memo scopes, derivations, bound kernels and `GraphModel` read and run from
+  it, and caches reading the tables are keyed on it. A later write reaches new readings only.

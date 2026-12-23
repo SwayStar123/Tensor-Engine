@@ -508,6 +508,75 @@ def test_transition_cannot_follow_a_replaced_identity(monkeypatch):
     assert not of(op).decided(op)
 
 
+def _bound_model(g, **sizes):
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    d = derive_for(g, ADAM)
+    return GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 1.0, "seq": 1.0}, {}))
+
+
+def test_a_swap_does_not_reach_a_saved_scan_or_its_model(monkeypatch):
+    from tensor_engine import torch_ops
+    from tensor_engine.defn import memo
+    from tensor_engine.defn.memo import term_for
+    from tests.test_recurrence import _kda_graph
+    g = _kda_graph(memory=Mono.of(seq=1), erase=False, decay_transforms=("identity",))
+    model = _bound_model(g, **{"in": 4, "d": 4, "heads": 2, "dk": 4, "dv": 4, "hv": 8, "out": 4})
+    held = next(op for op in g.ops if op.output.name == "decay_identity")
+    saved = of(held).defn(held)
+    x = torch.randn(2, 3, 4)
+    expected = model(None, inputs={"x": x})[0][0]
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "identity", torch.exp)
+    torch.testing.assert_close(saved.executes_as([x], None, model.ctx), x)
+    torch.testing.assert_close(model(None, inputs={"x": x})[0][0], expected)
+    torch.testing.assert_close(of(held).run(held, [x], None, model.ctx), x)
+    with memo.scope():      # a new reading binds the replacement; the model's does not take its memoised term
+        torch.testing.assert_close(term_for(of(held), held).executes_as([x], None, model.ctx), x.exp())
+        torch.testing.assert_close(of(held).run(held, [x], None, model.ctx), x)
+
+
+def test_a_built_model_rebinds_its_recurrence_with_the_derived_cap(monkeypatch):
+    from tensor_engine import torch_ops
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.torch_model import GraphModel
+    from tests.test_recurrence import _kda_graph
+    g = _kda_graph(memory=Mono.of(seq=1), erase=False)
+    model = _bound_model(g, **{"in": 4, "d": 4, "heads": 2, "dk": 4, "dv": 4, "hv": 8, "out": 4})
+    op = next(op for op in g.ops if op.kind == "delta_rule")
+    xs = [torch.ones(1, 2, *(model._dim_size(d) for d in t.dims)) for t in op.inputs]   # the decay at 1: above its cap
+    with pytest.raises(DerivationError, match="gate interval"):
+        model.execute(op, xs, 0)
+    monkeypatch.setitem(ACTIVATIONS, "bounded_decay", replace(ACTIVATIONS["bounded_decay"], torch=torch.ones_like))
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "bounded_decay", torch.ones_like)
+    for later in (model, GraphModel(g, model.derivation, model.rules, model.shape)):
+        with pytest.raises(DerivationError, match="gate interval"):
+            later.execute(op, xs, 0)
+
+
+def test_memoised_evidence_belongs_to_one_snapshot_of_the_executors(monkeypatch):
+    from tensor_engine import executors, torch_ops
+    from tensor_engine.activations import ACTIVATIONS, at_zero
+    from tensor_engine.defn import memo
+    from tests.test_recurrence import _premise_graph
+    _, op = _premise_graph(key_map=lambda g, k: g.act(k, "identity", "held"))
+    before = executors.capture()
+    assert at_zero("identity") == (True, False)
+    with memo.scope():
+        definition = of(op).defn(op)
+        assert core.transition_radius(op, definition) == 1
+        monkeypatch.setitem(torch_ops.ACTIVATIONS, "identity", torch.exp)
+        monkeypatch.setitem(ACTIVATIONS, "identity", replace(ACTIVATIONS["identity"], torch=torch.exp))
+        assert core.transition_radius(op, definition) == 1      # one reading: it still runs the identity
+        with executors.bound(None), memo.scope():
+            assert core.transition_radius(op, definition) == 1
+    assert core.transition_radius(op, definition) is None
+    assert at_zero("identity") == (False, False)
+    with executors.bound(before), memo.scope():
+        assert core.transition_radius(op, definition) == 1
+        with executors.bound(executors.Executors()):
+            assert core.transition_radius(op, definition) is None
+
+
 def test_short_memory_needs_the_executed_decay_gap(monkeypatch):
     from tensor_engine import torch_ops
     g = Graph(seq=Mono.of(seq=1))

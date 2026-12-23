@@ -3,9 +3,12 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 
+from .. import executors
+
 
 class _Scope:
-    def __init__(self):
+    def __init__(self, held):
+        self.executors = held
         self.facts = {}
         self.intrinsic = {}
         self.terms = {}
@@ -36,19 +39,28 @@ _current = ContextVar("term_facts", default=None)
 
 @contextmanager
 def scope():
-    """Keep terms and their facts for the outermost reading, apart from the bounded memo of rule evaluations."""
-    if _current.get() is not None:
+    """Keep terms and their facts for the outermost reading, apart from the bounded memo of rule evaluations. The
+    reading is bound to one snapshot of the executor tables; a reading under another keeps its own facts."""
+    held = executors.capture()
+    if (state := _current.get()) is not None and state.executors is held:
         yield
         return
-    token = _current.set(_Scope())
+    token = _current.set(_Scope(held))
     try:
-        yield
+        with executors.bound(held):
+            yield
     finally:
         _current.reset(token)
 
 
-def table(name):
+def _state():
+    """The scope whose facts hold for the executors being read."""
     state = _current.get()
+    return state if state is not None and state.executors is executors.capture() else None
+
+
+def table(name):
+    state = _state()
     if state is None:
         return {}
     if name not in state.facts:
@@ -60,7 +72,7 @@ def fact(fn, *, graph=False):
     """Memoise a pure fact of a labelled term, by identity, for the current reading."""
     @wraps(fn)
     def lookup(*args, **kwargs):
-        state = _current.get()
+        state = _state()
         # Keyword options can supply mutable evidence, such as a set of sibling cuts.
         if state is None or kwargs:
             return fn(*args, **kwargs)
@@ -77,7 +89,7 @@ def dependent(fn):
 
 
 def term_for(primitive, op):
-    state = _current.get()
+    state = _state()
     if state is None:
         return primitive.defn(op)
     if op not in state.terms:
@@ -92,7 +104,7 @@ def term_for(primitive, op):
 
 def read(owner, key):
     """A binding can depend on an absent key. Iterating reads the whole mapping."""
-    state = _current.get()
+    state = _state()
     if state is not None and state.binding:
         state.keys.add((id(owner), key))
 

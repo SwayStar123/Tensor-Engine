@@ -25,6 +25,7 @@ from types import SimpleNamespace
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
+from ..executors import Kernel
 from .memo import fact
 from ..exponents import ONE, Mono, is_mono
 from ..graph import Dim, Reduction
@@ -541,6 +542,10 @@ class Defn:
     tape_layout: bool = False   # lowering converts physical axes to the TP tape layout
     domain: tuple[Ix, ...] = ()  # index requirements retained after simplifying the value
     l2_rounding: L2Rounding | None = None
+
+    def __post_init__(self):
+        if self.executes_as is not None and not isinstance(self.executes_as, Kernel):
+            object.__setattr__(self, "executes_as", Kernel(self.executes_as))
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,
