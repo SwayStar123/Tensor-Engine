@@ -516,19 +516,7 @@ REST = {
 }
 
 
-# ---- the structural interpreter, the series' shape kernels and Taylor coefficients -----------------------------------
-def _destroyed(library):
-    library._destroy()
-    return library
-
-
-def _shape_kernels(*patches):
-    with contextlib.ExitStack() as stack:
-        for owner, name, value in patches:
-            stack.enter_context(mock.patch.object(owner, name, value))
-        return _destroyed(series._register_shape_kernels())
-
-
+# ---- the structural interpreter, the series' Taylor coefficients -----------------------------------
 def _coefficients(fn):
     correction = (Fraction(-1), 0, torch.ones(2, dtype=torch.float64), {}, Families(), Origin.ALGEBRAIC)
     return series._directional_coefficients(fn, [torch.ones(2, dtype=torch.float64)], [correction], [1], ["smooth"],
@@ -544,7 +532,6 @@ def _guarded(read):
         return read(x)
 
 
-ADD = torch.ops.aten.add.Tensor
 INTERPRETED = {
     "tensor_engine.structural:_Guard.__torch_function__": guards(_guarded, (lambda x: x * 2,), [
         (lambda x: x.sum().item(),)], structural.Refused),
@@ -556,9 +543,6 @@ INTERPRETED = {
         (torch.zeros(2).to_sparse(),)], structural.Refused),
     "tensor_engine.tp.series:base_points": guards(lambda exponent: base_points(
         [Series.of(torch.ones(2), exponent)], [None]), (0,), [(1,)], Saturated),
-    "tensor_engine.tp.series:_register_shape_kernels": guards(_shape_kernels, (), [
-        ((ADD, "py_kernels", {}),), ((series, "_shape_kernel", raiser(RuntimeError("planted: a kernel not made"))),)],
-        RuntimeError),
     "tensor_engine.tp.series:_directional_coefficients": guards(_coefficients, (lambda x: x * x,), [
         (lambda x: torch.as_tensor(x.numpy()),)], RuntimeError),
 }

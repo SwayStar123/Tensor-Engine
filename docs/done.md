@@ -1,4 +1,7 @@
 # Done
+- **torch 2.16 and LARS / LAMB first steps (2026-12-23).** torch 2.16 has no Python Meta kernel for add / mul, so every
+  width-limit expansion raised; the engine now replaces only Python ones. `drawn_action` executed a weight-relative
+  wrapper without its weight (`step_constants` raised for LARS and LAMB); it now draws the inner transform.
 - **Scalar regions (2026-12-20).** `Graph.define` reads one-input coordinate DAGs through verified signed charts and certified unit moments; unsupported slopes refuse.
 - **depth_read's partial pair (2026-12-19).** `DepthRead.dependence` declared nothing, so a partial sharing the stack's
   source went unrecorded: `depth_read(depth_stack(x), partial=x)` executes to x but was predicted at RMS 1/sqrt(2). It
