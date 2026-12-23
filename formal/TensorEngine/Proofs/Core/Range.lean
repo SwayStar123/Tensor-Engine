@@ -246,6 +246,14 @@ namespace Valued
 
 variable {t : Valued} {e : Env ℝ}
 
+/-- No row reply, including a zero product, can use a leaf with a missing source. -/
+theorem rowReady_leaf (ok : t.rowReady) {n : Nat} (hn : n < t.term.nodes.size)
+    {ls : List Nat} (leaf : t.nd n = .leaf ls) :
+    t.val n = .param ∨ t.val n = .factor ∨ t.val n = .buffer ∨ ∃ q, t.val n = .lit q := by
+  simp only [rowReady, Bool.and_eq_true, List.all_eq_true, List.mem_range] at ok
+  have h := ok.2 n hn
+  cases v : t.val n <;> simp [nodeOk, leaf, v] at h ⊢
+
 /-- Reductions are nonempty. Recorded literal label extents must agree with the environment. -/
 structure Sized (t : Valued) (e : Env ℝ) : Prop where
   pos : ∀ l, 0 < e.ext l

@@ -55,6 +55,7 @@ namespace TensorEngine.Core
 
 #print axioms Term.Bound.Holds.nn
 #print axioms Term.Bound.Holds.pos
+#print axioms Term.Valued.rowReady_leaf
 #print axioms Term.Valued.domain_sound
 #print axioms Term.Valued.range_sound
 #print axioms Term.Valued.shift_sound

@@ -267,9 +267,13 @@ def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
         return f"buffer {own} " + ("_" if rows is None else str(rows))
 
     bands = set()
+    # Row certificates need a finite source even for leaves that TermEval treats as free buffers.
+    unresolved = {id(t) for t in nodes if not core.finite_literal(t)} if query == "row.facts" else set()
 
     def node(t) -> str:
         own = ls(t.labels)
+        if id(t) in unresolved:
+            return f"leaf {own}"
         if values and type(t) not in (VALUE_NODES if query == "degrees" else CONSTRUCTORS):
             return f"opaque {own} 0"
         if isinstance(t, term.Input):
@@ -420,7 +424,7 @@ def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
                 shown = visible_keys(op.inputs[i])
                 if shown is not None:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
-    vals = [str(len(nodes)), *(_value(t, index) for t in nodes)] if values else []
+    vals = [str(len(nodes)), *("_" if id(t) in unresolved else _value(t, index) for t in nodes)] if values else []
     if query in ("fold", "fold.history"):
         # A Bc's executed multiplicity is its own expression, not its label's extent.
         vals.extend(f"1 {index(t.ix.axis)} {size(t.ix.extent)}"

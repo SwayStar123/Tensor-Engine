@@ -603,6 +603,26 @@ def test_only_defined_offsets_can_be_erased(monkeypatch, distinct):
     assert 0 < submitted <= 3 * len(t.walk(out))
 
 
+def test_zero_product_requires_a_finite_literal_witness(monkeypatch):
+    from tensor_engine.graph import Op, Tensor
+    op = Op("", (), Tensor("product", ()))
+    zero = t.Const((), 0.)
+    value = torch.tensor(7., dtype=DT)
+    clean = t.Defn(t.co("mul", zero, t.Buf((), lambda ctx: value, recorded=value)))
+    assert interpret(clean, op, [], None, CTX).item() == 0
+    fact = core.row_facts(op, clean)[clean.out]
+    assert fact.lo == fact.hi == (0, False)
+
+    unresolved = t.Buf((), lambda ctx: torch.tensor(float("nan"), dtype=ctx.dtype))
+    for factor in (unresolved, t.Const((), lambda ctx: float("inf"))):
+        product = t.Defn(t.co("mul", zero, factor))
+        assert interpret(product, op, [], None, CTX).isnan().item()
+        assert not core.row_facts(op, product)
+
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not core.row_facts(op, clean)
+
+
 def test_recorded_buffers_must_be_real():
     from tensor_engine.graph import Op, Tensor
     op = Op("", (), Tensor("product", ()))

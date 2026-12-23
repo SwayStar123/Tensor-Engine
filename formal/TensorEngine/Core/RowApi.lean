@@ -57,7 +57,7 @@ def run : Parser String := do
   let axes ← ids
   if !(← get).isEmpty then throw "trailing input"
   -- parse checks wellFormed (including ordered refs, unique inputs and labels).
-  if t.vals.size != t.term.nodes.size || !(List.range t.term.nodes.size).all t.nodeOk then return "_"
+  if !t.rowReady then return "_"
   if (List.range t.term.labels.size).any (fun l => t.extent l == some 0) then return "_"
   let some i := port | return answer t none
   let some ls := t.term.nodes.findSome? (fun n => match n with

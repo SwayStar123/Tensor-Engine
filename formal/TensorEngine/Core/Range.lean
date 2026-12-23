@@ -114,6 +114,10 @@ end Span
 
 namespace Valued
 
+/-- On the row wire an unwitnessed literal is a leaf with no value source, never a free real. -/
+def rowReady (t : Valued) : Bool :=
+  t.vals.size == t.term.nodes.size && (List.range t.term.nodes.size).all t.nodeOk
+
 def extent (t : Valued) (l : Nat) : Option Nat :=
   match (labelOf t.term l).extent with
   | .lit n => some n.toNat

@@ -490,7 +490,7 @@ class RowFact:
 
 
 def finite_literal(node):
-    """The valued wire would otherwise encode a non-real scalar as a free real buffer."""
+    """Only fixed real data witnesses a literal; Buf.recorded covers every entry the callback reads."""
     from .defn import term
     if isinstance(node, term.Buf):
         value = node.recorded
@@ -499,7 +499,7 @@ def finite_literal(node):
     else:
         return True
     if value is None or callable(value):
-        return True
+        return False
     if isinstance(value, Real):
         return isinstance(value, (int, Fraction)) or math.isfinite(value)
     torch = sys.modules.get("torch")
@@ -557,7 +557,7 @@ def row_facts(op, defn, port=None, axes=()) -> dict:
                 return {}
             if first is not x:
                 aliases[x] = first
-        if not finite_literal(x) or not executor_matches(x):
+        if not executor_matches(x):
             return {}
         if any(l.sort not in reads.SORTS or l.packed or l.sort == term.FEATURE and l.dim is None for l in x.labels):
             return {}
