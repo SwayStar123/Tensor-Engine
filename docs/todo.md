@@ -128,6 +128,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - `mul.index_map`'s zero-gate (a product gated by a structurally zero part certifies no read) belongs in `defn/reads`
       or the core, not in a wrapper override.
     - Offset/scale recorded tables of lower rank fall to the "buffer" encoding: confirm its precision or fix it.
+    - Prove producer axis transport from executed index maps before using certified norm rays on inferred layouts.
     - `fold._stated` and `normalise._stated` key on attr names, not on term structure.
     - `laws.Projection.apply` reads a pretrained weight at fresh-init std (`defn/laws.py`) while `laws._entry` refuses
       a pretrained bias: a pretrained matrix needs the same refusal.
@@ -793,10 +794,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`stochastic_rounding_uniform_draw`), the executed `torch.rand` float64 is uniform on {k 2^-53}. EXACT needs the
     hypothesis restated as P(U < k 2^-53) = k 2^-53 with (|x| - a)/h on that grid, the satisfiability theorem over the
     grid draw, and the exact variance split from the `RoundingNoise` bound readers.
-  - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
-    the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
-    check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
-    change; AbsInt `depth_read_state`; why the derived gauge degenerates the
+  - **O7b Depth reads.** The gate channel's incoherence and a coherence-aware grown check in `residual` /
+    `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step change; AbsInt
+    `depth_read_state`; why the derived gauge degenerates the
     AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); a read whose scale
     the loss sees drives block 1 past O(1) (`solve.earliest_layer` reports it as an issue: the earliest layer's
     requirements are no constraints of the solve); behind a norm `logit_read` (the forward dual of
@@ -813,8 +813,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     block 0's read changes drift above L^-1 with depth (-0.55 by 64 blocks); random queries' forward reads
     measure L^-1/2 for L^-1 across the graph; depth-tied writes' queries are bounded, not exact (the rule cannot
     see the stream's tying).
-    - ρ = 0 end (findings 2026-11-21): referee items 2, 3, 6 of `HARD_rho_dynamics` (state what the ρ = 0 assertion
-      contradicts under a scale-invariant step, record it in `tests/references.py`, the `DEPTH_COHERENCE` clause).
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
@@ -2123,9 +2121,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 ## Open questions (not tasks yet)
 
 Decay coherence (2026-11-24): derive whether a group's learned part is a coherent mean step over 1 / (lr wd) steps
-(K_a, `experiments.step_correlation`), to replace the user's `DecayRun.coherent`. `depth_law.RunCoherence` cannot supply it: its
-rho_T is the writes' coherence across blocks at the tuning horizon, asserted (`RUN_DEPTH_COHERENCE`), not a weight's
-coherence over its own decay memory.
+(K_a, `experiments.step_correlation`), to replace the user's `DecayRun.coherent`.
 
 Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
 gate term on one event over depths. Matrix optimizers

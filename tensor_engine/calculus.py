@@ -351,6 +351,14 @@ class OneUseDirection(Choice):
     SIGN = "sign"           # Sign(G) (the sign step, Newton-Schulz of Sign(G))
 
 
+class StepMap(Choice):
+    """The map a transform's first step applies to the whole gradient G at eps -> 0, up to a positive scalar (fixed, or
+    a norm of the step over all its entries, `Transform.step_map`), which `action.action_ratio` evaluates."""
+    LINEAR = "linear"   # c G
+    SIGN = "sign"       # c Sign(G), entry by entry
+    POLAR = "polar"     # c U V^T for G = U S V^T: every nonzero singular value of G to one
+
+
 class RowBlocks(Choice):
     """How one step on a matrix shares itself among row blocks whose gradients differ in scale (a fused projection's
     slices, `parts.row_block_steps`; `Transform.row_blocks`, None: not declared, refused when they differ)."""
@@ -842,12 +850,15 @@ class Transform:
         """Its update in the infinite-width limit (`tp.limits.LimitRule`)."""
         raise LimitRefusal(f"limit of transform {self}: no update rule in the limit")
 
-    def action_ratio(self, law, betas) -> float:  # boundary: float — numeric action ratio
-        """E ||dW x_u||^2 over its isotropic value ||dW||_F^2 E x^2 for the step dW = T(G) on one use's input x_u whose pair
-        correlation over distinct uses is ``law.corr`` (a shared component of the inputs, which G's row space contains, is
-        acted on coherently); 1 for inputs without one; ``betas`` as `first_step`'s. A transform without a rule reads the
-        step as isotropic."""
-        return 1.0
+    def step_map(self, law) -> StepMap | None:
+        """The map its first step applies to the gradient of ``law`` (`StepMap`); None: none of them. A linear step is
+        c G; an entrywise step whose rank-one step is Sign(G) is c Sign(G) on any gradient (each entry the sign of its
+        own gradient)."""
+        if self.linear:
+            return StepMap.LINEAR
+        if self.entrywise and self.one_use_direction is OneUseDirection.SIGN:
+            return StepMap.SIGN
+        return None
 
     def action_law(self, geometry: ParamGeometry, declared, **options):
         """The finite-width law of its first step's action on its own input (read by `finite_width`: its claim, the
@@ -1007,13 +1018,15 @@ class Wrapper(Transform):
     below_damping_degree = _inner_hook("below_damping_degree")
     stored_rows = _inner_hook("stored_rows")
     second_moment_statistics = _inner_hook("second_moment_statistics")
-    action_ratio = _inner_hook("action_ratio")
     momentum_filter = _inner_hook("momentum_filter")
     step_bounds = _inner_hook("step_bounds")
     step_scale_filter = _inner_hook("step_scale_filter")
     zero_state_term = _inner_hook("zero_state_term")
     full_rank_rms = _inner_hook("full_rank_rms")
     sign_type = _inner_hook("sign_type")
+
+    def step_map(self, law):
+        return self.inner.step_map(law) if self.scalar_multiple else None
 
     def action_law(self, geometry, declared, **options):
         """The inner's where its step is a positive scalar times the inner's (`scalar_multiple`) that factors out of
@@ -1227,17 +1240,6 @@ class Identity(Transform):
         gain = law.grad_f2()                    # <G, G> = ||G||_F^2 (claims.STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN)
         h0 = self.momentum_filter(betas)(0)     # the first step is h_0 G (M starts at zero)
         return StepResponse(h0 * gain, h0 * math.sqrt(gain))
-
-    def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
-        """dW = -G: dW x_u = -k Sum_u' delta_u' <x_u', x_u>, so E ||dW x_u||^2 = k^2 m ms_delta [E |x|^4 + (K - 1) E <x_u', x_u>^2]
-        with E <x, x'>^2 = n^2 rho^2 S^2 + n S^2 (1 + rho^2) (Gaussian inputs of pair correlation rho): the isotropic
-        value times 1 + rho^2 + n (rho^2 + 1/K) (a lookup: 1)."""
-        if law.x is None or law.uses <= 1:
-            return 1.0
-        n, k, rho = law.cols, law.uses, law.corr
-        if law.coherence is not None:      # the same with correlated backward signals and any correlation structure of the uses
-            return 1.0 + (n + 1) * law.coherence.sign_action
-        return 1.0 + rho ** 2 + n * (rho ** 2 + 1.0 / k)
 
     def momentum_filter(self, betas):
         return Filter((1,)) if self.form is None else self.form.filter(betas[0])
@@ -1717,24 +1719,12 @@ class Elementwise(Transform):
             return drawn_step(law, self, betas)
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
 
-    def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
-        """The sign step on K uses of equicorrelated Gaussian inputs: claim `positions_sign_action` gives E (Sum_j x_uj
-        sign G_ij)^2 = n (n - 1) (2/pi) gamma^2 / w + n S with gamma^2 / w = S (rho^2 + (1 - rho^2) / K) on average
-        over independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) /
-        K) (a lookup: 1; a damped Adam step only lowers it). The factored step is the sign step on one use; a vector
-        in one block is a scalar rescaling of g, SGD's ratio; the other factored and block steps are read on the
-        gradient's draw (`drawn_action`)."""
-        if law.x is None:
-            return 1.0
-        if self.moment.whole_vector(law):
-            return Identity().action_ratio(law, betas)
-        if not self.moment.sign_first_step(law):
-            from .step_constants import drawn_action
-            return drawn_action(law, self, betas)
-        n, k, rho = law.cols, law.uses, law.corr
-        if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
-            return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
-        return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)
+    def step_map(self, law):
+        """Sign(G) where its first step is the gradient's sign (`SecondMoment.sign_first_step`); a vector in one block
+        steps by g / RMS(g), G over its norm; other row, column and factored steps: none."""
+        if self.moment.sign_first_step(law):
+            return StepMap.SIGN
+        return StepMap.LINEAR if self.moment.whole_vector(law) else None
 
     def action_law(self, geometry, declared, damping: float | None = None):
         """The entrywise sign or first-step Adam step's at a declared P_eff (`finite_width.SignAction`: P300 (8), (10));
@@ -2550,14 +2540,10 @@ class Orthogonal(Transform):
                                    "vector parameters another optimizer with an `Assignment`)")
         return self.orthogonaliser.rules.first_step(law)
 
-    def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
-        """dW = c Sum_j u_j v_j^T over r = min(rows, cols) directions: a component of the input shared by all uses (the share
-        rho of its energy) lies in the row space of G and is acted on in full, the rest through the r of n dimensions:
-        1 + rho (n - r) / r."""
-        if law.x is None:
-            return 1.0
-        r = min(law.rows, law.cols)
-        return 1.0 + law.corr * (law.cols - r) / r
+    def step_map(self, law):
+        """M_1 is a positive multiple of G, so its map is its orthogonaliser's: the polar factor where that sends every
+        nonzero singular value to one (`OrthogonaliserRules.polar`); the quintic's p(s / ||G||_F) is none."""
+        return StepMap.POLAR if self.orthogonaliser.rules.polar else None
 
     def momentum_filter(self, betas):
         return self.form.filter(self._mu(betas))
@@ -2816,6 +2802,13 @@ class Kronecker(Transform):
             raise FirstStepRefused("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
         return spectral_response(law, float(1 - 2 * self._powers))  # boundary: float — numeric first-step constants
+
+    def step_map(self, law):
+        """s_j to s_j^(1 - 2 (e_left + e_right)) (`first_step`): the polar factor at power 0, G at power 1."""
+        power = 1 - 2 * self._powers
+        if self.block is not None or power not in (0, 1):
+            return None
+        return StepMap.POLAR if power == 0 else StepMap.LINEAR
 
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
@@ -3098,6 +3091,10 @@ class Rotated(Transform):
         from .step_constants import spectral_response
         return spectral_response(law, 0.0)  # boundary: float — numeric first-step constants
 
+    def step_map(self, law):
+        """Two-sided and unblocked, U V^T (`first_step`)."""
+        return StepMap.POLAR if self.left and self.right and self.block is None else None
+
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
 
@@ -3194,6 +3191,9 @@ class Grafted(Transform):
     @property
     def one_use_direction(self):
         return self.direction.one_use_direction
+
+    def step_map(self, law):
+        return self.direction.step_map(law)        # Q2(G) times ||Q1(G)||_F / ||Q2(G)||_F
 
     def unit_rows(self, geometry):
         """The direction's rows times ||Q1||_F / ||Q2||_F: fixed where both parts' rows are (Q1's norm is then fixed)."""

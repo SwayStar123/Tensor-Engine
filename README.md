@@ -52,12 +52,7 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
    so the changes upstream layers make to that weight's input line up with the weight. Weights are sized for that
    aligned effect, not only for their random size at init (`Assumptions.propagation`).
 4. **Every update moves its output by Θ(1); a residual block's update by Θ(1/L).** By default the L blocks' updates
-   are assumed to add up in the same direction, so each residual branch is scaled by 1/L (CompleteP's α = 1). For a
-   finite depth, `depth_factors` takes how much the blocks' accumulated updates overlap on your run (a number from 0 to
-   1 at the base depth and its drift with depth, both stated by you; the engine derives neither) and gives a factor
-   between 1/L and 1/√L. That factor also assumes the blocks' part of the residual stream (their writes at init plus
-   their accumulated updates) keeps its size relative to the embedding's part: an unproved premise with known
-   counterexamples (pre-norm stacks trained with Adam among them). Without it the depth factor is undetermined.
+   are assumed to add up in the same direction, so each residual branch is scaled by 1/L (CompleteP's α = 1).
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
    for Adam, Lion and Muon.
 

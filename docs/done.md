@@ -3188,3 +3188,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   different base values or a trained parameter in none are refused. Only heavy ball and no momentum have the SGD closed
   first step. NAdam, RAdam, Adamax, Adagrad, Adadelta, RMSprop, Rprop, SparseAdam, LBFGS, Muon,
   Adafactor, `amsgrad`, `dampening` and `maximize` are refused naming the missing rule. `tests/test_stock_reading.py`.
+- **Fixed-count reads state their terms' moments (2026-12-22).** `claims.core.read_under` dropped every regime of a read
+  over a count that does not grow, including its per-term part (`contract_backward_keys` at a fixed sequence: E[(dS b)^2]
+  against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
+  regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
+  do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
