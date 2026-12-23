@@ -17,13 +17,14 @@ from .rules import JointCapture, Transfer
 from .memo import fact
 
 
-def _product(t):
-    """The factors of a product, with multiplicity, in any association. A node reached twice stays one factor, so a
-    shared DAG is read once."""
+def _product(t, atoms=frozenset()):
+    """The factors of a product, with multiplicity, in any association, stopping at ``atoms``. A node reached twice
+    stays one factor, so a shared DAG is read once."""
     factors, pending, seen = [], [t], set()
     while pending:
         x = pending.pop()
-        if isinstance(x, term.Co) and x.fn == "mul" and x.attr is None and len(x.args) == 2 and x not in seen:
+        if (isinstance(x, term.Co) and x.fn == "mul" and x.attr is None and len(x.args) == 2 and x not in seen
+                and x not in atoms):
             seen.add(x)
             pending.extend(x.args)
         else:
@@ -31,7 +32,7 @@ def _product(t):
     return factors
 
 
-def _literal(factors):
+def _constant_product(factors):
     """The exact product of literal factors, or None if any factor is not a literal."""
     from .canonical import number
     q = Fraction(1)
@@ -97,7 +98,7 @@ def _restriction(factors, axis):
         return None
     indicator, = selectors
     scores, literals = _split(rest, lambda x: x.labels == indicator.labels)
-    if len(scores) != 1 or (q := _literal(literals)) is None or indicator.along != axis or indicator.finite:
+    if len(scores) != 1 or (q := _constant_product(literals)) is None or indicator.along != axis or indicator.finite:
         return None
     score, = scores
     if own_sum(score):
@@ -118,8 +119,16 @@ def _measure(weight, axis):
             floor = term.Const((), 0.)
         if axes != (axis,) or not isinstance(floor, term.Const) or floor.labels:
             return None
-    restriction = _restriction(_product(weight), axis)
-    if restriction is None or floor is not None and restriction[2] != 1:
+    # The ranked score is one factor however it is spelled: find the indicator, then stop at what it ranks.
+    selectors = [x for x in _product(weight) if isinstance(x, term.Sel)]
+    if len(selectors) != 1:
+        return None
+    rank = selectors[0].arg
+    factors = _product(weight, frozenset((rank, *rank.args)) if isinstance(rank, term.Co) and rank.fn == "add"
+                       else frozenset((rank,)))
+    restriction = _restriction(factors, axis)
+    # A literal in a normalised measure would rescale its floor; without the core, only the two-factor measure.
+    if restriction is None or floor is not None and restriction[2] != 1 or not core.available() and len(factors) != 2:
         return None
     score, indicator, q = restriction
     return score, indicator, floor, q
@@ -142,8 +151,10 @@ def selected_sum(t):
     if axis.sort != term.FEATURE or axis.dim is None:
         return None
     fused, rest = _split(factors, lambda x: isinstance(x, term.Fac) and not x.labels)
-    if len(fused) > 1 or (q := _literal(rest)) is None:
+    if len(fused) > 1 or (q := _constant_product(rest)) is None:
         return None
+    if not core.available() and len(rest) > 1:
+        return None  # correspondence through literals needs the core's normal form
     measures, values = [], []
     for arg in total.args:
         if measure := _measure(arg, axis):

@@ -177,6 +177,7 @@ def test_point_literals_need_the_core(monkeypatch):
     scaled_mass = t.co("mul", two, t.red("sum", (axis,), t.softmax(x, axis)))
     assert point(scaled_mass).value == point(t.co("exp", t.co("log", two))).value == 2.
     assert point(t.red("sum", (axis,), t.co("exp", x))) is None
+    assert point(t.co("exp", t.co("log", x))) is None  # log's domain is not proved
     monkeypatch.setattr(core, "_LIB", None)
     assert point(scaled_mass) is None
 
@@ -1413,9 +1414,19 @@ def test_selected_mass_uses_the_same_entries_and_axis(monkeypatch):
     doubled = t.co("mul", t.Const((), 2.), mass)
     rescaled = t.co("div", doubled, t.co("add", floor, t.red("sum", (m,), doubled)))
     assert own_sum(rescaled) and not selection.selected_sum(t.ein((t.B, f), v, rescaled))
+    # The ranked score is one factor, however it is spelled.
+    for score_ in (t.co("mul", score, t.co("sigmoid", score)), t.co("mul", score, score), t.co("sq", score)):
+        ranked = t.co("mul", t.Sel(score_.labels, score_, m, 2), score_)
+        assert selection.selected_sum(t.ein((t.B, f), v, ranked))
+    literal = t.co("mul", t.Const((), 2.), mass)
+    assert selection.selected_sum(t.ein((t.B, f), v, literal))
+    assert selection.selected_sum(t.co("mul", t.co("mul", t.Const((), 2.), t.ein((t.B, f), v, mass)), t.Const((), 4.)))
     monkeypatch.setattr(core, "_LIB", None)
     assert not own_sum(weight)
     assert not selection.selected_sum(out)
+    assert not selection.selected_sum(t.ein((t.B, f), v, literal))
+    assert not selection.selected_sum(t.co("mul", t.co("mul", t.Const((), 2.), t.ein((t.B, f), v, mass)),
+                                           t.Const((), 4.)))
 
 
 def test_distinct_logits_do_not_rebuild_a_shared_stopped_offset(monkeypatch):

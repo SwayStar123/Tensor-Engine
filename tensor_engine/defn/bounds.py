@@ -316,7 +316,7 @@ def _translation(z, axes):
     for x, a, b, literal in reversed(path):
         stripped = known[a]
         if stripped is None or b is None and stripped is a:
-            known[x] = stripped if stripped is None else x
+            known[x] = stripped if stripped is None else canonical(rebuild(x, literal)) if literal else x
             continue
         # Check the frontier before rebuilding: an unrelated shared field is visited once, not per logit.
         if b is not None and _offset_reads(b, axes) != {a}:

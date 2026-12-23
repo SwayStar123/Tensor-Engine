@@ -53,6 +53,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     integer fixed buffers to the dtype too; `check_constants`' FLOOR-relative tolerance cannot see a tiny nonzero
     where an exact zero is certified. float32 recurrences overflowing at draw scale 1e3 (delta_rule) are outside the
     real-arithmetic claim.
+  - Generality probes still refused (`tests/generality_known_failures.txt`), each by its missing law: a Gram law for
+    a feature contraction with a free key axis (`scores_ein`, `scores_reduce`, `sigmoid_attention`); `max` of two
+    charts in the scalar chart calculus (`abs_max`); `abs` as a slope leaf so a quotient can join it (`softsign`); a
+    normaliser law for a non-quadratic statistic (`powermean4`, `mean_abs_norm`); a positive-domain law for `sqrt` of
+    a position mean without a floor (`rms_pool`); a joint softmax over two axes (`softmax_two_axes`); a transition law
+    for an identity recurrence (`cumsum_mixer`). A selected sum with its indicator and score as separate contraction
+    operands needs associative products in the core's normal form.
   - Row witness gap: sink_softmax's shift maxes the row with a sink (max(rowmax, sink)), so its masked-entry zeros
     are no longer certified; a witness for a max with an extra operand would restore them.
   - Bias/gain first step, restore: a sliced zero-init bias (`param_slice`) now refuses; a bias or gain under a
