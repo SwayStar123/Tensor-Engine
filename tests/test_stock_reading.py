@@ -170,3 +170,21 @@ def test_degree_zero_readings_derive_adams_width_rules(build):
     assert {n: (r.lr, r.eps) for n, r in read.items()} == {n: (r.lr, r.eps) for n, r in shipped.items()}
     amsgrad = descriptor.transform == Elementwise(amsgrad=True)
     assert ("run-max second moment tracks V" in {s.name for s in derivation.stated}) is amsgrad
+
+
+def test_amsgrads_run_max_bounds_its_step_where_adams_grows():
+    """At beta2 < beta1^2 Adam's step is unbounded over the run (refused); amsgrad's |m_hat| / sqrt(max V) is at most
+    max_s |g_s| / sqrt(V_s) <= (1 - beta2)^-1/2, so the same betas are accepted, and the witness history that grows
+    Adam's step leaves amsgrad's within that bound."""
+    from tensor_engine.calculus import check_betas
+    betas = (0.9, 0.5)
+    with pytest.raises(ValueError, match="unbounded over the run"):
+        check_betas(Elementwise(), betas, "g")
+    check_betas(Elementwise(amsgrad=True), betas, "g")
+    adam, amsgrad = Elementwise(), Elementwise(amsgrad=True)
+    states, steps = ({}, {}), [0.0, 0.0]
+    for t in range(1, 121):
+        g = torch.full((1, 1), 0.85 ** t, dtype=torch.float64)     # falling faster than sqrt(beta2): Adam's witness
+        steps = [abs(transform.execute(g, state, t, betas, 0.0).item())
+                 for transform, state in zip((adam, amsgrad), states)]
+    assert steps[0] > 100 and steps[1] <= (1 - betas[1]) ** -0.5

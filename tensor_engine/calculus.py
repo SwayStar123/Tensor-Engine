@@ -1762,6 +1762,13 @@ class Elementwise(Transform):
             return Filter.ema(betas[0])
         return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
 
+    def step_bounds(self, betas):
+        # amsgrad: |m_hat| / sqrt(max_s V_s) <= max_s |g_s| / sqrt(V_s) (m_hat a convex combination of past g, each V_s
+        # <= max V): the pair on g itself, bounded at every betas, where Adam's pair may grow
+        if self.amsgrad:
+            return ((Filter((1.0,)), self.second_moment_filter(betas)),)
+        return super().step_bounds(betas)
+
     def second_moment_filter(self, betas):
         # per entry the step bound itself; a factored or block V is the entry EMA on a gradient even over the matrix or
         # block, so its refusal holds there too (its bound over other gradients is stated: `SecondMoment.assumption`)
