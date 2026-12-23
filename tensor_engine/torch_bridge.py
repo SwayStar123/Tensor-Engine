@@ -18,7 +18,7 @@ from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
-from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undetermined
+from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undetermined, base_of
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
@@ -28,9 +28,10 @@ from .errors import DerivationError, UnsupportedMeasurementError
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
-                 base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
+                 base_lr: float | Mapping[str, float], base_eps: float | Mapping[str, float] | None = None, *,
+                 base_betas: tuple[float, float] | Mapping[str, tuple[float, float]], optimizer=None,
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
-                 transposed: Collection[str] = (), base_weight_decay: float | None = None,
+                 transposed: Collection[str] = (), base_weight_decay: float | Mapping[str, float | None] | None = None,
                  base_steps: float | Run | tuple[float, float] | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None,
                  moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
@@ -63,6 +64,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     reading's range; and to transfer an eps resting on a located selection tail across moving counts
     (`route.SelectionTail`: a `route.Run` gives each build's executed steps by the trainer's rule, a pair (base run's,
     this build's) gives them as run).
+    Each base value (lr, eps, betas, weight decay) is one for every parameter or a mapping from engine name to that
+    parameter's own (a torch optimizer's groups, `stock_reading.read_optimizer`): its coefficients scale its own base,
+    and every check against a base (decided betas and eps, a decay run, a declared coupled lambda) reads its own.
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
     ``1 - beta``, by its rule; the rendered betas are checked against the claims the executed transform
     reads (`calculus.check_betas`: the ``optimizer``'s, else its stock class's). ``ratios``: each axis's size over the one the base values hold at; each coefficient the
@@ -76,9 +80,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                          "torch.optim class)")
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
-    base_betas = tuple(base_betas)
-    if len(base_betas) != 2:
-        raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
     if optimizer is not None:
         graph = refreshed(graph)            # the routed support param_geometry reads, as a derive reads it
@@ -95,6 +96,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         rule = rule_for(rules, name, True)
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
+        own_lr, own_eps = base_of(base_lr, name, "base_lr"), base_of(base_eps, name, "base_eps")
+        own_decay = base_of(base_weight_decay, name, "base_weight_decay")
+        own_betas = tuple(base_of(base_betas, name, "base_betas"))
+        if len(own_betas) != 2:
+            raise ValueError(f"{name}: base_betas must contain beta1 and beta2, got {own_betas}")
         if executed is not None and (why := mismatch(rule.contract, executed, graph.params[name],
                                                      geometry[name])) is not None:
             raise ValueError(f"{name}: {why}")
@@ -114,13 +120,13 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if isinstance(rule.weight_decay, Undetermined):     # refused even unread; a determined one renders when read
             read("weight_decay")
         chosen = [o for o in rule.decided if o.name == DECAY_BOX.name]
-        if chosen and (run_steps is None or base_weight_decay is None
-                       or chosen != [run_record(DecayRun(base_lr, base_weight_decay, run_steps))]):
+        if chosen and (run_steps is None or own_decay is None
+                       or chosen != [run_record(DecayRun(own_lr, own_decay, run_steps))]):
             raise ValueError(f"{name}: its decay reading was chosen for a run ({chosen[0].reason}) that base_lr "
-                             f"{base_lr}, base_weight_decay {base_weight_decay} and base_steps {run_steps} are not")
-        if base_eps is None and eps is not None:
+                             f"{own_lr}, base_weight_decay {own_decay} and base_steps {run_steps} are not")
+        if own_eps is None and eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
-        rendered_eps = None if eps is None else eps.value(ratios, base_eps)
+        rendered_eps = None if eps is None else eps.value(ratios, own_eps)
         positive = rendered_eps is not None and rendered_eps > 0
         if not positive and (eps is not None or executed is None
                              or executed.has_eps(graph.params[name], geometry[name])):
@@ -130,18 +136,18 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         for obligation, constructors in BASE_RECORDS.items():
             found = [o for o in rule.decided if o.name == obligation]
             missing_eps = obligation != FILTER_BASE.name and not positive
-            if found and (missing_eps or not any(found == [make(base_betas)] for make in constructors.values())):
+            if found and (missing_eps or not any(found == [make(own_betas)] for make in constructors.values())):
                 raise ValueError(f"{name}: its rule's {obligation} was decided at other betas or eps "
-                                 f"({found[0].reason}) than base_betas {base_betas} and base_eps {base_eps}")
+                                 f"({found[0].reason}) than base_betas {own_betas} and base_eps {own_eps}")
             if obligation == FILTER_BASE.name and not found and rule.memory_class is not None:
-                if not all(0 < beta < 1 for beta in base_betas):
+                if not all(0 < beta < 1 for beta in own_betas):
                     raise ValueError(f"{name}: filter orders without a base require both base betas in (0, 1)")
-        group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
+        group = {"params": [p], "name": key, "lr": lr.value(ratios, own_lr)}
         if rule.one_minus_beta1 is None or rule.one_minus_beta2 is None:
             raise DerivationError(f"{name}: trainable parameter has no beta clock rule")
         steps = [None if beta >= 1 else _Step(read(f"one_minus_beta{index}"), ratios, 1 - Fraction(beta))
-                 for index, beta in enumerate(base_betas, 1)]
-        betas = tuple(beta if step is None else step.beta() for beta, step in zip(base_betas, steps))
+                 for index, beta in enumerate(own_betas, 1)]
+        betas = tuple(beta if step is None else step.beta() for beta, step in zip(own_betas, steps))
         invalid = [(index, beta) for index, (beta, step) in enumerate(zip(betas, steps), 1)
                    if step is None or step.exceeds(1) or beta >= 1]     # exactly < 0, or rendered as 1
         if invalid:
@@ -157,7 +163,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             except ValueError as refusal:
                 raise DerivationError(str(refusal)) from refusal
         if stock:
-            group["stock"] = _stock(name, rule, base_weight_decay, optimizer,
+            group["stock"] = _stock(name, rule, own_decay, optimizer,
                                     *((graph.params[name], geometry[name]) if optimizer is not None else (None, None)))
         if stock and group["stock"] == "SGD":     # its own heavy-ball setting: SGD reads no betas
             momentum = betas[0] if transform.momentum_filter(betas).tails else 0.0     # none: no buffer
@@ -169,22 +175,22 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                                      if c not in ("multiplier", "init_std")}
         if eps is not None:
             group["eps"] = rendered_eps
-        no_decay = base_weight_decay is None or rule.weight_decay is None
-        group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, base_weight_decay)
+        no_decay = own_decay is None or rule.weight_decay is None
+        group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, own_decay)
         if chosen:
-            outside = _decay_range(rule, ratios, group["lr"], base_lr, group["weight_decay"], run_steps)
+            outside = _decay_range(rule, ratios, group["lr"], own_lr, group["weight_decay"], run_steps)
             if outside:
                 raise DerivationError(f"{name}: weight_decay is undetermined in c at these sizes: {outside} "
                                       f"(`decay_reading.holds_at`, run {chosen[0].reason})")
-        if base_weight_decay is not None:
+        if own_decay is not None:
             group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if executed is not None and not stock:
             group["optimizer"] = executed
             group["contract"] = rule.contract.update
             declared = executed.coupled_l2_decay(graph.params[name], geometry[name])
-            if declared is not None and declared != (base_weight_decay or 0.0):
-                raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, the groups "
-                                 f"base_weight_decay {base_weight_decay}")
+            if declared is not None and declared != (own_decay or 0.0):
+                raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, its "
+                                 f"base_weight_decay {own_decay}")
             group.update(_stored_update_config(executed, graph.params[name], geometry[name], sides.get(name, "in"),
                                                name in transposed))
             # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no

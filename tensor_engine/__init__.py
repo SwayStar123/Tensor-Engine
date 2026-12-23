@@ -36,7 +36,7 @@ _EXPORTS = {
     "frontend": ("trace", "Traced"),
     "errors": ("CoreUnavailableWarning", "FrontendError"),
     "torch_optim": ("EngineOptimizer",),
-    "stock_reading": ("read_optimizer",),
+    "stock_reading": ("Reading", "read_optimizer"),
     "linting": ("lint",),
     "precision.lint": ("Precision",),
     "tp.reference": ("derive_in_limit_regime", "limit_reference"),

@@ -3181,6 +3181,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (the hand rule refused); sums over a growing axis still refuse, naming the gradient identical along it.
   Plants (`tests/plants/step_transport.py`) found a port error in the copy rule (the projected gradient read the `Stat` for
   its along), fixed.
+- Per-group base values (2026-12-23): `read_optimizer` returns a `Reading` (descriptor, `bases`): each group's lr, eps,
+  betas and weight decay per engine name (no decay: None), which `param_groups` / `generate` take as one value or a
+  mapping (`sde.base_of`), as `parameterize`'s `run` and `base` do; every check against a base reads the parameter's
+  own. AdamW without decay on biases and norms, and coupled L2 on some groups, render; only SGD groups differing in
+  momentum stay refused (torch holds no beta2, so the caller's `base_betas` is one).
 - Stock torch.optim readings (2026-12-23): `stock_reading.read_optimizer` reads a torch optimizer's groups as a
   composition of existing transforms: SGD (heavy ball; Nesterov via the new `Identity.form`; no momentum: fixed memory),
   Adam and AdamW (L2 coupled unless decoupled), ASGD with `lambd=0`; momentum-free is `Identity(form=None)`, which

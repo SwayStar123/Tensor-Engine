@@ -679,7 +679,8 @@ def test_a_clock_bound_record_must_match_the_rendered_betas_and_eps():
                             base_eps=eps, base_betas=betas)
     assert groups((0.9, 0.95), 1e-8)[0]["betas"]
     assert groups((0.9, 0.95), 1e-6)[0]["betas"]
-    for betas, eps in (((0.9, 0.99), 1e-8), ((0.9, 0.95), 0.0)):
+    assert groups({"W_h1": (0.9, 0.95)}, {"W_h1": 1e-8})[0]["betas"]       # per engine name: its own base checked
+    for betas, eps in (((0.9, 0.99), 1e-8), ((0.9, 0.95), 0.0), ({"W_h1": (0.9, 0.99)}, 1e-8)):
         with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
             groups(betas, eps)
 
