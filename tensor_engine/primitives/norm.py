@@ -166,7 +166,8 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
         generic = term.laid_out(x, features, b, layout=layout if layout is not None else links)
         if sum(lab.sort == term.POSITION and lab.dim is None for lab in generic) <= 1:
             # The absorbing position run cannot displace a relative feature suffix.
-            suffix = entries[-len(axes):]
+            tail = entries[-len(axes):]  # adjacent position axes of one run share a label
+            suffix = tuple(lab for k, lab in enumerate(tail) if k == 0 or lab != tail[k - 1])
             order = tuple(l for l in generic if l not in suffix) + suffix
         elif reduction.rank is None:
             raise ValueError(f"{name}: a layout with several runs of position axes needs the executed rank of the "

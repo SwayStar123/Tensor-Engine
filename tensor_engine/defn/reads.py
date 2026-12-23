@@ -17,7 +17,6 @@ from ..errors import DerivationError
 from ..graph import Dim, Op, exact_count
 from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
-from .diff import Differential
 from .memo import dependent
 
 SORTS = {term.BATCH: "b", term.POSITION: "p", term.KEY: "k", term.FEATURE: "f", term.ENTRIES: "e"}
@@ -271,10 +270,6 @@ def _wire(op, defn, query, tiles, values, axes=()):
     def node(t) -> str:
         own = ls(t.labels)
         if values and type(t) not in constructors:
-            # A product on the witness itself cannot resize its grid.
-            if (query != "degrees" and type(t) is Differential and t.args
-                    and all(a is t.like for a in t.args) and t.labels == t.like.labels):
-                return f"ein {own} {ns(t.args)}"
             return f"opaque {own} 0"
         if isinstance(t, term.Input):
             # Env.input has one coordinate representation per slot, not one per read.

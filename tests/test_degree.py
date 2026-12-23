@@ -773,23 +773,7 @@ def test_numpy_real_values_and_negative_infinity_masks():
         assert "masked" in mask.split()
 
 
-def test_valued_shape_preserving_differential_has_the_ein_read():
-    from tensor_engine.defn.diff import Differential
-
-    op, x = unary()
-    projected = t.Defn(Differential(x.labels, (x, x), like=x))
-    plain = t.Defn(t.ein(x.labels, x, x))
-    torch.testing.assert_close(interpret(projected, op, [X], None, CTX), X.square())
-    assert reads.valued(op, projected) == reads.valued(op, plain)
-    f = x.labels[-1]
-    one = t.move(x.labels, t.Gat(f, f, (0,)), x)
-    resized = t.Defn(Differential(x.labels, (x, x), like=one))
-    torch.testing.assert_close(interpret(resized, op, [X], None, CTX), X.square().sum(-1, keepdim=True))
-    assert "opaque" in reads.valued(op, resized)[0].split()
-    assert core.degrees(op, projected).inputs == (None,)  # no grid proof for the shape witness
-
-
-def test_zero_safe_length_preserves_member_coverage_and_equivalence():
+def test_zero_safe_length_keeps_the_member_refusal_and_equivalence():
     g = Graph()
     d = g.dim("features", base_size=X.size(-1))
     h = g.input("x", d, encoding="dense")
@@ -802,7 +786,8 @@ def test_zero_safe_length_preserves_member_coverage_and_equivalence():
         source = t.Defn(t.co("div", x, t.co("clamp", t.co(root, total), attr=floor)))
         return reads.valued(op, source, "", axes=x.labels)[0]
 
-    assert reads.covers_members(op, emitted, x.index, d)
+    # A floor can freeze the denominator (like relu or max), so no member witness passes through clamp.
+    assert not reads.covers_members(op, emitted, x.index, d)
     actual = reads.valued(op, emitted, "", axes=x.labels)[0]
     assert core.equivalent(actual, wire(.25))
     assert not core.equivalent(actual, wire(.5))
