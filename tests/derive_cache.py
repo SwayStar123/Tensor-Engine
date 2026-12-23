@@ -8,7 +8,10 @@ An entry is written only when the call left its arguments as it found them (thei
 nothing, and its outcome (the result, or an exception without a cause or context) pickles and unpickles with every
 object it shares with the arguments, or with an engine module's binding, as a reference to the caller's own (by its
 path from the arguments, through containers and attributes but not sets, or by its module and name): a reader gets
-its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored."""
+its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored.
+
+The core's nested integrals (`SHARED_REQUESTS`, pure in their request's text) are shared alike: the first process to
+ask one asks the core, the others read its reply (`shared_request`)."""
 import ast
 import builtins
 import copyreg
@@ -33,6 +36,7 @@ import filelock
 from tests import disk_cache
 
 BOUNDARIES = (("tensor_engine.solve", "derive"), ("tensor_engine.solve", "derive_for"))
+SHARED_REQUESTS = ("nest", "nest-shift")
 ENGINE = "tensor_engine"
 REPO = Path(__file__).resolve().parents[1]
 MIN_SECONDS = 0.2
@@ -381,6 +385,33 @@ def wrap(original):
     return functools.update_wrapper(filed, original)
 
 
+def shared_request(original):
+    """`core.request` answering a nested integral (`SHARED_REQUESTS`) from the run's entry for its text, asked of the
+    core by the first process to ask (the others wait on its lock), while the engine is pristine, its library loaded
+    and no quad table is being generated."""
+    from tensor_engine import core, quad_table
+
+    @functools.wraps(original)
+    def request(text):
+        root = disk_cache.ROOT
+        if (root is None or text.split(None, 1)[0] not in SHARED_REQUESTS or core._LIB is None
+                or quad_table._recorded is not None or not pristine.intact()):
+            return original(text)
+        folder = root / "derive_cache" / run[0]
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"core-{hashlib.sha256(text.encode()).hexdigest()}.reply"
+        with filelock.FileLock(f"{path}.lock"):
+            if path.exists():
+                return path.read_text(encoding="utf-8")
+            reply = original(text)
+            fd, temp = tempfile.mkstemp(dir=folder)
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                file.write(reply)
+            os.replace(temp, path)
+        return reply
+    return request
+
+
 class _Named(dict):
     """A wrapper's globals: this module's, read live, under the wrapped function's module name."""
 
@@ -404,8 +435,8 @@ def noting(original):
 
 
 def install(nonce: str) -> None:
-    """Route this process's boundary calls through the cache of run ``nonce``, and snapshot engine modules as they are
-    imported."""
+    """Route this process's boundary calls and nested-integral requests through the cache of run ``nonce``, and
+    snapshot engine modules as they are imported."""
     run[0] = nonce
     bootstrap = sys.modules["importlib._bootstrap"]
     pristine.watch()
@@ -416,3 +447,7 @@ def install(nonce: str) -> None:
         setattr(module, function, wrap(getattr(module, function)))
         pristine.note()
         pristine.seen[module_name] = pristine.bindings(module)     # the cache's wrappers are the bindings as imported
+    core = importlib.import_module(f"{ENGINE}.core")
+    core.request = shared_request(core.request)
+    pristine.note()
+    pristine.seen[core.__name__] = pristine.bindings(core)

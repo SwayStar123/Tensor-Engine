@@ -192,3 +192,14 @@ def test_a_result_naming_a_global_of_an_engine_module_the_reader_has_not_importe
     monkeypatch.delitem(sys.modules, "tensor_engine.torch_ops")
     _, loaded = derive_cache._Bound(io.BytesIO(path.read_bytes()), ()).load()
     assert loaded[0] is sys.modules["tensor_engine.torch_ops"].ACTIVATIONS
+
+
+def test_a_nested_integral_is_asked_of_the_core_once_per_run_but_not_while_the_engine_is_patched(tmp_path, monkeypatch):
+    from tensor_engine import quad_table
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    asked = []
+    shared = derive_cache.shared_request(lambda text: asked.append(text) or f"ok {len(asked)}")
+    nest, quad = "nest-shift\n0 1\n2 3", "quad 0 1"
+    assert [shared(nest), shared(nest), shared(quad), shared(quad)] == ["ok 1", "ok 1", "ok 2", "ok 3"]
+    monkeypatch.setattr(quad_table, "BATCH", 2)
+    assert shared(nest) == "ok 4"

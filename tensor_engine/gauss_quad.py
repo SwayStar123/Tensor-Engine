@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
-from functools import lru_cache
+from functools import lru_cache, wraps
 from types import MappingProxyType
 
 import numpy as np
@@ -237,22 +237,42 @@ def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str
     return verdicts
 
 
-_collected: list[str] | None = None     # in `prefetched`'s first pass: the nested requests to ask before the reads
+_collected: dict | None = None      # in `prefetched`'s first pass: the nest-shift requests to ask first (`quad_table.group`)
+
+
+_deferring: set = set()     # in that pass: the `deferrable` reads that deferred
 
 
 class _Deferred(Exception):
     """A nested request `prefetched` collects instead of asking."""
 
 
+def deferrable(read):
+    """``read`` (under a cache, making nested requests) deferring at once in `prefetched`'s first pass where it already
+    deferred for the same arguments."""
+    @wraps(read)
+    def remembered(*args):
+        if _collected is None:
+            return read(*args)
+        if (read, args) in _deferring:
+            raise _Deferred
+        try:
+            return read(*args)
+        except _Deferred:
+            _deferring.add((read, args))
+            raise
+    return remembered
+
+
 def prefetched(reads) -> None:
-    """Prepare ``reads`` (callables): run them once collecting the nested requests they would ask the core first, and
-    ask those together (`quad_table.prefetch`), so the reads that follow find the replies. Inside another's first pass
+    """Prepare ``reads`` (callables): run them once collecting the nest-shift requests they would ask the core first,
+    and ask those together (`quad_table.prefetch`), so the reads that follow find the replies. Inside another's first pass
     it collects for that one (raising `_Deferred` if a read deferred). A cached read's cache keeps no deferred value
     (`lru_cache` stores no exception); a pass stops at the first other exception, which the reads raise themselves."""
     global _collected
     outer = _collected is not None
     if not outer:
-        _collected = []
+        _collected = {}
     deferred = False
     try:
         for read in reads:
@@ -265,6 +285,7 @@ def prefetched(reads) -> None:
     finally:
         if not outer:
             collected, _collected = _collected, None
+            _deferring.clear()
     if outer and deferred:
         raise _Deferred
     if not outer:
@@ -282,8 +303,8 @@ def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: 
         raise DerivationError(f"no certified integral: {core.UNAVAILABLE.name}")
     text = _nest_request(inner, outer, slot, left=left, right=right, grid=grid, z_grid=z_grid, start=start,
                          blocks=blocks, box=box, shift=shift)
-    if _collected is not None and not quad_table.answered(text):
-        _collected.append(text)
+    if _collected is not None and shift and not quad_table.answered(text):
+        quad_table.group(_collected, text)
         raise _Deferred
     try:
         answer = quad_table.ask(text)
@@ -310,13 +331,14 @@ def _nest_request(inner, outer, slot, *, left, right, grid, z_grid, start, block
         header.extend(code(*spec))
     header.extend(code(outer, slot, left, right))
     header.extend(map(str, (grid, z_grid, start)))
-    return "\n".join(["nest-shift" if shift else "nest", " ".join(header), *(_block_line((tuple(z), tuple(v))) for z, v in blocks)])
+    lines = _block_lines(tuple((tuple(z), tuple(v)) for z, v in blocks))
+    return "\n".join(["nest-shift" if shift else "nest", " ".join(header), *([lines] if blocks else [])])
 
 
-@lru_cache(maxsize=16384)
-def _block_line(block):
-    zs, stops = block
-    return " ".join([str(len(zs)), *map(str, zs), str(len(stops)), *map(str, stops)])
+@lru_cache(maxsize=64)
+def _block_lines(blocks):
+    """A grid's block lines: (points, stops) each as "<nz> <z points> <nv> <v stops>"."""
+    return "\n".join(" ".join([str(len(zs)), *map(str, zs), str(len(stops)), *map(str, stops)]) for zs, stops in blocks)
 
 
 def expectations(program: Program, slots, scale: float = 1.0, sizes=None, tolerance: float = TOLERANCE,

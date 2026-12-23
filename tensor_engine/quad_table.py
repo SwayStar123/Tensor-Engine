@@ -30,6 +30,7 @@ STAMP = core.LIBRARY.with_name("quad_table.stamp")
 
 _recorded: dict[str, str] | None = None     # while generating: every request's reply, the table unread
 _replies: dict[str, str] = {}               # this process's core replies beyond the table, by request digest
+BATCH = 64      # requests per batched core request (`prefetch`): the core holds their shared expansions at once
 
 
 def _digest(text: str) -> str:
@@ -69,13 +70,11 @@ def ask(text: str) -> str:
     return core.decode_reply(text, reply)
 
 
-def _batches(texts) -> dict[tuple, dict[str, str]]:
-    """nest-shift requests by equal grid (their header's last three fields and their blocks), as digest -> header."""
-    groups = {}
-    for text in texts:
-        op, header, blocks = text.split("\n", 2)
-        groups.setdefault((op, tuple(header.rsplit(" ", 3)[1:]), blocks), {})[_digest(text)] = header
-    return groups
+def group(groups: dict, text: str) -> None:
+    """Add a nest-shift request to ``groups``: by equal grid (its header's last three fields and its blocks, held once
+    per group), digest -> header."""
+    op, header, blocks = text.split("\n", 2)
+    groups.setdefault((op, tuple(header.rsplit(" ", 3)[1:]), blocks), {})[_digest(text)] = header
 
 
 def _batch(op, headers: dict[str, str], blocks) -> dict[str, str]:
@@ -85,14 +84,15 @@ def _batch(op, headers: dict[str, str], blocks) -> dict[str, str]:
     return {key: "ok " + answer for key, answer in zip(headers, answers, strict=True)}
 
 
-def prefetch(texts) -> None:
-    """Ask the core for the nest-shift requests among ``texts`` that `ask` would, equal grids in one batch; a refused
-    batch (its summed work over the core's limit, or one request refused) leaves its requests to `ask`."""
-    missing = [text for text in dict.fromkeys(texts) if text.startswith("nest-shift\n") and not answered(text)]
-    for (op, _, blocks), headers in _batches(missing).items():
-        if len(headers) > 1:
+def prefetch(groups: dict) -> None:
+    """Ask the core for the requests of ``groups`` (`group`) that `ask` would, at most `BATCH` of a grid in one request;
+    a refused batch (its summed work over the core's limit, or one request refused) leaves its requests to `ask`."""
+    for (op, _, blocks), headers in groups.items():
+        missing = [(key, header) for key, header in headers.items() if _known(key) is None]
+        for start in range(0, len(missing), BATCH) if len(missing) > 1 else ():
             with contextlib.suppress(core.CoreError):
-                (_replies if _recorded is None else _recorded).update(_batch(op, headers, blocks))
+                (_replies if _recorded is None else _recorded).update(
+                    _batch(op, dict(missing[start:start + BATCH]), blocks))
 
 
 def _shift_replies(sigma, level, requests):
@@ -101,8 +101,10 @@ def _shift_replies(sigma, level, requests):
     texts = [gauss_quad._nest_request(**softmax_moments._program(g, c, sigma, sink, parts, e),
                                       **softmax_moments._grid(g, c, sigma, sink, parts, e, level))
              for g, c, sink, parts, e in requests]
-    replies = {}
-    for (op, _, blocks), headers in _batches(texts).items():
+    groups, replies = {}, {}
+    for text in texts:
+        group(groups, text)
+    for (op, _, blocks), headers in groups.items():
         replies.update(_batch(op, headers, blocks))
     return replies
 

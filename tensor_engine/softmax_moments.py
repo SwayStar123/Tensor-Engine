@@ -32,6 +32,7 @@ from statistics import NormalDist
 import numpy as np
 
 from .errors import DerivationError
+from .gauss_quad import deferrable
 from .mehler_tail import correlation, square
 
 
@@ -123,6 +124,7 @@ def row_moments(gaussian: int, constant: int, sigma: float, degree: int, sink: f
 
 
 @lru_cache(maxsize=32768)
+@deferrable
 def _entry(g, c, s, sink, parts, e, level):
     if len(parts) > g or (e and not c):
         return Fraction(0), Fraction(0)
@@ -384,6 +386,7 @@ def class_moments(classes: tuple, constant: int, degree: int, sink: float | None
 
 
 @lru_cache(maxsize=32768)
+@deferrable
 def _class_entry(classes, c, sink, common, parts, e, level):
     degree = sum(map(sum, parts)) + e
     if not degree:
@@ -639,24 +642,27 @@ def _energy(n: int, components, order: int, moments, level, squared: bool) -> In
             terms[key] = terms.get(key, 0) + c
         return moments.bounds(homogeneous(terms, moments.gaussian), level)
 
-    low = high = Fraction(0)
+    from .gauss_quad import prefetched
+    reads = []
     for component in components:
         for weight, counts in _patterns(n, component.letters, order):
             poly = {exponents + (0,) * (len(counts) - component.letters): c for exponents, c in component.poly}
             for letter, count in enumerate(counts):
                 for _ in range(count):
                     poly = _stein(poly, letter)
-            if squared:
-                lo, hi = square(read(poly))
-            else:
+            if not squared:
                 product = {}
                 for x, c in poly.items():
                     for y, d in poly.items():
                         key = tuple(map(sum, zip(x, y)))
                         product[key] = product.get(key, 0) + c * d
-                lo, hi = read(product)
-            scale = weight * math.perm(n, component.letters)
-            low, high = low + scale * lo, high + scale * hi
+                poly = product
+            reads.append((weight * math.perm(n, component.letters), poly))
+    prefetched(partial(read, poly) for _, poly in reads)
+    low = high = Fraction(0)
+    for scale, poly in reads:
+        lo, hi = square(read(poly)) if squared else read(poly)
+        low, high = low + scale * lo, high + scale * hi
     return low, high
 
 
@@ -678,7 +684,9 @@ class MehlerSeries:
         self.variance = Fraction(sigma) ** 2
         self.top = max(sum(e) for c in components for e, _ in c.poly)         # F's degree in the weights
         self.coefficients: list[Interval] = []
+        from .gauss_quad import prefetched
         moments = row_moments(n, 0, sigma, 2 * (self.top + 1))
+        prefetched(partial(_energy, n, components, order, moments, self.level, squared=False) for order in (0, 1))
         self.unit = _energy(n, components, 0, moments, self.level, squared=False)
         slope = _energy(n, components, 1, moments, self.level, squared=False)
         self.slope = (self.variance * slope[0], self.variance * slope[1])
@@ -690,8 +698,11 @@ class MehlerSeries:
         """The coefficients through ``degree``."""
         if len(self.coefficients) > degree:
             return
+        from .gauss_quad import prefetched
         moments = row_moments(self.n, 0, self.sigma, max(2 * (self.top + 1), self.top + degree))
-        for k in range(len(self.coefficients), degree + 1):
+        orders = range(len(self.coefficients), degree + 1)
+        prefetched(partial(_energy, self.n, self.components, k, moments, self.level, squared=True) for k in orders)
+        for k in orders:
             lo, hi = _energy(self.n, self.components, k, moments, self.level, squared=True)
             self.coefficients.append((self.variance ** k * lo, self.variance ** k * hi))
 
@@ -704,7 +715,9 @@ class MehlerSeries:
         """For 0 <= rho <= 1 bound rho^k by the cubic and quartic Taylor sums at one, summing the falling factorials
         against a_k by Parseval on the differentiated components."""
         delta = 1 - rho
+        from .gauss_quad import prefetched
         moments = row_moments(self.n, 0, self.sigma, 2 * (self.top + 4))
+        prefetched(partial(_energy, self.n, self.components, j, moments, self.level, squared=False) for j in (2, 3, 4))
         low, high = -delta * self.slope[1], -delta * self.slope[0]
         for j in (2, 3, 4):
             a, b = _energy(self.n, self.components, j, moments, self.level, squared=False)

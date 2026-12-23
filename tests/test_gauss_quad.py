@@ -491,11 +491,14 @@ def test_a_prefetched_batch_gives_each_request_its_own_reply():
     from tensor_engine import softmax_moments
     grid = dict(left=0, grid=3, z_grid=3, start=-2, shift=True, blocks=[(range(-24, 25, 4), (i,)) for i in range(-1, 3)])
     texts = [gauss_quad._nest_request(**softmax_moments._program(g, 0, 1., None, (2,), 0), **grid) for g in (3, 4)]
+    groups = {}
+    for text in texts:
+        quad_table.group(groups, text)
     with mock.patch.dict(quad_table._replies, clear=True):
-        quad_table.prefetch(texts)
+        quad_table.prefetch(groups)
         batched = dict(quad_table._replies)
     assert batched == {quad_table._digest(text): core.request(text) for text in texts}
     with mock.patch.dict(quad_table._replies, clear=True), \
             mock.patch.object(core, "ask", side_effect=core.CoreError("nest-shift: refused")):
-        quad_table.prefetch(texts)
+        quad_table.prefetch(groups)
         assert quad_table._replies == {}
