@@ -85,11 +85,17 @@ class Pointwise(Primitive):
         # A local moment does not certify support at a later flat piece.
         scalar.uniform_paths()[op.output] = True
         scalar.chart_paths()[op.output] = True
+        if regions.unit_only(op.attrs["region"].out):
+            scalar.precision_paths()[op.output] = True
         return value
 
     def rescaling(self, op):
         from ..defn.memo import term_for
-        _, degree = regions.action(term_for(self, op).out)
+        out = term_for(self, op).out
+        if regions.unit_only(out):
+            # Real and cast intercepts can differ even when the real map is linear.
+            return replace(rescaled(op, {}), missing_law="an exact dilation law at every execution precision")
+        _, degree = regions.action(out)
         if degree is not None:
             return rescaled(op, dict.fromkeys(range(len(op.inputs)), degree))
         rule = rescaled(op, dict.fromkeys(self.linear_inputs(op), 1))

@@ -246,7 +246,7 @@ def below_budget(node):
     return q is not None and 0 < abs(q) < Fraction(1, 2**14)
 
 
-def additive_paths(nodes, *, certify=False):
+def additive_paths(nodes, *, sources=None, certify=False):
     """Propagate literal precision requirements through signed sums in topological order."""
     from .bounds import fixed_scalar
     shifts = set()
@@ -254,7 +254,8 @@ def additive_paths(nodes, *, certify=False):
         if below_budget(n) and (certify or not fixed_scalar(n.value)):
             shifts.add(n)
         elif any(a in shifts for a in n.operands):
-            if isinstance(n, term.Co) and n.fn in ("add", "sub", "neg"):
+            original = sources.get(n, n) if sources is not None else n
+            if isinstance(original, term.Co) and original.fn in ("add", "sub", "neg"):
                 shifts.add(n)
             elif certify:
                 require(False, n, "an additive path within the common precision budget")

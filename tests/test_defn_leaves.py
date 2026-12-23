@@ -906,11 +906,12 @@ def test_tiny_closed_shift_cannot_override_copied_support():
 
 
 def test_closed_shifts_after_a_join_share_the_same_support_obligation():
-    for grouped in (False, True):
+    c = t.Const((), 1e-8)
+    twice = co("add", c, c)
+    for formula in (lambda j: co("add", j, t.Const((), 2e-8)), lambda j: co("add", j, twice),
+                    lambda j: co("sub", j, co("neg", twice))):
         g, inputs, (x, y) = _graph(True)
-        c = t.Const((), 1e-8)
-        shift = co("add", c, c) if grouped else t.Const((), 2e-8)
-        expr = co("add", co("add", x, y), shift)
+        expr = formula(co("add", x, y))
         start = len(g.ops)
         out = g.define(t.Defn(expr), inputs, "shift")
         _execute(inputs, g.ops[start:], lambda a, b: (a + b) + 2e-8, atol=0, rtol=0)
@@ -928,3 +929,32 @@ def test_shared_tiny_translation_feeding_distinct_readers():
     with pytest.raises(DerivationError, match="precision"):
         g.define(t.Defn(out), inputs, "nonlinear")
     assert "nonlinear" not in g.tensors
+
+
+def test_split_shift_cancellation_cannot_mark_a_zero_readout_live():
+    from types import SimpleNamespace
+    g, inputs, (x,) = _graph(False)
+    h, = inputs
+    shift = g.define(t.Defn(co("add", x, t.Const((), 1e-8))), inputs, "shift")
+    y = g.add(shift, g.scale(h, Mono(), "negative", base_factor=-1.), "cancel")
+    g.loss(g.linear(y, g.dim("out"), "head"))
+    a = torch.ones(1, 1, 8, dtype=torch.float16)
+    w = torch.ones_like(a, requires_grad=True)
+    shifted = of(shift.producer).run(shift.producer, [a], None, SimpleNamespace(dtype=a.dtype))
+    assert not torch.autograd.grad(((shifted - a) * w).sum(), w)[0].any()
+    with pytest.raises(DerivationError, match="precision.*join"):
+        derive_for(g, ADAM)
+
+
+def test_cast_cancellation_cannot_certify_dilation_before_a_norm():
+    from types import SimpleNamespace
+    g, (h,), (x,) = _graph(False)
+    gain = g.gain(h, "gain", ())
+    c, d = (t.Const((), 2. ** k) for k in (-25, -24))
+    expr = co("add", x, co("sub", co("add", c, c), d))
+    out = g.define(t.Defn(expr), [gain], "shift")
+    g.loss(g.linear(g.norm(out, "norm", gain=False, eps=0.), g.dim("out"), "head"))
+    value = torch.zeros(1, 1, 8, dtype=torch.float16)
+    assert of(out.producer).run(out.producer, [value], None, SimpleNamespace(dtype=value.dtype)).ne(0).all()
+    with pytest.raises(DerivationError, match="exact dilation law"):
+        derive_for(g, ADAM)
