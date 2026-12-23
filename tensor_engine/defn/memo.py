@@ -77,14 +77,15 @@ def dependent(fn):
 
 
 def term_for(primitive, op):
+    from .rows import certified
     state = _current.get()
     if state is None:
-        return primitive.defn(op)
+        return certified(op, primitive.defn(op))
     if op not in state.terms:
         state.observe(op)
         old, state.binding = state.binding, True
         try:
-            state.terms[op] = primitive.defn(op)
+            state.terms[op] = certified(op, primitive.defn(op))
         finally:
             state.binding = old
     return state.terms[op]

@@ -185,6 +185,7 @@ def row : Parser String := do
   let some r := rowReply p ⟨fixed,starts,states⟩ | return "_"
   let bits := fun (xs : Array Bool) => String.join (xs.toList.map bit)
   return " ".intercalate [toString r.site.weight, toString r.site.scores, toString r.site.axis,
-    bits r.used, bits r.flat, r.direct.elim "_" toString, bit r.ordered]
+    bits r.used, bits r.flat, r.direct.elim "_" toString, bit r.ordered,
+    r.parts.elim "_ _" fun (e, d) => s!"{e} {d}"]
 
 end TensorEngine.Core.ScalarApi

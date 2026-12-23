@@ -1,9 +1,10 @@
 """Exponential rows: support, score reads, and the inputs cut off by a constant weight."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from .. import core
 from . import bounds, contractions, term
+from .canonical import number, rebuild
 from .memo import dependent, fact, term_for
 from .scalar import _extent, _list, divisor, program
 
@@ -15,13 +16,25 @@ class Row:
     flat: tuple
     direct: int | None
     ordered: bool
+    quotient: tuple | None    # (weight, summed exponential, denominator): the weight is their quotient
+
+
+def _singular(n) -> bool:
+    """Whether ``n`` is singular where an operand vanishes, as a normaliser in any spelling is: a quotient, reciprocal,
+    log, or a power whose exponent is not a nonnegative literal."""
+    if not isinstance(n, term.Co):
+        return False
+    if n.fn == "pow":
+        q = number(n.args[1])
+        return q is None or q < 0
+    return n.fn in ("div", "reciprocal", "rsqrt", "log")
 
 
 @fact
 def candidate(out):
     """Unknown row analyses must not suppress a score premise or substitute the weight scale."""
     nodes = term.walk(out, auxiliary=True)
-    return contractions.has_exponential(nodes) and any(isinstance(n, term.Co) and n.fn == "div" for n in nodes)
+    return contractions.has_exponential(nodes) and any(map(_singular, nodes))
 
 
 @dependent
@@ -76,10 +89,37 @@ def _row(op, defn, graph):
     reply = _ask(f"{wire} {_list(fixed)} {_list(starts)} {_list(states)}")
     if reply == "_":
         return None
-    _, _, k, used, flat, direct, ordered = reply.split()
+    weight, _, k, used, flat, direct, ordered, e, d = reply.split()
     inputs = tuple(j for j, b in enumerate(used[:-1]) if b == "1")
+    quotient = None if e == "_" else (nodes[int(weight)], nodes[int(e)], nodes[int(d)])
     return Row(tuple(labels)[int(k)], inputs, tuple(b == "1" for b in flat),
-               None if direct == "_" else int(direct), ordered == "1")
+               None if direct == "_" else int(direct), ordered == "1", quotient)
+
+
+_certifying = set()
+
+
+def certified(op, defn):
+    """``defn`` with its row's weight, however spelled, as its summed exponential over its denominator: the spelling the
+    core certifies equal to it (`rowReply_sound`), so every term reading sees one spelling. Encoding the row reads the
+    op's parameter law, which reads its term: that nested read gets the term as written."""
+    if id(op) in _certifying or not core.available() or not candidate(defn.out):
+        return defn
+    _certifying.add(id(op))
+    try:
+        r = _row(op, defn, None)
+    finally:
+        _certifying.discard(id(op))
+    if r is None or r.quotient is None:
+        return defn
+    weight, e, d = r.quotient
+    spelled = term.Co(weight.labels, "div", (e, d))     # the weight's own axis order
+    if spelled == weight:
+        return defn
+    known = {}
+    for x in term.walk(defn.out, auxiliary=True):
+        known[x] = spelled if x is weight else rebuild(x, known)
+    return replace(defn, out=known[defn.out])
 
 
 def flat_at(op, defn, values, graph):

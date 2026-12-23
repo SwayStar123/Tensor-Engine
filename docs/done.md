@@ -3186,3 +3186,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
   regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
   do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
+- **A normalised row read from its value, not its spelling (2026-12-23).** The core's `rowAt` read only `div(e, Σe)`;
+  it now reads the weight through a product reader over the kernel laws (`factors`: mul, div, reciprocal, pow by -1,
+  exp(a - log d)) and accepts one shifted exponential over the sum, so `e * pow(Σe, -1)`, `reciprocal(Σe) * e` and
+  `exp(z - log Σe)` are rows. `RowRun` gained mul, reciprocal, pow(-1) and log laws (defined values, as for div);
+  `rowReply_sound` also states the weight equals the reported summed exponential over the denominator, and
+  `rows.certified` gives every term reading that spelling. A respelled softmax primitive derives coefficients and
+  premises identical to the canonical one; without the core it refuses as the canonical one.
