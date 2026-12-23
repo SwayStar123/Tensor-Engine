@@ -496,6 +496,7 @@ def test_explicit_norm_axes_are_only_valid_at_the_declared_rank():
 
 def test_trailing_axes_follow_the_runtime_rank_but_named_axes_do_not():
     from tensor_engine.graph import Reduction
+    from tensor_engine.primitives.base import SCALE
 
     g = Graph()
     d = g.dim("features", base_size=2)
@@ -506,6 +507,8 @@ def test_trailing_axes_follow_the_runtime_rank_but_named_axes_do_not():
     data = torch.tensor([[[2., 1.], [2., 1.]]], dtype=CTX.dtype)
     actual = of(op).run(op, [data], None, CTX)
     torch.testing.assert_close(actual, data / data.square().mean(-1, keepdim=True).sqrt())
+    torch.testing.assert_close(interpret(of(op).defn(op), op, [data], None, CTX), actual)
+    assert SCALE not in of(op).invariance(op, frozenset(), [set()])[0]
     flat = data[:, :, 0]
     torch.testing.assert_close(of(op).run(op, [flat], None, CTX), interpret(of(op).defn(op), op, [flat], None, CTX))
     explicit = Reduction.of(g, (d,), "stat", executed=((1,), 3))
@@ -778,18 +781,30 @@ def test_valued_shape_preserving_differential_has_the_ein_read():
     plain = t.Defn(t.ein(x.labels, x, x))
     torch.testing.assert_close(interpret(projected, op, [X], None, CTX), X.square())
     assert reads.valued(op, projected) == reads.valued(op, plain)
+    f = x.labels[-1]
+    one = t.move(x.labels, t.Gat(f, f, (0,)), x)
+    resized = t.Defn(Differential(x.labels, (x, x), like=one))
+    torch.testing.assert_close(interpret(resized, op, [X], None, CTX), X.square().sum(-1, keepdim=True))
+    assert "opaque" in reads.valued(op, resized)[0].split()
     assert core.degrees(op, projected).inputs == (None,)  # no grid proof for the shape witness
 
 
 def test_zero_safe_length_preserves_member_coverage_and_equivalence():
-    op, x = unary()
-    d = x.labels[-1]
+    g = Graph()
+    d = g.dim("features", base_size=X.size(-1))
+    h = g.input("x", d, encoding="dense")
+    op = g.norm(h, "length", gain=False, kind="l2", clamp=True, eps=.25).producer
+    emitted = of(op).defn(op)
+    x = next(n for n in t.walk(emitted.out) if isinstance(n, t.Input))
 
-    def normalise(square):
-        return t.Defn(t.co("div", x, t.co("sqrt0", t.red("sum", (d,), square))))
+    def wire(floor, root="sqrt0"):
+        total = t.red("sum", x.labels[-1:], t.co("mul", x, x))
+        source = t.Defn(t.co("div", x, t.co("clamp", t.co(root, total), attr=floor)))
+        return reads.valued(op, source, "", axes=x.labels)[0]
 
-    left, right = normalise(t.co("sq", x)), normalise(t.co("mul", x, x))
-    assert reads.covers_members(op, left, x.index, d.dim)
-    assert core.equivalent(*(reads.valued(op, candidate, "", axes=x.labels)[0] for candidate in (left, right)))
-    for candidate in (left, right):
-        torch.testing.assert_close(interpret(candidate, op, [X], None, CTX), torch.nn.functional.normalize(X))
+    assert reads.covers_members(op, emitted, x.index, d)
+    actual = reads.valued(op, emitted, "", axes=x.labels)[0]
+    assert core.equivalent(actual, wire(.25))
+    assert not core.equivalent(actual, wire(.5))
+    assert not core.equivalent(actual, wire(.25, "sqrt"))
+    torch.testing.assert_close(interpret(emitted, op, [X], None, CTX), torch.nn.functional.normalize(X, eps=.25))

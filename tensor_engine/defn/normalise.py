@@ -192,8 +192,12 @@ def rescaling(rule, op):
         # its negligible-floor premise. No exact input symmetry follows.
         if floor_bound(op):
             return rescaled(op, {PARAM: 1})
-        return rescaled(op, {0: 0, PARAM: 1},
-                        stated=None if rule.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
+        projection = bound_projection(op, definition.out)
+        if projection is None:
+            return rescaled(op, {})
+        i = projection.source.index
+        return rescaled(op, {i: 0, PARAM: 1},
+                        stated=None if rule.exactly_scale_free(op) else {i: (NORM_EPS_NEGLIGIBLE,)})
     # The emitted kernel explicitly withholds its input lineage for a
     # collapsed statistic. Neither a zero denominator nor 0/0 grants a gauge.
     if definition.executes_as is not None and not definition.origins:

@@ -266,13 +266,15 @@ def _wire(op, defn, query, tiles, values, axes=()):
 
     bands = set()
 
-    # The legacy valued reader sees Differential as an Ein. The degree
-    # reader cannot assume the shape witness leaves the operand grid unchanged.
-    constructors = VALUE_NODES if query == "degrees" else CONSTRUCTORS | {Differential}
+    constructors = VALUE_NODES if query == "degrees" else CONSTRUCTORS
 
     def node(t) -> str:
         own = ls(t.labels)
         if values and type(t) not in constructors:
+            # A product on the witness itself cannot resize its grid.
+            if (query != "degrees" and type(t) is Differential and t.args
+                    and all(a is t.like for a in t.args) and t.labels == t.like.labels):
+                return f"ein {own} {ns(t.args)}"
             return f"opaque {own} 0"
         if isinstance(t, term.Input):
             # Env.input has one coordinate representation per slot, not one per read.
@@ -317,6 +319,12 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if isinstance(t, term.Co):
             # A tensor attribute can broadcast beyond the operands' grid.
             fn = t.fn
+            if fn == "clamp" and (values and query != "degrees" or query == "reads.member"):
+                floor = _literal(t.attr)
+                if floor is None:
+                    return f"opaque {own} {ns(t.args)}"
+                if values:
+                    return f"co {own} %clamp:{core._fraction(floor).replace(' ', ':')} {ns(t.args)}"
             if query == "degrees":
                 fn = _degree_kernel(fn)
                 if fn is None or t.attr is not None and _literal(t.attr) is None:

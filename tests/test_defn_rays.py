@@ -119,6 +119,19 @@ def test_no_core_keeps_norm_conditional(monkeypatch, variant, clamp, eps):
             assert core.UNAVAILABLE in derive_for(g, ADAM).stated
 
 
+def test_no_core_dominant_floor_pins_only_the_input(monkeypatch):
+    from tensor_engine.primitives.base import floor_bound
+
+    g = Graph()
+    h = g.input("x", g.dim("features", base_size=4), encoding="dense")
+    op = g.norm(h, "probe", eps=4.).producer
+    monkeypatch.setattr(core, "_LIB", None)
+    assert floor_bound(op)
+    action = of(op).rescaling(op)
+    assert action.degrees == {PARAM: 1} and action.ties == ({0: 1},)
+    assert not action.stated
+
+
 @pytest.mark.parametrize("split,groups,centres", [(False, 2, 2), (False, 3, 3), (True, 2, 2), (False, 1, 2)])
 def test_missing_group_partition_refuses_coefficients(split, groups, centres):
     g, h, x = _problem(split)

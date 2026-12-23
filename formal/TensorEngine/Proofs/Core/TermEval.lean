@@ -14,7 +14,13 @@ namespace TensorEngine.Core.Term
 
 open TensorEngine.Ops
 
-noncomputable instance : Num ℝ := { decLt := Classical.decRel _ }
+noncomputable instance : Num ℝ where
+  decLt := Classical.decRel _
+  equal a b := decide (a = b)
+
+@[simp] lemma equal_real (a b : ℝ) : Num.equal a b = true ↔ a = b := by
+  change decide (a = b) = true ↔ _
+  simp
 
 /-! ### Box sums -/
 
@@ -499,6 +505,7 @@ def Fn.Smooth : Fn → List ℝ → (Nat → Prop) → Prop
   | .relu, [a], _ | .abs, [a], _ => a ≠ 0
   | .max, [a, b], _ | .min, [a, b], _ => a ≠ b
   | .sqrt, [a], _ | .sqrt0, [a], _ | .rsqrt, [a], _ => 0 < a
+  | .clamp q, [a], _ => a ≠ ofRat q
   | .div, [_, b], _ => b ≠ 0
   | .where, [c, _, _], held => c ≠ 0 ∨ held 0
   | _, _, _ => True
@@ -541,9 +548,14 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
       convert (Real.hasDerivAt_sqrt hs.ne').comp 0 ha using 1
       rfl
     case sqrt0 =>
-      rw [ite_eq_left ((nonzero_iff _).2 hs.ne')]
+      rw [ite_eq_right (mt (equal_real _ _).mp hs.ne')]
       convert (Real.hasDerivAt_sqrt hs.ne').comp 0 ha using 1
       rfl
+    case clamp =>
+      rcases hs.lt_or_gt with h | h
+      · simpa [not_lt.2 h.le, max_comm] using
+          hasDerivAt_max_left (hasDerivAt_const (0 : ℝ) _) ha.continuousAt h
+      · simpa [h] using hasDerivAt_max_left ha continuousAt_const h
     case rsqrt =>
       have hq := Real.sqrt_pos.2 hs
       convert ((Real.hasDerivAt_sqrt hs.ne').comp 0 ha).inv hq.ne' using 1

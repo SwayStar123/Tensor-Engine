@@ -165,7 +165,9 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     if reduction.axes is None:
         generic = term.laid_out(x, features, b, layout=layout if layout is not None else links)
         if sum(lab.sort == term.POSITION and lab.dim is None for lab in generic) <= 1:
-            order = generic
+            # The absorbing position run cannot displace a relative feature suffix.
+            suffix = entries[-len(axes):]
+            order = tuple(l for l in generic if l not in suffix) + suffix
         elif reduction.rank is None:
             raise ValueError(f"{name}: a layout with several runs of position axes needs the executed rank of the "
                              "reduction (which of them the tensor keeps is unknown)")
@@ -398,6 +400,11 @@ class Norm(Primitive):
         # Keep the shipped coupling/floor reading on inferred layouts. Only a
         # recorded layout binds the physical fibres required by the ray theorem.
         source, = op.inputs
+        reduction = op.attrs["over"]
+        if (source.physical_layout is not None and reduction.axes is None
+                and source.physical_layout[-len(reduction.extents):] != reduction.extents):
+            # A position axis omitted at one rank can reappear inside the runtime suffix.
+            return [passes(out)] * (1 + (op.param is not None))
         scale = {SCALE} if position_wise and not floor_bound(op) else set()
         if scale and source.physical_layout is not None and not self._position_ray(op):
             scale.clear()
