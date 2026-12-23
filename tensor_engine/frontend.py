@@ -7829,8 +7829,9 @@ class _Builder:
         """Build k's record of tensor ``m`` (``bases``: build k's node names to the base build's) at a replay step: each
         axis of ``role`` resized by ``size`` (a model input: those its layout names; another: the batch axes of its
         traced value at the inputs' batch extent, and its position axes at their runtime extent expression evaluated
-        at the inputs' resized extents); None where the traced value does not give each axis's recorded extent (a
-        position axis with no runtime lineage included)."""
+        at the inputs' resized extents; only batch and position axes are resized); None where the traced value does not
+        give each axis's recorded extent (a position axis with no runtime lineage included) or another axis carries a
+        runtime extent lineage."""
         x = self.records[k][m.name]
         if not isinstance(x, torch.Tensor):
             return None
@@ -7857,6 +7858,8 @@ class _Builder:
         sizes = {}
         for j, axis in enumerate(value.axes):
             try:
+                if axis.role not in ("batch", "pos") and read_at_runtime(axis.runtime_position):
+                    return None
                 if axis.role == "batch" and (axis.merged is not None or batch != {x.shape[j]}) \
                         or axis.role == "pos" and (axis.runtime_position is None
                                                    or extent(axis.runtime_position, False) != x.shape[j]):
@@ -9583,6 +9586,10 @@ class _Builder:
             # the role of the parts that grow between builds; among fixed parts only, the largest's
             grown = {x.axes[k].role for k in group_in if len(set(ins[k])) > 1}
             role = grown.pop() if len(grown) == 1 else x.axes[max(group_in, key=lambda k: order(ins[k]))].role
+            if role not in ("batch", "pos") and any(
+                    x.axes[k].role == "batch" or read_at_runtime(x.axes[k].runtime_position) for k in group_in):
+                raise FrontendError(f"{n.name}: flattening into features a batch axis or a position axis whose extent "
+                                    "is read at runtime is not modelled (only a fixed block of positions folds)")
             positions = [k for k in group_in if x.axes[k].role == "pos" and ins[k] != one]
             if role == "feat" and positions and not any(read_at_runtime(x.axes[k].runtime_position) for k in positions):
                 folded += group_in      # fixed positions folded into features, as `flatten` folds them
@@ -10212,12 +10219,11 @@ class _Builder:
 
     def check_copy_roles(self, n) -> None:
         """The traced value of copy ``n`` gives each axis its certificate sized by an extent (`copy_extents`) that
-        role; a value with no axes of its own (a parameter's copy) defers a batch axis to its uses
-        (`check_batch_copies`) and refuses a position one. A fixed table is read at the runtime extents by its readers,
-        like the position indices it is computed from (a mask's visibility law, `extent_free` for baked entries)."""
+        role; a value with no axes of its own (a parameter's or fixed table's copy) defers a batch axis to its uses
+        (`check_batch_copies`) and refuses a position one, except a fixed table's: that is read at the runtime extents
+        by its readers, like the position indices it is computed from (a mask's visibility law, `extent_free` for baked
+        entries)."""
         value, rank = self.values[n.name], len(self.shapes(n)[0])
-        if getattr(value, "kind", None) == "const":
-            return
         for j, role in self.copy_roles[n.name].items():
             if isinstance(value, Value) and len(value.axes) == rank:
                 if value.axes[j].role != role:
@@ -10226,16 +10232,19 @@ class _Builder:
                                         f"{value.axes[j].role} axis: its traced count would be baked in as Θ(1)")
             elif role == "batch":
                 self.batch_copies.add((n, j))
-            else:
+            elif getattr(value, "kind", None) != "const":
                 raise FrontendError(f"{n.name}: resolving a runtime position extent to its traced value is not "
                                     "supported")
 
     def check_batch_copies(self) -> None:
-        """Each copy's axis deferred to its uses (`check_copy_roles`, `copy_axis`) is the batch axis of every use."""
+        """Each copy's axis deferred to its uses (`check_copy_roles`, `copy_axis`) is the batch axis of every use; a use
+        that is itself a fixed or gathered table (no axes of its own, e.g. T5's mask merged into its position bias) is
+        certified by its readers, as a fixed table's position copies are."""
         for n, k in self.batch_copies:
             for user in n.users:
                 value = self.values.get(user.name)
-                if size_read(user):
+                if size_read(user) or isinstance(value, Value) and value.kind in ("const", "gathered") \
+                        and not value.axes:
                     continue
                 if not (isinstance(value, Value) and len(value.axes) == len(self.shapes(user)[0]) >= -k
                         and value.axes[k].role == "batch"):

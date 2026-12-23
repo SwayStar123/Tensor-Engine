@@ -468,6 +468,15 @@ def _unbroadcastable(args):
             *args[1:]]
 
 
+def _grown_position(args):
+    """An edit of `reshape`'s recorded call merging a runtime position axis with a fixed position axis that grows
+    between the builds (its inferred extent then has no one runtime expression)."""
+    builder, n, x = args
+    sizes = {n.args[0].name: [(2, 5, 2 << k, 4) for k in range(3)], n.name: [(2, 10 << k, 4) for k in range(3)]}
+    return [_Overridden(builder, shapes=lambda real, node: sizes.get(node.name) or real(node)), n,
+            replace(x, axes=[*x.axes[:2], Axis("pos"), x.axes[3]])]
+
+
 def _grid(view):
     """`tests.test_frontend_reach`'s width x width buffer added through ``view``."""
     return trace(lambda width: _Grid(width, view), lambda m: (torch.randn(2, m.width ** 2),), (8, 16), {"x": "BF"},
@@ -593,7 +602,10 @@ BUILDER = {
     "reshape": (_b(lambda m, q, k: q.view(2, 5, 2, m.width // 2).flatten(2)), (
         P_ + "test_one_traced_window_merged_into_the_batch_is_refused", _b(lambda m, q, k: q.reshape(2, -1)),
         _b(lambda m, q, k: q.reshape(2, 5 * m.width)), _b(lambda m, q, k: q.reshape(10, 2, m.width // 2)),
-        R_ + "test_unflatten_sizes_read_off_a_traced_shape_split_features_as_written")),
+        R_ + "test_unflatten_sizes_read_off_a_traced_shape_split_features_as_written",
+        _b(lambda m, q, k: q.view(2, q.shape[1], 2, m.width // 2).reshape(2, 10, m.width // 2)),
+        _a("reshape", lambda m, q, k: q.view(2, q.shape[1], 2, m.width // 2).reshape(2, -1, m.width // 2),
+           _grown_position))),
     "regroup_rows": (WINDOWS, (_a("regroup_rows", WINDOWS, lambda a: [*a[:3], [*a[3][:-1], Axis("feat")]]),)),
     "kept_fraction": (_b(lambda m, q, k: q[..., : m.width // 2]), (_b(lambda m, q, k: q[..., :4]),)),
     "permute": (_b(HEADS_FIRST), (

@@ -3244,3 +3244,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   source, stand in as their records sized at the step by the extents their traced axes carry (`_Builder.stand_in`;
   replayed where the trace does not give every axis's). Llama's and HDiT's fixed rope / position tables no longer fail
   a replay at extents the model cannot run. A fixed table's copies are certified by its readers (T5's mask).
+- Extent stand-in soundness (2026-12-23): `reshape` refuses folding a batch axis or a runtime position axis into
+  features (as `flatten` does; a (B, T * F) or (B * w) feature extent read back baked B or T in), `stand_in` replays any
+  non-batch/position axis carrying a runtime lineage, and only a fixed table's position copies skip `check_copy_roles`
+  (its batch copies are deferred to their uses again; a use that is itself a fixed or gathered table, T5's mask merged
+  into its position bias, is certified by its readers).

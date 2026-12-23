@@ -7774,6 +7774,53 @@ def test_scalar_literal_rejects_runtime_extent_value(extent):
     assert torch.equal(model(x), model.proj(x) * extent(x))
 
 
+
+@pytest.mark.parametrize("layout, fan_in, folded", [
+    ("BTF", 8, lambda x, h: x.reshape(x.shape[0], -1).shape[1] // 8),    # T: (B, T * 8) as a feature axis
+    ("BF", 3, lambda x, h: h.reshape(-1).shape[0] // h.shape[-1]),        # B: (B * w) as a feature axis
+], ids=["position", "batch"])
+def test_reshape_refuses_a_runtime_extent_folded_into_features(layout, fan_in, folded):
+    """A batch or runtime position axis merged into a feature axis (whose extent the stand-in replay keeps fixed)
+    refuses, as `flatten` does: its size read back would bake the traced extent in as Θ(1)."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(fan_in, width, bias=False)
+
+        def forward(self, x):
+            h = self.proj(x)
+            return h * folded(x, h)
+
+    examples = lambda _: (torch.randn(2, 4, 8) if layout == "BTF" else torch.randn(2, 3),)
+    with pytest.raises(FrontendError, match=r"reshape(?:_\d+)?: flattening into features a batch axis or a position "
+                                            r"axis whose extent is read at runtime is not modelled"):
+        trace(Model, examples, (4, 8), {"x": layout})
+
+
+@pytest.mark.parametrize("reader, refusal", [
+    (lambda q, k, table: F.scaled_dot_product_attention(q, k, k, attn_mask=table),
+     "fixed attention mask has no derivable visible-key scaling law"),
+    (lambda q, k, table: q * table.float().sum(0)[:, None],
+     r"getitem(?:_\d+)? is computed from the runtime position extent: its traced value would be baked in as Θ\(1\)"),
+], ids=["mask", "sum"])
+def test_a_fixed_position_table_copied_along_positions_is_judged_by_its_reader(reader, refusal):
+    """A fixed table off arange(T) compared with a constant and copied along positions has no axes of its own
+    (`check_copy_roles` defers it); its reader certifies it: the mask law, or `extent_free` of the sum's T-fold count."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q = nn.Linear(3, width, bias=False)
+            self.k = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            t = x.shape[1]
+            table = (torch.arange(t, device=x.device) < 3)[None, :].expand(t, t)
+            return reader(self.q(x), self.k(x), table)
+
+    examples = lambda _: (torch.randn(2, 6, 3),)
+    with pytest.raises(FrontendError, match=refusal):
+        trace(Model, examples, (4, 8), {"x": "BTF"})
+
 def test_parameter_map_rejects_runtime_extent_operand():
     class Model(nn.Module):
         def __init__(self, width):
