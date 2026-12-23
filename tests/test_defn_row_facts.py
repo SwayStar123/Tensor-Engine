@@ -275,18 +275,12 @@ def _probe(case, define):
 
 @pytest.mark.parametrize("case", [
     "softmax_noshift", "softmax_mean_shift", "softmax_live_max", "softmax_bias", "softmax_temp",
-    "softmax_temp_hand", "temp_reordered", "learned_temperature", "softmax_capped",
+    "softmax_temp_hand", "temp_reordered", "temp_extra_exp", "temp_inner_simplex", "learned_temperature", "softmax_capped",
     "sigmoid_logits", "relu_logits", "silu_logits", "mean_first", "mean_last",
     "biased_cap", "learned_gate", "tempered_silu",
 ])
 def test_ratio_coefficients(case):
     assert _probe(case, True) == _probe(case, False)
-
-
-@pytest.mark.parametrize("case", ["temp_extra_exp", "temp_inner_simplex"])
-def test_nonliteral_temperature_requires_a_scalar_law(case):
-    with pytest.raises(DerivationError, match="coordinatewise value"):
-        _probe(case, True)
 
 
 @pytest.mark.parametrize("mixed", [False, True])
