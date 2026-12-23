@@ -246,6 +246,21 @@ def below_budget(node):
     return q is not None and 0 < abs(q) < Fraction(1, 2**14)
 
 
+def additive_paths(nodes, *, certify=False):
+    """Propagate literal precision requirements through signed sums in topological order."""
+    from .bounds import fixed_scalar
+    shifts = set()
+    for n in nodes:
+        if below_budget(n) and (certify or not fixed_scalar(n.value)):
+            shifts.add(n)
+        elif any(a in shifts for a in n.operands):
+            if isinstance(n, term.Co) and n.fn in ("add", "sub", "neg"):
+                shifts.add(n)
+            elif certify:
+                require(False, n, "an additive path within the common precision budget")
+    return shifts
+
+
 @lru_cache(maxsize=512)
 def unit_only(out):
     """Consumer restriction, not a replacement for the core's asymptotic witnesses."""
@@ -354,16 +369,10 @@ def _profile(out, result, tangent, positive, negative):
         # Only an affine map can use a disappearing shift. Consume no asymptotic
         # witnesses; the value and derivative need unit moments at every cast.
         require(action(out)[0] is not None, out, "an affine action within the common precision budget")
-    shifts = set()
+        additive_paths(term.walk(out), certify=True)
     for n in term.walk(out):
         if (q := number(n)) is not None:
             require(abs(q) <= 256, n, "a literal within the common precision budget")
-            if below_budget(n):
-                shifts.add(n)
-        elif any(a in shifts for a in n.operands):
-            require(isinstance(n, term.Co) and n.fn in ("add", "sub", "neg"), n,
-                    "an additive path within the common precision budget")
-            shifts.add(n)
     for dtype, rounded, slope in _executed_constants(out, tangent):
         if rounded is out and slope is tangent:
             continue

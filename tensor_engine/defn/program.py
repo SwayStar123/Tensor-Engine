@@ -277,7 +277,8 @@ def arithmetic(t, args):
             require(fn == "mul", t, "a multiplicative use of the output factor")
             return g.scale(x, factor, name)
         require(number(leaf) is not None, t, "a fixed scalar or a registered table contract")
-        require(fixed_scalar(leaf.value, additive=fn == "add"), t, "a certified nonzero constant scale")
+        # Disappearing shifts use the unit-only chart, never ordinary offset attainment.
+        require(fixed_scalar(leaf.value), t, "a certified nonzero constant scale")
         if fn == "add":
             return g.offset(x, name, value=leaf.value)
         return g.scale(x, ONE, name, base_factor=leaf.value)

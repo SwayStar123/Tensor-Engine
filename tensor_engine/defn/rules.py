@@ -568,6 +568,7 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     # A join has graph operands, not a single scalar law. Keep arithmetic and registered leaves
     # acting on such a frontier as graph instructions, not charts on an assumed dense input.
     joins = {x for x, base in cuts.items() if isinstance(x, term.Co) and x is base and x not in boundaries}
+    shifts = regions.additive_paths(term.walk(t)) if joins and not local else set()
     # Port isometries of a registered chain keep the base multiplier contract.
     signed_ports = {a for b in boundaries for a in b.args if sources.get(a, a) in ports}
 
@@ -580,11 +581,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         original = sources.get(node, node)
         base = cuts.get(node)
         on_join = not local and any(a in joins for a in node.args)
-        if not local and base in joins and node.fn in ("add", "sub", "mul"):
-            # Keep the ordinary offset contract for every shift that survives conversion.
-            if node.fn == "mul" or not any(regions.below_budget(a) and not bounds.fixed_scalar(a.value)
-                                           for a in node.args):
-                return None
+        if not local and base in joins and node not in shifts and node.fn in ("add", "sub", "mul"):
+            return None
         registered = on_join and structure.activation(replace(node, args=tuple(
             term.Input(a.labels, i) for i, a in enumerate(node.args))))
         if base in boundaries and not local and not registered:

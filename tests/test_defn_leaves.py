@@ -21,16 +21,16 @@ def _graph(branches):
     return g, xs, [t.Input((t.B, t.P, *t.features(v.dims)), i) for i, v in enumerate(xs)]
 
 
-def _execute(xs, ops, reference, **tolerance):
+def _execute(xs, ops, reference, dtype=torch.float64, **tolerance):
     rng = torch.Generator().manual_seed(7)
 
     def sample(*shape):
-        return torch.randn(shape, generator=rng, dtype=torch.float64, requires_grad=True)
+        return torch.randn(shape, generator=rng, dtype=dtype, requires_grad=True)
 
     values = {x: sample(2, 3, 8) for x in xs}
     args = list(values.values())
     ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: op.attrs.get("base_factor", 1.),
-                  lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=torch.float64)
+                  lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=dtype)
     for op in ops:
         if op.param:
             args.append(sample(*(d.base_size for d in op.param.shape)))
@@ -748,12 +748,17 @@ def test_tiny_offset_keeps_the_additive_law(joined, native, monkeypatch):
         return
     start = len(g.ops)
     out = g.define(expr, inputs, "shift")
-    _execute(inputs, g.ops[start:], lambda *xs: sum(xs) + 1e-8, atol=0, rtol=0)
+    for dtype in (torch.float16, torch.float64):
+        _execute(inputs, g.ops[start:], lambda *xs: sum(xs) + 1e-8, dtype=dtype, atol=0, rtol=0)
     from tensor_engine.defn import regions
     assert regions.unit_only(of(out.producer).defn(out.producer).out)
-    ref, xs, _ = _graph(joined)
-    value = ref.add(*xs, "sum") if joined else xs[0]
-    assert _coefficients(g, out) == _coefficients(ref, ref.offset(value, "shift", value=1e-8))
+    if joined:
+        # The graph executes, but two producers need a joint support certificate.
+        with pytest.raises(DerivationError, match="uniform-input onset"):
+            _coefficients(g, out)
+    else:
+        ref, (source,), _ = _graph(False)
+        assert _coefficients(g, out) == _coefficients(ref, ref.offset(source, "shift", value=1e-8))
 
 
 @pytest.mark.parametrize("operation,invalid", [
@@ -876,15 +881,50 @@ def test_a_vanishing_shift_after_a_zero_join_cannot_open_an_update_path():
         onset(g, zero={"a", "b"})
 
 
-def test_tiny_shift_after_a_join_cannot_supply_a_shrinking_intercept():
-    from tests.test_claims_elementwise import _Ctx
-
-    class Fixed(_Ctx):
-        def require_le(self, value, bound, why):
-            if not value.le(bound):
-                raise DerivationError(why)
-
-    g, inputs, (x, y) = _graph(True)
-    shifted = g.define(t.Defn(co("sub", co("mul", x, y), t.Const((), 1e-8))), inputs, "shift")
+def test_tiny_shift_cannot_supply_a_shrinking_intercept():
+    g, (h,), (x,) = _graph(False)
+    small = g.scale(h, Mono.of(width=-1), "small")
+    shifted = g.define(t.Defn(co("add", x, t.Const((), 1e-8))), [small], "shift")
+    g.loss(g.linear(shifted, g.dim("out"), "head"))
     with pytest.raises(DerivationError, match="nonshrinking"):
-        of(shifted.producer).forward(shifted.producer, [Mono.of(width=-1)], None, Fixed())
+        derive_for(g, ADAM)
+
+
+def test_tiny_closed_shift_cannot_override_copied_support():
+    g, (h,), _ = _graph(False)
+    pair = g.dim("pair", base_size=2)
+    logits = g.expand(h, (*h.dims, pair), "copies", new=(len(h.dims),))
+    prob = g.feature_softmax(logits, pair, "prob")
+    x = t.Input((t.B, t.P, *t.features(prob.dims)), 0)
+    c = t.Const((), 1e-8)
+    expr = co("add", co("sub", x, t.Const((), .5)), co("sub", c, c))
+    out = g.define(t.Defn(expr), [prob], "center")
+    g.loss(g.linear(out, g.dim("out"), "head"))
+    # Copied logits give 1/2 identically, so the readout cannot have a live update.
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        derive_for(g, ADAM)
+
+
+def test_closed_shifts_after_a_join_share_the_same_support_obligation():
+    for grouped in (False, True):
+        g, inputs, (x, y) = _graph(True)
+        c = t.Const((), 1e-8)
+        shift = co("add", c, c) if grouped else t.Const((), 2e-8)
+        expr = co("add", co("add", x, y), shift)
+        start = len(g.ops)
+        out = g.define(t.Defn(expr), inputs, "shift")
+        _execute(inputs, g.ops[start:], lambda a, b: (a + b) + 2e-8, atol=0, rtol=0)
+        g.loss(g.linear(out, g.dim("out"), "head"))
+        with pytest.raises(DerivationError, match="uniform-input onset"):
+            derive_for(g, ADAM)
+
+
+def test_shared_tiny_translation_feeding_distinct_readers():
+    g, inputs, (x,) = _graph(False)
+    shift = co("add", x, t.Const((), 1e-8))
+    # One shifted source feeds both a cubic and a linear path; it cannot be
+    # treated as a harmless terminal translation in a nonlinear composition.
+    out = co("sub", co("pow", shift, t.Const((), 3)), shift)
+    with pytest.raises(DerivationError, match="precision"):
+        g.define(t.Defn(out), inputs, "nonlinear")
+    assert "nonlinear" not in g.tensors

@@ -116,8 +116,8 @@ def fixed_gain(op):
             and (op.param.init_law is None or known_scalar(op.param.init_constant)))
 
 
-def fixed_scalar(value, *, additive=False) -> Passed:
-    """A declared nonzero literal must stay finite; factors must also stay nonzero."""
+def fixed_scalar(value) -> Passed:
+    """A literal must survive conversion through the narrowest supported exponent range."""
     from struct import pack, unpack
     try:
         if not known_scalar(value):
@@ -125,7 +125,7 @@ def fixed_scalar(value, *, additive=False) -> Passed:
         rounded, = unpack("e", pack("e", value))
     except OverflowError:
         return False
-    return math.isfinite(rounded) if additive else known_scalar(rounded)
+    return known_scalar(rounded)
 
 
 def precisions(value):
