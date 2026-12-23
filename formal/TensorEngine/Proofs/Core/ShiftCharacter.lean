@@ -140,58 +140,21 @@ open Character
 
 variable {t : Valued} {e : Env ℝ}
 
-lemma boxSum_ge {f : Tensor ℝ} (hf : ∀ c, Inside e c → 0 < f c) (ls : List Nat)
-    {c : Coord} (hc : Inside e c) : f c ≤ boxSum e.ext ls f c := by
-  induction ls generalizing c with
-  | nil => exact le_rfl
-  | cons l ls ih =>
-    rw [boxSum_cons]
-    have h : c.set l (c l) = c := by
-      funext i
-      by_cases hi : i = l <;> simp [Coord.set_apply, hi]
-    refine (ih hc).trans ?_
-    conv_lhs => rw [← h]
-    apply single_le_sum (f := fun k => boxSum e.ext ls f (c.set l k)) _ (mem_range.mpr (hc l))
-    intro k hk
-    have hc' : Inside e (c.set l k) := by
-      intro i
-      by_cases hi : i = l
-      · simpa [hi] using mem_range.mp hk
-      · simpa [Coord.set_ne c k hi] using hc i
-    exact (hf _ hc').le.trans (ih hc')
-
 theorem simplex_sound (ht : t.evaluable) (sz : t.Sized e) {n : Nat} (hn : n < t.term.nodes.size)
     {ls : List Nat} (ok : t.simplex t.ranges n = some ls) {c : Coord} (hc : Inside e c) :
     0 < t.v e n c ∧ t.v e n c ≤ 1 ∧ boxSum e.ext ls (t.v e n) c = 1 := by
   unfold simplex at ok
-  split at ok <;> try contradiction
-  next _ name a b hd =>
-    split at ok <;> try contradiction
-    next hf =>
-      split at ok <;> try contradiction
-      next _ over u _ hb =>
-        split at ok <;> try contradiction
-        next hw =>
-          simp at ok
-          obtain ⟨⟨h,_,pos⟩,rfl⟩ := ok
-          subst u
-          have ops := (t.evaluable_node ht hn).2.1
-          simp [hd,Node.operands] at ops
-          have hp : ∀ d, Inside e d → 0 < t.v e a d := fun d h =>
-            (range_sound ht sz (ops.1.trans hn) h).1.pos (by simpa [rangeAt] using pos)
-          have hu := boxSum_ge hp over hc
-          have p := (hp c hc).trans_le hu
-          have eq : t.v e n = fun d => t.v e a d / boxSum e.ext over (t.v e a) d := by
-            rw [t.v_fix ht e hn]
-            simp only [step,hd,hf,List.map,Fn.apply]
-            rw [t.v_fix ht e (ops.2.trans hn)]
-            simp [step,hb,hw]
-          rw [eq]
-          refine ⟨div_pos (hp _ hc) p, (div_le_one p).2 hu, ?_⟩
-          rw [boxSum_congr e.ext over c (g := fun d => t.v e a d / boxSum e.ext over (t.v e a) c) ?_,
-            boxSum_div, div_self p.ne']
-          intro d h _
-          rw [boxSum_reads e.ext over (t.v_reads ht e (ops.1.trans hn)) d c (fun l hl => h l hl.2)]
+  cases hm : t.massOf n with
+  | none => simp [hm] at ok
+  | some p =>
+    obtain ⟨a, over⟩ := p
+    simp only [hm, Option.bind_eq_bind, Option.bind_some] at ok
+    split at ok <;> simp only [Option.some.injEq, reduceCtorEq] at ok
+    next pos =>
+    subst ok
+    have ha := (t.massOf_spec ht hn hm).1
+    exact t.mass_sound ht hn hm (fun d h =>
+      (range_sound ht sz (ha.trans hn) h).1.pos (by simpa [rangeAt] using pos)) hc
 
 lemma binaryAt_sound (ht : t.evaluable) (e : Env ℝ) {n a b : Nat} {f : Fn}
     (hn : n < t.term.nodes.size) (h : t.binaryAt n f = some (a,b)) :

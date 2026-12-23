@@ -1,5 +1,6 @@
 """Sum over a detached selection. The VJP holds it fixed; a finite change can also cross its boundary."""
 import math
+from fractions import Fraction
 from typing import NamedTuple
 
 from .. import core
@@ -17,17 +18,28 @@ from .memo import fact
 
 
 def _product(t):
-    """Expose the factors of a bounded-degree monomial without expanding a shared DAG."""
-    factors, pending = [], [t]
+    """The factors of a product, with multiplicity, in any association. A node reached twice stays one factor, so a
+    shared DAG is read once."""
+    factors, pending, seen = [], [t], set()
     while pending:
         x = pending.pop()
-        if isinstance(x, term.Co) and x.fn == "mul" and x.attr is None and len(x.args) == 2:
+        if isinstance(x, term.Co) and x.fn == "mul" and x.attr is None and len(x.args) == 2 and x not in seen:
+            seen.add(x)
             pending.extend(x.args)
-            if len(factors) + len(pending) > 3:
-                return ()
         else:
             factors.append(x)
     return factors
+
+
+def _literal(factors):
+    """The exact product of literal factors, or None if any factor is not a literal."""
+    from .canonical import number
+    q = Fraction(1)
+    for x in factors:
+        if (v := number(x)) is None:
+            return None
+        q *= v
+    return q
 
 
 class Scale(NamedTuple):
@@ -76,9 +88,29 @@ def _ranking(sel, score):
     return action is not None and action.value == action.held == core.Shift("shifted", 1)
 
 
-def _measure(weight, axis):
-    """Restriction by an indicator; division by selected mass is a separate route premise."""
+def _restriction(factors, axis):
+    """(score, indicator, literal) of a product of literals and an indicator of the largest entries of the score it
+    multiplies (or of its registered translation) along ``axis``."""
     from .bounds import own_sum, ratio
+    selectors, rest = _split(factors, lambda x: isinstance(x, term.Sel))
+    if len(selectors) != 1:
+        return None
+    indicator, = selectors
+    scores, literals = _split(rest, lambda x: x.labels == indicator.labels)
+    if len(scores) != 1 or (q := _literal(literals)) is None or indicator.along != axis or indicator.finite:
+        return None
+    score, = scores
+    if own_sum(score):
+        row = ratio(score)
+        if row is None or row.axes != (axis,) or row.sink is not None:
+            return None
+    return (score, indicator, q) if _ranking(indicator, score) else None
+
+
+def _measure(weight, axis):
+    """Restriction by an indicator, with its literal factor; division by selected mass is a separate route premise
+    and takes no literal (it would rescale the floor)."""
+    from .bounds import own_sum
     floor = None
     if normalized := own_sum(weight):
         weight, axes, floor = normalized
@@ -86,27 +118,18 @@ def _measure(weight, axis):
             floor = term.Const((), 0.)
         if axes != (axis,) or not isinstance(floor, term.Const) or floor.labels:
             return None
-    if not isinstance(weight, term.Co) or weight.fn != "mul" or weight.attr is not None:
+    restriction = _restriction(_product(weight), axis)
+    if restriction is None or floor is not None and restriction[2] != 1:
         return None
-    selectors, scores = _split(weight.args, lambda x: isinstance(x, term.Sel))
-    if len(selectors) != 1 or len(scores) != 1:
-        return None
-    indicator, = selectors
-    score, = scores
-    if indicator.along != axis or indicator.finite or indicator.labels != score.labels:
-        return None
-    if own_sum(score):
-        row = ratio(score)
-        if row is None or row.axes != (axis,) or row.sink is not None:
-            return None
-    if _ranking(indicator, score):
-        return score, indicator, floor
-    return None
+    score, indicator, q = restriction
+    return score, indicator, floor, q
 
 
 @fact
 def selected_sum(t):
-    """One linear contraction of a restricted measure. Every remaining factor must have a scalar role."""
+    """A product, in any association and order, of literals, at most one fused multiplier and one linear contraction
+    over a member axis of an indicator-restricted measure with a value operand."""
+    from .canonical import _literal as literal
     from .contractions import summed
     totals, factors = _split(_product(t), lambda x: type(x) is term.Ein)
     if len(totals) != 1:
@@ -118,11 +141,9 @@ def selected_sum(t):
     axis, = axes
     if axis.sort != term.FEATURE or axis.dim is None:
         return None
-    constants, rest = _split(factors, lambda x: isinstance(x, term.Const) and not x.labels)
-    fused, unknown = _split(rest, lambda x: isinstance(x, term.Fac) and not x.labels)
-    if unknown or len(constants) > 1 or len(fused) > 1:
+    fused, rest = _split(factors, lambda x: isinstance(x, term.Fac) and not x.labels)
+    if len(fused) > 1 or (q := _literal(rest)) is None:
         return None
-    scale = Scale(next(iter(constants), term.Const((), 1.)), bool(fused))
     measures, values = [], []
     for arg in total.args:
         if measure := _measure(arg, axis):
@@ -131,8 +152,9 @@ def selected_sum(t):
             values.append(arg)
     if len(measures) != 1 or len(values) != 1:
         return None
-    (s, sel, floor), = measures
+    (s, sel, floor, inner), = measures
     v, = values
+    scale = Scale(literal(q * inner), bool(fused))
     if (s.labels[-1:] == (axis,) and v.labels[:len(s.labels)] == s.labels
             and not any(l.sort == term.FEATURE for l in s.labels[:-1])
             and t.labels == total.labels == tuple(l for l in v.labels if l != axis)):

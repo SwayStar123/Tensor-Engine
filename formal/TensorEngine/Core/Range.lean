@@ -96,6 +96,16 @@ def unary : Fn → Span → Span
   | .sq, x => if x.lo.nn || x.hi.nn then x.mul x else { x.mul x with lo := Bound.closed 0 }
   | _, _ => {}
 
+end Span
+
+/-- `f (g y) = y` on the range `b` of `y`. -/
+def Fn.undoes : Fn → Fn → Span → Bool
+  | .exp, .log, b => b.lo.pos
+  | .log, .exp, _ => true
+  | _, _, _ => false
+
+namespace Span
+
 def binary (f : Fn) (a b : Span) (dominated : Bool) : Span :=
   match f with
   | .add => a.add b
@@ -126,6 +136,26 @@ def extent (t : Valued) (l : Nat) : Option Nat :=
 def cardinal (t : Valued) (ls : List Nat) : Option Nat :=
   (ls.mapM t.extent).map List.prod
 
+/-- `u / Σ_ls u` over a nonempty list of labels: the shape of a normalized measure, before its positive mass. -/
+def massOf (t : Valued) (n : Nat) : Option (Nat × List Nat) := do
+  let .co _ name [a,b] := t.nd n | none
+  let some .div := Fn.ofName name | none
+  let .red _ over u _ := t.nd b | none
+  let .how .sum := t.val b | none
+  if u = a ∧ over ≠ [] then some (a, over) else none
+
+/-- A normalized measure summed over its own labels is exactly 1 where its numerator is positive. -/
+def sumSpan (t : Valued) (r : Nat → Span) (over : List Nat) (a : Nat) : Span :=
+  match t.massOf a with
+  | some (u, ls) => if ls == over && (r u).lo.pos then .point 1 else (r a).total (t.cardinal over)
+  | none => (r a).total (t.cardinal over)
+
+/-- An inverse pair keeps its argument's range: `exp (log y) = y` for `y > 0`, `log (exp y) = y`. -/
+def unarySpan (t : Valued) (r : Nat → Span) (f : Fn) (a : Nat) : Span :=
+  match t.nd a with
+  | .co _ name [b] => if (Fn.ofName name).any (Fn.undoes f · (r b)) then r b else .unary f (r a)
+  | _ => .unary f (r a)
+
 structure Enclosure where
   span : Span := {}
   /-- This entry dominates the corresponding entry of the named node. -/
@@ -140,12 +170,12 @@ def enclose (t : Valued) (get : Nat → Enclosure) (n : Nat) : Enclosure :=
     | _ => {}
   | .co _ name args =>
     match Fn.ofName name, args with
-    | some f, [a] => {span := .unary f (r a)}
+    | some f, [a] => {span := t.unarySpan r f a}
     | some f, [a,b] => {span := .binary f (r a) (r b) ((get b).above == some a)}
     | _, _ => {}
   | .red _ over a _ =>
     match t.val n with
-    | .how .sum => {span := (r a).total (t.cardinal over)}
+    | .how .sum => {span := t.sumSpan r over a}
     | .how .mean => {span := r a}
     | .how .max => ⟨r a, some a⟩
     | _ => {}

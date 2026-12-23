@@ -245,8 +245,30 @@ def variant(op, out):
     return None
 
 
+@fact
+def point(t):
+    """The literal the core's exact-real range proves ``t`` equal to everywhere on its domain, if any."""
+    from .canonical import _literal, number
+    from .correspondence import _local
+    from ..graph import Op
+    if not core.available() or number(t) is not None:
+        return None
+    ports = {}
+    for x in term.walk(t):
+        if not x.operands and number(x) is None and x not in ports:
+            ports[x] = term.Input(x.labels, len(ports))
+    out = _local(t, ports)
+    if out is None or not all(map(_declared, term.walk(out))):
+        return None
+    row = core.row_facts(Op("", tuple(_port(x.labels) for x in ports), _port(out.labels)), term.Defn(out)).get(out)
+    if row is None or row.lo is None or row.lo != row.hi or row.lo[1]:
+        return None
+    return _literal(row.lo[0])
+
+
 def _edge(x):
-    """Propose a same-label port. Only the core's edge certificate permits dropping the other operand."""
+    """Propose a same-label port and the other operand: a literal (None), a shift, or a term the core proves a literal
+    (substituted). Only the core's edge certificate permits dropping the other operand."""
     from .canonical import number
     if not isinstance(x, term.Co) or x.attr is not None or len(x.args) != 2:
         return None
@@ -256,9 +278,11 @@ def _edge(x):
     a, = ports
     b, = (arg for arg in x.args if arg is not a)
     if number(b) is not None:
-        return a, None
+        return a, None, {}
     if isinstance(b, (term.Stop, term.Red)):
-        return a, b
+        return a, b, {}
+    if (c := point(b)) is not None:
+        return a, None, {b: c}
     return None
 
 
@@ -276,7 +300,7 @@ def _live(field):
 
 def _translation(z, axes):
     """Only propose cuts. shift_sound checks each local wire; rewrite_row consumes the composed row path."""
-    from .canonical import rebuild
+    from .canonical import canonical, rebuild
     from .correspondence import _local
     known = table((_translation, axes))
     path = []
@@ -286,10 +310,10 @@ def _translation(z, axes):
         if edge is None:
             known[x] = None if isinstance(x, term.Co) and any(isinstance(a, term.Stop) for a in x.args) else x
             break
-        a, b = edge
-        path.append((x, a, b))
+        a, b, literal = edge
+        path.append((x, a, b, literal))
         x = a
-    for x, a, b in reversed(path):
+    for x, a, b, literal in reversed(path):
         stripped = known[a]
         if stripped is None or b is None and stripped is a:
             known[x] = stripped if stripped is None else x
@@ -301,7 +325,7 @@ def _translation(z, axes):
         port = term.Input(a.labels, 0)
         # A first translation can be an arbitrary verified row field. Recentring an earlier
         # translation additionally needs the value action of the field on this port.
-        ports, others = {a: port}, ()
+        ports, others = {a: port, **literal}, ()
         if b is not None:
             if stripped is a:
                 ports[b] = term.Input(b.labels, 1)
@@ -321,7 +345,11 @@ def _translation(z, axes):
         if b is not None and stripped is not a and action.value != core.Shift("invariant"):
             known[x] = None
             continue
-        known[x] = stripped if b is not None else rebuild(x, {a: stripped})
+        if b is not None:
+            known[x] = stripped
+        else:
+            # A substituted literal leaves a term outside the reading's normal form: put it in that form.
+            known[x] = canonical(rebuild(x, {a: stripped, **literal})) if literal else rebuild(x, {a: stripped})
     return known[z]
 
 

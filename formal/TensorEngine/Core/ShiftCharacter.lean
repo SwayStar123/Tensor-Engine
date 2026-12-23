@@ -105,11 +105,8 @@ def charAt (t : Valued) (r : Row) (hold : Bool) (n : Nat) : Character :=
 
 /-- Ratio to the sum of the same entries along any nonempty list of labels. -/
 def simplex (t : Valued) (rs : Array Enclosure) (n : Nat) : Option (List Nat) := do
-  let .co _ name [a,b] := t.nd n | none
-  let some .div := Fn.ofName name | none
-  let .red _ over u _ := t.nd b | none
-  let .how .sum := t.val b | none
-  if u = a ∧ over ≠ [] ∧ (rs.getD a {}).span.lo.pos then some over else none
+  let (a, over) ← t.massOf n
+  if (rs.getD a {}).span.lo.pos then some over else none
 
 /-- The denominator of a normalized measure is its own labelled sum, possibly
     augmented by a further mass. Indices below are addresses on the valued DAG. -/

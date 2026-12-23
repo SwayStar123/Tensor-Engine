@@ -242,6 +242,12 @@ lemma binary_sound {x y : ℝ} {a b : Span} (f : Fn) (h : a.Mem x) (g : b.Mem y)
 
 end Span
 
+lemma Fn.undoes_sound {f g : Fn} {b : Span} {y : ℝ} (h : f.undoes g b) (hy : b.Mem y) :
+    f.apply [g.apply [y]] = y := by
+  cases f <;> cases g <;> simp only [Fn.undoes, Bool.false_eq_true] at h
+  · simpa [Fn.apply, Num.log] using Real.exp_log (hy.1.pos h)
+  · simp [Fn.apply, Num.log]
+
 namespace Valued
 
 variable {t : Valued} {e : Env ℝ}
@@ -348,6 +354,78 @@ lemma sum_mem (sz : t.Sized e) {a : Span} {f : Tensor ℝ} (h : ∀ c, Inside e 
   simpa [Span.total, div_mul_cancel₀ _ (by exact_mod_cast p.ne' : (count e.ext ls : ℝ) ≠ 0)] using (mean_mem sz h ls hc).mul q
 
 
+lemma boxSum_ge {f : Tensor ℝ} (hf : ∀ c, Inside e c → 0 < f c) (ls : List Nat)
+    {c : Coord} (hc : Inside e c) : f c ≤ boxSum e.ext ls f c := by
+  induction ls generalizing c with
+  | nil => exact le_rfl
+  | cons l ls ih =>
+    rw [boxSum_cons]
+    have h : c.set l (c l) = c := by
+      funext i
+      by_cases hi : i = l <;> simp [Coord.set_apply, hi]
+    refine (ih hc).trans ?_
+    conv_lhs => rw [← h]
+    apply single_le_sum (f := fun k => boxSum e.ext ls f (c.set l k)) _ (mem_range.mpr (hc l))
+    intro k hk
+    have hc' : Inside e (c.set l k) := by
+      intro i
+      by_cases hi : i = l
+      · simpa [hi] using mem_range.mp hk
+      · simpa [Coord.set_ne c k hi] using hc i
+    exact (hf _ hc').le.trans (ih hc')
+
+lemma massOf_spec (ht : t.evaluable) {n : Nat} (hn : n < t.term.nodes.size) {a : Nat} {ls : List Nat}
+    (h : t.massOf n = some (a, ls)) :
+    a < n ∧ ∀ e : Env ℝ, t.v e n = fun d => t.v e a d / boxSum e.ext ls (t.v e a) d := by
+  unfold massOf at h
+  split at h <;> try contradiction
+  next _ name a' b hd =>
+    split at h <;> try contradiction
+    next hf =>
+      split at h <;> try contradiction
+      next _ over u _ hb =>
+        split at h <;> try contradiction
+        next hw =>
+          simp only [Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨⟨rfl, -⟩, rfl, rfl⟩ := h
+          have ops := (t.evaluable_node ht hn).2.1
+          simp [hd, Node.operands] at ops
+          refine ⟨ops.1, fun e => ?_⟩
+          rw [t.v_fix ht e hn]
+          simp only [step, hd, hf, List.map, Fn.apply]
+          rw [t.v_fix ht e (ops.2.trans hn)]
+          simp [step, hb, hw]
+
+/-- A normalized measure is a simplex along its labels. -/
+lemma mass_sound (ht : t.evaluable) {n : Nat} (hn : n < t.term.nodes.size) {a : Nat} {ls : List Nat}
+    (h : t.massOf n = some (a, ls)) (hp : ∀ d, Inside e d → 0 < t.v e a d) {c : Coord} (hc : Inside e c) :
+    0 < t.v e n c ∧ t.v e n c ≤ 1 ∧ boxSum e.ext ls (t.v e n) c = 1 := by
+  obtain ⟨ha, eq⟩ := t.massOf_spec ht hn h
+  have hu := boxSum_ge hp ls hc
+  have p := (hp c hc).trans_le hu
+  rw [eq e]
+  refine ⟨div_pos (hp _ hc) p, (div_le_one p).2 hu, ?_⟩
+  rw [boxSum_congr e.ext ls c (g := fun d => t.v e a d / boxSum e.ext ls (t.v e a) c) ?_,
+    boxSum_div, div_self p.ne']
+  intro d h _
+  rw [boxSum_reads e.ext ls (t.v_reads ht e (ha.trans hn)) d c (fun l hl => h l hl.2)]
+
+lemma sumSpan_congr (ht : t.evaluable) {a : Nat} (ha : a < t.term.nodes.size) {r r' : Nat → Span}
+    (h : ∀ i ≤ a, r i = r' i) (over : List Nat) : t.sumSpan r over a = t.sumSpan r' over a := by
+  unfold sumSpan
+  split
+  · next u ls hm => rw [h u (t.massOf_spec ht ha hm).1.le, h a le_rfl]
+  · rw [h a le_rfl]
+
+lemma unarySpan_congr (ht : t.evaluable) {a : Nat} (ha : a < t.term.nodes.size) {r r' : Nat → Span}
+    (h : ∀ i ≤ a, r i = r' i) (f : Fn) : t.unarySpan r f a = t.unarySpan r' f a := by
+  unfold unarySpan
+  split
+  · next _ name b hd =>
+    have hb : b < a := (t.evaluable_node ht ha).2.1 b (by simp [hd, Node.operands])
+    rw [h b hb.le, h a le_rfl]
+  · rw [h a le_rfl]
+
 lemma enclose_fix (ht : t.evaluable) {n : Nat} (hn : n < t.term.nodes.size) :
     t.ranges.getD n {} = t.enclose (t.ranges.getD · {}) n := by
   refine build_eq _ t.enclose _ (fun m hm f g h => ?_) hn
@@ -355,9 +433,17 @@ lemma enclose_fix (ht : t.evaluable) {n : Nat} (hn : n < t.term.nodes.size) :
   unfold enclose
   cases hd : t.nd m <;> simp only [hd, Node.operands] at ops ⊢ <;> try rfl
   case stop ls a => exact h _ (ops _ (by simp))
-  case red ls over a b => rw [h _ (ops a (by simp))]
+  case red ls over a b =>
+    have ha := ops a (by simp)
+    rw [t.sumSpan_congr ht (ha.trans hm) (r := fun i => (f i).span) (r' := fun i => (g i).span)
+      (fun i hi => by rw [h i (lt_of_le_of_lt hi ha)]), h _ ha]
   case co ls name args =>
-    split <;> simp_all
+    split
+    · next fn a _ =>
+      have ha := ops a (by simp)
+      rw [t.unarySpan_congr ht (ha.trans hm) (r := fun i => (f i).span) (r' := fun i => (g i).span)
+        (fun i hi => by rw [h i (lt_of_le_of_lt hi ha)])]
+    all_goals simp_all
   case ein ls args =>
     congr 2
     clear hd
@@ -376,6 +462,40 @@ lemma prod_mem {args : List Nat} {f : Nat → ℝ} {a : Nat → Span}
     rw [List.map_cons, List.prod_cons, List.foldr_cons]
     exact (h i (by simp)).mul (ih fun j hj => h j (by simp [hj]))
 
+lemma sumSpan_sound (ht : t.evaluable) (sz : t.Sized e) {a : Nat} (ha : a < t.term.nodes.size)
+    {r : Nat → Span} (H : ∀ i ≤ a, ∀ c, Inside e c → (r i).Mem (t.v e i c)) (over : List Nat)
+    {c : Coord} (hc : Inside e c) : (t.sumSpan r over a).Mem (boxSum e.ext over (t.v e a) c) := by
+  unfold sumSpan
+  split
+  · next u ls hm =>
+    split
+    · next hb =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hb
+      obtain ⟨rfl, pos⟩ := hb
+      have hu := (t.massOf_spec ht ha hm).1
+      rw [(t.mass_sound ht ha hm (fun d h => (H u hu.le d h).1.pos pos) hc).2.2]
+      simpa using Span.exactPoint 1
+    · exact sum_mem sz (fun d h => H a le_rfl d h) over hc
+  · exact sum_mem sz (fun d h => H a le_rfl d h) over hc
+
+lemma unarySpan_sound (ht : t.evaluable) {a : Nat} (ha : a < t.term.nodes.size) {r : Nat → Span}
+    (H : ∀ i ≤ a, ∀ c, Inside e c → (r i).Mem (t.v e i c)) (f : Fn) {c : Coord} (hc : Inside e c) :
+    (t.unarySpan r f a).Mem (f.apply [t.v e a c]) := by
+  unfold unarySpan
+  split
+  · next _ name b hd =>
+    split
+    · next hu =>
+      obtain ⟨g, hg, hgu⟩ := (Option.any_eq_true _ _).1 hu
+      have hb : b < a := (t.evaluable_node ht ha).2.1 b (by simp [hd, Node.operands])
+      have hv : t.v e a c = g.apply [t.v e b c] := by
+        rw [t.v_fix ht e ha]
+        simp [step, hd, hg]
+      rw [hv, Fn.undoes_sound hgu (H b hb.le c hc)]
+      exact H b hb.le c hc
+    · exact Span.unary_sound f (H a le_rfl c hc)
+  · exact Span.unary_sound f (H a le_rfl c hc)
+
 lemma enclosure_sound (ht : t.evaluable) (sz : t.Sized e) {n : Nat} (hn : n < t.term.nodes.size) :
     ∀ c, Inside e c → (t.ranges.getD n {}).span.Mem (t.v e n c) ∧
       ∀ a, (t.ranges.getD n {}).above = some a → t.v e a c ≤ t.v e n c := by
@@ -384,6 +504,8 @@ lemma enclosure_sound (ht : t.evaluable) (sz : t.Sized e) {n : Nat} (hn : n < t.
     intro c hc
     obtain ⟨hok,ops,-⟩ := t.evaluable_node ht hn
     have H := fun i hi => ih i (ops i hi) ((ops i hi).trans hn)
+    have R : ∀ i < n, ∀ c, Inside e c → (t.ranges.getD i {}).span.Mem (t.v e i c) :=
+      fun i hi c hc => (ih i hi (hi.trans hn) c hc).1
     rw [enclose_fix ht hn, t.v_fix ht e hn]
     unfold enclose step
     cases hd : t.nd n <;> simp only [hd, Node.operands] at H ⊢
@@ -398,7 +520,8 @@ lemma enclosure_sound (ht : t.evaluable) (sz : t.Sized e) {n : Nat} (hn : n < t.
       rw [hf]
       rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨j,js⟩⟩⟩
       · exact ⟨Span.top _, by simp⟩
-      · exact ⟨Span.unary_sound f (H a (by simp) c hc).1, by simp⟩
+      · have ha := ops a (by simp [hd, Node.operands])
+        exact ⟨t.unarySpan_sound ht (ha.trans hn) (fun i hi => R i (lt_of_le_of_lt hi ha)) f hc, by simp⟩
       · have hb := H b (by simp) c hc
         exact ⟨Span.binary_sound f (H a (by simp) c hc).1 hb.1
           (fun h => hb.2 a (by simpa using h)), by simp⟩
@@ -408,7 +531,8 @@ lemma enclosure_sound (ht : t.evaluable) (sz : t.Sized e) {n : Nat} (hn : n < t.
       have ha := fun d h => (H a (by simp) d h).1
       rw [hw]
       cases w
-      · exact ⟨sum_mem sz ha over hc, by simp⟩
+      · have hlt := ops a (by simp [hd, Node.operands])
+        exact ⟨t.sumSpan_sound ht sz (hlt.trans hn) (fun i hi => R i (lt_of_le_of_lt hi hlt)) over hc, by simp⟩
       · simp only [ofNat_real]
         exact ⟨mean_mem sz ha over hc, by simp⟩
       · obtain ⟨d,hbox,eq⟩ := boxMax_attained e.ext over (t.v e a) c (fun l _ => sz.pos l)

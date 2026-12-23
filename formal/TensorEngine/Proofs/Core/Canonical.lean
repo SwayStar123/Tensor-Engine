@@ -64,11 +64,35 @@ lemma scale_ok (a : Form) (q : ℚ) :
 
 lemma times_ok (a b : Form) :
     denote e d (times a b) = double .mul (denote e d a) (denote e d b) := by
-  unfold times
+  fun_induction times a b with
+  | case1 q b => simp [scale_ok, denote, double, Fn.apply, Fn.partial, mul_comm, literal]
+  | case2 a q => exact scale_ok _ _ _ _
+  | case3 x p k b _ ih =>
+    rw [scale_ok, ih]
+    ext c <;> simp [denote, double, opFn, Fn.apply, Fn.partial, literal] <;> ring
+  | case4 a y p k _ _ ih =>
+    rw [scale_ok, ih]
+    ext c <;> simp [denote, double, opFn, Fn.apply, Fn.partial, literal] <;> ring
+  | case5 => exact comm_ok _ _ .times _ _
+
+lemma boxSum_mul (ext : Nat → Nat) (ls : List Nat) (f : Tensor ℝ) (q : ℝ) (c : Coord) :
+    boxSum ext ls (fun c' => f c' * q) c = boxSum ext ls f c * q := by
+  simpa [div_inv_eq_mul] using boxSum_div ext ls f q⁻¹ c
+
+lemma mul_boxSum (ext : Nat → Nat) (ls : List Nat) (f : Tensor ℝ) (q : ℝ) (c : Coord) :
+    boxSum ext ls (fun c' => q * f c') c = q * boxSum ext ls f c := by
+  simpa [mul_comm] using boxSum_mul ext ls f q c
+
+lemma reduced_ok (h : How) (ls : List Nat) (a : Form) :
+    denote e d (reduced h ls a) = reduce e ls (denote e d a) h := by
+  unfold reduced
   split
-  · simp [scale_ok, denote, double, Fn.apply, Fn.partial, mul_comm, literal]
-  · exact scale_ok _ _ _ _
-  · exact comm_ok _ _ .times _ _
+  · rw [scale_ok]
+    ext c <;> simp [denote, unary, reduce, double, opFn, Fn.apply, Fn.partial, literal, boxSum_mul, mul_boxSum]
+  · rw [scale_ok]
+    ext c <;> simp [denote, unary, reduce, double, opFn, Fn.apply, Fn.partial, literal, boxSum_mul, mul_boxSum] <;>
+      ring
+  · rfl
 
 lemma inverse_ok (a : Form) : denote e d (inverse a) = recip (denote e d a) := by
   unfold inverse
@@ -158,12 +182,12 @@ lemma canonical_ok (t : Valued) (ht : t.evaluable) {n : Nat} (hn : n < t.term.no
       obtain ⟨x, hx, y, hy, rfl⟩ := hz
       have ha := hops _ (List.mem_cons_self ..)
       have hb := hops _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-      simp [unary, denote, times_ok, ih _ ha (lt_trans ha hn) hx, ih _ hb (lt_trans hb hn) hy,
+      simp [reduced_ok, times_ok, ih _ ha (lt_trans ha hn) hx, ih _ hb (lt_trans hb hn) hy,
         reduce, leaveOut, prodList, double, Fn.apply, Fn.partial, mul_comm]
     · split at hz <;> rename_i hv <;> simp [hv] at hz ⊢
       obtain ⟨x, hx, rfl⟩ := hz
       have ha := hops _ (List.mem_cons_self ..)
-      simp only [unary, denote, ih _ ha (lt_trans ha hn) hx]
+      simp only [reduced_ok, ih _ ha (lt_trans ha hn) hx]
       rename_i how
       cases how <;> rfl
     · contradiction

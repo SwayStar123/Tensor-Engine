@@ -8,5 +8,3 @@ scores_reduce: Ein[b, p, k]: need a Gram law for this contraction and its two ad
 sigmoid_attention: Ein[b, p, k]: need a Gram law for this contraction and its two adjoint sums
 softmax_two_axes: Co(div)[b, p, d]: need a joint normalization law over these axes
 softsign: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-temp_extra_exp: Co(sub)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-temp_inner_simplex: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range

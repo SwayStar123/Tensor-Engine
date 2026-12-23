@@ -49,10 +49,19 @@ def scale (a : Form) (q : Rat) : Form :=
   | .binary .times x (.lit p) _ => ordered .times x (.lit (p * q))
   | _ => ordered .times a (.lit q)
 
+/-- A product keeps its literal at the top: `(x·p)·b = (x·b)·p`. -/
 def times : Form → Form → Form
   | .lit q, b => scale b q
   | a, .lit q => scale a q
+  | .binary .times x (.lit p) _, b => scale (times x b) p
+  | a, .binary .times y (.lit p) _ => scale (times a y) p
   | a, b => comm .times a b
+
+/-- A literal factor leaves a sum or a mean: `Σ (x·q) = (Σ x)·q`. -/
+def reduced (h : How) (ls : List Nat) (a : Form) : Form :=
+  match h, a with
+  | .sum, .binary .times x (.lit q) _ | .mean, .binary .times x (.lit q) _ => scale (unary (.reduce h ls) x) q
+  | _, _ => unary (.reduce h ls) a
 
 def one (a : Form) : Fn → Option Form
   | .sqrt => some (unary .root a)
@@ -83,9 +92,9 @@ def step (t : Valued) (f : Nat → Option Form) (n : Nat) : Option Form :=
   | .co _ name [a] => do one (← f a) (← Fn.ofName name)
   | .co _ name [a,b] => do two (← f a) (← f b) (← Fn.ofName name)
   | .ein ls [a,b] => do
-    return unary (.reduce .sum (t.summed ls [a,b])) (times (← f a) (← f b))
+    return reduced .sum (t.summed ls [a,b]) (times (← f a) (← f b))
   | .red _ over a _ => match t.val n with
-    | .how h => (unary (.reduce h over)) <$> f a
+    | .how h => (reduced h over) <$> f a
     | _ => none
   | _ => none
 

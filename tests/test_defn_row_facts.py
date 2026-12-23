@@ -169,6 +169,18 @@ def test_shared_squaring_widens_before_the_endpoint_needs_billions_of_bits():
     torch.testing.assert_close(y, torch.ones_like(z) / z.shape[-1])
 
 
+def test_point_literals_need_the_core(monkeypatch):
+    from tensor_engine.defn.bounds import point
+    _, x, _ = inputs()
+    axis = x.labels[-1]
+    two = t.Const((), 2.)
+    scaled_mass = t.co("mul", two, t.red("sum", (axis,), t.softmax(x, axis)))
+    assert point(scaled_mass).value == point(t.co("exp", t.co("log", two))).value == 2.
+    assert point(t.red("sum", (axis,), t.co("exp", x))) is None
+    monkeypatch.setattr(core, "_LIB", None)
+    assert point(scaled_mass) is None
+
+
 def _coefficients(g, y, mass=True, selected=False):
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.objectives import CROSS_ENTROPY
@@ -310,7 +322,7 @@ def test_uncertified_ratio_refused(case, monkeypatch):
         g.define(t.Defn(out), [h], "probe")
 
 
-def _selected(define, normalized, compound):
+def _selected(define, normalized, compound, spelling=None):
     g, h, _ = _graph()
     n = g.dim("n", base_size=4)
     logits = g.linear(h, n, "scores")
@@ -328,26 +340,32 @@ def _selected(define, normalized, compound):
         s = _probabilities(a) if compound else a
         if compound == "sigmoid":
             s = t.co("sigmoid", a)
-        w = t.co("mul", t.Sel(s.labels, s, member, 2), s)
+        sel = t.Sel(s.labels, s, member, 2)
+        w = t.co("mul", sel, s)
         if normalized:
             den = t.red("sum", (member,), w)
             w = t.co("div", w, den if normalized == "exact" else t.co("add", t.Const((), 0.), den))
+        elif spelling == "measure_literal":
+            w = t.co("mul", t.Const((), 2.), t.co("mul", s, sel))
         out = t.ein((t.B, t.P, feature), v, w)
-        if normalized:
+        if spelling == "reassociated":
+            out = t.co("mul", t.co("mul", t.Const((), .5), out), t.co("mul", t.Const((), 1.), t.Const((), 4.)))
+        elif normalized:
             out = t.co("mul", t.Const((), 2.), out)
         y = g.define(t.Defn(out), [scores, values], "probe")
     else:
         from tensor_engine import Mono
         y = g.route(scores, values, n, Mono(), "probe", top_base_size=2, normalize=bool(normalized),
-                    base_scale=2. if normalized else 1.)
+                    base_scale=2. if normalized or spelling in ("reassociated", "measure_literal") else 1.)
     return _coefficients(g, y, define and compound is True, selected=define)
 
 
-@pytest.mark.parametrize("normalized,compound", [
-    (False, False), (True, False), ("exact", False), (False, True), (False, "sigmoid"),
+@pytest.mark.parametrize("normalized,compound,spelling", [
+    (False, False, None), (True, False, None), ("exact", False, None), (False, True, None), (False, "sigmoid", None),
+    (True, False, "reassociated"), (False, False, "reassociated"), (False, False, "measure_literal"),
 ])
-def test_respelled_selected_sum(normalized, compound):
-    assert _selected(True, normalized, compound) == _selected(False, normalized, compound)
+def test_respelled_selected_sum(normalized, compound, spelling):
+    assert _selected(True, normalized, compound, spelling) == _selected(False, normalized, compound, spelling)
 
 
 def test_agrees_requires_core_for_nonidentical_arithmetic(monkeypatch):
@@ -1391,6 +1409,10 @@ def test_selected_mass_uses_the_same_entries_and_axis(monkeypatch):
     wrong = t.co("div", mass, t.red("sum", (m,), score))
     assert not own_sum(wrong)
     assert not selection.selected_sum(t.ein((t.B, f), v, wrong))
+    # A literal inside a normalised measure would rescale its floor.
+    doubled = t.co("mul", t.Const((), 2.), mass)
+    rescaled = t.co("div", doubled, t.co("add", floor, t.red("sum", (m,), doubled)))
+    assert own_sum(rescaled) and not selection.selected_sum(t.ein((t.B, f), v, rescaled))
     monkeypatch.setattr(core, "_LIB", None)
     assert not own_sum(weight)
     assert not selection.selected_sum(out)
