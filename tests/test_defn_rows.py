@@ -17,7 +17,8 @@ from tensor_engine.frontend import trace
 from tensor_engine.graph import AVERAGED
 from tensor_engine.model_zoo.models import attention_block
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import UNIT, count_rate_stated
+from tensor_engine.primitives.base import UNIT, count_rate_stated, weights_logits
+from tensor_engine.primitives.route import moe_block
 
 
 def test_without_logit_evidence_attention_cannot_substitute_the_probability_scale(monkeypatch):
@@ -210,6 +211,37 @@ def test_a_normaliser_in_any_spelling_is_a_row_candidate():
     x = _input(op)
     assert {k: candidate(op, t.Defn(v)) for k, v in _normalisers(x).items()} == dict.fromkeys(_normalisers(x), True)
     assert {k: candidate(op, t.Defn(v)) for k, v in _others(x).items()} == dict.fromkeys(_others(x), False)
+
+
+def _weights_op():
+    """A softmax over untrained scores, and its input as its term reads it."""
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding="dense")
+    op = g.softmax(g.contract(x, x, x.dims, "scores"), "weights", mask="none").producer
+    return op, of(op).defn(op).out.args[0].args[0].args[0]
+
+
+@pytest.mark.parametrize("form", [*_normalisers(_weights_op()[1]), *_others(_weights_op()[1])])
+def test_an_unread_normaliser_keeps_the_premise_and_the_refusal(monkeypatch, form):
+    """A rule's term in each spelling: the core reads the plain softmax (untrained logits: no premise); every other
+    normaliser keeps the score-rate premise and the weights refusal; a non-normaliser neither."""
+    op, x = _weights_op()
+    unread = form in _normalisers(x) and form != "softmax"
+    definition = t.Defn({**_normalisers(x), **_others(x)}[form])
+    monkeypatch.setattr(type(of(op)), "defn", lambda self, op: definition)
+    assert (KEY_COUNT_SCORE_RATE in count_rate_stated(op)) == unread
+    if unread:
+        with pytest.raises(DerivationError, match="unknown weight row"):
+            weights_logits(op.output)
+    else:
+        assert weights_logits(op.output) == (None if form in _others(x) else op.inputs[0])
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_a_renormalised_top_k_route_states_the_score_rate(normalize):
+    """The shipped router's s * sel / (sum(s * sel) + eps) is a weight row (unread by the core); unnormalised it is not."""
+    op = next(o for o in moe_block(normalize=normalize).ops if o.kind == "route")
+    assert (KEY_COUNT_SCORE_RATE in count_rate_stated(op)) == normalize
 
 
 @pytest.mark.parametrize("producer, normalises", [("exp", True), ("tanh", False)])
