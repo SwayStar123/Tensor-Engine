@@ -1120,19 +1120,49 @@ HYBRID_FALLING_STEP = Stated(
     "hold only up to that H^(1/2) factor (a theorem from a referee report).")
 
 
+class Momentum(Choice):
+    """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
+    EMA (M, c = 1 - mu) or a Nesterov EMA (mu M + (1 - mu) G, c = 1 - mu; `update_norms.Balanced`)."""
+    NESTEROV = "nesterov"
+    HEAVY_BALL = "heavy_ball"
+    EMA = "ema"
+    NESTEROV_EMA = "nesterov_ema"
+
+    def filter(self, mu: float) -> Filter:  # boundary: float — executed filter taps
+        """The step's linear filter on the gradient sequence."""
+        if self is Momentum.NESTEROV:
+            return Filter.geometric(1 + mu, mu, mu)
+        if self is Momentum.NESTEROV_EMA:
+            # h_0 = 1 - mu^2 (both G terms), h_k = mu (1 - mu) mu^k (mu M_{t-1})
+            return Filter.geometric(1 - mu * mu, mu * (1 - mu), mu)
+        return Filter.ema(mu) if self is Momentum.EMA else Filter.geometric(1.0, 1.0, mu)
+
+    def step(self, g, state: dict, mu: float):
+        """The filtered gradient the step transforms, updating ``state`` (the returned tensor may be its own)."""
+        import torch
+
+        if "m" not in state:
+            state["m"] = torch.zeros_like(g)
+        state["m"].mul_(mu).add_(g, alpha=1 - mu if self in (Momentum.EMA, Momentum.NESTEROV_EMA) else 1)
+        if self is Momentum.NESTEROV:
+            return g + mu * state["m"]
+        return state["m"] * mu + g * (1 - mu) if self is Momentum.NESTEROV_EMA else state["m"]
+
+
 @dataclass(frozen=True)
 class Identity(Transform):
-    """SGD: Q(G) = G (heavy-ball momentum when executed). Vectors run SGD too."""
+    """SGD: Q(G) = G, executed through ``form`` momentum (`Momentum`; heavy ball by default, torch.optim.SGD's). Every
+    form is a fixed linear filter of the gradients, so the exponents do not read it. Vectors run SGD too."""
+    memory_class: MemoryClass = MemoryClass.SLOW
+    form: Momentum = Momentum.HEAVY_BALL
     executable = True
     entrywise = True
-    linear = True               # heavy ball: a fixed linear filter of the gradients
+    linear = True               # every form is a fixed linear filter of the gradients
     plain_step = True
-    stock = "SGD"
     step_form = StepForm.SGD
     keeps_row_space = True      # U = M
     one_use_direction = OneUseDirection.GRADIENT
     row_blocks = RowBlocks.OWN
-    memory_class: MemoryClass = MemoryClass.SLOW
     output = MOMENTUM
     centred_response = True
     covariant = True
@@ -1141,11 +1171,19 @@ class Identity(Transform):
         return False        # linear in the gradient
 
     def __post_init__(self):
+        try:
+            object.__setattr__(self, "form", Momentum(self.form))
+        except ValueError:
+            raise ValueError(f"transform sgd: unknown momentum form {self.form!r}") from None
         object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
 
     @property
     def name(self):
-        return "sgd"
+        return "sgd" if self.form is Momentum.HEAVY_BALL else f"sgd_{self.form.value}"
+
+    @property
+    def stock(self):
+        return "SGD" if self.form is Momentum.HEAVY_BALL else None     # `torch_bridge` renders SGD's heavy ball only
 
     def entry(self, g, fi, fo):
         (out,) = SGD_MOMENTUM.exponent(grad=g)
@@ -1156,13 +1194,13 @@ class Identity(Transform):
 
     @classmethod
     def variants(cls):
-        return (cls(),)
+        return cls(), cls(form=Momentum.NESTEROV)
 
     def vectors(self):
         return self
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        return Momentum.HEAVY_BALL.step(g, state, betas[0]).clone()
+        return self.form.step(g, state, betas[0]).clone()
 
     def limit_rule(self):
         from .tp.limits import LINEAR
@@ -1185,7 +1223,7 @@ class Identity(Transform):
         return 1.0 + rho ** 2 + n * (rho ** 2 + 1.0 / k)
 
     def momentum_filter(self, betas):
-        return Momentum.HEAVY_BALL.filter(betas[0])
+        return self.form.filter(betas[0])
 
 FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
@@ -2260,35 +2298,6 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "gaps (tests/test_soap_premises.py). At a fixed eps base the floor grows with r, a width crossover the derivation "
     "reports undetermined, past which the operator gains up to sqrt(r) (findings 2026-10-02, 2026-11-19).",
     gradient_rank=True, rank_floor=True)
-
-class Momentum(Choice):
-    """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
-    EMA (M, c = 1 - mu) or a Nesterov EMA (mu M + (1 - mu) G, c = 1 - mu; `update_norms.Balanced`)."""
-    NESTEROV = "nesterov"
-    HEAVY_BALL = "heavy_ball"
-    EMA = "ema"
-    NESTEROV_EMA = "nesterov_ema"
-
-    def filter(self, mu: float) -> Filter:  # boundary: float — executed filter taps
-        """The step's linear filter on the gradient sequence."""
-        if self is Momentum.NESTEROV:
-            return Filter.geometric(1 + mu, mu, mu)
-        if self is Momentum.NESTEROV_EMA:
-            # h_0 = 1 - mu^2 (both G terms), h_k = mu (1 - mu) mu^k (mu M_{t-1})
-            return Filter.geometric(1 - mu * mu, mu * (1 - mu), mu)
-        return Filter.ema(mu) if self is Momentum.EMA else Filter.geometric(1.0, 1.0, mu)
-
-    def step(self, g, state: dict, mu: float):
-        """The filtered gradient the step transforms, updating ``state`` (the returned tensor may be its own)."""
-        import torch
-
-        if "m" not in state:
-            state["m"] = torch.zeros_like(g)
-        state["m"].mul_(mu).add_(g, alpha=1 - mu if self in (Momentum.EMA, Momentum.NESTEROV_EMA) else 1)
-        if self is Momentum.NESTEROV:
-            return g + mu * state["m"]
-        return state["m"] * mu + g * (1 - mu) if self is Momentum.NESTEROV_EMA else state["m"]
-
 
 UNCERTIFIED_INPUT_CAPTURE = Stated(
     "uncertified input capture",

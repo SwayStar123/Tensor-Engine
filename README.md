@@ -325,6 +325,11 @@ where one is given (the rule's must match it). An update no class executes exact
 sphere, Lion, SGD with decoupled decay, which `torch.optim.SGD` couples before its momentum) is refused: use
 `EngineOptimizer`. The mapping is exact for fixed betas; under a beta schedule `EngineOptimizer` weights past gradients
 by the product of each step's betas, a torch class by the current ones.
+`read_optimizer(torch_optimizer, model=None)` reads a stock `torch.optim` optimizer's update as the descriptor to
+derive with: SGD (heavy ball, Nesterov, no momentum: fixed memory), Adam, AdamW and ASGD with `lambd=0`, with
+`weight_decay` coupled as L2 where torch adds it to the gradient (`model` keys groups reading different descriptors by
+parameter name). Every other class (NAdam, RAdam, Adamax, Adagrad, Adadelta, RMSprop, Rprop, SparseAdam, LBFGS, Muon,
+Adafactor) and setting (`amsgrad`, `dampening`, `maximize`) no transform executes is refused with the reason.
 `tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
 premises=coefficient_premises(derivation))` renders the same setup plan (initialization,
 multipliers, numeric op constants, parameter groups) as standalone Python importing only torch, with

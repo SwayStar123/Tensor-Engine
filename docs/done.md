@@ -3181,3 +3181,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (the hand rule refused); sums over a growing axis still refuse, naming the gradient identical along it.
   Plants (`tests/plants/step_transport.py`) found a port error in the copy rule (the projected gradient read the `Stat` for
   its along), fixed.
+- Stock torch.optim readings (2026-12-23): `stock_reading.read_optimizer` reads a torch optimizer's groups as a
+  composition of existing transforms: SGD (heavy ball; Nesterov via the new `Identity.form`; no momentum: fixed memory),
+  Adam and AdamW (L2 coupled unless decoupled), ASGD with `lambd=0`; groups reading different descriptors key an
+  `Assignment` by parameter name. NAdam, RAdam, Adamax, Adagrad, Adadelta, RMSprop, Rprop, SparseAdam, LBFGS, Muon,
+  Adafactor, `amsgrad`, `dampening` and `maximize` are refused naming the missing rule. `tests/test_stock_reading.py`.
