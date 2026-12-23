@@ -494,6 +494,13 @@ def _role_input(x: Value, index: int) -> aten_lowering.Lowered:
     return aten_lowering.Lowered(term.Input(tuple(labels), index), labels)
 
 
+def _score_labels(counts: dict) -> tuple[term.Label, term.Label]:
+    """The (query, key) labels of scores counted as ``counts`` (`_Builder.score_counts`), a finite key count as the
+    key's extent (`Contract.defn`)."""
+    extent = "infer" if counts["key_count"] is None else counts["key_count"]
+    return term.position(counts["queries"]), term.Label("k", term.KEY, count=counts["keys"], extent=extent)
+
+
 class _LoweredRegion:
     """One lowered call's graph inputs (per input its operand and value) and the parameter reads its contractions bind
     (`aten_lowering.to_term`): a parameter's matrix action and an added bias, by the builders ``F.linear`` uses."""
@@ -535,8 +542,8 @@ class _LoweredRegion:
                 self.b.parameter_storage_shape(weight.param), tuple(range(self.b.params[0][weight.param].ndim)))
             weight = replace(weight, parameter_map=replace(base, apply=functools.partial(_transposed, base.apply),
                                                            axes=base.axes[::-1]))
-        out = self.b.dim(*(p.shape[1 - axis] for p in self.b.mapped_parameter(weight)))
-        return self.add(self.b.linear_use(self.n, self.bound(x), weight, None, out))
+        sizes = [p.shape[1 - axis] for p in self.b.mapped_parameter(weight)]
+        return self.add(self.b.linear_use(self.n, self.bound(x), weight, None, sizes))
 
     def scale(self, y: aten_lowering.Lowered, c: float) -> aten_lowering.Lowered:
         """A matrix action ``y`` the region bound times the literal ``c``, fused into its multiplier as
@@ -552,27 +559,37 @@ class _LoweredRegion:
         """Parameter (view) ``b`` added along the trailing feature of matrix action ``y``: ``F.linear``'s bias."""
         x = self.bound(y)
         features = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-        return self.add(replace(x, tensor=self.b.parameter_bias(self.n, x.tensor, self.inputs[b.term.index][1],
-                                                                 self.n.name, features, dims=(x.axes[-1].dim,))))
+        return self.add(replace(x, tensor=self.b.linear_bias(self.n, x.tensor, self.inputs[b.term.index][1], features,
+                                                              self.b.sizes(self.n, -1))))
 
-    def key_axis(self, t: term.Term, key: term.Label) -> Axis:
-        """The key axis a lowered contraction introduced (`aten_lowering.CONTRACTIONS`): the position axis of the graph
-        input it renames, as pairwise scores' keys."""
-        x, k = next((x, k) for x in term.walk(t) if isinstance(x, term.Input) for k, lab in enumerate(x.labels)
-                    if lab == key)
-        operand, value = self.inputs[x.index]
-        return replace(value.axes[operand.labels.index(operand.term.labels[k])], keys=True)
+    def axis(self, x: aten_lowering.Lowered, k: int) -> Axis:
+        """The axis of graph input ``x`` (a view of one) at its torch axis ``k``."""
+        if not isinstance(x.term, term.Input):
+            raise FrontendError("pairwise scores of a computed operand's positions: only a graph input's sequence is "
+                                "counted")
+        operand, value = self.inputs[x.term.index]
+        return value.axes[operand.labels.index(x.labels[k])]
+
+    def pair(self, q: aten_lowering.Lowered, i: int, k: aten_lowering.Lowered, j: int, query_sizes,
+             key_sizes) -> tuple[term.Label, term.Label]:
+        """The (query, key) labels of scores pairing position axis ``i`` of ``q`` with axis ``j`` of ``k``
+        (`_score_labels`)."""
+        return _score_labels(self.b.score_counts(self.n, self.axis(q, i), self.axis(k, j), query_sizes, key_sizes))
 
     def value(self, out: aten_lowering.Lowered, name: str) -> Value:
-        """The value of ``out``, a term over the region's inputs: defined (`Graph.define`) unless an input."""
+        """The value of ``out``, a term over the region's inputs: defined (`Graph.define`) unless an input. A result
+        axis is that of the first input the term reads under its label (a key label: as pairwise scores' keys)."""
         values = [value for _, value in self.inputs]
-        operand_axes = {}
-        for operand, value in self.inputs:
-            operand_axes.update((lab, axis) for lab, axis in zip(operand.labels, value.axes) if lab not in operand_axes)
         computed = [(operand, value) for operand, value in self.inputs if value.kind != "param"]
-        axes = [Axis("pos", inserted=True) if lab is None else operand_axes[lab] if lab in operand_axes
-                else self.key_axis(out.term, lab)
-                for lab in aten_lowering.result_axes(out, [operand.labels for operand, _ in computed])]
+        read = {}
+        for x in term.walk(out.term):
+            if isinstance(x, term.Input) and values[x.index].kind != "param":
+                operand, value = self.inputs[x.index]
+                for lab, stored in zip(x.labels, operand.term.labels):
+                    read.setdefault(lab, value.axes[operand.labels.index(stored)])
+        labels = aten_lowering.result_axes(out, computed[0][0].labels if computed else [], read)
+        axes = [Axis("pos", inserted=True) if lab is None else replace(read[lab], keys=True) if lab.sort == term.KEY
+                else read[lab] for lab in labels]
         if isinstance(out.term, term.Input):
             return replace(values[out.term.index], axes=axes)
         y = self.b.g.define(term.Defn(out.term), [value.tensor for value in values], name)
@@ -7364,8 +7381,10 @@ class _Builder:
             self.use_raw_parameter_storage(owner)
         return y
 
-    def linear_use(self, n1, x: Value, weight, bias, out: Dim) -> Value:
-        """``F.linear(x, weight, bias)`` of a parameter ``weight`` (a view of one) onto the feature ``out``."""
+    def linear_use(self, n1, x: Value, weight, bias, sizes) -> Value:
+        """``F.linear(x, weight, bias)`` of a parameter ``weight`` (a view of one) onto a feature of ``sizes`` (each
+        build's)."""
+        out = self.dim(*sizes)
         if x.kind == "feature_map":
             x = self.feature_input(n1.args[0])
         if not isinstance(weight, Value) or weight.kind != "param":
@@ -7381,10 +7400,18 @@ class _Builder:
                               parameter_map=weight.parameter_map)
         self.parameter_use(y, weight)
         if bias is not None:
-            if bias.kind != "param":
-                raise FrontendError(f"{n1.name}: F.linear bias must be a parameter")
-            y = self.parameter_bias(n1, y, bias, n1.name, features, dims=(out,))
+            y = self.linear_bias(n1, y, bias, features, sizes)
         return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
+
+    def linear_bias(self, n1, y: Tensor, bias, features: tuple[int, ...], sizes) -> Tensor:
+        """``y`` plus ``F.linear``'s ``bias``, a parameter vector of the output feature's ``sizes`` (each build's), not one
+        broadcast along it."""
+        if not isinstance(bias, Value) or bias.kind != "param":
+            raise FrontendError(f"{n1.name}: F.linear bias must be a parameter")
+        if [tuple(p.shape) for p in self.mapped_parameter(bias)] != [(size,) for size in sizes]:
+            raise FrontendError(f"{n1.name}: a bias of shape {tuple(self.params[0][bias.param].shape)} broadcast along "
+                                f"output features of {sizes[0]}: only a vector over them is a bias")
+        return self.parameter_bias(n1, y, bias, n1.name, features, dims=(self.dim(*sizes),))
 
     def parameter_orientation(self, name: str, parameter_map: ParameterMap | None) -> tuple[int, ...]:
         parameter = self.params[0][name]
@@ -7645,7 +7672,7 @@ class _Builder:
         if t is F.linear:
             bias = node_argument(n1, "bias", 2)
             return self.linear_use(n1, args[0], args[1], self.val(bias) if isinstance(bias, fx.Node) else None,
-                                   self.dim(*self.sizes(n1, -1)))
+                                   self.sizes(n1, -1))
         if t is F.normalize:
             x = args[0]
             p = node_argument(n1, "p", 1, 2.0)
@@ -7849,6 +7876,7 @@ class _Builder:
         stored order, a key axis of pairwise scores as `term.KEY`; per torch axis its label, the same order unless
         ``contracted`` (read only by contractions, whose `Ein` joins axes by label) leaves a permuted view
         unmaterialised."""
+        pair = self.score_pair(n, m, x) if any(axis.keys for axis in x.axes) else {}
         roles = tuple(axis.role for axis in x.axes)
         order = [k for role in ("batch", "pos", "feat") for k, r in enumerate(roles) if r == role]
         permuted = contracted and x.kind == "float" and x.physical_axes is None \
@@ -7864,10 +7892,25 @@ class _Builder:
                   else f"a {x.kind!r} value: a lowered call reads computed floats, parameters and fixed literals")
         if reason:
             raise FrontendError(f"{_unsupported(n.target, n)} lowered to Core ATen reads {m.name}, {reason}")
-        keys = {order.index(k) for k, axis in enumerate(x.axes) if axis.keys}
-        labels = tuple(term.Label("k", term.KEY) if k in keys else lab for k, lab in enumerate(labels))
+        positions = [k for k, axis in enumerate(x.axes) if axis.role == "pos"]
+        key = next((k for k in positions if x.axes[k].keys), None)
+        paired = {} if key is None else {order.index(positions[positions.index(key) - 1]): pair["query"],
+                                         order.index(key): pair["key"]}
+        labels = tuple(paired.get(k, lab) for k, lab in enumerate(labels))
         return aten_lowering.Lowered(term.Input(labels, index),
                                      [labels[order.index(k)] for k in range(len(labels))]), x
+
+    def score_pair(self, n, m, x: Value) -> dict:
+        """The (query, key) labels of pairwise scores ``x`` (fx node ``m``): its key axis and the position before it,
+        counted as they were contracted (`_score_labels`)."""
+        positions = [k for k, axis in enumerate(x.axes) if axis.role == "pos"]
+        keys = [k for k in positions if x.axes[k].keys]
+        if len(keys) != 1 or keys[0] == positions[0]:
+            raise FrontendError(f"{_unsupported(n.target, n)} lowered to Core ATen reads {m.name}, pairwise scores "
+                                "whose key axis follows no one query axis")
+        query = positions[positions.index(keys[0]) - 1]
+        return dict(zip(("query", "key"), _score_labels(self.score_counts(
+            n, x.axes[query], x.axes[keys[0]], self.sizes(m, query), self.sizes(m, keys[0])))))
 
     def extent_free(self, m, what: str) -> list:
         """Certificate that fx node ``m``'s value, baked in as a constant, is the same at every input: it reads no
@@ -9343,6 +9386,12 @@ class _Builder:
     def uses(self, t: Tensor) -> int:
         return sum(t in op.inputs for op in self.g.ops)
 
+    def score_counts(self, n, query_axis: Axis, key_axis: Axis, query_sizes, key_sizes) -> dict:
+        """The key and query counts of scores pairing ``query_axis`` with ``key_axis`` (`Contract.contract`), from their
+        traced extents and runtime lineage (`checked_key_count`)."""
+        return dict(keys=self.factor(*key_sizes), queries=self.factor(*query_sizes),
+                    key_count=checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes))
+
     def traced_pair_counts(self, counts: PairCounts | None, query_sizes, key_sizes) -> PairCounts:
         """A traced pairwise tensor's ``counts`` (`base.visible_counts` of its masked scores or zero weights), else every
         query sees every key (the traced extents): no restriction reaches it."""
@@ -9457,9 +9506,7 @@ class _Builder:
                                        target_features=[axis for axis in a.axes if axis.role == "feat"],
                                        shared_role=operand_role(n, 1, roles))
             y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name,
-                                keys=self.factor(*key_sizes), queries=self.factor(*query_sizes),
-                                key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
-                                                            query_sizes, key_sizes))
+                                **self.score_counts(n, position_axis(n, a), b.axes[-1], query_sizes, key_sizes))
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position, keys=True)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":

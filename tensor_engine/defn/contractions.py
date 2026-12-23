@@ -50,6 +50,12 @@ def tap_counts(defn: term.Defn):
                     yield BaseCount("taps", f"taps {k.name}", k.size, k.base_size)
 
 
+def gram(query: term.Label, key: term.Label, free: tuple, over: tuple, batch: term.Label = term.B):
+    """The labels (q, k, scores) of inner products over ``over`` of every (query, key) pair of positions,
+    q[b,q,*free,*over] k[b,k,*free,*over] -> s[b,q,k,*free] (`Contract.defn`)."""
+    return (batch, query, *free, *over), (batch, key, *free, *over), (batch, query, key, *free)
+
+
 def summed(t):
     """The axes bound by a reduction or contraction; a packed feature axis binds its factors (`term.bind_axes`)."""
     if isinstance(t, term.Red):

@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Graph, aten_lowering, core, derive_for, parameterize, trace
-from tensor_engine.defn import term
+from tensor_engine.defn import correspondence, term
 from tensor_engine.defn.run import interpret
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import (Axis, Value, _Builder, _check_graph, _exact_record, _replay,
@@ -421,6 +421,77 @@ def test_without_the_core_lowered_contractions_answer_as_their_shipped_spelling(
     for model in CONTRACTED["bmm_scores"]:
         with pytest.raises(FrontendError, match="keeps_entries` undeclared"):
             _coefficients(model)
+
+
+class _Cross(nn.Module):
+    """``query`` positions attending a ``key``-position context (a fixed 77-token one unless grown): ``scores`` softmaxed
+    and mixed into the context's values by ``mix``."""
+
+    def __init__(self, width, scores, mix, query=6, key=77):
+        super().__init__()
+        self.scores, self.mix, self.extents = scores, mix, (query, key)
+        self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
+
+    def forward(self, query, context):
+        return self.mix(self.scores(self.q(query), self.k(context)).softmax(-1), self.v(context))
+
+
+def _pairs(scores, grown, mix=lambda p, v: p @ v):
+    """Each pairwise op's (keys, queries, finite key count) and the derivation's coefficients (else its issues, named
+    by what they read), ``grown`` positions growing."""
+    axes = {"width": (8, 16), grown: (6, 12) if grown == "query" else (77, 154)}
+    traced = trace(lambda **config: _Cross(scores=scores, mix=mix, **config),
+                   lambda m: tuple(torch.randn(2, extent, m.q.in_features) for extent in m.extents), widths=None,
+                   axes=axes, layouts={"query": "BTF", "context": "BTF"}, objective=CROSS_ENTROPY)
+    counts = [(op.kind, op.attrs["keys"], op.attrs["queries"], op.attrs.get("position_count"))
+              for op in traced.graph.ops if "keys" in op.attrs]
+    d = derive_for(traced.graph, ADAM)
+    if d.issues:
+        return counts, [str(issue).split(":", 1)[1] for issue in d.issues]
+    return counts, {name: tuple(getattr(r, c) for c in COEFFICIENTS) for name, r in parameterize(d, ADAM).items()}
+
+
+@pytest.mark.parametrize("grown", ["query", "key"])
+def test_lowered_cross_attention_scores_count_their_keys_as_the_shipped_scores(grown):
+    """bmm scores of growing decoder queries against a fixed context (or the reverse) record the traced key and query
+    counts and the context's finite key count, as ``@`` does."""
+    assert _pairs(lambda q, k: torch.bmm(q, k.transpose(1, 2)), grown) == _pairs(_scores, grown)
+
+
+def test_lowered_cross_attention_values_refuse_their_uncarried_key_count():
+    with pytest.raises(FrontendError, match="bmm.*need an attend recording a finite key count"):
+        _pairs(_scores, "query", torch.bmm)
+
+
+@pytest.mark.parametrize("case", ["bmm_scores", "bmm_values"])
+def test_lowered_self_attention_over_a_growing_sequence_derives_as_the_shipped_one(case):
+    def coefficients(model):
+        def build(width, length):
+            m = model(width)
+            m.length = length
+            return m
+        traced = trace(build, lambda m: (torch.randn(2, m.length, 8),), None, {"x": "BTF"},
+                       axes={"width": (8, 16), "length": (5, 10)}, objective=CROSS_ENTROPY)
+        return {name: tuple(getattr(r, c) for c in COEFFICIENTS)
+                for name, r in parameterize(derive_for(traced.graph, ADAM), ADAM).items()}
+    shipped, lowered = CONTRACTED[case]
+    assert coefficients(lowered) == coefficients(shipped)
+
+
+def test_only_a_key_operand_or_a_pairwise_key_axis_is_read_as_keys():
+    """A term reads a stored position as keys where it is a key operand's one sequence or a pairwise tensor's key axis,
+    never a grid's second position, and a pairwise tensor's key axis never as a plain position."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x, y, grid = (g.input(name, (d,)) for name in ("x", "y", "grid"))
+    grid.placement = ("batch", ("input", "grid", 1), ("input", "grid", 2), d)
+    scores = g.contract(x, y, d, "scores")
+    f, key, second = term.feature(d), term.Label("k", term.KEY), term.Label("p1", term.POSITION, width=1)
+    assert correspondence.placed(y, term.Input((term.B, key, f), 0))
+    assert correspondence.placed(scores, term.Input((term.B, term.P, key), 0))
+    assert correspondence.placed(grid, term.Input((term.B, term.P, second, f), 0))
+    assert not correspondence.placed(grid, term.Input((term.B, term.P, key, f), 0))
+    assert not correspondence.placed(scores, term.Input((term.B, term.P, second), 0))
 
 
 class _Gained(nn.Module):

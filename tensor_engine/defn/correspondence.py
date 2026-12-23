@@ -24,20 +24,30 @@ def _frames(ix):
     return tuple(tuple(_extent(n) for n in frame) for frame in ix.frames())
 
 
-def _axis(a, b):
-    """Whether ``b`` names ``a``'s coordinates; a key label is a position axis read as pairwise scores' keys."""
-    return (isinstance(b, term.Label) and (a.sort == b.sort or {a.sort, b.sort} == {term.POSITION, term.KEY})
-            and a.dim == b.dim
+def _axis(a, b, keys=False):
+    """Whether label ``b`` names axis ``a``'s coordinates. A position or key axis whose count and extent ``a`` leaves
+    unrecorded is read under ``b``'s (a pair's counts, established where the term is built:
+    `frontend._LoweredRegion.pair`; nothing sums over an axis whose definition records no count); with ``keys`` a
+    position axis may be read as pairwise scores' keys, never the reverse."""
+    if (isinstance(b, term.Label) and a.sort in (term.POSITION, term.KEY) and (a.count, a.extent) == (None, "infer")
+            and (b.sort == a.sort or keys and (a.sort, b.sort) == (term.POSITION, term.KEY))):
+        a = replace(a, sort=b.sort, count=b.count, extent=b.extent)
+    return (isinstance(b, term.Label) and a.sort == b.sort and a.dim == b.dim
             and (b.count is None or b.count == a.count) and (b.extent == "infer" or b.extent == a.extent)
             and (b.width is None or b.width == (a.width or 1)) and not a.packed and not b.packed)
 
 
 def placed(x, t):
+    """Whether ``t``'s labels name graph input ``x``'s stored axes: a position is read as keys only where it is its
+    tensor's one position axis (a key operand's sequence); a pairwise tensor's keys are its key axis (`base.key_axis`)."""
+    from ..primitives.base import key_axis
     layout = term.placement(x)
     if layout is None or len(layout) != len(t.labels):
         return False
-    axes = term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE))
-    return all(_axis(a, b) for a, b in zip(axes, t.labels, strict=True))
+    features = tuple(l for l in t.labels if l.sort == term.FEATURE)
+    sole = sum(a.sort == term.POSITION for a in term.laid_out(x, features)) == 1
+    axes = term.laid_out(x, features, pairwise=key_axis(x) is True)
+    return all(_axis(a, b, sole) for a, b in zip(axes, t.labels, strict=True))
 
 
 def reduction_axes(x):
@@ -57,9 +67,12 @@ def agrees(cell, actual, op):
         actual = _checked_unscaled(actual, op)
     labels, inverse, slots = {}, {}, {}
     seen = set()
+    # a pairwise input's key axis, which a definition may lay out as a plain position
+    from ..primitives.base import key_axis
+    pairwise = any(key_axis(x) is True for x in op.inputs)
 
     def axis(a, b):
-        if not _axis(a, b):
+        if not _axis(a, b, pairwise):
             return False
         # Each concatenated part has its own bound axis, even for equal-length slices.
         if not (isinstance(actual, term.Move) and isinstance(actual.ix, term.Cat) and a in actual.ix.axes):

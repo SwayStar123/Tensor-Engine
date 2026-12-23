@@ -257,12 +257,13 @@ def _parameter(x) -> bool:
     return isinstance(x, Lowered) and any(lab is not None and lab.sort == term.STORAGE for lab in x.labels)
 
 
-def _ein(subscripts: str, *operands: Lowered, parameters=None) -> Lowered:
+def _ein(subscripts: str, *operands: Lowered, parameters=None, sizes=()) -> Lowered:
     """The contraction ``subscripts`` (an einsum over the operands' torch axes) as one `Ein`. A letter is one
-    coordinate: its feature and batch axes must carry one label in every operand; a position label names an operand's
-    own position axis, so each letter's position axes are renamed to one label, a second free position becoming the key
-    axis of the pairwise result (`term.KEY`). A parameter operand acts as a matrix on the other's trailing axis, bound
-    by ``parameters.matrix`` (the frontend's ``F.linear``)."""
+    coordinate: its feature and batch axes must carry one label in every operand, its position axes are renamed to its
+    first one's. A second letter on one position label reads that position twice, as the (query, key) pairs of
+    pairwise scores: both letters take the pair's counted labels (``parameters.pair``, from the operands' traced
+    ``sizes``: per operand each build's shape). A parameter operand acts as a matrix on the other's trailing axis,
+    bound by ``parameters.matrix`` (the frontend's ``F.linear``)."""
     inputs, out = subscripts.split("->")
     if any(map(_parameter, operands)):
         (x, w), (xs, ws) = operands, inputs.split(",")
@@ -273,26 +274,28 @@ def _ein(subscripts: str, *operands: Lowered, parameters=None) -> Lowered:
                                 "axis")
         return parameters.matrix(x, w, ws.index(xs[-1]))
     letters: dict[str, term.Label] = {}
-    renames = []
-    for x, letters_of in zip(operands, inputs.split(",")):
-        rename = {}
-        for c, lab in zip(letters_of, x.labels, strict=True):
+    first: dict[str, tuple[int, int]] = {}      # a letter's first (operand, torch axis)
+    pair = None
+    for i, (x, letters_of) in enumerate(zip(operands, inputs.split(","))):
+        for j, (c, lab) in enumerate(zip(letters_of, x.labels, strict=True)):
             if lab is None:
                 raise FrontendError("a contraction over a broadcast singleton axis")
             known = letters.get(c)
-            if known is None and lab in letters.values():       # another letter's coordinates
-                if lab.sort != term.POSITION or any(k.sort == term.KEY for k in letters.values()):
-                    raise FrontendError(f"a contraction whose result holds the axis {lab.name} twice: only a second "
-                                        "position is read, as the keys of pairwise scores")
-                known = term.Label("k", term.KEY)
             if known is None:
-                letters[c] = lab
-            elif known != lab:
-                if {lab.sort, known.sort} - {term.POSITION, term.KEY}:
-                    raise FrontendError(f"a contraction joins the different axes {known.name} and {lab.name}")
-                rename[lab] = letters.setdefault(c, known)
-        renames.append(rename)
-    args = tuple(_named(x.term, rename) for x, rename in zip(operands, renames))
+                if lab in letters.values():         # another letter's coordinates
+                    if lab.sort != term.POSITION or pair or any(k.sort == term.KEY for k in letters.values()):
+                        raise FrontendError(f"a contraction whose result holds the axis {lab.name} twice: only a "
+                                            "second position is read, as the keys of pairwise scores")
+                    pair = next(d for d, k in letters.items() if k == lab), c
+                letters[c], first[c] = lab, (i, j)
+            elif known != lab and {lab.sort, known.sort} - {term.POSITION, term.KEY}:
+                raise FrontendError(f"a contraction joins the different axes {known.name} and {lab.name}")
+    if pair:
+        (qi, qj), (ki, kj) = first[pair[0]], first[pair[1]]
+        letters[pair[0]], letters[pair[1]] = parameters.pair(operands[qi], qj, operands[ki], kj,
+                                                             [s[qj] for s in sizes[qi]], [s[kj] for s in sizes[ki]])
+    args = [_named(x.term, {lab: letters[c] for c, lab in zip(letters_of, x.labels) if letters[c] != lab})
+            for x, letters_of in zip(operands, inputs.split(","))]
     labels = [letters[c] for c in out]
     return Lowered(term.ein(tuple(labels), *args), labels)
 
@@ -301,7 +304,7 @@ def _addmm(a) -> Lowered:
     """beta self + alpha mat1 mat2, a unit coefficient left out and self ignored at beta 0 (torch's, NaN included)."""
     def scaled(t, c):
         return t if c == 1 else co("mul", t, literal(c))
-    product = _ein("ij,jk->ik", a["mat1"], a["mat2"], parameters=a["parameters"])
+    product = _product("ij,jk->ik", a, "mat1", "mat2")
     acting = _parameter(a["mat1"]) or _parameter(a["mat2"])       # a matrix action, bound (`_ein`)
     out = Lowered(scaled(product.term, a["alpha"]), product.labels) if a["alpha"] == 1 or not acting \
         else a["parameters"].scale(product, a["alpha"])
@@ -315,11 +318,17 @@ def _addmm(a) -> Lowered:
     return out
 
 
-# ATen contraction packet -> its arguments by schema name (tensors as `Lowered`) -> its value over one `Ein`, the
-# contraction's subscripts over its operands' torch axes (`_ein`)
+def _product(subscripts: str, a, *names: str) -> Lowered:
+    """`_ein` of the arguments ``names``."""
+    return _ein(subscripts, *(a[name] for name in names), parameters=a["parameters"],
+                sizes=[a["sizes"][name] for name in names])
+
+
+# ATen contraction packet -> its arguments by schema name (tensors as `Lowered`; "sizes": each one's shape in every
+# build) -> its value over one `Ein`, the contraction's subscripts over its operands' torch axes (`_ein`)
 CONTRACTIONS = {
-    "mm": lambda a: _ein("ij,jk->ik", a["self"], a["mat2"], parameters=a["parameters"]),
-    "bmm": lambda a: _ein("bij,bjk->bik", a["self"], a["mat2"], parameters=a["parameters"]),
+    "mm": lambda a: _product("ij,jk->ik", a, "self", "mat2"),
+    "bmm": lambda a: _product("bij,bjk->bik", a, "self", "mat2"),
     "addmm": _addmm,
 }
 
@@ -464,18 +473,16 @@ def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
     return Lowered(REDUCTIONS[packet(node.target)](over, x.term, a, counts), labels)
 
 
-def result_axes(out: Lowered, operands: list[list]) -> list[term.Label | None]:
-    """Per torch axis of a lowered result its label (None: a kept singleton): an axis of an operand (``operands``: each
-    one's labels) or a key axis its contraction introduced, in the term's order; with kept singletons the first
-    operand's axes, some reduced or kept as singletons, in their order."""
+def result_axes(out: Lowered, first: list, read) -> list[term.Label | None]:
+    """Per torch axis of a lowered result its label (None: a kept singleton): an axis the term reads (``read``), in the
+    term's order; with kept singletons ``first``'s (its first computed operand's labels) axes, some reduced or kept as
+    singletons, in their order."""
     kept = [lab for lab in out.labels if lab is not None]
-    first = operands[0] if operands else []
-    known = {lab for labels in operands for lab in labels} - {None}
     same_rank = len(out.labels) == len(first) and all(lab in (k, None) for k, lab in zip(first, out.labels))
     if not first or tuple(out.term.labels) != tuple(kept) or len(kept) != len(out.labels) and not same_rank \
-            or any(lab not in known and lab.sort != term.KEY for lab in kept):
-        raise FrontendError("its result's axes are not its operands' axes, some reduced or kept as singletons, and key "
-                            "axes it contracts into, in their order")
+            or not set(kept) <= set(read):
+        raise FrontendError("its result's axes are not axes its term reads, some reduced or kept as singletons, in "
+                            "their order")
     return out.labels
 
 
@@ -501,7 +508,9 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], parameters=None) -
         tensors = [v for v in a.values() if isinstance(v, Lowered)]
         key = packet(node.target)
         if key in CONTRACTIONS:
-            env[node] = CONTRACTIONS[key](a | {"parameters": parameters})
+            sizes = {name: [tuple(arguments(nodes[k])[name].meta["val"].shape) for nodes in graphs]
+                     for name, v in a.items() if isinstance(v, Lowered)}
+            env[node] = CONTRACTIONS[key](a | {"parameters": parameters, "sizes": sizes})
             continue
         if any(map(_parameter, tensors)):
             raise FrontendError(f"{node.target} reads a parameter, which only a contraction reads")

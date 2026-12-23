@@ -3252,3 +3252,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `bmm / c`, `mm(x, Wᵀ).view + b`, `addmm(b, x, Wᵀ[, alpha])` give the shipped `@` / `F.linear` coefficients. Refused,
   naming the law: a parameter not acting on the trailing axis, a non-unit or non-vector `addmm` bias, a feature held
   twice. `scores_ein` / `scores_reduce` leave the generality known failures.
+  Fix round: the scores' pair takes counted (query, key) labels from the operands' traced extents and lineage
+  (`_Builder.score_counts`, shared with `@`: `checked_key_count`), so `bmm` cross-attention over a fixed context
+  records the shipped counts; `Contract.defn` and the Gram reader share one layout (`contractions.gram`); a position is
+  read as keys only as a key operand's one sequence or a pairwise key axis; a `[1]` bias of `F.linear` / `addmm` is
+  refused; lowered `p @ v` with a finite key count refuses (the attend does not record it).

@@ -354,19 +354,16 @@ def softmax_parts(t):
 
 
 def gram_pairs(product):
-    """(query, key, free labels) of q[b,q,f,o] k[b,k,f,o] -> s[b,q,k,f]: inner products over trailing features o of
-    every (query, key) pair of positions (`Contract.defn`), f possibly empty; else None."""
+    """(query, key) of ``product`` read as `contractions.gram` with feature free and contracted axes, else None."""
     a, b = product.args
     over = contractions.summed(product)
-    if not over or len(a.labels) < 2 + len(over) or not all(l.sort == term.FEATURE for l in over):
+    if not over or len(a.labels) < 2 + len(over) or len(product.labels) < 3:
         return None
-    batch, query, *rest = a.labels
-    free = tuple(rest[:len(rest) - len(over)])
-    if ((batch.sort, query.sort) == (term.BATCH, term.POSITION) and tuple(rest[len(free):]) == over
-            and len(b.labels) == len(a.labels) and b.labels[0] == batch and b.labels[1].sort == term.KEY
-            and b.labels[2:] == a.labels[2:] and product.labels == (batch, query, b.labels[1], *free)
-            and all(l.sort == term.FEATURE for l in free)):
-        return query, b.labels[1], free
+    batch, query, key, *free = product.labels
+    if (tuple(l.sort for l in (batch, query, key)) == (term.BATCH, term.POSITION, term.KEY)
+            and all(l.sort == term.FEATURE for l in (*free, *over))
+            and (a.labels, b.labels, product.labels) == contractions.gram(query, key, tuple(free), over, batch)):
+        return query, key
     return None
 
 
@@ -400,14 +397,16 @@ def _contraction(t, product, visit):
         return visit(reduced)
     args = visit(a), visit(b)
     if not scaled and key_sum.over_keys(product, a, b):
+        require(a.labels[2].extent == "infer", t, "an attend recording a finite key count")
         return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
                        summary(key_sum.key_sum, 2), domain=lambda op: (
                            a.labels[1].count == op.attrs["queries"] and a.labels[2].count == op.attrs["keys"]))
     over = contractions.summed(product)
     if pairs := gram_pairs(product):
-        query, key, free = pairs
-        return Reading(t, args, lambda g, n, k, q, v: g.contract(q, v, tuple(l.dim for l in over), n,
-                                                                 keys=key.count, queries=query.count))
+        query, key = pairs
+        return Reading(t, args, lambda g, n, k, q, v: g.contract(
+            q, v, tuple(l.dim for l in over), n, keys=key.count, queries=query.count,
+            key_count=None if key.extent == "infer" else key.extent))
     if (over and a.labels[:2] == b.labels[:2] == (term.B, term.P)
             and a.labels[2:2 + len(over)] == b.labels[2:2 + len(over)] == over
             and product.labels == (*a.labels[:2], *a.labels[2 + len(over):], *b.labels[2 + len(over):])):
@@ -470,7 +469,7 @@ def _coordinate(t, visit, local, region):
     if t.fn in STEPS:
         return Reading(t, (visit(t.args[0]),), program.step(t.fn), step())
     match t.fn, t.args:
-        case "mul", (term.Ein(args=(_, _)) as e, c) if number(c) is not None:
+        case "mul", (term.Ein(args=(_, _)) as e, c) if number(c) is not None and gram_pairs(e):
             return _fused(t, _contraction(e, e, visit), number(c))
     if cell := region(t):
         return cell
