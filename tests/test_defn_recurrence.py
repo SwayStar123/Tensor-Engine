@@ -687,7 +687,7 @@ def test_erasure_guard_rejects_nonfinite_and_flushed_keys(flush, monkeypatch):
 
 
 @pytest.mark.parametrize("as_decay", [False, True])
-def test_executed_gate_must_meet_its_producer_interval(as_decay):
+def test_executed_gate_must_meet_its_producer_interval(as_decay, monkeypatch):
     from tensor_engine.assumptions import CONTRACTION_PREMISE
     g = Graph()
     d = g.dim("d")
@@ -703,6 +703,16 @@ def test_executed_gate_must_meet_its_producer_interval(as_decay):
     for value in (invalid, torch.full_like(invalid, 1.25)):
         with pytest.raises(DerivationError, match="gate interval"):
             of(op).run(op, [k, k, k, value], None, ctx)
+
+    definition = of(op).defn(op)
+    clean = [k, k, k, torch.full_like(invalid, .5)]
+    expected = definition.executes_as(clean, None, ctx)
+    monkeypatch.setattr(core, "_LIB", None)
+    torch.testing.assert_close(definition.executes_as(clean, None, ctx), expected)
+    with pytest.raises(DerivationError, match="gate interval"):
+        definition.executes_as([k, k, k, torch.full_like(invalid, 1.25)], None, ctx)
+    with pytest.raises(DerivationError, match="gate interval"):
+        of(op).run(op, clean, None, ctx)  # A fresh binding lacks even the original interval.
 
 
 @pytest.mark.parametrize("with_decay", [False, True])

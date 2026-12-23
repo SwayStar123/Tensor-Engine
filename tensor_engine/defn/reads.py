@@ -153,8 +153,8 @@ CONSTRUCTORS = VALUE_NODES | {term.Pred, term.Slot, term.Fold, term.Rec}
 _BUILTINS = ACTIVATIONS.copy()
 
 
-def _degree_kernel(fn) -> str | None:
-    """Use a validated family name; the degree theorem allows any fixed node-local slope."""
+def _kernel(fn) -> str | None:
+    """The original executor's validated family name, or None for a replacement."""
     # Until torch_ops is loaded its table comes from the registry.
     table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
     family, member, _ = fn.partition("@")
@@ -309,16 +309,13 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if isinstance(t, term.Ein):
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
-            if query == "transition":
-                from .scalar import _function
-                if _function(t) != core._name(t.fn):
-                    raise DerivationError("the transition wire needs the original scalar kernel")
+            fn = _kernel(t.fn) if query in ("degrees", "transition") else t.fn
+            # Only the degree theorem allows an arbitrary fixed node-local slope.
+            if query == "transition" and (fn != t.fn or "@" in t.fn):
+                raise DerivationError("the transition wire needs the original scalar kernel")
             # A tensor attribute can broadcast beyond the operands' grid.
-            fn = t.fn
-            if query == "degrees":
-                fn = _degree_kernel(fn)
-                if fn is None or t.attr is not None and not _literal(t.attr):
-                    return f"opaque {own} {ns(t.args)}"
+            if query == "degrees" and (fn is None or t.attr is not None and not _literal(t.attr)):
+                return f"opaque {own} {ns(t.args)}"
             return f"co {own} {core._name(fn)} {ns(t.args)}"
         if isinstance(t, term.Red):
             additive = t.how == "sum"

@@ -216,6 +216,7 @@ def test_deep_product_radius_crosses_the_wire_exactly():
 
 def test_replaced_gate_and_shape_reduction_are_not_the_original_maps(monkeypatch):
     from dataclasses import replace
+    from tensor_engine import torch_ops
     from tensor_engine.activations import ACTIVATIONS
     from tensor_engine.defn.diff import Differential
 
@@ -224,6 +225,9 @@ def test_replaced_gate_and_shape_reduction_are_not_the_original_maps(monkeypatch
 
     op, definition = scan(step, (0, 1))
     assert core.transition_radius(op, definition) == 1
+    with monkeypatch.context() as patch:
+        patch.setitem(torch_ops.ACTIVATIONS, "sigmoid", torch.exp)
+        assert core.transition_radius(op, definition) is None
     monkeypatch.setitem(ACTIVATIONS, "sigmoid", replace(ACTIVATIONS["sigmoid"], torch=torch.exp))
     assert core.transition_radius(op, definition) is None
 

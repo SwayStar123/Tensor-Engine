@@ -223,10 +223,28 @@ def energy_grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _scan(op, rec, xs, ctx):
-    """`torch_ops.delta_rule`, refused where rounded keys lack the required squared-norm bound."""
-    from ..torch_ops import delta_rule
+def _gate_intervals(rec, xs):
+    """Bind the producer intervals while the same evidence is available as for the transition."""
+    from .. import core
     from . import of
+    transition = scan_rules.rank_one(rec)
+    if transition is None:
+        return None
+    inputs = transition.bind(xs)
+    bands = {}
+    for slot in (transition.decay, transition.strength if transition.erase else None):
+        if slot is None:
+            continue
+        producer = scan_rules.transition_source(inputs[slot]).producer
+        if producer is not None and not core.available():
+            return None  # A fresh binding cannot distinguish an unbounded gate from a lost contract.
+        bands[slot] = of(producer).value_bounds(producer) if producer is not None else None
+    return bands
+
+
+def _scan(op, rec, bands, xs, ctx):
+    """Run the bound transition under its key and gate contracts."""
+    from ..torch_ops import delta_rule
     from ..defn.program import require
     from ..defn.run import matching_extents
     require(scan_rules.physical_axes(rec, op.inputs), rec, "the physical operand axes of the recurrence")
@@ -245,11 +263,8 @@ def _scan(op, rec, xs, ctx):
         if not guard.check(key, ctx):
             raise DerivationError(f"{op.output.name}: {root.output.name} ({key.shape[-1]} entries) does not round to "
                                   f"the erasure bound in {key.dtype}: the erasure may amplify")
-    for slot in (transition.decay, transition.strength if transition.erase else None):
-        if slot is None:
-            continue
-        producer = scan_rules.transition_source(inputs[slot]).producer
-        band = of(producer).value_bounds(producer) if producer is not None else None
+    require(bands is not None, rec, "verified producer evidence for the gate interval")
+    for slot, band in bands.items():
         gate = s[slot]
         valid = gate.isfinite()
         if band is not None:
@@ -326,10 +341,13 @@ class DeltaRule(Primitive):
     def defn(self, op):
         """A recurrence along the positions from a zero state S (lead x dk x dv): S <- decay S (per channel or head),
         minus, erasing, beta k (k . S), plus beta k v; the output q . S."""
+        from ..defn.memo import scope
         out = _expression(op.inputs, op.attrs["erase"], op.attrs["operand_indices"], op.attrs["span"])
-        if scan_rules.short_memory(out, op.inputs):
-            out = replace(out, memory=op.attrs["memory"])
-        return term.Defn(out, lambda xs, w, ctx: _scan(op, out, xs, ctx), coherence=op.attrs["memory"])
+        with scope():
+            bands = _gate_intervals(out, op.inputs)
+            if scan_rules.short_memory(out, op.inputs):
+                out = replace(out, memory=op.attrs["memory"])
+        return term.Defn(out, lambda xs, w, ctx: _scan(op, out, bands, xs, ctx), coherence=op.attrs["memory"])
 
     sums = Sums.DECLARED
 
