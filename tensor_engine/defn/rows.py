@@ -113,12 +113,11 @@ def certified(op, defn):
     if r is None or r.quotient is None:
         return defn
     weight, e, d = r.quotient
-    spelled = term.Co(weight.labels, "div", (e, d))     # the weight's own axis order
-    if spelled == weight:
-        return defn
+    if isinstance(weight, term.Co) and weight.fn == "div" and weight.args == (e, d):
+        return defn     # terms compare by identity: a rebuild would hide this term from identity-keyed readers
     known = {}
     for x in term.walk(defn.out, auxiliary=True):
-        known[x] = spelled if x is weight else rebuild(x, known)
+        known[x] = term.Co(weight.labels, "div", (e, d)) if x is weight else rebuild(x, known)
     return replace(defn, out=known[defn.out])
 
 
