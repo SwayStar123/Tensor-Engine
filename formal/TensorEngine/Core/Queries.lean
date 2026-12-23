@@ -21,6 +21,7 @@ import TensorEngine.Core.Box
 import TensorEngine.Core.Canonical
 import TensorEngine.Core.Chart
 import TensorEngine.Core.CopyApi
+import TensorEngine.Core.Degree
 import TensorEngine.Core.Fold
 import TensorEngine.Core.InitMoment
 import TensorEngine.Core.MehlerApi
@@ -66,6 +67,9 @@ def proved : List (String × List String) :=
    ("equivalent", ["TensorEngine.Core.Term.Canonical.equivalent_sound"]),
    ("transition", ["TensorEngine.Core.Transition.check_sound", "TensorEngine.Core.Transition.unitBall_sound",
                    "TensorEngine.Core.Transition.Cap.erase", "TensorEngine.Core.Transition.directSum_sound"]),
+   ("ray", ["TensorEngine.Core.Degree.ray_sound"]),
+   ("degrees", ["TensorEngine.Core.Degree.exact_sound", "TensorEngine.Core.Degree.floor_sound",
+                "TensorEngine.Core.Degree.eval_agrees"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
    ("transport.project", ["TensorEngine.Core.Projection.paired_sound", "TensorEngine.Core.Projection.place_sound"]),
@@ -201,6 +205,8 @@ def query (request : String) : Except String String :=
     | some "alternating" => Alternating.query.run' tokens.tail
     | some "equivalent" => Term.Canonical.query.run' tokens.tail
     | some "transition" => Transition.reply.run' tokens.tail
+    | some "degrees" => (Degree.run false).run' tokens.tail
+    | some "ray" => (Degree.run true).run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail

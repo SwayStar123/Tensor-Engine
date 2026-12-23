@@ -5,10 +5,12 @@ one label names). Without the core every read is the top: `index_maps.unknown`, 
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
 from fractions import Fraction
 
 from .. import core
+from ..activations import ACTIVATIONS, resolve
 from ..assumptions import DROPOUT_EVAL_SUPPORT
 from ..errors import DerivationError
 from ..graph import Dim, Op, exact_count
@@ -63,22 +65,32 @@ def valued(op: Op, defn: term.Defn, query="term", *, axes=()) -> tuple[str, tupl
     return _wire(op, defn, query, None, True, axes)
 
 
-def _value(t, label) -> str:
+def _literal(value):
+    # Const.resolve calls callbacks first, even numeric subclasses. Only encode plain literals.
+    return type(value) in (int, Fraction) or type(value) is float and math.isfinite(value)
+
+
+def _value(t, label, *, value_only=False) -> str:
     """A node's value data: a leaf's source (a scalar constant exactly), a reduction's kind, a zero-padded affine move's
     tap order, a predicate's expression (``label``: a label's wire index); `_` for none."""
+    if value_only and isinstance(t, term.Co) and t.fn == "clamp" and _literal(t.attr):
+        return f"c {core._fraction(Fraction(t.attr))}"
     if isinstance(t, term.Param):
-        return "p" if t.differential is None else "_"
+        return "p" if value_only or t.differential is None else "_"
     if isinstance(t, term.Fac):
         return "f"
-    if (isinstance(t, term.Const) and isinstance(t.value, (int, float, Fraction)) and not isinstance(t.value, bool)
-            and (not isinstance(t.value, float) or math.isfinite(t.value))):
+    if type(t) is term.Const and _literal(t.value):
         return f"c {core._fraction(Fraction(t.value))}"
     if isinstance(t, (term.Const, term.Buf)):
         return "b"
-    if isinstance(t, term.Red) and t.groups == 1 and (t.how in ("sum", "mean") or t.how == "max" and t.first is None):
+    if (isinstance(t, term.Red) and (value_only or t.groups == 1)
+            and (t.how in ("sum", "mean") or t.how == "max" and t.first is None)):
         return t.how
-    if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.mode == "zeros" and t.ix.fill == 0:
-        return f"aff {int(t.ix.reverse)}"
+    if isinstance(t, term.Move) and isinstance(t.ix, term.Aff):
+        if value_only:
+            return f"c {core._fraction(Fraction(t.ix.fill))}" if _literal(t.ix.fill) else "_"
+        if t.ix.mode == "zeros" and _literal(t.ix.fill) and t.ix.fill == 0:
+            return f"aff {int(t.ix.reverse)}"
     if isinstance(t, term.Pred) and (e := _ix(t.pred, label)) is not None:
         return f"pred {e}"
     return "_"
@@ -133,6 +145,36 @@ def boundary(axis, fraction):
     return Fraction(round(n * fraction), n) if n else Fraction(fraction)
 
 
+# The wire describes these exact constructors, not subclasses with different evaluation or shapes.
+# Coordinate predicates need their own broadcast map if a prior instruction resized a label.
+VALUE_NODES = {term.Input, term.Param, term.Const, term.Fac, term.Buf, term.Draw, term.Sel,
+                term.Co, term.Red, term.Move, term.Ein, term.Stop}
+CONSTRUCTORS = VALUE_NODES | {term.Pred, term.Slot, term.Fold, term.Rec}
+_BUILTINS = ACTIVATIONS.copy()
+
+
+def _degree_kernel(fn) -> str | None:
+    """Use a validated family name; the degree theorem allows any fixed node-local slope."""
+    # Until torch_ops is loaded its table comes from the registry.
+    table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
+    family, member, _ = fn.partition("@")
+    original = _BUILTINS.get(family)
+    if original is None:
+        return fn if family not in ACTIVATIONS and fn not in ACTIVATIONS and fn not in table else None
+    current = ACTIVATIONS.get(family)
+    if current is None or current.torch is not original.torch:
+        return None
+    if not member:
+        return fn if fn not in table or table[fn] is resolve(original.torch) else None
+    if current.parameter is not original.parameter or fn in ACTIVATIONS or fn in table:
+        return None
+    try:
+        ACTIVATIONS[fn]  # The registry validates the parameter and constructs the member.
+    except (KeyError, ValueError):
+        return None
+    return family
+
+
 def _wire(op, defn, query, tiles, values, axes=()):
     labels = {lab: i for i, lab in enumerate(axes)}
     nodes = term.walk(defn.out)
@@ -144,7 +186,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
     def ls(labs) -> str:
         if query == "transition" and any(lab.packed or lab.sort not in SORTS for lab in labs):
             raise DerivationError("the transition wire needs placed, unpacked physical labels")
-        labs = tuple(u for lab in labs for u in lab.packed or (lab,))
+        if query != "degrees":  # Value indexing uses the physical (possibly packed) axis.
+            labs = tuple(u for lab in labs for u in lab.packed or (lab,))
         return " ".join([str(len(labs)), *(str(labels.setdefault(lab, len(labels))) for lab in labs)])
 
     def ns(ts) -> str:
@@ -219,7 +262,16 @@ def _wire(op, defn, query, tiles, values, axes=()):
 
     def node(t) -> str:
         own = ls(t.labels)
+        if values and type(t) not in (VALUE_NODES if query == "degrees" else CONSTRUCTORS):
+            if query == "transition":
+                if isinstance(t, term.Ein):
+                    raise DerivationError("the transition wire does not encode a differential's shape reduction")
+                raise DerivationError(f"the transition wire does not encode {type(t).__name__}")
+            return f"opaque {own} 0"
         if isinstance(t, term.Input):
+            # Env.input has one coordinate representation per slot, not one per read.
+            if query == "degrees" and t.labels != leaves[t.index].labels:
+                return f"opaque {own} 0"
             return f"in {t.index} {own}"
         if isinstance(t, term.Slot):
             return f"slot {own}"
@@ -229,9 +281,13 @@ def _wire(op, defn, query, tiles, values, axes=()):
             return f"stop {own} {ids[id(t.arg)]}"
         if isinstance(t, term.Fold):
             return f"fold {own} {ids[id(t.step)]} {ids[id(t.stream)]}"
-        if (isinstance(t, term.Const) and not t.labels and isinstance(t.value, float)
+        if (isinstance(t, term.Const) and not t.labels and type(t.value) is float
                 and math.isinf(t.value) and t.value < 0):
             return "masked"
+        if query == "degrees" and isinstance(t, (term.Const, term.Buf)):
+            if isinstance(t, term.Const) and not callable(t.value) and not _literal(t.value):
+                return f"opaque {own} 0"
+            return f"leaf {own}"
         if isinstance(t, term.Const) and t.like is not None:
             return f"shape {own} {ids[id(t.like)]}"
         if isinstance(t, (term.Const, term.Buf)) and any(l.sort in (term.POSITION, term.KEY) for l in t.labels):
@@ -251,15 +307,19 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if isinstance(t, (term.Param, term.Fac, term.Const, term.Buf)):
             return f"leaf {own}"
         if isinstance(t, term.Ein):
-            if query == "transition" and type(t) is not term.Ein:
-                raise DerivationError("the transition wire does not encode a differential's shape reduction")
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
             if query == "transition":
                 from .scalar import _function
                 if _function(t) != core._name(t.fn):
                     raise DerivationError("the transition wire needs the original scalar kernel")
-            return f"co {own} {core._name(t.fn)} {ns(t.args)}"
+            # A tensor attribute can broadcast beyond the operands' grid.
+            fn = t.fn
+            if query == "degrees":
+                fn = _degree_kernel(fn)
+                if fn is None or t.attr is not None and not _literal(t.attr):
+                    return f"opaque {own} {ns(t.args)}"
+            return f"co {own} {core._name(fn)} {ns(t.args)}"
         if isinstance(t, term.Red):
             additive = t.how == "sum"
             if query == "reads.member":
@@ -269,6 +329,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if isinstance(t, term.Sel):
             return f"sel {own} {labels.setdefault(t.along, len(labels))} {ids[id(t.arg)]}"
         if isinstance(t, term.Move):
+            if query == "degrees":
+                return f"route {own} {ns(t.args)}"
             return f"move {own} {len(t.args)} {movement(t)}"
         if isinstance(t, term.Rec):
             if query == "transition" and any(id(slot) not in ids for slot in (t.state, *t.at)):
@@ -276,19 +338,15 @@ def _wire(op, defn, query, tiles, values, axes=()):
             if t.reverse:
                 raise DerivationError("cannot issue forward reads for a reversed recurrence")
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"
-        if query == "transition":
-            raise DerivationError(f"the transition wire does not encode {type(t).__name__}")
         raise TypeError(f"{op.kind}: no read encoding of {type(t).__name__}")
 
-    body = [node(t) for t in nodes]
     leaves = _inputs(defn)
+    body = [node(t) for t in nodes]
 
     def dims(t, labs) -> str:
         pairs = zip(t.dims, feature_labels(t, labs))
         slots = (f"{core._name(d.name)} {labels.setdefault(lab, len(labels))}" for d, lab in pairs)
         return " ".join([str(len(t.dims)), *slots])
-    xs = [dims(x, leaves[i].labels) if i in leaves else "0" for i, x in enumerate(op.inputs)]
-    y = dims(op.output, defn.out.labels)
 
     scales = {}
 
@@ -332,6 +390,28 @@ def _wire(op, defn, query, tiles, values, axes=()):
                              "_" if cap is None else str(cap)])
         return f"{SORTS[lab.sort]} {base} {scale} {size(extent)}"
 
+    def index(lab):
+        return labels.setdefault(lab, len(labels))
+
+    if query == "degrees":
+        # Value-only: no graph-axis correspondence or key masks. Include the
+        # product and grouped reductions outside the reverse-mode vocabulary.
+        vals = [_value(t, index, value_only=True) if type(t) in VALUE_NODES else "_" for t in nodes]
+        extra = [f"pad {core._name(t.ix.mode)}" if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) else
+                 "const" if isinstance(t, term.Const) else
+                 "group" if isinstance(t, term.Red) and t.groups != 1 else
+                 "prod" if isinstance(t, term.Red) and t.how == "prod" else "_" for t in nodes]
+
+        def records(items):
+            return (f"{len(s.split())} {s}" for s in items)
+
+        # A grouped reduction splits the first reduced label with a dimension (run._grouping).
+        shapes = (f"{'f' if l.dim is not None else 'e'} 0 0 _" for l in labels)
+        return " ".join([query, str(len(op.inputs)), str(len(labels)), *records(shapes),
+                         str(len(nodes)), *records(body), *records(vals), *extra]), tuple(labels)
+
+    xs = [dims(x, leaves[i].labels) if i in leaves else "0" for i, x in enumerate(op.inputs)]
+    y = dims(op.output, defn.out.labels)
     masks = []
     for i, leaf in leaves.items():
         if not any(l.sort == term.POSITION for l in leaf.labels):
@@ -342,8 +422,6 @@ def _wire(op, defn, query, tiles, values, axes=()):
                 shown = visible_keys(op.inputs[i])
                 if shown is not None:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
-    def index(lab):
-        return labels.setdefault(lab, len(labels))
     vals = [str(len(nodes)), *(_value(t, index) for t in nodes)] if values else []
     if query in ("fold", "fold.history"):
         # A Bc's executed multiplicity is its own expression, not its label's extent.

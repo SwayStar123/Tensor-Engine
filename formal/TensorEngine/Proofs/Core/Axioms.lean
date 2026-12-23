@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
+import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
@@ -86,6 +87,10 @@ namespace TensorEngine.Core
 #print axioms Transition.unitBall_sound
 #print axioms Transition.Cap.erase
 #print axioms Transition.directSum_sound
+#print axioms Degree.ray_sound
+#print axioms Degree.exact_sound
+#print axioms Degree.floor_sound
+#print axioms Degree.eval_agrees
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads
 #print axioms Premises.scan_sound

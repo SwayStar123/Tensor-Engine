@@ -93,7 +93,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
                           DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXTENTS_AT_LEAST_ONE,
                           EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
+                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, SUM_TERM_MOMENTS,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           PROPAGATION_START,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
@@ -4428,6 +4428,16 @@ def _steps_hold(d: Derivation, optimizer) -> None:
         pass
 
 
+def _premised_gradients(d: Derivation) -> set[str]:
+    """The parameters whose gradient readings may be wrong: resting on a premise, or through an op not linear in its
+    input (`nonlinear_gradients`). The terms' moments (`SUM_TERM_MOMENTS`) are not counted: every scale reading of a
+    sum rests on them and they are stated on the coefficient, so a comparison of readings decided under them holds
+    under the coefficient's own premises."""
+    graph = d.graph
+    return {name for name, stated in gradient_premises(graph, d.assumptions, d.scales).items()
+            if set(stated) - {SUM_TERM_MOMENTS}} | nonlinear_gradients(graph, d.assumptions, d.scales)
+
+
 def _peak_sized_steps(d: Derivation, optimizer) -> None:
     """Sizes each gradient-linear step at its run's peak (`onset.peak_gradients`): a `NotMaximal` gap where the peak is
     above the training-scale gradient, `SGD_PEAK` stated there and where the readings rest on a premise, and each
@@ -4444,9 +4454,7 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
     run = orders(d, optimizer, damping=False, peak=peaks)
     d.param_stated = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT,
                                          peaks).merged(d.param_stated)
-    # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
-    premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
-                                                                                            d.scales)
+    premised = _premised_gradients(d)
     for name, peak in peaks.items():
         r = d.params[name]
         r.grad_peak = peak
@@ -4510,24 +4518,24 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                   if r.mu is not None and r.grad is not None and optimizer.sized_by_peak(r.param, r.geometry)]
         d.param_stated = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.TRAINING,
                                              peaked).merged(d.param_stated)
-        # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
-        premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
-                                                                                                d.scales)
+        premised = _premised_gradients(d)
         for name, r in d.params.items():
             if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
                 continue
             grown = trained.params[name].grad if name in trained.params else None
-            if not trained.settled or grown is None or above_somewhere(grown, r.grad) or name in premised:
+            stated = not trained.settled or grown is None or above_somewhere(grown, r.grad) or name in premised
+            if stated:
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (INIT_SIZED_STEP,)))
-            elif above_somewhere(r.grad, grown):      # a step below its derived update once training shrinks it
+            if trained.settled and grown is not None and above_somewhere(r.grad, grown):      # under-steps in training
                 degree = optimizer.noise_powers(r.param, r.geometry)[0]
                 d.issues.append(NotMaximal(
                     f"{name}'s step, linear in its gradient, is sized at its init-scale gradient {r.grad}, above its "
                     f"training-scale one {grown}: in training it is below its derived update by ({grown} / "
                     f"{r.grad})^{degree} on the rays where that ratio is below 1", (name,),
                     "a step not linear in the gradient (normalised), or sized at the training-scale gradient"))
-                decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
-            else:
+                if not stated:
+                    decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
+            elif not stated:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
     _state_eps_damped(d, size_eps(d, optimizer, damped, other))
     if not d.unsettled:
