@@ -3,10 +3,15 @@ scope, a derivation, a bound kernel, a `GraphModel`) takes one, and everything i
 write to a table reaches new readings only. It needs no torch."""
 from __future__ import annotations
 
+import hashlib
+import importlib
 from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from types import MappingProxyType
+from dataclasses import fields, is_dataclass
+from enum import Enum
+from functools import partial
+from types import CodeType, FunctionType, MappingProxyType, MethodType, ModuleType
 
 from .errors import DerivationError
 
@@ -21,8 +26,9 @@ class Table(MutableMapping):
 
     __hash__ = object.__hash__      # a snapshot holds one entry per table
 
-    def __init__(self, origin: Callable[[], dict], member: Callable[[Mapping, str], object] | None = None):
-        self._origin, self._member = origin, member
+    def __init__(self, module: str, origin: Callable[[], dict],
+                 member: Callable[[Mapping, str], object] | None = None):
+        self.module, self._origin, self._member = module, origin, member
         token = _bound.set(None)        # the live entries are never made from a snapshot
         try:
             self._live = origin()
@@ -87,10 +93,71 @@ class Executors:
         return self
 
     def __reduce__(self):
-        # Functions do not travel: a load reads its own tables, so replaced executors are refused, not dropped.
+        # Functions do not travel: a load reads its own tables, so they are compared with these at both ends.
         if not self.live():
             raise DerivationError("executor tables were replaced since this reading: it cannot be pickled")
-        return capture, ()
+        return _restore, ({table.module: _digests(self.entries(table)) for table in _TABLES},)
+
+
+def _digests(entries: Mapping) -> dict[str, str]:
+    """Each entry's content digest (`_content`), comparable between processes."""
+    return {name: hashlib.sha256(repr(_content(value, ())).encode()).hexdigest() for name, value in entries.items()}
+
+
+def _content(value, path: tuple):
+    """What ``value`` computes, as plain data: a function by its code, defaults and closure, an object by its fields.
+    An object with neither is read by its `repr`, so one naming its address refuses another process's load."""
+    if value is None or isinstance(value, (bool, int, float, complex, str, bytes)):
+        return type(value).__name__, value
+    if type(value) is object:       # a sentinel: nothing but its identity
+        return "sentinel"
+    if id(value) in path:
+        return "cycle", path.index(id(value))
+    path = (*path, id(value))
+
+    def each(*values):
+        return tuple(_content(v, path) for v in values)
+
+    if isinstance(value, (tuple, list)):
+        return each(*value)
+    if isinstance(value, (set, frozenset)):
+        return "set", sorted(map(repr, each(*value)))
+    if isinstance(value, Mapping):
+        return "map", sorted(map(repr, (each(k, v) for k, v in value.items())))
+    if isinstance(value, ModuleType):
+        return "module", value.__name__
+    if isinstance(value, type):
+        return "type", value.__module__, value.__qualname__
+    if isinstance(value, Enum):
+        return each(type(value), value.name)
+    if isinstance(value, partial):
+        return "partial", each(value.func, value.args, value.keywords)
+    if isinstance(value, MethodType):
+        return "method", each(value.__func__, value.__self__)
+    if isinstance(value, CodeType):
+        return "code", value.co_code, value.co_names, value.co_freevars, each(*value.co_consts)
+    if isinstance(value, FunctionType):
+        cells = tuple(cell.cell_contents for cell in value.__closure__ or ())
+        return value.__module__, value.__qualname__, each(value.__code__, value.__defaults__, value.__kwdefaults__, cells)
+    if is_dataclass(value):
+        return each(type(value), *(getattr(value, f.name) for f in fields(value)))
+    if callable(value) and hasattr(value, "__qualname__"):      # a builtin, and what a bound one is bound to
+        return "builtin", getattr(value, "__module__", None), value.__qualname__, each(getattr(value, "__self__", None))
+    return each(type(value), getattr(value, "__dict__", None) or repr(value))
+
+
+def _restore(saved: dict[str, dict[str, str]]) -> Executors:
+    """A loaded reading's executors: this process's, refused where a table differs from the pickled one."""
+    for module in saved:
+        importlib.import_module(module)     # a table not made yet here
+    held = capture()
+    tables = {table.module: table for table in _TABLES}
+    for module, digests in saved.items():
+        found = _digests(held.entries(tables[module]))
+        if changed := sorted(n for n in digests.keys() | found.keys() if digests.get(n) != found.get(n)):
+            raise DerivationError(f"executor table {module}.ACTIVATIONS differs from the pickled reading's at "
+                                  f"{changed}: it cannot be loaded")
+    return held
 
 
 def capture() -> Executors:

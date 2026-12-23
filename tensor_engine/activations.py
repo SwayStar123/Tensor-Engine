@@ -535,7 +535,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 
 
 # name -> `Activation`, family members included (`_family_member`)
-ACTIVATIONS: MutableMapping[str, Activation] = Table({
+ACTIVATIONS: MutableMapping[str, Activation] = Table(__name__, {
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",),
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
                            derivative=IDENTITY.derivative(), gaussian=IDENTITY,

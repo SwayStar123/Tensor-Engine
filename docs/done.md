@@ -3190,3 +3190,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   change what an existing scan or `GraphModel` ran (a decay cap dropped on rebind, memoised evidence unchecked). Each
   reading now takes a snapshot (`executors`): memo scopes, derivations, bound kernels and `GraphModel` read and run from
   it, and caches reading the tables are keyed on it. A later write reaches new readings only.
+- **The snapshot covers setup and loading (2026-12-23).** `GraphModel` construction, init readings and scale gates, and
+  `parameterize`, now read the derivation's tables, not the live ones. A pickle carries a content digest per entry, and
+  a load refuses, naming the table and entries, where this process's differ.

@@ -29,7 +29,7 @@ from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, count_val
 from .init_law import InitLaw
 from .primitives.base import Moments
 
-ACTIVATIONS = Table(torch_functions)  # name -> executed function (`activations.ACTIVATIONS`)
+ACTIVATIONS = Table(__name__, torch_functions)  # name -> executed function (`activations.ACTIVATIONS`)
 
 
 def delta_rule(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, decay: torch.Tensor | None = None,

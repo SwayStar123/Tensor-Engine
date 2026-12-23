@@ -1,6 +1,7 @@
 """Rec equation and certificate boundaries through Graph.define."""
 from dataclasses import replace
 from fractions import Fraction
+import pickle
 from types import SimpleNamespace
 
 import pytest
@@ -551,6 +552,60 @@ def test_a_built_model_rebinds_its_recurrence_with_the_derived_cap(monkeypatch):
     for later in (model, GraphModel(g, model.derivation, model.rules, model.shape)):
         with pytest.raises(DerivationError, match="gate interval"):
             later.execute(op, xs, 0)
+
+
+def _older_reading(g):
+    from tensor_engine import parameterize, roles
+    from tensor_engine.torch_model import Shape
+    d = derive_for(g, ADAM)
+    shape = Shape({n: 4 for n in g.dims}, {"width": 2.0}, {s: 1 for s in roles.blocks(g)})
+    return d, parameterize(d, ADAM), shape
+
+
+def test_an_older_derivations_forward_scales_read_its_tables(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.torch_model import GraphModel
+    g = mlp(act="relu")
+    d, rules, shape = _older_reading(g)
+    grown = dict(rules, W_in=replace(rules["W_in"], init_std=rules["W_in"].init_std + Mono.of(width=1)))
+    expected = GraphModel(g, d, grown, shape).forward_scale("h0")
+    assert expected != Mono()
+    monkeypatch.setitem(ACTIVATIONS, "relu", ACTIVATIONS["sigmoid"])        # bounded: it would read O(1)
+    assert GraphModel(g, d, grown, shape).forward_scale("h0") == expected
+
+
+@pytest.mark.parametrize("reading", ["parameterize", "init", "own_rows"])
+def test_an_older_derivation_never_reads_the_live_tables(monkeypatch, reading):
+    from tensor_engine import parameterize
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.model_zoo.models import mlp, tied_roundtrip
+    from tensor_engine.torch_model import GraphModel
+    g = tied_roundtrip() if reading == "own_rows" else mlp(act="relu")
+    d, rules, shape = _older_reading(g)
+    model = GraphModel(g, d, rules, shape)
+    monkeypatch.setitem(ACTIVATIONS, "relu", None)          # any live read of it fails
+    if reading == "parameterize":
+        assert parameterize(d, ADAM).keys() == rules.keys()
+    elif reading == "init":
+        GraphModel(g, d, rules, shape, unit=True, seq_len=4)
+    else:
+        assert model.own_rows["Wf"].missing is None
+
+
+@pytest.mark.parametrize("table", ["activations", "torch_ops"])
+def test_a_load_refuses_tables_replaced_since_the_dump(monkeypatch, table):
+    from tensor_engine import activations, torch_ops
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.torch_model import GraphModel
+    g = mlp(act="relu")
+    model = GraphModel(g, *_older_reading(g))
+    saved = pickle.dumps(model)
+    assert pickle.loads(saved).executors.live()
+    held = {"activations": activations, "torch_ops": torch_ops}[table].ACTIVATIONS
+    monkeypatch.setitem(held, "relu", held["tanh"])
+    with pytest.raises(DerivationError, match=rf"{table}\.ACTIVATIONS differs.*relu"):
+        pickle.loads(saved)
 
 
 def test_memoised_evidence_belongs_to_one_snapshot_of_the_executors(monkeypatch):

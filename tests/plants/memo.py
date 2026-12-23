@@ -1,5 +1,6 @@
 """Planted faults of the derive-scoped memos' guard (`provenance.refreshing`): a refresh inside a `memoized` derive
-that changes an attribute after a memo read the op. And of the pickle of an executor snapshot (`executors`): its tables replaced since."""
+that changes an attribute after a memo read the op. And of the pickle and the load of an executor snapshot (`executors`): its
+tables replaced since."""
 from __future__ import annotations
 
 from unittest import mock
@@ -18,6 +19,13 @@ def _pickled(replaced):
         return held.__reduce__()
 
 
+def _loaded(replaced):
+    """The load of a snapshot's pickle after ``relu`` is replaced since the dump."""
+    restore, args = executors.capture().__reduce__()
+    with mock.patch.dict(ACTIVATIONS, {"relu": ACTIVATIONS["tanh"]} if replaced else {}):
+        return restore(*args)
+
+
 def _refresh_after_read(absorbed):
     """``op.attrs["absorbed"]`` set to ``absorbed`` inside `provenance.refreshing`, after `copies.deviation_rule` read
     the op in the same `memoized` scope (the op starts unabsorbed)."""
@@ -34,4 +42,5 @@ PLANTS = {
     "tensor_engine.provenance:_refreshed": Plant(lambda: _refresh_after_read(True), lambda: _refresh_after_read(False),
                                                  raises=RuntimeError),
     "tensor_engine.executors:Executors.__reduce__": guards(_pickled, (False,), [(True,)], DerivationError),
+    "tensor_engine.executors:_restore": guards(_loaded, (False,), [(True,)], DerivationError),
 }

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 
-from . import core, finite_width
+from . import core, executors, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, Deduplicated,
@@ -508,6 +508,12 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
+    with executors.bound(d.executors):      # every table read from here is the derivation's
+        return _parameterized(d, optimizer, gauge, training, decay_radius, run, base)
+
+
+def _parameterized(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run,
+                   base) -> dict[str, Rule]:
     if refused := d.outside_domain:
         premises, roles = coefficient_premises(d), parameter_roles(d.graph)
         rules = {}
