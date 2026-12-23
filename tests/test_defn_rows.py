@@ -161,13 +161,30 @@ def _normalisers(x):
 
     def total(e):
         return t.red("sum", (axis,), e)
-    exp, two = t.co("exp", x), t.co("pow", t.Const((), 2.), x)
+
+    def exp():
+        return t.co("exp", x)
+    mask, top = t.pred(("<=", x.labels[1], axis)), t.Sel(x.labels, x, axis, 2)
+    two = t.co("pow", t.Const((), 2.), x)
+    masked = t.co("where", mask, exp(), t.Const((), 0.))
+    soft = t.co("softplus", x)
     return {
+        "softmax": t.softmax(x, axis),
         "literal base": t.co("div", two, total(two)),
-        "negative power": t.co("mul", exp, t.co("pow", total(exp), t.Const((), -1))),
-        "reciprocal first": t.co("mul", t.co("reciprocal", total(exp)), exp),
-        "log-sum-exp": t.co("exp", t.co("sub", x, t.co("log", total(exp)))),
+        "square root": t.co("div", t.co("sqrt", exp()), total(t.co("sqrt", exp()))),
+        "masked": t.co("div", t.co("mul", exp(), mask), total(t.co("mul", exp(), mask))),
+        "masked, reciprocal": t.co("mul", t.co("mul", exp(), mask), t.co("reciprocal", total(t.co("mul", mask, exp())))),
+        "top-k": t.co("div", t.co("mul", exp(), top), total(t.co("mul", exp(), top))),
+        "top-k, negative power": t.co("mul", t.co("mul", exp(), top),
+                                      t.co("pow", total(t.co("mul", exp(), top)), t.Const((), -1))),
+        "where": t.co("div", masked, total(masked)),
+        "where, reciprocal": t.co("mul", masked, t.co("reciprocal", t.co("add", total(masked), t.Const((), 1e-6)))),
         "sigmoid weights": t.co("div", t.co("sigmoid", x), total(t.co("sigmoid", x))),
+        "softplus weights": t.co("mul", soft, t.co("reciprocal", total(soft))),
+        "log-sum-exp": t.co("exp", t.co("sub", x, t.co("log", total(exp())))),
+        "reciprocal first": t.co("mul", t.co("reciprocal", total(exp())), exp()),
+        "negative power": t.co("mul", exp(), t.co("pow", total(exp()), t.Const((), -1))),
+        "quotient by a sum": t.co("div", exp(), total(x)),
     }
 
 
@@ -176,35 +193,35 @@ def _others(x):
     return {
         "softplus": t.co("log", t.co("add", t.Const((), 1.), t.co("exp", x))),
         "rms norm": t.co("mul", x, rms),
+        "rms norm by a power": t.co("mul", x, t.co("pow", t.red("mean", x.labels[-1:], t.co("mul", x, x)),
+                                                    t.Const((), -1))),
         "exp beside a norm": t.co("mul", t.co("exp", x), rms),
-        "signed sum": t.co("div", t.co("exp", x), t.red("sum", x.labels[-1:], x)),
+        "inverse of another sum": t.co("mul", t.co("exp", x), t.co("reciprocal", t.red("sum", x.labels[-1:], x))),
     }
 
 
-def _input(op):
-    return t.Input((t.B, t.P, *t.features(op.inputs[0].dims)), 0)
+def _input(op, i=0):
+    return t.Input((t.B, t.P, *t.features(op.inputs[i].dims)), i)
 
 
 def test_a_normaliser_in_any_spelling_is_a_row_candidate():
-    """A sum of strictly positive entries reaching an operand singular at zero; not a positive term with no such sum,
-    nor a sum of entries of unknown sign."""
+    """x * (sum x)^-1 in any factor reading, or a quotient by a sum; not a product whose inverse sums another term."""
     op = _router()
     x = _input(op)
     assert {k: candidate(op, t.Defn(v)) for k, v in _normalisers(x).items()} == dict.fromkeys(_normalisers(x), True)
     assert {k: candidate(op, t.Defn(v)) for k, v in _others(x).items()} == dict.fromkeys(_others(x), False)
 
 
-@pytest.mark.parametrize("producer", ["exp", "softmax"])
-def test_positive_weights_are_read_across_ops(producer):
-    """``define(e / sum(e))`` reading an exp or a softmax made by another op is a candidate; reading the logits not."""
-    def positive(g, z):
-        if producer == "exp":
-            return g.act(g.act(z, "tanh", "bounded"), "exp", "e")
-        return g.feature_softmax(z, z.dims[-1], "p")
-    op, logits = _router(positive), _router()
-    x = _input(op)
-    split = t.Defn(t.co("div", x, t.red("sum", x.labels[-1:], x)))
-    assert candidate(op, split) and not candidate(logits, split)
+@pytest.mark.parametrize("producer, normalises", [("exp", True), ("tanh", False)])
+def test_a_summand_is_read_through_its_producer(producer, normalises):
+    """exp(h) * (sum e)^-1 with e another op's output: a candidate exactly when that op makes e = exp(h)."""
+    g = Graph()
+    vocab, d, experts = g.dim("vocab"), g.dim("d", width=1), g.dim("experts", base_size=4, experts=1)
+    h = g.act(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), experts, "W_router"), "tanh", "bounded")
+    e = g.act(h, producer, "e")
+    op = SimpleNamespace(inputs=(h, e))
+    out = t.co("mul", t.co("exp", _input(op)), t.co("reciprocal", t.red("sum", (t.features(e.dims)[-1],), _input(op, 1))))
+    assert candidate(op, t.Defn(out)) == normalises
 
 
 class _HandSoftmax(nn.Module):

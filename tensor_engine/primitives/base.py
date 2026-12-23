@@ -3220,42 +3220,6 @@ def entry_floor(t, precision="exact") -> str | None:
     return None if t.producer is None else out[t.producer]
 
 
-def entry_sign(t) -> str | None:
-    """``t``'s real-arithmetic sign (`defn.signs`), read from its producer's term (None for a graph input or a producer
-    without one). Signs are monotone in the operands', so a term read with its unknown inputs at None and at POSITIVE
-    decides it where both agree; else an input is read, those whose producers decide alone first."""
-    from . import of
-    from ..defn.signs import signs
-    out = scoped_memo("entry signs")
-
-    def bracket(op):
-        if (defn := term_for(of(op), op)) is None:
-            return None, None
-        known = [None if (p := x.producer) is None else out.get(p, POSITIVE) for x in op.inputs]
-        unknown = [None if (p := x.producer) is None else out.get(p) for x in op.inputs]
-        return tuple(signs(defn.out, v.__getitem__)[id(defn.out)] for v in (unknown, known))
-
-    pending = [] if t.producer is None else [t.producer]
-    while pending:
-        op = pending[-1]
-        if op in out:
-            pending.pop()
-            continue
-        lo, hi = bracket(op)
-        open_ = [p for x in op.inputs if (p := x.producer) is not None and p not in out]
-        if lo != hi:
-            for p in open_:
-                if (b := bracket(p))[0] == b[1]:
-                    out[p] = b[0]
-            lo, hi = bracket(op)
-        if lo == hi:
-            out[op] = lo
-            pending.pop()
-        else:
-            pending.append(next(p for p in open_ if p not in out))
-    return None if t.producer is None else out[t.producer]
-
-
 def entry_ceiling(t) -> str | None:
     """NONPOSITIVE when ``t``'s entries are at most 0 at every size and step, from the graph's structure: each upstream
     producer's `Primitive.entry_ceiling`, evaluated once, inputs first (their floors beside, `entry_floor`); a graph

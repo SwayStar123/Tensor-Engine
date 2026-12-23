@@ -1,14 +1,14 @@
 """Exponential rows: support, score reads, and the inputs cut off by a constant weight."""
+from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 
 from .. import core
-from ..primitives.base import POSITIVE
 from . import bounds, term
 from .canonical import number
+from .contractions import contracts
 from .memo import dependent, term_for
 from .scalar import _extent, _list, divisor, program
-from .signs import signs
 
 
 @dataclass(frozen=True)
@@ -20,45 +20,134 @@ class Row:
     ordered: bool
 
 
-def _singular(n) -> tuple:
-    """The operands of ``n`` it is singular at where they vanish: a divisor, the argument of a reciprocal, rsqrt or log,
-    a power's base unless its exponent is a nonnegative literal."""
-    if not isinstance(n, term.Co):
-        return ()
-    match n.fn:
-        case "div":
-            return n.args[1:]
-        case "reciprocal" | "rsqrt" | "log":
-            return n.args
-        case "pow" if (q := number(n.args[1])) is None or q < 0:
-            return n.args[:1]
-    return ()
+def _bare(n):
+    """``n`` through single-operand views and stops (they move or freeze entries, never rescale them)."""
+    while isinstance(n, term.Move | term.Stop) and len(term.children(n)) == 1:
+        n = term.children(n)[0]
+    return n
 
 
-def _summed(n, sign) -> bool:
-    """Whether ``n`` sums strictly positive entries over an axis: a sum or mean reduction, or a contraction."""
-    if isinstance(n, term.Red) and n.how in ("sum", "mean"):
-        return sign[id(n.arg)] == POSITIVE
-    if isinstance(n, term.Ein) and {a for x in n.args for a in x.labels} - set(n.labels):
-        return all(sign[id(x)] == POSITIVE for x in n.args)
-    return False
+def _summing(n) -> bool:
+    return isinstance(n, term.Red) and n.how in ("sum", "mean") or isinstance(n, term.Ein) and contracts(n)
+
+
+class _Reading:
+    """Structural keys and product factors over an op's term and, one level up, its inputs' producers' terms. Keys
+    ignore labels and read inputs by tensor: a false match only sends one more term to the core."""
+
+    def __init__(self, op, out):
+        self.op, self.intern, self.key, self.held, self.made, self.factors = op, {}, {}, [], {}, {}
+        self.numbers = set()
+        self._read(out, op.inputs)
+
+    def _id(self, local, args=()):
+        return self.intern.setdefault((local, args), len(self.intern))
+
+    def _read(self, out, tensors):
+        for n in term.walk(out, auxiliary=True):
+            if id(n) in self.key:
+                continue
+            self.held.append(n)     # ids stay unique while held
+            args = tuple(self.key[id(a)] for a in term.children(n, auxiliary=True))
+            match n:
+                case term.Move() | term.Stop() if len(args) == 1:
+                    self.key[id(n)] = args[0]
+                case term.Input():
+                    self.key[id(n)] = self._id(("input", id(tensors[n.index]), n.one_hot))
+                case term.Co():
+                    self.key[id(n)] = self._id(("co", n.fn, repr(n.attr)), args)
+                case term.Red():
+                    self.key[id(n)] = self._id(("red", n.how), args)
+                case term.Param() | term.Buf() | term.Draw() | term.Fac():
+                    self.key[id(n)] = self._id(("held", id(n)), args)
+                case term.Const() if (q := number(n)) is not None:
+                    self.key[id(n)] = self._id(("number", q))
+                    self.numbers.add(self.key[id(n)])
+                case _:
+                    self.key[id(n)] = self._id((type(n).__name__,), args)
+
+    def made_by(self, n):
+        """The term of the op producing input ``n``, read in its own inputs' tensors (None: no such term)."""
+        n = _bare(n)
+        if not isinstance(n, term.Input) or (p := self.op.inputs[n.index].producer) is None:
+            return None
+        if p not in self.made:
+            from ..primitives import of
+            d = term_for(of(p), p)
+            self.made[p] = None if d is None else d.out
+            if d is not None:
+                self._read(d.out, p.inputs)
+        return self.made[p]
+
+    def aliases(self, n) -> set:
+        """``n``'s key and, for an op input, its producer's output key."""
+        return {self.key[id(n)]} | ({self.key[id(m)]} if (m := self.made_by(n)) is not None else set())
+
+    def reductions(self, n):
+        """The sums, means and contractions inside ``n``, and inside the producer of an input there."""
+        for x in term.walk(n, auxiliary=True):
+            if _summing(x):
+                yield x
+            elif (m := self.made_by(x)) is not None:
+                yield from (y for y in term.walk(m, auxiliary=True) if _summing(y))
+
+    def product(self, n) -> Counter:
+        """``n`` as a multiset of factors, read as the core reads a product: mul, an entrywise Ein, div, reciprocal,
+        pow(., -1), and exp(a - log d) as exp(a) * d^-1. A factor is ("f", key) or ("inv", node)."""
+        if id(n) in self.factors:
+            return self.factors[id(n)]
+        b = _bare(n)
+        found = Counter({("f", self.key[id(n)]): 1})
+        if isinstance(b, term.Ein) and not contracts(b):
+            found = sum((self.product(a) for a in b.args), Counter())
+        elif isinstance(b, term.Co):
+            match b.fn, b.args:
+                case "mul", (x, y):
+                    found = self.product(x) + self.product(y)
+                case "div", (x, y):
+                    found = self.product(x) + Counter({("inv", y): 1})
+                case "reciprocal", (y,):
+                    found = Counter({("inv", y): 1})
+                case "pow", (y, q) if number(q) == -1:
+                    found = Counter({("inv", y): 1})
+                case "exp", (diff,) if (isinstance(diff := _bare(diff), term.Co) and diff.fn == "sub"
+                                        and isinstance(log := _bare(diff.args[1]), term.Co) and log.fn == "log"):
+                    exp = self._id(("co", "exp", repr(None)), (self.key[id(diff.args[0])],))
+                    found = Counter({("f", exp): 1, ("inv", log.args[0]): 1})
+        self.factors[id(n)] = found
+        return found
+
+    def keys(self, product: Counter) -> Counter:
+        return Counter({(k[0], k[1] if k[0] == "f" else self.key[id(k[1])]): c for k, c in product.items()})
+
+    def normalises(self, n) -> bool:
+        """Whether product ``n`` holds x * (sum x)^-1: an inverse of an argument reaching a reduction whose summand is
+        another factor (or its producer's output), or whose summand's non-constant factors all are."""
+        whole = self.product(n)
+        for inv in (k[1] for k in whole if k[0] == "inv"):
+            others = self.keys(whole - Counter({("inv", inv): 1}))
+            for r in self.reductions(inv):
+                summands = (r.arg,) if isinstance(r, term.Red) else r.args
+                factors = self.keys(sum((self.product(s) for s in summands), Counter()))
+                factors = Counter({k: c for k, c in factors.items() if k[1] not in self.numbers or k[0] != "f"})
+                if len(summands) == 1 and any(others[("f", a)] for a in self.aliases(summands[0])):
+                    return True
+                if factors and not factors - others:
+                    return True
+        return False
 
 
 @dependent
 def candidate(op, defn):
-    """Unknown row analyses must not suppress a score premise or substitute the weight scale: a weight row is any sum
-    of strictly positive entries (`signs`, real arithmetic) that reaches an operand singular at zero."""
-    from ..primitives.base import entry_sign
-    reached = {id(n): n for s in term.walk(defn.out, auxiliary=True) for o in _singular(s)
-               for n in term.walk(o, auxiliary=True) if isinstance(n, term.Red | term.Ein)}
-
-    def summed(inputs):
-        sign = signs(defn.out, inputs)
-        return any(_summed(n, sign) for n in reached.values())
-    # Signs are monotone in the inputs': all None and all POSITIVE bracket the answer before any is read.
-    if not reached or not summed(lambda i: POSITIVE):
-        return False
-    return summed(lambda i: None) or summed(lambda i: entry_sign(op.inputs[i]))
+    """Unknown row analyses must not suppress a score premise or substitute the weight scale. A candidate holds a
+    self-normalising product (`_Reading.normalises`), or a quotient whose divisor reaches a reduction."""
+    reading = _Reading(op, defn.out)
+    for n in term.walk(defn.out, auxiliary=True):
+        if isinstance(n, term.Co) and n.fn == "div" and next(reading.reductions(n.args[1]), None) is not None:
+            return True
+        if isinstance(_bare(n), term.Co | term.Ein) and reading.normalises(n):
+            return True
+    return False
 
 
 @dependent
