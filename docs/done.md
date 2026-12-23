@@ -3183,6 +3183,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its along), fixed.
 - Stock torch.optim readings (2026-12-23): `stock_reading.read_optimizer` reads a torch optimizer's groups as a
   composition of existing transforms: SGD (heavy ball; Nesterov via the new `Identity.form`; no momentum: fixed memory),
-  Adam and AdamW (L2 coupled unless decoupled), ASGD with `lambd=0`; groups reading different descriptors key an
-  `Assignment` by parameter name. NAdam, RAdam, Adamax, Adagrad, Adadelta, RMSprop, Rprop, SparseAdam, LBFGS, Muon,
+  Adam and AdamW (L2 coupled unless decoupled), ASGD with `lambd=0`; momentum-free is `Identity(form=None)`, which
+  reads no beta; groups reading different descriptors key an `Assignment` by the trace's engine names, and groups with
+  different base values or a trained parameter in none are refused. Only heavy ball and no momentum have the SGD closed
+  first step. NAdam, RAdam, Adamax, Adagrad, Adadelta, RMSprop, Rprop, SparseAdam, LBFGS, Muon,
   Adafactor, `amsgrad`, `dampening` and `maximize` are refused naming the missing rule. `tests/test_stock_reading.py`.

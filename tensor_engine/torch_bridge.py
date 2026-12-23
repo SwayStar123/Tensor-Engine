@@ -149,7 +149,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
         transform = (executed.transform_for(graph.params[name], geometry[name]) if executed is not None
                      else rule.update[0] if rule.update is not None
-                     else next((t for t in STOCK_TRANSFORMS if t.stock == rule.stock), None))
+                     else next((t for t in STOCK_TRANSFORMS if t.stock == rule.stock
+                                and (rule.update_identity is None or t.name == rule.update_identity[0])), None))
         if transform is not None:
             try:
                 check_betas(transform, betas, name)
@@ -159,7 +160,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["stock"] = _stock(name, rule, base_weight_decay, optimizer,
                                     *((graph.params[name], geometry[name]) if optimizer is not None else (None, None)))
         if stock and group["stock"] == "SGD":     # its own heavy-ball setting: SGD reads no betas
-            group.update(momentum=betas[0], dampening=0.0, nesterov=False)
+            momentum = betas[0] if transform.momentum_filter(betas).tails else 0.0     # none: no buffer
+            group.update(momentum=momentum, dampening=0.0, nesterov=False)
         else:
             group["betas"] = betas
         if rule.verification is not None:       # how the group's step coefficients are verified (`Rule.verification`)
@@ -222,9 +224,9 @@ def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, pa
     if rule.update is None and rule.update_identity is None and optimizer is None:
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock} with no update identity or descriptor to "
                          "check it against: pass optimizer=")
-    if rule.update_identity not in (None, (STOCK_UPDATES[rule.stock], False)):
+    if rule.update_identity not in (None, *((update, False) for update in STOCK_UPDATES[rule.stock])):
         raise ValueError(f"{name}: its rule names torch.optim.{rule.stock}, which executes the "
-                         f"{STOCK_UPDATES[rule.stock]} update on no manifold, where its update is "
+                         f"{' or '.join(STOCK_UPDATES[rule.stock])} update on no manifold, where its update is "
                          f"{rule.update_identity}: render the rules again")
     if (why := stock_mismatch(rule.contract, rule.stock)) is not None:
         raise ValueError(f"{name}: {why}")
