@@ -759,6 +759,7 @@ def test_tiny_offset_keeps_the_additive_law(joined, native, monkeypatch):
     else:
         ref, (source,), _ = _graph(False)
         assert _coefficients(g, out) == _coefficients(ref, ref.offset(source, "shift", value=1e-8))
+        assert any("without relying on the shift" in premise.statement for premise in derive_for(g, ADAM).stated)
 
 
 @pytest.mark.parametrize("operation,invalid", [
@@ -976,12 +977,14 @@ def test_halfway_shift_after_a_zero_join(negative):
 
 
 @pytest.mark.parametrize("expr,reference", [
-    (lambda x, c: co("sub", co("sin", co("add", x, c)), co("sin", x)),
-     lambda x, c: (x+c).sin() - x.sin()),
+    # The signed area of two unit vectors is sin(c); rounding the phase away collapses the pair.
+    (lambda x, c: co("sub", co("mul", co("sin", co("add", x, c)), co("cos", x)),
+                     co("mul", co("cos", co("add", x, c)), co("sin", x))),
+     lambda x, c: (x + c).sin() * x.cos() - (x + c).cos() * x.sin()),
     (lambda x, c: co("sub", co("sqrt", co("add", co("sq", x), c)), co("abs", x)),
-     lambda x, c: (x.square()+c).sqrt() - x.abs()),
+     lambda x, c: (x.square() + c).sqrt() - x.abs()),
     (lambda x, c: co("sub", co("mul", x, co("sigmoid", co("sub", x, c))), co("mul", x, co("sigmoid", x))),
-     lambda x, c: x * (torch.sigmoid(x-c) - torch.sigmoid(x))),
+     lambda x, c: x * torch.sigmoid(x - c) - x * torch.sigmoid(x)),
 ])
 def test_lost_shift_cannot_certify_a_nonlinear_difference(expr, reference):
     g, inputs, (x,) = _graph(False)
