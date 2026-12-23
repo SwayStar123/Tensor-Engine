@@ -242,6 +242,17 @@ def productFactors (prog : Array Node) : Nat → Nat → Option (List Factor)
       | _ => some [.exp u]
     | _ => (inverse prog i).map ([.inv ·])
 
+/-- A node `productFactors` reads as an inverse factor: a division, an inverse, or exp (a - log d). -/
+def divides (prog : Array Node) (i : Nat) : Bool :=
+  match prog[i]? with
+  | some ⟨.co "div", _⟩ => true
+  | some ⟨.co "exp", [u]⟩ => match prog[u]? with
+    | some ⟨.co "sub", [_, l]⟩ => match prog[l]? with
+      | some ⟨.co "log", _⟩ => true
+      | _ => false
+    | _ => false
+  | _ => (inverse prog i).isSome
+
 /-- One exponential over one denominator, in either order. -/
 def quotient (prog : Array Node) (i : Nat) : Option (Nat × Nat) :=
   match productFactors prog prog.size i with
@@ -433,11 +444,13 @@ def KeyReply.action (r : KeyReply) (masked : Bool) : Action :=
   | .plain | .unknown => r.extra.action masked
   | _ => r.pair.action masked
 
+/-- A mask, an unsupported op or a division in any spelling may hide a row the projection does not read. -/
+def hidesRow (p : Program) : Bool :=
+  p.nodes.any (fun n => match n.op with | .mask | .unsupported => true | _ => false) ||
+    (List.range p.nodes.length).any (divides p.nodes.toArray)
+
 def keyReply (p : Program) (shapes : List Layout) (own masked empty : Bool) : KeyReply :=
-  let hasHidden := p.nodes.any fun n => match n.op with
-    | .mask | .co "div" | .unsupported => true
-    | _ => false
-  let pair := (project p.nodes.toArray shapes.toArray).getD (if hasHidden then .unknown else .plain)
+  let pair := (project p.nodes.toArray shapes.toArray).getD (if hidesRow p then .unknown else .plain)
   let axes := match pair with
     | .weighted .. => shapes[(p.nodes.getLast?.getD default).args.headD 0]?.getD default
     | _ => shapes.getLast?.getD default

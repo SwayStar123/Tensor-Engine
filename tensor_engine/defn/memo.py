@@ -85,6 +85,7 @@ def term_for(primitive, op):
         state.observe(op)
         old, state.binding = state.binding, True
         try:
+            # certified's nested term_for stores the term as written; facts memoised there must not read its spelling
             state.terms[op] = certified(op, primitive.defn(op))
         finally:
             state.binding = old

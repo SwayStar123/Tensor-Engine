@@ -102,7 +102,8 @@ _certifying = set()
 def certified(op, defn):
     """``defn`` with its row's weight, however spelled, as its summed exponential over its denominator: the spelling the
     core certifies equal to it (`rowReply_sound`), so every term reading sees one spelling. Encoding the row reads the
-    op's parameter law, which reads its term: that nested read gets the term as written."""
+    op's parameter law, which reads its term: that nested read gets the term as written, so a fact it memoises must not
+    depend on the weight's spelling (`memo.term_for` then overwrites the stored term)."""
     if id(op) in _certifying or not core.available() or not candidate(defn.out):
         return defn
     _certifying.add(id(op))

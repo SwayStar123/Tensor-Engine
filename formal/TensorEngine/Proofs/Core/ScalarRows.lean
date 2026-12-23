@@ -114,6 +114,7 @@ structure RowLinks (p : Program) (r : RowSite) (a d m total : Nat) : Prop where
   extra : if r.sink then ∃ b s, p.nodes.toArray[d]? = some ⟨.co "add",[total,b]⟩ ∧
     exponential p.nodes.toArray b = some (s,m)
     else d = total
+  row : rowAt p.nodes.toArray (readNodes p.nodes.toArray p.labels) r.weight = some (r.scores,r.axis,r.sink)
 
 private theorem shared_of_read {p : Program} {i k n}
     (h : (readNodes p.nodes.toArray p.labels)[i]? = some n) (absent : k ∉ n.labels) :
@@ -138,6 +139,7 @@ private theorem pattern_of_row {p : Program} {r : RowSite}
     (ok : rowAt p.nodes.toArray (readNodes p.nodes.toArray p.labels) r.weight =
       some (r.scores,r.axis,r.sink)) :
     ∃ a d m total, RowLinks p r a d m total := by
+  have row := ok
   rcases r with ⟨i,s,k,b⟩
   simp only [rowAt,Option.bind_eq_bind,Option.bind_eq_some_iff] at ok
   obtain ⟨⟨a,d⟩,hq,ok⟩ := ok
@@ -159,7 +161,7 @@ private theorem pattern_of_row {p : Program} {r : RowSite}
         exponential p.nodes.toArray b = some (s',m) else d = total)
       (out : (y,k',extra) = (s,k,b)) : ∃ a d m total, RowLinks p ⟨i,s,k,b⟩ a d m total := by
     cases out
-    refine ⟨a,d,m,total,hq,hs,shared_of_read hrs ?_,shared_of_read hrd ?_,⟨e,lo,one,hred,he⟩,sink⟩
+    refine ⟨a,d,m,total,hq,hs,shared_of_read hrs ?_,shared_of_read hrd ?_,⟨e,lo,one,hred,he⟩,sink,row⟩
     · simpa using c2.1
     · simpa using c2.2
   split at ok
@@ -200,8 +202,10 @@ private theorem pattern_of_row {p : Program} {r : RowSite}
 abbrev Line (ρ : Type) (n : Nat) := ρ → Fin n → Option ℝ
 
 /-- Kernel laws only for the individual instructions. Missing labels
-    broadcast, so the node's storage has no index along that axis. We
-    consider defined inverses and logarithms, as required by the engine's divisor guard. -/
+    broadcast, so the node's storage has no index along that axis. Divisions
+    are defined, as required by the engine's divisor guard; an inverse or a
+    logarithm is constrained only on its domain, and a row's denominator, in
+    any spelling, is nonzero (the same guard). -/
 structure RowRun (p : Program) (k n : Nat) (ρ : Type) where
   value : Nat → Line ρ n
   storage : Nat → ρ → Option (Fin n) → Option ℝ
@@ -220,12 +224,14 @@ structure RowRun (p : Program) (k n : Nat) (ρ : Type) where
     value i u j = (value x u j).bind fun z => (value y u j).map (z * ·)
   div : ∀ i x y, p.nodes.toArray[i]? = some ⟨.co "div",[x,y]⟩ → ∀ u j,
     ∃ d : ℝ, value y u j = some d ∧ d ≠ 0 ∧ value i u j = (value x u j).map (· / d)
-  reciprocal : ∀ i y, p.nodes.toArray[i]? = some ⟨.co "reciprocal",[y]⟩ → ∀ u j,
-    ∃ d : ℝ, value y u j = some d ∧ d ≠ 0 ∧ value i u j = some d⁻¹
-  pow : ∀ i y c, p.nodes.toArray[i]? = some ⟨.co "pow",[y,c]⟩ →
-    p.nodes.toArray[c]? = some ⟨.const (-1),[]⟩ → ∀ u j, ∃ d : ℝ, value y u j = some d ∧ d ≠ 0 ∧ value i u j = some d⁻¹
-  log : ∀ i y, p.nodes.toArray[i]? = some ⟨.co "log",[y]⟩ → ∀ u j,
-    ∃ d : ℝ, value y u j = some d ∧ 0 < d ∧ value i u j = some (Real.log d)
+  reciprocal : ∀ i y, p.nodes.toArray[i]? = some ⟨.co "reciprocal",[y]⟩ → ∀ u j (d : ℝ),
+    value y u j = some d → d ≠ 0 → value i u j = some d⁻¹
+  pow : ∀ i y c, p.nodes.toArray[i]? = some ⟨.co "pow",[y,c]⟩ → p.nodes.toArray[c]? = some ⟨.const (-1),[]⟩ →
+    ∀ u j (d : ℝ), value y u j = some d → d ≠ 0 → value i u j = some d⁻¹
+  log : ∀ i y, p.nodes.toArray[i]? = some ⟨.co "log",[y]⟩ → ∀ u j (d : ℝ),
+    value y u j = some d → 0 < d → value i u j = some (Real.log d)
+  rowDenominator : ∀ i x sink a d, rowAt p.nodes.toArray (readNodes p.nodes.toArray p.labels) i = some (x,k,sink) →
+    quotient p.nodes.toArray i = some (a,d) → ∀ u j, value d u j ≠ some 0
 
 variable {p : Program} {k n : Nat} {ρ : Type}
 
@@ -265,101 +271,101 @@ noncomputable def Factor.value (v : RowRun p k n ρ) (u : ρ) (j : Fin n) : Fact
   | .exp a => (v.value a u j).elim 0 Real.exp
   | .inv d => ((v.value d u j).getD 0)⁻¹
 
-def Factor.Defined (v : RowRun p k n ρ) (u : ρ) (j : Fin n) : Factor → Prop
-  | .exp _ => True
-  | .inv d => ∃ x, v.value d u j = some x ∧ x ≠ 0
-
 private theorem inverse_value (v : RowRun p k n ρ) {i d}
-    (h : inverse p.nodes.toArray i = some d) (u : ρ) (j : Fin n) :
-    ∃ x, v.value d u j = some x ∧ x ≠ 0 ∧ v.value i u j = some x⁻¹ := by
+    (h : inverse p.nodes.toArray i = some d) (u : ρ) (j : Fin n) {x : ℝ}
+    (hx : v.value d u j = some x) (nz : x ≠ 0) : v.value i u j = some x⁻¹ := by
   unfold inverse at h
   split at h
   · cases h
-    exact v.reciprocal _ _ (by assumption) u j
+    exact v.reciprocal _ _ (by assumption) u j x hx nz
   · split at h <;> try contradiction
     split at h <;> try contradiction
     cases h
     subst_vars
-    exact v.pow _ _ _ (by assumption) (by assumption) u j
+    exact v.pow _ _ _ (by assumption) (by assumption) u j x hx nz
   · contradiction
 
-/-- A product reading denotes the product of its factors' values, all defined. -/
+/-- A product reading denotes the product of its factors' values when every inverted value is positive. -/
 private theorem factors_value (v : RowRun p k n ρ) (u : ρ) (j : Fin n) :
     ∀ fuel i fs, productFactors p.nodes.toArray fuel i = some fs →
-      v.value i u j = some (fs.map (Factor.value v u j)).prod ∧ ∀ f ∈ fs, f.Defined v u j := by
+      (∀ d, Factor.inv d ∈ fs → ∃ x, v.value d u j = some x ∧ 0 < x) →
+      v.value i u j = some (fs.map (Factor.value v u j)).prod := by
   intro fuel
   induction fuel with
   | zero =>
     intro i fs h
     simp [productFactors] at h
   | succ fuel ih =>
-    intro i fs h
+    intro i fs h pos
     unfold productFactors at h
     split at h
     · simp only [Option.bind_eq_bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at h
       obtain ⟨xs,hx,ys,hy,rfl⟩ := h
-      obtain ⟨vx,dx⟩ := ih _ _ hx
-      obtain ⟨vy,dy⟩ := ih _ _ hy
-      refine ⟨?_,fun f hf => (List.mem_append.mp hf).elim (dx f) (dy f)⟩
-      rw [v.mul _ _ _ (by assumption),vx,vy]
+      rw [v.mul _ _ _ (by assumption),ih _ _ hx fun d m => pos d (List.mem_append_left _ m),
+        ih _ _ hy fun d m => pos d (List.mem_append_right _ m)]
       simp [List.prod_append]
     · simp only [Option.bind_eq_bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at h
       obtain ⟨xs,hx,rfl⟩ := h
-      obtain ⟨vx,dx⟩ := ih _ _ hx
       obtain ⟨d,hd,nz,hv⟩ := v.div _ _ _ (by assumption) u j
-      refine ⟨?_,fun f hf => ?_⟩
-      · rw [hv,vx]
-        simp [List.prod_append,Factor.value,hd,div_eq_mul_inv]
-      · rcases List.mem_append.mp hf with hf | hf
-        · exact dx f hf
-        · simp only [List.mem_singleton] at hf
-          subst hf
-          exact ⟨d,hd,nz⟩
+      rw [hv,ih _ _ hx fun d m => pos d (List.mem_append_left _ m)]
+      simp [List.prod_append,Factor.value,hd,div_eq_mul_inv]
     · rename_i he
       split at h
       · split at h
         · cases h
           rename_i a l hs _ d hl
-          obtain ⟨x,hx,pos,hlog⟩ := v.log _ _ hl u j
-          refine ⟨?_,?_⟩
-          · rw [v.exp _ _ he,v.sub _ _ _ hs,hlog]
-            cases ha : v.value a u j <;>
-              simp [Factor.value,hx,ha,Real.exp_sub,Real.exp_log pos,div_eq_mul_inv]
-          · simp only [List.mem_cons,List.mem_nil_iff,or_false]
-            rintro f (rfl|rfl)
-            · trivial
-            · exact ⟨x,hx,pos.ne'⟩
+          obtain ⟨x,hx,xpos⟩ := pos d (by simp)
+          rw [v.exp _ _ he,v.sub _ _ _ hs,v.log _ _ hl u j x hx xpos]
+          cases ha : v.value a u j <;>
+            simp [Factor.value,hx,ha,Real.exp_sub,Real.exp_log xpos,div_eq_mul_inv]
         · cases h
-          refine ⟨?_,by simp [Factor.Defined]⟩
           rw [v.exp _ _ he]
           simp [Factor.value]
       · cases h
-        refine ⟨?_,by simp [Factor.Defined]⟩
         rw [v.exp _ _ he]
         simp [Factor.value]
     · obtain ⟨d,hd,rfl⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨x,hx,nz,hv⟩ := inverse_value v hd u j
-      exact ⟨by simp [hv,Factor.value,hx],by simp [Factor.Defined,hx,nz]⟩
+      obtain ⟨x,hx,xpos⟩ := pos d (by simp)
+      simp [inverse_value v hd u j hx xpos.ne',Factor.value,hx]
 
-/-- The weight is one shifted exponential over a defined nonzero denominator. -/
+/-- The denominator sums shifted exponentials (and the sink's): defined and nonnegative. -/
+private theorem denominator_value {r : RowSite} {a d m total} (h : RowLinks p r a d m total)
+    (v : RowRun p r.axis n ρ) (u : ρ) (j : Fin n) : ∃ den : ℝ, v.value d u j = some den ∧ 0 ≤ den := by
+  obtain ⟨e,_,_,sum,he⟩ := h.sum
+  have nn : 0 ≤ ∑ l, (v.value e u l).getD 0 := Finset.sum_nonneg fun l _ => by
+    simp only [shifted_exp v he,Option.getD_some]
+    exact mass_nonneg _ _
+  have extra := h.extra
+  split at extra
+  · obtain ⟨b,s,hd,hb⟩ := extra
+    refine ⟨_,?_,add_nonneg nn (mass_nonneg (v.value s u j) (v.value m u j))⟩
+    rw [v.add _ _ _ hd,v.sum _ _ _ _ sum,shifted_exp v hb]
+    rfl
+  · subst extra
+    exact ⟨_,v.sum _ _ _ _ sum u j,nn⟩
+
+/-- The weight is one shifted exponential over a defined positive denominator. -/
 private theorem weight_value {r : RowSite} {a d m total} (h : RowLinks p r a d m total)
     (v : RowRun p r.axis n ρ) (u : ρ) (j : Fin n) :
-    ∃ den : ℝ, v.value d u j = some den ∧ den ≠ 0 ∧
+    ∃ den : ℝ, v.value d u j = some den ∧ 0 < den ∧
       v.value r.weight u j = some (mass (v.value r.scores u j) (v.value m u j) / den) := by
   have num : (Factor.exp a).value v u j = mass (v.value r.scores u j) (v.value m u j) := by
     simp only [Factor.value,shifted_value v h.numerator]
     rfl
+  obtain ⟨den,hd,nn⟩ := denominator_value h v u j
+  have pos : 0 < den := lt_of_le_of_ne nn fun z => v.rowDenominator _ _ _ _ _ h.row h.product u j (z ▸ hd)
+  have inv : ∀ fs, (fs = [.exp a, .inv d] ∨ fs = [.inv d, .exp a]) →
+      ∀ d', Factor.inv d' ∈ fs → ∃ x, v.value d' u j = some x ∧ 0 < x := by
+    rintro fs (rfl|rfl) d' mem <;> simp at mem <;> subst mem <;> exact ⟨den,hd,pos⟩
   have hq := h.product
   unfold quotient at hq
   split at hq <;> try contradiction
   all_goals
     cases hq
     rename_i hf
-    obtain ⟨hv,defined⟩ := factors_value v u j _ _ _ hf
-    obtain ⟨x,hx,nz⟩ := defined (.inv d) (by simp)
-    refine ⟨x,hx,nz,?_⟩
-    rw [hv,← num]
-    simp [Factor.value,hx,div_eq_mul_inv,mul_comm]
+    refine ⟨den,hd,pos,?_⟩
+    rw [factors_value v u j _ _ _ hf (inv _ (by simp)),← num]
+    simp [Factor.value,hd,div_eq_mul_inv,mul_comm]
 
 private theorem Shared.constant {i} (h : Shared p i k) (v : RowRun p k n ρ)
     (u : ρ) (a b : Fin n) : v.value i u a = v.value i u b := by
@@ -400,7 +406,8 @@ private theorem formula_of_pattern {r : RowSite} {a d m total}
   obtain ⟨sink,flag,add⟩ := addon
   refine ⟨sink,flag,?_⟩
   intro ρ v u j
-  obtain ⟨den,hd,nz,_⟩ := weight_value h v u j
+  obtain ⟨den,hd,pos,_⟩ := weight_value h v u j
+  have nz := pos.ne'
   have num (a : Fin n) : v.value e u a =
       some (mass (v.value r.scores u a) (v.value m u j)) := by
     rw [shifted_exp v he,h.shift.constant v u a j]
@@ -414,13 +421,7 @@ private theorem formula_of_pattern {r : RowSite} {a d m total}
     cases sink <;> simp [zero] at eq <;> contradiction
   | some shift =>
     rw [hm] at eq
-    have nn : 0 ≤ den := by
-      rw [eq]
-      apply add_nonneg (Finset.sum_nonneg fun _ _ => mass_nonneg _ _)
-      cases sink
-      · exact le_rfl
-      exact mass_nonneg _ _
-    refine ⟨shift,den,lt_of_le_of_ne nn (Ne.symm nz),eq,?_⟩
+    refine ⟨shift,den,pos,eq,?_⟩
     intro a
     have same := (h.denominator.constant v u a j).trans hd
     have shared := (h.shift.constant v u a j).trans hm
@@ -442,16 +443,24 @@ private theorem denominator_of_links {r : RowSite} {a d m total} (h : RowLinks p
     subst extra
     simp [sum,Bool.eq_false_iff.mpr sink]
 
-/-- The reported parts are the row's own: the weight is the summed exponential over the denominator. -/
+/-- The reported parts are the row's own: `e` is the summed exponential, `d` its sum plus the optional sink's, and
+    the weight is their quotient. -/
+def RowParts (p : Program) (r : RowSite) (n e d : Nat) : Prop :=
+  ∃ m total lo one, p.nodes.toArray[total]? = some ⟨.red "sum" [r.axis] lo one 1 true,[e]⟩ ∧
+    exponential p.nodes.toArray e = some (r.scores,m) ∧
+    (if r.sink then ∃ b s, p.nodes.toArray[d]? = some ⟨.co "add",[total,b]⟩ ∧
+      exponential p.nodes.toArray b = some (s,m) else d = total) ∧
+    ∀ {ρ : Type} (v : RowRun p r.axis n ρ) u j, ∃ den : ℝ, v.value d u j = some den ∧ 0 < den ∧
+      v.value r.weight u j = (v.value e u j).map (· / den)
+
 private theorem parts_sound {r : RowSite} {a d m total} (h : RowLinks p r a d m total) {e' d'}
-    (parts : rowParts p.nodes.toArray r.weight = some (e',d')) (v : RowRun p r.axis n ρ) (u : ρ) (j : Fin n) :
-    ∃ den : ℝ, v.value d' u j = some den ∧ den ≠ 0 ∧
-      v.value r.weight u j = (v.value e' u j).map (· / den) := by
-  obtain ⟨e,_,_,sum,he⟩ := h.sum
+    (parts : rowParts p.nodes.toArray r.weight = some (e',d')) (n : Nat) : RowParts p r n e' d' := by
+  obtain ⟨e,lo,one,sum,he⟩ := h.sum
   simp only [rowParts,h.product,denominator_of_links h,Option.bind_eq_bind,Option.bind_some,sum] at parts
   cases parts
-  obtain ⟨den,hd,nz,hw⟩ := weight_value h v u j
-  exact ⟨den,hd,nz,by rw [hw,shifted_exp v he]; rfl⟩
+  refine ⟨m,total,lo,one,sum,he,h.extra,fun v u j => ?_⟩
+  obtain ⟨den,hd,pos,hw⟩ := weight_value h v u j
+  exact ⟨den,hd,pos,by rw [hw,shifted_exp v he]; rfl⟩
 
 /-- A successful row match supplies *both* the instruction links and the
     formula for their values, at the same indices. -/
@@ -598,9 +607,7 @@ theorem rowReply_sound {count e r size} (sizes : Sizes.Valid e size)
     (valid : p.valid count)
     (ord : Ordered p.nodes) (reply : rowReply p e = some r) :
     Recognized p r ∧
-    (∀ e d, r.parts = some (e,d) → ∀ {ρ : Type} (v : RowRun p r.site.axis (size r.site.axis) ρ) u j,
-      ∃ den : ℝ, v.value d u j = some den ∧ den ≠ 0 ∧
-        v.value r.site.weight u j = (v.value e u j).map (· / den)) ∧
+    (∀ e d, r.parts = some (e,d) → RowParts p r.site (size r.site.axis) e d) ∧
     (r.ordered → r.site.weight = p.nodes.length-1 ∧
       inputAt p.nodes.toArray r.site.scores = some 0 ∧ p.arity = 1 ∧
       ∀ {ρ : Type} (v : RowRun p r.site.axis (size r.site.axis) ρ) u i j,
@@ -618,7 +625,7 @@ theorem rowReply_sound {count e r size} (sizes : Sizes.Valid e size)
     simp only [rowReply,h,Option.bind_eq_bind,Option.bind_some,pure,Option.some.injEq] at reply
     subst r
     obtain ⟨_,_,_,_,_,links,formula⟩ := rowAt_sound (r := site) (matched h) (size site.axis)
-    refine ⟨recognized h rfl,fun _ _ parts _ v u j => parts_sound links parts v u j,?_,?_,?_⟩
+    refine ⟨recognized h rfl,fun _ _ parts => parts_sound links parts _,?_,?_,?_⟩
     · simp only [Bool.and_eq_true, beq_iff_eq,List.size_toArray]
       intro q
       refine ⟨q.1.1.2,sole_input valid q.2 q.1.2,q.2,?_⟩
@@ -698,5 +705,42 @@ theorem windowGuard_sound {p : Program} {w : Windows} (ok : windowGuard w p = so
       ∃ m ∈ xs, (∀ x ∈ xs, x ≤ m) ∧ 0 < (xs.map (fun x => exp (x-m))).sum := by
   obtain ⟨⟨s,k,d⟩,shape,_⟩ := Option.map_eq_some_iff.mp ok
   exact ⟨s,k,d,shape,window_positive shape ok⟩
+
+/-- A softmax row beside a log and a reciprocal of a masked input (node 6). -/
+private def maskedLogRow : Program where
+  nodes := [⟨.input 0 {},[]⟩, ⟨.red "max" [0] false false 1 true,[0]⟩, ⟨.co "sub",[0,1]⟩, ⟨.co "exp",[2]⟩,
+    ⟨.red "sum" [0] false false 1 true,[3]⟩, ⟨.co "div",[3,4]⟩, ⟨.input 1 {masked := true},[]⟩, ⟨.co "log",[6]⟩,
+    ⟨.co "reciprocal",[6]⟩]
+  arity := 2
+  labels := #[[0],[],[0],[0],[],[0],[0],[0],[0]]
+
+private noncomputable def maskedLogValue : Nat → Option ℝ
+  | 0 | 1 | 2 => some 0
+  | 3 | 4 | 5 => some 1
+  | _ => none
+
+/-- The core finds its row, and it has a run: the out-of-domain log and reciprocal leave `rowReply_sound`'s
+    conclusions about runs applicable. -/
+example : (rowSite maskedLogRow).map RowSite.weight = some 5 ∧ Nonempty (RowRun maskedLogRow 0 1 Unit) := by
+  refine ⟨by decide +kernel,⟨{
+    value := fun i _ _ => maskedLogValue i
+    storage := fun i _ _ => maskedLogValue i
+    read := fun _ _ _ _ _ => rfl
+    stop := ?_, sub := ?_, exp := ?_, sum := ?_, add := ?_, mul := ?_, div := ?_,
+    reciprocal := ?_, pow := ?_, log := ?_, rowDenominator := ?denominator }⟩⟩
+  case denominator =>
+    intro i x sink a d _ hq u j
+    have small : ∀ i < 9, (quotient maskedLogRow.nodes.toArray i).all (·.2 == 4) = true := by decide
+    have four : d = 4 := by
+      by_cases lt : i < 9
+      · simpa [hq] using small i lt
+      · have none : maskedLogRow.nodes.toArray[i]? = none :=
+          Array.getElem?_eq_none (by simp [maskedLogRow]; omega)
+        rw [quotient,show maskedLogRow.nodes.toArray.size = 8 + 1 from rfl] at hq
+        simp [productFactors,none,inverse] at hq
+    simp [four,maskedLogValue]
+  all_goals
+    intro i
+    rcases i with _|_|_|_|_|_|_|_|_|i <;> simp [maskedLogRow] <;> simp [maskedLogValue]
 
 end TensorEngine.Core.Scalar
