@@ -51,10 +51,14 @@ def candidate(op, defn):
     from ..primitives.base import entry_sign
     reached = {id(n): n for s in term.walk(defn.out, auxiliary=True) for o in _singular(s)
                for n in term.walk(o, auxiliary=True) if isinstance(n, term.Red | term.Ein)}
-    if not reached:
+
+    def summed(inputs):
+        sign = signs(defn.out, inputs)
+        return any(_summed(n, sign) for n in reached.values())
+    # Signs are monotone in the inputs': all None and all POSITIVE bracket the answer before any is read.
+    if not reached or not summed(lambda i: POSITIVE):
         return False
-    sign = signs(defn.out, lambda i: entry_sign(op.inputs[i]))
-    return any(_summed(n, sign) for n in reached.values())
+    return summed(lambda i: None) or summed(lambda i: entry_sign(op.inputs[i]))
 
 
 @dependent
