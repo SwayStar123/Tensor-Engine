@@ -1151,15 +1151,15 @@ class Momentum(Choice):
 
 @dataclass(frozen=True)
 class Identity(Transform):
-    """SGD: Q(G) = G, executed through ``form`` momentum (`Momentum`; heavy ball by default, torch.optim.SGD's). Every
-    form is a fixed linear filter of the gradients, so the exponents do not read it. Vectors run SGD too."""
+    """SGD: Q(G) = G, executed through ``form`` momentum (`Momentum`; heavy ball by default, torch.optim.SGD's; None:
+    no momentum buffer, no beta read). Every form is a fixed linear filter of the gradients, so the exponents do not read
+    it. Vectors run SGD too."""
     memory_class: MemoryClass = MemoryClass.SLOW
-    form: Momentum = Momentum.HEAVY_BALL
+    form: Momentum | None = Momentum.HEAVY_BALL
     executable = True
     entrywise = True
     linear = True               # every form is a fixed linear filter of the gradients
     plain_step = True
-    step_form = StepForm.SGD
     keeps_row_space = True      # U = M
     one_use_direction = OneUseDirection.GRADIENT
     row_blocks = RowBlocks.OWN
@@ -1172,18 +1172,34 @@ class Identity(Transform):
 
     def __post_init__(self):
         try:
-            object.__setattr__(self, "form", Momentum(self.form))
+            object.__setattr__(self, "form", None if self.form is None else Momentum(self.form))
         except ValueError:
             raise ValueError(f"transform sgd: unknown momentum form {self.form!r}") from None
         object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
 
+    def __repr__(self):
+        form = "" if self.form is Momentum.HEAVY_BALL else f", form={self.form!r}"     # default unprinted: goldens
+        return f"{type(self).__qualname__}(memory_class={self.memory_class!r}{form})"
+
     @property
     def name(self):
-        return "sgd" if self.form is Momentum.HEAVY_BALL else f"sgd_{self.form.value}"
+        if self.form is Momentum.HEAVY_BALL:
+            return "sgd"
+        return f"sgd_{'no_momentum' if self.form is None else self.form.value}"
+
+    @property
+    def _unit_first_step(self) -> bool:
+        """Whether the first step is lr G: heavy ball's, and no momentum's."""
+        return self.form in (None, Momentum.HEAVY_BALL)
 
     @property
     def stock(self):
-        return "SGD" if self.form is Momentum.HEAVY_BALL else None     # `torch_bridge` renders SGD's heavy ball only
+        return "SGD" if self._unit_first_step else None     # `torch_bridge` renders no Nesterov
+
+    @property
+    def step_form(self):
+        # the first-step certificates read lr G; Nesterov's first step is lr (1 + mu) G (an EMA's lr (1 - mu) G)
+        return StepForm.SGD if self._unit_first_step else None
 
     def entry(self, g, fi, fo):
         (out,) = SGD_MOMENTUM.exponent(grad=g)
@@ -1200,7 +1216,7 @@ class Identity(Transform):
         return self
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        return self.form.step(g, state, betas[0]).clone()
+        return (g if self.form is None else self.form.step(g, state, betas[0])).clone()
 
     def limit_rule(self):
         from .tp.limits import LINEAR
@@ -1209,7 +1225,8 @@ class Identity(Transform):
     def first_step(self, law, betas):  # boundary: float — numeric first-step constants
         from .step_constants import StepResponse
         gain = law.grad_f2()                    # <G, G> = ||G||_F^2 (claims.STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN)
-        return StepResponse(gain, math.sqrt(gain))
+        h0 = self.momentum_filter(betas)(0)     # the first step is h_0 G (M starts at zero)
+        return StepResponse(h0 * gain, h0 * math.sqrt(gain))
 
     def action_ratio(self, law, betas):  # boundary: float — numeric action ratio
         """dW = -G: dW x_u = -k Sum_u' delta_u' <x_u', x_u>, so E ||dW x_u||^2 = k^2 m ms_delta [E |x|^4 + (K - 1) E <x_u', x_u>^2]
@@ -1223,7 +1240,7 @@ class Identity(Transform):
         return 1.0 + rho ** 2 + n * (rho ** 2 + 1.0 / k)
 
     def momentum_filter(self, betas):
-        return self.form.filter(betas[0])
+        return Filter((1,)) if self.form is None else self.form.filter(betas[0])
 
 FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
@@ -4034,9 +4051,11 @@ class Assignment(Optimizer):
         return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
 
 
-STOCK_TRANSFORMS = (Identity(), Elementwise())      # the transforms a `torch.optim` class executes (`Transform.stock`)
-STOCK_CLASSES = tuple(transform.stock for transform in STOCK_TRANSFORMS)
-STOCK_UPDATES = {transform.stock: transform.name for transform in STOCK_TRANSFORMS}   # class -> its transform's name
+# the transforms a `torch.optim` class executes (`Transform.stock`)
+STOCK_TRANSFORMS = (Identity(), Identity(memory_class=MemoryClass.FIXED, form=None), Elementwise())
+STOCK_CLASSES = tuple(dict.fromkeys(transform.stock for transform in STOCK_TRANSFORMS))
+STOCK_UPDATES = {cls: tuple(t.name for t in STOCK_TRANSFORMS if t.stock == cls)     # class -> its transforms' names
+                 for cls in STOCK_CLASSES}
 
 
 def stock_class(optimizer: Optimizer, param, geometry: ParamGeometry) -> str | None:

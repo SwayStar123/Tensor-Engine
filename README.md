@@ -325,12 +325,15 @@ where one is given (the rule's must match it). An update no class executes exact
 sphere, Lion, SGD with decoupled decay, which `torch.optim.SGD` couples before its momentum) is refused: use
 `EngineOptimizer`. The mapping is exact for fixed betas; under a beta schedule `EngineOptimizer` weights past gradients
 by the product of each step's betas, a torch class by the current ones.
-`read_optimizer(torch_optimizer, model=None)` reads a stock `torch.optim` optimizer's update as the descriptor to
-derive with: SGD (heavy ball, Nesterov, no momentum: fixed memory), Adam, AdamW (`amsgrad` too), RMSprop (uncentred,
-no momentum) and ASGD with `lambd=0`, with `weight_decay` coupled as L2 where torch adds it to the gradient (`model`
-keys groups reading different descriptors by parameter name). Every other class (NAdam, RAdam, Adamax, Adagrad,
-Adadelta, Rprop, SparseAdam, LBFGS, Muon, Adafactor) and setting (RMSprop's `centered` and `momentum`, `dampening`,
-`maximize`) is refused with the reason.
+`read_optimizer(torch_optimizer, traced, model)` reads a stock `torch.optim` optimizer's update as the descriptor to
+derive with: SGD (heavy ball, Nesterov, no momentum: no beta read, fixed memory), Adam, AdamW (`amsgrad` too: Adam's
+exponents, its run max stated to track V), RMSprop (uncentred, no momentum: the gradient over its own uncorrected RMS,
+alpha fixed) and ASGD with `lambd=0`, with `weight_decay` coupled as L2 where torch adds it to the gradient. Groups are
+matched to the trace's parameters (stacked blocks, tied and parametrized weights); groups must share lr, betas, eps,
+momentum and weight decay (`param_groups` takes one base value of each), and every parameter the trace trains must be
+in one. Every other class (NAdam, RAdam, Adamax, Adagrad, Adadelta, Rprop, SparseAdam, LBFGS, Muon, Adafactor) and
+setting (RMSprop's `centered` and `momentum`, `dampening`, `maximize`) is refused with the reason. A Nesterov step has
+no first-step certificate (its first step is (1 + mu) lr G).
 `tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
 premises=coefficient_premises(derivation))` renders the same setup plan (initialization,
 multipliers, numeric op constants, parameter groups) as standalone Python importing only torch, with

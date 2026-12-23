@@ -606,8 +606,8 @@ def test_executed_transforms_come_from_the_transform_classes():
     assert tuple(t.name for t in executed_transforms()) == (
         "sgd", "sgd_nesterov", "adam", "lion", "adam_factored", "adam_mini_rows", "adam_mini_columns", "adam_amsgrad",
         "muon", "shampoo", "soap", "adam_trust", "sgd_trust", "adam_factored_clipped_relative", "muon_rms",
-        "muon_rows_moment_rms", "sign_muon_entry_moment_rms", "adam_factored_clipped", "balanced", "sgd_entry_moment",
-        "ademamix_adam", "mars_adam", "mars_lion", "mars_muon")
+        "muon_rows_moment_rms", "sign_muon_entry_moment_rms", "adam_factored_clipped", "balanced",
+        "sgd_no_momentum_entry_moment", "ademamix_adam", "mars_adam", "mars_lion", "mars_muon")
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
     capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))

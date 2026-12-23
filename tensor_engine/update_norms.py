@@ -634,7 +634,7 @@ class PostSecondMoment(Wrapper):
     @classmethod
     def variants(cls):
         # RMSprop (momentum 0, uncentred): the gradient over its own uncorrected running RMS, alpha fixed
-        return (cls(Identity(memory_class=MemoryClass.FIXED), SecondMoment.ENTRY, beta=0.99),)
+        return (cls(Identity(memory_class=MemoryClass.FIXED, form=None), SecondMoment.ENTRY, beta=0.99),)
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
