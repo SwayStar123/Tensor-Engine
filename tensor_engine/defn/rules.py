@@ -614,7 +614,7 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     known, sources = {}, {}
     for node in term.walk(t, auxiliary=True):
         if isinstance(node, term.Ein):
-            require(type(node) is term.Ein, node, "a broadcast adjoint law for this contraction")
+            require(type(node) is term.Ein, node, "a broadcast adjoint law for this contraction constructor")
     carriers = set()
     bounded = set()
     # The correspondence wire can name only one stored weight. Never reorder across allocations.

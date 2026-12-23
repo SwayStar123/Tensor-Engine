@@ -675,7 +675,7 @@ def _selection_probe(exponential):
         p = _probabilities(x)
     else:
         square = t.red("sum", (m,), t.co("sq", x))
-        p = t.co("div", x, t.co("clamp", t.co("sqrt", square), attr=0.))
+        p = t.co("div", x, t.co("clamp", t.co("sqrt0", square), attr=0.))
     w = t.co("mul", t.Sel(p.labels, p, m, 2), p)
     out = t.ein((t.B, t.P, f), t.Input((*x.labels, f), 1), w)
     op = g.define(t.Defn(out), [s, v], "probe").producer
