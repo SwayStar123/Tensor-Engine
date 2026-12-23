@@ -15,6 +15,7 @@ from ..exponents import ONE
 from ..graph import Dim, conv_extent, parameter_axes
 from . import contractions, term
 from .correspondence import agrees, labelled, placed, reduction_axes
+from .reads import CONSTRUCTORS
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -52,7 +53,8 @@ class Reading:
         return self.node if self.original is None else self.original
 
     def bind(self, graph, inputs, name, factor=ONE, *, storage=frozenset(), draws=frozenset()):
-        for leaf in term.walk(self.source):
+        for leaf in term.walk(self.source, auxiliary=True):
+            require(type(leaf) in CONSTRUCTORS, leaf, "an execution law for this constructor")
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
             if isinstance(leaf, term.Param):
                 require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
@@ -355,7 +357,7 @@ def projection(t, parts):
         over = tuple(l.dim for l in square.over)
         require(not callable(eps) and not callable(constant) and square.groups == 1
                 and all(over) and square.arg.labels[-len(over):] == square.over, t,
-                "a fixed floor and a trailing feature statistic")
+                "a fixed floor and an ungrouped trailing feature statistic")
         return g.norm(x, name, gain=gain is not None, over=over, gain_dims=dims(gain) if gain else None,
                       kind=kind, eps=eps, clamp=clamp, constant_gain=constant)
     return build

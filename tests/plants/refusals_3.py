@@ -325,7 +325,10 @@ def _profile_floor(groups: int):
 
 def _norm_of(**options):
     g = Graph()
-    return g.norm(g.input("x", g.dim("width", width=1), encoding="dense"), "norm", **options)
+    d = g.dim("width", base_size=options.pop("size")) if "size" in options else g.dim("width", width=1)
+    if "groups" in options:
+        options["over"] = Reduction.of(g, (d,), "norm", groups=options.pop("groups"))
+    return g.norm(g.input("x", d, encoding="dense"), "norm", **options)
 
 
 def _atom(floor=0.0):
@@ -362,8 +365,13 @@ NORM = {
     "tensor_engine.defn.lipschitz:_Walk.refusal": Plant(lambda: _normaliser_refusal(2), lambda: _normaliser_refusal(1)),
     "tensor_engine.defn.lipschitz:numerator_rms": guards(_numerator, (True,), [(False,)]),
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
-        ({"kind": "frobenius"},), ({"eps": -1.0},), ({"eps": math.inf},), ({"clamp": True},),
-        ({"kind": "l2", "clamp": True, "default_eps": True},)]),
+        ({"kind": "frobenius"},), ({"constant_gain": math.nan},), ({"eps": -1.0},), ({"eps": math.inf},), ({"clamp": True},),
+        ({"kind": "l2", "clamp": True, "default_eps": True},),
+        ({"over": Reduction((Count(Mono(), "batch"),), (0,), rank=3)},),
+        ({"over": Reduction((Graph().dim("width", width=1),), groups=0)},),
+        ({"size": 3, "groups": 2},)]),
+    "tensor_engine.primitives.norm:_projection": guards(
+        lambda channel: _norm_of(channel_axis=channel, gain=False), (2,), [(1,)]),
     "tensor_engine.primitives.norm:Norm.predict": guards(
         lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),

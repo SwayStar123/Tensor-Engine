@@ -10,7 +10,7 @@ from fractions import Fraction
 from functools import lru_cache
 from typing import Any, Callable, Mapping
 
-from ..assumptions import DEPTH_COHERENCE, Premise, Stated
+from ..assumptions import DEPTH_COHERENCE, SUM_TERM_MOMENTS, Premise, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, sweeping
 from . import rests as premises_table
 
@@ -282,11 +282,13 @@ def gradient_of(index: int):
 
 def read_under(*regimes: Stated, over: Mono | None = None) -> None:
     """Declare the regimes a reading without a claim of its own rests on (`regimes_read`). ``over``: the count the
-    reading sums, whose regimes are statements about a growing sum: nothing is declared for a count that does not grow.
-    Fails closed: in the backward of an op with several inputs it must name the gradient it computes (`gradient_of`)."""
+    reading sums. Its terms' moments (`SUM_TERM_MOMENTS`) bind at every count; the regimes, statements about a growing
+    sum, only where it grows. Fails closed: in the backward of an op with several inputs it must name the gradient it
+    computes (`gradient_of`)."""
     state = _REGIMES.get()
-    if state is None or not regimes or not growing(over):
+    if state is None or not regimes:
         return
+    regimes = (regimes if growing(over) else ()) + (() if over is None else (SUM_TERM_MOMENTS,))
     log, inputs, _ = state
     index = _GRADIENT_OF.get()
     if inputs is None:
@@ -486,7 +488,7 @@ class Claim:
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
     (`regimes_read`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
-    read at a count that does not grow logs nothing (`read_under`). None: the premise is not about a growing sum.
+    read at a count that does not grow logs only the terms' moments (`read_under`). None: the premise is not about a growing sum.
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.

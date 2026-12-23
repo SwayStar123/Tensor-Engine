@@ -7,9 +7,9 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
-from .. import rules
+from .. import core, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
-                           LAYER_NORM_UNCORRELATED, NORM_EPS_NEGLIGIBLE, NORMALISER_TAIL,
+                           LAYER_NORM_UNCORRELATED, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
@@ -20,9 +20,9 @@ from ..tp import MOVED_TOL
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, pointwise, term
 from ..defn import rules as exponents
-from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
+from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, POSITION, SCALE,
                    Dependence, Primitive, Sums, Tail,
-                   UnsupportedFirstStepError, couples_slots, floor_bound, init_value, passes, refuse_unknown_gain, rescaled, term_for, undeclared, unknown_value,
+                   UnsupportedFirstStepError, couples_slots, floor_bound, init_value, passes, refuse_unknown_gain, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
 
 NORM_PROFILE_FLOOR = Stated(
@@ -126,6 +126,8 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     the labels the statistic reduces and one label per executed axis. The kernel reduces exactly the reduction's
     executed axes (`Reduction.executed`): a named axis that does not hold its extent refuses, as does a recorded rank
     the layout does not fit."""
+    if not reduction.extents:  # An empty tuple means all axes to torch, none to Red.
+        raise ValueError(f"{name}: normalisation requires at least one reduced axis")
     features, layout = term.features(x.dims), x.physical_layout
     rank = reduction.rank
     if reduction.axes is None:
@@ -157,7 +159,7 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
     order = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
     if reduction.axes is None:
-        generic = term.laid_out(x, features, b)         # one position run absorbs the axes the layout leaves
+        generic = term.laid_out(x, features, b, layout=layout)  # one position run absorbs any extra axes
         if sum(lab.sort == term.POSITION and lab.dim is None for lab in generic) <= 1:
             order = generic
         elif reduction.rank is None:
@@ -169,6 +171,12 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
         held = (lab.sort == term.BATCH if isinstance(e, Count) and e.expr == "batch" else
                 lab.sort == term.POSITION and lab.dim is None if isinstance(e, Count) else
                 lab.dim == e and lab.sort == term.FEATURE)
+        # A proposed axis link can contradict a declaration, not certify transport.
+        if layout is None and x.placement is not None and isinstance(e, Dim):
+            if reduction.axes is None:
+                held = held and rank - a <= len(x.placement) and x.placement[a - rank] == e
+            elif len(x.placement) == rank:
+                held = held and x.placement[a] == e
         if not held:
             raise ValueError(f"{name}: the executed axis {a} the reduction names does not hold {e}")
         over[lab] = None
@@ -224,6 +232,24 @@ def _gain_labels(dims: tuple, channel: int | None, name: str, order: tuple, entr
     return gain
 
 
+def _projection(x, reduction, channel, kind, name):
+    """Build the numerator and validate the channel contract before allocating resources."""
+    labels, over, entries = _labels(x, reduction, channel, name)
+    y = xs = term.Input(labels, 0)
+    centres = None
+    if kind == "layer":
+        centres = (frozenset(reduction.executed(len(x.dims))) if reduction.axes is None
+                   else radial.copy_statistic_axes(x, reduction))
+        mean = term.red("mean", over, xs, "mean", reduction.groups)
+        y = term.co("sub", xs, mean)
+    if channel is not None:
+        axes = reduction.executed(len(entries))
+        if channel % len(entries) not in axes and (
+                centres is None or reduction.groups != 1 or len(axes) != len(entries) - 1):
+            raise ValueError(f"{name}: an unreduced channel requires centring across all other axes")
+    return y, over, entries, centres
+
+
 class Norm(Primitive):
     kind = "norm"
     sums_operands = False
@@ -239,24 +265,19 @@ class Norm(Primitive):
         """x (centred: x - mean x) over its root mean square (an l2 norm's root sum of squares, clamped below at eps
         or eps added to the square), over the reduction's entries (one statistic per group), times the gain."""
         reduction, kind = op.attrs["over"], op.attrs["norm_kind"]
-        labels, over, entries = _labels(op.inputs[0], reduction, op.attrs.get("channel_axis"), op.output.name)
-        y = xs = term.Input(labels, 0)
-        centres = None
-        if kind == "layer":
-            x = op.inputs[0]
-            centres = (frozenset(reduction.executed(len(x.dims))) if reduction.axes is None
-                       else radial.copy_statistic_axes(x, reduction))
-            mean = term.red("mean", over, xs, "mean", reduction.groups)
-            y = term.co("sub", xs, mean)
+        channel = op.attrs.get("channel_axis")
+        source, = op.inputs
+        y, over, entries, centres = _projection(source, reduction, channel, kind, op.output.name)
+        labels = y.labels
         eps = term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op))
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y),
                           "mean square", reduction.groups, statistic=reduction)
         if op.attrs.get("clamp"):
-            y = term.co("div", y, term.co("clamp", term.co("sqrt", square), attr=_eps(op)))
+            y = term.co("div", y, term.co("clamp", term.co("sqrt0", square), attr=_eps(op)))
         else:
             y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)))
         if op.param is not None:
-            gain = _gain_labels(op.param.out_dims, op.attrs.get("channel_axis"), op.output.name, labels, entries)
+            gain = _gain_labels(op.param.out_dims, channel, op.output.name, labels, entries)
             y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain))),
                                               differential=pointwise.differential(op), start=self.initial))
         constant_gain = op.attrs.get("constant_gain")         # absent for a unit gain
@@ -313,15 +334,30 @@ class Norm(Primitive):
         if not 0 <= eps < math.inf:
             raise ValueError(f"norm {name}: eps {eps} is not finite and >= 0 (eps = 0 is the only exactly scale-free "
                              "divisor)")
+        if not math.isfinite(constant_gain):
+            raise ValueError(f"{name}: normalisation requires a finite constant gain")
         if clamp and default_eps:
             raise ValueError(f"norm {name}: a clamped norm requires an explicit epsilon")
         if clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):
             over = Reduction.of(graph, graph._suffix(x, over), f"norm {name}")
+        if any(isinstance(e, Count) and e.expr == "batch" and e.scale != graph.batch for e in over.extents):
+            raise ValueError(f"{name}: the batch scale must be {graph.batch}")
         # a reduction the term cannot label is refused here
-        _labels(x, over, channel_axis, name)
-        p = graph._param(param_name or name, graph._suffix(x, gain_dims), shared=param_name is not None) if gain else None
+        if over.groups != 1:
+            features = [e for e in over.extents if isinstance(e, Dim)]
+            if type(over.groups) is not int or over.groups < 1 or len(features) != 1:
+                raise ValueError(f"{name}: a positive group count must split one feature")
+            split, = features
+            if split.extent is not None and split.extent % over.groups:
+                raise ValueError(f"{name}: {split} must be divisible by {over.groups}")
+        numerator, _, entries, _ = _projection(x, over, channel_axis, kind, name)
+        p = None
+        if gain:
+            dims = graph._suffix(x, gain_dims)
+            _gain_labels(dims, channel_axis, name, numerator.labels, entries)
+            p = graph._param(param_name or name, dims, shared=param_name is not None)
         attrs = {"clamp": True} if clamp else {}
         if default_eps:
             attrs["default_eps"] = True
@@ -355,18 +391,36 @@ class Norm(Primitive):
             centred = {POSITION}
         else:
             centred = set()
+        # Keep the shipped coupling/floor reading on inferred layouts. Only a
+        # recorded layout binds the physical fibres required by the ray theorem.
+        source, = op.inputs
         scale = {SCALE} if position_wise and not floor_bound(op) else set()
-        # centring one entry leaves 0 whatever it is
+        if scale and source.physical_layout is not None and not self._position_ray(op):
+            scale.clear()
+        # A centred singleton is constant only over a defined divisor.
         single = _centred_single(op)
+        if single and not self.divisor_nonzero(op, [False]):
+            return [passes(out)] * (1 + (op.param is not None))
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
+    def _position_ray(self, op):
+        """The transfer binds the statistic and adjoint; ray checks the value on each fibre."""
+        definition = term_for(self, op)
+        transfer = radial.divisor_term(self, op)
+        projection = radial.bound_projection(op, transfer.out)
+        if projection is None:
+            return False
+        x = projection.source
+        action = self.rescaling(op)
+        if action.degrees.get(x.index) != 0:
+            return False
+        keep = tuple(l for l in x.labels if l.sort != term.FEATURE)
+        if action.stated.get(x.index):
+            definition = radial.without_floor(transfer, projection)
+        return core.ray(op, definition, x.index, keep)
+
     def rescaling(self, op):
-        # its gain scales it; degree 0 in x (`exactly_scale_free`, else while its floor is negligible). On the
-        # floor-bound branch x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0, which no rule reads
-        if floor_bound(op):
-            return rescaled(op, {PARAM: 1})
-        return rescaled(op, {0: 0, PARAM: 1},
-                        stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
+        return radial.rescaling(self, op)
 
     def carried(self, op):
         return op.inputs
@@ -917,6 +971,21 @@ def _normalise(op, x, w, ctx, eps=None):
     """The executor's normalisation of ``x`` (without its gain unless ``w``); ``eps``: instead of the op's."""
     from .. import torch_ops
     reduction = op.attrs["over"]
+    rank = reduction.rank
+    if (channel := op.attrs.get("channel_axis")) is not None:
+        source, = op.inputs
+        _, _, entries = _labels(source, reduction, channel, op.output.name)
+        rank = len(entries)
+    if rank is not None and x.dim() != rank:
+        # Metadata-only views can insert a position run without moving a trailing feature suffix.
+        source, = op.inputs
+        order = source.physical_layout or term.placement(source)
+        width = len(reduction.extents)
+        relative = channel is None or -width <= channel < 0
+        if (reduction.axes is not None or not relative or not order
+                or order[-width:] != reduction.extents or x.dim() < width):
+            raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {rank}, "
+                             f"got {x.dim()}")
     out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
                          kind=op.attrs["norm_kind"], clamp=op.attrs.get("clamp", False),
                          channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim()))

@@ -780,7 +780,8 @@ class Primitive:
         over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         from ..defn import laws, queries
-        defn = term_for(self, op)
+        from ..defn.normalise import divisor_term
+        defn = divisor_term(self, op)
         if defn is None:
             return None
         if r := laws.radial(defn.out):
@@ -805,7 +806,8 @@ class Primitive:
     def floored(self, op: Op, precision: str = "exact") -> bool | None:
         """A positive norm floor (None: no norm). Where the core decides nothing a norm is floored unless proven not,
         so only a proven False reads as scale-free. Scale equations use exact constants, kernels their dtype."""
-        defn = term_for(self, op)
+        from ..defn.normalise import divisor_term
+        defn = divisor_term(self, op)
         if defn is None:
             return None
         floor = scalar(op, defn, None, None, (), precision).floor
@@ -998,6 +1000,13 @@ class Primitive:
             if r := row(op, d):
                 return r.ordered and r.axis.dim == dim
         return False
+
+    def ordered_below(self, op: Op) -> float:
+        """The input up to which an `order_preserving` op's executed map keeps that order; inf: everywhere."""
+        from ..defn import bounds
+        d = term_for(self, op)
+        image = bounds.image(d.out) if d else None
+        return image.ordered_below if image else math.inf
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:

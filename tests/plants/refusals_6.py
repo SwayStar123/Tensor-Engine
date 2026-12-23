@@ -43,6 +43,7 @@ from tensor_engine.rulelang import MaxOf, Str, UpdateGains, Var, lean
 from tensor_engine.score_clip import ScoreClip
 from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
 from tensor_engine import step_constants as sc_module
+from tensor_engine import action as action_module
 from tensor_engine.along import Along
 from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, chi2_mean, drawn_action,
                                           gradient_matrix, mix_uses, spectral_divergence, step_constants)
@@ -50,7 +51,7 @@ from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, ZeroGa
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine import torch_optim
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, layout_item, update_config
-from tensor_engine.use_kernels import Uses, _variance
+from tensor_engine.use_kernels import Uses, _psd, _variance
 from tests.plants import Plant, calls, guards
 from tests.plants.refusals_3 import context
 from tests.step_constants_cases import TWO_HEADS_BASE, _contract_head, _law as case_law, predict, two_heads
@@ -309,6 +310,8 @@ SMALL = {
         _variance, (2.0, Uses(np.eye(2), 0.0), Uses(np.eye(2), 0.0), 1, "v"),
         [(-6.0, Uses(np.array([[1.0, -2.0], [-2.0, 1.0]]), 0.0), Uses(np.array([[1.0, 2.0], [2.0, 1.0]]), 0.0), 1,
           "v")]),
+    "tensor_engine.use_kernels:_psd": guards(_psd, (np.eye(2),), [(np.array([[1.0, 2.0], [2.0, 1.0]]),)],
+                                             FirstStepRefused),
     "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
     "tensor_engine.defn.copy:broadcasts": Plant(lambda: _copy_sources(False), lambda: _copy_sources(True),
                                                raises=DerivationError, core=True),
@@ -948,6 +951,13 @@ def _law(uses=8, **fields):
     return replace(case_law(uses), **fields)
 
 
+def _unselected_lookup(selected):
+    """SGD's action on a lookup's column whose selection count is ``selected`` (None: not derived)."""
+    column = sc_module.Column(4, 2.0, 1.0, 1.0, selected)
+    law = sc_module.GradientLaw(4, (column,), 1.0, Stat(0.1), 8.0, True, None)
+    return action_module._lookup(law, SGD.transform, calculus.StepMap.LINEAR)
+
+
 def _spectral(g, f=lambda t: t, normalised=True):
     return spectral_divergence(np.asarray(g, dtype=float), f, lambda t: np.ones_like(t), normalised)
 
@@ -1028,7 +1038,11 @@ STEP = {
         [(np.full((2, 2), np.inf),)], FirstStepRefused),
     "tensor_engine.step_constants:drawn_action": guards(
         lambda law: drawn_action(law, SGD.transform, DEFAULT_BETAS), (_law(),),
-        [(_law(uses=1e6),), (_law(delta=Stat(0.0)),)], FirstStepRefused),
+        [(_law(x=None),), (_law(delta=Stat(0.0)),)], FirstStepRefused),
+    "tensor_engine.step_constants:_span_action": guards(
+        lambda delta: sc_module._span_action(_law(uses=1e4, delta=delta), SGD.transform, DEFAULT_BETAS), (Stat(0.1),),
+        [(Stat(0.0),)], FirstStepRefused),
+    "tensor_engine.action:_lookup": guards(_unselected_lookup, (4.0,), [(None,)], FirstStepRefused),
     "tensor_engine.step_constants:_loss_stat": guards(lambda probs: sc_module._loss_stat(4, 1.0, 1, 1, probs),
                                                       ((0.25,) * 4,), [((0.5, 0.5),)]),
     "tensor_engine.step_constants:_profiled": guards(_profiled, ("act",), [

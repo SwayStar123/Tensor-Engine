@@ -4,19 +4,23 @@ The numerator reappears in the derivative: the input VJP subtracts the radial co
 centring, the constant. Treating the two factors as independent would lose the projection.
 """
 import math
+from dataclasses import replace
+from fractions import Fraction
 from typing import Annotated
 
 from .. import affine_lineage, measurable, provenance
 from ..checks import Record
 from ..graph import Count, Dim, Graph, Reduction, exact_count
 
-from .memo import fact
-from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS
+from .memo import dependent, fact, term_for
+from ..assumptions import (BATCH_COUPLED_STATISTICS, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
+                           LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS, NORM_EPS_NEGLIGIBLE)
 from ..exponents import ONE
-from ..primitives.base import Primitive
+from ..primitives.base import PARAM, Primitive, floor_bound, rescaled
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
 from . import contractions, term
+from .canonical import rebuild
 from .rules import Transfer, broadcast
 from .structure import core
 
@@ -89,6 +93,10 @@ def through_floor(nominal):
 def _stated(self, op, assumptions=None):
     centred = op.attrs["norm_kind"] in CENTRED.values     # its backward also annihilates the constant exactly
     stated = Primitive.own_stated(self, op, assumptions) + (NONZERO_NORM_ROWS,)
+    # Graph.along remaps growth, not which examples share their statistic.
+    if BATCH_COUPLED_STATISTICS not in stated and any(
+            isinstance(e, Count) and e.expr == "batch" for e in op.attrs["over"].extents):
+        stated += (BATCH_COUPLED_STATISTICS,)
     return (tuple(a for a in stated if not centred or a is not BOUNDED_RADIAL_SHARE)
             + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
@@ -150,12 +158,104 @@ def trailing(r):
         return r.dims
 
 
+@dependent
+def divisor_term(rule, op):
+    """Use one verified representation for the floor, its moment and its signal branch."""
+    from ..errors import DerivationError
+    from .correspondence import agrees
+    from .rules import read
+
+    definition = term_for(rule, op)
+    if (definition is None or rule.rule_set is None or rule.rule_set.source is None
+            or projected(definition.out) is not None
+            or not any(isinstance(n, term.Red) for n in term.walk(definition.out))):
+        return definition
+    try:
+        rule._rules(op)
+    except DerivationError:
+        return definition
+    cell = read(definition.out, local=True, declared=rule.rule_set)
+    if projected(cell.node) is not None and agrees(cell, cell.node, op):
+        return term.Defn(cell.node)
+    return definition
+
+
+@dependent
+def bound_projection(op, out):
+    """Check the quadratic transfer's domain directly on an emitted or verified
+    term. A literal need not fit the scalar chart budget to state a gauge premise."""
+    from .correspondence import labelled
+    found = parts(out)
+    if found is not None and applies(op, found) and all(map(labelled, term.walk(out))):
+        return projected(out)
+
+
+def rescaling(rule, op):
+    from .. import core as verified
+
+    # Exact characters only. The approximate input gauge comes from the
+    # quadratic law with its own premise, never from a floor factorization.
+    definition = term_for(rule, op)
+    # The emitted kernel explicitly withholds its input lineage for a
+    # collapsed statistic. Neither a zero denominator nor 0/0 grants a gauge.
+    if definition.executes_as is not None and not definition.origins:
+        return rescaled(op, {})
+    ds = verified.degrees(op, definition)
+    exact = {}
+    if ds is not None and isinstance(ds.parameter, Fraction):
+        exact[PARAM] = ds.parameter
+    if floor_bound(op):
+        return rescaled(op, exact)
+    if ds is not None:
+        exact.update((i, d) for i, d in enumerate(ds.inputs) if isinstance(d, Fraction))
+    # An approximate action needs the registered quadratic transfer,
+    # not merely an origin, a floor flag or a pair of factorizations.
+    pending = set(definition.origins).difference(exact)
+    if not pending or definition.executes_as is None:
+        return rescaled(op, exact)
+    projection = bound_projection(op, divisor_term(rule, op).out)
+    if projection is None or pending != {projection.source.index} or not rule.floored(op):
+        return rescaled(op, exact)
+    # Under that premise the signal branch is the one read. For an
+    # untracked floor (e.g. clamp) the quadratic law supplies the degree.
+    i = projection.source.index
+    slot = ds.inputs[i] if ds is not None else None
+    exact[i] = slot.signal.degree if isinstance(slot, verified.FloorDegree) else 0
+    return rescaled(op, exact, stated={i: (NORM_EPS_NEGLIGIBLE,)})
+
+
+@fact
+def without_floor(definition, projection):
+    """The admitted quadratic map under NORM_EPS_NEGLIGIBLE, not the executed value."""
+    changed = {}
+    for node in term.walk(definition.out):
+        # Drop the floor edge, never the literal (which may also be a gain).
+        if isinstance(node, term.Co) and node.fn == "add" and projection.square in node.args:
+            changed[node] = projection.square
+        elif projection.clamp and isinstance(node, term.Co) and node.fn == "clamp":
+            changed[node] = replace(node, attr=0.)
+        elif any(a in changed for a in term.children(node)):
+            changed[node] = rebuild(node, changed)
+    return term.Defn(changed.get(definition.out, definition.out))
+
+
+def _values(out):
+    """The row-direction query only sees values. Both root pullbacks compute the same root."""
+    changed = {}
+    for node in term.walk(out, auxiliary=True):
+        if isinstance(node, term.Co) and node.fn == "sqrt0":
+            changed[node] = replace(rebuild(node, changed), fn="sqrt")
+        elif any(a in changed for a in term.children(node, auxiliary=True)):
+            changed[node] = rebuild(node, changed)
+    return changed.get(out, out)
+
+
 def multiple(op, out, over):
     from .. import core as verified
     from .scalar import _list, _number, program
     if not verified.available():
         return False
-    nodes, wire, labels = program(op, term.Defn(out))
+    nodes, wire, labels = program(op, term.Defn(_values(out)))
     suffix = out.labels[-len(over):] if over else ()
     axes = [labels[a] for a in suffix] if tuple(a.dim for a in suffix) == over else []
     factors = _list(int(isinstance(n, term.Fac)) for n in nodes)
