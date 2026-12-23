@@ -23,7 +23,7 @@
     "first_step": ["attend", "concat", "contract", "feature_softmax", "hyper_residual", "keymask", "lerp", "linear", "mix", "norm", "pool", "rope", "shortconv", "sink_softmax", "sinkhorn", "softmax"],
     "first_step_excluded": ["delta_rule", "depth_push", "depth_read", "depth_stack", "feature_softmax", "grouped", "position_reduce", "route", "scan", "score_bias", "spatial_pool", "spatial_transform", "unfold"],
     "first_step_profile": ["attend", "concat", "linear", "norm", "reshape", "rope"],
-    "forward_value": ["pointwise"],
+    "forward_value": [],
     "forward_zero": ["grouped", "position_reduce", "rope", "scan", "spatial_transform"],
     "gradient_order": ["contract", "depth_push", "depth_read", "depth_stack", "hyper_residual", "keymask", "mix", "rope", "scan"],
     "hidden_after": [],

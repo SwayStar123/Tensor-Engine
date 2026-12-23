@@ -34,9 +34,6 @@ class Pointwise(Primitive):
         out = op.attrs["region"].out
         return term.Defn(out, Interpreted(op, out), origins=(0,))
 
-    # Keep the explicit support obligation until the core supplies the general onset law.
-    forward_value = regions.onset
-
     def conformance_case(self):
         from ..validate import ConformanceCase, SMALL_SIZES
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,

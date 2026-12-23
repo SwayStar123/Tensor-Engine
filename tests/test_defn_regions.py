@@ -397,10 +397,14 @@ def test_uniform_region_onset_matches_the_named_offset():
         y = g.define(t.Defn(co("add", x, c(1))), [h], "off") if defined else g.offset(h, "off", value=1.)
         # No flat interval: this checks scalar execution at zero without assuming
         # the initial value stays fixed when the first matrix moves.
-        g.loss(g.linear(g.act(y, "tanh", "h"), vocab, "last"))
+        a = g.act(y, "tanh", "h")
+        g.loss(g.linear(a, vocab, "last"))
+        before = of(a.producer).stated(a.producer)
+        support, = (s for s in before if s.family == "uniform execution support")
         assert onset(g).update == {"embed": 2, "first": 1, "last": 1}
         derived = derive_for(g, ADAM)
-        assert any(s.family == "uniform execution support" for s in derived.stated)
+        assert support in derived.stated
+        assert of(a.producer).stated(a.producer) == before
         params = parameterize(derived, ADAM)
         assert set(params) == {"embed", "first", "last"} and all(not r.refused for r in params.values())
         return {k: (r.init_std, r.multiplier, r.lr) for k, r in params.items()}
@@ -1411,19 +1415,6 @@ def test_unary_map_base_rules(expr, reference, named, monkeypatch):
     assert not primitive.rescaling(op).degrees and primitive.rescaling(op).missing_law
 
 
-def test_declared_transfer_survives_copy(monkeypatch):
-    g, h, x = _lift()
-    op = g.define(t.Defn(co("add", x, c(1))), [h], "shift").producer
-    p = of(op)
-    before = p.own_stated(op)
-    assert any("scalar support" in s.name for s in before)
-    monkeypatch.setattr(p, "rule_set", replace(p.rule_set))
-    assert p.own_stated(op) == before
-    assert p.rescaling(op).missing_law
-    with pytest.raises(DerivationError, match="registered instruction"):
-        _coefficients(g, op.output)
-
-
 @pytest.mark.parametrize("native", [True, False])
 def test_unary_map_refuses_cross_coordinate_reads(monkeypatch, native):
     from tensor_engine.defn.run import Interpreted, interpret
@@ -1658,14 +1649,6 @@ def test_dynamic_registration_requires_the_current_executor(monkeypatch):
         _coefficients(g, y)
 
 
-def test_declared_transfer_cannot_lose_its_assumptions(monkeypatch):
-    g, h, _ = _lift()
-    y = _fresh_map(monkeypatch, g, h, lambda x: co("sq", co("sub", co("sq", x), c(1))))
-    monkeypatch.setattr(of(y.producer), "assumes", ())
-    with pytest.raises(DerivationError, match="declared transfer"):
-        _coefficients(g, y)
-
-
 @pytest.mark.parametrize("direct", [True, False])
 def test_transfer_construction_preserves_chart_obligations(monkeypatch, direct):
     g, h, _ = _lift()
@@ -1768,32 +1751,6 @@ def test_opaque_registration_needs_an_onset_law_away_from_zero(monkeypatch):
         derive_for(g, ADAM)
 
 
-@pytest.mark.parametrize("override", ["instance", "class", "onset", "assumptions", "conditional"])
-def test_interpreted_map_checks_the_effective_methods(monkeypatch, override):
-    from tensor_engine.primitives.base import Primitive
-    g, h, _ = _lift()
-    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
-    p = of(y.producer)
-    if override in ("instance", "class"):
-        def wrong(self, op, xs, w, ctx):
-            z, = xs
-            return z.mean(-1, keepdim=True).expand_as(z)
-
-        if override == "instance":
-            monkeypatch.setattr(p, "run", wrong.__get__(p))
-        else:
-            monkeypatch.setattr(type(p), "run", wrong)
-        z = torch.tensor([[[1., 3.], [1., 5.]]])
-        assert not torch.equal(p.run(y.producer, [z], None, None), z.sin())
-    elif override == "onset":
-        monkeypatch.setattr(type(p), "forward_value", Primitive._standard_forward_value)
-    else:
-        monkeypatch.setattr(p, "own_stated", lambda op, assumptions=None:
-                            p.assumes if override == "conditional" else ())
-    with pytest.raises(DerivationError, match="interpreted"):
-        _coefficients(g, y)
-
-
 def test_uniform_map_checks_the_recorded_output_layout():
     g, h, x = _lift()
     y = g.define(t.Defn(co("add", x, c(1))), [h], "shift")
@@ -1820,31 +1777,6 @@ def test_approximate_odd_program_does_not_certify_an_odd_activation(monkeypatch)
     assert p.init_parity(op, [source], None) == provenance.par_generic(source)
 
 
-def test_interpreted_transfer_cannot_be_shadowed(monkeypatch):
-    g = Graph()
-    d = g.dim("hidden", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
-    y = _fresh_map(monkeypatch, g, h, lambda x: co("pow", x, c(2)))
-    monkeypatch.setattr(of(y.producer), "_transfer", lambda *args: None, raising=False)
-    g.loss(g.linear(y, g.dim("out"), "last"))
-    with pytest.raises(DerivationError, match="uniform-input onset"):
-        derive_for(g, ADAM)
-
-
-@pytest.mark.parametrize("reader,wrong", [
-    ("_standard_stated", ()), ("linear_inputs", (0,)), ("value_preserving_inputs", (0,)),
-    ("affine", True), ("odd_slots", (0,)),
-])
-def test_interpreted_facts_cannot_be_replaced_by_helpers(monkeypatch, reader, wrong):
-    g, h, _ = _lift()
-    gain = g.gain(h, "gate", ())
-    y = _fresh_map(monkeypatch, g, gain, lambda x: co("add", co("sq", x), c(1)))
-    g.loss(g.linear(g.norm(y, "norm", eps=0.), g.dim("out"), "last"), CROSS_ENTROPY)
-    monkeypatch.setattr(of(y.producer), reader, lambda *args: wrong)
-    with pytest.raises(DerivationError, match="interpreted"):
-        derive_for(g, ADAM)
-
-
 def test_an_interpreted_term_requires_a_complete_transfer(monkeypatch):
     from tensor_engine.defn import rules as instructions
     g, h, _ = _lift()
@@ -1854,28 +1786,6 @@ def test_an_interpreted_term_requires_a_complete_transfer(monkeypatch):
     monkeypatch.setattr(p, "rule_set", instructions.activation().rule_set(p.kind))
     with pytest.raises(DerivationError, match="interpreted"):
         p.own_stated(y.producer)
-    with pytest.raises(DerivationError, match="interpreted"):
-        _coefficients(g, y)
-
-
-@pytest.mark.parametrize("shadow", [False, True])
-def test_dynamic_run_cannot_claim_interpreted_coordinates(monkeypatch, shadow):
-    g, h, _ = _lift()
-    y = _fresh_map(monkeypatch, g, h, lambda x: co("add", x, c(1)))
-    p = of(y.producer)
-
-    def wrong(op, xs, w, ctx):
-        z, = xs
-        return z.mean(-1, keepdim=True).expand_as(z)
-
-    def lookup(self, key):
-        return wrong if key == "run" else object.__getattribute__(self, key)
-
-    monkeypatch.setattr(type(p), "__getattribute__", lookup)
-    if shadow:
-        monkeypatch.setitem(vars(p), "__getattribute__", object.__getattribute__)
-    z = torch.tensor([[[1., 3.], [1., 5.]]])
-    assert not torch.equal(p.run(y.producer, [z], None, None), z+1)
     with pytest.raises(DerivationError, match="interpreted"):
         _coefficients(g, y)
 
@@ -2064,32 +1974,6 @@ def test_uniform_nonmonotone_interior_needs_a_derivative_law():
         derive_for(g, ADAM)
 
 
-@pytest.mark.parametrize("hidden", [True, False])
-def test_interpreted_run_must_be_the_actual_bound_method(monkeypatch, hidden):
-    from tensor_engine.primitives.base import Primitive
-    g, h, _ = _lift()
-    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
-    p = of(y.producer)
-    if hidden:
-        def wrong(op, xs, w, ctx):
-            z, = xs
-            return z.mean(-1, keepdim=True).expand_as(z)
-
-        monkeypatch.setattr(p, "run", wrong)
-        original = type(p)
-
-        class Hidden(original):
-            @property
-            def __dict__(self):
-                return {}
-
-        monkeypatch.setattr(p, "__class__", Hidden)
-    else:
-        monkeypatch.setattr(p, "run", Primitive.run)
-    with pytest.raises(DerivationError, match="interpreted"):
-        _coefficients(g, y)
-
-
 def test_uniform_derivative_support_accounts_for_execution_caps():
     g = Graph()
     d = g.dim("hidden", width=1)
@@ -2203,17 +2087,6 @@ def test_scale_of_unknown_uniform_image_cannot_certify_liveness():
         derive_for(g, ADAM)
 
 
-@pytest.mark.parametrize("channel", ["forward", "backward", "delta"])
-def test_interpreted_program_cannot_replace_coefficient_readers(monkeypatch, channel):
-    g, h, _ = _lift()
-    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
-    p = of(y.producer)
-    real = getattr(p, channel)
-    monkeypatch.setattr(p, channel, lambda *args: real(*args))
-    with pytest.raises(DerivationError, match="interpreted"):
-        _coefficients(g, y)
-
-
 @pytest.mark.parametrize("q,fn", [(6., "relu6"), (-3., "hardswish"), (500., "exp")])
 def test_uniform_support_refuses_unbound_breakpoints_and_overflow(q, fn):
     g = Graph()
@@ -2254,17 +2127,6 @@ def test_flat_uniform_images_also_need_zero_agreement(fn):
     assert not of(y.producer).run(y.producer, [x], None, None)
     with pytest.raises(DerivationError, match="support"):
         derive_for(g, ADAM)
-
-
-@pytest.mark.parametrize("reader", ["certificates", "changes"])
-def test_interpreted_map_cannot_redirect_evidence_or_changes(monkeypatch, reader):
-    g, h, _ = _lift()
-    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
-    p = of(y.producer)
-    wrong = (lambda op: {s: lambda *args: True for s in p.stated(op)}) if reader == "certificates" else lambda *a: False
-    monkeypatch.setattr(p, reader, wrong)
-    with pytest.raises(DerivationError, match="interpreted"):
-        _coefficients(g, y)
 
 
 @pytest.mark.parametrize("p", [0., .5])

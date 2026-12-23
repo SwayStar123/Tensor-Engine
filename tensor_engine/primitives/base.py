@@ -559,8 +559,7 @@ def _interpreter_contract(primitive, definition):
     # Do not constrain unrelated extensions such as validation and conformance.
     for name, method in _INTERPRETED_READERS:
         bound = getattr(primitive, name, None)
-        require(type(bound) is MethodType and bound.__self__ is primitive and
-                (bound.__func__ is method or method is Primitive.forward_value and bound.__func__ is instruction.onset),
+        require(type(bound) is MethodType and bound.__self__ is primitive and bound.__func__ is method,
                 definition.out, f"correspondence for the interpreted kernel's replacement of {name}")
     return instruction
 
@@ -580,8 +579,12 @@ def _unary(primitive, op, *, required=False):
     from ..defn.program import require
     from ..defn.run import Interpreted
     from ..defn.scalar import uniform_map
+    if len(op.inputs) != 1 or op.param is not None:
+        if required:
+            raise DerivationError("need a uniform unary coordinate law without a parameter")
+        return None
     definition = term_for(primitive, op)
-    if definition is not None and len(op.inputs) == 1 and op.param is None:
+    if definition is not None:
         x, = op.inputs
         kernel = definition.executes_as
         if (type(kernel) is Interpreted and kernel.op is op and kernel.out is definition.out
@@ -749,8 +752,10 @@ class Primitive:
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
         remainder beside it (`assumptions.beside`)."""
-        items = self.own_stated(op, assumptions) + memo.table("uniform_execution").get(op, ())
+        from ..defn.scalar import uniform_premises
+        items = self.own_stated(op, assumptions)
         defn = term_for(self, op)
+        items += uniform_premises(op, defn)
         if defn is not None and isinstance(defn.out, term.Co) and defn.out.fn == "add":
             if any(isinstance(t, term.Buf) for t in term.walk(defn.out)):
                 items += loaded_table_stated(self, op)

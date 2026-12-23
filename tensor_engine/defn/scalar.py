@@ -638,6 +638,14 @@ def zero_chain(op, defn, values, zero):
     chains[op.output] = product
 
 
+def _flat_port(t):
+    if isinstance(t, term.Co) and len(t.args) == 1:
+        arg, = t.args
+        if isinstance(arg, term.Input):
+            return arg.index
+    return None
+
+
 def uniform(op, defn, values, pz=None):
     from ..uniform_value import Uniform, ZERO_VALUE
     from .program import require
@@ -699,8 +707,8 @@ def uniform(op, defn, values, pz=None):
         require(not op.has_factor, t, "a uniform-input onset support law for a varying factor")
         require(not any(isinstance(n, (term.Const, term.Buf)) for n in nodes), t,
                 "a uniform-input onset support law for fixed data")
-    if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
-        v = values[t.args[0].index]
+    if (slot := _flat_port(t)) is not None:
+        v = values[slot]
         if v is not None:
             points = _list(_number(x) for x, _ in v.points())
             if leaf is not None and not v.zero:
@@ -712,7 +720,7 @@ def uniform(op, defn, values, pz=None):
                 return _consistent(t, Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed)))
             leaf = activation(t)
             if leaf is not None and not v.zero:
-                _uniform_support(op, defn, v)
+                _uniform_support(t, v)
             charts[op.output] = False
     return None
 
@@ -740,13 +748,13 @@ def _consistent(out, result):
         "consistent uniform-input onset support across execution precisions")
     return result
 
-def _uniform_support(op, defn, value):
+
+def _uniform_support(t, value):
     """Enclose the value and tangent of the registry program on the known input box.
     The slots are constant in the Gaussian variable: their certified expectations bound
     the squares themselves. No inference from monotonicity or sampled autograd."""
     from .. import gauss_quad
     from .program import require
-    t = defn.out
     leaf = ACTIVATIONS[t.fn]
     reason = "value and derivative support at a uniform input"
     points = [Fraction(q) for q, _ in value.points()]
@@ -764,10 +772,58 @@ def _uniform_support(op, defn, value):
     # unit roundoff (bfloat16) times 1 + the upper bound. Binary16 has the smallest range.
     for lower, upper in bounds:
         require(core.uniform_support(f"margin {_number(lower)} {_number(upper)}") == "1", t, reason)
+
+
+def _may_supply_image(op, known):
+    """Can a sweep pass a uniform value other than ZERO_VALUE? Overapproximate the
+    three return paths of uniform: aliases, closed scalar series and flat pieces.
+    This only locates obligations; it never certifies a live value or derivative."""
+    from ..errors import DerivationError
+    from ..primitives import of
+    from .entrywise import program as series_program
+    from .memo import term_for
+    from .transport import values as aliases
+    primitive = of(op)
+    d = term_for(primitive, op)
+    if d is None:
+        return False
+    if slots := aliases(d):
+        slot, = slots
+        return known.get(op.inputs[slot].producer, False)
+    t = d.out
+    if op.param is not None or series_program(op, t).series is None:
+        return _flat_port(t) is not None
+    # A closed image reads known values on every port. If no input can
+    # supply a nonzero image, the same zero rule as forward_value applies.
+    if any(known.get(x.producer, False) for x in op.inputs):
+        return True
+    if {n.index for n in term.walk(t) if isinstance(n, term.Input)} != set(range(len(op.inputs))):
+        return True
+    try:
+        return not primitive.forward_zero(op, [True] * len(op.inputs), None)
+    except DerivationError:
+        # A hypothetical all-zero start need not be admissible. Keep the
+        # premise; the actual sweep still requires its own onset law.
+        return True
+
+
+def uniform_premises(op, defn):
+    """State the conditional error budget independently of the sweep and its current zero flags."""
     from ..assumptions import per_op
-    from .memo import table
-    table("uniform_execution")[op] = (per_op("uniform execution support", op.output.name,
-        "At uniform inputs the registry program and its weak derivative represent the kernel and its chosen "
-        "pullback. All lanes and devices have finite intermediates; rounding, saturation and order change each "
-        "squared result by at most (1 + its certified upper bound)/256. The interval calculation checks the "
-        "remaining margin, not this implementation error assumption."),)
+    from ..primitives.base import _upstream, scoped_memo
+    from .structure import activation
+    from .transport import values as aliases
+    if defn is None or activation(defn.out) is None or not core.available() or aliases(defn):
+        return ()
+    port, = defn.out.args
+    source = op.inputs[port.index]
+    known = scoped_memo(_may_supply_image)
+    for producer in _upstream(source, known):
+        known[producer] = _may_supply_image(producer, known)
+    if not known.get(source.producer, False):
+        return ()
+    return (per_op("uniform execution support", op.output.name,
+        "When using a uniform-input support enclosure, the registry program and its weak derivative represent "
+        "the kernel and its chosen pullback. All lanes and devices have finite intermediates; rounding, "
+        "saturation and order change each squared result by at most (1 + its certified upper bound)/256. "
+        "The interval calculation checks the remaining margin, not this implementation error assumption."),)
