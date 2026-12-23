@@ -620,6 +620,7 @@ def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:
     """``op`` copied for the path to ``reader``, reading ``source`` (the previous copy; None: its own inputs)."""
     out = Tensor(f"{op.output.name}@{reader}", op.output.dims, None, op.output.encoding, op.output.layout)
     out.source = op.output.source               # a structural copy: the same random source
+    out.placement = op.output.placement         # splitting readers does not move any storage axis
     inputs = op.inputs if source is None else (source,)
     made = Op(op.kind, inputs, out, op.param, dict(op.attrs), op.own_pairs, g.counts, op.stream_input, op.stream_role)
     out.producer = made
