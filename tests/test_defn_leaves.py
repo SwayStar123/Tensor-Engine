@@ -958,3 +958,34 @@ def test_cast_cancellation_cannot_certify_dilation_before_a_norm():
     assert of(out.producer).run(out.producer, [value], None, SimpleNamespace(dtype=value.dtype)).ne(0).all()
     with pytest.raises(DerivationError, match="exact dilation law"):
         derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("negative", [False, True])
+def test_halfway_shift_after_a_zero_join(negative):
+    from tensor_engine.onset import onset
+    g, inputs, (x, y) = _graph(True)
+    c = 2. ** -25 + 2. ** -51
+    assert torch.tensor(c, dtype=torch.float32).half().item() == 0
+    shift = t.Const((), c)
+    if negative:
+        shift = co("neg", shift)
+    out = g.define(t.Defn(co("add", co("add", x, y), shift)), inputs, "shift")
+    g.loss(g.linear(out, g.dim("out"), "head"))
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(g, zero={"a", "b"})
+
+
+@pytest.mark.parametrize("expr,reference", [
+    (lambda x, c: co("sub", co("sin", co("add", x, c)), co("sin", x)),
+     lambda x, c: (x+c).sin() - x.sin()),
+    (lambda x, c: co("sub", co("sqrt", co("add", co("sq", x), c)), co("abs", x)),
+     lambda x, c: (x.square()+c).sqrt() - x.abs()),
+    (lambda x, c: co("sub", co("mul", x, co("sigmoid", co("sub", x, c))), co("mul", x, co("sigmoid", x))),
+     lambda x, c: x * (torch.sigmoid(x-c) - torch.sigmoid(x))),
+])
+def test_lost_shift_cannot_certify_a_nonlinear_difference(expr, reference):
+    g, inputs, (x,) = _graph(False)
+    a = torch.tensor([.5, 1.], dtype=torch.float64)
+    assert reference(a, 1e-8).ne(0).all() and not reference(a.half(), 1e-8).any()
+    with pytest.raises(DerivationError, match="precision|chart|support"):
+        g.define(t.Defn(expr(x, t.Const((), 1e-8))), inputs, "gap")

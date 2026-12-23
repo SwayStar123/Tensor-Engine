@@ -122,10 +122,13 @@ def fixed_scalar(value) -> Passed:
     try:
         if not known_scalar(value):
             return False
+        # Half kernels may convert directly or through binary32 at a halfway boundary.
         rounded, = unpack("e", pack("e", value))
+        single, = unpack("f", pack("f", value))
+        via_single, = unpack("e", pack("e", single))
     except OverflowError:
         return False
-    return known_scalar(rounded)
+    return known_scalar(rounded) and known_scalar(via_single)
 
 
 def precisions(value):

@@ -182,6 +182,9 @@ def _stated(self, op, assumptions=None):
 @lru_cache(maxsize=512)
 def _support(out, result, tangent, side, name):
     details = ["unit: Gaussian" if side is None else f"unit: atom at {side:+d}"]
+    if unit_only(out):
+        details.append("only unit inputs; in every execution precision the input, output and pullback "
+                       "retain their scale without relying on the shift, including at downstream uses")
     for scale, regime in ((-1, "shrinking"), (1, "growing")):
         if unit_only(out) or result.mode not in ("free", "bounded" if scale < 0 else "growing"):
             continue
