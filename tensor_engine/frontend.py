@@ -7704,8 +7704,10 @@ class _Builder:
         for m in operands[0]:       # graph inputs numbered in operand order
             read.append(self.lowered_operand(n, m, sum(value is not None for _, value in read)))
         values = [value for _, value in read if value is not None]
+        replays = self.replayed_lowering(n, where) if moves else []
         try:
-            out = aten_lowering.to_term(graphs, [operand for operand, _ in read], lambda sizes: self.dim(*sizes))
+            out = aten_lowering.to_term(graphs, [operand for operand, _ in read], lambda sizes: self.dim(*sizes),
+                                        replays)
             axes = aten_lowering.result_axes(out, [(operand.labels, value.axes) for operand, value in read
                                                    if value is not None], lambda lab: Axis("feat", lab.dim),
                                              Axis("pos", inserted=True))
@@ -7715,6 +7717,7 @@ class _Builder:
             raise FrontendError(f"{where} lowered to Core ATen: {error}{hint}") from None
         if moves:
             self.follows_extents(n, operands[0][0], read[0][0].labels, out.labels, where)
+            self.copies_no_extent(n, out, where)
         self.g.stated.extend(premise for premise in out.stated if premise not in self.g.stated)
         if isinstance(y, term.Input):
             return replace(values[y.index], axes=axes)
@@ -7747,8 +7750,39 @@ class _Builder:
             _, graphs = self.lowering(n)
         except FrontendError:
             return False
-        return all(aten_lowering.packet(m.target) in aten_lowering.INDEX
-                   for m in graphs[0].graph.nodes if m.op == "call_function")
+        return all(m.target in aten_lowering.INDEX for m in graphs[0].graph.nodes if m.op == "call_function")
+
+    def replayed_lowering(self, n, what: str) -> list[fx.GraphModule]:
+        """Call ``n``'s Core ATen lowering at the base build's first replayed batch or position extent (`replays`; none
+        where no extent is replayed), its index maps certified there too (`aten_lowering.to_term`)."""
+        node, inputs = self.groups[n.name][0], n.all_input_nodes
+        for _, (extent, _), values in self.replays([n], inputs, what):
+            if not extent:
+                continue
+            record = {self.groups[m.name][0].name: value for m, value in zip(inputs, values)}
+            tensors = [m for m in node.all_input_nodes if isinstance(record[m.name], torch.Tensor)]
+            try:
+                return [aten_lowering.lower(functools.partial(_recorded_call, node, record, tensors),
+                                            [record[m.name].detach().clone() for m in tensors])]
+            except Exception as error:      # noqa: BLE001 - torch's reason, named
+                raise FrontendError(f"{what} does not lower to Core ATen at a replayed {extent} extent "
+                                    f"({type(error).__name__}: {error})") from error
+        return []
+
+    def copies_no_extent(self, n, out: aten_lowering.Lowered, what: str) -> None:
+        """Refuse index-only call ``n`` (read as ``out``) copying along a new axis whose count equals, in every build, a
+        model input's batch or position extent: a literal count would freeze that extent as a fixed-count feature."""
+        placeholders = [[p for p in gm.graph.nodes if p.op == "placeholder"] for gm in self.gms]
+        extents = {tuple(record[nodes[i].name].shape[j] for record, nodes in zip(self.records, placeholders))
+                   for i, p in enumerate(placeholders[0]) for j, c in enumerate(self.layouts.get(p.name, ""))
+                   if LAYOUT_ROLES.get(c) in ("batch", "pos")}
+        copied = {t.ix.axis for t in term.walk(out.term) if isinstance(t, term.Move) and isinstance(t.ix, term.Bc)}
+        for k, lab in enumerate(out.labels):
+            sizes = tuple(record[node.name].shape[k] for record, node in zip(self.records, self.groups[n.name]))
+            if lab in copied and sizes in extents:
+                raise FrontendError(f"{what}: it copies {sizes[0]} times along a new axis, a batch or position extent "
+                                    "of the trace: read as a fixed count, that extent would be frozen (trace at other "
+                                    "extents if the count is fixed)")
 
     def follows_extents(self, n, m, labels: list, out: list, what: str) -> None:
         """Certificate that index-only call ``n`` of operand ``m`` (its torch axes labelled ``labels``, the result's

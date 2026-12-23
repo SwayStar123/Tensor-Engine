@@ -3248,3 +3248,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `expand`, `select`, `alias`) lower to moves the core certifies against torch's index table at every build
   (`index.table`, `Proofs/Core/IndexTable.lean`); head splits by `aten.view`/`permute`, `swapaxes`, `select` pairs and
   `expand`+`sum` derive as their arm spellings; slices, batch/position regroups and extent-baked shapes are refused.
+- ATen lowering index reader, review fixes (2026-12-23): `index.table` also requires the term's labels to be the
+  output's distinct ones (`check_sound` states it; a copy along an axis the output lacks passed on its 0-slice);
+  index maps are certified once more at a replayed batch or position extent; the reader is keyed by overload
+  (`view.dtype` is no view); a copy count equal to a trace extent is refused; `Radix` executes only an in-place regroup.

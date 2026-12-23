@@ -379,11 +379,14 @@ def _pick(x: Lowered, a, ins, outs, dim) -> Lowered:
                    labels)
 
 
-# Core ATen packet -> (operand, arguments by schema name, per torch axis its sizes over the builds for the operand and
-# the output, the frontend's dim for a run of sizes) -> its `Move`s
+_ATEN = torch.ops.aten
+# Core ATen overload (another overload of the packet, as `view.dtype`, reads values) -> (operand, arguments by schema
+# name, per torch axis its sizes over the builds for the operand and the output, the frontend's dim for a run of
+# sizes) -> its `Move`s
 INDEX = {
-    "view": _view, "permute": _permute, "unsqueeze": _unsqueeze, "squeeze": _squeeze,
-    "expand": _grow, "select": _pick, "alias": lambda x, a, ins, outs, dim: x,
+    _ATEN.view.default: _view, _ATEN.permute.default: _permute, _ATEN.unsqueeze.default: _unsqueeze,
+    _ATEN.squeeze.dims: _squeeze, _ATEN.expand.default: _grow, _ATEN.select.int: _pick,
+    _ATEN.alias.default: lambda x, a, ins, outs, dim: x,
 }
 
 
@@ -420,7 +423,10 @@ def certify(node: fx.Node, builds: list[fx.Node], x: Lowered, read) -> None:
         def axes(ls, extents):
             return " ".join([str(len(ls)), *(f"{'_' if lab is None else labels.index(lab)} {n}"
                                              for lab, n in zip(ls, extents))])
-        request = " ".join(["index.table" + wire, str(len(labels)), *(str(sizes.get(lab, 0)) for lab in labels),
+        if any(lab not in sizes for lab in labels):
+            raise FrontendError(f"{node.target}: its proposed index map has an axis neither the operand nor the "
+                                "output has")
+        request = " ".join(["index.table" + wire, str(len(labels)), *(str(sizes[lab]) for lab in labels),
                             axes(local.labels, out), "1", axes(x.labels, shape), str(table.numel()),
                             *(f"0 {v}" for v in table.reshape(-1).tolist())])
         if core.ask(request) != "1":
@@ -572,10 +578,16 @@ def result_axes(out: Lowered, operands: list[tuple[list, list]], feature, single
     return [singleton if lab is None else own[lab] if lab in own else feature(lab) for lab in out.labels]
 
 
-def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], dim) -> Lowered:
+def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], dim, replays: list[fx.GraphModule] = ()) -> Lowered:
     """Read the base build's lowered graph (``gms[0]``, agreeing with every build's by `signature`) as a term over
-    ``inputs``, one per placeholder; ``dim`` gives a new feature axis's dim from its sizes over the builds."""
+    ``inputs``, one per placeholder; ``dim`` gives a new feature axis's dim from its sizes over the builds. Each index
+    map is also certified on ``replays``, the call lowered at other batch and position extents."""
+    def ops(gm):        # its calls and their operand nodes: the sizes they read may follow the replayed extents
+        return [(n.op, n.target, [m.name for m in n.all_input_nodes]) for n in gm.graph.nodes]
+    if any(ops(gm) != ops(gms[0]) for gm in replays):
+        raise FrontendError("it lowers to other Core ATen ops at a replayed batch or position extent")
     graphs = [list(gm.graph.nodes) for gm in gms]
+    replayed = [list(gm.graph.nodes) for gm in replays]
     placeholders = iter(inputs)
     env, stated = {}, set()
     *nodes, output = graphs[0]
@@ -593,15 +605,15 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], dim) -> Lowered:
         a = {name: env[v] if isinstance(v, fx.Node) else v for name, v in arguments(node).items()}
         tensors = [v for v in a.values() if isinstance(v, Lowered)]
         key = packet(node.target)
-        if key in INDEX:
+        if node.target in INDEX:
             x = a["self"]
             builds = [nodes[k] for nodes in graphs]
             ins = list(zip(*(tuple(b.args[0].meta["val"].shape) for b in builds)))
             outs = list(zip(*(tuple(b.meta["val"].shape) for b in builds)))
             if len({len(b.meta["val"].shape) for b in builds}) != 1:
                 raise FrontendError(f"{node.target}: an output rank that differs between builds")
-            read = functools.partial(lambda law, v: law(v, a, ins, outs, dim), INDEX[key])
-            certify(node, builds, x, read)
+            read = functools.partial(lambda law, v: law(v, a, ins, outs, dim), INDEX[node.target])
+            certify(node, [*builds, *(nodes[k] for nodes in replayed)], x, read)
             env[node] = read(Lowered(_relabel(x.term, x.labels), x.labels, x.stated))
             continue
         if key in REDUCTIONS:

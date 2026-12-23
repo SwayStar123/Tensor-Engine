@@ -30,6 +30,7 @@ def _read(fn, *shapes, labels=(_X, _X)):
 
 _A = torch.ops.aten
 _G = (term.B, term.P, term.feature(_dim((2,))), term.feature(_dim((3,))))     # a (2, 3, 2, 3) operand
+_N = term.feature(_dim((4,)))
 
 
 def _certify(law=aten_lowering._permute, target=None):
@@ -41,6 +42,12 @@ def _certify(law=aten_lowering._permute, target=None):
         node.target, node.args = target, node.args[:1]
     return aten_lowering.certify(node, [node], aten_lowering.Lowered(term.Input(_G, 0), list(_G)),
                                  lambda x: law(x, a, None, None, _dim))
+
+
+def _copied(x, *rest):
+    """The transpose proposed with a copy along an axis the output lacks."""
+    t = aten_lowering._permute(x, *rest)
+    return aten_lowering.Lowered(term.move([*t.term.labels, _N], term.Bc(_N, _N.dim), t.term), t.labels)
 
 
 def _without_core():
@@ -60,6 +67,14 @@ def _listed():
     node = next(n for n in gm.graph.nodes if n.op == "call_function")
     node.args = (node.args[0], [node.args[1]])
     return aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_X, k), list(_X)) for k in range(2)], _dim)
+
+
+def _replayed(other):
+    """A feature split read at a (2, 3, 6) build and certified on ``other`` lowered at a replayed (5, 3, 6)."""
+    split = lambda x: x.view(*x.shape[:2], 2, 3)        # noqa: E731
+    return aten_lowering.to_term([aten_lowering.lower(split, [torch.randn(2, 3, 6)])],
+                                 [aten_lowering.Lowered(term.Input(_X, 0), list(_X))], _dim,
+                                 [aten_lowering.lower(other or split, [torch.randn(5, 3, 6)])])
 
 
 _TABLE = torch.arange(6.0)       # a tensor constant of the lowered graph
@@ -109,6 +124,7 @@ PLANTS = {
     "tensor_engine.aten_lowering:certify": tuple(
         Plant(fault, _certify, raises=FrontendError) for fault in (
             lambda: _certify(lambda x, *rest: x),                      # the identity proposed for a transpose
+            lambda: _certify(_copied),
             lambda: _certify(target=_A.neg.default), _without_core)),   # an op reading values
     "tensor_engine.aten_lowering:_expand": Plant(
         lambda: aten_lowering._expand(term.Input(_X[::2], 0), list(_X)),        # a position axis
@@ -140,5 +156,7 @@ PLANTS = {
             lambda: _read(lambda x: x + _TABLE, _ONE),
             lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE),
             lambda: _read(lambda x: x.dim(), _ONE),
-            lambda: _read(lambda x: x.squeeze(1), ((2, 1, 6),), ((2, 3, 6),)))),      # its rank differs by build
+            lambda: _read(lambda x: x.squeeze(1), ((2, 1, 6),), ((2, 3, 6),)))) +      # its rank differs by build
+    (Plant(lambda: _replayed(lambda x: x.view(*x.shape[:2], 2, 3).neg()), lambda: _replayed(None),
+           raises=FrontendError),),
 }

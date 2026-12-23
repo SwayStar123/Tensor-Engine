@@ -374,12 +374,15 @@ def movement(t):
             case term.Radix(axes=(), outs=()) if len(xs) == 1 and set(args[0].labels) == set(t.labels):
                 return g.reshape(xs[0], dims(t), name, order=tuple(args[0].labels.index(l) for l in t.labels))
             case term.Radix(axes=axes, outs=outs, extents=extents) if len(xs) == 1:
-                # the regrouped features among the trailing ones; the others keep their coordinates
-                lead = (term.B, term.P)
-                require(args[0].labels[:2] == t.labels[:2] == lead and set(axes) <= set(args[0].labels[2:])
-                        and set(outs) <= set(t.labels[2:]) and len(dims(t)) == len(t.labels) - 2
+                # a contiguous run of the trailing features regrouped in place, the others where they were: a row-major
+                # reshape
+                lead, source, axes = (term.B, term.P), tuple(args[0].labels[2:]), tuple(axes)
+                at = next((k for k in range(len(source) - len(axes) + 1) if source[k:k + len(axes)] == axes), None)
+                require(args[0].labels[:2] == t.labels[:2] == lead and axes and at is not None
+                        and tuple(t.labels[2:]) == source[:at] + tuple(outs) + source[at + len(axes):]
+                        and len(dims(t)) == len(t.labels) - 2
                         and (not extents or extents == tuple(l.dim for l in outs)), t,
-                        "a feature regroup with verified extents")
+                        "a feature regroup in place with verified extents")
                 return g.reshape(xs[0], dims(t), name)
             case term.Cat(out=axis, axes=axes) if axis.sort == term.FEATURE:
                 require(len(axes) == len(xs) and all(tuple(axis if l == src else l for l in a.labels) == t.labels

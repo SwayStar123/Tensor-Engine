@@ -1,7 +1,8 @@
 /- The index-table certificate (`index.table`, `tensor_engine/aten_lowering.py`'s reader of index-only ops): a valued
    term built only of op inputs and one-operand moves reads, at every output entry, the operand entry a table names
-   (`Proofs/Core/IndexTable.lean`: `check_sound`). The table is torch's op evaluated on an injective encoding of its
-   operands; the torch axes of the output and of each operand name their wire label (`_`: a singleton).
+   (`Proofs/Core/IndexTable.lean`: `check_sound`); its labels are the output's, each on one torch axis. The table is
+   torch's op evaluated on an injective encoding of its operands; the torch axes of the output and of each operand
+   name their wire label (`_`: a singleton).
 
    Request: the valued term (`TermEvalApi`), then each wire label's extent, the output's torch axes, each op input's
    torch axes (`<k> (<label>|_ <size>)*`), and per output entry in row-major order `-` (a zero) or `<input> <offset>`
@@ -60,9 +61,11 @@ def entryOk (t : Valued) (ext : Nat → Nat) (out : Axes) (ins : List Axes) (xs 
       | _ => false
     | _, _ => false
 
-/-- The term is index-only and, at each label's extent `ext`, reads at every output entry what `table` names. -/
+/-- The term is index-only, its root's labels are the output's distinct labels, and at each label's extent `ext` it
+    reads at every output entry what `table` names. -/
 def check (t : Valued) (ext : Nat → Nat) (out : Axes) (ins : List Axes) (table : List (Option (Nat × Nat))) : Bool :=
-  t.evaluable && indexOnly t && fits ext out && ins.all (fits ext) && table.length == count out &&
+  t.evaluable && indexOnly t && (labelsOf out).Nodup && (t.labelsOf t.term.root).isPerm (labelsOf out) &&
+    fits ext out && ins.all (fits ext) && table.length == count out &&
     (List.range table.length).all fun o => entryOk t ext out ins (unflat (sizes out) o) (table.getD o none)
 
 def axes : Parser Axes := do

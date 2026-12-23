@@ -1,6 +1,7 @@
-/- `index.table`'s soundness: a certified index-only term's value (`Core/TermEval`'s `eval`, over ℝ) at every output
-   entry is the operand entry the table names, at every input: the term is torch's index op on the encoding's
-   table, for all values. The table itself is torch's (the declared membership bit, `aten_lowering.INDEX`). -/
+/- `index.table`'s soundness: a certified index-only term has the output's distinct labels, and its value
+   (`Core/TermEval`'s `eval`, over ℝ) at every output entry is the operand entry the table names, at every input: the
+   term is torch's index op on the encoding's table, for all values. The table itself is torch's (the declared
+   membership bit, `aten_lowering.INDEX`). -/
 import TensorEngine.Core.IndexTable
 import TensorEngine.Proofs.Core.TermEval
 
@@ -49,11 +50,13 @@ lemma v_source {t : Valued} (ht : t.evaluable) (hi : indexOnly t) (env : Env ℝ
 
 theorem check_sound {t : Valued} {ext : List Nat} {out : Axes} {ins : List Axes} {table : List (Option (Nat × Nat))}
     (h : check t (fun l => ext.getD l 0) out ins table = true) (env : Env ℝ) (hext : env.ext = fun l => ext.getD l 0) :
-    fits env.ext out = true ∧ table.length = count out ∧
+    (labelsOf out).Nodup ∧ (t.labelsOf t.term.root).Perm (labelsOf out) ∧ fits env.ext out = true ∧
+      table.length = count out ∧
       ∀ o < table.length, t.eval env (coordOf out (unflat (sizes out) o)) = gather env ins (table.getD o none) := by
-  simp only [check, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range] at h
-  obtain ⟨⟨⟨⟨⟨ht, hi⟩, hout⟩, -⟩, hlen⟩, hall⟩ := h
-  refine ⟨hext ▸ hout, hlen, fun o ho => ?_⟩
+  simp only [check, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range, decide_eq_true_eq,
+    List.isPerm_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨ht, hi⟩, hnd⟩, hperm⟩, hout⟩, -⟩, hlen⟩, hall⟩ := h
+  refine ⟨hnd, hperm, hext ▸ hout, hlen, fun o ho => ?_⟩
   have hroot : t.term.root < t.term.nodes.size := by
     simp only [Valued.evaluable, Bool.and_eq_true, beq_iff_eq] at ht
     omega

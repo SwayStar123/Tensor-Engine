@@ -150,7 +150,7 @@ def test_every_index_law_is_spot_checked():
     seen = set()
     for fn in INDEX_SPOT.values():
         gm = aten_lowering.lower(fn, [torch.randn(2, 3, 6)])
-        seen |= {aten_lowering.packet(n.target) for n in gm.graph.nodes if n.op == "call_function"}
+        seen |= {n.target for n in gm.graph.nodes if n.op == "call_function"}
     assert set(aten_lowering.INDEX) <= seen
 
 
@@ -254,6 +254,12 @@ def _pair(a):
     return _ATEN.view(a, [a.shape[0], a.shape[1], 2, -1])
 
 
+def _copies(n):
+    """A body summing a softmax over n literal copies of each group of 4 features."""
+    return lambda a: torch.softmax(_ATEN.expand(_ATEN.unsqueeze(_grouped(a), 3), [a.shape[0], a.shape[1], -1, n, 4]),
+                                   -1).sum(3).flatten(-2)
+
+
 def _halves(a):
     return a.unflatten(-1, (2, -1))
 
@@ -273,16 +279,16 @@ INDEX = {
                     lambda a: torch.cat([_halves(a)[:, :, 0] * torch.sigmoid(_halves(a)[:, :, 1]),
                                          _halves(a)[:, :, 1]], -1)),
     "expand_sum": (lambda a: torch.softmax(_ATEN.expand(_ATEN.unsqueeze(_grouped(a), 3),
-                                                        [a.shape[0], a.shape[1], -1, 2, 4]), -1).sum(3).flatten(-2),
-                   lambda a: (2 * torch.softmax(_grouped(a), -1)).flatten(-2)),
+                                                        [a.shape[0], a.shape[1], -1, 3, 4]), -1).sum(3).flatten(-2),
+                   lambda a: (3 * torch.softmax(_grouped(a), -1)).flatten(-2)),
     # no arm reorders two feature axes: a softmax over strided groups of width / 4 against one over contiguous groups
     "feature_transpose": (lambda a: torch.softmax(_ATEN.permute(_grouped(a), [0, 1, 3, 2]), -1).transpose(-1, -2)
                           .flatten(-2), lambda a: torch.softmax(a.view(*a.shape[:-1], 4, -1), -1).flatten(-2)),
     "select_gate": (lambda a: a * torch.sigmoid(_ATEN.select(_pair(a), 2, 1)).repeat_interleave(2, -1),
                     lambda a: a * torch.sigmoid(_halves(a)[:, :, 1]).repeat_interleave(2, -1)),
-    "expand_copies": (lambda a: (_ATEN.expand(_ATEN.unsqueeze(_grouped(a), 3), [a.shape[0], a.shape[1], -1, 2, 4])
+    "expand_copies": (lambda a: (_ATEN.expand(_ATEN.unsqueeze(_grouped(a), 3), [a.shape[0], a.shape[1], -1, 3, 4])
                                  * torch.softmax(_grouped(a), -1).unsqueeze(3)).mean(3).flatten(-2),
-                      lambda a: (_grouped(a).unsqueeze(3).expand(-1, -1, -1, 2, -1)
+                      lambda a: (_grouped(a).unsqueeze(3).expand(-1, -1, -1, 3, -1)
                                  * torch.softmax(_grouped(a), -1).unsqueeze(3)).mean(3).flatten(-2)),
     "unsqueeze_squeeze": (lambda a: _ATEN.squeeze.dim(_ATEN.unsqueeze(a, 2) * 2, 2), lambda a: a * 2),
 }
@@ -300,15 +306,60 @@ def test_index_only_calls_derive_as_their_arm_spellings(case):
     (lambda a: a * _ATEN.view(a, [a.shape[0], -1]).mean(-1, keepdim=True).unsqueeze(1),
      r"a view regrouping the batch or a position axis"),
     (lambda a: _ATEN.view(_centred(_ATEN.view(a, [2, 5, -1, 4]), -1), [2, 5, -1]),
-     r"at a replayed batch extent its result has shape"),
+     r"does not certify its proposed index map Move at the build of operand shape \[5, 5, 8\]"),
     (lambda a: a * _ATEN.select(_pair(a), 2, a.shape[1] - 4).repeat_interleave(2, -1),
      r"sub is computed from the runtime position extent"),
+    *((_copies(n), rf"copies {n} times along a new axis, a batch or position") for n in (2, 5)),
 ])
 def test_index_only_calls_off_the_certified_maps_are_refused(body, reason):
-    """Slices have no law yet; a view merging the batch or a position axis, a shape baked at the traced extents and
-    an index computed from an extent are not index maps of the shipped kind."""
+    """Slices have no law yet; a view merging the batch or a position axis, a shape baked at the traced extents (its
+    map refused at a replayed batch extent) and an index computed from an extent are not index maps of the shipped
+    kind, nor is a copy count equal to the trace's batch or position extent."""
     with pytest.raises(FrontendError, match=reason):
         _rules(body)
+
+
+_A3, _B2 = term.feature(_dim((3,))), term.feature(_dim((2,)))
+
+
+def _index_table(out_labels):
+    """The core's `index.table` reply for ``Bc``-copying a 3-entry feature along a 2-entry one against the identity
+    table of an output whose torch axes carry ``out_labels``."""
+    from tensor_engine.defn import reads
+    t = term.move([_A3, _B2], term.Bc(_B2, _B2.dim), term.Input((_A3,), 0))
+    wire, labels = reads.valued(SimpleNamespace(inputs=[SimpleNamespace(dims=(_A3.dim,))],
+                                                output=SimpleNamespace(dims=(_A3.dim, _B2.dim)), attrs={}),
+                                term.Defn(t), "")
+    extents = {_A3: 3, _B2: 2}
+    entries = [k // 2 if _B2 in out_labels else k for k in range(math.prod(extents[lab] for lab in out_labels))]
+    return core.ask(" ".join(["index.table" + wire, str(len(labels)), *(str(extents[lab]) for lab in labels),
+                              str(len(out_labels)), *(f"{labels.index(lab)} {extents[lab]}" for lab in out_labels),
+                              "1", f"1 {labels.index(_A3)} 3", str(len(entries)), *(f"0 {k}" for k in entries)]))
+
+
+def test_the_index_table_refuses_a_term_with_an_axis_the_output_lacks():
+    """`check_sound` ties the term's labels to the output's: a copy along a second axis the output lacks is refused
+    (the check before read only its 0-slice), the same copy onto an output with that axis certified."""
+    assert _index_table((_A3,)) == "0"
+    assert _index_table((_A3, _B2)) == "1"
+
+
+def test_a_feature_regroup_executes_as_a_reshape_only_in_place():
+    """(a, b, c) viewed as (o, c) regroups (a, b) into o in place (`reshape.regrouped`) and executes as a row-major
+    reshape; the same regroup labelled (c, o) would need a permute first and is refused."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.primitives.reshape import regrouped
+    g = Graph()
+    dims = [g.dim(name, base_size=n) for name, n in (("a", 2), ("b", 3), ("c", 4), ("o", 6))]
+    a, b, c, o = term.features(tuple(dims))
+    x = g.input("x", tuple(dims[:3]), encoding="dense")
+    in_place = regrouped(term.Input((term.B, term.P, a, b, c), 0), tuple(dims[:3]), (dims[3], dims[2]),
+                         (o, c), (dims[3], dims[2]))
+    assert in_place.labels[2:] == (o, c)
+    assert g.define(term.Defn(in_place), [x], "regrouped").dims == (dims[3], dims[2])
+    moved = term.move((term.B, term.P, c, o), in_place.ix, in_place.args[0])
+    with pytest.raises(DerivationError, match="a feature regroup in place"):
+        g.define(term.Defn(moved), [x], "moved")
 
 
 class _Block(nn.Module):
