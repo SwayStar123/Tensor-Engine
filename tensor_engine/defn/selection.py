@@ -67,7 +67,12 @@ def _ranking(sel, score):
     # A compound external ranking has no binding or update law. Never expand its shared prefixes here.
     if term.children(bias) or not isinstance(bias, (term.Buf, term.Const)):
         return False
-    action = character(_local(rank, {score: term.Input(score.labels, 0)}), (sel.along,))
+    ports, others = {score: term.Input(score.labels, 0)}, ()
+    if isinstance(bias, term.Buf) and bias.recorded is None:
+        # Check the ranking law for every external bias, not a range for its runtime value.
+        ports[bias] = term.Input(bias.labels, 1)
+        others = (bias.labels,)
+    action = character(_local(rank, ports), (sel.along,), others)
     return action is not None and action.value == action.held == core.Shift("shifted", 1)
 
 

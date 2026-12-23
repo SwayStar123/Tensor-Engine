@@ -36,12 +36,11 @@ def capture_stated(out, primitive, op, laws, scales):
 
 def _selection(out):
     """Missing certification is not evidence that a selection has no obligations."""
-    from .. import core
     from .program import require
     parts = selection.selected_sum(out)
-    if not core.available() and parts is None and out is not None:
+    if parts is None and out is not None:
         require(not any(isinstance(x, term.Sel) and not x.finite for x in term.walk(out)),
-                out, "the verified core to establish selection obligations")
+                out, "a verified measure for selection obligations")
     return parts
 
 

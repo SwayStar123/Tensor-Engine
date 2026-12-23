@@ -618,6 +618,9 @@ def test_zero_product_requires_a_finite_literal_witness(monkeypatch):
         product = t.Defn(t.co("mul", zero, factor))
         assert interpret(product, op, [], None, CTX).isnan().item()
         assert not core.row_facts(op, product)
+        g, h, x = _graph()
+        with pytest.raises(DerivationError, match="finite"):
+            g.define(t.Defn(_probabilities(t.co("add", x, factor))), [h], "bad")
 
     monkeypatch.setattr(core, "_LIB", None)
     assert not core.row_facts(op, clean)
@@ -2374,15 +2377,20 @@ def test_remapping_deep_and_oversized_counts():
     assert exact_count(expr[1]) is None and exact_count(expr) is None
 
 
-def test_no_core_cannot_silently_drop_normalized_selection_obligations(monkeypatch):
+@pytest.mark.parametrize("biased", [False, True])
+def test_normalized_selection_keeps_obligations_with_an_external_ranking(monkeypatch, biased):
     from tensor_engine import Assumptions
     from tensor_engine.primitives import of
     g = Graph()
     m, k = (g.dim(name, base_size=base, width=1) for name, base in (("members", 4), ("k", 1)))
     s = g.input("s", m, encoding="dense")
     v = g.input("v", (m, g.dim("d", base_size=1)), encoding="dense")
-    op = g.route(s, v, m, k, "out").producer
+    op = g.route(s, v, m, k, "out", selection_bias=biased).producer
     assert any("no gradient" in issue for issue in of(op).issues(op, Assumptions()))
+    with monkeypatch.context() as refused:
+        refused.setattr(core, "row_facts", lambda *args: {})
+        with pytest.raises(DerivationError, match="selection"):
+            of(op).issues(op, Assumptions())
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.raises(DerivationError, match="selection"):
         of(op).issues(op, Assumptions())
