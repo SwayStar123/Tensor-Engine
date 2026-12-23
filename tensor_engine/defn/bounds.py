@@ -245,6 +245,34 @@ def variant(op, out):
     return None
 
 
+def _leaves(t):
+    """A port for each non-literal leaf, in walk order."""
+    from .canonical import number
+    ports = {}
+    for x in term.walk(t):
+        if not x.operands and number(x) is None and x not in ports:
+            ports[x] = term.Input(x.labels, len(ports))
+    return ports
+
+
+def _normal(t):
+    """The canonical form of ``t`` where the core proves it the same function of the leaves, else ``t``: a Python
+    normal form only proposes."""
+    from .canonical import canonical
+    from .correspondence import _local
+    from .reads import valued
+    from ..graph import Op
+    proposal = canonical(t)
+    ports = _leaves(t)
+    if proposal == t or set(_leaves(proposal)) - set(ports):
+        return t
+    op = Op("", tuple(_port(x.labels) for x in ports), _port(t.labels))
+    a, b = (_local(x, dict(ports)) for x in (t, proposal))
+    if a is None or b is None or not all(map(_declared, (*term.walk(a), *term.walk(b)))):
+        return t
+    return proposal if core.equivalent(valued(op, term.Defn(a), "")[0], valued(op, term.Defn(b), "")[0]) else t
+
+
 @fact
 def point(t):
     """The literal the core's exact-real range proves ``t`` equal to everywhere on its domain, if any."""
@@ -253,10 +281,7 @@ def point(t):
     from ..graph import Op
     if not core.available() or number(t) is not None:
         return None
-    ports = {}
-    for x in term.walk(t):
-        if not x.operands and number(x) is None and x not in ports:
-            ports[x] = term.Input(x.labels, len(ports))
+    ports = _leaves(t)
     out = _local(t, ports)
     if out is None or not all(map(_declared, term.walk(out))):
         return None
@@ -279,11 +304,11 @@ def _edge(x):
     b, = (arg for arg in x.args if arg is not a)
     if number(b) is not None:
         return a, None, {}
-    if isinstance(b, (term.Stop, term.Red)):
-        return a, b, {}
-    if (c := point(b)) is not None:
+    # A live sum can be a proved literal (a simplex sum), a temperature and not a shift. A detached field is read as a
+    # shift unproved: its prefixes are not resubmitted per edge.
+    if not isinstance(b, term.Stop) and (c := point(b)) is not None:
         return a, None, {b: c}
-    return None
+    return (a, b, {}) if isinstance(b, (term.Stop, term.Red)) else None
 
 
 def _live(field):
@@ -300,7 +325,7 @@ def _live(field):
 
 def _translation(z, axes):
     """Only propose cuts. shift_sound checks each local wire; rewrite_row consumes the composed row path."""
-    from .canonical import canonical, rebuild
+    from .canonical import rebuild
     from .correspondence import _local
     known = table((_translation, axes))
     path = []
@@ -316,7 +341,7 @@ def _translation(z, axes):
     for x, a, b, literal in reversed(path):
         stripped = known[a]
         if stripped is None or b is None and stripped is a:
-            known[x] = stripped if stripped is None else canonical(rebuild(x, literal)) if literal else x
+            known[x] = stripped if stripped is None else _normal(rebuild(x, literal)) if literal else x
             continue
         # Check the frontier before rebuilding: an unrelated shared field is visited once, not per logit.
         if b is not None and _offset_reads(b, axes) != {a}:
@@ -348,8 +373,8 @@ def _translation(z, axes):
         if b is not None:
             known[x] = stripped
         else:
-            # A substituted literal leaves a term outside the reading's normal form: put it in that form.
-            known[x] = canonical(rebuild(x, {a: stripped, **literal})) if literal else rebuild(x, {a: stripped})
+            # Readers take a substituted literal in normal form, licensed by the core against the certified term.
+            known[x] = _normal(rebuild(x, {a: stripped, **literal})) if literal else rebuild(x, {a: stripped})
     return known[z]
 
 

@@ -182,6 +182,31 @@ def test_point_literals_need_the_core(monkeypatch):
     assert point(scaled_mass) is None
 
 
+def test_literal_logits_are_the_certified_term(monkeypatch):
+    from tensor_engine.defn import canonical
+    from tensor_engine.defn.bounds import ratio as certified
+    _, x, _ = inputs()
+    axis = x.labels[-1]
+    two = t.Const((), 2.)
+    temperatures = (t.co("exp", t.co("log", two)), t.co("mul", two, t.red("sum", (axis,), t.softmax(x, axis))))
+    shifted = t.co("sub", x, t.Stop(t.red("max", (axis,), x)))
+    spellings = [t.softmax(t.co("div", z, temperature), axis) for temperature in temperatures for z in (x, shifted)]
+
+    def logits():
+        rows = (certified(out).logits for out in spellings)
+        return {(row.fn, row.args[0] is x, canonical.number(row.args[1])) for row in rows}
+
+    assert logits() == {("mul", True, Fraction(1, 2))}
+    # A wrong Python normal form for the logits alone (read's own proposals keep their source check).
+    right = canonical.canonical
+    monkeypatch.setattr(canonical, "canonical", lambda root, **kw: right(root, **kw) if kw else t.co("mul", root, two))
+    assert logits() == {("div", True, 2)}
+    # The unlicensed proposal never reaches the derivation: the literal's quotient is refused instead.
+    for case in ("temp_extra_exp", "temp_inner_simplex"):
+        with pytest.raises(DerivationError, match="nonzero denominator"):
+            _probe(case, True)
+
+
 def _coefficients(g, y, mass=True, selected=False):
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.objectives import CROSS_ENTROPY
@@ -256,6 +281,8 @@ def _probe(case, define):
     elif case == "learned_temperature":
         out = t.softmax(t.co("mul", x, t.Param((), start=t.Start.ONES)), axis)
         ref = lambda: g.gain(h, "probe_0", ())
+    elif case == "bare_simplex":
+        out = t.softmax(t.co("div", x, t.red("sum", (axis,), t.softmax(x, axis))), axis)
     elif case in ("softmax_capped", "sigmoid_logits", "relu_logits", "silu_logits"):
         fn = "tanh" if case == "softmax_capped" else case.split("_")[0]
         out = t.softmax(t.co(fn, x), axis)
@@ -275,8 +302,8 @@ def _probe(case, define):
 
 @pytest.mark.parametrize("case", [
     "softmax_noshift", "softmax_mean_shift", "softmax_live_max", "softmax_bias", "softmax_temp",
-    "softmax_temp_hand", "temp_reordered", "temp_extra_exp", "temp_inner_simplex", "learned_temperature", "softmax_capped",
-    "sigmoid_logits", "relu_logits", "silu_logits", "mean_first", "mean_last",
+    "softmax_temp_hand", "temp_reordered", "temp_extra_exp", "temp_inner_simplex", "bare_simplex", "learned_temperature",
+    "softmax_capped", "sigmoid_logits", "relu_logits", "silu_logits", "mean_first", "mean_last",
     "biased_cap", "learned_gate", "tempered_silu",
 ])
 def test_ratio_coefficients(case):

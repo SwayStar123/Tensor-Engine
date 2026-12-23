@@ -59,16 +59,21 @@ def _split(args, role):
     return yes, no
 
 
+def _ranked(rank):
+    """The ranking and the operands of its additive translation, if any: the terms `_ranking` can read as the score."""
+    return (rank, *rank.args) if isinstance(rank, term.Co) and rank.fn == "add" and rank.attr is None else (rank,)
+
+
 def _ranking(sel, score):
     """A detached ranking port. A registered additive bias must translate with the score, live and held."""
     from .bounds import character
     from .correspondence import _local
-    rank = sel.arg
+    rank, *operands = _ranked(sel.arg)
     if rank is score:
         return True
-    if not isinstance(rank, term.Co) or rank.fn != "add" or rank.attr is not None:
+    if not operands:
         return False
-    sources, offsets = _split(rank.args, lambda x: x is score)
+    sources, offsets = _split(operands, lambda x: x is score)
     if len(sources) != 1 or len(offsets) != 1:
         return False
     bias, = offsets
@@ -123,11 +128,10 @@ def _measure(weight, axis):
     selectors = [x for x in _product(weight) if isinstance(x, term.Sel)]
     if len(selectors) != 1:
         return None
-    rank = selectors[0].arg
-    factors = _product(weight, frozenset((rank, *rank.args)) if isinstance(rank, term.Co) and rank.fn == "add"
-                       else frozenset((rank,)))
+    factors = _product(weight, frozenset(_ranked(selectors[0].arg)))
     restriction = _restriction(factors, axis)
-    # A literal in a normalised measure would rescale its floor; without the core, only the two-factor measure.
+    # A literal in a normalised measure cancels at floor 0 and rescales any other floor: neither is the route's scale.
+    # Without the core, only the two-factor measure.
     if restriction is None or floor is not None and restriction[2] != 1 or not core.available() and len(factors) != 2:
         return None
     score, indicator, q = restriction
