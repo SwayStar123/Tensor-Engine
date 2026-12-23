@@ -4,6 +4,7 @@ from functools import lru_cache
 
 from .. import core
 from . import bounds, contractions, term
+from .canonical import number
 from .memo import dependent, fact, term_for
 from .scalar import _extent, _list, divisor, program
 
@@ -17,11 +18,22 @@ class Row:
     ordered: bool
 
 
+def _singular(n) -> bool:
+    """Whether ``n`` is singular where an operand vanishes, as a normaliser in any spelling is: a quotient, reciprocal,
+    log, or a power whose exponent is not a nonnegative literal."""
+    if not isinstance(n, term.Co):
+        return False
+    if n.fn == "pow":
+        q = number(n.args[1])
+        return q is None or q < 0
+    return n.fn in ("div", "reciprocal", "rsqrt", "log")
+
+
 @fact
 def candidate(out):
     """Unknown row analyses must not suppress a score premise or substitute the weight scale."""
     nodes = term.walk(out, auxiliary=True)
-    return contractions.has_exponential(nodes) and any(isinstance(n, term.Co) and n.fn == "div" for n in nodes)
+    return contractions.has_exponential(nodes) and any(map(_singular, nodes))
 
 
 @dependent

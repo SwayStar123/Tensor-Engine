@@ -9,6 +9,7 @@ sigmoid_attention: Ein[b, p, k]: need a Gram law for this contraction and its tw
 softmax_live_max: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 softmax_mean_shift: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 softmax_noshift: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+softmax_pow: Co(mul)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 softmax_temp_hand: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 softmax_two_axes: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 softsign: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
