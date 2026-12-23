@@ -14,6 +14,7 @@ and the library's own; `tests/test_gauss_quad.py` checks the digest and that the
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import sys
@@ -28,6 +29,7 @@ TABLE = Path(__file__).with_name("quad_table.json")
 STAMP = core.LIBRARY.with_name("quad_table.stamp")
 
 _recorded: dict[str, str] | None = None     # while generating: every request's reply, the table unread
+_replies: dict[str, str] = {}               # this process's core replies beyond the table, by request digest
 
 
 def _digest(text: str) -> str:
@@ -47,29 +49,61 @@ def entries() -> dict[str, str]:
     return table["replies"] if STAMP.read_text().split() == [_file_digest(core.LIBRARY), table["core"]] else {}
 
 
+def _known(key: str) -> str | None:
+    """The reply `ask` reads without the core: while generating, one recorded; else the table's or the process's."""
+    return _recorded.get(key) if _recorded is not None else entries().get(key) or _replies.get(key)
+
+
+def answered(text: str) -> bool:
+    return _known(_digest(text)) is not None
+
+
 def ask(text: str) -> str:
-    """The core's answer to a quadrature request: the table's reply for it, else the core's; a refusal raises."""
-    reply = None if _recorded is not None else entries().get(_digest(text))
+    """The core's answer to a quadrature request: the table's reply for it, else the core's (kept for the process); a
+    refusal raises."""
+    key = _digest(text)
+    reply = _known(key)
     if reply is None:
         reply = core.request(text)
-        if _recorded is not None:
-            _recorded[_digest(text)] = reply
+        (_replies if _recorded is None else _recorded)[key] = reply
     return core.decode_reply(text, reply)
+
+
+def _batches(texts) -> dict[tuple, dict[str, str]]:
+    """nest-shift requests by equal grid (their header's last three fields and their blocks), as digest -> header."""
+    groups = {}
+    for text in texts:
+        op, header, blocks = text.split("\n", 2)
+        groups.setdefault((op, tuple(header.rsplit(" ", 3)[1:]), blocks), {})[_digest(text)] = header
+    return groups
+
+
+def _batch(op, headers: dict[str, str], blocks) -> dict[str, str]:
+    """One core request for equal-grid headers (`NestApi.batch`: they share inner expansions, each reply its request's
+    own), the replies keyed as the individual requests'."""
+    answers = core.ask("\n".join((op, "|".join(headers.values()), blocks))).splitlines()
+    return {key: "ok " + answer for key, answer in zip(headers, answers, strict=True)}
+
+
+def prefetch(texts) -> None:
+    """Ask the core for the nest-shift requests among ``texts`` that `ask` would, equal grids in one batch; a refused
+    batch (its summed work over the core's limit, or one request refused) leaves its requests to `ask`."""
+    missing = [text for text in dict.fromkeys(texts) if text.startswith("nest-shift\n") and not answered(text)]
+    for (op, _, blocks), headers in _batches(missing).items():
+        if len(headers) > 1:
+            with contextlib.suppress(core.CoreError):
+                (_replies if _recorded is None else _recorded).update(_batch(op, headers, blocks))
 
 
 def _shift_replies(sigma, level, requests):
     """Batch equal-grid headers in the core; replies are keyed by the individual requests, as at runtime."""
     from . import gauss_quad, softmax_moments
-    groups = {}
-    for g, c, sink, parts, e in requests:
-        grid = softmax_moments._grid(g, c, sigma, sink, parts, e, level)
-        request = gauss_quad._nest_request(**softmax_moments._program(g, c, sigma, sink, parts, e), **grid)
-        op, header, blocks = request.split("\n", 2)
-        groups.setdefault((op, grid["start"], blocks), {})[_digest(request)] = header
+    texts = [gauss_quad._nest_request(**softmax_moments._program(g, c, sigma, sink, parts, e),
+                                      **softmax_moments._grid(g, c, sigma, sink, parts, e, level))
+             for g, c, sink, parts, e in requests]
     replies = {}
-    for (op, _, blocks), headers in groups.items():
-        answers = core.ask("\n".join((op, "|".join(headers.values()), blocks))).splitlines()
-        replies.update((key, "ok " + answer) for key, answer in zip(headers, answers, strict=True))
+    for (op, _, blocks), headers in _batches(texts).items():
+        replies.update(_batch(op, headers, blocks))
     return replies
 
 

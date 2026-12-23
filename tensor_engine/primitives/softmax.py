@@ -6,7 +6,7 @@ import string
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from functools import cached_property, lru_cache
+from functools import cached_property, lru_cache, partial
 from typing import Literal, get_args
 
 import numpy as np
@@ -390,19 +390,23 @@ def _pattern_coefficients(classes: tuple, constant: int, common: float, degree: 
     """kappa(sizes, e) = Sum_{pi <= sigma} mu(pi, sigma) m(pi, e) for sigma a partition of each class's Gaussian positions
     into blocks of ``sizes`` (one tuple per class): the weight `RowLaw.expect` gives the sum with sigma's equalities and no
     distinctness."""
+    from ..gauss_quad import prefetched
     m = class_moments(classes, constant, degree, sink, common)
-    result = {}
+    sums = {}
     for sizes, e in m.keys():
         blocks = [(k, size) for k, class_sizes in enumerate(sizes) for size in class_sizes]
-        terms = {}
+        terms = sums[sizes, e] = {}
         for split in itertools.product(*(tuple(set_partitions(tuple(range(size)))) for _, size in blocks)):
             parts = [[] for _ in sizes]
             for (k, _), refined in zip(blocks, split):
                 parts[k].extend(len(b) for b in refined)
             key = tuple(tuple(sorted(p, reverse=True)) for p in parts), e
             terms[key] = terms.get(key, 0) + mobius(split)
+    prefetched(partial(m.bounds, terms, level) for terms in sums.values())
+    result = {}
+    for key, terms in sums.items():
         low, high = m.bounds(terms, level)
-        result[sizes, e] = low if low == high else _Band(low, high)
+        result[key] = low if low == high else _Band(low, high)
     return result
 
 
@@ -493,6 +497,8 @@ class RowLaw:
         return {k: mask.astype(object) for k, mask in enumerate(self._classes) if mask.any()}
 
     def _coefficients(self, level) -> dict:
+        from ..gauss_quad import prefetched
+        prefetched(partial(_pattern_coefficients, *row, self.degree, self.sink, level) for row in set(self.rows))
         tables = {row: _pattern_coefficients(*row, self.degree, self.sink, level) for row in set(self.rows)}
         return {key: np.array([tables[row][key] for row in self.rows]) for key in tables[self.rows[0]]}
 

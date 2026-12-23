@@ -237,6 +237,40 @@ def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str
     return verdicts
 
 
+_collected: list[str] | None = None     # in `prefetched`'s first pass: the nested requests to ask before the reads
+
+
+class _Deferred(Exception):
+    """A nested request `prefetched` collects instead of asking."""
+
+
+def prefetched(reads) -> None:
+    """Prepare ``reads`` (callables): run them once collecting the nested requests they would ask the core first, and
+    ask those together (`quad_table.prefetch`), so the reads that follow find the replies. Inside another's first pass
+    it collects for that one (raising `_Deferred` if a read deferred). A cached read's cache keeps no deferred value
+    (`lru_cache` stores no exception); a pass stops at the first other exception, which the reads raise themselves."""
+    global _collected
+    outer = _collected is not None
+    if not outer:
+        _collected = []
+    deferred = False
+    try:
+        for read in reads:
+            try:
+                read()
+            except _Deferred:
+                deferred = True
+            except Exception:
+                break
+    finally:
+        if not outer:
+            collected, _collected = _collected, None
+    if outer and deferred:
+        raise _Deferred
+    if not outer:
+        quad_table.prefetch(collected)
+
+
 def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: int, start: int,
            blocks, box: tuple[Range, ...] = (), shift: bool = False) -> Range:
     """Enclose ∫ over v ∈ ℝ for every θ in box (`Nest.integrate_sound`, or `Nest.translated_sound` with shift).
@@ -248,6 +282,9 @@ def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: 
         raise DerivationError(f"no certified integral: {core.UNAVAILABLE.name}")
     text = _nest_request(inner, outer, slot, left=left, right=right, grid=grid, z_grid=z_grid, start=start,
                          blocks=blocks, box=box, shift=shift)
+    if _collected is not None and not quad_table.answered(text):
+        _collected.append(text)
+        raise _Deferred
     try:
         answer = quad_table.ask(text)
     except core.CoreError as error:

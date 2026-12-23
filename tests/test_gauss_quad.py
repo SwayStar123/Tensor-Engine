@@ -483,3 +483,19 @@ def test_shift_batch_records_the_individual_replies():
         separate = [quad_table._run(["softmax", 1., 0, [r]]) for r in rows]
     assert batch == separate[0] | separate[1]
     assert set(separate[0]) != set(separate[1])
+
+
+def test_a_prefetched_batch_gives_each_request_its_own_reply():
+    """`quad_table.prefetch` asks equal-grid nest-shift requests in one batch: each `ask` then reads the core's
+    standalone reply; a batch the core refuses leaves its requests to `ask`."""
+    from tensor_engine import softmax_moments
+    grid = dict(left=0, grid=3, z_grid=3, start=-2, shift=True, blocks=[(range(-24, 25, 4), (i,)) for i in range(-1, 3)])
+    texts = [gauss_quad._nest_request(**softmax_moments._program(g, 0, 1., None, (2,), 0), **grid) for g in (3, 4)]
+    with mock.patch.dict(quad_table._replies, clear=True):
+        quad_table.prefetch(texts)
+        batched = dict(quad_table._replies)
+    assert batched == {quad_table._digest(text): core.request(text) for text in texts}
+    with mock.patch.dict(quad_table._replies, clear=True), \
+            mock.patch.object(core, "ask", side_effect=core.CoreError("nest-shift: refused")):
+        quad_table.prefetch(texts)
+        assert quad_table._replies == {}

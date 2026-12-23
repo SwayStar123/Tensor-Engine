@@ -26,7 +26,7 @@ import math
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
 from fractions import Fraction
-from functools import lru_cache
+from functools import lru_cache, partial
 from statistics import NormalDist
 
 import numpy as np
@@ -97,9 +97,11 @@ class Moments(_Table):
 
     def bounds(self, terms, level=0):
         """Enclose a linear combination before making any midpoint read."""
-        from .gauss_quad import linear_range
-        return linear_range((coefficient, _entry(self.gaussian, self.constant, self.sigma, self.sink, parts, e, level))
-                            for (parts, e), coefficient in terms.items() if coefficient)
+        from .gauss_quad import linear_range, prefetched
+        keys = [key for key, coefficient in terms.items() if coefficient]
+        entry = partial(_entry, self.gaussian, self.constant, self.sigma, self.sink)
+        prefetched(partial(entry, parts, e, level) for parts, e in keys)
+        return linear_range((terms[parts, e], entry(parts, e, level)) for parts, e in keys)
 
     def enclosure(self, terms, level):
         if level and not self.constant and self.sink is None:
@@ -359,9 +361,11 @@ class ClassMoments(_Table):
     def bounds(self, terms, level=0):
         if (single := self._single) is not None:
             return single.bounds(self._merged(terms), level)
-        from .gauss_quad import linear_range
-        return linear_range((coefficient, _class_entry(self.classes, self.constant, self.sink, self.common, parts, e, level))
-                            for (parts, e), coefficient in terms.items() if coefficient)
+        from .gauss_quad import linear_range, prefetched
+        keys = [key for key, coefficient in terms.items() if coefficient]
+        entry = partial(_class_entry, self.classes, self.constant, self.sink, self.common)
+        prefetched(partial(entry, parts, e, level) for parts, e in keys)
+        return linear_range((terms[parts, e], entry(parts, e, level)) for parts, e in keys)
 
     def enclosure(self, terms, level):
         if (single := self._single) is not None:
