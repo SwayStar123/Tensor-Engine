@@ -6829,6 +6829,14 @@ class _Builder:
         rates = [m[path].p for m in self.modules]
         return self.bind_dropout(n, x, rates, [m[path].training for m in self.modules], "coordinate")
 
+    def masks_scores(self, n, fills: tuple) -> bool:
+        """Whether a fill is a score mask (`score_mask`, which refuses what it cannot model): some build fills with a
+        non-finite value or the dtype's lowest, or a softmax or exp reads the result."""
+        dtype = self.records[0][n.name].dtype
+        lowest = torch.finfo(dtype).min if dtype.is_floating_point else None
+        return any(not math.isfinite(fill) or fill == lowest for fill in fills) \
+            or any(op_key(user) in ("softmax", "exp") for user in n.users)
+
     def score_mask(self, n, x: Value, mask, fills: tuple, true_means_visible: bool) -> Value:
         """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (the fill may be the
         dtype's lowest value: exp underflows to 0 as at -inf in a row keeping a key, and `attention_mask` refuses a row
@@ -7654,11 +7662,13 @@ class _Builder:
             return replace(args[0], axes=axes)
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding=POSITION_INDEX)
-        if op_key(n1) == "masked_fill":
-            return self.score_mask(n1, args[0], node_argument(n1, "mask", 1), self.literal(n1, 2, "value"), False)
+        # a score mask (`masks_scores`) goes to `score_mask`; any other fill is a selection the lowering reads
+        if op_key(n1) == "masked_fill" and self.masks_scores(n1, fills := self.literal(n1, 2, "value")):
+            return self.score_mask(n1, args[0], node_argument(n1, "mask", 1), fills, False)
         if t is torch.where and len(n1.args) == 3 and any(isinstance(arg, numbers.Real) for arg in n1.args[1:]):
             k = 1 if isinstance(n1.args[2], numbers.Real) else 2       # the scores' argument position
-            return self.score_mask(n1, args[k], n1.args[0], self.literal(n1, 3 - k), k == 1)
+            if self.masks_scores(n1, fills := self.literal(n1, 3 - k)):
+                return self.score_mask(n1, args[k], n1.args[0], fills, k == 1)
         if t is torch.einsum:           # the others are matmuls (`einsums_as_matmul`)
             raise FrontendError(f"{n1.name}: an einsum with no contracted label (an outer product) is modelled only as "
                                 "rope's angle table")
@@ -7693,7 +7703,7 @@ class _Builder:
             axes = [values[0].axes[k] if lab is not None else Axis("pos", inserted=True)
                     for k, lab in aten_lowering.result_axes(out, labels)]
             y = out.term if isinstance(out.term, term.Input) else self.g.define(
-                term.Defn(out.term), [value.tensor for value in values], n.name)
+                term.Defn(out.term), [value.tensor for value in values], self.definition_name(n))
         except (FrontendError, DerivationError) as error:
             raise FrontendError(f"{where} lowered to Core ATen: {error}{hint}") from None
         self.g.stated.extend(premise for premise in out.stated if premise not in self.g.stated)
@@ -7702,6 +7712,15 @@ class _Builder:
         if axes == values[0].axes:
             return replace(values[0], tensor=y)
         return Value(y, axes, physical_axes=[axis.role for axis in axes])
+
+    def definition_name(self, n) -> str:
+        """``n``'s name, suffixed until neither it nor its definition's intermediates (``name_k``) name another traced
+        node or a graph tensor."""
+        taken = {m.name for m in n.graph.nodes} - {n.name} | set(self.g.tensors)
+        name = n.name
+        while any(t == name or re.fullmatch(re.escape(name) + r"_\d+", t) for t in taken):
+            name += "_lowered"
+        return name
 
     def lowered_operand(self, n, m, index: int) -> tuple[aten_lowering.Lowered, Value | None]:
         """Tensor operand ``m`` of a lowered call: a computed float as its graph input (labelled in torch axis order),
@@ -8983,7 +9002,7 @@ class _Builder:
 
     def multiply(self, n, args, divide: bool) -> Value:
         if n.kwargs.get("rounding_mode") is not None:
-            raise FrontendError(f"{n.name}: division with rounding_mode={n.kwargs['rounding_mode']!r} is not supported")
+            return self.lowered(n)          # a rounded quotient: a step leaf of a / b
         a, b = args
         # a one-element table of buffers and literals is a scalar constant (e.g. a sqrt(width) embedding scale)
         a, b = (tuple(float(record[node.name]) for record in self.exact_records)

@@ -1534,6 +1534,16 @@ FLIP_JUMP_BOUNDS = Stated(
     "Gram bound and matching lower jump bounds would be needed for attainment, not read by the upper rule.")
 
 
+STEP_ATTAINMENT = Stated(
+    "step leaf attainment",
+    "A step leaf's value and change bounds come from its range (the core's, `Core/Step.lean`) and need no premise as "
+    "upper bounds. "
+    "Read as attained, its input puts Theta(1) mass on more than one piece (small ball) and its change moves a "
+    "Theta(1) fraction of entries across a breakpoint; with no input density law the change bound stays O(1) as the "
+    "input change shrinks (a jump law would give Theta(sqrt(change))).",
+)
+
+
 CHART_LAW = Stated(
     "scalar chart law",
     "Squared-multiplier weighted law: bounded 2*growth moment, fixed supported-annulus mass; unit second moments converge to positive Gaussian or signed-atom multiples with tail/inverse control. "

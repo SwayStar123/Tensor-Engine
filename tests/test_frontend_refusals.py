@@ -41,15 +41,6 @@ def _scores(m, q, k):
     return heads(q) @ heads(k).transpose(-2, -1), heads(q)
 
 
-@pytest.mark.parametrize("body", [
-    lambda m, q, k: torch.div(q, 2.0, rounding_mode="floor"),
-    lambda m, q, k: q.div(2.0, rounding_mode="trunc"),
-], ids=["function", "method"])
-def test_division_with_a_rounding_mode_is_refused(body):
-    with pytest.raises(FrontendError, match="rounding_mode"):
-        _trace(body, check=False)
-
-
 def test_a_hand_written_rms_norm_divided_with_a_rounding_mode_is_not_canonicalised():
     class Floored(nn.Module):
         def forward(self, x):

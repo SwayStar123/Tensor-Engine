@@ -3202,6 +3202,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Deleted the `reduction` arm's amax branch (its growing-count refusal moved to the lowered reader); what stays is in
   `todo.md`.
 
+- ATen lowering I2 (2026-12-22): step leaves and masks (`docs/research/aten_lowering.md`). Comparisons, sign, heaviside,
+  floor/ceil/round/trunc, fmod/remainder, rounding `div`, logical/bitwise algebra on bools, `where` and `any` lower to
+  definitions over eight step leaves read by one rule (`defn.rules.step`, primitive `step`). The verified core holds
+  each leaf's slope and residual range with soundness proofs for the value and change bounds (`Core/Step.lean`); no
+  pull, so a mask's gradient reaches the selected branch only. Without the core a step leaf refuses. Respellings derive
+  alike: `x*(x>0)` / `where(x>0,x,0)` / relu, `where(x>0,x,.1x)` / leaky_relu, `x*sign(x)` / abs, `logical_and` / product.
+  Finite `masked_fill` / literal `where` fills leave the score-mask arm.
 - ATen lowering I1, batch literals (2026-12-22): a scalar argument or position pad read from the batch size refuses
   (`reject_runtime_literal`, `extent_expression`); it was baked in as a Θ(1) constant (`a * a.shape[0]`,
   `F.elu(a, alpha=a.shape[0])`). The fixed-table route stays open (`todo.md`).
@@ -3214,6 +3221,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   equals the record with rows repeated alike), so batch-index tables (`ones(B).cumsum(0)`) refuse; it refuses a
   value read from a model input's values (`_value_inputs`), runs under `fork_rng`, and certifies every literal
   scalar node (`reject_runtime_literal`; `torch.numel(a)` fills), keeping the denylist only for view sizes.
+- ATen lowering I2, review fixes (2026-12-22): a fill of -inf or the dtype's lowest, or one read by a softmax or exp,
+  goes to `score_mask` again (`masks_scores`; HF's `finfo.min` causal mask had reached the lowering); comparisons and
+  `where` state they are exact on finite reals only, and the safe-log / safe-divide idioms refuse by their leaves'
+  domains; `x * (x > 0)` derives as relu with a depth axis too (a unit change term crashed `read_vars`: `sound` lifts
+  a constant to its affine form); the scalar kernel contract takes step leaves from `Step.sem`, their ranges proved
+  (`step_activation_sound`), not assumed.
 - ATen lowering I1, copy sizes certified (2026-12-22): every copy / broadcast (`expand`, `expand_as`, `broadcast_to`,
   `repeat`, `tile`, `repeat_interleave`) has its sizes certified by replay whatever their spelling
   (`_Builder.copy_extents`): each output axis keeps its extent, carries its source's, or follows the batch (n -> 2n + 1)

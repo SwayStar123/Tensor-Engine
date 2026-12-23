@@ -57,6 +57,15 @@ census definition. Rows are projected for the census probes after the probe-harn
 
 Steps 5 and 7 add `_softmax` (derived) and `cumsum` (reaches; along a growing feature axis it stays refused).
 
+I2 as landed: one law over eight step leaves φ(x) = slope·x + r(x), r ∈ [low, high] (`steps.STEPS`; the four
+indicators 1[x>0], 1[x<0], 1[x≥0], 1[x≤0] with slope 0, floor/ceil/round/trunc with slope 1). The core holds each
+leaf's (slope, low, high) and proves it on the real semantics, with the change bound |slope|·|dx| + (high − low) and
+the value bound |slope|·|x| + max(|low|, |high|) (`Core/Step.lean`). The rule never pulls. A bool is its 0/1 indicator:
+comparisons, `sign`, `heaviside`, logical/bitwise algebra (and = product, or = 1[p+q>0], not = 1[c≤0]),
+`where(c,a,b) = c·a + 1[c≤0]·b` and `any` = max are definitions over the leaves, so a mask is a selection whose
+gradient reaches the selected branch only. fmod/remainder are x − c·trunc/floor(x/c). Not landed: argmax/argmin
+(`Stop` of a winner index), isnan/isinf (no real semantics), `heaviside` in a model (torch has no autograd for it).
+
 ## 3. Cumulative coverage (of 193; 181 are forward ops)
 
 | after | I1 | I2 | I3 | I4 | I5 | I6 | I7 | I8 | I9 | +S5, S7 |

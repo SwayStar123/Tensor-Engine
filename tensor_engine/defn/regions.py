@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from .. import core, gauss_quad, rulelang as r
 from ..activations import ACTIVATIONS, resolve
 from ..assumptions import CHART_LAW, per_op
+from ..steps import STEPS
 from ..errors import DerivationError
 from . import term
 from .canonical import number
@@ -21,7 +22,7 @@ _REGISTERED = dict(ACTIVATIONS)
 
 
 _ARITY = {
-    **dict.fromkeys((*_REGISTERED, "identity", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "reciprocal", "cos",
+    **dict.fromkeys((*_REGISTERED, *STEPS, "identity", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "reciprocal", "cos",
                     "abs", "exp", "log", "sin", "clamp", "slope", "zeros_like", "ones_like", "isfinite"), 1),
     **dict.fromkeys(("add", "sub", "mul", "div", "pow", "max", "min", "winner", "equal", "share"), 2),
     "where": 3,
@@ -101,7 +102,7 @@ def cuts(out):
     for x in term.walk(out):
         if number(x) is not None:
             source[x] = None
-        elif isinstance(x, term.Co) and x.attr is None:
+        elif isinstance(x, term.Co) and x.attr is None and x.fn not in STEPS:
             leaves = {source[a] for a in x.args if source[a] is not None}
             # A registry-only partial is an instruction boundary, not a
             # chart slope. Closed nodes still need exact quadrature programs.

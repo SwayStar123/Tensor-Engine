@@ -2328,7 +2328,7 @@ def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
                                            ("base_width_cut", "the slice keeps a different part of its axis"),
                                            ("in_place", "writes in place while another node reads it"),
                                            ("operand_written", "writes in place while another node reads it"),
-                                           ("promoted", "double lowered to Core ATen: aten._to_copy.default .*no scalar law"),
+                                           ("promoted", "double lowered to Core ATen: aten._to_copy.default: no scalar law for these operands"),
                                            ("runtime_split", None)])
 def test_a_concat_piece_is_kept_unless_it_is_one_operand_in_every_build(form, refusal):
     """A piece straddling the operands, a cut of positions and a split at a runtime size (both fixed by the example,

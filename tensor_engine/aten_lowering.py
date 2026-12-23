@@ -1,8 +1,9 @@
 """A traced call no frontend arm reads, lowered to Core ATen by torch's decomposition tables on each build's recorded
 operands and read as one term: pointwise ops by their scalar law (a registered activation, `registered`, or a
 definition over existing leaves, `SCALAR`), reductions by `REDUCTIONS` (a reduced operand broadcast back by explicit
-`Bc`), Scalar arguments as literals.
-Anything else is refused, naming the missing law (fills only feed `where`, read in I2)."""
+`Bc`), Scalar arguments as literals. A bool value is its 0/1 indicator over the step leaves (`steps.STEPS`):
+comparisons, indicator algebra and `where` are definitions over them.
+Anything else is refused, naming the missing law."""
 from __future__ import annotations
 
 import math
@@ -20,6 +21,7 @@ from .defn import term
 from .defn.term import co
 from .assumptions import Stated
 from .errors import FrontendError
+from .steps import STEPS
 
 
 def literal(value) -> term.Const:
@@ -78,13 +80,91 @@ def _unary(fn):
     return lambda a: co(fn, a["self"])
 
 
+def _difference(a):
+    return _t(a["self"]) if a["other"] == 0 else co("sub", _t(a["self"]), _t(a["other"]))
+
+
+def _compare(leaf):
+    """The indicator ``leaf`` of self - other: torch's comparison (gt: positive, ..., le: nonpositive) on reals, false
+    at NaN. Not at infinities (inf - inf is NaN where eq(inf, inf) is true): a term's literals are finite (`literal`)
+    and the derivation reads its operands as reals; the user's model executes torch's own op."""
+    return lambda a: co(leaf, _difference(a))
+
+
+def _equal(a):
+    """1[d >= 0] 1[d <= 0] of d = self - other: torch's eq on reals (`_compare`), false at NaN."""
+    d = _difference(a)
+    return co("mul", co("nonnegative", d), co("nonpositive", d))
+
+
+def _not(c):
+    """1 - c of a 0/1 value as 1[c <= 0]."""
+    return co("nonpositive", c)
+
+
+def _truth(a, name):
+    """Argument ``name`` read as a truth value: itself if bool (already 0/1), else 1[x != 0]."""
+    x = a[name]
+    return x if name in a["booleans"] else _not(_equal({"self": x, "other": 0}))
+
+
+def _logical(join, bitwise=False):
+    """A truth function of two arguments, ``join`` of their 0/1 values; a bitwise one reads bools only."""
+    def law(a):
+        if bitwise and {"self", "other"} - a["booleans"]:
+            return None
+        return join(_truth(a, "self"), _truth(a, "other"))
+    return law
+
+
+def _and(p, q):
+    return co("mul", p, q)
+
+
+def _or(p, q):
+    return co("positive", co("add", p, q))
+
+
+def _xor(p, q):
+    return co("sub", _or(p, q), _and(p, q))
+
+
+def _select(c, x):
+    """c x, at a literal branch: none at 0, c at 1."""
+    if isinstance(x, term.Const) and x.value in (0, 1):
+        return c if x.value else None
+    return co("mul", c, x)
+
+
+def _where(a):
+    """condition self + (1 - condition) other: exact where every entry of both branches is finite (a non-finite
+    literal is refused); an unselected log or division outside its domain (``where(x > 0, x.log(), 0)``) gives
+    0 NaN, which the chart calculus refuses (`tests/test_aten_lowering.py`)."""
+    c, x, y = a["condition"], _t(a["self"]), _t(a["other"])
+    if any(isinstance(v, term.Const) and not math.isfinite(v.value) for v in (x, y)):
+        return None
+    parts = [p for p in (_select(c, x), _select(_not(c), y)) if p is not None]
+    return co("add", *parts) if len(parts) == 2 else parts[0] if parts else literal(0)
+
+
+def _rounded(mode, a, b):
+    """``mode`` (a step leaf: torch's rounding modes floor and trunc) of a / b."""
+    return co(mode, co("div", _t(a), _t(b))) if mode in STEPS else None
+
+
+def _modulo(mode):
+    """self - other * mode(self / other): fmod with trunc, remainder with floor."""
+    return lambda a: co("sub", _t(a["self"]), co("mul", _t(a["other"]), _rounded(mode, a["self"], a["other"])))
+
+
 # ATen overload packet -> its arguments by schema name (tensors as terms) -> term: a chart leaf, or a definition over
 # existing leaves (None: no law for these operands). Registered activations are not listed: `registered` finds them.
 SCALAR = {
     "add": _scaled("add"),
     "sub": _scaled("sub"),
     "mul": lambda a: co("mul", _t(a["self"]), _t(a["other"])),
-    "div": lambda a: co("div", _t(a["self"]), _t(a["other"])) if a.get("rounding_mode") is None else None,
+    "div": lambda a: co("div", _t(a["self"]), _t(a["other"])) if a.get("rounding_mode") is None
+    else _rounded(a["rounding_mode"], a["self"], a["other"]),
     "neg": _unary("neg"),
     "cos": _unary("cos"),
     "rsqrt": _unary("rsqrt"),
@@ -100,6 +180,23 @@ SCALAR = {
     "minimum": lambda a: _extreme(-1, a["self"], a["other"]),
     "pow": _power,
     "clone": lambda a: a["self"],
+    "scalar_tensor": lambda a: literal(a["s"]),
+    "_to_copy": lambda a: a["self"] if "self" in a["booleans"] and a["dtype"] is not None
+    and a["dtype"].is_floating_point else None,
+    "gt": _compare("positive"), "lt": _compare("negative"),
+    "ge": _compare("nonnegative"), "le": _compare("nonpositive"),
+    "eq": _equal, "ne": lambda a: _not(_equal(a)),
+    "heaviside": lambda a: _where({"condition": _equal({"self": a["self"], "other": 0}), "self": a["values"],
+                                   "other": co("positive", a["self"])}),
+    "sign": lambda a: co("sub", co("positive", a["self"]), co("negative", a["self"])),
+    "floor": _unary("floor"), "ceil": _unary("ceil"), "trunc": _unary("trunc"),
+    "round": lambda a: co("round", a["self"]) if not a.get("decimals") else None,
+    "fmod": _modulo("trunc"), "remainder": _modulo("floor"),
+    "logical_not": lambda a: _not(_truth(a, "self")),
+    "bitwise_not": lambda a: _not(a["self"]) if a["booleans"] == {"self"} else None,
+    "logical_and": _logical(_and), "logical_or": _logical(_or), "logical_xor": _logical(_xor),
+    "bitwise_and": _logical(_and, True), "bitwise_or": _logical(_or, True), "bitwise_xor": _logical(_xor, True),
+    "where": _where,
     "detach": lambda a: term.Stop(a["self"]),
 }
 # the overloads whose torch gradient at a tie with a Scalar bound (none) their law (a + b ± |a - b|) / 2 (1/2) differs
@@ -133,11 +230,13 @@ def _variance(over, x, a, counts):
     return out if c == 0 else co("mul", out, literal(Fraction(counts[0]) / (counts[0] - Fraction(c))))
 
 
-# ATen reduction packet -> (reduced labels, operand term, arguments, each build's reduced count) -> its term over `Red`
+# ATen reduction packet -> (reduced labels, operand term, arguments, each build's reduced count) -> its term over `Red`;
+# a bool result reads its operand's truth values (any = max of the 0/1 indicators)
 REDUCTIONS = {
     "sum": lambda over, x, a, counts: term.red("sum", over, x),
     "mean": lambda over, x, a, counts: term.red("mean", over, x),
     "amax": lambda over, x, a, counts: _maximum(over, x, counts),
+    "any": lambda over, x, a, counts: _maximum(over, x, counts),
     "amin": lambda over, x, a, counts: co("neg", _maximum(over, co("neg", x), counts)),
     "var": _variance,
 }
@@ -262,7 +361,7 @@ def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
     """A reduction's term over the labels of its reduced axes (`REDUCTIONS`)."""
     if a.get("dtype") not in (None, node.args[0].meta["val"].dtype):
         raise FrontendError(f"{node.target}: a reduction in another dtype")
-    dims = a.get("dim")
+    dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim")
     axes = sorted({d % len(x.labels) for d in dims} if dims else range(len(x.labels)))
     over = tuple(x.labels[d] for d in axes if x.labels[d] is not None)
     if any(lab.sort == term.BATCH for lab in over):
@@ -298,28 +397,34 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
             raise FrontendError(f"it reads the tensor constant {node.target}: a lowered call reads its operands and "
                                 "Scalar literals only")
         val = node.meta.get("val")
-        if not isinstance(val, torch.Tensor) or not val.dtype.is_floating_point:
+        if not isinstance(val, torch.Tensor) or val.dtype.is_complex:
             raise FrontendError(f"{node.target} computes a {getattr(val, 'dtype', type(val).__name__)} value; a "
-                                "lowered call reads floating-point values only")
+                                "lowered call reads real values only (a bool as its 0/1 indicator)")
         a = {name: env[v] if isinstance(v, fx.Node) else v for name, v in arguments(node).items()}
         tensors = [v for v in a.values() if isinstance(v, Lowered)]
         key = packet(node.target)
         if key in REDUCTIONS:
-            dims = a.get("dim") or range(len(tensors[0].labels))
+            dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))
             counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]
-            env[node] = _reduce(node, a, tensors[0], counts)
+            x = tensors[0]
+            if val.dtype == torch.bool and node.args[0].meta["val"].dtype != torch.bool:
+                x = Lowered(_not(_equal({"self": x.term, "other": 0})), x.labels)
+            env[node] = _reduce(node, a, x, counts)
             continue
         name = activation(node) if len(tensors) == 1 else None
         law = SCALAR.get(key)
         if name is None and law is None:
             raise FrontendError(f"{node.target} (Core ATen) has no scalar law: neither a registered activation "
                                 "(`activations.ACTIVATIONS`) nor a definition over existing leaves")
-        if name is None and any(isinstance(v, (list, tuple, str)) for v in a.values()):
+        if name is None and any(isinstance(v, (list, tuple)) for v in a.values()):
             raise FrontendError(f"{node.target}: an argument its scalar law does not read")
         labels = _broadcast(tensors)
         target = [lab for lab in labels if lab is not None]
+        booleans = frozenset(n for n, v in arguments(node).items()
+                             if isinstance(v, fx.Node) and v.meta["val"].dtype == torch.bool)
         out = co(name, tensors[0].term) if name is not None else law(
-            {n: _expand(v.term, target) if isinstance(v, Lowered) else v for n, v in a.items()})
+            {n: _expand(v.term, target) if isinstance(v, Lowered) else v for n, v in a.items()}
+            | {"booleans": booleans})
         if out is None:
             raise FrontendError(f"{node.target}: no scalar law for these operands")
         if name is None and node.target in TIED:

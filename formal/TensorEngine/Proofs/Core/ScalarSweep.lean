@@ -100,8 +100,8 @@ theorem chain_good {v : Nat → Sample A} {init step} {args} (r : Chain v init s
     rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
     exact next _ _ _ _ _ ih (ok _) h
 
-/-- Local kernel equations. A selection is detached, but fixed only at identical
-    inputs. A division is used only on the domain of the reciprocal. -/
+/-- Local kernel equations. A selection or step leaf is detached, but fixed only at
+    identical inputs. A division is used only on the domain of the reciprocal. -/
 def Equation (s : Step) (slot : Nat) (state : Sample A) (v : Nat → Sample A) (k : Nat) (n : Node) : Prop :=
   let x := v (n.args.getD 0 k)
   let y := v (n.args.getD 1 k)
@@ -118,7 +118,8 @@ def Equation (s : Step) (slot : Nat) (state : Sample A) (v : Nat → Sample A) (
   | .co "mul" | .sharedMul => bilinear x y z
   | .co "div" => ∃ inv, unary y inv false ∧ bilinear x inv z
   | .co "sq" => bilinear x x z
-  | .co fn => n.args.length = 1 → unary x z (preservesZero fn)
+  | .co fn => if detached fn then (x.x = x.y → z.x = z.y) ∧ z.d = 0
+      else n.args.length = 1 → unary x z (preservesZero fn)
   | .clamp q => unary x z (decide (q ≤ 0))
   | .red how _ _ _ _ nonempty => (nonempty || how == "sum") → unary x z true
   | .ein => Chain v fixed bilinear n.args z
@@ -208,10 +209,16 @@ theorem propagate_good (valid : slot < s.start.length) (st : Tape) (v : Nat → 
       exact bilinear_good hx (unary_good hy h1) h2
     · exact bilinear_good hx hx h
     · simp only [propagate]
-      split <;> try contradiction
-      · rename_i e
-        exact unary_good hx (h (by simpa using e))
-      · exact top valid
+      split
+      · rename_i hd
+        rw [if_pos hd] at h
+        exact ⟨by simp, by simp, fun p => h.1 (Sound.same hx p), fun _ => h.2⟩
+      · rename_i hd
+        rw [if_neg hd] at h
+        split <;> try contradiction
+        · rename_i e
+          exact unary_good hx (h (by simpa using e))
+        · exact top valid
 
 /-- Each slot denotes one arbitrary perturbation, never a sum of test directions. -/
 def Run (s : Step) (slot : Nat) (state : Sample A) (v : Nat → Sample A) (prog : List Node) : Prop :=

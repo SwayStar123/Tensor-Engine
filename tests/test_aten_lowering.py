@@ -51,6 +51,24 @@ SPOT = {
     "amax": lambda x, y: x - x.amax(-1, keepdim=True),
     "amin": lambda x, y: x.amin(-1), "var": lambda x, y: x.var(-1, keepdim=True),
     "var0": lambda x, y: x.var(-1, correction=0),
+    # step leaves: a bool is its 0/1 indicator, rounding is the identity plus a bounded residual, both with zero VJP
+    "gt": lambda x, y: x * (x > y), "lt": lambda x, y: x * (x < 0.3), "ge": lambda x, y: y * (x >= y),
+    "le": lambda x, y: x * (x <= y), "eq": lambda x, y: x * (x.round() == y.round()),
+    "ne": lambda x, y: x * (x.round() != y.round()), "_to_copy": lambda x, y: x * (x > y).to(x.dtype),
+    "scalar_tensor": lambda x, y: torch.where(x > y, x, 0.5), "where": lambda x, y: torch.where(x > 0, x.cos(), y),
+    "sign": lambda x, y: x * x.sign() + y.sign(), "floor": lambda x, y: x + x.floor(),
+    "ceil": lambda x, y: x * x.ceil(),
+    "trunc": lambda x, y: x - x.trunc(), "round": lambda x, y: x + (3 * x).round(),
+    "div_rounding": lambda x, y: x + torch.div(x, y.abs() + 1, rounding_mode="floor"),
+    "fmod": lambda x, y: torch.fmod(x, y.abs() + 0.5), "remainder": lambda x, y: torch.remainder(x, y.abs() + 0.5),
+    "heaviside": lambda x, y: x * torch.heaviside(y.detach(), x.detach().abs()),
+    "logical_and": lambda x, y: x * torch.logical_and(x > 0, y),
+    "logical_or": lambda x, y: x * torch.logical_or(x, y > 0),
+    "logical_xor": lambda x, y: x * torch.logical_xor(x > 0, y > 0),
+    "logical_not": lambda x, y: x * torch.logical_not(x),
+    "bitwise_and": lambda x, y: x * ((x > 0) & (y > 0)), "bitwise_or": lambda x, y: x * ((x > 0) | (y > 0)),
+    "bitwise_xor": lambda x, y: x * ((x > 0) ^ (y > 0)), "bitwise_not": lambda x, y: x * ~(x > y),
+    "any": lambda x, y: x * (x > 1).any(-1, keepdim=True) + y.any(-1, keepdim=True),
 }
 
 
@@ -175,6 +193,12 @@ SAME = {
     "elu": (lambda a: F.elu(a), _relu_exp),
     "maximum": (lambda a, b: torch.maximum(a, b), lambda a, b: (a + b + (a - b).abs()) / 2),
     "minimum": (lambda a, b: torch.minimum(a, b), lambda a, b: -torch.maximum(-a, -b)),
+    # a mask selects: its value reads through the step leaves, its gradient flows to the selected branch only
+    "gate": (lambda a: a * (a > 0), lambda a: torch.relu(a)),
+    "where": (lambda a: torch.where(a > 0, a, 0.0), lambda a: torch.relu(a)),
+    "leaky": (lambda a: torch.where(a > 0, a, 0.1 * a), lambda a: F.leaky_relu(a, 0.1)),
+    "sign": (lambda a: a * torch.sign(a), lambda a: a.abs()),
+    "and": (lambda a, b: a * torch.logical_and(a > 0, b > 0) + b, lambda a, b: a * (a > 0) * (b > 0) + b),
 }
 
 
@@ -182,6 +206,44 @@ SAME = {
 def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     lowered, spelled = SAME[case]
     assert _rules(lowered) == _rules(spelled)
+
+
+class _Block(nn.Module):
+    def __init__(self, width, body):
+        super().__init__()
+        self.body, self.a, self.b = body, nn.Linear(width, width), nn.Linear(width, width)
+
+    def forward(self, h):
+        return h + self.b(self.body(self.a(h)))
+
+
+class _Stack(nn.Module):
+    """A residual stack of ``depth`` blocks applying ``body`` between two projections."""
+
+    def __init__(self, width, depth, body):
+        super().__init__()
+        self.inp, self.out = nn.Linear(8, width), nn.Linear(width, 4)
+        self.blocks = nn.ModuleList(_Block(width, body) for _ in range(depth))
+
+    def forward(self, x):
+        h = self.inp(x)
+        for block in self.blocks:
+            h = block(h)
+        return self.out(h)
+
+
+def _depth_rules(body):
+    traced = trace(lambda width, depth: _Stack(width, depth, body), lambda m: (torch.randn(2, 5, 8),), None,
+                   {"x": "BTF"}, objective=CROSS_ENTROPY, axes={"width": (8, 16), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    assert not d.issues and not d.unsound
+    return {name: tuple(getattr(r, c) for c in COEFFICIENTS) for name, r in parameterize(d, ADAM).items()}
+
+
+def test_a_gate_by_an_indicator_in_a_residual_stack_derives_as_relu():
+    """x 1[x > 0] with a depth axis: the indicator's O(1) change row (it reads no continuity at 0) loosens no block's
+    rules, and its unit change term reaches the LP as an affine row (it once crashed `read_vars`)."""
+    assert _depth_rules(lambda a: a * (a > 0)) == _depth_rules(torch.relu)
 
 
 @pytest.mark.parametrize("body,reason", [
@@ -198,7 +260,15 @@ def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     (lambda a: (1 + a * a) ** -0.5, r"pow .*need a value and derivative in the verified scalar chart calculus"),
     (lambda a: 2 ** a, r"Co\(exp\).*bounded range law for a computed argument"),
     (lambda a: torch.atan(a), r"aten\.atan\.default \(Core ATen\) has no scalar law"),
-    (lambda a, b: torch.where(a > 0, a, b), r"aten\.gt\.Scalar computes a torch\.bool value"),
+    # where's c x + (1 - c) y is exact at finite branches only: an unselected entry outside log's or the reciprocal's
+    # domain gives 0 NaN, so the safe-log and safe-divide idioms are refused by those leaves' domains
+    (lambda a: torch.where(a > 0, a.log(), 0.0), r"log .*need a value and derivative in the verified scalar chart"),
+    (lambda a, b: torch.where(b != 0, b.reciprocal(), 0.0) * a,
+     r"reciprocal .*need a value and derivative in the verified scalar chart"),
+    (lambda a, b: torch.where(b != 0, a / b, 0.0), r"truediv: division of two tensors is not supported"),
+    # a comparison reads the indicator of a difference, exact on reals only: an infinite literal is refused
+    (lambda a: a * (a < math.inf), r"lt .*the non-finite literal inf: a term states finite rationals only"),
+    (lambda a: a * F.one_hot(a.argmax(-1), a.shape[-1]), r"aten\.argmax\.default \(Core ATen\) has no scalar law"),
     (lambda a: F.elu(a, alpha=a.shape[1]), r"elu: getitem is computed from the runtime position extent"),
     (lambda a, b: a.shape[1] ** b, r"pow_1: getitem is computed from the runtime position extent"),
     (lambda a: F.elu(a, alpha=a.shape[0]), r"elu: getitem is computed from the runtime batch extent"),
@@ -427,8 +497,32 @@ def test_a_call_lowering_differently_between_builds_is_refused():
     (lambda a: torch.expm1(a), r"expm1 .*need a support and cotangent transfer across a registry"),
     (SAME["mean"][0], r"mean.*verified core unavailable: cannot establish mean correspondence"),
     (SAME["var"][0], r"var .*verified core unavailable: cannot establish mean correspondence"),
+    (lambda a: a * (a > 0), r"step leaf positive needs its range from the verified core"),
 ])
 def test_without_the_core_a_lowered_region_is_refused(monkeypatch, body, reason):
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.raises(FrontendError, match=reason):
         _rules(body)
+
+
+def test_step_kernels_stay_in_the_cores_ranges():
+    """torch's step kernels, at and around every breakpoint and at NaN, keep phi(x) - slope x inside the range the
+    core proves for each leaf's real semantics (`Core/Step.lean`), keep the sign the scalar kernel contract states
+    (`Scalar.activation`) and have a zero tangent (the core jet's step-leaf equation, `Proofs/Core/ScalarSweep.lean`),
+    so the Lean model is torch's."""
+    from tensor_engine.activations import resolve
+    from tensor_engine.steps import STEPS
+    half = torch.arange(-12, 13, dtype=torch.float64) / 4
+    x = torch.cat([half, half + 1e-9, half - 1e-9, torch.tensor([float("nan")], dtype=torch.float64)])
+    for fn, leaf in STEPS.items():
+        slope, low, high = core.step_leaf(fn)
+        y, tangent = torch.func.jvp(resolve(leaf.torch), (x,), (torch.ones_like(x),))
+        assert not tangent.any(), fn
+        assert y.dtype == x.dtype and slope == leaf.slope
+        real, y, at_nan = x[:-1], y[:-1], y[-1]
+        if slope:       # a rounding keeps a sign; an indicator's [0, 1] is its residual range
+            assert bool((y[real >= 0] >= 0).all() and (y[real <= 0] <= 0).all()), fn
+        else:
+            assert at_nan == 0
+        residual = y - float(slope) * real
+        assert bool(((residual >= float(low)) & (residual <= float(high))).all()), fn
