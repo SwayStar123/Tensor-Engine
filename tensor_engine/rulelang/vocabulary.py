@@ -244,6 +244,8 @@ STRS: dict[str, Callable] = {
     # route: beta of the margin law, a positive fraction (`Assumptions.route_margin_exponent`)
     "route_margin_exponent": lambda env: env.a.route_margin_exponent,
 }
+
+
 def _joint_law(env):
     from ..defn.rules import joint_law
     return joint_law(env.rule_set, env.op, env.xs, env.p, env.ctx)

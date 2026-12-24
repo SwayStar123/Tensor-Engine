@@ -725,7 +725,7 @@ def test_hand_replay_has_one_register_per_shared_instruction():
     node = r.Input(0)
     for _ in range(24):
         node = r.Cat(node, node)
-    header, registers = rules._replay_program(replace(program, forward=node))
+    kind, header, registers = rules._replay_program(replace(program, forward=node))
     ref = (r.Input, 0)
     assert registers[0] == (r.Input, (0,))
     for i in range(1, 25):
@@ -733,7 +733,17 @@ def test_hand_replay_has_one_register_per_shared_instruction():
         ref = (r.Cat, i)
     assert header[1] == ref
     changed = replace(program, forward=r.Cat(node.parts[0], r.Input(1)))
-    assert rules._replay_program(changed) != (header, registers)
+    assert rules._replay_program(changed) != (kind, header, registers)
+
+
+def test_hand_replay_tells_a_joint_program_from_a_plain_one():
+    """`instantiate` compares replays: a plain RuleSet with a `_Joint`'s fields reads JOINT_LAW, never set for it."""
+    from tensor_engine import rulelang as r
+    g, inputs, _ = _graph(True)
+    program = of(g.add(*inputs, "sum").producer).rule_set
+    plain = r.RuleSet(**vars(program))
+    assert isinstance(program, rules._Joint) and not isinstance(plain, rules._Joint)
+    assert rules._replay_program(plain) != rules._replay_program(program)
 
 
 @pytest.mark.parametrize("operation", ["add", "mul"])

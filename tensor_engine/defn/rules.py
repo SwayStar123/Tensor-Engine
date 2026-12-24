@@ -671,7 +671,8 @@ def _export(name, result, forward_homogeneity):
 
 
 def _replay_program(rules):
-    """Typed register program, one entry per distinct instruction, independent of object sharing."""
+    """Typed register program, one entry per distinct instruction, independent of object sharing; headed by the
+    program's class, which decides what its flags read (`joint_law`)."""
     registers, names = {}, {}
 
     def intern(node):
@@ -688,7 +689,7 @@ def _replay_program(rules):
         return value
 
     header = tuple(operand(v) for v in vars(rules).values())
-    return header, tuple(registers)
+    return type(rules), header, tuple(registers)
 
 
 JOINT_LAW = r.Flag("joint_law")     # the bound graph leaves the declared law of the inputs unproved (`joint_law`)

@@ -14,6 +14,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Attention
 import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.Monomial.Bounds
 import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.Recurrence
 import TensorEngine.Proofs.Routing
@@ -321,12 +322,12 @@ theorem fwdHyp_lerp_of_claim {op : OpInfo} (hk : op.kind = "lerp") {σ : Exp} {�
 /-- A product of two tensors with independent entries, every entry of A with second moment sa², every entry of B
     with sb², from claims.MUL_FORWARD: E ms(A ⊙ B) = sa² sb² (the inputs' quantities are sa², sb²). -/
 theorem fwdHyp_mul_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "mul") {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ)
-    (X Y : ∀ N, Ω N → Fin (n N) → ℝ) (sa sb : ℝ → ℝ) (hX2 : ∀ N i, MemLp (fun ω => X N ω i) 2)
+    (hk : op.kind = "mul") {p : Option ParamScales} {ctx : Ctx} (hj : ctx.jointLaw = false) {rest : List (ℝ → ℝ)}
+    (n : ℝ → ℕ) (X Y : ∀ N, Ω N → Fin (n N) → ℝ) (sa sb : ℝ → ℝ) (hX2 : ∀ N i, MemLp (fun ω => X N ω i) 2)
     (hY2 : ∀ N i, MemLp (fun ω => Y N ω i) 2) (hind : ∀ N i, IndepFun (fun ω => X N ω i) (fun ω => Y N ω i))
     (hsa : ∀ N i, ∫ ω, (X N ω i) ^ 2 = sa N) (hsb : ∀ N i, ∫ ω, (Y N ω i) ^ 2 = sb N) (hpos : ∀ N, 0 < n N) :
     FwdHypPrim A r op p ctx (sa :: sb :: rest) (EQ Ω n fun N ω i => Ops.mulElem (X N ω i) (Y N ω i)) := by
-  refine FwdHypPrim.mul hk ⟨fun N _ => (hsa N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _,
+  refine FwdHypPrim.mul hk hj ⟨fun N _ => (hsa N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _,
     fun N _ => (hsb N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _⟩ (fun N _ => ?_)
   have hint : ∀ i, Integrable (fun ω => (Ops.mulElem (X N ω i) (Y N ω i)) ^ 2) := by
     intro i
@@ -343,6 +344,71 @@ theorem fwdHyp_mul_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N
   simp only [hi, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   have : (n N : ℝ) ≠ 0 := by exact_mod_cast (hpos N).ne'
   field_simp
+
+/-- A product of two tensors under any coupling (the joint law; claims.MONOMIAL_UPPER at k = (1, 1)): entries of A
+    with second moment sa > 0, of B with sb > 0, normalised entries U = |X|/‖X‖₂ with ‖U_A‖_{2/wa} ≤ Ha,
+    ‖U_B‖_{2/wb} ≤ Hb, wa + wb ≤ 1. Then E ms(A ⊙ B) ≤ (Ha Hb)² sa sb, with no independence. -/
+theorem fwdHyp_mulJoint_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+    (hk : op.kind = "mul") {p : Option ParamScales} {ctx : Ctx} (hj : ctx.jointLaw = true) {rest : List (ℝ → ℝ)}
+    (n : ℝ → ℕ) (X Y : ∀ N, Ω N → Fin (n N) → ℝ) (sa sb : ℝ → ℝ) (hX2 : ∀ N i, MemLp (fun ω => X N ω i) 2)
+    (hY2 : ∀ N i, MemLp (fun ω => Y N ω i) 2) (hsa : ∀ N i, ∫ ω, (X N ω i) ^ 2 = sa N)
+    (hsb : ∀ N i, ∫ ω, (Y N ω i) ^ 2 = sb N) (hsa0 : ∀ N, 0 < sa N) (hsb0 : ∀ N, 0 < sb N)
+    (wa wb Ha Hb : ℝ) (hwa : 0 ≤ wa) (hwb : 0 ≤ wb) (hw : wa + wb ≤ 1)
+    (hFa : ∀ N i, MemLp (Monomial.factor (fun ω => X N ω i) 1) (Monomial.order wa))
+    (hFb : ∀ N i, MemLp (Monomial.factor (fun ω => Y N ω i) 1) (Monomial.order wb))
+    (hHa : ∀ N i, lpNorm (Monomial.factor (fun ω => X N ω i) 1) (Monomial.order wa) volume ≤ Ha)
+    (hHb : ∀ N i, lpNorm (Monomial.factor (fun ω => Y N ω i) 1) (Monomial.order wb) volume ≤ Hb) :
+    FwdHypPrim A r op p ctx (sa :: sb :: rest) (EQ Ω n fun N ω i => Ops.mulElem (X N ω i) (Y N ω i)) := by
+  refine FwdHypPrim.mulJoint hk hj ⟨fun N _ => (hsa0 N).le, fun N _ => (hsb0 N).le⟩ ((Ha * Hb) ^ 2)
+    (fun N _ => ?_)
+  have hent : ∀ i, Integrable (fun ω => (Ops.mulElem (X N ω i) (Y N ω i)) ^ 2) ∧
+      ∫ ω, (Ops.mulElem (X N ω i) (Y N ω i)) ^ 2 ≤ (Ha * Hb) ^ 2 * (sa N * sb N) := by
+    intro i
+    let Z : Fin 2 → Ω N → ℝ := ![fun ω => X N ω i, fun ω => Y N ω i]
+    let k : Fin 2 → ℝ := fun _ => 1
+    let w : Fin 2 → ℝ := ![wa, wb]
+    have hZ2 : ∀ j, MemLp (Z j) 2 := Fin.forall_fin_two.2 ⟨hX2 N i, hY2 N i⟩
+    have hl : ∀ j, lpNorm (Z j) 2 volume = Real.sqrt (∫ ω, Z j ω ^ 2) := fun j => by
+      rw [← Monomial.rms_sq (hZ2 j), Real.sqrt_sq lpNorm_nonneg]
+    have hla : lpNorm (Z 0) 2 volume = Real.sqrt (sa N) := (hl 0).trans (by simp [Z, hsa])
+    have hlb : lpNorm (Z 1) 2 volume = Real.sqrt (sb N) := (hl 1).trans (by simp [Z, hsb])
+    have hs : ∀ j, 0 < lpNorm (Z j) 2 volume :=
+      Fin.forall_fin_two.2 ⟨hla ▸ Real.sqrt_pos.2 (hsa0 N), hlb ▸ Real.sqrt_pos.2 (hsb0 N)⟩
+    have hF : ∀ j, MemLp (Monomial.factor (Z j) (k j)) (Monomial.order (w j)) :=
+      Fin.forall_fin_two.2 ⟨hFa N i, hFb N i⟩
+    have up := monomial_upper_identity_holds 2 Z k hZ2 hs
+      (ae_of_all _ fun _ j hj => absurd hj (by norm_num [k])) w (Fin.forall_fin_two.2 ⟨hwa, hwb⟩)
+      (by simpa [w, Fin.sum_univ_two] using hw) hF
+    have hsq : ∀ ω, (Ops.mulElem (X N ω i) (Y N ω i)) ^ 2 = Monomial.raw Z k ω ^ 2 := fun ω => by
+      simp [Monomial.raw, Fin.prod_univ_two, Z, k, Ops.mulElem, mul_pow]
+    refine ⟨((memLp_two_iff_integrable_sq up.2.1.aestronglyMeasurable).1 up.2.1).congr
+      (ae_of_all _ fun ω => (hsq ω).symm), ?_⟩
+    have hscale : Monomial.scale Z k = Real.sqrt (sa N) * Real.sqrt (sb N) := by
+      simp only [Monomial.scale, Fin.prod_univ_two, k, Real.rpow_one]
+      rw [hla, hlb]
+    have hprod : ∏ j, lpNorm (Monomial.factor (Z j) (k j)) (Monomial.order (w j)) volume ≤ Ha * Hb := by
+      rw [Fin.prod_univ_two]
+      exact mul_le_mul (hHa N i) (hHb N i) lpNorm_nonneg (lpNorm_nonneg.trans (hHa N i))
+    calc ∫ ω, (Ops.mulElem (X N ω i) (Y N ω i)) ^ 2 = lpNorm (Monomial.raw Z k) 2 volume ^ 2 := by
+          rw [Monomial.rms_sq up.2.1]
+          exact integral_congr_ae (ae_of_all _ hsq)
+      _ ≤ (Real.sqrt (sa N) * Real.sqrt (sb N) * (Ha * Hb)) ^ 2 := by
+          refine pow_le_pow_left₀ lpNorm_nonneg (up.2.2.trans ?_) 2
+          rw [hscale]
+          exact mul_le_mul_of_nonneg_left hprod (mul_nonneg (Real.sqrt_nonneg _) (Real.sqrt_nonneg _))
+      _ = (Ha * Hb) ^ 2 * (sa N * sb N) := by
+          rw [mul_pow, mul_pow, Real.sq_sqrt (hsa0 N).le, Real.sq_sqrt (hsb0 N).le]
+          ring
+  unfold EQ
+  simp only [Ops.meanSquare_eq]
+  rw [integral_div, integral_finset_sum _ fun i _ => (hent i).1]
+  have hc : 0 ≤ (Ha * Hb) ^ 2 * (sa N * sb N) := mul_nonneg (sq_nonneg _) (mul_nonneg (hsa0 N).le (hsb0 N).le)
+  refine (div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => (hent i).2) (Nat.cast_nonneg _)).trans ?_
+  rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  rcases (Nat.cast_nonneg (n N) : (0 : ℝ) ≤ n N).eq_or_lt with h | h
+  · rw [← h, zero_mul, zero_div]
+    exact hc
+  · rw [mul_div_cancel_left₀ _ h.ne']
 
 /-- Exact GELU, from claims.ACT_BOUNDED_FORWARD: ms(gelu x) ≤ ms x for every input. -/
 theorem genFwdHyp_act_gelu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "gelu")

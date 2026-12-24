@@ -3189,5 +3189,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **The joint moment law in the rule model (2026-12-24).** A product's or sum's joint reading (claims.MONOMIAL_EXPONENT,
   the separated sum) is a rule-language arm, `If(joint_law, joint, declared)`, not a Python-only rule-set swap: Lean's
   `mul` / `add` read it through the `jointLaw` flag (context key `joint_law`, `defn.rules.joint_law` on the call's
-  graph), the differential test replays each forward call with its recorded decision, and the forward soundness
-  proofs (`forward_mul_sound`, `forward_add_sound`, `forward_add_lower`, the `add` / `mul` AbsInt kinds) cover both arms.
+  graph), the differential test replays each forward call with its recorded decision. The joint product's soundness
+  drops independence: `forward_mul_joint_sound` takes ms(XY) ≤ K ms(X) ms(Y), which `fwdHyp_mulJoint_of_claim` derives
+  from claims.MONOMIAL_UPPER at k = (1, 1) for any coupling (K = (H_X H_Y)²); `forward_mul_sound` keeps the declared
+  arm's exact identity. `forward_add_sound`, `forward_add_lower` and the `add` / `mul` AbsInt kinds read both arms.
