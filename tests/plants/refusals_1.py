@@ -37,7 +37,7 @@ from tensor_engine.validate import at_measurement
 from tests.plants import Plant, calls, guards
 from tests.test_dual_overdrive import _tied_head
 from tests.test_embedding_max_norm import TOKENS as VIEWED_TOKENS, ViewedTable
-from tests.test_frontend_reach import _PositionTable, _trace_positions
+from tests.test_frontend_reach import _trace_positions
 from tests.test_tp_rank_regime import BASE, TOKENS, _compare, _derive
 from tests.tp_primitive_cases import _mhc_compare
 
@@ -584,10 +584,6 @@ FRONTEND = {
         _net(lambda m, x: F.normalize(x, dim=-1, eps=1e-12 * m.width)),
         _ids(lambda m, x: m.emb(x.repeat(1, 2))),
         _ids(lambda m, x: m.emb(x.unsqueeze(2).expand(-1, -1, x.shape[0]))),       # a second batch axis
-        functools.partial(trace, lambda width: _PositionTable(width, "expand", "batch"),
-                          lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=True),
-        functools.partial(trace, lambda width: _PositionTable(width, "expand", "mixed", reduce=True),
-                          lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=True),
         functools.partial(_trace_positions, "expand", "literal", False, reduce=True),
         _net(lambda m, x: torch.einsum("btf,of->btfo", m.fc(x), m.other),
             lambda w: {"fc": nn.Linear(w, w), "other": nn.Parameter(torch.randn(4, w))}),

@@ -22,7 +22,7 @@ from tests.plants import Plant, calls
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
 from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
-from tests.test_frontend_refusals import TOKENS, _Stacked
+from tests.test_frontend_refusals import TOKENS, _Stacked, _extents, _harmonic
 from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGated, MixedStream, PostNorm, TupleStack,
                                          example as postnorm_example, stack)
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
@@ -446,7 +446,18 @@ def _stand_in_leaf():
                 if args[1].__qualname__ == "_Builder.stand_in.<locals>.extent.<locals>.leaf")
 
 
+SEQUENCE = torch.randn(4, 16, 3)
+
+
+def _dynamo(body, x):
+    return _extents(body, x, objective=CROSS_ENTROPY, use_export=True)
+
+
 PLANTS = {
+    "tensor_engine.frontend:_Builder.dynamo_guards": tuple(
+        Plant(fault=lambda x=x: _dynamo(_harmonic, x), raises=FrontendError,
+              clean=lambda: _dynamo(lambda m, x: m.head(m.proj(x)), SEQUENCE))
+        for x in (SEQUENCE, SEQUENCE[:, :1])),        # a guard T == 16; T specialised to 1
     "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": tuple(
         Plant(fault=lambda e=e: _stand_in_leaf()(e), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
               raises=ValueError) for e in ("batch", None)),       # no input's axis: the stand-in is declined

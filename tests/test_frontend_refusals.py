@@ -484,6 +484,14 @@ def test_a_periodic_function_of_the_position_extent_is_refused():
                  objective=CROSS_ENTROPY)
 
 
+@pytest.mark.parametrize("use_export", [False, True], ids=["fx", "dynamo"])
+def test_an_activation_scaled_by_the_batch_extent_is_refused(use_export):
+    """``h * B`` would derive as a Θ(1) multiplier and break batch transfer silently."""
+    with pytest.raises(FrontendError, match=r"mul: \w+ is computed from the runtime batch extent"):
+        _extents(lambda m, x: m.head(m.proj(x) * x.shape[0]), torch.randn(4, 6, 3), objective=CROSS_ENTROPY,
+                 use_export=use_export)
+
+
 @pytest.mark.parametrize("eps, reason", [
     (lambda h, x: 1e-5 * (h.shape[-1] // h.shape[-1]), None),
     (lambda h, x: 1.0 / x.shape[1], r"layer_norm: truediv is computed from the runtime position extent"),

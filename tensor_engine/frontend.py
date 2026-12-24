@@ -4911,7 +4911,6 @@ class _Builder:
         self.grouped_inner = {m.name for parts in self.grouped.values() for m in (*parts, parts[1].args[0])}
         self.redraw = redraw                   # parameter -> its value in the base build under another seed
         self.pretrained = pretrained
-        self.unit_batch = False                    # an input's example has batch extent 1 (Dynamo erases it)
         self.batch_extents: set[int] = set()       # the inputs' batch extents in the base build's example
         # models[1:] are one build per axis, then the third builds of the axes the pair moves: build_axes gives each
         # one's axis, third_builds each axis's third build's index (its pair build's for an axis the pair does not move)
@@ -6409,7 +6408,6 @@ class _Builder:
         axes = []
         for k, letter in enumerate(layout):
             role = LAYOUT_ROLES[letter]
-            self.unit_batch |= role == "batch" and 1 in self.sizes(n, k)
             if role == "batch":
                 self.batch_extents.add(self.sizes(n, k)[0])
                 self.built("batch", self.sizes(n, k))
@@ -7681,19 +7679,12 @@ class _Builder:
                 role = self.copy_roles[n1.name].get(k - rank)
                 grown = self.sizes(n1, k) != (self.sizes(n1.args[0], k - new) if source is not None
                                               else (1,) * len(self.records))
-                erased = (f"{n1.name}: {t} of ids with a batch extent of 1 in the example: Dynamo erases size-1 "
-                          "extents, so an axis read as {} may be the batch; use an example with batch > 1")
                 # before `grown`: with batch 1 a batch axis does not grow, but its replay at another batch does
                 if role == "batch":
                     axes.append(Axis("batch"))
                 elif role == "pos":
-                    if self.unit_batch:
-                        raise FrontendError(erased.format("a position extent"))
                     axes.append(source or Axis("pos"))
                 elif not grown:
-                    if source is not None and source.role == "pos" and self.unit_batch \
-                            and set(self.sizes(n1, k)) == {1}:
-                        raise FrontendError(erased.format("a literal size-1 extent"))
                     axes.append(source or Axis("batch"))
                 else:
                     raise FrontendError(f"{n1.name}: {t} grows axis {k} of ids by a fixed count, not to the batch or "
@@ -7844,7 +7835,7 @@ class _Builder:
         ``T == 16`` from an unrolled ``range(T)``, ``9 <= T`` from a crop taken past a window). A guard holding there
         (equal input extents, ``T <= block_size``) is the graph's domain; one false where the graph still computes the
         model exactly, or the model raises (a conv input shorter than its kernel, a fixed position table of another
-        length), is Dynamo's case split; a guard that does not evaluate refuses."""
+        length), is Dynamo's case split, and so is one that does not evaluate there."""
         for k, gm in enumerate(self.gms):
             inputs = [p for p in gm.graph.nodes if p.op == "placeholder" and DYNAMO_EXTENTS in p.meta]
             for p in inputs:
@@ -7866,15 +7857,15 @@ class _Builder:
                     try:
                         holds = eval(guard, GUARD_NAMES, scope)     # noqa: S307 - Dynamo's own guard source
                     except Exception as error:     # noqa: BLE001 - its reason, named
-                        holds = f"it does not evaluate ({type(error).__name__}: {error})"
+                        holds = f"which does not evaluate ({type(error).__name__}: {error})"
                     if holds is True:
                         continue
-                    if isinstance(holds, str) or not self.graph_is_model(k, list(resized.values())):
+                    if not self.graph_is_model(k, list(resized.values())):
                         raise FrontendError(
                             f"Dynamo's graph holds only under its shape guard {guard!r}, "
-                            + (holds if isinstance(holds, str) else f"false at another {extent} extent, where the "
-                               "graph does not compute the model")
-                            + ": Python control flow on a runtime extent would bake the traced extent in")
+                            + (holds if isinstance(holds, str) else "false")
+                            + f" at another {extent} extent, where the graph does not compute the model: Python "
+                            "control flow on a runtime extent would bake the traced extent in")
                     break       # the graph is the model at this step: the guard was Dynamo's case split
 
     def graph_is_model(self, k: int, inputs: list) -> bool:

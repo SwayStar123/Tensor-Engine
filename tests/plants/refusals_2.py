@@ -573,8 +573,7 @@ BUILDER = {
         _b(lambda m, q, k: q * torch.repeat_interleave(q.new_full((2,), 2).long()).sum()))),
     "check_copy_roles": (_b(lambda m, q, k: q + q.mean(1, keepdim=True).expand(-1, q.shape[1], -1)), (
         _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[1]).sum(-1, keepdim=True)),
-        _b(lambda m, q, k: q * q.sum(-1, keepdim=True).repeat_interleave(torch.full((), q.shape[0]), dim=-1)
-           .sum(-1, keepdim=True)),
+        _b(lambda m, q, k: q * q.sum(-1, keepdim=True).repeat_interleave(q.shape[0], dim=-1).sum(-1, keepdim=True)),
         _b(lambda m, q, k: q + m.q.bias.expand(q.shape[1], -1)))),
     "lerp": (F_ + "test_mean_equal_shape_broadcast_layout_values_and_both_gradients[False-False-lerp]",
              (_b(lambda m, q, k: torch.lerp(q, k, 0.5)),)),
@@ -672,7 +671,7 @@ BUILDER = {
         _a("position_crop", CROP, lambda a: _growing(2)(_changed(2, axes=lambda x: [*x.axes[:2], Axis("pos"),
                                                                                   *x.axes[3:]])(a))))),
     "fixed_index_table": (_b(ADJACENCY), (
-        _b(lambda m, q, k: q[:, torch.arange(q.shape[1]).flip(0)]),
+        _a("fixed_index_table", ADJACENCY, _overridden(val=lambda real, node: replace(real(node), kind="float"))),
         _b(lambda m, q, k: torch.zeros_like(q).scatter_add(
             1, ((torch.arange(5)[None, :, None] + torch.arange(m.width)) % 5).expand(2, -1, -1), q)),
         _b(lambda m, q, k: torch.ones(m.width, 5) @ q),
