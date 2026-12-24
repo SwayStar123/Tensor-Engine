@@ -487,6 +487,11 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
               Plant(lambda: _binding("relu", replaced=True), lambda: _binding("relu"),
                     fired=lambda name: name is None, silent=lambda name: name == "relu"),
               Plant(lambda: _binding("leaky_relu@2"), lambda: _binding("leaky_relu@0.25"), raises=DerivationError)),
+          # a refused binding reads as a replaced executor
+          "tensor_engine.defn.scalar:_checked": Plant(
+              lambda: scalar._checked(term.co("leaky_relu@2", term.Input((), 0))),
+              lambda: scalar._checked(term.co("leaky_relu@0.25", term.Input((), 0))),
+              fired=lambda name: name is None, silent=lambda name: name == "leaky_relu"),
           "tensor_engine.defn.reads:_wire.<locals>.ls": guards(
               _transition_wire, (None,), [("layout",)], DerivationError),
           "tensor_engine.defn.reads:_wire.<locals>.node": (
