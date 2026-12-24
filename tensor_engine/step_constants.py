@@ -2003,7 +2003,7 @@ class StepConstants:
         logits of the batch of the one loss input they reach (`loss`). ``gain``: the first-order loss decrease.
         ``aligned`` = gain / ||dL/df||: the part of the change of the logits along -dL/df (exact to first order,
         `first_step_descent`; validated). ``rms``: the RMS of the whole change over uses and logits, from the aligned
-        part and the incoherent parts of the parameters (`ParamStep.incoherent`: independent uses; a LOWER bound where the uses are correlated, which they are across
+        part, their overlaps and the incoherent parts of the parameters (`ParamStep.incoherent`: independent uses; low where the uses are correlated, which they are across
         positions and for repeated inputs: measured up to 3x low for matrices that feed attention or are fed by repeated
         tokens, 0.9 for the readout and the vector parameters). ``curvature``: the Gauss-Newton second-order term of the
         loss along the step, per unit lr squared, at the logits the gain reads (the mean cross-entropy's Hessian on them
@@ -2025,6 +2025,10 @@ class StepConstants:
         # to the logits they share, at least as anisotropic as the less anisotropic of the two (`logit_moment`, 1 for the
         # identity; claim `readout_coherence`)
         aligned = {id(p): p.gain / math.sqrt(grad_sq) if grad_sq else 0.0 for p in params}
+        # c_p l restricted to p's logits S_p has aligned part a_p, so two overlap by a_p a_q |l on S_p and S_q|^2 /
+        # (|l on S_p| |l on S_q|)^2: exactly a_p a_q where one moves every logit (a random Jacobian, or the identity
+        # onto all V); two that move some logits each are read as disjoint (exact for disjoint heads, low where they share)
+        every = {id(p): p.mixed or p.law.rows == v for p in params}
 
         def overlap(p, q):
             return aligned[id(p)] * aligned[id(q)] * p.cross_factor(q, k) * min(p.logit_moment, q.logit_moment)
@@ -2035,7 +2039,8 @@ class StepConstants:
                    - (aligned[id(p)] ** 2 * p.shared_factor * (v + 1) / p.law.rows if p.mixed else 0.0), 0.0)
                + (overlap(p, p) if p.mixed else 0.0)
                for p in params]
-        total = sum(own) + sum(overlap(p, q) for p in params for q in params if q is not p)
+        total = sum(own) + sum(overlap(p, q) for p in params for q in params
+                               if q is not p and (every[id(p)] or every[id(q)]))
         rms_sq = total / (k * v)
         # the seed s multiplies the gradient (its mean square by s^2) and the Hessian: a squared error's is 2 s / K per
         # use; a cross-entropy's (diag p - pp') s / K, E |p|^2 from the loss gradient's mean square per use,
