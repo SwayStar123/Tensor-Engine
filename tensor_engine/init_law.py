@@ -95,12 +95,16 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
 
 def _uncertified(graph) -> tuple[Stated, ...]:
     """The regimes read for Gaussian draws only (`backward_scale`'s backward ones, the propagation split's), restated
-    where a random matrix reads."""
-    from .assumptions import RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
+    where a random matrix reads, and the Z-dot own term (claims.TRANSPOSE_REUSE_STEIN's Stein step) where a Z-dot site
+    is."""
+    from .assumptions import (RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+                              ZDOT_OWN_TERM)
     from .primitives import of
+    from .provenance import init_provenance
     drawn = any(of(op).applies_matrix(op) and not op.param.zero_init for op in graph.ops if op.param is not None)
     regimes = (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW)
-    return regimes if drawn else ()
+    zdot = (ZDOT_OWN_TERM,) if init_provenance(graph).zdot else ()
+    return (*regimes, *zdot) if drawn else ()
 
 
 def _subgaussian_sites(graph) -> list[str]:

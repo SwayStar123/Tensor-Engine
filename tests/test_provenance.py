@@ -433,7 +433,7 @@ def test_weight_reuse_makes_init_contractions_coherent():
 
 
 def test_transpose_after_matrix_is_a_z_dot_site():
-    assert init_provenance(mlp_autoencoder_tied()).zdot == ["W_dec"]
+    assert init_provenance(mlp_autoencoder_tied()).zdot == {"W_dec": ("h0",)}     # W_enc's input fed the other side
 
 
 READS = {    # a code-sized output of the sum over hidden of a, b (target "s")
