@@ -190,4 +190,4 @@ def test_branch_scale_is_the_same_with_and_without_the_residual_marker():
         init = parameterize(derivation, SGD)["blocks.0.down.weight"].init_std
         return init + derivation.factors["res"] if marked else init    # monomial product
 
-    assert branch_scale(True) == branch_scale(False)
+    assert branch_scale(True) == branch_scale(False) == Mono.of(depth="-1")

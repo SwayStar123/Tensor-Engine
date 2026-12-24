@@ -114,5 +114,6 @@ def test_free_multiplier_coefficients_do_not_depend_on_where_it_is_written():
                        layouts={"tok": "BT"}, axes={"width": (16, 32)}, objective=CROSS_ENTROPY)
         d = derive_for(traced.graph, ADAM)
         rules = parameterize(d, ADAM)
-        got[mark] = (d.factors["gain"], {p: rules[p].lr for p in ("q.weight", "k.weight", "emb.weight")})
-    assert got["logit"] == got["q"]
+        got[mark] = (d.factors["gain"],
+                     {p: (rules[p].lr, rules[p].eps) for p in ("q.weight", "k.weight", "emb.weight")})
+    assert got["logit"] == got["q"] and got["q"][0] == n("-1/2")
