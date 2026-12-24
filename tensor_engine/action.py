@@ -41,7 +41,7 @@ import numpy as np
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, INDEPENDENT_INPUT_COORDINATES, LOOKUP_COLUMN_ACTION
 from .calculus import OneUseDirection, StepMap
 from .errors import FirstStepRefused
-from .step_constants import drawn_action, expected_f2, noise_f2, profile_active, sign_mean
+from .step_constants import drawn_action, expected_f2, noise_f2, sign_mean, zero_mass
 from .use_kernels import Uses, equicorrelated_spectrum, rank
 
 
@@ -81,8 +81,7 @@ def _rank_one(law, transform) -> float | None:
     x, n = law.x, law.cols
     direction = transform.one_use_direction
     if direction is OneUseDirection.SIGN:
-        zero = x.atom.mass if x.atom is not None and x.atom.zero else 0.0
-        return (1.0 + (n - 1) * x.abs ** 2 / x.rms ** 2) / (1.0 - zero)
+        return (1.0 + (n - 1) * x.abs ** 2 / x.rms ** 2) / (1.0 - zero_mass(x))
     degree = _degree(transform)
     if direction is not OneUseDirection.GRADIENT or degree is None:
         return None
@@ -115,7 +114,7 @@ def _polar(law) -> float | None:
     if uses is None:
         return None
     s, g, batch, copies = uses
-    m, n = law.rows * profile_active(law.delta), law.cols
+    m, n = law.active_rows(), law.cols
     drawn = min(m, copies * rank(s, batch, g))      # the signal draws' span of input directions
     r = min(n, drawn)
     if r == n:                                      # U^T U = I

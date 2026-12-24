@@ -304,7 +304,7 @@ def _summed(split, adjoint, t, op, xs, sc):
         return replace(_through(shift_rule(sc, op, signed(xs[i], c), k), factors), gradient=gradient)
     if len(found) > 1:
         return combination(sc, op, xs, coefficients, growths, factors)
-    carried = StepRule(lambda g: (g,) * len(xs))
+    carried = StepRule(lambda g: (g,) * len(xs), keeps_zeros=True)
     if not found:
         return _through(replace(carried, abs_mean=0.0, kurt=0.0, gradient=gradient), factors)
     (source, (c, _)), = found.items()
@@ -374,7 +374,7 @@ def _masked(t, adjoint, op, xs, sc):
         return None
     x = signed(xs[i], c)
     mean, second = m.law.moments(sc.ctx)
-    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True) if second == 1.0
+    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True, keeps_zeros=True) if second == 1.0
             else mask_rule(sc, op, x, mean * mean / second, _alike(m, t)))
     return _through(rule, [None if d is None else factor])
 

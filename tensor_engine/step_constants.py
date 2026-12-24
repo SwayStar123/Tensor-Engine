@@ -170,6 +170,16 @@ class PointMass:
     zero: bool = False
 
 
+def zero_mass(x: "Stat") -> float:
+    """P(an entry of the forward tensor ``x`` is exactly 0): its atom's mass where that atom is known to sit at 0."""
+    return x.atom.mass if x.atom is not None and x.atom.zero else 0.0
+
+
+def zero_factor(g: "Stat", q: float) -> float:
+    """`Stat.zeros` of the backward signal ``g`` times a factor independent of it that is 0 with probability ``q``."""
+    return 1.0 - (1.0 - g.zeros) * (1.0 - q)
+
+
 def raised(x: "Stat", floor: float) -> dict:
     """``x``'s atoms with ``floor`` added (an independent summand or shift of that mean square)."""
     return {k: None if a is None else replace(a, floor=a.floor + floor, zero=False)
@@ -240,6 +250,9 @@ class Stat:
     oblique: bool = False
     # a signal read as 0 whose RMS is certified at most ``below`` (`_sub_damping`), stripped where the sweep collects it
     below: float = 0.0
+    # backward signals only: P(an entry is exactly 0), from per-entry factors that vanish with that probability (an
+    # activation's flat pieces, a dropped coordinate); kept only through rules that declare `StepRule.keeps_zeros`
+    zeros: float = 0.0
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic's relative variance is not small at the shape, so a
     # normalisation refuses it
@@ -380,7 +393,8 @@ def combination(sc: "StepContext", op, xs: Sequence[Stat], coefficients: Sequenc
                      else scaled(g if cosine is None else summand_gradient(g, cosine), abs(f))
                      for f, cosine in zip(factors, cosines))
     scales = summand_scales(sc.ctx, op, growths) + [None] * len(draws) if any(x.random_gram for x in xs) else None
-    rule = StepRule(backward, kurt=sum_kurtosis(*parts), uses=uses, **sum_flags(parts, scales, sc.ctx))
+    rule = StepRule(backward, kurt=sum_kurtosis(*parts), uses=uses, keeps_zeros=True,
+                    **sum_flags(parts, scales, sc.ctx))
     if not joint:
         return rule
     along = summed(alongs, elementwise_size(op, [a for a, _ in alongs], sc.ctx))
@@ -406,11 +420,11 @@ def product_rule(sc: "StepContext", op, a: Stat, b: Stat, cut: Sequence[bool]) -
         gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
         return tuple(replace(g, rms=0.0, abs_mean=0.0, kurt=0.0) if gone
                      else replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize),
-                                  oblique=g.projected)
+                                  oblique=g.projected, zeros=zero_factor(g, zero_mass(other)))
                      for to, other, gone in zip(op.inputs, (b, a), cut))
     # E|ab| = E|a| E|b|
     return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
-                    along=product(a.along, b.along, size))
+                    along=product(a.along, b.along, size), keeps_zeros=True)
 
 
 def drawn_along(op, ctx, labels) -> Along | None:
@@ -490,7 +504,7 @@ def shift_rule(sc: "StepContext", op, x: Stat, c: float) -> StepRule:
         return (summand_gradient(g, cosine),)
     # a shift keeps a gated statistic's per-use factors (`Stat.gated`) and raises an atom's floor by c^2
     return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
-                    **raised(x, c * c))
+                    keeps_zeros=True, **raised(x, c * c))
 
 
 def mask_rule(sc: "StepContext", op, x: Stat, q: float, coordinate: bool) -> StepRule:
@@ -522,7 +536,8 @@ def mask_rule(sc: "StepContext", op, x: Stat, q: float, coordinate: bool) -> Ste
     atoms = {} if q == 1 else {"atom": PointMass(1.0 - q * (1.0 - held), zero=x.atom is None or x.atom.zero),
                                "row_atom": None if x.row_atom is None
                                else PointMass(x.row_atom.mass, zero=x.row_atom.zero)}
-    return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses, **atoms)
+    return StepRule(lambda g: (replace(masked(g), zeros=zero_factor(g, 1.0 - q)),), abs_mean=out.abs_mean,
+                    kurt=out.kurt, uses=out.uses, keeps_zeros=True, **atoms)
 
 
 def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
@@ -578,7 +593,7 @@ def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
     where a trained parameter's gradient reads it (`StepContext.reads`)."""
     if sc.reads(to, g):
         sc.state(GAUSSIAN_BACKWARD_LAW)
-    return replace(g, abs_mean=None, kurt=3.0)
+    return replace(g, abs_mean=None, kurt=3.0, zeros=0.0)
 
 
 def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | None = None,
@@ -751,13 +766,19 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
             return {"radial": None}
         return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
 
+    # f'(x) = 0 on f's flat pieces (Gaussian mass under the input law) and at an input atom at 0 where f'(0) = 0
+    held = zero_mass(x)
+    flat = sum(_gaussian_mass(lo, hi, r) for lo, hi in activation.flat) if r > 0 else 0.0
+    vanishing = held * (activation.derivative_at_zero == 0) + (1.0 - held) * flat
+
     def backward(g):
         # ms x E f'(z)^2, mean |.| x E |f'(z)|, kurtosis x that of f'(z); the correlation of two uses' gradients is
         # multiplied by that of their f' factors, so a shared (mean) gradient keeps (E f')^2 / E f'^2 = hd(0)
         return (replace(mapped_signal(sc, g, z, hd, constants.act_derivative_rms(fn, r),
                                       g.abs * constants.act_derivative_abs(fn, r),
                                       g.kurt * constants.act_derivative_kurtosis(fn, r)),
-                        along=_derivative_along(hd, correlation, g.along), **radial(g)),)
+                        along=_derivative_along(hd, correlation, g.along), zeros=zero_factor(g, vanishing),
+                        **radial(g)),)
     h, correlation = constants.act_corr_map(fn, r), _input_correlation(x.along)
     # an odd function of a centred Gaussian has mean zero exactly
     mean = 0.0 if activation.odd else constants.act_moment(fn, 1, r) / math.sqrt(constants.act_moment(fn, 2, r))
@@ -767,13 +788,17 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
     atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0, zero=a.zero and at_zero == 0.0)
                       for a in (x.atom, x.row_atom))
     if activation.zero_pieces and r > 0:
-        share = sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
-                    for lo, hi in activation.zero_pieces)
+        share = sum(_gaussian_mass(lo, hi, r) for lo, hi in activation.zero_pieces)
         held = 0.0 if atom is None else atom.mass
         atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
     return StepRule(backward, abs_mean=constants.act_abs(fn, r), kurt=constants.act_kurtosis(fn, r),
                     uses=mapped_uses(z, h), structured=True, along=_forward_along(x.along, correlation, h, mean),
-                    atom=atom, row_atom=row_atom)
+                    atom=atom, row_atom=row_atom, keeps_zeros=True)
+
+
+def _gaussian_mass(lo: float, hi: float, rms: float) -> float:
+    """P(lo < x < hi) for x ~ N(0, rms^2)."""
+    return 0.5 * (math.erf(hi / (rms * math.sqrt(2))) - math.erf(lo / (rms * math.sqrt(2))))
 
 
 def _correlation(mixed: np.ndarray, parts: int) -> np.ndarray:
@@ -943,9 +968,11 @@ class Column:
 
 def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
     """The columns of a dense input (n entries of RMS x.rms, each used at ``uses`` positions): E X = K ms, and E sqrt(X) = E|x| for
-    one use, the Gamma-matched root mean for K >= 2 (`gamma_root`; the chi mean of claim `step_norm_mean` for a Gaussian)."""
+    one use, the Gamma-matched root mean for K >= 2 (`gamma_root`; the chi mean of claim `step_norm_mean` for a Gaussian).
+    One use: a column is zero where its entry is (`zero_mass`); K >= 2 uses read the gradient's entries as Gaussian scale
+    mixtures (`expected_l1`), which have no atom."""
     root = x.abs if uses == 1 else gamma_root(uses, x.rms, x.kurt)
-    return (Column(n, uses * x.rms ** 2, root),)
+    return (Column(n, uses * x.rms ** 2, root, 1.0 - zero_mass(x) if uses == 1 else 1.0),)
 
 
 def sum_root(c: int, delta: Stat, corr: float = 0.0) -> float:
@@ -1088,15 +1115,21 @@ class GradientLaw:
         return expected_f2(self)
 
     def active_cols(self) -> float:
-        """The number of input columns that are not identically zero."""
+        """The expected number of input columns that are not zero (`Column.active`)."""
         return sum(c.count * c.active for c in self.columns)
 
+    def active_rows(self) -> float:
+        """The expected number of rows that are not zero: the signal's profile zeroes some identically, and one use's signal
+        entries are 0 with probability `Stat.zeros` (K >= 2 uses: read as Gaussian scale mixtures, as `dense_columns`)."""
+        return self.rows * profile_active(self.delta) * (1.0 - self.delta.zeros if self.uses == 1 else 1.0)
+
     def nonzero(self) -> float:
-        """The number of entries of G that are not identically zero (columns with no use have none; a gradient whose uses cancel
-        exactly, a bias on the keys of a softmax, is zero: `use_kernels.coherence` makes that structural zero exact)."""
+        """The expected number of entries of G that are not zero, active rows times active columns (one use: G = k delta x^T,
+        delta independent of x); a gradient whose uses cancel exactly, a bias on the keys of a softmax, is zero
+        (`use_kernels.coherence` makes that structural zero exact)."""
         if self.x is not None and self.uses > 0 and self.effective_uses == 0:
             return 0.0
-        return self.rows * profile_active(self.delta) * self.active_cols()
+        return self.active_rows() * self.active_cols()
 
 
 def sign_function_space(rows: float, sigma: float, ell: Sequence[float], v: int) -> tuple[float, float]:
@@ -1283,6 +1316,9 @@ class StepRule:
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
     covariance: tuple[float, float] | None = None   # its output's `Stat.covariance`
+    # its backward multiplies each entry of the output's gradient by one independent factor per input entry and sets
+    # each input gradient's `Stat.zeros`; the sweep clears them after any other rule
+    keeps_zeros: bool = False
 
 
 @dataclass
@@ -1671,8 +1707,8 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
     sign(delta_i) x sqrt(n) / ||x||, so <G, Q(G)> = |k| ||delta||_1 sqrt(n) ||x||_2 exactly (columns: |k| ||x||_1
     sqrt(m) ||delta||_2), each nonzero row (column) of norm sqrt(n) (sqrt(m)). Its expectation takes delta and x
     independent, as `expected_l1`, with the norms' Gamma-matched root means (`gamma_root`; a signal profile's rows add
-    its spread to the energy's variance). A row is nonzero unless the signal's profile zeroes it (the law has no other
-    atom at zero), as `GradientLaw.nonzero` reads it; columns count the inputs' zero columns (`active_cols`). The draw
+    its spread to the energy's variance). Rows and columns count the nonzero ones (`GradientLaw.active_rows`,
+    `active_cols`). The draw
     would read ||delta||_1 / ||delta||_2 on one Gaussian draw of m entries, neither the signal's law nor its
     expectation."""
     k, d, x, m, n = abs(law.multiplier), law.delta, law.x, law.rows, law.cols
@@ -1684,8 +1720,7 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
     else:
         x_l1, x_l2 = n * x.abs, gamma_root(n, x.rms, x.kurt)
     if rows:
-        return StepResponse(k * m * profile_root(d) * d.abs * math.sqrt(n) * x_l2,
-                            math.sqrt(m * profile_active(d) * n))
+        return StepResponse(k * m * profile_root(d) * d.abs * math.sqrt(n) * x_l2, math.sqrt(law.active_rows() * n))
     # ||delta||^2 = Sum_i profile_i z_i^2: mean m ms, variance m (kurt - 1) ms^2 mean(profile^2), Gamma-matched
     delta_l2 = d.rms * gamma_root_var(m, (d.kurt - 1.0) * profile_square(d))
     return StepResponse(k * x_l1 * math.sqrt(m) * delta_l2, math.sqrt(m * law.active_cols()))
@@ -1982,24 +2017,25 @@ class StepConstants:
         gain = sum(p.gain for p in params)
         grad_sq = k * v * loss.ms                                        # ||dL/df||^2 over the batch
         aligned_sq = gain ** 2 / grad_sq if grad_sq else 0.0
-        # the coherent part: parameters with a random Jacobian add their aligned changes and the parts shared by all uses
-        # (aligned energy x shared_factor), along H l rather than l itself: H, the Gram matrix of the Jacobian to the logits,
-        # is the readout's (shared by every such parameter), anisotropic when it is narrower than the logits, which multiplies
-        # the coherent energy by its normalised second moment (`logit_moment`, claim `readout_coherence`); a readout's
-        # (Jacobian = identity) is inside its incoherent term. Each parameter's incoherent term already holds the fluctuation
-        # of its own Jacobian around the coherent part, as for an isotropic V x rows Jacobian ((V + 1) / rows times the
-        # coherent energy, the same claim): replaced by the shared one, so it is taken out
-        mixed = [p for p in params if p.mixed and grad_sq]
-        aligned = {id(p): p.gain / math.sqrt(grad_sq) for p in mixed}
-        # two parameters' coherent changes overlap through their templates (`ParamStep.cross_factor`) and through the part of
-        # their paths to the logits they share, at least as anisotropic as the less anisotropic of the two
-        coherent = sum(aligned[id(p)] * aligned[id(q)] * p.cross_factor(q, k) * min(p.logit_moment, q.logit_moment)
-                       for p in mixed for q in mixed)
+        # every parameter's change has an aligned part, gain / ||dL/df||, and all are driven by the same loss gradient l, so
+        # E |Sum_p df_p|^2 = Sum_p E |df_p|^2 + Sum_{p != q} aligned_p aligned_q (their overlap). A parameter with a random
+        # Jacobian moves the logits along H l, H the Gram matrix of its Jacobian to the logits (the readout's, shared by every
+        # such parameter), anisotropic when it is narrower than the logits; one with the identity Jacobian (a readout) along l.
+        # Two coherent changes overlap through their templates (`ParamStep.cross_factor`) and through the part of their paths
+        # to the logits they share, at least as anisotropic as the less anisotropic of the two (`logit_moment`, 1 for the
+        # identity; claim `readout_coherence`)
+        aligned = {id(p): p.gain / math.sqrt(grad_sq) if grad_sq else 0.0 for p in params}
+
+        def overlap(p, q):
+            return aligned[id(p)] * aligned[id(q)] * p.cross_factor(q, k) * min(p.logit_moment, q.logit_moment)
+        # a parameter's own energy: its incoherent term, which for a random Jacobian holds the fluctuation of its own Jacobian
+        # around the coherent part as for an isotropic V x rows Jacobian ((V + 1) / rows times the coherent energy, the same
+        # claim): replaced by the shared one; a readout's aligned change is inside its incoherent term
         own = [max(k * p.incoherent(v) * (p.coupling if p.spectral else 1.0)
-                   - (aligned[id(p)] ** 2 * p.shared_factor * (v + 1) / p.law.rows
-                      if id(p) in aligned else 0.0), 0.0)
+                   - (aligned[id(p)] ** 2 * p.shared_factor * (v + 1) / p.law.rows if p.mixed else 0.0), 0.0)
+               + (overlap(p, p) if p.mixed else 0.0)
                for p in params]
-        total = coherent + sum(own)
+        total = sum(own) + sum(overlap(p, q) for p in params for q in params if q is not p)
         rms_sq = total / (k * v)
         # the seed s multiplies the gradient (its mean square by s^2) and the Hessian: a squared error's is 2 s / K per
         # use; a cross-entropy's (diag p - pp') s / K, E |p|^2 from the loss gradient's mean square per use,
@@ -2206,6 +2242,8 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
                 if i is None:
                     continue
+                if gi.zeros and not rules_[iid].keeps_zeros:
+                    gi = replace(gi, zeros=0.0)
                 if gi.below:
                     if collect:
                         residues.append((i, replace(gi, rms=gi.below, below=gi.below / g.rms)))
