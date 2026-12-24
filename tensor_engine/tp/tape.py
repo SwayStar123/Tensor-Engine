@@ -35,6 +35,7 @@ from .claim_bridge import sum_power
 from ..errors import LimitRefusal
 from ..graph import Dim, Graph
 from ..provenance import OWN, Parity, par_generic, source_mask
+from ..checks import refusal
 
 
 DERIVED = "@"         # a source restricted to some of its axes (`Layout.collapsed`)
@@ -399,6 +400,7 @@ class Node:
         self.value, self.axes, self.shape, self.name, self.mask = value, axes, shape, name, mask
         self.refused: frozenset[str] = frozenset()
 
+        @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
         def unset():
             raise RuntimeError(f"{name}: no noise state (its producer never called `Node.set_noise`)")
         self.set_noise(unset)

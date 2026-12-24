@@ -36,7 +36,7 @@ from tensor_engine.tp.tape import check_regroups
 from tensor_engine.uniqueness import _forward_term_problem
 from tensor_engine.update_norms import ADAFACTOR, Clipped
 from tests.min_width_checks import residual_mlp
-from tests.plants import Plant, Refusal, calls
+from tests.plants import Plant, calls
 from tests.plants.coverage import CORRUPTIONS, corrupted, export
 from tests.primcheck_audit import replay_test
 from tests.test_lint import _mlp_trace, _readout, top1_graph
@@ -48,6 +48,7 @@ from tools.coefficient_certificates import SHIPPED as COEFFICIENT_DERIVATIONS, c
 from tests.solver_corpus import NEGATIVE_DELTA, certificates as solver_certificates, perturbed
 
 NOT_CHECKS = {
+    "tensor_engine.validate:_checks.<locals>.undetermined": "builds an undetermined row; `_checks` decides it",
     "tensor_engine.provenance:capped_share": "builds the bounded note of a share past the cap `solve` decided",
     "tensor_engine.roles:per_block_copy": "the stream whose blocks hold their own copy of a parameter, or None",
     "tensor_engine.param_geometry:_support": "a parameter's gradient support from its uses', or None",
@@ -73,7 +74,7 @@ NOT_CHECKS = {
     "tensor_engine.linting:_not_maximal": "lint findings (advice): parameters not at their maximal update",
     "tensor_engine.linting:_not_derived": "lint findings (advice): coefficients not derived",
     "tensor_engine.linting:_finite_width_finding": "builds the finding of a read `linting._finite_width` decided",
-    "tensor_engine.precision.lint:precision_findings": "lint findings (advice): number formats against the exponents"
+    "tensor_engine.precision.lint:precision_findings": "lint findings (advice): number formats against the exponents",
 }
 
 
@@ -273,7 +274,8 @@ def _linted(check: str, run: str):
 
 
 def _lints(check: str, fault: str, clean: str, kind: str) -> Plant:
-    return Refusal(lambda: _linted(check, fault), fired=lambda found: any(f.kind == kind for f in found))
+    return Plant(lambda: _linted(check, fault), lambda: _linted(check, clean),
+                 fired=lambda found: any(f.kind == kind for f in found), silent=lambda found: found == [])
 
 
 @functools.cache
@@ -299,41 +301,51 @@ def _producer(fault=None):
 
 CASES = {
     "tensor_engine.tp.compare:check_robust": (
-        Refusal(lambda: check_robust(1), raises=ValueError),
-        Refusal(lambda: check_robust(2, {"virtual": FEWER + 1, "sample": FEWER}), raises=ValueError)),
+        Plant(fault=lambda: check_robust(1), clean=lambda: check_robust(2, {"virtual": FEWER, "sample": 2 * FEWER}),
+              raises=ValueError),
+        Plant(fault=lambda: check_robust(2, {"virtual": FEWER + 1, "sample": FEWER}),
+              clean=lambda: check_robust(0, {"virtual": FEWER + 1, "sample": FEWER}), raises=ValueError)),
     "tensor_engine.tp.program:LimitModel.check_table": (
-        Refusal(lambda: _table(torch.ones(1, 1, 1, 6)), raises=ValueError),
-        Refusal(lambda: _table(torch.tensor(3.0), True, True), raises=ValueError),
-        Refusal(lambda: _table(torch.ones(7), True, True), raises=ValueError),
-        Refusal(lambda: _table(torch.ones(8), True), raises=LimitRefusal),
-        Refusal(lambda: _table(torch.ones(4)), raises=ValueError)),
-    "tensor_engine.tp.tape:check_regroups": Refusal(lambda: _regroup(3), raises=ValueError),
+        Plant(fault=lambda: _table(torch.ones(1, 1, 1, 6)), clean=lambda: _table(torch.ones(6)), raises=ValueError),
+        Plant(fault=lambda: _table(torch.tensor(3.0), True, True),
+              clean=lambda: _table(torch.full((8,), 3.0), True, True), raises=ValueError),
+        Plant(fault=lambda: _table(torch.ones(7), True, True), clean=lambda: _table(torch.ones(8), True, True),
+              raises=ValueError),
+        Plant(fault=lambda: _table(torch.ones(8), True), clean=lambda: _table(torch.ones(1), True),
+              raises=LimitRefusal),
+        Plant(fault=lambda: _table(torch.ones(4)), clean=lambda: _table(torch.ones(1)), raises=ValueError)),
+    "tensor_engine.tp.tape:check_regroups": Plant(fault=lambda: _regroup(3), clean=lambda: _regroup(2),
+                                                  raises=ValueError),
     "tensor_engine.seeded:_between": tuple(
-        Refusal(lambda graph=graph, name=name: _between(_op(graph(), name), 0))
+        Plant(fault=lambda graph=graph, name=name: _between(_op(graph(), name), 0),
+              clean=lambda graph=graph, name=clean: _between(_op(graph(), name), 0))
         for graph, name, clean in ((lambda: two_heads(True), "h1_detached", "h1"), (prenorm_mlp_stack, "stream", "act"),
                                    (lambda: readout_into_stack(frozen=True), "mid.up", "W_in"))),
     "tensor_engine.min_width:_grows": tuple(
-        Refusal(lambda fault=fault: min_width._grows(*_grows_args(fault)))
+        Plant(fault=lambda fault=fault: min_width._grows(*_grows_args(fault)),
+              clean=lambda clean=clean: min_width._grows(*_grows_args(clean)))
         for fault, clean in (("sigma", None), ("output", None), ("multiplier", "residual"))),
     "tensor_engine.own_rows:_missing": tuple(
-        Refusal(lambda case=case: _missing(case))
+        Plant(fault=lambda case=case: _missing(case), clean=lambda: _missing("constant gain"))
         for case in OWN_ROWS if case != "constant gain"),
     "tensor_engine.uniqueness:_forward_term_problem": (
-        Refusal(lambda: _terms(_ramp(1))),
-        Refusal(lambda: _terms(_ramp(1, 3))),
-        Refusal(lambda: _terms(_ramp(1, 2), output_after=2))),
+        Plant(fault=lambda: _terms(_ramp(1)), clean=lambda: _terms(_ramp(1, 2))),
+        Plant(fault=lambda: _terms(_ramp(1, 3)), clean=lambda: _terms(_ramp(1, 2))),
+        Plant(fault=lambda: _terms(_ramp(1, 2), output_after=2), clean=lambda: _terms(_ramp(1, 2)))),
     "tensor_engine.exchange:_departure": (
-        Refusal(lambda: _departure(Chain(Clipped(Identity(), d=1)))),
-        Refusal(lambda: _departure(exchanged=("U",))),
-        Refusal(lambda: _departure(rule_change=lambda rule: {"lr": rule.lr + Mono.of(width=-1)}))),
+        Plant(fault=lambda: _departure(Chain(Clipped(Identity(), d=1))), clean=_departure),
+        Plant(fault=lambda: _departure(exchanged=("U",)), clean=_departure),
+        Plant(fault=lambda: _departure(rule_change=lambda rule: {"lr": rule.lr + Mono.of(width=-1)}),
+              clean=_departure)),
     "tensor_engine.compounding:entry_root_law": tuple(
-        Refusal(lambda optimizer=optimizer: entry_root_law(optimizer.transform))
+        Plant(fault=lambda optimizer=optimizer: entry_root_law(optimizer.transform),
+              clean=lambda: entry_root_law(ADAM.transform))
         for optimizer in (SHAMPOO, MUON, ADAM_MINI, ADAFACTOR)),
     "tensor_engine.claims.coefficient_certificates:_exchangeable_producer": tuple(
-        Refusal(fault) for fault in (lambda: _exchangeable_producer(*_logits(tied=True)),
+        Plant(fault=fault, clean=_producer) for fault in (lambda: _exchangeable_producer(*_logits(tied=True)),
                                                           lambda: _producer("act"), lambda: _producer("bias"))),
     "tensor_engine.claims.coefficient_certificates:_unsupported_norm": tuple(
-        Refusal(fault) for fault in (lambda: _norm("layer"), lambda: _norm("l2"),
+        Plant(fault=fault, clean=_norm) for fault in (lambda: _norm("layer"), lambda: _norm("l2"),
                                                       lambda: _norm(executed=True))),
     "tensor_engine.parametric_verify:_check_family_part": tuple(
         Plant(fault=fault, clean=_part) for fault in (
@@ -353,10 +365,15 @@ CASES = {
         Plant(fault=lambda tree=tree: _check_tree(tree, 1, "root"), clean=lambda: _check_tree(_split(), 1, "root"))
         for tree in (_split(leaf=0.0), _split(node="leaf"), _split(form_width=2))),
     "tensor_engine.linting:lint": (
-        Refusal(lambda: lint(_dead_chain()), fired=lambda found: any(f.kind == "dead" for f in found)),
-        Refusal(lambda: lint(mlp(), scale={"width": 64}), raises=ValueError),
-        Refusal(lambda: lint(_dead_chain(), derivation=_dead_derivation()), raises=ValueError),
-        Refusal(lambda: lint(mlp(2, "relu"), limit=_limit_runs()[0][2]), raises=ValueError)),
+        Plant(fault=lambda: lint(_dead_chain()),
+              # zero writes would make mid.up's gradient one-sided, a true finding
+              clean=lambda: lint(readout_into_stack(frozen=True, zero_writes=False)),
+              fired=lambda found: any(f.kind == "dead" for f in found), silent=lambda found: found == []),
+        Plant(fault=lambda: lint(mlp(), scale={"width": 64}), clean=LINTED["batch 256"], raises=ValueError),
+        Plant(fault=lambda: lint(_dead_chain(), derivation=_dead_derivation()),
+              clean=lambda: lint(_dead_derivation().source, derivation=_dead_derivation()), raises=ValueError),
+        Plant(fault=lambda: lint(mlp(2, "relu"), limit=_limit_runs()[0][2]), clean=LINTED["saturated"],
+              raises=ValueError)),
     "tensor_engine.linting:_one_sided": _lints("_one_sided", "zero readout", "readout", "one_sided"),
     "tensor_engine.linting:_unstepped": _lints("_unstepped", "top-1 router", "readout", "dead"),
     "tensor_engine.linting:_rank_saturated": _lints("_rank_saturated", "saturated", "cleared", "rank_saturation"),
@@ -761,9 +778,9 @@ PARAMETRIC = {
 }
 
 
+
 # ---- a sum's rest over the blocks; the primcheck replay test ----------------------------------------------------
-def _rests(rest) -> bool:
-    return rest not in (None, MEAN_ZERO)
+REST = {"fired": lambda rest: rest not in (None, MEAN_ZERO), "silent": lambda rest: rest in (None, MEAN_ZERO)}
 
 
 def _replayed(*dumps):
@@ -773,8 +790,8 @@ def _replayed(*dumps):
 
 REST_AND_REPLAY = {
     "tensor_engine.roles:_worst": (
-        Refusal(lambda: _worst([MEAN_ZERO, "a per-layer buffer read", None]), fired=_rests),
-        Refusal(lambda: _worst(["a per-layer buffer read"]), fired=_rests)),
+        Plant(lambda: _worst([MEAN_ZERO, "a per-layer buffer read", None]), lambda: _worst([MEAN_ZERO, None]), **REST),
+        Plant(lambda: _worst(["a per-layer buffer read"]), lambda: _worst([None]), **REST)),
     "tests.primcheck_audit:replay_test.<locals>.test_checked_replays": tuple(
         Plant(lambda corrupt=corrupt: _replayed(export(), corrupted(corrupt)), lambda: _replayed(export(), export()),
               raises=AssertionError) for corrupt in CORRUPTIONS.values()),

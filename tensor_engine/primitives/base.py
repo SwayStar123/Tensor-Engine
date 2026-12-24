@@ -86,6 +86,7 @@ from ..defn.scalar import affine as affine_term, divisor, jet, lower, scalar, un
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
+from ..checks import refusal
 
 if TYPE_CHECKING:
     from ..assumptions import NotDerived
@@ -2068,6 +2069,7 @@ class Primitive:
         defn = term_for(self, op)
         return value if defn is None else normalised(value, defn.normalise, ctx)
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def limit(self, op: Op, model, xs: list, layer: int, name: str):
         """The output's tape node from the inputs' (which series operation the op is)."""
         raise LimitRefusal(f"limit of op kind {self.kind!r}")
@@ -2303,6 +2305,7 @@ def count_rate_stated(op: Op) -> tuple[Stated, ...]:
     return (KEY_COUNT_SCORE_RATE,) if count.powers and trains(op, read) else ()
 
 
+@refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
 def undeclared(kind: str, sums: str):
     """A primitive's accumulations that are not declared yet: refuse rather than report none."""
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")

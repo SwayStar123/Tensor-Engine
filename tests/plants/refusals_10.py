@@ -8,7 +8,7 @@ import torch.nn.functional as F
 
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
-from tests.plants import Refusal
+from tests.plants import Plant
 from tests.test_frontend_moe import (TOKENS, _MoE, _ParameterBias, _SharedRows, _batched, _cloned_target, _descending,
                                      _offset_target, _ranks_mixed, _rows_as_weight, _rows_of_another_order,
                                      _scatter_at_members, _shape_read_outside, _trace, _unrouted,
@@ -157,6 +157,6 @@ EXITS = {   # check: (clean, faults)
     "rewrite": (BATCHED, (_dispatch(_shape_read_outside),)),
 }
 
-CASES = {f"tensor_engine.topk_dispatch:_Region.{check}": tuple(Refusal(fault, raises=FrontendError)
+CASES = {f"tensor_engine.topk_dispatch:_Region.{check}": tuple(Plant(fault, clean, raises=FrontendError)
                                                                for fault in faults)
           for check, (clean, faults) in EXITS.items()}

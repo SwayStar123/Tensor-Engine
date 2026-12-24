@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from tensor_engine import copies, provenance
 from tensor_engine.model_zoo.models import mlp
-from tests.plants import Refusal
+from tests.plants import Plant
 
 
 def _refresh_after_read(absorbed):
@@ -20,5 +20,6 @@ def _refresh_after_read(absorbed):
 
 
 CASES = {
-    "tensor_engine.provenance:_refreshed": Refusal(lambda: _refresh_after_read(True), raises=RuntimeError),
+    "tensor_engine.provenance:_refreshed": Plant(lambda: _refresh_after_read(True), lambda: _refresh_after_read(False),
+                                                 raises=RuntimeError),
 }

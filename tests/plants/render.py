@@ -22,7 +22,7 @@ from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, clock_bound_record, filter_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, failed
-from tests.plants import Refusal
+from tests.plants import Plant
 from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
 from tests.test_frontend_refusals import TOKENS, _Stacked
@@ -260,36 +260,45 @@ def _verification(level: str, undetermined: bool = False, **found):
 
 CASES = {
     "tensor_engine.torch_bridge:param_groups": (
-        Refusal(lambda: _coupled(0.02), raises=ValueError),
-        Refusal(_mixed, raises=UnsupportedMeasurementError),
-        Refusal(lambda: _groups(_adam()[1], stock=False), raises=ValueError),
-        *(Refusal(lambda rule=rule, call=call: _clocked(rule, **call), raises=error)
+        Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
+        Plant(fault=_mixed, clean=_generated, raises=UnsupportedMeasurementError),
+        Plant(fault=lambda: _groups(_adam()[1], stock=False), clean=lambda: _groups(_adam()[1]), raises=ValueError),
+        *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)
           for rule, call, error in GROUP_FAULTS.values()),
-        Refusal(lambda: _run_chosen(base_steps=None), raises=ValueError),
-        Refusal(lambda: _run_chosen(None), raises=DerivationError),
-        Refusal(lambda: _groups(_adam()[1], SGD), raises=ValueError),
-        Refusal(lambda: _groups(_adam()[1], ADAM, betas=(0.9, 0.0)), raises=DerivationError)),
-    "tensor_engine.torch_bridge:param_groups.<locals>.read": Refusal(
-        lambda: _groups(_undetermined()), raises=DerivationError),
+        Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
+        Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
+        Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError),
+        Plant(fault=lambda: _groups(_adam()[1], ADAM, betas=(0.9, 0.0)), clean=lambda: _groups(_adam()[1], ADAM),
+              raises=DerivationError)),
+    "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
+        fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (
-        Refusal(lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}), raises=DerivationError),
-        Refusal(lambda: _groups({name: replace(r, refused=("not derived",)) if name == "W_h1" else r
-                                       for name, r in _adam()[1].items()}), raises=DerivationError)),
-    "tensor_engine.parameterization:refusal": Refusal(
-        lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM)),
-    "tensor_engine.parameterization:unit_rules": Refusal(lambda: unit_rules(_mixed_gauges()), raises=ValueError),
-    "tensor_engine.rules_data:export_rules": tuple(Refusal(fault, raises=ValueError)
+        Plant(fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),
+              clean=lambda: _groups(_adam()[1]), raises=DerivationError),
+        Plant(fault=lambda: _groups({name: replace(r, refused=("not derived",)) if name == "W_h1" else r
+                                     for name, r in _adam()[1].items()}),
+              clean=lambda: _groups(_adam()[1]), raises=DerivationError)),
+    "tensor_engine.parameterization:refusal": Plant(
+        fault=lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM),
+        clean=lambda: refusal(_adam()[0], ADAM)),
+    "tensor_engine.parameterization:unit_rules": Plant(
+        fault=lambda: unit_rules(_mixed_gauges()),
+        clean=lambda: unit_rules(parameterize(_adam()[0], ADAM, gauge=UnitInit())), raises=ValueError),
+    "tensor_engine.rules_data:export_rules": tuple(Plant(fault=fault, clean=_exported, raises=ValueError)
                                                    for fault in EXPORT_FAULTS),
     "tensor_engine.rules_data:load_rules": tuple(
-        Refusal(lambda damage=damage: _loaded(damage), raises=ValueError) for damage in LOAD_FAULTS),
-    "tensor_engine.rules_data:_load_ray_limit": Refusal(lambda: _limit(LIMIT | {"reason": ""}), raises=ValueError),
+        Plant(fault=lambda damage=damage: _loaded(damage), clean=_loaded, raises=ValueError) for damage in LOAD_FAULTS),
+    "tensor_engine.rules_data:_load_ray_limit": Plant(
+        fault=lambda: _limit(LIMIT | {"reason": ""}), clean=lambda: _limit(LIMIT), raises=ValueError),
     "tensor_engine.rules_data:_load_verification": (
-        Refusal(lambda: _verification("conformance-failed", misses=["planted miss"]),
-                fired=lambda v: v.level is Level.CONFORMANCE_FAILED),
-        *(Refusal(fault, raises=ValueError) for fault in (
+        Plant(fault=lambda: _verification("conformance-failed", misses=["planted miss"]),
+              clean=lambda: _verification("proved"), fired=lambda v: v.level is Level.CONFORMANCE_FAILED,
+              silent=lambda v: v.level is Level.PROVED),
+        *(Plant(fault=fault, clean=lambda: _verification("proved"), raises=ValueError) for fault in (
             lambda: _load_verification("proved", {link: [] for link in LINKS[1:]}, "fc1.weight"),
             lambda: _verification("bogus"),
             lambda: _verification("proved", misses=["planted miss"]),
             lambda: _verification("proved", undetermined=True)))),
-    "tensor_engine.rules_data:base_gains": Refusal(lambda: _gains("hidden"), raises=ValueError),
+    "tensor_engine.rules_data:base_gains": Plant(
+        fault=lambda: _gains("hidden"), clean=lambda: _gains(None), raises=ValueError),
 }

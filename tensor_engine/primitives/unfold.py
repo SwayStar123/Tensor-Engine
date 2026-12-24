@@ -13,6 +13,7 @@ from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, pas
 from .dependence import Gather
 from .reshape import _linked
 from .spatial_pool import _pair, covers
+from ..checks import refusal
 
 
 def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
@@ -147,6 +148,7 @@ class Unfold(Gather, Primitive):
             raise ValueError(f"{op.output.name}: unknown unfold kind {config['kind']!r}")
         return term.Defn(out, execute, tape_layout=True)
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: unfold moment statistics are not implemented")
 
@@ -157,6 +159,7 @@ class Unfold(Gather, Primitive):
         fn = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
         return model.linear_map(op, xs[0], fn, name)
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise LimitRefusal(
             f"{op.output.name}: unfold fluctuation requires sliding-window position covariance statistics")

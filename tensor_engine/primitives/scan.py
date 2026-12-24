@@ -14,6 +14,7 @@ from ..defn import term
 from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
                    own_first, passes, rescaled, restricted)
 from ..errors import DerivationError, FirstStepRefused
+from ..checks import refusal
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
 
@@ -146,6 +147,7 @@ class Scan(Primitive):
             prefixes.append(product)
         return model.tape.concat(prefixes, axis, axes, name)
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: scan moments require covariance statistics along its axis")
 

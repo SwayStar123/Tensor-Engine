@@ -9,6 +9,8 @@ from fractions import Fraction
 
 import numpy as np
 
+from .checks import refusal
+
 MAX_DEGREE = 64     # a gap power above this is refused (its expansion is not worth certifying)
 
 
@@ -199,9 +201,11 @@ class Gaps:
             return hash(self.num.get(zero, Fraction(0)))
         return hash((frozenset(self.num.items()), frozenset(self.den.items())))
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def __bool__(self):
         raise NotRational(f"{self} has no truth value: a filter branching on symbolic betas is not rational in them")
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def __float__(self):
         raise NotRational(f"{self} has no float value: a filter at symbolic betas is not evaluated numerically")
 
@@ -212,6 +216,7 @@ class Gaps:
             return _OPERATORS[ufunc](*(x.item() if isinstance(x, np.generic) else x for x in inputs))
         raise NotRational(f"numpy's {ufunc.__name__} of {self} is not rational in the betas")
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def __array_function__(self, func, types, args, kwargs):
         """Every numpy function (where, sum, ...) over a gap function is refused: only arithmetic is exact."""
         raise NotRational(f"numpy's {func.__name__} of a gap function is not rational in the betas")
@@ -219,6 +224,7 @@ class Gaps:
     def __getattr__(self, name):
         # an object array's ufunc loop calls the element's method of the ufunc's name (np.sqrt -> x.sqrt())
         if isinstance(getattr(np, name, None), np.ufunc):
+            @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
             def refused(*args, **kwargs):
                 raise NotRational(f"numpy's {name} of {self} is not rational in the betas")
             return refused

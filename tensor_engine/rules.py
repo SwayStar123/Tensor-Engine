@@ -40,6 +40,7 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
 from .claims.core import read_under
+from .checks import refusal
 from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
 from .graph import AVERAGED, COUNT, Op, Tensor, total_size
@@ -587,6 +588,7 @@ class _PureForwardContext:
             return object.__getattribute__(self, name)
         raise RuntimeError(object.__getattribute__(self, "message"))
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def __setattr__(self, name, value):
         raise RuntimeError(object.__getattribute__(self, "message"))
 

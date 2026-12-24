@@ -22,7 +22,7 @@ from tensor_engine.setup_plan import setup_plan
 from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_, parameters
 from tensor_engine.setup_runtime import param_groups as param_groups_of
 from tensor_engine.torch_bridge import param_groups
-from tests.plants import Refusal, refusals
+from tests.plants import Plant, guards
 from tests.plants.render import _alias_generated, _generated, _marked
 from tests.cached import cache
 from tests.setup_cases import CASES as SETUPS, MHC, HeldBlock, derived_case, rules_case, traced_case
@@ -247,36 +247,36 @@ NOT_CHECKS = {"tensor_engine.calculus:stock_class": "the torch.optim class execu
               "tensor_engine.calculus:stock_of": "`stock_class` of an update's data: decides nothing"}
 
 CASES = {
-    "tensor_engine.setup_runtime:init_": refusals(_initialised, [(0.0,)]),
-    "tensor_engine.setup_runtime:parameters": refusals(_listed, [(True,)]),
-    "tensor_engine.setup_runtime:_named": refusals(lambda name: param_groups_of(nn.Linear(2, 2), [{"name": name}]),
-                                                   [("ghost",)]),
-    "tensor_engine.setup_runtime:orthogonal_": refusals(lambda members: orthogonal_(torch.zeros(3, 4), 1.0, members,
-                                                                                    1), [(5,)]),
-    "tensor_engine.setup_runtime:apply_multipliers": refusals(_applied, [("twice",), ("ghost",),
-                                                                                      ("foreign",), ("conflict",),
-                                                                                      ("stale",)]),
+    "tensor_engine.setup_runtime:init_": guards(_initialised, (1.0,), [(0.0,)]),
+    "tensor_engine.setup_runtime:parameters": guards(_listed, (False,), [(True,)]),
+    "tensor_engine.setup_runtime:_named": guards(lambda name: param_groups_of(nn.Linear(2, 2), [{"name": name}]),
+                                                 ("weight",), [("ghost",)]),
+    "tensor_engine.setup_runtime:orthogonal_": guards(lambda members: orthogonal_(torch.zeros(3, 4), 1.0, members, 1),
+                                                      (1,), [(5,)]),
+    "tensor_engine.setup_runtime:apply_multipliers": guards(_applied, ("clean",), [("twice",), ("ghost",),
+                                                                                    ("foreign",), ("conflict",),
+                                                                                    ("stale",)]),
     "tensor_engine.setup_plan:_owners": (
-        Refusal(lambda: _generated(premises={}), raises=ValueError),
-        Refusal(lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
-                raises=ValueError),
-        Refusal(lambda: _alias_generated((DECAY_EQUILIBRIUM,)), raises=ValueError)),
+        Plant(lambda: _generated(premises={}), _generated, raises=ValueError),
+        Plant(lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
+              _generated, raises=ValueError),
+        Plant(lambda: _alias_generated((DECAY_EQUILIBRIUM,)), _alias_generated, raises=ValueError)),
     "tensor_engine.setup_plan:setup_plan": (
-        *refusals(_law, [("squared",), ("widthwise", 1), ("derived", 3, True)], raises=FrontendError),
-        Refusal(lambda: _numeric("held", applied=False), raises=ValueError),
-        Refusal(lambda: _plan_markers(False), raises=ValueError),
-        Refusal(lambda: _marked_init(128, bare=True), raises=ValueError),
-        Refusal(lambda: _marked_init(None), raises=ValueError),
-        Refusal(lambda: _marked_init(64), raises=ValueError)),
-    "tensor_engine.frontend:Traced.numeric_writes": refusals(_numeric, [("numeric",)], raises=FrontendError)
-    + refusals(_written, [(2e-7,), (None, _Shared), (None, _Branching), (None, _Normed), (None, _Shifted)],
-               raises=FrontendError),
-    "tensor_engine.frontend:_numeric_depths": refusals(
-        _depth_eps,
+        *guards(_law, ("derived",), [("squared",), ("widthwise", 1), ("derived", 3, True)], raises=FrontendError),
+        Plant(lambda: _numeric("held", applied=False), _numeric, raises=ValueError),
+        Plant(lambda: _plan_markers(False), lambda: _plan_markers(True), raises=ValueError),
+        Plant(lambda: _marked_init(128, bare=True), lambda: _marked_init(128), raises=ValueError),
+        Plant(lambda: _marked_init(None), lambda: _marked_init(128), raises=ValueError),
+        Plant(lambda: _marked_init(64), lambda: _marked_init(128), raises=ValueError)),
+    "tensor_engine.frontend:Traced.numeric_writes": guards(_numeric, ("held",), [("numeric",)], raises=FrontendError)
+    + guards(_written, (1e-7,), [(2e-7,), (None, _Shared), (None, _Branching), (None, _Normed), (None, _Shifted)],
+             raises=FrontendError),
+    "tensor_engine.frontend:_numeric_depths": guards(
+        _depth_eps, (lambda width, depth: 1e-6 / depth,),
         [(lambda width, depth: 1e-6 * (1 + depth),), (lambda width, depth: 1e-6 * (2 - depth),),
          (lambda width, depth: 1e-6, _RuntimeEps)], raises=FrontendError),
-    "tensor_engine.torch_bridge:_stock": refusals(
-        _stock, {(LION,): UnsupportedMeasurementError, (SGD, 0.1): UnsupportedMeasurementError,
+    "tensor_engine.torch_bridge:_stock": guards(
+        _stock, (ADAM, 0.1), {(LION,): UnsupportedMeasurementError, (SGD, 0.1): UnsupportedMeasurementError,
                               (ADAM, None, "Adam"): ValueError, (ADAM, None, "SGD", ADAM): ValueError,
                               (ADAM, None, "SGD"): ValueError, (ADAM, None, "Adam", None, True): ValueError,
                               (ADAM, None, None, None, False, True): ValueError,
@@ -284,13 +284,14 @@ CASES = {
                               (ADAM, None, None, None, True, False, False): ValueError,
                               (ADAM, None, None, None, False, False, True, False): ValueError,
                               (ADAM, None, None, None, False, False, True, True, False): ValueError}),
-    "tensor_engine.rules_data:_load_update": refusals(
-        lambda update: _load_update(update, "w"),
+    "tensor_engine.rules_data:_load_update": guards(
+        lambda update: _load_update(update, "w"), ({"transform": "adam", "manifold": False},),
         [({"transform": "adam"},), ({"transform": "adam", "manifold": 0},), ("adam",)]),
-    "tensor_engine.rules_data:_load_stock": refusals(
-        _loaded, [("Adam",), ("SGD",), ("SGD", None, "lion"), ("SGD", Mono(), "sgd")]),
-    "tensor_engine.parameterization:PastCrossover.__post_init__": refusals(
-        lambda axis: replace(CROSSOVER, axis=axis), [("batch",)]),
-    "tensor_engine.parameterization:PastCrossover.excludes": refusals(CROSSOVER.excludes, [({"width": 8},)]),
-    "tensor_engine.read_log:Reads.value": refusals(_read_back, [(_Held(),)], raises=FrontendError),
+    "tensor_engine.rules_data:_load_stock": guards(
+        _loaded, ("AdamW",), [("Adam",), ("SGD",), ("SGD", None, "lion"), ("SGD", Mono(), "sgd")]),
+    "tensor_engine.parameterization:PastCrossover.__post_init__": guards(
+        lambda axis: replace(CROSSOVER, axis=axis), ("width",), [("batch",)]),
+    "tensor_engine.parameterization:PastCrossover.excludes": guards(CROSSOVER.excludes, ({"width": 8, "depth": 1},),
+                                                                     [({"width": 8},)]),
+    "tensor_engine.read_log:Reads.value": guards(_read_back, (nn.LayerNorm(4),), [(_Held(),)], raises=FrontendError),
 }

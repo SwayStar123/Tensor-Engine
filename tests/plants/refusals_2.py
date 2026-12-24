@@ -37,7 +37,7 @@ from tensor_engine.primitives.spatial_pool import SpatialPool, _max_pool_winners
 from tensor_engine.relative import LARS, Relative
 from tensor_engine.sde import Undetermined
 from tensor_engine.tp.series import Series
-from tests.plants import Refusal, calls, refusals
+from tests.plants import Plant, calls, guards
 from tests.step_constants_cases import predict
 from tests.first_step_graphs import SINK_BASE, sink_attention
 from tests.test_frontend_reach import _Grid
@@ -673,65 +673,75 @@ BUILDER = {
 
 CASES = {
     "tensor_engine.primitives.sink_softmax:SinkSoftmax.first_step": tuple(
-        Refusal(lambda case=case: _sink(*case), raises=UnsupportedFirstStepError)
+        Plant(lambda case=case: _sink(*case), _sink, raises=UnsupportedFirstStepError)
         for case in (("dense", "dense", False), ("tokens", "dense"))),
-    "tensor_engine.primitives.sink_softmax:_uncorrelated_values": Refusal(
-        lambda: _sink("dense", "tokens"), raises=UnsupportedFirstStepError),
-    "tensor_engine.primitives.sink_softmax:SinkSoftmax.sink_softmax": Refusal(
-        lambda: _sink_graph(mask="sliding"), raises=ValueError),
+    "tensor_engine.primitives.sink_softmax:_uncorrelated_values": Plant(
+        lambda: _sink("dense", "tokens"), _sink, raises=UnsupportedFirstStepError),
+    "tensor_engine.primitives.sink_softmax:SinkSoftmax.sink_softmax": Plant(
+        lambda: _sink_graph(mask="sliding"), _sink_graph, raises=ValueError),
     "tensor_engine.primitives.sink_softmax:SinkSoftmax.trace": tuple(
-        Refusal(lambda how=how: _traced(_Sinked, how), raises=FrontendError)
+        Plant(lambda how=how: _traced(_Sinked, how), lambda: _traced(_Sinked, "sink"), raises=FrontendError)
         for how in ("features", "buffer", "reshaped")),
     "tensor_engine.primitives.depth_read:DepthRead.trace": tuple(
-        Refusal(lambda how=how: _traced(_DepthRead, how), raises=FrontendError)
+        Plant(lambda how=how: _traced(_DepthRead, how), lambda: _traced(_DepthRead, "read"), raises=FrontendError)
         for how in ("buffer", "twice")),
     "tensor_engine.primitives.spatial_pool:SpatialPool.spatial_pool": tuple(
-        Refusal(lambda shape=shape: _pool(shape), raises=error)
+        Plant(lambda shape=shape: _pool(shape), lambda: _pool(("batch", _pool_graph()[2], 2, 2)), raises=error)
         for shape, error in (((("batch", _pool_graph()[2], _pool_graph()[2], 2)), DerivationError),
                              ((2, _pool_graph()[2], 2, 2), ValueError))),
     "tensor_engine.primitives.spatial_pool:_max_pool_winners": tuple(
-        Refusal(lambda case=case: _winners(*case), raises=LimitRefusal)
+        Plant(lambda case=case: _winners(*case), lambda: _winners(torch.randn(1, 1, 2, 2), {"kernel_size": 2}),
+              raises=LimitRefusal)
         for case in ((torch.ones(1, 1, 1, 1), {"kernel_size": 2, "dilation": 2, "padding": 1}, (1, 1, 1, 1)),
                      (torch.tensor([[[[1.0, float("inf")], [0.0, 2.0]]]]), {"kernel_size": 2}))),
     "tensor_engine.primitives.depth_read:DepthRead.depth_read": tuple(
-        Refusal(lambda start=start: _depth_read(start), raises=ValueError)
+        Plant(lambda start=start: _depth_read(start),
+              lambda: _depth_read(lambda g, x: g.depth_stack(x, "stack")), raises=ValueError)
         for start in (lambda g, x: x, lambda g, x: g.stream(x, "stream", depth=Mono.of(depth=1)))),
-    "tensor_engine.defn.fold:_scope": refusals(_write_scope, [("unavailable",), ("unsupported",)], DerivationError),
-    "tensor_engine.defn.fold:Write.scale": Refusal(lambda: _capture(lambda params: {}), raises=ValueError),
-    "tensor_engine.defn.normalise:measure": Refusal(lambda: _eps_statistic(None), raises=UnsupportedMeasurementError),
+    "tensor_engine.defn.fold:_scope": guards(_write_scope, (None,), [("unavailable",), ("unsupported",)], DerivationError),
+    "tensor_engine.defn.fold:Write.scale": Plant(
+        lambda: _capture(lambda params: {}), lambda: _capture(dict), raises=ValueError),
+    "tensor_engine.defn.normalise:measure": Plant(
+        lambda: _eps_statistic(None), lambda: _eps_statistic(torch.full((4,), 0.1)), raises=UnsupportedMeasurementError),
     "tensor_engine.relative:Relative.__post_init__": tuple(
-        Refusal(lambda edit=edit: edit(LARS.transform), raises=ValueError)
+        Plant(lambda edit=edit: edit(LARS.transform), lambda: replace(LARS.transform, floor=0.5), raises=ValueError)
         for edit in (lambda lars: replace(lars, floor=2.0, ceiling=1.0),
                      lambda lars: Relative(lars, normalised=False))),
     "tensor_engine.relative:Relative.execute": tuple(
-        Refusal(lambda weight=weight: _relative_step(weight), raises=error)
+        Plant(lambda weight=weight: _relative_step(weight), lambda: _relative_step(torch.ones(3, 4)), raises=error)
         for weight, error in ((None, ValueError), (torch.zeros(3, 4), UnsupportedMeasurementError))),
-    "tensor_engine.relative:Relative.first_step": Refusal(lambda: _relative_first_step(0.0), raises=FirstStepRefused),
+    "tensor_engine.relative:Relative.first_step": Plant(
+        lambda: _relative_first_step(0.0), _relative_first_step, raises=FirstStepRefused),
     "tensor_engine.counts:raw_scale": tuple(
-        Refusal(lambda count=count: _raw(count), raises=ValueError)
+        Plant(lambda count=count: _raw(count), lambda: _raw(("pool", 8, 2, 2, 0, 1, False)), raises=ValueError)
         for count in ([8], ("pool", 8, 2, 2, 0, 1, "floor"))),
-    "tensor_engine.precision.rounding:RoundingNoise.variance": Refusal(
-        lambda: _rounding(Undetermined("step RMS: open")),
+    "tensor_engine.precision.rounding:RoundingNoise.variance": Plant(
+        lambda: _rounding(Undetermined("step RMS: open")), lambda: _rounding(Quantity(Mono(), 1e-3)),
         raises=DerivationError),
-    "tensor_engine.precision.rounding:neighbours": Refusal(
-        lambda: neighbours(BF16, Fraction(2) * BF16.max), raises=ValueError),
-    "tensor_engine.claims.schedules:_filter_dc_gain": Refusal(
-        lambda: _filter_dc_gain((), a=1.0, c=0.5, r=1.0),
+    "tensor_engine.precision.rounding:neighbours": Plant(
+        lambda: neighbours(BF16, Fraction(2) * BF16.max), lambda: neighbours(BF16, Fraction(3, 7)), raises=ValueError),
+    "tensor_engine.claims.schedules:_filter_dc_gain": Plant(
+        lambda: _filter_dc_gain((), a=1.0, c=0.5, r=1.0), lambda: _filter_dc_gain((), a=1.0, c=0.5, r=0.9),
         raises=ValueError),
-    "tensor_engine.frontend:_Builder.executed_axes": Refusal(
+    "tensor_engine.frontend:_Builder.executed_axes": Plant(
         lambda: _Builder.executed_axes(SimpleNamespace(name="x"), _laid_out(["batch", "feat", "feat"])),
+        lambda: _Builder.executed_axes(SimpleNamespace(name="x"), _laid_out(["batch", "feat", "pos"])),
         raises=FrontendError),
     "tensor_engine.frontend:_Builder.pool_config": tuple(
-        Refusal(lambda pool=pool: _Builder.pool_config(pool), raises=FrontendError)
+        Plant(lambda pool=pool: _Builder.pool_config(pool), lambda: _Builder.pool_config(nn.MaxPool2d(2)),
+              raises=FrontendError)
         for pool in (nn.AdaptiveMaxPool2d(2, return_indices=True), nn.MaxPool2d(2, return_indices=True))) + (
-        Refusal(lambda: _Builder.pool_config(F.max_pool2d, (2, None, 0, 1, False, True)), raises=FrontendError),),
-    "tensor_engine.parts:slice_steps": Refusal(lambda: _slice_steps(True), raises=DerivationError),
+        Plant(lambda: _Builder.pool_config(F.max_pool2d, (2, None, 0, 1, False, True)),
+              lambda: _Builder.pool_config(F.max_pool2d, (2,)), raises=FrontendError),),
+    "tensor_engine.parts:slice_steps": Plant(
+        lambda: _slice_steps(True), lambda: _slice_steps(False), raises=DerivationError),
 }
 
 CASES |= {f"tensor_engine.frontend:_Builder.{method}": tuple(
-    Refusal(partial(_case, fault), raises=FrontendError) for fault in faults)
+    Plant(partial(_case, fault), partial(_case, clean), raises=FrontendError) for fault in faults)
     for method, (clean, faults) in BUILDER.items()}
 
 NOT_CHECKS = {
-    "tensor_engine.primitives.base:Primitive.stream_role": "the pre-binding role label, not a verdict; Graph._op checks it against the term (refusals_8)"
+    "tensor_engine.primitives.base:Primitive.stream_role":
+        "the pre-binding role label, not a verdict; Graph._op checks it against the term (refusals_8)",
 }

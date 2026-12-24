@@ -1,10 +1,16 @@
-"""Soundness guards have planted faults and clean cases; every other refusal has a test driving it (`tests/plants`).
+"""Every def that decides is a soundness guard with planted faults and clean cases, unless it is marked a refusal
+(`checks.refusal`, saying why its silence cannot let a wrong coefficient or baked extent through): then a test driving
+it suffices (`tests/plants`). A missing mark keeps a def a guard, so it cannot drop protection.
 
-A guard is a def marked `checks.guard` (what it guards is its argument, `tensor_engine.checks`), found in the source of
-every module of `SOURCES` (`ast`, at any depth), with every def nested in one whose own body raises or asserts (its
-guards are the guard's), except direct replies with registered guarantees (`proved`). A refusal is any other def of
-`tensor_engine` whose own body raises a refusal (`Found.refusal_sites`: any raised value but a programming error) or
-whose return annotation names a verdict (`VERDICT`; a bool verdict names its polarity and a record is `Record`).
+The deciding defs are found in the source of every module of `SOURCES` (`ast`, at any depth, private ones included): a
+def whose own body raises a refusal (`Found.refusal_sites`: any raised value but a programming error) or, in the
+engine, asserts (a test-side assert is its test failing, not a silence); a def
+whose return annotation names a verdict (`VERDICT`; a bool verdict names its polarity and a record is `Record`) or that
+takes `validate.Check`s to judge; in `LAYER`, where every def states its return type, every def returning ``bool``; a
+def or lambda named check / checked / verify... (a helper deciding through its return, a None or a violation list
+included); and every def nested in a deciding one whose own body raises or asserts (its guards are the outer one's,
+and so is its mark), except direct replies with registered guarantees (`proved`). A helper whose return is the whole
+condition of a caller's refusal is planted through that caller: its every raise needs a fault.
 
 A case passes only through the watched call: its verdict is what the def's outermost call returned, read from a copy
 taken as it returned, and its exception what unwound from that call; a raise or assert is credited only to the call
@@ -34,7 +40,7 @@ import pytest
 
 import tests.plants
 from tensor_engine import core
-from tensor_engine.checks import Guarded, Record
+from tensor_engine.checks import Record, refusal
 from tensor_engine.validate import CheckReading
 from tests.plants import Plant, Refusal, merged
 
@@ -44,6 +50,7 @@ SOURCES = ("tensor_engine", "tests/conftest.py", "tests/branch_coverage.py", "te
            "tests/tp_checks.py", "tests/copy_deviation_audit.py", "tests/scan_gaps.py",
            "tests/ray_restriction_audit.py", "tests/premise_audit.py", "tools/formalization_map.py")
 LAYER = ("tensor_engine.validate", "tensor_engine.verification", "tests.branch_coverage", "tests.primcheck_audit")
+NAMED = re.compile(r"(^|_)(checks?|checked|verify\w*)(_|$)")
 VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Finding|Verdict|"
                      r"Verification)\b"
                      r"|^((str|Exception) \| None|None \| (str|Exception)|Optional\[(str|Exception)\])$")
@@ -60,6 +67,8 @@ NOT_CHECKS: dict[str, str] = {
     "tensor_engine.frontend:_Builder.stack_of": "the stack a node belongs to, or None",
     "tensor_engine.frontend:_Builder.shared_source": "the layout tensor whose gradient several consumers sum, or None",
     "tensor_engine.frontend:_Builder.added_table": "the fixed table added on the way to a tensor, or None",
+    "tensor_engine.validate:n_tests": "counts a gate's tests",
+    "tensor_engine.validate:measured": "the measured (quantity, name) pairs; `ConformanceCase.measure` decides",
     "tensor_engine.validate:Check.side": "the side a gate is open on, a label of the check",
     "tensor_engine.validate:ShippedModel.surrogate": "None by construction: a shipped model's loss is the user's",
 }
@@ -123,13 +132,27 @@ class Found:
         return frozenset(_raised_name(node.type) for node in enclosing.own()
                          if isinstance(node, ast.ExceptHandler) and node.type is not None)
 
-    def guarded(self) -> Guarded | None:
-        """What its `checks.guard` mark says it guards (None: unmarked)."""
+    def judges(self) -> bool:
+        """Whether a parameter takes `validate.Check`s."""
+        args = getattr(self.node, "args", None)
+        return args is not None and any(arg.annotation is not None and re.search(r"\bCheck\b", ast.unparse(
+            arg.annotation)) for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg)
+                                    if arg is not None)
+
+    def decides(self) -> bool:
+        name = self.qualname.rpartition(".")[2]
+        asserts = self.module.split(".")[0] == "tensor_engine" and any(isinstance(n, ast.Assert) for n in self.own())
+        return bool(self.refusal_sites() or asserts
+                    or NAMED.search(name) or VERDICT.search(self.annotation) or self.judges()
+                    or self.module in LAYER and self.annotation == "bool")
+
+    def why_harmless(self) -> str | None:
+        """Its `checks.refusal` mark's reason (None: unmarked, a guard)."""
         for decorator in getattr(self.node, "decorator_list", ()):
             match decorator:
-                case ast.Call(func=ast.Name(id="guard") | ast.Attribute(attr="guard"),
-                              args=[ast.Attribute(value=ast.Name(id="Guarded"), attr=name)]):
-                    return Guarded[name]
+                case ast.Call(func=ast.Name(id="refusal") | ast.Attribute(attr="refusal"),
+                              args=[ast.Constant(value=str() as why)]) if why.strip():
+                    return why
         return None
 
 
@@ -139,7 +162,7 @@ def _module(path: Path) -> str:
 
 
 def _defs(path: Path) -> Iterator[Found]:
-    """Every def of ``path``, at any depth."""
+    """Every def of ``path``, and every lambda assigned to a ``check...`` name, at any depth."""
     module = _module(path)
 
     def walk(node, prefix: str):
@@ -150,6 +173,10 @@ def _defs(path: Path) -> Iterator[Found]:
                 first = child.decorator_list[0].lineno if child.decorator_list else child.lineno
                 yield Found(module, path, prefix + child.name, prefix + child.name, first, child)
                 yield from walk(child, f"{prefix}{child.name}.<locals>.")
+            elif isinstance(child, (ast.Assign, ast.AnnAssign)) and isinstance(child.value, ast.Lambda):
+                targets = child.targets if isinstance(child, ast.Assign) else [child.target]
+                for name in (t.id for t in targets if isinstance(t, ast.Name) and NAMED.search(t.id)):
+                    yield Found(module, path, prefix + name, prefix + "<lambda>", child.value.lineno, child.value)
             else:
                 yield from walk(child, prefix)
     yield from walk(ast.parse(path.read_text(encoding="utf-8")), "")
@@ -180,20 +207,31 @@ def _inside(found: Found, outer: Found) -> bool:
 
 
 @cache
+def discovered() -> dict[str, Found]:
+    """The deciding defs, and every def nested in one whose own body raises or asserts."""
+    deciding = [found for found in defs() if found.decides()]
+    return {found.key: found for found in deciding} | {found.key: found for found in defs() if found.sites() and any(
+        _inside(found, outer) for outer in deciding)}
+
+
+def harmless(found: Found) -> str | None:
+    """Why ``found`` is a refusal: its own mark, else (not deciding on its own) its innermost enclosing def's."""
+    if found.why_harmless() or found.decides():
+        return found.why_harmless()
+    outer, _, _ = found.qualname.rpartition(".<locals>.")
+    return harmless(keyed()[f"{found.module}:{outer}"]) if outer else None
+
+
+@cache
 def guards() -> dict[str, Found]:
-    """The marked guards, and every def nested in one whose own body raises or asserts (its guards are the guard's)."""
-    marked = [found for found in defs() if found.guarded()]
-    return {found.key: found for found in defs() if found.guarded() or found.sites() and any(
-        _inside(found, outer) for outer in marked)}
+    """The deciding defs not marked refusals."""
+    return {key: found for key, found in discovered().items() if harmless(found) is None}
 
 
 @cache
 def refusals() -> dict[str, Found]:
-    """The engine's other defs raising a refusal or returning a verdict, nested defs of a guard aside."""
-    marked = [found for found in defs() if found.guarded()]
-    return {found.key: found for found in defs() if found.module.split(".")[0] == "tensor_engine"
-            and (found.refusal_sites() or VERDICT.search(found.annotation)) and found.key not in guards()
-            and not any(_inside(found, outer) for outer in marked)}
+    """The deciding defs marked refusals (`checks.refusal`)."""
+    return {key: found for key, found in discovered().items() if harmless(found) is not None}
 
 
 def _op(text: ast.AST) -> str | None:
@@ -407,7 +445,7 @@ def _called(code, case) -> tuple[Outcome | None, object, Exception | None]:
     with watched(code) as watch:
         try:
             verdict, error = case(), None
-        except Exception as exc:   # judged by the caller
+        except (Exception, SystemExit) as exc:   # judged by the caller (a tool refuses by SystemExit)
             verdict, error = None, exc
     return (watch.outcomes[-1] if watch.outcomes else None), verdict, error
 
@@ -517,9 +555,9 @@ def test_a_def_s_cases_are_all_plants_or_all_refusal_tests():
 
 
 def test_every_guard_has_a_plant_and_every_plant_a_guard():
-    marked = {key for key, found in guards().items() if not proved(found)} - NOT_CHECKS.keys()
-    assert not (missing := sorted(marked - PLANTS.keys())), f"{len(missing)} guards without a plant: {missing}"
-    assert not (stale := sorted(PLANTS.keys() - marked)), f"plants of no guard: {stale}"
+    needed = {key for key, found in guards().items() if not proved(found)} - NOT_CHECKS.keys()
+    assert not (missing := sorted(needed - PLANTS.keys())), f"{len(missing)} guards without a plant: {missing}"
+    assert not (stale := sorted(PLANTS.keys() - needed)), f"plants of no guard: {stale}"
 
 
 def test_every_refusal_has_a_test_and_every_test_a_refusal():
@@ -528,15 +566,20 @@ def test_every_refusal_has_a_test_and_every_test_a_refusal():
     assert not (stale := sorted(REFUSALS.keys() - found)), f"tests of no refusal: {stale}"
 
 
+def test_every_refusal_mark_is_on_a_deciding_def():
+    """A mark elsewhere would claim a harmless silence nothing decides."""
+    stray = sorted(found.key for found in defs() if found.why_harmless() and found.key not in discovered())
+    assert not stray, stray
+
+
 def test_every_exclusion_is_a_found_def_without_a_case_raising_only_what_its_enclosing_def_catches():
     """A raised refusal is excluded only as a closure's sentinel: no test can see it leave the enclosing def."""
-    found = guards() | refusals()
+    found = discovered()
 
     def excludable(key: str) -> bool:
         if key not in found or key in CASES:
             return False
-        refusal = found[key] if key in refusals() else None
-        return not (refusal and refusal.refusal_sites()) or refusal.raised() <= refusal.caught_outside()
+        return not found[key].refusal_sites() or found[key].raised() <= found[key].caught_outside()
     assert not (wrong := sorted(key for key in NOT_CHECKS if not excludable(key))), wrong
 
 
@@ -695,3 +738,22 @@ def test_the_harness_fails_a_refusal_test_that_does_not_refuse_or_misses_a_raise
     sign = _here(_sign)
     assert refusal_test_problems(sign, (Refusal(lambda: _sign(-1.0)),)) == []
     assert refusal_test_problems(sign, (Refusal(lambda: _sign(1.0)),))       # a silent verdict
+
+
+@refusal("a negative control of the harness")
+def _marked(x: float) -> None:
+    if x < 0:
+        raise ValueError("negative")
+
+
+def _unmarked(x: float) -> list[str]:
+    return [] if x >= 0 else ["negative"]
+
+
+def test_the_harness_keeps_an_unmarked_deciding_def_a_guard():
+    """A raise or a check's name makes a def deciding; only the mark makes it a refusal."""
+    assert harmless(_here(_marked)) == "a negative control of the harness"
+    guard = _here(_guard)
+    assert guard.decides() and harmless(guard) is None
+    named = Found(guard.module, guard.path, "check_unmarked", "check_unmarked", 1, _here(_unmarked).node)
+    assert named.decides() and named.why_harmless() is None

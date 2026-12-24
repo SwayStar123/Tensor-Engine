@@ -74,7 +74,7 @@ from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
                           traced_power_law)
 from .buffers import BufferFamily
-from .checks import Fired, Guarded, guard
+from .checks import Fired
 from .defn.surface import numeric_args
 from .errors import DerivationError, FrontendError
 from .read_log import REGISTRIES, Reads, kind_of
@@ -252,7 +252,6 @@ def finite_key_count(query_axis: Axis, key_axis: Axis):
     return key
 
 
-@guard(Guarded.EXTENT)
 def checked_key_count(n, query_axis: Axis, key_axis: Axis, query_sizes, key_sizes):
     """`finite_key_count`, checked against the traced extents: axes without an input lineage carry no count, so
     extents that differ between them would silently read as the queries'."""
@@ -974,7 +973,6 @@ class Traced:
         built, _ = self._check_built_at(model, scale, frozenset())
         return {dim: size for sizes in built.values() for dim, size in sizes.items()}
 
-    @guard(Guarded.EXTENT)
     def _check_built_at(self, model: nn.Module, scale: Mapping[str, float],
                         required: frozenset[str]) -> tuple[dict[str, dict[str, int]], dict[str, float]]:
         """Raise unless ``model`` is the traced model built at ``scale`` (graph parameters at their stored sizes, one
@@ -1014,7 +1012,6 @@ class Traced:
         self.check_forward(model, scale)
         return built, ratios
 
-    @guard(Guarded.COEFFICIENT)
     def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
         """Raise unless ``model``'s forward, before setup, is the traced graph at ``scale`` (`forward_check.check`,
         `_check_folds`), on a copy (`_isolated`); rechecked when its state (`_forward_state`) or ``scale`` changes,
@@ -1106,7 +1103,6 @@ class Traced:
             folds.append((label, folded))
         return folds
 
-    @guard(Guarded.COEFFICIENT)
     def _check_folds(self, folds: list, inputs: tuple, scale: Mapping[str, float]) -> bool:
         """Build the probes again with each of ``folds`` (`_folds`) appended, so that every reading of the builder is
         checked at the target's scale (`_Builder.law`); whether a fold's rewrite decided on a value
@@ -1821,7 +1817,6 @@ def _stream_leaves(calls: Mapping[str, list],
     return leaves
 
 
-@guard(Guarded.COEFFICIENT)
 def _check_stack_edges(calls: Mapping[str, list], leaves: Mapping[str, tuple[tuple[int, ...], tuple]]) -> None:
     """Every block call (`_block_calls`) returns exactly one floating tensor of the shape of the stream it received,
     so the value the next block reads as its stream (`_check_stack_connections`: the blocks connect in sequence) is
@@ -1895,7 +1890,6 @@ def _parameter_fact(model: nn.Module, sharing: Mapping[str, set], common: set, o
     return None if tensors is None else sorted(tuple(n for n in names if n in common) for names in tensors)
 
 
-@guard(Guarded.COEFFICIENT)
 def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[str, frozenset[str]]) -> None:
     """Every build reads the same parameter names as one storage and as one `nn.Parameter` (aliases and owners are
     derived from the base build); names in a stack block are compared with the block index elided."""
@@ -2191,7 +2185,6 @@ def _module_outputs(model: nn.Module, inputs: tuple, gm: fx.GraphModule, recorde
     return list(output) if isinstance(output, (tuple, list)) else [output]
 
 
-@guard(Guarded.COEFFICIENT)
 def _compare_check_outputs(module_outputs, engine_outputs) -> None:
     if len(module_outputs) != len(engine_outputs):
         raise FrontendError(f"graph check returned {len(engine_outputs)} tensors, module returned {len(module_outputs)}")
@@ -2245,7 +2238,6 @@ class _CheckRun:
         return dict(zip(map(id, parameters), module_gradients)), dict(zip(keys, graph_gradients))
 
 
-@guard(Guarded.COEFFICIENT)
 def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs, engine_outputs,
                              members: Mapping[str, tuple[str, ...]] | None, inputs: tuple,
                              run: _CheckRun) -> None:
@@ -2477,7 +2469,6 @@ class _ReplayedDraws(_FloatDtype):
         return drawn.to(self.dtype, copy=True)
 
 
-@guard(Guarded.COEFFICIENT)
 def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
                  recorded: Mapping[str, Any], ratios: Mapping[str, float] | None = None) -> None:
     """Compare every returned tensor and each return's joint deterministic projection gradient."""
@@ -2525,7 +2516,6 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
                                      run)
 
 
-@guard(Guarded.COEFFICIENT)
 def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
                                           members: Mapping[str, tuple[str, ...]] | None) -> None:
     """After the forward pass, a parameter with a norm ball holds exactly the module's renormalised values (so rows the
@@ -2541,7 +2531,6 @@ def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
                               max(1.0, float(parameter.detach().abs().max())))
 
 
-@guard(Guarded.COEFFICIENT)
 def _compare_check_tensor(module_value: torch.Tensor, graph_value: torch.Tensor, what: str,
                           global_scale: float) -> None:
     dtype = torch.promote_types(module_value.dtype, graph_value.dtype)
@@ -2632,7 +2621,6 @@ def restore_generators(states: list) -> None:
         put(state)
 
 
-@guard(Guarded.COEFFICIENT)
 def drew(states: list) -> Fired:
     """Whether a generator of ``states`` (`generator_states`) has moved since."""
     return _fingerprint([now for *_, now in generator_states(states)]) != _fingerprint([then for *_, then in states])
@@ -4357,7 +4345,6 @@ def _own_tensors(module: nn.Module) -> frozenset[str]:
     return frozenset(name for name, _ in (*module.named_parameters(recurse=False), *module.named_buffers(recurse=False)))
 
 
-@guard(Guarded.COEFFICIENT)
 def _check_stacks(outside: Mapping[str, frozenset[str]], models: list[nn.Module]) -> None:
     """Each stack's container holds exactly one block in every traced build, and no stack lies inside another's block."""
     nested = next(((outer, inner) for outer in outside for inner in outside
@@ -4480,7 +4467,6 @@ def _node_operands(node: fx.Node) -> list[fx.Node]:
     return found
 
 
-@guard(Guarded.COEFFICIENT)
 def _check_stack_connections(base, deeper, outside, concrete):
     """Each stack's blocks in the deeper build's execution order, checked on the builds' traces ``concrete(model)``:
     a block reads its predecessor's one output where the first block reads the stream entering the stack, and
@@ -4834,7 +4820,6 @@ class _Builder:
     def exponents(self, values) -> dict[str, Fraction]:
         return dict(self.law(values).exponents)
 
-    @guard(Guarded.EXTENT)
     def law(self, values) -> Law:
         """A quantity's `Law` from its value in each build (base first, `probe_law`), continued at each target
         build."""
@@ -4890,7 +4875,6 @@ class _Builder:
                 rounded[axis] = Rounded(extent, values_along, _exponent_reading(extent[1] / extent[0], ratio), power)
         return Law(probes, out, rounded)
 
-    @guard(Guarded.EXTENT)
     def _check_third_build(self, axis: str, triple: tuple,
                            exponent: Fraction) -> tuple[tuple[int, int, int], float] | None:
         """Raise unless ``axis``'s third build continues the power law ``exponent`` its pair reads from ``triple``
@@ -6084,7 +6068,6 @@ class _Builder:
         self.record_layout(value)
         return value
 
-    @guard(Guarded.EXTENT)
     def rms_exponent_drift(self, rms: list[float]) -> str | None:
         """The first axis along which RMS values measured in each build (base first) vanish or differ from the base
         build's (relative 1e-6); None if all are zero or none does. For values compared on the same data in every
@@ -6410,7 +6393,6 @@ class _Builder:
             return x            # no op of its own: a stream read through it stays the stream (`identity_root`)
         return rule(self, n, x, mod, path)
 
-    @guard(Guarded.EXTENT)
     def check_reads(self) -> None:
         """Each value read off the base build alone (`read_log`) held to every build: a number to the probes' power
         law (`law`), a sequence entry by entry, anything else to the base build's value (logged in `reads`). A reading

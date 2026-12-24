@@ -17,6 +17,7 @@ from .base import POSITION, Dependence, Primitive, Sums, own_first, passes, resc
 from ..rulelang import Attr, Need, linear_reduction
 from .feature_reduce import per_count
 from .offset import runtime_leaf
+from ..checks import refusal
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
 Operation = Literal["mean", "sum", "table"]     # "table": rows of a fixed table over a fixed axis
@@ -168,12 +169,14 @@ class PositionReduce(Primitive):
                                                            scale=attrs["size"]))
         return term.Defn(term.co("mul", out, term.Fac()), lambda xs, w, ctx: _reduce(op, xs[0], ctx))
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: position reduction moments require position covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name), model.factor(op), name)
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise LimitRefusal(
             f"{op.output.name}: position_reduce fluctuation requires position covariance statistics"

@@ -54,6 +54,7 @@ from .base import (Accumulation, Dependence, Primitive,
                    weight_gradient, weight_std, use_positions)
 from .base import forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
+from ..checks import refusal
 
 POOLED_FIRST_STEP = Stated(
     "pooled first-step law",
@@ -594,6 +595,7 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float) -> _Shared:
     from ..softmax_moments import KEY, enclose
     from ..step_constants import Coupling, enclosed_midpoint
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def refuse(why):
         raise UnsupportedFirstStepError("pool", op, f"values and logits of one input: {why}")
     h = shared_map_input(*op.inputs, sc, linear_right=logit_rms == 0)

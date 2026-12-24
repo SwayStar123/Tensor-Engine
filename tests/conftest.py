@@ -52,6 +52,7 @@ from tests import cached, derive_cache, disk_cache, schedule
 from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
 from tests.schedule import unit_of
 from tensor_engine import core
+from tensor_engine.checks import refusal
 
 ROOT = Path(__file__).parent.parent
 # whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
@@ -101,6 +102,7 @@ def check_core_built() -> None:
         raise pytest.UsageError(f"the verified core is not built ({core.LIBRARY}): run python tools/build_core.py")
 
 
+@refusal("a test-harness refusal: silence changes how the suite runs, never what the engine derives")
 def pytest_configure(config):
     check_core_built()
     budget = config.getoption("memory_budget")
@@ -216,6 +218,7 @@ class TreePeak:
         self.held = max(self.held, held)
         self.sampled = max(self.sampled, largest)
 
+    @refusal("a test-harness refusal: silence changes how the suite runs, never what the engine derives")
     def stop(self) -> float | None:
         self.done.set()
         self.thread.join()
@@ -230,6 +233,7 @@ class TreePeak:
         return max(self.own, hwm - self.files) + self.held + reaped if self.reset else None
 
 
+@refusal("a test-harness refusal: silence changes how the suite runs, never what the engine derives")
 def descendants_gib() -> tuple[float, float]:
     """The pages this process's live descendants wrote and map alone (smaps_rollup's Private_Dirty: a fork's pages it
     still shares with this process are this process's, file pages are cache), summed, and the largest of their VmHWM.
@@ -352,6 +356,7 @@ def needs_lean(item):
     return any(mark.kwargs.get("reason") == LEAN_SKIP_REASON for mark in item.iter_markers("skipif"))
 
 
+@refusal("a test-harness refusal: silence changes how the suite runs, never what the engine derives")
 def pytest_collection_finish(session):
     """Abort the run (never skip) when a selected ``corpus`` test lacks a package of `requirements-corpus.txt`, or
     a selected Lean test has no `lake` (unless ``TE_REQUIRE_LEAN=0``)."""

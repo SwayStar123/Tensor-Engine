@@ -16,9 +16,9 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.forward_check import entries, links
 from tensor_engine.frontend import _symbolic_trace, node_block
 from tensor_engine.read_log import Reads
-from tests.plants import Plant, Refusal
+from tests.plants import Plant
 from tests.plants.refusals_0 import _builder
-from tests.test_forward_check import Policy, SharedInput, Twin, TwoRounded, _activated
+from tests.test_forward_check import Policy, RoundedScale, SharedInput, Twin, TwoRounded, _activated
 
 NOT_CHECKS = {
     "tensor_engine.frontend:Traced.check_forward.<locals>.refuse": "unplantable clean case: it raises on every call; "
@@ -134,7 +134,8 @@ def _captured(nested: bool = False):
 
 CASES = {
     "tensor_engine.forward_check:check": Plant(lambda: _checked("operation"), _checked, raises=FrontendError),
-    "tensor_engine.forward_check:links": Refusal(lambda: _links("parallel"), raises=FrontendError),
+    "tensor_engine.forward_check:links": Plant(lambda: _links("parallel"), lambda: _links("serial"),
+                                               raises=FrontendError),
     "tensor_engine.frontend:Traced.check_forward": (
         Plant(lambda: _checked(forward=False), _checked, raises=FrontendError),
         Plant(lambda: _checked(target=Policy(128, "none").to("meta")), _checked, raises=FrontendError)),
@@ -142,16 +143,17 @@ CASES = {
     "tensor_engine.frontend:_Builder.law": (
         Plant(lambda: _folded("buffer"), _folded, raises=FrontendError),
         Plant(lambda: _law(1), lambda: _law(len(_builder("block").models)), raises=RuntimeError)),
-    "tensor_engine.frontend:_Builder.observed_extent": Refusal(
-        lambda: _extent(TwoRounded, TwoRounded(40)),
+    "tensor_engine.frontend:_Builder.observed_extent": Plant(
+        lambda: _extent(TwoRounded, TwoRounded(40)), lambda: _extent(RoundedScale, RoundedScale(40)),
         raises=FrontendError),
-    "tensor_engine.frontend:_Builder.compare": Refusal(lambda: _activated("probes"), raises=FrontendError),
+    "tensor_engine.frontend:_Builder.compare": Plant(
+        lambda: _activated("probes"), lambda: _activated("approximate"), raises=FrontendError),
     "tensor_engine.frontend:_Builder.check_reads": Plant(lambda: _twin(tied=False), _twin, raises=FrontendError),
     "tensor_engine.frontend:_refuse_hooks": tuple(
-        Refusal(lambda where=where: _hooked(where), raises=FrontendError)
+        Plant(lambda where=where: _hooked(where), _hooked, raises=FrontendError)
         for where in ("module", "tensor", "global")),
     "tensor_engine.frontend:_isolated": tuple(
-        Refusal(lambda what=what: _held(what), raises=FrontendError) for what in ("lock", "parametrization")),
-    "tensor_engine.frontend:_encoded": Refusal(lambda: _held("buffered"), raises=FrontendError),
-    "tensor_engine.read_log:Reads.capturing": Refusal(lambda: _captured(nested=True), raises=RuntimeError),
+        Plant(lambda what=what: _held(what), _held, raises=FrontendError) for what in ("lock", "parametrization")),
+    "tensor_engine.frontend:_encoded": Plant(lambda: _held("buffered"), _held, raises=FrontendError),
+    "tensor_engine.read_log:Reads.capturing": Plant(lambda: _captured(nested=True), _captured, raises=RuntimeError),
 }

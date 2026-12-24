@@ -15,6 +15,7 @@ from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
 from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 from .offset import runtime_leaf
+from ..checks import refusal
 
 
 def inserts_constant(transform) -> bool:
@@ -194,6 +195,7 @@ class SpatialTransform(Gather, Primitive):
             raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
         return term.Defn(out, execute, tape_layout=True)
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial-transform moment statistics are not implemented")
 
@@ -213,6 +215,7 @@ class SpatialTransform(Gather, Primitive):
             return model.tape.add(out, Node.leaf(Series.of(constant), out.axes, out.shape), name)
         return out
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise LimitRefusal(
             f"{op.output.name}: spatial-transform fluctuation requires position covariance statistics")

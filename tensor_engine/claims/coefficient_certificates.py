@@ -146,7 +146,6 @@ from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
 from .core import Claim, lean_q
 from .updates import NEWTON_SCHULZ_BAND
-from ..checks import Guarded, guard
 
 if TYPE_CHECKING:
     from ..graph import Graph, Op
@@ -2205,7 +2204,6 @@ def build(tgts: list[Target]) -> Certificate:
     return Certificate(names, box, coefs)
 
 
-@guard(Guarded.COEFFICIENT)
 def verify(cert: Certificate) -> list[str]:
     """Problems with the certificate (empty: valid), in exact arithmetic as Lean's `Coefficients.check`."""
     problems = [f"box of {n} is empty" for n, (lo, hi) in cert.box.items() if lo > hi]

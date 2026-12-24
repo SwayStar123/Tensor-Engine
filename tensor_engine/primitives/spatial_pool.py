@@ -11,6 +11,7 @@ from ..physical_layout import PhysicalLayout, factors
 from ..index_maps import IndexMap, Map, keys_of
 from .base import Dependence, Primitive, Sums, passes, rescaled
 from .position_reduce import fixed_reduction_dims, reduction_shape
+from ..checks import refusal
 
 
 def _pair(value):
@@ -255,6 +256,7 @@ class SpatialPool(Primitive):
             out = _fixed(out, config, maximum)
         return term.Defn(out, execute, tape_layout=True)
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial pooling moment statistics are not implemented")
 
@@ -282,6 +284,7 @@ class SpatialPool(Primitive):
         return model.fixed_map(xs[0], pool, model.act_axes(op.output), name, selection=selection,
                                data=(xs[0],) if selection is not None else ())
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise LimitRefusal(
             f"{op.output.name}: spatial_pool fluctuation requires position covariance statistics"

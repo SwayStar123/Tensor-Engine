@@ -6,7 +6,7 @@ from __future__ import annotations
 from tensor_engine import Mono, measurable
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
-from tests.plants import Refusal
+from tests.plants import Plant
 
 
 def _read(certificate, grown: bool, reader):
@@ -69,13 +69,15 @@ def _summed(shape: str):
 
 
 CASES = {
-    "tensor_engine.measurable:uncorrelated_inputs": (Refusal(lambda: _summed("stream")),
-        Refusal(lambda: _summed("scalar"))),
-    "tensor_engine.measurable:uncorrelated_over": Refusal(lambda: _over_two(False)),
-    "tensor_engine.measurable:independent_where_read": Refusal(
-        lambda: _read(measurable.independent_where_read, True, lambda g, h: g.linear(h, g.dim("out"), "W2"))),
-    "tensor_engine.measurable:symmetric_input": Refusal(
-        lambda: _read(measurable.symmetric_input, True, lambda g, h: g.act(h, "relu", name="a"))),
-    "tensor_engine.measurable:selects_once": Refusal(lambda: _selection((0, 1, 1))),
-    "tensor_engine.graph:Graph._executed": Refusal(lambda: _stream(True), raises=ValueError),
+    "tensor_engine.measurable:uncorrelated_inputs": (Plant(lambda: _summed("stream"), lambda: _summed("fresh")),
+        Plant(lambda: _summed("scalar"), lambda: _summed("fresh"))),
+    "tensor_engine.measurable:uncorrelated_over": Plant(lambda: _over_two(False), lambda: _over_two(True)),
+    "tensor_engine.measurable:independent_where_read": Plant(
+        lambda: _read(measurable.independent_where_read, True, lambda g, h: g.linear(h, g.dim("out"), "W2")),
+        lambda: _read(measurable.independent_where_read, False, lambda g, h: g.linear(h, g.dim("out"), "W2"))),
+    "tensor_engine.measurable:symmetric_input": Plant(
+        lambda: _read(measurable.symmetric_input, True, lambda g, h: g.act(h, "relu", name="a")),
+        lambda: _read(measurable.symmetric_input, False, lambda g, h: g.act(h, "relu", name="a"))),
+    "tensor_engine.measurable:selects_once": Plant(lambda: _selection((0, 1, 1)), lambda: _selection((0, 1))),
+    "tensor_engine.graph:Graph._executed": Plant(lambda: _stream(True), lambda: _stream(False), raises=ValueError),
 }

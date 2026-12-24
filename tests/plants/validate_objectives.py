@@ -24,7 +24,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.keymask import objective
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import compare, expected_quantities, gate, measured, module_conformance
-from tests.plants import Plant, Refusal, refusals
+from tests.plants import Plant, guards
 from tests.plants.validate import STEEPER, _cheap, _mlp_fired, _mlp_measured
 from tests.test_conformance import MLP_SIZES
 from tests.test_module_conformance import (EXAMPLE, MODULE_SEEDS, MODULE_SIZES, ONE_BLOCK_EXAMPLE, SDPA_EXAMPLE,
@@ -33,6 +33,9 @@ from tests.test_module_conformance import (EXAMPLE, MODULE_SEEDS, MODULE_SIZES, 
 from tests.test_use_sum_noncancellation import _module
 
 U = UnsupportedMeasurementError
+
+NOT_CHECKS = {"tensor_engine.validate:_zero_init_use": "whether a tensor is a zero-init parameter's output, a lookup"}
+
 
 # ----- declared objectives --------------------------------------------------------------------------------------------
 def _boundary(law: Objective | None = CROSS_ENTROPY, features: int = 1, grows: bool = False) -> tuple:
@@ -366,29 +369,32 @@ def _mlp_clean(checks) -> bool:
 
 
 CASES = {
-    "tensor_engine.validate:_objective": refusals(_objective, {
+    "tensor_engine.validate:_objective": guards(_objective, (), {
         (MSE,): ValueError, (CROSS_ENTROPY, 2, torch.ones(2, 3, 5, 5)): U,
         (CROSS_ENTROPY, 1, LOGITS, torch.zeros(2, dtype=torch.long)): ValueError}),
-    "tensor_engine.validate:_mean": refusals(_two_losses, [(5,)], U),
-    "tensor_engine.validate:_seeded": refusals(
-        lambda law, ratios: V._seeded(*_boundary(law, grows=True), ratios),
+    "tensor_engine.validate:_mean": guards(_two_losses, (3,), [(5,)], U),
+    "tensor_engine.validate:_seeded": guards(
+        lambda law, ratios: V._seeded(*_boundary(law, grows=True), ratios), (CROSS_ENTROPY, None),
         [(Objective("cross_entropy", "mean", "mean", "mean"), None)]),
-    "tensor_engine.validate:draw_targets": refusals(_targets, {(MSE,): ValueError, (Objective(_supplied),): U}),
-    "tensor_engine.validate:_HeldObjective.__call__": Refusal(lambda: _held()(LOGITS, 2, 2), raises=U),
-    "tensor_engine.validate:_HeldObjective._draw": Refusal(lambda: _held(MSE)._draw(LOGITS), raises=ValueError),
-    "tensor_engine.validate:_stacks_of": Refusal(lambda: _recorder(torch.relu, torch.relu), raises=U),
-    "tensor_engine.validate:_ModuleRecorder.rows": refusals(_rows, [(None, None), (1,)], U),
-    "tensor_engine.validate:_ModuleRecorder.laid_out": refusals(_laid_out, [(("batch", "pos", "other"),)], U),
-    "tensor_engine.validate:_ModuleRecorder.loss": Refusal(lambda: _loss(False), raises=U),
+    "tensor_engine.validate:draw_targets": guards(_targets, (), {(MSE,): ValueError, (Objective(_supplied),): U}),
+    "tensor_engine.validate:_HeldObjective.__call__": Plant(lambda: _held()(LOGITS, 2, 2),
+                                                            lambda: _held()(LOGITS, 1, 2), raises=U),
+    "tensor_engine.validate:_HeldObjective._draw": Plant(lambda: _held(MSE)._draw(LOGITS),
+                                                         lambda: _held(MSE, TARGETS)._draw(LOGITS), raises=ValueError),
+    "tensor_engine.validate:_stacks_of": Plant(lambda: _recorder(torch.relu, torch.relu),
+                                                             lambda: _recorder(None, None), raises=U),
+    "tensor_engine.validate:_ModuleRecorder.rows": guards(_rows, (), [(None, None), (1,)], U),
+    "tensor_engine.validate:_ModuleRecorder.laid_out": guards(_laid_out, (ROLES,), [(("batch", "pos", "other"),)], U),
+    "tensor_engine.validate:_ModuleRecorder.loss": Plant(lambda: _loss(False), lambda: _loss(True), raises=U),
     "tensor_engine.validate:UserModule.surrogate": Plant(
         lambda: _module("repeated", logits=True, objective=replace(CROSS_ENTROPY, law=None)).surrogate(),
         lambda: _module("repeated", logits=True).surrogate()),
     "tensor_engine.validate:_module_measured": (
-        *refusals(lambda fault: _measured(fault=fault), {
+        *guards(lambda fault: _measured(fault=fault), (None,), {
             ("unstepped",): ValueError, ("recording",): ValueError, ("null",): U}),
-        Refusal(lambda: _measured(MeanReturned), raises=U),
-        Refusal(lambda: _stream_start(True), raises=ValueError),
-        Refusal(lambda: _slices_lost(True), raises=ValueError)),
+        Plant(lambda: _measured(MeanReturned), _measured, raises=U),
+        Plant(lambda: _stream_start(True), lambda: _stream_start(False), raises=ValueError),
+        Plant(lambda: _slices_lost(True), lambda: _slices_lost(False), raises=ValueError)),
     "tensor_engine.validate:module_conformance": (
         Plant(lambda: _module_run(True), lambda: _module_run(False),
               fired=lambda result: any(V.fired(checks, MODULE_SIZES) for checks in result.values()),

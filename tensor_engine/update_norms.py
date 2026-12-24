@@ -49,6 +49,7 @@ from .grades import Expression, Formed, Norm
 from .lag_enclosure import LagLift
 from .linear_filter import Filter
 from .working_precision import working_dtype
+from .checks import refusal
 
 BALANCED_POSITION_SUM = Stated(
     "balanced_position_sum",
@@ -555,6 +556,7 @@ class SignOrthogonal(Orthogonal):
         """Sign(M): the spectral ball's LMO acts on it."""
         return super().filtered(g, state, betas).sign()
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def limit_rule(self):
         raise LimitRefusal("limit of Newton-Schulz of Sign(M): not derived")
 

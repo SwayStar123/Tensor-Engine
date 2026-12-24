@@ -5,7 +5,7 @@ import torch
 from torch.testing._internal.two_tensor import TwoTensor
 
 from tensor_engine import observed
-from tests.plants import Refusal
+from tests.plants import Plant
 from tests.test_observed import _Axes, _found
 
 
@@ -29,8 +29,8 @@ def _opened(nested: bool) -> observed.Forward:
 
 
 CASES = {
-    "tensor_engine.observed:observed": Refusal(lambda: _opened(True), raises=RuntimeError),
-    "tensor_engine.observed:_Uses.unseen": Refusal(lambda: _unseen(wrapped=True)),
+    "tensor_engine.observed:observed": Plant(lambda: _opened(True), lambda: _opened(False), raises=RuntimeError),
+    "tensor_engine.observed:_Uses.unseen": Plant(lambda: _unseen(wrapped=True), _unseen),
 }
 
 NOT_CHECKS = {"tensor_engine.observed:_executor": "the outermost executor making a node's call, or None"}

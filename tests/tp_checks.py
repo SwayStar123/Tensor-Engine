@@ -33,7 +33,6 @@ from tensor_engine.tp import finite, limits, updates
 from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.program import LimitModel
 from tests import bands
-from tensor_engine.checks import Guarded, guard
 
 
 # ----- shared cases and assertions ------------------------------------------------------------------------------------
@@ -99,7 +98,6 @@ class Family:
         assert keys, "no tensor converged at both ratios"
         self.growth += [(self._band(cmp, key, small), self._band(cmp, key, large)) for key in sorted(keys, key=str)]
 
-    @guard(Guarded.COEFFICIENT)
     def check(self) -> None:
         sizing = self._sized(len(self.bands))
         tests = sizing.tests

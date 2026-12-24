@@ -11,7 +11,7 @@ from tensor_engine import effective_positions as ep
 from tensor_engine import finite_width as fw
 from tensor_engine.effective_positions import SIGN_LAW, EffectivePositions, IdScope
 from tensor_engine.errors import DerivationError
-from tests.plants import Refusal, refusals
+from tests.plants import Plant, guards
 from tests.test_finite_width import SIGN, head, scoped
 
 HALVES = np.full(2, 0.5)
@@ -102,52 +102,59 @@ def _along(axis: str):
 
 CASES = {
     # ---- effective_positions ---------------------------------------------------------------------------------------
-    "tensor_engine.effective_positions:EffectivePositions.__post_init__": refusals(
-        EffectivePositions,
+    "tensor_engine.effective_positions:EffectivePositions.__post_init__": guards(
+        EffectivePositions, (0.5, (SIGN_LAW,)),
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0)]),
-    "tensor_engine.effective_positions:EffectivePositions.misses": Refusal(lambda: _misses(255)),
+    "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
     "tensor_engine.effective_positions:_bare_reader": tuple(
-        Refusal(lambda reader=reader: _bare_reader(reader))
+        Plant(lambda reader=reader: _bare_reader(reader), lambda: _bare_reader("norm"))
         for reader in ("head", "loss", "two", "zero")),
-    "tensor_engine.effective_positions:_ids": refusals(ep._ids, [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
-    "tensor_engine.effective_positions:_law": refusals(ep._law, [([0.6, 0.6], "tokens")]),
-    "tensor_engine.effective_positions:_psd_root": refusals(
-        ep._psd_root, [(np.diag([1.0, -1.0]), "cotangent covariance")]),
-    "tensor_engine.effective_positions:_symmetric": refusals(
-        ep._symmetric, [(np.array([[1.0, 2.0], [0.0, 1.0]]), "gram")]),
-    "tensor_engine.effective_positions:_successor_closure": refusals(
-        ep._successor_closure,
+    "tensor_engine.effective_positions:_ids": guards(
+        ep._ids, (2, 4, None, 8), [(0, 4, None, 8), (2, 4, None, None), (2, 4, None, 0)]),
+    "tensor_engine.effective_positions:_law": guards(ep._law, ([0.4, 0.6], "tokens"), [([0.6, 0.6], "tokens")]),
+    "tensor_engine.effective_positions:_psd_root": guards(
+        ep._psd_root, (np.eye(2), "cotangent covariance"), [(np.diag([1.0, -1.0]), "cotangent covariance")]),
+    "tensor_engine.effective_positions:_symmetric": guards(
+        ep._symmetric, (np.eye(2), "gram"), [(np.array([[1.0, 2.0], [0.0, 1.0]]), "gram")]),
+    "tensor_engine.effective_positions:_successor_closure": guards(
+        ep._successor_closure, (1, 4, HALVES, [0.5, 0.5], STILL_ROW, "law"),
         [(1, 4, HALVES, None, STILL_ROW, "law"),                                   # no marginal for the tail
          (1, 4, HALVES, [0.5, 0.5], [[1.0, 0.0, 0.0]], "law"),                     # shape
          (1, 4, np.full(200, 1 / 200), [0.5, 0.5], np.full((200, 2), 0.5), "law"),  # head past the budget
          (1, 4, HALVES, [0.5, 0.5], [[0.6, 0.6], [0.0, 0.0]], "law"),              # a row not a law
          (1, 4, HALVES, [0.9, 0.1], [[0.0, 1.0], [0.0, 0.0]], "law")]),            # above the marginal
-    "tensor_engine.effective_positions:collisions": Refusal(
-        lambda: ep.collisions(1, 2, vocab=2, targets=[1.0]), raises=ValueError),
-    "tensor_engine.effective_positions:declared": refusals(ep.declared, [(0.5, "law"), (40.0, " ")]),
+    "tensor_engine.effective_positions:collisions": Plant(
+        lambda: ep.collisions(1, 2, vocab=2, targets=[1.0]), lambda: ep.collisions(1, 2, vocab=2), raises=ValueError),
+    "tensor_engine.effective_positions:declared": guards(
+        ep.declared, (40.0, "law"), [(0.5, "law"), (40.0, " ")]),
     "tensor_engine.effective_positions:from_kernels": (
-        *refusals(ep.from_kernels,
-                  [(np.eye(3), np.ones((4, 2))), ([[1.0, 2.0], [0.0, 1.0]], np.ones((2, 1))),
-                   (np.eye(3), np.zeros((3, 2)))]),
-        Refusal(lambda: ep.from_kernels(np.eye(3), np.ones((3, 2)), coordinates=1), raises=ValueError),
-        Refusal(lambda: ep.from_kernels(np.eye(4), np.ones((4, 2)), coordinates=4), raises=ValueError)),
-    "tensor_engine.effective_positions:gaussian": refusals(
-        ep.gaussian, [(np.zeros((2, 2)),), (np.eye(2), np.zeros((2, 2)))]),
+        *guards(ep.from_kernels, (np.eye(3), np.ones((3, 2))),
+                [(np.eye(3), np.ones((4, 2))), ([[1.0, 2.0], [0.0, 1.0]], np.ones((2, 1))),
+                 (np.eye(3), np.zeros((3, 2)))]),
+        Plant(lambda: ep.from_kernels(np.eye(3), np.ones((3, 2)), coordinates=1),
+              lambda: ep.from_kernels(np.ones((3, 3)), np.ones((3, 2)), coordinates=2), raises=ValueError),
+        Plant(lambda: ep.from_kernels(np.eye(4), np.ones((4, 2)), coordinates=4),           # at the 1/n floor
+              lambda: ep.from_kernels(np.ones((4, 4)), np.ones((4, 2)), coordinates=4), raises=ValueError)),
+    "tensor_engine.effective_positions:gaussian": guards(
+        ep.gaussian, (np.eye(2),), [(np.zeros((2, 2)),), (np.eye(2), np.zeros((2, 2)))]),
     # ---- finite_width ----------------------------------------------------------------------------------------------
-    "tensor_engine.finite_width:SignAction.__post_init__": refusals(fw.SignAction, [(_p(), -1.0)]),
-    "tensor_engine.finite_width:SignAction.ends": Refusal(lambda: fw.SignAction(ESTIMATE).ends, raises=ValueError),
-    "tensor_engine.finite_width:SignAction.own": Refusal(lambda: fw.SignAction(BRACKETED).own, raises=ValueError),
-    "tensor_engine.finite_width:SignAction.misses": Refusal(lambda: _misses(255, sign=True)),
+    "tensor_engine.finite_width:SignAction.__post_init__": guards(fw.SignAction, (_p(),), [(_p(), -1.0)]),
+    "tensor_engine.finite_width:SignAction.ends": Plant(lambda: fw.SignAction(ESTIMATE).ends,
+                                                        lambda: fw.SignAction(BRACKETED).ends, raises=ValueError),
+    "tensor_engine.finite_width:SignAction.own": Plant(lambda: fw.SignAction(BRACKETED).own,
+                                                       lambda: fw.SignAction(_p()).own, raises=ValueError),
+    "tensor_engine.finite_width:SignAction.misses": Plant(lambda: _misses(255, sign=True),
+                                                          lambda: _misses(256, sign=True)),
     "tensor_engine.finite_width:_laws": tuple(
-        Refusal(fault, raises=DerivationError) for fault in (
+        Plant(fault, lambda: fw._laws(_derived(), ADAM, _p(), SIGN), raises=DerivationError) for fault in (
             lambda: fw._laws(_derived(), ADAM, _p(201.0, bounded=True), SIGN),     # P_eff above its law's bound
             lambda: fw._laws(_derived(), ADAM, {"x": _p()}, SIGN),                 # a name no use with a law has
             lambda: fw._laws(_derived(SGD), SGD, _p(), {}))),                      # no use has a law
-    "tensor_engine.finite_width:_check": Refusal(lambda: _checked(1), raises=DerivationError),
+    "tensor_engine.finite_width:_check": Plant(lambda: _checked(1), lambda: _checked(200), raises=DerivationError),
     # a count moving along the axis; a law whose counts move along it
     "tensor_engine.finite_width:_unread": (
-        Refusal(lambda: _unread("batch")),
-        Refusal(lambda: _unread("width", (("width", 1.0),)))),
-    "tensor_engine.finite_width:_along": Refusal(lambda: _along("batch")),
+        Plant(lambda: _unread("batch"), lambda: _unread("width")),
+        Plant(lambda: _unread("width", (("width", 1.0),)), lambda: _unread("width", (("batch", 1.0),)))),
+    "tensor_engine.finite_width:_along": Plant(lambda: _along("batch"), lambda: _along("width")),
 }

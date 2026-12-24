@@ -15,14 +15,13 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from tensor_engine import (ADAM, MUON, Assumptions, BroadcastMean, Graph, Mono, Propagation, derive_for,
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, Propagation, derive_for,
                            effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
 from tensor_engine.backward_scale import _outgrown, _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
-from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker,
-                                    Orthogonal,
+from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal,
                                     Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
 from tensor_engine import contract, core
@@ -49,10 +48,10 @@ from tensor_engine.provenance import _routed_members, broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine.sde import Undetermined
 from tensor_engine.tangent import _checked
-from tensor_engine.update_norms import Clipped, PostSecondMoment, SecondMoment, UnitRMS
-from tests.plants import Plant, Refusal, refusals
+from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment, UnitRMS
+from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
-from tests.test_backward_scale import chain
+from tests.test_backward_scale import _square, chain
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
 from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
@@ -180,6 +179,14 @@ def read_mean_zero(monkeypatch, chosen) -> None:
     monkeypatch.setattr(provenance, "cached", cached)
 
 
+def _unrouted_group():
+    """A broadcast group of G members every gradient reaches: its grouped use."""
+    g = Graph()
+    y = g.grouped(g.input("x", (g.dim("d", base_size=8),), "dense"), g.dim("G", width=1), (g.dim("h"),), "W_g")
+    g.loss(y)
+    return y.producer
+
+
 def _coherent(build, entry):
     graph, output = build()
     return solve._check_coherent_tensors(graph, Assumptions(init_coherent=(entry(graph, output),)))
@@ -195,6 +202,16 @@ def _bias_coherence(sliced: bool):
     else:
         y = g.bias(x, "b")
     return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (y.producer.param.out_dims[0].name,)),)))
+
+
+def _depth_coherence():
+    g = Graph()
+    hidden = g.dim("hidden", width=1, base_size=4)
+    x = g.input("x", hidden, encoding="dense")
+    y = g.depth_read(g.depth_stack(x, "stack"), "read", zero_init=False)
+    g.loss(y)
+    dims = provenance.coherent_at_init(g, every=True)[y.name]
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, dims),)))
 
 
 def _conv_coherence(dim: str):
@@ -395,6 +412,11 @@ class _Undeclared(Chain):
     """A user descriptor not declaring its identity."""
 
 
+class _Keyed(Chain):
+    """A user descriptor declaring its identity."""
+    contract_key = "keyed@1"
+
+
 def _contract_mismatch(recorded: bool, optimizer):
     """`contract.mismatch` on one of Adam's transformer parameters: its recorded contract, or none."""
     d = _adam_transformer()
@@ -438,6 +460,11 @@ def _at_shares(share):
 
 def _bounded(verdicts) -> bool:
     return any(v.kind is Checked.BOUNDED for v in verdicts.values())
+
+
+def _assumed_mean():
+    graph, output = _copy_bias_graph()
+    return graph, Assumptions(broadcast_means=((output.name, BroadcastMean(Mono())),))
 
 
 def _sampled_check(check, *, mu: int = 1, grad: int = 1, coupled: str = "weight",
@@ -493,11 +520,13 @@ def _entry_rows(role: str, direction: str = "delta") -> list:
 SOLVE = {
     # a positional operand the op lacks is a mistag, not an absent slot; an entry's direction is one of the four
     "tensor_engine.solve:_entry_rows": (
-        Refusal(lambda: _entry_rows("x5", "forward"), raises=ValueError),
-        Refusal(lambda: _entry_rows("x0", "sideways"), raises=ValueError)),
+        Plant(lambda: _entry_rows("x5", "forward"), lambda: _entry_rows("x0", "forward"), raises=ValueError),
+        Plant(lambda: _entry_rows("x0", "sideways"), lambda: _entry_rows("x0", "forward"), raises=ValueError)),
     "tensor_engine.solve:_accumulation_checked": (
-        Refusal(lambda: solve._accumulation_checked(_writes(True), "stream")),
-        Refusal(lambda: solve._accumulation_checked(_writes(False, start_trains=True), "stream"))),
+        Plant(lambda: solve._accumulation_checked(_writes(True), "stream"),
+              lambda: solve._accumulation_checked(_writes(False), "stream")),
+        Plant(lambda: solve._accumulation_checked(_writes(False, start_trains=True), "stream"),     # a moving start
+              lambda: solve._accumulation_checked(_writes(False), "stream"))),
     "tensor_engine.solve:_verify_sampled_rules": (
         Plant(lambda: _sampled_check(solve._verify_sampled_rules, coupled="other"),
               lambda: _sampled_check(solve._verify_sampled_rules), raises=CertificateValidationError),
@@ -513,55 +542,72 @@ SOLVE = {
                 {id(certificate): (certificate, lambda label, point: point[0] + 1)})},
             {"grad": 2})),
     "tensor_engine.solve:_gate_reach": (
-        Refusal(lambda: _reach(lambda: conditioned(True), "enc.W_mod")),
-        Refusal(lambda: _reach(lambda: conditioned(True), "enc.W_mod")),
-        Refusal(lambda: _reach(lambda: conditioned(False, zero_exits=True), "enc.W_mod"))),
+        Plant(lambda: _reach(lambda: conditioned(True), "enc.W_mod"),
+              lambda: _reach(lambda: conditioned(False), "enc.W_mod")),
+        Plant(lambda: _reach(lambda: conditioned(True), "enc.W_mod"),
+              lambda: _reach(lambda: conditioned(True, tied=("W_mod",)), "enc.W_mod")),
+        Plant(lambda: _reach(lambda: conditioned(False, zero_exits=True), "enc.W_mod"),
+              lambda: _reach(lambda: conditioned(False), "enc.W_mod"))),
     "tensor_engine.solve:_check_gradient_free_rays": (
-        Refusal(lambda: solve._check_gradient_free_rays(_k_one()), raises=DerivationError),
-        Refusal(lambda: solve._check_gradient_free_rays(_frozen_k_one()), raises=DerivationError)),
+        Plant(lambda: solve._check_gradient_free_rays(_k_one()), lambda: solve._check_gradient_free_rays(moe_block()),
+              raises=DerivationError),
+        Plant(lambda: solve._check_gradient_free_rays(_frozen_k_one()),
+              lambda: solve._check_gradient_free_rays(moe_block()), raises=DerivationError)),
     "tensor_engine.solve:_check_previous_solve": Plant(
         lambda: _previous_solve_held(lambda built: ()), lambda: _previous_solve_held(lambda built: built.known_read),
         raises=AssertionError),
     "tensor_engine.solve:_check_frozen": (
-        Refusal(lambda: _frozen(["b_h1"]), raises=DerivationError),
-        Refusal(lambda: _frozen(["b_h1"]), raises=DerivationError)),
+        Plant(lambda: _frozen(["b_h1"]), lambda: _frozen([]), raises=DerivationError),
+        Plant(lambda: _frozen(["b_h1"]), lambda: _frozen(["b_h1"], pretrained=True), raises=DerivationError)),
     "tensor_engine.solve:_check_broadcast_means": (
-        Refusal(lambda: _broadcast_mean(False), raises=ValueError),
-        Refusal(lambda: _broadcast_mean(False), raises=ValueError)),
+        Plant(lambda: _broadcast_mean(False), lambda: _broadcast_mean(True), raises=ValueError),
+        Plant(lambda: _broadcast_mean(False), lambda: _broadcast_mean(False, inferred=True), raises=ValueError)),
     "tensor_engine.solve:_check_assumed_names": (
-        Refusal(lambda: solve._check_assumed_names(mlp(), Assumptions(across_overlaps=(("h0", Mono()),))),
-                raises=DerivationError),
-        Refusal(lambda: solve._check_assumed_names(mlp(), Assumptions(
-            broadcast_means=(("missing", BroadcastMean(Mono())),))), raises=DerivationError)),
+        Plant(lambda: solve._check_assumed_names(mlp(), Assumptions(across_overlaps=(("h0", Mono()),))),
+              lambda: solve._check_assumed_names(mlp(), Assumptions()), raises=DerivationError),
+        Plant(lambda: solve._check_assumed_names(mlp(), Assumptions(
+            broadcast_means=(("missing", BroadcastMean(Mono())),))),
+              lambda: solve._check_assumed_names(*_assumed_mean()), raises=DerivationError)),
     "tensor_engine.solve:_check_coherent_tensors": tuple(
-        Refusal(lambda fault=fault: _coherent(_two_summed, fault), raises=DerivationError)
+        Plant(lambda fault=fault: _coherent(_two_summed, fault),
+              lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError)
         for fault in COHERENT_FAULTS) + (
-        Refusal(lambda: _bias_coherence(False), raises=DerivationError),
-        Refusal(lambda: _bias_coherence(True), raises=DerivationError),
-        Refusal(_reshape_coherence, raises=DerivationError),
-        Refusal(lambda: _ambiguous_reduce_coherence(False, ("repeated", "repeated")), raises=DerivationError),
-        Refusal(lambda: _ambiguous_reduce_coherence(False, ("repeated",), retain_repeated=True),
-                raises=DerivationError),
-        Refusal(_score_bias_coherence, raises=DerivationError),
-        Refusal(lambda: _pool_coherence("block"), raises=DerivationError),
-        Refusal(lambda: _ambiguous_norm_coherence(("n",)), raises=DerivationError),
-        Refusal(lambda: _stream_init_coherence(False), raises=DerivationError),
-        Refusal(lambda: _stream_init_coherence(True), raises=DerivationError),
-        Refusal(lambda: _route_coherence(False, ("experts",)), raises=DerivationError),
-        Refusal(lambda: _route_coherence(True, ("experts", AVERAGED)), raises=DerivationError),
-        Refusal(lambda: _conv_coherence("n"), raises=DerivationError),
-        Refusal(lambda: _coherent(_two_copies, lambda g, y: (y, ("c1",))), raises=DerivationError),),
-    "tensor_engine.provenance:_routed_members": Refusal(lambda: _routed_members(routed_group()[1])),
+        Plant(lambda: _bias_coherence(False), lambda: _conv_coherence("taps"), raises=DerivationError),
+        Plant(lambda: _bias_coherence(True), _depth_coherence, raises=DerivationError),
+        Plant(_reshape_coherence, _depth_coherence, raises=DerivationError),
+        Plant(lambda: _ambiguous_reduce_coherence(False, ("repeated", "repeated")),
+              lambda: _ambiguous_reduce_coherence(True, ("repeated", "repeated")), raises=DerivationError),
+        Plant(lambda: _ambiguous_reduce_coherence(False, ("repeated",), retain_repeated=True),
+              lambda: _ambiguous_reduce_coherence(False, ("unique",), retain_repeated=True), raises=DerivationError),
+        Plant(_score_bias_coherence, lambda: _pool_coherence(AVERAGED), raises=DerivationError),
+        Plant(lambda: _pool_coherence("block"), lambda: _pool_coherence(AVERAGED), raises=DerivationError),
+        Plant(lambda: _ambiguous_norm_coherence(("n",)),
+              lambda: _ambiguous_norm_coherence(("repeated", "unique")), raises=DerivationError),
+        Plant(lambda: _stream_init_coherence(False), _depth_coherence, raises=DerivationError),
+        Plant(lambda: _stream_init_coherence(True), _depth_coherence, raises=DerivationError),
+        Plant(lambda: _route_coherence(False, ("experts",)), lambda: _route_coherence(False, (AVERAGED,)),
+              raises=DerivationError),
+        Plant(lambda: _route_coherence(True, ("experts", AVERAGED)), lambda: _route_coherence(True, ("experts",)),
+              raises=DerivationError),
+        Plant(lambda: _conv_coherence("n"), lambda: _conv_coherence("taps"), raises=DerivationError),
+        Plant(lambda: _coherent(_two_copies, lambda g, y: (y, ("c1",))),
+              lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError),),
+    "tensor_engine.provenance:_routed_members": Plant(lambda: _routed_members(routed_group()[1]),
+                                                        lambda: _routed_members(_unrouted_group())),
     "tensor_engine.solve:_check_copy_sums": (
-        Refusal(lambda: _copy_sums(False), raises=CoherentCopySum),
-        Refusal(lambda: _identical_sums("expand", init_coherent=()), raises=CoherentCopySum),
-        Refusal(lambda: _identical_sums("bias", broadcast_means=(("b", BroadcastMean(Mono.of(width=-1))),)),
-                raises=CoherentCopySum),
-        Refusal(lambda: _lerp_sums(True), raises=CoherentCopySum)),
-    "tensor_engine.solve:_check_sign_positions": Refusal(lambda: derive_for(_incomparable_span(), ADAM),
-                                                         raises=DerivationError),
-    "tensor_engine.solve:_check_averages": Refusal(lambda: _averages(False), raises=DerivationError),
-    "tensor_engine.solve:_check_undecided": Refusal(lambda: _undecided(False), raises=DerivationError),
+        Plant(lambda: _copy_sums(False), lambda: _copy_sums(True), raises=CoherentCopySum),
+        Plant(lambda: _identical_sums("expand", init_coherent=()), lambda: _identical_sums("expand"),
+              raises=CoherentCopySum),
+        Plant(lambda: _identical_sums("bias", broadcast_means=(("b", BroadcastMean(Mono.of(width=-1))),)),
+              lambda: _identical_sums("bias"), raises=CoherentCopySum),
+        Plant(lambda: _lerp_sums(True), lambda: _lerp_sums(False), raises=CoherentCopySum)),
+    "tensor_engine.solve:_check_sign_positions": Plant(lambda: derive_for(_incomparable_span(), ADAM),
+                                                       lambda: derive_for(_incomparable_span(), SGD),
+                                                       raises=DerivationError),
+    "tensor_engine.solve:_check_averages": Plant(lambda: _averages(False), lambda: _averages(True),
+                                                 raises=DerivationError),
+    "tensor_engine.solve:_check_undecided": Plant(lambda: _undecided(False), lambda: _undecided(True),
+                                                  raises=DerivationError),
     "tensor_engine.solve:_check_solved_streams": (
         Plant(lambda: solve._check_solved_streams(LEAST, {"s": {"a": Mono(), "b": Mono()}}, False),
               lambda: solve._check_solved_streams(LEAST, LEAST, False), raises=RuntimeError),
@@ -569,11 +615,14 @@ SOLVE = {
               lambda: solve._check_solved_streams(LEAST, {"s": {"a": Mono.of(width=-1), "b": Mono.of(width=-1)}},
                                                   True), raises=RuntimeError)),
     "tensor_engine.solve:eps_mismatch": (
-        Refusal(lambda: solve.eps_mismatch(_adam_transformer(), SHAMPOO2)),
-        Refusal(_onset_claimed)),
-    "tensor_engine.solve:start_independent": Refusal(
-        lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(Mono.of(width=Fraction(-3, 4))))),
-    "tensor_engine.solve:under_read": Refusal(lambda: _under_read(True), fired=_bounded),
+        Plant(lambda: solve.eps_mismatch(_adam_transformer(), SHAMPOO2),
+              lambda: solve.eps_mismatch(_adam_transformer(), SOAP)),
+        Plant(_onset_claimed, lambda: solve.eps_mismatch(_adam_transformer(), SOAP))),
+    "tensor_engine.solve:start_independent": Plant(
+        lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(Mono.of(width=Fraction(-3, 4)))),
+        lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(W_HALF))),
+    "tensor_engine.solve:under_read": Plant(lambda: _under_read(True), lambda: _under_read(False), fired=_bounded,
+                                            silent=lambda v: bool(v) and not _bounded(v)),
 }
 
 
@@ -606,33 +655,41 @@ def _unbuilt(check, *args):
 
 CALCULUS = {
     "tensor_engine.calculus:check_betas": (
-        *refusals(check_betas,
-                  [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
-                   for t in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform)]),
+        *guards(check_betas, (Elementwise(), (0.9, 0.99), "W"),
+                [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
+                 for t in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform)]),
         # total exponent 1/4: b1 < b2^(1/4) admits (0.5, 0.1), outside Adam's b1^2 < b2; (0.9, 0.5) grows
-        *refusals(check_betas, [(Kronecker("1/8", "1/8"), (0.9, 0.5), "W")]),
+        *guards(check_betas, (Kronecker("1/8", "1/8"), (0.5, 0.1), "W"), [(Kronecker("1/8", "1/8"), (0.9, 0.5), "W")]),
         # memory 1000 at b1 = 0.9: beta3 = 0.9999, so the paper's b2 = 0.999 lets the slow term grow
-        *refusals(check_betas, [(AdEMAMix(), (0.9, 0.999), "W")]),
+        *guards(check_betas, (AdEMAMix(), (0.9, 0.9999), "W"), [(AdEMAMix(), (0.9, 0.999), "W")]),
         # a held transform's claims read its own settings, not the outer one's (Identity's e = 0 would admit these)
-        *refusals(check_betas,
-                  [(Grafted(Identity(), Kronecker("1/2", "1/2")), (0.99, 0.9), "W"),
-                   (UnitRMS(AdEMAMix()), (0.9, 0.999), "W")]),
-        Refusal(lambda: _unbuilt(check_betas, Elementwise(), (0.9, 0.99), "W"), raises=DerivationError, core=True)),
-    "tensor_engine.claims.core:BetaPowerStep._exponent": refusals(lambda h: h.holds((0.9, 0.99)), [(BetaPowerStep(),)]),
+        *guards(check_betas, (Grafted(Identity(), Kronecker("1/2", "1/2")), (0.9, 0.99), "W"),
+                [(Grafted(Identity(), Kronecker("1/2", "1/2")), (0.99, 0.9), "W"),
+                 (UnitRMS(AdEMAMix()), (0.9, 0.999), "W")]),
+        Plant(lambda: _unbuilt(check_betas, Elementwise(), (0.9, 0.99), "W"),
+              lambda: check_betas(Elementwise(), (0.9, 0.99), "W"), raises=DerivationError, core=True)),
+    "tensor_engine.claims.core:BetaPowerStep._exponent": guards(
+        lambda h: h.holds((0.9, 0.99)), (BetaPowerStep(Fraction(1, 2)),), [(BetaPowerStep(),)]),
     "tensor_engine.calculus:check_rank_one": (
-        Refusal(lambda: _rank_one(_counted(FEW), "W_in"), raises=DerivationError),
-        Refusal(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), raises=DerivationError),
-        Refusal(lambda: _rank_one(_growing_counted(), "W"), raises=DerivationError)),
+        Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
+        Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),
+              raises=DerivationError),
+        Plant(lambda: _rank_one(_growing_counted(), "W"), lambda: _rank_one(_growing_counted(), "W", first_step=True),
+              raises=DerivationError)),
     "tensor_engine.calculus:_checked_rank": tuple(
-        Refusal(lambda rank=rank, block=block: _checked_rank("Kronecker", rank, block), raises=ValueError)
+        Plant(lambda rank=rank, block=block: _checked_rank("Kronecker", rank, block),
+              lambda: _checked_rank("Kronecker", Mono.of(width=1)), raises=ValueError)
         for rank, block in (("auto", 2), (Mono.of(width=-1), None), ("half", None))),
     "tensor_engine.calculus:_check_spectral_cap": (
-        Refusal(lambda: _check_spectral_cap(replace(_hidden(ADAM), mu=Mono.of(width=Fraction(-1, 2))), None),
-                raises=DerivationError),
-        Refusal(lambda: _check_spectral_cap(replace(_hidden(MUON), mu=ONE), None), raises=DerivationError)),
+        Plant(lambda: _check_spectral_cap(replace(_hidden(ADAM), mu=Mono.of(width=Fraction(-1, 2))), None),
+              lambda: _check_spectral_cap(_hidden(ADAM), None), raises=DerivationError),
+        Plant(lambda: _check_spectral_cap(replace(_hidden(MUON), mu=ONE), None),
+              lambda: _check_spectral_cap(_hidden(MUON), None), raises=DerivationError)),
     "tensor_engine.calculus:clip_binds": (
-        Refusal(lambda: clip_binds(Clipped(Identity()), Mono.of(width=1))),
-        Refusal(lambda: clip_binds(Clipped(Identity()), Undetermined("not derived here")))),
+        Plant(lambda: clip_binds(Clipped(Identity()), Mono.of(width=1)),
+              lambda: clip_binds(Clipped(Identity()), Mono.of(width=-1))),
+        Plant(lambda: clip_binds(Clipped(Identity()), Undetermined("not derived here")),
+              lambda: clip_binds(Clipped(Elementwise()), Mono.of(width=1)))),
 }
 
 
@@ -679,30 +736,38 @@ PARTS = {
               fired=lambda v: bool(v[0]), silent=lambda v: v == ([], ())),
         Plant(_infeasible_check, lambda: parts.check(_sliced(SwiGLU)), fired=lambda v: bool(v[0]),
               silent=lambda v: v == ([], ()))),
-    "tensor_engine.parts:_accepted": Refusal(
-        lambda: parts._accepted(parts.RowBlockSteps(), "W", {"q": ONE, "k": Mono.of(width=1)})),
+    "tensor_engine.parts:_accepted": Plant(
+        lambda: parts._accepted(parts.RowBlockSteps(), "W", {"q": ONE, "k": Mono.of(width=1)}),
+        lambda: parts._accepted(parts.RowBlockSteps(), "W", {"q": ONE, "k": Mono.of(width=-1)})),
     "tensor_engine.parts:_threshold": (
-        Refusal(lambda: parts._threshold(*_row_steps(1))),
-        Refusal(lambda: parts._threshold(*_row_steps(-1)))),
-    "tensor_engine.parts:_spanned": Refusal(
-        lambda: _spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)))),
-    "tensor_engine.contract:describe": refusals(lambda extra: contract.describe(_with_extra(extra)),
-                                                [(1j,), (b"x",), (_loop(),)], contract.UndeclaredContract),
-    "tensor_engine.contract:_identity": refusals(
-        contract.describe,
+        Plant(lambda: parts._threshold(*_row_steps(1)), lambda: parts._threshold(*_row_steps(0))),
+        Plant(lambda: parts._threshold(*_row_steps(-1)), lambda: parts._threshold(*_row_steps(0)))),
+    "tensor_engine.parts:_spanned": Plant(
+        lambda: _spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))),
+        lambda: _spanned(Chain(Orthogonal(branch="linear")))),
+    "tensor_engine.contract:describe": guards(lambda extra: contract.describe(_with_extra(extra)), (1,),
+                                              [(1j,), (b"x",), (_loop(),)], contract.UndeclaredContract),
+    "tensor_engine.contract:_identity": guards(
+        contract.describe, (_Keyed(ADAM.transform),),
         [(_Undeclared(ADAM.transform),), (_with_extra(lambda: 1),), (_with_extra(torch.zeros(1)),)],
         contract.UndeclaredContract),
-    "tensor_engine.contract:describes": Refusal(
-        lambda: contract.describes(_adam_contract(), "transform", MUON.transform)),
+    "tensor_engine.contract:describes": Plant(
+        lambda: contract.describes(_adam_contract(), "transform", MUON.transform),
+        lambda: contract.describes(_adam_contract(), "transform", ADAM.transform)),
     "tensor_engine.contract:stock_mismatch": (
-        Refusal(lambda: contract.stock_mismatch(contract.Contract("adam", _adam_contract()), "SGD")),
-        Refusal(lambda: contract.stock_mismatch(None, "AdamW"))),
+        Plant(lambda: contract.stock_mismatch(contract.Contract("adam", _adam_contract()), "SGD"),
+              lambda: contract.stock_mismatch(contract.Contract("adam", _adam_contract()), "AdamW")),
+        Plant(lambda: contract.stock_mismatch(None, "AdamW"),
+              lambda: contract.stock_mismatch(contract.Contract("adam", _adam_contract()), "AdamW"))),
     "tensor_engine.contract:mismatch": (
-        Refusal(lambda: _contract_mismatch(True, MUON)),
-        Refusal(lambda: _contract_mismatch(False, ADAM))),
-    "tensor_engine.solve:structure_mismatch": Refusal(lambda: solve.structure_mismatch(_adam_transformer(), MUON)),
-    "tensor_engine.parts:row_steps_mismatch": Refusal(
-        lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), MUON)),
+        Plant(lambda: _contract_mismatch(True, MUON), lambda: _contract_mismatch(True, Chain(Elementwise(), "adam2"))),
+        Plant(lambda: _contract_mismatch(False, ADAM), lambda: _contract_mismatch(True, ADAM))),
+    "tensor_engine.solve:structure_mismatch": Plant(
+        lambda: solve.structure_mismatch(_adam_transformer(), MUON),
+        lambda: solve.structure_mismatch(_adam_transformer(), Chain(Elementwise(), "adam_rebuilt"))),
+    "tensor_engine.parts:row_steps_mismatch": Plant(
+        lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), MUON),
+        lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), ADAM)),
 }
 
 
@@ -794,11 +859,14 @@ def _missing_slots():
 
 
 PRIMITIVE_CHECKS = {
-    "tensor_engine.primitives.base:Primitive.coherence_sign": Refusal(lambda: _activation_sign("tanh"), core=True),
-    "tensor_engine.primitives.base:Primitive.bilinear_score": Refusal(_missing_slots, raises=core.CoreError, core=True),
+    "tensor_engine.primitives.base:Primitive.coherence_sign": Plant(
+        lambda: _activation_sign("tanh"), lambda: _activation_sign("relu"), core=True),
+    "tensor_engine.primitives.base:Primitive.bilinear_score": Plant(
+        _missing_slots, lambda: of(_linear_op()).bilinear_score(_linear_op()), raises=core.CoreError, core=True),
     "tensor_engine.defn.structure:support": (
-        Refusal(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), fired=lambda v: v is None),
-        Refusal(_stacked_support, fired=lambda v: v is None)),
+        Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=lambda v: v is None,
+              silent=lambda v: v == "full"),
+        Plant(_stacked_support, _support, fired=lambda v: v is None, silent=lambda v: v == "full")),
     "tensor_engine.primitives:check_rule_sets": (
         Plant(lambda: _own_forward("act", False), lambda: check_rule_sets(PRIMITIVES), raises=TypeError),
         Plant(lambda: _own_forward("act", True), lambda: check_rule_sets(PRIMITIVES), raises=TypeError)),
@@ -810,10 +878,11 @@ PRIMITIVE_CHECKS = {
         lambda: check_forward_homogeneity(_stream_op(), [ONE], [ONE, Mono.of(width=1)]),
         lambda: check_forward_homogeneity(_stream_op(), [ONE], [ONE]), raises=RuntimeError),
     "tensor_engine.primitives.norm:not_feature_statistics": (
-        Refusal(lambda: _norm_over(groups=2)),
-        Refusal(_executed_axes)),
+        Plant(lambda: _norm_over(groups=2), lambda: _norm_over()),
+        Plant(_executed_axes, lambda: _norm_over())),
     "tensor_engine.primitives.position_reduce:_checked_table": tuple(
-        Refusal(lambda table=table, axes=axes: _checked_table("pr", table, axes), raises=raises)
+        Plant(lambda table=table, axes=axes: _checked_table("pr", table, axes),
+              lambda: _checked_table("pr", ((1.0, 0.0), (0.5, 0.5)), ("seq",)), raises=raises)
         for table, axes, raises in ((((1.0, 0.0), (0.5,)), ("seq",), ValueError),
                                     (((1.0, 0.0), (0.5, 0.5)), ("seq", "pos"), ValueError),
                                     ((), ("seq",), ValueError),
@@ -856,16 +925,20 @@ def _normed_rows(encoding: str = "one_hot", growing: bool = False) -> bool:
 
 
 STRUCTURE = {
-    "tensor_engine.onset:rows_recur": (Refusal(lambda: _normed_rows("dense")),
-                                       Refusal(lambda: _normed_rows(growing=True))),
+    "tensor_engine.onset:rows_recur": (Plant(lambda: _normed_rows("dense"), _normed_rows),
+                                       Plant(lambda: _normed_rows(growing=True), _normed_rows)),
     "tensor_engine.onset:Onset.check": (
-        Refusal(lambda: onset(_saddle()), raises=DegenerateInit),
-        Refusal(lambda: onset(_copied_ranking(True)), raises=DegenerateInit),
-        Refusal(lambda: onset(_copied_ranking(False, zero=True)), raises=DegenerateInit)),
+        Plant(lambda: onset(_saddle()), lambda: onset(_saddle(False)), raises=DegenerateInit),
+        Plant(lambda: onset(_copied_ranking(True)), lambda: onset(_copied_ranking(False)), raises=DegenerateInit),
+        Plant(lambda: onset(_copied_ranking(False, zero=True)), lambda: onset(_copied_ranking(False)),
+              raises=DegenerateInit)),
     "tensor_engine.fixpoint:check_monotone": (
-        Refusal(lambda: check_monotone({"v": Mono.of(v=-1)}), raises=Unsolved),
-        Refusal(lambda: check_monotone({"v": Mono.of(width=-1)}), raises=Unsolved)),
-    "tensor_engine.along:checked_entries": Refusal(lambda: checked_entries(ALONG_ENTRIES + 1)),
+        Plant(lambda: check_monotone({"v": Mono.of(v=-1)}), lambda: check_monotone({"v": Mono.of(v=1)}),
+              raises=Unsolved),
+        Plant(lambda: check_monotone({"v": Mono.of(width=-1)}), lambda: check_monotone({"v": Mono.of(width=1)}),
+              raises=Unsolved)),
+    "tensor_engine.along:checked_entries": Plant(lambda: checked_entries(ALONG_ENTRIES + 1),
+                                                 lambda: checked_entries(ALONG_ENTRIES)),
 }
 
 
@@ -913,14 +986,20 @@ def _hooked(run, specs, numbers, has_param, demanded, seed, cut):
 
 STRUCTURAL = {
     "tensor_engine.structural:gradients": (
-        Refusal(lambda: structural.gradients(_zeroed, SPECS, None, DEMANDED), fired=lambda v: _proved_zero(v[0])),
-        Refusal(lambda: _rerouted(_hooked), raises=structural.Refused),
-        Refusal(lambda: _rerouted(_two_verdicts), raises=AssertionError)),
+        Plant(lambda: structural.gradients(_zeroed, SPECS, None, DEMANDED),
+              lambda: structural.gradients(product, SPECS, None, DEMANDED),
+              fired=lambda v: _proved_zero(v[0]), silent=lambda v: not _proved_zero(v[0])),
+        Plant(lambda: _rerouted(_hooked), lambda: structural.gradients(product, SPECS, None, DEMANDED),
+              raises=structural.Refused),
+        Plant(lambda: _rerouted(_two_verdicts), lambda: structural.gradients(product, SPECS, None, DEMANDED),
+              raises=AssertionError)),
     "tensor_engine.structural:_vjp": (
-        Refusal(lambda: vjp(_zeroed), fired=_proved_zero),
-        Refusal(lambda: vjp(lambda xs, w: (xs[0] * xs[1]).to(torch.complex128)), raises=structural.Refused),
-        Refusal(lambda: vjp(lambda xs, w: checkpoint(torch.mul, xs[0], xs[1], use_reentrant=True)),
-                raises=structural.Refused)),
+        Plant(lambda: vjp(_zeroed), lambda: vjp(product), fired=_proved_zero,
+              silent=lambda v: not _proved_zero(v)),
+        Plant(lambda: vjp(lambda xs, w: (xs[0] * xs[1]).to(torch.complex128)), lambda: vjp(product),
+              raises=structural.Refused),
+        Plant(lambda: vjp(lambda xs, w: checkpoint(torch.mul, xs[0], xs[1], use_reentrant=True)),
+              lambda: vjp(product), raises=structural.Refused)),
 }
 
 
@@ -968,30 +1047,32 @@ def _outgrowing(tokens: Mono, fan: Mono = Mono.of(width=1)):
 
 CERTIFICATES = {
     "tensor_engine.bounds:_damping_change": (
-        Refusal(lambda: _damping(POST_SECOND_MOMENT)),
-        Refusal(lambda: _damping(POST_SECOND_MOMENT))),
+        Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(ADAM)),
+        Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(NORMUON))),
     "tensor_engine.backward_scale:weight_read": (
-        Refusal(lambda: _weight_read(Sphere(ADAM))),
-        Refusal(lambda: _weight_read(LAMB)),
-        Refusal(lambda: _weight_read(Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True)))),
+        Plant(lambda: _weight_read(Sphere(ADAM)), lambda: _weight_read(ADAM)),
+        Plant(lambda: _weight_read(LAMB), lambda: _weight_read(ADAM)),
+        Plant(lambda: _weight_read(Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True)),
+              lambda: _weight_read(Chain(Identity(), "sgd_l2", gradient_coupled_l2=True)))),
     "tensor_engine.backward_scale:_tall": (
-        Refusal(lambda: _tall(_use(chain(), "R"))),
-        Refusal(lambda: _tall(_use(chain(), "R")))),
+        Plant(lambda: _tall(_use(chain(), "R")), lambda: _tall(_use(chain(), "W"))),
+        Plant(lambda: _tall(_use(chain(), "R")),
+              lambda: _tall(_use(_square(lambda g: g.dim("narrow", base_size=16), grows=False), "W")))),
     "tensor_engine.backward_scale:_refusal": tuple(
-        Refusal(lambda edit=edit: _source(edit)) for edit in (
+        Plant(lambda edit=edit: _source(edit), _source) for edit in (
             lambda graph, op: graph.freeze("W", pretrained=True),
             lambda graph, op: op.attrs.update(parameter_map="a map"),
             lambda graph, op: op.attrs.update(kernel=(3,)))),
     # fault: tokens outgrowing u times the fans' exponent, or a shrinking fan; clean: within it
     "tensor_engine.backward_scale:_outgrown": (
-        Refusal(lambda: _outgrowing(Mono.of(width=3))),
-        Refusal(lambda: _outgrowing(ONE, Mono.of(width=-1)))),
+        Plant(lambda: _outgrowing(Mono.of(width=3)), lambda: _outgrowing(Mono.of(width=2))),
+        Plant(lambda: _outgrowing(ONE, Mono.of(width=-1)), lambda: _outgrowing(ONE))),
     "tensor_engine.backward_scale:_uncounted": (
-        Refusal(lambda: _counted_uses(tied=True)),
-        Refusal(lambda: _counted_uses(detached=True))),
+        Plant(lambda: _counted_uses(tied=True), _counted_uses),
+        Plant(lambda: _counted_uses(detached=True), _counted_uses)),
     # fault: the last iteration or a scheduled one (must check); clean: an off-schedule one before the last (skips)
     "tensor_engine.tangent:_checked": tuple(
-        Refusal(lambda must=must: _checked(*must)) for must, may in (
+        Plant(lambda must=must: _checked(*must), lambda may=may: _checked(*may)) for must, may in (
             ((5, 5), (5, 6)), ((17, 17), (17, 100)), ((1, 100), (3, 100)), ((8, 100), (12, 100)),
             ((32, 100), (40, 100)))),
 }
@@ -1029,24 +1110,26 @@ def _unlocated(positions) -> str | None:
 
 
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
-FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": refusals(_moving_w_down, [(2,)],
+FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
                 # faults: the down experts' uses at two exposures (one read, one P_eff), a build along no axis of
                 # the graph; clean: their own, at the base
-                "tensor_engine.finite_width:counted": refusals(_counted_reads,
-                                                               [(("1/2", "1/4"),), (None,
-                                                                                    {"deph": 2})], DerivationError),
+                "tensor_engine.finite_width:counted": guards(_counted_reads, (None,),
+                                                             [(("1/2", "1/4"),), (None, {"deph": 2})], DerivationError),
                 # fault: no read's P_eff declared, its crossover unlocated; clean: one P_eff declared for every read
-                "tensor_engine.finite_width:unlocated": Refusal(lambda: _unlocated({})),
+                "tensor_engine.finite_width:unlocated": Plant(
+                    lambda: _unlocated({}),
+                    lambda: _unlocated(effective_positions.declared(16.0, "a plant's declared P_eff"))),
                 # a routed read of 128 positions at exposure 1/2, then no position, exposure 0, above 1
-                "tensor_engine.effective_positions:routed": refusals(effective_positions.routed,
-                                                                     [(0, 0.5), (128, 0.0), (128, 1.25)]),
+                "tensor_engine.effective_positions:routed": guards(effective_positions.routed, (128, 0.5),
+                                                                   [(0, 0.5), (128, 0.0), (128, 1.25)]),
                 # a mixture of 16 uses of 3 sources, then one source (no gradient), no use
-                "tensor_engine.effective_positions:mixture": refusals(effective_positions.mixture, [(16, 1), (0, 3)]),
+                "tensor_engine.effective_positions:mixture": guards(effective_positions.mixture, (16, 3),
+                                                                    [(16, 1), (0, 3)]),
                 # a build's whole count, then half a block, none
-                "tensor_engine.primitives.depth_read:_whole": refusals(_whole,
-                                                                       [(1.5, "blocks"), (0.0, "blocks")],
-                                                                       DerivationError)}
+                "tensor_engine.primitives.depth_read:_whole": guards(_whole, (2.0, "blocks"),
+                                                                     [(1.5, "blocks"), (0.0, "blocks")],
+                                                                     DerivationError)}
 
 CASES = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH
 
@@ -1055,6 +1138,8 @@ NOT_CHECKS = {
                                                "caller decides when",
     "tensor_engine.solve:_sampled_readers": "attributes the sampled joint-ray verdicts `_couplings` made to the rules "
                                             "that read them: ownership, no verdict of its own",
+    "tensor_engine.solve:_near_identity_checks": "the near-identity requirement labels of an op's change rule, a "
+                                                 "lookup; `_bounds_grown_response` decides",
     "tensor_engine.primitives:_declared_homogeneity": "the theorem a primitive's rule set attaches to its forward",
     "tensor_engine.primitives.base:Primitive.added_table": "the external name on the added fixed leaf",
     "tensor_engine.primitives.base:Primitive.centred_mean": "a claim name read off the Defn (`bounds.centred_mean`)",
@@ -1068,5 +1153,5 @@ NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.variant": "a variant label read off the Defn (`bounds.variant`)",
     "tensor_engine.primitives.base:entry_floor": "a tensor's entry floor label (positive, nonnegative or none)",
     "tensor_engine.primitives.base:entry_ceiling": "a tensor's entry ceiling label (nonpositive or none)",
-    "tensor_engine.primitives.base:unknown_value": "what leaves a parameter's value unknown at init, as a label"
+    "tensor_engine.primitives.base:unknown_value": "what leaves a parameter's value unknown at init, as a label",
 }

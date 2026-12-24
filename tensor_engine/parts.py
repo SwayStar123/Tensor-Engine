@@ -18,7 +18,6 @@ from .graph import Graph, Op, Tensor
 from .newton_schulz import ROW_BLOCK_SATURATION
 from .primitives import of
 from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped, zero_set
-from .checks import Guarded, guard
 
 
 @dataclass(frozen=True)
@@ -56,7 +55,6 @@ def slices_of(graph: Graph) -> Slices:
     return Slices(found, *split(graph, splittable)) if splittable else Slices(found)
 
 
-@guard(Guarded.COEFFICIENT)
 def check(d, slices: Slices | None = None, shifts: dict[str, dict[str, Scale]] | None = None
           ) -> tuple[list[NotMaximal | NotDerived], tuple[Stated, ...]]:
     """The issues of ``d``'s slices below their own maximum and the statement of the sliced parameters not checked.

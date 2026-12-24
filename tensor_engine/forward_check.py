@@ -23,7 +23,6 @@ from torch.fx.node import _get_qualified_name
 from torch.nn.utils import parametrize
 
 from .errors import FrontendError
-from .checks import Guarded, guard
 
 
 NUMBER = "<number>"     # the slot of a literal number in an operation's form
@@ -290,7 +289,6 @@ def _same_block(first, other, stream: tuple[Ref, Ref]) -> bool:
     return first == other
 
 
-@guard(Guarded.COEFFICIENT)
 def check(base: tuple[Entry, ...], carried: Mapping[str, Mapping[int, tuple[Ref, ...]]], target: list[Entry],
           streams: Mapping[tuple[str, str], int], registered: Mapping[str, tuple[str, ...]],
           refuse: Callable[[str], None]) -> Fold:

@@ -3192,3 +3192,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   runs, every refusal raise of the def's own body reached. Non-guard plants became refusal tests (clean cases dropped);
   the soundness probes planted twice (`test_soundness` and `refusals_15`) live once in `tests/plants/soundness.py`;
   `NOT_CHECKS` keeps only found defs with nothing to drive, each with its reason.
+- **Every deciding def a guard unless marked a refusal (2026-12-24).** The opt-in `@guard` mark let a missing mark drop
+  protection (`check_ray_domain`, `alternating.checked`, `inherited_premises`, the frontend's extent refusals,
+  `check_core_built` lost their plants). Inverted: `tests/test_plants.py` finds every deciding def of `SOURCES` (a
+  refusal raise, an engine assert, a verdict or `Check`-judging def, a layer bool, a def or lambda named check /
+  checked / verify, a nested raise or assert of one) and requires plants unless it is marked `@refusal("why")`
+  (`tensor_engine.checks`), which needs a driving test instead. The plants dropped by the opt-in rule are restored;
+  refusals are the unconditional raisers, the harness's usage errors and the credit map's tooling (1,584 guards,
+  44 refusals).

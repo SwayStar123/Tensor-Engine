@@ -4,7 +4,7 @@ from __future__ import annotations
 from tensor_engine import kernel_regularity
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
-from tests.plants import Refusal
+from tests.plants import Plant
 
 
 def mlp(fn: str, norm: bool = False, frozen_input: bool = False) -> Graph:
@@ -20,13 +20,26 @@ def mlp(fn: str, norm: bool = False, frozen_input: bool = False) -> Graph:
     return g
 
 
+def _input_kink() -> Graph:
+    """relu of the data only (no trained parameter upstream of its derivative), then a gelu MLP."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.act(g.input("x", g.dim("in")), "relu", name="r"), n, "W_in"), "gelu", name="h0")
+    g.loss(g.linear(g.act(g.linear(h, n, "W_h"), "gelu", name="h1"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return g
+
+
 CASES = {
     "tensor_engine.kernel_regularity:non_pl": (
-        Refusal(lambda: kernel_regularity.non_pl(mlp("relu"), set())),
-        Refusal(lambda: kernel_regularity.non_pl(mlp("gelu"), {"W_h"}))),
+        Plant(lambda: kernel_regularity.non_pl(mlp("relu"), set()),
+              lambda: kernel_regularity.non_pl(mlp("gelu"), set())),
+        Plant(lambda: kernel_regularity.non_pl(mlp("gelu"), {"W_h"}),         # a sign-type step
+              lambda: kernel_regularity.non_pl(_input_kink(), set()))),
     "tensor_engine.kernel_regularity:feeds_norm_kink": (
-        Refusal(lambda: kernel_regularity.feeds_norm_kink(mlp("relu", norm=True), "W_h")),
-        Refusal(lambda: kernel_regularity.feeds_norm_kink(mlp("relu", norm=True),
-                                                          "W_h")),             # a kink but no norm
-        Refusal(lambda: kernel_regularity.feeds_norm_kink(mlp("relu", norm=True), "W_h"))),  # the norm's own gain
+        Plant(lambda: kernel_regularity.feeds_norm_kink(mlp("relu", norm=True), "W_h"),
+              lambda: kernel_regularity.feeds_norm_kink(mlp("gelu", norm=True), "W_h")),
+        Plant(lambda: kernel_regularity.feeds_norm_kink(mlp("relu", norm=True), "W_h"),
+              lambda: kernel_regularity.feeds_norm_kink(mlp("relu"), "W_h")),             # a kink but no norm
+        Plant(lambda: kernel_regularity.feeds_norm_kink(mlp("relu", norm=True), "W_h"),
+              lambda: kernel_regularity.feeds_norm_kink(mlp("relu", norm=True), "n1"))),  # the norm's own gain
 }

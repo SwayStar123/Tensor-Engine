@@ -42,7 +42,7 @@ from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONA
 from . import certified, core
 from ._scalar import full_rank_rms_width
 from .capture import Law
-from .checks import Passed
+from .checks import Passed, refusal
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_FIRST_STEP_PAIRING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
@@ -826,6 +826,7 @@ class Transform:
         preprocessing."""
         return "its running second moment's statistics are not declared" if self.keeps_second_moment else ()
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def execute(self, g, state: dict, t: int, betas, eps: float, *, weight=None):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
         ``state`` (`torch_optim`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
@@ -846,6 +847,7 @@ class Transform:
         """The momentum-filtered gradient its LMO acts on (a transform with a `unit_ball`), updating ``state``."""
         raise NotImplementedError(f"transform {self}: no filtered gradient (no unit ball)")
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def limit_rule(self):
         """Its update in the infinite-width limit (`tp.limits.LimitRule`)."""
         raise LimitRefusal(f"limit of transform {self}: no update rule in the limit")
@@ -873,6 +875,7 @@ class Transform:
     # different uses add (`step_constants.ParamStep.coupling`)
     spectral = False
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def first_step(self, law, betas) -> "StepResponse":
         """Its first step on a gradient with the Gaussian law ``law`` (`step_constants.GradientLaw`), per unit lr: the gain
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
@@ -886,6 +889,7 @@ class Transform:
         """The filter of the first moment that sets the step's scale (`core.schedule`): its own by default."""
         return self.momentum_filter(betas)
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     def momentum_filter(self, betas) -> Filter:
         """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`)."""
         raise UnsupportedMeasurementError(f"no torch execution for transform {self}")

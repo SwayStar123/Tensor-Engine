@@ -16,7 +16,7 @@ from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import MSE, Objective
-from tests.plants import Plant, Refusal
+from tests.plants import Plant
 from tools.derivation_certificate import knocked_reports
 
 CLEAN = "mu[b_h1]"      # certified strictly
@@ -753,9 +753,11 @@ def _rank_source(rank: Mono):
 
 
 CASES = {
-    "tensor_engine.certificate:_rank_source": Refusal(lambda: _rank_source(Mono.of(width=1)), raises=ValueError,
-                                                      core=True),
-    "tensor_engine.certificate:_decode": Refusal(lambda: certificate._decode("%ZZ"), raises=core.CoreError),
+    "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
+                                                    lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
+                                                    core=True),
+    "tensor_engine.certificate:_decode": Plant(lambda: certificate._decode("%ZZ"), lambda: certificate._decode("%25"),
+                                               raises=core.CoreError),
     "tensor_engine.certificate:check": (
         Plant(lambda: _stand_in(OK.replace("0 0 certified", "0 9 certified")), lambda: _stand_in(OK),
               raises=core.CoreError),
@@ -997,6 +999,7 @@ CASES = {
         Plant(lambda: _calls(r"xs=\$(\d+):1", lambda m: f"xs=${_index('sigma[W_in]')}:1"), _clean,
               fired=_uncertified(CLEAN, "not read at its forward variable"), silent=_certified(CLEAN), core=True),
     ),
-    "tensor_engine.rulecheck_fields:mono": Refusal(
-        lambda: rulecheck_fields.mono(Envelope(((Mono(), Mono.of(width=1)),))), raises=rulecheck_fields.Piecewise),
+    "tensor_engine.rulecheck_fields:mono": Plant(
+        lambda: rulecheck_fields.mono(Envelope(((Mono(), Mono.of(width=1)),))),
+        lambda: rulecheck_fields.mono(Mono.of(width=1)), raises=rulecheck_fields.Piecewise),
 }

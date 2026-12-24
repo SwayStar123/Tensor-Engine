@@ -10,7 +10,7 @@ from tensor_engine import ADAM, MUON
 from tensor_engine.damped import REUSED, Recording, consumed, recording
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.plants import refusals
+from tests.plants import guards
 from tests.plants.refusals_6 import _group
 
 
@@ -40,10 +40,11 @@ def _kept(events, transform=ADAM.transform):
 TWICE = SimpleNamespace(damping=(DAMPED, DAMPED), shifted_quantities=())     # one quantity declared twice
 
 CASES = {
-    "tensor_engine.damped:Sizes.size": refusals(_row_size, [(1,)]),
-    "tensor_engine.damped:consumed": refusals(lambda quantity: _recorded(torch.ones(3, 4), quantity), [(None,)]),
-    "tensor_engine.torch_optim:EngineOptimizer._keep_damped": refusals(
-        _kept, [
+    "tensor_engine.damped:Sizes.size": guards(_row_size, (2,), [(1,)]),
+    "tensor_engine.damped:consumed": guards(lambda quantity: _recorded(torch.ones(3, 4), quantity), ("planted",),
+                                            [(None,)]),
+    "tensor_engine.torch_optim:EngineOptimizer._keep_damped": guards(
+        _kept, ([(DAMPED, SIZES)],), [
             ([(DAMPED, SIZES)], TWICE), ([(MUON.transform.damping[0], SIZES)],), ([],),
             ([(DAMPED, SIZES), (DAMPED, REUSED)],), ([(DAMPED, REUSED)],)], UnsupportedMeasurementError),
 }

@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from tensor_engine.checks import Guarded, Passed, guard
+from tensor_engine.checks import Passed
 from tensor_engine.crossover import BaseCount
 from tensor_engine.exponents import Mono
 from tensor_engine.intervals import I
@@ -65,7 +65,6 @@ def grid_crossings() -> dict[str, float]:
     return found
 
 
-@guard(Guarded.COEFFICIENT)
 def check_both_meetings(found: dict[str, float]) -> Passed:
     """Both crossings of `DOUBLE` (holds -> ratio), each on its safe side of its exact meeting and nearer it than the
     midpoint between the two meetings: the stretch between them is resolved."""
@@ -97,14 +96,12 @@ def scanned_tail(limit: float, points: int = 100_000) -> float:
     return 1.0 - hi
 
 
-@guard(Guarded.COEFFICIENT)
 def check_the_bump(tail: I) -> Passed:
     """The bump falls back to 0.5 at the midpoint of its descending arc."""
     exact = 1 - (Fraction(BUMP[1]) + Fraction(BUMP[2])) / 2
     return tail.lo <= exact <= tail.hi and Fraction(tail.hi) - Fraction(tail.lo) <= math.ulp(float(exact))
 
 
-@guard(Guarded.COEFFICIENT)
 def check_lift_two(ends: Lift, q: Fraction, ratio: Fraction) -> Passed:
     """The exact t=2 lift for p(s) = s(1+s²), with the second tap ratio h1/h0."""
     power = ratio ** 2
@@ -113,7 +110,6 @@ def check_lift_two(ends: Lift, q: Fraction, ratio: Fraction) -> Passed:
     return ends.low[0] <= two <= ends.high[1]
 
 
-@guard(Guarded.COEFFICIENT)
 def check_constant_plateau(tail: I) -> Passed:
     """Only the final half lies strictly below the constant law's cutoff."""
     return tail == I.of(Fraction(1, 2))

@@ -28,7 +28,6 @@ from .primitives import of
 from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, backward_cuts, entry_ceiling,
                               entry_floor, kept_inputs, laid_out_pairwise, visible_keys)
 from .uniform_value import DTYPES, Uniform
-from .checks import Guarded, guard
 
 # float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
 # entry (rounding of a sum is relative to its terms, which a cancelling entry is below); calibrated in the tests
@@ -191,7 +190,6 @@ def refute(site: Site, fact: str, detail: str) -> str:
 
 
 # ----- index structure -----------------------------------------------------------------------------------------------
-@guard(Guarded.COEFFICIENT)
 def check_elementwise(site: Site):
     """`Primitive.elementwise`: moving one input entry moves only the output entries it broadcasts to."""
     if not of(site.op).elementwise(site.op):
@@ -314,7 +312,6 @@ def _cotangent(y, out_axes, k, g):
 
 
 @rule_memo.scope()
-@guard(Guarded.COEFFICIENT)
 def check_index_map(site: Site):
     """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first or last in
     row-major order over `grid_axes`; either half or one coordinate of its last feature dim there; one coordinate of the
@@ -546,7 +543,6 @@ def _evaluable(expr, graph, ctx) -> bool:
     return isinstance(expr, tuple) and all(arg is None or _evaluable(arg, graph, ctx) for arg in expr[1:])
 
 
-@guard(Guarded.EXTENT)
 def unchecked_extent(site: Site, t, x) -> str | None:
     """Why `check_extents` cannot compare tensor ``t``'s (executed ``x``) derived extent at ``site``; None: it can."""
     from .index_maps import FREE, extents
@@ -567,7 +563,6 @@ def extent_tensors(site: Site, out) -> list:
     return [(t, x) for t, x in pairs if unchecked_extent(site, t, x) is None]
 
 
-@guard(Guarded.EXTENT)
 def check_extents(site: Site):
     """The extents `index_maps.extents` derives from `Primitive.index_map`: each tensor's position axis (`count_value`
     at the site's executed sizes) is its executed one (`position_axis`), `FREE` none (tensors `unchecked_extent` names
@@ -649,7 +644,6 @@ def _held_positions(t, x) -> tuple:
     return tuple(n for a, n in enumerate(x.shape[:positions(t, x)]) if a not in unit)
 
 
-@guard(Guarded.COEFFICIENT)
 def check_local_along(site: Site):
     """`Primitive.local_along` True: an input entry at coordinate c of a dim moves only output entries at c (`DRAWS`
     random entries), and one at the first position reaches a fixed window of positions: never every one of a position
@@ -685,7 +679,6 @@ def check_local_along(site: Site):
     return found if checked else None
 
 
-@guard(Guarded.COEFFICIENT)
 def check_copy_axes(site: Site):
     """`Primitive.copy_axes`: the output is one slice repeated along each declared axis; and (the default's claim) along
     no other feature axis at a moved point (inputs and parameter moved, so no input copy carries through)."""
@@ -714,7 +707,6 @@ def _copied(t, x, axes) -> object:
     return x
 
 
-@guard(Guarded.COEFFICIENT)
 def check_copy_flow(site: Site):
     """`Primitive.copy_flow`: inputs identical along their copy axes give an output identical along the axes the rule
     returns (a shared parameter: one constant)."""
@@ -763,7 +755,6 @@ def _usable(site: Site, s) -> bool:
     return s == PARAM and site.w is not None or s != PARAM and s in site.free
 
 
-@guard(Guarded.COEFFICIENT)
 def check_linear_inputs(site: Site):
     """`Primitive.linear_inputs`: f(a x + b y) = a f(x) + b f(y) in each declared slot, the rest fixed."""
     declared = [s for s in of(site.op).linear_inputs(site.op) if _usable(site, s)]
@@ -773,7 +764,6 @@ def check_linear_inputs(site: Site):
     return [refute(site, "linear_inputs", f"not linear in slot {s}") for s in declared if not _linear_in(site, s, g)]
 
 
-@guard(Guarded.COEFFICIENT)
 def check_applies_matrix(site: Site):
     """`Primitive.applies_matrix` (derived from `param_roles`): W x, bilinear in input 0 and the parameter, one input
     entry reaching several rows (`axis_links`: output axes on a parameter side, not its members') of one member."""
@@ -806,7 +796,6 @@ def check_applies_matrix(site: Site):
     return []
 
 
-@guard(Guarded.COEFFICIENT)
 def check_bilinear_score(site: Site):
     """`Primitive.bilinear_score`: linear in each of its two activation inputs."""
     if not of(site.op).bilinear_score(site.op):
@@ -817,7 +806,6 @@ def check_bilinear_score(site: Site):
     return [refute(site, "bilinear_score", f"not linear in input {s}") for s in (0, 1) if not _linear_in(site, s, g)]
 
 
-@guard(Guarded.COEFFICIENT)
 def check_odd_slots(site: Site):
     """`Primitive.odd_slots`: f(.., -s, ..) = -f(.., s, ..) in each declared slot."""
     declared = [s for s in of(site.op).odd_slots(site.op) if _usable(site, s)]
@@ -828,7 +816,6 @@ def check_odd_slots(site: Site):
             if not _finite_same(site.run(*site.with_slot(s, -site.slot(s))), -out)]
 
 
-@guard(Guarded.COEFFICIENT)
 def check_affine(site: Site):
     """`Primitive.affine`: f(x + d) - f(x) does not depend on x (the parameter fixed)."""
     if not of(site.op).affine(site.op):
@@ -844,7 +831,6 @@ def check_affine(site: Site):
         refute(site, "affine", "its increment depends on the point")]
 
 
-@guard(Guarded.COEFFICIENT)
 def check_rescaling(site: Site):
     """`Primitive.rescaling`: f(c . x) = prod c_s^degree_s f(x) for positive c whose logs satisfy every tie (a slot
     whose identity rests on a stated premise, or an id input, held fixed)."""
@@ -870,7 +856,6 @@ def check_rescaling(site: Site):
     return found
 
 
-@guard(Guarded.COEFFICIENT)
 def check_exchangeable_inputs(site: Site):
     """`Primitive.exchangeable_inputs`: permuting the declared operands leaves the output's entries (as a multiset: the
     rules do not read a relabelling of its coordinates, e.g. a concatenation's order) unchanged."""
@@ -889,7 +874,6 @@ def check_exchangeable_inputs(site: Site):
         refute(site, "exchangeable_inputs", f"permuting {declared} changes the output")]
 
 
-@guard(Guarded.COEFFICIENT)
 def check_scalar_function(site: Site):
     """`Primitive.scalar_function`: one scalar map at every place, so permuting every input's entries alike permutes
     the output's."""
@@ -917,7 +901,6 @@ def _input_grads(site: Site, xs, cotangent):
                                    allow_unused=True)
 
 
-@guard(Guarded.COEFFICIENT)
 def check_dead_entries(site: Site):
     """`Primitive.dead_entries` (default: none): at one random output gradient no nonzero input entry's executed
     gradient is exactly 0 at the recorded inputs and nonzero once that input alone moves, or the reverse."""
@@ -940,7 +923,6 @@ def check_dead_entries(site: Site):
     return []
 
 
-@guard(Guarded.COEFFICIENT)
 def check_kinked(site: Site):
     """`Primitive.kinked` of a scalar function: moving each free input at one place (the others held at their recorded
     values there), phi and phi' jump only at the declared values, and at each of them (`kinks.check_kinks`)."""
@@ -962,7 +944,6 @@ def check_kinked(site: Site):
     return found
 
 
-@guard(Guarded.COEFFICIENT)
 def check_projects_backward(site: Site):
     """`Primitive.projects_backward` (default: none): along each axis of at least 8, the output gradient on one index
     (every other index 0) reaches, through the executed backward, at most half that axis of each carried input of the
@@ -1016,7 +997,6 @@ def _modulates(site: Site, v: int, s, g) -> bool:
                for _ in range(DRAWS))
 
 
-@guard(Guarded.COEFFICIENT)
 def check_multiplicative_inputs(site: Site):
     """`Primitive.multiplicative_inputs`: each declared value enters linearly and its part moves with its factor; and
     (the default's claim) an input entering linearly with a part another input moves is in a declared pair, unless
@@ -1037,7 +1017,6 @@ def check_multiplicative_inputs(site: Site):
     return found
 
 
-@guard(Guarded.COEFFICIENT)
 def check_parameter_multiplied_inputs(site: Site):
     """`Primitive.parameter_multiplied_inputs`: each declared input's part moves with the parameter; and (the default's
     claim) a parameter applied entrywise (every `param_roles` axis "diag") scaling an input's part declares it."""
@@ -1056,7 +1035,6 @@ def check_parameter_multiplied_inputs(site: Site):
 
 
 # ----- values, signs, zeros -------------------------------------------------------------------------------------------
-@guard(Guarded.COEFFICIENT)
 def check_noncancelling(site: Site):
     """`Primitive.noncancelling`: entries one-signed and nonzero."""
     if not of(site.op).noncancelling(site.op):
@@ -1070,7 +1048,6 @@ def check_noncancelling(site: Site):
     return found
 
 
-@guard(Guarded.COEFFICIENT)
 def check_entry_floor(site: Site):
     """`base.entry_floor` of the output (the graph's structural floor analysis) against its executed entries."""
     floor = entry_floor(site.op.output)
@@ -1085,7 +1062,6 @@ def check_entry_floor(site: Site):
     return [refute(site, "entry_floor", f"{floor}, but an entry is {low:.3g}")] if bad else []
 
 
-@guard(Guarded.COEFFICIENT)
 def check_entry_ceiling(site: Site):
     """`base.entry_ceiling` of the output (the graph's structural ceiling analysis) against its executed entries."""
     if entry_ceiling(site.op.output) is None:
@@ -1098,7 +1074,6 @@ def check_entry_ceiling(site: Site):
     return [refute(site, "entry_ceiling", f"nonpositive, but an entry is {high:.3g}")] if high > 0 else []
 
 
-@guard(Guarded.COEFFICIENT)
 def check_unit_l2_over(site: Site):
     """`Primitive.unit_l2_over`: unit L2 norm over the declared extents, up to an epsilon (its premises are not
     checked here)."""
@@ -1135,7 +1110,6 @@ def _undeclared_unit_norm(site: Site):
 VALUE_FACTS = ("value_bounds", "contraction_certificate", "unit_l2_over")      # facts on a producer's executed values
 
 
-@guard(Guarded.COEFFICIENT)
 def check_fact_producers(site: Site):
     """`Primitive.fact_producers`: blanking the value facts of a producer upstream along held values (`kept_inputs`)
     that the rules do not record leaves the op's forward sums and issues unchanged (neither is cached)."""
@@ -1167,7 +1141,6 @@ def check_fact_producers(site: Site):
     return refuted
 
 
-@guard(Guarded.COEFFICIENT)
 def check_fixed_sums(site: Site):
     """`Primitive.fixed_sums`: one constant across inputs and all slices, up to summation roundoff."""
     axes = of(site.op).fixed_sums(site.op)
@@ -1183,7 +1156,6 @@ def check_fixed_sums(site: Site):
             for k in sorted(axes) if moves(k)]
 
 
-@guard(Guarded.COEFFICIENT)
 def check_order_preserving(site: Site):
     """`Primitive.order_preserving`: along the dim, the output's order is input 0's, kept or reversed."""
     op, prim, found, checked = site.op, of(site.op), [], False
@@ -1207,7 +1179,6 @@ def check_order_preserving(site: Site):
     return found if checked else None
 
 
-@guard(Guarded.COEFFICIENT)
 def check_value_preserving_inputs(site: Site):
     """`Primitive.value_preserving_inputs`: every output entry is one of the input's entries."""
     declared = [i for i in of(site.op).value_preserving_inputs(site.op) if i in site.free]
@@ -1237,7 +1208,6 @@ def _zeroed(site: Site, z, pz):
     return xs, (torch.zeros_like(site.w) if pz else site.w)
 
 
-@guard(Guarded.COEFFICIENT)
 def check_forward_zero(site: Site):
     """`Primitive.forward_zero`: where it says the output is identically zero, it is (every other input as recorded)."""
     prim, found, checked = of(site.op), [], False
@@ -1256,7 +1226,6 @@ def check_forward_zero(site: Site):
     return found if checked else None
 
 
-@guard(Guarded.COEFFICIENT)
 def check_backward_zero(site: Site):
     """`Primitive.backward_zero`: where it says an input's (or the parameter's) gradient is identically zero, the
     executed backward (autograd of `run`) gives zero for a random output gradient."""
@@ -1291,7 +1260,6 @@ def _uniform(c: float) -> Uniform:
     return Uniform(Fraction(c), (c,) * len(DTYPES))
 
 
-@guard(Guarded.COEFFICIENT)
 def check_flat_at(site: Site):
     """`Primitive.flat_at` (with `backward_zero`'s zero flags): at an input set to one value c, the executed backward
     (autograd of `run`) gives it a zero gradient exactly where declared flat (the default: nowhere); a parameter
@@ -1381,7 +1349,6 @@ def _inside(draw: torch.Tensor, kinds, g) -> torch.Tensor:
         kinds == LOW, low, torch.where(kinds == ANY, anything, draw))))
 
 
-@guard(Guarded.COEFFICIENT)
 def check_constants(site: Site):
     """`Primitive.constants`: given its inputs' values as known (each `_constant_patterns`'), or some entries known
     and the rest unknown (any finite draw, in the model's dtype and in float32), every entry it certifies is the
@@ -1426,7 +1393,6 @@ def check_constants(site: Site):
     return found if checked else None
 
 
-@guard(Guarded.COEFFICIENT)
 def check_changes(site: Site):
     """`Primitive.changes`: where it says the output does not change as one input (or the parameter) moves from a
     zero pattern, the executed outputs at both ends agree."""
@@ -1453,7 +1419,6 @@ def check_changes(site: Site):
 
 
 # ----- the defaults' own claims ---------------------------------------------------------------------------------------
-@guard(Guarded.COEFFICIENT)
 def check_eps_moment(site: Site):
     """`Primitive.eps_moment`: an op declaring a fixed epsilon has its output move with its own numeric ``eps``
     attribute, and (the default's claim) one declaring none does not. An epsilon held elsewhere is not probed."""
@@ -1472,7 +1437,6 @@ def check_eps_moment(site: Site):
                                                 f"as its eps {eps} moves, {'un' if moves else ''}declared")]
 
 
-@guard(Guarded.COEFFICIENT)
 def check_added_table(site: Site):
     """`Primitive.added_table` None, read of an op keeping entries in place (`keeps_entries`; the default's claim: it
     adds no table): at zero inputs and a moved parameter its entries are one constant."""
@@ -1485,7 +1449,6 @@ def check_added_table(site: Site):
         refute(site, "added_table", "at zero inputs its entries differ, an added table undeclared")]
 
 
-@guard(Guarded.COEFFICIENT)
 def check_noise_channel(site: Site):
     """`Primitive.noise_channel` None (deterministic): the output does not depend on the random state."""
     if of(site.op).noise_channel(site.op) is not None:
@@ -1530,7 +1493,6 @@ def _shared_divisor_axes(site: Site, xs, w, out) -> list[int]:
     return found
 
 
-@guard(Guarded.COEFFICIENT)
 def check_normalises(site: Site):
     """`Primitive.normalises` (default None): an op whose output is a distribution along some axis at a moved point,
     summing to one or less a hidden mass (a sink's, `_shared_divisor_axes`), declares the normalisation it is (a
@@ -1544,7 +1506,6 @@ def check_normalises(site: Site):
     return [refute(site, "normalises", f"its output is a distribution along axes {axes}, undeclared")] if axes else []
 
 
-@guard(Guarded.COEFFICIENT)
 def check_contracts_pairs(site: Site):
     """`Primitive.contracts_pairs`: the output has a (query, key) axis beyond its inputs' positions, a query's row
     reading every key; the default (False): an output gaining a lead axis whose entries one input position spreads
@@ -1572,7 +1533,6 @@ def _held(x, hidden: str):
     return x == HOLDS[hidden]
 
 
-@guard(Guarded.COEFFICIENT)
 def check_hidden_after(site: Site):
     """`Primitive.hidden_after`, the op run with an input wholly held at -inf or 0 (the others as recorded, finite):
     where it keeps (`KEPT`) or narrows (`NARROWED`) them, every output entry held, and, the input read at the output's
@@ -1617,7 +1577,6 @@ def check_hidden_after(site: Site):
     return found if checked else None
 
 
-@guard(Guarded.COEFFICIENT)
 def check_visible_keys(site: Site):
     """`Primitive.visible_keys`: a pairwise output whose derived restriction shows every row a key (not ``empty``)
     shows each (batch, query, ...) row a finite logit (masked) or a nonzero finite weight (zero)."""
@@ -1642,7 +1601,6 @@ CHECKS = {f.__name__.removeprefix("check_"): f for f in (
     check_projects_backward, check_kinked, check_hidden_after, check_visible_keys)}
 
 
-@guard(Guarded.COEFFICIENT)
 def check(site: Site, facts=None) -> dict[str, list[str] | Skipped]:
     """Fact -> its refutations (or `Skipped`) at ``site``, for every fact of ``facts`` (default: all) it declares."""
     with torch.no_grad():

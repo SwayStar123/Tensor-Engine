@@ -57,16 +57,15 @@ from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Node
 from tensor_engine.update_norms import Clipped
 from tensor_engine.validate import _ratios_of
-from tests.plants import Refusal, refusals
+from tests.plants import Plant, guards
 from tests.step_constants_cases import _law
-from tests.test_attnres_residual_reading import SEQ as STACK_SEQ, VOCAB as STACK_VOCAB
+from tests.test_attnres_residual_reading import SEQ as STACK_SEQ, VOCAB as STACK_VOCAB, Net as StackedNet
 from tests.test_frontend_gather import EXAMPLES, NODES, LikeNodes
 from tests.test_frontend_reach import _check_at
 from tests.test_generality_audit_primitives_a import _routed_lookup
 from tests.test_liveness import FUSED, built, fused_attention_graph, generic_model
 from tests.tp_primitive_cases import pairwise_scores
 from tools.coefficient_certificates import SHIPPED as COEFFICIENT_DERIVATIONS, certify
-
 
 # ----- calculus -------------------------------------------------------------------------------------------------------
 W = Mono.of(width=1)
@@ -151,85 +150,101 @@ def _pieces(nodes: int):
 
 CALCULUS = {
     "tensor_engine.calculus:Assignment._update": (
-        Refusal(lambda: _assigned(True, manifold=Manifold(step="tangent")), raises=DerivationError),
-        Refusal(lambda: _assigned(False), raises=DerivationError)),
-    "tensor_engine.calculus:Assignment.with_settings_for": Refusal(
-        lambda: _assigned(False, settings=True), raises=DerivationError),
-    "tensor_engine.calculus:Chain.__init__": Refusal(lambda: Chain(Identity(), coupled_decay=0.1), raises=ValueError),
-    "tensor_engine.calculus:Chain.step_entry": Refusal(
-        lambda: Chain(Clipped(Identity())).lr(replace(hidden()[2], grad_peak=W), ONE), raises=DerivationError),
+        Plant(lambda: _assigned(True, manifold=Manifold(step="tangent")), lambda: _assigned(True),
+              raises=DerivationError),
+        Plant(lambda: _assigned(False), lambda: _assigned(True), raises=DerivationError)),
+    "tensor_engine.calculus:Assignment.with_settings_for": Plant(
+        lambda: _assigned(False, settings=True), lambda: _assigned(True, settings=True), raises=DerivationError),
+    "tensor_engine.calculus:Chain.__init__": Plant(
+        lambda: Chain(Identity(), coupled_decay=0.1),
+        lambda: Chain(Identity(), gradient_coupled_l2=True, coupled_decay=0.1), raises=ValueError),
+    "tensor_engine.calculus:Chain.step_entry": Plant(
+        lambda: Chain(Clipped(Identity())).lr(replace(hidden()[2], grad_peak=W), ONE),
+        lambda: Chain(Clipped(Identity())).lr(hidden()[2], ONE), raises=DerivationError),
     "tensor_engine.calculus:Elementwise.__post_init__": tuple(
-        Refusal(lambda f=f: Elementwise(**f), raises=ValueError)
+        Plant(lambda f=f: Elementwise(**f), lambda: Elementwise(memory_class="fixed", moment="factored", power=2),
+              raises=ValueError)
         for f in ({"moment": "planted"}, {"power": 3}, {"damped": False, "power": 2})),
-    "tensor_engine.calculus:Elementwise._resolved": Refusal(lambda: Elementwise(moment="block").transposed(),
-                                                            raises=ValueError),
-    "tensor_engine.calculus:Elementwise.limit_rule": Refusal(lambda: Elementwise(damped=False).limit_rule(),
-                                                             raises=LimitRefusal),
-    "tensor_engine.calculus:Elementwise.moments": Refusal(
-        lambda: Elementwise(damped=False).moments(torch.ones(2, 2), {}, BETAS, 1e-8), raises=ValueError),
-    "tensor_engine.calculus:Grafted.execute": Refusal(lambda: _graft_step(True), raises=ValueError),
-    "tensor_engine.calculus:Grafted.input_law": Refusal(
-        lambda: Grafted(Orthogonal(branch="linear"), _user_transforms()[0]()).input_law, raises=DerivationError),
-    "tensor_engine.calculus:Kronecker.first_step": Refusal(lambda: _first_step(Kronecker(block=(W, W))),
-                                                           raises=FirstStepRefused),
-    "tensor_engine.calculus:Manifold.__post_init__": Refusal(lambda: Manifold(per="planted"), raises=ValueError),
-    "tensor_engine.primitives.base:KeyRestriction.__post_init__": Refusal(
-        lambda: KeyRestriction(None, MASKED),
+    "tensor_engine.calculus:Elementwise._resolved": Plant(lambda: Elementwise(moment="block").transposed(),
+                                                          lambda: Elementwise().transposed(), raises=ValueError),
+    "tensor_engine.calculus:Elementwise.limit_rule": Plant(lambda: Elementwise(damped=False).limit_rule(),
+                                                           lambda: Elementwise().limit_rule(), raises=LimitRefusal),
+    "tensor_engine.calculus:Elementwise.moments": Plant(
+        lambda: Elementwise(damped=False).moments(torch.ones(2, 2), {}, BETAS, 1e-8),
+        lambda: Elementwise().moments(torch.ones(2, 2), {}, BETAS, 1e-8), raises=ValueError),
+    "tensor_engine.calculus:Grafted.execute": Plant(lambda: _graft_step(True), lambda: _graft_step(False),
+                                                    raises=ValueError),
+    "tensor_engine.calculus:Grafted.input_law": Plant(
+        lambda: Grafted(Orthogonal(branch="linear"), _user_transforms()[0]()).input_law,
+        lambda: Grafted(Orthogonal(branch="linear"), Identity()).input_law, raises=DerivationError),
+    "tensor_engine.calculus:Kronecker.first_step": Plant(lambda: _first_step(Kronecker(block=(W, W))),
+                                                         lambda: _first_step(Kronecker()), raises=FirstStepRefused),
+    "tensor_engine.calculus:Manifold.__post_init__": Plant(lambda: Manifold(per="planted"),
+                                                           lambda: Manifold(per="row"), raises=ValueError),
+    "tensor_engine.primitives.base:KeyRestriction.__post_init__": Plant(
+        lambda: KeyRestriction(None, MASKED), lambda: KeyRestriction(None, MASKED, "an underived restriction"),
         raises=ValueError),
-    "tensor_engine.calculus:Manifold.step_entry": Refusal(
-        lambda: Manifold().step_entry(replace(hidden()[2], sigma=None), ONE, lambda: ONE), raises=DerivationError),
-    "tensor_engine.calculus:Optimizer.assumptions_for": Refusal(
-        lambda: _assumptions(Chain(_user_transforms()[1](HALF, HALF))),
+    "tensor_engine.calculus:Manifold.step_entry": Plant(
+        lambda: Manifold().step_entry(replace(hidden()[2], sigma=None), ONE, lambda: ONE),
+        lambda: Manifold().step_entry(hidden()[2], ONE, lambda: ONE), raises=DerivationError),
+    "tensor_engine.calculus:Optimizer.assumptions_for": Plant(
+        lambda: _assumptions(Chain(_user_transforms()[1](HALF, HALF))), lambda: _assumptions(Chain(Kronecker(HALF, HALF))),
         raises=DerivationError),
     "tensor_engine.calculus:Orthogonal.__post_init__": tuple(
-        Refusal(lambda f=f: Orthogonal(**f), raises=ValueError)
+        Plant(lambda f=f: Orthogonal(**f), lambda: Orthogonal(branch="linear", memory_class="slow"), raises=ValueError)
         for f in ({"memory_class": "slow", "momentum": 0.5}, {"form": "planted"}, {"orthogonaliser": "planted"},
                   {"branch": "planted"}, {"branch": "linear", "orthogonaliser": "exact_polar"},
                   {"branch": "linear", "rank": "one"})),
-    "tensor_engine.calculus:Orthogonal.first_step": Refusal(lambda: _first_step(Orthogonal(), matrix=False),
-                                                            raises=FirstStepRefused),
+    "tensor_engine.calculus:Orthogonal.first_step": Plant(lambda: _first_step(Orthogonal(), matrix=False),
+                                                          lambda: _first_step(Orthogonal()), raises=FirstStepRefused),
     "tensor_engine.calculus:Rotated.__post_init__": tuple(
-        Refusal(lambda f=f: Rotated(**f), raises=raises)
+        Plant(lambda f=f: Rotated(**f), lambda: Rotated(rank="one", spread=Fraction(1, 2)), raises=raises)
         for f, raises in (({"decay": Fraction(1), "spread": Fraction(1, 2)}, ValueError),
                           ({"spread": Fraction(2)}, ValueError),
                           ({"spread": Fraction(1, 2)}, DerivationError),
                           ({"right": False}, DerivationError))),
-    "tensor_engine.calculus:Rotated.first_step": Refusal(lambda: _first_step(Rotated(right=False, rank="one")),
-                                                         raises=FirstStepRefused),
-    "tensor_engine.calculus:Rotated.resolved": Refusal(lambda: Rotated(right=False, rank="auto").resolved(_geometry()),
-                                                       raises=DerivationError),
-    "tensor_engine.calculus:Transform._executed": Refusal(lambda: _blocked_shampoo(False),
-                                                          raises=UnsupportedMeasurementError),
-    "tensor_engine.calculus:Assignment.memory_clocks_for": Refusal(
-        lambda: _normalised_clocks(MemoryClocks(H, H)),
+    "tensor_engine.calculus:Rotated.first_step": Plant(lambda: _first_step(Rotated(right=False, rank="one")),
+                                                       lambda: _first_step(Rotated()), raises=FirstStepRefused),
+    "tensor_engine.calculus:Rotated.resolved": Plant(lambda: Rotated(right=False, rank="auto").resolved(_geometry()),
+                                                     lambda: Rotated(rank="auto").resolved(_geometry()),
+                                                     raises=DerivationError),
+    "tensor_engine.calculus:Transform._executed": Plant(lambda: _blocked_shampoo(False), lambda: _blocked_shampoo(True),
+                                                        raises=UnsupportedMeasurementError),
+    "tensor_engine.calculus:Assignment.memory_clocks_for": Plant(
+        lambda: _normalised_clocks(MemoryClocks(H, H)), lambda: _normalised_clocks(MemoryClocks(ONE, ONE)),
         raises=ValueError),
-    "tensor_engine.calculus:checked_memory_class": refusals(
-        checked_memory_class, (("planted", "planted"), ("planted", "hybrid", False))),
-    "tensor_engine.calculus:_composed_memory_class": refusals(
-        _composed_memory_class,
+    "tensor_engine.calculus:checked_memory_class": guards(
+        checked_memory_class, ("planted", "fixed"), (("planted", "planted"), ("planted", "hybrid", False))),
+    "tensor_engine.calculus:_composed_memory_class": guards(
+        _composed_memory_class, ("planted", Identity(), Kronecker()),
         (("planted",), ("planted", Identity(), Kronecker(memory_class="fixed")))),
-    "tensor_engine.calculus:_outer_products": refusals(
-        _outer_products,
+    "tensor_engine.calculus:_outer_products": guards(
+        _outer_products, (_geometry(routed=(Share(ONE, Fraction(1, 2)),)),),
         ((_geometry(routed=(Share(ONE, Fraction(1, 2)), Share(ONE, Fraction(1, 4)))),),
          (_geometry(routed=(UNRECORDED,)),)), raises=DerivationError),
-    "tensor_engine.calculus:_rank_cap": Refusal(lambda: _rank_cap("auto"), raises=ValueError),
-    "tensor_engine.calculus:_rank_terms": Refusal(lambda: _rank_terms(_geometry(base_uses=None)),
-                                                  raises=DerivationError),
+    "tensor_engine.calculus:_rank_cap": Plant(lambda: _rank_cap("auto"), lambda: _rank_cap("one"), raises=ValueError),
+    "tensor_engine.calculus:_rank_terms": Plant(lambda: _rank_terms(_geometry(base_uses=None)),
+                                                lambda: _rank_terms(_geometry()), raises=DerivationError),
     "tensor_engine.calculus:Kronecker.matched_memory": (
-        Refusal(lambda: Kronecker(Fraction(1, 2), Fraction(1, 2)).matched_memory()),),
-    "tensor_engine.calculus:falling_step_cap": Refusal(lambda: falling_step_cap(0, 2, 0.5), raises=ValueError),
-    "tensor_engine.calculus:full_rank_reading": refusals(
-        full_rank_reading,
+        Plant(lambda: Kronecker(Fraction(1, 2), Fraction(1, 2)).matched_memory(),       # a root reused for 10 steps
+              lambda: Kronecker(Fraction(1, 2), Fraction(1, 2), every=1).matched_memory()),),
+    "tensor_engine.calculus:falling_step_cap": Plant(lambda: falling_step_cap(0, 2, 0.5),
+                                                     lambda: falling_step_cap(-1, 2, 0.5), raises=ValueError),
+    "tensor_engine.calculus:full_rank_reading": guards(
+        full_rank_reading, (_geometry(input_sets=((Mono.of(width=2), 4096),)),),
         ((_geometry(input_sets=((ONE, 8),)),), (SKEWED,)), raises=DerivationError),
-    "tensor_engine.calculus:gap_order": Refusal(lambda: gap_order(Mono.of(batch=-1, tokens=1)), raises=ValueError),
-    "tensor_engine.calculus:group_transform": refusals(
-        group_transform, (({"transform": Identity(), "direction": "adam"},), ({},))),
-    "tensor_engine.lag_enclosure:_lags": refusals(lag_enclosure._lags.__wrapped__,
-                                                  [(Filter((0.0, 1.0)),), (Filter.ema(1 - 1e-9),)], DerivationError),
-    "tensor_engine.lag_enclosure:_pieces": refusals(_pieces, [(1,)], DerivationError),
-    "tensor_engine.lag_enclosure:_mean": refusals(
-        lambda y: lag_enclosure._mean(lag_enclosure._means(Orthogonal().lag_lift), (y, y)), [(4.0,)], DerivationError),
-    "tensor_engine.calculus:transform_named": Refusal(lambda: transform_named("planted"), raises=ValueError),
+    "tensor_engine.calculus:gap_order": Plant(lambda: gap_order(Mono.of(batch=-1, tokens=1)),
+                                              lambda: gap_order(Mono.of(batch=1, tokens=-1)), raises=ValueError),
+    "tensor_engine.calculus:group_transform": guards(
+        group_transform, ({"direction": "sgd"},), (({"transform": Identity(), "direction": "adam"},), ({},))),
+    "tensor_engine.lag_enclosure:_lags": guards(lag_enclosure._lags.__wrapped__, (Filter.ema(0.95),),
+                                                [(Filter((0.0, 1.0)),), (Filter.ema(1 - 1e-9),)], DerivationError),
+    "tensor_engine.lag_enclosure:_pieces": guards(_pieces, (1 << 12,), [(1,)], DerivationError),
+    "tensor_engine.lag_enclosure:_mean": guards(
+        lambda y: lag_enclosure._mean(lag_enclosure._means(Orthogonal().lag_lift), (y, y)),
+        (0.5,), [(4.0,)], DerivationError),
+    "tensor_engine.calculus:transform_named": Plant(lambda: transform_named("planted"), lambda: transform_named("sgd"),
+                                                    raises=ValueError),
 }
 
 
@@ -275,31 +290,31 @@ NARROW, WIDE = (Fraction(1, 10 ** 4), Fraction(1, 4)), (Fraction(1, 10 ** 4), Fr
 FALLING, HALF_UP = Mono.of(depth=-2), Mono.of(depth=Fraction(-3, 2))     # a quantity and its exponent, depth^1/2 apart
 
 COEFFICIENTS = {
-    "tensor_engine.claims.coefficient_certificates:_at_depth_floor": refusals(
-        cc._at_depth_floor,
+    "tensor_engine.claims.coefficient_certificates:_at_depth_floor": guards(
+        cc._at_depth_floor, (Q(lit(1), FALLING), HALF_UP, 4),
         ((Q(lit(1), HALF_UP), FALLING), (Q(lit(1), FALLING), HALF_UP, 2)), (AssertionError, ValueError)),
-    "tensor_engine.claims.coefficient_certificates:_lean_expr": Refusal(
-        lambda: cc._lean_expr(("planted",), {}), raises=ValueError),
+    "tensor_engine.claims.coefficient_certificates:_lean_expr": Plant(
+        lambda: cc._lean_expr(("planted",), {}), lambda: cc._lean_expr(lit(1), {}), raises=ValueError),
     "tensor_engine.claims.coefficient_certificates:_readout_coefficient": (
-        Refusal(lambda: _readout({"smooth_readout_bracket_silu": None}), raises=ValueError),
-        Refusal(lambda: _readout({"smooth_readout_bracket_silu": CLAIMS["smooth_readout_bracket_gelu"]}),
-                raises=ValueError)),
-    "tensor_engine.claims.coefficient_certificates:annotate": Refusal(
-        lambda: cc.annotate(("pow", theta("a"), 2), {}), raises=ValueError),
+        Plant(lambda: _readout({"smooth_readout_bracket_silu": None}), lambda: _readout({}), raises=ValueError),
+        Plant(lambda: _readout({"smooth_readout_bracket_silu": CLAIMS["smooth_readout_bracket_gelu"]}),
+              lambda: _readout({}), raises=ValueError)),
+    "tensor_engine.claims.coefficient_certificates:annotate": Plant(
+        lambda: cc.annotate(("pow", theta("a"), 2), {}), lambda: cc.annotate(theta("a"), {}), raises=ValueError),
     "tensor_engine.claims.coefficient_certificates:certify_derivation": tuple(
-        Refusal(lambda r=r: _certify("MlpGeluAdam", r), raises=ValueError)
+        Plant(lambda r=r: _certify("MlpGeluAdam", r), lambda: _certify("MlpGeluAdam", NARROW), raises=ValueError)
         for r in ((Fraction(1, 10 ** 9), Fraction(1)), WIDE)),
-    "tensor_engine.claims.coefficient_certificates:claim_enclosure": refusals(
-        cc.claim_enclosure,
+    "tensor_engine.claims.coefficient_certificates:claim_enclosure": guards(
+        cc.claim_enclosure, (("sqrt", ("inv", theta("a"))), {"a": (Fraction(1), Fraction(4))}),
         ((("pi",), {}), (("inv", theta("a")), {"a": (Fraction(-1), Fraction(1))}),
          (("sqrt", theta("a")), {"a": (Fraction(-2), Fraction(-1))}))),
-    "tensor_engine.claims.coefficient_certificates:interval": Refusal(
-        lambda: cc.interval(("planted", lit(1)), {}), raises=ValueError),
-    "tensor_engine.claims.coefficient_certificates:render_lean": refusals(
-        cc.render_lean, ((theta("a"), {}), (("planted", lit(1)), {}))),
+    "tensor_engine.claims.coefficient_certificates:interval": Plant(
+        lambda: cc.interval(("planted", lit(1)), {}), lambda: cc.interval(("neg", lit(1)), {}), raises=ValueError),
+    "tensor_engine.claims.coefficient_certificates:render_lean": guards(
+        cc.render_lean, (("neg", theta("a")), {"a": "a"}), ((theta("a"), {}), (("planted", lit(1)), {}))),
     "tensor_engine.claims.coefficient_certificates:render_lean_file": (
-        Refusal(lambda: _rendered(box_change=_wide_box()), raises=ValueError),
-        Refusal(lambda: _rendered(target_change="planted"), raises=ValueError)),
+        Plant(lambda: _rendered(box_change=_wide_box()), _rendered, raises=ValueError),
+        Plant(lambda: _rendered(target_change="planted"), _rendered, raises=ValueError)),
 }
 
 
@@ -423,44 +438,53 @@ def _traced_keymask(on_features: bool, count=2):
 ROWS = np.ones((2, 3), dtype=bool)
 
 ATTENTION = {
-    "tensor_engine.primitives.softmax:RowLaw.expect": Refusal(
-        lambda: row_law(ROWS, 1.0, 2).expect((("t", "abc"),), [], ""), raises=ValueError),
-    "tensor_engine.primitives.softmax:Softmax.limit": Refusal(lambda: _softmax_limit(True), raises=LimitRefusal),
-    "tensor_engine.primitives.softmax:Softmax.softmax": Refusal(lambda: _softmax_of("planted"), raises=ValueError),
+    "tensor_engine.primitives.softmax:RowLaw.expect": Plant(
+        lambda: row_law(ROWS, 1.0, 2).expect((("t", "abc"),), [], ""),
+        lambda: row_law(ROWS, 1.0, 2).expect((("t", "ab"),), [], ""), raises=ValueError),
+    "tensor_engine.primitives.softmax:Softmax.limit": Plant(lambda: _softmax_limit(True), lambda: _softmax_limit(False),
+                                                            raises=LimitRefusal),
+    "tensor_engine.primitives.softmax:Softmax.softmax": Plant(
+        lambda: _softmax_of("planted"), lambda: _softmax_of("causal"), raises=ValueError),
     "tensor_engine.primitives.softmax:classified": tuple(
-        Refusal(lambda c=c: _classified(c), raises=raises)
+        Plant(lambda c=c: _classified(c), lambda: _classified(_score_classes()), raises=raises)
         for c, raises in ((_score_classes(scales=(1, 1, 1)), ValueError),
                           (_score_classes(keys=[[1, 0.3, 0, 0], [0.3, 2, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]),
                            FirstStepRefused))) + (
-        Refusal(lambda: _classified(_shared(EQUI), 0.0), raises=FirstStepRefused),),
+        Plant(lambda: _classified(_shared(EQUI), 0.0), lambda: _classified(_shared(EQUI)), raises=FirstStepRefused),),
     "tensor_engine.primitives.softmax:_require_equicorrelated": tuple(
-        Refusal(lambda c=c: _classified(c), raises=FirstStepRefused)
+        Plant(lambda c=c: _classified(c), lambda: _classified(_shared(EQUI)), raises=FirstStepRefused)
         for c in (_shared([[1, 0.5, 0], [0.5, 1, 0], [0, 0, 1]]), _shared([[1, -0.3, -0.3], [-0.3, 1, -0.3],
                                                                          [-0.3, -0.3, 1]]))),
-    "tensor_engine.primitives.softmax:first_step_visibility": refusals(
-        _first_step_visibility,
+    "tensor_engine.primitives.softmax:first_step_visibility": guards(
+        _first_step_visibility, (Visibility("causal"),),
         ((Visibility.join((Visibility("causal"),)),), (Visibility("causal"), 3), (BLOCKS,)), FirstStepRefused),
     "tensor_engine.primitives.softmax:pairs_of": (
-        Refusal(lambda: pairs_of(_masked()[0], _masked()[1], None, None, ZERO), raises=DerivationError),
-        Refusal(lambda: _mix_query_count(False, False), raises=DerivationError),
+        Plant(lambda: pairs_of(_masked()[0], _masked()[1], None, None, ZERO),
+              lambda: pairs_of(_masked()[0], _masked()[1], None, None, MASKED), raises=DerivationError),
+        Plant(lambda: _mix_query_count(False, False), lambda: _mix_query_count(False, True), raises=DerivationError),
     ),
-    "tensor_engine.primitives.softmax:row_law": refusals(
-        row_law, ((np.ones(3), 1.0, 2), (ROWS, -1.0, 2), (ROWS, 1.0, 2, np.zeros(2)))),
-    "tensor_engine.primitives.softmax:row_visibility": Refusal(
-        lambda: row_visibility(_masked()[2].producer, SimpleNamespace(notes={})), raises=ValueError),
-    "tensor_engine.primitives.softmax:softmax": Refusal(lambda: softmax(torch.zeros(1, 2, 2), "planted"),
-                                                        raises=ValueError),
+    "tensor_engine.primitives.softmax:row_law": guards(
+        row_law, (ROWS, 1.0, 2, np.zeros(3)), ((np.ones(3), 1.0, 2), (ROWS, -1.0, 2), (ROWS, 1.0, 2, np.zeros(2)))),
+    "tensor_engine.primitives.softmax:row_visibility": Plant(
+        lambda: row_visibility(_masked()[2].producer, SimpleNamespace(notes={})),
+        lambda: row_visibility(_attention()[2].producer, SimpleNamespace(notes={})), raises=ValueError),
+    "tensor_engine.primitives.softmax:softmax": Plant(lambda: softmax(torch.zeros(1, 2, 2), "planted"),
+                                                      lambda: softmax(torch.zeros(1, 2, 2), "none"), raises=ValueError),
     "tensor_engine.primitives.softmax:softmax_pairs": (
-        Refusal(lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None), raises=ValueError),
-        Refusal(lambda: _causal_key_count(False), raises=DerivationError),
-        Refusal(lambda: _lost_keys("tanh"), raises=DerivationError),
+        Plant(lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
+              lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
+        Plant(lambda: _causal_key_count(False), lambda: _causal_key_count(True), raises=DerivationError),
+        Plant(lambda: _lost_keys("tanh"), lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None),
+              raises=DerivationError),
     ),
-    "tensor_engine.primitives.softmax:visible_rows": Refusal(lambda: visible_rows(BLOCKS, 4, 2),
-                                                             raises=DerivationError),
-    "tensor_engine.primitives.keymask:Keymask.first_step": Refusal(
-        lambda: Keymask().first_step(_masked("topk")[1].producer, [], None, None), raises=FirstStepRefused),
+    "tensor_engine.primitives.softmax:visible_rows": Plant(lambda: visible_rows(BLOCKS, 4, 2),
+                                                           lambda: visible_rows(BLOCKS.with_sink(0.0), 4, 2),
+                                                           raises=DerivationError),
+    "tensor_engine.primitives.keymask:Keymask.first_step": Plant(
+        lambda: Keymask().first_step(_masked("topk")[1].producer, [], None, None),
+        lambda: Keymask().first_step(_masked()[1].producer, [], None, None), raises=FirstStepRefused),
     "tensor_engine.primitives.keymask:Keymask.keymask": tuple(
-        Refusal(lambda a=a: _keymasked(**a), raises=raises)
+        Plant(lambda a=a: _keymasked(**a), lambda: _keymasked(mode="window", count=2), raises=raises)
         for a, raises in (({"mode": "planted"}, ValueError),
                           ({"mode": "window", "count": 2, "selector": "planted"}, ValueError),
                           ({"mode": "topk", "count": 1, "selector": _stray()}, ValueError),
@@ -468,19 +492,23 @@ ATTENTION = {
                           ({"mode": "blocks"}, ValueError), ({"mode": "window"}, ValueError),
                           ({"mode": "window", "count": 2, "keys": mono_max([Mono.of(width=1), Mono.of(seq=1)])},
                            DerivationError))) + (
-        Refusal(lambda: _mix_query_count(True, False), raises=DerivationError),
+        Plant(lambda: _mix_query_count(True, False), lambda: _mix_query_count(True, True), raises=DerivationError),
     ),
     "tensor_engine.primitives.keymask:Keymask.trace": (
-        Refusal(lambda: _traced_keymask(True), raises=FrontendError),
-        Refusal(lambda: _traced_keymask(False, 1.5), raises=FrontendError)),
-    "tensor_engine.primitives.keymask:members": Refusal(lambda: members(torch.ones(1, 4, dtype=torch.bool), 3, 11),
-                                                        raises=ValueError),
-    "tensor_engine.primitives.keymask:Visibility.mask": Refusal(lambda: Visibility("planted").mask(4),
-                                                                raises=ValueError),
-    "tensor_engine.primitives.keymask:_within": Refusal(lambda: _within(Mono.of(width=1), Mono.of(seq=1), "planted"),
-                                                        raises=DerivationError),
-    "tensor_engine.primitives.keymask:visible": Refusal(lambda: visible("planted", 4, 4, 2, None, None, "cpu"),
-                                                        raises=ValueError),
+        Plant(lambda: _traced_keymask(True), lambda: _traced_keymask(False), raises=FrontendError),
+        Plant(lambda: _traced_keymask(False, 1.5), lambda: _traced_keymask(False), raises=FrontendError)),
+    "tensor_engine.primitives.keymask:members": Plant(lambda: members(torch.ones(1, 4, dtype=torch.bool), 3, 11),
+                                                      lambda: members(torch.ones(1, 3, dtype=torch.bool), 3, 11),
+                                                      raises=ValueError),
+    "tensor_engine.primitives.keymask:Visibility.mask": Plant(lambda: Visibility("planted").mask(4),
+                                                              lambda: Visibility("window", count=2).mask(4),
+                                                              raises=ValueError),
+    "tensor_engine.primitives.keymask:_within": Plant(lambda: _within(Mono.of(width=1), Mono.of(seq=1), "planted"),
+                                                      lambda: _within(Mono.of(seq=1), Mono.of(seq=1), "planted"),
+                                                      raises=DerivationError),
+    "tensor_engine.primitives.keymask:visible": Plant(lambda: visible("planted", 4, 4, 2, None, None, "cpu"),
+                                                      lambda: visible("window", 4, 4, 2, None, None, "cpu"),
+                                                      raises=ValueError),
 }
 
 
@@ -537,7 +565,7 @@ def _table_run(more_nodes: bool):
 
 POSITION_REDUCE = {
     "tensor_engine.primitives.position_reduce:PositionReduce.position_reduce": tuple(
-        Refusal(lambda f=f: _reduced(**f), raises=raises)
+        Plant(lambda f=f: _reduced(**f), _reduced, raises=raises)
         for f, raises in (({"laid": _unverified}, ValueError),
                           ({"input_shape": ("batch", ONE, ONE)}, ValueError),
                           ({"operation": "planted"}, ValueError),
@@ -545,14 +573,16 @@ POSITION_REDUCE = {
                           ({"axes": (2,)}, DerivationError),
                           ({"laid": lambda: _laid(lambda g, width: ("batch", g.dim("pos"), width))}, ValueError),
                           ({"laid": lambda: _growing(linear=True)}, DerivationError))),
-    "tensor_engine.primitives.position_reduce:_reduce": Refusal(
-        lambda: _table_run(True), raises=UnsupportedMeasurementError),
+    "tensor_engine.primitives.position_reduce:_reduce": Plant(
+        lambda: _table_run(True), lambda: _table_run(False), raises=UnsupportedMeasurementError),
     "tensor_engine.primitives.position_reduce:fixed_reduction_dims": tuple(
-        Refusal(lambda x=x, a=a: fixed_reduction_dims(x, a, "m"), raises=raises)
+        Plant(lambda x=x, a=a: fixed_reduction_dims(x, a, "m"), lambda: fixed_reduction_dims(_laid()[1], (1,), "m"),
+              raises=raises)
         for x, a, raises in ((_laid()[1], (1, 1), ValueError), (_laid()[1], (5,), ValueError),
                              (_laid()[1], (0,), ValueError), (_growing()[1], (1,), DerivationError))),
-    "tensor_engine.primitives.position_reduce:reduction_shape": Refusal(lambda: reduction_shape(_unverified()[1], "m"),
-                                                                        raises=ValueError),
+    "tensor_engine.primitives.position_reduce:reduction_shape": Plant(lambda: reduction_shape(_unverified()[1], "m"),
+                                                                      lambda: reduction_shape(_laid()[1], "m"),
+                                                                      raises=ValueError),
 }
 
 
@@ -593,20 +623,21 @@ def _candidate(proved: bool):
 
 FIXPOINT = {
     "tensor_engine.fixpoint:_eliminated": (
-        Refusal(lambda: _eliminated(WAITING, None, 0), raises=Unsolved),
-        Refusal(lambda: _bekic_eliminated(False), raises=Unsolved)),
+        Plant(lambda: _eliminated(WAITING, None, 0), lambda: _eliminated({"x": RISING}, None, 0), raises=Unsolved),
+        Plant(lambda: _bekic_eliminated(False), lambda: _bekic_eliminated(True), raises=Unsolved)),
     "tensor_engine.fixpoint:_least": tuple(
-        Refusal(fault, raises=raises)
+        Plant(fault, lambda: _least("x", RISING, ONLY_X, []), raises=raises)
         for fault, raises in ((lambda: _least("x", WAITING["x"], BOTH, []), _Parametric),
                               (lambda: _least("x", CLIMBING, ONLY_X, [], after_bound="y: planted"), Unsolved),
                               (lambda: _least("x", CLIMBING, ONLY_X, []), Diverges),
                               (lambda: _least("x", JUMPING, ONLY_X, []), Jumps),
                               (lambda: _bounded_least(mono_max([ONE, X + Y - WIDTH])), Unsolved))),
-    "tensor_engine.fixpoint:_by_cells": refusals(
-        lambda least, cells: _by_cells("x", least, cells, []),
+    "tensor_engine.fixpoint:_by_cells": guards(
+        lambda least, cells: _by_cells("x", least, cells, []), (RISING, ONLY_X),
         ((WAITING["x"], BOTH), (CLIMBING, ONLY_X), (JUMPING, ONLY_X)), (_Parametric, Diverges, Jumps)) + (
-        Refusal(lambda: _enveloped(True), raises=RuntimeError),),
-    "tensor_engine.fixpoint:_least_candidate": Refusal(lambda: _candidate(False), raises=Unsolved),
+        Plant(lambda: _enveloped(True), lambda: _enveloped(False), raises=RuntimeError),),
+    "tensor_engine.fixpoint:_least_candidate": Plant(lambda: _candidate(False), lambda: _candidate(True),
+                                                     raises=Unsolved),
 }
 
 
@@ -620,17 +651,22 @@ _uncertified_cap.float32_contraction = Float32Contraction(0.5)
 
 ACTIVATION_PLANTS = {
     "tensor_engine.activations:Activation.__post_init__": tuple(
-        Refusal(lambda f=f: replace(ACTIVATIONS["tanh"], **f), raises=raises)
+        Plant(lambda f=f: replace(ACTIVATIONS["tanh"], **f), lambda: replace(ACTIVATIONS["tanh"], lipschitz=2.0),
+              raises=raises)
         for f, raises in (({"scale": "planted"}, ValueError), ({"lipschitz": None}, ValueError),
                           ({"positive_floor": "always"}, ValueError), ({"program": None}, ValueError),
                           ({"torch": _uncertified_cap}, TypeError))),
     "tensor_engine.activations:Float32Contraction.__post_init__": tuple(
-        Refusal(lambda g=g: Float32Contraction(g), raises=ValueError)
+        Plant(lambda g=g: Float32Contraction(g), lambda: Float32Contraction(0.5), raises=ValueError)
         for g in (2.0, 1e-20)),
-    "tensor_engine.activations:_parameter": Refusal(lambda: _parameter("relu", {"planted": 1}), raises=ValueError),
-    "tensor_engine.activations:at_zero": Refusal(lambda: at_zero.__wrapped__("planted"), raises=DerivationError),
-    "tensor_engine.activations:member": Refusal(lambda: member("leaky_relu", {"negative_slope": 2.0}),
-                                                raises=DerivationError),
+    "tensor_engine.activations:_parameter": Plant(lambda: _parameter("relu", {"planted": 1}),
+                                                  lambda: _parameter("leaky_relu", {"negative_slope": 0.1}),
+                                                  raises=ValueError),
+    "tensor_engine.activations:at_zero": Plant(lambda: at_zero.__wrapped__("planted"),
+                                               lambda: at_zero.__wrapped__("relu"), raises=DerivationError),
+    "tensor_engine.activations:member": Plant(lambda: member("leaky_relu", {"negative_slope": 2.0}),
+                                              lambda: member("leaky_relu", {"negative_slope": 0.1}),
+                                              raises=DerivationError),
 }
 
 
@@ -670,8 +706,7 @@ def _hyper_step():
     from tensor_engine.step_constants import Stat, StepContext
     op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
     sizes = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
-    ctx = SimpleNamespace(size=lambda dim: sizes[dim.name],
-                          numel=lambda dims: int(np.prod([sizes[d.name] for d in dims])),
+    ctx = SimpleNamespace(size=lambda dim: sizes[dim.name], numel=lambda dims: int(np.prod([sizes[d.name] for d in dims])),
                           factor=lambda op: 1.0)
     xs = [Stat(1.0, rho=1.0, along=Along(1.0)) for _ in op.inputs]
     return HyperResidual(), op, xs, None, StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
@@ -742,24 +777,28 @@ def _spatial(attrs):
 
 
 PRIMITIVES = {
-    "tensor_engine.primitives.hyper_residual:HyperResidual.first_step": Refusal(
-        lambda: _hyper_first_step(True), raises=FirstStepRefused),
+    "tensor_engine.primitives.hyper_residual:HyperResidual.first_step": Plant(
+        lambda: _hyper_first_step(True), lambda: _hyper_first_step(False), raises=FirstStepRefused),
     "tensor_engine.primitives.hyper_residual:HyperResidual.hyper_residual": tuple(
-        Refusal(lambda f=f: _hyper(f), raises=raises)
+        Plant(lambda f=f: _hyper(f), _hyper, raises=raises)
         for f, raises in (("no stream dim", ValueError), ("growing streams", DerivationError),
                           ("mixing dims", ValueError), ("write dims", ValueError), ("branch dims", ValueError),
                           ("unbounded mixing", DerivationError), ("not copies", DerivationError))),
-    "tensor_engine.primitives.linear:Linear._row_profile": Refusal(lambda: _row_profile((1, 2, 3, 4)),
-                                                                   raises=FirstStepRefused),
-    "tensor_engine.primitives.linear:Linear.first_step": Refusal(lambda: _linear_first_step(_tied()[3].producer),
+    "tensor_engine.primitives.linear:Linear._row_profile": Plant(lambda: _row_profile((1, 2, 3, 4)),
+                                                                 lambda: _row_profile((1, 2, 1, 2)),
                                                                  raises=FirstStepRefused),
-    "tensor_engine.primitives.linear:Linear.first_step.<locals>.gradient": Refusal(
-        lambda: _linear_gradient(True), raises=FirstStepRefused),
-    "tensor_engine.primitives.linear:Linear.linear": Refusal(
-        lambda: (t := _tied())[0].linear(t[1], t[2], "V", over=(t[2],)), raises=ValueError),
-    "tensor_engine.primitives.linear:_row_gradient": Refusal(lambda: _row_gradient(*_routed_row("top-k")),
-                                                             raises=DerivationError),
-    "tensor_engine.primitives.linear:spatial": Refusal(lambda: _spatial({}), raises=UnsupportedMeasurementError),
+    "tensor_engine.primitives.linear:Linear.first_step": Plant(lambda: _linear_first_step(_tied()[3].producer),
+                                                               _linear_first_step, raises=FirstStepRefused),
+    "tensor_engine.primitives.linear:Linear.first_step.<locals>.gradient": Plant(
+        lambda: _linear_gradient(True), lambda: _linear_gradient(False), raises=FirstStepRefused),
+    "tensor_engine.primitives.linear:Linear.linear": Plant(
+        lambda: (t := _tied())[0].linear(t[1], t[2], "V", over=(t[2],)),
+        lambda: (t := _tied())[0].linear(t[1], t[2], "V"), raises=ValueError),
+    "tensor_engine.primitives.linear:_row_gradient": Plant(lambda: _row_gradient(*_routed_row("top-k")),
+                                                           lambda: _row_gradient(*_routed_row("every")),
+                                                           raises=DerivationError),
+    "tensor_engine.primitives.linear:spatial": Plant(lambda: _spatial({}), lambda: _spatial({"spatial": {"stride": 1}}),
+                                                     raises=UnsupportedMeasurementError),
 }
 
 
@@ -809,14 +848,14 @@ def _carried(forward=None):
 
 LIVENESS = {
     "tensor_engine.liveness:liveness": (
-        *(Refusal(lambda f=f: _live(**f), raises=raises)
+        *(Plant(lambda f=f: _live(**f), _live, raises=raises)
           for f, raises in (({"without": "W_h1"}, DerivationError), ({"narrow": True}, live.Unexecuted),
                             ({"demand": lambda real, step, out: ([m[..., :1] for m in real(step, out)[0]], None,
                                                                  False)}, ValueError),
                             ({"demand": lambda real, step, out: (real(step, out)[0], None, False)}, ValueError),
                             ({"covers": _uncovered}, RuntimeError))),
         # a forward that reads its stopped operand whole without recording the widened read
-        Refusal(lambda: _carried(lambda real, *a: (*real(*a)[:2], set(), set())), raises=RuntimeError)),
+        Plant(lambda: _carried(lambda real, *a: (*real(*a)[:2], set(), set())), _carried, raises=RuntimeError)),
 }
 
 
@@ -857,26 +896,30 @@ def _stack_trace(build):
 
 
 REST = {
-    "tensor_engine.precision.range:block_fractions": Refusal(lambda: block_fractions(MXFP8_E4M3, 1e60),
-                                                             raises=DerivationError),
+    "tensor_engine.precision.range:block_fractions": Plant(lambda: block_fractions(MXFP8_E4M3, 1e60),
+                                                           lambda: block_fractions(MXFP8_E4M3, 1.0),
+                                                           raises=DerivationError),
     "tensor_engine.precision.range:loss_scale": tuple(
-        Refusal(lambda t=t: _loss_scale(t), raises=ValueError)
+        Plant(lambda t=t: _loss_scale(t), lambda: _loss_scale([GRADIENT]), raises=ValueError)
         for t in ([], [replace(GRADIENT, power=2)])),
     "tensor_engine.along:Along.second": tuple(
-        Refusal(lambda a=a: a.second(2), raises=ValueError)
+        Plant(lambda a=a: a.second(2), lambda: Along(0.0).second(2), raises=ValueError)
         for a in (Along(), Along(0.0, np.eye(3)))),
-    "tensor_engine.along:summand_cosines": Refusal(lambda: summand_cosines([(Along(2.0), 1.0)] * 2),
-                                                   raises=FirstStepRefused),
+    "tensor_engine.along:summand_cosines": Plant(lambda: summand_cosines([(Along(2.0), 1.0)] * 2),
+                                                 lambda: summand_cosines([(Along(0.5), 1.0)] * 2),
+                                                 raises=FirstStepRefused),
     "tensor_engine.precision.quantity:Quantity.at": tuple(
-        Refusal(lambda q=q: q.at({"width": 2.0}), raises=raises)
+        Plant(lambda q=q: q.at({"width": 2.0}), lambda: Quantity(W, 2.0).at({"width": 2.0}), raises=raises)
         for q, raises in ((Quantity(W), ValueError), (Quantity(mono_max([W, Mono.of(depth=1)]), 1.0), DerivationError),
                           (Quantity(W, 1.0, Open(frozenset({"width"}), Undetermined("planted"))), DerivationError))),
-    "tensor_engine.tp.reference:Reference.real": Refusal(
-        lambda: Reference(out_of_reach=[OutOfReach("run", "run refusal", "LimitRefusal",
-                                                   "planted")]).real, raises=ValueError),
-    "tensor_engine.tp.reference:limit_reference": Refusal(lambda: _limit_reference(None), raises=ValueError),
-    "tensor_engine.primitives.depth_stack:DepthStack.trace": Refusal(
-        lambda: _stack_trace(_StackedFeatures), raises=FrontendError),
+    "tensor_engine.tp.reference:Reference.real": Plant(
+        lambda: Reference(out_of_reach=[OutOfReach("run", "run refusal", "LimitRefusal", "planted")]).real,
+        lambda: Reference().real, raises=ValueError),
+    "tensor_engine.tp.reference:limit_reference": Plant(lambda: _limit_reference(None), lambda: _limit_reference(SGD),
+                                                        raises=ValueError),
+    "tensor_engine.primitives.depth_stack:DepthStack.trace": Plant(
+        lambda: _stack_trace(_StackedFeatures),
+        lambda: _stack_trace(lambda width, depth: StackedNet(width, depth, True)), raises=FrontendError),
 }
 
 CASES = (CALCULUS | COEFFICIENTS | ATTENTION | POSITION_REDUCE | FIXPOINT | ACTIVATION_PLANTS | PRIMITIVES | LIVENESS

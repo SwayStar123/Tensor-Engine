@@ -1,6 +1,8 @@
 """Errors shared across the engine, in a module of their own so low-level modules can raise them."""
 from typing import NoReturn
 
+from .checks import refusal
+
 
 class CoreUnavailableWarning(UserWarning):
     """A derivation ran without the verified core: its fallbacks answered, so coefficients can differ from the
@@ -63,6 +65,7 @@ class UnsupportedMeasurementError(RuntimeError):
     """An executor cannot run the graph or an optimizer, or observe a quantity the traced graph requires."""
 
 
+@refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
 def reraise_prefixed(error: Exception, prefix: str) -> NoReturn:
     """Raise ``error`` under ``prefix``: a plain `ValueError` or `DerivationError` is rebuilt, a subclass (callers catch
     some by name) or any other error propagates unchanged."""

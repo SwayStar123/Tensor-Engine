@@ -22,7 +22,7 @@ from tensor_engine.rules_data import _load_rational_data
 from tensor_engine.solve import _certify_infeasible
 from tensor_engine.step_constants import gamma_ratio
 from tensor_engine.uniqueness import _direction
-from tests.plants import Refusal, calls, refusals
+from tests.plants import Plant, calls, guards
 from tests.test_float_decisions_lp import TINY
 
 F = Fraction
@@ -81,26 +81,35 @@ HALF = F(1, 2)
 ABOVE_ONE = [({0: F(-1)}, -(1 + F(1, 2 ** 54))), ({0: F(1)}, 1 + F(1, 2 ** 53))]  # feasible; HiGHS reads both as 1
 INFEASIBLE = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
 CASES = {
-    "tensor_engine.certified:_nearest_float": refusals(_nearest_float, [(F(10 ** 400),)]),
+    "tensor_engine.certified:_nearest_float": guards(_nearest_float, (F(1, 3),), [(F(10 ** 400),)]),
     "tensor_engine.claims.core:Claim._fill.<locals>.sub": (
-        Refusal(lambda: SIGN_UPDATE_COHERENCE._fill("{c9_none}"), raises=KeyError),
-        Refusal(lambda: SIGN_UPDATE_COHERENCE._fill("{t0}"), raises=ValueError)),
-    "tensor_engine.claims.core:Enclosure.__post_init__": refusals(Enclosure, [(F(2), F(1)), (1, F(2))]),
-    "tensor_engine.claims.core:BetaRange.__post_init__": refusals(BetaRange, [(1, F(0), True, None, True)]),
-    "tensor_engine.lp:carriers.<locals>.feasible": refusals(_feasible, [(ABOVE_ONE, 1)], CertificateValidationError),
-    "tensor_engine.compounding:_regularized_gamma": refusals(_regularized_gamma, [(F(1), F(1), Arithmetic(20))]),
-    "tensor_engine.index_maps:_transfer": refusals(_counted, [(Mono.of(width=1),)]),
-    "tensor_engine.graph:batch_factor": refusals(batch_factor, [(Mono.of(batch=2), None, "W")], DerivationError),
-    "tensor_engine.graph:exact_count.<locals>.leaf": Refusal(lambda: _leaf()(GROWING), raises=_Unfixed),
-    "tensor_engine.lp:recession": refusals(recession, [(INFEASIBLE, 1, {}, {0: F(-1)})], Inexact),
-    "tensor_engine.max_norm:Log.of": refusals(Log.of, [(0,)]),
-    "tensor_engine.defn.stochastic:_shift": refusals(_lineage, [(True,)], DerivationError),
-    "tensor_engine.rules_data:_load_rational_data": refusals(_load_rational_data, [
+        Plant(lambda: SIGN_UPDATE_COHERENCE._fill("{c9_none}"), lambda: SIGN_UPDATE_COHERENCE._fill("{t1}"),
+              raises=KeyError),
+        Plant(lambda: SIGN_UPDATE_COHERENCE._fill("{t0}"), lambda: SIGN_UPDATE_COHERENCE._fill("{t1}"),
+              raises=ValueError)),
+    "tensor_engine.claims.core:Enclosure.__post_init__": guards(Enclosure, (F(1), F(2)), [(F(2), F(1)), (1, F(2))]),
+    "tensor_engine.claims.core:BetaRange.__post_init__": guards(
+        BetaRange, (1, F(0), True, None, False), [(1, F(0), True, None, True)]),
+    "tensor_engine.lp:carriers.<locals>.feasible": guards(
+        _feasible, ([({0: F(-1)}, F(-1))], 1), [(ABOVE_ONE, 1)], CertificateValidationError),
+    "tensor_engine.compounding:_regularized_gamma": guards(
+        _regularized_gamma, (HALF, F(1), Arithmetic(20)), [(F(1), F(1), Arithmetic(20))]),
+    "tensor_engine.index_maps:_transfer": guards(_counted, (4,), [(Mono.of(width=1),)]),
+    "tensor_engine.graph:batch_factor": guards(batch_factor, (Mono.of(batch=1), None, "W"),
+                                               [(Mono.of(batch=2), None, "W")], DerivationError),
+    "tensor_engine.graph:exact_count.<locals>.leaf": Plant(lambda: _leaf()(GROWING), lambda: _leaf()(FIXED),
+                                                           raises=_Unfixed),
+    "tensor_engine.lp:recession": guards(recession, ([({0: F(1)}, F(1))], 1, {}, {0: F(-1)}),
+                                         [(INFEASIBLE, 1, {}, {0: F(-1)})], Inexact),
+    "tensor_engine.max_norm:Log.of": guards(Log.of, (2,), [(0,)]),
+    "tensor_engine.defn.stochastic:_shift": guards(_lineage, (False,), [(True,)], DerivationError),
+    "tensor_engine.rules_data:_load_rational_data": guards(_load_rational_data, ({"numerator": 1, "denominator": 2},
+                                                                                 "q"), [
         ({"numerator": 1}, "q"), ({"numerator": 1.0, "denominator": 2}, "q"),
         ({"numerator": 1, "denominator": 0}, "q")]),
-    "tensor_engine.solve:_certify_infeasible": refusals(
-        _certify_infeasible,
+    "tensor_engine.solve:_certify_infeasible": guards(
+        _certify_infeasible, (INFEASIBLE, 1, {}, "width", 0, "infeasible"),
         [([({0: F(1)}, F(1))], 1, {}, "width", 0, "infeasible")], CertificateValidationError),
-    "tensor_engine.step_constants:gamma_ratio": refusals(gamma_ratio, [(0.0,)]),
-    "tensor_engine.uniqueness:_direction": refusals(_gauge_direction, [(TINY,)], CertificateValidationError),
+    "tensor_engine.step_constants:gamma_ratio": guards(gamma_ratio, (1.0,), [(0.0,)]),
+    "tensor_engine.uniqueness:_direction": guards(_gauge_direction, (F(1),), [(TINY,)], CertificateValidationError),
 }

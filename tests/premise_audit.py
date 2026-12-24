@@ -12,7 +12,6 @@ import tensor_engine
 from tensor_engine import rulelang, solve
 from tensor_engine.assumptions import GradientScale, Stated
 from tensor_engine.claims.rests import DERIVED
-from tensor_engine.checks import Guarded, guard
 
 ROOT = Path(tensor_engine.__file__).resolve().parent
 # calls whose arguments declare a reading's premises, not attach them: the rule language's nodes and builders, and a
@@ -56,7 +55,6 @@ def _imported(scope, attrs: dict[str, str]) -> dict[str, str]:
             for item in node.names if item.name in attrs}
 
 
-@guard(Guarded.COEFFICIENT)
 def check_hand_sites(sources: dict[str, str], names: dict[str, dict[str, str]]) -> list[str]:
     """Each site attaching a derived premise by hand (`_attached`), as "module:def: premise": a module-level name, an
     attribute of any module, or a name a function imports locally."""
@@ -86,7 +84,6 @@ def check_hand_sites(sources: dict[str, str], names: dict[str, dict[str, str]]) 
     return sorted(set(found))
 
 
-@guard(Guarded.COEFFICIENT)
 def check_built_once(sources: dict[str, str]) -> list[str]:
     """Each derived premise not built by exactly one `Stated(` call whose name is a literal or a module constant."""
     from tools.formalization_map import _StatedCalls
@@ -104,7 +101,6 @@ def check_built_once(sources: dict[str, str]) -> list[str]:
     return [f"{name}: built at {calls.get(name, [])}" for name in sorted(DERIVED) if len(calls.get(name, [])) != 1]
 
 
-@guard(Guarded.COEFFICIENT)
 def check_dispositions(names: Iterable[str], dispositions: dict[str, str]) -> list[str]:
     """Each stated premise without an audited disposition (`tools.formalization_map.ASSUMPTION_DISPOSITIONS`), and each
     disposition naming no stated premise."""
@@ -126,7 +122,6 @@ def logged(d) -> dict[str, set[str]]:
     return found
 
 
-@guard(Guarded.COEFFICIENT)
 def check_unlogged(d) -> list[str]:
     """The derived premises ``d`` states though no row's read logged them: for the derivation or a parameter (`stated`,
     `param_stated`) unless some row did, at an op (`op_stated`, as "<name> @ <op>") unless that op's rows did."""

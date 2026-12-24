@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from tensor_engine.tp import nulltest
-from tests.plants import refusals
+from tests.plants import guards
 
 CASES = {
-    "tensor_engine.tp.nulltest:threshold": refusals(nulltest.threshold, [(1, 3.0)]),
+    "tensor_engine.tp.nulltest:threshold": guards(nulltest.threshold, (10, 0.05), [(1, 3.0)]),
 }

@@ -15,7 +15,6 @@ import pytest
 from tests.disk_cache import RUN_NONCE, run_root
 from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, requires_lean
 from tests.primcheck_replay import OPS, ROOT, lean_build_fingerprint
-from tensor_engine.checks import Guarded, guard
 
 GROUPS = 4
 # These suite items use Lean #eval and record no checked primcheck queries.
@@ -41,7 +40,6 @@ def _reachable(declarations, roots) -> set[str]:
     return seen
 
 
-@guard(Guarded.COEFFICIENT)
 def checked_witnesses(dump) -> tuple[set[str], set[str], dict]:
     local_ops = set(dump["ops"])
     assert local_ops and all(name.startswith(OPS) for name in local_ops)
@@ -62,7 +60,6 @@ def checked_witnesses(dump) -> tuple[set[str], set[str], dict]:
     return local_ops, covered, declarations
 
 
-@guard(Guarded.COEFFICIENT)
 def certificate_refusal(theorem, covered) -> str | None:
     equation = theorem["statement"]["equation"]
     if equation["refusal"]:
@@ -105,7 +102,6 @@ def _coverage(dumps) -> tuple[set[str], set[str]]:
         covered.update(additions)
 
 
-@guard(Guarded.COEFFICIENT)
 def coverage_failure(dumps) -> str | None:
     """The coverage gate's failure: the executable ops of ``dumps`` without an observable witness or a certified
     composition (`_coverage`), with the replay and certificate refusals of each; None when every op is covered."""
@@ -210,7 +206,6 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig) -> Callable[[i
 
 def replay_test(group) -> Callable:
     @requires_lean
-    @guard(Guarded.COEFFICIENT)
     def test_checked_replays(replay_group) -> None:
         for dump in replay_group(group):
             checked_witnesses(dump)

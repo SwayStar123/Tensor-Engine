@@ -16,7 +16,6 @@ from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
 from ._parametric_affine import (_affine_combination, _affine_difference, _affine_scale, _affine_slack,
                                  _has_symbolic_bounds, _linear_cell, _memoised_feasibility, _parameter_point,
                                  _region_failures, _region_inequalities, _strict_feasible)
-from .checks import Guarded, guard
 
 def region_implies_nonnegative(region: ParameterRegion, form: Affine) -> bool:
     """Return whether a region exactly implies that an affine form is nonnegative."""
@@ -82,7 +81,6 @@ def _certificate_outcome(certificate: FamilyCertificate):
     return "finite", certificate.stage_values
 
 
-@guard(Guarded.COEFFICIENT)
 def _check_family_part(family: ParametricFamily, rows, pins, where: str, inherited_pins: set[int]) -> list[str]:
     """The problems of one part's ``rows`` and ``pins`` (``inherited_pins``: the variables pinned outside it)."""
     problems = []
@@ -116,7 +114,6 @@ def _family_structure_problems(family: ParametricFamily) -> list[str]:
     return problems
 
 
-@guard(Guarded.COEFFICIENT)
 def _check_certificate(certificate: FamilyCertificate, dimensions: int, where: str) -> list[str]:
     """The problems of ``certificate``'s region forms, and of its inner and losing ones."""
     forms = (certificate.region.nonnegative + certificate.region.positive
@@ -130,7 +127,6 @@ def _check_certificate(certificate: FamilyCertificate, dimensions: int, where: s
     return problems
 
 
-@guard(Guarded.COEFFICIENT)
 def _check_tree(node: AtlasTree, dimensions: int, where: str) -> list[str]:
     """The problems of the split tree under ``node``."""
     if isinstance(node, AtlasEmpty):
@@ -163,7 +159,6 @@ def _branch_family(family: ParametricFamily, branch: int) -> ParametricFamily:
                             family.pins + selected.pins, family.order, family.disjunctions[1:])
 
 
-@guard(Guarded.COEFFICIENT)
 def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> list[str]:
     if any(variable < 0 or variable >= len(family.names)
            for row in family.rows for variable in row.form):
@@ -272,7 +267,6 @@ def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> 
     return problems
 
 
-@guard(Guarded.COEFFICIENT)
 def _verify_enumerated_disjunction(
         family: ParametricFamily, certificate: DisjunctiveCertificate) -> list[str]:
     problems = []
@@ -330,7 +324,6 @@ def _verify_enumerated_disjunction(
     return problems
 
 
-@guard(Guarded.COEFFICIENT)
 def verify_region(family: ParametricFamily, certificate: RegionalCertificate) -> list[str]:
     """Rebuild all affine primal, pin, and lexicographic dual identities."""
     problems: list[str] = []
@@ -393,7 +386,6 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
 
 
 @_memoised_feasibility()
-@guard(Guarded.COEFFICIENT)
 def verify_atlas(family: ParametricFamily,
                  atlas: ParametricAtlas | Sequence[RegionalCertificate]) -> list[str]:
     """Verify regional identities and exact coverage of the nonnegative orthant."""

@@ -19,7 +19,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.reshape import _pick
 from tensor_engine.step_constants import Stat
 from tensor_engine.step_transport import moved_rule
-from tests.plants import Refusal
+from tests.plants import Plant
 from tensor_engine.use_kernels import Uses
 from tests.step_constants_cases import _expand_graph, predict
 from tests.test_first_step_respellings import IDENTITY, _core, _moved, _moves, _swap
@@ -130,41 +130,48 @@ def _swapped_read(core_spell):
     return entry_map.read(core_spell(core), _same_dims(op), sc.ctx, 3)
 
 
+def _clean_swapped_read():
+    return _swapped_read(lambda core: core.args[0])
+
+
 CASES = {
     "tensor_engine.defn.entry_map:read": (
-        Refusal(lambda: _read_map(spell=_on_batch), raises=entry_map.Unread),
-        Refusal(lambda: _read_map(layout=lambda x: ("batch", 1, x.dims[0])), raises=entry_map.Unread),
-        Refusal(lambda: mock.patch.object(entry_map, "ENTRIES", 4)(_read_map)(), raises=entry_map.Unread),
-        Refusal(lambda: _read_map(spell=_out_of_range), raises=entry_map.Unread),
-        Refusal(lambda: _read_map(op_kind="select"), raises=entry_map.Unread),
-        Refusal(lambda: _read_map("select", _padded), raises=entry_map.Unread),
-        Refusal(lambda: _swapped_read(_position_swapped), raises=entry_map.Unread)),
+        Plant(lambda: _read_map(spell=_on_batch), _read_map, raises=entry_map.Unread),
+        Plant(lambda: _read_map(layout=lambda x: ("batch", 1, x.dims[0])), _read_map, raises=entry_map.Unread),
+        Plant(lambda: mock.patch.object(entry_map, "ENTRIES", 4)(_read_map)(), _read_map, raises=entry_map.Unread),
+        Plant(lambda: _read_map(spell=_out_of_range), _read_map, raises=entry_map.Unread),
+        Plant(lambda: _read_map(op_kind="select"), _read_map, raises=entry_map.Unread),
+        Plant(lambda: _read_map("select", _padded), lambda: _read_map("select"), raises=entry_map.Unread),
+        Plant(lambda: _swapped_read(_position_swapped), _clean_swapped_read, raises=entry_map.Unread)),
 
     "tensor_engine.defn.linear_step:_transported": tuple(
-        Refusal(lambda f=fault: _read(f), raises=REFUSED) for fault in (_twice, _picked)),
-    "tensor_engine.defn.linear_step:_transported.<locals>.mapped": Refusal(lambda: _read(_shuffled), raises=REFUSED),
+        Plant(lambda f=fault: _read(f), _read, raises=REFUSED) for fault in (_twice, _picked)),
+    "tensor_engine.defn.linear_step:_transported.<locals>.mapped": Plant(lambda: _read(_shuffled), _read,
+                                                                          raises=REFUSED),
     "tensor_engine.step_transport:moved_rule": (
-        Refusal(lambda: _moved_rule([0, 0, 1]), raises=REFUSED),
-        Refusal(lambda: _moved_rule([0, 0], [0, 1]), raises=REFUSED)),
+        Plant(lambda: _moved_rule([0, 0, 1]), lambda: _moved_rule([1, 0]), raises=REFUSED),
+        Plant(lambda: _moved_rule([0, 0], [0, 1]), lambda: _moved_rule([1, 0]), raises=REFUSED)),
     "tensor_engine.step_transport:_positions": (
-        Refusal(lambda: _rule("pick", positions=None), raises=REFUSED),
-        Refusal(lambda: _positions([0, 2], 0.0), raises=REFUSED)),
-    "tensor_engine.step_transport:_features.<locals>.features": Refusal(
-        lambda: _back("select", along=None, score_rows=object()), raises=REFUSED),
+        Plant(lambda: _rule("pick", positions=None), lambda: _rule("pick"), raises=REFUSED),
+        Plant(lambda: _positions([0, 2], 0.0), lambda: _positions([0, 2], 1.0), raises=REFUSED)),
+    "tensor_engine.step_transport:_features.<locals>.features": Plant(
+        lambda: _back("select", along=None, score_rows=object()), lambda: _back("select"), raises=REFUSED),
     "tensor_engine.step_transport:_copies.<locals>.backward": (
-        Refusal(lambda: _back("stacked", along=None), raises=REFUSED),
-        Refusal(lambda: _back("stacked", along=Along(0.5)), raises=REFUSED),
-        Refusal(lambda: _without_a_product_map(lambda: _back("stacked", along=Along(0.0, np.eye(4)))), raises=REFUSED),
-        Refusal(_unexamined, raises=REFUSED)),
-    "tensor_engine.step_transport:_projected": Refusal(
-        lambda: _back("fixed", radial=None, **PROJECTED),
+        Plant(lambda: _back("stacked", along=None), lambda: _back("stacked", along=Along(0.0)), raises=REFUSED),
+        Plant(lambda: _back("stacked", along=Along(0.5)), lambda: _back("stacked", along=Along(0.0)), raises=REFUSED),
+        Plant(lambda: _without_a_product_map(lambda: _back("stacked", along=Along(0.0, np.eye(4)))),
+              lambda: _back("stacked", along=Along(0.0, np.eye(4))), raises=REFUSED),
+        Plant(_unexamined, _expand_constants, raises=REFUSED)),
+    "tensor_engine.step_transport:_projected": Plant(
+        lambda: _back("fixed", radial=None, **PROJECTED), lambda: _back("fixed", radial=0.5, **PROJECTED),
         raises=REFUSED),
     "tensor_engine.step_transport:summed_rule": (
-        *(Refusal(lambda k=k, c=change: _rule(k, **c), raises=REFUSED)
+        *(Plant(lambda k=k, c=change: _rule(k, **c), lambda: _rule("sum"), raises=REFUSED)
           for k, change in (("wide", {}), ("sum", {"along": None}), ("sum", {"along": Along(0.9)}),
                             ("sum", {"along": Along(0.0, np.eye(6))}), ("sum", {"kurt": 4.0}))),),
-    "tensor_engine.step_transport:_zero_mean": Refusal(lambda: _back("merge", along=Along(0.5)), raises=REFUSED),
-    "tensor_engine.step_transport:summed_rule.<locals>.backward": Refusal(
-        lambda: _rule("sum").backward(Stat(1.0, profile=np.ones(6))),
+    "tensor_engine.step_transport:_zero_mean": Plant(
+        lambda: _back("merge", along=Along(0.5)), lambda: _back("merge", along=Along(0.0)), raises=REFUSED),
+    "tensor_engine.step_transport:summed_rule.<locals>.backward": Plant(
+        lambda: _rule("sum").backward(Stat(1.0, profile=np.ones(6))), lambda: _rule("sum").backward(Stat(1.0)),
         raises=REFUSED),
 }

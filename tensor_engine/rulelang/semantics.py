@@ -19,6 +19,7 @@ from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, 
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, ITEMS, STRS, VARS, attr, current_item, fixes_sums, slot_index
+from ..checks import refusal
 
 _recording: list[set] = []
 
@@ -368,6 +369,7 @@ class _InputNames:
         return self.op.inputs[index].name
 
 
+@refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
 def _eval_Fail(node, env) -> list:
     named = {name: _one(evaluate(e, env), f"fail argument {name}") for name, e in node.args}
     raise DerivationError(node.what.format(kind=env.op.kind, name=env.op.output.name, inputs=_InputNames(env.op),
@@ -545,10 +547,12 @@ class _Recorder:
     def __init__(self):
         self.reads: list = []
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     @property
     def assumptions(self):
         raise ValueError("a Regime declaration cannot depend on the assumptions")
 
+    @refusal("raises on every call: nothing it is given passes on to a coefficient or an extent")
     @property
     def channel(self):
         raise ValueError("a Regime declaration cannot depend on the channel")
