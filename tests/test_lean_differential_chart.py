@@ -33,10 +33,16 @@ def test_value_chart_refusals():
 def test_chart_encloses_executed_compositions():
     x = X
     u = co("mul", x, q(2))
-    for expr in (co("sub", co("sin", u), u),
-                 co("mul", co("sigmoid", u), co("add", q(3), x)),
-                 co("relu", co("sub", co("sq", x), u))):
-        for s, t in ((1, 128), (-1, 32)):
+    both = ((1, 128), (-1, 32))
+    for expr, sides in ((co("sub", co("sin", u), u), both),
+                        (co("mul", co("sigmoid", u), co("add", q(3), x)), both),
+                        (co("relu", co("sub", co("sq", x), u)), both),
+                        (co("mul", co("erf", u), co("add", q(1), x)), both),
+                        (co("add", x, co("erf_slope", u)), both),
+                        # asinh grows like log, and log's patch claims no leading order: germ charts only
+                        (co("add", x, co("asinh", u)), both[1:]),
+                        (co("mul", x, co("log", co("add", q(3), co("sigmoid", u)))), both[1:])):
+        for s, t in sides:
             answer = core.chart(expr, s)
             assert answer is not None
             xs = torch.tensor([t ** s, -(t ** s)], dtype=torch.float64)

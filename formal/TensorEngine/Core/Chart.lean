@@ -156,9 +156,48 @@ def Patch.exp (x : Patch) : Option Patch := do
   guard (!k.positive)
   return window 0 0 1 k.r
 
+/-- An odd leaf φ: φ'(0) in `slope`, |φ'(s) - φ'(0)| ≤ curve·min(1, s²), |φ u| ≤ lip·|u| and, if it saturates
+    (`far`), |φ u - level| ≤ u^-decay for u > 0. -/
+structure Odd where
+  slope : Patch
+  curve : Rat
+  lip : Rat
+  far : Option (Patch × Nat)
+
+/-- Near zero φ u = φ'(0) u ± curve·u²; at order zero |φ u| ≤ lip·|u|; far ±level ± |u|^-decay, else lip·|u|. -/
+def Patch.odd (φ : Odd) (x : Patch) : Patch :=
+  if x.order < 0 then (φ.slope.mul x).add ((point φ.curve).mul (x.pow 2)).bound
+  else match φ.far, x.peak, decide (0 < x.order) with
+    | some (level, g), some k, true =>
+      (if k.positive then level else level.neg).add { noise (-(k.h * g)) (k.lo⁻¹ ^ g) with r := k.r }
+    | _, _, _ => ((point φ.lip).mul x).bound
+
+/-- 2/√π ∈ [1.12837, 1.12839]: erf'(0). -/
+def twoDivSqrtPi : Patch := window 0 (112837/100000) (112839/100000) {}
+
+/-- erf: φ'(0) = 2/√π, |erf' s - 2/√π| ≤ 2 min(1, s²), saturating at ±1 within u^-2. -/
+def erf : Odd := ⟨twoDivSqrtPi, 2, 2, some (point 1, 2)⟩
+/-- asinh: slope 1, |asinh' s - 1| ≤ min(1, s²); its logarithmic tail has only the bound |asinh u| ≤ |u|. -/
+def asinh : Odd := ⟨point 1, 1, 1, none⟩
+
+/-- erf' = (2/√π) e^(-u²): 2/√π ± 2u² near zero, at most 2u^-2 far (u² e^(-u²) ≤ 1). -/
+def Patch.erfSlope (x : Patch) : Patch :=
+  if x.order < 0 then twoDivSqrtPi.add ((point 2).mul (x.pow 2)).bound
+  else match x.peak, decide (0 < x.order) with
+    | some k, true => { noise (-(k.h + k.h)) (2 * k.lo⁻¹ ^ 2) with r := k.r }
+    | _, _ => noise 0 2
+
+/-- log v ∈ [1 - 1/v, v - 1] at v > 0, so log v = (v - 1/v)/2 ± (v + 1/v - 2)/2: an enclosure with no
+    leading-order claim (where v → 1, grows or decays it has no peak, so a chart query refuses). -/
+def Patch.log (x : Patch) : Option Patch := do
+  let y ← x.inv
+  let half := point (1/2)
+  return (half.mul (x.add y.neg)).add (half.mul ((x.add y).add (point (-2)))).bound
+
 inductive Unary
   | neg | rect (absolute : Bool) | inv | natPow (n : Nat) | power (q : Rat)
   | exp | sin | cos | tanh | sigmoid | silu | gelu | softplus
+  | erf | erfSlope | asinh | log
 
 inductive Binary
   | add | sub | mul | div
@@ -192,6 +231,10 @@ def decode (nodes : Array Scalar.Node) (n : Scalar.Node) : Option Code :=
     | "silu" => some (.unary .silu i)
     | "gelu" => some (.unary .gelu i)
     | "softplus" => some (.unary .softplus i)
+    | "erf" => some (.unary .erf i)
+    | "erf_slope" => some (.unary .erfSlope i)
+    | "asinh" => some (.unary .asinh i)
+    | "log" => some (.unary .log i)
     | _ => none
   | .co fn, [i, j] =>
     match fn with
@@ -259,6 +302,10 @@ def Summary.power (x : Summary) (q : Rat) : Option Summary :=
 
 def Summary.sigmoid (x : Summary) := x.map (some ∘ Patch.sigmoid) Scalar.positive
 
+/-- log on a positive continuous argument: bounded on compacts (its floor there), a chart where its argument has one. -/
+def Summary.log (x : Summary) : Option Summary :=
+  if x.sign.pos && x.continuous then some (x.map Patch.log {}) else none
+
 def unary (op : Unary) (x : Summary) : Option Summary :=
   match op with
   | .neg => some x.neg
@@ -274,6 +321,10 @@ def unary (op : Unary) (x : Summary) : Option Summary :=
   | .exp => some (x.map Patch.exp Scalar.positive)
   | .sin => some (x.map (some ∘ Patch.sin))
   | .cos => some (x.map (some ∘ Patch.cos))
+  | .erf => some (x.map (some ∘ Patch.odd erf))
+  | .asinh => some (x.map (some ∘ Patch.odd asinh))
+  | .erfSlope => some (x.map (some ∘ Patch.erfSlope) Scalar.positive)
+  | .log => x.log
 
 def binary (op : Binary) (x y : Summary) : Option Summary :=
   match op with
@@ -352,10 +403,14 @@ def budget : Algebra Nat where
           | .tanh => n + 1
           | .silu => n * (n + 2)
           | _ => n + 2
+      | .erf | .asinh => do
+        guard (n ^ 2 ≤ 256)
+        pure (n + 2)
+      | .log => pure (n + 3)
       | .rect _ | .neg => pure n
       | .softplus => pure (n + 1)
       | .inv | .power _ => pure 1
-      | .cos | .exp => pure 2
+      | .cos | .exp | .erfSlope => pure 2
     guard (m ≤ 256)
     return m
   binary op n m := do
@@ -449,6 +504,10 @@ def localSlope (op : Unary) (i k : Nat) : Option Factor :=
   | .silu =>
     let s := one .sigmoid x
     some (two .add s (two .mul x (two .mul s (two .sub (lit 1) s))))
+  | .erf => some (one .erfSlope x)
+  | .asinh => some (one (.power (-1/2)) (two .add (lit 1) (one (.natPow 2) x)))
+  | .erfSlope => some (two .mul (lit (-2)) (two .mul x y))
+  | .log => some (two .div (lit 1) x)
   | .rect _ | .gelu | .softplus => none
 
 open Factor in
@@ -625,7 +684,7 @@ def showCode : Code → String
   | .unary (.power q) i => s!"pow {i} {showRat q}"
   | .unary op i =>
     let name := match op with
-      | .neg => "neg" | .sin => "sin" | .cos => "cos" | .sigmoid => "sigmoid"
+      | .neg => "neg" | .sin => "sin" | .cos => "cos" | .sigmoid => "sigmoid" | .erfSlope => "erf_slope"
       | _ => "_"
     s!"{name} 1 {i}"
   | .binary op i j =>

@@ -1556,6 +1556,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **ATen lowering I2 leftovers.** argmax/argmin (a winner index read as `Stop`) and the `max_eq` mask (needs amax);
   isnan/isinf; the score-mask `masked_fill`/`where` arm and `MASK_HINT` (a non-finite fill) stay until step 5; the
   `clamp` arm refuses bounds that `where`-spelt clamps derive. The jump law (§4) would tighten the O(1) step change.
+- **ATen lowering I5 leftovers.** `atan` (and `asin`/`acos` = atan(x/√(1−x²))) needs a quadrature instruction:
+  `Ival.atan` (1-Lipschitz: `lipMid` around a point enclosure verified by sin/cos, atan(c) = ±π/2 − atan(1/c) past 1),
+  its jet (1/(1+v²), −2v/(1+v²)²) and a unit growth bound; its chart law (`Odd` with level π/2, decay 1) was proved and
+  set aside until then. `log` reads only inside one region: the chart input carries no sign, so log of a computed
+  positive tensor (log1p(exp x), log(sigmoid x), log2/log10/atanh/acosh/x**y) refuses (as `rms_pool`'s sqrt);
+  a sign bit on the region input (core-certified from the producer) closes it. `Patch.log` claims no leading order
+  (log(c + r) = log c + w ± 2w² would attain degrees). `_log_softmax` needs `Red(max)` over a fixed count. log1p and
+  atanh lower to log(1 + x) and acosh to log(x + √(x² − 1)): exact on reals, but the reference executor cancels at
+  tiny x (near 1) in low precision; a `log1p` leaf (the quadrature has the instruction) would remove it.
+  `ScalarParity` lacks asinh (odd) and erf_slope (even): conservative.
 - **ATen lowering index-reader leftovers.** Laws for `slice` (an `Aff` range), `cat` (multi-operand `Cat`, not yet
   in `TermEval`'s pull), fixed-table `index_select`/`gather`, `flip`/`roll`; a view regrouping batch or position axes
   (sizes as extents, not records); feature transposes bind through a `Radix` relabel only where features trail. The

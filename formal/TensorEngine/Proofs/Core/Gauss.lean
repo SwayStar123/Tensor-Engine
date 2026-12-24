@@ -527,7 +527,15 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
     (abs_sub _ _).trans ((add_le_add h₁ h₂).trans (gb_add m₁ u₁ m₂ u₂ z))) (fun c₁ r₁ c₂ r₂ w z h h₁ h₂ => by
     obtain rfl := Option.some_inj.mp h
     exact (abs_sub _ _).trans ((add_le_add h₁ h₂).trans (ab_add c₁ r₁ c₂ r₂ z).le)) (fun _ => rfl) (by
-    constructor <;> simp [LowRel])
+    refine ⟨fun t e z => ?_, fun t e z => ?_, by simp [LowRel]⟩
+    · obtain ⟨i, hi, e⟩ := Option.bind_eq_some_iff.mp e
+      obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.mp e
+      rw [Int.cast_sub, sub_div]
+      exact sub_le_sub (ha.sides.lo_le i hi z) (hb.sides.le_up j hj z)
+    · obtain ⟨i, hi, e⟩ := Option.bind_eq_some_iff.mp e
+      obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.mp e
+      rw [Int.cast_sub, sub_div]
+      exact sub_le_sub (ha.sides.le_up i hi z) (hb.sides.lo_le j hj z))
   mul ha hb := lift2_rel ha hb (fun _ _ _ _ => Ival.mem_mul) (fun m₁ u₁ m₂ u₂ z h₁ h₂ => by
     rw [abs_mul]
     exact (mul_le_mul h₁ h₂ (abs_nonneg _) (gb_nonneg _ _ _)).trans (gb_mul m₁ u₁ m₂ u₂ z))
@@ -574,9 +582,12 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
       exact ⟨_, rfl, hB ▸ ofIval_rel fun z => Ival.mem_inv (ha.cst I hI z) hok⟩
     · obtain ⟨⟨m, u⟩, he, rfl⟩ := Option.map_eq_some_iff.mp hB
       obtain ⟨hp, hl⟩ := ha.positive m u he
-      refine ⟨_, rfl, ofBound_rel (fun n r h z => ?_) (by constructor <;> simp [LowRel])⟩
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some_inj.mp h)
-      exact inv_bound hp z (hl z)
+      refine ⟨_, rfl, ofBound_rel (fun n r h z => ?_) ⟨fun t e z => ?_, by simp, by simp [LowRel]⟩⟩
+      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some_inj.mp h)
+        exact inv_bound hp z (hl z)
+      · obtain rfl := Option.some_inj.mp e
+        have hb : 0 < lb m u z := by unfold lb; positivity
+        simpa [jetOps, RJ.comp] using (hb.trans_le (hl z)).le
   sqrt {a A B} ha hB := by
     simp only [growOps, Option.some_inj] at hB
     refine ⟨_, rfl, hB ▸ lift1_rel ha (fun _ _ => Ival.mem_sqrt) (fun _ => rfl)
@@ -632,18 +643,33 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
       obtain ⟨J, hj, rfl⟩ := Option.map_eq_some_iff.mp hB
       exact ofIval_rel fun z => (Ival.mem_log1p (ha.cst I hi z) hj).2
     · obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.mp hB
-      have hp : 0 ≤ l := by
-        by_contra hn
-        simp [guard, hn] at h
-      obtain rfl : Grow.ofBound A.bound (some 0) = B := by simpa [guard, hp] using h
-      have h0 (z) : 0 ≤ (a z).v := (show (0 : ℝ) ≤ l / 2 ^ P by positivity).trans (ha.sides.lo_le l hl z)
-      have h1 (z) : 0 ≤ Real.log (1 + (a z).v) := Real.log_nonneg (by linarith [h0 z])
-      refine ofBound_rel (fun m u he z => ?_) ⟨?_, by simp, by simp [LowRel]⟩
-      · simp only [RJ.comp, abs_of_nonneg (h1 z)]
-        refine le_trans ?_ (ha.bound m u he z)
-        rw [abs_of_nonneg (h0 z)]
-        exact (Real.log_le_sub_one_of_pos (by linarith [h0 z] : 0 < 1 + (a z).v)).trans (by linarith)
-      · simpa [RJ.comp] using h1
+      obtain ⟨L, hL, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain rfl := Option.some_inj.mp h
+      obtain ⟨hpos, hm⟩ := Ival.mem_log1p (mem_int_point l) hL
+      have hp : 0 < 1 + (l : ℝ) / 2 ^ P := by
+        simpa using Ival.pos_sound hpos (Ival.memAt_add Ival.mem_one (mem_int_point l))
+      have hu (z) : (l : ℝ) / 2 ^ P ≤ (a z).v := ha.sides.lo_le l hl z
+      have hlo (z) : (L.lo : ℝ) / 2 ^ P ≤ Real.log (1 + (a z).v) :=
+        hm.1.trans (Real.log_le_log hp (by linarith [hu z]))
+      refine ofBound_rel (fun m u he z => ?_) ⟨fun t ht z => ?_, by simp, by simp [LowRel]⟩
+      · obtain ⟨⟨m', u'⟩, h', he⟩ := Option.map_eq_some_iff.mp he
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+        have h1 : gb (-L.lo).toNat 0 z = ((-L.lo).toNat : ℝ) / 2 ^ P := by simp [gb]
+        have h2 := gb_add m' u' (-L.lo).toNat 0 z
+        rw [h1, max_eq_left (Nat.zero_le u')] at h2
+        have hb := ha.bound m' u' h' z
+        have hn : -((L.lo : ℝ) / 2 ^ P) ≤ ((-L.lo).toNat : ℝ) / 2 ^ P := by
+          have hz : -(L.lo : ℝ) ≤ ((-L.lo).toNat : ℝ) := by
+            exact_mod_cast (by omega : -L.lo ≤ ((-L.lo).toNat : ℤ))
+          rw [← neg_div]
+          exact div_le_div_of_nonneg_right hz (Ival.two_pow_pos P).le
+        have hup := Real.log_le_sub_one_of_pos (by linarith [hu z] : 0 < 1 + (a z).v)
+        simp only [RJ.comp]
+        rw [abs_le]
+        constructor <;> linarith [hlo z, le_abs_self (a z).v, gb_nonneg m' u' z,
+          Nat.cast_nonneg (α := ℝ) (-L.lo).toNat, div_nonneg (Nat.cast_nonneg (α := ℝ) (-L.lo).toNat) (Ival.two_pow_pos P).le]
+      · obtain rfl := Option.some_inj.mp ht
+        simpa [RJ.comp] using hlo z
   tanh ha := lift1_rel ha (fun _ _ => Ival.mem_tanh) (fun _ => rfl) (unit_rel fun _ => (Real.abs_tanh_lt_one _).le)
   erf ha := lift1_rel ha (fun _ _ => Ival.mem_erf) (fun _ => rfl) (unit_rel fun _ => abs_erf_le_one _)
   sin ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ lift1_rel ha (fun _ _ => Ival.mem_sin) (fun _ => rfl)

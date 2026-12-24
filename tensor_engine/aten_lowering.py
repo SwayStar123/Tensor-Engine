@@ -51,13 +51,20 @@ def _clamp(a, low, high):
 
 
 def _power(a):
-    """x ** p at a literal p; c ** x = exp(x ln c) at a positive literal base c."""
+    """x ** p at a literal p; c ** x = exp(x ln c) at a positive literal base c; x ** y = exp(y log x), real where x is
+    positive (the chart calculus refuses log elsewhere)."""
     base, exponent = a["self"], a["exponent"]
     if isinstance(exponent, term.Term):
-        if isinstance(base, term.Term) or base <= 0:
+        if isinstance(base, term.Term):
+            return co("exp", co("mul", exponent, co("log", base)))
+        if base <= 0:
             return None
         return co("exp", co("mul", exponent, literal(math.log(base))))
     return co("pow", base, literal(exponent))
+
+
+def _log1p(x):
+    return co("log", co("add", literal(1), x))
 
 
 def _scaled(fn):
@@ -172,6 +179,14 @@ SCALAR = {
     "rsqrt": _unary("rsqrt"),
     "reciprocal": _unary("reciprocal"),
     "log": _unary("log"),
+    "log1p": lambda a: _log1p(a["self"]),
+    "log2": lambda a: co("div", co("log", a["self"]), literal(math.log(2))),
+    "log10": lambda a: co("div", co("log", a["self"]), literal(math.log(10))),
+    "erf": _unary("erf"),
+    "asinh": _unary("asinh"),
+    "atanh": lambda a: co("div", co("sub", _log1p(a["self"]), _log1p(co("neg", a["self"]))), literal(2)),
+    "acosh": lambda a: co("log", co("add", a["self"], co("sqrt", co("sub", co("mul", a["self"], a["self"]),
+                                                                        literal(1))))),
     "expm1": lambda a: co("sub", co("exp", a["self"]), literal(1)),
     "sinh": lambda a: co("div", co("sub", co("exp", a["self"]), co("exp", co("neg", a["self"]))), literal(2)),
     "cosh": lambda a: co("div", co("add", co("exp", a["self"]), co("exp", co("neg", a["self"]))), literal(2)),

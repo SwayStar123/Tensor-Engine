@@ -3299,3 +3299,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   output's distinct ones (`check_sound` states it; a copy along an axis the output lacks passed on its 0-slice);
   index maps are certified once more at a replayed batch or position extent; the reader is keyed by overload
   (`view.dtype` is no view); a copy count equal to a trace extent is refused; `Radix` executes only an in-place regroup.
+- ATen lowering I5, leaf families (2026-12-24): chart leaves `erf` (with `erf_slope`), `asinh` and `log` in the
+  verified chart calculus, one proved law for odd leaves (saturating erf; asinh by its Lipschitz bound) (`Chart.Odd`, `Proofs/Core/ChartOdd`);
+  quadrature instructions for erf's slope, log and asinh; Gauss growth bounds for `sub` sides, `inv` (lo 0) and
+  `log1p` at any floor l > −1. ATen laws: erf, asinh, log1p, log2, log10, atanh, acosh, x**y = exp(y log x).
+  `erf` and `asinh` derive; the log family reaches (refused for want of a certified floor on a computed input).

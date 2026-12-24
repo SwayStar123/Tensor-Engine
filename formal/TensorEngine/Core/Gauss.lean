@@ -136,6 +136,7 @@ def growOps (box : List Ival) (v : Nat × Nat) : Ops Grow where
     (A.lo.bind fun i => B.lo.map (i + ·)) (A.up.bind fun i => B.up.map (i + ·))
     (A.low.bind fun a => B.low.map fun b => (a.1 + b.1, max a.2 b.2))
   sub A B := A.lift2 Ival.sub (fun a b => (a.1 + b.1, max a.2 b.2)) (fun a b => some (a.1 + b.1, a.2 + b.2)) B
+    (A.lo.bind fun i => B.up.map (i - ·)) (A.up.bind fun i => B.lo.map (i - ·))
   mul A B := A.lift2 Ival.mul (fun a b => (mulUp a.1 b.1, a.2 + b.2)) affMul B (A.mulLo B)
     (low := A.low.bind fun a => B.low.bind fun b =>
       Grow.lower (Ival.mul ⟨a.1, a.1⟩ ⟨b.1, b.1⟩) (a.2 + b.2))
@@ -143,7 +144,7 @@ def growOps (box : List Ival) (v : Nat × Nat) : Ops Grow where
   sq A := A.lift1 Ival.sq (.ofBound (A.bound.map fun a => (mulUp a.1 a.1, 2 * a.2)) (some 0))
   inv A := match A.cst with
     | some I => bif I.invOk then some (.ofIval I.inv) else none
-    | none => A.positive.map fun a => .ofBound (some ((Ival.inv ⟨a.1, a.1⟩).hi.toNat, a.2))
+    | none => A.positive.map fun a => .ofBound (some ((Ival.inv ⟨a.1, a.1⟩).hi.toNat, a.2)) (some 0)
   -- Real.sqrt reads a negative argument as 0.
   sqrt A := some (A.lift1 Ival.sqrt (.ofBound
     (A.bound.map fun a => ((Ival.sqrt ⟨a.1, a.1⟩).hi.toNat, (a.2 + 1) / 2))
@@ -153,9 +154,10 @@ def growOps (box : List Ival) (v : Nat × Nat) : Ops Grow where
   log1p A := match A.cst with
     | some I => I.log1p.map Grow.ofIval
     | none => do
+      -- at u ≥ l > −1: log(1 + l) ≤ log(1 + u) ≤ u
       let l ← A.lo
-      guard (0 ≤ l)
-      return .ofBound A.bound (some 0)
+      let L ← Ival.log1p ⟨l, l⟩
+      return .ofBound (A.bound.map fun a => (a.1 + (-L.lo).toNat, a.2)) (some L.lo)
   tanh A := A.lift1 Ival.tanh .unit
   erf A := A.lift1 Ival.erf .unit
   sin A := some (A.lift1 Ival.sin .unit)

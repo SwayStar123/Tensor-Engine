@@ -78,6 +78,10 @@ SPOT = {
     "bitwise_and": lambda x, y: x * ((x > 0) & (y > 0)), "bitwise_or": lambda x, y: x * ((x > 0) | (y > 0)),
     "bitwise_xor": lambda x, y: x * ((x > 0) ^ (y > 0)), "bitwise_not": lambda x, y: x * ~(x > y),
     "any": lambda x, y: x * (x > 1).any(-1, keepdim=True) + y.any(-1, keepdim=True),
+    "pow_tensors": lambda x, y: (x * x + 1) ** y, "erf": lambda x, y: x.erf(),
+    "asinh": lambda x, y: x.asinh(), "log1p": lambda x, y: (x * x).log1p(), "log2": lambda x, y: (x * x + 1).log2(),
+    "log10": lambda x, y: (x * x + 1).log10(), "atanh": lambda x, y: (x / 3).atanh(),
+    "acosh": lambda x, y: (x * x + 1.5).acosh(),
 }
 
 
@@ -229,6 +233,7 @@ SAME = {
     "sinh": (lambda a: torch.sinh(a), lambda a: (torch.exp(a) - torch.exp(-a)) / 2),
     "cosh": (lambda a: torch.cosh(a), lambda a: (torch.exp(a) + torch.exp(-a)) / 2),
     "elu": (lambda a: F.elu(a), _relu_exp),
+    "gelu": (lambda a: a * (1 + torch.erf(a / math.sqrt(2))) / 2, lambda a: F.gelu(a)),
     "maximum": (lambda a, b: torch.maximum(a, b), lambda a, b: (a + b + (a - b).abs()) / 2),
     "minimum": (lambda a, b: torch.minimum(a, b), lambda a, b: -torch.maximum(-a, -b)),
     # a mask selects: its value reads through the step leaves, its gradient flows to the selected branch only
@@ -408,7 +413,8 @@ def test_a_gate_by_an_indicator_in_a_residual_stack_derives_as_relu():
     (lambda a: a * torch.var(a, -1, keepdim=True), r"var .*extent-dependent n / \(n - c\)"),
     (lambda a: (_grouped(a) * torch.var(_grouped(a), -1, keepdim=True)).flatten(-2),
      r"var .*need a literal represented exactly by the binary64 reference executor"),
-    (lambda a, b: a ** b, r"pow\.Tensor_Tensor: no scalar law for these operands"),
+    # x ** y is exp(y log x): log's domain needs x > 0, which the chart cannot read off a raw input
+    (lambda a, b: a ** b, r"pow .*Co\(log\).*need a value and derivative in the verified scalar chart calculus"),
     (lambda a: torch.log(a), r"log .*need a value and derivative in the verified scalar chart calculus"),
     (lambda a: torch.rsqrt(1 + a * a), r"rsqrt .*need a value and derivative in the verified scalar chart calculus"),
     (lambda a: (1 + a * a) ** -0.5, r"pow .*need a value and derivative in the verified scalar chart calculus"),

@@ -23,7 +23,8 @@ _REGISTERED = dict(ACTIVATIONS)
 
 _ARITY = {
     **dict.fromkeys((*_REGISTERED, *STEPS, "identity", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "reciprocal", "cos",
-                    "abs", "exp", "log", "sin", "clamp", "slope", "zeros_like", "ones_like", "isfinite"), 1),
+                    "abs", "exp", "log", "sin", "erf", "erf_slope", "asinh", "clamp", "slope", "zeros_like",
+                    "ones_like", "isfinite"), 1),
     **dict.fromkeys(("add", "sub", "mul", "div", "pow", "max", "min", "winner", "equal", "share"), 2),
     "where": 3,
 }
@@ -366,8 +367,24 @@ class _Quadrature(gauss_quad.Program):
         self.out = out
         self.bits = []
         self.inverse = {}
+        self.signs = []     # per slot +1 (never negative), -1 (never positive) or 0, read off the instructions
+
+    def _sign(self, op, args):
+        signs = [self.signs[i] for i in args] if op not in ("r", "x", "p", "pi") else []
+        if op == "r":
+            return (args[0] > 0) - (args[0] < 0)
+        if op in ("pi", "sq", "abs", "exp", "sqrt", "softplus"):
+            return 1
+        if op == "neg":
+            return -signs[0]
+        if op == "*":
+            return signs[0] * signs[1]
+        if op in ("inv", "+"):
+            return signs[0] if len(set(signs)) == 1 else 0
+        return 0
 
     def _push(self, op, *args):
+        self.signs.append(self._sign(op, args))
         if op == "r":
             num, den = (v.bit_length() for v in args)
             require(max(num, den) <= 4096, self.out, "a literal within the quadrature budget")
@@ -395,8 +412,8 @@ class _Quadrature(gauss_quad.Program):
             elif op in ("tanh", "exp", "erf", "sin", "softplus"):
                 # tanh uses exp(-2x); sine doubles angles, erf uses a squared argument.
                 require(cost <= (7 if op == "erf" else 16), self.out, "an elementary argument within the quadrature budget")
-                if op == "exp":
-                    cost = 2 << max(0, math.ceil(cost))
+                if op == "exp":     # in (0, 1] at a never-positive argument
+                    cost = 1 if self.signs[args[0]] < 0 else 2 << max(0, math.ceil(cost))
                 elif op in ("sin", "softplus"):
                     cost = max(1, cost + 1)
                 else:
@@ -484,6 +501,17 @@ def _instruction(b, n, x, y=None):
         return b.power(x, abs(q.numerator))
     if fn == "cos":
         return b.sin(b.add(x, b.scaled(Fraction(1, 2), b.pi())))
+    if fn == "erf":
+        return b.erf(x)
+    if fn == "erf_slope":
+        return b.mul(b.scaled(2, b.inv(b.sqrt(b.pi()))), b.exp(b.neg(b.sq(x))))
+    if fn == "log":
+        return b.log1p(b.sub(x, b.rat(1)))
+    if fn == "asinh":
+        # asinh x = sign(x) log1p(|x| + x²/(1 + sqrt(1 + x²)))
+        square = b.sq(x)
+        inner = b.add(b.abs(x), b.mul(square, b.inv(b.add(b.rat(1), b.sqrt(b.add(b.rat(1), square))))))
+        return b.mul(b.sign(x), b.log1p(inner))
     require(y is None and fn in _REGISTERED and core.chart_leaf(fn) != "_",
             n, "a scalar chart and quadrature certificate")
     return gauss_quad._activation(fn, b, x)

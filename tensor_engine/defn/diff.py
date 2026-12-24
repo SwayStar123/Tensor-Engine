@@ -48,6 +48,12 @@ def partial(t: Co, i: int):
         return t
     if fn == "log":
         return co("reciprocal", x)
+    if fn == "erf":
+        return co("erf_slope", x)
+    if fn == "erf_slope":
+        return co("mul", _literal(-2), co("mul", x, t))
+    if fn == "asinh":
+        return co("rsqrt", co("add", _literal(1), co("sq", x)))
     if fn == "sigmoid":
         return co("mul", t, co("sub", _literal(1), t))
     if fn == "tanh":

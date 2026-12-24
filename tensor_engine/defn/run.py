@@ -159,6 +159,8 @@ class _Interpreter:
               "sq": torch.square, "sqrt": torch.sqrt, "exp": torch.exp, "log": torch.log,
               "max": torch.maximum, "min": torch.minimum, "neg": torch.neg, "abs": torch.abs,
               "reciprocal": torch.reciprocal, "sin": torch.sin, "cos": torch.cos, "pow": torch.pow,
+              "erf": torch.erf, "asinh": torch.asinh,
+              "erf_slope": lambda x: 2 / math.sqrt(math.pi) * torch.exp(-x * x),
               "zeros_like": torch.zeros_like, "ones_like": torch.ones_like, "isfinite": torch.isfinite}.get(t.fn)
         if t.fn == "sqrt0":
             # The root in a Euclidean length chooses a finite zero pullback at zero.

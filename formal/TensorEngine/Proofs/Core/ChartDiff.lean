@@ -165,6 +165,28 @@ lemma localSlope_sound {op : Unary} {a : Factor} {y m : Fn} {z : ℝ}
       subst m
       exact (h.inv (hn z)).congr_deriv (by simp [div_eq_mul_inv, inv_pow, mul_comm])
     contradiction
+  case asinh =>
+    cases hy
+    simp only [Factor.real, Option.bind_some, realUnary, realBinary, show (-1/2 : Rat) < 0 by norm_num,
+      if_true] at hm
+    rw [inverse, if_pos (fun z => by positivity)] at hm
+    simp only [Option.bind_some, Chart.power] at hm
+    rw [if_pos (fun z => by positivity)] at hm
+    cases hm
+    refine ((Real.hasDerivAt_arsinh _).comp z h).congr_deriv ?_
+    rw [Real.sqrt_eq_rpow, ← Real.inv_rpow (by positivity)]
+    norm_num
+  case log =>
+    simp only [realUnary] at hy
+    split at hy
+    next hp =>
+      cases hy
+      simp only [Factor.real, Option.bind_some, realBinary] at hm
+      rw [inverse, if_pos (fun z => (hp z).ne')] at hm
+      simp only [Option.map_some, Option.some.injEq] at hm
+      subst m
+      exact ((Real.hasDerivAt_log (hp z).ne').comp z h).congr_deriv (by simp)
+    contradiction
   all_goals
     cases hy
     simp only [Factor.real, hk, realUnary, realBinary, Option.bind_some, Option.some.injEq] at hm
@@ -177,6 +199,8 @@ lemma localSlope_sound {op : Unary} {a : Factor} {y m : Fn} {z : ℝ}
   case cos => exact (Real.hasDerivAt_cos _).comp z h
   case tanh => exact (hasDerivAt_tanh' _).comp z h
   case sigmoid => exact (Real.hasDerivAt_sigmoid _).comp z h
+  case erf => exact (Interval.hasDerivAt_erf _).comp z h
+  case erfSlope => exact ((Interval.hasDerivAt_erf1 _).comp z h).congr_deriv (by ring)
   case silu =>
     exact (h.mul ((Real.hasDerivAt_sigmoid _).comp z h)).congr_deriv
       (by simp only [Function.comp_apply]; ring)
@@ -322,6 +346,11 @@ lemma unary_closed {op : Unary} {x y : Fn} (h : realUnary op x = some y)
     simp only [realUnary, inverse] at h
     split at h
     · cases h; simp only [hx a b]
+    contradiction
+  case log =>
+    simp only [realUnary] at h
+    split at h
+    · cases h; simp only [Function.comp_apply, hx a b]
     contradiction
   all_goals cases h; simp [hx a b]
 

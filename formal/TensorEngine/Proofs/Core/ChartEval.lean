@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Core.ChartLeaves
+import TensorEngine.Proofs.Core.ChartOdd
 import TensorEngine.Proofs.Core.Scalar
 import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
 
@@ -30,6 +30,10 @@ def realUnary (op : Unary) (f : Fn) : Option Fn :=
   | .softplus => some (soft ∘ f)
   | .sin => some (Real.sin ∘ f)
   | .cos => some (Real.cos ∘ f)
+  | .erf => some fun z => ScalarErf.erf (f z)
+  | .erfSlope => some (Interval.RJ.erf1 ∘ f)
+  | .asinh => some (Real.arsinh ∘ f)
+  | .log => if ∀ z, 0 < f z then some (Real.log ∘ f) else none
 
 def realBinary (op : Binary) (f g : Fn) : Option Fn :=
   match op with
@@ -126,6 +130,11 @@ lemma Good.sigmoid (hx : Good x f) : Good x.sigmoid (Real.sigmoid ∘ f) := by
   cases e
   exact h.sigmoid ht
 
+lemma Good.odd (hx : Good x f) {φ : Odd} {g g' : Fn} (hφ : φ.Real g g') :
+    Good (x.map (some ∘ Patch.odd φ)) (g ∘ f) :=
+  hx.map (continuous_iff_continuousAt.mpr fun z => (hφ.deriv z).continuousAt) (fun _ => unknown _)
+    (fun _ h ht e => by cases e; exact h.odd hφ ht)
+
 def Models (x : Option Summary) (f : Option Fn) :=
   ∀ a, x = some a → ∃ g, f = some g ∧ Good a g
 
@@ -160,6 +169,22 @@ lemma Good.inv (hx : Good x f) : Models x.inv (inverse f) := by
     simp only [Summary.map, get_tabulate, Option.bind_eq_some_iff] at e
     obtain ⟨q, hq, he⟩ := e
     exact (hx.chart hq ht).inv ht he
+  exact fun _ e => nomatch e
+
+lemma Good.log (hx : Good x f) : Models x.log (realUnary .log f) := by
+  unfold Summary.log
+  split
+  next ok =>
+    obtain ⟨hn, hc⟩ := Bool.and_eq_true_iff.mp ok
+    have hz : ∀ z, 0 < f z := fun z => (hx.sign z).pos hn
+    have hl := (hx.cont hc).log fun z => (hz z).ne'
+    rw [realUnary, if_pos hz]
+    apply Good.models
+    refine ⟨compact_of_cont hl, fun _ => hl, fun _ => unknown _, ?_⟩
+    intro n b p e t ht
+    simp only [Summary.map, get_tabulate, Option.bind_eq_some_iff] at e
+    obtain ⟨q, hq, he⟩ := e
+    exact (hx.chart hq ht).log ht (hz _) he
   exact fun _ e => nomatch e
 
 lemma Good.power (hx : Good x f) (q : Rat) : Models (x.power q) (power f q) := by
@@ -226,6 +251,12 @@ lemma Good.unary (hx : Good x f) (op : Unary) : Models (unary op x) (realUnary o
     cases e
     exact h.tanh ht
   case sigmoid => exact hx.sigmoid.models
+  case erf => exact (hx.odd erf_real).models
+  case asinh => exact (hx.odd asinh_real).models
+  case erfSlope =>
+    exact (hx.map (continuous_iff_continuousAt.mpr fun z => (Interval.hasDerivAt_erf1 z).continuousAt)
+      (fun _ => positive (erfSlope_le _).2.1) (fun _ h ht e => by cases e; exact h.erfSlope ht)).models
+  case log => exact hx.log
   case silu => exact (hx.mul hx.sigmoid).models
   case gelu =>
     apply Good.models

@@ -434,6 +434,16 @@ private lemma weights_sound : Representation weights Dilation := by
       rw [(power_eq hg).1]
       simp only [hd c hc x, Rat.cast_mul, Real.rpow_mul hc.le,
         Real.mul_rpow (Real.rpow_pos_of_pos hc _).le (power_nn hg x)]
+    case log =>
+      split at he
+      · subst d
+        cases he
+        simp only [realUnary] at hg
+        split at hg
+        · cases hg
+          simp [hd c hc x]
+        contradiction
+      contradiction
     all_goals
       split at he
       · subst d
