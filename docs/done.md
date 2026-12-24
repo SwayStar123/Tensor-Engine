@@ -3186,3 +3186,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
   regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
   do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
+- **The joint moment law in the rule model (2026-12-24).** A product's or sum's joint reading (claims.MONOMIAL_EXPONENT,
+  the separated sum) is a rule-language arm, `If(joint_law, joint, declared)`, not a Python-only rule-set swap: Lean's
+  `mul` / `add` read it through the `jointLaw` flag (context key `joint_law`, `defn.rules.joint_law` on the call's
+  graph), the differential test replays each forward call with its recorded decision, and the forward soundness
+  proofs (`forward_mul_sound`, `forward_add_sound`, `forward_add_lower`, the `add` / `mul` AbsInt kinds) cover both arms.

@@ -18,7 +18,8 @@ from .. import rulelang as r
 from ..activations import ACTIVATIONS
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..assumptions import DRAW_ACTION, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from ..assumptions import (DRAW_ACTION, INDEPENDENT_FACTORS, INIT_SUM_SEPARATION, MULTIPLIER_SCALE_BOUNDS,
+                           ORTHOGONAL_ADDENDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS, Stated)
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import bounds, contractions, memo, program, structure, term
 from .canonical import canonical, number
@@ -55,7 +56,10 @@ class Transfer:
         program_type = SignedPaths if self.signed_paths else SumRules if self.sum_ports else r.RuleSet
         if self.joint is JointCapture.DIFFUSE_PRODUCT:
             program_type = ProductRules
-        return program_type(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
+        # a value not the binary claim (a hand-edited transfer) has no joint reading: instantiation refuses its program
+        joint = issubclass(program_type, _Joint) and isinstance(self.value, r.Claim)
+        value = program_type.reading(self.value) if joint else self.value
+        return program_type(name, value, self.change, _backward(self.pull(G)), self.parameter,
                             forward_homogeneity=forward_homogeneity, reads_logits=self.reads_logits,
                             ranks=self.ranks, source=source, state_direction=self.state_direction)
 
@@ -687,36 +691,42 @@ def _replay_program(rules):
     return header, tuple(registers)
 
 
-class ProductRules(r.RuleSet):
-    """Two forward readings of the same ports. Static replay only knows the independence law."""
+JOINT_LAW = r.Flag("joint_law")     # the bound graph leaves the declared law of the inputs unproved (`joint_law`)
 
-    @property
-    def joint_value(self):
-        left, right = (value for _, value in self.forward.args)
-        return claim("MONOMIAL_EXPONENT", partial=left, factor=right)
 
-    def claims(self, direction=None, lean=False):
-        names = super().claims(direction, lean)
-        return names + (self.joint_value.name,) if not lean and direction in (None, "forward") else names
+class _Joint(r.RuleSet):
+    """Two forward readings of the same ports: the declared law (``premise``), and the joint one where the graph's
+    moment facts do not prove it (`JOINT_LAW`). Static replay only knows the declared law."""
+    premise: Stated | None = None       # the declared law's premise (a class attribute, not a field)
+
+
+class ProductRules(_Joint):
+    """The independence law, or the monomial law (claims.MONOMIAL_EXPONENT) of factors sharing a source."""
+    premise = INDEPENDENT_FACTORS
+
+    @staticmethod
+    def reading(value):
+        left, right = (v for _, v in value.args)
+        return r.If(JOINT_LAW, claim("MONOMIAL_EXPONENT", partial=left, factor=right), value)
 
 
 class SignedPaths(r.RuleSet):
     """Triangle bounds on composed paths. No lower bound survives a possible cancellation."""
 
 
-class SumRules(r.RuleSet):
+class SumRules(_Joint):
     """Two signed inputs: ADD_BOUND and NONCANCEL_CORRELATED give max under uniform separation."""
+    premise = ORTHOGONAL_ADDENDS
 
-    @property
-    def joint_value(self):
-        from ..assumptions import INIT_SUM_SEPARATION
-        return r.Under((INIT_SUM_SEPARATION,), Cat(*(value for _, value in self.forward.args)))
+    @staticmethod
+    def reading(value):
+        return r.If(JOINT_LAW, r.Under((INIT_SUM_SEPARATION,), Cat(*(v for _, v in value.args))), value)
 
 
 @memo.dependent
-def _moment_reading(declared, op):
-    """Read the same constructor on hand-declared ports until all kernels export their term."""
-    from ..assumptions import INDEPENDENT_FACTORS, ORTHOGONAL_ADDENDS
+def _moment_premise(declared, op):
+    """The premise name of the declared law of a `_Joint` ``op`` reads, after checking a hand-declared kernel's term
+    exports it (None where it does not)."""
     from ..primitives import of
     if declared.source is None:
         definition = memo.term_for(of(op), op)
@@ -727,30 +737,26 @@ def _moment_reading(declared, op):
         if cell.transfer is None or not (cell.transfer.sum_ports or cell.transfer.joint is JointCapture.DIFFUSE_PRODUCT):
             return None
         instantiate(op, definition.out, declared, requested=cell)
-        declared = cell.transfer.rule_set(declared.name)
-    if isinstance(declared, ProductRules):
-        return INDEPENDENT_FACTORS.name, replace(declared, forward=declared.joint_value)
-    if isinstance(declared, SumRules):
-        return ORTHOGONAL_ADDENDS.name, replace(declared, forward=declared.joint_value)
+    return declared.premise.name
 
 
-def forward(declared, op, xs, p, ctx):
-    """Select the conditional rule-language reading on the graph being evaluated, outside op memoisation."""
+def joint_law(declared, op, xs, p, ctx) -> bool:
+    """`JOINT_LAW` on the graph being evaluated, outside op memoisation: the op is in it and its moment facts
+    (`measurable`, the verified core) lack the declared premise; without a graph (static replay), False."""
     from .. import core, measurable, provenance
-    from ..rulelang import semantics
-    if declared.forward_homogeneity is None and len(xs) > 1 and p is None and hasattr(ctx, "graph"):
-        choice = _moment_reading(declared, op)
-        if choice:
-            premise_name, alternative = choice
-            bound = (op.output.producer is op and ctx.graph.tensors.get(op.output.name) is op.output
-                     and all(ctx.graph.tensors.get(x.name) is x for x in op.inputs))
-            facts = {}
-            if bound and core.available():
-                facts = provenance.once_in_scope("arithmetic moments", id(ctx.graph), ctx.graph,
-                                                 lambda: measurable.analyse(ctx.graph)).moments
-            if facts.get(op.output.name) != premise_name:
-                declared = alternative
-    return semantics.forward(declared, op, xs, p, ctx)
+    graph = getattr(ctx, "graph", None)
+    if (graph is None or not isinstance(declared, _Joint) or declared.forward_homogeneity is not None or len(xs) < 2
+            or p is not None):
+        return False
+    premise = _moment_premise(declared, op)
+    if premise is None:
+        return False
+    bound = (op.output.producer is op and graph.tensors.get(op.output.name) is op.output
+             and all(graph.tensors.get(x.name) is x for x in op.inputs))
+    facts = {}
+    if bound and core.available():
+        facts = provenance.once_in_scope("arithmetic moments", id(graph), graph, lambda: measurable.analyse(graph)).moments
+    return facts.get(op.output.name) != premise
 
 
 def instantiate(op, out, declared, *, requested=None):
