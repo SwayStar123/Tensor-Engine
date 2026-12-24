@@ -3278,3 +3278,16 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- ATen lowering, reader (c) contractions (2026-12-23): `mm`, `bmm` and `addmm` (`baddbmm`, `dot`, `mv` decompose onto
+  them or onto `mul`+`sum`) lower to one `Ein` labelled by role (`aten_lowering.CONTRACTIONS`); a second free position
+  becomes the key axis. A parameter operand binds as `F.linear`'s matrix action, an `addmm` bias and literal `alpha` as
+  its bias and multiplier; activation pairs read by `defn.rules` (key sum, new Gram law → `contract`, a literal factor
+  fused into the contraction's multiplier). Derive-must-match: `bmm(q, kᵀ)`, `bmm(p, v)`, `baddbmm` (alpha, sum),
+  `bmm / c`, `mm(x, Wᵀ).view + b`, `addmm(b, x, Wᵀ[, alpha])` give the shipped `@` / `F.linear` coefficients. Refused,
+  naming the law: a parameter not acting on the trailing axis, a non-unit or non-vector `addmm` bias, a feature held
+  twice. `scores_ein` / `scores_reduce` leave the generality known failures.
+  Fix round: the scores' pair takes counted (query, key) labels from the operands' traced extents and lineage
+  (`_Builder.score_counts`, shared with `@`: `checked_key_count`), so `bmm` cross-attention over a fixed context
+  records the shipped counts; `Contract.defn` and the Gram reader share one layout (`contractions.gram`); a position is
+  read as keys only as a key operand's one sequence or a pairwise key axis; a `[1]` bias of `F.linear` / `addmm` is
+  refused; lowered `p @ v` with a finite key count refuses (the attend does not record it).

@@ -353,6 +353,20 @@ def softmax_parts(t):
     return None
 
 
+def gram_pairs(product):
+    """(query, key) of ``product`` read as `contractions.gram` with feature free and contracted axes, else None."""
+    a, b = product.args
+    over = contractions.summed(product)
+    if not over or len(a.labels) < 2 + len(over) or len(product.labels) < 3:
+        return None
+    batch, query, key, *free = product.labels
+    if (tuple(l.sort for l in (batch, query, key)) == (term.BATCH, term.POSITION, term.KEY)
+            and all(l.sort == term.FEATURE for l in (*free, *over))
+            and (a.labels, b.labels, product.labels) == contractions.gram(query, key, tuple(free), over, batch)):
+        return query, key
+    return None
+
+
 def _contraction(t, product, visit):
     from . import key_sum, matrix
     a, b = product.args
@@ -383,16 +397,39 @@ def _contraction(t, product, visit):
         return visit(reduced)
     args = visit(a), visit(b)
     if not scaled and key_sum.over_keys(product, a, b):
+        require(a.labels[2].extent == "infer", t, "an attend recording a finite key count")
         return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
                        summary(key_sum.key_sum, 2), domain=lambda op: (
                            a.labels[1].count == op.attrs["queries"] and a.labels[2].count == op.attrs["keys"]))
     over = contractions.summed(product)
+    if pairs := gram_pairs(product):
+        query, key = pairs
+        return Reading(t, args, lambda g, n, k, q, v: g.contract(
+            q, v, tuple(l.dim for l in over), n, keys=key.count, queries=query.count,
+            key_count=None if key.extent == "infer" else key.extent))
     if (over and a.labels[:2] == b.labels[:2] == (term.B, term.P)
             and a.labels[2:2 + len(over)] == b.labels[2:2 + len(over)] == over
             and product.labels == (*a.labels[:2], *a.labels[2 + len(over):], *b.labels[2 + len(over):])):
         return Reading(t, args, lambda g, n, k, w, v: g.mix(w, v, tuple(l.dim for l in over), n,
                                                            scale=k if scaled else ONE))
     require(False, t, "a Gram law for this contraction and its two adjoint sums")
+
+
+def _fused(t, reading, value):
+    """``reading``'s contraction times the literal ``value``, fused into its multiplier where that scales its whole
+    output (`Primitive.output_factor`), as the frontend fuses a literal scale (`_Builder.multiply`)."""
+    from ..primitives import of
+    from .bounds import fixed_scalar
+
+    def build(g, n, k, *xs):
+        require(fixed_scalar(value), t, "a certified nonzero constant scale")
+        y = reading.build(g, n, k, *xs)
+        op = y.producer
+        require(op.has_factor and op.factor == ONE and of(op).output_factor(op), t,
+                "a contraction whose multiplier scales its whole output")
+        op.attrs["base_factor"] = op.attrs.get("base_factor", 1.) * float(value)
+        return y
+    return replace(reading, node=t, build=build)
 
 
 def _fold(t, visit):
@@ -431,6 +468,9 @@ def _coordinate(t, visit, local, region):
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     if t.fn in STEPS:
         return Reading(t, (visit(t.args[0]),), program.step(t.fn), step())
+    match t.fn, t.args:
+        case "mul", (term.Ein(args=(_, _)) as e, c) if number(c) is not None and gram_pairs(e):
+            return _fused(t, _contraction(e, e, visit), number(c))
     if cell := region(t):
         return cell
     match t.fn, t.args:

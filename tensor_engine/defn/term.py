@@ -112,18 +112,19 @@ def pair(t, query: Label, key: Label) -> tuple[Label, ...]:
 
 
 def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: Callable | None = None, *,
-             layout: tuple | None = None, counted: bool = False) -> tuple[Label, ...]:
+             layout: tuple | None = None, counted: bool = False, pairwise: bool = False) -> tuple[Label, ...]:
     """``t``'s labels (``features`` its dims') in its executed axis order: (batch, positions, *dims) unless its
     recorded layout places them otherwise (a lead dim the op is applied across, not among ``t``'s dims, a position label
     of its own). ``axis``: a label per executed position axis, ``axis(k)`` that of axis ``k`` (``p`` is axis 1's), a run
-    of position entries each its own; ``layout``: instead of ``t``'s recorded one."""
+    of position entries each its own; ``layout``: instead of ``t``'s recorded one; ``pairwise``: its third axis, a
+    position, is the keys of pairwise scores (`bind_axes`)."""
     if layout is None:
         layout = placement(t)
     if layout is None or len(layout) < 2 or (list(layout[2:]) == list(t.dims) and layout[0] == "batch"
                                              and not isinstance(layout[1], Dim) and not counted):
         return (b, p if axis is None else axis(1), *features)
     if axis is None:
-        labels = bind_axes(layout, t.dims, features, b, p, counted=counted)
+        labels = bind_axes(layout, t.dims, features, b, p, counted=counted, pairwise=pairwise)
         if len(set(labels)) != len(labels):
             raise ValueError(f"{t.name} has repeated coordinate labels")
         return labels
