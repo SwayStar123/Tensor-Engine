@@ -85,3 +85,13 @@ products_random_matrices 2003.05437v1
 mx 2310.10537v3
 scg_trust_region 2503.12645v2
 scg_batch 2603.21191v2
+multipath_transfer 2602.07494v2
+loop_mup 2606.18524v3
+deeploop 2607.13491v2
+attn_mlp_interaction 2612.26055v1
+hidden_width 2509.10167v2
+complete_scion 2611.15291v1
+depth_lsmooth 2610.14344v1
+moe_dmft 2601.20205v3
+embedding_lr 2506.15025v1
+gdn_feature 2606.04048v1
