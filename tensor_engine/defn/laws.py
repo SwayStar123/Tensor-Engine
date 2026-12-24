@@ -942,7 +942,7 @@ def _even(law, op) -> Law:
 
 
 def evaluate(out, op, xs, ctx, *, supplied=False) -> Law:
-    from . import selection, scan, structure
+    from . import regions, selection, scan, structure
     from .rec import moments
 
     def read(y):
@@ -971,11 +971,12 @@ def evaluate(out, op, xs, ctx, *, supplied=False) -> Law:
                 return _normalised(r, op, _even(read(r.source), op), ctx)
             if (r := radial(y, t.Term)) and None not in r.dims:      # a computed source: no row law
                 return _normalised(r, op, _even(read(r.source), op), ctx, ctx.numel(r.dims) // r.square.groups)
-            if structure.activation(y):
-                x = _even(read(y.args[0]), op)
-                rms = constants.act_rms(y.fn, x.rms)
-                gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
-                return Law(rms, gram, image=Image(y.fn, x))
+            if applied := (y.fn, y.args[0]) if structure.activation(y) else regions.scalar_function(y):
+                fn, leaf = applied
+                x = _even(read(leaf), op)
+                rms = constants.act_rms(fn, x.rms)
+                gram = {k: Gram(constants.act_corr(fn, x.rms, g.rho)) for k, g in x.gram.items()}
+                return Law(rms, gram, image=Image(fn, x))
         if (law := _polynomial(y, op, read, ctx)) is not None:
             return law
         if isinstance(y, t.Red) and y.how in ("sum", "mean") and y.groups == 1:

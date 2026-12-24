@@ -8,7 +8,7 @@ correlation of F(z) across positions are then Gaussian expectations: the quadrat
 (`constants.scalar_moments`: ~1e-12 relative for F smooth at z's scale; a sharp feature costs more, 6e-9 in the RMS
 and 5e-7 in the correlation of z tanh(100 z); act_corr's error at a kink), with F evaluated by the ops' own executors.
 A kinked op's input must be affine in z (`Primitive.affine` ops only), so its kinks pull back to z exactly. Only init
-moments: first-step constants still reject (`step_constants`).
+moments here; the first step reads the ops' composed `term` (`step_constants`).
 """
 from __future__ import annotations
 
@@ -58,6 +58,33 @@ class ScalarMap:
             if at_one != b:
                 out.update((kink - b) / (at_one - b) for kink in of(op).scalar_function(op))
         return tuple(sorted(out))
+
+    def term(self, op_scale, factor):
+        """The ops' terms composed into one term of the source (`Input` 0), each output times ``op_scale(op)`` but the
+        found op's, each multiplier (`Fac`) its value ``factor(op)``; None where an op has no term or reads a tensor at
+        other labels than its term was written at."""
+        from .defn import term as t
+        from .defn.canonical import rebuild
+        from .defn.memo import term_for
+        terms = {}
+        for o in self.ops:
+            defn = term_for(of(o), o)
+            if defn is None:
+                return None
+            new = {}
+            for n in t.walk(defn.out):
+                if isinstance(n, t.Fac):
+                    new[n] = t.Const((), factor(o))
+                elif isinstance(n, t.Input):
+                    source = o.inputs[n.index]
+                    new[n] = t.Input(n.labels, 0) if source is self.source else terms[source]
+                    if new[n].labels != n.labels:
+                        return None
+                else:
+                    new[n] = rebuild(n, new)
+            out = new[defn.out]
+            terms[o.output] = out if o is self.ops[-1] or op_scale(o) == 1.0 else t.co("mul", out, t.Const((), op_scale(o)))
+        return terms[self.ops[-1].output]
 
     def moments(self, z: tuple[float, float], ctx, op_scale) -> tuple[float, float]:
         """The found op's (RMS, cross-position correlation) for the source's ``z``."""

@@ -16,10 +16,10 @@ from types import MappingProxyType
 import numpy as np
 
 from . import core, quad_table
-from .activations import ACTIVATIONS
 from .constants import exact_second_moment
 from .errors import DerivationError
 from .mehler_tail import correlation, square
+from .scalar_function import scalar
 
 GRID = 11               # finest cells 2^-GRID wide (in z) at unit scale
 REFINEMENTS = 2         # each halves the cells and widens the range
@@ -312,7 +312,7 @@ def expectations(program: Program, slots, scale: float = 1.0, sizes=None, tolera
 
 def _activation(fn: str, b: Program, x: int) -> int:
     """The slot of registry activation ``fn`` (a family member's key too) applied to slot x (`Activation.program`)."""
-    program = ACTIVATIONS[fn].program
+    program = scalar(fn).program
     if program is None:
         raise DerivationError(f"{fn}: floored (`Activation.floored`), it is NaN on a Gaussian input's negative half: "
                               "its Gaussian expectations do not exist")
@@ -330,7 +330,7 @@ def moment_unit(fn: str, input_rms) -> Fraction:
 
 
 def _unit(fn: str, rms: Range) -> Fraction:
-    return _mid(rms) if 0 < _mid(rms) < 1 and ACTIVATIONS[fn].zero_at_zero else Fraction(1)
+    return _mid(rms) if 0 < _mid(rms) < 1 and scalar(fn).zero_at_zero else Fraction(1)
 
 
 def _scaled(fn: str, b: Program, unit: Fraction) -> int:
@@ -449,7 +449,7 @@ def _hermite(fn: str, rms: Range, degree: int, derivative: bool) -> tuple:
 
 def _centre(fn: str, derivative: bool) -> Fraction:
     """fn(0) (``derivative``: fn'(0)); any rational is exact (added back), this one keeps g - a small."""
-    act = ACTIVATIONS[fn]
+    act = scalar(fn)
     return Fraction(act.derivative_at_zero if derivative else float(act.numpy(np.float64(0.0))))
 
 

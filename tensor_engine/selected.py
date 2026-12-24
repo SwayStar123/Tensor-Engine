@@ -23,6 +23,7 @@ import numpy as np
 
 from .activations import ACTIVATIONS
 from .errors import DerivationError
+from .scalar_function import scalar
 
 EDGE = 8
 STEP = 0.25
@@ -92,7 +93,7 @@ def _enclosure(fn, r, n, k, eps, depth):
 
 def admissible(fn, eps):
     """A strictly monotone nonnegative map on the whole real line is positive at every finite input."""
-    act = ACTIVATIONS[fn]
+    act = scalar(fn)
     return (act.nonnegative and act.monotone and act.strictly_monotone and not act.floored
             and (eps is not None or act.magnitude is not None))
 

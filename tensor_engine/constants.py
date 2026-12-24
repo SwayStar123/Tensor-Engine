@@ -13,10 +13,10 @@ from fractions import Fraction
 import numpy as np
 
 from . import core
-from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
 from .closed_forms import INV_SQRT_2PI, Piecewise
 from .errors import DerivationError
+from .scalar_function import Function, scalar
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
 # set of nodes in z. `GL_ORDER` nodes per panel of width `PANEL` (in units of the length scale of f), on [-TAIL, TAIL],
@@ -33,15 +33,15 @@ ACTIVATIONS = numpy_functions()      # name -> numpy function (`activations.ACTI
 def _gaussian(fn: str):
     """The registry activation ``fn`` (a family member's key: `activations.key`) whose constants are read at a Gaussian
     input; a floored one (sqrt) has none: its input is floored, not Gaussian."""
-    if REGISTRY[fn].floored:
+    if scalar(fn).floored:
         raise DerivationError(f"{fn}: no Gaussian-input constant: its input is floored at a positive constant "
                               "(`Activation.floored`), not Gaussian")
-    return REGISTRY[fn]
+    return scalar(fn)
 
 
 def _numpy(fn: str):
-    """The numpy function of ``fn`` (`activations.function`)."""
-    return function(ACTIVATIONS, fn, lambda activation: activation.numpy)
+    """The numpy function of ``fn`` (`activations.function`; a `scalar_function.Function`'s own)."""
+    return fn.numpy if isinstance(fn, Function) else function(ACTIVATIONS, fn, lambda activation: activation.numpy)
 
 
 def _panel_edges(feature: float, breaks) -> np.ndarray:
@@ -123,7 +123,7 @@ def exact_second_moment(fn: str) -> Fraction | None:
     """c with E[fn(x)^2] = c v for x ~ N(0, v), exactly: the verified core's decision of the activation's half-line
     term squared (`Activation.term`; a family member's at its slope, the float64 slope taken as a rational), None
     without a term, where that moment is not quadratic in sqrt(v) or fails at v = 0, or without the core."""
-    term = REGISTRY[fn].term
+    term = scalar(fn).term
     if term is None or (answer := core.half_line_moments(f"pow {term} 2")) is None:
         return None
     holds_at_zero, moments = answer
@@ -158,7 +158,7 @@ def checked(what: str | Callable[[], str], low: Fraction, high: Fraction, unit,
 
 
 def _name(fn: str, derivative: bool) -> str:
-    return fn + "'" * derivative
+    return f"{fn}" + "'" * derivative  # a `Function` prints its label
 
 
 def midpoint(bounds: tuple[Fraction, Fraction]) -> float:
@@ -234,7 +234,7 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
 def _certified_correlation(fn: str, r: float, rho: float, derivative: bool) -> float:
     """The midpoint of `gauss_quad.act_corr_bound` (of fn' where ``derivative``), read by `correlation_midpoint`."""
     from .gauss_quad import act_corr_bound
-    name = f"{fn}'" if derivative else fn
+    name = _name(fn, derivative)
     return correlation_midpoint(f"{name}: the correlation map at input RMS {r:g}, rho {rho:g}",
                                 *act_corr_bound(fn, r, rho, derivative=derivative))
 

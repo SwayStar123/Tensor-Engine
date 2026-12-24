@@ -12,6 +12,7 @@ from ..activations import ACTIVATIONS, resolve
 from ..assumptions import CHART_LAW, per_op
 from ..steps import STEPS
 from ..errors import DerivationError
+from ..scalar_function import Function
 from ..executors import capture
 from ..primitives.base import _upstream
 from . import term
@@ -595,3 +596,49 @@ def _instruction(b, n, x, y=None):
     require(y is None and fn in _REGISTERED and core.chart_leaf(fn) != "_",
             n, "a scalar chart and quadrature certificate")
     return gauss_quad._activation(fn, b, x)
+
+
+_AFFINE = ("add", "sub", "neg", "identity")
+
+
+def scalar_function(out, *, affine=False):
+    """``out`` as a `scalar_function.Function` of its one non-literal leaf (`_instruction`'s chart programs), with that
+    leaf; None where it reads several leaves, is affine in its leaf (unless ``affine``), or a node has no chart
+    program; refused without the core."""
+    b, leaves, slots = gauss_quad.Program(), [], {}
+    x = b.var()
+
+    def emit(n):
+        if n not in slots:
+            if (q := number(n)) is not None:
+                slots[n] = b.rat(q)
+            elif isinstance(n, term.Co) and n.fn != "identity":
+                slots[n] = _instruction(b, n, *map(emit, n.args))
+            elif isinstance(n, term.Co):
+                slots[n] = emit(n.args[0])
+            else:
+                leaves.append(n)
+                slots[n] = x
+        return slots[n]
+
+    try:
+        emit(out)
+    except DerivationError:
+        return None
+    if len({("in", n.index, n.labels) if isinstance(n, term.Input) else id(n) for n in leaves}) != 1:
+        return None
+    def scaling(n):      # a literal times or over its operand
+        return n.fn in ("mul", "div") and any(number(a) is not None for a in n.args[n.fn == "div":])
+    if not affine and all(n.fn in _AFFINE or scaling(n) for n in slots if isinstance(n, term.Co)):
+        return None
+    if not core.available():
+        raise DerivationError(f"{_text(out)}: {core.UNAVAILABLE.name}: its moments read the core's chart programs")
+    return Function(tuple(b.instructions), _text(out)), leaves[0]
+
+
+def _text(n) -> str:
+    if (q := number(n)) is not None:
+        return str(q)
+    if isinstance(n, term.Co):
+        return f"{n.fn}({', '.join(map(_text, n.args))})"
+    return "x"

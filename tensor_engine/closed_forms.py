@@ -4,7 +4,7 @@ A piecewise-polynomial activation (`Piecewise`: identity, relu, leaky relu, abs,
 every moment, mean absolute value and correlation kernel in closed form: truncated Gaussian moments (Phi and phi at
 the breakpoints) in one dimension, and in two the same plus bivariate normal rectangle probabilities (Owen's T). exp,
 sin and exact GELU state their own (`Exp`, `Sin`, `Gelu`: lognormal, the Gaussian characteristic function, Stein's
-lemma with orthant probabilities). A form returns None for what it does not cover; `constants` integrates that by
+lemma with orthant probabilities); a sum of x^m e^(k x) its tilted Gaussian (`ExpPolynomial`). A form returns None for what it does not cover; `constants` integrates that by
 quadrature. Inputs are centred Gaussians of variance ``v``; a kernel reads two of them at correlation ``rho``.
 """
 from __future__ import annotations
@@ -126,10 +126,54 @@ def _bivariate_mean(f: P, a: tuple[float, float], g: P, b: tuple[float, float], 
 Piece = tuple[float, float, tuple[float, ...]]       # (low, high, polynomial coefficients from degree 0)
 
 
+def _common(a, b):
+    """Two piece lists covering the line on their common refinement: (low, high, (their polynomials))."""
+    ends = sorted({e for lo, hi, _ in (*a, *b) for e in (lo, hi)})
+    at = lambda pieces, x: next(u for lo, hi, u in pieces if lo <= x <= hi)  # noqa: E731
+    return [(lo, hi, (at(a, m), at(b, m))) for lo, hi in zip(ends, ends[1:])
+            for m in [(lo + hi) / 2 if math.isfinite(lo + hi) else hi - 1 if math.isfinite(hi) else lo + 1
+                      if math.isfinite(lo) else 0.0]]
+
+
 @dataclass(frozen=True)
 class Piecewise:
     """phi(x) = a polynomial on each interval (low, high] (zero elsewhere); x in the activation's own input units."""
     pieces: tuple[Piece, ...]
+
+    @classmethod
+    def of(cls, instructions: tuple[str, ...]) -> Piecewise | None:
+        """A continuous one-variable `gauss_quad.Program` of polynomials, abs and sign whose abs and sign read affine
+        pieces (so its breakpoints are their roots), as pieces; None where it is not one."""
+        slots: list[list[tuple[float, float, P]]] = []
+        for line in instructions:
+            op, *args = line.split()
+            a = [slots[int(i)] for i in args] if op not in ("r", "p") else []
+            if op == "x":
+                pieces = [(-math.inf, math.inf, _X)]
+            elif op in ("r", "pi"):
+                pieces = [(-math.inf, math.inf, P([int(args[0]) / int(args[1]) if op == "r" else math.pi]))]
+            elif op in ("+", "-", "*"):
+                f = {"+": lambda u, w: u + w, "-": lambda u, w: u - w, "*": lambda u, w: u * w}[op]
+                pieces = [(lo, hi, f(u, w)) for lo, hi, (u, w) in _common(a[0], a[1])]
+            elif op in ("neg", "sq"):
+                pieces = [(lo, hi, -u if op == "neg" else u * u) for lo, hi, u in a[0]]
+            elif op == "inv" and all(u.degree() == 0 for _, _, u in a[0]):
+                pieces = [(lo, hi, P([1 / u.coef[0]])) for lo, hi, u in a[0]]
+            elif op in ("abs", "sign") and all(u.trim().degree() <= 1 for _, _, u in a[0]):
+                pieces = []
+                for lo, hi, u in a[0]:
+                    u = u.trim()
+                    root = -u.coef[0] / u.coef[1] if u.degree() == 1 else None
+                    for l, h in ([(lo, root), (root, hi)] if root is not None and lo < root < hi else [(lo, hi)]):
+                        mid = (l + h) / 2 if math.isfinite(l + h) else (h - 1 if math.isfinite(h) else l + 1 if
+                                                                        math.isfinite(l) else 0.0)
+                        sign = float(np.sign(u(mid)))
+                        pieces.append((l, h, sign * u if op == "abs" else P([sign])))
+            else:
+                return None
+            slots.append(pieces)
+        out = cls(tuple((lo, hi, tuple(u.coef)) for lo, hi, u in slots[-1]))
+        return out if out.continuous else None
 
     def _scaled(self, r: float) -> list[tuple[float, float, P]]:
         """The pieces of phi(r z) in z."""
@@ -235,6 +279,101 @@ class Cos:
     @staticmethod
     def kernel(v: float, rho: float) -> float:
         return math.exp(-v) * math.cosh(rho * v)
+
+
+Terms = dict[tuple[int, complex], complex]       # (m, k) -> c of c x^m e^(k x)
+_MAX_TERMS = 4096
+
+
+def _times(a: Terms, b: Terms) -> Terms | None:
+    if len(a) * len(b) > _MAX_TERMS:
+        return None
+    out: Terms = {}
+    for (m, k), c in a.items():
+        for (n, l), d in b.items():
+            out[m + n, k + l] = out.get((m + n, k + l), 0) + c * d
+    return out
+
+
+def _gaussian_moment(j: int, v: float) -> float:
+    return v ** (j // 2) * math.prod(range(j - 1, 0, -2)) if j % 2 == 0 else 0.0
+
+
+class ExpPolynomial:
+    """A sum of c x^m e^(k x) (complex k: exp and sin of affine arguments, their sums and products) of N(0, v), from the
+    tilted Gaussian E x^m e^(k x) = e^(k^2 v / 2) E (z + k v)^m, z ~ N(0, v), and its bivariate form with means
+    v (k + l rho), v (l + k rho); the real part of the complex sum."""
+
+    def __init__(self, terms: Terms):
+        self.terms = {key: c for key, c in terms.items() if c != 0}
+
+    @classmethod
+    def of(cls, instructions: tuple[str, ...]) -> ExpPolynomial | None:
+        """A one-variable `gauss_quad.Program` as an exponential polynomial; None where an instruction is none."""
+        slots: list[Terms] = []
+        for line in instructions:
+            op, *args = line.split()
+            a = [slots[int(i)] for i in args] if op not in ("r", "p") else []
+            if op == "x":
+                term = {(1, 0j): 1 + 0j}
+            elif op in ("r", "pi"):
+                term = {(0, 0j): complex(int(args[0]) / int(args[1]) if op == "r" else math.pi)}
+            elif op in ("+", "-"):
+                term = dict(a[0])
+                for key, c in a[1].items():
+                    term[key] = term.get(key, 0) + (c if op == "+" else -c)
+            elif op == "neg":
+                term = {key: -c for key, c in a[0].items()}
+            elif op in ("*", "sq"):
+                term = _times(a[0], a[-1])
+            elif op == "inv" and set(a[0]) == {(0, 0j)}:
+                term = {(0, 0j): 1 / a[0][0, 0j]}
+            elif op in ("exp", "sin") and set(a[0]) <= {(0, 0j), (1, 0j)}:
+                rate, shift = a[0].get((1, 0j), 0j), a[0].get((0, 0j), 0j)
+                term = ({(0, rate): np.exp(shift)} if op == "exp" else
+                        {(0, 1j * rate): np.exp(1j * shift) / 2j, (0, -1j * rate): -np.exp(-1j * shift) / 2j})
+            else:
+                return None
+            if term is None or len(term) > _MAX_TERMS:
+                return None
+            slots.append(term)
+        return cls(slots[-1])
+
+    def derivative(self) -> ExpPolynomial:
+        out: Terms = {}
+        for (m, k), c in self.terms.items():
+            out[m, k] = out.get((m, k), 0) + k * c
+            if m:
+                out[m - 1, k] = out.get((m - 1, k), 0) + m * c
+        return ExpPolynomial(out)
+
+    def moment(self, p: int, v: float) -> float | None:
+        power: Terms | None = {(0, 0j): 1 + 0j}
+        for _ in range(p):
+            if (power := _times(power, self.terms)) is None:
+                return None
+        return sum(c * np.exp(k * k * v / 2) * sum(math.comb(m, j) * (k * v) ** (m - j) * _gaussian_moment(j, v)
+                                                   for j in range(m + 1))
+                   for (m, k), c in power.items()).real
+
+    @staticmethod
+    def abs_mean(v: float) -> None:
+        return None
+
+    def kernel(self, v: float, rho: float) -> float:
+        s = math.sqrt(max(0.0, 1 - rho * rho))
+
+        def centred(i, j):      # E x^i y^j, y = rho x + s w
+            return sum(math.comb(j, l) * rho ** l * s ** (j - l) * _gaussian_moment(i + l, v) * _gaussian_moment(j - l, v)
+                       for l in range(j + 1))
+        total = 0j
+        for (m, k), c in self.terms.items():
+            for (n, l), d in self.terms.items():
+                mx, my = v * (k + l * rho), v * (l + k * rho)
+                shifted = sum(math.comb(m, i) * math.comb(n, j) * mx ** (m - i) * my ** (n - j) * centred(i, j)
+                              for i in range(m + 1) for j in range(n + 1))
+                total += c * d * np.exp(v * (k * k + l * l + 2 * k * l * rho) / 2) * shifted
+        return total.real
 
 
 def _orthant(rho: float) -> float:

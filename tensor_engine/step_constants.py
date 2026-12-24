@@ -65,11 +65,11 @@ import numpy as np
 from scipy.special import gammaln
 
 from . import constants
-from .activations import ACTIVATIONS
+from .scalar_function import scalar, shifted
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, SUMMED_LOSS_COTANGENTS,
                           TARGET_MEAN_INDEPENDENCE, UNDRAWN_ACTION, USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
 from . import init_law, measurable
-from .along import INDEPENDENT, Along, checked_entries, fixed_dims, structured
+from .along import INDEPENDENT, Along, checked_entries, fixed_dims, fluctuation, structured
 from .exponents import Mono
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Template, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
@@ -745,14 +745,21 @@ def _derivative_along(hd: Callable, correlation, g: Along | None) -> Along | Non
 
 
 def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
-    """The rule of y = f(x) for the registered scalar function ``fn`` (`activations.ACTIVATIONS`) of one input read as
+    """The rule of y = f(x) for the scalar function ``fn`` (`scalar_function.scalar`) of one input read as
     N(0, rms^2) entries: its moments, Mehler correlation maps (`constants.act_corr_map`) and atoms; the adjoint is the
-    gradient times f'(x), independent of it. An input with a derived nonzero mean is refused: the maps read it centred."""
+    gradient times f'(x), independent of it. An input with a derived mean m of independent entries is f(m + z) of its
+    centred fluctuation z (`scalar_function.shifted`), its uses' correlations centred (`along.fluctuation`)."""
     from .primitives.base import UnsupportedFirstStepError
     if x.along is not None and x.along.mean:
-        raise UnsupportedFirstStepError(op.kind, op, f"its input has a derived mean {x.along.mean:.3g} of its RMS, which "
-                                        "the Gaussian moments and Mehler maps of a scalar function read as zero")
-    activation = ACTIVATIONS[fn]
+        mean = x.along.mean
+        if x.along.cov is not None or x.atom is not None or x.row_atom is not None or mean ** 2 >= 1.0:
+            raise UnsupportedFirstStepError(op.kind, op, f"its input has a derived mean {mean:.3g} of its RMS beside "
+                                            "correlated entries or an atom: its centred law is not derived")
+        u = sc.uses_of(x)
+        centred = Uses(_unit_diagonal(fluctuation(u.within, mean)), fluctuation(u.across_matrix, mean))
+        fn = shifted(fn, mean * x.rms)
+        x = replace(x, rms=x.rms * math.sqrt(1.0 - mean ** 2), along=Along(0.0), uses=centred)
+    activation = scalar(fn)
     r = x.rms
     z, hd = sc.uses_of(x), constants.act_corr_map(fn, r, derivative=True)
 
@@ -2199,6 +2206,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     sc.graph_inputs = inputs
     stats: list[Stat] = []
     rules_: list[StepRule] = []
+    routes = {iid: ins for iid, (_, _, ins) in enumerate(instances)}     # the instances each backward reaches
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for iid, (op, layer, ins) in enumerate(instances):
@@ -2212,10 +2220,14 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                 f"{moment}, and neither the first step's joint gradient law of {p}'s two uses (whose sum this use's "
                 f"input correlates with the rows) nor its backward through them is: untie {p} for first-step constants")
         factor = model.op_scale.get((op, layer), 1.0)
-        rule, stat = _rule(op, xs, factor, sc, ctx1, probe, layer)
-        reads = of(op).first_step_reads_along(op, xs, rule)
-        if correlated := [c for c in model.correlated.get(op.output.name, ()) if c.along not in reads]:
-            raise FirstStepRefused(correlated[0].refusal("first-step constant"))  # the rules read independence
+        if (smap := model.scalar_maps.get(op.output.name)) is not None:
+            routes[iid], xs, given = _scalar_map(smap, iid, instances, layer, model, sc, stats, inputs)
+            rule, stat = _rule(op, xs, factor, sc, ctx1, probe, layer, given)
+        else:
+            rule, stat = _rule(op, xs, factor, sc, ctx1, probe, layer)
+            reads = of(op).first_step_reads_along(op, xs, rule)
+            if correlated := [c for c in model.correlated.get(op.output.name, ()) if c.along not in reads]:
+                raise FirstStepRefused(correlated[0].refusal("first-step constant"))  # the rules read independence
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -2239,7 +2251,8 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             reach[iid].add(iid)
         totals: list[Stat] = []
         for iid in range(len(instances) - 1, -1, -1):
-            op, layer, ins = instances[iid]
+            op, layer, _ = instances[iid]
+            ins = routes[iid]
             g = _total(grads[iid])
             totals.append(g)
             if g.rms == 0.0:
@@ -2413,19 +2426,49 @@ def _check_sub_damping(name: str, law: "GradientLaw", relative: float, group: di
                                f"to {ratio:.3g} of a step under {transform.name} (eps {eps})")
 
 
-def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, layer) -> tuple[StepRule, Stat]:
+def _scalar_map(smap, iid: int, instances, layer, model, sc: StepContext, stats, inputs):
+    """The instances a `scalar_maps.ScalarMap` op's backward reaches (its source's), the source's statistics, and its rule
+    with its output's (RMS, rho) and across-sequence (RMS, rho): `pointwise_rule` of its composed term
+    (`ScalarMap.term`) under GAUSSIAN_SOURCE; refused where that term has no chart program."""
+    from .defn.regions import scalar_function
+    from .scalar_maps import GAUSSIAN_SOURCE
+    at = {instances[iid][0].output: iid}
+    for o in reversed(smap.ops):
+        for t, i in zip(o.inputs, instances[at[o.output]][2]):
+            at.setdefault(t, i)
+    composed = smap.term(lambda o: model.op_scale.get((o, layer), 1.0), sc.ctx.factor)
+    found = None if composed is None else scalar_function(composed, affine=True)
+    op = instances[iid][0]
+    if found is None:
+        raise FirstStepRefused(f"{op.output.name}: one scalar function of {smap.source.name} (`scalar_maps`) whose "
+                               "composed term has no chart program: its first-step constant is not derived")
+    source = at[smap.source]
+    x = inputs[smap.source] if source is None else stats[source]
+    f = found[0]
+    sc.state(GAUSSIAN_SOURCE)
+    rule = replace(pointwise_rule(sc, op, x, f), rms=constants.act_rms(f, x.rms))
+    across = x.rho if x.rho_across is None else x.rho_across
+    return (source,), [x], (rule, (rule.rms, constants.act_corr(f, x.rms, x.rho)),
+                            (rule.rms, constants.act_corr(f, x.rms, across)))
+
+
+def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, layer,
+          given=None) -> tuple[StepRule, Stat]:
     """An op's first-step rule on its inputs' statistics (`Primitive.first_step`), with the executed output scale
-    ``factor``, and its output's statistics."""
+    ``factor``, and its output's statistics; ``given``: its rule with its output's moments (`_scalar_map`)."""
     from .primitives import of
     from .primitives.base import UnsupportedFirstStepError
     ctx = sc.ctx
-    y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
-    y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
     if op.param is not None and op.output.name in sc.coherent:
         raise UnsupportedFirstStepError(op.kind, op, "its parameter's broadcast copies are read coherent at init "
                                         "(`provenance.coherent_copy_sums`: identical, or a bound); its gradient law "
                                         "sums them as independent uses (CLT), which neither reading is")
-    rule = of(op).first_step(op, xs, y, sc)
+    if given is not None:
+        rule, y, y1 = given
+    else:
+        y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
+        y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
+        rule = of(op).first_step(op, xs, y, sc)
     if factor != 1.0:
         if op.output in ctx.notes:
             raise FirstStepRefused(f"{op.output.name}: executed output scale {factor:g} cannot be composed with "

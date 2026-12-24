@@ -3,7 +3,7 @@ constant c times one of the readable forms (c T, T / c, -T, peeled until none is
 linear forms (constants times one input, `_combination`):
 - a sum of forms with a constant or one drawn parameter (a fixed zero: no form),
 - a product of two forms of distinct inputs, a mask draw times a form,
-- a registered scalar function of one form.
+- a registered scalar function of one form, or a composition of chart leaves of one input.
 A constant may be the op's own parameter at a known init value, whose gradient the adjoint gives
 (`_parameter_gradient`). An adjoint is read as the seed times a constant times at most one factor (`_cotangent`), which
 must be the term's own partial (`diff.partial`)."""
@@ -355,6 +355,19 @@ def _pointwise(t, adjoint, op, xs, sc):
     return _through(pointwise_rule(sc, op, signed(xs[i], c), t.fn), [None if d is None else factor])
 
 
+def _region(t, op, xs, sc):
+    """The `StepRule` of y = f(x), f a composition of chart leaves of the op's one input (`regions.scalar_function`),
+    its adjoint `diff.adjoint`'s exact derivative of that term; None for any other term."""
+    from ..step_constants import pointwise_rule
+    from .regions import scalar_function
+    if not (isinstance(t, Co) and len(xs) == 1 and (read := scalar_function(t)) is not None):
+        return None
+    f, leaf = read
+    if not (isinstance(leaf, Input) and not leaf.one_hot and _alike(leaf, t)):
+        return None
+    return pointwise_rule(sc, op, xs[leaf.index], f)
+
+
 def _masked(t, adjoint, op, xs, sc):
     """The `StepRule` of y = m L, m a `mask.Inverted` draw (keep probability 1 / E m^2 from the law) and L a linear form of
     the op's one input, in either order; the identity where it never drops (eval mode); None for any other term."""
@@ -444,7 +457,7 @@ def _read(defn, op, xs, sc):
     if None in adjoint:
         return None         # only `_summed` derives the parameter's gradient
     return (_product(t, adjoint, op, xs, sc) or _pointwise(t, adjoint, op, xs, sc) or _masked(t, adjoint, op, xs, sc)
-            or _transported(t, adjoint, op, xs, sc))
+            or _transported(t, adjoint, op, xs, sc) or _region(t, op, xs, sc))
 
 
 def _drawn_elsewhere(t: Term, op, ctx) -> bool:
