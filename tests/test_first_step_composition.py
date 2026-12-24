@@ -43,6 +43,7 @@ REGIONS = {
     "sinh": lambda x: co("div", co("sub", co("exp", x), co("exp", co("neg", x))), _const(2)),
     "cosh": lambda x: co("div", co("add", co("exp", x), co("exp", co("neg", x))), _const(2)),
     "expm1": lambda x: co("sub", co("exp", x), _const(1)),
+    "1 - x/2": lambda x: co("sub", _const(1), co("div", x, _const(2))),
 }
 OPS = {
     "x x": lambda g, h: g.mul(h, h, "F"),

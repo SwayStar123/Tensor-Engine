@@ -360,7 +360,7 @@ def _region(t, op, xs, sc):
     its backward factor f' the program's weak derivative (torch's almost everywhere); None for any other term."""
     from ..step_constants import pointwise_rule
     from .regions import scalar_function
-    if not (isinstance(t, Co) and len(xs) == 1 and (read := scalar_function(t)) is not None):
+    if not (isinstance(t, Co) and len(xs) == 1 and (read := scalar_function(t, affine=True)) is not None):
         return None
     f, leaf = read
     if not (isinstance(leaf, Input) and not leaf.one_hot and _alike(leaf, t)):

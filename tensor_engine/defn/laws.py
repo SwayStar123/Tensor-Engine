@@ -945,6 +945,11 @@ def evaluate(out, op, xs, ctx, *, supplied=False) -> Law:
     from . import regions, selection, scan, structure
     from .rec import moments
 
+    def mapped(fn, leaf):
+        x = _even(read(leaf), op)
+        rms = constants.act_rms(fn, x.rms)
+        return Law(rms, {k: Gram(constants.act_corr(fn, x.rms, g.rho)) for k, g in x.gram.items()}, image=Image(fn, x))
+
     def read(y):
         if isinstance(y, t.Input):
             x = xs[y.index]
@@ -972,13 +977,17 @@ def evaluate(out, op, xs, ctx, *, supplied=False) -> Law:
             if (r := radial(y, t.Term)) and None not in r.dims:      # a computed source: no row law
                 return _normalised(r, op, _even(read(r.source), op), ctx, ctx.numel(r.dims) // r.square.groups)
             if applied := (y.fn, y.args[0]) if structure.activation(y) else regions.scalar_function(y):
-                fn, leaf = applied
-                x = _even(read(leaf), op)
-                rms = constants.act_rms(fn, x.rms)
-                gram = {k: Gram(constants.act_corr(fn, x.rms, g.rho)) for k, g in x.gram.items()}
-                return Law(rms, gram, image=Image(fn, x))
-        if (law := _polynomial(y, op, read, ctx)) is not None:
+                return mapped(*applied)
+        try:
+            law = _polynomial(y, op, read, ctx)
+        except FirstStepRefused:
+            if not (isinstance(y, t.Co) and regions.scalar_function(y, affine=True)):
+                raise
+            law = None
+        if law is not None:
             return law
+        if isinstance(y, t.Co) and (applied := regions.scalar_function(y, affine=True)):
+            return mapped(*applied)        # an affine map of one leaf with a literal the polynomial law has no law for
         if isinstance(y, t.Red) and y.how in ("sum", "mean") and y.groups == 1:
             law = _clt(y.labels, (y.arg,), y.over, op, read, ctx)
             return law.scaled(1 / ctx.numel(tuple(lab.dim for lab in y.over))) if y.how == "mean" else law
