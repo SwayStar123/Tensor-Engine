@@ -858,8 +858,13 @@ PLANTED = [
 ]
 
 
-@pytest.mark.parametrize("fact, kind, attribute, value", PLANTED,
-                         ids=[f"{p[0]}-{p[1]}-{i}" for i, p in enumerate(PLANTED)])
+# the planted declarations after each fact's first, which `tests/plants/refusals_15` plants (its `FAULTS`) as the fact
+# check's fault: (index in PLANTED, declaration)
+FURTHER = [(i, p) for i, p in enumerate(PLANTED) if any(q[0] == p[0] for q in PLANTED[:i])]
+
+
+@pytest.mark.parametrize("fact, kind, attribute, value", [p for _, p in FURTHER],
+                         ids=[f"{p[0]}-{p[1]}-{i}" for i, p in FURTHER])
 def test_a_planted_wrong_declaration_is_refuted(monkeypatch, fact, kind, attribute, value):
     of_kind = [site for site in _all_sites() if site.op.kind == kind]     # executed (derived) before the plant
     monkeypatch.setattr(type(PRIMITIVES[kind]), attribute, value)
