@@ -1541,8 +1541,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     "changes by O(1) per step" bound on the raw scores (`solve.py` ~2306, `_resolved` ~8730); bound the scores relative
     to their consumer's multiplier. Also open: why the pre-matmul writing still reports a conflict (nondegenerate
     softmax input short n^-1/2).
-  - *Indexed RoPE buffer* (`frontend.py` ~3973): `self.freqs[None, :]` becomes `_tensor_constant0`, so the rope match
-    misses the buffer and the refusal says the frequencies are not a buffer; follow the indexed buffer's lineage.
+  - *Indexed RoPE buffer* (xfail `test_frontend_reach.py`; `frontend.py` ~3973): under the fx trace (not
+    `use_export=True`) `self.freqs[None, :]` becomes `_tensor_constant0`, so the rope match misses the buffer and the
+    refusal falsely says the frequencies are not a buffer; follow the indexed buffer's lineage.
   - *Muon fixed-β over batch* (`sde.py` ~862): derive the fixed-memory stationary response and integrated covariance for
     the orthogonalised transform (AutoP: lr B, ε B^-1 at slow memory; the engine matches only with slow memory).
   - *Batch lr at a fixed budget*: `sde.py` (~278) withholds lr without `duration_exponent`, but at fixed D the B power is
