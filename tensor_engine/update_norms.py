@@ -11,6 +11,9 @@
   gamma for every update). The published form is a fixed per-shape rescaling of the inner transform, so it keeps
   Muon's rank-independent lr; the actual form makes the step's effect depend on the gradient's rank (its entries are
   pinned to gamma while the action's gain still moves with the rank).
+* `ShapeScaled(inner, gamma, terms)`: Q'(G) = gamma max_k rows^a_k cols^b_k Q(G) on the (rows, cols) matrix the step
+  executes on, a fixed per-shape factor (torch.optim.Muon's adjust_lr_fn: `MUON_LR_ADJUSTMENTS`); its entry exponent
+  is the inner's plus the factor's (`claims.SHAPE_SCALED_ENTRY`), rows on the fan-out side unless stored transposed.
 * `Clipped(inner, d)`: Adafactor's update clipping U / max(1, RMS(U) / d) (Shazeer & Stern 2018, Sec. 6) over any
   transform: a factor in [d / RMS(U), 1] on each step, which changes no exponent while RMS(U) = Theta(1). `ADAFACTOR`
   clips the factored estimator.
@@ -34,13 +37,14 @@ import dataclasses
 import functools
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 
 from . import core
 from .assumptions import BALANCED_ROW_ENERGY, DENSE_RANK_ONE_FACTOR, ExactRank, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, Identity,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2)
-from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
+from .claims import BALANCED_UNIT_ROWS, QK_CLIP, SHAPE_SCALED_ENTRY, UNIT_RMS_RESCALE
 from .crossover import BaseCount, Crossover
 from .damped import consumed
 from .errors import DerivationError, FirstStepRefused, LimitRefusal
@@ -48,6 +52,7 @@ from .exponents import ONE, Mono, mono_max, mono_min
 from .grades import Expression, Formed, Norm
 from .lag_enclosure import LagLift
 from .linear_filter import Filter
+from .newton_schulz import Orthogonaliser
 from .working_precision import working_dtype
 
 BALANCED_POSITION_SUM = Stated(
@@ -207,6 +212,85 @@ class UnitRMS(Wrapper):
 
     def full_rank_rms(self, rows, cols):
         return self.gamma
+
+
+@dataclass(frozen=True)
+class ShapeScaled(Wrapper):
+    """Q'(G) = gamma max_k rows^a_k cols^b_k Q(G): a positive factor fixed by the shape of the (rows, cols) matrix the
+    step executes on (see module docstring). ``terms``: the (a_k, b_k). The rows are the fan-out side, the fan-in side
+    once ``flipped`` (a matrix stored (in, out), `transposed`). Vectors run the inner's vector rule unscaled."""
+    inner: Transform = Orthogonal()
+    gamma: float = 1.0
+    terms: tuple[tuple[Fraction, Fraction], ...] = ((Fraction(0), Fraction(0)),)
+    flipped: bool = False
+    scalar_multiple = True
+    fixed_multiple = True
+    covariant = _inner("covariant")     # a shape constant times the inner's map
+
+    def __post_init__(self):
+        object.__setattr__(self, "terms", tuple((Fraction(a), Fraction(b)) for a, b in self.terms))
+        if self.gamma <= 0 or not self.terms:
+            raise ValueError(f"ShapeScaled gamma={self.gamma}, terms={self.terms}: a positive factor of one term or more")
+        super().__post_init__()
+
+    @property
+    def name(self):
+        terms = "_".join(f"r{a}c{b}" for a, b in self.terms)
+        return f"{self.inner.name}_shape{self.gamma:g}_{terms}"
+
+    @property
+    def lag_lift(self):
+        return self.inner.lag_lift      # a fixed per-shape rescale of each step
+
+    @classmethod
+    def variants(cls):
+        # torch.optim.Muon's step under its default and its one two-sided adjustment ('spectral_unclamped' is one
+        # term of 'original's max)
+        muon = Orthogonal(form=Momentum.NESTEROV_EMA, orthogonaliser=Orthogonaliser.NEWTON_SCHULZ_BF16)
+        return tuple(cls(muon, *MUON_LR_ADJUSTMENTS[fn]) for fn in ("original", "match_rms_adamw"))
+
+    def factor(self, rows: int, cols: int) -> float:
+        """The executed factor at a (rows, cols) matrix."""
+        return self.gamma * max(rows ** float(a) * cols ** float(b) for a, b in self.terms)  # boundary: float
+
+    def entry(self, g, fi, fo):
+        inner = self.inner.entry(g, fi, fo)
+        rows, cols = (fi, fo) if self.flipped else (fo, fi)
+        return mono_max(out for a, b in self.terms
+                        for out in SHAPE_SCALED_ENTRY.exponent(rows=rows * a, cols=cols * b, entry=inner))
+
+    def vectors(self):
+        return self.inner.vectors()
+
+    def transposed(self):
+        return dataclasses.replace(self, inner=self.inner.transposed(), flipped=not self.flipped)
+
+    def execute(self, g, state, t, betas, eps, *, weight=None):
+        return self._inner_step(g, state, t, betas, eps, weight) * self.factor(*g.shape)
+
+    def first_step(self, law, betas):
+        """The inner's gain and step size times the factor at the law's matrix."""
+        from .step_constants import StepResponse
+        inner, factor = self.inner.first_step(law, betas), self.factor(law.rows, law.cols)
+        return StepResponse(factor * inner.gain, factor * inner.fro)
+
+    def unit_ball(self):
+        """None: a max of shape monomials no rows^a cols^b radius holds."""
+        return None
+
+    def full_rank_rms(self, rows, cols):
+        inner = self.inner.full_rank_rms(rows, cols)
+        return None if inner is None else inner * self.factor(rows, cols)
+
+
+# torch.optim.Muon's adjust_lr_fn as (gamma, terms) over its matrix's (A, B) = (rows, cols): None and "original"
+# sqrt(max(1, A / B)), "match_rms_adamw" 0.2 sqrt(max(A, B)), "spectral_unclamped" sqrt(A / B)
+_HALF = Fraction(1, 2)
+MUON_LR_ADJUSTMENTS = {
+    "original": (1.0, ((Fraction(0), Fraction(0)), (_HALF, -_HALF))),
+    "match_rms_adamw": (0.2, ((_HALF, Fraction(0)), (Fraction(0), _HALF))),
+    "spectral_unclamped": (1.0, ((_HALF, -_HALF),)),
+}
 
 
 UPDATE_CLIPPING = Stated(

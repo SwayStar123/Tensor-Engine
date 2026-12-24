@@ -90,6 +90,20 @@ theorem unit_rms_rescale_scaling_holds : unit_rms_rescale_scaling := by
   intro N g r hN
   rw [one_mul, one_mul, Real.rpow_add hN]
 
+/-! ### shape_scaled_entry -/
+
+theorem shape_scaled_entry_identity_holds : shape_scaled_entry_identity := by
+  intro N γ x y hN hγ
+  rcases le_total x y with h | h
+  · rw [max_eq_right h]
+    exact max_eq_right (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN h) hγ.le)
+  · rw [max_eq_left h]
+    exact max_eq_left (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN h) hγ.le)
+
+theorem shape_scaled_entry_scaling_holds : shape_scaled_entry_scaling := by
+  intro N r c e hN
+  rw [one_mul, one_mul, one_mul, ← Real.rpow_add hN, ← Real.rpow_add hN]
+
 /-! ### orthogonal_full_rank_rms -/
 
 lemma un_frob_UVt {m n r : ℕ} (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ)

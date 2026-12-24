@@ -26,6 +26,7 @@ A slope and its standard error come from the seeds (`fit`); finite sizes bias sl
 """
 from __future__ import annotations
 
+import copy
 import ctypes
 import gc
 import inspect
@@ -84,7 +85,7 @@ from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks,
-                    null_changes, onset, zero_init_params)
+                    null_changes, onset, orders, zero_init_params)
 from .param_geometry import ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_branches, inherited_premises,
                                parameterize)
@@ -101,8 +102,8 @@ from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
-from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
-                    Unsettled, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
+from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, eps_sized_for, evaluate_resolved,
+                    excluded_axis, Unsettled, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -2241,9 +2242,31 @@ def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
     grown part stays ``d``'s: what reads a weight's trained size reads it as trained, an upper bound at a first step
     (its weights at init). The steps are damped by the eps the executed rules size (`readings.step_one_orders`), or
     undamped (``damping`` False)."""
-    first = step_one_orders(d, optimizer, damping).update[0]
+    view = optimizer.first_steps()
+    first = (step_one_orders(d, optimizer, damping) if view is optimizer
+             else _first_map_orders(d, optimizer, view, damping)).update[0]
     return {name: replace(s, mu=first[name]) if s.mu is not None and name in first else s
             for name, s in d.scales.items()}
+
+
+def _first_map_orders(d: Derivation, optimizer, view, damping: bool):
+    """The step-1 orders where some first steps run another map than the steady one (`Transform.first_step_transform`):
+    `onset.orders` of ``view`` (`Optimizer.first_steps`) with each update shifted so its lr stays the one ``optimizer``
+    derives, mu + E_first(s) - E(s) at the gradient s its steady step is sized by, the first map sized there too."""
+    shifted = copy.copy(d)
+    shifted.orders_memo = type(d.orders_memo)()
+    scales, peak = dict(d.scales), {}
+    for name, r in d.params.items():
+        if r.mu is None:
+            continue
+        sized = optimizer.step_gradient(r)
+        entries = [optimizer.step_entry(r, Mono(), sized, first=first) for first in (True, False)]
+        if undetermined := next((e for e in entries if isinstance(e, Undetermined)), None):
+            raise DerivationError(f"{name}'s first-step entry: {undetermined}")
+        scales[name] = replace(scales[name], mu=scales[name].mu + entries[0] - entries[1])
+        peak[name] = sized
+    shifted.scales = scales
+    return orders(eps_sized_for(shifted, view), view, damping, peak=peak)
 
 
 @structural.scope()

@@ -67,6 +67,26 @@ UNIT_RMS_RESCALE = Claim(
 """,
 )
 
+SHAPE_SCALED_ENTRY = Claim(
+    name="shape_scaled_entry",
+    bounds=Bounds.EXACT,
+    used_by=("update_norms.ShapeScaled.entry (a fixed per-shape factor gamma max_k rows^a_k cols^b_k on a step: "
+             "torch.optim.Muon's adjust_lr_fn; the rule reads each term at rows = a_k fan_out, cols = b_k fan_in and "
+             "takes their max)"),
+    statement=("A step Q scaled by a positive factor f has RMS f RMS(Q) (`unit_rms_rescale`). For f = gamma max_k "
+               "m^a_k n^b_k at m = N^p, n = N^q (gamma > 0, N >= 1) each term is gamma N^(a_k p + b_k q), and the max "
+               "of two such terms is gamma N^ of the max of their exponents (exact, rpow monotone in its exponent for "
+               "N >= 1), so by induction f = gamma N^max_k(a_k p + b_k q). Exponent reading: the step's entry scale "
+               "is the max over k of (a_k p) + (b_k q) + the inner entry's."),
+    terms=((("rows", F(1)), ("cols", F(1)), ("entry", F(1))),),
+    lean_identity="""
+∀ (N γ x y : ℝ), 1 ≤ N → 0 < γ → max (γ * N ^ x) (γ * N ^ y) = γ * N ^ (max x y)
+""",
+    lean_scaling="""
+∀ (N r c e : ℝ), 0 < N → N ^ r * N ^ c * N ^ e = N ^ ({c0_rows} * r + {c0_cols} * c + {c0_entry} * e)
+""",
+)
+
 ORTHOGONAL_FULL_RANK_RMS = Claim(
     name="orthogonal_full_rank_rms",
     used_by=("calculus.Orthogonal.full_rank_rms (what the published update-RMS matching divides by: Moonlight's "
@@ -233,7 +253,7 @@ QK_CLIP = Claim(
     rests=(CLIP_AS_MULTIPLIER,),
 )
 
-CLAIMS = (UNIT_RMS_RESCALE, ORTHOGONAL_FULL_RANK_RMS, BALANCED_UNIT_ROWS, BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN,
+CLAIMS = (UNIT_RMS_RESCALE, SHAPE_SCALED_ENTRY, ORTHOGONAL_FULL_RANK_RMS, BALANCED_UNIT_ROWS, BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN,
           QK_CLIP)
 
 # further Lean theorems whose axioms the tests check

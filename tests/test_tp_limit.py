@@ -315,7 +315,8 @@ def test_damped_muon_series_is_newton_schulz_at_true_scale(grow, gap):
 
 
 def _damped_hyper(eps, orthogonaliser=Orthogonaliser.NEWTON_SCHULZ):
-    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)), orthogonaliser=orthogonaliser)
+    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)), zero_state_term=lambda betas: None,
+                                orthogonaliser=orthogonaliser)
     return SimpleNamespace(transform=transform, betas=(0.0, 0.0), eps=eps, lr=Scalar(0.1, Fraction(0)),
                            mult=Scalar(1.0, Fraction(0)))
 

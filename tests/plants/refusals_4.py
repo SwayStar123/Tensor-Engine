@@ -24,7 +24,8 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, 
                                     _outer_products, _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
                                     full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
-from tensor_engine.stock_reading import _adam, _asgd, _rmsprop, read_optimizer
+from tensor_engine.step_schedules import Rectified
+from tensor_engine.stock_reading import _adam, _asgd, _muon, _radam, _rmsprop, read_optimizer
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
@@ -56,8 +57,8 @@ from tensor_engine.tp.program import LimitModel, LimitRefusal
 from tensor_engine.tp.reference import OutOfReach, Reference, limit_reference
 from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Node
-from tensor_engine.update_norms import Clipped
-from tensor_engine.validate import _ratios_of
+from tensor_engine.update_norms import Clipped, ShapeScaled
+from tensor_engine.validate import _first_map_orders, _ratios_of
 from tests.plants import Plant, guards
 from tests.step_constants_cases import _law
 from tests.test_attnres_residual_reading import SEQ as STACK_SEQ, VOCAB as STACK_VOCAB, Net as StackedNet
@@ -82,6 +83,9 @@ W = Mono.of(width=1)
 BETAS = (0.9, 0.99)
 RMSPROP = {"alpha": 0.99, "centered": False, "momentum": 0.0, "weight_decay": 0.0}   # a torch.optim.RMSprop group
 ADAM_GROUP = {"amsgrad": False, "decoupled_weight_decay": False, "weight_decay": 0.0}
+RADAM_GROUP = {"betas": (0.9, 0.999), "decoupled_weight_decay": False, "weight_decay": 0.0}
+MUON_GROUP = {"ns_coefficients": (3.4445, -4.775, 2.0315), "ns_steps": 5, "nesterov": True, "momentum": 0.95,
+              "adjust_lr_fn": None}
 
 
 def _read(faults: str | None = None):
@@ -101,6 +105,15 @@ def _read(faults: str | None = None):
         groups.append({"params": [nn.Parameter(torch.zeros(1))]})
     extra = {"maximize": {"maximize": True}, "setting": {"momentum": 0.9, "dampening": 1.0}}.get(faults, {})
     return read_optimizer(kind(groups, lr=0.1, **extra), traced, model)
+
+
+def _first_orders(planted: bool):
+    """`_first_map_orders` of an MLP under RAdam, its first-step entry ``planted`` undetermined."""
+    radam = Chain(Rectified())
+    entry = radam.step_entry
+    planted_entry = lambda r, mu, s, first=False: Undetermined("planted") if first else entry(r, mu, s)
+    optimizer = SimpleNamespace(step_gradient=radam.step_gradient, step_entry=planted_entry if planted else entry)
+    return _first_map_orders(derive_for(mlp(2), radam), optimizer, radam.first_steps(), True)
 
 
 @cache
@@ -203,6 +216,16 @@ CALCULUS = {
               raises=ValueError)),
     "tensor_engine.stock_reading:_adam": Plant(lambda: _adam({"amsgrad": False, "weight_decay": 0.0}),
                                                lambda: _adam(ADAM_GROUP), raises=ValueError),
+    "tensor_engine.stock_reading:_radam": Plant(lambda: _radam({**RADAM_GROUP, "betas": (0.9, 0.6)}),
+                                                lambda: _radam(RADAM_GROUP), raises=ValueError),
+    "tensor_engine.stock_reading:_muon": Plant(lambda: _muon({**MUON_GROUP, "ns_steps": 6}), lambda: _muon(MUON_GROUP),
+                                               raises=ValueError),
+    "tensor_engine.step_schedules:Rectified.__post_init__": Plant(
+        lambda: Rectified(inner=Elementwise(damped=False)), Rectified, raises=ValueError),
+    "tensor_engine.update_norms:ShapeScaled.__post_init__": Plant(lambda: ShapeScaled(terms=()),
+                                                                 lambda: ShapeScaled(terms=((0, 0),)), raises=ValueError),
+    "tensor_engine.validate:_first_map_orders": Plant(lambda: _first_orders(True), lambda: _first_orders(False),
+                                                      raises=DerivationError),
     "tensor_engine.stock_reading:_asgd": Plant(lambda: _asgd({"lambd": 1e-4, "weight_decay": 0.0}),
                                                lambda: _asgd({"lambd": 0.0, "weight_decay": 0.0}), raises=ValueError),
     "tensor_engine.stock_reading:read_optimizer": tuple(

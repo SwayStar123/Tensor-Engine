@@ -119,6 +119,11 @@ class Optimizer:
         """Change only the branch selected for this parameter; other branches need not support the control."""
         raise NotImplementedError
 
+    def first_steps(self) -> Optimizer:
+        """This optimizer with every transform at the map its first steps run (`Transform.first_step_transform`):
+        itself where each runs its steady one."""
+        return self
+
     def first_step_probe(self) -> Optimizer:
         """This optimizer read at one measured first step (`bounds.rank_one_lifts`): a declared rank one is checked at
         the base counts only (`check_rank_one`), not along the axes its counts grow on."""
@@ -687,6 +692,12 @@ class Transform:
         return Homogeneity.of(self.output, self.damping) if self.covariant and self.executable else None
 
     @property
+    def first_step_transform(self) -> Transform:
+        """The transform whose map its first step executes (`Chain.step_entry` with ``first``): itself, unless its map
+        changes with the step index (`step_schedules.Rectified`)."""
+        return self
+
+    @property
     def gradient_free_step(self) -> bool:
         """Its step size does not scale with the gradient: its output's gradient grade is 0 in every regime."""
         return {grade.gradient for grade in self.output.grades} == {0}
@@ -1006,6 +1017,12 @@ class Wrapper(Transform):
     unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
+
+    @property
+    def first_step_transform(self):
+        """This wrapper over the inner's first-step transform."""
+        first = self.inner.first_step_transform
+        return self if first is self.inner else dataclasses.replace(self, inner=first)
 
     @property
     def uncorrected_damped_moment(self):
@@ -3562,6 +3579,14 @@ class Chain(Optimizer):
             return transform
         return with_settings(transform, rank="auto")
 
+    def first_steps(self) -> Chain:
+        first = self.transform.first_step_transform
+        if first is self.transform and self.vectors.first_step_transform is self.vectors:
+            return self
+        out = copy.copy(self)
+        out.transform, out.vectors = first, self.vectors.first_step_transform
+        return out
+
     def first_step_probe(self) -> Chain:
         out = copy.copy(self)
         out.first_step = True
@@ -3643,6 +3668,8 @@ class Chain(Optimizer):
         setting is the one its declared counts read (`step_one_rank`), undetermined where none are declared."""
         from .sde import Undetermined
         transform = self._for(r.param, r.geometry)
+        if first:
+            transform = transform.first_step_transform
         if first and self.first_step_reads_counts(r.param, r.geometry):
             if (one := step_one_rank(r.geometry)) is None:
                 return Undetermined("its first step's rank is not read: the graph does not declare its counts")
@@ -3921,6 +3948,14 @@ class Assignment(Optimizer):
                      for applies, optimizer, manifold in self.rules]
         return out
 
+    def first_steps(self) -> Assignment:
+        views = [(applies, optimizer.first_steps(), manifold) for applies, optimizer, manifold in self.rules]
+        if all(view[1] is rule[1] for view, rule in zip(views, self.rules)):
+            return self
+        out = copy.copy(self)
+        out.rules = views
+        return out
+
     def first_step_probe(self) -> Assignment:
         out = copy.copy(self)
         out.rules = [(applies, optimizer.first_step_probe(), manifold) for applies, optimizer, manifold in self.rules]
@@ -4139,4 +4174,4 @@ class Sphere(Assignment):
 
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
-from . import dual, relative, update_norms, filter_transforms  # noqa: E402,F401  (registration order: `executed_transforms`)
+from . import dual, relative, update_norms, filter_transforms, step_schedules  # noqa: E402,F401  (registration order: `executed_transforms`)

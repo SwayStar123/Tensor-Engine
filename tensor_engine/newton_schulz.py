@@ -61,6 +61,24 @@ def orthogonalise(g, steps: int = NEWTON_SCHULZ_STEPS, eps: float = NEWTON_SCHUL
     return x.T if transposed else x
 
 
+def orthogonalise_floored(g, eps: float = NEWTON_SCHULZ_EPS, quantity=None, steps: int = NEWTON_SCHULZ_STEPS):
+    """torch.optim.Muon's Newton-Schulz: the quintic in bfloat16 (its working dtype, `Formed.BFLOAT16`) on G divided by
+    the floor max(||G||_F, eps), not shifted by eps; the fused b A + c A^2 and a X + B X products as torch forms them
+    (`torch.addmm`, one rounding each). The step in ``g``'s dtype (bfloat16 values)."""
+    import torch
+    a, b, c = NEWTON_SCHULZ
+    x = _working(g, Orthogonaliser.NEWTON_SCHULZ_BF16)
+    transposed = x.shape[0] > x.shape[1]
+    if transposed:
+        x = x.T
+    norm = x.norm()
+    x = x / norm.clamp(min=consumed(eps, quantity, norm))
+    for _ in range(steps):
+        gram = x @ x.T
+        x = torch.addmm(x, torch.addmm(gram, gram, gram, beta=b, alpha=c), x, beta=a)
+    return (x.T if transposed else x).to(g.dtype)
+
+
 def newton_schulz_polynomial(s, steps: int = NEWTON_SCHULZ_STEPS):
     """What `orthogonalise` does to each singular value of G / |G|_F."""
     a, b, c = NEWTON_SCHULZ
@@ -169,6 +187,21 @@ ROW_BLOCK_SATURATION = Stated(
     "no longer maximal.")
 
 
+def bfloat16_saturated_branch() -> Stated:
+    """`orthogonal_saturated_branch` for the quintic run in bfloat16 on a floored normalisation."""
+    base = orthogonal_saturated_branch()
+    return Stated(
+        "orthogonal saturated Newton-Schulz branch in bfloat16",
+        f"{base.statement} Executed in bfloat16 (unit roundoff u = 2^-8, `orthogonalise_floored`, torch.optim.Muon's): each "
+        "iteration's rounding is read as unstructured, independent per entry at relative size u, so it moves each "
+        f"counted singular value by O(u) per step, {NEWTON_SCHULZ_STEPS} steps widening [lo, hi] by a constant "
+        "multiple of u and leaving every exponent the exact quintic's; directions below ~u of the top one are rounding "
+        "(no linear branch). The divisor max(||M||_F, eps) is ||M||_F + eps's reading wherever eps <= ||M||_F, as "
+        "the eps rule keeps it. Not proved: the band, the capture certificate and the first-step coefficients are "
+        "about the exact quintic (its capture is stated uncertified).",
+        special_cases=base.special_cases, gradient_rank=True)
+
+
 ORTHOGONAL_LINEAR_BRANCH = Stated(
     "orthogonal linear Newton-Schulz branch",
     f"Every counted Frobenius-normalised singular value lies below a^-K, a^K = {NEWTON_SCHULZ_LINEAR_GAIN:.4g} (a "
@@ -242,9 +275,11 @@ class OrthogonaliserRules:
 
 
 class Orthogonaliser(Choice):
-    """Muon's orthogonaliser: "newton_schulz", the shipped quintic (`orthogonalise`), or "exact_polar" (`polar`);
+    """Muon's orthogonaliser: "newton_schulz", the shipped quintic (`orthogonalise`), "newton_schulz_bf16", the
+    quintic as torch.optim.Muon runs it (`orthogonalise_floored`), or "exact_polar" (`polar`);
     its declarations are its `OrthogonaliserRules` (`rules`)."""
     NEWTON_SCHULZ = "newton_schulz"
+    NEWTON_SCHULZ_BF16 = "newton_schulz_bf16"
     EXACT_POLAR = "exact_polar"
 
     @property
@@ -266,6 +301,10 @@ RULES = {
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
         flat_spectrum=True,
         lag_energy=newton_schulz_energy),
+    Orthogonaliser.NEWTON_SCHULZ_BF16: OrthogonaliserRules(
+        orthogonalise_floored, newton_schulz_polynomial, QUINTIC_MONOTONICITY,
+        _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=False, linear_branch=False, eps_inert=False,
+        formed=Formed.BFLOAT16, spectrum=lambda branch: bfloat16_saturated_branch(), flat_spectrum=True),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps, quantity: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,

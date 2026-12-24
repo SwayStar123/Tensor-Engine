@@ -1053,3 +1053,42 @@ def test_disjoint_decided_factors_with_floors_are_no_decided_zero_gradient():
     with pytest.raises(LimitRefusal, match="every product of its decided orders is zero"):
         leading_common([(d, x)])
     assert leading_common([(Series(d.terms), x)]) is None
+
+
+def test_dampened_sgds_limit_takes_torchs_first_step_term():
+    """Heavy ball under dampening starts M_1 = G, not (1 - d) G: the limit's weights (`limits.executed_weights`, which
+    the grown and explicit steps read) are the executed recurrence's from step one, and an explicitly stored gain
+    trained in the limit moves as torch.optim.SGD moves it at finite width, every step."""
+    from tensor_engine.calculus import Chain, Identity
+    from tensor_engine.tp.limits import executed_weights
+    transform, betas, steps = Identity(dampening=0.5), (0.9, 0.99), 4
+    for t in range(1, steps + 1):
+        gradients = torch.eye(t, dtype=torch.float64)
+        state = {}
+        for g in gradients:
+            executed = transform.form.step(g, state, betas[0], transform.dampening).clone()
+        assert executed.tolist() == pytest.approx([executed_weights(transform, betas)(t, s) for s in range(1, t + 1)])
+    graph = Graph()
+    classes = graph.dim("classes")
+    output = graph.gain(graph.input("a", classes, encoding="dense"), "gain", ())
+    graph.loss(output)
+    opt = Chain(transform)
+    derivation = derive_for(graph, opt)
+    model = LimitModel(graph, derivation, parameterize(derivation, opt), opt, {"classes": 2}, betas=betas)
+    model.hyper["gain"] = dataclasses.replace(model.hyper["gain"], lr=Scalar(1.0), mult=Scalar(1.0))
+    finite = GraphModel(graph, derivation, parameterize(derivation, opt), Shape({"classes": 2}, {"width": 2}, {})).double()
+    stored = finite.params["gain__0"]
+    mult = finite.multiplier("gain")
+    sgd = torch.optim.SGD([stored], lr=1 / mult ** 2, momentum=betas[0], dampening=0.5)
+    tokens = torch.zeros(1, 1, dtype=torch.long)
+    for step in range(1, steps + 1):
+        inputs = {"a": torch.tensor([[[float(step), 1.0 - step]]], dtype=torch.float64)}
+        cotangent = {"gain": torch.ones(1, 1, 2, dtype=torch.float64) / 2}
+        model.forward(tokens, inputs=inputs)
+        model.backward(tokens, loss_grads=cotangent)
+        model.step(step)
+        sgd.zero_grad()
+        logits, _ = finite(tokens, inputs=inputs)
+        (logits[0] * cotangent["gain"]).sum().backward()
+        sgd.step()
+        torch.testing.assert_close(stored.detach() * mult, model.params["gain__0"].value.coef(0))

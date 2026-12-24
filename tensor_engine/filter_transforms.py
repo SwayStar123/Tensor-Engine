@@ -253,9 +253,9 @@ NADAM_SCHEDULE = Stated(
     "nadam momentum schedule",
     "Executed: NAdam's [(1 - mu_t) / (1 - P_t) g + mu_{t+1} / (1 - P_{t+1}) m] / (sqrt(v_hat) + eps), mu_t = beta1 (1 "
     "- 0.96^(psi t) / 2), P_t = mu_1 ... mu_t, m Adam's uncorrected EMA (torch.optim.NAdam). The rules read the "
-    "stationary step (P -> 0, mu -> beta1, or beta1 / 2 at psi = 0): (1 - mu) g + mu m. Its transients (mu_t's over "
-    "~1 / (psi ln(1/0.96)) steps, m's uncorrected 1 - beta1^t warmup) are fixed in steps only at fixed betas, so the "
-    "memory is fixed. Each executed weight lies between half and 1 / (1 - beta1) times the stationary one at lag k "
+    "stationary step (P -> 0, mu -> beta1, or beta1 / 2 at psi = 0): (1 - mu) g + mu m. mu_t's transient spans "
+    "~1 / (psi ln(1/0.96)) steps at any betas (psi alone sets it); m's uncorrected 1 - beta1^t start spans ~1 / (1 - "
+    "beta1) steps, a fixed count only at a fixed beta1: the memory is fixed. Each executed weight lies between half and 1 / (1 - beta1) times the stationary one at lag k "
     ">= 1 (mu_{t+1} in [beta1 / 2, beta1], P_{t+1} <= beta1) and the g weight in [1 - beta1, 1 + beta1]: the "
     "Nesterov filter (1 + beta1, beta1^(k+1)) bounds it above, and a growing bound grows its step too.")
 

@@ -20,12 +20,13 @@ from fractions import Fraction
 
 
 class Formed(Enum):
-    """The dtype an executed quantity is formed in, from its optimizer state's: the state's own, or at least float32
-    (narrower states promoted; `working_precision.working_dtype` maps it). It declares where each damped quantity and
-    its eps are formed (`calculus.Transform.damped_quantities`) and the working precision of undamped normalisations
+    """The dtype an executed quantity is formed in, from its optimizer state's: the state's own, at least float32
+    (narrower states promoted), or bfloat16 whatever the state's (`working_precision.working_dtype` maps it). It
+    declares where each damped quantity and its eps are formed (`calculus.Transform.damped_quantities`) and the working precision of undamped normalisations
     (`calculus.scaled_l2`, `Grafted`, `Relative`, `Balanced`, `max_norm.rescaled`)."""
     STATE = "the state's dtype"
     FLOAT32 = "at least float32"
+    BFLOAT16 = "in bfloat16"      # whatever the state's dtype (torch.optim.Muon's Newton-Schulz)
 
 
 class GradeError(ValueError):
