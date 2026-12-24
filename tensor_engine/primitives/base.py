@@ -82,7 +82,7 @@ from ..defn.entrywise import read as scalar_program
 from ..defn.surface import Surface, trace as traced_call
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys, union_empty
-from ..defn.scalar import affine as affine_term, divisor, jet, lower, scalar, uniform
+from ..defn.scalar import affine as affine_term, divisor, jet, lower, scalar, uniform, validated
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -971,9 +971,9 @@ class Primitive:
 
     def value_bounds(self, op: Op) -> tuple[float, float] | None:
         """(low, high) containing every executed output entry, or None.
-        Top: unbounded."""
+        Top: unbounded; a replaced executor bounds nothing."""
         defn = term_for(self, op)
-        return None if defn is None else scalar(op, defn).bounds
+        return None if defn is None or not validated(defn.out) else scalar(op, defn).bounds
 
     def capture_write_scale(self, op: Op, scales: dict[str, Mono]) -> Mono:
         """Scale of this stream op's contribution to its stream fixed point."""

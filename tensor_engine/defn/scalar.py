@@ -34,10 +34,7 @@ def _binding(t, *, built_in=False) -> str | None:
     executor. ``built_in`` (a wire's built-in law): None, not a refusal, for all but arithmetic and original executors;
     a new registration carries its own executor contract."""
     if built_in:
-        try:
-            name = _binding(t)
-        except DerivationError:
-            return None
+        name = _checked(t)
         return None if name in ACTIVATIONS and name not in _KERNELS else name
     from .program import require
     from .regions import _ARITY
@@ -78,6 +75,19 @@ def _binding(t, *, built_in=False) -> str | None:
             require(False, t, "torch to validate the loaded execution table")
         require(name == fn and table[fn] is expected, t, f"an execution contract for the replacement of {fn}")
     return name
+
+
+def _checked(t):
+    """`_binding`, reading a refusal as a replaced executor (None): what a fact query may not rely on."""
+    try:
+        return _binding(t)
+    except DerivationError:
+        return None
+
+
+def validated(out) -> bool:
+    """Whether every scalar constructor in ``out`` runs its validated executor (`_binding`)."""
+    return all(_checked(n) is not None for n in term.walk(out) if isinstance(n, term.Co))
 
 
 def _function(t):

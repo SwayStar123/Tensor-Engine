@@ -424,6 +424,17 @@ def _pair_axes(cell, actual, keys):
     return nodes[actual]
 
 
+def _input_axis(extent):
+    return isinstance(extent, tuple) and extent[:1] == ("input",)
+
+
+def _growth(g, extent):
+    """A recorded extent's growth law: O(1) when finite; an input axis's, recorded with its traced extent."""
+    if isinstance(extent, int):
+        return ONE
+    return g.counts.position_extents.get(extent[1:], (None, None))[1] if _input_axis(extent) else extent
+
+
 def _position_extent(g, source, value, label):
     """Read the extent of this axis occurrence, not just its annotation or the graph default."""
     from ..exponents import is_mono
@@ -447,7 +458,7 @@ def _position_extent(g, source, value, label):
         expected, extent = (pairs.keys, key_extent) if label.sort == term.KEY else (pairs.queries, query_extent)
     else:
         require(len(layout) == len(source.labels), source, "one physical extent per position label")
-        expected = ONE if isinstance(layout[axis], int) else layout[axis]
+        expected = _growth(g, layout[axis])
         # IndexMap transports the primary position only. Other positions need their own witness.
         primary = term.laid_out(value, term.features(value.dims), layout=layout)
         if primary[axis] == term.P:
@@ -458,16 +469,12 @@ def _position_extent(g, source, value, label):
         else:
             extent = layout[axis]
             require(isinstance(extent, int), source, "a finite extent for a secondary carried position")
-    if layout is not None and isinstance(layout[axis], int):
+    if layout is not None and (isinstance(layout[axis], int) or _input_axis(layout[axis])):
         require(extent == layout[axis], source, "the recorded finite extent of the physical position axis")
-    if isinstance(extent, int):
-        growth, finite = ONE, extent
-    elif isinstance(extent, tuple) and extent[:1] == ("input",):
-        _, growth = g.counts.position_extents.get(extent[1:], (None, None))
-        finite = extent
-    else:
+    finite = extent if isinstance(extent, int) or _input_axis(extent) else None
+    if finite is None:
         require(extent == g.counts.seq, source, "a finite extent law for an independent position scale")
-        growth, finite = extent, None
+    growth = _growth(g, extent)
     require(is_mono(growth) and expected == growth, source, "the recorded growth law of the physical position axis")
     return growth, finite
 

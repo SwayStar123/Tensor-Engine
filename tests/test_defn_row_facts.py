@@ -902,9 +902,8 @@ def test_runtime_registration_cannot_shadow_scalar_semantics(monkeypatch, spelli
     assert _coefficients(g, clean) == _coefficients(ref, control, mass=False)
 
     monkeypatch.setitem(ACTIVATIONS, "sq", ACTIVATIONS["identity"])
-    shadow = g.act(h, "sq", "shadow").producer
-    y = of(shadow).defn(shadow).executes_as([z], None, CTX)
-    assert not torch.allclose(y.softmax(-1), expected)
+    with pytest.raises(DerivationError, match="unambiguous registration"):
+        g.act(h, "sq", "shadow")
     with pytest.raises(DerivationError, match="executor"):
         g.define(source, [h], "bad")
 

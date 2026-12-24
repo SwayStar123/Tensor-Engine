@@ -16,7 +16,7 @@ from ..exponents import Mono
 from ..graph import total_size
 from . import term
 from .memo import dependent, fact, table, term_for
-from .scalar import _function, _list, _nonempty, _number
+from .scalar import _checked, _list, _nonempty, _number
 
 
 @dataclass(frozen=True)
@@ -181,7 +181,8 @@ def known_scale(op, out=None) -> Passed:
 def image(out):
     from .structure import activation
     a = activation(out)
-    return a if a is not None and _function(out) != "?" else None
+    # A replaced executor has no image law: an unknown, not a refusal.
+    return a if a is not None and _checked(out) is not None else None
 
 
 def noncancelling(op, out):
@@ -551,7 +552,7 @@ def _offset_reads(root, axes):
 
 def _events(out):
     """Hazards on every derivative path: `term.walk`'s terms plus a max's first-winner term, a cancelling shift's
-    excepted (`ratio`)."""
+    (`ratio`) and a stopped operand's excepted."""
     seen, todo = set(), [out]
     while todo:
         t = todo.pop()
@@ -563,7 +564,7 @@ def _events(out):
             todo.append(row.logits)
             if row.sink is not None:
                 todo.append(row.sink)
-        else:
+        elif not isinstance(t, term.Stop):
             todo.extend(term.children(t))
         if isinstance(t, term.Red) and t.first is not None:
             todo.append(t.first)

@@ -300,8 +300,8 @@ def instruction(definition, op, ctx):
 
 @dependent
 def row_input(op, definition):
-    """The score port of a unit-mass row, read by the verified row, divisor and visibility readings. A masked logit is
-    outside the real translation theorem, so it binds its original support; a sink cannot certify mass one."""
+    """The score port of a unit-mass row, read by the verified row, divisor and visibility readings. A ratio's real
+    logits bind through the translation theorem, a masked logit its original support; a sink cannot certify mass one."""
     from ..core import finite_literal
     from ..primitives.base import visible_keys
     from .bounds import ratio
@@ -309,16 +309,18 @@ def row_input(op, definition):
     from .rows import row
     from .scalar import divisor
 
-    if not (result := ratio(definition.out)) or result.sink is not None or len(result.axes) != 1:
+    result = ratio(definition.out)
+    if result and (result.sink is not None or len(result.axes) != 1):
         return None
-    real = all(map(finite_literal, t.walk(result.logits)))
+    real = result and all(map(finite_literal, t.walk(result.logits)))
     bound = t.Defn(t.softmax(result.logits, *result.axes)) if real else definition
     site = row(op, bound)
-    if site is None or site.axis.sort != t.KEY or site.direct is None or result.axes != (site.axis,):
+    if (site is None or site.axis.sort != t.KEY or site.direct is None
+            or result and result.axes != (site.axis,)):
         return None
     source = op.inputs[site.direct]
     if (keys(op, bound, restriction=visible_keys(source)).empty or not divisor(op, definition, ())
-            or not site.ordered and keys(op, t.Defn(result.logits)).empty):
+            or result and not site.ordered and keys(op, t.Defn(result.logits)).empty):
         return None
     return source
 
