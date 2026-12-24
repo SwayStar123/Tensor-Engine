@@ -13,7 +13,7 @@ from tensor_engine.frontend import trace
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.models import hdit_graph
-from tests.cached import copied
+from tests.cached import cache, copied
 
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -61,6 +61,14 @@ def declared_stacks(build=build_hdit):
     return t, d, parameterize(d, ADAM)
 
 
+@cache
+def p155_readings(build=build_hdit):
+    """`declared_stacks`' parameter results and those of its init-scale reading (`solve._at_other_scale`, the reading
+    eps reads), computed once for every cell; the tests only read them."""
+    _, d, _ = declared_stacks(build)
+    return d.params, solve._at_other_scale(d).params
+
+
 # P155's confirmed cells: the mapping network, whose gradient reaches it through every block's zero-init AdaRMSNorm
 # linear, and split.fac, read out through the zero-init patch_out
 P155_CELLS = {"mapping": ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
@@ -74,22 +82,20 @@ def test_hdit_zero_gated_eps_tracks_the_trained_gradient(cell):
     what the gate was built from, so the depth (mapping) and width (fac) sums add coherently from their first nonzero
     step. Their eps is their trained gradient, which their init reading agrees with (it read the gates as random:
     max(depth_outer, depth_mid)^-1/2 lower for the mapping network, n^-1/2 for fac)."""
-    _, d, _ = declared_stacks()
-    at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
+    params, at_init = p155_readings()
     for name in P155_CELLS[cell]:
-        r = d.params[name]
-        assert r.eps_gradient == r.grad == at_init.params[name].grad, name
+        r = params[name]
+        assert r.eps_gradient == r.grad == at_init[name].grad, name
 
 
 @pytest.mark.parametrize("cell", P155_CELLS)
 def test_hdit_random_gates_keep_the_init_reading(cell):
     """Negative control: with the AdaRMSNorm linears and the readout random, the init reading is the first steps'
     regime, strictly below the trained gradient, and sets eps."""
-    _, d, _ = declared_stacks(random_gates)
-    at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
+    params, at_init = p155_readings(random_gates)
     for name in P155_CELLS[cell]:
-        r = d.params[name]
-        assert r.eps_gradient == at_init.params[name].grad != r.grad and r.eps_gradient.le(r.grad), name
+        r = params[name]
+        assert r.eps_gradient == at_init[name].grad != r.grad and r.eps_gradient.le(r.grad), name
 
 
 def test_hdit_traces_and_gets_consistent_width_rules():
