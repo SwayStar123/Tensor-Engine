@@ -202,11 +202,11 @@ def _regroup(joint: Dim, major: Dim, minor: Dim, split: bool) -> tuple[Regroup, 
 
 
 def _keeps_batch(op) -> bool:
-    """Whether a fold keeps the batch axis as it is and makes no key or slot axis (an executed shape that states one
-    starts with the batch and has at most one other axis that is no feature)."""
+    """Whether a fold keeps the batch axis as it is (an executed shape that states one starts with it) and makes no key
+    axis: its input has none (`laid_out_pairwise`; a key axis comes only from a contraction). Its other lead axes are
+    positions, read row-major as one (`counts.position_axes`), so a row-major fold is a bijection of entries."""
     shape = op.attrs["physical_shape"] if "physical_shape" in op.attrs else None
-    return shape is None or shape[0] == "batch" and sum(
-        not isinstance(a, Dim) and not _single(a) for a in shape[1:]) <= 1
+    return (shape is None or shape[0] == "batch") and not laid_out_pairwise(op.inputs[0])
 
 
 def _fold_keys(op) -> str:
@@ -534,7 +534,7 @@ class Reshape(Gather, Primitive):
             relation = Map("regroup", "gather", moves=ordered and _swaps_positions(attrs["order"], x.physical_layout))
         else:       # a fold or unfold between positions and features: an entry's position depends on its feature
             keys = _fold_keys(op)
-            relation = Map(("window", True), keys, moves=True, covers=keys == "identity" and _keeps_batch(op))
+            relation = Map(("window", True), keys, moves=True, covers=_keeps_batch(op))
         select = attrs.get("select") if attrs.get("slice") else None
         if select and len(x.dims) == len(op.output.dims) and all(
                 x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):

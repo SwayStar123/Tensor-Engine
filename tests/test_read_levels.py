@@ -457,8 +457,8 @@ def test_a_fold_hiding_a_position_in_the_batch_does_not_declare_covers_and_the_o
         assert _oracle(sites)
 
 
-def _key_fold_sites() -> list:
-    """The executed sites of a fold of (batch, 4, d) into (batch, 2, 2, d): the new axis a key or slot."""
+def _grid_fold_sites() -> list:
+    """The executed sites of a fold of (batch, 4, d) into a recorded (batch, 2, 2, d): a two-axis position grid."""
     from tensor_engine import Graph
     g = Graph()
     d = g.dim("d", base_size=3)
@@ -474,11 +474,12 @@ def _key_fold_sites() -> list:
     return [site for site in soundness.sites(model, model.tape) if site.op.output.name == "folded"]
 
 
-def test_a_bijective_fold_that_makes_a_key_axis_does_not_cover_and_the_oracle_refutes_it_if_it_did():
-    sites = _key_fold_sites()
-    assert sites and not any(m.covers for m in PRIMITIVES["reshape"].index_map(sites[0].op).inputs)
-    with _declared("reshape", lambda op, i, m: replace(m, covers=True)):
-        assert _oracle(sites)
+def test_a_bijective_fold_onto_a_recorded_position_grid_covers_and_the_oracle_accepts_it():
+    """An unpatchify's fold (HDiT's): a recorded layout's lead axes are all positions, read as one
+    (`counts.position_axes`), so a row-major fold reads every input entry at some output position."""
+    sites = _grid_fold_sites()
+    assert sites and all(m.covers for m in PRIMITIVES["reshape"].index_map(sites[0].op).inputs)
+    assert not _oracle(sites)
 
 
 def _merge_sites() -> list:

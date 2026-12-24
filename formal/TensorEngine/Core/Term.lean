@@ -683,13 +683,15 @@ structure Reading where
   needsTwo : Bool := false
   deriving Repr, Inhabited
 
-/-- A position singleton inserted or removed by a pure regroup has no effect on a row-major index. -/
+/-- A position singleton inserted or removed by a pure regroup, or read at its one coordinate (a pick of 0 or -1, a
+    broadcast operand's), has no effect on a row-major index: an operand of unit positions only has one position. -/
 def unitPosition (t : Term) (l : Nat) : Bool :=
   (labelOf t l).sort == .position && (labelOf t l).extent == .lit 1
 
 def squeezed (t : Term) (xs : Indices) (l : Nat) : Bool :=
   unitPosition t l && match lookup xs l with
     | [.apply _ (.radix ins outs) _] => (ins ++ outs).all (unitPosition t)
+    | [.apply _ (.pick i) _] => i == 0 || i == -1
     | _ => false
 
 def rowLabels (t : Term) (ls : List Nat) : List Nat :=
