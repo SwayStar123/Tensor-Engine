@@ -587,9 +587,8 @@ class _LoweredRegion:
                 operand, value = self.inputs[x.index]
                 for lab, stored in zip(x.labels, operand.term.labels):
                     read.setdefault(lab, value.axes[operand.labels.index(stored)])
-        labels = aten_lowering.result_axes(out, computed[0][0].labels if computed else [], read)
-        axes = [Axis("pos", inserted=True) if lab is None else replace(read[lab], keys=True) if lab.sort == term.KEY
-                else read[lab] for lab in labels]
+        read = {lab: replace(axis, keys=True) if lab.sort == term.KEY else axis for lab, axis in read.items()}
+        axes = aten_lowering.result_axes(out, read, lambda lab: Axis("feat", lab.dim), Axis("pos", inserted=True))
         if isinstance(out.term, term.Input):
             return replace(values[out.term.index], axes=axes)
         y = self.b.g.define(term.Defn(out.term), [value.tensor for value in values], name)
@@ -597,7 +596,9 @@ class _LoweredRegion:
             return replace(computed[0][1], tensor=y)
         roles = [axis.role for axis in axes]
         stored = sorted(roles, key=("batch", "pos", "feat").index)
-        return Value(y, axes, physical_axes=None if roles == stored else roles)     # an executor order only if not stored
+        # pairwise scores as stored record no executor order, under which a loss could not locate their key axis
+        scored = roles == stored and any(axis.keys for axis in axes)
+        return Value(y, axes, physical_axes=None if scored else roles)
 
 
 def _recorded_call(node, record, operands, *xs):
@@ -5014,6 +5015,7 @@ class _Builder:
         self.streams: dict[str, Value] = {}        # stack container -> its stream value
         self._ancestors: dict = {}                 # `ancestors`
         self.certified: dict[str, list] = {}       # fx node -> its `extent_free` replays
+        self.lowerings: dict[str, tuple] = {}      # fx node -> its operands and Core ATen lowering (`lowering`)
         self.handed_on: list[tuple] = []           # `note_feedback`
         self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
@@ -5919,7 +5921,9 @@ class _Builder:
         return (n1.op in ("call_function", "call_method") and target in LAYOUT_NAMES or n1.target in LAYOUT_TARGETS
                 or op_key(n1) in LAYOUT_KEYS or trailing and n1.target in TRAILING_FEATURE_TARGETS
                 or n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target)
-                or _is_interpolate_target(n1.target))
+                or _is_interpolate_target(n1.target)
+                # a lowered index-only call reads its operands in their torch order (`lowered_operand`)
+                or n1.op in ("call_function", "call_method") and bool(physical) and self.moves_only(n1))
 
     def visit_materialized(self, n1):
         if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS:
@@ -7814,31 +7818,109 @@ class _Builder:
         base build's lowering reads (`aten_lowering`); every build must lower to the same graph up to extents."""
         hint = f"; {MASK_HINT}" if n.target in (torch.where, "masked_fill") else ""
         where = _unsupported(n.target, n)
-        operands = [[m for m in node.all_input_nodes if isinstance(record[m.name], torch.Tensor)]
-                    for node, record in zip(self.groups[n.name], self.records)]
+        # an index-only call may size its batch and position axes by their runtime extents (`follows_extents`)
+        moves = self.moves_only(n)
+        # every list a lowered op reads is its output shape (-1 inferred): a node in a list argument is a size
+        shaped = moves and all(
+            len(arg) == m.meta["val"].dim() and all(a in (-1, k) for a, k in zip(arg, m.meta["val"].shape))
+            for m in self.lowering(n)[1][0].graph.nodes if m.op == "call_function"
+            for arg in m.args if isinstance(arg, (list, tuple)))
+        lists = [arg for arg in (*n.args, *n.kwargs.values()) if isinstance(arg, (list, tuple))]
         for m in n.all_input_nodes:
-            if m not in operands[0]:    # baked in from the record
-                self.extent_free(m, where)
-        try:
-            graphs = [aten_lowering.lower(functools.partial(_recorded_call, node, record, tensors),
-                                          [record[m.name].detach().clone() for m in tensors])
-                      for node, record, tensors in zip(self.groups[n.name], self.records, operands)]
-        except Exception as error:      # noqa: BLE001 - torch's reason, named
-            raise FrontendError(f"{where} does not lower to Core ATen ({type(error).__name__}: {error}){hint}") \
-                from error
-        if len({aten_lowering.signature(gm) for gm in graphs}) != 1:
-            raise FrontendError(f"{where} lowers to different Core ATen graphs in different builds")
+            if isinstance(self.records[0][m.name], torch.Tensor):
+                continue
+            if shaped and any(m in arg for arg in lists) and m not in (*n.args, *n.kwargs.values()):
+                self.value_free([m], where)     # a size: `follows_extents` certifies the axis it sizes
+            else:
+                self.extent_free(m, where)      # baked in from the record
+        operands, graphs = self.lowering(n, hint)
         region = _LoweredRegion(self, n)
         contracted, acted = aten_lowering.contracted_only(
             graphs[0], {k for k, m in enumerate(operands[0]) if self.val(m).kind == "param"})
         read = [region.read(m, k in contracted, k in acted) for k, m in enumerate(operands[0])]     # in operand order
+        replays = self.replayed_lowering(n, where) if moves else []
         try:
-            out = aten_lowering.to_term(graphs, read, region)
+            out = aten_lowering.to_term(graphs, read, lambda sizes: self.dim(*sizes), replays, region)
             value = region.value(out, self.definition_name(n))
         except (FrontendError, DerivationError) as error:
             raise FrontendError(f"{where} lowered to Core ATen: {error}{hint}") from None
+        if moves:
+            self.follows_extents(n, operands[0][0], read[0].labels, out.labels, where)
+            self.copies_no_extent(n, out, where)
         self.g.stated.extend(premise for premise in out.stated if premise not in self.g.stated)
         return value
+
+    def lowering(self, n, hint: str = "") -> tuple[list, list[fx.GraphModule]]:
+        """Each build's tensor operands of call ``n`` and its Core ATen lowering on their records (memoised); every
+        build must lower to the same graph up to extents."""
+        if n.name not in self.lowerings:
+            where = _unsupported(n.target, n)
+            operands = [[m for m in node.all_input_nodes if isinstance(record[m.name], torch.Tensor)]
+                        for node, record in zip(self.groups[n.name], self.records)]
+            try:
+                graphs = [aten_lowering.lower(functools.partial(_recorded_call, node, record, tensors),
+                                              [record[m.name].detach().clone() for m in tensors])
+                          for node, record, tensors in zip(self.groups[n.name], self.records, operands)]
+            except Exception as error:      # noqa: BLE001 - torch's reason, named
+                raise FrontendError(f"{where} does not lower to Core ATen ({type(error).__name__}: {error}){hint}") \
+                    from error
+            if len({aten_lowering.signature(gm) for gm in graphs}) != 1:
+                raise FrontendError(f"{where} lowers to different Core ATen graphs in different builds")
+            self.lowerings[n.name] = operands, graphs
+        return self.lowerings[n.name]
+
+    def moves_only(self, n) -> bool:
+        """Whether call ``n`` lowers to index-only Core ATen ops (`aten_lowering.INDEX`)."""
+        try:
+            _, graphs = self.lowering(n)
+        except FrontendError:
+            return False
+        return all(m.target in aten_lowering.INDEX for m in graphs[0].graph.nodes if m.op == "call_function")
+
+    def replayed_lowering(self, n, what: str) -> list[fx.GraphModule]:
+        """Call ``n``'s Core ATen lowering at the base build's first replayed batch or position extent (`replays`; none
+        where no extent is replayed), its index maps certified there too (`aten_lowering.to_term`)."""
+        node, inputs = self.groups[n.name][0], n.all_input_nodes
+        for _, (extent, _), values in self.replays([n], inputs, what):
+            if not extent:
+                continue
+            record = {self.groups[m.name][0].name: value for m, value in zip(inputs, values)}
+            tensors = [m for m in node.all_input_nodes if isinstance(record[m.name], torch.Tensor)]
+            try:
+                return [aten_lowering.lower(functools.partial(_recorded_call, node, record, tensors),
+                                            [record[m.name].detach().clone() for m in tensors])]
+            except Exception as error:      # noqa: BLE001 - torch's reason, named
+                raise FrontendError(f"{what} does not lower to Core ATen at a replayed {extent} extent "
+                                    f"({type(error).__name__}: {error})") from error
+        return []
+
+    def copies_no_extent(self, n, out: aten_lowering.Lowered, what: str) -> None:
+        """Refuse index-only call ``n`` (read as ``out``) copying along a new axis whose count equals, in every build, a
+        model input's batch or position extent: a literal count would freeze that extent as a fixed-count feature."""
+        placeholders = [[p for p in gm.graph.nodes if p.op == "placeholder"] for gm in self.gms]
+        extents = {tuple(record[nodes[i].name].shape[j] for record, nodes in zip(self.records, placeholders))
+                   for i, p in enumerate(placeholders[0]) for j, c in enumerate(self.layouts.get(p.name, ""))
+                   if LAYOUT_ROLES.get(c) in ("batch", "pos")}
+        copied = {t.ix.axis for t in term.walk(out.term) if isinstance(t, term.Move) and isinstance(t.ix, term.Bc)}
+        for k, lab in enumerate(out.labels):
+            sizes = tuple(record[node.name].shape[k] for record, node in zip(self.records, self.groups[n.name]))
+            if lab in copied and sizes in extents:
+                raise FrontendError(f"{what}: it copies {sizes[0]} times along a new axis, a batch or position extent "
+                                    "of the trace: read as a fixed count, that extent would be frozen (trace at other "
+                                    "extents if the count is fixed)")
+
+    def follows_extents(self, n, m, labels: list, out: list, what: str) -> None:
+        """Certificate that index-only call ``n`` of operand ``m`` (its torch axes labelled ``labels``, the result's
+        ``out``) sizes each result axis of an operand label by that axis's extent and the others as traced, at the
+        replayed batch and position extents (`replays`): its term reads them as those labels. A finite check, as
+        `extent_free`'s."""
+        for k, (extent, _), (y, x) in self.replays([n], [n, m], what):
+            traced = self.records[k][self.groups[n.name][k].name].shape
+            want = [x.shape[labels.index(lab)] if lab is not None and lab in labels else size
+                    for lab, size in zip(out, traced)]
+            if extent and list(y.shape) != want:
+                raise FrontendError(f"{what}: at a replayed {extent} extent its result has shape {list(y.shape)}, not "
+                                    f"{want}: an axis it labels from its operand does not follow that axis's extent")
 
     def definition_name(self, n) -> str:
         """``n``'s name, suffixed until neither it nor its definition's intermediates (``name_k``) name another traced
@@ -7876,37 +7958,43 @@ class _Builder:
     def lowered_input(self, n, m, x: Value, index: int, contracted: bool = False) -> tuple[aten_lowering.Lowered,
                                                                                          Value]:
         """A computed float as lowered graph input ``index`` (and the value it reads, laid out): its labels in its
-        stored order, a key axis of pairwise scores as `term.KEY`; per torch axis its label, the same order unless
-        ``contracted`` (read only by contractions, whose `Ein` joins axes by label) leaves a permuted view
-        unmaterialised."""
+        stored order, a key axis of pairwise scores as `term.KEY`; per torch axis its label (None: a size-1 axis the
+        model inserted), the same order unless ``contracted`` (read only by contractions, whose `Ein` joins axes by
+        label) leaves a permuted view unmaterialised."""
         pair = self.score_pair(n, m, x) if any(axis.keys for axis in x.axes) else {}
-        roles = tuple(axis.role for axis in x.axes)
+        # a size-1 axis the model inserted is a singleton where the others are as stored
+        stored = [axis for axis in x.axes if not axis.inserted] if x.physical_axes is None else x.axes
+        roles = tuple(axis.role for axis in stored)
         order = [k for role in ("batch", "pos", "feat") for k, r in enumerate(roles) if r == role]
         permuted = contracted and x.kind == "float" and x.physical_axes is None \
             and x.storage_axes == tuple(roles[k] for k in order) \
-            and [x.axes[k].dim for k in order if roles[k] == "feat"] == list(x.tensor.dims)
+            and [stored[k].dim for k in order if roles[k] == "feat"] == list(x.tensor.dims)
         if x.kind == "float" and roles != x.storage_axes and not permuted:
             x = self.materialize_layout(n, x, m, force=True, suffix=f"_{m.name}")
-            order = list(range(len(x.axes)))
+            stored = x.axes
+        if not permuted:                    # stored in torch order
+            order = list(range(len(stored)))
         labels = term.laid_out(x.tensor, term.features(x.tensor.dims)) if x.kind == "float" else ()
-        reason = ("" if x.kind == "float" and len(labels) == len(x.axes)
+        reason = ("" if x.kind == "float" and len(labels) == len(stored)
                   else "a fixed table whose entries are not one finite literal in every build" if x.kind == "const"
                   else "a value whose stored axes do not place its torch axes" if x.kind == "float"
                   else f"a {x.kind!r} value: a lowered call reads computed floats, parameters and fixed literals")
         if reason:
             raise FrontendError(f"{_unsupported(n.target, n)} lowered to Core ATen reads {m.name}, {reason}")
-        positions = [k for k, axis in enumerate(x.axes) if axis.role == "pos"]
-        key = next((k for k in positions if x.axes[k].keys), None)
+        positions = [k for k, axis in enumerate(stored) if axis.role == "pos"]
+        key = next((k for k in positions if stored[k].keys), None)
         paired = {} if key is None else {order.index(positions[positions.index(key) - 1]): pair["query"],
                                          order.index(key): pair["key"]}
         labels = tuple(paired.get(k, lab) for k, lab in enumerate(labels))
-        return aten_lowering.Lowered(term.Input(labels, index),
-                                     [labels[order.index(k)] for k in range(len(labels))]), x
+        placed = iter([labels[order.index(k)] for k in range(len(labels))])
+        return aten_lowering.Lowered(term.Input(labels, index), [next(placed) if any(axis is a for a in stored) else None
+                                                                  for axis in x.axes]), x
 
     def score_pair(self, n, m, x: Value) -> dict:
         """The (query, key) labels of pairwise scores ``x`` (fx node ``m``): its key axis and the position before it,
         counted as they were contracted (`_score_labels`)."""
-        positions = [k for k, axis in enumerate(x.axes) if axis.role == "pos"]
+        positions = [k for k, axis in enumerate(x.axes)
+                     if axis.role == "pos" and not (axis.inserted and x.physical_axes is None)]
         keys = [k for k in positions if x.axes[k].keys]
         if len(keys) != 1 or keys[0] == positions[0]:
             raise FrontendError(f"{_unsupported(n.target, n)} lowered to Core ATen reads {m.name}, pairwise scores "

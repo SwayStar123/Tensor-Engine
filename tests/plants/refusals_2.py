@@ -276,6 +276,11 @@ def _ids(body):
                  check=False)
 
 
+def _copies(q, n):
+    """``q`` copied n times along a new axis by `aten.expand` (lowered), then summed over them."""
+    return torch.ops.aten.expand(q.unsqueeze(2), [q.shape[0], q.shape[1], n, -1]).sum(2)
+
+
 # bodies a recorded `_Builder` call is taken from (`_recorded`)
 GAIN = lambda m, q, k: q * m.q.bias          # noqa: E731
 TABLE = lambda m, q, k: q + torch.ones(5, 1)  # noqa: E731
@@ -460,12 +465,12 @@ def _wide_table(args):
                                           for record in builder.records]), *args[1:]]
 
 
-def _unbroadcastable(args):
+def _unbroadcastable(args, **overrides):
     """An edit of `lowered`'s recorded builder to records holding its second operand cut to 3 features."""
     builder, n = args[:2]
     second = n.args[1].name
-    return [_Overridden(builder, records=[{**record, second: record[second][..., :3]} for record in builder.records]),
-            *args[1:]]
+    return [_Overridden(builder, records=[{**record, second: record[second][..., :3]} for record in builder.records],
+                        **overrides), *args[1:]]
 
 
 def _grown_position(args):
@@ -552,8 +557,17 @@ BUILDER = {
             "test_powers_without_a_scale_rule_are_refused[<lambda>-varies with a scaling axis \\\\(read from a "
             "shape]"))),
     "lowered": (_b(lambda m, q, k: torch.expm1(q)), (
-        _b(lambda m, q, k: torch.atan(q)), _b(lambda m, q, k: F.elu(q, alpha=m.width / 8)),
-        _a("lowered", lambda m, q, k: torch.maximum(q, k), _unbroadcastable))),
+        _b(lambda m, q, k: torch.atan(q)), _b(lambda m, q, k: torch.maximum(q, m.q.bias)))),        # a parameter read
+    "lowering": (_b(lambda m, q, k: torch.expm1(q)), (
+        _b(lambda m, q, k: F.elu(q, alpha=m.width / 8)), _b(lambda m, q, k: q * torch.as_tensor(q.detach().numpy())),
+        _a("lowering", lambda m, q, k: torch.maximum(q, k), lambda a: _unbroadcastable(a, lowerings={})))),
+    "follows_extents": (_b(lambda m, q, k: torch.ops.aten.view(q, [q.shape[0], q.shape[1], -1, 2]).flatten(-2)), (
+        _a("follows_extents", lambda m, q, k: torch.ops.aten.view(q, [q.shape[0], q.shape[1], -1, 2]).flatten(-2),
+           lambda args: [*args[:4], args[4][::-1], *args[5:]]),)),        # result labels out of order
+    "replayed_lowering": (_b(lambda m, q, k: torch.ops.aten.view(q, [q.shape[0], q.shape[1], -1, 2]).flatten(-2)), (
+        _b(lambda m, q, k: torch.ops.aten.expand(q, [2, -1, -1])),)),        # the traced batch, no other
+    "copies_no_extent": (_b(lambda m, q, k: _copies(q, 3)), (_b(lambda m, q, k: _copies(q, 2)),      # the batch
+                                                            _b(lambda m, q, k: _copies(q, 5)))),     # the positions
     "lowered_input": (_b(lambda m, q, k: torch.maximum(q, k)), (
         _b(lambda m, q, k: torch.maximum(q, torch.tensor(-math.inf))),)),
     "extent_free": (_b(BATCH_MASK), (

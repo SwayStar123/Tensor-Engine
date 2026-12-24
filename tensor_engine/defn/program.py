@@ -374,14 +374,26 @@ def movement(t):
             case term.Radix(axes=(), outs=()) if len(xs) == 1 and set(args[0].labels) == set(t.labels):
                 return g.reshape(xs[0], dims(t), name, order=tuple(args[0].labels.index(l) for l in t.labels))
             case term.Radix(axes=axes, outs=outs, extents=extents) if len(xs) == 1:
-                require(args[0].labels == (term.B, term.P, *axes) and t.labels == (term.B, term.P, *outs)
-                        and (not extents or extents == dims(t)), t, "a feature regroup with verified extents")
+                # a contiguous run of the trailing features regrouped in place, the others where they were: a row-major
+                # reshape
+                lead, source, axes = (term.B, term.P), tuple(args[0].labels[2:]), tuple(axes)
+                at = next((k for k in range(len(source) - len(axes) + 1) if source[k:k + len(axes)] == axes), None)
+                require(args[0].labels[:2] == t.labels[:2] == lead and axes and at is not None
+                        and tuple(t.labels[2:]) == source[:at] + tuple(outs) + source[at + len(axes):]
+                        and len(dims(t)) == len(t.labels) - 2
+                        and (not extents or extents == tuple(l.dim for l in outs)), t,
+                        "a feature regroup in place with verified extents")
                 return g.reshape(xs[0], dims(t), name)
             case term.Cat(out=axis, axes=axes) if axis.sort == term.FEATURE:
                 require(len(axes) == len(xs) and all(tuple(axis if l == src else l for l in a.labels) == t.labels
                                                        for a, src in zip(args, axes)), t,
                         "a disjoint concatenation on one labelled feature")
                 return g.concat(list(xs), dims(t), name)
+            case term.Gat(axis=lab, out=None, ids=int() as k) if len(xs) == 1 and lab.sort == term.FEATURE:
+                require(not lab.dim.size.powers, t, "one entry of a fixed-count feature")
+                y = g.slice(xs[0], dims(t), name)       # the reshape primitive's pick (`frontend.feature_index`)
+                y.producer.attrs["physical_index"] = (args[0].labels.index(lab), k)
+                return y
         require(False, t, f"an adjoint multiplicity law for {type(t.ix).__name__}")
     return build
 

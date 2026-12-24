@@ -3291,3 +3291,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   records the shipped counts; `Contract.defn` and the Gram reader share one layout (`contractions.gram`); a position is
   read as keys only as a key operand's one sequence or a pairwise key axis; a `[1]` bias of `F.linear` / `addmm` is
   refused; lowered `p @ v` with a finite key count refuses (the attend does not record it).
+- ATen lowering index reader (2026-12-23): index-only Core ATen calls (`view`, `permute`, `unsqueeze`, `squeeze`,
+  `expand`, `select`, `alias`) lower to moves the core certifies against torch's index table at every build
+  (`index.table`, `Proofs/Core/IndexTable.lean`); head splits by `aten.view`/`permute`, `swapaxes`, `select` pairs and
+  `expand`+`sum` derive as their arm spellings; slices, batch/position regroups and extent-baked shapes are refused.
+- ATen lowering index reader, review fixes (2026-12-23): `index.table` also requires the term's labels to be the
+  output's distinct ones (`check_sound` states it; a copy along an axis the output lacks passed on its 0-slice);
+  index maps are certified once more at a replayed batch or position extent; the reader is keyed by overload
+  (`view.dtype` is no view); a copy count equal to a trace extent is refused; `Radix` executes only an in-place regroup.

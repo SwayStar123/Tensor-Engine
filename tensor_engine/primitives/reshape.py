@@ -276,7 +276,7 @@ def _pick(x, axis, index):
     return term.move(labels, term.Gat(src, dst, index), x)
 
 
-def _digits(x, before, after, targets, extents):
+def regrouped(x, before, after, targets, extents):
     """Reuse the coordinates that do not enter the changed radix."""
     kept = {q: p for p, q in row_major_kept(before, after)}
     start = len(x.labels) - len(before)
@@ -331,7 +331,7 @@ def _physical(op, before):
         return term.move(targets, term.Radix(labels, targets, extents), term.Input(labels, 0))
     shared = {i: targets[j] for i, j in row_major_kept(before, shape) if targets[j].dim}
     x = term.Input(tuple(shared.get(i, lab) for i, lab in enumerate(labels)), 0)
-    return _digits(x, before, shape, targets, extents)
+    return regrouped(x, before, shape, targets, extents)
 
 
 def _view(op):
@@ -388,7 +388,7 @@ def _reshape(op):
         return value
     before = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
     targets = tuple(replace(l, name=l.name + ":out") for l in term.features(dims))
-    return _digits(value, before, dims, targets, dims)
+    return regrouped(value, before, dims, targets, dims)
 
 
 def _run(op, xs, ctx):
