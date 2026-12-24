@@ -4,7 +4,6 @@ Without the core it is refused."""
 from __future__ import annotations
 
 from ..activations import resolve
-from ..capture import Law
 from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import pointwise, rules, term
@@ -25,7 +24,8 @@ class Step(Primitive):
     def defn(self, op):
         x, = pointwise.inputs(op)
         fn = op.attrs["fn"]
-        return term.Defn(term.co(fn, x), lambda xs, w, ctx: resolve(STEPS[fn].torch)(xs[0]))
+        # detached as the term reads it: torch's rounding functions track a zero gradient, its comparisons none
+        return term.Defn(term.co(fn, x), lambda xs, w, ctx: resolve(STEPS[fn].torch)(xs[0]).detach())
 
     @staticmethod
     def step(graph: Graph, x: Tensor, fn: str, name: str | None = None) -> Tensor:
@@ -39,9 +39,6 @@ class Step(Primitive):
             raise DerivationError(f"{name or fn}: step leaf {fn} needs its range from the verified core ({reason})")
         return graph._op(Step.kind, (x,), x.dims, name or f"{fn}({x.name})", fn=fn)
 
-    def capture_law(self, op, laws, scales):
-        return Law.FRAME if laws[0] is Law.FRAME else Law.UNKNOWN
-
     def carried(self, op):
         return ()
 
@@ -54,7 +51,7 @@ class Step(Primitive):
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
-                               kwargs=(("base", {"in": 16, "width": 32, "out": 8}), ("seq", 3), ("batch", 2),
+                               kwargs=(("base", {"in": 16, "width": 1024, "out": 8}), ("seq", 16), ("batch", 8),
                                        ("seeds", 8)))
 
 
