@@ -3,9 +3,9 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, SGD, Mono, derive, derive_for, parameterize
 
-from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tests import references as ref
 from .patching import patch_depth_coherence
 
@@ -69,6 +69,27 @@ def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
     lazy = d.lazy()
     assert set(lazy) >= {"W_q", "W_up", "act", "W_down", "attn"}
     assert all(v == Mono.of(depth="-1/2") for v in lazy.values())
+
+
+@pytest.mark.parametrize("ff_axis", [True, False])
+def test_free_branch_scale_derives_the_hidden_width_gd_rules(ff_axis):
+    """Chizat's 2LP rules, with M on its own axis and with M ~ D. The paper's parameters in the engine's:
+    u = D W_a and v = M W_b, so an SGD lr gains the square of that factor and the branch multiplier loses 1/M."""
+    d = derive_for(prenorm_mlp_stack(ff_axis=ff_axis), SGD)
+    rules = parameterize(d, SGD)
+    stream = Mono.of(width=1)
+    hidden = Mono.of(ffn=1) if ff_axis else stream
+    got = {
+        ("v", "branch_factor"): d.factors["res"] - hidden,
+        ("u", "sgd_lr"): rules["W_a"].lr + stream * 2,
+        ("v", "sgd_lr"): rules["W_b"].lr + hidden * 2,
+    }
+    assert d.unresolved == []
+    for key, value in got.items():
+        claimed = ref.HIDDEN_WIDTH[key]
+        if not ff_axis:
+            claimed = Mono.of(depth=claimed.get("depth"), width=claimed.get("width") + claimed.get("ffn"))
+        assert value == claimed, f"{key}: engine {value}, paper {claimed}"
 
 
 def test_alpha_half_imposed_scale_determines_effective_branch_scale():

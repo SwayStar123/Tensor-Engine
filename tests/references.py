@@ -715,6 +715,25 @@ NOT_ENGINE_COEFFICIENTS = {
        for role in ("input", "hidden", "output")},
 }
 
+# Loop-muP, one tied block looped N times (`docs/papers/loop_mup.md`, §4.2, [s:882-894, s:912]); depth = N, the paper's
+# distinct-layer count L fixed. Apart from the branch multiplier no cell carries N ([s:967]).
+LOOP_MUP_ONE_BLOCK = {
+    **{(name, "multiplier"): Mono.of(depth=-1) for name in ("res_attn", "res_mlp")},
+    **{(name, "init_std"): n("-1/2") for name in _COMPLETEP_HIDDEN},
+    **{(name, "lr"): n(-1) for name in _COMPLETEP_HIDDEN},
+    **{(name, "eps"): n(-1) for name in _COMPLETEP_HIDDEN},
+    **{(name, "weight_decay"): n(1) for name in _COMPLETEP_HIDDEN},
+    **{(name, "lr"): ONE for name in ("ln_attn", "ln_mlp", *_COMPLETEP_HIDDEN_BIASES)},
+}
+
+# Chizat's 2LP block h + (1/(LM)) sum_M v rho(<u, h>_RMS) under GD (`docs/papers/hidden_width.md`, §4.2), in the paper's
+# own parameters u, v; width = D, ffn = M.
+HIDDEN_WIDTH = {
+    ("v", "branch_factor"): Mono.of(depth=-1, ffn=-1),
+    ("u", "sgd_lr"): Mono.of(depth=1, ffn=1, width=1),
+    ("v", "sgd_lr"): Mono.of(depth=1, ffn=1, width=1),
+}
+
 
 PAPER_CLAIM_RECORDS = {
     name: globals()[name] for name in (
@@ -727,7 +746,8 @@ PAPER_CLAIM_RECORDS = {
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
         "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
-        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH",
+        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH", "LOOP_MUP_ONE_BLOCK",
+        "HIDDEN_WIDTH",
     )
 }
 PAPER_CLAIM_RECORDS.update({f"QIU_{name}": claims for name, claims in QIU_WIDTH.items()})
@@ -784,6 +804,8 @@ _MARS = "docs/papers/mars.md"
 _ADAFACTOR = "docs/papers/adafactor.md"
 _SCG = "docs/papers/scg_batch.md"
 _PRECOND = "docs/papers/precond_transfer.md"
+_LOOP = "docs/papers/loop_mup.md"
+_HIDDEN = "docs/papers/hidden_width.md"
 _STEPS = Mono.of(tokens=1, batch=-1)  # a run's steps D / B
 
 # CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
@@ -809,6 +831,35 @@ _TP5_COLUMNS = {
 _UMUP_ROWS = {"mult": "s4:52-53", "lr": "s4:56-57"}
 _MSSP_ROWS = {"init": "main:692-693", "sgd": "main:695-696", "adam": "main:698-699", "eps": "main:701-702"}
 _ETA = ((r"\eta", None),)  # the global learning rate of u-muP's and Depth-muP's tables
+
+
+def _loop_mup_sources():
+    bind = (("m_n", "width"), ("m_L", None), (r"\alpha_L", Fraction(1, 2)), ("N", "depth"),
+            *((symbol, None) for symbol in ("a", r"\eta", r"\sigma", r"\omega", r"\epsilon_{\mathrm{opt}}")))
+
+    def cell(line, variance=False):
+        return Source(_LOOP, f"s:{line}", 2, variance, bind=bind)  # column 2: the looped recipe
+
+    sources = {(name, "multiplier"): Source(_LOOP, "s:912", term="a/N", bind=bind) for name in ("res_attn", "res_mlp")}
+    for name in _COMPLETEP_HIDDEN:
+        sources.update({(name, "init_std"): cell(883, True), (name, "lr"): cell(884), (name, "eps"): cell(894),
+                        (name, "weight_decay"): cell(886)})
+    sources.update({(name, "lr"): cell(882) for name in ("ln_attn", "ln_mlp")})
+    sources.update({(name, "lr"): cell(885) for name in _COMPLETEP_HIDDEN_BIASES})
+    return sources
+
+
+def _hidden_width_sources():
+    bind = (("L", "depth"), ("M", "ffn"), ("D", "width"), (r"\eta_{u}", None), (r"\eta_{v}", None))
+
+    def term(line, text):
+        return Source(_HIDDEN, f"m:{line}", term=text, bind=bind)
+
+    return {
+        ("v", "branch_factor"): term(488, r"\frac{1}{LM}"),
+        ("u", "sgd_lr"): term(505, r"\eta_{u} LMD"),
+        ("v", "sgd_lr"): term(505, r"\eta_{v} LMD"),
+    }
 
 
 def _completep_sources(alpha):
@@ -930,6 +981,8 @@ _QIU_DEPTH_SYMBOLS = tuple((symbol, None) for symbol in (r"\dout", r"\din", _B_O
 # Every record field has evidence: a Source whose excerpt states its exponents, or, for a categorical claim argued in
 # prose, a Quote; the paper-reference test checks both.
 PAPER_CLAIM_EVIDENCE = {
+    "LOOP_MUP_ONE_BLOCK": _loop_mup_sources(),
+    "HIDDEN_WIDTH": _hidden_width_sources(),
     **{f"QIU_{name}": {
         field: _qiu_source(name, field[1], _qiu_width_symbols(field[0], name.endswith("_BLOCKED")))
         for field in claims} for name, claims in QIU_WIDTH.items() if name != "SGD"},

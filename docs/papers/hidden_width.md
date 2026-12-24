@@ -142,6 +142,19 @@ No file of ours cited this paper before this one. The translation below is our c
 - **Depth exponent.** `CLAUDE.md:23` allows $\alpha\in[\frac12,1]$; at $M\propto D$ this paper calls every $\alpha_{\rm e}<1$ lazy in *local* updates [m:568], agreeing with CompleteP (`tests/references.py:78-81`, $\alpha=1$ multiplier $L^{-1}$). `docs/findings.md:643-644` (engine: $\alpha=1$ from non-laziness given coherent own updates, $\frac12$ if stated incoherent) agrees in its default branch; the incoherent $\frac12$ is lazy by this paper.
 - **Depth-μP.** `docs/papers/tp6.md:84` (branch $a/\sqrt L$, SGD LR $\eta$) is the lazy-SDE point, with the same LR.
 - **SGD LR in depth.** $L^{2\alpha_{\rm e}-1}$ is the rule of `docs/papers/depthwise.md:62`. The paper gives no Adam rule, so CompleteP's ${\rm lr}\propto L^{\alpha-1}$ and $\epsilon$ (`tests/references.py:65-69`) are neither confirmed nor contradicted.
-- **Hidden width ≠ stream width.** For $D\le M$ the critical $W_2$ std at $a=L^{-1}$ is $\sqrt D/M$, not the fan-in $M^{-1/2}$. `tensor_engine/solve.py:6979-6980` states the largest stable init of such a crossed fan as $\min({\rm fan\_in}^{-1/2},{\rm fan\_out}^{1/2}/{\rm fan\_in})$, the same $\sqrt D/M$; for $D>M$ it caps the stored std at $M^{-1/2}$, below $\sqrt D/M$, so a width-free $a=L^{-1}$ is then subcritical by 4.3. `tensor_engine/model_zoo/models.py:44,52` has a separate `ffn` axis on which this can be derived; the derived rules on it were not run for this note.
+- **Hidden width ≠ stream width.** For $D\le M$ the critical $W_2$ std at $a=L^{-1}$ is $\sqrt D/M$, not the fan-in $M^{-1/2}$. `tensor_engine/solve.py:6979-6980` states the largest stable init of such a crossed fan as $\min({\rm fan\_in}^{-1/2},{\rm fan\_out}^{1/2}/{\rm fan\_in})$, the same $\sqrt D/M$; for $D>M$ it caps the stored std at $M^{-1/2}$, below $\sqrt D/M$, so a width-free $a=L^{-1}$ is then subcritical by 4.3. `tensor_engine/model_zoo/models.py:44,52` has a separate `ffn` axis on which this can be derived; under SGD with a free branch scale the engine derives these branch and LR rules (`tests/references.py` `HIDDEN_WIDTH`, `tests/test_depth.py`); its stored $W_1$ init on that axis is $D^{-1}$, not the paper's $D^{-1/2}$ (`solve._crossed_fans`: the largest stable init is no product of per-axis rules).
 - **CompleteP with $M$ alone growing.** $a=L^{-1}$ with $W_2$ at fan-in std gives $1/(L\sqrt M)$, above critical by $\sqrt{M/D}$, i.e. lazy by the table of 4.3; the two agree only for $M\propto D$, the case the paper attributes to CompleteP [m:177].
 - **Not expressible / not provided by the engine.** Finite-size error rates $O(1/L+\sqrt{D/(LM)})$ and a regime phase diagram: the engine returns coefficients (`CLAUDE.md`, "The engine's job ends at coefficients"), so these are reference facts, not checkable rules.
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`hidden_width/main.tex`:
+
+```tex
+\hat h^{\ell}_\theta(x) &= \hat h^{\ell-1}_\theta(x) +\frac{1}{LM} \sum_{j=1}^M v^{j,\ell} \rho\big(\ipD{u^{j,\ell}}{ \hat h^{\ell-1}_\theta(x)} \big),\quad \ell\in [1:L] \\ \hat f_\theta(x)&= \frac1D W_\tout^\top \hat h^L_\theta(x) % [m:488]
+\hat U^{j,\ell}_{k+1} &= \hat U^{j,\ell}_k - \eta_{u} LMD\nabla_{u^{j,\ell}} \hat \Ll(\theta_k)\\ \hat V^{j,\ell}_{k+1} &= \hat V^{j,\ell}_k - \eta_{v} LMD \nabla_{v^{j,\ell}} \hat \Ll(\theta_k) % [m:505]
+We call such LRs ``stable''. Clearly, the largest stable LRs with balanced contributions are given by $\eta_v=\Theta(1)$ and $\eta_u=\Theta(\min\{1, D/\sigma_v^2\})$. % [m:565]
+\item (Maximal Local Update (MLU) regime) If instead $\sigma_v=O(\sqrt{D})$, then the maximal stable LRs are $\eta_u,\eta_v=\Theta(1)$ and we have loss decay and local feature updates in $\Theta(1)$. % [m:569]
+```

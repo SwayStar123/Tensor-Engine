@@ -28,7 +28,7 @@ _MACRO = re.compile("(?:" + "|".join(re.escape(m) for m in sorted(_MACROS, key=l
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # Layout and colour commands: the tokens that style the next group, and those that take arguments of their own.
 _STYLE = {"$", "*", "--", r"\,", r"\cdot", r"\times", r"\!", r"\begingroup", r"\endgroup", r"\hl", r"\ll", r"\textbf",
-          r"\right", r"\displaystyle"}
+          r"\right", r"\displaystyle", r"\wterm", r"\dterm", r"\lterm"}
 _DISCARDED_GROUPS = {
     r"\multirow": 2, r"\multicolumn": 2, r"\color": 1, r"\textcolor": 1, r"\textsuperscript": 1, r"\phantom": 1,
     r"\rule": 2, r"\completepprevious": 1,

@@ -380,15 +380,16 @@ def lookup_mlp(vocab_grows: bool = True, positions: bool = False, tied: bool = F
 
 
 def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = False,
-                      stream: str = "prenorm") -> Graph:
+                      stream: str = "prenorm", ff_axis: bool = False) -> Graph:
     """Residual ReLU MLP stack (W_e -> L blocks W_a, relu, W_b -> W_out, no biases) with pre-norm or a learned-step
     normalized stream. ``branch_scale``: the residual multiplier (None: derived; ``Mono.of(depth="-1/2")`` imposes
     alpha = 1/2). Used by the TrainedDeep rule-level theorems (formal/TensorEngine/Rules/PreNormStack.lean,
-    tests/test_claims_trained_deep.py).
+    tests/test_claims_trained_deep.py). ``ff_axis``: as in `transformer`.
     """
     from tensor_engine import Mono
     g = Graph()
-    d_in, d, d_ff, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("d_ff", width=1), g.dim("out")
+    d_in, d, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("out")
+    d_ff = g.dim("d_ff", ffn=1) if ff_axis else g.dim("d_ff", width=1)
     if stream not in {"prenorm", "normalized"}:
         raise ValueError(f"unknown stream {stream!r}")
     normalized = stream == "normalized"

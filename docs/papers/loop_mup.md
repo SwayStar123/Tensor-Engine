@@ -112,8 +112,8 @@ Agreements:
 - Coherence of tied layers: `tensor_engine/roles.py:162-167` reads depth-tied layers' propagated changes as adding coherently ($L$, not $\sqrt L$), the paper's mechanism [s:795-810]; `tensor_engine/solve.py:9249-9254` states it (near-identical inputs taken, not derived; claim `RESIDUAL_DEPTH_SUMS`, `tensor_engine/claims/rule_bundles.py:307`).
 - `tests/test_hyper_depth_tied.py:27-43`: a tied hyper-residual stack whose writes read the embedding, with depth-independent init, has no derivation at $L^{-1/2}$ (Adam, Muon, SGD) and derives at $L^{-1}$ (checked for Adam), consistent with $\alpha_N\ge1$ [s:1637-1639].
 
-Things to check (no disagreement established):
-- $\epsilon$: along the loop count the paper's residual-block $\epsilon$ carries no $N$ [s:894] (the shared gradient is a coherent sum [s:855]), unlike reading $N$ as untied CompleteP depth at $\alpha=1$ ($\epsilon\propto N^{-1}$, `tests/references.py:69`). We have not run the engine on a tied stack to compare LR and $\epsilon$; `tests/references.py` has no looped claim.
+Other cells:
+- One tied block at depth $N$ (Adam): the engine derives every recorded one-block cell, branch $N^{-1}$ and no $N$ in init, LR, $\epsilon$ or WD (`tests/references.py` `LOOP_MUP_ONE_BLOCK`, `tests/test_depth_tied.py`).
 - WD: the paper's hidden WD has no depth factor [s:886], the CompleteP cell already recorded at `tests/references.py:186-194`.
 - The engine has no depth feature-diversity desideratum (the one that selects $\alpha_L=1/2$ [s:1945-1955]).
 
@@ -121,3 +121,23 @@ Gaps (what the engine cannot express):
 - **One tied block in the Graph IR only.** `Graph.tie_depth` shares a parameter across every layer of its stream's block (`tensor_engine/graph.py:582-591`), so the one-block loop axis is expressible there as the depth axis. First-step constants are refused for it (`tensor_engine/step_constants.py:2043-2045`).
 - **The frontend cannot trace looped depth.** Depth is found from parameters a deeper build adds (`tensor_engine/frontend.py:4393-4397`), and a loop count adds none; a parameter shared between repeated blocks is refused (`frontend.py:4445-4447`; one held outside the stack and read by every block is tied, `frontend.py:5506-5513`, but adds no loop axis), and blocks must execute once (`frontend.py:4486-4488`). See also `docs/todo.md:1715-1719`.
 - **$L$ distinct $\times$ $N$ tied, the paper's Loop-μP, is not expressible:** `tie_depth` shares across all layers of a stream, with no second depth axis along which layers stay independent, and the frontend refuses nested stacks (`frontend.py:4353`).
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`loop_mup/seed.tex`:
+
+```tex
+Pre-LN LR$^{\dagger}$ & $\eta\,\dterm{m_L^{\alpha_L-1}}$ & $\eta\,\dterm{m_L^{\alpha_L-1}}$ \\ % [s:882]
+Hidden init.\ var.$^{\ddagger}$ & $\sigma^2\,\wterm{m_n^{-1}}$ & $\sigma^2\,\wterm{m_n^{-1}}$ \\ % [s:883]
+Hidden LR$^{\ddagger}$ & $\eta\,\wterm{m_n^{-1}}\,\dterm{m_L^{\alpha_L-1}}$ & $\eta\,\wterm{m_n^{-1}}\,\dterm{m_L^{\alpha_L-1}}$ \\ % [s:884]
+Hidden bias LR$^{\dagger}$ & $\eta\,\dterm{m_L^{\alpha_L-1}}$ & $\eta\,\dterm{m_L^{\alpha_L-1}}$ \\ % [s:885]
+Hidden WD$^{\dagger}$ & $\omega\,\wterm{m_n}$ & $\omega\,\wterm{m_n}$ \\ % [s:886]
+AdamW $\epsilon_{\mathrm{opt}}$, residual blocks$^{\ddagger}$ & $\epsilon_{\mathrm{opt}}\,\wterm{m_n^{-1}}\,\dterm{m_L^{-\alpha_L}}$ & $\epsilon_{\mathrm{opt}}\,\wterm{m_n^{-1}}\,\dterm{m_L^{-\alpha_L}}$ \\ % [s:894]
+The branch multiplier is therefore $a/N$. % [s:912]
+Apart from the branch multiplier, the two columns share the same initialization, learning-rate, weight-decay, and AdamW $\epsilon_{\mathrm{opt}}$ rules, so a model tuned at $N=1$ can be looped by rescaling only its residual branches. % [s:967]
+\begin{claim}\label{clm:one-block-initialization-stability} % [s:1637]
+A parameterization is stable at initialization if and only if $\alpha_N\ge1$. % [s:1638]
+\end{claim} % [s:1639]
+```
