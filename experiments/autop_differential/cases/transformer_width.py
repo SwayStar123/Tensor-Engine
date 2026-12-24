@@ -177,8 +177,8 @@ def engine_table(symbol, mode, qknorm=False, rope=False, fused=False):
     build = engine_model(symbol, mode, qknorm, rope, fused)
     # RoPE: traced head dims 16 and 32
     sizes = (32, 64) if rope else (16, 32)
-    traced = trace(lambda **at: build(at[symbol]), lambda m: (tok,), widths=None,
-                   axes={symbol: sizes if symbol == "width" else (2, 4)}, layouts={"tok": "BT"}, objective=CROSS_ENTROPY)
+    traced = trace(lambda **at: build(at[symbol]), lambda m: (tok,), widths=None, layouts={"tok": "BT"},
+                   axes={symbol: sizes if symbol == "width" else (2, 4)}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     names = {"emb": "emb.weight", "Wq": "q.weight", "Wk": "k.weight", "Wv": "v.weight", "Wqkv": "qkv.weight",
