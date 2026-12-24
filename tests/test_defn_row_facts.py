@@ -465,7 +465,7 @@ def test_key_row_coefficients(sink):
 
 
 def test_rows_require_the_query_prefix_on_the_exact_score_port(monkeypatch):
-    from tensor_engine.defn.queries import _rows
+    from tensor_engine.defn.queries import row_input
     g, x, _ = _graph()
     q = g.linear(x, (x.dims[0], g.dim("inner", base_size=3)), "q")
     scores = g.contract(q, q, q.dims[-1], "scores")
@@ -478,16 +478,19 @@ def test_rows_require_the_query_prefix_on_the_exact_score_port(monkeypatch):
         visible = t.Pred((target, key), ("<=", key, target))
         logits = t.Co(z.labels, "where", (visible, z, t.Const((), -float("inf"))))
         return t.softmax(logits, key)
+
+    def rows(out):
+        return row_input(op, t.Defn(out)) is op.inputs[0]
     clean = masked(t.P)
-    assert _rows(op, clean)
+    assert rows(clean)
     from tensor_engine.defn.bounds import ratio as certified
     a = certified(clean).logits
     mean = t.red("mean", (key,), a)
-    assert not _rows(op, ratio(t.co("exp", t.co("sub", a, mean)), (key,)))
-    assert not _rows(op, masked(t.B))
-    assert not _rows(op, masked(feature))
+    assert not rows(ratio(t.co("exp", t.co("sub", a, mean)), (key,)))
+    assert not rows(masked(t.B))
+    assert not rows(masked(feature))
     monkeypatch.setattr(core, "_LIB", None)
-    assert not _rows(op, masked(t.P))
+    assert not rows(masked(t.P))
     assert certified(t.softmax(z, key, sink=t.Param((feature,)))) is None
 
 

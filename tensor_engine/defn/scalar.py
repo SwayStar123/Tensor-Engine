@@ -13,6 +13,7 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
+from ..errors import DerivationError
 from ..activations import ACTIVATIONS, resolve
 from . import term
 from .memo import dependent
@@ -28,9 +29,16 @@ def machine_epsilon(ctx):
     return torch.finfo(ctx.dtype).eps
 
 
-def _binding(t, *, registered=True) -> str | None:
+def _binding(t, *, built_in=False) -> str | None:
     """Resolve a scalar constructor, validating any family member and its actual execution table: None for a replaced
-    executor, and, unless ``registered``, for a new registration (its own executor contract, never a built-in law)."""
+    executor. ``built_in`` (a wire's built-in law): None, not a refusal, for all but arithmetic and original executors;
+    a new registration carries its own executor contract."""
+    if built_in:
+        try:
+            name = _binding(t)
+        except DerivationError:
+            return None
+        return None if name in ACTIVATIONS and name not in _KERNELS else name
     from .program import require
     from .regions import _ARITY
     fn = t.fn
@@ -62,8 +70,6 @@ def _binding(t, *, registered=True) -> str | None:
     else:
         require(name not in _ARITY and "@" not in name, t,
                 "an unambiguous registration distinct from arithmetic and family keys")
-        if not registered:
-            return None
     # A generated member is resolved from the family, not a separately installed kernel.
     if fn in table:
         try:
@@ -792,7 +798,6 @@ def _may_supply_image(op, known):
     """Can a sweep pass a uniform value other than ZERO_VALUE? Overapproximate the
     three return paths of uniform: aliases, closed scalar series and flat pieces.
     This only locates obligations; it never certifies a live value or derivative."""
-    from ..errors import DerivationError
     from ..primitives import of
     from .entrywise import program as series_program
     from .memo import term_for
