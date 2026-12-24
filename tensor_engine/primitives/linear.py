@@ -242,9 +242,9 @@ class MatrixUse(Primitive):
             # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
             y = provenance.par_mul(provenance.without_own(x), src)
             if after:                                          # the Z-dot term, a combination of the vectors fed
-                sweep.out.zdot.append(op.output.name)          # to the other side
-                fed = reduce(provenance.par_merge,
-                             (sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
+                other = sweep.fed[(p.name, not transpose)]     # to the other side
+                sweep.out.zdot[op.output.name] = tuple(dict.fromkeys(t.name for t in other))
+                fed = reduce(provenance.par_merge, (sweep.out.parity[t.name] for t in other))
                 leaf = provenance.par_mul(provenance.without_own(fed), src)
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
                 # its mean (W^T W h ∋ f s^2 h) is a coherent sum over the summed side, beside the CLT rest: it leads

@@ -10188,19 +10188,19 @@ def _own_component(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -
     copy = {op: per_block_copy(graph, op, stream_blocks) for op in carriers + [target] if op.param is target.param}
     if len(set(copy.values())) > 1:
         shared = [op for op in carriers if copy.get(op) is None] if copy[target] is None else []
-        partial = _own_fixed_point(target, shared, fwd, algebra, stream_blocks, None)
+        partial = _own_fixed_point(graph, target, shared, fwd, algebra, stream_blocks, None)
         mixed = ", ".join(sorted(f"{op.output.name} ({c or 'one copy'})" for op, c in copy.items()))
         return replace(partial, missing=f"its uses read copies of the rows from different blocks: {mixed}")
-    return _own_fixed_point(target, carriers, fwd, algebra, stream_blocks, copy[target])
+    return _own_fixed_point(graph, target, carriers, fwd, algebra, stream_blocks, copy[target])
 
 
-def _own_fixed_point(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, stream_blocks: dict,
-                     fresh: str | None) -> Own:
+def _own_fixed_point(graph: Graph, target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents,
+                     stream_blocks: dict, fresh: str | None) -> Own:
     """`_own_component` over ``carriers``, the blocks of stream ``fresh`` (None: none) writing a copy each."""
     algebra = replace(algebra, fresh=fresh)
     carried: dict[Tensor, frozenset] = {}
     for _ in range(len(stream_blocks) + 1):
-        walked = _own_walk(target, carriers, fwd, algebra, carried)
+        walked = _own_walk(graph, target, carriers, fwd, algebra, carried)
         if isinstance(walked, str):
             return Own((), (), walked)
         own, written = walked
@@ -10214,12 +10214,13 @@ def _own_fixed_point(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExpo
     return Own((), (), "its stream's blocks feed their own writes back (no fixed point)")
 
 
-def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, carried: dict[Tensor, frozenset]):
+def _own_walk(graph: Graph, target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents,
+              carried: dict[Tensor, frozenset]):
     """One pass of `_own_component`, each stream start also carrying ``carried``: (by tensor, its own scales, each with
     what leaves its coefficient's sign uncertified on its path: inexact rules, a rule reading a parameter's random
     draw; each stream start's blocks' writes), or why it is not derived. A stream's update
     sums its blocks' writes of the rows aligned over its depth, or as a CLT sum where they are mean zero
-    (`OwnExponents.blocks`)."""
+    (`OwnExponents.blocks`). An op with no own rule carries it only as a Z-dot term (`_zdot_own`)."""
     own: dict[Tensor, dict] = {}
     written: dict[Tensor, frozenset] = {}
     for op in carriers:
@@ -10227,7 +10228,11 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
             own[op.output] = {algebra.mul(fwd[op.inputs[0]], algebra.param(op), algebra.factor(op)): frozenset()}
             continue
         if (rule := primitives.of(op).own_gains(op)) is None:
-            return f"{op.kind} {op.output.name} carries it with no own rule"
+            terms = _zdot_own(graph, op, fwd, algebra, own)
+            if isinstance(terms, str):
+                return terms
+            own[op.output] = terms
+            continue
         xs = [fwd[t] for t in op.inputs]
         read = replace(algebra, read=[])
         gains = rule.gains(xs, fwd[op.output], read)
@@ -10252,6 +10257,34 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
             start = Graph.stream_of(op.output)
             written[start] = written.get(start, frozenset()) | frozenset(terms.items())
     return own, written
+
+
+def _zdot_own(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, own: dict) -> dict | str:
+    """The own components ``op`` carries as TP's Z-dot term (`provenance.InitProvenance.zdot`: a use of W after its
+    other side): each vector u fed there carries its own ones times c, the coherent sum over the use's summed side of
+    its input's component along W's own rows, relative to u (W^T phi(W u) ∋ u k k' s^2 sum phi',
+    claims.TRANSPOSE_REUSE_MEAN). Read on exponents at the rows' largest scale: an upper bound where several vectors
+    were fed."""
+    from .provenance import init_provenance      # cycle: provenance imports solve
+    no_rule = f"{op.kind} {op.output.name} carries it with no own rule"
+    fed = init_provenance(graph).zdot.get(op.output.name)
+    if fed is None:
+        return no_rule
+    rows = _own_component(graph, op, fwd, algebra)
+    if rows.missing:
+        return f"{no_rule}: its Z-dot term's component along {op.param.name}'s rows is not derived ({rows.missing})"
+    dims = [graph.dims.get(name) for name in rules.coherent_dims(op, algebra.ctx.assumptions)]
+    if not dims or None in dims:
+        return f"{no_rule}: its Z-dot term's summed side is not read coherent along its dims"
+    coherent = algebra.mul(algebra.param(op), algebra.factor(op), algebra.size(dims))
+    why = frozenset(rows.inexact) | {f"{op.kind} {op.output.name}: a Z-dot term, read on exponents"}
+    terms: dict = {}
+    for u in map(graph.tensors.get, fed):
+        for c, whys in own.get(u, {}).items():
+            for o in rows.scales:
+                term = c + o + coherent - fwd[u]
+                terms[term] = terms.get(term, frozenset()) | whys | why
+    return terms
 
 
 def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None, means: dict | None = None) -> list:
