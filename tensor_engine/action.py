@@ -41,7 +41,7 @@ import numpy as np
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, INDEPENDENT_INPUT_COORDINATES, LOOKUP_COLUMN_ACTION
 from .calculus import OneUseDirection, StepMap
 from .errors import FirstStepRefused
-from .step_constants import drawn_action, expected_f2, noise_f2, profile_active, sign_mean
+from .step_constants import drawn_action, expected_f2, noise_f2, sign_mean
 from .use_kernels import Uses, equicorrelated_spectrum, rank
 
 
@@ -115,7 +115,7 @@ def _polar(law) -> float | None:
     if uses is None:
         return None
     s, g, batch, copies = uses
-    m, n = law.rows * profile_active(law.delta), law.cols
+    m, n = law.active_rows, law.cols
     drawn = min(m, copies * rank(s, batch, g))      # the signal draws' span of input directions
     r = min(n, drawn)
     if r == n:                                      # U^T U = I
