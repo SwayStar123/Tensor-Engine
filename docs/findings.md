@@ -7,12 +7,13 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 ## Current beliefs (summary; updated 2026-12-24)
 
 The engine's fan_in (LLN) update exponent is the fan_in ≫ P_sign branch of the sign step; once P_sign = μ⁻² exceeds
-fan_in (in Kosson's toy, as we identify it, this needs B ≫ fan_in and low SNR), the CLT branch's coefficients (hidden Adam lr n^-1/2, wd n^1/2,
-the engine's own independent reading) apply. Kosson et al.'s tested (η/m, mλ) is the engine default (through the
-shared lr·wd invariant); their measured alignment ratio ≈ 1 fits the CLT branch but also aligned updates once decay
-forgets the init. Hyperball's AdamH drift (f ≲ 0.02) fits the independent reading (n^0). A stated premise, not an engine
-bug; the engine does not yet report both branches. Ten optimizer / batch papers found no engine bug; three carry
-rule-level paper errors ([log](findings_log.md#2026-12-24--ten-optimizer-decay-and-batch-papers-against-the-engine-no-engine-bug-late-alignment-may-sit-on-the-clt-branch)).
+fan_in (in Kosson's toy, as we identify it, this needs B ≫ fan_in and low SNR), the CLT branch's coefficients (hidden
+Adam lr n^-1/2, wd n^1/2, the engine's own independent reading) apply. Kosson et al.'s tested (η/m, mλ) is the engine
+default (through the shared lr·wd invariant); their measured alignment ratio ≈ 1 fits the CLT branch but also aligned
+updates once decay forgets the init. Hyperball's AdamH drift (f ≲ 0.02) fits the independent reading (n^0). A stated
+premise, not an engine bug; the engine does not yet report both branches. Ten optimizer / batch papers found no engine
+bug; three carry rule-level paper errors
+([log](findings_log.md#2026-12-24--ten-optimizer-decay-and-batch-papers-against-the-engine-no-engine-bug-late-alignment-may-sit-on-the-clt-branch)).
 
 Shared-source products, previously refused by `Graph.define` on master, derive under normalised moment and joint small-ball premises, not marginal independence.
 Oddness does not sign a trained matrix's own-update product: tanh(x) tanh(−x) < 0 for x ≠ 0.

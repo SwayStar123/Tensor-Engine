@@ -9,24 +9,24 @@ New notes `docs/papers/{spectral_optimizers, proper_wd, wd_vs_mup, batch_optimiz
 logtime_schedules, ema_scaling, adaptive_sdes, hyperball}.md`; records in `tests/references.py`. Each mismatch had an
 independent derivation (engine runs with the verified core). Verdicts:
 
-- **Late-training alignment (Kosson et al. 2510.19093; Hyperball 2606.16899): differing assumption.** In the engine's own sign
-  law (`TESTED_USE_NONCANCELLATION`) the update's alignment with its input is α² = 1/C + μ², P_sign = μ⁻², and the
-  fan_in (LLN) exponent is the C ≫ P_sign branch. Kosson's plain-GD toy [tex:664-667, 722-724] only resembles it, under
-  our identification μ² = 1/B + φ/(1+φ) (P_sign ≈ B below the critical batch), so P_sign ≫ C needs B ≫ C and low
-  SNR. There the CLT branch applies, where the engine's own
-  `update_alignment="independent"` gives hidden Adam lr n^-1/2, wd n^1/2: Kosson's untested [tex:406] pair. Their
-  tested (η/m, mλ) is the engine default through the shared lr·wd invariant; their alignment ratio ≈ 1 also follows
-  from aligned updates once decay forgets the init. Hyperball's AdamH lr drifts ≤ 1.4x (one √2 grid step) over 16x
-  width [exp:82] against the engine's n^-1/2 (4x), same relative-lr units: output change η√(1 + f²n) for a coherent
-  share f of the update, so f ≲ 0.02 (HDiT's measured relative exponent ≈ −0.19, 2026-09-30, 2 seeds, is a larger drift, ~1.7x over 16x
-  width); `update_alignment="independent"`
-  gives AdamH n^0, the paper's side. Open: say in `declared P_eff` that
-  P_sign moves over training; report both branches.
+- **Late-training alignment (Kosson et al. 2510.19093; Hyperball 2606.16899): differing assumption.** In the engine's
+  own sign law (`TESTED_USE_NONCANCELLATION`) the update's alignment with its input is α² = 1/C + μ², P_sign = μ⁻²,
+  and the fan_in (LLN) exponent is the C ≫ P_sign branch. Kosson's plain-GD toy [tex:664-667, 722-724] only resembles
+  it, under our identification μ² = 1/B + φ/(1+φ) (P_sign ≈ B below the critical batch), so P_sign ≫ C needs B ≫ C and
+  low SNR. There the CLT branch applies, where the engine's own `update_alignment="independent"` gives hidden Adam lr
+  n^-1/2, wd n^1/2: Kosson's untested [tex:406] pair. Their tested (η/m, mλ) is the engine default through the shared
+  lr·wd invariant; their alignment ratio ≈ 1 also follows from aligned updates once decay forgets the init.
+  Hyperball's AdamH lr drifts ≤ 1.4x (one √2 grid step) over 16x width [exp:82] against the engine's n^-1/2 (4x), same
+  relative-lr units: output change η√(1 + f²n) for a coherent share f of the update, so f ≲ 0.02 (HDiT's measured
+  relative exponent ≈ −0.19, 2026-09-30, 2 seeds, is a larger drift, ~1.7x over 16x width);
+  `update_alignment="independent"` gives AdamH n^0, the paper's side. Open: say in `declared P_eff` that P_sign moves
+  over training; report both branches.
 - **AdamW decay vs width (Fan et al. 2510.15262): differing assumption.** λ ∝ √d holds the steady-state RMS
   √(η/(2λ)) at d^-3/4, between the engine's `update` radius (λ ∝ d) and `init` radius (λ ∝ d⁰); the 3/4 is read off
   spectra over d = 256..2048 [main:250-259], derived by nothing (possibly a crossover in T/d).
 - **Compagnoni et al. 2411.15958: paper error in its β rule.** Its 1 − β ∝ √δ drops the √δ of P⁻¹: under its own
-  Adam(W) SDE the law in rescaled time is invariant only for 1 − β ∝ δ (Malladi, the slow clock). Its lr, wd agree; ε agrees in its ε → 0 limit.
+  Adam(W) SDE the law in rescaled time is invariant only for 1 − β ∝ δ (Malladi, the slow clock). Its lr, wd agree; ε
+  agrees in its ε → 0 limit.
 - **Busbridge et al. 2307.13813:** Adam rules agree with the slow class; its boxed decay [tool:109] is a paper error
   (κ^3/2); its SGD+EMA SDE theorem is false as stated (f = θ⁴/4; Lipschitz drift omitted). Model EMA: outside the
   engine's coefficients; the paper cannot separate a slow from a batch-only clock.
