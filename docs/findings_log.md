@@ -40,6 +40,8 @@ xfail:
   differently by writing. Likely the absolute "changes by O(1) per step" bound on the raw scores (`solve.py` ~2306).
   With the literal 1/√d fixed the engine's conflict is right (per-tensor non-laziness); README "Attention"'s 1/d does
   not reach QK-norm models.
+A frontend refusal with a false message (`test_frontend_reach.py`): under the default fx trace `inv_freq[None, :]`
+is refused as "frequencies are neither a module buffer"; `use_export=True` reads it as rope with the same rules.
 Also seen: the shipped `LION` and `SGD` memory classes (fixed, slow) differ from AutoP's batch reading (iii);
 `MUON`'s fixed-β batch schedule is refused; batch lr is withheld at a fixed budget without an asserted γ_D.
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
