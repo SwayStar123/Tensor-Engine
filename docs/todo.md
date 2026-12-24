@@ -1145,6 +1145,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **First-step constants of a traced objective (law "value") refuse.** Compose its cotangent and curvature through its
   own ops (square + mean: MSE's); the exponents already read them. Cross-entropy over growing classes keeps
   `UNIT_LOSS_GRADIENT` stated (RMS classes^-1/2): derive its seed from the law.
+- **First-step overlap needs each change's logit support (cl-first-step-co reviews).** `function_space` counts a pair's
+  overlap a_p a_q only where one is the identity onto all V logits, or both are random Jacobians (read as reaching every
+  logit: disjoint towers' hidden layers then overlap spuriously, 2x their joint energy); a per-head bias with its head,
+  or a scalar gain on the logits with a partial head, is read as disjoint (low). Carry each gradient's loss coordinates
+  through the sweep (as `reach` carries losses) and read a_p a_q |S_p ∩ S_q| V / (|S_p| |S_q|).
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
   input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not

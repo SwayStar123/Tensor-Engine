@@ -2026,9 +2026,9 @@ class StepConstants:
         # identity; claim `readout_coherence`)
         aligned = {id(p): p.gain / math.sqrt(grad_sq) if grad_sq else 0.0 for p in params}
         # c_p l restricted to p's logits S_p has aligned part a_p, so two overlap by a_p a_q |l on S_p and S_q|^2 /
-        # (|l on S_p| |l on S_q|)^2: exactly a_p a_q where one moves every logit (a random Jacobian, or the identity
-        # onto all V); two that move some logits each are read as disjoint (exact for disjoint heads, low where they share)
-        every = {id(p): p.mixed or p.law.rows == v for p in params}
+        # (|l on S_p| |l on S_q|)^2: exactly a_p a_q where one is the identity onto all V logits; two random Jacobians
+        # are read as reaching every logit (not derived: disjoint towers overlap 0); other pairs are read as disjoint
+        whole = {id(p): not p.mixed and p.law.rows == v for p in params}
 
         def overlap(p, q):
             return aligned[id(p)] * aligned[id(q)] * p.cross_factor(q, k) * min(p.logit_moment, q.logit_moment)
@@ -2040,7 +2040,7 @@ class StepConstants:
                + (overlap(p, p) if p.mixed else 0.0)
                for p in params]
         total = sum(own) + sum(overlap(p, q) for p in params for q in params
-                               if q is not p and (every[id(p)] or every[id(q)]))
+                               if q is not p and (whole[id(p)] or whole[id(q)] or p.mixed and q.mixed))
         rms_sq = total / (k * v)
         # the seed s multiplies the gradient (its mean square by s^2) and the Hessian: a squared error's is 2 s / K per
         # use; a cross-entropy's (diag p - pp') s / K, E |p|^2 from the loss gradient's mean square per use,
