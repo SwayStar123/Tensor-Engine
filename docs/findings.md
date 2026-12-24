@@ -7,8 +7,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 ## Current beliefs (summary; updated 2026-11-19)
 
 non_lazy gap (open, proposed todo): when init may depend on depth, non_lazy is met by a depth-shrunk upstream init
-because it compares own change with the init scale; with depth-independent init the engine reports the lazy operand
-correctly ([log](findings_log.md#2026-12-24--non_lazy-reads-a-tensors-own-change-against-its-init-scale-so-a-shrunk-init-satisfies-it)).
+because it compares own change with the init scale; with depth-independent init the engine reports it, on its own part
+([log](findings_log.md#2026-12-24--non_lazy-reads-a-tensors-own-change-against-its-init-scale-so-a-shrunk-init-satisfies-it)).
 Looped depth, MoE expert size, Scion depth and the vocab-invariant embedding ratio agree with the engine; the published
 multipath K^-3/2 is a paper error; MoE-DMFT's ε column is underived and not its gradient's scale (suspected error) ([log](findings_log.md#2026-12-24--ten-depth--architecture-papers-against-the-engine-one-published-rule-is-a-paper-error-no-coefficient-changed)).
 

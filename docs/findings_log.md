@@ -7,8 +7,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 non_lazy gap (open, proposed todo), found comparing arXiv 2612.26055 (`docs/papers/attn_mlp_interaction.md`). On
 `deep_transformer` with the MLP reading H = h + c·attn_out (c a separate add, not the stream write), c free derives
-c = Θ(1), the largest stable scale (non_lazy aside). With c = L^-1 imposed and depth-independent init, the engine is correct: embedding init 1,
-`res_mlp` L^-1, non_lazy unmet at H by L^-1, a conflict issue. When init may depend on depth (the default), non_lazy is
+c = Θ(1), the largest stable scale (non_lazy aside). With c = L^-1 imposed and depth-independent init, it reports embedding init 1,
+`res_mlp` L^-1, non_lazy unmet at H by L^-1, a conflict issue. That is H's own part only: the bound on H's total change
+is Θ(1) (unattained), so the verdict rests on the own-part criterion. When init may depend on depth (the default), non_lazy is
 met by a depth-shrunk upstream init (embedding L^-1, `res_attn` and `res_mlp` L^-3/2; nothing unmet): after one Adam
 step (embedding lr Θ(1)) the stream is Θ(1) and the attention's share of H is L^-1. Cause: `Derivation.lazy` and
 `_attained_non_lazy` (solve.py:766, :817) and the build's non_lazy row (solve.py:2256-2261, `init` only) compare own
@@ -16,8 +17,8 @@ change with the init scale. Proposed fix (untested): compare with the attained t
 ∧ 1 (rows for the witnessed inherited terms too); and H gets no witness of the stream's Θ(1) change, since `carries`
 (solve.py:2155) is false when another operand (the c branch) is partial: carry the stream start's change through such an
 add under the stated noncancellation. (`delta`, an upper bound, in place of the attained change flags
-`readout_into_stack`'s `split` on an unattained bound.) Pinned:
-`tests/test_depth_zero_init.py::test_non_lazy_is_not_met_by_shrinking_the_init` (strict xfail).
+`readout_into_stack`'s `split` on an unattained bound.) Pinned (strict xfail):
+`tests/test_depth_zero_init.py::test_non_lazy_is_not_met_by_shrinking_the_init`.
 Related, documented: an imposed α > 1 derives silently (stream writes are outside non_lazy,
 assumptions.py:2964-2966); only lint's `_fading` reports the fading blocks, and the stated "trained depth coherence"
 text still reads alpha + gamma = 1.
@@ -31,7 +32,8 @@ Transcribed and adjudicated (`docs/papers/`, each mismatch derived twice):
   MoE DMFT init and lr, including the expert down init α^-1 n^-1/2 (derived coherent propagation); Hayou–Liu's
   invariant (η_E/σ_E)/(η_W/σ_W) = √d for vocab ≫ width, 1 at fixed vocab.
 - Paper errors: multipath's ResNet η ∝ K^-3/2 is K^-1 under its own model (its corollary carries the sequential Σmin
-  count via a mean-only bound; `experiments/multipath_resnet_lr.py` gives K^-1, matching Depth-μP and the engine).
+  count via a mean-only bound; `experiments/multipath_resnet_lr.py` gives K^-1, matching Depth-μP and the engine). Open: its measured ResNet exponents (-1.36 to -1.57, one-epoch optima) sit nearer -3/2;
+  why they differ from the maximal-update rate is not shown.
   Internal errors (no rule affected): Hayou–Liu's variance formula for unequal token frequencies; GDN's contraction
   bound.
 - MoE DMFT's ε column: VERIFIED underived and not its model's gradient scale (down α^-2 against α^0; n_exp^-1 missing
@@ -44,7 +46,7 @@ Transcribed and adjudicated (`docs/papers/`, each mismatch derived twice):
   `SGD_PEAK`'s onset-box corner (norm gain at init order × scan sums at trained order) is not jointly reachable through
   the scale-invariant norm; rates √d below maximal.
 - Open: the head's update coherence over a growing vocab needs a target-spread law the engine does not state;
-  UNIFORM_GROWTH's text is wrong at Zipf s = 1 (top share falls as 1/log V); Chizat's D > M critical scale.
+  Chizat's D > M critical scale.
 - Not expressible: L distinct × N tied layers, traced Python loops, DeepLoop's αx + f inside the norm, the
   softplus-exp GDN decay gate (no contraction certificate).
 

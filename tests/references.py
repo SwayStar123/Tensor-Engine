@@ -819,8 +819,8 @@ for _quantity in ("init_std", "adam_lr"):
     KNOWN_DISAGREEMENTS[("EMBEDDING_LVP", "embed", _quantity)] = (
         "A differing assumption: LVP is the engine's rule times a d^-1/2 embedding multiplier (embedding activations "
         "and logits Theta(d^-1/2)), not an Adam abc partner; the two compute the same function only where a norm "
-        "reads the embedding alone (stated as a d^-1/2 logit scale, the engine derives LVP: "
-        "tests/test_mlp_width.py::test_lvp_is_the_engine_rule_at_a_stated_logit_scale). Their lr over init std agrees."
+        "reads the embedding alone (stated as a d^-1/2 logit scale and folded into the embedding by hand, "
+        "the engine's rules are LVP: tests/test_mlp_width.py::test_lvp_is_the_engine_rule_at_a_stated_logit_scale). Their lr over init std agrees."
     )
     DISAGREEMENT_ENGINE_VALUES[("EMBEDDING_LVP", "embed", _quantity)] = ONE
 
@@ -1209,7 +1209,8 @@ PAPER_CLAIM_EVIDENCE = {
     "MOE_DMFT": _moe_dmft_sources(),
     "COMPLETE_SCION_WIDTH": _complete_scion_width_sources(),
     # lr = |grad|_* / L [m:312] with a depth-free smoothness constant L, if the dual gradient norm is depth-free too
-    "DEPTH_LSMOOTH_LR": {("hidden", "lr"): Source(_LSMOOTH, "m:302", term="L=O(1)", bind=(("O(1)", None),))},
+    "DEPTH_LSMOOTH_LR": {("hidden", "lr"): Source(
+        _LSMOOTH, "m:96-100", term="without an additional", bind=(("without an additional", None),))},
     "ATTN_MLP_INTERACTION_LR": _attn_sources(),
     "ATTN_MLP_INTERACTION": {("c", "multiplier"): Source(
         "docs/papers/attn_mlp_interaction.md", "M:709", term=r"c_L=\Theta(1)", bind=((r"\Theta(1)", None),))},

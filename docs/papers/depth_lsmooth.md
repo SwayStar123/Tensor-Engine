@@ -94,5 +94,7 @@ Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is t
 inequality, our bounds motivate a learning-rate scale without an additional % [m:96]
 depth-dependent curvature correction for updates bounded in the prescribed % [m:97]
 norm. This provides a geometric explanation of inverse-depth residual scaling % [m:98]
+and its application to the operator-norm geometries associated with AdamW, % [m:99]
+Muon, and MOGA. Learning-rate sweeps on GPT-2 (depths 2--128) and CIFAR-100 ResNets (8--32 residual blocks) confirm that \textrm{Muon} and \textrm{MOGA} exhibit stable learning-rate transfer under these prescriptions, with a common optimal rate across a 64-fold increase in depth. % [m:100]
 Under \cref{as1,as2,as3} and \(\alpha=\beta/K\), \(\beta=\Theta(1)\), there exists \(L=O(1)\), independent of \(K\), such that % [m:302]
 ```

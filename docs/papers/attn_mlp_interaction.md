@@ -106,13 +106,7 @@ Recomputed and consistent: both rate tables, the tied rates [T:3149], the respon
 
 ### 9b. Relation to our files
 
-- **Hidden LRs AGREE** (tested on an MLP stack): SGD $\eta_c$ at $\alpha=\frac12$ and $\eta_cL$ at $\alpha=1$; signSGD (`LION`) $\eta_cL^{\alpha-1}/n$ (`tests/test_depth_zero_init.py::test_hidden_lrs_match_the_attention_mlp_interaction_paper`). The paper derives no $\epsilon$, decay or bias rule.
-- **The paper's decoupled $c$ is expressible and derived.** Zoo graphs tie $c_L=a_L$ (`tensor_engine/model_zoo/models.py:66-68`, `:140-146`); with $H=h+c\cdot{\rm attn}$ read by the MLP as a separate add, a free $c$ derives $\Theta(1)$, the largest stable scale (with or without `non_lazy`; `non_lazy` only reports an imposed $c=L^{-1}$). Recorded as `ATTN_MLP_INTERACTION` (`tests/references.py`, [M:709]); AGREES (`tests/test_depth_zero_init.py::test_interaction_coefficient_against_the_attention_mlp_paper`, on a two-MLP block).
-- **non_lazy gap (open, proposed todo), $c=L^{-1}$ imposed:** a gap in `non_lazy` when init may depend on depth: it is met by a depth-shrunk upstream init (embedding $L^{-1}$, `res_attn` and `res_mlp` $L^{-3/2}$, nothing unmet) because it compares own change with the init scale (`tensor_engine/solve.py:766`, `:817`; LP row `:2256-2261`; and `carries`, `:2155`, gives $H$ no witness of the stream's change); with depth-independent init (`init_independent_of=("depth",)`) the engine reports the lazy $H$ correctly (embedding $1$, `res_mlp` $L^{-1}$, unmet `non_lazy` `{'H': L^-1}`). Pinned as a strict xfail (`tests/test_depth_zero_init.py::test_non_lazy_is_not_met_by_shrinking_the_init`).
-- **Related documented gap.** An imposed $\alpha>1$ derives silently (`lazy()` empty; only `_fading`, `tensor_engine/linting.py:259`, reports the fading writes), since `non_lazy` is documented as non-stream only (`tensor_engine/assumptions.py:2964-2966`).
-- **TP VI.** `docs/papers/tp6.md:176` is a different within-block defect (product $\Delta W^{l2}\Delta W^{l1}$), not this paper's forward term.
-
-Engine comparison (adjudicated 2026-12-24): hidden LRs AGREE (`ATTN_MLP_INTERACTION_LR`); decoupled coefficient derived (`ATTN_MLP_INTERACTION`); `non_lazy` gap (open, proposed todo, strict xfail) when $c=L^{-1}$ is imposed and init may depend on depth.
+Engine comparison (adjudicated 2026-12-24): hidden LRs AGREE (`ATTN_MLP_INTERACTION_LR`) and the decoupled coefficient is derived (`ATTN_MLP_INTERACTION`; both in `tests/references.py`, compared in `tests/test_depth_zero_init.py`). The open `non_lazy` gap: `docs/findings_log.md`, 2026-12-24.
 
 ## Literal TeX excerpts
 

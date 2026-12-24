@@ -70,7 +70,8 @@ def _interaction_block(c):
 
 def test_interaction_coefficient_against_the_attention_mlp_paper():
     """A free c derives the paper's Theta(1) (the largest stable scale, non_lazy aside); an imposed c = L^-1 (the tied
-    choice under CompleteP) leaves H lazy, reported when init may not depend on depth."""
+    choice under CompleteP) is reported at H when init may not depend on depth, on H's own part (L^-1; the bound on
+    its total change is Theta(1))."""
     free = derive_for(_interaction_block(None), ADAM)
     assert free.unresolved == [] and free.lazy() == {}
     assert free.factors["c"] == ref.ATTN_MLP_INTERACTION[("c", "multiplier")]
@@ -78,17 +79,23 @@ def test_interaction_coefficient_against_the_attention_mlp_paper():
     assert set(tied.lazy()) == set(tied.unmet()["non_lazy"]) == {"H"}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
+class ShrunkInitMeetsNonLazy(Exception):
+    """The pinned gap, apart from any assert inside the engine."""
+
+
+@pytest.mark.xfail(strict=True, raises=ShrunkInitMeetsNonLazy,
                    reason="non_lazy compares a tensor's own change with its init scale, not its trained one, so a "
                           "depth-shrunk init meets it (docs/findings_log.md, 2026-12-24)")
 def test_non_lazy_is_not_met_by_shrinking_the_init():
-    """With c = L^-1 imposed, letting init depend on depth must not hide the lazy H: the derivation is the one with
-    depth-independent init (embedding init, residual factors, H's unmet non_lazy)."""
+    """With c = L^-1 imposed, letting init depend on depth should not drop H's unmet non_lazy: the reference is the
+    derivation with depth-independent init (embedding init, residual factors, H's verdict), whose verdict rests on H's
+    own part."""
     graph = _interaction_block(Mono.of(depth=-1))
     free_init, fixed_init = derive_for(graph, ADAM), derive_for(graph, ADAM, init_independent_of=("depth",))
-    assert parameterize(free_init, ADAM)["embed"].init_std == parameterize(fixed_init, ADAM)["embed"].init_std
-    assert free_init.factors == fixed_init.factors
-    assert free_init.unmet().get("non_lazy") == fixed_init.unmet().get("non_lazy")
+    free, fixed = ((parameterize(d, ADAM)["embed"].init_std, d.factors, d.unmet().get("non_lazy"))
+                   for d in (free_init, fixed_init))
+    if free != fixed:
+        raise ShrunkInitMeetsNonLazy(f"{free} against {fixed}")
 
 
 def _stream_updates(monkeypatch, graph=None, **kwargs):

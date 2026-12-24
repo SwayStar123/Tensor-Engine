@@ -145,9 +145,9 @@ def test_large_vocabulary_embedding_lr():
 
 
 def test_lvp_is_the_engine_rule_at_a_stated_logit_scale():
-    """Hayou and Liu's choice stated as a fixed d^-1/2 logit scale: the engine derives every LVP cell. By ReLU's
-    positive homogeneity c U relu(W E e) = U relu(W (c E) e), so the scale folds into the embedding: its init std
-    gains c and its Adam lr c (Adam's step, eps aside, does not read the gradient's size)."""
+    """Hayou and Liu's choice stated as a fixed d^-1/2 logit scale: the engine's rules, with the scale folded into
+    the embedding by hand, are every LVP cell. By ReLU's positive homogeneity c U relu(W E e) = U relu(W (c E) e), so
+    the embedding's init std gains c and its Adam lr c (Adam's step, eps aside, does not read the gradient's size)."""
     c = Mono.of(width="-1/2")
     rules = parameterize(derive_for(vocabulary_mlp(True, logit_scale=c), ADAM), ADAM)
     cells = {(name, quantity): getattr(rules[name], field) + (c if name == "embed" else Mono())
