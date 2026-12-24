@@ -161,8 +161,8 @@ def transpose_reuse_stein_identity : Prop :=
         ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)
       = k * k' * s ^ 2 * u j * ∑ i, ∫ ξ, D i (Ops.linear k' (fun i l => s * ξ (i, l)) u)
         ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)) ∧
-  (∀ {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [SFinite μ'] (p m : ℕ) (q : Ω' → ℕ) (k k' s : ℝ)
-      (C : Ω' → ℝ) (u : Ω' → Fin m → ℝ) (F D : Ω' → Fin p → (Fin p → ℝ) → ℝ),
+  (∀ {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [hd_probability_space : IsProbabilityMeasure μ'] (p m : ℕ)
+      (q : Ω' → ℕ) (k k' s : ℝ) (C : Ω' → ℝ) (u : Ω' → Fin m → ℝ) (F D : Ω' → Fin p → (Fin p → ℝ) → ℝ),
     ∀ (hp_smooth_z_dot_input : ∀ ω i, Continuous (F ω i)),
     ∀ (hp_smooth_z_dot_input : ∀ ω i, Measurable (D ω i)),
     ∀ (hp_smooth_z_dot_input : ∀ ω i (h : Fin p → ℝ), {t : ℝ | ¬ HasDerivAt (fun τ => F ω i (h + τ • Pi.single i 1))
