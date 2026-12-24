@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — Referee: the onset-sized Q/K Adam ε is a stated convention, not a defect
+
+In a pre-norm block over width (`experiments/autop_differential/cases/transformer_width.py`) the engine sizes W_q /
+W_k Adam ε at their init gradient, n^-5/4 (literal 1/√d) / n^-1 (unscaled); their trained gradient, which the engine
+also derives, is n^-3/4 / n^-1/2. The gap is the score sensitivity ⟨dout, v⟩: a CLT sum at init (n^-1/2), coherent once
+W_out / W_v train (O(1)); torch at n = 32..1024 agrees (step-1 slope → -5/4, trained / step-1 ratio ~ n^1/2, one seed
+set). AutoP sizes ε at the steady state, n^1/2 higher after its Q/K symmetry. Every γ ∈ [0, 1/2] below the trained
+gradient is stable and maximal from step 2 (W_q's growth comes from undamped steps); γ = 1/2 alone damps no onset
+step, γ = 0 alone keeps ε active in training. Stated per parameter (`EPS_BELOW_TRAINED_GRADIENT`, on q / k only).
+Convention, the owner's call as for the 2026-12-22 router ε (`cl-eps-trained-scale`); CLAUDE.md's "ε tracks the
+quantity it is added to" holds at the onset reading only, and its wording should say which.
 ## 2026-12-24 — AutoP differential: three gauge-dependent or loose engine readings
 
 AutoP (Qiu et al., NeurIPS 2026, @20c9934) run as an outside oracle on paired JAX/torch programs
