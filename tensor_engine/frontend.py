@@ -252,15 +252,18 @@ def padded_extent(source, before, after):
     return ("add", source, before, after)
 
 
-def checked_key_count(n, query_axis: Axis, key_axis: Axis, query_sizes, key_sizes):
+def checked_key_count(n, query_axis: Axis, key_axis: Axis, query_sizes, key_sizes, same_inputs: bool | None):
     """The key positions' count expression when it differs from the queries' (cross-attention, appended positions),
-    else None. Keys of UNKNOWN lineage are refused: equal traced extents do not make them the queries' (an
-    encoder-decoder traced with source length = target length)."""
+    else None. Keys of UNKNOWN lineage are counted only as the queries, themselves UNKNOWN, at equal traced extents
+    and, where the query and key tensors are at hand (``same_inputs`` not None), computed from the same model inputs:
+    equal traced extents alone do not make them the queries' (an encoder-decoder traced with source length = target
+    length). None: scores whose keys their contraction checked."""
     key, query = canonical_extent(key_axis.runtime_position), canonical_extent(query_axis.runtime_position)
-    if lineage(key) == UNKNOWN:
-        raise FrontendError(f"{n.name}: attention keys (extents {key_sizes}) have no extent lineage: their position "
-                            "axis is sized from no model input's extent and no fixed source, so their count would be "
-                            f"read off the traced extents (queries: {lineage(query)} extent, extents {query_sizes})")
+    if lineage(key) == UNKNOWN and (lineage(query) != UNKNOWN or query_sizes != key_sizes or same_inputs is False):
+        raise FrontendError(f"{n.name}: attention keys (extents {key_sizes}) have no extent lineage to count them "
+                            f"from beside queries of {lineage(query)} extent (extents {query_sizes})"
+                            + (", computed from other model inputs (no size source makes them the queries')"
+                               if same_inputs is False else ""))
     return None if key == query else key
 
 
@@ -3464,27 +3467,26 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
             from reconstruction_error
 
 
-def _dynamo_extents(placeholder, guards) -> dict[int, str]:
-    """Each axis of a Dynamo graph's input ``placeholder`` (named as the forward's argument) whose graph holds at its
-    traced extent only: the reason (specialised to a literal, or guarded by shape control flow); the unconditional
-    ``2 <= size`` lower bound of every dynamic extent is no guard."""
+def _dynamo_extents(placeholder, guards) -> tuple[dict[int, int], tuple[str, ...]]:
+    """A Dynamo graph input's axes specialised to a literal size, and the graph's shape guards (`_Builder.
+    dynamo_guards`): their conjuncts reading an input's size, strides and storage offsets left out, and the lower bound
+    2 every dynamic extent has (Dynamo specialises 0 and 1, not the model)."""
     value = placeholder.meta.get("example_value")
-    if not isinstance(value, torch.Tensor):
-        return {}
-    reasons = {}
-    for k, size in enumerate(value.shape):
-        source = f"L[{placeholder.name!r}].size()[{k}]"
-        guarded = [part for guard in guards if guard.code_list for code in guard.code_list
-                   for part in code.split(" and ")
-                   if source in part and "stride()" not in part and "storage_offset()" not in part
-                   and part != f"2 <= {source}"]
-        if isinstance(size, int):
-            reasons[k] = (f"Dynamo specialised it to the literal {size}"
-                          + (" (it specialises every extent of 0 or 1: use an example with extent >= 2)"
-                             if size <= 1 else f" (guards {guarded})"))
-        elif guarded:
-            reasons[k] = f"Dynamo's graph holds only under the guards {guarded} (control flow on it)"
-    return reasons
+    static = {k: size for k, size in enumerate(value.shape) if isinstance(size, int)} \
+        if isinstance(value, torch.Tensor) else {}
+    shape = tuple(part for guard in guards if guard.create_fn_name() == "SHAPE_ENV" for code in guard.code_list
+                  for part in code.split(" and ") if ".size()" in part and "stride()" not in part
+                  and "storage_offset()" not in part and not re.fullmatch(r"2 <= L\[[^]]+\]\.size\(\)\[\d+\]", part))
+    return static, shape
+
+
+class _Sizes:
+    """An input's sizes at a replay point, as a shape guard reads them (``x.size()[k]``)."""
+    def __init__(self, sizes):
+        self.sizes = tuple(sizes)
+
+    def size(self):
+        return self.sizes
 
 
 CONSULTED = "tensor_engine_consulted"     # a graph's ``meta`` key: the modules a rewrite read beyond its graph's calls
@@ -5586,6 +5588,7 @@ class _Builder:
             for m, writer in overwritten(build, Recorded(record)).items():
                 writes.setdefault(nodes[0][index[m]], nodes[0][index[writer]])
         self.by_name = [{m.name: m for m in build} for build in nodes]
+        self.dynamo_guards()
         creator = {}            # engine tensor -> the node whose lowering made it
         for group in zip(*nodes):
             n1 = group[0]
@@ -6399,11 +6402,6 @@ class _Builder:
         axes = []
         for k, letter in enumerate(layout):
             role = LAYOUT_ROLES[letter]
-            guarded = next((reason for node in self.groups[n.name]
-                            if (reason := node.meta.get(DYNAMO_EXTENTS, {}).get(k))), None)
-            if role != "feat" and guarded:
-                raise FrontendError(f"input {n.name!r}: the Dynamo trace fixes its {role} extent (axis {k}): {guarded}, "
-                                    "so the graph would bake the traced extent in")
             self.unit_batch |= role == "batch" and 1 in self.sizes(n, k)
             if role == "batch":
                 self.batch_extents.add(self.sizes(n, k)[0])
@@ -6927,7 +6925,7 @@ class _Builder:
         shown = self.traced_pair_counts(visible_counts(x.tensor, MASKED), query_sizes, key_sizes)
         x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
         query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
-        count = checked_key_count(n1, query_axis, key_axis, query_sizes, key_sizes)
+        count = checked_key_count(n1, query_axis, key_axis, query_sizes, key_sizes, None)
         masked = self.score_masks.get(n1.args[0].name)
         mask, mask_count, attending = ("none", None, None) if masked is None else self.attention_mask(
             n1, masked[0], query_sizes, key_sizes, true_means_visible=masked[1], is_causal=False)
@@ -6980,7 +6978,8 @@ class _Builder:
         that see a key (`attention_mask`). ``bias``: adds a learned score bias to the (masked) scores (`score_bias`).
         Its intermediates of the ``roles`` (engine op kind -> role) the caller's reference path returns are measured
         there; the others are hidden (``obstacle``: why the reference cannot return them)."""
-        count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes)
+        count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes,
+                                  self.same_inputs(n.args[0], n.args[1]))
         first_op = len(self.g.ops)
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
                                  queries=attending, key_count=count)
@@ -7818,6 +7817,53 @@ class _Builder:
             raise FrontendError(f"{what}: {read.name} is computed from a model input's values: its traced value would "
                                 "be baked in as a constant")
 
+    def extent_steps(self) -> list:
+        """The (extent, role, size, `_replayed_equal` resize) points `replays` and `dynamo_guards` move the inputs'
+        axes of a role to (each axis of length n to size(n))."""
+        present = {LAYOUT_ROLES.get(c) for c in "".join(self.layouts.values())}
+        batched = max((self.records[0][p.name].shape[j] for p in self.gms[0].graph.nodes if p.op == "placeholder"
+                       for j, c in enumerate(self.layouts.get(p.name, "")) if LAYOUT_ROLES.get(c) == "batch"), default=0)
+        return [step for step in (
+            ("batch", "batch", lambda n: 2 * n + 1, "repeat"),
+            # a second batch point: a value saturating at the traced n is unchanged by growth; n = 1 has no smaller run
+            *([("batch", "batch", lambda n: n - 1 if n > 1 else n, "repeat")] if batched > 1 else []),
+            ("position", "pos", lambda n: n // 2 if n > 1 else 2, "prefix"),
+            # a second position point: n + 1 is coprime to n, so no period of a function of T (T % 8) passes both
+            ("position", "pos", lambda n: n + 1, "prefix")) if step[1] in present]
+
+    def dynamo_guards(self) -> None:
+        """Refuse a Dynamo graph (`_dynamo_extents`) that holds at the traced extents only: a batch or position axis
+        specialised to a literal, or a shape guard false at an `extent_steps` point (control flow on an extent:
+        ``T == 16`` from an unrolled ``range(T)``, ``9 <= T`` from a crop taken past a window). A guard holding there
+        (equal input extents, ``T <= block_size``) is the graph's domain."""
+        for k, gm in enumerate(self.gms):
+            inputs = [p for p in gm.graph.nodes if p.op == "placeholder" and DYNAMO_EXTENTS in p.meta]
+            for p in inputs:
+                for j, size in p.meta[DYNAMO_EXTENTS][0].items():
+                    role = LAYOUT_ROLES.get(self.layouts.get(p.name, "")[j:j + 1])
+                    if role in ("batch", "pos"):
+                        raise FrontendError(
+                            f"input {p.name!r}: the Dynamo trace fixes its {role} extent (axis {j}): Dynamo specialised "
+                            f"it to the literal {size}" + (" (it specialises every extent of 0 or 1: use an example "
+                                                           "with extent >= 2)" if size <= 1 else ""))
+            guards = {guard for p in inputs for guard in p.meta[DYNAMO_EXTENTS][1]}
+            for extent, role, size, _ in self.extent_steps():
+                sizes = {p.name: _Sizes(size(n) if LAYOUT_ROLES.get(self.layouts.get(p.name, "")[j:j + 1]) == role else n
+                                        for j, n in enumerate(self.records[k][p.name].shape))
+                         if isinstance(self.records[k][p.name], torch.Tensor) else self.records[k][p.name]
+                         for p in inputs}
+                for guard in sorted(guards):
+                    try:
+                        holds = eval(guard, {"__builtins__": {}, "Max": max, "Min": min},     # noqa: S307
+                                     {"L": {**sizes, "self": self.models[k]}})
+                    except Exception as error:     # noqa: BLE001 - its reason, named
+                        holds = f"it does not evaluate ({type(error).__name__}: {error})"
+                    if holds is not True:
+                        raise FrontendError(
+                            f"Dynamo's graph holds only under its shape guard {guard!r}, "
+                            + (holds if isinstance(holds, str) else f"false at another {extent} extent")
+                            + ": Python control flow on a runtime extent would bake the traced extent in")
+
     def replays(self, read, outs, what: str, fixed: bool = False, shaped=()):
         """`extent_free`'s replays: for each build k and step (``extent``: "" for the recorded inputs, "batch" for their
         batch axes grown from n to 2n + 1 entries and then, if one has n >= 2, cut to n - 1, "position" for their
@@ -7827,16 +7873,7 @@ class _Builder:
         of ``shaped`` (read for its sizes), is its record sized at the step (`stand_in`), or replayed where its traced
         value does not give every axis's extent. Refuses when a replay fails or draws a random number a node of
         ``read`` reads."""
-        present = {LAYOUT_ROLES.get(c) for c in "".join(self.layouts.values())}
-        batched = max((self.records[0][p.name].shape[j] for p in self.gms[0].graph.nodes if p.op == "placeholder"
-                       for j, c in enumerate(self.layouts.get(p.name, "")) if LAYOUT_ROLES.get(c) == "batch"), default=0)
-        steps = [("", None, None, None), *(step for step in (
-            ("batch", "batch", lambda n: 2 * n + 1, "repeat"),
-            # a second batch point: a value saturating at the traced n is unchanged by growth; n = 1 has no smaller run
-            *([("batch", "batch", lambda n: n - 1 if n > 1 else n, "repeat")] if batched > 1 else []),
-            ("position", "pos", lambda n: n // 2 if n > 1 else 2, "prefix"),
-            # a second position point: n + 1 is coprime to n, so no period of a function of T (T % 8) passes both
-            ("position", "pos", lambda n: n + 1, "prefix")) if step[1] in present and not fixed)]
+        steps = [("", None, None, None), *(() if fixed else self.extent_steps())]
         for k, record in enumerate(self.records):
             bases = {nodes[k].name: name for name, nodes in self.groups.items()}
             nodes = [self.groups[m.name][k] for m in outs]
@@ -8813,6 +8850,12 @@ class _Builder:
         """Whether fixed table ``table_node`` is all zeros in every traced build."""
         return not any(torch.count_nonzero(record[self.table_source(table_node).name]) for record in self.exact_records)
 
+    def same_inputs(self, a, b) -> bool:
+        """Whether fx nodes ``a`` and ``b`` are computed from the same model inputs."""
+        def inputs(node):
+            return {m.name for m in _ancestors([node]) if m.op == "placeholder"}
+        return inputs(a) == inputs(b)
+
     def input_free(self, node) -> bool:
         """Whether ``node`` reads no model input, so not its runtime extents either (buffers and literals only)."""
         return all(current.op != "placeholder" for current in _ancestors([node]))
@@ -9376,7 +9419,8 @@ class _Builder:
             y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name,
                                 keys=self.factor(*key_sizes), queries=self.factor(*query_sizes),
                                 key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
-                                                            query_sizes, key_sizes))
+                                                            query_sizes, key_sizes,
+                                                            self.same_inputs(n.args[0], n.args[1])))
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position, keys=True)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
@@ -9389,7 +9433,8 @@ class _Builder:
                                        target_features=[axis for axis in probs.axes if axis.role == "feat"]
                                        + value_features[-1:], shared_role=operand_role(n, 1, roles))
             query_axis, key_axis = [axis for axis in probs.axes if axis.role == "pos"][-2:]
-            count = checked_key_count(n, query_axis, key_axis, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1))
+            count = checked_key_count(n, query_axis, key_axis, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1),
+                                      None)
             # the output has the queries' positions, not the values'
             return Value(self.g.attend(probs.tensor, v.tensor, n.name, keys=shown.keys, queries=shown.queries,
                                        key_count=count), probs.axes[:-1] + [v.axes[-1]])

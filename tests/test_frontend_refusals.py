@@ -519,17 +519,30 @@ def _branch_on_positions(m, x):     # FX cannot trace it: Dynamo does, the batch
 
 
 @pytest.mark.parametrize("body, x, reason", [
-    (_harmonic, torch.randn(4, 16, 3), r"its pos extent \(axis 1\): .*guards \[\"L\['x'\]\.size\(\)\[1\] == 16\"\]"),
-    (_window, torch.randn(4, 16, 3), r"its pos extent \(axis 1\): .*guards \[\"9 <= L\['x'\]\.size\(\)\[1\]\"\]"),
-    (_branch_on_positions, torch.randn(1, 16, 3), r"its batch extent \(axis 0\): Dynamo specialised it to the "
-                                                  r"literal 1 \(it specialises every extent of 0 or 1"),
-    (_harmonic, torch.randn(4, 1, 3), r"its pos extent \(axis 1\): Dynamo specialised it to the literal 1"),
+    (_harmonic, torch.randn(4, 16, 3), r"its shape guard \"L\['x'\]\.size\(\)\[1\] == 16\", false at another position "
+                                       r"extent"),
+    (_window, torch.randn(4, 16, 3), r"its shape guard \"9 <= L\['x'\]\.size\(\)\[1\]\", false at another position "
+                                     r"extent"),
+    (_branch_on_positions, torch.randn(1, 16, 3), r"input 'x': the Dynamo trace fixes its batch extent \(axis 0\): "
+                                                  r"Dynamo specialised it to the literal 1 \(it specialises every extent"),
+    (_harmonic, torch.randn(4, 1, 3), r"input 'x': the Dynamo trace fixes its pos extent \(axis 1\): Dynamo "
+                                      r"specialised it to the literal 1"),
 ], ids=["unrolled_loop", "window_crop", "unit_batch", "unit_position"])
 def test_a_dynamo_trace_that_fixes_an_input_extent_is_refused(body, x, reason):
-    """Dynamo's graph holds only where its shape guards do; those on a batch or position extent (or one specialised
-    to a literal) would bake the traced extent in."""
-    with pytest.raises(FrontendError, match=r"input 'x': the Dynamo trace fixes " + reason):
+    """Dynamo's graph holds only where its shape guards do: one false at another batch or position extent (or an
+    extent specialised to a literal) would bake the traced extent in."""
+    with pytest.raises(FrontendError, match=reason):
         _extents(body, x, objective=CROSS_ENTROPY)
+
+
+def test_a_dynamo_guard_holding_at_other_extents_is_the_graphs_domain():
+    """A crop past a window never taken at the replayed extents leaves the guard ``T <= 100``: the graph is exact."""
+    def body(m, x):
+        if x.shape[1] > 100:
+            x = x[:, -100:]
+        return m.head(m.proj(x))
+
+    _extents(body, torch.randn(4, 16, 3), objective=CROSS_ENTROPY)
 
 
 class _CrossAttention(nn.Module):
@@ -547,6 +560,7 @@ class _CrossAttention(nn.Module):
 
 def test_attention_keys_without_extent_lineage_are_refused():
     """Traced with source length = target length, keys of no lineage are not counted as the queries."""
-    with pytest.raises(FrontendError, match=r"attention keys \(extents \(5, 5, 5\)\) have no extent lineage"):
+    with pytest.raises(FrontendError, match=r"attention keys \(extents \(5, 5, 5\)\) have no extent lineage .*computed "
+                                            r"from other model inputs"):
         trace(_CrossAttention, lambda m: (torch.randn(2, 5, m.width), torch.randn(2, 5, m.width)), (8, 16),
               {"src": "BTF", "tgt": "BTF"}, objective=CROSS_ENTROPY, check=False)
