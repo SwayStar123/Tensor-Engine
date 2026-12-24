@@ -357,7 +357,7 @@ def _pointwise(t, adjoint, op, xs, sc):
 
 def _region(t, op, xs, sc):
     """The `StepRule` of y = f(x), f a composition of chart leaves of the op's one input (`regions.scalar_function`),
-    its adjoint `diff.adjoint`'s exact derivative of that term; None for any other term."""
+    its backward factor f' the program's weak derivative (torch's almost everywhere); None for any other term."""
     from ..step_constants import pointwise_rule
     from .regions import scalar_function
     if not (isinstance(t, Co) and len(xs) == 1 and (read := scalar_function(t)) is not None):

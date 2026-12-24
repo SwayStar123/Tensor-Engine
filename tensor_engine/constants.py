@@ -220,7 +220,7 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
             raise DerivationError(f"act_corr_map is undefined for {fn} at zero input RMS" if derivative else
                                   f"{fn}: the correlation is undefined at zero input RMS: both outputs are fn(0) = 0")
         return 1.0
-    if forms is None:
+    if forms is None or (derivative and forms.moment(2, r * r) is None):
         return _certified_correlation(fn, r, rho, derivative)
     variance = r * r
     if variance == 0 and isinstance(forms, Piecewise):
@@ -228,7 +228,8 @@ def _correlation(fn: str, input_rms: float, rho: float, derivative: bool) -> flo
     norm = forms.moment(2, variance) if derivative else act_moment(fn, 2, r)
     if norm == 0:
         raise DerivationError(f"{fn}: the correlation is undefined: second moment zero")
-    return forms.kernel(variance, rho) / norm
+    kernel = forms.kernel(variance, rho)
+    return _certified_correlation(fn, r, rho, derivative) if kernel is None else kernel / norm
 
 
 def _certified_correlation(fn: str, r: float, rho: float, derivative: bool) -> float:

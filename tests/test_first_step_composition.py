@@ -13,9 +13,13 @@ import math
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, Graph, derive_for
+from tensor_engine import ADAM, Graph, constants, derive_for
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.defn import term
+from tensor_engine.errors import DerivationError
+from tensor_engine.gauss_quad import Program
+from tensor_engine.primitives.base import FirstStepRefused
+from tensor_engine.scalar_function import Function
 from tensor_engine.objectives import MSE
 from tensor_engine.validate import measure_first_step
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
@@ -80,3 +84,48 @@ def test_a_composition_steps_as_its_functions_gaussian_moments(case):
         se = values.std() / math.sqrt(SEEDS) / values.mean() / 2
         engine = sc.function_space(set(GROUPS[name]))["rms"]
         assert abs(engine / math.sqrt(values.mean()) - 1) <= 0.10 + k * se, (name, engine, se)
+
+
+# programs, their numpy values and kinks: closed forms (`closed_forms.ExpPolynomial`, `Piecewise.of`) against the
+# independent quadrature of the numpy function (`constants.scalar_moments`)
+CLOSED = {
+    "x^2 e^x": (lambda b, x: b.mul(b.sq(x), b.exp(x)), lambda t: t * t * np.exp(t), ()),
+    "x sin(2x + 1)": (lambda b, x: b.mul(x, b.sin(b.add(b.add(x, x), b.rat(1)))), lambda t: t * np.sin(2 * t + 1), ()),
+    "x + sin 1": (lambda b, x: b.add(x, b.sin(b.rat(1))), lambda t: t + np.sin(1), ()),
+    "|x - 1| + x": (lambda b, x: b.add(b.abs(b.sub(x, b.rat(1))), x), lambda t: np.abs(t - 1) + t, (1.0,)),
+    "relu x relu(x + 1/2)": (lambda b, x: b.mul(b.add(x, b.abs(x)), b.add(b.add(x, b.rat(0.5)), b.abs(b.add(x, b.rat(0.5))))),
+                             lambda t: (t + np.abs(t)) * (t + 0.5 + np.abs(t + 0.5)), (-0.5, 0.0)),
+}
+
+
+def _function(build, label):
+    b = Program()
+    build(b, b.var())
+    return Function(tuple(b.instructions), label)
+
+
+@pytest.mark.parametrize("case", CLOSED)
+@pytest.mark.parametrize("rho", [0.0, 0.5, -0.999])
+def test_a_closed_form_is_its_functions_gaussian_expectation(case, rho):
+    build, f, kinks = CLOSED[case]
+    fn, r = _function(build, case), 0.7
+    assert fn.gaussian is not None
+    rms, corr = constants.scalar_moments(case, f, r, rho, kinks)
+    assert constants.act_rms(fn, r) == pytest.approx(rms, rel=1e-7)
+    assert constants.act_corr(fn, r, rho) == pytest.approx(corr, rel=1e-6, abs=1e-9)
+
+
+def test_a_cancelling_closed_form_is_refused_not_rounded():
+    """sin x - x at input RMS 1e-3: the closed form's terms cancel to 1e-9 of their size; float64 would read 5x."""
+    fn = _function(lambda b, x: b.sub(b.sin(x), x), "sin x - x")
+    with pytest.raises(DerivationError):
+        constants.act_rms(fn, 1e-3)
+
+
+def test_a_scalar_function_of_a_non_gaussian_input_with_a_mean_refuses():
+    """tanh(x x): its input x x is not Gaussian and has a derived mean; Gaussian moments of tanh would read 1.6x."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("width", width=1), "W1")
+    g.loss(g.linear(g.act(g.mul(h, h, "sq"), "tanh", name="F"), g.dim("classes"), "W2"), MSE)
+    with pytest.raises(FirstStepRefused, match="derived mean"):
+        predict(g, ADAM, BASE, {"width": 1.0}, 1, 1, data=DATA)

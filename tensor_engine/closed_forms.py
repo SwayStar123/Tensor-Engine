@@ -283,6 +283,18 @@ class Cos:
 
 Terms = dict[tuple[int, complex], complex]       # (m, k) -> c of c x^m e^(k x)
 _MAX_TERMS = 4096
+CANCELLATION = 1e-6     # a closed-form sum kept only above this share of its terms' magnitude (float64 rounding)
+
+
+def _summed(terms) -> float | None:
+    """The real part of a sum of complex terms; None where it is not finite or cancels below `CANCELLATION` of the
+    terms' total magnitude (the core's quadrature, or a refusal, reads it then)."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        terms = list(terms)
+        total, size = sum(terms), sum(abs(t) for t in terms)
+    if not (math.isfinite(total.real) and math.isfinite(size)) or abs(total.real) < CANCELLATION * size:
+        return None
+    return float(total.real)
 
 
 def _times(a: Terms, b: Terms) -> Terms | None:
@@ -330,14 +342,22 @@ class ExpPolynomial:
                 term = {(0, 0j): 1 / a[0][0, 0j]}
             elif op in ("exp", "sin") and set(a[0]) <= {(0, 0j), (1, 0j)}:
                 rate, shift = a[0].get((1, 0j), 0j), a[0].get((0, 0j), 0j)
-                term = ({(0, rate): np.exp(shift)} if op == "exp" else
-                        {(0, 1j * rate): np.exp(1j * shift) / 2j, (0, -1j * rate): -np.exp(-1j * shift) / 2j})
+                parts = ([((0, rate), np.exp(shift))] if op == "exp" else
+                         [((0, 1j * rate), np.exp(1j * shift) / 2j), ((0, -1j * rate), -np.exp(-1j * shift) / 2j)])
+                term = {}
+                for key, c in parts:        # sin of a constant: its two rates coincide
+                    term[key] = term.get(key, 0) + c
             else:
                 return None
             if term is None or len(term) > _MAX_TERMS:
                 return None
             slots.append(term)
         return cls(slots[-1])
+
+    @property
+    def odd(self) -> bool:
+        """f(-x) = -f(x): the coefficient of x^m e^(-k x) is -(-1)^m that of x^m e^(k x), decided on its coefficients."""
+        return all(self.terms.get((m, -k), 0) == -(-1) ** m * c for (m, k), c in self.terms.items())
 
     def derivative(self) -> ExpPolynomial:
         out: Terms = {}
@@ -348,32 +368,36 @@ class ExpPolynomial:
         return ExpPolynomial(out)
 
     def moment(self, p: int, v: float) -> float | None:
+        if p % 2 and self.odd:
+            return 0.0
         power: Terms | None = {(0, 0j): 1 + 0j}
         for _ in range(p):
             if (power := _times(power, self.terms)) is None:
                 return None
-        return sum(c * np.exp(k * k * v / 2) * sum(math.comb(m, j) * (k * v) ** (m - j) * _gaussian_moment(j, v)
-                                                   for j in range(m + 1))
-                   for (m, k), c in power.items()).real
+        return _summed(c * np.exp(k * k * v / 2) * sum(math.comb(m, j) * (k * v) ** (m - j) * _gaussian_moment(j, v)
+                                                       for j in range(m + 1))
+                       for (m, k), c in power.items())
 
     @staticmethod
     def abs_mean(v: float) -> None:
         return None
 
-    def kernel(self, v: float, rho: float) -> float:
+    def kernel(self, v: float, rho: float) -> float | None:
+        if len(self.terms) ** 2 > _MAX_TERMS:
+            return None
+        if rho == 0 and self.odd:
+            return 0.0      # (E f)^2
         s = math.sqrt(max(0.0, 1 - rho * rho))
 
         def centred(i, j):      # E x^i y^j, y = rho x + s w
             return sum(math.comb(j, l) * rho ** l * s ** (j - l) * _gaussian_moment(i + l, v) * _gaussian_moment(j - l, v)
                        for l in range(j + 1))
-        total = 0j
-        for (m, k), c in self.terms.items():
-            for (n, l), d in self.terms.items():
-                mx, my = v * (k + l * rho), v * (l + k * rho)
-                shifted = sum(math.comb(m, i) * math.comb(n, j) * mx ** (m - i) * my ** (n - j) * centred(i, j)
-                              for i in range(m + 1) for j in range(n + 1))
-                total += c * d * np.exp(v * (k * k + l * l + 2 * k * l * rho) / 2) * shifted
-        return total.real
+        def pair(m, k, c, n, l, d):
+            mx, my = v * (k + l * rho), v * (l + k * rho)
+            shifted = sum(math.comb(m, i) * math.comb(n, j) * mx ** (m - i) * my ** (n - j) * centred(i, j)
+                          for i in range(m + 1) for j in range(n + 1))
+            return c * d * np.exp(v * (k * k + l * l + 2 * k * l * rho) / 2) * shifted
+        return _summed(pair(m, k, c, n, l, d) for (m, k), c in self.terms.items() for (n, l), d in self.terms.items())
 
 
 def _orthant(rho: float) -> float:

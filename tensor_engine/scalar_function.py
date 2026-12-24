@@ -5,7 +5,6 @@ read a registry activation's (`scalar`). Its value and derivative are the progra
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -25,8 +24,6 @@ class Function:
     term = None
     scale = "other"
     preserves_values = False
-    flat = ()
-    zero_pieces = ()
     breakpoints = ()
     nonnegative = monotone = strictly_monotone = False
     magnitude = None
@@ -59,6 +56,22 @@ class Function:
         return ExpPolynomial.of(self.instructions) or Piecewise.of(self.instructions)
 
     @cached_property
+    def zero_pieces(self) -> tuple[tuple[float, float], ...]:
+        """The intervals where it is 0: a piecewise polynomial's zero pieces (`closed_forms.Piecewise.of`), else none
+        (a nonzero exponential polynomial or other analytic program vanishes on no interval)."""
+        return self._pieces(lambda c: not any(c))
+
+    @cached_property
+    def flat(self) -> tuple[tuple[float, float], ...]:
+        """The intervals where its derivative is 0 (its constant pieces), as `zero_pieces`."""
+        return self._pieces(lambda c: not any(c[1:]))
+
+    def _pieces(self, holds):
+        from .closed_forms import Piecewise
+        form = self.gaussian
+        return tuple((lo, hi) for lo, hi, c in form.pieces if holds(c)) if isinstance(form, Piecewise) else ()
+
+    @cached_property
     def derivative_at_zero(self) -> float:
         from .gauss_quad import Program
         b = Program()
@@ -72,9 +85,13 @@ class Function:
 
     @cached_property
     def odd(self) -> bool:
-        """f(-x) = -f(x), as the core certifies its program's parity (`gauss_quad.parities`); False without the core."""
+        """f(-x) = -f(x): an exponential polynomial's (`closed_forms.ExpPolynomial.odd`), else as the core certifies its
+        program's parity (`gauss_quad.parities`); False without the core."""
         from . import core
+        from .closed_forms import ExpPolynomial
         from .gauss_quad import ODD, parities
+        if isinstance(self.gaussian, ExpPolynomial) and self.gaussian.odd:
+            return True
         return core.available() and parities(self.instructions, (len(self.instructions) - 1,)) == (ODD,)
 
 
@@ -106,11 +123,3 @@ def scalar(fn):
     """The registry activation ``fn`` (a family member's key too), or ``fn`` itself where it is a `Function`."""
     return fn if isinstance(fn, Function) else ACTIVATIONS[fn]
 
-
-def shifted(fn, shift: float) -> Function:
-    """``fn``(x + ``shift``), the float ``shift`` exactly (a dyadic rational)."""
-    from .gauss_quad import Program
-    b = Program()
-    x = b.var()
-    scalar(fn).program(b, b.add(x, b.rat(Fraction(shift))))
-    return Function(tuple(b.instructions), f"{fn}(x + {shift:.6g})")

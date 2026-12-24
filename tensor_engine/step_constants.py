@@ -65,11 +65,11 @@ import numpy as np
 from scipy.special import gammaln
 
 from . import constants
-from .scalar_function import scalar, shifted
+from .scalar_function import scalar
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, SUMMED_LOSS_COTANGENTS,
                           TARGET_MEAN_INDEPENDENCE, UNDRAWN_ACTION, USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
 from . import init_law, measurable
-from .along import INDEPENDENT, Along, checked_entries, fixed_dims, fluctuation, structured
+from .along import INDEPENDENT, Along, checked_entries, fixed_dims, structured
 from .exponents import Mono
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Template, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
@@ -747,18 +747,11 @@ def _derivative_along(hd: Callable, correlation, g: Along | None) -> Along | Non
 def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
     """The rule of y = f(x) for the scalar function ``fn`` (`scalar_function.scalar`) of one input read as
     N(0, rms^2) entries: its moments, Mehler correlation maps (`constants.act_corr_map`) and atoms; the adjoint is the
-    gradient times f'(x), independent of it. An input with a derived mean m of independent entries is f(m + z) of its
-    centred fluctuation z (`scalar_function.shifted`), its uses' correlations centred (`along.fluctuation`)."""
+    gradient times f'(x), independent of it. An input with a derived nonzero mean is refused: the maps read it centred."""
     from .primitives.base import UnsupportedFirstStepError
     if x.along is not None and x.along.mean:
-        mean = x.along.mean
-        if x.along.cov is not None or x.atom is not None or x.row_atom is not None or mean ** 2 >= 1.0:
-            raise UnsupportedFirstStepError(op.kind, op, f"its input has a derived mean {mean:.3g} of its RMS beside "
-                                            "correlated entries or an atom: its centred law is not derived")
-        u = sc.uses_of(x)
-        centred = Uses(_unit_diagonal(fluctuation(u.within, mean)), fluctuation(u.across_matrix, mean))
-        fn = shifted(fn, mean * x.rms)
-        x = replace(x, rms=x.rms * math.sqrt(1.0 - mean ** 2), along=Along(0.0), uses=centred)
+        raise UnsupportedFirstStepError(op.kind, op, f"its input has a derived mean {x.along.mean:.3g} of its RMS, which "
+                                        "the Gaussian moments and Mehler maps of a scalar function read as zero")
     activation = scalar(fn)
     r = x.rms
     z, hd = sc.uses_of(x), constants.act_corr_map(fn, r, derivative=True)

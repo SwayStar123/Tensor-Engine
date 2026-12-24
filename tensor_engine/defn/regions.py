@@ -612,6 +612,8 @@ def scalar_function(out, *, affine=False):
         if n not in slots:
             if (q := number(n)) is not None:
                 slots[n] = b.rat(q)
+            elif isinstance(n, term.Co) and getattr(_REGISTERED.get(n.fn.partition("@")[0]), "program_excess", 0):
+                raise DerivationError(f"{n.fn}: its program exceeds the executed function")
             elif isinstance(n, term.Co) and n.fn != "identity":
                 slots[n] = _instruction(b, n, *map(emit, n.args))
             elif isinstance(n, term.Co):
@@ -621,6 +623,8 @@ def scalar_function(out, *, affine=False):
                 slots[n] = x
         return slots[n]
 
+    if not core.available():
+        raise DerivationError(f"{_text(out)}: {core.UNAVAILABLE.name}: its moments read the core's chart programs")
     try:
         emit(out)
     except DerivationError:
@@ -631,8 +635,6 @@ def scalar_function(out, *, affine=False):
         return n.fn in ("mul", "div") and any(number(a) is not None for a in n.args[n.fn == "div":])
     if not affine and all(n.fn in _AFFINE or scaling(n) for n in slots if isinstance(n, term.Co)):
         return None
-    if not core.available():
-        raise DerivationError(f"{_text(out)}: {core.UNAVAILABLE.name}: its moments read the core's chart programs")
     return Function(tuple(b.instructions), _text(out)), leaves[0]
 
 
