@@ -7,6 +7,7 @@ claim" tests live in ``tests/test_claims_<area>.py``."""
 import functools
 import importlib
 import os
+import pickle
 import pkgutil
 import re
 import tomllib
@@ -478,7 +479,6 @@ def _regime_runs():
             "completep adam": (completep_transformer, ADAM)}      # centred norms: claims.LAYER_NORM_BACKWARD
 
 
-@functools.cache
 def _read_run(name, gradient_scale):
     """A regime run's graph, derivation, the gradient scales its backward is read at, and the claims it read."""
     from tensor_engine import Assumptions, derive_for
@@ -498,12 +498,25 @@ def _read_run(name, gradient_scale):
     return graph, derivation, scales, {claim.name for claim in read}
 
 
+def build_read_runs(gradient_scale) -> bytes:
+    """Every run the regime tests read at ``gradient_scale`` (`_read_run`), pickled."""
+    return pickle.dumps({name: _read_run(name, gradient_scale) for name in RUNS[gradient_scale]})
+
+
+@functools.cache
+def _read_runs(gradient_scale) -> dict:
+    """`build_read_runs`, built once per run in a fresh interpreter for the units that read it."""
+    from tests.disk_cache import payload
+    return pickle.loads(payload("claims-regime-runs", "tests.test_claims:build_read_runs", (gradient_scale,)))
+
+
 BACKWARD_RUNS = ("deep adam", "normalized adam", "hdit adam", "experts adam", "deep sgd", "experts sgd", "routed adam",
                  "routed_linear adam", "hyper_residual adam", "attention adam", "softplus adam", "relu adam",
                  "completep adam")
 FORWARD_RUNS = tuple(f"{graph} {optimizer}"
                      for graph in ("deep", "normalized", "hdit", "softplus", "relu", "moe", "attention")
                      for optimizer in ("adam", "sgd"))
+RUNS = {"init": BACKWARD_RUNS, "training": tuple(dict.fromkeys(BACKWARD_RUNS + FORWARD_RUNS))}
 
 
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
@@ -521,7 +534,7 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
     from tensor_engine.claims.positivity import ATTAINS
     from tensor_engine.primitives import PRIMITIVES, of
 
-    read_in = [_read_run(name, gradient_scale) for name in BACKWARD_RUNS]
+    read_in = [_read_runs(gradient_scale)[name] for name in BACKWARD_RUNS]
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     assert regime_claims
     for claim in regime_claims:
@@ -642,7 +655,7 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
     from tensor_engine.claim_readers import readers
 
-    runs = [_read_run(name, "training") for name in FORWARD_RUNS]   # the default gradient scale
+    runs = [_read_runs("training")[name] for name in FORWARD_RUNS]   # the default gradient scale
     read_in = [(derivation, read) for _, derivation, _, read in runs]
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     unread = {claim.name for claim in regime_claims if claim.name not in readers()}

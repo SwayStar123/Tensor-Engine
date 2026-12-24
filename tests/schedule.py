@@ -44,6 +44,7 @@ PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("--deselect", "de
 # `tests/derive_cache.py`): scheduled, timed and capped test by test
 PER_TEST = frozenset({
     "tests/test_behaviour_dump.py",
+    "tests/test_claims.py",
     "tests/test_conformance.py",
     "tests/test_conformance_coverage_replica.py",
     "tests/test_damped.py",
