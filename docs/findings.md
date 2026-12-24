@@ -15,6 +15,12 @@ alignment ratio ≈ 1 fits the CLT branch but also aligned updates once decay fo
 branches. Ten optimizer / batch papers found no engine bug; three carry rule-level paper errors
 ([log](findings_log.md#2026-12-24--ten-optimizer-decay-and-batch-papers-against-the-engine-no-engine-bug-late-alignment-may-sit-on-the-clt-branch)).
 
+non_lazy gap (open, proposed todo): when init may depend on depth, non_lazy is met by a depth-shrunk upstream init
+because it compares own change with the init scale; with depth-independent init the engine reports it, on its own part
+([log](findings_log.md#2026-12-24--non_lazy-reads-a-tensors-own-change-against-its-init-scale-so-a-shrunk-init-satisfies-it)).
+Looped depth, MoE expert size, Scion depth and the vocab-invariant embedding ratio agree with the engine; the published
+multipath K^-3/2 is a paper error; MoE-DMFT's ε column is underived and not its gradient's scale (suspected error) ([log](findings_log.md#2026-12-24--ten-depth--architecture-papers-against-the-engine-one-published-rule-is-a-paper-error-no-coefficient-changed)).
+
 Shared-source products, previously refused by `Graph.define` on master, derive under normalised moment and joint small-ball premises, not marginal independence.
 Oddness does not sign a trained matrix's own-update product: tanh(x) tanh(−x) < 0 for x ≠ 0.
 Without a joint input law the readout coherence assumption there is for generic constants only.
@@ -757,6 +763,8 @@ before they are relied on.
 - [AutoP's overlapping rules: what agrees, four mismatches, and its ε takes no side over duration](findings_log.md#2026-12-24--autops-overlapping-rules-what-agrees-four-mismatches-and-its-ε-takes-no-side-over-duration)
 - [Referee: the onset-sized Q/K Adam ε is a stated convention, not a defect](findings_log.md#2026-12-24--referee-the-onset-sized-qk-adam-ε-is-a-stated-convention-not-a-defect)
 - [AutoP differential: three gauge-dependent or loose engine readings](findings_log.md#2026-12-24--autop-differential-three-gauge-dependent-or-loose-engine-readings)
+- [non_lazy reads a tensor's own change against its init scale, so a shrunk init satisfies it](findings_log.md#2026-12-24--non_lazy-reads-a-tensors-own-change-against-its-init-scale-so-a-shrunk-init-satisfies-it)
+- [Ten depth / architecture papers against the engine: one published rule is a paper error, no coefficient changed](findings_log.md#2026-12-24--ten-depth--architecture-papers-against-the-engine-one-published-rule-is-a-paper-error-no-coefficient-changed)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
 - [A routed member's lr along experts keeps its limit; the MoE case's +0.27 is a located crossover](findings_log.md#2026-12-22--a-routed-members-lr-along-experts-keeps-its-limit-the-moe-cases-027-is-a-located-crossover)

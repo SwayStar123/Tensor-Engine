@@ -60,6 +60,8 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | mup_lr_proof | 2511.01734v3 | A Proof of Learning Rate Transfer under μP |
 | hybrid_ssm_transfer | 2610.01172v1 | Learning Rate Transfer for Hybrid Transformer-SSM Architectures |
 | autop | GitHub @ 20c99344 | Scaling General Architectures and Optimizers with Automatic Parameterization (AutoP; NeurIPS 2026; the repo's docs, no TeX) |
+| gdn_feature | 2606.04048v1 | Unlocking Feature Learning in Gated Delta Networks at Scale |
+| embedding_lr | 2506.15025v1 | Optimal Embedding Learning Rate in LLMs: The Effect of Vocabulary Size |
 
 ## Universality: non-Gaussian and Haar-orthogonal initialization
 
@@ -96,6 +98,12 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | commutative_width_depth | 2310.01683v1 | Commutative Width and Depth Scaling in Deep Neural Networks |
 | infinite_depth_dynamics | 2512.21075v3 | Feature Learning Dynamics in Infinite-Depth Neural Networks |
 | products_random_matrices | 2003.05437v1 | Matrix Concentration for Products (product bound used by the normalised-stream init transport) |
+| hidden_width | 2509.10167v2 | The Hidden Width of Deep ResNets: Tight Error Bounds and Phase Diagram |
+| depth_lsmooth | 2610.14344v1 | On the Depth Transfer of Neural Optimizers via L-Smoothness |
+| attn_mlp_interaction | 2612.26055v1 | Beyond Stability: Attention-to-MLP Interaction in Infinite-Depth Transformers |
+| multipath_transfer | 2602.07494v2 | Hyperparameter Transfer Laws for Non-Recurrent Multi-Path Neural Networks |
+| loop_mup | 2606.18524v3 | Loop-μP: Residual Scaling and Hyperparameter Transfer in Looped Transformers |
+| deeploop | 2607.13491v2 | DeepLoop: Depth Scaling for Looped Transformers |
 
 ## Optimizer geometry and hypersphere training
 
@@ -111,6 +119,7 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | adam_mini | 2406.16793v7 | Adam-mini: Use Fewer Learning Rates To Gain More |
 | modular_norm | 2405.14813v1 | Scalable Optimization in the Modular Norm |
 | scion | 2502.07529v2 | Training Deep Learning Models with Norm-Constrained LMOs |
+| complete_scion | 2611.15291v1 | Learning Rate Transfer and Feature Learning Across Depth for Constrained Spectral Optimizers: Complete Scion |
 | scg_trust_region | 2503.12645v2 | Understanding Gradient Orthogonalization for Deep Learning via Non-Euclidean Trust-Region Optimization |
 | muon_scalable | 2502.16982v1 | Muon is Scalable for LLM Training |
 | lion | 2302.06675v4 | Symbolic Discovery of Optimization Algorithms (Lion) |
@@ -171,6 +180,7 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | mup_moe | 2508.09752v2 | μ-Parametrization for Mixture of Experts |
 | complete_mue | 2605.23893v2 | Complete-μE: Optimal Hyperparameter Transfer and Scaling for MoE Models |
 | moe_mss | 2605.14200v1 | How to Scale Mixture-of-Experts: From muP to the Maximally Scale-Stable Parameterization |
+| moe_dmft | 2601.20205v3 | Hyperparameter Transfer with Mixture-of-Expert Layers |
 
 ## Frontier architectures
 

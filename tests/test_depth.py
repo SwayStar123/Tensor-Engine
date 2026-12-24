@@ -5,13 +5,18 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MSE, SGD, Assumptions, Mono, derive, derive_for, parameterize, trace
+from tensor_engine import (ADAM, CROSS_ENTROPY, LION, MSE, MUON, SGD, Assignment, Assumptions, Graph, Mono, derive,
+                           derive_for, parameterize, trace)
 from tensor_engine.assumptions import DESIDERATA
 from tensor_engine.frontend import multiplier
-from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
+from tensor_engine.solve import Infeasible
 from tests import references as ref
 from .patching import patch_depth_coherence
 
+# Scion's configuration: sign descent at the end layers, Muon inside.
+SCION = Assignment([(lambda p, g: p.name in ("embed", "unembed"), LION, None), (lambda p, g: True, MUON, None)],
+                   "scion")
 BIASES = ("b_q", "b_k", "b_v", "b_o", "b_up", "b_down")
 
 
@@ -90,6 +95,125 @@ def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
     lazy = d.lazy()
     assert set(lazy) >= {"W_q", "W_up", "act", "W_down", "attn"}
     assert all(v == Mono.of(depth="-1/2") for v in lazy.values())
+
+
+@pytest.mark.parametrize("ff_axis", [True, False])
+def test_free_branch_scale_derives_the_hidden_width_gd_rules(ff_axis):
+    """Chizat's 2LP rules, with M on its own axis and with M ~ D. The paper's parameters in the engine's:
+    u = D W_a and v = M W_b, so an init std gains that factor, an SGD lr its square and the branch multiplier loses
+    1/M."""
+    d = derive_for(prenorm_mlp_stack(ff_axis=ff_axis), SGD)
+    rules = parameterize(d, SGD)
+    stream = Mono.of(width=1)
+    hidden = Mono.of(ffn=1) if ff_axis else stream
+    got = {
+        ("v", "branch_factor"): d.factors["res"] - hidden,
+        ("u", "sgd_lr"): rules["W_a"].lr + stream * 2,
+        ("v", "sgd_lr"): rules["W_b"].lr + hidden * 2,
+        ("u", "init_std"): rules["W_a"].init_std + stream,
+        ("v", "init_std"): rules["W_b"].init_std + hidden,
+    }
+    assert d.unresolved == []
+    for key, value in got.items():
+        claimed = ref.HIDDEN_WIDTH[key]
+        if not ff_axis:
+            claimed = Mono.of(depth=claimed.get("depth"), width=claimed.get("width") + claimed.get("ffn"))
+        case = ("HIDDEN_WIDTH_FFN" if ff_axis else "HIDDEN_WIDTH", *key)
+        assert (value != claimed) is (case in ref.KNOWN_DISAGREEMENTS), f"{key}: engine {value}, paper {claimed}"
+        assert value == ref.DISAGREEMENT_ENGINE_VALUES.get(case, claimed), f"{key}: engine {value}"
+
+
+def test_hidden_width_critical_init_on_a_ray():
+    """Chizat's critical init (`HIDDEN_WIDTH_FFN`'s disagreement) is the joint maximum min(fan_in^-1/2, fan_out^1/2 /
+    fan_in), no product of per-axis rules: on the tested ray M = D^2 (in Theorem 3's D <= M)
+    the engine derives it and every other HIDDEN_WIDTH cell; imposed on free axes it is refused, unstable at fixed M."""
+    rates = {"width": Fraction(1), "ffn": Fraction(2), "depth": Fraction(1)}
+    d = derive_for(prenorm_mlp_stack(ff_axis=True).along(rates), SGD)
+    rules = parameterize(d, SGD)
+    stream, hidden = Mono.of(t=rates["width"]), Mono.of(t=rates["ffn"])
+    got = {
+        ("v", "branch_factor"): d.factors["res"] - hidden,
+        ("u", "sgd_lr"): rules["W_a"].lr + stream * 2,
+        ("v", "sgd_lr"): rules["W_b"].lr + hidden * 2,
+        ("u", "init_std"): rules["W_a"].init_std + stream,
+        ("v", "init_std"): rules["W_b"].init_std + hidden,
+    }
+    assert d.unresolved == []
+    for key, claimed in ref.HIDDEN_WIDTH.items():
+        assert got[key] == Mono.of(t=sum(claimed.get(axis) * rate for axis, rate in rates.items())), key
+    critical = {"W_a": Mono.of(width="-1/2"), "W_b": Mono.of(width="1/2", ffn=-1)}
+    with pytest.raises(Infeasible, match="W_b is O\\(1\\) at init"):
+        derive_for(prenorm_mlp_stack(ff_axis=True), SGD, init=critical)
+
+
+@pytest.mark.parametrize("alpha, name", [
+    (Fraction(1), "COMPLETE_SCION_ALPHA_ONE"), (Fraction(1, 2), "COMPLETE_SCION_ALPHA_HALF")])
+def test_muon_depth_lr_and_decay_against_complete_scion(alpha, name):
+    """Scion's configuration on deep_transformer, alpha = 1 derived and alpha = 1/2 imposed."""
+    claims = getattr(ref, name)
+    imposed = None if alpha == 1 else Mono.of(depth=-alpha)
+    d = derive_for(deep_transformer(branch_scale=imposed), SCION, init_independent_of=("depth",))
+    rules = parameterize(d, SCION)
+    for role, params in (("embed", ("embed",)), ("hidden", ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")),
+                         ("unembed", ("unembed",))):
+        for param in params:
+            assert rules[param].lr.get("depth") == claims[(role, "lr")].get("depth"), param
+            step = (rules[param].lr + rules[param].weight_decay).get("depth")
+            case = (name, role, "decay_step")
+            assert (step != claims[case[1:]].get("depth")) is (case in ref.KNOWN_DISAGREEMENTS), param
+            assert step == ref.DISAGREEMENT_ENGINE_VALUES.get(case, claims[case[1:]]).get("depth"), param
+
+
+def test_sign_ends_and_muon_hidden_match_complete_scion_across_width():
+    """Scion's configuration against the paper's LMO factors."""
+    rules = parameterize(derive_for(deep_transformer(), SCION, init_independent_of=("depth",)), SCION)
+    for role, params in (("embed", ("embed",)), ("hidden", ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")),
+                         ("unembed", ("unembed",))):
+        for param in params:
+            assert rules[param].lr.get("width") == ref.COMPLETE_SCION_WIDTH[(role, "lr")].get("width"), param
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON, LION], ids=lambda o: o.name)
+def test_depth_free_hidden_lrs_at_the_inverse_depth_branch(optimizer):
+    """The L-smoothness prescription: no depth correction to the branch weights' lr (the branch scale is derived)."""
+    rules = parameterize(derive_for(deep_transformer(), optimizer, init_independent_of=("depth",)), optimizer)
+    for name in ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down"):
+        assert rules[name].lr.get("depth") == ref.DEPTH_LSMOOTH_LR[("hidden", "lr")].get("depth"), name
+
+
+def learned_stream_stack(branch_scale):
+    """A residual MLP stack whose stream matrix is learned, h <- (I + D) h + branch (Complete Scion's Z = I + D)."""
+    g = Graph()
+    d_in, d, d_ff, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("d_ff", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    up = g.act(g.linear(g.norm(h, "ln"), d_ff, "W_a"), "relu", name="act")
+    branch = g.linear(up, d, "W_b")
+    h = g.residual(h, g.linear(h, d, "D", zero_init=True), "res_z", scale=Mono())
+    h = g.residual(h, branch, "res", scale=branch_scale)
+    g.loss(g.linear(g.norm(h, "ln_f"), d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("alpha, name", [
+    (Fraction(1), "COMPLETE_SCION_ALPHA_ONE"), (Fraction(1, 2), "COMPLETE_SCION_ALPHA_HALF")])
+def test_a_learned_stream_matrix_takes_lr_one_over_L(alpha, name):
+    """Z has no branch multiplier, so its step is 1/L whatever alpha is."""
+    imposed = None if alpha == 1 else Mono.of(depth=-alpha)
+    d = derive_for(learned_stream_stack(imposed), MUON, init_independent_of=("depth",))
+    assert d.unresolved == []
+    assert parameterize(d, MUON)["D"].lr.get("depth") == getattr(ref, name)[("Z", "lr")].get("depth")
+
+
+@pytest.mark.parametrize("imposed", [Mono.of(depth="-1/2"), None], ids=["variance 1/L", "derived"])
+def test_effective_resnet_lr_against_the_multipath_law(imposed):
+    """The SGD lr of the multiplier-free branch weight (branch multiplier squared times the stored weight's lr), with
+    the paper's branch variance 1 / L and with the engine's own branch scale."""
+    d = derive_for(prenorm_mlp_stack(branch_scale=imposed), SGD)
+    branch = d.factors["res"] if imposed is None else imposed      # an imposed scale is not a derived factor
+    engine = branch * 2 + parameterize(d, SGD)["W_a"].lr
+    key = ("MULTIPATH_RESNET", "branch", "sgd_lr")
+    assert (engine.get("depth") != ref.MULTIPATH_RESNET[key[1:]].get("depth")) is (key in ref.KNOWN_DISAGREEMENTS)
+    assert engine.get("depth") == ref.DISAGREEMENT_ENGINE_VALUES[key].get("depth")
 
 
 def test_alpha_half_imposed_scale_determines_effective_branch_scale():

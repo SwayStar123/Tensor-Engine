@@ -24,6 +24,7 @@ _MACROS = {
     r"\mNmone": "m_N^{-1}", r"\mNmtwo": "m_N^{-2}", r"\mNN": "m_N", r"\mLalphamone": r"m_L^{\alpha-1}",
     r"\mLmalpha": r"m_L^{-\alpha}", r"\mBB": "m_B", r"\mDD": "m_D", "inversely proportional to": "/",
     "order one": "1", "sqrt": r"\sqrt",
+    r"\eta_cL": r"\eta_c L",                   # juxtaposed product (`docs/papers/attn_mlp_interaction.md`)
 }
 # A word macro starts a word of its own (`sqrt` is not the tail of `\sqrt`).
 _MACRO = re.compile("(?:" + "|".join((r"(?<![A-Za-z\\])" if m[0].isalpha() else "") + re.escape(m)
@@ -31,7 +32,7 @@ _MACRO = re.compile("(?:" + "|".join((r"(?<![A-Za-z\\])" if m[0].isalpha() else 
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # Layout and colour commands: the tokens that style the next group, and those that take arguments of their own.
 _STYLE = {"$", "*", "--", r"\,", r"\cdot", r"\times", r"\!", r"\begingroup", r"\endgroup", r"\hl", r"\ll", r"\textbf",
-          r"\right", r"\displaystyle"}
+          r"\right", r"\displaystyle", r"\wterm", r"\dterm", r"\lterm"}
 _DISCARDED_GROUPS = {
     r"\multirow": 2, r"\multicolumn": 2, r"\color": 1, r"\textcolor": 1, r"\textsuperscript": 1, r"\phantom": 1,
     r"\rule": 2, r"\completepprevious": 1,
