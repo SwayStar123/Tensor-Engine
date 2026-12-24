@@ -5613,9 +5613,10 @@ class _Builder:
             if op_key(n1) in COPIES:
                 self.copy_roles[n1.name] = self.copy_extents(n1)
             value = self.visit(n1)
-            if isinstance(value, Value) and value.kind == "const" \
+            # every reader bakes a const in as traced; a runtime selection is replayed, a written table is the writer's
+            if isinstance(value, Value) and value.kind == "const" and value.selection is None and n1 not in writes \
                     and isinstance(self.records[0].get(n1.name), torch.Tensor):
-                self.extent_free(n1, f"{n1.name} (a fixed table)")     # every reader bakes a const in as traced
+                self.extent_free(n1, f"{n1.name} (a fixed table)")
             self.values[n1.name] = value
             if self.copy_roles.get(n1.name):
                 self.check_copy_roles(n1)
@@ -7835,7 +7836,9 @@ class _Builder:
         """Refuse a Dynamo graph (`_dynamo_extents`) that holds at the traced extents only: a batch or position axis
         specialised to a literal, or a shape guard false at an `extent_steps` point (control flow on an extent:
         ``T == 16`` from an unrolled ``range(T)``, ``9 <= T`` from a crop taken past a window). A guard holding there
-        (equal input extents, ``T <= block_size``) is the graph's domain."""
+        (equal input extents, ``T <= block_size``) is the graph's domain, as is a point where the model raises (a conv
+        input shorter than its kernel, a fixed position table of another length); a guard that does not evaluate
+        refuses."""
         for k, gm in enumerate(self.gms):
             inputs = [p for p in gm.graph.nodes if p.op == "placeholder" and DYNAMO_EXTENTS in p.meta]
             for p in inputs:
@@ -7846,23 +7849,40 @@ class _Builder:
                             f"input {p.name!r}: the Dynamo trace fixes its {role} extent (axis {j}): Dynamo specialised "
                             f"it to the literal {size}" + (" (it specialises every extent of 0 or 1: use an example "
                                                            "with extent >= 2)" if size <= 1 else ""))
-            guards = {guard for p in inputs for guard in p.meta[DYNAMO_EXTENTS][1]}
+            guards = sorted({guard for p in inputs for guard in p.meta[DYNAMO_EXTENTS][1]})
             for extent, role, size, _ in self.extent_steps():
-                sizes = {p.name: _Sizes(size(n) if LAYOUT_ROLES.get(self.layouts.get(p.name, "")[j:j + 1]) == role else n
-                                        for j, n in enumerate(self.records[k][p.name].shape))
-                         if isinstance(self.records[k][p.name], torch.Tensor) else self.records[k][p.name]
-                         for p in inputs}
-                for guard in sorted(guards):
+                resized = {p.name: _resized(x, {j: size(n) for j, n in enumerate(x.shape)
+                                                if LAYOUT_ROLES.get(self.layouts.get(p.name, "")[j:j + 1]) == role})
+                           if isinstance(x := self.records[k][p.name], torch.Tensor) else x for p in inputs}
+                scope = {"L": {**{name: _Sizes(x.shape) if isinstance(x, torch.Tensor) else x
+                                  for name, x in resized.items()}, "self": self.models[k]}}
+                for guard in guards:
                     try:
-                        holds = eval(guard, {"__builtins__": {}, "Max": max, "Min": min},     # noqa: S307
-                                     {"L": {**sizes, "self": self.models[k]}})
+                        holds = eval(guard, {"__builtins__": {}, "Max": max, "Min": min}, scope)     # noqa: S307
                     except Exception as error:     # noqa: BLE001 - its reason, named
                         holds = f"it does not evaluate ({type(error).__name__}: {error})"
-                    if holds is not True:
+                    if holds is True:
+                        continue
+                    if isinstance(holds, str) or self.runs(k, [self.records[k][p.name] for p in inputs]) \
+                            and self.runs(k, list(resized.values())):
                         raise FrontendError(
                             f"Dynamo's graph holds only under its shape guard {guard!r}, "
-                            + (holds if isinstance(holds, str) else f"false at another {extent} extent")
+                            + (holds if isinstance(holds, str) else f"false at another {extent} extent, where the "
+                               "model runs")
                             + ": Python control flow on a runtime extent would bake the traced extent in")
+                    break       # the model raises at this step: outside its domain, the guard is not the graph's
+
+    def runs(self, k: int, inputs: list) -> bool:
+        """Whether build k's model runs on ``inputs`` (its state and the generators restored)."""
+        states = generator_states()
+        try:
+            with _state_restored(self.models[k]), torch.no_grad():
+                self.models[k](*inputs)
+        except Exception:     # noqa: BLE001 - only whether it runs
+            return False
+        finally:
+            restore_generators(states)
+        return True
 
     def replays(self, read, outs, what: str, fixed: bool = False, shaped=()):
         """`extent_free`'s replays: for each build k and step (``extent``: "" for the recorded inputs, "batch" for their

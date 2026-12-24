@@ -251,9 +251,9 @@ def _connected(how: str):
                                              {"blocks": frozenset()}, concrete)
 
 
-def _key_count(key_sizes: tuple, query: Axis = Axis("pos")):
+def _key_count(key_sizes: tuple, query: Axis = Axis("pos"), same_inputs: bool = True):
     """Keys without an extent lineage beside ``query``, at query extents (4, 4, 4)."""
-    return checked_key_count(SimpleNamespace(name="scores"), query, Axis("pos"), (4, 4, 4), key_sizes)
+    return checked_key_count(SimpleNamespace(name="scores"), query, Axis("pos"), (4, 4, 4), key_sizes, same_inputs)
 
 
 def _drift(rms: list[float]):
@@ -485,7 +485,8 @@ PLANTS = {
     "tensor_engine.frontend:checked_key_count": tuple(
         Plant(fault=fault, clean=lambda: _key_count((4, 4, 4)), raises=FrontendError) for fault in (
             lambda: _key_count((6, 6, 6)), lambda: _key_count((4, 4, 4), Axis("pos", runtime_position=4)),
-            lambda: _key_count((4, 4, 4), Axis("pos", runtime_position=("input", "x", 1))))),
+            lambda: _key_count((4, 4, 4), Axis("pos", runtime_position=("input", "x", 1))),
+            lambda: _key_count((4, 4, 4), same_inputs=False))),
     "tensor_engine.frontend:_Builder.rms_exponent_drift": (
         Plant(fault=lambda: _drift([1.0, 1.015]), clean=lambda: _drift([1.0, 1 + 1e-8])),
         Plant(fault=lambda: _drift([0.0, 1.0]), clean=lambda: _drift([0.0, 0.0]))),

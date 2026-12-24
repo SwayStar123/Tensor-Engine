@@ -9912,10 +9912,12 @@ def test_keys_without_lineage_are_counted_only_as_lineage_free_queries_of_equal_
     from tensor_engine.frontend import Axis, checked_key_count
 
     bare, fixed, runtime = Axis("pos"), Axis("pos", runtime_position=4), Axis("pos", runtime_position=("input", "x", 1))
-    assert checked_key_count(_ATTN, bare, bare, (4, 8), (4, 8)) is None
-    for query, sizes in ((bare, (6, 12)), (fixed, (4, 4)), (runtime, (4, 8))):
+    assert checked_key_count(_ATTN, bare, bare, (4, 8), (4, 8), True) is None
+    assert checked_key_count(_ATTN, bare, bare, (4, 8), (4, 8), None) is None
+    for query, sizes, same in ((bare, (6, 12), True), (fixed, (4, 4), True), (runtime, (4, 8), True),
+                               (bare, (4, 8), False)):
         with pytest.raises(FrontendError, match=r"attn: attention keys \(extents .*\) have no extent lineage"):
-            checked_key_count(_ATTN, query, bare, (4, 4) if query is fixed else (4, 8), sizes)
+            checked_key_count(_ATTN, query, bare, (4, 4) if query is fixed else (4, 8), sizes, same)
 
 
 _ATTN = SimpleNamespace(name="attn")
@@ -9926,7 +9928,7 @@ def test_self_attention_lineage_in_either_operand_order_records_no_key_count():
 
     a, b = ("input", "x", 1), ("input", "x", 2)
     count = lambda query, key: checked_key_count(_ATTN, Axis("pos", runtime_position=query),  # noqa: E731
-                                                 Axis("pos", runtime_position=key), (), ())
+                                                 Axis("pos", runtime_position=key), (), (), True)
     for query, key in ((("mul", a, b), ("mul", b, a)), (("mul", b, a), ("mul", a, b))):
         assert count(query, key) is None
     assert count(a, ("add", a, 1)) == ("add", a, 1)
@@ -10059,7 +10061,7 @@ def test_extent_canonicalisation_flattens_associative_trees_and_folds_literals()
 
     a, b, c = (("input", "x", k) for k in range(3))
     count = lambda query, key: checked_key_count(_ATTN, Axis("pos", runtime_position=query),  # noqa: E731
-                                                 Axis("pos", runtime_position=key), (), ())
+                                                 Axis("pos", runtime_position=key), (), (), True)
     left = ("add", ("add", a, b), ("add", c, 1), 2)
     right = ("add", 3, c, ("add", b, a))
     assert count(left, right) is None
