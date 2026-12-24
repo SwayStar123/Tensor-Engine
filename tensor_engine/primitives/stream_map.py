@@ -25,7 +25,7 @@ def _expression(stream, value, depth=None):
 
 class StreamMap(Primitive):
     kind = "stream_map"
-    rule_set, assumes, _ = exponents.declare(kind, exponents.summary(fold.through, 2))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(fold.through, 2))
     sums_operands = False
     unit_constant = False
     equivariant = True

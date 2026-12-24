@@ -12,13 +12,12 @@ from ..activations import ACTIVATIONS, resolve
 from ..assumptions import CHART_LAW, per_op
 from ..steps import STEPS
 from ..errors import DerivationError
+from ..primitives.base import _upstream
 from . import term
 from .canonical import number
 from .correspondence import _local
 from .program import require
-
-# Charts and quadrature contracts cover the shipped functions, not replacements under their names.
-_REGISTERED = dict(ACTIVATIONS)
+from .scalar import _KERNELS as _REGISTERED
 
 
 _ARITY = {
@@ -37,10 +36,15 @@ def validate_inputs(out):
     """Check scalar ports before any proposal or reader can unpack them."""
     depth, literal_bits = {}, {}
     for n in term.walk(out, auxiliary=True):
+        if isinstance(n, (term.Input, term.Const, term.Co)):
+            require(type(n) in (term.Input, term.Const, term.Co), n, "a scalar constructor with unmodified execution")
+        if isinstance(n, term.Input):
+            require(type(n.index) is int and n.index >= 0, n, "a natural input port index")
         if (q := number(n)) is not None:
             # The proposal prints exact rationals; scalar readers convert them to binary64.
             literal_bits[n] = max(q.numerator.bit_length(), q.denominator.bit_length())
         if isinstance(n, term.Co):
+            require(type(n.fn) is str and bool(n.fn), n, "a canonical scalar function name")
             if n.fn in ("mul", "div", "neg", "reciprocal"):
                 literal_bits[n] = sum(literal_bits.get(a, 0) for a in n.args)
             key = n.fn.partition("@")[0]
@@ -146,6 +150,48 @@ def builder(out, base):
     return build
 
 
+def _copy_path(source):
+    """Stop at a copy, a join without a joint support law or a nonlinear interior."""
+    from ..primitives import of
+    from ..primitives.base import ANY
+    from . import scalar
+    known = scalar.copy_paths()
+    for op in _upstream(source, known):
+        blocked = len(op.inputs) > 1 or any(
+            t.producer is not None and (known[t.producer] or not of(t.producer).affine(t.producer))
+            for t in op.inputs)
+        rule = of(op)
+        # Reduction cardinality alone never establishes the output support.
+        if not blocked and not rule.affine(op):
+            definition = rule.defn(op)
+            blocked = definition is None or any(isinstance(n, term.Red) for n in term.walk(definition.out))
+        copies = [frozenset()] * len(op.inputs)
+        known[op] = (blocked or bool(rule.copy_flow(op, copies, shared=False))
+                     or any(ANY in k for k in rule.invariance(op, frozenset(), copies)))
+    return source.producer is not None and known[source.producer]
+
+
+def onset(primitive, op, values, pz):
+    """A local moment cannot certify a uniform start or support at a later flat piece."""
+    from ..primitives.base import _unary
+    from . import scalar
+    out = _unary(primitive, op, required=True)
+    value = primitive._standard_forward_value(op, values, pz)
+    x, = values
+    source, = op.inputs
+    paths = scalar.uniform_paths()
+    if x is None:
+        supported = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
+    else:
+        # Affinity alone does not certify the cancellation of a nonzero uniform image.
+        supported = value is not None and ((primitive.affine(op) and (x.zero or not value.zero))
+                                           or all(primitive.backward_zero(op, [x.zero], pz)[0]))
+    require(supported, out, "a uniform-input onset certificate for the value and derivative")
+    paths[op.output] = True
+    scalar.chart_paths()[op.output] = True
+    return value
+
+
 def transfer(x):
     from .rules import Transfer
     mode = r.Str("chart_mode")
@@ -167,17 +213,17 @@ def transfer(x):
     value = apply(r.ONE_, x.value, "chart_value")
     change = apply(x.change, r.Cat(x.value, x.change), "chart_slope")
     return Transfer(r.Do(regime, r.Do(pin, value)), r.Do(bound, change),
-                    lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW,), stated=_stated)
+                    lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW,), stated=_stated, onset=onset,
+                    dilation_law="an exact dilation law across a scale-invariant reader")
 
 
 def _stated(self, op, assumptions=None):
-    from ..primitives.base import Primitive
     x, = op.inputs
     out, name = self.defn(op).out, op.output.name
     result, tangent, side = certificates(out, x)
     _input_law(out, x)
     evidence = _support(out, result, tangent, side, name)
-    return Primitive.own_stated(self, op, assumptions) + _premises(out, x, name) + (evidence,)
+    return self._standard_stated(op, assumptions) + _premises(out, x, name) + (evidence,)
 
 
 @lru_cache(maxsize=512)
@@ -192,9 +238,11 @@ def _support(out, result, tangent, side, name):
             signs = ("+" if witness.positive else "") + ("−" if witness.negative else "")
             details.append(f"{regime} {what}: moment {2*witness.growth}, signs {signs}")
     return per_op("scalar support", name,
-                  "At each onset sweep, unless resolved uniformly, input variation and pullbacks survive "
+                  "The structural path guard does not establish support. At each onset sweep, assume that "
+                  "unless resolved uniformly, input variation and pullbacks survive "
                   "copies, joins and nonlinearities; affine offsets do not oppose the input mean. "
-                  "Changes and gradients use the slope law. "
+                  "Changes and gradients use the slope law. Scalar actions are real-valued; rounding in vector "
+                  "and remainder lanes preserves support and the comparisons used, not necessarily bitwise equality. "
                   + "; ".join(details))
 
 
@@ -249,6 +297,8 @@ def profile(out, x):
 
 
 def certificates(out, x):
+    from .correspondence import labelled
+    require(all(map(labelled, term.walk(out))), out, "the labelled operand axes at each scalar instruction")
     torch_ops = sys.modules.get("tensor_engine.torch_ops")
     from ..param_geometry import is_lookup_input
     from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling

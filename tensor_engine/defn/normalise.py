@@ -16,7 +16,7 @@ from .memo import dependent, fact, term_for
 from ..assumptions import (BATCH_COUPLED_STATISTICS, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
                            LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS, NORM_EPS_NEGLIGIBLE)
 from ..exponents import ONE
-from ..primitives.base import PARAM, Primitive, floor_bound, rescaled
+from ..primitives.base import PARAM, floor_bound, rescaled
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
 from . import contractions, term
@@ -89,7 +89,7 @@ def through_floor(nominal):
 
 def _stated(self, op, assumptions=None):
     centred = op.attrs["norm_kind"] in CENTRED.values     # its backward also annihilates the constant exactly
-    stated = Primitive.own_stated(self, op, assumptions) + (NONZERO_NORM_ROWS,)
+    stated = self._standard_stated(op, assumptions) + (NONZERO_NORM_ROWS,)
     # Graph.along remaps growth, not which examples share their statistic.
     if BATCH_COUPLED_STATISTICS not in stated and any(
             isinstance(e, Count) and e.expr == "batch" for e in op.attrs["over"].extents):

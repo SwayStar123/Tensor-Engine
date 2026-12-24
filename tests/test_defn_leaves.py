@@ -282,17 +282,17 @@ def test_product_selection_is_not_frozen_by_a_prior_rule_read(monkeypatch):
         assert coeffs(independent) == coeffs(unknown)
 
 
-def test_hand_rule_requires_both_adjoint_paths():
-    from dataclasses import replace
-    g, xs, (a, b) = _graph(True)
-    op = g.add(*xs, "sum").producer
-    declared = of(op).rule_set
-    requested = rules.read(co("add", a, b))
-    actual = of(op).defn(op).out
-    assert rules.instantiate(op, actual, declared, requested=requested) is declared
-    wrong = replace(requested.transfer, pull=lambda g: ((0, g),))
-    with pytest.raises(DerivationError, match="same claim program"):
-        rules.instantiate(op, actual, declared, requested=replace(requested, transfer=wrong))
+@pytest.fixture
+def hand_sum(monkeypatch):
+    """Use a hand program for the hand-replay tests even when the shipped sum is transfer-backed."""
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.rulelang import RuleSet
+    primitive = PRIMITIVES["add"]
+    registered = primitive.rule_set
+    assert registered.source is not None
+    hand = RuleSet(registered.name, registered.forward, registered.delta, registered.backward)
+    monkeypatch.setitem(vars(primitive), "rule_set", hand)
+    return hand
 
 
 def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
@@ -389,24 +389,6 @@ def test_negation_proposal_cannot_replace_the_source(monkeypatch):
         with pytest.raises(DerivationError, match="same computation"):
             g.define(source, xs, "out")
     assert g.define(source, xs, "out").dims == xs[0].dims
-
-
-def test_replacing_value_by_change_is_not_the_same_claim():
-    from dataclasses import replace
-    from tensor_engine import rulelang as r
-
-    g, xs, (a, b) = _graph(True)
-    op = g.add(*xs, "sum").producer
-    declared = of(op).rule_set
-    requested = rules.read(co("add", a, b))
-    actual = of(op).defn(op).out
-    assert rules.instantiate(op, actual, declared, requested=requested) is declared
-    for value in (r.claim("ADD_FORWARD", a=r.Change(0), b=r.Input(1)),
-                  r.claim("ADD_FORWARD", a=r.Input(1), b=r.Input(1)),
-                  r.Under((DRAW_ACTION,), requested.transfer.value)):
-        wrong = replace(requested.transfer, value=value)
-        with pytest.raises(DerivationError, match="same claim program"):
-            rules.instantiate(op, actual, declared, requested=replace(requested, transfer=wrong))
 
 
 @pytest.mark.parametrize("native", [False, True])
@@ -593,7 +575,7 @@ def test_local_weight_binds_storage_and_differential(monkeypatch, native):
             rules.instantiate(op, co("add", a, bad), p.rule_set)
 
 
-def test_hand_and_derived_sums_select_the_same_moment_law():
+def test_hand_and_derived_sums_select_the_same_moment_law(hand_sum):
     from types import SimpleNamespace
     from tensor_engine.assumptions import INIT_SUM_SEPARATION
     from tensor_engine.claims.core import regimes_read
@@ -601,7 +583,9 @@ def test_hand_and_derived_sums_select_the_same_moment_law():
     op = g.add(x, x, "sum").producer
     ctx = SimpleNamespace(graph=g)
     b = t.Input(a.labels, 1)
-    for program in (of(op).rule_set, rules.arithmetic("sum", lambda: co("add", b, a))[0]):
+    derived, _ = rules.arithmetic("sum", lambda: co("add", b, a))
+    assert hand_sum.source is None and derived.source is not None
+    for program in (hand_sum, derived):
         with regimes_read(None) as log:
             assert rules.forward(program, op, [Mono(), Mono()], None, ctx) == [Mono(), Mono()]
         assert [premise for _, premise in log] == [INIT_SUM_SEPARATION]
@@ -621,13 +605,13 @@ def test_signed_changes_need_separation_not_nonnegative_correlation():
         assert SUM_SEPARATION in premises and NONCANCELLING_CHANGE_TERMS not in premises
 
 
-def test_registered_hand_program_preserves_effects_and_arguments(monkeypatch):
+def test_registered_hand_program_preserves_effects_and_arguments(monkeypatch, hand_sum):
     from dataclasses import replace
     from tensor_engine import rulelang as r
     g, inputs, (x, y) = _graph(True)
     op = g.add(*inputs, "sum").producer
     p = of(op)
-    declared = p.rule_set
+    declared = hand_sum
     requested = rules.read(co("add", x, y))
     actual = p.defn(op).out
     assert rules.instantiate(op, actual, declared, requested=requested) is declared
@@ -635,6 +619,7 @@ def test_registered_hand_program_preserves_effects_and_arguments(monkeypatch):
                   replace(declared, backward=declared.backward[:-1]),
                   replace(declared, reads_logits=True), replace(declared, ranks=1),
                   replace(declared, state_direction=DRAW_ACTION),
+                  replace(declared, forward=r.claim("ADD_FORWARD", a=r.Change(0), b=r.Input(1))),
                   replace(declared, forward=r.claim("ADD_FORWARD", a=r.Input(1), b=r.Input(1)))):
         with monkeypatch.context() as patch:
             patch.setitem(vars(p), "rule_set", wrong)

@@ -544,6 +544,61 @@ def _out(primitive, op):
     return None if definition is None else definition.out
 
 
+def _interpreter_contract(primitive, definition):
+    """The execution path and obligations that an interpreted instruction actually uses."""
+    from inspect import getattr_static
+    from types import MethodType
+    from ..defn.program import require
+    require(getattr_static(type(primitive), "__getattribute__") is getattr_static(object, "__getattribute__"),
+            definition.out, "standard lookup of the interpreted kernel and its readers")
+    declared = primitive.rule_set
+    instruction = declared.source if declared is not None else None
+    require(instruction is not None and instruction.onset is not None, definition.out,
+            "an instruction transfer with an onset law for an interpreted kernel")
+    # These are the execution, proof and replay dependencies of the scalar hooks.
+    # Do not constrain unrelated extensions such as validation and conformance.
+    for name, method in _INTERPRETED_READERS:
+        bound = getattr(primitive, name, None)
+        require(type(bound) is MethodType and bound.__self__ is primitive and bound.__func__ is method,
+                definition.out, f"correspondence for the interpreted kernel's replacement of {name}")
+    return instruction
+
+
+def _transfer(primitive, op):
+    """Hand expressions alone cannot authorize an interpreted instruction."""
+    from ..defn.run import Interpreted
+    definition = term_for(primitive, op)
+    if definition is not None and isinstance(definition.executes_as, Interpreted):
+        return _interpreter_contract(primitive, definition)
+    declared = primitive.rule_set
+    return None if declared is None else declared.source
+
+
+def _unary(primitive, op, *, required=False):
+    """The executed unary map, with a native witness for its ordered input coordinates."""
+    from ..defn.program import require
+    from ..defn.run import Interpreted
+    from ..defn.scalar import uniform_map
+    if len(op.inputs) != 1 or op.param is not None:
+        if required:
+            raise DerivationError("need a uniform unary coordinate law without a parameter")
+        return None
+    definition = term_for(primitive, op)
+    if definition is not None:
+        x, = op.inputs
+        kernel = definition.executes_as
+        if (type(kernel) is Interpreted and kernel.op is op and kernel.out is definition.out
+                and x.dims == op.output.dims and uniform_map(op, definition)):
+            _interpreter_contract(primitive, definition)
+            return definition.out
+    if required:
+        if definition is None:
+            raise NotImplementedError("no term for a coordinate law")
+        reason = "" if core.available() else core.UNAVAILABLE.name + ": "
+        require(False, definition.out, reason + "a uniform unary coordinate law")
+    return None
+
+
 class Primitive:
     kind: str                               # the `Op.kind` it handles (every primitive declares these four)
     # names of the claims its module holds or its rules name (`CLAIMS_USED`)
@@ -697,8 +752,10 @@ class Primitive:
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
         remainder beside it (`assumptions.beside`)."""
+        from ..defn.scalar import uniform_premises
         items = self.own_stated(op, assumptions)
         defn = term_for(self, op)
+        items += uniform_premises(op, defn)
         if defn is not None and isinstance(defn.out, term.Co) and defn.out.fn == "add":
             if any(isinstance(t, term.Buf) for t in term.walk(defn.out)):
                 items += loaded_table_stated(self, op)
@@ -709,6 +766,18 @@ class Primitive:
         return beside(items)
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
+        """The declared instruction supplies its obligations even before their domains are checked.
+        `rules.instantiate` must recover this same transfer to use its coefficient rules."""
+        instruction = _transfer(self, op)
+        if instruction is not None:
+            if not all(s in self.assumes for s in instruction.assumes):
+                from ..defn.program import require
+                require(False, _out(self, op), "the mandatory assumptions of the declared transfer")
+            if instruction.stated is not None:
+                return instruction.stated(self, op, assumptions)
+        return self._standard_stated(op, assumptions)
+
+    def _standard_stated(self, op, assumptions=None):
         """``assumes`` and `coupled_examples`, or fewer or more when they depend on the op's attributes (a variant of
         the kind), and `count_rate_stated`; where a claim of the kind rests on the scatter's injectivity, that
         statement: discharged by `certificates` where its term selects, left uncertified where it does not, and read
@@ -734,11 +803,10 @@ class Primitive:
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
         """The obligations this op's rules decide in place of stating them (`Derivation.decided`): where its rules are an
         instruction transfer, the instruction's (`defn.rules.Transfer.decided`)."""
-        if self.rule_set.source is None:
+        instruction = _transfer(self, op)
+        if instruction is None or instruction.decided is None:
             return ()
-        from ..defn.rules import read
-        decide = read(term_for(self, op).out).transfer.decided
-        return () if decide is None else decide(op, assumptions)
+        return instruction.decided(op, assumptions)
 
     def certificates(self, op: Op) -> dict:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op).
@@ -1037,7 +1105,7 @@ class Primitive:
         declared = self.rule_set
         if declared is None:
             raise NotImplementedError(self.kind)
-        if declared.source is None:
+        if _transfer(self, op) is None:
             return declared
         from ..defn.rules import instantiate
         memo = scoped_memo("term exponent rules", declared)
@@ -1092,8 +1160,19 @@ class Primitive:
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
         (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
-        Default: every slot pinned, so an op without a rule of its own can hide a gauge but never invent one."""
-        return rescaled(op, {})
+        Uniform scalar terms use exact dilation or slot linearity. Otherwise the slots stay pinned."""
+        from ..defn import regions
+        out = _unary(self, op)
+        rule = rescaled(op, {})
+        if out is not None:
+            _, degree = regions.action(out)
+            if degree is not None:
+                return rescaled(op, dict.fromkeys(range(len(op.inputs)), degree))
+            rule = rescaled(op, dict.fromkeys(self.linear_inputs(op), 1))
+            if rule.degrees:
+                return rule
+        instruction = _transfer(self, op)
+        return rule if instruction is None else replace(rule, missing_law=instruction.dilation_law)
 
     def linear_inputs(self, op: Op) -> tuple:
         """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,
@@ -1407,13 +1486,15 @@ class Primitive:
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
         sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
-        raise NotImplementedError(f"{self.kind}: carried")
+        _unary(self, op, required=True)
+        return op.inputs
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
-        raise NotImplementedError(f"{self.kind}: dependence")
+        _unary(self, op, required=True)
+        return Dependence()
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
@@ -1682,10 +1763,19 @@ class Primitive:
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
         not known one). Default: zero where `forward_zero` holds."""
-        if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
-            return ZERO_VALUE
+        instruction = _transfer(self, op)
+        if instruction is not None and instruction.onset is not None:
+            return instruction.onset(self, op, values, pz)
+        return self._standard_forward_value(op, values, pz)
+
+    def _standard_forward_value(self, op, values, pz):
+        from ..defn.scalar import zero_chain
+        zero = self.forward_zero(op, [v is not None and v.zero for v in values], pz)
         defn = term_for(self, op)
-        return None if defn is None else uniform(op, defn, values)
+        zero_chain(op, defn, values, zero)
+        if zero:
+            return ZERO_VALUE
+        return None if defn is None else uniform(op, defn, values, pz)
 
     def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:
         """(per input, the parameter's) whether the output's Jacobian in it is exactly zero in ``graph`` at the inputs'
@@ -1778,6 +1868,11 @@ class Primitive:
         holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
         (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
         what ``out`` carries."""
+        if _unary(self, op) is not None:
+            if self.value_preserving_inputs(op):
+                return [passes(out, ALL)]
+            if self.affine(op):
+                return [passes(out, SHIFTS | {FEATURES})]
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
     def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
@@ -1910,7 +2005,9 @@ class Primitive:
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
-        raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
+        _unary(self, op, required=True)
+        x, = xs
+        return x if self.odd_slots(op) else provenance.par_generic(x)
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``
@@ -2169,6 +2266,17 @@ class Primitive:
         conformance test runs every primitive's case (a new primitive is measured automatically) and the
         positivity bookkeeping instruments its graph."""
         return None
+
+
+def _interpreted_readers():
+    """Seal the computations, not the term declaration or independent validation infrastructure."""
+    from inspect import getmembers_static, isfunction
+    declarations = (Primitive.defn, Primitive.conformance_case, Primitive.validate_shape)
+    return tuple((name, method) for name, method in getmembers_static(Primitive, isfunction)
+                 if method not in declarations)
+
+
+_INTERPRETED_READERS = _interpreted_readers()
 
 
 def use_positions(op: Op, graph: Graph) -> Mono:

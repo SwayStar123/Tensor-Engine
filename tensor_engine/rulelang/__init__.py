@@ -3,9 +3,13 @@ lists."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from ..assumptions import ACTIVATION_ALIGNMENT, Stated
+
+if TYPE_CHECKING:
+    from ..defn.rules import Transfer
+
 
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
@@ -513,8 +517,8 @@ class RuleSet:
     ranks: int | None = None
     # reads its weights' logits after its inputs (`rules.operands`) and its input's Gram overlap (P36)
     reads_logits: bool = False
-    # Module defining the instruction transfer, for its named subexpressions in generated Lean.
-    source: str | None = field(default=None, repr=False)
+    # The transfer that instantiation must recover from the local term, including its obligations.
+    source: Transfer | None = field(default=None, repr=False)
     state_direction: Stated | None = None     # premise for a verified projection off a history mixture
 
     def __post_init__(self):

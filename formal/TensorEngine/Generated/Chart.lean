@@ -11,7 +11,7 @@ namespace TensorEngine
     Used by: scalar regions: value, change and pullback.
     Read by (generated): primitives.pointwise.Pointwise.rule_set.forward, primitives.pointwise.Pointwise.rule_set.delta, primitives.pointwise.Pointwise.rule_set.backward. -/
 def chart_transfer_identity : Prop :=
-  ∀ (code : List Code) (s : Rat) (r : Reply), compute code s = some r →
+  ∀ (code : List Code) (s : Rat) (r : Reply) (hf_chart_reply : compute code s = some r),
     ∃ f, eval reals code = some f ∧ r.value = s * r.witness.degree ∧
     ∀ ε A M p : ℝ, 0 < ε → 0 < A → 0 < M → 0 < p →
     ∃ T l u : ℝ, 0 < T ∧ 0 < l ∧ 0 < u ∧
@@ -32,10 +32,11 @@ def chart_transfer_scaling : Prop :=
 
 /-- Consequence `unit` of `chart_transfer_identity`, read by the rules. -/
 def chart_transfer_unit : Prop :=
-  ∀ (f : ℝ → ℝ) (ν : Measure ℝ) (μ : ℕ → Measure ℝ),
-    Integrable (fun x => f x ^ 2) ν → (∀ n, Integrable (fun x => f x ^ 2) (μ n)) →
-    0 < (∫ x, f x ^ 2 ∂ν) →
-    Filter.Tendsto (fun n => ∫ x, f x ^ 2 ∂μ n) Filter.atTop (nhds (∫ x, f x ^ 2 ∂ν)) →
+  ∀ (f : ℝ → ℝ) (ν : Measure ℝ) (μ : ℕ → Measure ℝ)
+    (hp_scalar_chart_law : Integrable (fun x => f x ^ 2) ν)
+    (hp_scalar_chart_law : ∀ n, Integrable (fun x => f x ^ 2) (μ n))
+    (hp_scalar_chart_law : 0 < (∫ x, f x ^ 2 ∂ν))
+    (hp_scalar_chart_law : Filter.Tendsto (fun n => ∫ x, f x ^ 2 ∂μ n) Filter.atTop (nhds (∫ x, f x ^ 2 ∂ν))),
     ∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ᶠ n in Filter.atTop,
       l ≤ (∫ x, f x ^ 2 ∂μ n) ∧ (∫ x, f x ^ 2 ∂μ n) ≤ u
 

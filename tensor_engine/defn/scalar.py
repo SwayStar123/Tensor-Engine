@@ -3,6 +3,7 @@ in the kernel dtype. Signs, floors and divisor decisions live in Core/Scalar and
 from __future__ import annotations
 
 import math
+import sys
 import threading
 import weakref
 from collections import Counter
@@ -12,13 +13,13 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from ..activations import ACTIVATIONS
+from ..activations import ACTIVATIONS, resolve
 from . import term
 from .memo import dependent
 
 
 # A replacement executor under an old registry key does not inherit the original function's guarantees.
-_KERNELS = {name: act.torch for name, act in ACTIVATIONS.items()}
+_KERNELS = dict(ACTIVATIONS)
 
 
 def machine_epsilon(ctx):
@@ -27,12 +28,55 @@ def machine_epsilon(ctx):
     return torch.finfo(ctx.dtype).eps
 
 
+def _binding(t):
+    """Resolve a scalar constructor, validating any family member and its actual execution table."""
+    from .program import require
+    from .regions import _ARITY
+    fn = t.fn
+    require(type(fn) is str and bool(fn), t, "a canonical scalar function name")
+    name = fn
+    if "@" in fn and fn not in ACTIVATIONS:
+        name, _, _ = fn.partition("@")
+        try:
+            ACTIVATIONS[fn]  # validate the generated member against the registered open interval
+        except (KeyError, ValueError):
+            require(False, t, "a registered scalar family member")
+    if name in _ARITY:
+        require(len(t.args) == _ARITY[name], t, "the scalar constructor's arity")
+    if name not in ACTIVATIONS:
+        return None if name in _KERNELS else name
+    if name in _KERNELS:
+        # Metadata (e.g. a readout certificate) can change without changing execution.
+        original, current = _KERNELS[name], ACTIVATIONS[name]
+        if (current.torch is not original.torch or current.parameter != original.parameter
+                or current.program is not original.program or current.preserves_values != original.preserves_values
+                or current.monotone != original.monotone or current.one_signed != original.one_signed
+                or current.zero_at_zero != original.zero_at_zero or current.derivative_at_zero != original.derivative_at_zero
+                or current.flat != original.flat or current.breakpoints != original.breakpoints
+                or current.taylor != original.taylor or current.program_excess != original.program_excess):
+            return None
+    else:
+        require(name not in _ARITY and "@" not in name, t,
+                "an unambiguous registration distinct from arithmetic and family keys")
+    executor = sys.modules.get("tensor_engine.torch_ops")
+    # A generated member is resolved from the family, not a separately installed kernel.
+    if executor is not None and fn in executor.ACTIVATIONS:
+        try:
+            expected = resolve(ACTIVATIONS[fn].torch)
+        except ImportError:
+            require(False, t, "torch to validate the loaded execution table")
+        require(name == fn and executor.ACTIVATIONS[fn] is expected,
+                t, f"an execution contract for the replacement of {fn}")
+    return name
+
+
 def _function(t):
-    # A family member (`fn@value`) is sent by its family's name: a core table keyed by name (`ScalarParity.fnParity`)
-    # must list no family.
-    name = t.fn.partition("@")[0]
-    if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
+    """Share family-wide properties only after checking the exact executed member."""
+    name = _binding(t)
+    if name is None:
         return "?"
+    if name in ACTIVATIONS and name not in _KERNELS:
+        return core._name("registered:" + t.fn)
     return core._name(name)
 
 
@@ -93,6 +137,10 @@ def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
     from .bounds import fixed_gain
     nodes = term.walk(out, auxiliary=True)
+    from .program import require
+    ports = [t.index for t in nodes if isinstance(t, term.Input)]
+    require(all(type(i) is int and i in range(len(op.inputs)) for i in ports) and len(ports) == len(set(ports)),
+            out, "a single binding for each input port")
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
     labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
@@ -170,6 +218,7 @@ def _encode(op, out, floors, ceilings, precision):
             from .mask import Inverted
             return "leaf 1 0 0 0 1" if floors and isinstance(t.law, Inverted) else "draw"
         if isinstance(t, term.Co):
+            fn = _function(t)
             if t.fn == "clamp":
                 q = literal(t.attr)
                 return "clamp " + q if q is not None else "?"
@@ -178,7 +227,7 @@ def _encode(op, out, floors, ceilings, precision):
                 if (isinstance(a, term.Input) and isinstance(b, term.Input) and a.labels == b.labels
                         and op.inputs[a.index] is op.inputs[b.index]):
                     return "square"
-            return "co " + _function(t)
+            return "co " + fn
         if isinstance(t, term.Red):
             if t.first is not None:
                 return "?"   # eligibility can exclude the maximum: not a full-row reduction
@@ -409,8 +458,29 @@ def _jet(request):
     return Jet(zero, changes, still, tuple(dead))
 
 
+def _positive_literal(op, value):
+    """The narrowest supported dtype: Scalar.literal_sound covers the binary32 intermediate."""
+    if not core.available():
+        return False
+    literal = term.Const((), value)
+    _, wire, _ = program(op, term.Defn(literal))
+    return _reply(f"scalar float16 0 {wire} 0 0 0 0").lower == "positive"
+
+
 def jet(op, defn, z, pz, d=(), z1=(), dp=False):
     """The first differential and finite step, conditional on both divisor guards but for ``still``."""
+    from .program import require
+    # Unlike a missing sign, an unknown zero can make a dormant parameter appear trainable.
+    zero_port = any(z) or any(z1)
+    for n in term.walk(defn.out):
+        if isinstance(n, term.Co):
+            name = _binding(n)
+            require(name is not None, n, f"an onset law for the replacement of {n.fn}")
+            if name in ACTIVATIONS and zero_port:
+                require(name in _KERNELS, n, f"an onset law at zero for the registration of {n.fn}")
+                if ACTIVATIONS[name].parameter is not None:
+                    require(_positive_literal(op, abs(ACTIVATIONS[n.fn].derivative_at_zero)), n,
+                            "derivative support at zero in every execution dtype")
     return _step(op, defn, tuple(z), pz, tuple(d), tuple(z1), dp)
 
 
@@ -422,6 +492,52 @@ def _step(op, defn, z, pz, d, z1, dp):
     _, wire, _ = program(op, defn)
     flags = " ".join(_list(map(int, row)) for row in (start, finish, moved))
     return _jet(f"scalar.jet {flags} {wire}")
+
+
+def uniform_map(op, defn):
+    """Encode the actual scalar applications, not the family projection used for signs.
+    Only unary registry calls and the chart decoder supply scalar application contracts."""
+    from .canonical import number
+    from .correspondence import labelled, placed
+    from .program import dims
+    from .run import physical_axes
+    out = defn.out
+    if (not core.available() or not isinstance(out, term.Co) or dims(out) != op.output.dims
+            or not placed(op.output, out) or physical_axes(len(out.labels), out.labels) is None):
+        return False
+    nodes = term.walk(out)
+    ids, labels, ports = {}, {}, []
+    body, registered, axes = [], [], []
+    for n in nodes:
+        ids[n] = len(ids)
+        axes.append(_list(labels.setdefault(l, len(labels)) for l in n.labels))
+        if type(n) not in (term.Input, term.Const, term.Co) or not labelled(n):
+            return False
+        binding = False
+        if isinstance(n, term.Input):
+            if type(n.index) is not int or n.index not in range(len(op.inputs)):
+                return False
+            source = op.inputs[n.index]
+            if n.one_hot or source.dims != dims(n) or not placed(source, n):
+                return False
+            ports.append(n)
+            code = f"in {n.index} _ 0 0"
+        elif (q := number(n)) is not None:
+            code = "const " + _number(q)
+        elif isinstance(n, term.Co) and n.attr is None:
+            name = _binding(n)
+            if name is None or name in ACTIVATIONS and name not in _KERNELS:
+                return False
+            binding = name in _KERNELS
+            code = "co " + core._name(n.fn)
+        else:
+            return False
+        body.append(code + " " + _list(ids[a] for a in n.operands))
+        registered.append(int(binding))
+    if [p.index for p in ports] != list(range(len(op.inputs))):
+        return False
+    wire = " ".join((str(len(op.inputs)), str(len(labels)), _list(body), *axes, _list(registered)))
+    return core.uniform_map(wire)
 
 
 def _never(*args):
@@ -473,8 +589,74 @@ def copy_paths():
     return _paths("copy_paths")
 
 
-def uniform(op, defn, values):
+def _image_budget(out, values, base):
+    """Bound bit growth before requesting an exact series, even through shared squares."""
+    from .canonical import number
+    from .program import require
+
+    def bits(q):
+        return max(q.numerator.bit_length(), q.denominator.bit_length())
+
+    sizes = {}
+    for n in term.walk(out):
+        if isinstance(n, term.Input):
+            size = bits(values[n.index].exact)
+        elif isinstance(n, term.Fac):
+            size = bits(Fraction(base))
+        elif (q := number(n)) is not None:
+            size = bits(q)
+        else:
+            # One product, common-denominator sum, or square in the exact series language.
+            operands = [sizes[a] for a in n.operands]
+            size = max(sum(operands) + 1, 2 * max(operands, default=0))
+        require(size <= 2048, n, "a uniform exact image within the rational bit budget")
+        sizes[n] = size
+
+
+def zero_chain(op, defn, values, zero):
+    """Check the composed registry differential even when zero bypasses image evaluation.
+    Zero is a valid dead pullback, but a positive product below the execution floor
+    cannot be used to infer a live update. This is a veto, not a proof of activity."""
+    from .structure import activation
+    from .program import require
+    chains = _paths("uniform_zero_derivatives")
+    chains.pop(op.output, None)
+    if not zero or defn is None or not core.available():
+        return
+    leaf = activation(defn.out)
+    if leaf is None:
+        return
+    port, = defn.out.args
+    value = values[port.index]
+    if value is None or not value.zero:
+        return
+    product = chains.get(op.inputs[port.index], Fraction(1)) * Fraction(leaf.derivative_at_zero)
+    require(max(product.numerator.bit_length(), product.denominator.bit_length()) <= 2048,
+            defn.out, "a composed derivative support calculation within the rational bit budget")
+    require(core.uniform_support("image 1 " + _number(product)) == "1", defn.out,
+            "composed derivative support across execution precisions")
+    chains[op.output] = product
+
+
+def _flat_port(t):
+    if isinstance(t, term.Co) and len(t.args) == 1:
+        arg, = t.args
+        if isinstance(arg, term.Input):
+            return arg.index
+    return None
+
+
+def uniform(op, defn, values, pz=None):
     from ..uniform_value import Uniform, ZERO_VALUE
+    from .program import require
+    if any(v is not None for v in values):
+        for n in term.walk(defn.out):
+            if isinstance(n, term.Co):
+                name = _binding(n)
+                require(name is not None and (name not in ACTIVATIONS or name in _KERNELS), n,
+                        f"an onset law at a uniform input for {n.fn}")
+                if name in _KERNELS and _KERNELS[name].parameter is not None:
+                    require(False, n, "a value and derivative support law across dtypes at a nonzero uniform input")
     # Carry uncertainty across boundaries even when the value reader returns None.
     # Overwrite on every visit: the live zero flags can change between onset steps.
     if not core.available():
@@ -483,38 +665,165 @@ def uniform(op, defn, values):
     paths = uniform_paths()
     paths[op.output] = any(v is not None or paths.get(t, t.producer is not None)
                            for t, v in zip(op.inputs, values))
-    from .structure import activation, added
-    from .entrywise import program
-    from .program import require
+    from .structure import activation
+    from .entrywise import program as series_program
     charts = chart_paths()
     charts.pop(op.output, None)
-    # ZERO_VALUE can bypass uniform() altogether. Such an edge
-    # terminates an earlier path unless the chart itself just emitted it.
-    if any(t in charts and (v is not ZERO_VALUE or charts[t]) for t, v in zip(op.inputs, values)):
+    unresolved = _paths("unresolved_uniform")
+    unresolved.pop(op.output, None)
+    nodes, wire, _ = program(op, defn)
+    ports = (flag for t, v in zip(op.inputs, values, strict=True)
+             for flag in (v is not None, v is ZERO_VALUE, t in charts, charts.get(t, False), t in unresolved))
+    from ..primitives.base import parameter_law
+    law = parameter_law(op) if op.param is not None else None
+    drawn = law == "normal"
+    zero_start = law == "zero" and op.param.trainable
+    starts = (isinstance(n, term.Param) and drawn for n in nodes)
+    leaf = activation(defn.out)
+    sensitive = bool(leaf and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS))
+    flags = " ".join(str(int(x)) for x in (*ports, bool(pz), zero_start, *starts, sensitive))
+    chart, pending, closed, boundary, need = core.uniform_support(f"frame {wire} {flags}")
+    if chart == "1":
         charts[op.output] = False
-        if (leaf := activation(defn.out)) and leaf.flat:
-            require(all(v is not None for v in values), defn.out,
-                    f"a support law across a flat registry boundary at {op.output.name}")
+    if pending == "1":
+        unresolved[op.output] = True
+    require(boundary == "0", defn.out, f"a support law across a flat registry boundary at {op.output.name}")
+    from .transport import values as aliases
+    if slots := aliases(defn):
+        slot, = slots
+        return values[slot]
     t = defn.out
-    if isinstance(added(t), term.Const) and not op.has_factor:
+    require(need == "0", t, "a uniform-input onset support law across an unresolved image")
+    ports = [n.index for n in term.walk(t) if isinstance(n, term.Input)]
+    if (closed == "1" and ports and all(values[i] is not None for i in ports) and op.param is None
+            and (not activation(t) or all(values[i].zero for i in ports))):
         from ..jets import Jet
-        slot, = (a.index for a in t.args if isinstance(a, term.Input))
-        x = values[slot]
-        if x is not None:
-            inputs = [Jet.constant(0)] * len(values)
-            inputs[slot] = Jet.constant(x.exact)
-            if series := program(op, t).jet(inputs):
-                def execute(v):
-                    xs = [None] * len(values)
-                    xs[slot] = v
-                    return defn.executes_as(xs, None, None)
-                return x.through(execute, series.value[0])
-    if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
-        v = values[t.args[0].index]
+        expression = series_program(op, t)
+        if expression.series is not None:
+            _image_budget(t, values, expression.base)
+        series = expression.jet([Jet.constant(0 if v is None else v.exact) for v in values])
+        if series is not None:
+            return _uniform_image(defn, values, series.value[0], expression.base)
+        require(not op.has_factor, t, "a uniform-input onset support law for a varying factor")
+        require(not any(isinstance(n, (term.Const, term.Buf)) for n in nodes), t,
+                "a uniform-input onset support law for fixed data")
+    if (slot := _flat_port(t)) is not None:
+        v = values[slot]
         if v is not None:
             points = _list(_number(x) for x, _ in v.points())
+            if leaf is not None and not v.zero:
+                require(not any(q in leaf.breakpoints for q, _ in v.points()), t,
+                        "an executed pullback law at the uniform breakpoint")
             reply = core.ask(f"scalar.flat {_function(t)} {points}")
             if reply != "_":
                 exact, *executed = reply.split()
-                return Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed))
+                return _consistent(t, Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed)))
+            leaf = activation(t)
+            if leaf is not None and not v.zero:
+                _uniform_support(t, v)
+            charts[op.output] = False
     return None
+
+
+def _uniform_image(defn, values, exact, base):
+    """The core's constant series, checked against each execution at those uniform inputs."""
+    from .program import require
+    from types import SimpleNamespace
+    from ..uniform_value import Uniform
+
+    def execute(xs, dtype):
+        ctx = SimpleNamespace(dtype=dtype, factor=lambda _: base)
+        return defn.executes_as(xs, None, ctx)
+
+    try:
+        return _consistent(defn.out, Uniform.through(execute, exact, values))
+    except ImportError:
+        require(False, defn.out, "uniform execution evidence from torch at each precision")
+
+
+def _consistent(out, result):
+    from .program import require
+    require(result is not None and core.uniform_support(
+        "image " + _list(_number(q) for q, _ in result.points())) == "1", out,
+        "consistent uniform-input onset support across execution precisions")
+    return result
+
+
+def _uniform_support(t, value):
+    """Enclose the value and tangent of the registry program on the known input box.
+    The slots are constant in the Gaussian variable: their certified expectations bound
+    the squares themselves. No inference from monotonicity or sampled autograd."""
+    from .. import gauss_quad
+    from .program import require
+    leaf = ACTIVATIONS[t.fn]
+    reason = "value and derivative support at a uniform input"
+    points = [Fraction(q) for q, _ in value.points()]
+    lo, hi = min(points), max(points)
+    require(max(map(abs, points)) <= 64, t, "a uniform support enclosure within the elementary-function budget")
+    require(leaf.program is not None and not leaf.program_excess and leaf.float32_contraction is None
+            and not any(lo <= x <= hi for x in leaf.breakpoints), t, reason)
+    b = gauss_quad.Program()
+    x = b.param(0)
+    y = leaf.program(b, x)
+    slope = b.derivative(y, x)
+    bounds = gauss_quad.expectations(b, (b.sq(y), b.sq(slope)), box=((lo, hi),),
+                                     tolerance=Fraction(1, 1000), sizes=lambda _: (1, 1))
+    # Conditional on the stated error budget for each square: the largest reference
+    # unit roundoff (bfloat16) times 1 + the upper bound. Binary16 has the smallest range.
+    for lower, upper in bounds:
+        require(core.uniform_support(f"margin {_number(lower)} {_number(upper)}") == "1", t, reason)
+
+
+def _may_supply_image(op, known):
+    """Can a sweep pass a uniform value other than ZERO_VALUE? Overapproximate the
+    three return paths of uniform: aliases, closed scalar series and flat pieces.
+    This only locates obligations; it never certifies a live value or derivative."""
+    from ..errors import DerivationError
+    from ..primitives import of
+    from .entrywise import program as series_program
+    from .memo import term_for
+    from .transport import values as aliases
+    primitive = of(op)
+    d = term_for(primitive, op)
+    if d is None:
+        return False
+    if slots := aliases(d):
+        slot, = slots
+        return known.get(op.inputs[slot].producer, False)
+    t = d.out
+    if op.param is not None or series_program(op, t).series is None:
+        return _flat_port(t) is not None
+    # A closed image reads known values on every port. If no input can
+    # supply a nonzero image, the same zero rule as forward_value applies.
+    if any(known.get(x.producer, False) for x in op.inputs):
+        return True
+    if {n.index for n in term.walk(t) if isinstance(n, term.Input)} != set(range(len(op.inputs))):
+        return True
+    try:
+        return not primitive.forward_zero(op, [True] * len(op.inputs), None)
+    except DerivationError:
+        # A hypothetical all-zero start need not be admissible. Keep the
+        # premise; the actual sweep still requires its own onset law.
+        return True
+
+
+def uniform_premises(op, defn):
+    """State the conditional error budget independently of the sweep and its current zero flags."""
+    from ..assumptions import per_op
+    from ..primitives.base import _upstream, scoped_memo
+    from .structure import activation
+    from .transport import values as aliases
+    if defn is None or activation(defn.out) is None or not core.available() or aliases(defn):
+        return ()
+    port, = defn.out.args
+    source = op.inputs[port.index]
+    known = scoped_memo(_may_supply_image)
+    for producer in _upstream(source, known):
+        known[producer] = _may_supply_image(producer, known)
+    if not known.get(source.producer, False):
+        return ()
+    return (per_op("uniform execution support", op.output.name,
+        "When using a uniform-input support enclosure, the registry program and its weak derivative represent "
+        "the kernel and its chosen pullback. All lanes and devices have finite intermediates; rounding, "
+        "saturation and order change each squared result by at most (1 + its certified upper bound)/256. "
+        "The interval calculation checks the remaining margin, not this implementation error assumption."),)

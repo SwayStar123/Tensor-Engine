@@ -199,7 +199,7 @@ class Route(Primitive):
 
         return term.Defn(out, lambda xs, w, ctx: _run(op, xs, ctx))
 
-    rule_set, _, _ = exponents.declare(kind, exponents.summary(selection.selected, 2))
+    rule_set, _ = exponents.declare(kind, exponents.summary(selection.selected, 2))
     assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
     claims = rule_set.claims()
 

@@ -18,7 +18,6 @@ of a depth-alpha > 1/2 residual stack) is reported by `solve.Derivation.noise_ra
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from typing import Literal, get_args
 
 from ..capture import averaged
@@ -45,7 +44,7 @@ class Dropout(Primitive):
     sums_operands = False
     unit_constant = False
 
-    rule_set, assumes, _ = exponents.declare(kind, exponents.summary(masked, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(masked, 1))
     claims = rule_set.claims()
 
     builders = ("dropout",)

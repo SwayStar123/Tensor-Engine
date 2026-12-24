@@ -1,7 +1,7 @@
 /- Whether the scalar projection's output is affine in the op's inputs at a fixed parameter (`Primitive.affine`), and
    whether its input Jacobian then reads no labelled constant (a table, buffer or index predicate), only the parameter
    and unlabelled constants (`Primitive.parameter_jacobian`). -/
-import TensorEngine.Core.ScalarTerm
+import TensorEngine.Core.Chart
 
 namespace TensorEngine.Core.Scalar
 
@@ -86,5 +86,24 @@ def Degree.reply (d : Degree) : Bool × Bool := (d != .other, d.lin)
 /-- `scalar.affine`: whether the output is affine, and whether its linear part reads no labelled constant. -/
 def affinity (p : Program) : Bool × Bool :=
   (((degrees p.labels p.nodes).back?).getD .other).reply
+
+/-- For the scalar grammar decoded by ScalarApi.uniformMap, only rank-zero operands may broadcast. -/
+def Program.axesAt (p : Program) (i : Nat) := p.labels[i]?.getD []
+
+def Program.mapNode (p : Program) (i : Nat) (n : Node) : Bool :=
+  let ls := p.axesAt i
+  match n.op with
+  | .input k _ => k == 0 && ls == p.axesAt (p.nodes.length - 1)
+  | .const _ => ls.isEmpty
+  | .co _ => n.args.all fun j => j < i && ((p.axesAt j).isEmpty || p.axesAt j == ls)
+  | _ => false
+
+def uniformMap (p : Program) (registered : Array Bool) : Bool :=
+  let nodes := p.nodes.toArray
+  let scalar := p.nodes.zipIdx.all fun (n,i) => match n.op with
+    | .co _ => (registered.getD i false && n.args.length == 1) || (Chart.decode nodes n).isSome
+    | _ => true
+  scalar && p.arity == 1 && p.nodes.any (fun n => match n.op with | .input .. => true | _ => false) &&
+    p.nodes.zipIdx.all fun (n,i) => p.mapNode i n
 
 end TensorEngine.Core.Scalar

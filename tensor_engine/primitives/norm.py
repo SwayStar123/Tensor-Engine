@@ -286,7 +286,7 @@ class Norm(Primitive):
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx),
                          origins=() if _centred_single(op) else (0,), centres=centres)
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(radial.normalise, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)
 

@@ -397,9 +397,15 @@ def test_uniform_region_onset_matches_the_named_offset():
         y = g.define(t.Defn(co("add", x, c(1))), [h], "off") if defined else g.offset(h, "off", value=1.)
         # No flat interval: this checks scalar execution at zero without assuming
         # the initial value stays fixed when the first matrix moves.
-        g.loss(g.linear(g.act(y, "tanh", "h"), vocab, "last"))
+        a = g.act(y, "tanh", "h")
+        g.loss(g.linear(a, vocab, "last"))
+        before = of(a.producer).stated(a.producer)
+        support, = (s for s in before if s.family == "uniform execution support")
         assert onset(g).update == {"embed": 2, "first": 1, "last": 1}
-        params = parameterize(derive_for(g, ADAM), ADAM)
+        derived = derive_for(g, ADAM)
+        assert support in derived.stated
+        assert of(a.producer).stated(a.producer) == before
+        params = parameterize(derived, ADAM)
         assert set(params) == {"embed", "first", "last"} and all(not r.refused for r in params.values())
         return {k: (r.init_std, r.multiplier, r.lr) for k, r in params.items()}
 
@@ -1058,12 +1064,12 @@ def test_standalone_queries_keep_live_chart_values():
 
 def test_shared_prefix_is_walked_once_without_recursive_flip_search(monkeypatch):
     from tensor_engine.onset import zero_at_init
-    from tensor_engine.primitives import pointwise
+    from tensor_engine.defn import regions
     g, h, x = _lift()
     for i in range(1100):
         h = g.scale(h, Mono(), f"s{i}", base_factor=1.)
     sweeps = []
-    real = pointwise._upstream
+    real = regions._upstream
 
     def track(source, known):
         order = real(source, known)
@@ -1072,7 +1078,7 @@ def test_shared_prefix_is_walked_once_without_recursive_flip_search(monkeypatch)
         sweeps[-1].extend(order)
         return order
 
-    monkeypatch.setattr(pointwise, "_upstream", track)
+    monkeypatch.setattr(regions, "_upstream", track)
     prefix = list(g.ops)
     for i in range(4):
         g.define(t.Defn(co("mul", x, c(.5))), [h], f"region{i}")
@@ -1304,4 +1310,921 @@ def test_unknown_dilation_is_only_required_by_an_actual_scale_invariance():
     y = g.define(t.Defn(co("add", co("sq", x), x)), [gain], "mixed")
     g.loss(g.linear(g.norm(y, "norm", eps=0.), g.dim("out"), "last"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="exact dilation law"):
+        derive_for(g, ADAM)
+
+
+def _fresh_map(monkeypatch, g, h, expr):
+    from tensor_engine.defn import regions, rules as instructions
+    from tensor_engine.primitives import PRIMITIVES
+    from tensor_engine.primitives.base import Primitive, Sums
+    from tensor_engine.primitives.pointwise import Pointwise, Region
+
+    class ScalarMap(Primitive):
+        kind = "scalar_map_probe"
+        transfer = instructions.summary(regions.transfer, 1)
+        rule_set = instructions.declare(kind, transfer)[0]
+        assumes = transfer.assumes
+        claims = rule_set.claims()
+        sums = Sums.NONE
+        sums_operands = False
+        unit_constant = False
+        defn = Pointwise.defn  # identical term execution, no inherited hooks
+
+    primitive = ScalarMap()
+    monkeypatch.setitem(PRIMITIVES, primitive.kind, primitive)
+    x = t.Input(t.laid_out(h, t.features(h.dims)), 0)
+    return g._op(primitive.kind, (h,), h.dims, "region", region=Region(expr(x)))
+
+
+@pytest.mark.parametrize("expr", [
+    lambda x: co("pow", x, c(2)),
+    lambda x: co("pow", co("add", c(1), co("pow", x, c(4))), c(.25)),
+    lambda x: co("sq", co("sub", co("sigmoid", x), c(.5))),
+])
+def test_fresh_map_cannot_train_through_a_uniform_saddle(monkeypatch, expr):
+    from tensor_engine.defn.run import interpret
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = _fresh_map(monkeypatch, g, h, expr)
+    z = torch.zeros(1, 1, 3, requires_grad=True)
+    op = y.producer
+    ctx = Context(lambda _: 3, lambda _: 3, lambda _: 1., lambda _: 1., lambda _: 1., lambda _: 1, {}, dtype=z.dtype)
+    result = interpret(of(op).defn(op), op, [z], None, ctx)
+    assert not torch.autograd.grad(result.sum(), z)[0].any()
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        derive_for(g, ADAM)
+
+
+def test_fresh_map_needs_the_core_even_for_a_registry_leaf(monkeypatch):
+    g, h, _ = _lift()
+    op = _fresh_map(monkeypatch, g, h, lambda x: co("tanh", x)).producer
+    from tensor_engine import provenance
+    rule = of(op)
+    source = provenance.source(h.name)
+    assert rule.init_parity(op, [source], None) == source
+    assert rule.carried(op) == op.inputs
+    monkeypatch.setattr(core, "_LIB", None)
+    for hook in (rule.carried, rule.dependence):
+        with pytest.raises(DerivationError, match="core unavailable"):
+            hook(op)
+
+
+def test_matching_signs_at_small_values_do_not_establish_oddness(monkeypatch):
+    from tensor_engine import provenance
+    g, h, _ = _lift()
+    # x + relu(x-3) has odd values on [-3,3] but f(4) + f(-4) = 1.
+    op = _fresh_map(monkeypatch, g, h, lambda x: co("add", x, co("relu", co("sub", x, c(3))))).producer
+    source = provenance.source(h.name)
+    assert of(op).init_parity(op, [source], None) == provenance.par_generic(source)
+
+
+@pytest.mark.parametrize("expr,reference,named", [
+    pytest.param(lambda x: co("div", c(1), co("add", c(2), co("sq", co("sub", x, c(.5))))),
+                 lambda x: 1/(2+(x-.5)**2), None, id="shifted_cauchy_kernel"),
+    pytest.param(lambda x: co("pow", co("add", c(1), co("pow", x, c(4))), c(.25)),
+                 lambda x: (1+x**4)**.25, None, id="quartic_soft_modulus"),
+    pytest.param(lambda x: co("sq", co("sub", co("sq", x), c(1))),
+                 lambda x: x**4-2*x*x+1, None, id="double_well"),
+    pytest.param(lambda x: co("div", x, co("add", co("exp", co("neg", x)), c(1))),
+                 F.silu, "silu", id="silu_denominator_order"),
+    pytest.param(lambda x: co("sub", c(0), co("sin", co("mul", x, c(-1)))),
+                 torch.sin, "sin", id="sine_reflected_product"),
+    pytest.param(lambda x: co("add", co("mul", c(.5), co("tanh", co("mul", x, c(.5)))), c(.5)),
+                 torch.sigmoid, "sigmoid", id="sigmoid_distributed"),
+])
+def test_unary_map_base_rules(expr, reference, named, monkeypatch):
+    """A fresh kind only declares the scalar transfer and supplies its executed term."""
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, expr)
+    primitive = of(y.producer)
+    op = y.producer
+    _execution(g, h, y, reference)
+    actual = _coefficients(g, y)
+    # The lift has unit-scale Gaussian entries. A fixed scalar with nonzero finite value
+    # and slope moments changes neither width order nor either linear layer's update order.
+    g, h, _ = _lift()
+    assert actual == _coefficients(g, g.act(h, named or "identity", "named"))
+    monkeypatch.setattr(core, "_LIB", None)
+    for hook in (primitive.own_stated, primitive.carried, primitive.dependence):
+        with pytest.raises(DerivationError, match="core unavailable"):
+            hook(op)
+    with pytest.raises(DerivationError, match="core unavailable"):
+        primitive.init_parity(op, [{}], None)
+    assert not primitive.rescaling(op).degrees and primitive.rescaling(op).missing_law
+
+
+@pytest.mark.parametrize("native", [True, False])
+def test_unary_map_refuses_cross_coordinate_reads(monkeypatch, native):
+    from tensor_engine.defn.run import Interpreted, interpret
+    from tensor_engine.primitives.base import Primitive
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    a = g.input("a", (d, d), encoding="dense")
+    b = g.input("b", (d, d), encoding="dense")
+    i, j = t.features(a.dims)
+    x = t.Input((t.B, t.P, i, j), 0)
+    y = t.Input((t.B, t.P, j, i), 1)
+    pair, single = g.add(a, b).producer, g.act(a, "relu").producer
+    values = torch.tensor([[[[1., 3.], [2., 4.]]]])
+    ctx = Context(lambda _: 2, lambda _: 2, lambda _: 1., lambda _: 1., lambda _: 1., lambda _: 1, {},
+                  dtype=values.dtype)
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+    for op, out, args, expected in (
+        (pair, co("add", x, y), [values, values], values + values.mT),
+        (single, co("winner", x, co("ones_like", x), attr=(j,)), [values],
+         (values == values.amax(-1, keepdim=True)).float()),
+        (single, t.Co((t.B, t.P, j, i), "neg", (x,)), [values], -values.mT),
+        (single, co("slope", x, attr=("clamp", torch.tensor([0., 2.]))),
+         [torch.ones_like(values)], torch.tensor([[[[1., 0.], [1., 0.]]]])),
+    ):
+        p = Primitive()
+        p.kind = "map_probe"
+        p.defn = lambda op: t.Defn(out, Interpreted(op, out))
+        torch.testing.assert_close(interpret(p.defn(op), op, args, None, ctx), expected)
+        for hook in (p.carried, p.dependence):
+            with pytest.raises(DerivationError, match="coordinate"):
+                hook(op)
+
+    out = co("tanh", replace(x, index=len(single.inputs)))
+    with pytest.raises(DerivationError, match="coordinate"):
+        p.carried(single)
+    from tensor_engine import torch_ops
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "tanh", lambda z: z.roll(1, -1))
+    out = co("tanh", x)
+    with pytest.raises(DerivationError, match="replacement of tanh" if native else "core unavailable"):
+        p.dependence(single)
+
+
+@pytest.mark.parametrize("alias,original,options", [
+    ("identity@0.3", "sigmoid", {}),
+    ("neg", "leaky_relu", {"negative_slope": .3}),
+    ("clamp", "tanh", {}),
+])
+def test_registry_name_is_not_an_arithmetic_certificate(monkeypatch, alias, original, options):
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.parameterization import Status
+    from tests.patching import register_activation
+
+    def key_rule(fn):
+        g = Graph()
+        vocab, d = g.dim("vocab"), g.dim("model", width=1)
+        heads, hd = g.dim("heads", width=1), g.dim("head_dim")
+        h = g.linear(g.input("tokens", vocab), d, "embed")
+        q, k, v = (g.linear(h, (heads, hd), name) for name in ("W_q", "W_k", "W_v"))
+        k = g.act(g.bias(k, "b_k"), fn, "keys", **options)
+        scores = g.contract(q, k, over=hd, name="scores", scale=None, free_axes=("width",))
+        o = g.attend(g.softmax(scores, "probs"), v, "att")
+        g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "unembed"))
+        return parameterize(derive_for(g, ADAM), ADAM)["b_k"]
+
+    from tensor_engine import torch_ops
+    from tensor_engine.activations import key
+    assert key_rule(original).status == Status.STEPPED
+    register_activation(monkeypatch, alias, ACTIVATIONS[original], original)
+    b = torch.tensor(0., requires_grad=True)
+    keys = torch_ops.act(torch.tensor([-2., 1.]) + b, key(alias, options))
+    assert torch.autograd.grad(keys.softmax(0)[0], b)[0] != 0
+    with pytest.raises(DerivationError, match="unambiguous registration"):
+        key_rule(alias)
+
+
+def test_uniform_map_binds_registry_parameters(monkeypatch):
+    from tensor_engine.defn import scalar
+    from tensor_engine.defn.run import interpret
+    g, h, x = _lift()
+    op = g.act(h, "tanh").producer
+    assert not core.uniform_map("1 1 2 in 0 _ 0 0 0 co ? 1 0 1 0 1 0")
+    a, b = co("leaky_relu@0.2", x), co("leaky_relu@0.8", x)
+    out = t.Defn(co("sub", a, b))
+    z = torch.linspace(-1, 1, 8).reshape(1, 1, 8)
+    torch.testing.assert_close(interpret(out, op, [z], None, None), F.leaky_relu(z, .2)-F.leaky_relu(z, .8))
+    ask = core.uniform_map
+
+    def audit(wire):
+        assert {a.fn, b.fn} <= set(wire.split())
+        return ask(wire)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "uniform_map", audit)
+        assert scalar.uniform_map(op, out)
+
+
+def test_nondefault_family_member_preserves_structural_zero():
+    from tensor_engine.onset import DegenerateInit
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(h, "leaky_relu", negative_slope=.2)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    with pytest.raises(DegenerateInit):
+        derive_for(g, ADAM)
+
+
+def test_registry_cannot_replace_the_interpreters_arithmetic(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    g, h, _ = _lift()
+    op = _fresh_map(monkeypatch, g, h, lambda x: co("sq", x)).producer
+    register_activation(monkeypatch, "sq", ACTIVATIONS["identity"], "identity")
+    p = of(op)
+    z = torch.tensor([[[-2., 2.]]])
+    torch.testing.assert_close(p.run(op, [z], None, None), z.square())
+    with pytest.raises(DerivationError, match="unambiguous registration"):
+        p.odd_slots(op)
+    with pytest.raises(DerivationError, match="unambiguous registration"):
+        _coefficients(g, op.output)
+
+
+def test_unbound_map_executor_cannot_borrow_coordinates(monkeypatch):
+    g, h, _ = _lift()
+    op = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x)).producer
+    p = of(op)
+    declaration = p.defn
+
+    def wrong(xs, w, ctx):
+        z, = xs
+        return z.mean(-1, keepdim=True).expand_as(z)
+
+    monkeypatch.setattr(p, "defn", lambda op: replace(declaration(op), executes_as=wrong))
+    z = torch.tensor([[[1., 3.]]])
+    assert not torch.equal(p.run(op, [z], None, None), z.sin())
+    with pytest.raises(DerivationError, match="coordinate"):
+        _coefficients(g, op.output)
+
+
+@pytest.mark.parametrize("expr", [lambda x: co("identity", x), lambda x: co("add", x, c(1))])
+def test_unavailable_map_evidence_does_not_survive_warming(monkeypatch, expr):
+    from tensor_engine.primitives.base import FEATURES, SCALE, passes
+    from tensor_engine.uniform_value import ZERO_VALUE
+    g, h, _ = _lift()
+    op = _fresh_map(monkeypatch, g, h, expr).producer
+    p = of(op)
+    out = frozenset({FEATURES, SCALE})
+    assert FEATURES in p.invariance(op, out, [frozenset()])[0]
+    monkeypatch.setattr(core, "_LIB", None)
+    assert p.invariance(op, out, [frozenset()]) == [passes(out)]
+    for v in (ZERO_VALUE, None):
+        with pytest.raises(DerivationError, match="core unavailable|uniform-input onset"):
+            p.forward_value(op, [v], None)
+
+
+def test_fresh_affine_map_matches_shipped_uniform_start(monkeypatch):
+    def coefficients(fresh):
+        g = Graph()
+        d = g.dim("hidden", width=1)
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+
+        def shift(x):
+            return co("add", x, c(1))
+
+        x = t.Input(t.laid_out(h, t.features(h.dims)), 0)
+        y = (_fresh_map(monkeypatch, g, h, shift) if fresh else g.define(t.Defn(shift(x)), [h], "region"))
+        g.loss(g.linear(y, g.dim("out"), "last"))
+        from tests.test_generality import derive
+        return derive(g)[2]
+
+    assert coefficients(False) == coefficients(True)
+
+
+@pytest.mark.parametrize("replacement", [True, False])
+def test_unbound_registry_member_cannot_decide_onset(monkeypatch, replacement):
+    from tensor_engine import torch_ops
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    name = "leaky_relu" if replacement else "neg"
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    if not replacement:
+        register_activation(monkeypatch, name, ACTIVATIONS["leaky_relu"], "leaky_relu")
+        with pytest.raises(DerivationError, match="unambiguous registration"):
+            y = g.act(h, name, negative_slope=.3)
+            g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+            derive_for(g, ADAM)
+        return
+    y = g.act(h, name, negative_slope=.3)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    op = y.producer
+    assert of(op).forward_zero(op, [True], None)
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "leaky_relu@0.3", torch.sigmoid)
+    a, b = torch.zeros(3, 5, requires_grad=True), torch.zeros(5, 2, requires_grad=True)
+    out = of(op).run(op, [torch.ones(2, 3) @ a], None, None) @ b
+    da, db = torch.autograd.grad(out.sum(), (a, b))
+    assert not da.any() and db.any()
+    with pytest.raises(DerivationError, match="replacement|unambiguous"):
+        of(op).forward_zero(op, [True], None)
+    with pytest.raises(DerivationError, match="replacement|unambiguous"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("malformed", [
+    lambda x: co("sin", replace(x, labels=x.labels[2:])),
+    lambda x: co("add", x, t.Co(x.labels, "cos", (c(1),))),
+])
+def test_map_needs_physical_placement_at_every_node(monkeypatch, malformed):
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, malformed)
+    with pytest.raises(DerivationError, match="coordinate|labelled"):
+        _coefficients(g, y)
+
+
+def test_dynamic_registration_requires_the_current_executor(monkeypatch):
+    from tensor_engine import torch_ops
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    name = "dynamic_gate"
+    register_activation(monkeypatch, name, ACTIVATIONS["identity"], "identity")
+    g, h, _ = _lift()
+    y = g.act(h, name)
+    # A table materialized before the registration changed still executes the sigmoid.
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, name, torch.sigmoid)
+    op = y.producer
+    assert of(op).run(op, [torch.tensor(0.)], None, None).item() == .5
+    with pytest.raises(DerivationError, match="replacement"):
+        of(op).odd_slots(op)
+    with pytest.raises(DerivationError, match="replacement"):
+        _coefficients(g, y)
+
+
+@pytest.mark.parametrize("direct", [True, False])
+def test_transfer_construction_preserves_chart_obligations(monkeypatch, direct):
+    g, h, _ = _lift()
+    gain = g.gain(h, "gate", ())
+    y = _fresh_map(monkeypatch, g, gain, lambda x: co("add", co("sq", x), x))
+    p = of(y.producer)
+    if direct:
+        monkeypatch.setattr(p, "rule_set", p.transfer.rule_set(p.kind))
+    assert CHART_LAW in p.own_stated(y.producer)
+    g.loss(g.linear(g.norm(y, "norm", eps=0.), g.dim("out"), "last"), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="exact dilation law"):
+        derive_for(g, ADAM)
+    monkeypatch.setattr(p, "assumes", ())
+    with pytest.raises(DerivationError, match="declared transfer"):
+        p.own_stated(y.producer)
+
+
+@pytest.mark.parametrize("name", ["sign", "erf"])
+def test_runtime_activation_cannot_borrow_a_certificate(monkeypatch, name):
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.defn import scalar
+    from tests.patching import register_activation
+    register_activation(monkeypatch, name, ACTIVATIONS["sigmoid"], "sigmoid")
+    g, h, _ = _lift()
+    op = g.act(h, name).producer
+    rule = of(op)
+    assert rule.run(op, [torch.tensor(0.)], None, None).item() == .5
+    assert "co registered:" + name + " " in scalar.guarded(op, rule.defn(op))
+    assert not rule.odd_slots(op)
+
+
+def test_same_executor_cannot_borrow_a_parity_program(monkeypatch):
+    from tensor_engine import provenance
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives.base import FEATURES
+    g, h, _ = _lift()
+    op = _fresh_map(monkeypatch, g, h, lambda x: co("relu", x)).producer
+    p = of(op)
+    source = provenance.source(h.name)
+    monkeypatch.setitem(ACTIVATIONS, "relu", replace(ACTIVATIONS["relu"], preserves_values=True,
+                                                      program=ACTIVATIONS["identity"].program))
+    z = torch.tensor([[[-1., 1.]]])
+    torch.testing.assert_close(p.run(op, [z], None, None), z.relu())
+    with pytest.raises(DerivationError, match="coordinate|contract"):
+        p.init_parity(op, [source], None)
+    assert p.invariance(op, frozenset({FEATURES}), [frozenset()]) == [frozenset()]
+
+
+def test_transfer_obligations_cannot_be_stripped(monkeypatch):
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
+    rule = of(y.producer).rule_set
+    assert rule.source is not None
+    with pytest.raises(ValueError, match="transfer"):
+        replace(rule, source=None)
+
+
+@pytest.mark.parametrize("registered", [True, False])
+def test_unproved_onset_does_not_activate_a_saddle(monkeypatch, registered):
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    name = "opaque_identity" if registered else "relu"
+    if registered:
+        register_activation(monkeypatch, name, ACTIVATIONS["identity"], "identity")
+    else:
+        monkeypatch.setitem(ACTIVATIONS, name, replace(ACTIVATIONS[name], derivative_at_zero=1.))
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(h, name)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=registered))
+    a = torch.zeros(3, 5, requires_grad=True)
+    b = torch.full((5, 2), 0. if registered else 1., requires_grad=True)
+    out = of(y.producer).run(y.producer, [torch.ones(2, 3) @ a], None, None) @ b
+    assert not any(v.any() for v in torch.autograd.grad(out.sum(), (a, b)))
+    with pytest.raises(DerivationError, match="onset"):
+        derive_for(g, ADAM)
+
+
+def test_hand_expressions_do_not_satisfy_an_interpreted_transfer(monkeypatch):
+    from tensor_engine.rulelang import RuleSet
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("sin", x))
+    p = of(y.producer)
+    r = p.rule_set
+    monkeypatch.setattr(p, "rule_set", RuleSet(r.name, r.forward, r.delta, r.backward))
+    with pytest.raises(DerivationError, match="instruction transfer"):
+        _coefficients(g, y)
+
+
+def test_opaque_registration_needs_an_onset_law_away_from_zero(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    register_activation(monkeypatch, "opaque_rectifier", ACTIVATIONS["relu"], "relu")
+    g = Graph()
+    h = g.zero(g.input("x", g.dim("in"), encoding="dense"))
+    y = g.act(g.offset(h, "shift", value=-1.), "opaque_rectifier")
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    with pytest.raises(DerivationError, match="onset"):
+        derive_for(g, ADAM)
+
+
+def test_uniform_map_checks_the_recorded_output_layout():
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("add", x, c(1))), [h], "shift")
+    batch, position, feature = h.physical_layout
+    y.layout = (batch, feature, position)
+    with pytest.raises(DerivationError, match="coordinate"):
+        _coefficients(g, y)
+
+
+def test_approximate_odd_program_does_not_certify_an_odd_activation(monkeypatch):
+    import numpy as np
+    from tensor_engine import provenance
+    from tensor_engine.activations import ACTIVATIONS
+    from tests.patching import register_activation
+    reg = replace(ACTIVATIONS["tanh"], torch=lambda x: torch.tanh(x)-.125, numpy=lambda x: np.tanh(x)-.125,
+                  program_excess=.125, reflection=-.25, zero_at_zero=False, gaussian_mean_nonzero=True)
+    register_activation(monkeypatch, "shifted_tanh", reg, "tanh")
+    g, h, _ = _lift()
+    op = g.act(h, "shifted_tanh").producer
+    p = of(op)
+    assert p.run(op, [torch.tensor(0.)], None, None).item() != 0
+    assert not p.odd_slots(op)
+    source = provenance.source(h.name)
+    assert p.init_parity(op, [source], None) == provenance.par_generic(source)
+
+
+def test_an_interpreted_term_requires_a_complete_transfer(monkeypatch):
+    from tensor_engine.defn import rules as instructions
+    g, h, _ = _lift()
+    y = _fresh_map(monkeypatch, g, h, lambda x: co("tanh", x))
+    p = of(y.producer)
+    # A registered leaf transfer does not supply the interpreter's scalar onset contract.
+    monkeypatch.setattr(p, "rule_set", instructions.activation().rule_set(p.kind))
+    with pytest.raises(DerivationError, match="interpreted"):
+        p.own_stated(y.producer)
+    with pytest.raises(DerivationError, match="interpreted"):
+        _coefficients(g, y)
+
+
+def test_interpreted_map_runs_on_scalar_sample_grids():
+    from types import SimpleNamespace
+    g, h, x = _lift()
+    op = g.define(t.Defn(co("add", x, c(1))), [h], "shift").producer
+    p = of(op)
+    assert p.scalar_function(op) == ()
+    for z in (torch.tensor(-1.), torch.tensor([-1., 2.])):
+        torch.testing.assert_close(p.run(op, [z], None, SimpleNamespace(dtype=z.dtype)), z+1)
+
+
+def test_registry_oddness_needs_the_core_even_after_warming(monkeypatch):
+    from tensor_engine.activations import ACTIVATIONS
+    assert ACTIVATIONS["tanh"].odd
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not ACTIVATIONS["tanh"].odd
+
+
+def test_literal_with_a_different_resolver_cannot_supply_a_degree():
+    class Mismatched(t.Const):
+        def resolve(self, ctx):
+            return 2
+
+    g, h, x = _lift()
+    exponent = Mismatched((), 3)
+    assert exponent.resolve(None) != exponent.value
+    with pytest.raises(DerivationError, match="literal|scalar constructor"):
+        g.define(t.Defn(co("pow", x, exponent)), [h], "square")
+
+
+def test_no_core_still_executes_the_original_scalar(monkeypatch):
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("add", x, c(1))), [h], "shift")
+    monkeypatch.setattr(core, "_LIB", None)
+    z = torch.tensor(3.)
+    torch.testing.assert_close(of(y.producer).run(y.producer, [z], None, None), z+1)
+
+
+def test_scalar_wire_cannot_rename_a_kernel(monkeypatch):
+    class Encoded(str):
+        def encode(self, *args, **kwargs):
+            return b"identity"
+
+    g, h, _ = _lift()
+    gain = g.gain(h, "gate", ())
+    with pytest.raises(DerivationError, match="scalar function"):
+        y = _fresh_map(monkeypatch, g, gain, lambda x: co("add", co(Encoded("sin"), x), x))
+        g.loss(g.linear(g.norm(y, "norm", eps=0.), g.dim("out"), "last"))
+        derive_for(g, ADAM)
+
+
+def test_two_variable_position_runs_cannot_claim_coordinates():
+    g, h, _ = _lift()
+    h.layout = ("batch", 2, 3, *h.dims)
+    x = t.Input((t.B, t.P, t.Label("extra", t.POSITION), *t.features(h.dims)), 0)
+    with pytest.raises(DerivationError, match="coordinate|layout"):
+        y = g.define(t.Defn(co("add", x, c(1))), [h], "shift")
+        _coefficients(g, y)
+
+
+def test_family_derivative_needs_executed_support():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(h, "leaky_relu", negative_slope=1e-50)
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    z = torch.zeros(3, dtype=torch.float32, requires_grad=True)
+    value = of(y.producer).run(y.producer, [z], None, None)
+    assert not torch.autograd.grad(value.sum(), z)[0].any()
+    with pytest.raises(DerivationError, match="derivative support"):
+        derive_for(g, ADAM)
+
+
+def test_repeated_scalar_port_needs_a_single_wire_binding(monkeypatch):
+    g, h, _ = _lift()
+    with pytest.raises(DerivationError, match="port"):
+        y = _fresh_map(monkeypatch, g, h, lambda x: co("mul", x, replace(x)))
+        _coefficients(g, y)
+
+
+@pytest.mark.parametrize("opaque", [False, True])
+def test_uniform_alias_preserves_flat_activation_refusals(monkeypatch, opaque):
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.onset import DegenerateInit
+    from tests.patching import register_activation
+    name = "relu"
+    if opaque:
+        name = "opaque_rectifier"
+        register_activation(monkeypatch, name, ACTIVATIONS["relu"], "relu")
+    g = Graph()
+    h = g.zero(g.input("x", g.dim("in"), encoding="dense"))
+    alias = g.act(g.offset(h, "shift", value=-1.), "identity")
+    y = g.act(alias, name)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    with pytest.raises(DerivationError if opaque else DegenerateInit, match="onset" if opaque else "saddle"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("offset,slope,dtype", [(-1., 1e-50, torch.float32), (-2**-14, 2**-14, torch.float16)])
+def test_nonzero_uniform_family_needs_value_and_slope_support(offset, slope, dtype):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(g.offset(h, "shift", value=offset), "leaky_relu", negative_slope=slope)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    z = torch.full((3,), offset, dtype=dtype, requires_grad=True)
+    value = of(y.producer).run(y.producer, [z], None, None)
+    assert not value.any()
+    with pytest.raises(DerivationError, match="onset|support"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("expr", [
+    lambda x: co("sin", replace(x, index=False)),
+    lambda x: co("sin", replace(x, index=0.)),
+    lambda x: co("add", x),
+])
+def test_malformed_scalar_wire_refuses_before_native_queries(monkeypatch, expr):
+    g, h, _ = _lift()
+    with pytest.raises(DerivationError, match="port|arity"):
+        _coefficients(g, _fresh_map(monkeypatch, g, h, expr))
+
+
+@pytest.mark.parametrize("repeat,family", [(False, False), (True, False), (False, True)])
+def test_unresolved_uniform_image_needs_a_support_law(repeat, family):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    shift = g.offset(h, "shift", value=-1.)
+    a = g.add(shift, shift, "double") if repeat else g.scale(shift, Mono(), "unit", base_factor=1.)
+    y = g.act(a, "leaky_relu", negative_slope=1e-50) if family else g.act(a, "relu")
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    z = torch.full((3,), -2. if repeat else -1., requires_grad=True)
+    value = of(y.producer).run(y.producer, [z], None, None)
+    assert not value.any() and not torch.autograd.grad(value.sum(), z)[0].any()
+    with pytest.raises(DerivationError, match="support law|saddle"):
+        derive_for(g, ADAM)
+
+
+def test_coordinate_locality_does_not_require_bitwise_lane_equality():
+    from types import SimpleNamespace
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("sq", co("silu", x))), [h], "square_gate")
+    p, op = of(y.producer), y.producer
+    assert p.carried(op) == op.inputs
+    z = torch.full((1, 1, 33), -1.9, dtype=torch.float32)
+    ctx = SimpleNamespace(dtype=z.dtype)
+    actual = p.run(op, [z], None, ctx)
+    torch.testing.assert_close(actual, F.silu(z).square())
+    # A vector kernel and the scalar remainder may round differently; changing other entries
+    # must still leave the same address unchanged.
+    z[..., 1:-1] = 3.
+    changed = p.run(op, [z], None, ctx)
+    assert torch.equal(actual[..., (0, -1)], changed[..., (0, -1)])
+    assert any("lane" in s.statement for s in p.stated(op))
+    _coefficients(g, y)
+
+
+def test_unresolved_uniform_image_cannot_cancel_before_a_readout(monkeypatch):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    half = _fresh_map(monkeypatch, g, h, lambda x: co("mul", x, c(.5)))
+    centred = g.offset(g.act(half, "sigmoid"), "shift", value=-.5)
+    g.loss(g.linear(centred, g.dim("out"), "last", zero_init=True))
+    a, b = torch.zeros(3, 5, requires_grad=True), torch.zeros(5, 2, requires_grad=True)
+    out = (torch.sigmoid(.5*(torch.ones(2, 3) @ a))-.5) @ b
+    assert not any(v.any() for v in torch.autograd.grad(out.sum(), (a, b)))
+    with pytest.raises(DerivationError, match="uniform-input onset|saddle"):
+        derive_for(g, ADAM)
+
+
+def test_uniform_nonmonotone_interior_needs_a_derivative_law():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    a = g.act(g.offset(h, "shift", value=-1.5), "identity")
+    y = g.act(a, "hardswish")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    z = torch.tensor(-1.5, requires_grad=True)
+    assert torch.autograd.grad(F.hardswish(z), z)[0] == 0
+    with pytest.raises(DerivationError, match="derivative support"):
+        derive_for(g, ADAM)
+
+
+def test_uniform_derivative_support_accounts_for_execution_caps():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, d, "first", zero_init=True)
+    y = g.act(g.offset(h, "shift", value=-20.), "bounded_decay")
+    z = torch.tensor(-20., requires_grad=True)
+    value = of(y.producer).run(y.producer, [z], None, None)
+    assert torch.autograd.grad(value, z)[0] == 0
+    g.loss(g.linear(g.add(y, g.linear(x, d, "parallel")), g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="derivative support"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("middle", ["add", "rounded", "changed"])
+def test_saddle_needs_consistent_uniform_value(monkeypatch, middle):
+    from tensor_engine.activations import ACTIVATIONS
+    from dataclasses import replace
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    s = g.act(h, "sigmoid")
+    if middle == "changed":
+        monkeypatch.setitem(ACTIVATIONS, "sigmoid", replace(ACTIVATIONS["sigmoid"], taylor=ACTIVATIONS["exp"].taylor))
+    if middle == "add":
+        y = g.add(s, g.offset(h, "shift", value=-.5))
+    else:
+        y = g.offset(s, "shift", value=-.50001 if middle == "rounded" else -.5)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    with pytest.raises(DerivationError, match="saddle|support|onset|replacement"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("multiply", [False, True])
+def test_uniform_parameter_does_not_discharge_derivative_support(multiply):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, d, "first", zero_init=True)
+    h = g.offset(h, "shift", value=-20.)
+    h = g.gain(h, "gain", (d,)) if multiply else g.bias(h, "bias")
+    y = g.act(h, "bounded_decay")
+    g.loss(g.linear(g.add(y, g.linear(x, d, "parallel")), g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="support|onset"):
+        derive_for(g, ADAM)
+
+
+def test_uniform_zero_activation_without_torch(monkeypatch):
+    import sys
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "first", zero_init=True)
+    g.loss(g.linear(g.act(h, "sigmoid"), g.dim("out"), "last"))
+    monkeypatch.setitem(sys.modules, "torch", None)
+    with pytest.raises(DerivationError, match="torch"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("name,q,dtype", [("tanh", 3.5, torch.bfloat16), ("exp", 12., torch.float16)])
+def test_uniform_support_requires_finite_executed_values_and_slopes(name, q, dtype):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(g.offset(h, "shift", value=q), name)
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    z = torch.tensor(q, dtype=dtype, requires_grad=True)
+    value = of(y.producer).run(y.producer, [z], None, None)
+    slope, = torch.autograd.grad(value, z)
+    assert not value.isfinite() or not slope
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+def test_fixed_scale_cannot_hide_uniform_underflow():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    q = 2**-14
+    y = g.scale(g.offset(h, "shift", value=q), Mono(), "scale", base_factor=q)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    assert not torch.tensor(q, dtype=torch.float16) * q
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+def test_warm_uniform_support_does_not_authorize_an_image_without_the_core(monkeypatch):
+    from tensor_engine.defn import scalar
+    from tensor_engine.uniform_value import ZERO_VALUE
+    g, h, _ = _lift()
+    a = g.offset(h, "shift", value=1.)
+    op = a.producer
+    one = scalar.uniform(op, of(op).defn(op), [ZERO_VALUE])
+    assert one.exact == 1
+    nodes = [(op, [ZERO_VALUE]), (g.add(a, a).producer, [one, one]), (g.bias(a, "b").producer, [one]),
+             (g.scale(a, Mono(), "s", base_factor=.5).producer, [one]), (g.act(a, "tanh").producer, [one])]
+    for op, xs in nodes:
+        scalar.uniform(op, of(op).defn(op), xs)
+    monkeypatch.setattr(core, "_LIB", None)
+    for op, xs in nodes:
+        assert scalar.uniform(op, of(op).defn(op), xs) is None
+
+
+def test_scale_of_unknown_uniform_image_cannot_certify_liveness():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    gate = g.act(g.offset(h, "shift", value=.25), "tanh")
+    y = g.scale(gate, Mono(), "scale", base_factor=2**-24)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    assert not torch.tensor(.25, dtype=torch.float16).tanh() * 2**-24
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("q,fn", [(6., "relu6"), (-3., "hardswish"), (500., "exp")])
+def test_uniform_support_refuses_unbound_breakpoints_and_overflow(q, fn):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(g.act(g.offset(h, "shift", value=q), "identity"), fn)
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    with torch.no_grad(), pytest.raises(DerivationError, match="support|breakpoint|precision"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("fn,q", [("relu", -1.), ("hardswish", -1.5)])
+def test_uniform_support_uses_the_effective_parameter_law(fn, q):
+    g = Graph()
+    h = g.zero(g.input("x", g.dim("d", width=1), encoding="dense"))
+    g.init_laws["b"], g.init_constants["b"] = "const", q
+    a = g.bias(h, "b", zero_init=False)
+    y = g.act(a, fn)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=fn == "relu"))
+    w = torch.full((4,), q, requires_grad=True)
+    b = of(a.producer).run(a.producer, [torch.zeros(2, 4)], w, None)
+    value = of(y.producer).run(y.producer, [b], None, None)
+    assert not torch.autograd.grad(value.sum(), w)[0].any()
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("fn", ["relu6", "hardsigmoid"])
+def test_flat_uniform_images_also_need_zero_agreement(fn):
+    g = Graph()
+    h = g.zero(g.input("x", g.dim("d", width=1), encoding="dense"))
+    x = torch.tensor(0., dtype=torch.bfloat16)
+    for i, shift in enumerate((16384., 60., 60., -16464.)):
+        h = g.offset(h, f"shift{i}", value=shift)
+        x = x + shift
+    y = g.act(h, fn)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    assert not of(y.producer).run(y.producer, [x], None, None)
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("p", [0., .5])
+def test_random_mask_cannot_clear_uniform_support(p):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    y = g.act(g.dropout(g.offset(h, "shift", value=20.), p=p), "tanh")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    z = torch.tensor(20., requires_grad=True)
+    mask = torch.tensor([1., 0.]) if p else torch.ones(2)
+    assert not torch.autograd.grad(torch.tanh(z*mask/(1-p)).sum(), z)[0]
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("multiply", [False, True])
+def test_uniform_parameter_needs_its_executed_value_before_a_readout(multiply):
+    g = Graph()
+    h = g.zero(g.input("x", g.dim("in", width=1), encoding="dense"))
+    q = 2**-14 if multiply else 1.
+    g.init_laws["w"], g.init_constants["w"] = "const", q
+    a = g.offset(h, "shift", value=q if multiply else -q)
+    y = g.gain(a, "w", a.dims) if multiply else g.bias(a, "w", zero_init=False)
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    x = torch.tensor(q if multiply else -q, dtype=torch.float16)
+    assert not (x*q if multiply else x+q)
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+def test_literal_wire_and_interpreter_share_the_stored_value():
+    from types import SimpleNamespace
+    g, h, x = _lift()
+    exponent = t.Const((), 3.)
+    object.__setattr__(exponent, "resolve", lambda ctx: 2.)
+    y = g.define(t.Defn(co("pow", x, exponent)), [h], "power")
+    op = y.producer
+    z = torch.full((1, 1, 8), -2.)
+    assert of(op).rescaling(op).degrees == {0: 3}
+    torch.testing.assert_close(of(op).run(op, [z], None, SimpleNamespace(dtype=z.dtype)), z**3)
+    _coefficients(g, y)
+
+
+def test_successive_uniform_squares_need_a_bounded_exact_image():
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    z = g.offset(h, "shift", value=1.000001)
+    for i in range(10):
+        z = g.mul(z, z, f"square{i}")
+    out = g.dim("out")
+    g.loss(g.add(g.linear(z, out, "last"), g.linear(h, out, "aux"), "loss"))
+    with pytest.raises(DerivationError, match="uniform.*budget"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("recorded", [False, True])
+def test_uniform_cancellation_needs_support_in_either_literal_representation(recorded):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    a = g.offset(h, "one", value=1.)
+    if recorded:
+        y = g.offset(a, "shift", table="fixed")
+        y.producer.attrs["table_value"] = -1.
+    else:
+        y = g.offset(a, "shift", value=-1.)
+    g.loss(g.linear(y, g.dim("out"), "last", zero_init=True))
+    with pytest.raises(DerivationError, match="support|saddle"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("zero", [False, True])
+def test_pretrained_storage_overrides_the_default_start(zero):
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "first", zero_init=True)
+    b = g.bias(h, "b", zero_init=zero)
+    g.freeze("b", pretrained=True)
+    y = g.act(b, "hardswish")
+    g.loss(g.linear(y, g.dim("out"), "last"))
+    z = torch.zeros(2, 3, requires_grad=True)
+    shifted = of(b.producer).run(b.producer, [z], torch.full((3,), -1.5), None)
+    value = of(y.producer).run(y.producer, [shifted], None, None)
+    assert not torch.autograd.grad(value.sum(), z)[0].any()
+    with pytest.raises(DerivationError, match="support"):
+        derive_for(g, ADAM)
+
+
+def test_uniform_zero_chain_needs_composed_derivative_support():
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "first", zero_init=True)
+    x = z = torch.zeros(3, dtype=torch.float16, requires_grad=True)
+    for _ in range(4):
+        h = g.act(h, "leaky_relu", negative_slope=2**-14)
+        z = of(h.producer).run(h.producer, [z], None, None)
+    assert not torch.autograd.grad(z, x, torch.full_like(z, torch.finfo(z.dtype).max))[0].any()
+    g.loss(g.linear(h, g.dim("out"), "last"))
+    with pytest.raises(DerivationError, match="derivative support"):
         derive_for(g, ADAM)

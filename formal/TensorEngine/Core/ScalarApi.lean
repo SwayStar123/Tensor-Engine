@@ -1,9 +1,7 @@
 /- Wire format of the scalar projection. Node numbers are postorder offsets. -/
-import TensorEngine.Core.Protocol
 import TensorEngine.Core.ScalarAffine
-import TensorEngine.Core.ScalarRows
 import TensorEngine.Core.ScalarDirection
-import TensorEngine.Core.ScalarKeys
+import TensorEngine.Core.ScalarRows
 import TensorEngine.Core.ScalarSums
 
 namespace TensorEngine.Core.ScalarApi
@@ -114,6 +112,14 @@ def jets : Parser String := do
   let j := jet s p.nodes
   let dead := (List.range n).map fun i => bit (!j.live.contains i)
   return String.join (bit j.now :: bit (!j.same) :: bit (still s p.nodes) :: dead)
+
+/-- Each application is either decoded arithmetic or a bound unary registry function.
+    The latter is a kernel contract, not inferred from the spelling of a name. -/
+def uniformMap : Parser String := do
+  let p ← program
+  let registered ← if (← get).isEmpty then pure [] else boundedList flag
+  if !(← get).isEmpty then throw "trailing input"
+  return bit (Scalar.uniformMap p registered.toArray)
 
 def affinity : Parser String := do
   let p ← program

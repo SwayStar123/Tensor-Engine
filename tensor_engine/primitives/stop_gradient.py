@@ -25,8 +25,8 @@ def _expression(x):
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
-    rule_set, assumes, _ = exponents.declare(kind, exponents.stopped(),
-                                            forward_homogeneity="forwardPrim_stopGradient_homogeneous")
+    rule_set, assumes = exponents.declare(kind, exponents.stopped(),
+                                         forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
     unit_constant = False
 

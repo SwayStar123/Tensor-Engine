@@ -9,8 +9,7 @@ the pairs per row are constants at the traced length (they are not a law over a 
 """
 from __future__ import annotations
 
-from dataclasses import replace
-
+from ..rulelang import RuleSet
 from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError, LimitRefusal
 from ..defn import term
@@ -30,7 +29,9 @@ SEQ = 5                                     # the conformance graph's (query, ke
 class ScoreBias(AddedParameter):
     kind = "score_bias"
     assumes = ()
-    rule_set = replace(Bias.rule_set, name="score_bias", source=None)   # a bias's rules as written: no term yet (todo R10)
+    # The same exponent expressions, but a hand declaration: the table uses a different instruction.
+    rule_set = RuleSet(kind, Bias.rule_set.forward, Bias.rule_set.delta, Bias.rule_set.backward,
+                       Bias.rule_set.param_activation)
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False

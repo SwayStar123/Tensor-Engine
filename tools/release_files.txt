@@ -540,6 +540,7 @@ formal/TensorEngine/Core/ScalarParity.lean
 formal/TensorEngine/Core/ScalarRows.lean
 formal/TensorEngine/Core/ScalarSeries.lean
 formal/TensorEngine/Core/ScalarSums.lean
+formal/TensorEngine/Core/ScalarSupport.lean
 formal/TensorEngine/Core/ScalarTerm.lean
 formal/TensorEngine/Core/Scale.lean
 formal/TensorEngine/Core/ScaleApi.lean
@@ -1673,6 +1674,7 @@ formal/TensorEngine/Proofs/Core/ScalarRows.lean
 formal/TensorEngine/Proofs/Core/ScalarSeries.lean
 formal/TensorEngine/Proofs/Core/ScalarSignals.lean
 formal/TensorEngine/Proofs/Core/ScalarSums.lean
+formal/TensorEngine/Proofs/Core/ScalarSupport.lean
 formal/TensorEngine/Proofs/Core/ScalarSweep.lean
 formal/TensorEngine/Proofs/Core/ScalarTerm.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
@@ -4378,6 +4380,7 @@ tensor_engine/_parametric_affine.py
 tensor_engine/_scalar.py
 tensor_engine/_version.py
 tensor_engine/absorption.py
+tensor_engine/action.py
 tensor_engine/activations.py
 tensor_engine/affine_lineage.py
 tensor_engine/along.py
@@ -4563,6 +4566,7 @@ tensor_engine/defn/copy.py
 tensor_engine/defn/correspondence.py
 tensor_engine/defn/counts.py
 tensor_engine/defn/diff.py
+tensor_engine/defn/entry_map.py
 tensor_engine/defn/entrywise.py
 tensor_engine/defn/evidence.py
 tensor_engine/defn/extents.py
@@ -4761,6 +4765,7 @@ tensor_engine/soundness.py
 tensor_engine/sphere.py
 tensor_engine/step_constants.py
 tensor_engine/step_damping.py
+tensor_engine/step_transport.py
 tensor_engine/structural.py
 tensor_engine/symbolic_betas.py
 tensor_engine/tangent.py
@@ -4833,6 +4838,8 @@ tests/frontend_cases_stacks.py
 tests/frontend_cases_undet.py
 tests/gaussian_blocks.py
 tests/gen_rulecheck_claims.py
+tests/generality_known_failures.txt
+tests/generality_probes.py
 tests/golden/derivation/attn_norm_unit.txt
 tests/golden/derivation/attn_plain.txt
 tests/golden/derivation/attn_scaled.txt
@@ -4938,6 +4945,7 @@ tests/plants/render.py
 tests/plants/scan_gaps.py
 tests/plants/setup.py
 tests/plants/softmax_moments.py
+tests/plants/step_transport.py
 tests/plants/streams.py
 tests/plants/tp_bands.py
 tests/plants/validate.py
@@ -4973,6 +4981,7 @@ tests/summed_objective.py
 tests/sweep_context.py
 tests/test_absint_deps.py
 tests/test_absint_obligations.py
+tests/test_action.py
 tests/test_activations.py
 tests/test_adam_batch_feature_counterexample.py
 tests/test_adam_sde_limit.py
@@ -5172,6 +5181,7 @@ tests/test_first_step_mhc.py
 tests/test_first_step_norm_statistic.py
 tests/test_first_step_population.py
 tests/test_first_step_reading.py
+tests/test_first_step_respellings.py
 tests/test_first_step_shared_scores.py
 tests/test_fixpoint.py
 tests/test_fixpoint_cells.py
@@ -5204,6 +5214,7 @@ tests/test_frozen.py
 tests/test_frozen_reads.py
 tests/test_fused_slices.py
 tests/test_gauss_quad.py
+tests/test_generality.py
 tests/test_generality_audit_calculus.py
 tests/test_generality_audit_frontend.py
 tests/test_generality_audit_lean.py

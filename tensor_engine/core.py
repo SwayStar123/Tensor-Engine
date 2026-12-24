@@ -893,12 +893,26 @@ def step_leaf(fn) -> tuple[Fraction, Fraction, Fraction] | None:
     return tuple(_read_fraction(tokens) for _ in range(3))
 
 
+def uniform_support(wire):
+    """The current sweep's obligations, zero agreement or margin; absent without native evidence."""
+    return ask("scalar.support " + wire) if available() else None
+
+
+@verified(lambda wire: False)
+@lru_cache(maxsize=1024)
+def uniform_map(wire):
+    """Locality at an ordered coordinate; comparing different lanes needs equal scalar semantics."""
+    return ask("scalar.uniformMap " + wire) == "1"
+
+
 def chart_leaf(fn):
     """Decoded unary vocabulary, for proposing a cut only; a profile checks the actual domain."""
     return ask(f"chart.leaf {fn}") if available() and fn.isidentifier() else "_"
 
 
 def _chart_nodes(expr):
+    from .activations import ACTIVATIONS
+    from .defn.scalar import _KERNELS
     from .defn.term import Co, Const, Input, walk
 
     nodes = walk(expr)
@@ -912,12 +926,14 @@ def _chart_nodes(expr):
                 return None
             source = key
             wire.append("x")
-        elif isinstance(x, Const) and x.table is None and type(x.value) in (float, int, Fraction):
+        elif type(x) is Const and x.table is None and type(x.value) in (float, int, Fraction):
             try:
                 wire.extend(("q", _fraction(Fraction(x.value))))
             except (ValueError, OverflowError):
                 return None
-        elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
+        elif type(x) is Co and x.attr is None and type(x.fn) is str and x.fn.isidentifier():
+            if x.fn in ACTIVATIONS and x.fn not in _KERNELS:
+                return None  # a runtime registration cannot borrow the chart of an arithmetic constructor
             wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
         else:
             return None

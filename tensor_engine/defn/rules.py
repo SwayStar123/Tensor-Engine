@@ -50,15 +50,12 @@ class Transfer:
     draw: bool = False
     sum_ports: bool = False
     signed_paths: bool = False
+    onset: Callable | None = None  # check support and propagate uncertainty at each onset sweep
+    dilation_law: str | None = None  # needed if a reader ignores scale and no exact degree was proved
 
-    def rule_set(self, name, forward_homogeneity=None, *, source=None):
-        """The declaration alone doesn't make a hand transfer an instruction selected by read."""
-        program_type = SignedPaths if self.signed_paths else SumRules if self.sum_ports else r.RuleSet
-        if self.joint is JointCapture.DIFFUSE_PRODUCT:
-            program_type = ProductRules
-        return program_type(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
-                            forward_homogeneity=forward_homogeneity, reads_logits=self.reads_logits,
-                            ranks=self.ranks, source=source, state_direction=self.state_direction)
+    def rule_set(self, name, forward_homogeneity=None):
+        """One export path, including the obligations and local replay requirement."""
+        return declare(name, self, forward_homogeneity)[0]
 
 
 @dataclass(frozen=True, eq=False)
@@ -217,10 +214,9 @@ def _by_fn(table: tuple, read, body, which: int) -> r.Case:
 
 def _activation_stated(self, op, assumptions=None):
     from ..primitives.act import lipschitz_claim, range_premises, ranged, unranged
-    from ..primitives.base import Primitive
     fn = op.attrs["fn"]
     regime = lipschitz_claim(fn).regime
-    own = Primitive.own_stated(self, op, assumptions) + (() if regime is None else (regime,))
+    own = self._standard_stated(op, assumptions) + (() if regime is None else (regime,))
     if not ranged(fn):
         return own
     premises = range_premises(op.output.name, fn, op.inputs[0])
@@ -671,14 +667,17 @@ def arithmetic(name, expression, *leaves):
 
 
 def declare(name, result, forward_homogeneity=None):
-    return _export(name, result, forward_homogeneity)
+    return _export(name, result, forward_homogeneity), result.assumes
 
 
 @cache
 def _export(name, result, forward_homogeneity):
-    from ..primitives.base import Primitive
-    rules = result.rule_set(name, forward_homogeneity, source=result.pull.__module__)
-    return rules, result.assumes, result.stated or Primitive.own_stated
+    program_type = SignedPaths if result.signed_paths else SumRules if result.sum_ports else InstructionRules
+    if result.joint is JointCapture.DIFFUSE_PRODUCT:
+        program_type = ProductRules
+    return program_type(name, result.value, result.change, _backward(result.pull(G)), result.parameter,
+                        forward_homogeneity=forward_homogeneity, reads_logits=result.reads_logits,
+                        ranks=result.ranks, source=result, state_direction=result.state_direction)
 
 
 def _replay_program(rules):
@@ -698,11 +697,21 @@ def _replay_program(rules):
             return tuple(map(operand, value))
         return value
 
-    header = tuple(operand(v) for v in vars(rules).values())
+    # Compare the claim program, not the generating transfer (absent on hand programs).
+    header = tuple(operand(v) for k, v in vars(rules).items() if k != "source")
     return header, tuple(registers)
 
 
-class ProductRules(r.RuleSet):
+class InstructionRules(r.RuleSet):
+    """Exported programs must retain their replay and obligation contract even when copied."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.source is None:
+            raise ValueError("an instruction program requires its originating transfer")
+
+
+class ProductRules(InstructionRules):
     """Two forward readings of the same ports. Static replay only knows the independence law."""
 
     @property
@@ -715,11 +724,11 @@ class ProductRules(r.RuleSet):
         return names + (self.joint_value.name,) if not lean and direction in (None, "forward") else names
 
 
-class SignedPaths(r.RuleSet):
+class SignedPaths(InstructionRules):
     """Triangle bounds on composed paths. No lower bound survives a possible cancellation."""
 
 
-class SumRules(r.RuleSet):
+class SumRules(InstructionRules):
     """Two signed inputs: ADD_BOUND and NONCANCEL_CORRELATED give max under uniform separation."""
 
     @property
@@ -822,7 +831,7 @@ def instantiate(op, out, declared, *, requested=None):
             out, "one local instruction with the op's actual input ports")
     if requested is not None:
         require(requested.transfer is cell.transfer, out, "the transfer of this exact instruction")
-    result, _, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
+    result, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
     require(result is declared, out, "the registered instruction's claim and premises")
     require((not isinstance(out, term.Fold) or out.count == op.attrs["depth"])
             and (cell.domain is None or cell.domain(op)), out, "the theorem's actual labelled arguments")

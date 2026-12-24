@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 import operator
 import string
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from types import SimpleNamespace
 from functools import reduce
 
 from ..graph import Dim, Op, count_value
@@ -28,6 +29,30 @@ class _Value:
 
     def letters(self, names: dict) -> str:
         return "".join(names[lab][:n] for lab, n in self.axes)
+
+
+@dataclass(frozen=True)
+class Interpreted:
+    """A kernel bound to its exact term and ports, including scalar execution for uniform onset."""
+    op: Op
+    out: Term
+
+    def __call__(self, xs, w, ctx):
+        expr = self.out
+        x, = xs
+        if ctx is None:
+            ctx = SimpleNamespace(dtype=x.dtype)
+        if x.ndim != len(expr.labels):
+            # Scalar-map readers evaluate the same unary law on arbitrary sample grids.
+            from .canonical import rebuild
+            from .scalar import uniform_map
+            if x.ndim == 0 or uniform_map(self.op, Defn(expr)):
+                grid = (Label("grid", POSITION),) if x.ndim else ()
+                nodes = {}
+                for node in walk(expr):
+                    nodes[node] = replace(rebuild(node, nodes), labels=grid if node.labels else ())
+                expr = nodes[expr]
+        return interpret(Defn(expr), self.op, xs, w, ctx)
 
 
 def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
@@ -90,7 +115,8 @@ class _Interpreter:
         if isinstance(t, Fac):
             return _Value(torch.tensor(self.ctx.factor(self.op), dtype=self.ctx.dtype, device=self.device), [])
         if isinstance(t, Const):
-            data = t.resolve(self.ctx)
+            # Use the constructor's resolver. Only plain Const promises its stored wire value.
+            data = type(t).resolve(t, self.ctx)
             v = torch.as_tensor(data, dtype=self.ctx.dtype, device=self.device)
             if v.ndim and not all(l in self.shapes for l in t.labels):
                 return _spread(v, t.labels)
@@ -393,15 +419,21 @@ def is_run(lab) -> bool:
     return lab.sort == POSITION and lab.dim is None and lab.width is None
 
 
-def _spread(tensor, labels) -> _Value:
-    """Bind each label to its axes: one each, a position label of ``width`` axes its width. A run (an unplaced label,
-    or a position label with neither dim nor width) holds what the others leave: at most one, and nothing is left over
-    without one."""
+def physical_axes(rank, labels):
+    """The unique binding of the recorded axes to the labels, or None for an ambiguous layout."""
     run = [is_run(lab) for lab in labels]
-    rest = tensor.dim() - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)
+    rest = rank - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)
     if len(set(labels)) != len(labels) or rest < 0 or sum(run) > 1 or rest and not any(run):
+        return None
+    return [(lab, rest if r else lab.width or 1) for lab, r in zip(labels, run)]
+
+
+def _spread(tensor, labels) -> _Value:
+    """Bind the physical axes. At most one run can absorb the axes the fixed widths leave."""
+    axes = physical_axes(tensor.dim(), labels)
+    if axes is None:
         raise UnboundLayout(f"a tensor of {tensor.dim()} axes does not fit its labels {[lab.name for lab in labels]}")
-    return _Value(tensor, [(lab, rest if r else lab.width or 1) for lab, r in zip(labels, run)])
+    return _Value(tensor, axes)
 
 
 def _einsum_spec(args: list, labels) -> tuple[str, list]:

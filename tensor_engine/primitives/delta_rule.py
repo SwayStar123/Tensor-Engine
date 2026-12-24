@@ -421,7 +421,7 @@ class DeltaRule(Primitive):
                          erase=bool(erase), slots=tuple(slots), **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(scan_rules.unroll, 0))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(scan_rules.unroll, 0))
     claims = rule_set.claims()
 
     def rescaling(self, op):

@@ -52,7 +52,7 @@ class Residual(Primitive):
     stream_hint = "update"
     initial = term.Start.INVERSE_DEPTH
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.writes, 2))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(fold.writes, 2))
     claims = rule_set.claims()
 
     builders = ("residual",)

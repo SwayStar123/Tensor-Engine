@@ -17,8 +17,8 @@ from tensor_engine.rulelang import DIRECTIONS
 from tensor_engine.model_zoo import models as M
 from tests.models_pretrained import pretrained_mlp
 
-REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity",
-            "predict")
+REQUIRED = ("forward", "delta", "backward", "carried", "dependence", "forward_zero", "backward_zero", "changes",
+            "init_parity", "predict")
 
 
 @pytest.fixture(scope="module")
@@ -81,6 +81,17 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
             if name == "predict":
                 rms, rho = _prediction(op)
                 assert math.isfinite(rms) and math.isfinite(rho)
+            elif name == "carried":
+                assert primitive.carried(op) == op.inputs
+            elif name == "dependence":
+                from tensor_engine.primitives.base import Dependence
+                assert primitive.dependence(op) == Dependence()
+            elif name == "init_parity":
+                from tensor_engine import provenance
+                x, = op.inputs
+                source = provenance.source(x.name)
+                # This sample is the half-scale map; the non-odd case is exercised in test_defn_regions.
+                assert primitive.init_parity(op, [source], None) == source
             elif name == "forward_zero":
                 assert isinstance(primitive.forward_zero(op, z, pz), bool)
             elif name == "backward_zero":

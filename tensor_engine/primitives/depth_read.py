@@ -50,7 +50,6 @@ from ..rulelang import (DX, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, A
 from ..rulelang import semantics
 from ..defn import term
 from ..defn import matrix
-from ..defn.rules import Transfer
 from ..index_maps import position_wise
 from .base import (first_order, Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum,
                    weight_gradient, use_positions, declared_positions)
@@ -202,8 +201,8 @@ class DepthRead(Primitive):
         "depth_stack), with a zero-initialised pseudo-query")
     assumes = (QUERY_UPDATE,)
 
-    rule_set = Transfer(FORWARD, DELTA, lambda g: Each(Sum(g, If(TRAINING, SPREAD, VALUE_WEIGHT))),
-                        parameter=GRADIENT, state_direction=STATE_DIRECTION).rule_set(kind)
+    rule_set = rulelang.RuleSet(kind, FORWARD, DELTA, Each(Sum(rulelang.G, If(TRAINING, SPREAD, VALUE_WEIGHT))),
+                                GRADIENT, state_direction=STATE_DIRECTION)
     claims = rule_set.claims()
 
     builders = ("depth_read",)

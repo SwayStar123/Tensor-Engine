@@ -190,7 +190,7 @@ def _run(op, x):
 
 class Act(Primitive):
     kind = "act"
-    _, assumes, own_stated = _registered()
+    _, assumes = _registered()
     sums_operands = False
     equivariant = True
     unit_constant = True

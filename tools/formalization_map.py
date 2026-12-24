@@ -622,6 +622,15 @@ ASSUMPTION_DISPOSITIONS = {
     "coherent averages": "conditional modelling assumption — an average over a growing count whose operands meet at init is read as its Cauchy-Schwarz (coherent) bound, attained while their cross moment is Theta(1); the cross moment's size is not derived and its constants refuse",
     "pretrained weights as sources": "conditional modelling assumption — a pretrained weight's grown part is read as adding no correlation with the operands it is combined with; the engine's pretrained model fixes only its size and alignment",
     "own-row readout": "approximation, leading order in the width limit — the input's coefficient on the own rows is read as deterministic and the rest as independent of the row (a norm's spread and LayerNorm's centring are O(1/n)); given that, the mean square is `claims.LINEAR_INIT_COHERENT`'s exact identity",
+    "scalar chart law": "conditional modelling assumption — the chart's RMS bounds require weighted moment control "
+                        "and mass on a supported annulus; positive unit-scale moments, signed secant comparison and "
+                        "preservation of the bounds and noncancellation under rounding are assumed",
+    "scalar support at …": "conditional modelling assumption — the region's inputs and pullbacks retain mass on "
+                           "the certified value and slope supports through copies, joins and nonlinearities; offsets "
+                           "and execution rounding do not cancel the required variation",
+    "uniform execution support at …": "conditional execution assumption — the scalar program and tangent correspond "
+                                      "to the executed kernel, with finite intermediates and the stated squared "
+                                      "error budget on every lane and device; only the interval margin is checked",
     "Gaussian scalar-map sources": "conditional modelling assumption — a scalar map's source is read as Gaussian per entry with one variance at every position (its width limit) and jointly Gaussian across positions, which a lookup's rows are not",
     "operands read given their shared input": "conditional modelling assumption — a contraction's or an attention's operands are read given the fixed-size input both read through its norm; the marginal moments' spread through that norm is not derived",
     "operand coordinates uncorrelated": "conditional modelling assumption — an operand's coordinates along a fixed contracted dim are read as uncorrelated where lineage repeats a source (a rotation keeps them so, a copy does not)",
@@ -1899,6 +1908,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "activation_lipschitz": "primitives.act.Act.netsor",
     "arctan_bracket": "claims.coefficient_certificates.atom_ok_arctan",
     "candidate_search": "fixpoint._least_candidate",
+    "chart_reply": "core.chart",
     "cdf_bracket": "claims.act_lower.cdf_ok",
     "coefficient_certificate": "claims.coefficient_certificates.verify",
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v

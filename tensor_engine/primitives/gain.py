@@ -27,7 +27,7 @@ def _expression(a, w):
 
 class Gain(Primitive):
     kind = "gain"
-    rule_set, assumes, _ = exponents.arithmetic(kind, _expression, term.Input((), 0), term.Param((), start=term.Start.ONES))
+    rule_set, assumes = exponents.arithmetic(kind, _expression, term.Input((), 0), term.Param((), start=term.Start.ONES))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
