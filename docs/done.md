@@ -3186,3 +3186,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
   regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
   do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
+- **Grid folds and unit-position broadcasts keep full reads (2026-12-24).** A fold that keeps the batch and makes no key
+  axis is a row-major bijection of positions, so it covers (was: at most one lead axis); a singleton position read at
+  its one coordinate (a broadcast operand) leaves the row-major index unchanged (`Core/Term.lean` `squeezed`). HDiT's
+  unpatchify and AdaRMSNorm scale had read SOME, so init and eps took partial-read CLT sums (depth_outer^-1/2) and the
+  four-axis derivation held its inits. Derivation golden unchanged.
