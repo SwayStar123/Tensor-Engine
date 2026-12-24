@@ -1208,7 +1208,7 @@ PAPER_CLAIM_EVIDENCE = {
     "COMPLETE_SCION_ALPHA_ONE": _complete_scion_sources(Fraction(1)),
     "MOE_DMFT": _moe_dmft_sources(),
     "COMPLETE_SCION_WIDTH": _complete_scion_width_sources(),
-    # lr = |grad|_* / L [m:312] with a depth-free smoothness constant L
+    # lr = |grad|_* / L [m:312] with a depth-free smoothness constant L, if the dual gradient norm is depth-free too
     "DEPTH_LSMOOTH_LR": {("hidden", "lr"): Source(_LSMOOTH, "m:302", term="L=O(1)", bind=(("O(1)", None),))},
     "ATTN_MLP_INTERACTION_LR": _attn_sources(),
     "ATTN_MLP_INTERACTION": {("c", "multiplier"): Source(
