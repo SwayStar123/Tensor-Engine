@@ -3186,3 +3186,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
   regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
   do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
+- **Certificate narrowing (2026-12-24).** `verification.narrowed(rules, d, certificate.exponent_premises(...))` charges a
+  coefficient computed only from certified rule exponents and graph structure (`Rule.sources`, recorded while
+  rendering) with the stated premises its certificates read (`Report.reads`, product pins through single-axis solves);
+  a premise outside the core's vocabulary stays charged. Zoo (Adam): mlp, lookup_mlp, transformer narrow (transformer
+  19-38 of 133 coefficients); gpt and deep_transformer narrow nothing (their rows read
+  `residual`'s depth tying or a non-lazy premise, which no core fact checker decides).
+  `certificate.emit` scopes provenance memoisation (transformer 15 → 9 s, certificates byte-identical).
