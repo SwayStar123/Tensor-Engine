@@ -20,11 +20,13 @@ from tensor_engine import liveness as live
 from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _parameter, at_zero, member
 from tensor_engine.along import Along, summand_cosines
 from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, Identity, Kronecker, Manifold,
-                                    MemoryClocks, Orthogonal, Rotated, _composed_memory_class, _outer_products,
-                                    _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
+                                    MemoryClocks, Momentum, Orthogonal, Rotated, _composed_memory_class,
+                                    _outer_products, _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
                                     full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
-from tensor_engine.stock_reading import _adam, _asgd, _rmsprop, _sgd, read_optimizer
+from tensor_engine.newton_schulz import _bfloat16_first_step
+from tensor_engine.step_schedules import Accumulated, Rectified
+from tensor_engine.stock_reading import _adagrad, _adam, _asgd, _muon, _rmsprop, read_optimizer
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
@@ -56,8 +58,8 @@ from tensor_engine.tp.program import LimitModel, LimitRefusal
 from tensor_engine.tp.reference import OutOfReach, Reference, limit_reference
 from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Node
-from tensor_engine.update_norms import Clipped
-from tensor_engine.validate import _ratios_of
+from tensor_engine.update_norms import Clipped, ShapeScaled
+from tensor_engine.validate import _first_map_orders, _ratios_of
 from tests.plants import Plant, guards
 from tests.step_constants_cases import _law
 from tests.test_attnres_residual_reading import SEQ as STACK_SEQ, VOCAB as STACK_VOCAB, Net as StackedNet
@@ -81,8 +83,10 @@ NOT_CHECKS = {
 W = Mono.of(width=1)
 BETAS = (0.9, 0.99)
 RMSPROP = {"alpha": 0.99, "centered": False, "momentum": 0.0, "weight_decay": 0.0}   # a torch.optim.RMSprop group
-SGD_GROUP = {"momentum": 0.9, "dampening": 0.0, "nesterov": False, "weight_decay": 0.0}
 ADAM_GROUP = {"amsgrad": False, "decoupled_weight_decay": False, "weight_decay": 0.0}
+ADAGRAD_GROUP = {"lr_decay": 0.0, "initial_accumulator_value": 0.0, "weight_decay": 0.0}
+MUON_GROUP = {"ns_coefficients": (3.4445, -4.775, 2.0315), "ns_steps": 5, "nesterov": True, "momentum": 0.95,
+              "adjust_lr_fn": None}
 
 
 def _read(faults: str | None = None):
@@ -93,15 +97,33 @@ def _read(faults: str | None = None):
                              graph=SimpleNamespace(params={"w": SimpleNamespace(trainable=True)}))
     first, second = model.parameters()
     groups = [{"params": [first]}, {"params": [second]}]
-    kind = {"class": torch.optim.NAdam, "subclass": type("Sub", (torch.optim.SGD,), {})}.get(faults, torch.optim.SGD)
+    kind = {"class": torch.optim.Rprop, "subclass": type("Sub", (torch.optim.SGD,), {})}.get(faults, torch.optim.SGD)
     if faults == "groups":
         groups[1]["lr"] = 0.2
     if faults == "untrained":
         groups.pop()
     if faults == "foreign":
         groups.append({"params": [nn.Parameter(torch.zeros(1))]})
-    extra = {"maximize": {"maximize": True}, "setting": {"momentum": 0.9, "dampening": 0.5}}.get(faults, {})
+    extra = {"maximize": {"maximize": True}, "setting": {"momentum": 0.9, "dampening": 1.0}}.get(faults, {})
+    if faults == "none":
+        return read_optimizer((), traced, model)
+    if faults == "twice":
+        return read_optimizer((kind(groups, lr=0.1), torch.optim.SGD([first], lr=0.1)), traced, model)
+    if faults in ("vector", "stored"):     # Muon steps each as one matrix, its factor read off the stored shape
+        dims = () if faults == "vector" else (0,)
+        traced.graph.params["w"] = SimpleNamespace(trainable=True, group_dims=(), in_dims=dims)
+        traced.transposed = {"w"}
+        return read_optimizer(torch.optim.Muon(model.parameters()), traced, model)
     return read_optimizer(kind(groups, lr=0.1, **extra), traced, model)
+
+
+def _first_orders(planted: bool):
+    """`_first_map_orders` of an MLP under RAdam, its first-step entry ``planted`` undetermined."""
+    radam = Chain(Rectified())
+    entry = radam.step_entry
+    planted_entry = lambda r, mu, s, first=False: Undetermined("planted") if first else entry(r, mu, s)
+    optimizer = SimpleNamespace(step_gradient=radam.step_gradient, step_entry=planted_entry if planted else entry)
+    return _first_map_orders(derive_for(mlp(2), radam), optimizer, radam.first_steps(), True)
 
 
 @cache
@@ -197,17 +219,39 @@ CALCULUS = {
         Plant(lambda f=f: Elementwise(**f), lambda: Elementwise(memory_class="fixed", moment="factored", power=2),
               raises=ValueError)
         for f in ({"moment": "planted"}, {"power": 3}, {"damped": False, "power": 2}, {"amsgrad": True, "power": 2})),
-    "tensor_engine.calculus:Identity.__post_init__": Plant(lambda: Identity(form="planted"),
-                                                          lambda: Identity(form=None), raises=ValueError),
-    "tensor_engine.stock_reading:_sgd": Plant(lambda: _sgd({**SGD_GROUP, "dampening": 0.5}), lambda: _sgd(SGD_GROUP),
-                                              raises=ValueError),
+    "tensor_engine.calculus:Identity.__post_init__": (
+        Plant(lambda: Identity(form="planted"), lambda: Identity(form=None), raises=ValueError),
+        Plant(lambda: Identity(dampening=1.0), lambda: Identity(dampening=0.5), raises=ValueError),
+        Plant(lambda: Identity(form=Momentum.NESTEROV, dampening=0.5), lambda: Identity(form=Momentum.NESTEROV),
+              raises=ValueError)),
     "tensor_engine.stock_reading:_adam": Plant(lambda: _adam({"amsgrad": False, "weight_decay": 0.0}),
                                                lambda: _adam(ADAM_GROUP), raises=ValueError),
+    "tensor_engine.stock_reading:_adagrad": tuple(
+        Plant(lambda f=f: _adagrad({**ADAGRAD_GROUP, **f}), lambda: _adagrad(ADAGRAD_GROUP), raises=ValueError)
+        for f in ({"lr_decay": 0.01}, {"initial_accumulator_value": 0.1})),
+    "tensor_engine.step_schedules:Accumulated.__post_init__": Plant(lambda: Accumulated(beta=0.9), Accumulated,
+                                                                    raises=ValueError),
+    "tensor_engine.newton_schulz:_bfloat16_first_step": Plant(lambda: _bfloat16_first_step(_law(uses=1)),
+                                                             lambda: _bfloat16_first_step(_law()),
+                                                             raises=FirstStepRefused),
+    "tensor_engine.stock_reading:_muon": tuple(
+        Plant(lambda f=f: _muon({**MUON_GROUP, **f}), lambda: _muon(MUON_GROUP), raises=ValueError)
+        for f in ({"ns_steps": 6}, {"adjust_lr_fn": "none"})),
+    "tensor_engine.step_schedules:Rectified.rho_limit": Plant(
+        lambda: Rectified.rho_limit(0.6), lambda: Rectified.rho_limit(0.999), raises=ValueError),
+    "tensor_engine.step_schedules:Rectified.__post_init__": Plant(
+        lambda: Rectified(inner=Elementwise(damped=False)), Rectified, raises=ValueError),
+    "tensor_engine.update_norms:ShapeScaled.__post_init__": tuple(
+        Plant(lambda f=f: ShapeScaled(terms=f), lambda: ShapeScaled(terms=((0, 0),)), raises=ValueError)
+        for f in ((), ((0, 0), (1, Fraction(-1, 2))))),
+    "tensor_engine.validate:_first_map_orders": Plant(lambda: _first_orders(True), lambda: _first_orders(False),
+                                                      raises=DerivationError),
     "tensor_engine.stock_reading:_asgd": Plant(lambda: _asgd({"lambd": 1e-4, "weight_decay": 0.0}),
                                                lambda: _asgd({"lambd": 0.0, "weight_decay": 0.0}), raises=ValueError),
     "tensor_engine.stock_reading:read_optimizer": tuple(
         Plant(lambda f=f: _read(f), _read, raises=ValueError)
-        for f in ("class", "subclass", "maximize", "setting", "foreign", "untrained", "groups")),
+        for f in ("class", "subclass", "maximize", "setting", "foreign", "untrained", "groups", "none", "twice", "vector",
+                  "stored")),
     "tensor_engine.stock_reading:_rmsprop": tuple(
         Plant(lambda f=f: _rmsprop({**RMSPROP, **f}), lambda: _rmsprop(RMSPROP), raises=ValueError)
         for f in ({"centered": True}, {"momentum": 0.9})),
@@ -241,6 +285,9 @@ CALCULUS = {
         for f in ({"memory_class": "slow", "momentum": 0.5}, {"form": "planted"}, {"orthogonaliser": "planted"},
                   {"branch": "planted"}, {"branch": "linear", "orthogonaliser": "exact_polar"},
                   {"branch": "linear", "rank": "one"})),
+    "tensor_engine.calculus:Orthogonal.limit_rule": Plant(
+        lambda: Orthogonal(orthogonaliser="newton_schulz_bf16").limit_rule(), lambda: Orthogonal().limit_rule(),
+        raises=LimitRefusal),
     "tensor_engine.calculus:Orthogonal.first_step": Plant(lambda: _first_step(Orthogonal(), matrix=False),
                                                           lambda: _first_step(Orthogonal()), raises=FirstStepRefused),
     "tensor_engine.calculus:Rotated.__post_init__": tuple(

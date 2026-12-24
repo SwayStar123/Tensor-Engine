@@ -31,7 +31,7 @@ from tensor_engine.defn.mask import channel, Inverted, probability
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, UnlinkedAxes, \
     UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
-from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.filter_transforms import AdEMAMix, ScheduledNesterov
 from tensor_engine.graph import DENSE, POSITION_INDEX, IdMap
 from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack, transformer
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
@@ -302,6 +302,9 @@ SMALL = {
     "tensor_engine.filter_transforms:AdEMAMix.__post_init__": guards(
         lambda kw: AdEMAMix(**kw), ({},), [({"inner": Elementwise(damped=False)},), ({"memory": 0.5},)]),
     "tensor_engine.filter_transforms:AdEMAMix.mixture": guards(AdEMAMix(warmup=10).mixture, (1, 0.9), [(1, 0.0)]),
+    "tensor_engine.filter_transforms:ScheduledNesterov.__post_init__": guards(
+        lambda kw: ScheduledNesterov(**kw), ({"decay": 0.0},),
+        [({"inner": Elementwise(amsgrad=True)},), ({"inner": Elementwise(damped=False)},), ({"decay": -0.004},)]),
     "tensor_engine.use_kernels:Uses.across_matrix": guards(lambda a: Uses(np.eye(2), a).across_matrix,
                                                            (np.zeros((2, 2)),), [(np.zeros((3, 3)),)]),
     "tensor_engine.use_kernels:Uses.spread_across_matrix": guards(

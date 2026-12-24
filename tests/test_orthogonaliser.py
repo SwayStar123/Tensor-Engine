@@ -233,7 +233,9 @@ def test_fixed_memory_muon_states_the_quintics_refutation_and_derives_the_exact_
     resting on its monotonicity (`core.schedule`)."""
     from tensor_engine import sde
     scale = sde.TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
-    quintic, exact = (sde.schedule(Orthogonal(orthogonaliser=o), scale) for o in Orthogonaliser)
+    quintic, bf16, exact = (sde.schedule(Orthogonal(orthogonaliser=o), scale)
+                            for o in (QUINTIC, Orthogonaliser.NEWTON_SCHULZ_BF16, POLAR))
+    assert bf16 == quintic
     assert isinstance(quintic.lr, sde.Undetermined) and not isinstance(exact.lr, sde.Undetermined)
     assert QUINTIC.rules.monotonicity.why in quintic.assumes
     assert POLAR.rules.monotonicity.why in exact.assumes and sde.NORM_GRADIENT_SUSCEPTIBILITY in exact.assumes

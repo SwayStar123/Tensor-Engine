@@ -28,6 +28,7 @@ from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.update_norms import NORMUON_STEP, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.test_op_order import pair
+from tests.transients import steady_from
 
 GRID = ("deep_alpha_half", "deep_normalized_alpha_half")    # the grid's models whose q / k norm gains trade
 NORMUON = Chain(NORMUON_STEP)   # one eps added to ||M||_F (gradient grade 1) and to a row moment of O (grade 0)
@@ -94,19 +95,21 @@ DECLARED_TRANSFORMS = tuple(t for t in (
 @pytest.mark.parametrize("gradient_scale, weight_scale", [(4.0, 1.0), (1.0, 4.0)])
 def test_each_declared_covariance_matches_execution(transform, gradient_scale, weight_scale):
     """Validate each declared transform and composition, scaling gradients/eps and weights independently. Powers of
-    two make the scaling bitwise (including the Gram fourth root); eight steps cross cached preconditioner refreshes."""
+    two make the scaling bitwise (including the Gram fourth root); eight steady steps (`transients.steady_from`) cross
+    cached preconditioner refreshes."""
     h = transform.homogeneity
+    steady = steady_from(transform, (0.8, 0.95))
     generator = torch.Generator().manual_seed(8)
     base_state, scaled_state = {}, {}
     eps = 0.3
-    for t in range(1, 9):
+    for t in range(1, steady + 8):
         g = torch.randn(4, 6, generator=generator, dtype=torch.float64)
         weight = torch.randn(4, 6, generator=generator, dtype=torch.float64)
         base = transform.execute(g.clone(), base_state, t, (0.8, 0.95), eps, weight=weight.clone())
         scaled = transform.execute(gradient_scale * g, scaled_state, t, (0.8, 0.95),
                                    eps * gradient_scale ** float(h.damped or 0), weight=weight_scale * weight)
         factor = gradient_scale ** float(h.gradient) * weight_scale ** float(h.weight)
-        assert torch.equal(scaled, factor * base), (transform, t, gradient_scale, weight_scale)
+        assert t < steady or torch.equal(scaled, factor * base), (transform, t, gradient_scale, weight_scale)
 
 
 @pytest.mark.parametrize("side", ["in", "out"])

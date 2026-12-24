@@ -17,14 +17,16 @@ from tensor_engine.claims import CLAIMS, NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.grades import Grade
 from tensor_engine.dual import Dual
-from tensor_engine.filter_transforms import AdEMAMix, Corrected
+from tensor_engine.filter_transforms import AdEMAMix, Corrected, ScheduledNesterov
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from tensor_engine.newton_schulz import spectrum_status
+from tensor_engine.newton_schulz import Orthogonaliser, spectrum_status
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.relative import Relative
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, NORMUON_STEP, Balanced, Clipped,
-                                        PostSecondMoment, SignOrthogonal, UnitRMS)
+from tensor_engine.step_schedules import Accumulated, Rectified
+from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, MUON_LR_ADJUSTMENTS, NORMUON_STEP, Balanced, Clipped,
+                                        PostSecondMoment, ShapeScaled, SignOrthogonal, UnitRMS)
+from tests.transients import steady_from
 
 
 SHIPPED = tuple(v for v in (getattr(tensor_engine, name) for name in tensor_engine.__all__) if isinstance(v, Optimizer))
@@ -45,12 +47,14 @@ def test_the_decision_per_executed_variant():
     gradient (SGD) is exempt."""
     undamped = {t.name for t in VARIANTS if t.damping is None}
     needs = {t.name for t in VARIANTS if t.needs_attained_step}
-    assert undamped == {"sgd", "sgd_nesterov", "lion", "sgd_trust", "balanced", "mars_lion"}
+    assert undamped == {"sgd", "sgd_nesterov", "sgd_dampening0.5", "lion", "sgd_trust", "balanced", "mars_lion"}
     assert needs == {"adam", "adam_factored", "adam_mini_rows", "adam_mini_columns", "shampoo", "soap", "adam_trust",
                      "adam_factored_clipped_relative", "muon_rows_moment_rms", "sign_muon_entry_moment_rms",
                      "adam_factored_clipped", "ademamix_adam", "mars_adam", "lion", "sgd_trust", "balanced",
-                     "mars_lion", "muon", "muon_rms", "mars_muon", "adam_amsgrad", "sgd_no_momentum_entry_moment"}
-    assert {t.name for t in VARIANTS if not t.gradient_free_step and t.damping is None} == {"sgd", "sgd_nesterov"}
+                     "mars_lion", "muon", "muon_rms", "mars_muon", "adam_amsgrad", "sgd_no_momentum_entry_moment", "nadam",
+                     "radam", "adagrad", "muon_shape1_r0c0_r1/2c-1/2", "muon_shape0.2_r1/2c0_r0c1/2"}
+    assert {t.name for t in VARIANTS if not t.gradient_free_step and t.damping is None} == {"sgd", "sgd_nesterov",
+                                                                                           "sgd_dampening0.5"}
 
 
 def _walk():
@@ -62,9 +66,11 @@ def _walk():
 
 
 def _step(transform, scale=1.0, eps=1e-8):
-    """The executed (8, 6) step after two float64 gradients, from a fresh state."""
+    """The executed (8, 6) step after two float64 gradients past any transient (`transients.steady_from`), from a fresh
+    state."""
     gen = torch.Generator().manual_seed(0)
-    gradients = [torch.randn(8, 6, generator=gen, dtype=torch.float64) for _ in range(2)]
+    steps = steady_from(transform, BETAS) + 1
+    gradients = [torch.randn(8, 6, generator=gen, dtype=torch.float64) for _ in range(steps)]
     weight = torch.randn(8, 6, generator=gen, dtype=torch.float64)
     state = {}
     for t, g in enumerate(gradients, 1):
@@ -315,8 +321,12 @@ WRAPPED = [UnitRMS(Orthogonal()), UnitRMS(FIXED_ADAM, by="actual"), Clipped(Orth
            *(PostSecondMoment(Orthogonal(), block) for block in BLOCKS),
            *(UnitRMS(PostSecondMoment(Orthogonal(), block), by="actual") for block in BLOCKS),
            Relative(Orthogonal()), Relative(Orthogonal(), normalised=False), Relative(FIXED_ADAM),
-           Corrected(Orthogonal()), Corrected(), AdEMAMix()]
-ROW_SPACE_CASES = [*VARIANTS, *WRAPPED, SignOrthogonal(), *(Dual(kind=k) for k in ("spectral", "rows", "columns", "sign")),
+           Corrected(Orthogonal()), Corrected(), AdEMAMix(), ScheduledNesterov(), Rectified(), Accumulated(),
+           ShapeScaled(Orthogonal(), *MUON_LR_ADJUSTMENTS["original"])]
+BFLOAT16 = [t for t in VARIANTS
+            if getattr(getattr(t, "inner", None), "orthogonaliser", None) is Orthogonaliser.NEWTON_SCHULZ_BF16]
+ROW_SPACE_CASES = [*(t for t in VARIANTS if t not in BFLOAT16), *WRAPPED, SignOrthogonal(),
+                   *(Dual(kind=k) for k in ("spectral", "rows", "columns", "sign")),
                    NORMUON_STEP, ADAMUON_STEP, Grafted(Identity(memory_class="fixed"), Orthogonal()),
                    Grafted(Orthogonal(), Elementwise(damped=False)), Grafted(Orthogonal(), Dual(kind="columns")),
                    Grafted(FIXED_ADAM, Identity(memory_class="fixed"))]
@@ -360,6 +370,20 @@ def test_keeps_row_space_is_what_the_executed_step_does(transform):
     """Declared True: the executed rows stay in M's row space; declared False: they leave it, except the listed
     conservative declarations (each with its reason)."""
     _check_row_space(transform)
+
+
+@pytest.mark.parametrize("transform", BFLOAT16, ids=lambda t: t.name)
+def test_bfloat16_newton_schulz_leaves_a_rank_one_gradients_row_space(transform):
+    """Declared not to keep it (`newton_schulz.bfloat16_saturated_branch`): on rank-one gradients the rounding the
+    quintic lifts is a Theta(1) share of the step, outside the gradients' row space (O(u) at full rank)."""
+    assert not transform.keeps_row_space
+    gen = torch.Generator().manual_seed(3)
+    x = torch.randn(1, 64, generator=gen, dtype=torch.float64)
+    state = {}
+    for t in range(1, 4):
+        u = transform.execute(torch.randn(64, 1, generator=gen, dtype=torch.float64) @ x, state, t, BETAS, 1e-8)
+    basis = x / x.norm()
+    assert (u - u @ basis.T @ basis).norm() > 0.5 * u.norm()
 
 
 def test_every_wrapper_class_is_checked():
@@ -413,8 +437,8 @@ def test_capture_uses_rules_a_and_b_only_where_the_row_space_is_kept():
     assert depth and all(normuon.capture[n].depth.outcome is Outcome.CONDITIONAL for n in depth)
     assert all(adamuon.capture[n].depth.outcome is Outcome.UNDETERMINED for n in depth)
     assert SignOrthogonal().needs_attained_step       # a sign argument, as Lion's
-    assert {t.name for t in VARIANTS if t.keeps_row_space} == {"sgd", "sgd_nesterov", "sgd_trust", "muon", "muon_rms",
-                                                               "muon_rows_moment_rms", "mars_muon"}
+    assert {t.name for t in VARIANTS if t.keeps_row_space} == {"sgd", "sgd_nesterov", "sgd_dampening0.5", "sgd_trust",
+                                                               "muon", "muon_rms", "muon_rows_moment_rms", "mars_muon"}
 
 
 def test_a_graft_states_its_norms_uncertified_capture_beside_its_directions():

@@ -119,6 +119,11 @@ class Optimizer:
         """Change only the branch selected for this parameter; other branches need not support the control."""
         raise NotImplementedError
 
+    def first_steps(self) -> Optimizer:
+        """This optimizer with every transform at the map its first steps run (`Transform.first_step_transform`):
+        itself where each runs its steady one."""
+        return self
+
     def first_step_probe(self) -> Optimizer:
         """This optimizer read at one measured first step (`bounds.rank_one_lifts`): a declared rank one is checked at
         the base counts only (`check_rank_one`), not along the axes its counts grow on."""
@@ -687,6 +692,19 @@ class Transform:
         return Homogeneity.of(self.output, self.damping) if self.covariant and self.executable else None
 
     @property
+    def first_step_transform(self) -> Transform:
+        """The transform whose map its first step executes (`Chain.step_entry` with ``first``): itself, unless its map
+        changes with the step index (`step_schedules.Rectified`)."""
+        return self
+
+    @property
+    def step_clock(self) -> tuple[Fraction, Fraction]:
+        """(p, q): at step t its step is t^p times its steady reading's, eps added to a quantity t^q its steady
+        reading's (`step_schedules.Accumulated`); the duration rule moves the base lr by K^-p, eps by K^q and decoupled
+        decay by K^p (`sde.STEP_CLOCK_READING`)."""
+        return Fraction(0), Fraction(0)
+
+    @property
     def gradient_free_step(self) -> bool:
         """Its step size does not scale with the gradient: its output's gradient grade is 0 in every regime."""
         return {grade.gradient for grade in self.output.grades} == {0}
@@ -1006,6 +1024,13 @@ class Wrapper(Transform):
     unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
+    step_clock = _inner("step_clock")
+
+    @property
+    def first_step_transform(self):
+        """This wrapper over the inner's first-step transform."""
+        first = self.inner.first_step_transform
+        return self if first is self.inner else dataclasses.replace(self, inner=first)
 
     @property
     def uncorrected_damped_moment(self):
@@ -1134,29 +1159,38 @@ HYBRID_FALLING_STEP = Stated(
 
 
 class Momentum(Choice):
-    """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
-    EMA (M, c = 1 - mu) or a Nesterov EMA (mu M + (1 - mu) G, c = 1 - mu; `update_norms.Balanced`)."""
+    """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1 - dampening;
+    SGD's, which starts M_1 = G), an EMA (M, c = 1 - mu) or a Nesterov EMA (mu M + (1 - mu) G, c = 1 - mu;
+    `update_norms.Balanced`). Only heavy ball reads ``dampening`` (torch.optim.SGD refuses it with Nesterov)."""
     NESTEROV = "nesterov"
     HEAVY_BALL = "heavy_ball"
     EMA = "ema"
     NESTEROV_EMA = "nesterov_ema"
 
-    def filter(self, mu: float) -> Filter:  # boundary: float — executed filter taps
-        """The step's linear filter on the gradient sequence."""
+    def filter(self, mu: float, dampening: float = 0.0) -> Filter:  # boundary: float — executed filter taps
+        """The step's stationary linear filter on the gradient sequence (`start`: its first-step term)."""
         if self is Momentum.NESTEROV:
             return Filter.geometric(1 + mu, mu, mu)
         if self is Momentum.NESTEROV_EMA:
             # h_0 = 1 - mu^2 (both G terms), h_k = mu (1 - mu) mu^k (mu M_{t-1})
             return Filter.geometric(1 - mu * mu, mu * (1 - mu), mu)
-        return Filter.ema(mu) if self is Momentum.EMA else Filter.geometric(1.0, 1.0, mu)
+        return Filter.ema(mu) if self is Momentum.EMA else Filter.geometric(1 - dampening, 1 - dampening, mu)
 
-    def step(self, g, state: dict, mu: float):
+    def start(self, mu: float, dampening: float = 0.0) -> Filter | None:  # boundary: float — executed filter taps
+        """`Transform.zero_state_term` of the executed recurrence: heavy ball's M_1 = G exceeds the stationary (1 -
+        dampening) G_1 by dampening G_1, carried on as dampening mu^T G_1 (None: zero-initialised, no difference)."""
+        return Filter.geometric(-dampening, -dampening, mu) if dampening else None
+
+    def step(self, g, state: dict, mu: float, dampening: float = 0.0):
         """The filtered gradient the step transforms, updating ``state`` (the returned tensor may be its own)."""
         import torch
 
-        if "m" not in state:
+        first = "m" not in state
+        if first:
             state["m"] = torch.zeros_like(g)
-        state["m"].mul_(mu).add_(g, alpha=1 - mu if self in (Momentum.EMA, Momentum.NESTEROV_EMA) else 1)
+        # torch.optim.SGD's first step copies the gradient (`start`)
+        gain = 1 - mu if self in (Momentum.EMA, Momentum.NESTEROV_EMA) else 1.0 if first else 1 - dampening
+        state["m"].mul_(mu).add_(g, alpha=gain)
         if self is Momentum.NESTEROV:
             return g + mu * state["m"]
         return state["m"] * mu + g * (1 - mu) if self is Momentum.NESTEROV_EMA else state["m"]
@@ -1165,10 +1199,11 @@ class Momentum(Choice):
 @dataclass(frozen=True)
 class Identity(Transform):
     """SGD: Q(G) = G, executed through ``form`` momentum (`Momentum`; heavy ball by default, torch.optim.SGD's; None:
-    no momentum buffer, no beta read). Every form is a fixed linear filter of the gradients, so the exponents do not read
-    it. Vectors run SGD too."""
+    no momentum buffer, no beta read) at ``dampening`` (heavy ball's, below 1). Every form is a fixed linear filter of
+    the gradients, so the exponents do not read it. Vectors run SGD too."""
     memory_class: MemoryClass = MemoryClass.SLOW
     form: Momentum | None = Momentum.HEAVY_BALL
+    dampening: float = 0.0
     executable = True
     entrywise = True
     linear = True               # every form is a fixed linear filter of the gradients
@@ -1188,16 +1223,21 @@ class Identity(Transform):
             object.__setattr__(self, "form", None if self.form is None else Momentum(self.form))
         except ValueError:
             raise ValueError(f"transform sgd: unknown momentum form {self.form!r}") from None
+        if self.dampening and (self.form is not Momentum.HEAVY_BALL or self.dampening >= 1):
+            raise ValueError(f"transform sgd: dampening {self.dampening} with {self.form} momentum: a heavy-ball input "
+                             "gain 1 - dampening > 0 only (at or past 1 no later gradient, or a reversed one, feeds in)")
+        object.__setattr__(self, "dampening", float(self.dampening))
         object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
 
     def __repr__(self):
-        form = "" if self.form is Momentum.HEAVY_BALL else f", form={self.form!r}"     # default unprinted: goldens
-        return f"{type(self).__qualname__}(memory_class={self.memory_class!r}{form})"
+        form = "" if self.form is Momentum.HEAVY_BALL else f", form={self.form!r}"     # defaults unprinted: goldens
+        dampening = f", dampening={self.dampening!r}" if self.dampening else ""
+        return f"{type(self).__qualname__}(memory_class={self.memory_class!r}{form}{dampening})"
 
     @property
     def name(self):
         if self.form is Momentum.HEAVY_BALL:
-            return "sgd"
+            return f"sgd_dampening{self.dampening}" if self.dampening else "sgd"
         return f"sgd_{'no_momentum' if self.form is None else self.form.value}"
 
     @property
@@ -1207,7 +1247,8 @@ class Identity(Transform):
 
     @property
     def stock(self):
-        return "SGD" if self._unit_first_step else None     # `torch_bridge` renders no Nesterov
+        # `torch_bridge` renders no Nesterov and no dampening
+        return "SGD" if self._unit_first_step and not self.dampening else None
 
     @property
     def step_form(self):
@@ -1223,13 +1264,13 @@ class Identity(Transform):
 
     @classmethod
     def variants(cls):
-        return cls(), cls(form=Momentum.NESTEROV)
+        return cls(), cls(form=Momentum.NESTEROV), cls(dampening=0.5)
 
     def vectors(self):
         return self
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        return (g if self.form is None else self.form.step(g, state, betas[0])).clone()
+        return (g if self.form is None else self.form.step(g, state, betas[0], self.dampening)).clone()
 
     def limit_rule(self):
         from .tp.limits import LINEAR
@@ -1238,11 +1279,15 @@ class Identity(Transform):
     def first_step(self, law, betas):  # boundary: float — numeric first-step constants
         from .step_constants import StepResponse
         gain = law.grad_f2()                    # <G, G> = ||G||_F^2 (claims.STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN)
-        h0 = self.momentum_filter(betas)(0)     # the first step is h_0 G (M starts at zero)
+        start = self.zero_state_term(betas)     # the first step is h_0 G less its zero-state term's e_0 G
+        h0 = self.momentum_filter(betas)(0) - (0.0 if start is None else start(0))
         return StepResponse(h0 * gain, h0 * math.sqrt(gain))
 
     def momentum_filter(self, betas):
-        return Filter((1,)) if self.form is None else self.form.filter(betas[0])
+        return Filter((1,)) if self.form is None else self.form.filter(betas[0], self.dampening)
+
+    def zero_state_term(self, betas):
+        return None if self.form is None else self.form.start(betas[0], self.dampening)
 
 FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
@@ -2378,7 +2423,11 @@ class Orthogonal(Transform):
     orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ
     executable = True
     normalises_after_filter = True
-    keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
+    @property
+    def keeps_row_space(self):
+        # U V^T: the polar factor of M has M's row space (the damping only scales M); bfloat16 rounding, lifted by the
+        # quintic's linear gain, leaves it (`newton_schulz.bfloat16_saturated_branch`)
+        return self.orthogonaliser.rules.formed is not Formed.BFLOAT16
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     covariant = True            # the exact polar's rank cut is relative to the top singular value
 
@@ -2560,6 +2609,10 @@ class Orthogonal(Transform):
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
+        if self.orthogonaliser.rules.formed is Formed.BFLOAT16:
+            raise LimitRefusal(f"limit of transform {self}: its bfloat16 rounding, lifted by the quintic's linear gain, "
+                               "leaves the span of the gradient's factors with Theta(1) singular values "
+                               "(`newton_schulz.bfloat16_saturated_branch`), which the limit's D K X^T cannot hold")
         return ORTHOGONAL
 
     def first_step(self, law, betas):
@@ -3542,6 +3595,14 @@ class Chain(Optimizer):
             return transform
         return with_settings(transform, rank="auto")
 
+    def first_steps(self) -> Chain:
+        first = self.transform.first_step_transform
+        if first is self.transform and self.vectors.first_step_transform is self.vectors:
+            return self
+        out = copy.copy(self)
+        out.transform, out.vectors = first, self.vectors.first_step_transform
+        return out
+
     def first_step_probe(self) -> Chain:
         out = copy.copy(self)
         out.first_step = True
@@ -3623,6 +3684,8 @@ class Chain(Optimizer):
         setting is the one its declared counts read (`step_one_rank`), undetermined where none are declared."""
         from .sde import Undetermined
         transform = self._for(r.param, r.geometry)
+        if first:
+            transform = transform.first_step_transform
         if first and self.first_step_reads_counts(r.param, r.geometry):
             if (one := step_one_rank(r.geometry)) is None:
                 return Undetermined("its first step's rank is not read: the graph does not declare its counts")
@@ -3901,6 +3964,14 @@ class Assignment(Optimizer):
                      for applies, optimizer, manifold in self.rules]
         return out
 
+    def first_steps(self) -> Assignment:
+        views = [(applies, optimizer.first_steps(), manifold) for applies, optimizer, manifold in self.rules]
+        if all(view[1] is rule[1] for view, rule in zip(views, self.rules)):
+            return self
+        out = copy.copy(self)
+        out.rules = views
+        return out
+
     def first_step_probe(self) -> Assignment:
         out = copy.copy(self)
         out.rules = [(applies, optimizer.first_step_probe(), manifold) for applies, optimizer, manifold in self.rules]
@@ -4119,4 +4190,5 @@ class Sphere(Assignment):
 
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
-from . import dual, relative, update_norms, filter_transforms  # noqa: E402,F401  (registration order: `executed_transforms`)
+# registration order: `executed_transforms`
+from . import dual, relative, update_norms, filter_transforms, step_schedules  # noqa: E402,F401

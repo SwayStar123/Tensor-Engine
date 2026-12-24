@@ -207,7 +207,7 @@ def test_subleading_truncation_retains_the_whole_represented_prefix():
 
 def test_clt_provenance_crosses_explicit_optimizer_transforms():
     gradient = Series.of(torch.tensor([[2.0]]), Fraction(-1, 2), origin=Origin.CLT)
-    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)),
+    transform = SimpleNamespace(momentum_filter=lambda betas: Filter((1.0,)), zero_state_term=lambda betas: None,
                                 orthogonaliser=Orthogonaliser.NEWTON_SCHULZ)
     hyper = SimpleNamespace(transform=transform, betas=(0.0, 0.0), eps=None,
                             lr=SimpleNamespace(coef=1.0, exp=Fraction(0)),

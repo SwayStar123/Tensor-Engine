@@ -3,7 +3,8 @@
 A `LimitRule` says how a parameter trained by one transform changes in `program.LimitModel`: a grown matrix (both
 sides grow: `program.GrownMatrix`, updated through its gradient factors) or an explicitly stored one (at most one
 growing side: a series of arrays). Momentum enters as the transform's own filter on the gradient sequence
-(`Transform.momentum_filter`, a `linear_filter.Filter`), applied to the stored gradient history. Validation tooling:
+(`Transform.momentum_filter`, a `linear_filter.Filter`, less its first-step term `Transform.zero_state_term` on the
+first gradient: the executed recurrence from a zero state, `executed_weights`), applied to the stored gradient history. Validation tooling:
 only the transforms with a rule here (SGD, Adam, Muon) can be run in the limit.
 """
 from __future__ import annotations
@@ -17,12 +18,19 @@ from .series import Families, Floor, Scalar, Series, highest, merged, par_merge,
 from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core, step_order
 
 
-def _filtered(history: list[Series], filt) -> Series:
-    """sum_k h_k g_{t-k} over a parameter's gradient history (oldest first)."""
+def executed_weights(transform, betas):
+    """w(t, s): the weight the executed recurrence run from a zero state gives gradient s at step t, the stationary
+    filter's h_(t-s) less the zero-state term's e_(t-1) on the first gradient (heavy ball's M_1 = G under dampening)."""
+    filt, start = transform.momentum_filter(betas), transform.zero_state_term(betas)
+    return lambda t, s: filt(t - s) - (start(t - 1) if start is not None and s == 1 else 0.0)
+
+
+def _filtered(history: list[Series], weight) -> Series:
+    """sum_s w(t, s) g_s over a parameter's gradient history (oldest first; `executed_weights`)."""
     out = Series()
     t = len(history)
     for s, g in enumerate(history, start=1):
-        out = out + g.scale(filt(t - s))
+        out = out + g.scale(weight(t, s))
     return out.prune()
 
 
@@ -68,9 +76,9 @@ class Linear(LimitRule):
 
     def grown_step(self, m, t):
         h, added = m.hyper, []
-        filt = h.transform.momentum_filter(h.betas)
+        weight = executed_weights(h.transform, h.betas)
         for s, pairs in enumerate(m.history, start=1):
-            c = -h.lr.coef * h.mult.coef ** 2 * filt(t - s)
+            c = -h.lr.coef * h.mult.coef ** 2 * weight(t, s)
             for d, x in pairs:
                 if d.is_zero or x.is_zero:      # an undetermined one's refusal reaches the weight (`GrownMatrix.step`)
                     continue
@@ -81,7 +89,7 @@ class Linear(LimitRule):
 
     def explicit_step(self, model, key, node, g, t, h, state):
         state["grads"].append(g)
-        u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
+        u = _filtered(state["grads"], executed_weights(h.transform, h.betas))
         return u.scale(-h.lr.coef * h.mult.coef ** 2, h.lr.exp + 2 * h.mult.exp)
 
 
@@ -91,7 +99,7 @@ class Orthogonal(LimitRule):
 
     def grown_step(self, m, t):
         h = m.hyper
-        filt = h.transform.momentum_filter(h.betas)
+        weight = executed_weights(h.transform, h.betas)
         m.leads.extend(leading_common(p) for p in m.history[len(m.leads):])     # a past step's factors are fixed
         live = [(s, f) for s, f in enumerate(m.leads, start=1) if f is not None]
         if not live:
@@ -100,7 +108,7 @@ class Orthogonal(LimitRule):
         live = [(s, f) for s, f in live if f[2] + f[3] == top]
         ds = torch.cat([f[0] for _, f in live], 1)
         xs = torch.cat([f[1] for _, f in live], 1)
-        coefs = torch.cat([torch.full((f[0].shape[1],), filt(t - s), dtype=ds.dtype) for s, f in live])
+        coefs = torch.cat([torch.full((f[0].shape[1],), weight(t, s), dtype=ds.dtype) for s, f in live])
         e_d, e_x = live[0][1][2], live[0][1][3]
         pd, px = live[0][1][4], live[0][1][5]
         dd = Families().union(*(f[6] for _, f in live))
@@ -145,7 +153,7 @@ class Orthogonal(LimitRule):
         """On a weight with at most one growing side: the orthogonaliser through the Gram matrix of the fixed side (a
         moment over the growing side)."""
         state["grads"].append(g)
-        u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
+        u = _filtered(state["grads"], executed_weights(h.transform, h.betas))
         if u.is_zero:       # an undetermined u: a normalised step, at most O(lr mult), unknown
             return Series(floor=None if u.floor is None else Floor(h.lr.exp + h.mult.exp, u.floor.parity))
         e = u.lead      # (u's lower represented orders: the leading-order approximation, `updates` module docstring)

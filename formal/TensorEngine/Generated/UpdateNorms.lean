@@ -18,6 +18,17 @@ def unit_rms_rescale_identity : Prop :=
 def unit_rms_rescale_scaling : Prop :=
   ∀ (N g r : ℝ), 0 < N → N ^ g * N ^ r = N ^ ((1 : ℝ) * g + (1 : ℝ) * r)
 
+/-- A step Q scaled by a positive factor f has RMS f RMS(Q) (`unit_rms_rescale`). For f = gamma max(m^a_1 n^b_1, m^a_2 n^b_2) at m = N^p, n = N^q (gamma > 0, N >= 1) each term is gamma N^(a_k p + b_k q), and the max of the two is gamma N^ of the max of their exponents (exact: rpow is monotone in its exponent for N >= 1). Exponent reading: the step's entry scale is the max over k of (a_k p) + (b_k q) + the inner entry's, along one growth N; on several axes each term is exact where it is the larger, past the fans' meeting (`ShapeScaled.entry_crossovers`).
+    Used by: update_norms.ShapeScaled.entry (a fixed per-shape factor gamma max_k rows^a_k cols^b_k on a step: torch.optim.Muon's adjust_lr_fn, at most two terms; the rule reads each term at rows = a_k times the stored rows' exponent, cols = b_k times the columns', and takes their max).
+    Read by (generated): update_norms.ShapeScaled.entry.
+    Mentioned, not read, by (generated): update_norms.ShapeScaled.entry_crossovers. -/
+def shape_scaled_entry_identity : Prop :=
+  ∀ (N γ x y : ℝ), 1 ≤ N → 0 < γ → max (γ * N ^ x) (γ * N ^ y) = γ * N ^ (max x y)
+
+/-- Exponent reading of `shape_scaled_entry_identity` (coefficients generated from the engine). -/
+def shape_scaled_entry_scaling : Prop :=
+  ∀ (N r c e : ℝ), 0 < N → N ^ r * N ^ c * N ^ e = N ^ ((1 : ℝ) * r + (1 : ℝ) * c + (1 : ℝ) * e)
+
 /-- A matrix Q = U V^T with U (m x r) and V (n x r) having orthonormal columns (Muon's orthogonalised update of a rank-r gradient, unit singular values) has ||Q||_F^2 = r exactly (constant frobenius_per_rank = 1), so its mean square entry is r / (m n); at full rank r = min(m, n) it is 1 / max(m, n): RMS = 1/sqrt(max(m, n)) (Moonlight's Lemma 1). The published RMS matching multiplies by gamma sqrt(max(m, n)), the full-rank formula, not by gamma / RMS(Q): for a rank-r update its mean square entry is exactly gamma^2 r / min(m, n), i.e. RMS gamma sqrt(r / min(m, n)) < gamma when r < min(m, n) (a rank-one gradient: gamma / sqrt(min(m, n))). The published step is a fixed per-shape rescaling of Muon, so it keeps Muon's rank-independent learning rate; normalising by the actual RMS would make the step's effect depend on the gradient's rank. About the mathematical matrix; the executed Newton-Schulz realises unit singular values only approximately (`spectral_entry_scale`).
     Used by: calculus.Orthogonal.full_rank_rms (what the published update-RMS matching divides by: Moonlight's 0.2 sqrt(max(n, m)), DeepSeek-V4: gamma sqrt(max(n, m)), `UnitRMS(by='shape')`).
     Read by (generated): calculus.Orthogonal.full_rank_rms. -/

@@ -31,7 +31,7 @@ from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.claims.core import BetaPowerStep
 from tensor_engine.exponents import ONE
-from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.filter_transforms import AdEMAMix, ScheduledNesterov
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import AVERAGED, SUMMED, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -662,6 +662,8 @@ CALCULUS = {
         *guards(check_betas, (Kronecker("1/8", "1/8"), (0.5, 0.1), "W"), [(Kronecker("1/8", "1/8"), (0.9, 0.5), "W")]),
         # memory 1000 at b1 = 0.9: beta3 = 0.9999, so the paper's b2 = 0.999 lets the slow term grow
         *guards(check_betas, (AdEMAMix(), (0.9, 0.9999), "W"), [(AdEMAMix(), (0.9, 0.999), "W")]),
+        # NAdam's bound is the Nesterov filter's, ratio beta1: b1^2 = 0.81 against b2
+        *guards(check_betas, (ScheduledNesterov(), (0.9, 0.82), "W"), [(ScheduledNesterov(), (0.9, 0.8), "W")]),
         # a held transform's claims read its own settings, not the outer one's (Identity's e = 0 would admit these)
         *guards(check_betas, (Grafted(Identity(), Kronecker("1/2", "1/2")), (0.9, 0.99), "W"),
                 [(Grafted(Identity(), Kronecker("1/2", "1/2")), (0.99, 0.9), "W"),
