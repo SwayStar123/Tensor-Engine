@@ -586,8 +586,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         raise ValueError(f"rules do not match the derivation and rendering options: {different}")
     if unverified := sorted(name for name, rule in rules.items()
                             if not follows(rule.verification, rendered[name].verification)):
-        raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`; "
-                         "a certificate's narrowing (`verification.narrowed`) is not exported)")
+        raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")
     if uncontracted := sorted(name for name, rule in rules.items()
                               if _update(rule.contract) != _update(rendered[name].contract)):
         raise ValueError(f"rules {uncontracted}: their optimizer contract is not the rendered one (`Rule.contract`'s "

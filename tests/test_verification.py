@@ -5,17 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import (ADAM, SGD, UnitInit, certificate, core, derive_for, export_rules, lint, load_rules,
-                           parameterize, validate, verification)
-from tensor_engine.exponents import Mono, Var
+from tensor_engine import ADAM, SGD, derive_for, export_rules, lint, load_rules, parameterize, validate, verification
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.sde import Undetermined
 from tensor_engine.verification import Level
 from tests import known_misses
-
-
-needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 
 
 @pytest.fixture(scope="module")
@@ -171,54 +166,3 @@ def test_the_summary_names_the_parameters_at_each_level(mlp):
     assert lines[0] == verification.counts(undetermined)
     w_h1 = "W_h1 [" + " ".join(c for c in rules["W_h1"].verification if c != "lr") + "]"
     assert lines[1:] == [f"stated: {', '.join(w_h1 if n == 'W_h1' else n for n in rules)}", "undetermined: W_h1 [lr]"]
-
-
-@pytest.fixture(scope="module")
-def certified_mlp():
-    d, emitted = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
-    return d, emitted, certificate.check(emitted)
-
-
-@needs_core
-def test_a_coefficient_drops_the_premises_its_exponents_certificates_do_not_read(certified_mlp):
-    """The unit gauge's multiplier and init std are sigma alone: they keep a checkable certificate premise only where a
-    certified proof of sigma reads it; lr reads the uncertified gradient and keeps its whole charge."""
-    d, emitted, reports = certified_mlp
-    premises = certificate.exponent_premises(d, emitted, reports)
-    rules = parameterize(d, ADAM, UnitInit())
-    after = verification.narrowed(rules, d, premises)
-    scope = {s.name for s in (*d.stated, *(s for found in d.param_stated.values() for s in found))}
-    checkable = {s.name for s in verification.charged(d, rules) if verification.checkable(s)}
-    for name, rule in rules.items():
-        sigma = premises.get(Var("sigma", name))
-        for c, v in rule.verification.items():
-            narrowed = after[name].verification[c]
-            if c in ("multiplier", "init_std") and sigma is not None:
-                dropped = set(v.stated) - set(narrowed.stated)
-                assert dropped and dropped <= scope & checkable and not dropped & sigma, (name, c)
-                assert set(v.stated) & sigma <= set(narrowed.stated)
-                assert set(narrowed.stated) <= set(v.stated) and narrowed.issues == v.issues
-            else:
-                assert narrowed == v, (name, c)
-
-
-@needs_core
-def test_an_exponent_uncertified_or_not_the_derivations_narrows_nothing(certified_mlp):
-    """Planted: a sigma whose certified value is not the derivation's, and a premise map naming no proof."""
-    d, emitted, reports = certified_mlp
-    rules = parameterize(d, ADAM, UnitInit())
-    planted = replace(d, params={**d.params, "W_h1": replace(d.params["W_h1"], sigma=Mono.of(width=-3))})
-    assert certificate.exponent_premises(planted, emitted, reports)[Var("sigma", "W_h1")] is None
-    assert certificate.exponent_premises(d, emitted, reports)[Var("sigma", "W_h1")] is not None
-    unproved = {v: None for v in certificate.exponent_premises(d, emitted, reports)}
-    assert all(r.verification == rules[n].verification for n, r in verification.narrowed(rules, d, unproved).items())
-
-
-@needs_core
-def test_a_premise_the_checker_cannot_name_stays_charged(certified_mlp):
-    """Only the rests table's premises can appear in a read: a stated premise outside it is kept though no read names
-    it."""
-    d, emitted, reports = certified_mlp
-    after = verification.narrowed(parameterize(d, ADAM), d, certificate.exponent_premises(d, emitted, reports))
-    outside = {s.name for s in d.stated if not verification.checkable(s)}
-    assert outside and all(outside <= set(v.stated) for r in after.values() for v in r.verification.values())

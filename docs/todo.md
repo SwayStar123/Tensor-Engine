@@ -2049,13 +2049,15 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **Grouped-twin premise test, tighter.** `test_a_grouped_update_rests_on_its_linear_twins_own_update_premises` fails
   only through 'change terms not anticorrelated'; alignment (SGD) and `ROW_SPACE_SHARE` (Muon, also from the capture
   certificate) reach `stated` without the twin row. Attribute each premise to the grouped op's own-update row.
-- **Certificate narrowing, the rest (`verification.narrowed`).** Only coefficients computed from rule exponents alone
-  narrow (unit-gauge multiplier, init std): lr / eps / decay read `ParamResult.grad`, which no certificate proves
-  (`EndToEnd` clause (4)). Still open: narrowing claims (`Report.reads` claims) and issues per coefficient; a
-  per-coefficient read of rendering assumptions (`Rule.assumes` stays charged to every coefficient); exporting a
-  narrowed verification (`export_rules` refuses it: links are per rule); emission in `parameterize` (replica emission is
-  far slower than a plain derive); Lean statement of per-step narrowing (`certified_maximal` is over the whole recipe).
-  Phase 2 (CHECKABLE premises discharged by a confirming `validate` run on the user's module) not started.
+- **Per-coefficient premises (narrowing).** Every coefficient is charged the derivation's whole stated list, so the
+  release replicas sit at `stated`. A step's reads (`Cert.readsOf`: the rows its closure's duals weigh) are not
+  premises its value rests on: they prove only the upper bound, while the lex optimum it attains rests on every row.
+  Counterexample (maximise W0 then W2; rows W2 ≤ 0, P: W0 ≤ 0, W0 + W2 ≤ 0): W2's dual weighs only W2 ≤ 0, yet P
+  read as W0 ≤ 5 gives W2 = −5. A positive-weight closure of earlier targets misses it too. On mlp 20 of 32 stated
+  premises are read by no step (the attained side: non-lazy tensors, attained step magnitude). Sound options: charge a
+  coefficient the reads of every row and disjunction of each solve it is in (core report of all-row reads), or a
+  sensitivity certificate that the value is invariant to the unread rows; the first narrows only LP-free premises.
+  Phase 2 (CHECKABLE premises discharged by a confirming `validate`) waits on this.
 - **Retire coefficient_certificates into Core/Cert.** The core certifies 0/29 of each deep_transformer derivation's
   coefficients (residual depth tying and `vocabulary.earliest` have no core fact checker) and states as premises what
   the per-coefficient certificates prove on a box of base constants: readout coherence (generic constants), the

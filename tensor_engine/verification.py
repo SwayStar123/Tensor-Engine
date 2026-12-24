@@ -1,10 +1,9 @@
 """How each emitted coefficient is verified: its weakest link, from what its derivation and rendering read.
 
-Every coefficient of a derivation is charged with every claim it and the rendering computed from
+No narrowing to the rows a coefficient enters is proved (the LP couples them, and every row reads the scales upstream),
+so every coefficient of a derivation is charged with every claim it and the rendering computed from
 (`Derivation.claims_read`, `parameterize`), the rules of every op kind declaring no claim (`Primitive.claims`), every
-assumption the derivation and its rendering state (`charged`) and its unresolved issues. Only a derivation certificate
-narrows the assumptions (`narrowed`): to those the verified checker's proofs of the exponents a coefficient is computed
-from read.
+assumption the derivation and its rendering state (`charged`) and its unresolved issues.
 A claim is credited when Lean proves what the engine computes from it (`claims.credit`: the `rule` and `executor`
 bridges of `tools/formalization_map.py`); a claim without a credit record is not.
 """
@@ -19,8 +18,6 @@ from .checks import Passed
 from .claims.credit import BRIDGES
 
 CREDITED = ("rule", "executor")
-EXPONENTS = frozenset({"sigma", "mu"})          # the `ParamResult` fields a certificate proves (`solve.RULE_KINDS`)
-STRUCTURE = frozenset({"param", "geometry"})    # graph structure: the certificate's trusted bound lines
 
 
 class Level(Enum):
@@ -99,45 +96,6 @@ def statuses(d, rules: Mapping, rendered: Iterable[str]) -> dict[str, dict[str, 
     base = verified(d, charged(d, rules), rendered)
     return {name: {c: replace(base, level=Level.UNDETERMINED) if isinstance(v, Undetermined) else base
                    for c in COEFFICIENTS if (v := getattr(rule, c)) is not None} for name, rule in rules.items()}
-
-
-def checkable(s) -> bool:
-    """Whether the certificate checker can name ``s`` in a read (`Report.reads`): a premise of its rests table
-    (`claims.rests`, `Generated/Rests.lean`), by name or per-op family. The checker never names another, so a read
-    without it says nothing of it."""
-    from .claims import rests
-    names = {premise for *_, premise in (*rests.pairs(), *rests.by_kind(), *rests.readings())}
-    families = {family for _, family in (*rests.by_family(), *rests.by_reading())}
-    return s.name in names or s.family in families
-
-
-def narrowed(rules: Mapping, d, premises: Mapping) -> dict:
-    """``rules`` with each coefficient computed from rule exponents alone (`Rule.sources`: their fields and the graph
-    structure its parameter reads) no longer charged with a premise the certificate checker can name (`checkable`) and
-    stated in the certificate (``d``'s `Derivation.stated`, `param_stated`) that no certified proof of those exponents
-    reads (``premises``: `certificate.exponent_premises`). A coefficient reading anything else, from an uncertified
-    exponent or from none, keeps its charge: the certificate does not prove it. Issues and claims stay charged."""
-    from .exponents import Var
-    scope = {s.name for s in (*d.stated, *(s for found in d.param_stated.values() for s in found))}
-    every = (*charged(d, rules), *d.stated)
-    droppable = scope - {s.name for s in every if not checkable(s)}
-
-    def one(rule, c: str, v: Verification) -> Verification:
-        sources = (rule.sources or {}).get(c)
-        exponents = sources and sources & EXPONENTS
-        if v.level is Level.UNDETERMINED or not exponents or sources - EXPONENTS - STRUCTURE:
-            return v
-        read = [premises.get(Var(kind, rule.param)) for kind in exponents]
-        if None in read:
-            return v
-        kept = frozenset().union(*read)
-        stated = tuple(s for s in v.stated if s not in droppable or s in kept)
-        if v.level is not Level.STATED or stated or v.issues:      # a failed one stays failed
-            return replace(v, stated=stated)
-        return replace(v, stated=stated, level=Level.DERIVED if v.uncredited else Level.PROVED)
-
-    return {name: replace(rule, verification={c: one(rule, c, v) for c, v in rule.verification.items()})
-            for name, rule in rules.items()}
 
 
 def failed(rules: Mapping, misses: Iterable[str]) -> dict:

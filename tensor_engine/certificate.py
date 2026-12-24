@@ -605,47 +605,6 @@ def _redual(emitted: Emitted, report: Report) -> Emitted:
     return replace(emitted, text="\n".join(out))
 
 
-def exponent_premises(d, emitted: list[Emitted], reports: list[Report]) -> dict[Var, frozenset[str] | None]:
-    """By rule exponent of ``d`` (`solve.RULE_KINDS`), the stated premises the strict check's proofs of it read: of its
-    step in every final solve where it is one (`Report.reads`: its rows' and the solve's, `Cert.readsOf`) and, for each
-    pin the step holds (`Report.pins`), none for an input (``given``) and the same exponent's in each single-axis solve
-    for a ``product`` of them (`Core/Pins.lean`'s `part`). None where any of these is uncertified, it is no `Mono`, a
-    scaling axis of ``d`` has no single-axis solve of it, or a certified single-axis value is not ``d``'s."""
-    if any(report.accepted for report in reports):
-        raise ValueError("a what-if is no verdict: narrowing needs the strict check")
-    solves = [(None if len(axis := next(line for line in e.text.split("\n") if line.startswith("axis ")).split()) > 2
-               else axis[1], e, r) for e, r in zip(emitted, reports)]
-    single = {axis: (e, r) for axis, e, r in solves if axis is not None}
-
-    def proved(v: Var, axis: str | None, e: Emitted, r: Report) -> frozenset[str] | None:
-        if r.justified.get(v) == "given":
-            return frozenset()
-        if r.justified.get(v) == "product":
-            return held(v)
-        if r.verdicts.get(v) != "certified" or axis is not None and (
-                solve._at(solve._rule(d, v), {axis: Fraction(1)}) != e.solution[e.variables.index(v)]):
-            return None
-        return union([frozenset(r.reads[v][1]), *(held(w) for w in r.pins.get(v, ()) if r.justified.get(w) == "product")])
-
-    def held(v: Var) -> frozenset[str] | None:
-        return union([proved(v, axis, e, r) for axis, (e, r) in single.items() if v in r.verdicts])
-
-    out = {}
-    axes = d.graph.scaling_axes
-    for v in dict.fromkeys(v for r in reports for v in r.verdicts if v.kind in solve.RULE_KINDS):
-        rule = solve._rule(d, v)
-        if not isinstance(rule, Mono) or any(a not in single or v not in single[a][1].verdicts for a in axes | rule.axes):
-            out[v] = None
-        else:
-            out[v] = union([proved(v, axis, e, r) for axis, e, r in solves if v in r.verdicts])
-    return out
-
-
-def union(found: list[frozenset[str] | None]) -> frozenset[str] | None:
-    """The union of ``found``; None if it is empty or any is (unproved)."""
-    return None if not found or None in found else frozenset().union(*found)
-
-
 def _decode(text: str) -> str:
     """One canonical percent-encoded field, after splitting the report into records."""
     value = untoken(text)
