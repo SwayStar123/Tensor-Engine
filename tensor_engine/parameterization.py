@@ -12,7 +12,9 @@ from __future__ import annotations
 import functools
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field, fields, replace
 from enum import Enum
 from fractions import Fraction
 
@@ -83,6 +85,35 @@ def _schedule_factor(base, factor):
 
 
 # ----- rendering -------------------------------------------------------------------------------
+
+_fields_read: ContextVar[set[str] | None] = ContextVar("_fields_read", default=None)
+_FIELDS = frozenset(f.name for f in fields(ParamResult))
+
+
+class _Watched(ParamResult):
+    """A `ParamResult` whose field reads, its copies' (`replace`) included, go to the active `_reading`."""
+
+    def __getattribute__(self, name):
+        if name in _FIELDS and (read := _fields_read.get()) is not None:
+            read.add(name)
+        return super().__getattribute__(name)
+
+
+@contextmanager
+def _reading():
+    """Takes the `_Watched` fields read since the last take (`take()`)."""
+    read: set[str] = set()
+    token = _fields_read.set(read)
+
+    def take() -> frozenset[str]:
+        out = frozenset(read)
+        read.clear()
+        return out
+    try:
+        yield take
+    finally:
+        _fields_read.reset(token)
+
 
 STEP_FIELDS = ("lr", "eps", "weight_decay")
 
@@ -377,6 +408,9 @@ class Rule:
     # the optimizer contract its coefficients were derived under (`Derivation.contract`), which `param_groups` executes
     # against; None: no contract (rendered from a derivation without one, built by hand, or loaded without one)
     contract: Contract | None = field(default=None, kw_only=True, compare=False)
+    # by coefficient, the `ParamResult` fields its value is computed from (None: it also reads what the derivation
+    # computes beyond its own parameter's result: schedules, step shares, coupled decay); None: not rendered
+    sources: Mapping[str, frozenset[str] | None] | None = field(default=None, kw_only=True, compare=False)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
     verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
     # the derivation's refusals naming it (`NotDerived`): its coefficients are not derived, so `rule_for` refuses it
@@ -579,9 +613,20 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
                            qualified_by=premises[name],
                            role=source_roles[name], stock=None, status=status, unit=gauge.unit)
-    for name, r in d.params.items():
-        alpha = gauge.multiplier(r)
-        init = None if r.sigma is None else r.sigma - alpha
+    for name, plain in d.params.items():
+        r = _Watched(**{f: getattr(plain, f) for f in _FIELDS})
+        with _reading() as take:
+            alpha = gauge.multiplier(r)
+            sources = {"multiplier": take()}
+            init = None if r.sigma is None else r.sigma - alpha
+            sources["init_std"] = sources["multiplier"] | take()
+            if r.mu is not None:
+                lr = optimizer.lr(r, alpha)
+                sources["lr"] = sources["multiplier"] | take()
+                eps = optimizer.eps(r, alpha)
+                sources["eps"] = sources["multiplier"] | take()
+                wd = optimizer.weight_decay(r, lr, radius)
+                sources["weight_decay"] = sources["lr"] | take()
         if r.mu is None:                    # frozen, or not stepped (`Derivation.unstepped`): its init only
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
             past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, outputs[name], inherited)
@@ -589,12 +634,10 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
                                qualified_by=premises[name], role=roles[name], stock=None,
-                               status=status, unit=gauge.unit, past_crossover=past)
+                               status=status, unit=gauge.unit, past_crossover=past, sources=sources)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
-        lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
-        wd = optimizer.weight_decay(r, lr, radius)
         transform = optimizer.transform_for(r.param, r.geometry)
         reading, alternatives, decay_box, chosen = None, (), (), ()
         share = shares.get(name)
@@ -607,9 +650,12 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                     from .rescaling import scale_invariant      # rescaling imports this module
                     invariant = scale_invariant(d.graph, optimizer)
                 wd, reading, alternatives, decay_box = readings(name, wd, share, run, name in invariant)
+                sources["weight_decay"] = None
                 chosen = (run_record(run),) if reading is not None else ()
         beta1, beta2 = ONE, ONE
+        sources |= dict.fromkeys(("one_minus_beta1", "one_minus_beta2"), frozenset())
         if extra:
+            sources |= dict.fromkeys(("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"))
             lr = _schedule_factor(lr, extra.lr)
             beta1, beta2 = extra.one_minus_beta1, extra.one_minus_beta2
             wd = _schedule_factor(wd, extra.weight_decay)
@@ -670,7 +716,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            past_crossover=past_crossovers(d, name, outputs[name], inherited,
                                                            selections.get(name, ())),
                            decay_reading=reading,
-                           decay_readings=alternatives)
+                           decay_readings=alternatives, sources=sources)
     return {name: rules[name] for name in d.source.params if name in rules}
 
 
