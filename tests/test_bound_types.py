@@ -1,5 +1,5 @@
-"""Attainment as a type system (`bound_types`): every claim a primitive rule reads declares its bound type
-(`Claim.bounds`), and no term an upper-only ATTAINS row types is read witnessed."""
+"""Attainment as a type system (`bound_types`): no term an upper-only ATTAINS row types is read witnessed (that every
+claim a rule reads declares its bound type is `test_claims_positivity`'s, beside the keys it reads)."""
 from __future__ import annotations
 
 import dataclasses
@@ -15,15 +15,7 @@ from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unatt
 from tensor_engine.claims.core import Bounds, shifted
 from tensor_engine.exponents import carries_axis
 from tensor_engine.onset import zero_at_init
-from tests.test_claims_positivity import (GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops,
-                                          returned)  # noqa: F401  (`returned`: every key the rules return)
-
-
-def test_every_claim_a_rule_reads_declares_its_bounds(returned):
-    """The claims behind every term the rules return, over the positivity graphs and configurations, declare what
-    their Lean conclusion pins: a term's type starts from its claim's."""
-    read = {key[2] for key in returned} - {"passthrough"}
-    assert not sorted(name for name in read if CLAIMS[name].bounds is None)
+from tests.test_claims_positivity import GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops
 
 
 def _exposure(factor) -> str:

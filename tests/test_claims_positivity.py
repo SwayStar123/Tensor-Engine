@@ -801,6 +801,13 @@ def test_every_upper_claim_term_a_copy_rule_reads_has_an_entry(copy_returned):
     assert not missing, f"UPPER claim terms a copy rule reads without an ATTAINS entry: {missing}"
 
 
+def test_every_claim_a_rule_reads_declares_its_bounds(returned):
+    """The claims behind every term the rules return, over the positivity graphs and configurations, declare what
+    their Lean conclusion pins (`Claim.bounds`): a term's type starts from its claim's (`bound_types`)."""
+    read = {key[2] for key in returned} - {"passthrough"}
+    assert not sorted(name for name in read if CLAIMS[name].bounds is None)
+
+
 def test_every_returned_term_is_attributed(returned):
     bad = sorted(k for k in returned if k[2] == "UNATTRIBUTED")
     assert not bad, f"terms the instrumentation cannot attribute (extend it): {bad}"
