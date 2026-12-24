@@ -231,7 +231,7 @@ def certified_memory(t, xs, counts, decay=None):
 @dataclass(frozen=True, eq=False, kw_only=True)
 class _Unrolled(Reading):
     """Compare the local kernel to the checked unroll, keeping the Rec as the port of any consumer."""
-    representative: term.Term
+    unrolled: term.Term
 
     def local_inputs(self):
         # The builder consumes theorem order. A bound equation can project from a permutation.
@@ -242,7 +242,7 @@ class _Unrolled(Reading):
 
     def corresponds(self, actual, op):
         from .correspondence import agrees
-        return agrees(replace(self, original=self.representative), actual, op)
+        return agrees(replace(self, original=self.unrolled), actual, op)
 
 
 def _prefix(source, t, visit):
@@ -264,7 +264,7 @@ def _prefix(source, t, visit):
     mask = term.pred(("<=", position, row))
     selected = term.Co((term.B, row, *x.labels[1:]), "where", (mask, x, term.Const((), 0.)))
     prefix = term.red("sum", (position,), selected, axes=(1,))
-    return _Unrolled(source, (visit(x),), build, representative=prefix)
+    return _Unrolled(source, (visit(x),), build, unrolled=prefix)
 
 
 def _lift(t):
@@ -329,7 +329,7 @@ def reading(t, visit):
         except KeyError:
             return False
 
-    cell = _Unrolled(t, operands, emit(step, transition), summary(unroll, 0), representative=eq, domain=domain)
+    cell = _Unrolled(t, operands, emit(step, transition), summary(unroll, 0), unrolled=eq, domain=domain)
     return cell
 
 
