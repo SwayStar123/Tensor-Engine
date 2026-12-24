@@ -3317,3 +3317,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Optimizer.first_steps`), Adagrad (`step_schedules.Accumulated`; `Transform.step_clock` moves the duration rule's
   base lr and eps by K^1/2: lr B^0 D^0 at the matched horizon). `read_optimizer` takes several optimizers. The TP
   limit applies dampened SGD's zero-state term. At torch 2.14.1: 8 of 15 classes derived, 7 refused with reasons.
+- **Certificate emission in one provenance scope (2026-12-24).** `certificate.emit` builds its certificates inside
+  `provenance.scoped`, so the graph's provenance queries run once, not per solve (transformer 15 → 9 s; certificates
+  byte-identical on mlp, transformer, deep_transformer, gpt). Per-coefficient narrowing by `Cert.readsOf` was built and
+  withdrawn as unsound (todo "Per-coefficient premises").

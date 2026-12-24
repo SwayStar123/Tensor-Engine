@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from . import core, measurable, overlap, primitives, rules, solve
+from . import core, measurable, overlap, primitives, provenance, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import reads, term
@@ -401,6 +401,12 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
     derivation = box["d"]
+    with provenance.scoped({}):     # the graph's declared zero set, as unscoped: its queries computed once, not per solve
+        return derivation, _emitted(derivation, lexes, log)
+
+
+def _emitted(derivation, lexes: list, log) -> list[Emitted]:
+    """`emit`'s certificates of ``derivation``'s final solves ``lexes``, built as ``log`` recorded them."""
     _rank_source(derivation.assumptions)
     graph = derivation.graph
     zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
@@ -446,7 +452,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
         text = "\n".join(lines + step_lines + disjunctions + proofs + ub_lines + tail + premises)
         out.append(Emitted(text, list(lex.variables), bound, solution))
-    return derivation, redual(out)
+    return redual(out)
 
 
 def _proof_tokens(proof) -> list[str]:
