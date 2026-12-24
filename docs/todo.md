@@ -2062,6 +2062,10 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   nested-moment programs) have no Lean-vs-torch spot check; the order-one mirror skips them (no integrand reads them).
 - **Sorry scan blind to cached modules.** `test_lake_build_everything` reads `sorry` from lake's replayed warnings; a
   module the artifact cache delivered replays none. Scan with `#print axioms` over every declaration instead.
+- **Rows in any spelling, in the core.** `rowAt` (`Core/ScalarKeys.lean`) reads one max-shifted exponential over its
+  sum, in any product spelling; a row on unshifted scores, a positive base or a mask gets no row and falls back
+  (`rows.candidate`, a Python structural read of x * (sum x)^-1). Match any self-normalising product in the core, with
+  its factor reading proved there.
 - **Cut labels.** Prove every `sel` on a path from an arc's operands has its label in `besides` (`Core/Term.lean`;
   `wholeDims` / `cutKept` rely on it, unproved).
 - **Zero moving leaf.** `ScalarJet.propagate` makes a zero-sign leaf nil whatever its `fixed`; gate it on `fixed` (latent:
