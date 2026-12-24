@@ -558,7 +558,8 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
         return replace(scaled(g, abs(c)), population=None)
     gradient = None if rule.gradient is None else lambda g: rule.gradient(through(g))
     if c == 0:
-        return StepRule(lambda g: tuple(scaled(g, 0.0) for _ in xs), abs_mean=0.0, kurt=0.0, gradient=gradient)
+        return StepRule(lambda g: tuple(scaled(g, 0.0) for _ in xs), abs_mean=0.0, kurt=0.0, gradient=gradient,
+                        keeps_zeros=True)      # a zero gradient keeps every zero
     along = rule.along
     if c < 0 and along is not None and along.mean:
         along = replace(along, mean=-along.mean)
