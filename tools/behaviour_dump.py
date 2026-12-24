@@ -47,10 +47,12 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 # derivation
 # ======================================================================================================
 
-# The release replicas (`tests.known_misses.RELEASE_MODELS`) at the reduced forms the release gates measure
-# (`experiments.models.frontier.REDUCED`: every sublayer kind of a block once), with the optimizers
-# (`experiments.frontier_rules.OPTIMIZERS`) their rules are shipped for; the head-wise V4.1 carries V4.1's own.
-REPLICA_GOLDENS = (("deepseek_v41", "adam"), ("deepseek_v41", "muon"), ("deepseek_v41", "dual"),
+# The release models (`tests.known_misses.RELEASE_MODELS`): the demos' dense Llama as the release traces it, and each
+# frontier replica at the reduced form the release gates measure (`experiments.models.frontier.REDUCED`: every sublayer
+# kind of a block once), with the optimizers (`experiments.frontier_rules.OPTIMIZERS`) their rules are shipped for; the
+# head-wise V4.1 carries V4.1's own.
+REPLICA_GOLDENS = (("llama_dense", "adam"), ("llama_dense", "muon"), ("llama_dense", "dual"),
+                   ("deepseek_v41", "adam"), ("deepseek_v41", "muon"), ("deepseek_v41", "dual"),
                    ("deepseek_v41_headwise", "deepseek_v41"),
                    ("kimi_k3", "adam"), ("kimi_k3", "muon"), ("kimi_k3", "dual"), ("kimi_k3", "hyperp"),
                    ("kimi_k3", "moonlight"))
@@ -89,21 +91,31 @@ def _graph_dump(graph: str, default_case=None) -> str:
     return "\n".join(buf) + "\n"
 
 
-def _replica_dump(model: str, optimizer: str) -> str:
-    """The replica traced under its language-model loss, derived under default assumptions: the grid's case text plus
-    the exposure each parameter's clocks read (`Rule.exposure`), which the rule table does not show."""
+def _replica_trace(model: str):
+    """``model`` traced under its language-model loss."""
     import torch
 
-    from experiments.frontier_rules import OPTIMIZERS
-    from experiments.models.frontier import REDUCED
-    from tensor_engine import Exposure, derive_for, parameterize, trace
-    from tensor_engine.objectives import CROSS_ENTROPY
-    from tests.derivation_grid import RULE_SETTINGS, format_derivation_case
-    replica, opt = REDUCED[model], OPTIMIZERS[optimizer]
     torch.manual_seed(0)
-    traced = trace(replica.build, lambda m: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
-                   axes=replica.trace_axes, objective=CROSS_ENTROPY)
-    d = derive_for(traced.graph, opt)
+    if model == "llama_dense":      # the release's own trace (`tools.formalization_map.release_rules`)
+        from experiments.demos.predictions import TRACE_SEQ, proxy_config
+        from experiments.release import arms
+        return arms.traced_engine(arms._engine_key(proxy_config("dense", seq=TRACE_SEQ)))
+    from experiments.models.frontier import REDUCED
+    from tensor_engine import trace
+    from tensor_engine.objectives import CROSS_ENTROPY
+    replica = REDUCED[model]
+    return trace(replica.build, lambda m: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
+                 axes=replica.trace_axes, objective=CROSS_ENTROPY)
+
+
+def _replica_dump(model: str, optimizer: str) -> str:
+    """The replica traced (`_replica_trace`), derived under default assumptions: the grid's case text plus
+    the exposure each parameter's clocks read (`Rule.exposure`), which the rule table does not show."""
+    from experiments.frontier_rules import OPTIMIZERS
+    from tensor_engine import Exposure, derive_for, parameterize
+    from tests.derivation_grid import RULE_SETTINGS, format_derivation_case
+    opt = OPTIMIZERS[optimizer]
+    d = derive_for(_replica_trace(model).graph, opt)
     rules = [parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS]
     exposures = [f"  exposure {name}: scale={rule.exposure.scale} constant={rule.exposure.constant}"
                  for name, rule in rules[0].items() if rule.exposure != Exposure()]
