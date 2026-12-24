@@ -564,11 +564,17 @@ def _interpreter_contract(primitive, definition):
     return instruction
 
 
+def _interpreted(definition):
+    """The term interpreter the definition's kernel runs (inside its executor snapshot), or None."""
+    from ..defn.run import Interpreted
+    run = getattr(definition.executes_as, "run", None)
+    return run if type(run) is Interpreted else None
+
+
 def _transfer(primitive, op):
     """Hand expressions alone cannot authorize an interpreted instruction."""
-    from ..defn.run import Interpreted
     definition = term_for(primitive, op)
-    if definition is not None and isinstance(definition.executes_as, Interpreted):
+    if definition is not None and _interpreted(definition) is not None:
         return _interpreter_contract(primitive, definition)
     declared = primitive.rule_set
     return None if declared is None else declared.source
@@ -577,7 +583,6 @@ def _transfer(primitive, op):
 def _unary(primitive, op, *, required=False):
     """The executed unary map, with a native witness for its ordered input coordinates."""
     from ..defn.program import require
-    from ..defn.run import Interpreted
     from ..defn.scalar import uniform_map
     if len(op.inputs) != 1 or op.param is not None:
         if required:
@@ -586,8 +591,8 @@ def _unary(primitive, op, *, required=False):
     definition = term_for(primitive, op)
     if definition is not None:
         x, = op.inputs
-        kernel = definition.executes_as
-        if (type(kernel) is Interpreted and kernel.op is op and kernel.out is definition.out
+        kernel = _interpreted(definition)
+        if (kernel is not None and kernel.op is op and kernel.out is definition.out
                 and x.dims == op.output.dims and uniform_map(op, definition)):
             _interpreter_contract(primitive, definition)
             return definition.out
