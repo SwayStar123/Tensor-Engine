@@ -13,7 +13,8 @@ axis, or:
   * an open mean: a parameter gradient whose terms merge into a count K shrinking along the axis
     (`solve.merged_counts`) is their mean, max(m, s K^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE): s one use's reading (the
     exponent), m not derived and at most s, so its slope lies between s's and s K^-1/2's at the fewest groups K: a
-    lower bound reaching that far;
+    lower bound reaching that far. Only for gradients measured at init: after a step the mean builds, its
+    noise-domination is not derived, and the training-scale reading stands on its stated attainment;
   * a first step's unbuilt activation alignment: a contraction reads its change aligned through its own output's
     gradient (dq ~ sum_k dS k); where that gradient is below its steady order at step 1, the first step has not built
     the alignment, so a change that re-reading only those contractions independently puts lower (their term leads it)
@@ -49,11 +50,12 @@ class Bound:
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
     lift: Fraction | None = None    # a rank-one first step's largest gain change along the axis (`rank_one_lifts`)
     slack: float = 0.0              # a measured excess's reach past the closed side, beyond the allowance
-    reach: Mono | None = None       # a LOWER bound's far edge over the exponent (open side closed there), or None
+    # an open mean's far edge over the exponent: a LOWER bound's ceiling, an UPPER one's closed side moved there
+    reach: Mono | None = None
 
 
 def bounds(d, grads, axis: str, first_step, pooled: Collection | None = None, source=None,
-           stepped=None) -> dict[tuple[str, str], Bound]:
+           stepped=None, at_init: bool = False) -> dict[tuple[str, str], Bound]:
     """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, read off the bound types
     (`bound_types.quantity_types`) of the changes of ``d`` (at a first step its step-1 reading,
     `validate.first_step_reading`) and the gradients of ``grads`` (``d`` at the gradient scale compared), early reads,
@@ -62,7 +64,8 @@ def bounds(d, grads, axis: str, first_step, pooled: Collection | None = None, so
     ``axis`` (`Executed.varying`), the only ones an early read lifts; None: the derivation's rows, unmeasured.
     ``source``: the model's derivation whose step-1 gradient orders `_unbuilt` reads (default ``d``); ``stepped``: the
     executed optimizer where the update compared is step 1 at any counts (default ``first_step``:
-    `validate.Executed.stepped`)."""
+    `validate.Executed.stepped`). ``at_init``: ``grads`` were measured before any step (`validate.Executed.first_pass`),
+    the only rows open means bound."""
     typed = {**quantity_types(d, ("delta",)), **quantity_types(grads, ("grad", "param"))}
     reads = _early_reads(d.graph, axis)
     if pooled is not None:
@@ -77,10 +80,10 @@ def bounds(d, grads, axis: str, first_step, pooled: Collection | None = None, so
     if stepped is not None:
         for key, bound in _unbuilt_alignment(d, axis, stepped, d if source is None else source).items():
             found[key] = _merged(key, found[key], bound, axis) if key in found else bound
-    for key, bound in _open_means(grads, axis).items():
+    for key, bound in (_open_means(grads, axis) if at_init else {}).items():
         other = found.get(key)
-        if other is not None and other.side == UPPER and other.lift is None:     # its closed side moved by the reach
-            found[key] = replace(other, why=f"{other.why}; {bound.why}", slack=other.slack + float(bound.reach.get(axis)))
+        if other is not None and other.side == UPPER and other.lift is None:     # its closed side moves by the reach
+            found[key] = replace(other, why=f"{other.why}; {bound.why}", reach=bound.reach)
         else:
             found[key] = bound if other is None else _merged(key, other, bound, axis)
     return found

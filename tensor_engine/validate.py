@@ -2443,7 +2443,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     crossed = {key: found for source, kinds in sources
                for key, found in source.crossed_along(axis, ratios, step=step, tolerance=SMALL_SIZES).items()
                if key[0] in kinds}
-    one_sided = bounds(changes, grads, axis, executed.first_step, executed.varying, derived, executed.stepped)
+    one_sided = bounds(changes, grads, axis, executed.first_step, executed.varying, derived, executed.stepped,
+                       executed.first_pass)
     damped, optimizer = [name for quantity, name in keys if quantity == "damped"], executed.optimizer
     # the damped rows measured, those the caller left out, and those left unread for differing units at roundoff
     # (`_mixed_roundoff`)
@@ -2582,13 +2583,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                                  "does (a change's exponent is the largest of its contributions)")
         if quantity == "damped":
             bound, ceiling, incomplete, _ = damped_rows[name]
-        elif bound is not None and bound.reach is not None:
-            ceiling = engine_slope(m + bound.reach, axis, ratios)
-        if bound is not None and bound.floor is not None:
-            floor = engine_slope(bound.floor, axis, ratios)
-            if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):
-                # its attained part leads over these ratios: two-sided here, but for a raising lift
-                bound, floor = None if bound.lift is None else replace(bound, side=LOWER, floor=None), None
+        if bound is not None:
+            bound, floor, far = _bound_slopes(bound, m, axis, ratios)
+            ceiling = far if far is not None else ceiling     # else a damped row's (`damped_bounds`)
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ()) + (
             own_stated if quantity == "own" else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
@@ -2605,6 +2602,28 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
             if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
             for c in checks]
+
+
+def _bound_slopes(bound: Bound, m, axis: str, ratios) -> tuple[Bound | None, float | None, float | None]:
+    """(``bound`` over ``ratios`` of the reading ``m``, its floor's slope, its ceiling's): an attained part leading
+    over them makes the row two-sided there, but for a raising lift or an open mean; an open mean's reach
+    (`Bound.reach`) is a LOWER bound's ceiling, and moves an UPPER one's closed side. Each slope is fitted
+    (`engine_slope`), as an envelope's exponent can differ from it."""
+    engine, floor, ceiling = engine_slope(m, axis, ratios), None, None
+    if bound.floor is not None:
+        floor = engine_slope(bound.floor, axis, ratios)
+        if bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine:
+            floor = None
+            if bound.lift is None and bound.reach is None:
+                return None, None, None
+            bound = replace(bound, side=LOWER, floor=None)
+    if bound.reach is not None:
+        far = engine_slope(m + bound.reach, axis, ratios)
+        if bound.side == LOWER:
+            ceiling = far
+        else:
+            bound = replace(bound, slack=bound.slack + far - engine, reach=None)
+    return bound, floor, ceiling
 
 
 def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str, ratios, step: int,

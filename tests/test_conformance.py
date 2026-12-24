@@ -25,7 +25,7 @@ from torch import nn
 from tests.beta_domains import domain_betas
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.exponents import ONE, mono_max
+from tensor_engine.exponents import ONE, Envelope, mono_max
 from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
@@ -37,10 +37,10 @@ from tensor_engine.kinks import BAND, check_kinks, null_residual
 from tensor_engine.primitives import forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
-from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _inputs, _ratios, conformance,
-                                    engine_slope, expect, expected_quantities, fired, gate, held_reading,
-                                    mean_loss, measure, measure_first_step, measured, off, powered_seeds,
-                                    stale)
+from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _bound_slopes, _classes, _inputs, _ratios,
+                                    conformance, engine_slope, expect, expected_quantities, fired, gate,
+                                    held_reading, mean_loss, measure, measure_first_step, measured, off,
+                                    powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
@@ -1727,6 +1727,38 @@ def test_an_open_mean_fires_above_its_reach():
                          edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression"))
     fired = _fired(checks, case.allowance, "param   pooled_bias ")
     assert fired and fired[0].endswith("above its ceiling -0.50"), validate.fired(checks, case.allowance)
+
+
+def test_an_open_mean_bounds_only_gradients_measured_at_init():
+    """After a step the mean builds and no noise domination is derived, so the pool case's parameter rows along
+    compression are checked on both sides again (`bounds.bounds`, ``at_init``); at init each is a lower bound with a
+    ceiling."""
+    case = _cases()["pool"]
+    kwargs = dict(case.kwargs) | {"seeds": 2}
+
+    def rows(step):
+        checks = conformance(case.graph(), ADAM, "compression", **kwargs, step=step)
+        return {c.name: (c.side, c.ceiling is not None) for c in checks if c.quantity == "param"}
+    at_init, stepped = rows(1), rows(2)
+    assert at_init and set(at_init.values()) == {(LOWER, True)}
+    assert set(stepped) == set(at_init) and set(stepped.values()) == {(None, False)}
+
+
+@pytest.mark.parametrize("side, floored, expected", [(LOWER, False, (LOWER, 0.0, True)),
+                                                     (UPPER, False, (UPPER, 0.5, False)),
+                                                     (UPPER, True, (LOWER, 0.0, True))])
+def test_an_open_mean_s_reach_moves_an_envelope_row_s_fitted_slope(side, floored, expected):
+    """An envelope reading max(1, r^-1) over ratios spanning its crossover fits a slope (-1/2) that is not its
+    exponent (0): the reach r^+1/2 moves the fitted far edge, a LOWER bound's ceiling or an UPPER one's closed side;
+    an UPPER bound whose floor leads there is two-sided on its reading but still reaches that far."""
+    m, ratios = Envelope(((ONE,), (Mono.of(compression=-1),))), (0.25, 1, 4)
+    bound = Bound(side, "open mean", floor=m if floored else None, reach=Mono.of(compression=Fraction(1, 2)))
+    found, floor, ceiling = _bound_slopes(bound, m, "compression", ratios)
+    engine = engine_slope(m, "compression", ratios)
+    assert engine == pytest.approx(-0.5) and floor is None
+    assert (found.side, found.slack, ceiling is not None) == (expected[0], pytest.approx(expected[1]), expected[2])
+    if ceiling is not None:
+        assert ceiling == pytest.approx(engine + 0.5)
 
 
 @pytest.mark.parametrize("copied", [True, False])
