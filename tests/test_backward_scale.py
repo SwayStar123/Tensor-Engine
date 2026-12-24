@@ -8,7 +8,7 @@ import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
-from tensor_engine.assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
+from tensor_engine.assumptions import (PRODUCT_SCALE_DELOCALISATION, RANDOM_BACKWARD_INDEPENDENCE,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Assumptions, Decision)
 from tensor_engine.backward_scale import Budget, band, budgets, width_threshold
 from tensor_engine.graph import Count, Reduction
@@ -30,7 +30,7 @@ def chain(width: int = 256, out: int = 16, uses=None, base_uses: int | None = US
 
 
 def regimes(d) -> dict[str, set[str]]:
-    read = {RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, PRODUCT_SCALE_COEFFICIENT}
+    read = {RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, PRODUCT_SCALE_DELOCALISATION}
     return {name: {s.name for s in found if s in read} for name, found in d.param_stated.items()}
 
 
@@ -49,8 +49,8 @@ def test_a_square_source_within_its_query_budget_is_certified_in_training():
     exponent, so V rests on its coefficient alone; R is tall (16 / 256), certified at any Q, its own backward row on
     the coefficient too."""
     d = derive_for(chain(), ADAM, Assumptions(steps=3))
-    assert regimes(d) == {"V": {PRODUCT_SCALE_COEFFICIENT.name}, "W": {PRODUCT_SCALE_COEFFICIENT.name},
-                          "R": {PRODUCT_SCALE_COEFFICIENT.name}}
+    assert regimes(d) == {"V": {PRODUCT_SCALE_DELOCALISATION.name}, "W": {PRODUCT_SCALE_DELOCALISATION.name},
+                          "R": {PRODUCT_SCALE_DELOCALISATION.name}}
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE not in d.stated
     reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
     assert set(reasons) == {Decision.DERIVED}
@@ -65,8 +65,8 @@ def test_a_source_past_or_without_its_query_budget_stays_stated(steps, why):
     """Past the budget (or with no horizon stated) W's trained reading stays stated on V and on W (its own backward
     row reads it), with its reason; R's tall certificate needs no count."""
     d = derive_for(chain(), ADAM, Assumptions(steps=steps))
-    assert regimes(d)["V"] == {TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name, PRODUCT_SCALE_COEFFICIENT.name}
-    assert regimes(d)["W"] == {TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name, PRODUCT_SCALE_COEFFICIENT.name}
+    assert regimes(d)["V"] == {TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name, PRODUCT_SCALE_DELOCALISATION.name}
+    assert regimes(d)["W"] == {TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name, PRODUCT_SCALE_DELOCALISATION.name}
     reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
     assert reasons[Decision.UNDECIDED].startswith(why)
     assert "R at R: tall" in reasons[Decision.DERIVED]
@@ -270,7 +270,7 @@ def test_a_use_once_before_token_separable_ops_is_certified_per_token_at_init():
     assert budgets(separated(), INIT)["W"].reason == "W at W: " + RELEASE
     d = derive_for(separated(), ADAM, INIT)
     assert RANDOM_BACKWARD_INDEPENDENCE not in d.stated
-    assert PRODUCT_SCALE_COEFFICIENT.name in regimes(d)["V"]
+    assert PRODUCT_SCALE_DELOCALISATION.name in regimes(d)["V"]
     assert RANDOM_BACKWARD_INDEPENDENCE.name not in regimes(d)["V"]
     assert "W at W: " + RELEASE in decided(d, RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]
 
@@ -527,14 +527,14 @@ def test_certified_trained_gradients_conform_on_graphmodel():
                          assumptions=Assumptions(steps=3), step=3)
     assert measured(checks) == expected_quantities(graph, first_pass=False)
     stated = {s for c in checks if c.quantity in ("grad", "param") for s in c.stated}
-    assert PRODUCT_SCALE_COEFFICIENT in stated
+    assert PRODUCT_SCALE_DELOCALISATION in stated
     assert not stated & {TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE}
     assert off(checks, 0.15) == []
 
 
 def test_a_nested_pretraining_solve_reads_its_backward_regimes_under_its_own_zero_set():
     """A tall Gaussian W after a trainable V on one branch, a pretrained head on the other, W zero-init outside: the
-    head's pretraining solve draws W at random, so V's record there rests on W's product scale coefficient, as the same
+    head's pretraining solve draws W at random, so V's record there rests on W's product scale delocalisation, as the same
     graph derived on its own (init-scale gradients) does."""
     from unittest import mock
 
@@ -560,7 +560,7 @@ def test_a_nested_pretraining_solve_reads_its_backward_regimes_under_its_own_zer
         derive(graph(True), assumptions, init={"W": "zero"})
     nested = [d for d in exported if d.graph.params["head"].trainable]
     alone = derive(graph(False), assumptions)
-    assert len(nested) == 1 and PRODUCT_SCALE_COEFFICIENT.name in regimes(alone)["V"]
+    assert len(nested) == 1 and PRODUCT_SCALE_DELOCALISATION.name in regimes(alone)["V"]
     assert regimes(nested[0])["V"] == regimes(alone)["V"]
 
 

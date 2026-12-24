@@ -1420,7 +1420,7 @@ _PROBE = Mono.of(width=1)
 def _gradient_flow(graph: Graph, assumptions, scales: dict):
     """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on, at training gradient
     scale their trained readings, `Stated.trained`, each with its `Stated.summed`: the gradients upstream sum its
-    vectors; at a use `backward_scale` certifies, its coefficient alone) for each input the gradient reaches; per
+    vectors; at a use `backward_scale` certifies, its delocalisation alone) for each input the gradient reaches; per
     trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs
     whose forward scale its backward and its own gradient reading read; the tensors the loss's gradient reaches; per
     tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a
@@ -1435,7 +1435,7 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     facts = None if training else measurable.analyse(graph)
 
     def readings(regimes, use=None):
-        """At training gradient scale their trained readings; a certified ``use``'s backward its coefficient alone."""
+        """At training gradient scale their trained readings; a certified ``use``'s backward its delocalisation alone."""
         read = [backward_scale.reading((r.trained or r) if training else r, use, certified) for r in regimes]
         return tuple(dict.fromkeys(read + [r.summed for r in read if r.summed is not None]))
 

@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — The product scale premise is the certified order, not a coefficient 1
+
+Where `backward_scale` certifies a use, its backward regime was replaced by "product scale coefficient": W0ᵀg at its
+CLT size with coefficient 1, recorded refuted as stated (P60b / P60c bound it within a band, natural training 0.58–3.6)
+yet charged in 8 of 9 release replica goldens. Nothing read the 1: `rules.backward` reads the order (an exponent), and
+the band's ends depend only on Q and the aspect, both fixed along the family, so the whole-vector order is certified; a
+step constant read at 1 states `backward CLT constant`. Restated as "product scale delocalisation": the certified order,
+with a slice, mask or coordinate at the whole vector's order assumed. No exponent moves. A stated premise recorded
+refuted as stated now fails `test_formalization_map`.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

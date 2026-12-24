@@ -813,3 +813,11 @@ def test_release_rules_render_every_release_model():
     for model, rules in found.items():
         stepped = [rule for rule in rules.values() if rule.lr is not None]
         assert stepped and all(rule.verification for rule in stepped), model
+
+
+def test_no_stated_premise_is_refuted_as_stated():
+    """A premise the engine states holds in the form the evidence supports: one recorded refuted as stated is restated
+    (as `product scale delocalisation` was from a coefficient 1 to its certified order), never charged as is."""
+    sites, _ = fm.stated_sites()
+    refuted = {name for name, status in fm.ASSUMPTION_DISPOSITIONS.items() if "refuted as stated" in status}
+    assert not refuted & set(sites)

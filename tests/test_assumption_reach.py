@@ -726,7 +726,7 @@ def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
                and confirmed["stated"][name]["status"] == "checked" for name, a in control["stated"].items()
                if name in confirmed["stated"])
     # stated by one model alone: the control's backward readings that the confirmed model's base build certifies
-    # (`backward_scale`'s tall readout) less the confirmed model's product scale coefficient the control lacks
+    # (`backward_scale`'s tall readout) less the confirmed model's product scale delocalisation the control lacks
     extra = (sum(a["status"] not in reach.DISCHARGED for name, a in control["stated"].items()
                  if name not in confirmed["stated"])
              - sum(a["status"] not in reach.DISCHARGED for name, a in confirmed["stated"].items()

@@ -817,20 +817,22 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
     "keeps one use's is `use-sum noncancellation`.",
 )
 
-PRODUCT_SCALE_COEFFICIENT = Stated(
-    "product scale coefficient",
-    "The backward product W0^T g at a use `backward_scale` certifies is read at its CLT size s^2 fan_out ms(g) with "
-    "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified (refereed on paper, "
-    "not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source tall on the "
-    "whole family (any g, any training), else read only through causal products with Q queries per orientation fixed "
-    "along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within `backward_scale.band`, or at init "
-    "per token for a source used once whose downstream is token-separable into per-entry loss laws, ln(3Q / delta) / "
-    "fan nonincreasing along every family axis and eps < 1 from the base build up, within band(1, aspect) "
-    "(claims.PER_TOKEN_STEP0_BACKWARD, in Lean; the trained budget's Q is unchanged): Q is the base build's per-step "
-    "count, a batch transfer at fixed width is not checked (eps grows like sqrt(log B / d*)). In training that Q "
-    "counts the stated run length (`Assumptions.steps`): the premise is that the run length is fixed, the certificate "
-    "does not hold across a duration or batch transfer, which the engine does not check. The skip-branch cross moment "
-    "is not covered (`attained change not cancelled`).",
+PRODUCT_SCALE_DELOCALISATION = Stated(
+    "product scale delocalisation",
+    "The backward product W0^T g at a use `backward_scale` certifies is read at its CLT order s^2 fan_out ms(g), "
+    "every coordinate and slice alike. Certified (refereed on paper, not in Lean) for the whole vector only, and only "
+    "up to a factor fixed along the family, not at coefficient 1: the exponents read the order alone (a constant read "
+    "at coefficient 1 is `backward CLT constant`). Assumed: that delocalisation, a slice, mask or coordinate at the "
+    "whole vector's order. Certified for a Gaussian source tall on the whole family within [(1 - sqrt(rho))^2, "
+    "(1 + sqrt(rho))^2] (any g, any training), else read only through causal products with Q queries per orientation "
+    "fixed along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within `backward_scale.band`, or "
+    "at init per token for a source used once whose downstream is token-separable into per-entry loss laws, "
+    "ln(3Q / delta) / fan nonincreasing along every family axis and eps < 1 from the base build up, within "
+    "band(1, aspect) (claims.PER_TOKEN_STEP0_BACKWARD, in Lean; the trained budget's Q is unchanged): Q is the base "
+    "build's per-step count, a batch transfer at fixed width is not checked (eps grows like sqrt(log B / d*)). In "
+    "training that Q counts the stated run length (`Assumptions.steps`): the premise is that the run length is fixed, "
+    "the certificate does not hold across a duration or batch transfer, which the engine does not check. The "
+    "skip-branch cross moment is not covered (`attained change not cancelled`).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
@@ -864,8 +866,8 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "engine's pass as such a program is not formalised. A fan ratio growing with width has only the operator-norm "
     "upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or exceed 1 + rho (on paper; "
     "measured: tests/test_transpose_bounds.py, docs/findings_log.md 2026-11-10). Stated where `backward_scale` does "
-    "not certify its source at one snapshot (Q = its per-step uses), in any order; where it does, only the coefficient "
-    "(`product scale coefficient`). At training gradient scale: `trained random backward independence`.",
+    "not certify its source at one snapshot (Q = its per-step uses), in any order; where it does, only its "
+    "delocalisation (`product scale delocalisation`). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich_limit", "transpose_event_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,

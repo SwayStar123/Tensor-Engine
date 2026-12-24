@@ -1,8 +1,8 @@
-"""The scale certificates of a Gaussian source's backward product W0^T g (`PRODUCT_SCALE_COEFFICIENT`; P60b, P60c):
+"""The scale certificates of a Gaussian source's backward product W0^T g (`PRODUCT_SCALE_DELOCALISATION`; P60b, P60c):
 from its shape alone at a tall use, else within a query budget, else at init per token where its one use's downstream
 is token-separable (`claims.PER_TOKEN_STEP0_BACKWARD`). `budgets` decides each use at a gradient scale,
-`reading` swaps a certified use's backward regime for the coefficient. `width_threshold` is the premise and `band` the
-constant, each the one place a later result changes."""
+`reading` swaps a certified use's backward regime for its delocalisation. `width_threshold` is the premise and `band`
+the constant, each the one place a later result changes."""
 from __future__ import annotations
 
 import math
@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import partial
 
-from .assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
+from .assumptions import (PRODUCT_SCALE_DELOCALISATION, RANDOM_BACKWARD_INDEPENDENCE,
                           TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Decided, Decision, GradientScale, Stated)
 from .claims import PER_TOKEN_STEP0_BACKWARD
 from .claims.transpose_bounds import band_eps, per_token_u
@@ -327,9 +327,9 @@ def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
 
 
 def reading(regime: Stated, use: str | None, certified: dict[str, Budget]) -> Stated:
-    """What the backward of ``use`` reading ``regime`` states: the coefficient alone where it certifies it."""
+    """What the backward of ``use`` reading ``regime`` states: its delocalisation alone where it certifies the order."""
     if regime in REGIMES.values() and use in certified and certified[use].certified:
-        return PRODUCT_SCALE_COEFFICIENT
+        return PRODUCT_SCALE_DELOCALISATION
     return regime
 
 
