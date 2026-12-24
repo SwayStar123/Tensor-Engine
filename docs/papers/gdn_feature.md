@@ -155,7 +155,7 @@ https://github.com/lauyikfung/Amazon_Trainium_Optimizer/tree/main/gdn_mup_code [
    figure's caption relative to the best at $d=1024$ [p:525].
 7. **SUSPECTED, $a_{\log}$ init.** [p:209] attributes $a_{\log}\sim U(0,16)$ to Yang et al. Then $e^{a_{\log}}$ reaches
    $9\times10^6$, so most heads have $\alpha_t\approx0$, against [p:148]'s "bounded away from 0"; likely
-   $a_{\log}=\log A$ with $A$ uniform up to 16 (9b item 5). Width-independent either way.
+   $a_{\log}=\log A$ with $A$ uniform up to 16 (9b item 6). Width-independent either way.
 8. **SUSPECTED, initialization-only estimates.** $\eta_v,\eta_k,\eta_q,\eta_\alpha,\eta_\beta$ rest on $q,k,g,v,S$
    being independent. No argument covers later steps, where updates of order one in the gates and keys can align them
    and change these sums' orders. [p:934] reports $\cos(q,k)\approx0$, one of the pairs.
@@ -165,35 +165,14 @@ https://github.com/lauyikfung/Amazon_Trainium_Optimizer/tree/main/gdn_mup_code [
 
 ### 9b. Our files against this paper
 
-Our files: no note in `docs/research/` or `docs/papers/` and nothing in `tests/references.py` records a claim of this
-paper. No derivation was run for this note.
+No record in `tests/references.py` (kept as a todo: the fixed-heads GDN fixture is a trace of a custom module).
 
-1. **Support.** The engine has a delta-rule scan primitive covering GDN (`tensor_engine/primitives/delta_rule.py:1-17`),
-   with short convolution and a bounded decay (`tests/test_delta_mixers.py:25-58` traces the mixer, including the
-   output gate $\sigma(W_gz)$ that the paper's description [p:99-107] does not have).
-2. **Memory.** The engine reads the memory as min(sequence, decay horizon $\Theta(1)$, erasure horizon $\Theta(d_k)$)
-   (`delta_rule.py:21-25, 137`), and refuses an erasing scan whose memory grows (`delta_rule.py:76-81, 412-413`). The
-   paper's $L_{\rm eff}=O(1)$ [p:252] is the fixed-memory case; its $1/L_{\rm eff}$ rescaling for long context [p:254]
-   is what the engine cannot express for an erasing scan. Item 9a.2 agrees with `EFFECTIVE_MEMORY`: erasure acts on one
-   direction of $d_k$ per step (`tensor_engine/assumptions.py:3342-3355`).
-3. **Width axis differs.** The paper fixes 6 heads and grows the head dimension [p:471-473]; the engine's GDN tests grow
-   the head count at fixed head dimension (`tests/test_delta_mixers.py:30-31`, `tests/test_delta_mixers_gate.py:1-2`).
-   So their agreement on the gate is not a check of the paper's regime, where $W_\alpha,W_\beta$ have fixed fan-out.
-4. **Gate rule, Adam.** Ours: GDN's $W_\alpha$ (fan-out = heads, growing) takes the hidden rule
-   (`tests/test_delta_mixers.py:126-128`; `docs/findings_log.md:4322`). Paper: hidden class, LR $1/n$, variance $1/n$
-   [p:618-620]: same class. SGD: the paper's $1/\sqrt n$ and $\sqrt n$ [p:462] are for fixed heads; we hold no
-   comparison. The engine reads gradients independent at init and aligned in training
-   (`delta_rule.py:83-88`, `GRADIENT_INDEPENDENCE`); the paper's estimates are init-only (9a.8).
-5. **Decay init.** `tests/test_frontend.py:5089-5096` records GDN's per-head $A_{\log}$ as $\log U(1,16)$;
-   `docs/papers/qwen38_flash_next.md:30` records Qwen's as $\log U(0.01,16)$; the paper says $U(0,16)$ for $a_{\log}$
-   itself [p:209]. The engine treats a parameter read through such a map as fixed $O(1)$ init and $O(1)$ steps in its
-   own gauge (`tensor_engine/graph.py:901-903`, `tensor_engine/frontend.py:379-384`); the paper's SGD LR $\sqrt n$
-   [p:462] is the LR that keeps that step $O(1)$ at fixed heads.
-6. **SiLU.** The paper drops the SiLU after the convolutions [p:133]; our traced mixer keeps it
-   (`tests/test_delta_mixers.py:48-50`).
-7. **$\epsilon$, weight decay.** The paper states no scaling for either, so the engine's derived $\epsilon$
-   and decay rules have nothing to compare against.
-8. **Against `docs/papers/hybrid_ssm_transfer.md`.** That paper reports naive μP under AdamW transferring on Mamba
-   hybrids (`hybrid_ssm_transfer.md:11`), against Vankadara et al.'s SSM-specific SGD rules (`:58-64`). This paper
-   cites Vankadara for the failure of μP on diagonal SSMs and for the state-size argument [p:81, p:148]; its AdamW
-   table is likewise plain μP, and its non-standard rules are SGD-only. Neither paper covers the other's recurrence.
+1. **AdamW LRs AGREE** (all); **SGD $q,k,v$ LR 1 AGREES**.
+2. **$W_\alpha,W_\beta$ init (paper $n^{-1/2}$ std, variance $1/n$; engine $n^{-1}$) and SGD gate LRs (paper $W_\alpha,W_\beta$ $n^{-1/2}$, $a_{\log},b$ $n^{1/2}$; engine $n^{-1}$, 1) DISAGREE: differing assumption.** The paper sizes $\partial\mathcal L/\partial\alpha$ by a CLT sum at init [p:376], the engine by the aligned trained gradient (`tensor_engine/primitives/delta_rule.py:83-88`). An independent derivation ($g\perp o$ identity through the $\epsilon$-free RMSNorm) and a probe give $d^{-1/2}$ at init and $\Theta(1)$ after a few steps: they side with the engine.
+3. **Engine looseness (not soundness)**: without SiLU, the `SGD_PEAK` onset-box corner (norm gain at init order × scan sums at trained order) is jointly unattainable through the scale-invariant norm, giving rates $\sqrt d$ below maximal (q/k/v $n^{-1/2}$ etc.). The paper drops SiLU [p:133].
+4. **Exact gate gap**: the paper's softplus-exp decay gate leaves `unresolved` (`tensor_engine/defn/scan.py:366-368`: no contraction gap).
+5. **Memory.** $L_{\rm eff}=O(1)$ [p:252] is the engine's fixed-memory case; its $1/L_{\rm eff}$ rescaling for long context [p:254] is not expressible for an erasing scan (`delta_rule.py:76-81`).
+6. **Decay init.** `tests/test_frontend.py:5089-5096` records GDN's per-head $A_{\log}$ as $\log U(1,16)$; the paper says $U(0,16)$ for $a_{\log}$ itself [p:209] (9a.7).
+7. **$\epsilon$, weight decay.** The paper states no scaling, so nothing to compare.
+
+Engine comparison (adjudicated 2026-12-24): AdamW LRs and SGD $q,k,v$ AGREE; gate init and SGD gate LRs DISAGREE (differing assumption).

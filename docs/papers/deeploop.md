@@ -90,20 +90,11 @@ The arithmetic of §4 and the thresholds was recomputed and agrees.
 
 ### 9b. Our files against the paper
 
-**Looped depth in the engine.**
-- The graph IR expresses full depth tying: `Graph.tie_depth` (`tensor_engine/graph.py:582-590`) shares a parameter across all layers of a stream; a $K$-layer looped unit would be a $K$-update block with every weight tied and depth $=R$ (our reading; no model or test derives that form here).
-- The traced frontend cannot: a parameter shared between stack blocks is refused (`tensor_engine/frontend.py:4446-4447`; ALBERT-style tying, `docs/todo.md:1715-1718`). Probed on a one-block module looped in Python: with the loop count as a depth axis the trace raises "the builds trace to different graphs" (`frontend.py:5440`); at a fixed $R=3$ it traces, with no depth axis and `graph.depth_tied` empty. So the loop count is not a scaling axis of any traced model.
-- First-step constants refuse depth-tied graphs (`tensor_engine/step_constants.py:2043-2045`).
+The paper states no LR, $\epsilon$ or decay rule, so there is no coefficient cell to compare. No record.
 
-**Alignment.**
-- The engine reads depth-tied writes as coherent over depth (`Assumptions.depth_tied`, derived in `tensor_engine/roles.py:162-184`; forward requirement `tensor_engine/defn/fold.py:255-267`; `docs/findings_log.md:10224-10236`, inputs stated near-identical). That is the paper's $\gamma=1$. There is no tied analogue of an intermediate $\gamma$ (the `depth_coherence` $\beta$ option, `tensor_engine/assumptions.py:2923-2926`, is for update-built changes).
-- The paper bounds only update sensitivity, not the forward sum of coherent branch writes (RMSNorm fixes forward scale [m:706-708]); the engine requires the branches summed over depth to stay within the stream's scale at init (`fold.py:265-267`) and applies coherent gains to tied gradients (`tensor_engine/solve.py:9147-9159`).
+- **Aligned $p=\frac12$** corresponds qualitatively (not the same gauge) to the engine's coherent tied reading: branch $L^{-1}$ at depth-free init. Depth tying is `Graph.tie_depth` (`tensor_engine/graph.py:582-591`), read as coherent over depth (`tensor_engine/roles.py:162-184`, stated at `tensor_engine/solve.py:9249-9254`).
+- **Gap: intermediate visit alignment.** A tied block is always read fully coherent; the paper's intermediate $\gamma$ has no engine form.
+- **Traced models.** Loops do not trace (`tensor_engine/frontend.py:4446-4447`, `:5440`), and first-step constants refuse tied graphs (`tensor_engine/step_constants.py:2043-2045`).
+- **Post-LN.** $N(\alpha x+f)$ inside the norm does not trace (`frontend.py:5240`); an $\epsilon$-free ${\rm RMSNorm}(\alpha x+f)={\rm RMSNorm}(x+f/\alpha)$, so $\alpha$ is a branch multiplier. Tied Post-LN in the IR (`stream_map` of $N(x+f)$, `conformance_graph(weights=True)`, `tensor_engine/primitives/stream_map.py:87`) derives: branch $L^{-1}$, hidden LR and $\epsilon$ exponents $n^{-1}$ in width, in-stream norm-gain LR $L^{-1}$, $\epsilon$ $L\,n^{-1}$. The paper instead puts depth into $\alpha$ and the init gain $\beta$ [m:884-885].
 
-**Post-LN in the engine.**
-- `x = N(x + f(x))` is a `stream_map` on the stream (`tensor_engine/primitives/stream_map.py:1-11`, a stated transport premise; `README.md:673`).
-- `N(αx + f(x))` with $\alpha\ne1$ does not trace (probed: "no residual add found", `frontend.py:5240`; with $\alpha=(2N)^{1/2}$ over a depth axis the added blocks do not pair). An eps-free RMSNorm gives $\mathrm{RMSNorm}(\alpha x+f)=\mathrm{RMSNorm}(x+f/\alpha)$ for $\alpha>0$ (ours), so the paper's $\alpha$ acts as a branch multiplier $1/\alpha$, which the engine derives rather than reads.
-- Untied Post-LN golden (an MLP stack with LayerNorm; `tests/golden/derivation/post_norm.txt:297-312`, Adam, μP): branch multiplier $L^{-1}$, hidden-matrix init $n^{-1/2}$ (no depth factor), lr $n^{-1}$, $\epsilon$ $L^{-1}n^{-1}$, in-block norm gain lr $L^{-1}$. The paper instead puts depth into $\alpha$ and the init gain $\beta$ and states no lr, $\epsilon$ or gain rule.
-
-**Branch exponent.** `CLAUDE.md:23` takes residual multipliers $L^{-\alpha_{\rm eng}}$, $\alpha_{\rm eng}\in[\tfrac12,1]$. The paper's per-visit ratio $\beta/\alpha$ is $N^{-1/2}$ (DeepNorm) and $N^{-1}$ (DeepLoop) [m:884-885]; it is a ratio involving an init gain per matrix, not a branch multiplier with $\Theta(1)$ weights.
-
-No file of ours cites this paper.
+Engine comparison (adjudicated 2026-12-24): NOT EXPRESSIBLE as stated (intermediate alignment, loops in traced models); no coefficient to disagree with, and the aligned limit matches qualitatively.

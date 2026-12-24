@@ -77,10 +77,8 @@ None linked.
 
 ### 9b. Against our files
 
-No file of ours mentions this paper.
+- **AGREES at $\alpha=1$**: branch $\beta/K=L^{-1}$; no depth factor in the Adam, Muon or sign LR [m:152-155], as in CompleteP (`docs/papers/completep.md:85-92`) and `MODULA_GPT` (`tests/references.py:154-155`).
+- **The theorems do not select $\alpha=1$**: they are upper bounds and hold at $\beta/K^2$ too (9a item 1). $\alpha=\frac12$ is not covered (worst case $1/K$ [m:424]); the engine gets $\alpha=1$ from non-laziness plus coherent own updates (`docs/findings.md:536-537`).
+- **Not compared.** The paper states no $\epsilon$ or raw-gradient SGD rule; general-$p$ norms have no engine norm kind (`tensor_engine/unit_ball.py:9-10` has entry, line, spectral).
 
-- **Agrees with CompleteP at α = 1.** Paper: branch $1/K$, rate $K^0$ [m:152-155], [m:96-100]. `docs/papers/completep.md:85-92` (α = 1: multiplier $m_L^{-1}$, hidden, bias and Pre-LN AdamW rates depth-free); CompleteP's claims are recorded in `tests/references.py:48-74`. CompleteP's $\epsilon\propto m_L^{-1}$ (`docs/papers/completep.md:92`) has no counterpart here.
-- **Agrees with the modular-norm block.** `tests/references.py:154-155` (`MODULA_GPT`: hidden dual step depth-free, branch $L^{-1}$, code-derived, recorded as agreeing); `docs/papers/modular_norm.md:118` (depth-independent sharpness).
-- **Does not cover α = ½.** `docs/papers/tp6.md:84-85` (branch $a/\sqrt L$, Adam rate $\eta/\sqrt L$) against the paper's worst-case $1/K$; the paper concedes this [m:424]. `CLAUDE.md:23` allows $\alpha\in[\frac12,1]$; `docs/findings.md:536-537` and `:643-644` derive α = 1 from non-laziness **plus** coherent own updates and α = ½ under incoherent ones. The paper's bounds are over all unit directions per block, so include the coherent case, and assume no lower bound or non-laziness (9a item 1).
-- **Raw-gradient SGD (our reading).** The paper's rate multiplies a unit-norm direction [m:312]. Its bounds give a block's dual gradient norm only as $O(1/K)$; where it is of that order, a depth-free step length is not a depth-free rate on the raw gradient. The paper states no SGD rule.
-- **Geometries.** $\ell_1\to\ell_\infty$, $\ell_2\to\ell_\infty$, $\ell_2\to\ell_2$ correspond to the engine's entry, line and spectral balls (`tensor_engine/unit_ball.py:9-10`); there is no general-$p$ norm kind, so if MOGA's $p$ (undefined here) is a norm exponent, $p\in\{1.5,2.5\}$ cannot be expressed.
+Engine comparison (adjudicated 2026-12-24): AGREES (branch $L^{-1}$, depth-free LRs).

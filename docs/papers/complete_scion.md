@@ -87,11 +87,12 @@ github.com/elinepot/CompleteSCION [m:53]; nanoGPT and DeiT code adapted from Pet
 
 ### 9b. Against our files
 
-No file of ours cites this paper; `docs/papers/scion.md:13` records that Scion itself derives no depth rule, which this paper adds.
+`docs/papers/scion.md:13` records that Scion itself derives no depth rule; this paper adds one.
 
-1. **Width, spectral layers: agrees.** The radius $\sqrt{d_\ell/d_{\ell-1}}$ is `MUON_SPECTRAL` (`tests/references.py:97-101`). The paper's embedding proof uses $\sqrt{d_0/d_{in}}$ [P:307-313] without Scion's $\max(1,\cdot)$ for image inputs (`scion.md` §4.3); the two coincide when $d_0\ge d_{in}$.
-2. **Width, sign ends.** The un-embedding factor $1/d_L\propto n^{-1}$ and the width-free embedding factor match the Adam (sign-like) LR exponents of output and input weights in `TP5_TABLE3` (`tests/references.py:23-28`). A vocabulary factor $1/d_{in}$ on a one-hot embedding is not in those records (9a.6).
-3. **Depth, hidden and end LRs: agrees.** `tests/test_claims_trained_stack.py:97-109` asserts the engine's Muon LRs on a pre-norm residual MLP stack have depth exponent 0 (blocks, $\alpha=1$), $-\tfrac12$ (blocks, $\alpha=\tfrac12$), 0 (embedding, readout) — the paper's $L^{\alpha-1}$. The engine forces $\alpha=1$ only under the non-laziness desideratum; otherwise $\alpha$ is undetermined in $[\tfrac12,1]$ (`tests/references.py:481-488`). Read, not re-run.
-4. **Decay at $\alpha<1$: differs.** SCG's per-step decay $\gamma_\ell$ is a fixed multiple of the step (no depth correction to $\lambda$ relative to LR). The engine's default keeps lr·wd depth-free (`tensor_engine/calculus.py:308-319`), so its wd relative to a LR $\propto L^{\alpha-1}$ grows as $L^{1-\alpha}$. The same difference is recorded against CompleteP (`tests/references.py:186-194`). At $\alpha=1$ they agree.
-5. **Optimizer.** The engine has no conditional-gradient transform. SCG equals an orthogonal or sign step with decoupled decay at lr·wd $=\gamma$, but the engine derives wd itself (item 4). `SpectralBall` (`tensor_engine/calculus.py:3803`) clips at the init spectral norm after each step, a pScion with $[a,b]=[0,\text{init norm}]$. Radii are base constants on both sides.
-6. **Gap: learned stream matrices $Z^{(\ell)}$.** The engine's depth axis is a stream of additive block writes (`tensor_engine/primitives/stream.py:40-47`); a general learned matrix replacing the identity path has no form there, so $\gamma_Z\propto L^{-1}$ is not derived or tested. (Whether $Z=I+D$, with $D$ written as a linear block, reproduces it was not checked.)
+1. **Hidden depth LR AGREES**: Muon LR $L^{\alpha-1}$ at $\alpha=1$ and at imposed $\frac12$, end layers depth-free (`tests/test_claims_trained_stack.py:97-109`).
+2. **Learned stream matrix AGREES**: $Z=I+D$ (zero-init $D$, multiplier 1) is expressible; the engine gives $D$ LR $L^{-1}$ (Adam $L^{-1}n^{-1}$, Muon $L^{-1}$) at both $\alpha$, matching $\gamma_Z\propto L^{-1}$.
+3. **Weight decay at $\alpha=\frac12$ differs**: SCG's decay is a fixed multiple of the step; the engine keeps lr·wd depth-free (`tensor_engine/calculus.py:308-319`). This is the known CompleteP decay disagreement (`tests/references.py:208-214`). At $\alpha=1$ they agree.
+4. **Width.** Spectral radius $\sqrt{d_\ell/d_{\ell-1}}$ is `MUON_SPECTRAL` (`tests/references.py:99`); sign end layers match `TP5_TABLE3`'s Adam exponents (`:23`). The one-hot vocabulary factor is not recorded (9a.6).
+5. **Optimizer.** No conditional-gradient transform; SCG equals an orthogonal or sign step with decoupled decay, and `SpectralBall` (`tensor_engine/calculus.py:3803`) clips at the init spectral norm.
+
+Engine comparison (adjudicated 2026-12-24): AGREES on depth LRs including $Z$; decay at $\alpha=\frac12$ is the known CompleteP disagreement.
