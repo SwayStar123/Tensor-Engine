@@ -20,7 +20,7 @@ independent derivation (engine runs with the verified core). Verdicts:
   2026-09-30, fits). Open: say in `declared P_eff` that P_sign moves over training; report both branches.
 - **AdamW decay vs width (Fan et al. 2510.15262): differing assumption.** λ ∝ √d holds the steady-state RMS
   √(η/(2λ)) at d^-3/4, between the engine's `update` radius (λ ∝ d) and `init` radius (λ ∝ d⁰); the 3/4 is read off
-  spectra over one octave [main:250-259], derived by nothing (possibly a crossover in T/d).
+  spectra over d = 256..2048 [main:250-259], derived by nothing (possibly a crossover in T/d).
 - **Compagnoni et al. 2411.15958: paper error in its β rule.** Its 1 − β ∝ √δ drops the √δ of P⁻¹: under its own
   Adam(W) SDE the law in rescaled time is invariant only for 1 − β ∝ δ (Malladi, the slow clock), and ρ̃ = κρ with
   β = 1 − ηρ gives δ, not κ. Its lr, wd agree; ε agrees in its ε → 0 limit.

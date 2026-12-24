@@ -75,7 +75,9 @@ Experimental instance (`tab:exp-setup2`, $m_d=d/256$): init **std** $\sigma_{\rm
 2. **VERIFIED, homogeneity does not give $\sqrt{\eta/\lambda}$** [main:182-186]. Homogeneous sublayer $y=Wx$, loss linear in $y$ (constant gradient $g$): Adam's step tends to $\eta\,\mathrm{sign}\,g$, so $W\to-\mathrm{sign}(g)/\lambda$ and the RMS is $1/\lambda$, independent of $\eta$. The $\sqrt{\eta/\lambda}$ law needs steps roughly orthogonal to $W$ and uncorrelated (scale-invariant weight, noise-dominated gradient), as in the cited analysis (`rotational_equilibrium.md` §1, §3); no TeX line states that for the LLaMA matrices.
 3. **SUSPECTED, gain versus loss.** Fact 1 preserves gain along $\eta\propto\lambda$ [main:223]; the near-optimal ridge has $\eta$ falling as $\lambda$ rises [main:313-315], with near-equal losses while $\eta/\lambda$ (hence gain) changes.
 4. **SUSPECTED, steady state at large width.** With orthogonal updates the squared-norm recursion relaxes as $(1-\eta\lambda)^{2t}$. At the table's default base values and $d=2048$ ($m_d=8$), $\eta\lambda=10^{-4}/\sqrt8$, an e-folding of about 14,000 of the 20,000 steps (before warm-up and annealing). The transfer sweep's base values vary, so this need not apply to its optima.
-5. NITs: "Propoer" [main:176]; a repeated clause [main:85]; the conclusion's second sentence is garbled [main:353].
+5. **SUSPECTED, homogeneity scope.** RMS $\sim\sqrt{\eta/\lambda}$ is attributed to homogeneous sublayers [main:182] but the resulting rule is applied to every matrix-like weight [main:268-269].
+6. **SUSPECTED, asymptote.** $d^{0.75}$ is read off spectrum plots over $d=256$-$2048$ (a factor 8, no fit) and may be a crossover, not an asymptote (the top singular value's width slope depends on $T/d$).
+7. NITs: "Propoer" [main:176]; a repeated clause [main:85]; the conclusion's second sentence is garbled [main:353].
 
 Checked and correct: $\sqrt{\eta_2/\lambda_2}\propto d^{-0.75}$ with $\eta_2\propto d^{-1}$ gives $\lambda_2\propto d^{1/2}$; `tab:exp-setup2`'s $m_d$ exponents match `tab:new-scaling`.
 
@@ -91,6 +93,8 @@ Checked and correct: $\sqrt{\eta_2/\lambda_2}\propto d^{-0.75}$ with $\eta_2\pro
 2. **Decay horizon.** The paper's $1/(\eta\lambda)$ grows as $\sqrt d$ steps; the engine's default holds one horizon for every width (`calculus.py:316-317`; its "init" reading grows as $d$ under Adam), as does Wang & Aitchison's $\lambda\propto$ width (`docs/papers/adamw_wd.md:52`, cited at [main:95]).
 3. **Other references.** `tests/references.py:70` (CompleteP, `docs/papers/completep.md:68`) and Complete(d)P (`docs/papers/complete_d_p.md:189`) record hidden $\lambda\propto n$; `docs/papers/tp5.md:137` says decay scales independently of width. The paper contradicts both.
 4. **Vector decay.** $\lambda_1=0$ [main:268] is a base-constant choice; the engine assigns vectors an exponent from the same equilibrium rule and leaves base constants to tuning. Not an exponent conflict.
+
+Resolution (independent derivation, 2026-12-24): differing assumption (the radius held at steady state: the "update" reading gives $\lambda\propto d$, the engine default; "init" gives $d^0$; the paper's fitted $\rho\sim d^{0.75}$ gives $\sqrt d$). The paper's RMS $\sim\sqrt{\eta/\lambda}$ is right for Adam with $K_a=\Theta(1)$ (`DECAY_EQUILIBRIUM`, `tensor_engine/assumptions.py:1699-1715`). No rule change; the engine treats the reading as a choice (`tensor_engine/calculus.py:315-319, 333-335`).
 
 ## Literal TeX excerpts
 
