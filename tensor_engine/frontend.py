@@ -6843,17 +6843,16 @@ class _Builder:
             or any(op_key(user) in ("softmax", "exp") for user in n.users)
 
     def score_mask(self, n, x: Value, mask, fills: tuple, true_means_visible: bool) -> Value:
-        """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (the fill may be the
-        dtype's lowest value: exp underflows to 0 as at -inf in a row keeping a key, and `attention_mask` refuses a row
-        keeping none), read only by softmaxes over the last (key) axis: their attention mask (`softmax`), so ``x``
+        """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (certified by
+        `attention_mask`; the fill may be the dtype's lowest value: exp underflows to 0 as at -inf in a row keeping a
+        key, and `attention_mask` refuses a row keeping none), read only by softmaxes over the last (key) axis: their attention mask (`softmax`), so ``x``
         passes through unchanged to them. Contract limit: a visible score exactly equal to the lowest value ties
         with the finite fill in native softmax, which the engine's zero mass for hidden keys does not follow."""
         lowest = torch.finfo(self.records[0][n.name].dtype).min
         readers = [user.name for user in n.users if op_key(user) != "softmax"
                    or not isinstance(dim := node_argument(user, "dim", 1), int) or dim % len(x.axes) != len(x.axes) - 1]
         fills = {float(fill) for fill in fills}
-        if x.kind != "float" or fills - {float("-inf"), lowest} or readers or self.val(mask).kind != "const" \
-                or not self.fixed_reads(mask):
+        if x.kind != "float" or fills - {float("-inf"), lowest} or readers or self.val(mask).kind != "const":
             if any(op_key(user) == "exp" for user in n.users):
                 reason = f"{n.name}: unnormalized masked exp is unsupported (fills {sorted(fills)})"
                 if fills == {float("-inf")}:
@@ -6980,9 +6979,11 @@ class _Builder:
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
-        """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build): its
-        mode and window count, with the queries that see a key (the largest column count of the executed visibility
-        over builds, a `Mono`); causal needs at least one key."""
+        """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build, from
+        tables `gathered_view` certified): its mode and window count, with the queries that see a key (the largest
+        column count of the executed visibility over builds, a `Mono`); causal needs at least one key. A mask node is
+        first certified by `extent_free`: its law reads only its own query and key positions, never the batch extent
+        or a position extent besides."""
         if is_causal:
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if value is None:
@@ -6990,6 +6991,8 @@ class _Builder:
         if isinstance(value, fx.Node) and self.val(value).kind != "const":
             raise FrontendError(f"{n.name}: an attention mask computed from activations is data-dependent: it needs "
                                 "a visible-count law or a score-bias rule, and an exact broadcast-gradient rule")
+        if isinstance(value, fx.Node):
+            self.extent_free(value, n.name)
         masks = list(value) if isinstance(value, tuple) else [
             record[value.name] if isinstance(value, fx.Node) else value for record in self.records]
         modes, counts, attending = [], [], []
@@ -8596,23 +8599,27 @@ class _Builder:
         return replace(x, tensor=self.parameter_use(output, p))
 
     def gathered_lookup(self, n, ids_node, name: str, padding_idx, max_norm, scale_grad_by_freq) -> Value:
-        """A parameter table looked up at a fixed index table (e.g. relative-position buckets): its rows copied to
-        fixed places (`GATHERED_USE`)."""
+        """A parameter table looked up at a fixed index table (e.g. relative-position buckets), certified by
+        `extent_free`: its rows copied to fixed places (`GATHERED_USE`)."""
         if padding_idx is not None or max_norm is not None or scale_grad_by_freq:
             raise FrontendError(f"{n.name}: a table looked up at a fixed index table with padding_idx, max_norm or "
                                 "scale_grad_by_freq (a frozen, renormalised or rescaled row) is not modelled")
+        self.extent_free(ids_node, n.name)
         self.record_param(name, self.params[0][name])
         reads = tuple(lambda value, ids=record[ids_node.name]: value[ids] for record in self.records)
         return Value(None, [], "gathered", param=name, reads=reads)
 
     def gathered_view(self, n, operand_nodes) -> Value:
-        """An op on a gathered table and fixed tables: the read composed with the op, which must copy entries or
-        fill fixed values (`gathered_entries`)."""
+        """An op on a gathered table and fixed tables (each certified by `extent_free`, e.g. a mask's visibility): the
+        read composed with the op, which must copy entries or fill fixed values (`gathered_entries`)."""
         sources = [node for node in operand_nodes
                    if isinstance(self.val(node), Value) and self.val(node).kind == "gathered"]
         if len(sources) != 1:
             raise FrontendError(f"{n.name}: arithmetic between gathered parameter tables is not modelled")
         source, gathered = sources[0], self.val(sources[0])
+        for node in operand_nodes:
+            if node is not source and isinstance(self.records[0][node.name], torch.Tensor):
+                self.extent_free(node, n.name)
         reads = tuple(lambda value, node=node, record=record, modules=modules, read=read: _apply_parameter_operation(
             node, record, source, modules, read(value), gathered.param)
             for node, record, modules, read in zip(self.groups[n.name], self.records, self.modules, gathered.reads))
@@ -10243,11 +10250,14 @@ class _Builder:
 
     def check_batch_copies(self) -> None:
         """Each copy's axis deferred to its uses (`check_copy_roles`, `copy_axis`) is the batch axis of every use; a use
-        that is itself a fixed or gathered table (no axes of its own, e.g. T5's mask merged into its position bias) is
-        certified by its readers, as a fixed table's position copies are."""
+        that is itself a table without axes of its own is certified: a fixed one by `extent_free` here, a gathered one
+        (e.g. T5's mask merged into its position bias) through its fixed operands, the copy among them, by
+        `gathered_view`."""
         for n, k in self.batch_copies:
             for user in n.users:
                 value = self.values.get(user.name)
+                if isinstance(value, Value) and value.kind == "const" and not value.axes:
+                    self.extent_free(user, n.name)
                 if size_read(user) or isinstance(value, Value) and value.kind in ("const", "gathered") \
                         and not value.axes:
                     continue
