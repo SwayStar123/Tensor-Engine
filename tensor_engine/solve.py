@@ -1301,8 +1301,9 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     return Pruning(tuple(desiderata), tuple(current), tuple(steps))
 
 
-def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str, kind: str = "term"):
-    """An upper-bound variable for max(terms), itself required to be <= 1; ``kind``: its term rows' `RowSource`."""
+def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str, kind: str = "term", capped: bool = True):
+    """An upper-bound variable for max(terms), itself required to be <= 1 where ``capped``; ``kind``: its term rows'
+    `RowSource`."""
     if not terms:
         return None
     v = Affine.var(var)
@@ -1314,7 +1315,8 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str, kind: st
     for term in terms:
         ctx.term_rows[len(ctx.rows)] = var          # the index of the one row `le` appends next
         ctx.le(term - v, ONE, f"term of {var}", RowSource(kind, var))
-    ctx.le(v, ONE, target_why, RowSource("bound", var))
+    if capped:
+        ctx.le(v, ONE, target_why, RowSource("bound", var))
     return v
 
 
@@ -2012,6 +2014,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     streamed: set[Tensor] = set()
     weak_params, unattained = unattained_gradients(graph, a, zero)
     readings = _unattained(graph, zero, a, structure)
+    interior = graph.factor_interior()
     from .roles import identity_streams, stream_maps
     maps = stream_maps(graph)
     # Under non_lazy, in both builds alike (their exact minimums are variables of both): a tensor -> (the sources of
@@ -2140,7 +2143,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                     why = f"{out.name} is exactly unit scale at init"
                     ctx.le(-lower(forward_typed[out], why, True).terms[0], ONE, why)
             ctx.frozen = forward_frozen
-            fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init")
+            # a tensor a free multiplier's placement rescales has no O(1) scale of its own (`Graph.factor_interior`)
+            capped = out.name not in interior or _in_stream(op)
+            fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init", capped=capped)
             ctx.frozen = ctx.used_known = False
             delta_before = len(used)
             operand_xs = [fwd[t] for t in rules.operands(op)]
@@ -2313,15 +2318,17 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 carried_of[out] = _Carried((f"parameter {name}",), {
                     c: attained_terms_of[out].get(c, []) if c in (Channel.SHARED, Channel.LOCAL) else []
                     for c in CHANNELS}, ())
-            change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
-                           for c in CHANNELS}
+            change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step",
+                                         capped=capped) for c in CHANNELS}
             if not whole:
                 partial[out] = {c: _bound_var(ctx, attained_terms_of[out].get(c, []), Var("A" + c, out.name),
-                                              f"{out.name}'s attained change is O(1) per step") for c in CHANNELS}
+                                              f"{out.name}'s attained change is O(1) per step", capped=capped)
+                                for c in CHANNELS}
         ctx.frozen = False
         if noisy or flows:
             scales = [fwd[out]] + [change[out][c] for c in CHANNELS if change[out][c] is not None]
-            trained[out] = _bound_var(ctx, scales, Var("T", out.name), f"{out.name} is O(1) in training")
+            trained[out] = _bound_var(ctx, scales, Var("T", out.name), f"{out.name} is O(1) in training",
+                                      capped=capped)
         for flow in flows:
             if out.name in flow.tensors:
                 ctx.deviations[(out, flow.axis)] = _deviation_var(graph, op, fwd, change, trained, live.get(name), ctx,
@@ -2343,7 +2350,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                     ctx.le(N, ONE, f"stream {stream}'s {c} is O(1)")
                     noise[out][c] = N
                 else:
-                    noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
+                    noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)",
+                                               capped=capped)
                 ctx.frozen = ctx.used_known = False
             ctx.noise_rows.update(range(first, len(ctx.rows)))
     relevant = set(ctx.divided)
@@ -8732,8 +8740,9 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     each block's earliest layer's; their regimes are stated."""
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
+    interior = graph.factor_interior()
     for t in graph.tensors.values():
-        if t.producer is None or _in_stream(t.producer):
+        if t.producer is None or _in_stream(t.producer) or t.name in interior:
             continue
         for channel, value in change[t].items():
             if value is not None:
@@ -10567,6 +10576,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     zero_inits = tuple(sorted(name for name, s in scales.items() if _zero_init(s)))
     unattained = _unattained(graph, set(zero_inits), ctx.assumptions)
     summed = _summed_streams(graph)
+    interior = graph.factor_interior()
     for t in graph.tensors.values():
         if t.producer is None:
             fwd[t], change[t] = ONE, NO_CHANGE
@@ -10591,7 +10601,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         else:
             with ctx.rule(op, "forward"):
                 fwd[out] = mono_max(_evaluated_forward(graph, op, fwd, scales, ctx))
-        ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init", (out.name, "forward"))
+        if out.name not in interior or _in_stream(op):          # (`Graph.factor_interior`: no O(1) scale of its own)
+            ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init", (out.name, "forward"))
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         operands = rules.operands(op)

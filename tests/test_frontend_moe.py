@@ -901,8 +901,6 @@ def test_rows_shared_by_two_dispatches_reject():
                                "without its selection (e.g. shared with another top-k's dispatch)"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="docs/findings_log.md: 2026-12-24 AutoP differential (top-k MoE member sum is loose)")
 def test_top_k_experts_leave_the_input_weight_gradient_free_of_the_expert_count():
     """Protects the rules below a top-k router: only k experts send gradient back, however many there are."""
     width, inputs, k = 16, 8, 2

@@ -1035,6 +1035,45 @@ class Graph:
         """Ops carrying a multiplier the engine must derive (``factor=None``)."""
         return [op for op in self.ops if op.is_free_scale]
 
+    def factor_interior(self) -> frozenset[str]:
+        """The tensors whose value depends on where a free multiplier (`free_scales`) is written: those its factor moves
+        past, through parameter-free ops positively homogeneous of degree one in them (`Rescaling.homogeneous`), reading
+        them against no O(1) reference (a regime read), each the tensor's only reader (e.g. q . k before a logit
+        multiplier, g q before the product). A parameter's use stops it: its rules fix its output's scale."""
+        from .primitives import of
+        from .rulelang import semantics
+        ends = {id(t) for t in (*self.loss_inputs, *self.return_inputs)}
+        readers: dict[int, list[tuple[Op, int]]] = {}
+        for op in self.ops:
+            for i, t in enumerate(op.inputs):
+                readers.setdefault(id(t), []).append((op, i))
+
+        def passes(op: Op) -> tuple[int, ...]:       # the input slots a factor moves through op along
+            if op.param is not None:
+                return ()
+            p = of(op)
+            regime = {r.input_index for r in semantics.regime_reads(p.rule_set, op)} if p.rule_set else set()
+            return tuple(i for i in p.rescaling(op).homogeneous if isinstance(i, int) and i not in regime
+                         and op.inputs.count(op.inputs[i]) == 1)
+
+        def alone(t: Tensor) -> list[tuple[Op, int]] | None:
+            found = readers.get(id(t), [])
+            return found if id(t) not in ends and len(found) == 1 else None
+
+        interior: set[str] = set()
+        for op in self.free_scales:
+            t = op.output
+            while (read := alone(t)) and read[0][1] in passes(read[0][0]):
+                interior.add(t.name)
+                t = read[0][0].output
+            stack = [op.inputs[i] for i in passes(op)]
+            while stack:
+                t = stack.pop()
+                if t.producer is not None and alone(t) and (slots := passes(t.producer)):
+                    interior.add(t.name)
+                    stack += [t.producer.inputs[i] for i in slots]
+        return frozenset(interior)
+
 
 def graph_inputs(ts) -> list[Tensor]:
     """The graph inputs ``ts`` are computed from."""
