@@ -3299,3 +3299,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   drops independence: `forward_mul_joint_sound` takes ms(XY) ≤ K ms(X) ms(Y), which `fwdHyp_mulJoint_of_claim` derives
   from claims.MONOMIAL_UPPER at k = (1, 1) for any coupling (K = (H_X H_Y)²); `forward_mul_sound` keeps the declared
   arm's exact identity. `forward_add_sound`, `forward_add_lower` and the `add` / `mul` AbsInt kinds read both arms.
+- **AutoP differential defects (2026-12-24).** Per-comparison non-lazy exemption (`solve._build_rows`), no O(1) row on a
+  free multiplier's placement-dependent tensors (`Graph.factor_interior`), a routed group's coherent member sum over its
+  active members (`grouped.SPARSE_MEMBERS`), a factor a parameter absorbs maximised with its init and no step cap on
+  the output between (`Graph.factor_absorbers`), every non-failed desideratum member stated.
