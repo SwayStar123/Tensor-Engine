@@ -336,6 +336,7 @@ end TensorEngine.Core.Time
 
 namespace TensorEngine.Core.Cert
 
+#print axioms alternative_eq_some_iff
 #print axioms restsOn_iff
 #print axioms discharged_iff
 #print axioms moment_sound_mul

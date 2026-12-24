@@ -18,7 +18,8 @@ from .. import rulelang as r
 from ..activations import ACTIVATIONS
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..assumptions import DRAW_ACTION, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from ..assumptions import (DRAW_ACTION, INDEPENDENT_FACTORS, INIT_SUM_SEPARATION, MULTIPLIER_SCALE_BOUNDS,
+                           ORTHOGONAL_ADDENDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS, Stated)
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import bounds, contractions, memo, program, structure, term
 from .canonical import canonical, number
@@ -690,6 +691,8 @@ def _replay_program(rules):
 class ProductRules(r.RuleSet):
     """Two forward readings of the same ports. Static replay only knows the independence law."""
 
+    moment = INDEPENDENT_FACTORS  # the premise of the independence reading
+
     @property
     def joint_value(self):
         left, right = (value for _, value in self.forward.args)
@@ -707,16 +710,17 @@ class SignedPaths(r.RuleSet):
 class SumRules(r.RuleSet):
     """Two signed inputs: ADD_BOUND and NONCANCEL_CORRELATED give max under uniform separation."""
 
+    moment = ORTHOGONAL_ADDENDS  # the premise of the exact reading
+    joint = (INIT_SUM_SEPARATION,)  # the premises of the same terms where the moment premise is not shown
+
     @property
     def joint_value(self):
-        from ..assumptions import INIT_SUM_SEPARATION
-        return r.Under((INIT_SUM_SEPARATION,), Cat(*(value for _, value in self.forward.args)))
+        return r.Under(self.joint, Cat(*(value for _, value in self.forward.args)))
 
 
 @memo.dependent
 def _moment_reading(declared, op):
     """Read the same constructor on hand-declared ports until all kernels export their term."""
-    from ..assumptions import INDEPENDENT_FACTORS, ORTHOGONAL_ADDENDS
     from ..primitives import of
     if declared.source is None:
         definition = memo.term_for(of(op), op)
@@ -728,10 +732,8 @@ def _moment_reading(declared, op):
             return None
         instantiate(op, definition.out, declared, requested=cell)
         declared = cell.transfer.rule_set(declared.name)
-    if isinstance(declared, ProductRules):
-        return INDEPENDENT_FACTORS.name, replace(declared, forward=declared.joint_value)
-    if isinstance(declared, SumRules):
-        return ORTHOGONAL_ADDENDS.name, replace(declared, forward=declared.joint_value)
+    if isinstance(declared, (ProductRules, SumRules)):
+        return declared.moment.name, replace(declared, forward=declared.joint_value)
 
 
 def forward(declared, op, xs, p, ctx):

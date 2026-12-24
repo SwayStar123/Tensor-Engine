@@ -667,14 +667,24 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
+/-- The premises a moment premise not shown at op output `out` gives way to (`Generated.momentAlternatives`: the
+    engine's joint reading of the same terms): where the premise is not stated undecided there and each of them is. -/
+def Cert.alternative (c : Cert) (out premise : String) : Option (List String) := do
+  let qs ← Generated.momentAlternatives.lookup premise
+  let premised := fun q => c.statedFor out q && (c.decided.lookup q).isNone
+  guard (!premised premise && qs.all premised)
+  pure qs
+
 /-- The two forward premises, the product law and the position premise are discharged where the core shows them
-    (`discharged`); at a forward call of an op in the forward limit mask, the two forward premises are replaced by
-    `limitPremise`, once per claim. -/
+    (`discharged`); a moment premise left gives way to its `alternative`; at a forward call of an op in the forward
+    limit mask, the two forward premises are replaced by `limitPremise`, once per claim. -/
 def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let rests := claimRests c op claims
+  let out := ((c.ops[op]?).map (·.out)).getD ""
   let limit := pass == .forward && c.limit.mask.getD op false
   let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && independentPremises.contains q
-  rests.filter (fun (_, premise) => !(c.discharged op premise || limit && independentPremises.contains premise)) ++
+  let kept := rests.filter fun (_, premise) => !(c.discharged op premise || limit && independentPremises.contains premise)
+  kept.flatMap (fun (claim, premise) => ((c.alternative out premise).getD [premise]).map (claim, ·)) ++
     (if limit then swapped.map (·, limitPremise) else [])
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
