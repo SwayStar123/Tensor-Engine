@@ -22,7 +22,7 @@ from .defn import term
 from .defn.term import co
 from .primitives.reshape import regrouped
 from .assumptions import Stated
-from .errors import FrontendError
+from .errors import DerivationError, FrontendError
 from .steps import STEPS
 
 
@@ -255,8 +255,10 @@ def _named(t: term.Term, labels: dict) -> term.Term:
 
 
 def _parameter(x) -> bool:
-    """Whether ``x`` reads a parameter: its axes have no coordinates of their own (`term.STORAGE`)."""
-    return isinstance(x, Lowered) and any(lab is not None and lab.sort == term.STORAGE for lab in x.labels)
+    """Whether ``x`` is a parameter graph input a contraction may bind: its axes have no coordinates of their own
+    (`term.STORAGE`). Routing only: `to_term` refuses, by value kind, any other read of a parameter."""
+    return isinstance(x, Lowered) and isinstance(x.term, term.Input) and any(
+        lab is not None and lab.sort == term.STORAGE for lab in x.labels)
 
 
 def _ein(subscripts: str, *operands: Lowered, parameters=None, sizes=()) -> Lowered:
@@ -310,10 +312,7 @@ def _addmm(a) -> Lowered:
     acting = _parameter(a["mat1"]) or _parameter(a["mat2"])       # a matrix action, bound (`_ein`)
     out = Lowered(scaled(product.term, a["alpha"]), product.labels) if a["alpha"] == 1 or not acting \
         else a["parameters"].scale(product, a["alpha"])
-    if a["beta"] != 0 and _parameter(a["self"]):
-        if a["beta"] != 1 or len(a["self"].labels) != 1 or not acting:
-            raise FrontendError("it reads a parameter other than as the bias of a matrix action, added whole along "
-                                "its trailing axis")
+    if a["beta"] == 1 and acting and _parameter(a["self"]):     # F.linear's bias, its shape checked there
         return a["parameters"].bias(out, a["self"])
     if a["beta"] != 0:
         return Lowered(co("add", out.term, scaled(_expand(a["self"].term, product.labels), a["beta"])), out.labels)
@@ -681,8 +680,9 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], dim=None, replays:
             parameters=None) -> Lowered:
     """Read the base build's lowered graph (``gms[0]``, agreeing with every build's by `signature`) as a term over
     ``inputs``, one per placeholder; ``dim`` gives a new feature axis's dim from its sizes over the builds, and
-    ``parameters`` binds a contraction's parameter reads (`_ein`, `_addmm`). Each index map is also certified on
-    ``replays``, the call lowered at other batch and position extents."""
+    ``parameters`` binds a contraction's parameter reads (`_ein`, `_addmm`): a node whose term still reads one, or which
+    fails reading one, is refused naming it (`_unbound`), before a binder defines its term. Each index map is also
+    certified on ``replays``, the call lowered at other batch and position extents."""
     def ops(gm):        # its calls and their operand nodes: the sizes they read may follow the replayed extents
         return [(n.op, n.target, [m.name for m in n.all_input_nodes]) for n in gm.graph.nodes]
     if any(ops(gm) != ops(gms[0]) for gm in replays):
@@ -696,60 +696,78 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], dim=None, replays:
         if node.op == "placeholder":
             env[node] = next(placeholders)
             continue
-        if node.op != "call_function":
-            raise FrontendError(f"it reads the tensor constant {node.target}: a lowered call reads its operands and "
-                                "Scalar literals only")
-        val = node.meta.get("val")
-        if not isinstance(val, torch.Tensor) or val.dtype.is_complex:
-            raise FrontendError(f"{node.target} computes a {getattr(val, 'dtype', type(val).__name__)} value; a "
-                                "lowered call reads real values only (a bool as its 0/1 indicator)")
-        a = {name: env[v] if isinstance(v, fx.Node) else v for name, v in arguments(node).items()}
-        tensors = [v for v in a.values() if isinstance(v, Lowered)]
-        key = packet(node.target)
-        if key in CONTRACTIONS:
-            sizes = {name: [tuple(arguments(nodes[k])[name].meta["val"].shape) for nodes in graphs]
-                     for name, v in a.items() if isinstance(v, Lowered)}
-            env[node] = CONTRACTIONS[key](a | {"parameters": parameters, "sizes": sizes})
-            continue
-        if node.target in INDEX:
-            x = a["self"]
-            builds = [nodes[k] for nodes in graphs]
-            ins = list(zip(*(tuple(b.args[0].meta["val"].shape) for b in builds)))
-            outs = list(zip(*(tuple(b.meta["val"].shape) for b in builds)))
-            if len({len(b.meta["val"].shape) for b in builds}) != 1:
-                raise FrontendError(f"{node.target}: an output rank that differs between builds")
-            read = functools.partial(lambda law, v: law(v, a, ins, outs, dim), INDEX[node.target])
-            certify(node, [*builds, *(nodes[k] for nodes in replayed)], x, read)
-            env[node] = read(Lowered(_relabel(x.term, x.labels), x.labels, x.stated))
-            continue
-        if key in REDUCTIONS:
-            dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))
-            counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]
-            x = tensors[0]
-            if val.dtype == torch.bool and node.args[0].meta["val"].dtype != torch.bool:
-                x = Lowered(_not(_equal({"self": x.term, "other": 0})), x.labels)
-            env[node] = _reduce(node, a, x, counts)
-            continue
-        name = activation(node) if len(tensors) == 1 else None
-        law = SCALAR.get(key)
-        if name is None and law is None:
-            raise FrontendError(f"{node.target} (Core ATen) has no scalar law: neither a registered activation "
-                                "(`activations.ACTIVATIONS`) nor a definition over existing leaves")
-        if name is None and any(isinstance(v, (list, tuple)) for v in a.values()):
-            raise FrontendError(f"{node.target}: an argument its scalar law does not read")
-        labels = _broadcast(tensors)
-        target = [lab for lab in labels if lab is not None]
-        booleans = frozenset(n for n, v in arguments(node).items()
-                             if isinstance(v, fx.Node) and v.meta["val"].dtype == torch.bool)
-        out = co(name, tensors[0].term) if name is not None else law(
-            {n: _expand(v.term, target) if isinstance(v, Lowered) else v for n, v in a.items()}
-            | {"booleans": booleans})
-        if out is None:
-            raise FrontendError(f"{node.target}: no scalar law for these operands")
-        if name is None and node.target in TIED:
-            stated.add(TIES)
-        env[node] = Lowered(out, labels)
+        try:
+            env[node] = _node_term(node, k, graphs, replayed, env, dim, parameters, stated)
+        except (FrontendError, DerivationError) as error:      # a law refusing a parameter operand, as that read
+            for m in node.all_input_nodes:
+                _unbound(env[m], parameters, f" ({error})")
+            raise
+        _unbound(env[node], parameters)
     results = output.args[0] if isinstance(output.args[0], (tuple, list)) else (output.args[0],)
     if len(results) != 1 or not isinstance(results[0], fx.Node):
         raise FrontendError(f"it returns {results!r}: a lowered call reads one tensor result")
+    _unbound(env[results[0]], parameters)
     return Lowered(env[results[0]].term, env[results[0]].labels, frozenset(stated))
+
+
+def _unbound(x: Lowered, parameters, cause: str = "") -> None:
+    """Refuse ``x`` if its term reads a parameter graph input (``parameters.reads``, by value kind): a contraction's
+    bound weight or bias is read through its binder's result."""
+    read = parameters.reads(x.term) if parameters is not None else ()
+    if read:
+        raise FrontendError(f"it reads parameter {read[0]!r} other than as a contraction's bound weight or an F.linear "
+                            f"bias{cause}")
+
+
+def _node_term(node, k: int, graphs, replayed, env, dim, parameters, stated: set) -> Lowered:
+    """`to_term`'s term of call ``node`` (the ``k``th of each build's ``graphs``) over its operands' (``env``)."""
+    if node.op != "call_function":
+        raise FrontendError(f"it reads the tensor constant {node.target}: a lowered call reads its operands and "
+                            "Scalar literals only")
+    val = node.meta.get("val")
+    if not isinstance(val, torch.Tensor) or val.dtype.is_complex:
+        raise FrontendError(f"{node.target} computes a {getattr(val, 'dtype', type(val).__name__)} value; a "
+                            "lowered call reads real values only (a bool as its 0/1 indicator)")
+    a = {name: env[v] if isinstance(v, fx.Node) else v for name, v in arguments(node).items()}
+    tensors = [v for v in a.values() if isinstance(v, Lowered)]
+    key = packet(node.target)
+    if key in CONTRACTIONS:
+        sizes = {name: [tuple(arguments(nodes[k])[name].meta["val"].shape) for nodes in graphs]
+                 for name, v in a.items() if isinstance(v, Lowered)}
+        return CONTRACTIONS[key](a | {"parameters": parameters, "sizes": sizes})
+    if node.target in INDEX:
+        x = a["self"]
+        builds = [nodes[k] for nodes in graphs]
+        ins = list(zip(*(tuple(b.args[0].meta["val"].shape) for b in builds)))
+        outs = list(zip(*(tuple(b.meta["val"].shape) for b in builds)))
+        if len({len(b.meta["val"].shape) for b in builds}) != 1:
+            raise FrontendError(f"{node.target}: an output rank that differs between builds")
+        moves = functools.partial(lambda law, v: law(v, a, ins, outs, dim), INDEX[node.target])
+        certify(node, [*builds, *(nodes[k] for nodes in replayed)], x, moves)
+        return moves(Lowered(_relabel(x.term, x.labels), x.labels, x.stated))
+    if key in REDUCTIONS:
+        dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))
+        counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]
+        x = tensors[0]
+        if val.dtype == torch.bool and node.args[0].meta["val"].dtype != torch.bool:
+            x = Lowered(_not(_equal({"self": x.term, "other": 0})), x.labels)
+        return _reduce(node, a, x, counts)
+    name = activation(node) if len(tensors) == 1 else None
+    law = SCALAR.get(key)
+    if name is None and law is None:
+        raise FrontendError(f"{node.target} (Core ATen) has no scalar law: neither a registered activation "
+                            "(`activations.ACTIVATIONS`) nor a definition over existing leaves")
+    if name is None and any(isinstance(v, (list, tuple)) for v in a.values()):
+        raise FrontendError(f"{node.target}: an argument its scalar law does not read")
+    labels = _broadcast(tensors)
+    target = [lab for lab in labels if lab is not None]
+    booleans = frozenset(n for n, v in arguments(node).items()
+                         if isinstance(v, fx.Node) and v.meta["val"].dtype == torch.bool)
+    out = co(name, tensors[0].term) if name is not None else law(
+        {n: _expand(v.term, target) if isinstance(v, Lowered) else v for n, v in a.items()}
+        | {"booleans": booleans})
+    if out is None:
+        raise FrontendError(f"{node.target}: no scalar law for these operands")
+    if name is None and node.target in TIED:
+        stated.add(TIES)
+    return Lowered(out, labels)

@@ -106,6 +106,7 @@ _ROWS = (term.B, term.feature(_D))
 _K = term.Label("k", term.KEY)
 _PAIR = (term.position(ONE), term.Label("k", term.KEY, count=ONE))
 _BOUND = SimpleNamespace(matrix=lambda x, w, axis: x, bias=lambda y, b: y,        # a contraction's binders
+                         reads=lambda t: tuple("w" for x in term.walk(t) if isinstance(x, term.Input) and x.index == 1),
                          pair=lambda q, i, k, j, query_sizes, key_sizes: _PAIR)
 
 
@@ -118,10 +119,10 @@ def _scores(subscripts, *operands):
     return aten_lowering._ein(subscripts, *operands, parameters=_BOUND, sizes=[[(2, 3, 6)]] * len(operands))
 
 
-def _addmm(beta=1, bias=_S[:1]):
-    return aten_lowering._addmm({"self": _lowered(bias, 2), "mat1": _lowered(_ROWS), "mat2": _lowered(_S, 1),
-                                 "beta": beta, "alpha": 1, "parameters": _BOUND,
-                                 "sizes": {"mat1": [(6, 6)], "mat2": [(6, 6)]}})
+def _parameter_read(fn, labels=_S, shape=(6, 6)):
+    """``fn`` of rows ``x`` and parameter ``w`` (graph input 1 of ``shape``, labelled ``labels``) read by `to_term`."""
+    gm = aten_lowering.lower(fn, [torch.randn(6, 6), torch.randn(shape)])
+    return aten_lowering.to_term([gm], [_lowered(_ROWS), _lowered(labels, 1)], _dim, parameters=_BOUND)
 
 
 def _linear_bias(shape=(6,), kind="param"):
@@ -228,8 +229,9 @@ PLANTS = {
     "tensor_engine.aten_lowering:_named": Plant(
         lambda: aten_lowering._named(term.co("mul", term.Input(_X, 0), term.Input(_X, 0)), {term.P: _K}),
         lambda: aten_lowering._named(term.Input(_X, 0), {term.P: _K}), raises=FrontendError),
-    "tensor_engine.aten_lowering:_addmm": tuple(
-        Plant(fault, _addmm, raises=FrontendError) for fault in (lambda: _addmm(beta=0.5), lambda: _addmm(bias=_S))),
+    "tensor_engine.aten_lowering:_unbound": tuple(      # a parameter by its value's kind, whatever its labels
+        Plant(fault, lambda: _parameter_read(torch.mm), raises=FrontendError) for fault in (
+            lambda: _parameter_read(torch.add, _ROWS), lambda: _parameter_read(torch.mul, (), ()))),
     "tensor_engine.frontend:_Builder.linear_bias": tuple(
         Plant(fault, _linear_bias, raises=FrontendError) for fault in (
             lambda: _linear_bias((1,)), lambda: _linear_bias(kind="float"))),
@@ -241,14 +243,16 @@ PLANTS = {
     "tensor_engine.frontend:_LoweredRegion.scale": Plant(lambda: _scale(free=True), _scale, raises=FrontendError),
     "tensor_engine.frontend:_LoweredRegion.bound": Plant(
         lambda: _bound((term.B, _X[2], term.P)), _bound, raises=FrontendError),
-    "tensor_engine.aten_lowering:to_term": tuple(
+    "tensor_engine.aten_lowering:_node_term": tuple(
         Plant(fault, lambda: _read(torch.expm1, _ONE), raises=FrontendError) for fault in (
             lambda: _read(torch.atan, _ONE), lambda: _read(lambda x: torch.complex(x, x), _ONE), _listed,
             lambda: _read(torch.pow, _TWO),
             lambda: _read(lambda x: x + _TABLE, _ONE),
-            lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE),
-            lambda: _read(lambda x: x.dim(), _ONE),
-            lambda: _read(lambda x: x.squeeze(1), ((2, 1, 6),), ((2, 3, 6),)))) +      # its rank differs by build
-    (Plant(lambda: _replayed(lambda x: x.view(*x.shape[:2], 2, 3).neg()), lambda: _replayed(None),
-           raises=FrontendError),),
+            lambda: _read(lambda x: x.squeeze(1), ((2, 1, 6),), ((2, 3, 6),)))),      # its rank differs by build
+    "tensor_engine.aten_lowering:to_term": (
+        Plant(lambda: _replayed(lambda x: x.view(*x.shape[:2], 2, 3).neg()), lambda: _replayed(None),
+              raises=FrontendError),
+        Plant(lambda: _read(torch.atan, _ONE), lambda: _read(torch.expm1, _ONE), raises=FrontendError),     # a law's
+        *(Plant(fault, lambda: _read(torch.expm1, _ONE), raises=FrontendError) for fault in (
+            lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE), lambda: _read(lambda x: x.dim(), _ONE)))),
 }

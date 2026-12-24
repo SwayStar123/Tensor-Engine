@@ -558,7 +558,7 @@ def test_lowered_contractions_derive_as_the_shipped_contraction(case):
     (lambda h, W, b: torch.mm(W, _rows(h).t()).t().reshape(h.shape),
      r"mm .*reads a parameter other than as a matrix acting on its other operand's trailing axis"),
     (lambda h, W, b: torch.addmm(b, _rows(h), W.t(), beta=0.5).view(h.shape),
-     r"addmm .*reads a parameter other than as the bias of a matrix action, added whole along its trailing axis"),
+     r"addmm .*reads parameter 'b' other than as a contraction's bound weight or an F.linear bias"),
     (lambda h, W, b: h * torch.bmm(h.transpose(1, 2), h).sum(-1).unsqueeze(1),
      r"bmm .*result holds the axis \w+ twice: only a second position is read, as the keys of pairwise scores"),
 ])
@@ -853,7 +853,7 @@ def test_step_kernels_stay_in_the_cores_ranges():
 
 
 class _Scaled(nn.Module):
-    """The projected input and a 0-dim gain handed to ``body(h, scale)``, read out."""
+    """The projected input and a 0-dim gain handed to ``body(m, h)``, which reads out by ``m.out``."""
 
     def __init__(self, width, body):
         super().__init__()
@@ -861,14 +861,38 @@ class _Scaled(nn.Module):
         self.scale = nn.Parameter(torch.ones(()))
 
     def forward(self, x):
-        return self.out(self.body(self.inp(x), self.scale))
+        return self.body(self, self.inp(x))
+
+
+def _addmm_out(m, h, mat2=None, **kwargs):
+    """``m.out`` of ``h`` as addmm of ``m.scale`` over ``mat2`` (``m.out.weight.t()``), ``m.out.bias`` added after."""
+    mat2 = m.out.weight.t() if mat2 is None else mat2
+    return torch.addmm(m.scale, _rows(h), mat2, **kwargs).view(*h.shape[:-1], 4) + m.out.bias
+
+
+_UNBOUND = (r"lowered to Core ATen: it reads parameter '{}' other than as a contraction's bound weight or an "
+            r"F.linear bias")
 
 
 @pytest.mark.parametrize("body, reason", [
-    (lambda h, scale: torch.maximum(h, scale), r"reads scale, a parameter, which only a contraction reads"),
-    (lambda h, scale: h + scale.view(1, 1, 1), r"parameter scale added as a bias must vary along trailing features")])
-def test_a_0_dim_parameter_outside_a_contraction_is_refused_by_name(body, reason):
-    """It has no axis to mark it a parameter: a lowered call refuses it by its use, the bias arm by its shape."""
+    (lambda m, h: m.out(torch.maximum(h, m.scale)), _UNBOUND.format("scale")),
+    (lambda m, h: m.out(torch.maximum(h, m.inp.bias) * m.scale), _UNBOUND.format("inp.bias")),
+    (_addmm_out, _UNBOUND.format("scale")),
+    (functools.partial(_addmm_out, alpha=2), _UNBOUND.format("scale")),
+    (lambda m, h: _addmm_out(m, h, m.out.weight.t() * 2), _UNBOUND.format("scale")),
+    (lambda m, h: m.out(h + m.scale.view(1, 1, 1)),
+     r"parameter scale added as a bias must vary along trailing features")])
+def test_a_parameter_a_lowered_call_does_not_bind_is_refused_by_name(body, reason):
+    """By its value's kind, 0-dim included (it has no axis to mark it): addmm's ``self`` outside a bias, a scalar op's
+    operand; the bias arm refuses a 0-dim one by its shape."""
     with pytest.raises(FrontendError, match=reason):
-        trace(lambda width: _Scaled(width, body), lambda m: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"},
-              objective=CROSS_ENTROPY)
+        _coefficients(lambda width: _Scaled(width, body))
+
+
+@pytest.mark.parametrize("lowered", [
+    lambda m, h: (torch.addmm(m.out.bias, _rows(h), m.out.weight.t()).view(*h.shape[:-1], 4)) * m.scale,
+    lambda m, h: (torch.mm(_rows(h), m.out.weight.t()).view(*h.shape[:-1], 4) + m.out.bias) * m.scale])
+def test_a_bound_non_square_weight_and_its_bias_derive_as_f_linear(lowered):
+    """The bound matrix action's output feature is the weight's rows, not its columns."""
+    assert _coefficients(lambda width: _Scaled(width, lowered)) == _coefficients(
+        lambda width: _Scaled(width, lambda m, h: m.out(h) * m.scale))
