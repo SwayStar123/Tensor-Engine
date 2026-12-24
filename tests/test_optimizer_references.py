@@ -240,7 +240,8 @@ def test_autop_batch_rules_at_fixed_examples():
     """AutoP's batch exponents at a fixed number of examples, optax's decays passed as rates, against the engine's
     matched-horizon schedule: Adam (AdamW's lr-coupled decay) and SGD's undamped momentum on their slow clocks, Muon on
     the slow clock, Lion on declared clocks (b2 slow, its momentum "averaged over the run"); LAMB and LARS refused.
-    The engine's lr of Lion is B wherever 1 - b1 is at most B^1/2, AutoP's "or anything smaller"."""
+    The engine's lr of Lion is B wherever 1 - b1 is at most B^1/2, AutoP's "or anything smaller". The default (fixed
+    memory) Lion derives B^1/2 and default Muon is undetermined."""
     adam, sgd = _schedule(ADAM), _schedule(SGD)
     _compare("AUTOP_BATCH_ADAM", {quantity: _batch(adam[quantity], "tokens") for quantity in ref.AUTOP_BATCH_ADAM})
     _compare("AUTOP_BATCH_SGDM", {"lr": _batch(sgd["lr"], "tokens")})
@@ -252,6 +253,8 @@ def test_autop_batch_rules_at_fixed_examples():
                                    memory_clocks=MemoryClocks(H * clock, H))
         lion.append(_batch(ref.at_matched_horizon(data, SCALE).lr, "tokens"))
     _compare("AUTOP_BATCH_LION", {"lr": _one(lion)})
+    assert _batch(_schedule(LION)["lr"], "tokens") == Mono.of(batch="1/2")
+    assert isinstance(_schedule(MUON)["lr"], Undetermined)
     for name, optimizer in (("AUTOP_BATCH_LAMB", LAMB), ("AUTOP_BATCH_LARS", LARS)):
         lr = _schedule(optimizer)["lr"]
         assert isinstance(lr, Undetermined) and "underived" in lr.reason
@@ -287,6 +290,7 @@ def test_autop_rules_over_the_number_of_steps():
     plain = ref.at_matched_horizon(Identity(memory_class="fixed"), SCALE)
     adam = ref.at_matched_horizon(ADAM.transform, SCALE)
     heavy = ref.at_matched_horizon(SGD.transform, SCALE, parameter_scale=Mono())
+    assert plain.lr == Mono.of(batch=1, tokens="-1/2")     # T^-1/2 at a fixed batch, T ~ D / B
     _compare("AUTOP_STEPS", {
         "sgd_lr": plain.lr, "one_minus_beta1": adam.one_minus_beta1, "one_minus_beta2": adam.one_minus_beta2,
         "weight_decay_independent": adam.weight_decay_decoupled,

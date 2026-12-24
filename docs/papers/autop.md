@@ -198,46 +198,17 @@ No theorem is stated and **nothing certifies an answer**: float trust-region wal
 
 ### 5.2 Approximate readings (MATH §10) [M:1388-1845]
 
-Items 1-4 were found by measurement [F:481-485].
-1. Re-indexings (roll, reversal, permutation, tril/triu) pair with the original entrywise [M:1390-1393].
-2. Re-summed prefix sum/running max loses shared increments [M:1394-1395].
-3. Growing-axis centering keeps the mean [M:1396-1400].
-4. Autodiff derivatives of tanh, logistic, symmetric clamps, |x| read the larger of cancelling pairings [M:1401-1413].
-- Select cases tied without a shared part read a jump [M:1414-1416].
-- No matrix-entry parity: even functions lose slope [M:1417-1421].
-- Matrix selects joined, self-comparison reads as the matrix, two-axis squared ReLU: can be confidently wrong [M:1422-1437].
-- Growing max derivative and loop-found top-k threshold read dense [M:1438-1447].
-- Sparse 0/1 masks read as none [M:1448-1455].
-- Vanishing-fraction position bounds read dense [M:1456-1457].
-- Sign `xor`, running-max first position read a mean [M:1458-1460].
-- Broadcast to a new growing axis keeps one axis [M:1461-1469].
-- Outer maps lose two-index means and even-function signs [M:1470-1487].
-- Vector beside matrix overcounted [M:1488-1494].
-- Stack beside fused weight taken for its blocks [M:1495-1497].
-- Decays lost through other functions, selects, packed states, cancellations [M:1498-1513].
-- Coupled L2 under Adam meets no exponents; compromise is not what training prefers [M:1514-1523].
-- Linear coefficients bounded only if they reach a nonlinearity [M:1524-1529].
-- Inner fixed loops cost ×16 per length doubling [M:1535-1538].
-- Dropout rate not judged [M:1539-1543].
-- Keys [M:1544-1549].
-- Power tables, select quotients, data masks, shrinking axes [M:1550-1575].
-- Parameter-only normalization depends on spelling [M:1576-1581].
-- Data always read uncentered [M:1582-1585].
-- Log moving averages off grid [M:1586-1588].
-- Two-axis eye(n) [M:1589-1591].
+Only those bearing on our comparisons.
+- Autodiff derivatives of tanh, logistic, symmetric clamps and |x| read the larger of cancelling pairings [M:1401-1413].
+- Matrix selects joined, self-comparisons and a two-axis squared ReLU written with `where` can be confidently wrong [M:1422-1437].
+- Parameter-only normalization depends on its spelling [M:1576-1581].
 - **Sparse codes read dense**, with `meets=True` [M:1592-1597].
-- Localized bases (KAN) read dense unless refused [M:1598-1605].
-- Traced random tables [M:1606-1608].
-- ±∞ differs from literal 1000 [M:1609-1611].
-- Max over draws read at typical scale (heavy tails) [M:1618-1619].
-- Only value/negation and near-one pairs cancel; inverses, exponentials, telescopes, coupled carries missed [M:1620-1637].
-- Flag-table negation selects, stacked rows sharing a Gaussian [M:1645-1648].
-- Caps keep the largest [M:1649-1657].
-- Initial-matrix sums keep the larger; opposed outer maps (Newton-Schulz) read **zero** [M:1658-1665].
-- Random-draw readings (scalar means, key spellings, fresh features, noisy student, contractions, scans, Python loops, splits, warmup) [M:1666-1718].
-- Growing-loop vectors, parity gaps, positive bounds; duration and context (4.5) [M:1719-1755, M:1756-1767].
-- Loop rule: carry pairs, fixed points, geometric growth as decay, non-power scales, log n [M:1768-1845].
-- Top-k router gradient reads dense, hence refused [F:474-476].
+- Max over draws is read at typical scale (heavy tails) [M:1618-1619].
+- Only value/negation and near-one pairs cancel; inverses, exponentials, telescopes and coupled carries are missed [M:1620-1637].
+- Opposed outer maps (Newton-Schulz) read **zero** [M:1658-1665].
+- Coupled L2 under Adam meets no exponents; the compromise returned is not what training prefers [M:1514-1523].
+- Linear coefficients are bounded only if they reach a nonlinearity [M:1524-1529].
+- Duration and context readings (4.5) [M:1756-1767].
 
 ### 5.3 Open questions
 
@@ -294,27 +265,9 @@ Items 1-4 were found by measurement [F:481-485].
 
 ### 9b. Where our files bear on AutoP
 
-Engine comparisons: the AUTOP_* records [tests/references.py:612-679] and their tests (`test_*autop*` in
-tests/test_optimizer_references.py, test_mlp_width.py, test_transformer_width.py, test_routing.py, test_depth.py).
+Engine comparisons: the `AUTOP_*` records in `tests/references.py` and their `test_*autop*` tests; results in
+`docs/findings_log.md` (2026-12-24) and `docs/research/autop.md`. Not stated there:
 
-- **Agree**: Adam, AdamW and undamped SGDm at a fixed data budget; Lion and Muon lr B once their momentum is slow, as
-  AutoP's decays-as-rates make it (the engine's default Lion memory is fixed, lr B^1/2; default Muon undetermined);
-  the quick-start MLP; width ε, decays and Muon's rate per optimizer; heads at a fixed head dim; fused QKV n^-3/4,
-  n^-5/4 with W_o n^1/4 above µP; soft-routed experts (ε E^-1, SGDm lr E); 1 − β and weight decay ~ 1/T.
-- **Gauge only**: separate Q, K with logits over √d or unscaled: the engine splits the missing factor over q and k
-  (n^-3/4 / n^-5/4 and n^-1 / n^-3/2 each), AutoP puts it on k [R:57-59]; moved along the engine's own exact q/k
-  gauge (`rescaling.gauges`, `moved_rule`) to the query at µP, the engine's point is AutoP's.
-- **Disagree** [tests/references.py:659-679]: CompleteP's hidden Adam lr (9a.5; the engine sides with AutoP's code);
-  SGD lr ~ 1/T over steps [G:207-209] against T^-1/2 at the engine's asserted matched horizon (γ_D otherwise open; a
-  differing criterion, findings 2026-12-24); LAMB lr ~ B and LARS √B [F:225-227], underived in the engine (findings 2026-12-24).
-- **Adam ε over duration.** AutoP states ε ∝ B^-1/2 at a fixed budget only [R:246-247] and no D-axis rule; along B it
-  agrees with Complete(d)P and the engine, so it takes no side in the recorded Complete(d)P ε disagreement
-  [tests/references.py:391-401]; its reading of each step's gradient at its initial scale [G:207-208] would give
-  ε ~ T^0, the engine's.
-- **Memory class / decay clocks.** Engine: `MemoryClass` declared [tensor_engine/calculus.py:375-383]; AutoP reads
-  each carry's rate from the program and requires rT = Θ(1) [F:53-59, M:779-815].
-- **Top-k routing.** AutoP refuses it over a growing expert count [R:345-347, G:271-274]; the engine derives it
-  (`tensor_engine/topk_dispatch.py`, `primitives/route.py`).
 - **Matrix optimizers.** AutoP's suite answers (lr (d_out/d_in)^1/2; Shampoo ε n^-1, 1, n; SOAP ε n^-1/2, 1, n^1/2)
   [M:1256-1261] match [docs/papers/precond_transfer.md:74-77] evaluated unblocked at L=1 with d_in or d_out fixed at
   the ends.

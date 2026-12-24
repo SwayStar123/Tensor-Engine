@@ -259,17 +259,17 @@ def _parse_exponents(source, root):
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# What a Quote must say per category; "same": a value set equal to its reference's (another optimizer's, other runs',
-# the base size's). Besides "same", only AutoP's two phrasings of it: "keeps ... fixed" and "logits unchanged".
-_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent",
-                   "same": r"\bsame\b|\bkeeps\b(?:(?!\bnot\b|\bnever\b)[^.;])*\bfixed\b|\blogits unchanged\b"}
+# What a Quote must say per category; "same": a value set equal to its reference's (another optimizer's, other runs').
+# Any other category is the source's own phrase, said verbatim.
+_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent", "same": r"\bsame\b"}
 # A negation within the three words before the category word reverses the claim ("not the same", "never correlated").
 _NEGATED = re.compile(r"(?:\b(?:not|no|never|neither|nor)\b|n't)\W+(?:\w+\W+){0,2}$", re.IGNORECASE)
 
 
 def _says(category, text):
     """`text` names the category with some occurrence of its word that is not negated."""
-    return any(not _NEGATED.search(text[:match.start()]) for match in re.finditer(_CATEGORY_WORDS[category], text))
+    pattern = _CATEGORY_WORDS.get(category, re.escape(category))
+    return any(not _NEGATED.search(text[:match.start()]) for match in re.finditer(pattern, text))
 
 
 def _check_coverage(records, evidence):
@@ -311,8 +311,7 @@ def test_quote_must_name_the_recorded_category():
     ("aligned", "the updates are correlated with the inputs", "the updates are not correlated with the inputs"),
     ("independent", "the weights are independent of the inputs", "the weights are never independent of the inputs"),
     ("same", "the same learning rate", "not the same learning rate"),
-    ("same", "it keeps every rate fixed", "it never keeps every rate fixed"),
-    ("same", "with the attention logits unchanged", "not with the logits unchanged"),
+    ("logits unchanged", "with the attention logits unchanged", "not with the logits unchanged"),
 ])
 def test_category_check_rejects_a_negated_quote(tmp_path, category, plain, negated):
     (tmp_path / "f.md").write_text(f"{plain}. {negated}. % [t:1]\n", encoding="utf-8")
@@ -321,11 +320,6 @@ def test_category_check_rejects_a_negated_quote(tmp_path, category, plain, negat
     _check_source(tmp_path, "q", ref.Quote("f.md", "t:1", plain), category)
     with pytest.raises(AssertionError, match="does not say"):
         _check_source(tmp_path, "q", ref.Quote("f.md", "t:1", negated), category)
-
-
-@pytest.mark.parametrize("text", ["at a fixed width", "the loss is unchanged", "it keeps the rate, not fixed"])
-def test_category_check_rejects_a_word_that_states_no_sameness(text):
-    assert not _says("same", text)
 
 
 def test_coverage_check_fails_when_a_field_loses_its_evidence():

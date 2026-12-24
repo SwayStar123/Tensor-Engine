@@ -17,9 +17,9 @@ through `rules._regime`, `rules.py:522-527`), enforced as stability rows plus tw
 (`assumptions.py:2868-2874`), beside separate mechanisms for eps, decay, depth and batch / duration.
 **REJECT as the replacement; ADAPT eps.**
 - Deleted if adopted (`wc -l`, function spans; upper bounds): `desiderata.py` 453; `solve._decide_desiderata`
-  (`solve.py:1752-1805`, 54); the eps post-pass (`eps_readings`..`_at_other_scale`,
+  (`solve.py:1752-1777`, 26); the eps post-pass (`eps_readings`..`_at_other_scale`,
   `_state_eps_damped`..`eps_sized_for`, `eps_mismatch`: 162 of 4168-4380); `decay_reading.py` 199; the depth-coherence
-  statements (`assumptions.py:1178-1209`, 32); `Core/Lazy.lean` 170. About 900 Python lines. `sde.py` (1040) stays: its
+  statements (`assumptions.py:1178-1209`, 32); `Core/Lazy.lean` 170. About 870 Python lines. `sde.py` (1040) stays: its
   duration and memory-clock machinery is what (c) keeps. Not deleted: `primitives/` (18,911) and `defn/` (14,709) are
   the scale calculus, which AutoP also needs (`A:autop/calculus/` 6,107); only the 13 `Regime(` declarations there
   (`grep -c`) would become one generic rule
@@ -29,20 +29,30 @@ through `rules._regime`, `rules.py:522-527`), enforced as stability rows plus tw
   the engine's lexicographic LP is exact (`solve.py:3753`) and each final solve is checked (`certificate.py:1-8`).
   (2) Refusals and undetermined values: the engine keeps the stability solution and reports unmet members
   (`assumptions.py:2869-2870`), leaves c undetermined past the decay box edge (`decay_reading.py:1-6`) and gamma_D
-  in [-1, 0] (`sde.py:279`); AutoP always answers. (3) Stated premises: AutoP judges every term at a steady state
+  in [-1, 0] (`sde.py:279`). AutoP refuses unsupported programs, gives ranges for non-unique exponents and reports a
+  conflict as `meets=False` (Fromage, optax's schedule-free AdamW: no exponents, `A:docs/RESULTS.md:304-320`), but has
+  no undetermined value: it prints the best point found (`A:docs/GUIDE.md:304-308`). (3) Stated premises: AutoP judges every term at a steady state
   and reads products with trained inputs as coherent (`A:docs/FORMULATION.md:60`, `342-350`), which the engine states
   per coefficient (`TRAINED_DEPTH_COHERENCE`, `assumptions.py:1195-1202`; the declared `MemoryClass`,
   `calculus.py:375-383`). (4) Constants: an order over exponents gives none (`A:README.md:94`).
-- What it cannot do: the order is one tie-break for every architecture, warranted by fuzz cases
-  (`A:docs/FORMULATION.md:118-125`), and AutoP records it and the requirement choosing wrong: coupled L2 under Adam,
-  init gives way where training prefers the other point (`A:docs/MATH.md:1514-1523`); one noise strength per place
-  meets every requirement and trains 30% worse (`A:docs/GUIDE.md:241-245`); label smoothing meets every requirement at
-  alpha ~ K and reaches chance (`A:docs/MATH.md:1524-1527`). The engine's own order
-  (upstream-first, `solve.py:38-46`) only selects inside the feasible set, splits exact exchanges at the midpoint and
-  states any other selection (`ORDER_SELECTION`, `solve.py:2789-2796`); it never trades a requirement away.
-- ADAPT: Adam's eps against sqrt(v) is a two-sided row at the division (AutoP's comparison). Make it an LP row with a
-  certified rule and delete the 162-line post-pass, which removes its crossover sharing bug (`docs/todo.md:139-140`).
-  Decay, batch / duration and depth keep their stated mechanisms.
+- What it cannot do: the order is one tie-break for every architecture, with two warrants. Empirical: fuzz programs
+  that fail without it (`A:docs/FORMULATION.md:118-125`). Theoretical: feature learning makes the output at init
+  vanish (TP4's dichotomy), so a term carrying learning, a gradient or a hyperparameter outranks one made of initial
+  values alone, and maximal update is that order (`:122-125`). The theoretical one does not reach the order: it says
+  that one quantity, the initial network's contribution to the output, vanishes in a feature-learning limit, not that
+  an init-only term at any nonlinear input may be the one to fall short, and it says nothing on counting or sizing
+  shortfalls. Its failures bear this out. Under coupled L2 with Adam the order shrinks
+  the hidden init to keep lambda dw at the gradient's scale, where training prefers the reverse: each layer's lambda at
+  its gradient's scale, the learned change's decay vanishing (`A:docs/MATH.md:1514-1523`). Meeting every
+  requirement is not enough either: one noise strength shared by two places (AutoP advises one per place) meets all of
+  them and trains 30% worse (`A:docs/GUIDE.md:241-245`), and label smoothing meets all at alpha ~ K and reaches chance
+  (`A:docs/MATH.md:1524-1527`). The engine's own order (upstream-first, `solve.py:38-46`) only selects inside the
+  feasible set, splits exact exchanges at the midpoint and states any other selection (`ORDER_SELECTION`,
+  `solve.py:2789-2796`); it never trades a requirement away.
+- ADAPT: Adam's eps against sqrt(v) is a two-sided row at the division (AutoP's comparison). Hypothesis, unshown: a
+  certified LP row there replaces much of the 162-line post-pass and its crossover sharing bug
+  (`docs/todo.md:139-140`). The post-pass also handles falling steps, damped onsets, envelopes and re-sizing for another
+  optimizer, which one row does not. Decay, batch / duration and depth keep their stated mechanisms.
 
 **(b) The optimizer step read by the model's calculus.** A: optimizers read from their code, eps against sqrt(v), a clip
 threshold against the gradient's norm, safeguards in their limit (`A:docs/FORMULATION.md:76-79`, `382-400`). Engine:
@@ -75,7 +85,9 @@ pointwise op (`compositional_rules.md:31`, AutoP's "a value times a function of 
 the degree and shift readers take norm and softmax spellings (`compositional_rules.md:47-56`), and a non-identical
 spelling enters only through the core's `equivalent`, equal value and VJP (`:66-70`, `defn/correspondence.py:192`).
 **REJECT** origin keying as the mechanism; **ADAPT** the probes.
-- Deleted if adopted: `defn/correspondence.py` (209) and the planned degree / shift readers; `defn/canonical.py` (197)
+- Deleted if adopted: the equality check of `defn/correspondence.py` (`agrees`; the module stays, since program.py,
+  rules.py, regions.py and normalise.py use its `labelled`, `placed`, `reduction_axes`, `_local`) and the planned degree
+  / shift readers; `defn/canonical.py` (197)
   and `Core/Canonical.lean` (120) stay (regions, rules, normalise and program read them). Lost: the proof that two
   spellings compute the same function. Origin keying makes a respelling count the same terms, not read the same scale,
   which is why AutoP's three cases above read apart.
@@ -119,14 +131,14 @@ each op and print it in violations, conflicts and refusals; name the leading com
   `assumptions.py:1416-1422`), so not ahead.
 - Certainty: besides (a)'s missing dual, AutoP's walk can stop short (optax.yogi, `A:docs/GUIDE.md:306-308`); the
   engine's exact LPs certify strictly for only 15 of 355 coefficients today (`docs/todo.md:243-244`).
-- AutoP is ahead on breadth: any JAX program, 35 HF families, loops, SAM, LoRA, noise.
+- AutoP is ahead on breadth: JAX programs outside its refusal list, 35 HF families, loops, SAM, LoRA, noise.
 
 ## Top adopt items
 
 1. **(g) Source-line diagnostics.** The helper exists (`observed.py:55-60`); pairs with unattributed failed
    requirements (`docs/todo.md:1818-1820`).
-2. **(a) Eps as a certified LP row at its op (ADAPT).** Deletes the 162-line post-pass and its crossover sharing bug
-   (`solve.py:4322`, `docs/todo.md:139-140`). The give-way order is rejected.
+2. **(a) Eps as a certified LP row at its op (ADAPT).** Hypothesis: shrinks the eps post-pass and removes its crossover
+   sharing bug (`solve.py:4322`, `docs/todo.md:139-140`). The give-way order is rejected.
 3. **(b) The step lowered to terms (ADAPT).** Retires the class registry and its subclass and composition refusals
    through readers already planned (`compositional_rules.md:47-62`).
 4. **(d) Respelling probes compare stated members (ADAPT).** A test-side check, not origin keying.

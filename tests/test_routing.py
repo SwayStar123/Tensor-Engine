@@ -488,7 +488,7 @@ def test_soft_routing_over_every_expert_against_autop():
         for part, names in parts.items():
             for quantity, attribute in quantities.items():
                 (value,) = {Mono.of(experts=getattr(rules[name], attribute).get("experts")) for name in names}
-                engine[(part, quantity)] = "same" if value == Mono() else value
+                engine[(part, quantity)] = ref.AUTOP_FIXED if value == Mono() else value
     assert not [key for key in ref.KNOWN_DISAGREEMENTS if key[0] == "AUTOP_MOE_SOFT"]
     assert engine == ref.AUTOP_MOE_SOFT
 

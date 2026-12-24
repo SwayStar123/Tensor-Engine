@@ -631,8 +631,11 @@ AUTOP_TRANSFORMER = {
     **{(role, "adamw_weight_decay"): value for role, value in (
         ("hidden", n(1)), ("output", n(1)), ("input", ONE), ("gain", ONE))},
 }
+# AutoP's words for a value set equal to the base size's.
+AUTOP_UNCHANGED = "logits unchanged"
+AUTOP_FIXED = "keeps every learning rate and initialization fixed"
 # Heads at a fixed head dimension: the logits' factor stays the base size's [RM:182].
-AUTOP_HEADS = {"logit_factor": "same"}
+AUTOP_HEADS = {"logit_factor": AUTOP_UNCHANGED}
 # The attention of HuggingFace's Flax models over width [R:57-62], in AutoP's gauge (the query at muP); keys
 # (logits, projection, quantity): logits over sqrt(head_dim) with separate or "fused" Q, K, V, or unscaled.
 AUTOP_ATTENTION = {
@@ -644,7 +647,7 @@ AUTOP_ATTENTION = {
 # Soft routing over E experts at a fixed width [R:339-341]: Adam's rates and inits kept, its eps E^-1; SGD with
 # momentum.
 AUTOP_MOE_SOFT = {
-    **{(part, quantity): "same" for part in ("router", "experts") for quantity in ("adam_lr", "init_std")},
+    **{(part, quantity): AUTOP_FIXED for part in ("router", "experts") for quantity in ("adam_lr", "init_std")},
     **{(part, "adam_eps"): Mono.of(experts=-1) for part in ("router", "experts")},
     **{(part, "sgdm_lr"): Mono.of(experts=1) for part in ("router", "experts")},
 }
@@ -676,7 +679,8 @@ KNOWN_DISAGREEMENTS.update({
         "[G:207-208]: a fixed continuous-time horizon, extra steps only cooling the noise. The engine leaves gamma_D "
         "open; at its asserted matched horizon on the noise-dominated family (mean gradient ~ D^-1/2) it gives "
         "B D^-1/2, T^-1/2 at fixed B; a loss-optimal rate on a loss falling as time^-a is T^-a/(1+a), between the "
-        "two, as AutoP's own sweeps (T^-0.24, T^-0.5 [G:212]) measure."),
+        "two; AutoP's own sweeps (T^-0.24, T^-0.5 [G:212]) are consistent with that (they measure neither a nor the "
+        "formula)."),
 })
 
 # Unverified external claims: external derivations (P-numbered) and a reader's derivation (not

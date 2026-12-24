@@ -734,6 +734,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Correction: AutoP's duration sweeps do not measure T^-a/(1+a)](findings_log.md#2026-12-24--correction-autops-duration-sweeps-do-not-measure-t-a1a)
 - [LAMB's and LARS's batch rules are underived: the trust ratio imposes fixed memory (open)](findings_log.md#2026-12-24--lambs-and-larss-batch-rules-are-underived-the-trust-ratio-imposes-fixed-memory-open)
 - [Lion's and Muon's lr ~ B needs slow momentum; the engine's default memory is fixed](findings_log.md#2026-12-24--lions-and-muons-lr--b-needs-slow-momentum-the-engines-default-memory-is-fixed)
 - [AutoP's overlapping rules: what agrees, four mismatches, and its ε takes no side over duration](findings_log.md#2026-12-24--autops-overlapping-rules-what-agrees-four-mismatches-and-its-ε-takes-no-side-over-duration)

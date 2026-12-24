@@ -3,6 +3,11 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — Correction: AutoP's duration sweeps do not measure T^-a/(1+a)
+
+The AutoP entry below says AutoP's sweeps (T^-0.24, T^-0.5) measure the loss-optimal rate T^-a/(1+a). They measure best
+lr over T only, neither the loss exponent a nor that formula: the values are consistent with it, no more.
+
 ## 2026-12-24 — LAMB's and LARS's batch rules are underived: the trust ratio imposes fixed memory (open)
 
 At a fixed data budget AutoP gives LAMB lr ~ B and LARS lr ~ B^1/2 [F:225-227]; a blind derivation agrees (LAMB: the

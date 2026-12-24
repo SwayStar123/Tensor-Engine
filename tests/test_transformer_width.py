@@ -73,7 +73,7 @@ def test_shared_qk_norm_epsilon_sits_at_its_init_gradient():
 def test_attention_scale_when_heads_grow_against_autop():
     """Heads at a fixed head dimension: the logits' factor stays the base size's."""
     (factor,) = set(derive(transformer(scale_heads=True)).factors.values())
-    assert {"logit_factor": "same" if factor == Mono() else factor} == ref.AUTOP_HEADS
+    assert {"logit_factor": ref.AUTOP_UNCHANGED if factor == Mono() else factor} == ref.AUTOP_HEADS
 
 
 @cache
