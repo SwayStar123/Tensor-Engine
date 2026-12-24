@@ -10,7 +10,7 @@ from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from enum import Enum
 from functools import partial, wraps
-from types import CodeType, FunctionType, MappingProxyType, MethodType, ModuleType
+from types import FunctionType, MappingProxyType, MethodType, ModuleType
 
 from .errors import DerivationError
 
@@ -84,8 +84,8 @@ class Executors:
         return found
 
     def live(self) -> bool:
-        """Whether every table still holds exactly this snapshot's objects."""
-        return all((held := self._held.get(table)) is not None and held.keys() == table._live.keys()
+        """Whether every table still holds exactly this snapshot's objects (`entries` makes a later table's)."""
+        return all((held := self.entries(table)).keys() == table._live.keys()
                    and all(table._live[name] is value for name, value in held.items()) for table in _TABLES)
 
     def __copy__(self):
@@ -98,18 +98,32 @@ class Executors:
         # Functions do not travel: a load reads its own tables, so they are compared with these at both ends.
         if not self.live():
             raise DerivationError("executor tables were replaced since this reading: it cannot be pickled")
-        return _restore, ({table: _digests(self.entries(table)) for table in _TABLES},)
+        return _restore, ({table: _identities(self.entries(table)) for table in _TABLES},)
 
 
-def _digests(entries: Mapping) -> dict[str, str]:
-    """Each entry's content digest (`_content`), comparable between processes."""
-    return {name: hashlib.sha256(repr(_content(value, ())).encode()).hexdigest() for name, value in entries.items()}
+def _identities(entries: Mapping) -> dict[str, tuple[str, str]]:
+    """Each entry's (executed function's name, identity digest), the same on any machine."""
+    return {name: (_executed(value), hashlib.sha256(repr(_identity(value, ())).encode()).hexdigest())
+            for name, value in entries.items()}
 
 
-def _content(value, path: tuple):
-    """What ``value`` computes, as plain data: a function by its code, defaults and closure, an object by its fields.
-    An object with neither is read by its `repr`, so one naming its address refuses another process's load."""
-    if value is None or isinstance(value, (bool, int, float, complex, str, bytes)):
+def _executed(value) -> str:
+    """The name of the function an entry runs: an `Activation`'s ``torch``, a torch table's entry itself."""
+    run = getattr(value, "torch", value)
+    run = getattr(run, "fn", run)       # a certified cap wraps its function
+    if isinstance(run, str):
+        return run
+    return f"{getattr(run, '__module__', None)}.{getattr(run, '__qualname__', type(run).__name__)}"
+
+
+def _identity(value, path: tuple):
+    """What ``value`` is, as plain data: a function by its module, qualified name and closed-over parameters (never its
+    bytecode, which differs between Python and torch versions, so two lambdas of one scope read alike), an object by
+    its fields, a float to 12 digits (libm differs in the last). An object with neither is read by its `repr`, so one
+    naming its address refuses another process's load."""
+    if isinstance(value, float):
+        return "float", f"{value:.12g}"
+    if value is None or isinstance(value, (bool, int, complex, str, bytes)):
         return type(value).__name__, value
     if type(value) is object:       # a sentinel: nothing but its identity
         return "sentinel"
@@ -118,7 +132,7 @@ def _content(value, path: tuple):
     path = (*path, id(value))
 
     def each(*values):
-        return tuple(_content(v, path) for v in values)
+        return tuple(_identity(v, path) for v in values)
 
     if isinstance(value, (tuple, list)):
         return each(*value)
@@ -136,26 +150,28 @@ def _content(value, path: tuple):
         return "partial", each(value.func, value.args, value.keywords)
     if isinstance(value, MethodType):
         return "method", each(value.__func__, value.__self__)
-    if isinstance(value, CodeType):
-        return "code", value.co_code, value.co_names, value.co_freevars, each(*value.co_consts)
     if isinstance(value, FunctionType):
         cells = tuple(cell.cell_contents for cell in value.__closure__ or ())
-        return value.__module__, value.__qualname__, each(value.__code__, value.__defaults__, value.__kwdefaults__, cells)
+        return value.__module__, value.__qualname__, each(*cells)
     if is_dataclass(value):
         return each(type(value), *(getattr(value, f.name) for f in fields(value)))
-    if callable(value) and hasattr(value, "__qualname__"):      # a builtin, and what a bound one is bound to
-        return "builtin", getattr(value, "__module__", None), value.__qualname__, each(getattr(value, "__self__", None))
+    if callable(value) and hasattr(value, "__name__"):      # a builtin or ufunc, and what a bound one is bound to
+        name = getattr(value, "__qualname__", value.__name__)      # older numpy's ufuncs have no qualified name
+        return "builtin", getattr(value, "__module__", None), name, each(getattr(value, "__self__", None))
     return each(type(value), getattr(value, "__dict__", None) or repr(value))
 
 
-def _restore(saved: dict[Table, dict[str, str]]) -> Executors:
+def _restore(saved: dict[Table, dict[str, tuple[str, str]]]) -> Executors:
     """A loaded reading's executors: this process's, refused where a table differs from the pickled one."""
     held = capture()
-    for table, digests in saved.items():
-        found = _digests(held.entries(table))
-        if changed := sorted(n for n in digests.keys() | found.keys() if digests.get(n) != found.get(n)):
+    for table, identities in saved.items():
+        found = _identities(held.entries(table))
+        absent = ("absent", "")
+        changed = [f"{n} (pickled {identities.get(n, absent)[0]}, here {found.get(n, absent)[0]})"
+                   for n in sorted(identities.keys() | found.keys()) if identities.get(n) != found.get(n)]
+        if changed:
             raise DerivationError(f"executor table {table.__module__}.ACTIVATIONS differs from the pickled reading's "
-                                  f"at {changed}: it cannot be loaded")
+                                  f"at {', '.join(changed)}: it cannot be loaded")
     return held
 
 

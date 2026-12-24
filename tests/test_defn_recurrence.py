@@ -1,7 +1,10 @@
 """Rec equation and certificate boundaries through Graph.define."""
 from dataclasses import replace
 from fractions import Fraction
+from pathlib import Path
 import pickle
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -593,6 +596,10 @@ def test_an_older_derivation_never_reads_the_live_tables(monkeypatch, reading):
         assert model.own_rows["Wf"].missing is None
 
 
+def _other_relu(x):
+    return torch.relu(x)
+
+
 @pytest.mark.parametrize("table", ["activations", "torch_ops"])
 def test_a_load_refuses_tables_replaced_since_the_dump(monkeypatch, table):
     from tensor_engine import activations, torch_ops
@@ -603,9 +610,51 @@ def test_a_load_refuses_tables_replaced_since_the_dump(monkeypatch, table):
     saved = pickle.dumps(model)
     assert pickle.loads(saved).executors.live()
     held = {"activations": activations, "torch_ops": torch_ops}[table].ACTIVATIONS
-    monkeypatch.setitem(held, "relu", held["tanh"])
-    with pytest.raises(DerivationError, match=rf"{table}\.ACTIVATIONS differs.*relu"):
+    other = replace(held["relu"], torch=_other_relu) if table == "activations" else _other_relu
+    monkeypatch.setitem(held, "relu", other)
+    with pytest.raises(DerivationError, match=rf"{table}\.ACTIVATIONS differs.*relu \(.*here [\w.]*\._other_relu\)"):
         pickle.loads(saved)
+
+
+# the same names compiled to other bytecode, as on another Python or torch
+_RECOMPILED = """
+import pickle, sys
+import torch.nn.functional as F
+from tensor_engine import activations, torch_ops
+for run in (activations._identity, activations._relu6, F.relu):
+    scope = {}
+    exec(f"def f({', '.join(run.__code__.co_varnames[:run.__code__.co_argcount])}):\\n    return None", scope)
+    assert scope["f"].__code__.co_code != run.__code__.co_code
+    run.__code__ = scope["f"].__code__
+assert pickle.loads(sys.stdin.buffer.read()).executors.live()
+"""
+
+# torch_ops is first imported between the derivation and its pickle
+_LATE_TABLE = """
+import pickle, sys
+from tensor_engine import ADAM, derive_for
+from tensor_engine.model_zoo.models import mlp
+d = derive_for(mlp(act="relu"), ADAM)
+assert "tensor_engine.torch_ops" not in sys.modules
+from tensor_engine import torch_ops
+assert pickle.loads(pickle.dumps(d)).executors is d.executors
+"""
+
+
+def _fresh_process(script: str, stdin: bytes = b""):
+    done = subprocess.run([sys.executable, "-c", script], input=stdin, capture_output=True,
+                          cwd=Path(__file__).resolve().parents[1])
+    assert done.returncode == 0, done.stderr.decode()
+
+
+def test_a_saved_derivation_loads_where_the_same_functions_compile_differently():
+    from tensor_engine.model_zoo.models import mlp
+    d, _, _ = _older_reading(mlp(act="relu"))
+    _fresh_process(_RECOMPILED, pickle.dumps(d))
+
+
+def test_a_table_first_imported_after_a_derivation_does_not_refuse_its_pickle():
+    _fresh_process(_LATE_TABLE)
 
 
 def test_memoised_evidence_belongs_to_one_snapshot_of_the_executors(monkeypatch):

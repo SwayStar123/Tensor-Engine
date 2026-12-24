@@ -3193,3 +3193,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **The snapshot covers setup and loading (2026-12-23).** `GraphModel` construction, init readings and scale gates, and
   `parameterize`, now read the derivation's tables, not the live ones. A pickle carries a content digest per entry, and
   a load refuses, naming the table and entries, where this process's differ.
+- **Saved derivations are portable (2026-12-24).** A pickled snapshot identifies each table entry by qualified names,
+  closed-over parameters and declared fields (floats to 12 digits), not bytecode, so it loads on another Python or torch;
+  a refusal names the entry and both functions. Two different lambdas of one scope read alike. A table first imported
+  after a derivation no longer refuses its pickle.
