@@ -97,9 +97,9 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           PROPAGATION_START,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
-                          TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
-                          USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZDOT_OWN_TERM, ZERO_PRODUCTS,
-                          Beta,
+                          SMOOTH_ZDOT_INPUT, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT,
+                          UNREACHED_PARAMETER, USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION,
+                          ZDOT_OWN_TERM, ZERO_PRODUCTS, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
@@ -10282,7 +10282,7 @@ def _zdot_own(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, own: dict)
     dims = [graph.dims.get(name) for name in rules.coherent_dims(op, algebra.ctx.assumptions)]
     if not dims or None in dims:
         return f"{no_rule}: its Z-dot term's summed side is not read coherent along its dims"
-    site = f"{op.kind} {op.output.name}: a Z-dot term, read on exponents"
+    site = f"{op.kind} {op.output.name}: a Z-dot term, read on exponents ({SMOOTH_ZDOT_INPUT.name} premised)"
     uncovered = _zdot_uncovered(graph, op, fed)
     why = frozenset(rows.inexact) | {site + (f"; {ZDOT_OWN_TERM.name} assumed ({uncovered}): each fed vector paired "
                                              "with the rows' largest scale, an upper bound" if uncovered else "")}

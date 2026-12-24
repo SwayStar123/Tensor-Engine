@@ -4,6 +4,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Steps.lean`; proo
 `formal/TensorEngine/Proofs/Steps.lean`."""
 from __future__ import annotations
 
+from ..assumptions import SMOOTH_ZDOT_INPUT
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 
 AREA = "Steps"
@@ -314,14 +315,14 @@ TRANSPOSE_REUSE_STEIN = Claim(
     name="transpose_reuse_stein",
     bounds=Bounds.EXACT,
     used_by=("solve._zdot_own (an op with no own rule carrying a weight's own component as TP's Z-dot term: a use of "
-             "W after its other side, `provenance.InitProvenance.zdot`): the coefficient of the fed vector u in the "
+             "W after its other side, `provenance.init_provenance`'s Z-dot sites): the coefficient of the fed vector u in the "
              "use's output, read on exponents with x's component along W's rows at its `solve._own_component` scale"),
     statement=("A Gaussian p x m matrix W (fan_in m, fan_out p) used forward on a vector u, h = `Ops.linear` k' W u, "
                "then transposed on x = F(h), y = `Ops.linearT` k W x (Yang's Z-dot term in unnormalised form). "
                "Hypotheses: W_il = s xi_(i,l) with xi i.i.d. standard Gaussian (`Measure.pi` over the entries); u "
                "fixed and F deterministic (x depends on W only through h; u or F random but independent of W: the "
                "same conditionally, not formalised); each F_i differentiable with F_i and its partial along h_i "
-               "polynomially bounded. Exactly, at every width: E[y_j] = k k' s^2 u_j sum_i "
+               "polynomially bounded (`smooth Z-dot input`). Exactly, at every width: E[y_j] = k k' s^2 u_j sum_i "
                "E[dF_i/dh_i (h)] (Stein's lemma in the entry W_ij, which reaches x only through h_i = k' (... + "
                "W_ij u_j)); for F_i(h) = phi(h_i) the sum is p E[phi'] at equal laws. Exponent reading: with x's "
                "component along W's rows of RMS N^rows (k' s |u| E[dF/dh], so rows - fed - sigma is k' E[dF/dh]'s "
@@ -330,16 +331,16 @@ TRANSPOSE_REUSE_STEIN = Claim(
                "+ sigma + factor + fan_in). Not covered: several vectors fed to W's other side, u reading W, or x "
                "reading W through another use (Yang's Z-dot, exact only in the width limit: `Z-dot own term`)."),
     terms=((("own", F(1)), ("rows", F(1)), ("fed", F(-1)), ("sigma", F(1)), ("factor", F(1)), ("fan_in", F(1))),),
+    rests=(SMOOTH_ZDOT_INPUT,),
     lean_identity="""
-∀ (p m q : ℕ) (k k' s C : ℝ) (u : Fin m → ℝ) (F : Fin p → (Fin p → ℝ) → ℝ)
-  (F' : Fin p → (Fin p → ℝ) → (Fin p → ℝ) →L[ℝ] ℝ),
-  (∀ i h, HasFDerivAt (F i) (F' i h) h) →
-  (∀ i h, |F i h| ≤ C * (1 + ‖h‖) ^ q) →
-  (∀ i h, |F' i h (Pi.single i 1)| ≤ C * (1 + ‖h‖) ^ q) →
+∀ (p m q : ℕ) (k k' s C : ℝ) (u : Fin m → ℝ) (F : Fin p → (Fin p → ℝ) → ℝ),
+  ∀ (hp_smooth_z_dot_input : ∀ i, Differentiable ℝ (F i)),
+  ∀ (hp_smooth_z_dot_input : ∀ i h, |F i h| ≤ C * (1 + ‖h‖) ^ q),
+  ∀ (hp_smooth_z_dot_input : ∀ i h, |fderiv ℝ (F i) h (Pi.single i 1)| ≤ C * (1 + ‖h‖) ^ q),
   ∀ j, ∫ ξ, Ops.linearT k (fun i l => s * ξ (i, l))
         (fun i => F i (Ops.linear k' (fun i l => s * ξ (i, l)) u)) j
       ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)
-    = k * k' * s ^ 2 * u j * ∑ i, ∫ ξ, F' i (Ops.linear k' (fun i l => s * ξ (i, l)) u) (Pi.single i 1)
+    = k * k' * s ^ 2 * u j * ∑ i, ∫ ξ, fderiv ℝ (F i) (Ops.linear k' (fun i l => s * ξ (i, l)) u) (Pi.single i 1)
       ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)
 """,
     lean_scaling="""

@@ -800,6 +800,13 @@ VANISHING_Z_DOT = Stated(
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
+SMOOTH_ZDOT_INPUT = Stated(
+    "smooth Z-dot input",
+    "The input x of a use of W after its other side is a differentiable function of h = k' W u (and of parts "
+    "independent of W), with x and dx_i/dh_i polynomially bounded: Stein's lemma in each entry of W gives its Z-dot "
+    "term (claims.TRANSPOSE_REUSE_STEIN). A kinked activation on the path (relu) meets it only weakly, not formalised.",
+)
+
 ZDOT_OWN_TERM = Stated(
     "Z-dot own term",
     "A use of W after its other side carries each vector u fed there times k k' s^2 sum_i E[dx_i/dh_i] (x its input, "

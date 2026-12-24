@@ -163,6 +163,7 @@ def rests : List (String × String) := [
   ("spectral_entry_scale", "orthogonal_flat_spectrum"),
   ("spectral_entry_scale", "spectrum_sized_eps"),
   ("step_function_space_coherent", "first-step coherence ratios"),
+  ("transpose_reuse_stein", "smooth Z-dot input"),
   ("two_cone_level", "Gaussian gate seeds"),
   ("weight_decay_equilibrium", "decay equilibrium"),
   ("weighted_sum_coherent", "coherent averages"),

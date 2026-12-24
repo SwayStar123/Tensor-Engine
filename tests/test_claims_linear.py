@@ -426,7 +426,7 @@ def test_a_z_dot_carrier_states_its_upper_bound_outside_one_reuse(fed_twice):
     from tensor_engine import SGD, derive_for
     from tensor_engine.assumptions import ZDOT_OWN_TERM
     rests = derive_for(_zdot_carried(fed_twice), SGD).own_fractions["At"].inexact
-    assert "linear Bt: a Z-dot term, read on exponents" in "; ".join(rests)
+    assert "linear Bt: a Z-dot term, read on exponents (smooth Z-dot input premised)" in "; ".join(rests)
     stated = [why for why in rests if ZDOT_OWN_TERM.name in why]
     assert bool(stated) is fed_twice
     assert all("t0, s0" in why and "an upper bound" in why for why in stated)
