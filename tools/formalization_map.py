@@ -275,6 +275,15 @@ ASSUMPTION_DISPOSITIONS = {
                                                          "factors, an upper bound for shrinking ones)"),
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",
+    "scalar chart law": ("conditional modelling assumption, partly proved given it: `claims.CHART_TRANSFER` proves "
+                         "the value's second moment from the weighted moment and annulus bounds, and unit-scale bounds "
+                         "from moment convergence; that the executed inputs have these, FTC, the signed secant "
+                         "comparison of changes and its survival under rounding are not proved"),
+    "scalar support at " + PREFIX_MARK: ("conditional modelling assumption, not proved: unless the sweep resolves "
+                                         "it, an onset's input variation and pullbacks survive copies, joins and "
+                                         "nonlinearities, affine offsets do not oppose the input mean, and changes "
+                                         "and gradients follow the slope law; the verified core decides the chart "
+                                         "witness's signs and moment it lists, not that the input has that support"),
     "degenerate eigenbasis": "conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation",
     "dropout read in eval mode": ("conditional modelling assumption, not proved — a read through a dropout map reads "
                                   "the eval-mode network; a training step's fresh mask zeroes the dropped entries' "
@@ -1896,6 +1905,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "arctan_bracket": "claims.coefficient_certificates.atom_ok_arctan",
     "candidate_search": "fixpoint._least_candidate",
     "cdf_bracket": "claims.act_lower.cdf_ok",
+    "chart_profile": "core.chart_profile",
     "coefficient_certificate": "claims.coefficient_certificates.verify",
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
     "decay_log_floor": "activations._bounded_decay_core",
