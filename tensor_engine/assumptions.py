@@ -800,6 +800,16 @@ VANISHING_Z_DOT = Stated(
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
+ZDOT_OWN_TERM = Stated(
+    "Z-dot own term",
+    "A use of W after its other side carries each vector u fed there times k k' s^2 sum_i E[dx_i/dh_i] (x its input, "
+    "h = k' W u): exact at every width for Gaussian W where one vector was fed, it reads no W and x reads W only "
+    "through W u (claims.TRANSPOSE_REUSE_STEIN). With several fed vectors, a fed vector reading W or x reading W "
+    "through another use it is Yang's Z-dot, exact only in the width limit (`docs/papers/tp3.md`), and the engine "
+    "pairs each fed vector with the rows' largest scale: an upper bound.",
+    special_cases=("transpose_reuse_stein",),
+)
+
 UNDRAWN_INIT_READING = Stated(
     "undrawn init read as a draw",
     "W's init is not an i.i.d. zero-mean draw (a constant, or a module's kept tensor: `init_law.base_law`), yet its "

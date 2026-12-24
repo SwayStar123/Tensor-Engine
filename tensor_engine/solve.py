@@ -86,7 +86,7 @@ from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, 
                          enforce as _enforce, violates as _violates)
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
                           shifted, unlogged)
-from .claims import rests as premises_table
+from .claims import TRANSPOSE_REUSE_STEIN, rests as premises_table
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, role_prefix, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT, COHERENT_AVERAGE,
@@ -98,7 +98,8 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           PROPAGATION_START,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
-                          USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
+                          USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZDOT_OWN_TERM, ZERO_PRODUCTS,
+                          Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
@@ -10231,25 +10232,8 @@ def _own_walk(graph: Graph, target: Op, carriers: list[Op], fwd: dict, algebra: 
             terms = _zdot_own(graph, op, fwd, algebra, own)
             if isinstance(terms, str):
                 return terms
-            own[op.output] = terms
-            continue
-        xs = [fwd[t] for t in op.inputs]
-        read = replace(algebra, read=[])
-        gains = rule.gains(xs, fwd[op.output], read)
-        why = frozenset({f"{op.kind} {op.output.name}: {rule.inexact}"} if rule.inexact else ()) | frozenset(
-            f"{op.kind} {op.output.name}: reads {o.param.name}'s {unknown}" for o in read.read
-            if (unknown := unknown_value(o)))
-        folded = frozenset({f"{op.kind} {op.output.name}: its blocks' writes read aligned over depth, an upper bound "
-                            "where a coefficient above is not certified"})
-        once = (rule.gains(xs, fwd[op.output], replace(algebra, fresh=op.attrs["stream"]))     # a write read once
-                if op.stream_role == "update" else gains)
-        terms: dict = {}
-        for t, g, g1 in zip(op.inputs, gains, once):
-            for gp, gp1 in zip(gain_paths(g), gain_paths(g1)):
-                for c, whys in own.get(t, {}).items():
-                    notes = whys | why | (folded if whys and gp != gp1 and op.output.name not in algebra.mean_zero
-                                          else frozenset())
-                    terms[c + gp] = terms.get(c + gp, frozenset()) | notes
+        else:
+            terms = _ruled_own(op, rule, fwd, algebra, own)
         for c, whys in carried.get(op.output, ()):
             terms[c] = terms.get(c, frozenset()) | whys
         own[op.output] = terms
@@ -10259,12 +10243,34 @@ def _own_walk(graph: Graph, target: Op, carriers: list[Op], fwd: dict, algebra: 
     return own, written
 
 
+def _ruled_own(op: Op, rule, fwd: dict, algebra: OwnExponents, own: dict) -> dict:
+    """The own components ``op`` carries by its `Primitive.own_gains` ``rule``: each input's, times its gain paths."""
+    xs = [fwd[t] for t in op.inputs]
+    read = replace(algebra, read=[])
+    gains = rule.gains(xs, fwd[op.output], read)
+    why = frozenset({f"{op.kind} {op.output.name}: {rule.inexact}"} if rule.inexact else ()) | frozenset(
+        f"{op.kind} {op.output.name}: reads {o.param.name}'s {unknown}" for o in read.read
+        if (unknown := unknown_value(o)))
+    folded = frozenset({f"{op.kind} {op.output.name}: its blocks' writes read aligned over depth, an upper bound "
+                        "where a coefficient above is not certified"})
+    once = (rule.gains(xs, fwd[op.output], replace(algebra, fresh=op.attrs["stream"]))     # a write read once
+            if op.stream_role == "update" else gains)
+    terms: dict = {}
+    for t, g, g1 in zip(op.inputs, gains, once):
+        for gp, gp1 in zip(gain_paths(g), gain_paths(g1)):
+            for c, whys in own.get(t, {}).items():
+                notes = whys | why | (folded if whys and gp != gp1 and op.output.name not in algebra.mean_zero
+                                      else frozenset())
+                terms[c + gp] = terms.get(c + gp, frozenset()) | notes
+    return terms
+
+
 def _zdot_own(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, own: dict) -> dict | str:
     """The own components ``op`` carries as TP's Z-dot term (`provenance.InitProvenance.zdot`: a use of W after its
-    other side): each vector u fed there carries its own ones times c, the coherent sum over the use's summed side of
-    its input's component along W's own rows, relative to u (W^T phi(W u) ∋ u k k' s^2 sum phi',
-    claims.TRANSPOSE_REUSE_MEAN). Read on exponents at the rows' largest scale: an upper bound where several vectors
-    were fed."""
+    other side): each vector u fed there carries its own ones times k k' s^2 sum_i E[dx_i/dh_i], x the use's input and
+    h = k' W u (claims.TRANSPOSE_REUSE_STEIN), read on exponents with x's component along W's rows at its own scale.
+    Exact where one vector was fed, it reads no W and x reads W only through W u; else stated (`ZDOT_OWN_TERM`), each
+    fed vector paired with the rows' largest scale: an upper bound."""
     from .provenance import init_provenance      # cycle: provenance imports solve
     no_rule = f"{op.kind} {op.output.name} carries it with no own rule"
     fed = init_provenance(graph).zdot.get(op.output.name)
@@ -10276,15 +10282,36 @@ def _zdot_own(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, own: dict)
     dims = [graph.dims.get(name) for name in rules.coherent_dims(op, algebra.ctx.assumptions)]
     if not dims or None in dims:
         return f"{no_rule}: its Z-dot term's summed side is not read coherent along its dims"
-    coherent = algebra.mul(algebra.param(op), algebra.factor(op), algebra.size(dims))
-    why = frozenset(rows.inexact) | {f"{op.kind} {op.output.name}: a Z-dot term, read on exponents"}
+    site = f"{op.kind} {op.output.name}: a Z-dot term, read on exponents"
+    uncovered = _zdot_uncovered(graph, op, fed)
+    why = frozenset(rows.inexact) | {site + (f"; {ZDOT_OWN_TERM.name} assumed ({uncovered}): each fed vector paired "
+                                             "with the rows' largest scale, an upper bound" if uncovered else "")}
+    sigma, factor, fan_in = algebra.param(op), algebra.factor(op), algebra.size(dims)
     terms: dict = {}
     for u in map(graph.tensors.get, fed):
         for c, whys in own.get(u, {}).items():
             for o in rows.scales:
-                term = c + o + coherent - fwd[u]
-                terms[term] = terms.get(term, frozenset()) | whys | why
+                (term,) = TRANSPOSE_REUSE_STEIN.exponent(own=c, rows=o, fed=fwd[u], sigma=sigma, factor=factor,
+                                                        fan_in=fan_in)
+                notes = whys | why
+                if term in terms:
+                    notes |= terms[term]
+                terms[term] = notes
     return terms
+
+
+def _zdot_uncovered(graph: Graph, op: Op, fed: tuple[str, ...]) -> str | None:
+    """Why ``op``'s Z-dot term is outside claims.TRANSPOSE_REUSE_STEIN's case (one fed vector u reading no W, the
+    use's input reading W only through W u), None where it is inside."""
+    w = op.param.name
+    if len(fed) > 1:
+        return f"several vectors fed to {w}'s other side: {', '.join(fed)}"
+    if any(o.param is op.param for o in Graph.upstream_ops((graph.tensors[fed[0]],))):
+        return f"{fed[0]}, fed to {w}'s other side, reads {w}"
+    uses = [o for o in Graph.upstream_ops(op.inputs) if o.param is op.param]
+    if [o.inputs[0].name for o in uses] != [fed[0]]:
+        return f"{op.inputs[0].name} reads {w} through {', '.join(sorted(o.output.name for o in uses))}"
+    return None
 
 
 def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None, means: dict | None = None) -> list:

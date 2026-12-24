@@ -4,7 +4,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Steps.lean`; proo
 `formal/TensorEngine/Proofs/Steps.lean`."""
 from __future__ import annotations
 
-from .core import Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
+from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 
 AREA = "Steps"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign",
@@ -308,8 +308,49 @@ TRANSPOSE_REUSE_SPECTRAL = Claim(
 """,
 )
 
+# ----- the Z-dot term of one transposed reuse: W^T F(W u) carries u ----------------------------------------
+
+TRANSPOSE_REUSE_STEIN = Claim(
+    name="transpose_reuse_stein",
+    bounds=Bounds.EXACT,
+    used_by=("solve._zdot_own (an op with no own rule carrying a weight's own component as TP's Z-dot term: a use of "
+             "W after its other side, `provenance.InitProvenance.zdot`): the coefficient of the fed vector u in the "
+             "use's output, read on exponents with x's component along W's rows at its `solve._own_component` scale"),
+    statement=("A Gaussian p x m matrix W (fan_in m, fan_out p) used forward on a vector u, h = `Ops.linear` k' W u, "
+               "then transposed on x = F(h), y = `Ops.linearT` k W x (Yang's Z-dot term in unnormalised form). "
+               "Hypotheses: W_il = s xi_(i,l) with xi i.i.d. standard Gaussian (`Measure.pi` over the entries); u "
+               "fixed and F deterministic (x depends on W only through h; u or F random but independent of W: the "
+               "same conditionally, not formalised); each F_i differentiable with F_i and its partial along h_i "
+               "polynomially bounded. Exactly, at every width: E[y_j] = k k' s^2 u_j sum_i "
+               "E[dF_i/dh_i (h)] (Stein's lemma in the entry W_ij, which reaches x only through h_i = k' (... + "
+               "W_ij u_j)); for F_i(h) = phi(h_i) the sum is p E[phi'] at equal laws. Exponent reading: with x's "
+               "component along W's rows of RMS N^rows (k' s |u| E[dF/dh], so rows - fed - sigma is k' E[dF/dh]'s "
+               "exponent), u of RMS N^fed, s = N^sigma, k = N^factor, p = N^fan_in (the transposed use's summed "
+               "side) and u's own component of another weight at N^own, that component in y is N^(own + rows - fed "
+               "+ sigma + factor + fan_in). Not covered: several vectors fed to W's other side, u reading W, or x "
+               "reading W through another use (Yang's Z-dot, exact only in the width limit: `Z-dot own term`)."),
+    terms=((("own", F(1)), ("rows", F(1)), ("fed", F(-1)), ("sigma", F(1)), ("factor", F(1)), ("fan_in", F(1))),),
+    lean_identity="""
+∀ (p m q : ℕ) (k k' s C : ℝ) (u : Fin m → ℝ) (F : Fin p → (Fin p → ℝ) → ℝ)
+  (F' : Fin p → (Fin p → ℝ) → (Fin p → ℝ) →L[ℝ] ℝ),
+  (∀ i h, HasFDerivAt (F i) (F' i h) h) →
+  (∀ i h, |F i h| ≤ C * (1 + ‖h‖) ^ q) →
+  (∀ i h, |F' i h (Pi.single i 1)| ≤ C * (1 + ‖h‖) ^ q) →
+  ∀ j, ∫ ξ, Ops.linearT k (fun i l => s * ξ (i, l))
+        (fun i => F i (Ops.linear k' (fun i l => s * ξ (i, l)) u)) j
+      ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)
+    = k * k' * s ^ 2 * u j * ∑ i, ∫ ξ, F' i (Ops.linear k' (fun i l => s * ξ (i, l)) u) (Pi.single i 1)
+      ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)
+""",
+    lean_scaling="""
+∀ (N ω ρ υ σ κ f : ℝ), 0 < N →
+  N ^ ω * (N ^ κ * (N ^ (ρ - υ - σ) * ((N ^ σ) ^ 2 * N ^ f)))
+    = N ^ ({c0_own} * ω + {c0_rows} * ρ + {c0_fed} * υ + {c0_sigma} * σ + {c0_factor} * κ + {c0_fan_in} * f)
+""",
+)
+
 CLAIMS = (SGD_STEP_TWO_LAYER, TRANSPOSE_REUSE_ACTION, SGD_STEP_CORRELATION, SIGN_RANK_ONE_ACTION,
-          TRANSPOSE_REUSE_MIXED, TRANSPOSE_REUSE_UPPER, TRANSPOSE_REUSE_SPECTRAL)
+          TRANSPOSE_REUSE_MIXED, TRANSPOSE_REUSE_UPPER, TRANSPOSE_REUSE_SPECTRAL, TRANSPOSE_REUSE_STEIN)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ("transpose_reuse_mean",)

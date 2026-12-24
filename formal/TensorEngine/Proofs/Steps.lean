@@ -9,6 +9,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Composition3.ReuseRound3
 import TensorEngine.Proofs.LinearAdjoint
+import TensorEngine.Proofs.TransposeStein
 
 open MeasureTheory ProbabilityTheory
 
@@ -317,5 +318,14 @@ theorem transpose_reuse_upper_identity_holds : transpose_reuse_upper_identity :=
 
 theorem transpose_reuse_spectral_identity_holds : transpose_reuse_spectral_identity :=
   transpose_reuse_spectral_holds
+
+theorem transpose_reuse_stein_identity_holds : transpose_reuse_stein_identity :=
+  fun p m q k k' s C u F F' hF hb hb' j => transpose_reuse_stein_pi p m q k k' s C u F F' hF hb hb' j
+
+theorem transpose_reuse_stein_scaling_holds : transpose_reuse_stein_scaling := by
+  intro N ω ρ υ σ κ f hN
+  rw [rpow_sq_eq hN]
+  simp only [← Real.rpow_add hN]
+  congr 1; ring
 
 end TensorEngine

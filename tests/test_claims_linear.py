@@ -405,6 +405,33 @@ def test_an_own_component_no_rule_derives_keeps_the_full_scale_reading_and_says_
     assert any("LINEAR_INIT_COHERENT" in i and "with no own rule" in i for i in d.issues)
 
 
+def _zdot_carried(fed_twice: bool) -> Graph:
+    """A's own rows reach its transposed use At through B's Z-dot term (Bt after B), fed t0 once or also sin(t0)."""
+    g = Graph()
+    f, t, h = g.dim("F", width=1), g.dim("T", width=1), g.dim("H", width=1)
+    x0 = g.expand(g.input("x", g.dim("scalar"), encoding="dense"), (f,), "x0", new=())
+    t0 = g.act(g.linear(x0, t, "A"), "tanh", name="t0")
+    z1 = g.linear(t0, h, "B")
+    if fed_twice:
+        z1 = g.add(z1, g.linear(g.act(t0, "sin", name="s0"), h, "B2", shared="B"), "z1b")
+    z2 = g.linear(g.act(z1, "tanh", name="t1"), t, "Bt", shared="B")
+    g.loss(g.linear(g.linear(g.act(z2, "tanh", name="t2"), f, "At", shared="A"), g.dim("classes"), "readout"))
+    return g
+
+
+@pytest.mark.parametrize("fed_twice", [False, True], ids=["one_fed", "two_fed"])
+def test_a_z_dot_carrier_states_its_upper_bound_outside_one_reuse(fed_twice):
+    """The own component carried by a Z-dot term (`solve._zdot_own`) rests on claims.TRANSPOSE_REUSE_STEIN alone for
+    one fed vector; with two it states `Z-dot own term` and the upper bound."""
+    from tensor_engine import SGD, derive_for
+    from tensor_engine.assumptions import ZDOT_OWN_TERM
+    rests = derive_for(_zdot_carried(fed_twice), SGD).own_fractions["At"].inexact
+    assert "linear Bt: a Z-dot term, read on exponents" in "; ".join(rests)
+    stated = [why for why in rests if ZDOT_OWN_TERM.name in why]
+    assert bool(stated) is fed_twice
+    assert all("t0, s0" in why and "an upper bound" in why for why in stated)
+
+
 @pytest.mark.parametrize("variant", [{}, {"prefix": "m_"}, {"writes": 2}, {"final_norm": False}],
                          ids=["plain", "renamed", "two_writes", "no_final_norm"])
 def test_own_rows_every_block_writes_add_over_its_depth(variant):
