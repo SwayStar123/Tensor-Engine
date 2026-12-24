@@ -42,13 +42,14 @@ def _fixed_unit(tensor, axis) -> bool:
             tensor.producer, axis)
     if not isinstance(pick[0], int):
         return False
-    index = pick[1]
-    if index is None:
-        return pick[0] == axis          # an inserted axis
     parent = tensor.producer.inputs[0].physical_layout
+    # a negative axis counts from the input's end: an insertion goes before that slot, as the executor indexes it
     pos = pick[0] if pick[0] >= 0 or parent is None else len(parent) + pick[0]
+    index = pick[1]
     if pos != axis:
         return False
+    if index is None:
+        return True         # an inserted axis
     if isinstance(index, slice):
         return _unit_slice(index.start, index.stop, index.step)
     return isinstance(index, (tuple, list)) and len(index) == 1

@@ -1,0 +1,1157 @@
+=== traced hdit / adam / default
+  param time_in.weight: sigma=n^(-1/2) mu=n^-1 grad=n^-1 struct=sign
+  param mapping_in.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param mapping.norm.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param mapping.up_proj.weight: sigma=n^(-1/2) mu=n^-1 grad=n^-1 struct=sign
+  param mapping.down_proj.weight: sigma=None mu=n^-1 grad=n^-1 struct=sign
+  param mapping_out.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param patch_in.proj.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param down.0.attn.norm.linear.weight: sigma=None mu=n^-1 grad=depth_outer^-1 n^-1 struct=sign
+  param down.0.attn.qkv_proj.weight: sigma=n^(-1/2) mu=n^-1 grad=depth_outer^-1 n^-1 struct=sign
+  param down.0.attn.scale: sigma=1 mu=1 grad=depth_outer^-1 n^-1 struct=sign
+  param down.0.attn.out_proj.weight: sigma=None mu=depth_outer^-1 n^-1 grad=n^-1 struct=sign
+  param down.0.ff.norm.linear.weight: sigma=None mu=n^-1 grad=depth_outer^-1 n^-1 struct=sign
+  param down.0.ff.up_proj.weight: sigma=n^(-1/2) mu=n^-1 grad=depth_outer^-1 n^-1 struct=sign
+  param down.0.ff.down_proj.weight: sigma=None mu=depth_outer^-1 n^-1 grad=n^-1 struct=sign
+  param merge.proj.weight: sigma=n^(-1/2) mu=n^-1 grad=n^-1 struct=sign
+  param mid.0.attn.norm.linear.weight: sigma=None mu=n^-1 grad=depth_mid^-1 n^-1 struct=sign
+  param mid.0.attn.qkv_proj.weight: sigma=n^(-1/2) mu=n^-1 grad=depth_mid^-1 n^-1 struct=sign
+  param mid.0.attn.scale: sigma=1 mu=1 grad=depth_mid^-1 n^-1 struct=sign
+  param mid.0.attn.out_proj.weight: sigma=None mu=depth_mid^-1 n^-1 grad=n^-1 struct=sign
+  param mid.0.ff.norm.linear.weight: sigma=None mu=n^-1 grad=depth_mid^-1 n^-1 struct=sign
+  param mid.0.ff.up_proj.weight: sigma=n^(-1/2) mu=n^-1 grad=depth_mid^-1 n^-1 struct=sign
+  param mid.0.ff.down_proj.weight: sigma=None mu=depth_mid^-1 n^-1 grad=n^-1 struct=sign
+  param split.proj.weight: sigma=n^(-1/2) mu=n^-1 grad=n^-1 struct=sign
+  param split.fac: sigma=1 mu=1 grad=1 struct=sign
+  param up.0.attn.norm.linear.weight: sigma=None mu=n^-1 grad=depth_outer^-1 n^-1 struct=sign
+  param up.0.attn.qkv_proj.weight: sigma=n^(-1/2) mu=n^-1 grad=depth_outer^-1 n^-1 struct=sign
+  param up.0.attn.scale: sigma=1 mu=1 grad=depth_outer^-1 n^-1 struct=sign
+  param up.0.attn.out_proj.weight: sigma=None mu=depth_outer^-1 n^-1 grad=n^-1 struct=sign
+  param up.0.ff.norm.linear.weight: sigma=None mu=n^-1 grad=depth_outer^-1 n^-1 struct=sign
+  param up.0.ff.up_proj.weight: sigma=n^(-1/2) mu=n^-1 grad=depth_outer^-1 n^-1 struct=sign
+  param up.0.ff.down_proj.weight: sigma=None mu=depth_outer^-1 n^-1 grad=n^-1 struct=sign
+  param out_norm.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param patch_out.proj.weight: sigma=None mu=n^-1 grad=1 struct=sign
+  forward x: 1
+  forward c_noise: 1
+  forward matmul: 1
+  forward cos_shift: 1
+  forward cos: 1
+  forward sin: 1
+  forward cat: 1
+  forward time_in.weight: 1
+  forward mapping_in.weight: 1
+  forward mapping.norm.weight: 1
+  forward mapping.up_proj.weight: 1
+  forward getitem: 1
+  forward getitem_1: 1
+  forward gelu: 1
+  forward mul_1: 1
+  forward mapping.down_proj.weight: 1
+  forward add: 1
+  forward mapping_out.weight: 1
+  forward movedim: 1
+  forward reshape: 1
+  forward permute: 1
+  forward reshape_1: 1
+  forward patch_in.proj.weight: 1
+  forward down.stream: 1
+  forward rms_norm: 1
+  forward down.0.attn.norm.linear.weight: 1
+  forward getitem_10: 1
+  forward add_1: 1
+  forward mul_3: 1
+  forward down.0.attn.qkv_proj.weight: 1
+  forward getitem_11: 1
+  forward getitem_12: 1
+  forward getitem_13: 1
+  forward reshape_2: 1
+  forward reshape_3: 1
+  forward reshape_4: 1
+  forward normalize: 1
+  forward mul_7: 1
+  forward getitem_15: 1
+  forward getitem_16: 1
+  forward mul_8: 1
+  forward getitem_18: 1
+  forward getitem_20: 1
+  forward neg: 1
+  forward cat_1: 1
+  forward mul_9: 1
+  forward add_2: 1
+  forward cat_2: 1
+  forward normalize_1: 1
+  forward mul_10: 1
+  forward getitem_21: 1
+  forward getitem_22: 1
+  forward mul_11: 1
+  forward getitem_24: 1
+  forward getitem_26: 1
+  forward neg_1: 1
+  forward cat_3: 1
+  forward mul_12: 1
+  forward add_3: 1
+  forward cat_4: 1
+  forward scaled_dot_product_attention_scores: 1
+  forward scaled_dot_product_attention_probs: 1
+  forward scaled_dot_product_attention: 1
+  forward reshape_5: 1
+  forward down.0.attn.out_proj.weight: depth_outer^-1
+  forward add_4: 1
+  forward rms_norm_1: 1
+  forward down.0.ff.norm.linear.weight: 1
+  forward getitem_27: 1
+  forward add_5: 1
+  forward mul_13: 1
+  forward down.0.ff.up_proj.weight: 1
+  forward getitem_28: 1
+  forward getitem_29: 1
+  forward gelu_1: 1
+  forward mul_14: 1
+  forward down.0.ff.down_proj.weight: depth_outer^-1
+  forward add_6: 1
+  forward reshape_6: 1
+  forward permute_1: 1
+  forward reshape_7: 1
+  forward merge.proj.weight: 1
+  forward mid.stream: 1
+  forward rms_norm_2: 1
+  forward mid.0.attn.norm.linear.weight: 1
+  forward getitem_38: 1
+  forward add_7: 1
+  forward mul_16: 1
+  forward mid.0.attn.qkv_proj.weight: 1
+  forward getitem_39: 1
+  forward getitem_40: 1
+  forward getitem_41: 1
+  forward reshape_8: 1
+  forward reshape_9: 1
+  forward reshape_10: 1
+  forward normalize_2: 1
+  forward mul_20: 1
+  forward getitem_43: 1
+  forward getitem_44: 1
+  forward mul_21: 1
+  forward getitem_46: 1
+  forward getitem_48: 1
+  forward neg_2: 1
+  forward cat_5: 1
+  forward mul_22: 1
+  forward add_8: 1
+  forward cat_6: 1
+  forward normalize_3: 1
+  forward mul_23: 1
+  forward getitem_49: 1
+  forward getitem_50: 1
+  forward mul_24: 1
+  forward getitem_52: 1
+  forward getitem_54: 1
+  forward neg_3: 1
+  forward cat_7: 1
+  forward mul_25: 1
+  forward add_9: 1
+  forward cat_8: 1
+  forward scaled_dot_product_attention_1_scores: 1
+  forward scaled_dot_product_attention_1_probs: 1
+  forward scaled_dot_product_attention_1: 1
+  forward reshape_11: 1
+  forward mid.0.attn.out_proj.weight: depth_mid^-1
+  forward add_10: 1
+  forward rms_norm_3: 1
+  forward mid.0.ff.norm.linear.weight: 1
+  forward getitem_55: 1
+  forward add_11: 1
+  forward mul_26: 1
+  forward mid.0.ff.up_proj.weight: 1
+  forward getitem_56: 1
+  forward getitem_57: 1
+  forward gelu_2: 1
+  forward mul_27: 1
+  forward mid.0.ff.down_proj.weight: depth_mid^-1
+  forward add_12: 1
+  forward split.proj.weight: 1
+  forward reshape_12: 1
+  forward permute_2: 1
+  forward reshape_13: 1
+  forward lerp: 1
+  forward up.stream: 1
+  forward rms_norm_4: 1
+  forward up.0.attn.norm.linear.weight: 1
+  forward getitem_66: 1
+  forward add_13: 1
+  forward mul_30: 1
+  forward up.0.attn.qkv_proj.weight: 1
+  forward getitem_67: 1
+  forward getitem_68: 1
+  forward getitem_69: 1
+  forward reshape_14: 1
+  forward reshape_15: 1
+  forward reshape_16: 1
+  forward normalize_4: 1
+  forward mul_34: 1
+  forward getitem_71: 1
+  forward getitem_72: 1
+  forward mul_35: 1
+  forward getitem_74: 1
+  forward getitem_76: 1
+  forward neg_4: 1
+  forward cat_9: 1
+  forward mul_36: 1
+  forward add_14: 1
+  forward cat_10: 1
+  forward normalize_5: 1
+  forward mul_37: 1
+  forward getitem_77: 1
+  forward getitem_78: 1
+  forward mul_38: 1
+  forward getitem_80: 1
+  forward getitem_82: 1
+  forward neg_5: 1
+  forward cat_11: 1
+  forward mul_39: 1
+  forward add_15: 1
+  forward cat_12: 1
+  forward scaled_dot_product_attention_2_scores: 1
+  forward scaled_dot_product_attention_2_probs: 1
+  forward scaled_dot_product_attention_2: 1
+  forward reshape_17: 1
+  forward up.0.attn.out_proj.weight: depth_outer^-1
+  forward add_16: 1
+  forward rms_norm_5: 1
+  forward up.0.ff.norm.linear.weight: 1
+  forward getitem_83: 1
+  forward add_17: 1
+  forward mul_40: 1
+  forward up.0.ff.up_proj.weight: 1
+  forward getitem_84: 1
+  forward getitem_85: 1
+  forward gelu_3: 1
+  forward mul_41: 1
+  forward up.0.ff.down_proj.weight: depth_outer^-1
+  forward add_18: 1
+  forward out_norm.weight: 1
+  forward patch_out.proj.weight: 1
+  forward reshape_18: 1
+  forward permute_3: 1
+  forward reshape_19: 1
+  forward movedim_1: 1
+  delta x: None
+  delta c_noise: None
+  delta matmul: None
+  delta cos_shift: None
+  delta cos: None
+  delta sin: None
+  delta cat: None
+  delta time_in.weight: 1
+  delta mapping_in.weight: 1
+  delta mapping.norm.weight: 1
+  delta mapping.up_proj.weight: 1
+  delta getitem: 1
+  delta getitem_1: 1
+  delta gelu: 1
+  delta mul_1: 1
+  delta mapping.down_proj.weight: 1
+  delta add: 1
+  delta mapping_out.weight: 1
+  delta movedim: None
+  delta reshape: None
+  delta permute: None
+  delta reshape_1: None
+  delta patch_in.proj.weight: 1
+  delta down.stream: 1
+  delta rms_norm: 1
+  delta down.0.attn.norm.linear.weight: 1
+  delta getitem_10: 1
+  delta add_1: 1
+  delta mul_3: 1
+  delta down.0.attn.qkv_proj.weight: 1
+  delta getitem_11: 1
+  delta getitem_12: 1
+  delta getitem_13: 1
+  delta reshape_2: 1
+  delta reshape_3: 1
+  delta reshape_4: 1
+  delta normalize: 1
+  delta mul_7: 1
+  delta getitem_15: 1
+  delta getitem_16: 1
+  delta mul_8: 1
+  delta getitem_18: 1
+  delta getitem_20: 1
+  delta neg: 1
+  delta cat_1: 1
+  delta mul_9: 1
+  delta add_2: 1
+  delta cat_2: 1
+  delta normalize_1: 1
+  delta mul_10: 1
+  delta getitem_21: 1
+  delta getitem_22: 1
+  delta mul_11: 1
+  delta getitem_24: 1
+  delta getitem_26: 1
+  delta neg_1: 1
+  delta cat_3: 1
+  delta mul_12: 1
+  delta add_3: 1
+  delta cat_4: 1
+  delta scaled_dot_product_attention_scores: 1
+  delta scaled_dot_product_attention_probs: 1
+  delta scaled_dot_product_attention: 1
+  delta reshape_5: 1
+  delta down.0.attn.out_proj.weight: depth_outer^-1
+  delta add_4: 1
+  delta rms_norm_1: 1
+  delta down.0.ff.norm.linear.weight: 1
+  delta getitem_27: 1
+  delta add_5: 1
+  delta mul_13: 1
+  delta down.0.ff.up_proj.weight: 1
+  delta getitem_28: 1
+  delta getitem_29: 1
+  delta gelu_1: 1
+  delta mul_14: 1
+  delta down.0.ff.down_proj.weight: depth_outer^-1
+  delta add_6: 1
+  delta reshape_6: 1
+  delta permute_1: 1
+  delta reshape_7: 1
+  delta merge.proj.weight: 1
+  delta mid.stream: 1
+  delta rms_norm_2: 1
+  delta mid.0.attn.norm.linear.weight: 1
+  delta getitem_38: 1
+  delta add_7: 1
+  delta mul_16: 1
+  delta mid.0.attn.qkv_proj.weight: 1
+  delta getitem_39: 1
+  delta getitem_40: 1
+  delta getitem_41: 1
+  delta reshape_8: 1
+  delta reshape_9: 1
+  delta reshape_10: 1
+  delta normalize_2: 1
+  delta mul_20: 1
+  delta getitem_43: 1
+  delta getitem_44: 1
+  delta mul_21: 1
+  delta getitem_46: 1
+  delta getitem_48: 1
+  delta neg_2: 1
+  delta cat_5: 1
+  delta mul_22: 1
+  delta add_8: 1
+  delta cat_6: 1
+  delta normalize_3: 1
+  delta mul_23: 1
+  delta getitem_49: 1
+  delta getitem_50: 1
+  delta mul_24: 1
+  delta getitem_52: 1
+  delta getitem_54: 1
+  delta neg_3: 1
+  delta cat_7: 1
+  delta mul_25: 1
+  delta add_9: 1
+  delta cat_8: 1
+  delta scaled_dot_product_attention_1_scores: 1
+  delta scaled_dot_product_attention_1_probs: 1
+  delta scaled_dot_product_attention_1: 1
+  delta reshape_11: 1
+  delta mid.0.attn.out_proj.weight: depth_mid^-1
+  delta add_10: 1
+  delta rms_norm_3: 1
+  delta mid.0.ff.norm.linear.weight: 1
+  delta getitem_55: 1
+  delta add_11: 1
+  delta mul_26: 1
+  delta mid.0.ff.up_proj.weight: 1
+  delta getitem_56: 1
+  delta getitem_57: 1
+  delta gelu_2: 1
+  delta mul_27: 1
+  delta mid.0.ff.down_proj.weight: depth_mid^-1
+  delta add_12: 1
+  delta split.proj.weight: 1
+  delta reshape_12: 1
+  delta permute_2: 1
+  delta reshape_13: 1
+  delta lerp: 1
+  delta up.stream: 1
+  delta rms_norm_4: 1
+  delta up.0.attn.norm.linear.weight: 1
+  delta getitem_66: 1
+  delta add_13: 1
+  delta mul_30: 1
+  delta up.0.attn.qkv_proj.weight: 1
+  delta getitem_67: 1
+  delta getitem_68: 1
+  delta getitem_69: 1
+  delta reshape_14: 1
+  delta reshape_15: 1
+  delta reshape_16: 1
+  delta normalize_4: 1
+  delta mul_34: 1
+  delta getitem_71: 1
+  delta getitem_72: 1
+  delta mul_35: 1
+  delta getitem_74: 1
+  delta getitem_76: 1
+  delta neg_4: 1
+  delta cat_9: 1
+  delta mul_36: 1
+  delta add_14: 1
+  delta cat_10: 1
+  delta normalize_5: 1
+  delta mul_37: 1
+  delta getitem_77: 1
+  delta getitem_78: 1
+  delta mul_38: 1
+  delta getitem_80: 1
+  delta getitem_82: 1
+  delta neg_5: 1
+  delta cat_11: 1
+  delta mul_39: 1
+  delta add_15: 1
+  delta cat_12: 1
+  delta scaled_dot_product_attention_2_scores: 1
+  delta scaled_dot_product_attention_2_probs: 1
+  delta scaled_dot_product_attention_2: 1
+  delta reshape_17: 1
+  delta up.0.attn.out_proj.weight: depth_outer^-1
+  delta add_16: 1
+  delta rms_norm_5: 1
+  delta up.0.ff.norm.linear.weight: 1
+  delta getitem_83: 1
+  delta add_17: 1
+  delta mul_40: 1
+  delta up.0.ff.up_proj.weight: 1
+  delta getitem_84: 1
+  delta getitem_85: 1
+  delta gelu_3: 1
+  delta mul_41: 1
+  delta up.0.ff.down_proj.weight: depth_outer^-1
+  delta add_18: 1
+  delta out_norm.weight: 1
+  delta patch_out.proj.weight: 1
+  delta reshape_18: 1
+  delta permute_3: 1
+  delta reshape_19: 1
+  delta movedim_1: 1
+  own x: None
+  own c_noise: None
+  own matmul: None
+  own cos_shift: None
+  own cos: None
+  own sin: None
+  own cat: None
+  own time_in.weight: 1
+  own mapping_in.weight: 1
+  own mapping.norm.weight: 1
+  own mapping.up_proj.weight: 1
+  own getitem: 1
+  own getitem_1: 1
+  own gelu: 1
+  own mul_1: 1
+  own mapping.down_proj.weight: 1
+  own add: 1
+  own mapping_out.weight: 1
+  own movedim: None
+  own reshape: None
+  own permute: None
+  own reshape_1: None
+  own patch_in.proj.weight: 1
+  own down.stream: None
+  own rms_norm: None
+  own down.0.attn.norm.linear.weight: 1
+  own getitem_10: 1
+  own add_1: 1
+  own mul_3: 1
+  own down.0.attn.qkv_proj.weight: 1
+  own getitem_11: 1
+  own getitem_12: 1
+  own getitem_13: 1
+  own reshape_2: 1
+  own reshape_3: 1
+  own reshape_4: 1
+  own normalize: 1
+  own mul_7: 1
+  own getitem_15: 1
+  own getitem_16: 1
+  own mul_8: 1
+  own getitem_18: 1
+  own getitem_20: 1
+  own neg: 1
+  own cat_1: 1
+  own mul_9: 1
+  own add_2: 1
+  own cat_2: 1
+  own normalize_1: 1
+  own mul_10: 1
+  own getitem_21: 1
+  own getitem_22: 1
+  own mul_11: 1
+  own getitem_24: 1
+  own getitem_26: 1
+  own neg_1: 1
+  own cat_3: 1
+  own mul_12: 1
+  own add_3: 1
+  own cat_4: 1
+  own scaled_dot_product_attention_scores: 1
+  own scaled_dot_product_attention_probs: 1
+  own scaled_dot_product_attention: 1
+  own reshape_5: 1
+  own down.0.attn.out_proj.weight: depth_outer^-1
+  own add_4: None
+  own rms_norm_1: None
+  own down.0.ff.norm.linear.weight: 1
+  own getitem_27: 1
+  own add_5: 1
+  own mul_13: 1
+  own down.0.ff.up_proj.weight: 1
+  own getitem_28: 1
+  own getitem_29: 1
+  own gelu_1: 1
+  own mul_14: 1
+  own down.0.ff.down_proj.weight: depth_outer^-1
+  own add_6: None
+  own reshape_6: None
+  own permute_1: None
+  own reshape_7: None
+  own merge.proj.weight: 1
+  own mid.stream: None
+  own rms_norm_2: None
+  own mid.0.attn.norm.linear.weight: 1
+  own getitem_38: 1
+  own add_7: 1
+  own mul_16: 1
+  own mid.0.attn.qkv_proj.weight: 1
+  own getitem_39: 1
+  own getitem_40: 1
+  own getitem_41: 1
+  own reshape_8: 1
+  own reshape_9: 1
+  own reshape_10: 1
+  own normalize_2: 1
+  own mul_20: 1
+  own getitem_43: 1
+  own getitem_44: 1
+  own mul_21: 1
+  own getitem_46: 1
+  own getitem_48: 1
+  own neg_2: 1
+  own cat_5: 1
+  own mul_22: 1
+  own add_8: 1
+  own cat_6: 1
+  own normalize_3: 1
+  own mul_23: 1
+  own getitem_49: 1
+  own getitem_50: 1
+  own mul_24: 1
+  own getitem_52: 1
+  own getitem_54: 1
+  own neg_3: 1
+  own cat_7: 1
+  own mul_25: 1
+  own add_9: 1
+  own cat_8: 1
+  own scaled_dot_product_attention_1_scores: 1
+  own scaled_dot_product_attention_1_probs: 1
+  own scaled_dot_product_attention_1: 1
+  own reshape_11: 1
+  own mid.0.attn.out_proj.weight: depth_mid^-1
+  own add_10: None
+  own rms_norm_3: None
+  own mid.0.ff.norm.linear.weight: 1
+  own getitem_55: 1
+  own add_11: 1
+  own mul_26: 1
+  own mid.0.ff.up_proj.weight: 1
+  own getitem_56: 1
+  own getitem_57: 1
+  own gelu_2: 1
+  own mul_27: 1
+  own mid.0.ff.down_proj.weight: depth_mid^-1
+  own add_12: None
+  own split.proj.weight: 1
+  own reshape_12: 1
+  own permute_2: 1
+  own reshape_13: 1
+  own lerp: 1
+  own up.stream: None
+  own rms_norm_4: None
+  own up.0.attn.norm.linear.weight: 1
+  own getitem_66: 1
+  own add_13: 1
+  own mul_30: 1
+  own up.0.attn.qkv_proj.weight: 1
+  own getitem_67: 1
+  own getitem_68: 1
+  own getitem_69: 1
+  own reshape_14: 1
+  own reshape_15: 1
+  own reshape_16: 1
+  own normalize_4: 1
+  own mul_34: 1
+  own getitem_71: 1
+  own getitem_72: 1
+  own mul_35: 1
+  own getitem_74: 1
+  own getitem_76: 1
+  own neg_4: 1
+  own cat_9: 1
+  own mul_36: 1
+  own add_14: 1
+  own cat_10: 1
+  own normalize_5: 1
+  own mul_37: 1
+  own getitem_77: 1
+  own getitem_78: 1
+  own mul_38: 1
+  own getitem_80: 1
+  own getitem_82: 1
+  own neg_5: 1
+  own cat_11: 1
+  own mul_39: 1
+  own add_15: 1
+  own cat_12: 1
+  own scaled_dot_product_attention_2_scores: 1
+  own scaled_dot_product_attention_2_probs: 1
+  own scaled_dot_product_attention_2: 1
+  own reshape_17: 1
+  own up.0.attn.out_proj.weight: depth_outer^-1
+  own add_16: None
+  own rms_norm_5: None
+  own up.0.ff.norm.linear.weight: 1
+  own getitem_83: 1
+  own add_17: 1
+  own mul_40: 1
+  own up.0.ff.up_proj.weight: 1
+  own getitem_84: 1
+  own getitem_85: 1
+  own gelu_3: 1
+  own mul_41: 1
+  own up.0.ff.down_proj.weight: depth_outer^-1
+  own add_18: None
+  own out_norm.weight: 1
+  own patch_out.proj.weight: 1
+  own reshape_18: 1
+  own permute_3: 1
+  own reshape_19: 1
+  own movedim_1: 1
+  grad movedim_1: 1
+  grad reshape_19: 1
+  grad permute_3: 1
+  grad reshape_18: 1
+  grad patch_out.proj.weight: 1
+  grad out_norm.weight: n^-1
+  grad add_18: n^-1
+  grad up.0.ff.down_proj.weight: n^-1
+  grad mul_41: depth_outer^-1 n^-1
+  grad gelu_3: depth_outer^-1 n^-1
+  grad getitem_85: depth_outer^-1 n^-1
+  grad getitem_84: depth_outer^-1 n^-1
+  grad up.0.ff.up_proj.weight: depth_outer^-1 n^-1
+  grad mul_40: depth_outer^-1 n^-1
+  grad add_17: depth_outer^-1 n^-1
+  grad getitem_83: depth_outer^-1 n^-1
+  grad up.0.ff.norm.linear.weight: depth_outer^-1 n^-1
+  grad rms_norm_5: depth_outer^-1 n^-1
+  grad add_16: n^-1
+  grad up.0.attn.out_proj.weight: n^-1
+  grad reshape_17: depth_outer^-1 n^-1
+  grad scaled_dot_product_attention_2: depth_outer^-1 n^-1
+  grad scaled_dot_product_attention_2_probs: depth_outer^-1 n^-1
+  grad scaled_dot_product_attention_2_scores: depth_outer^-1 n^-1
+  grad cat_12: depth_outer^-1 n^-1
+  grad add_15: depth_outer^-1 n^-1
+  grad mul_39: depth_outer^-1 n^-1
+  grad cat_11: depth_outer^-1 n^-1
+  grad neg_5: depth_outer^-1 n^-1
+  grad getitem_82: depth_outer^-1 n^-1
+  grad getitem_80: depth_outer^-1 n^-1
+  grad mul_38: depth_outer^-1 n^-1
+  grad getitem_78: depth_outer^-1 n^-1
+  grad getitem_77: depth_outer^-1 n^-1
+  grad mul_37: depth_outer^-1 n^-1
+  grad normalize_5: depth_outer^-1 n^-1
+  grad cat_10: depth_outer^-1 n^-1
+  grad add_14: depth_outer^-1 n^-1
+  grad mul_36: depth_outer^-1 n^-1
+  grad cat_9: depth_outer^-1 n^-1
+  grad neg_4: depth_outer^-1 n^-1
+  grad getitem_76: depth_outer^-1 n^-1
+  grad getitem_74: depth_outer^-1 n^-1
+  grad mul_35: depth_outer^-1 n^-1
+  grad getitem_72: depth_outer^-1 n^-1
+  grad getitem_71: depth_outer^-1 n^-1
+  grad mul_34: depth_outer^-1 n^-1
+  grad normalize_4: depth_outer^-1 n^-1
+  grad reshape_16: depth_outer^-1 n^-1
+  grad reshape_15: depth_outer^-1 n^-1
+  grad reshape_14: depth_outer^-1 n^-1
+  grad getitem_69: depth_outer^-1 n^-1
+  grad getitem_68: depth_outer^-1 n^-1
+  grad getitem_67: depth_outer^-1 n^-1
+  grad up.0.attn.qkv_proj.weight: depth_outer^-1 n^-1
+  grad mul_30: depth_outer^-1 n^-1
+  grad add_13: depth_outer^-1 n^-1
+  grad getitem_66: depth_outer^-1 n^-1
+  grad up.0.attn.norm.linear.weight: depth_outer^-1 n^-1
+  grad rms_norm_4: depth_outer^-1 n^-1
+  grad up.stream: n^-1
+  grad lerp: n^-1
+  grad reshape_13: n^-1
+  grad permute_2: n^-1
+  grad reshape_12: n^-1
+  grad split.proj.weight: n^-1
+  grad add_12: n^-1
+  grad mid.0.ff.down_proj.weight: n^-1
+  grad mul_27: depth_mid^-1 n^-1
+  grad gelu_2: depth_mid^-1 n^-1
+  grad getitem_57: depth_mid^-1 n^-1
+  grad getitem_56: depth_mid^-1 n^-1
+  grad mid.0.ff.up_proj.weight: depth_mid^-1 n^-1
+  grad mul_26: depth_mid^-1 n^-1
+  grad add_11: depth_mid^-1 n^-1
+  grad getitem_55: depth_mid^-1 n^-1
+  grad mid.0.ff.norm.linear.weight: depth_mid^-1 n^-1
+  grad rms_norm_3: depth_mid^-1 n^-1
+  grad add_10: n^-1
+  grad mid.0.attn.out_proj.weight: n^-1
+  grad reshape_11: depth_mid^-1 n^-1
+  grad scaled_dot_product_attention_1: depth_mid^-1 n^-1
+  grad scaled_dot_product_attention_1_probs: depth_mid^-1 n^-1
+  grad scaled_dot_product_attention_1_scores: depth_mid^-1 n^-1
+  grad cat_8: depth_mid^-1 n^-1
+  grad add_9: depth_mid^-1 n^-1
+  grad mul_25: depth_mid^-1 n^-1
+  grad cat_7: depth_mid^-1 n^-1
+  grad neg_3: depth_mid^-1 n^-1
+  grad getitem_54: depth_mid^-1 n^-1
+  grad getitem_52: depth_mid^-1 n^-1
+  grad mul_24: depth_mid^-1 n^-1
+  grad getitem_50: depth_mid^-1 n^-1
+  grad getitem_49: depth_mid^-1 n^-1
+  grad mul_23: depth_mid^-1 n^-1
+  grad normalize_3: depth_mid^-1 n^-1
+  grad cat_6: depth_mid^-1 n^-1
+  grad add_8: depth_mid^-1 n^-1
+  grad mul_22: depth_mid^-1 n^-1
+  grad cat_5: depth_mid^-1 n^-1
+  grad neg_2: depth_mid^-1 n^-1
+  grad getitem_48: depth_mid^-1 n^-1
+  grad getitem_46: depth_mid^-1 n^-1
+  grad mul_21: depth_mid^-1 n^-1
+  grad getitem_44: depth_mid^-1 n^-1
+  grad getitem_43: depth_mid^-1 n^-1
+  grad mul_20: depth_mid^-1 n^-1
+  grad normalize_2: depth_mid^-1 n^-1
+  grad reshape_10: depth_mid^-1 n^-1
+  grad reshape_9: depth_mid^-1 n^-1
+  grad reshape_8: depth_mid^-1 n^-1
+  grad getitem_41: depth_mid^-1 n^-1
+  grad getitem_40: depth_mid^-1 n^-1
+  grad getitem_39: depth_mid^-1 n^-1
+  grad mid.0.attn.qkv_proj.weight: depth_mid^-1 n^-1
+  grad mul_16: depth_mid^-1 n^-1
+  grad add_7: depth_mid^-1 n^-1
+  grad getitem_38: depth_mid^-1 n^-1
+  grad mid.0.attn.norm.linear.weight: depth_mid^-1 n^-1
+  grad rms_norm_2: depth_mid^-1 n^-1
+  grad mid.stream: n^-1
+  grad merge.proj.weight: n^-1
+  grad reshape_7: n^-1
+  grad permute_1: n^-1
+  grad reshape_6: n^-1
+  grad add_6: n^-1
+  grad down.0.ff.down_proj.weight: n^-1
+  grad mul_14: depth_outer^-1 n^-1
+  grad gelu_1: depth_outer^-1 n^-1
+  grad getitem_29: depth_outer^-1 n^-1
+  grad getitem_28: depth_outer^-1 n^-1
+  grad down.0.ff.up_proj.weight: depth_outer^-1 n^-1
+  grad mul_13: depth_outer^-1 n^-1
+  grad add_5: depth_outer^-1 n^-1
+  grad getitem_27: depth_outer^-1 n^-1
+  grad down.0.ff.norm.linear.weight: depth_outer^-1 n^-1
+  grad rms_norm_1: depth_outer^-1 n^-1
+  grad add_4: n^-1
+  grad down.0.attn.out_proj.weight: n^-1
+  grad reshape_5: depth_outer^-1 n^-1
+  grad scaled_dot_product_attention: depth_outer^-1 n^-1
+  grad scaled_dot_product_attention_probs: depth_outer^-1 n^-1
+  grad scaled_dot_product_attention_scores: depth_outer^-1 n^-1
+  grad cat_4: depth_outer^-1 n^-1
+  grad add_3: depth_outer^-1 n^-1
+  grad mul_12: depth_outer^-1 n^-1
+  grad cat_3: depth_outer^-1 n^-1
+  grad neg_1: depth_outer^-1 n^-1
+  grad getitem_26: depth_outer^-1 n^-1
+  grad getitem_24: depth_outer^-1 n^-1
+  grad mul_11: depth_outer^-1 n^-1
+  grad getitem_22: depth_outer^-1 n^-1
+  grad getitem_21: depth_outer^-1 n^-1
+  grad mul_10: depth_outer^-1 n^-1
+  grad normalize_1: depth_outer^-1 n^-1
+  grad cat_2: depth_outer^-1 n^-1
+  grad add_2: depth_outer^-1 n^-1
+  grad mul_9: depth_outer^-1 n^-1
+  grad cat_1: depth_outer^-1 n^-1
+  grad neg: depth_outer^-1 n^-1
+  grad getitem_20: depth_outer^-1 n^-1
+  grad getitem_18: depth_outer^-1 n^-1
+  grad mul_8: depth_outer^-1 n^-1
+  grad getitem_16: depth_outer^-1 n^-1
+  grad getitem_15: depth_outer^-1 n^-1
+  grad mul_7: depth_outer^-1 n^-1
+  grad normalize: depth_outer^-1 n^-1
+  grad reshape_4: depth_outer^-1 n^-1
+  grad reshape_3: depth_outer^-1 n^-1
+  grad reshape_2: depth_outer^-1 n^-1
+  grad getitem_13: depth_outer^-1 n^-1
+  grad getitem_12: depth_outer^-1 n^-1
+  grad getitem_11: depth_outer^-1 n^-1
+  grad down.0.attn.qkv_proj.weight: depth_outer^-1 n^-1
+  grad mul_3: depth_outer^-1 n^-1
+  grad add_1: depth_outer^-1 n^-1
+  grad getitem_10: depth_outer^-1 n^-1
+  grad down.0.attn.norm.linear.weight: depth_outer^-1 n^-1
+  grad rms_norm: depth_outer^-1 n^-1
+  grad down.stream: n^-1
+  grad patch_in.proj.weight: n^-1
+  grad reshape_1: 1
+  grad permute: 1
+  grad reshape: 1
+  grad movedim: 1
+  grad mapping_out.weight: n^-1
+  grad add: n^-1
+  grad mapping.down_proj.weight: n^-1
+  grad mul_1: n^-1
+  grad gelu: n^-1
+  grad getitem_1: n^-1
+  grad getitem: n^-1
+  grad mapping.up_proj.weight: n^-1
+  grad mapping.norm.weight: n^-1
+  grad mapping_in.weight: n^-1
+  grad time_in.weight: n^-1
+  grad cat: n^-1
+  grad sin: n^-1
+  grad cos: n^-1
+  grad cos_shift: n^-1
+  grad x: 1
+  grad c_noise: None
+  grad matmul: n^-1
+  issues=[]
+  stated=['Gaussian activation input', 'Gaussian init draws', 'activation gradient independence', 'attained accumulated update', 'attained alignment', 'attained change not cancelled', 'attained divisors at add_16', 'attained divisors at add_18', 'attained divisors at reshape_14', 'attained divisors at reshape_15', 'attained divisors at reshape_2', 'attained divisors at reshape_3', 'attained divisors at reshape_8', 'attained divisors at reshape_9', 'attained divisors at up.stream', 'attained grown action on a new vector', 'attained score scale', 'attained step magnitude', 'attainment step undetermined', 'backward alignment', 'bounded radial share', 'bounded radial share beyond the sample', 'broadcast gradient mean at lerp', 'built read coherence', 'canonical built part', 'change terms not anticorrelated', 'coefficient-gradient independence', 'conditional projection moments', 'conditionally Gaussian update coherence', 'consumer-sum noncancellation', 'contracted concat axis', 'contraction forward moments', 'contraction forward product law', 'correlated operands do not cancel', 'declared P_eff', 'dense gradient support', 'dense gradient support beyond the sample', 'depth coherence policy', 'eps-damped onset', 'exact zero products', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor eps-free branch at mapping.norm.weight', 'floored divisor eps-free branch at mapping_in.weight', 'floored divisor eps-free branch at mapping_out.weight', 'floored divisor eps-free branch at normalize', 'floored divisor eps-free branch at normalize_1', 'floored divisor eps-free branch at normalize_2', 'floored divisor eps-free branch at normalize_3', 'floored divisor eps-free branch at normalize_4', 'floored divisor eps-free branch at normalize_5', 'floored divisor eps-free branch at out_norm.weight', 'floored divisor eps-free branch at rms_norm', 'floored divisor eps-free branch at rms_norm_1', 'floored divisor eps-free branch at rms_norm_2', 'floored divisor eps-free branch at rms_norm_3', 'floored divisor eps-free branch at rms_norm_4', 'floored divisor eps-free branch at rms_norm_5', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'gradient independence', 'grown update operator: decay', 'grown update operator: sign', 'grown-map attainment', 'grown-map near identity', 'head-averaged scores', 'independent drawn action', 'init sum separation', 'inits held on joint rays', 'input extents at least one', 'input-proportional consumer update', 'monomial domain', 'monomial moments', 'monomial scales', 'monomial small ball', 'multiplier scale bounds', 'non-lazy tensor at add', 'non-lazy tensor at add_1', 'non-lazy tensor at add_11', 'non-lazy tensor at add_13', 'non-lazy tensor at add_14', 'non-lazy tensor at add_15', 'non-lazy tensor at add_17', 'non-lazy tensor at add_2', 'non-lazy tensor at add_3', 'non-lazy tensor at add_5', 'non-lazy tensor at add_7', 'non-lazy tensor at add_8', 'non-lazy tensor at add_9', 'non-lazy tensor at cat_1', 'non-lazy tensor at cat_10', 'non-lazy tensor at cat_11', 'non-lazy tensor at cat_12', 'non-lazy tensor at cat_2', 'non-lazy tensor at cat_3', 'non-lazy tensor at cat_4', 'non-lazy tensor at cat_5', 'non-lazy tensor at cat_6', 'non-lazy tensor at cat_7', 'non-lazy tensor at cat_8', 'non-lazy tensor at cat_9', 'non-lazy tensor at down.0.attn.norm.linear.weight', 'non-lazy tensor at down.0.attn.out_proj.weight', 'non-lazy tensor at down.0.attn.qkv_proj.weight', 'non-lazy tensor at down.0.ff.down_proj.weight', 'non-lazy tensor at down.0.ff.norm.linear.weight', 'non-lazy tensor at down.0.ff.up_proj.weight', 'non-lazy tensor at gelu', 'non-lazy tensor at gelu_1', 'non-lazy tensor at gelu_2', 'non-lazy tensor at gelu_3', 'non-lazy tensor at getitem', 'non-lazy tensor at getitem_1', 'non-lazy tensor at getitem_10', 'non-lazy tensor at getitem_11', 'non-lazy tensor at getitem_12', 'non-lazy tensor at getitem_13', 'non-lazy tensor at getitem_15', 'non-lazy tensor at getitem_16', 'non-lazy tensor at getitem_18', 'non-lazy tensor at getitem_20', 'non-lazy tensor at getitem_21', 'non-lazy tensor at getitem_22', 'non-lazy tensor at getitem_24', 'non-lazy tensor at getitem_26', 'non-lazy tensor at getitem_27', 'non-lazy tensor at getitem_28', 'non-lazy tensor at getitem_29', 'non-lazy tensor at getitem_38', 'non-lazy tensor at getitem_39', 'non-lazy tensor at getitem_40', 'non-lazy tensor at getitem_41', 'non-lazy tensor at getitem_43', 'non-lazy tensor at getitem_44', 'non-lazy tensor at getitem_46', 'non-lazy tensor at getitem_48', 'non-lazy tensor at getitem_49', 'non-lazy tensor at getitem_50', 'non-lazy tensor at getitem_52', 'non-lazy tensor at getitem_54', 'non-lazy tensor at getitem_55', 'non-lazy tensor at getitem_56', 'non-lazy tensor at getitem_57', 'non-lazy tensor at getitem_66', 'non-lazy tensor at getitem_67', 'non-lazy tensor at getitem_68', 'non-lazy tensor at getitem_69', 'non-lazy tensor at getitem_71', 'non-lazy tensor at getitem_72', 'non-lazy tensor at getitem_74', 'non-lazy tensor at getitem_76', 'non-lazy tensor at getitem_77', 'non-lazy tensor at getitem_78', 'non-lazy tensor at getitem_80', 'non-lazy tensor at getitem_82', 'non-lazy tensor at getitem_83', 'non-lazy tensor at getitem_84', 'non-lazy tensor at getitem_85', 'non-lazy tensor at lerp', 'non-lazy tensor at mapping.down_proj.weight', 'non-lazy tensor at mapping.norm.weight', 'non-lazy tensor at mapping.up_proj.weight', 'non-lazy tensor at mapping_in.weight', 'non-lazy tensor at mapping_out.weight', 'non-lazy tensor at merge.proj.weight', 'non-lazy tensor at mid.0.attn.norm.linear.weight', 'non-lazy tensor at mid.0.attn.out_proj.weight', 'non-lazy tensor at mid.0.attn.qkv_proj.weight', 'non-lazy tensor at mid.0.ff.down_proj.weight', 'non-lazy tensor at mid.0.ff.norm.linear.weight', 'non-lazy tensor at mid.0.ff.up_proj.weight', 'non-lazy tensor at mul_1', 'non-lazy tensor at mul_10', 'non-lazy tensor at mul_11', 'non-lazy tensor at mul_12', 'non-lazy tensor at mul_13', 'non-lazy tensor at mul_14', 'non-lazy tensor at mul_16', 'non-lazy tensor at mul_20', 'non-lazy tensor at mul_21', 'non-lazy tensor at mul_22', 'non-lazy tensor at mul_23', 'non-lazy tensor at mul_24', 'non-lazy tensor at mul_25', 'non-lazy tensor at mul_26', 'non-lazy tensor at mul_27', 'non-lazy tensor at mul_3', 'non-lazy tensor at mul_30', 'non-lazy tensor at mul_34', 'non-lazy tensor at mul_35', 'non-lazy tensor at mul_36', 'non-lazy tensor at mul_37', 'non-lazy tensor at mul_38', 'non-lazy tensor at mul_39', 'non-lazy tensor at mul_40', 'non-lazy tensor at mul_41', 'non-lazy tensor at mul_7', 'non-lazy tensor at mul_8', 'non-lazy tensor at mul_9', 'non-lazy tensor at neg', 'non-lazy tensor at neg_1', 'non-lazy tensor at neg_2', 'non-lazy tensor at neg_3', 'non-lazy tensor at neg_4', 'non-lazy tensor at neg_5', 'non-lazy tensor at normalize', 'non-lazy tensor at normalize_1', 'non-lazy tensor at normalize_2', 'non-lazy tensor at normalize_3', 'non-lazy tensor at normalize_4', 'non-lazy tensor at normalize_5', 'non-lazy tensor at out_norm.weight', 'non-lazy tensor at patch_in.proj.weight', 'non-lazy tensor at permute_1', 'non-lazy tensor at permute_2', 'non-lazy tensor at reshape_10', 'non-lazy tensor at reshape_11', 'non-lazy tensor at reshape_12', 'non-lazy tensor at reshape_13', 'non-lazy tensor at reshape_14', 'non-lazy tensor at reshape_15', 'non-lazy tensor at reshape_16', 'non-lazy tensor at reshape_17', 'non-lazy tensor at reshape_2', 'non-lazy tensor at reshape_3', 'non-lazy tensor at reshape_4', 'non-lazy tensor at reshape_5', 'non-lazy tensor at reshape_6', 'non-lazy tensor at reshape_7', 'non-lazy tensor at reshape_8', 'non-lazy tensor at reshape_9', 'non-lazy tensor at rms_norm', 'non-lazy tensor at rms_norm_1', 'non-lazy tensor at rms_norm_2', 'non-lazy tensor at rms_norm_3', 'non-lazy tensor at rms_norm_4', 'non-lazy tensor at rms_norm_5', 'non-lazy tensor at scaled_dot_product_attention', 'non-lazy tensor at scaled_dot_product_attention_1', 'non-lazy tensor at scaled_dot_product_attention_1_probs', 'non-lazy tensor at scaled_dot_product_attention_1_scores', 'non-lazy tensor at scaled_dot_product_attention_2', 'non-lazy tensor at scaled_dot_product_attention_2_probs', 'non-lazy tensor at scaled_dot_product_attention_2_scores', 'non-lazy tensor at scaled_dot_product_attention_probs', 'non-lazy tensor at scaled_dot_product_attention_scores', 'non-lazy tensor at split.proj.weight', 'non-lazy tensor at time_in.weight', 'non-lazy tensor at up.0.attn.norm.linear.weight', 'non-lazy tensor at up.0.attn.out_proj.weight', 'non-lazy tensor at up.0.attn.qkv_proj.weight', 'non-lazy tensor at up.0.ff.down_proj.weight', 'non-lazy tensor at up.0.ff.norm.linear.weight', 'non-lazy tensor at up.0.ff.up_proj.weight', 'nondegenerate read at cos_shift (input 0, input) at cos', 'nondegenerate read at getitem_1 (input 0, input) at gelu', 'nondegenerate read at scaled_dot_product_attention_1_scores (input 0, input) at scaled_dot_product_attention_1_probs', 'nondegenerate read at scaled_dot_product_attention_2_scores (input 0, input) at scaled_dot_product_attention_2_probs', 'nondegenerate read at scaled_dot_product_attention_scores (input 0, input) at scaled_dot_product_attention_probs', 'normaliser input attained', 'normaliser input init order attained', 'normaliser input not cancelled, generic constants', 'offset mean not cancelled', 'one-sided gradient coefficients', 'operand coordinates uncorrelated', 'orthogonal addends', 'product change moments', 'product scale coefficient', "propagation split's draw law", 'random backward independence', 'random forward independence', 'rank-stable limit', 'regular map of a constant parameter', 'representative selection', 'row-block step unchecked', 'signed sum separation', 'slice maximality unchecked', 'spread attention', 'spread attention beyond the sample', 'structural depth depth_mid', 'structural depth depth_outer', 'sum term moments', 'summed backward noncancellation', 'summed terms not anticorrelated', 'symmetric activation input', 'tested-use noncancellation', 'traced power laws along width', 'trained depth coherence', 'trained random backward independence', 'unbuilt change independence', 'uncorrelated copy gradients', 'unit loss gradient per entry', 'use effective positions', 'use positions', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'value independence', 'values-gradient independence', 'vanishing Z-dot']
+  conventions=['diagnostic crossover constant', 'premises read broadly']
+  factors={}
+  coupled=[]
+  joint_optimality_unchecked=[]
+--- rules mup None
+param                            shape       multiplier  init std  lr                   eps                  wd             1-beta1  1-beta2
+-------------------------------  ----------  ----------  --------  -------------------  -------------------  -------------  -------  -------
+time_in.weight+                  n32 x n32   1           n^(-1/2)  n^-1                 n^-1                 n              1        1
+mapping_in.weight+               n32         1           1         1                    n^-1                 1              1        1
+mapping.norm.weight+             n32         1           1         1                    n^-1                 1              1        1
+mapping.up_proj.weight+          n64 x n32   1           n^(-1/2)  n^-1                 n^-1                 n              1        1
+mapping.down_proj.weight+        n32 x n32   1           0         n^-1                 n^-1                 n              1        1
+mapping_out.weight+              n32         1           1         1                    n^-1                 1              1        1
+patch_in.proj.weight+            n32 x f12   1           1         1                    n^-1                 1              1        1
+down.0.attn.norm.linear.weight+  n32 x n32   1           0         n^-1                 depth_outer^-1 n^-1  n              1        1
+down.0.attn.qkv_proj.weight+     n96 x n32   1           n^(-1/2)  n^-1                 depth_outer^-1 n^-1  n              1        1
+down.0.attn.scale+               n2          1           1         1                    depth_outer^-1 n^-1  1              1        1
+down.0.attn.out_proj.weight+     n32 x n32   1           0         depth_outer^-1 n^-1  n^-1                 depth_outer n  1        1
+down.0.ff.norm.linear.weight+    n32 x n32   1           0         n^-1                 depth_outer^-1 n^-1  n              1        1
+down.0.ff.up_proj.weight+        n192 x n32  1           n^(-1/2)  n^-1                 depth_outer^-1 n^-1  n              1        1
+down.0.ff.down_proj.weight+      n32 x n96   1           0         depth_outer^-1 n^-1  n^-1                 depth_outer n  1        1
+merge.proj.weight+               n64 x n128  1           n^(-1/2)  n^-1                 n^-1                 n              1        1
+mid.0.attn.norm.linear.weight+   n64 x n32   1           0         n^-1                 depth_mid^-1 n^-1    n              1        1
+mid.0.attn.qkv_proj.weight+      n192 x n64  1           n^(-1/2)  n^-1                 depth_mid^-1 n^-1    n              1        1
+mid.0.attn.scale+                n4          1           1         1                    depth_mid^-1 n^-1    1              1        1
+mid.0.attn.out_proj.weight+      n64 x n64   1           0         depth_mid^-1 n^-1    n^-1                 depth_mid n    1        1
+mid.0.ff.norm.linear.weight+     n64 x n32   1           0         n^-1                 depth_mid^-1 n^-1    n              1        1
+mid.0.ff.up_proj.weight+         n384 x n64  1           n^(-1/2)  n^-1                 depth_mid^-1 n^-1    n              1        1
+mid.0.ff.down_proj.weight+       n64 x n192  1           0         depth_mid^-1 n^-1    n^-1                 depth_mid n    1        1
+split.proj.weight+               n128 x n64  1           n^(-1/2)  n^-1                 n^-1                 n              1        1
+split.fac+                                   1           1         1                    1                    1              1        1
+up.0.attn.norm.linear.weight+    n32 x n32   1           0         n^-1                 depth_outer^-1 n^-1  n              1        1
+up.0.attn.qkv_proj.weight+       n96 x n32   1           n^(-1/2)  n^-1                 depth_outer^-1 n^-1  n              1        1
+up.0.attn.scale+                 n2          1           1         1                    depth_outer^-1 n^-1  1              1        1
+up.0.attn.out_proj.weight+       n32 x n32   1           0         depth_outer^-1 n^-1  n^-1                 depth_outer n  1        1
+up.0.ff.norm.linear.weight+      n32 x n32   1           0         n^-1                 depth_outer^-1 n^-1  n              1        1
+up.0.ff.up_proj.weight+          n192 x n32  1           n^(-1/2)  n^-1                 depth_outer^-1 n^-1  n              1        1
+up.0.ff.down_proj.weight+        n32 x n96   1           0         depth_outer^-1 n^-1  n^-1                 depth_outer n  1        1
+out_norm.weight+                 n32         1           1         1                    n^-1                 1              1        1
+patch_out.proj.weight+           f12 x n32   1           0         n^-1                 1                    n              1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+verified: 0 proved, 0 derived, 217 stated, 0 conformance-failed, 0 undetermined
+uncredited: act_lipschitz 217, adam_step_bound 217, add_forward 217, attend_backward_probs 217, attend_backward_values 217, attend_mean_plus_noise 217, broadcast_backward_sum 217, contract_backward_keys 217, contract_backward_queries 217, contract_init_forward 217, equicorrelated_sum 217, forced_response_near_identity 217, gain_backward 217, gain_forward 217, gain_param_gradient 217, l2_norm_backward 217, linear_backward_random 217, linear_init_forward 217, linear_zero_init_grown 217, monomial_exponent 217, mul_backward 217, mul_forward 217, propagation_split 217, reshape_backward_scatter 217, residual_depth_bound 217, residual_forward 217, rms_norm_backward 217, select_backward_scatter 217, select_forward 217, sign_update_coherence 217, softmax_derivative 217, softmax_uniform_init 217, weight_decay_equilibrium 217, stream rules 217
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+param                            shape       multiplier  init std  lr                                    eps                           wd                              1-beta1  1-beta2
+-------------------------------  ----------  ----------  --------  ------------------------------------  ----------------------------  ------------------------------  -------  -------
+time_in.weight+                  n32 x n32   1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                 B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mapping_in.weight+               n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                 B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mapping.norm.weight+             n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                 B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mapping.up_proj.weight+          n64 x n32   1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                 B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mapping.down_proj.weight+        n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                 B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mapping_out.weight+              n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                 B^(1/2) D^(-1/2)                B D^-1   B D^-1
+patch_in.proj.weight+            n32 x f12   1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                 B^(1/2) D^(-1/2)                B D^-1   B D^-1
+down.0.attn.norm.linear.weight+  n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.attn.qkv_proj.weight+     n96 x n32   1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.attn.scale+               n2          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)                B D^-1   B D^-1
+down.0.attn.out_proj.weight+     n32 x n32   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                 B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+down.0.ff.norm.linear.weight+    n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.ff.up_proj.weight+        n192 x n32  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.ff.down_proj.weight+      n32 x n96   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                 B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+merge.proj.weight+               n64 x n128  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                 B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.attn.norm.linear.weight+   n64 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.attn.qkv_proj.weight+      n192 x n64  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.attn.scale+                n4          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mid.0.attn.out_proj.weight+      n64 x n64   1           0         B^(1/2) depth_mid^-1 D^(-1/2) n^-1    B^(-1/2) n^-1                 B^(1/2) depth_mid D^(-1/2) n    B D^-1   B D^-1
+mid.0.ff.norm.linear.weight+     n64 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.ff.up_proj.weight+         n384 x n64  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.ff.down_proj.weight+       n64 x n192  1           0         B^(1/2) depth_mid^-1 D^(-1/2) n^-1    B^(-1/2) n^-1                 B^(1/2) depth_mid D^(-1/2) n    B D^-1   B D^-1
+split.proj.weight+               n128 x n64  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                 B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+split.fac+                                   1           1         B^(1/2) D^(-1/2)                      B^(-1/2)                      B^(1/2) D^(-1/2)                B D^-1   B D^-1
+up.0.attn.norm.linear.weight+    n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.attn.qkv_proj.weight+       n96 x n32   1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.attn.scale+                 n2          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)                B D^-1   B D^-1
+up.0.attn.out_proj.weight+       n32 x n32   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                 B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+up.0.ff.norm.linear.weight+      n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.ff.up_proj.weight+          n192 x n32  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.ff.down_proj.weight+        n32 x n96   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                 B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+out_norm.weight+                 n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                 B^(1/2) D^(-1/2)                B D^-1   B D^-1
+patch_out.proj.weight+           f12 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2)                      B^(1/2) D^(-1/2) n              B D^-1   B D^-1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+verified: 0 proved, 0 derived, 217 stated, 0 conformance-failed, 0 undetermined
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+param                            shape       multiplier  init std  lr                                    eps                           wd                              1-beta1  1-beta2
+-------------------------------  ----------  ----------  --------  ------------------------------------  ----------------------------  ------------------------------  -------  -------
+time_in.weight+                  n32 x n32   1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                 B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mapping_in.weight+               n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                 B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mapping.norm.weight+             n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                 B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mapping.up_proj.weight+          n64 x n32   1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                 B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mapping.down_proj.weight+        n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                 B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mapping_out.weight+              n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                 B^(1/2) D^(-1/2)                B D^-1   B D^-1
+patch_in.proj.weight+            n32 x f12   1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                 B^(1/2) D^(-1/2)                B D^-1   B D^-1
+down.0.attn.norm.linear.weight+  n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.attn.qkv_proj.weight+     n96 x n32   1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.attn.scale+               n2          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)                B D^-1   B D^-1
+down.0.attn.out_proj.weight+     n32 x n32   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                 B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+down.0.ff.norm.linear.weight+    n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.ff.up_proj.weight+        n192 x n32  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.ff.down_proj.weight+      n32 x n96   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                 B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+merge.proj.weight+               n64 x n128  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                 B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.attn.norm.linear.weight+   n64 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.attn.qkv_proj.weight+      n192 x n64  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.attn.scale+                n4          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mid.0.attn.out_proj.weight+      n64 x n64   1           0         B^(1/2) depth_mid^-1 D^(-1/2) n^-1    B^(-1/2) n^-1                 B^(1/2) depth_mid D^(-1/2) n    B D^-1   B D^-1
+mid.0.ff.norm.linear.weight+     n64 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.ff.up_proj.weight+         n384 x n64  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.ff.down_proj.weight+       n64 x n192  1           0         B^(1/2) depth_mid^-1 D^(-1/2) n^-1    B^(-1/2) n^-1                 B^(1/2) depth_mid D^(-1/2) n    B D^-1   B D^-1
+split.proj.weight+               n128 x n64  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                 B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+split.fac+                                   1           1         B^(1/2) D^(-1/2)                      B^(-1/2)                      B^(1/2) D^(-1/2)                B D^-1   B D^-1
+up.0.attn.norm.linear.weight+    n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.attn.qkv_proj.weight+       n96 x n32   1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.attn.scale+                 n2          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)                B D^-1   B D^-1
+up.0.attn.out_proj.weight+       n32 x n32   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                 B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+up.0.ff.norm.linear.weight+      n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.ff.up_proj.weight+          n192 x n32  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.ff.down_proj.weight+        n32 x n96   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                 B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+out_norm.weight+                 n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                 B^(1/2) D^(-1/2)                B D^-1   B D^-1
+patch_out.proj.weight+           f12 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2)                      B^(1/2) D^(-1/2) n              B D^-1   B D^-1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+verified: 0 proved, 0 derived, 217 stated, 0 conformance-failed, 0 undetermined
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+param                            shape       multiplier  init std  lr                          eps                           wd             1-beta1  1-beta2
+-------------------------------  ----------  ----------  --------  --------------------------  ----------------------------  -------------  -------  -------
+time_in.weight+                  n32 x n32   1           n^(-1/2)  B D^-1 n^-1                 D^(-1/2) n^-1                 n              B D^-1   B D^-1
+mapping_in.weight+               n32         1           1         B D^-1                      D^(-1/2) n^-1                 1              B D^-1   B D^-1
+mapping.norm.weight+             n32         1           1         B D^-1                      D^(-1/2) n^-1                 1              B D^-1   B D^-1
+mapping.up_proj.weight+          n64 x n32   1           n^(-1/2)  B D^-1 n^-1                 D^(-1/2) n^-1                 n              B D^-1   B D^-1
+mapping.down_proj.weight+        n32 x n32   1           0         B D^-1 n^-1                 D^(-1/2) n^-1                 n              B D^-1   B D^-1
+mapping_out.weight+              n32         1           1         B D^-1                      D^(-1/2) n^-1                 1              B D^-1   B D^-1
+patch_in.proj.weight+            n32 x f12   1           1         B D^-1                      D^(-1/2) n^-1                 1              B D^-1   B D^-1
+down.0.attn.norm.linear.weight+  n32 x n32   1           0         B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1  n              B D^-1   B D^-1
+down.0.attn.qkv_proj.weight+     n96 x n32   1           n^(-1/2)  B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1  n              B D^-1   B D^-1
+down.0.attn.scale+               n2          1           1         B D^-1                      depth_outer^-1 D^(-1/2) n^-1  1              B D^-1   B D^-1
+down.0.attn.out_proj.weight+     n32 x n32   1           0         B depth_outer^-1 D^-1 n^-1  D^(-1/2) n^-1                 depth_outer n  B D^-1   B D^-1
+down.0.ff.norm.linear.weight+    n32 x n32   1           0         B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1  n              B D^-1   B D^-1
+down.0.ff.up_proj.weight+        n192 x n32  1           n^(-1/2)  B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1  n              B D^-1   B D^-1
+down.0.ff.down_proj.weight+      n32 x n96   1           0         B depth_outer^-1 D^-1 n^-1  D^(-1/2) n^-1                 depth_outer n  B D^-1   B D^-1
+merge.proj.weight+               n64 x n128  1           n^(-1/2)  B D^-1 n^-1                 D^(-1/2) n^-1                 n              B D^-1   B D^-1
+mid.0.attn.norm.linear.weight+   n64 x n32   1           0         B D^-1 n^-1                 depth_mid^-1 D^(-1/2) n^-1    n              B D^-1   B D^-1
+mid.0.attn.qkv_proj.weight+      n192 x n64  1           n^(-1/2)  B D^-1 n^-1                 depth_mid^-1 D^(-1/2) n^-1    n              B D^-1   B D^-1
+mid.0.attn.scale+                n4          1           1         B D^-1                      depth_mid^-1 D^(-1/2) n^-1    1              B D^-1   B D^-1
+mid.0.attn.out_proj.weight+      n64 x n64   1           0         B depth_mid^-1 D^-1 n^-1    D^(-1/2) n^-1                 depth_mid n    B D^-1   B D^-1
+mid.0.ff.norm.linear.weight+     n64 x n32   1           0         B D^-1 n^-1                 depth_mid^-1 D^(-1/2) n^-1    n              B D^-1   B D^-1
+mid.0.ff.up_proj.weight+         n384 x n64  1           n^(-1/2)  B D^-1 n^-1                 depth_mid^-1 D^(-1/2) n^-1    n              B D^-1   B D^-1
+mid.0.ff.down_proj.weight+       n64 x n192  1           0         B depth_mid^-1 D^-1 n^-1    D^(-1/2) n^-1                 depth_mid n    B D^-1   B D^-1
+split.proj.weight+               n128 x n64  1           n^(-1/2)  B D^-1 n^-1                 D^(-1/2) n^-1                 n              B D^-1   B D^-1
+split.fac+                                   1           1         B D^-1                      D^(-1/2)                      1              B D^-1   B D^-1
+up.0.attn.norm.linear.weight+    n32 x n32   1           0         B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1  n              B D^-1   B D^-1
+up.0.attn.qkv_proj.weight+       n96 x n32   1           n^(-1/2)  B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1  n              B D^-1   B D^-1
+up.0.attn.scale+                 n2          1           1         B D^-1                      depth_outer^-1 D^(-1/2) n^-1  1              B D^-1   B D^-1
+up.0.attn.out_proj.weight+       n32 x n32   1           0         B depth_outer^-1 D^-1 n^-1  D^(-1/2) n^-1                 depth_outer n  B D^-1   B D^-1
+up.0.ff.norm.linear.weight+      n32 x n32   1           0         B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1  n              B D^-1   B D^-1
+up.0.ff.up_proj.weight+          n192 x n32  1           n^(-1/2)  B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1  n              B D^-1   B D^-1
+up.0.ff.down_proj.weight+        n32 x n96   1           0         B depth_outer^-1 D^-1 n^-1  D^(-1/2) n^-1                 depth_outer n  B D^-1   B D^-1
+out_norm.weight+                 n32         1           1         B D^-1                      D^(-1/2) n^-1                 1              B D^-1   B D^-1
+patch_out.proj.weight+           f12 x n32   1           0         B D^-1 n^-1                 D^(-1/2)                      n              B D^-1   B D^-1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+verified: 0 proved, 0 derived, 217 stated, 0 conformance-failed, 0 undetermined
+--- rules unit None
+param                            shape       multiplier  init std  lr                   eps                      wd             1-beta1  1-beta2
+-------------------------------  ----------  ----------  --------  -------------------  -----------------------  -------------  -------  -------
+time_in.weight+                  n32 x n32   n^(-1/2)    1         n^(-1/2)             n^(-3/2)                 n^(1/2)        1        1
+mapping_in.weight+               n32         1           1         1                    n^-1                     1              1        1
+mapping.norm.weight+             n32         1           1         1                    n^-1                     1              1        1
+mapping.up_proj.weight+          n64 x n32   n^(-1/2)    1         n^(-1/2)             n^(-3/2)                 n^(1/2)        1        1
+mapping.down_proj.weight+        n32 x n32   1           0         n^-1                 n^-1                     n              1        1
+mapping_out.weight+              n32         1           1         1                    n^-1                     1              1        1
+patch_in.proj.weight+            n32 x f12   1           1         1                    n^-1                     1              1        1
+down.0.attn.norm.linear.weight+  n32 x n32   1           0         n^-1                 depth_outer^-1 n^-1      n              1        1
+down.0.attn.qkv_proj.weight+     n96 x n32   n^(-1/2)    1         n^(-1/2)             depth_outer^-1 n^(-3/2)  n^(1/2)        1        1
+down.0.attn.scale+               n2          1           1         1                    depth_outer^-1 n^-1      1              1        1
+down.0.attn.out_proj.weight+     n32 x n32   1           0         depth_outer^-1 n^-1  n^-1                     depth_outer n  1        1
+down.0.ff.norm.linear.weight+    n32 x n32   1           0         n^-1                 depth_outer^-1 n^-1      n              1        1
+down.0.ff.up_proj.weight+        n192 x n32  n^(-1/2)    1         n^(-1/2)             depth_outer^-1 n^(-3/2)  n^(1/2)        1        1
+down.0.ff.down_proj.weight+      n32 x n96   1           0         depth_outer^-1 n^-1  n^-1                     depth_outer n  1        1
+merge.proj.weight+               n64 x n128  n^(-1/2)    1         n^(-1/2)             n^(-3/2)                 n^(1/2)        1        1
+mid.0.attn.norm.linear.weight+   n64 x n32   1           0         n^-1                 depth_mid^-1 n^-1        n              1        1
+mid.0.attn.qkv_proj.weight+      n192 x n64  n^(-1/2)    1         n^(-1/2)             depth_mid^-1 n^(-3/2)    n^(1/2)        1        1
+mid.0.attn.scale+                n4          1           1         1                    depth_mid^-1 n^-1        1              1        1
+mid.0.attn.out_proj.weight+      n64 x n64   1           0         depth_mid^-1 n^-1    n^-1                     depth_mid n    1        1
+mid.0.ff.norm.linear.weight+     n64 x n32   1           0         n^-1                 depth_mid^-1 n^-1        n              1        1
+mid.0.ff.up_proj.weight+         n384 x n64  n^(-1/2)    1         n^(-1/2)             depth_mid^-1 n^(-3/2)    n^(1/2)        1        1
+mid.0.ff.down_proj.weight+       n64 x n192  1           0         depth_mid^-1 n^-1    n^-1                     depth_mid n    1        1
+split.proj.weight+               n128 x n64  n^(-1/2)    1         n^(-1/2)             n^(-3/2)                 n^(1/2)        1        1
+split.fac+                                   1           1         1                    1                        1              1        1
+up.0.attn.norm.linear.weight+    n32 x n32   1           0         n^-1                 depth_outer^-1 n^-1      n              1        1
+up.0.attn.qkv_proj.weight+       n96 x n32   n^(-1/2)    1         n^(-1/2)             depth_outer^-1 n^(-3/2)  n^(1/2)        1        1
+up.0.attn.scale+                 n2          1           1         1                    depth_outer^-1 n^-1      1              1        1
+up.0.attn.out_proj.weight+       n32 x n32   1           0         depth_outer^-1 n^-1  n^-1                     depth_outer n  1        1
+up.0.ff.norm.linear.weight+      n32 x n32   1           0         n^-1                 depth_outer^-1 n^-1      n              1        1
+up.0.ff.up_proj.weight+          n192 x n32  n^(-1/2)    1         n^(-1/2)             depth_outer^-1 n^(-3/2)  n^(1/2)        1        1
+up.0.ff.down_proj.weight+        n32 x n96   1           0         depth_outer^-1 n^-1  n^-1                     depth_outer n  1        1
+out_norm.weight+                 n32         1           1         1                    n^-1                     1              1        1
+patch_out.proj.weight+           f12 x n32   1           0         n^-1                 1                        n              1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+verified: 0 proved, 0 derived, 217 stated, 0 conformance-failed, 0 undetermined
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+param                            shape       multiplier  init std  lr                                    eps                               wd                              1-beta1  1-beta2
+-------------------------------  ----------  ----------  --------  ------------------------------------  --------------------------------  ------------------------------  -------  -------
+time_in.weight+                  n32 x n32   n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) n^(-3/2)                 B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+mapping_in.weight+               n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mapping.norm.weight+             n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mapping.up_proj.weight+          n64 x n32   n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) n^(-3/2)                 B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+mapping.down_proj.weight+        n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                     B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mapping_out.weight+              n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                B D^-1   B D^-1
+patch_in.proj.weight+            n32 x f12   1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                B D^-1   B D^-1
+down.0.attn.norm.linear.weight+  n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.attn.qkv_proj.weight+     n96 x n32   n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_outer^-1 n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+down.0.attn.scale+               n2          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)                B D^-1   B D^-1
+down.0.attn.out_proj.weight+     n32 x n32   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                     B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+down.0.ff.norm.linear.weight+    n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.ff.up_proj.weight+        n192 x n32  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_outer^-1 n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+down.0.ff.down_proj.weight+      n32 x n96   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                     B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+merge.proj.weight+               n64 x n128  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) n^(-3/2)                 B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+mid.0.attn.norm.linear.weight+   n64 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1        B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.attn.qkv_proj.weight+      n192 x n64  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_mid^-1 n^(-3/2)    B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+mid.0.attn.scale+                n4          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_mid^-1 n^-1        B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mid.0.attn.out_proj.weight+      n64 x n64   1           0         B^(1/2) depth_mid^-1 D^(-1/2) n^-1    B^(-1/2) n^-1                     B^(1/2) depth_mid D^(-1/2) n    B D^-1   B D^-1
+mid.0.ff.norm.linear.weight+     n64 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1        B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.ff.up_proj.weight+         n384 x n64  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_mid^-1 n^(-3/2)    B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+mid.0.ff.down_proj.weight+       n64 x n192  1           0         B^(1/2) depth_mid^-1 D^(-1/2) n^-1    B^(-1/2) n^-1                     B^(1/2) depth_mid D^(-1/2) n    B D^-1   B D^-1
+split.proj.weight+               n128 x n64  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) n^(-3/2)                 B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+split.fac+                                   1           1         B^(1/2) D^(-1/2)                      B^(-1/2)                          B^(1/2) D^(-1/2)                B D^-1   B D^-1
+up.0.attn.norm.linear.weight+    n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.attn.qkv_proj.weight+       n96 x n32   n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_outer^-1 n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+up.0.attn.scale+                 n2          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)                B D^-1   B D^-1
+up.0.attn.out_proj.weight+       n32 x n32   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                     B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+up.0.ff.norm.linear.weight+      n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.ff.up_proj.weight+          n192 x n32  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_outer^-1 n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+up.0.ff.down_proj.weight+        n32 x n96   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                     B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+out_norm.weight+                 n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                B D^-1   B D^-1
+patch_out.proj.weight+           f12 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2)                          B^(1/2) D^(-1/2) n              B D^-1   B D^-1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+verified: 0 proved, 0 derived, 217 stated, 0 conformance-failed, 0 undetermined
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+param                            shape       multiplier  init std  lr                                    eps                               wd                              1-beta1  1-beta2
+-------------------------------  ----------  ----------  --------  ------------------------------------  --------------------------------  ------------------------------  -------  -------
+time_in.weight+                  n32 x n32   n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) n^(-3/2)                 B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+mapping_in.weight+               n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mapping.norm.weight+             n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mapping.up_proj.weight+          n64 x n32   n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) n^(-3/2)                 B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+mapping.down_proj.weight+        n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) n^-1                     B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mapping_out.weight+              n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                B D^-1   B D^-1
+patch_in.proj.weight+            n32 x f12   1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                B D^-1   B D^-1
+down.0.attn.norm.linear.weight+  n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.attn.qkv_proj.weight+     n96 x n32   n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_outer^-1 n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+down.0.attn.scale+               n2          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)                B D^-1   B D^-1
+down.0.attn.out_proj.weight+     n32 x n32   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                     B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+down.0.ff.norm.linear.weight+    n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+down.0.ff.up_proj.weight+        n192 x n32  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_outer^-1 n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+down.0.ff.down_proj.weight+      n32 x n96   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                     B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+merge.proj.weight+               n64 x n128  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) n^(-3/2)                 B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+mid.0.attn.norm.linear.weight+   n64 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1        B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.attn.qkv_proj.weight+      n192 x n64  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_mid^-1 n^(-3/2)    B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+mid.0.attn.scale+                n4          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_mid^-1 n^-1        B^(1/2) D^(-1/2)                B D^-1   B D^-1
+mid.0.attn.out_proj.weight+      n64 x n64   1           0         B^(1/2) depth_mid^-1 D^(-1/2) n^-1    B^(-1/2) n^-1                     B^(1/2) depth_mid D^(-1/2) n    B D^-1   B D^-1
+mid.0.ff.norm.linear.weight+     n64 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_mid^-1 n^-1        B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+mid.0.ff.up_proj.weight+         n384 x n64  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_mid^-1 n^(-3/2)    B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+mid.0.ff.down_proj.weight+       n64 x n192  1           0         B^(1/2) depth_mid^-1 D^(-1/2) n^-1    B^(-1/2) n^-1                     B^(1/2) depth_mid D^(-1/2) n    B D^-1   B D^-1
+split.proj.weight+               n128 x n64  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) n^(-3/2)                 B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+split.fac+                                   1           1         B^(1/2) D^(-1/2)                      B^(-1/2)                          B^(1/2) D^(-1/2)                B D^-1   B D^-1
+up.0.attn.norm.linear.weight+    n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.attn.qkv_proj.weight+       n96 x n32   n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_outer^-1 n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+up.0.attn.scale+                 n2          1           1         B^(1/2) D^(-1/2)                      B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)                B D^-1   B D^-1
+up.0.attn.out_proj.weight+       n32 x n32   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                     B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+up.0.ff.norm.linear.weight+      n32 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2) n              B D^-1   B D^-1
+up.0.ff.up_proj.weight+          n192 x n32  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)             B^(-1/2) depth_outer^-1 n^(-3/2)  B^(1/2) D^(-1/2) n^(1/2)        B D^-1   B D^-1
+up.0.ff.down_proj.weight+        n32 x n96   1           0         B^(1/2) depth_outer^-1 D^(-1/2) n^-1  B^(-1/2) n^-1                     B^(1/2) depth_outer D^(-1/2) n  B D^-1   B D^-1
+out_norm.weight+                 n32         1           1         B^(1/2) D^(-1/2)                      B^(-1/2) n^-1                     B^(1/2) D^(-1/2)                B D^-1   B D^-1
+patch_out.proj.weight+           f12 x n32   1           0         B^(1/2) D^(-1/2) n^-1                 B^(-1/2)                          B^(1/2) D^(-1/2) n              B D^-1   B D^-1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+verified: 0 proved, 0 derived, 217 stated, 0 conformance-failed, 0 undetermined
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+param                            shape       multiplier  init std  lr                          eps                               wd             1-beta1  1-beta2
+-------------------------------  ----------  ----------  --------  --------------------------  --------------------------------  -------------  -------  -------
+time_in.weight+                  n32 x n32   n^(-1/2)    1         B D^-1 n^(-1/2)             D^(-1/2) n^(-3/2)                 n^(1/2)        B D^-1   B D^-1
+mapping_in.weight+               n32         1           1         B D^-1                      D^(-1/2) n^-1                     1              B D^-1   B D^-1
+mapping.norm.weight+             n32         1           1         B D^-1                      D^(-1/2) n^-1                     1              B D^-1   B D^-1
+mapping.up_proj.weight+          n64 x n32   n^(-1/2)    1         B D^-1 n^(-1/2)             D^(-1/2) n^(-3/2)                 n^(1/2)        B D^-1   B D^-1
+mapping.down_proj.weight+        n32 x n32   1           0         B D^-1 n^-1                 D^(-1/2) n^-1                     n              B D^-1   B D^-1
+mapping_out.weight+              n32         1           1         B D^-1                      D^(-1/2) n^-1                     1              B D^-1   B D^-1
+patch_in.proj.weight+            n32 x f12   1           1         B D^-1                      D^(-1/2) n^-1                     1              B D^-1   B D^-1
+down.0.attn.norm.linear.weight+  n32 x n32   1           0         B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1      n              B D^-1   B D^-1
+down.0.attn.qkv_proj.weight+     n96 x n32   n^(-1/2)    1         B D^-1 n^(-1/2)             depth_outer^-1 D^(-1/2) n^(-3/2)  n^(1/2)        B D^-1   B D^-1
+down.0.attn.scale+               n2          1           1         B D^-1                      depth_outer^-1 D^(-1/2) n^-1      1              B D^-1   B D^-1
+down.0.attn.out_proj.weight+     n32 x n32   1           0         B depth_outer^-1 D^-1 n^-1  D^(-1/2) n^-1                     depth_outer n  B D^-1   B D^-1
+down.0.ff.norm.linear.weight+    n32 x n32   1           0         B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1      n              B D^-1   B D^-1
+down.0.ff.up_proj.weight+        n192 x n32  n^(-1/2)    1         B D^-1 n^(-1/2)             depth_outer^-1 D^(-1/2) n^(-3/2)  n^(1/2)        B D^-1   B D^-1
+down.0.ff.down_proj.weight+      n32 x n96   1           0         B depth_outer^-1 D^-1 n^-1  D^(-1/2) n^-1                     depth_outer n  B D^-1   B D^-1
+merge.proj.weight+               n64 x n128  n^(-1/2)    1         B D^-1 n^(-1/2)             D^(-1/2) n^(-3/2)                 n^(1/2)        B D^-1   B D^-1
+mid.0.attn.norm.linear.weight+   n64 x n32   1           0         B D^-1 n^-1                 depth_mid^-1 D^(-1/2) n^-1        n              B D^-1   B D^-1
+mid.0.attn.qkv_proj.weight+      n192 x n64  n^(-1/2)    1         B D^-1 n^(-1/2)             depth_mid^-1 D^(-1/2) n^(-3/2)    n^(1/2)        B D^-1   B D^-1
+mid.0.attn.scale+                n4          1           1         B D^-1                      depth_mid^-1 D^(-1/2) n^-1        1              B D^-1   B D^-1
+mid.0.attn.out_proj.weight+      n64 x n64   1           0         B depth_mid^-1 D^-1 n^-1    D^(-1/2) n^-1                     depth_mid n    B D^-1   B D^-1
+mid.0.ff.norm.linear.weight+     n64 x n32   1           0         B D^-1 n^-1                 depth_mid^-1 D^(-1/2) n^-1        n              B D^-1   B D^-1
+mid.0.ff.up_proj.weight+         n384 x n64  n^(-1/2)    1         B D^-1 n^(-1/2)             depth_mid^-1 D^(-1/2) n^(-3/2)    n^(1/2)        B D^-1   B D^-1
+mid.0.ff.down_proj.weight+       n64 x n192  1           0         B depth_mid^-1 D^-1 n^-1    D^(-1/2) n^-1                     depth_mid n    B D^-1   B D^-1
+split.proj.weight+               n128 x n64  n^(-1/2)    1         B D^-1 n^(-1/2)             D^(-1/2) n^(-3/2)                 n^(1/2)        B D^-1   B D^-1
+split.fac+                                   1           1         B D^-1                      D^(-1/2)                          1              B D^-1   B D^-1
+up.0.attn.norm.linear.weight+    n32 x n32   1           0         B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1      n              B D^-1   B D^-1
+up.0.attn.qkv_proj.weight+       n96 x n32   n^(-1/2)    1         B D^-1 n^(-1/2)             depth_outer^-1 D^(-1/2) n^(-3/2)  n^(1/2)        B D^-1   B D^-1
+up.0.attn.scale+                 n2          1           1         B D^-1                      depth_outer^-1 D^(-1/2) n^-1      1              B D^-1   B D^-1
+up.0.attn.out_proj.weight+       n32 x n32   1           0         B depth_outer^-1 D^-1 n^-1  D^(-1/2) n^-1                     depth_outer n  B D^-1   B D^-1
+up.0.ff.norm.linear.weight+      n32 x n32   1           0         B D^-1 n^-1                 depth_outer^-1 D^(-1/2) n^-1      n              B D^-1   B D^-1
+up.0.ff.up_proj.weight+          n192 x n32  n^(-1/2)    1         B D^-1 n^(-1/2)             depth_outer^-1 D^(-1/2) n^(-3/2)  n^(1/2)        B D^-1   B D^-1
+up.0.ff.down_proj.weight+        n32 x n96   1           0         B depth_outer^-1 D^-1 n^-1  D^(-1/2) n^-1                     depth_outer n  B D^-1   B D^-1
+out_norm.weight+                 n32         1           1         B D^-1                      D^(-1/2) n^-1                     1              B D^-1   B D^-1
+patch_out.proj.weight+           f12 x n32   1           0         B D^-1 n^-1                 D^(-1/2)                          n              B D^-1   B D^-1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+verified: 0 proved, 0 derived, 217 stated, 0 conformance-failed, 0 undetermined

@@ -517,7 +517,7 @@ def test_a_feature_selection_folded_onto_positions_does_not_cover():
 
 def test_a_fold_regrouping_the_key_axis_does_not_cover():
     """Scores laid out (batch, queries, keys, f) refolded into (batch, -1, 2, f): three lead axes, so its key relation
-    is the identity, but the radix regroups the key axis, read as a position by the term: the pairwise layout gates."""
+    is the identity, but the radix regroups the key axis, which the covering term labels a key (`Covering.regroupable`)."""
     from tensor_engine import Graph
     g = Graph()
     f, d = g.dim("f"), g.dim("d", width=1)
@@ -527,27 +527,31 @@ def test_a_fold_regrouping_the_key_axis_does_not_cover():
     folded = g.reshape(scores, (f,), "folded")
     folded.producer.attrs.update(physical_shape=("batch", "infer", 2, f), source_batch_axis=0)
     op = folded.producer
-    assert laid_out_pairwise(scores) and _fold_keys(op) == "identity"
+    assert laid_out_pairwise(scores) and _fold_keys(op, True) == "identity"
     assert not _covers(op)
 
 
-@pytest.mark.parametrize("executed", [False, True])
-def test_a_broadcast_operand_s_unit_position_is_read_at_one_coordinate_only_where_its_extent_is_fixed(executed):
+@pytest.mark.parametrize("made", ["traced", "executed", "inserted"])
+def test_a_broadcast_operand_s_unit_position_is_read_at_one_coordinate_only_where_its_extent_is_fixed(made):
     """h * s with s laid out (batch, 1, d): read at its one position (identity) where an executed reshape writes that
-    literal 1, refused (top) where the 1 is a traced build's layout (`Label.fixed`)."""
+    literal 1 or an insertion addressed from the end (unsqueeze(-2)) makes it, refused (top) where the 1 is a traced
+    build's layout (`Label.fixed`)."""
     from tensor_engine import Graph
     g = Graph()
     d = g.dim("d", base_size=3)
     h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
     h.layout = ("batch", 4, d)
     s = g.linear(g.input("c", g.dim("cf"), encoding="dense"), d, "S")
-    if executed:
+    if made == "executed":
         s = g.reshape(s, (d,), "scale")
         s.producer.attrs.update(physical_shape=("batch", 1, d), source_batch_axis=0)
+    elif made == "inserted":
+        s.layout = ("batch", d)
+        s = g.slice(s, (d,), "scale", position_index=(-1, None))
     s.layout = ("batch", 1, d)
     product = g.mul(h, s, "product").producer
     read = PRIMITIVES[product.kind].index_map(product).inputs[1]
-    assert read.positions == ("identity" if executed else "top")
+    assert read.positions == ("top" if made == "traced" else "identity")
 
 
 def _merge_sites() -> list:

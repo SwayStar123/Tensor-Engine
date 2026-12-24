@@ -487,7 +487,9 @@ def covers_members(op, defn, i, dim):
 
 @core.verified(lambda op, defn, i: False)
 def covering(op, defn, i) -> bool:
-    """Whether the term reads every entry of input ``i``, each once and in its own example (`Covering.fold`)."""
+    """Whether the term reads every entry of input ``i``, each once and in its own example (`Covering.fold`).
+    `fold_sound`'s premise that the radix keeps the entry count (`entries ext axes = entries ext outs`) is assumed, not
+    checked: torch's reshape keeps numel, and the term's extents are the executed ones."""
     return defn is not None and not _unplaced(defn) and ask(f"{_encode(op, defn, 'reads.covering')} {i}") == "1"
 
 

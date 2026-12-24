@@ -3191,7 +3191,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   executed entry count a bijection keeping each example's entries; no core: not covering, stated). The Python
   declaration is gone with its holes: a batch behind a position (`source_batch_axis` != 0 mixes examples) and a feature
   selection over several position axes (`feature_select`, now a crop in its term) do not cover; nor does a regrouped
-  key axis (gated on the pairwise layout: the term reads keys as positions). A unit position read by a pick needs its
+  key axis (the covering term labels a pairwise input's key axis, which no fold regroups). A unit position read by a pick needs its
   extent fixed by construction (`Label.fixed`: inserted, a unit slice, an executed reshape's literal, kept by a
   coordinatewise op), not a traced layout's (`flat_unit`, `pick_unit`). HDiT's unpatchify and AdaRMSNorm scale keep
-  full reads (were SOME: partial-read CLT sums, depth_outer^-1/2).
+  full reads (were SOME: partial-read CLT sums, depth_outer^-1/2). Traced HDiT's coefficients unchanged (its qkv and
+  GEGLU chunks no longer cover; the GEGLU up-projection is read at some positions), now pinned (golden `traced_hdit`).

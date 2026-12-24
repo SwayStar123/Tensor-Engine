@@ -4869,6 +4869,7 @@ tests/golden/derivation/replica_kimi_k3_dual.txt
 tests/golden/derivation/replica_kimi_k3_hyperp.txt
 tests/golden/derivation/replica_kimi_k3_moonlight.txt
 tests/golden/derivation/replica_kimi_k3_muon.txt
+tests/golden/derivation/traced_hdit.txt
 tests/golden/derivation/transformer.txt
 tests/golden/derivation/transformer_heads_qk_glu.txt
 tests/golden/execution.txt
