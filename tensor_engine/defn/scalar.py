@@ -28,7 +28,7 @@ def machine_epsilon(ctx):
     return torch.finfo(ctx.dtype).eps
 
 
-def _binding(t, *, registered=True):
+def _binding(t, *, registered=True) -> str | None:
     """Resolve a scalar constructor, validating any family member and its actual execution table: None for a replaced
     executor, and, unless ``registered``, for a new registration (its own executor contract, never a built-in law)."""
     from .program import require

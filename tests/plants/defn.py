@@ -1,6 +1,7 @@
 """Plants of the term IR's refusals (`tensor_engine.defn`)."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from unittest import mock
 
@@ -8,6 +9,7 @@ import numpy as np
 import torch
 
 from tensor_engine import core
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.defn import counts, laws, pointwise, reads, scalar, selection, term
 from tensor_engine.defn.constants import _Abstract, _UnsupportedTerm
 from tensor_engine.errors import DerivationError, FirstStepRefused
@@ -15,7 +17,8 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.objectives import MSE
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import default_start, term_for
+from tensor_engine.primitives.base import _unary, default_start, term_for
+from tensor_engine.primitives.pointwise import Pointwise
 from tensor_engine.primitives.step import Step
 from tests.plants import Plant, guards
 from tests.plants.refusals_3 import context
@@ -445,6 +448,25 @@ def _step(fn: str, held: bool = True):
         return Step.step(g, x, fn)
 
 
+def _binding(fn: str, replaced: bool = False):
+    """`scalar._binding` of ``fn`` on an input; ``replaced``: with tanh's executor registered under relu."""
+    with mock.patch.dict(ACTIVATIONS, {"relu": ACTIVATIONS["tanh"]} if replaced else {}):
+        return scalar._binding(term.co(fn, term.Input((), 0)))
+
+
+def _unary_law(fn: str, termless: bool = False):
+    """`base._unary` (required) of ``fn``: half of x (an interpreted map), x + y (two inputs) or tanh (a hand kernel);
+    ``termless``: its primitive giving no term."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    xs = [g.input(name, d, encoding=DENSE) for name in ("x", "y")[:1 + (fn == "add")]]
+    ports = [term.Input((term.B, term.P, term.feature(d)), i) for i in range(len(xs))]
+    out = term.co("mul", *ports, term.Const((), 0.5)) if fn == "half" else term.co(fn, *ports)
+    op = g.define(term.Defn(out), xs, "out").producer
+    with mock.patch("tensor_engine.primitives.base.term_for", lambda *_: None) if termless else nullcontext():
+        return _unary(of(op), op, required=True)
+
+
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
 PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
               _stack_lead, (False,), [(True,)], raises=DerivationError),
@@ -456,9 +478,15 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
           "tensor_engine.defn.term:_walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
-          "tensor_engine.defn.scalar:_kernel": Plant(
-              lambda: scalar._kernel("leaky_relu@2"), lambda: scalar._kernel("leaky_relu@0.25"),
-              fired=lambda name: name is None, silent=lambda name: name == "leaky_relu"),
+          "tensor_engine.primitives.base:_unary": guards(_unary_law, ("half",), {
+              ("add",): DerivationError, ("tanh",): DerivationError, ("half", True): NotImplementedError}),
+          # an exported program without its transfer could not be replayed or carry its obligations
+          "tensor_engine.defn.rules:InstructionRules.__post_init__": guards(
+              lambda source: replace(Pointwise.rule_set, source=source), (Pointwise.rule_set.source,), [(None,)]),
+          "tensor_engine.defn.scalar:_binding": (
+              Plant(lambda: _binding("relu", replaced=True), lambda: _binding("relu"),
+                    fired=lambda name: name is None, silent=lambda name: name == "relu"),
+              Plant(lambda: _binding("leaky_relu@2"), lambda: _binding("leaky_relu@0.25"), raises=DerivationError)),
           "tensor_engine.defn.reads:_wire.<locals>.ls": guards(
               _transition_wire, (None,), [("layout",)], DerivationError),
           "tensor_engine.defn.reads:_wire.<locals>.node": (
