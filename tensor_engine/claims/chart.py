@@ -17,7 +17,7 @@ CHART_TRANSFER = Claim(
     rests=(CHART_LAW,),
     terms=((("factor", F(1)), ("profile", F(1))),),
     lean_identity="""
-∀ (code : List Code) (s : Rat) (r : Reply), compute code s = some r →
+∀ (code : List Code) (s : Rat) (r : Reply) (hd_certificate_run : compute code s = some r),
   ∃ f, eval reals code = some f ∧ r.value = s * r.witness.degree ∧
   ∀ ε A M p : ℝ, 0 < ε → 0 < A → 0 < M → 0 < p →
   ∃ T l u : ℝ, 0 < T ∧ 0 < l ∧ 0 < u ∧
@@ -37,9 +37,9 @@ CHART_TRANSFER = Claim(
 """,
     facts={"unit": """
 ∀ (f : ℝ → ℝ) (ν : Measure ℝ) (μ : ℕ → Measure ℝ),
-  Integrable (fun x => f x ^ 2) ν → (∀ n, Integrable (fun x => f x ^ 2) (μ n)) →
-  0 < (∫ x, f x ^ 2 ∂ν) →
-  Filter.Tendsto (fun n => ∫ x, f x ^ 2 ∂μ n) Filter.atTop (nhds (∫ x, f x ^ 2 ∂ν)) →
+  ∀ (hr_integrable : Integrable (fun x => f x ^ 2) ν) (hr_integrable : ∀ n, Integrable (fun x => f x ^ 2) (μ n))
+    (hp_scalar_chart_law : 0 < (∫ x, f x ^ 2 ∂ν))
+    (hp_scalar_chart_law : Filter.Tendsto (fun n => ∫ x, f x ^ 2 ∂μ n) Filter.atTop (nhds (∫ x, f x ^ 2 ∂ν))),
   ∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ᶠ n in Filter.atTop,
     l ≤ (∫ x, f x ^ 2 ∂μ n) ∧ (∫ x, f x ^ 2 ∂μ n) ≤ u
 """},
