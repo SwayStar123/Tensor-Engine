@@ -4,7 +4,8 @@ outside the sqrt, bias correction, betas 0.9 / 0.99) with a learning rate and an
 
 Runs (width at 2 heads unless said): `literal` divides the logits by 1/sqrt(d_head) as written; `scaled` also
 multiplies them by hp mult/attn; `unscaled` multiplies by mult/attn alone; `heads` grows the head count at d_head 16;
-`qknorm` RMS-normalizes q and k per head (`qknorm_literal` without the multiplier); `rope` rotates them; `fused` computes q, k and v with one weight.
+`qknorm` RMS-normalizes q and k per head (`qknorm_literal` without the multiplier);
+`rope` rotates them; `fused` computes q, k and v with one weight.
 
 Conventions that differ: AutoP's `mult/attn` is a hyperparameter it solves for; the engine holds the traced constant
 unless `Derivation.numeric_scales` moves it, so its table reports the constant's exponent there (0 if unmoved; a
@@ -176,8 +177,8 @@ def engine_table(symbol, mode, qknorm=False, rope=False, fused=False):
     build = engine_model(symbol, mode, qknorm, rope, fused)
     # RoPE: traced head dims 16 and 32
     sizes = (32, 64) if rope else (16, 32)
-    traced = trace(lambda **at: build(at[symbol]), lambda m: (tok,), widths=None, axes={symbol: sizes if symbol == "width" else (2, 4)},
-                   layouts={"tok": "BT"}, objective=CROSS_ENTROPY)
+    traced = trace(lambda **at: build(at[symbol]), lambda m: (tok,), widths=None,
+                   axes={symbol: sizes if symbol == "width" else (2, 4)}, layouts={"tok": "BT"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     names = {"emb": "emb.weight", "Wq": "q.weight", "Wk": "k.weight", "Wv": "v.weight", "Wqkv": "qkv.weight",
