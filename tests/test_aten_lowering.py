@@ -359,6 +359,15 @@ def test_a_parameter_copied_by_the_batch_extent_onto_another_axis_is_refused(cop
         _gained(copy)
 
 
+def test_reading_the_shape_of_a_batch_copied_fixed_table_derives():
+    """The shape read is a leaf: its replayed batch size bakes nothing in."""
+    def body(a):
+        table = torch.ones(1, 1, 1).expand(a.shape[0], 1, 1)
+        return a * table + a.new_zeros(table.shape)
+
+    _rules(body)
+
+
 def test_a_parameter_copied_by_a_position_extent_is_refused():
     with pytest.raises(FrontendError, match=r"resolving a runtime position extent"):
         _gained(lambda gain, h: h * gain.expand(torch.ones(h.shape[1], h.shape[2]).shape))

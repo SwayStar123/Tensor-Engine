@@ -3374,6 +3374,24 @@ class _UntracedForward(torch.fx.proxy.TraceError):
     """FX could not trace the forward of a torch.nn module without a module rule (named innermost)."""
 
 
+@contextlib.contextmanager
+def _proxy_dtype_refused():
+    """``torch.finfo`` / ``iinfo`` of an fx proxy's dtype raise a trace error: torch reads the proxy as an arbitrary
+    dtype, and the graph would fix that dtype's limit (export reads the real one)."""
+    finfo, iinfo = torch.finfo, torch.iinfo
+
+    def guarded(info, *args, **kwargs):
+        if any(isinstance(value, fx.Proxy) for value in (*args, *kwargs.values())):
+            raise fx.proxy.TraceError(f"torch.{info.__name__} of a traced dtype")
+        return info(*args, **kwargs)
+
+    torch.finfo, torch.iinfo = functools.partial(guarded, finfo), functools.partial(guarded, iinfo)
+    try:
+        yield
+    finally:
+        torch.finfo, torch.iinfo = finfo, iinfo
+
+
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
               leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it; ``m``'s state as it
@@ -3403,7 +3421,8 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
     if not use_export:
         states = generator_states()        # not a user torch.Generator
         try:
-            with _state_restored(m):     # the graph module copies what the graph reads before ``m`` is restored
+            # the graph module copies what the graph reads before ``m`` is restored
+            with _state_restored(m), _proxy_dtype_refused():
                 gm = fx.GraphModule(m, _unregistered(tracer.trace(m)))
             if not drew(states):
                 return narrows_as_slices(stacks_as_cat(gm))
@@ -6845,9 +6864,10 @@ class _Builder:
     def score_mask(self, n, x: Value, mask, fills: tuple, true_means_visible: bool) -> Value:
         """``x.masked_fill(mask, -inf)`` or ``torch.where(mask, x, -inf)`` at a fixed ``mask`` (certified by
         `attention_mask`; the fill may be the dtype's lowest value: exp underflows to 0 as at -inf in a row keeping a
-        key, and `attention_mask` refuses a row keeping none), read only by softmaxes over the last (key) axis: their attention mask (`softmax`), so ``x``
-        passes through unchanged to them. Contract limit: a visible score exactly equal to the lowest value ties
-        with the finite fill in native softmax, which the engine's zero mass for hidden keys does not follow."""
+        key, and `attention_mask` refuses a row keeping none), read only by softmaxes over the last (key) axis: their
+        attention mask (`softmax`), so ``x`` passes through unchanged to them. Contract limit: a visible score exactly
+        equal to the lowest value ties with the finite fill in native softmax, which the engine's zero mass for hidden
+        keys does not follow."""
         lowest = torch.finfo(self.records[0][n.name].dtype).min
         readers = [user.name for user in n.users if op_key(user) != "softmax"
                    or not isinstance(dim := node_argument(user, "dim", 1), int) or dim % len(x.axes) != len(x.axes) - 1]
@@ -6982,8 +7002,9 @@ class _Builder:
         """Classify a fixed attention mask by its executed values in every build (a tuple: one table per build, from
         tables `gathered_view` certified): its mode and window count, with the queries that see a key (the largest
         column count of the executed visibility over builds, a `Mono`); causal needs at least one key. A mask node is
-        first certified by `extent_free`: its law reads only its own query and key positions, never the batch extent
-        or a position extent besides."""
+        first certified by `extent_free`: its law reads only its own query and key positions, not the batch extent;
+        the position check compares the prefix kept by the cut (the finite-check limit in `docs/todo.md`), not every
+        extent."""
         if is_causal:
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if value is None:
@@ -10255,11 +10276,12 @@ class _Builder:
         `gathered_view`."""
         for n, k in self.batch_copies:
             for user in n.users:
+                if size_read(user):      # a shape read: a leaf, its own readers certify what they bake in
+                    continue
                 value = self.values.get(user.name)
                 if isinstance(value, Value) and value.kind == "const" and not value.axes:
                     self.extent_free(user, n.name)
-                if size_read(user) or isinstance(value, Value) and value.kind in ("const", "gathered") \
-                        and not value.axes:
+                if isinstance(value, Value) and value.kind in ("const", "gathered") and not value.axes:
                     continue
                 if not (isinstance(value, Value) and len(value.axes) == len(self.shapes(user)[0]) >= -k
                         and value.axes[k].role == "batch"):
