@@ -111,7 +111,7 @@ Evidence: **sweep** = a training sweep or coordinate check reported in RESULTS; 
 | ResNet/RegNet | µP, channels as width | solver (the CIFAR CNN sweep [R:171] is a different network) | [R:63-64] |
 | 35 HF families | one answer each; BlenderbotSmall, Marian fall short | sweep on 12 causal LMs | [R:50-53, R:74-80, R:164] |
 | MLP input dim 49→3136 (first-layer lr 1/d); CNN image side (readout lr 1/fan-in) | | sweep | [R:172-173] |
-| optax contrib: Momo, SF-SGD, Momo-Adam, AdEMAMix, D-Adaptation, Prodigy | µP of class; D-Adaptation/Prodigy d0 = layer's µP lr (n^0, n^-1, n^-1) | Prodigy sweep; rest solver | [R:397-403, R:414-420] |
+| optax contrib: Momo, SF-SGD, Momo-Adam, AdEMAMix, D-Adaptation, Prodigy | µP of class; D-Adaptation/Prodigy d0 = layer's µP lr (n^0, n^-1, n^-1); Prodigy meets only with ε per parameter (n^-1, n^-1, n^0), none at its default [R:416-418] | Prodigy sweep; rest solver | [R:397-403, R:414-420] |
 | optax contrib: DoWG; DoG; MADGRAD, Mechanic, COCOB | DoWG initial squared distance n, 1, n^-1; DoG only lr × initial distance pinned; MADGRAD etc. a wide family (inits n^-1/2, lrs open below); one shared instance: D-Adaptation, MADGRAD meet no exponents | solver (DoWG sweep uninformative [R:432-435]) | [R:405-413, R:421-423] |
 | Weight norm; spectral norm V0 | see 4.1 | sweep (flat 64-1024) | [F:221-222, F:241-242] |
 | Head dim, MLP hidden at fixed width; autoencoder bottleneck; GRU hidden; ViT CIFAR | little or no effect | sweep | [R:188-189] |
@@ -298,7 +298,7 @@ tests/test_optimizer_references.py, test_mlp_width.py, test_transformer_width.py
   (n^-3/4 / n^-5/4 and n^-1 / n^-3/2 each), AutoP puts it on k [R:57-59].
 - **Disagree** [tests/references.py:659-679]: CompleteP's hidden Adam lr (9a.5; the engine sides with AutoP's code);
   SGD lr ~ 1/T over steps [G:207-209] against T^-1/2 at the engine's asserted matched horizon (γ_D otherwise open; a
-  differing criterion, findings 2026-12-24); LAMB lr ~ B and LARS √B [F:225-227], underived in the engine (A10).
+  differing criterion, findings 2026-12-24); LAMB lr ~ B and LARS √B [F:225-227], underived in the engine (fuzzer finding A10, docs/research/fuzz_report.md).
 - **Adam ε over duration.** AutoP states ε ∝ B^-1/2 at a fixed budget only [R:246-247] and no D-axis rule; along B it
   agrees with Complete(d)P and the engine, so it takes no side in the recorded Complete(d)P ε disagreement
   [tests/references.py:391-401]; its reading of each step's gradient at its initial scale [G:207-208] would give

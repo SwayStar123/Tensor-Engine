@@ -658,13 +658,14 @@ AUTOP_STEPS = {"sgd_lr": -_STEPS, "one_minus_beta1": -_STEPS, "one_minus_beta2":
 
 KNOWN_DISAGREEMENTS.update({
     ("AUTOP_BATCH_LAMB", "lr"): (
-        "Engine gap, AutoP right. LAMB's trust ratio over Adam's slow moments (1 - beta1 ~ B) gives lr ~ B (independent "
-        "derivation, findings 2026-12-24); the engine refuses: the trust ratio forces fixed memory, whose stationary "
-        "response is underived (A10), and a slow inner memory is refused at construction."),
+        "Engine gap, AutoP right. LAMB's trust ratio over Adam's slow moments (1 - beta1 ~ B) gives lr ~ B "
+        "(independent derivation, findings 2026-12-24); the engine refuses: the trust ratio forces fixed memory, "
+        "whose stationary response is underived (fuzzer finding A10, `docs/research/fuzz_report.md`), and a slow "
+        "inner memory is refused at construction."),
     ("AUTOP_BATCH_LARS", "lr"): (
         "Engine gap, AutoP right. LARS's trust ratio over a noise-dominated gradient grows as B^1/2, so with damped "
         "momentum at fixed beta lr ~ B^1/2 (independent derivation, findings 2026-12-24); the engine leaves the "
-        "fixed-beta trust-ratio response underived (A10)."),
+        "fixed-beta trust-ratio response underived (fuzzer finding A10)."),
     ("AUTOP_DEPTH", "hidden", "adam_lr"): (
         "AutoP error (`docs/papers/autop.md` 9a.5). Under an explicit 1/L multiplier a hidden matrix's Adam lr is L^0 "
         "(each block's coherent learned term 1/L, CompleteP's m_L^(alpha-1)), as AutoP's own code expects "
@@ -673,9 +674,9 @@ KNOWN_DISAGREEMENTS.update({
     ("AUTOP_STEPS", "sgd_lr"): (
         "Differing criterion (findings 2026-12-24). AutoP's 1/T reads each step's gradient at its initial scale "
         "[G:207-208]: a fixed continuous-time horizon, extra steps only cooling the noise. The engine leaves gamma_D "
-        "open; at its asserted matched horizon on the noise-dominated family (mean gradient ~ D^-1/2) it gives B D^-1/2, "
-        "T^-1/2 at fixed B; a loss-optimal rate on a loss falling as "
-        "time^-a is T^-a/(1+a), between the two, as AutoP's own sweeps (T^-0.24, T^-0.5 [G:212]) measure."),
+        "open; at its asserted matched horizon on the noise-dominated family (mean gradient ~ D^-1/2) it gives "
+        "B D^-1/2, T^-1/2 at fixed B; a loss-optimal rate on a loss falling as time^-a is T^-a/(1+a), between the "
+        "two, as AutoP's own sweeps (T^-0.24, T^-0.5 [G:212]) measure."),
 })
 
 # Unverified external claims: external derivations (P-numbered) and a reader's derivation (not

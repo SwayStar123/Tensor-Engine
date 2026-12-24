@@ -20,7 +20,7 @@ Mismatches:
   loss-optimal rate on a loss falling as time^-a is T^-a/(1+a), which AutoP's own sweeps (T^-0.24, T^-0.5) measure.
   A differing criterion. Along D, 1 − β's power also depends on whether memory is fixed in SDE time or as a fraction of
   the run (the declared memory class); the two coincide along B.
-- LAMB lr ~ B and LARS lr ~ B^1/2: AutoP right, the engine leaves both trust ratios underived (A10).
+- LAMB lr ~ B and LARS lr ~ B^1/2: AutoP right, the engine leaves both trust ratios underived (fuzzer finding A10, `docs/research/fuzz_report.md`).
 ε over duration: AutoP states ε ~ B^-1/2 at a fixed budget only, where Complete(d)P and the engine already agree, so it
 takes no side on Complete(d)P's √(D/B). With fixed one-sample noise on the iso-horizon family (assumed, as the engine's
 `eps_premise`), √v carries no D power, so a fixed ε/√v gives ε ~ B^-1/2 D^0; √(D/B) needs one-sample noise growing as
