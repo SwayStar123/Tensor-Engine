@@ -14,6 +14,7 @@ from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for, format
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
+from tensor_engine.graph import count_value
 from tensor_engine.lipschitz import Measured, const
 from tensor_engine.primitives import of
 from tensor_engine.primitives.dependence import Step
@@ -550,18 +551,35 @@ def test_a_crop_removing_every_entry_in_a_later_build_is_refused():
         trace(Cropped, lambda model: (torch.randn(2, model.out.in_features // 2, 3),), (8, 16), {"x": "BTF"})
 
 
-def test_a_runtime_pad_of_an_axis_without_a_runtime_extent_is_refused():
-    """A gathered axis has a fixed extent; a pad by the input's runtime extent would grow it with the input."""
-    class GatheredPad(Padded):
+class GatheredPad(Padded):
+    def __init__(self, width):
+        super().__init__(width)
+        self.register_buffer("index", torch.tensor([0, 2, 1]))
+
+    def forward(self, x):
+        return self.out(F.pad(self.inp(x)[:, self.index], (0, 0, 0, x.shape[1] - 4)))
+
+
+def test_a_runtime_pad_of_a_gathered_axis_grows_with_the_input():
+    """A gathered axis has a FIXED extent (3), so a pad by T - 4 executes 3 + T - 4 positions at every input."""
+    traced = trace(GatheredPad, TOKENS, (8, 16), {"x": "BTF"})
+    (pad,) = [op for op in traced.graph.ops if op.kind == "spatial_transform"]
+    assert [count_value(pad.attrs["physical_shape"][1], lambda leaf: length) for length in (4, 10)] == [3, 9]
+
+
+def test_a_runtime_pad_of_an_axis_of_unknown_lineage_is_refused():
+    """A runtime grid merged into a literal extent has UNKNOWN lineage: a runtime pad would freeze it at the traced."""
+    class GridPad(nn.Module):
         def __init__(self, width):
-            super().__init__(width)
-            self.register_buffer("index", torch.tensor([0, 2, 1]))
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1, bias=False)
 
         def forward(self, x):
-            return self.out(F.pad(self.inp(x)[:, self.index], (0, 0, 0, x.shape[1] - 4)))
+            h = self.conv(x)
+            return F.pad(h.reshape(h.shape[0], h.shape[1], 16), (0, x.shape[2] - 4))
 
     with pytest.raises(FrontendError, match="the axis has no runtime extent, so its padded extent would be frozen"):
-        trace(GatheredPad, TOKENS, (8, 16), {"x": "BTF"})
+        trace(GridPad, lambda _: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
 
 
 def test_zero_amounts_on_the_feature_axis_pad_only_the_positions():

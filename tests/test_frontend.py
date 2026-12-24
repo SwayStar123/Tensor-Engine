@@ -7843,6 +7843,26 @@ def test_a_regrouped_position_extent_read_as_a_constant_is_refused(form):
         trace(model, examples, (4, 8), layout)
 
 
+def test_a_grid_merged_by_integer_extent_arithmetic_is_counted_at_its_runtime_extent():
+    """Dynamo writes a conv output's sizes as integer arithmetic of the input's (``(H - 1) // 2 + 1``): a grid merged by
+    such a size keeps its RUNTIME lineage, so a group norm over it counts H * W at every input, not the traced 16."""
+    from tensor_engine.graph import count_value
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv, self.norm = nn.Conv2d(3, width, 1, bias=False), nn.GroupNorm(2, width)
+
+        def forward(self, x):
+            h = self.conv(x)
+            return self.norm(h.reshape(*h.shape[:2], (h.shape[2] + 1) * h.shape[3] - h.shape[3]))
+
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"})
+    (norm,) = [op for op in traced.graph.ops if op.kind == "norm"]
+    sizes = {("input", "x", 2): 6, ("input", "x", 3): 5}
+    assert count_value(norm.attrs["over"].extents[1].expr, sizes.__getitem__) == 30
+
+
 @pytest.mark.parametrize("form", ["grid_merge_literal", "grid_merge_literal_split"])
 @pytest.mark.parametrize("reader", [lambda h, dim: h.shape[dim] // 2, lambda h, dim: h.new_full((), h.shape[dim])],
                          ids=["floordiv", "new_full"])

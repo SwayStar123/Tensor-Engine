@@ -7961,7 +7961,8 @@ class _Builder:
         replayed = {k: at(k, expressions) for k in padded}
         if any(x.axes[k].role == "batch" and amount != (0, 0) for k, amount in replayed.items()):
             raise FrontendError(f"{n.name}: F.pad of the batch axis is not modelled")
-        affected = [k for k in amounts if x.axes[k].role == "pos"]      # zero pads of other axes are the identity
+        # zero pads of other axes, and of a position axis by zero amounts, are the identity
+        affected = [k for k in amounts if x.axes[k].role == "pos" and replayed[k] != (0, 0)]
         if not affected:
             return x
         if any(size <= 0 for shape in self.shapes(n) for size in shape[-len(amounts):]):
@@ -9479,19 +9480,24 @@ class _Builder:
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def runtime_expression(self, value):
-        """A reshape size ``value``'s runtime extent (`runtime_extent`), or its product or floor quotient of such
-        extents and literals as (operation, *operands); None otherwise."""
+        """A reshape size ``value``'s runtime extent (`runtime_extent`), or an integer expression of such extents and
+        literals (`SELECTOR_OPERATIONS`, negation) as a count expression; None otherwise."""
         direct = self.runtime_extent(value)
         if direct is not None:
             return direct
-        if not isinstance(value, fx.Node) or len(value.args) != 2:
+        if not isinstance(value, fx.Node) or not value.args:
             return None
-        operation = {operator.mul: "mul", operator.floordiv: "floordiv"}.get(value.target)
+        operation = ("neg" if value.target is operator.neg and len(value.args) == 1
+                     else SELECTOR_OPERATIONS.get(value.target) if len(value.args) == 2 else None)
         if operation is None:
             return None
         operands = [self.runtime_expression(arg) if isinstance(arg, fx.Node) else arg for arg in value.args]
         if any(operand is None for operand in operands):
             return None
+        if operation == "neg":
+            return ("mul", operands[0], -1)
+        if operation == "sub":
+            return ("add", operands[0], ("mul", operands[1], -1))
         return (operation, *operands)
 
     def reshape(self, n, x: Value) -> Value:
@@ -10574,7 +10580,7 @@ class _Builder:
                    for cut, size in zip(traced, sizes)):
                 raise FrontendError(f"{n.name}: a position slice whose bounds leave the axis (negative, or clamped by "
                                     "Python) in a build is not modelled as a crop")
-            extent = x.axes[k].runtime_position
+            extent = 1 if x.axes[k].inserted else x.axes[k].runtime_position
             if extent is None:
                 raise FrontendError(f"{n.name}: a position slice of an axis of unknown extent lineage: its crop "
                                     "amounts would be read off the traced extent")
@@ -10584,7 +10590,8 @@ class _Builder:
                       for build, cut, size in zip(builds, traced, sizes)]
             expressions += (difference(0, start), difference(stop, extent))
         output = self.pad_positions(n, x, builds, expressions, None)
-        output.tensor.producer.attrs["crop"] = True
+        if output is not x:     # a crop by zero amounts is the identity
+            output.tensor.producer.attrs["crop"] = True
         return output
 
     def fixed_index_table(self, n, node, what: str, along: int | None = None) -> torch.Tensor:
