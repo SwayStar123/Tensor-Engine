@@ -473,6 +473,7 @@ def readings : List Reading := [
   ⟨"grouped", "backward", "sign_update_coherence", "", 0, "in0: factor+g+gain+grown", "0", ["0"], false, [], []⟩,
   ⟨"grouped", "backward", "sign_update_coherence", "", 1, "in0: factor+g+gain+grown", "0", ["0"], true, [], ["attained grown action on a new vector"]⟩,
   ⟨"grouped", "backward", "sparse_aligned_sum", "", 0, "in0: factor+g+gain+grown", "0", ["0"], false, [], []⟩,
+  ⟨"grouped", "backward", "sparse_aligned_sum", "", 0, "in0: factor+g+sigma", "0", ["0"], false, [], []⟩,
   ⟨"grouped", "delta", "aligned_update_action", "", 0, "dx0+factor+gain+grown", "", ["0"], false, [], []⟩,
   ⟨"grouped", "delta", "aligned_update_action", "", 0, "emit prop_grown: dx0+factor+gain+grown", "", ["0"], false, [], []⟩,
   ⟨"grouped", "delta", "aligned_update_action", "", 0, "emit shared: dx0+factor+gain+grown", "", ["0"], false, [], []⟩,

@@ -16,6 +16,21 @@ experiments/attn_seq_nonlazy.py
 experiments/attn_step2.py
 experiments/attn_step2_gap.py
 experiments/attn_unit_scores.py
+experiments/autop_differential/__init__.py
+experiments/autop_differential/autop_side.py
+experiments/autop_differential/cases/__init__.py
+experiments/autop_differential/cases/adamw_width.py
+experiments/autop_differential/cases/batch.py
+experiments/autop_differential/cases/common.py
+experiments/autop_differential/cases/depth.py
+experiments/autop_differential/cases/lora_width.py
+experiments/autop_differential/cases/mlp_width_opts.py
+experiments/autop_differential/cases/moe_experts.py
+experiments/autop_differential/cases/transformer_width.py
+experiments/autop_differential/engine_side.py
+experiments/autop_differential/measure_qk_eps.py
+experiments/autop_differential/measure_topk_grad.py
+experiments/autop_differential/run.py
 experiments/batch_transfer.py
 experiments/block_coherence.py
 experiments/calculus_transfer.py
@@ -125,6 +140,8 @@ experiments/models/lora.py
 experiments/models/qwen.py
 experiments/models/resnet.py
 experiments/models/vit.py
+experiments/moe_dmft_eps.py
+experiments/multipath_resnet_lr.py
 experiments/muon_capture.py
 experiments/muon_susceptibility.py
 experiments/nested_init.py
@@ -1562,6 +1579,7 @@ formal/TensorEngine/Proofs/Composition3/ReuseRound3.lean
 formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Alternating.lean
+formal/TensorEngine/Proofs/Core/Alternative.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/AxisImage.lean
 formal/TensorEngine/Proofs/Core/Box.lean
@@ -3764,6 +3782,7 @@ formal/TensorEngine/Proofs/TransposeBounds/ProgramEvent.lean
 formal/TensorEngine/Proofs/TransposeBounds/ProjLaw.lean
 formal/TensorEngine/Proofs/TransposeBounds/Split.lean
 formal/TensorEngine/Proofs/TransposeBounds/Width.lean
+formal/TensorEngine/Proofs/TransposeStein.lean
 formal/TensorEngine/Proofs/UniformInTime.lean
 formal/TensorEngine/Proofs/UniformInTime/Adam/Closure.lean
 formal/TensorEngine/Proofs/UniformInTime/Adam/Constants.lean
@@ -4257,6 +4276,7 @@ formal/TensorEngine/Rules/Claims/LinearInitCoherent.lean
 formal/TensorEngine/Rules/Claims/LinearInitForward.lean
 formal/TensorEngine/Rules/Claims/LinearLookup.lean
 formal/TensorEngine/Rules/Claims/LinearZeroInitGrown.lean
+formal/TensorEngine/Rules/Claims/MonomialExponent.lean
 formal/TensorEngine/Rules/Claims/MulBackward.lean
 formal/TensorEngine/Rules/Claims/MulDelta.lean
 formal/TensorEngine/Rules/Claims/MulForward.lean
@@ -4385,6 +4405,7 @@ tensor_engine/activations.py
 tensor_engine/affine_lineage.py
 tensor_engine/along.py
 tensor_engine/assumptions.py
+tensor_engine/aten_lowering.py
 tensor_engine/attributes.py
 tensor_engine/backward_scale.py
 tensor_engine/bitmask.py
@@ -4724,6 +4745,7 @@ tensor_engine/primitives/sinkhorn.py
 tensor_engine/primitives/softmax.py
 tensor_engine/primitives/spatial_pool.py
 tensor_engine/primitives/spatial_transform.py
+tensor_engine/primitives/step.py
 tensor_engine/primitives/stop_gradient.py
 tensor_engine/primitives/stream.py
 tensor_engine/primitives/stream_map.py
@@ -4765,7 +4787,10 @@ tensor_engine/soundness.py
 tensor_engine/sphere.py
 tensor_engine/step_constants.py
 tensor_engine/step_damping.py
+tensor_engine/step_schedules.py
 tensor_engine/step_transport.py
+tensor_engine/steps.py
+tensor_engine/stock_reading.py
 tensor_engine/structural.py
 tensor_engine/symbolic_betas.py
 tensor_engine/tangent.py
@@ -4876,6 +4901,9 @@ tests/golden/derivation/replica_kimi_k3_dual.txt
 tests/golden/derivation/replica_kimi_k3_hyperp.txt
 tests/golden/derivation/replica_kimi_k3_moonlight.txt
 tests/golden/derivation/replica_kimi_k3_muon.txt
+tests/golden/derivation/replica_llama_dense_adam.txt
+tests/golden/derivation/replica_llama_dense_dual.txt
+tests/golden/derivation/replica_llama_dense_muon.txt
 tests/golden/derivation/traced_hdit.txt
 tests/golden/derivation/transformer.txt
 tests/golden/derivation/transformer_heads_qk_glu.txt
@@ -4915,6 +4943,7 @@ tests/plants/hypotheses.py
 tests/plants/kernel_regularity.py
 tests/plants/kinks.py
 tests/plants/leaves.py
+tests/plants/lowering.py
 tests/plants/memo.py
 tests/plants/moments.py
 tests/plants/objectives.py
@@ -4943,6 +4972,7 @@ tests/plants/refusals_7.py
 tests/plants/refusals_8.py
 tests/plants/refusals_9.py
 tests/plants/render.py
+tests/plants/routed.py
 tests/plants/scan_gaps.py
 tests/plants/setup.py
 tests/plants/softmax_moments.py
@@ -4990,6 +5020,7 @@ tests/test_adam_sde_variants.py
 tests/test_adam_uniform_constants.py
 tests/test_assumption_reach.py
 tests/test_assumptions.py
+tests/test_aten_lowering.py
 tests/test_attained_step.py
 tests/test_attend_init_moments.py
 tests/test_attention_block_grid.py
@@ -5421,6 +5452,7 @@ tests/test_spread_attention.py
 tests/test_spread_attention_check.py
 tests/test_stated_hypotheses.py
 tests/test_step_bound.py
+tests/test_stock_reading.py
 tests/test_storage_covariance.py
 tests/test_stream_fixed_point.py
 tests/test_stream_gradient_fixed_point.py
@@ -5481,6 +5513,7 @@ tests/tp_helpers.py
 tests/tp_models.py
 tests/tp_primitive_cases.py
 tests/tp_programs.py
+tests/transients.py
 tests/vardim_stats.py
 tests/witnessed_rows.py
 tools/absint_deps.lean

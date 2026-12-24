@@ -1579,6 +1579,37 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     vs the engine's onset reading are not separated per row.
   - *Memory-class defaults*: shipped `LION` is fixed memory and `SGD` slow (heavy ball); a momentum-free SGD needs
     `Identity(memory_class=FIXED)` and `param_groups` refuses base β1 = 0. Document or derive the default per transform.
+- **Factor absorbed off one path: three cases** (findings_log 2026-12-24, AutoP differential defects fixed).
+  `Graph.factor_absorbers` trades a free multiplier with an init only along one path into a single-use parameter with
+  a free nonzero init. Derive (or state) the trade where (a) the walk splits over a product (scores = alpha q.k: either
+  side), (b) the parameter has another use (tied), (c) its init is held, pretrained or zero.
+- **LAMB / LARS batch response** (P1; findings 2026-12-24, PR #760). The stationary response and integrated covariance
+  of `adam_trust` / `sgd_trust` on fixed memory (`sde.py` returns "underived"), and a slow inner memory, which
+  `Relative.imposed_memory` forces to fixed and `checked_memory_class` refuses. Target (AutoP, a blind derivation):
+  LAMB lr ~ B (1 - beta1 ~ B), LARS lr ~ B^1/2 at fixed beta. Done when `AUTOP_BATCH_LAMB` / `AUTOP_BATCH_LARS` leave
+  `KNOWN_DISAGREEMENTS`.
+- **Quintic Muon's fixed-memory batch / duration response** (P2; findings 2026-12-24, PR #760). `Orthogonal`'s default
+  memory is fixed; declared slow, Lion and Muon derive AutoP's lr ~ B, fixed gives Lion (B/D)^1/2 and leaves quintic
+  Muon undetermined. Done when `_schedule(MUON)["lr"]` is a monomial.
+- **Non-laziness is met by shrinking the init** (findings 2026-12-24, PR #762; xfail
+  `test_depth_zero_init.py::test_non_lazy_is_not_met_by_shrinking_the_init`). Both pieces: compare own change with
+  max(init, attained change) ∧ 1, not `forward.min(ONE)` (`Derivation.lazy`, `_attained_non_lazy`), with rows for the
+  witnessed inherited change terms beside the init terms; and let `carries` carry the stream start's change through an
+  add whose other operand is partial (stated noncancellation). Use the attained change, not `delta` (an upper bound).
+- **An imposed alpha > 1 is silent** (PR #762): only lint `_fading` reports it; decide whether it belongs in `unmet()`.
+- **Vocabulary coherence law** (PR #762): state or derive how the logit error spreads over a growing vocabulary
+  (K_eff); it decides the head's update coherence at vocabulary ∝ width (Hayou-Liu, `docs/papers/embedding_lr.md`).
+- **Expressibility gaps from the depth / architecture papers** (PR #762):
+  - looped depth (L distinct × N tied): a second depth axis (`graph.py` holds one tie per stream), Python loops over
+    shared blocks traced as it, first-step constants on depth-tied graphs; DeepLoop's αx+f inside the norm does not
+    trace and has no intermediate visit alignment;
+  - plain-stack depth: a depth-repeated block whose map is not the identity at init (a product of L random maps at
+    critical gain; off it the growth is exponential in L, which no monomial holds);
+  - crossed-fan joint init on two free axes: `solve._crossed_fans` keeps the per-axis product (`PRODUCT_KEPT`); needs an
+    envelope-valued init;
+  - GDN: a contraction certificate for the softplus-exp decay gate (`defn/scan.py`), a per-op `gradient_scale` (the
+    delta-rule gate backward only), the `SGD_PEAK` corner through a post-scan RMSNorm with a reproducer;
+  - MoE router ε sized at the trained reading (`solve.eps_readings`; the owner's call, `cl-eps-trained-scale`).
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
 - **ATen lowering I2 leftovers.** argmax/argmin (a winner index read as `Stop`) and the `max_eq` mask (needs amax);
   isnan/isinf; the score-mask `masked_fill`/`where` arm and `MASK_HINT` (a non-finite fill) stay until step 5; the
