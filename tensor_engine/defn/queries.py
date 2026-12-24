@@ -298,41 +298,27 @@ def instruction(definition, op, ctx):
     return Outside(f"{name}: not a NETSOR instruction at init")
 
 
-def _rows(op, y):
-    """The row core binds the port; the key projection additionally certifies visible support."""
-    from .bounds import ratio
-    from .keys import keys
-    from .rows import row
-    if not (result := ratio(y)) or result.sink is not None or len(result.axes) != 1:
-        return False
-    axis, = result.axes
-    from ..core import finite_literal
-    # A masked logit is outside the real translation theorem. Bind its original support and shift.
-    real = all(map(finite_literal, t.walk(result.logits)))
-    definition = t.Defn(t.softmax(result.logits, axis) if real else y)
-    support = row(op, definition)
-    return (support is not None and support.direct is not None and result.axes == (support.axis,)
-            and not keys(op, definition).empty
-            and (support.ordered or not keys(op, t.Defn(result.logits)).empty)
-            and all(a.labels == y.labels for a in t.walk(result.logits) if isinstance(a, t.Input)))
-
-
 @dependent
 def row_input(op, definition):
-    """Use the verified row, divisor and visibility readings on the identical term.
-    The row wire marks an eligible-only maximum unsupported; a sink cannot certify mass one.
-    """
+    """The score port of a unit-mass row, read by the verified row, divisor and visibility readings. A masked logit is
+    outside the real translation theorem, so it binds its original support; a sink cannot certify mass one."""
+    from ..core import finite_literal
     from ..primitives.base import visible_keys
+    from .bounds import ratio
     from .keys import keys
     from .rows import row
     from .scalar import divisor
 
-    site = row(op, definition)
-    if site is None or site.axis.sort != t.KEY or site.direct is None:
+    if not (result := ratio(definition.out)) or result.sink is not None or len(result.axes) != 1:
+        return None
+    real = all(map(finite_literal, t.walk(result.logits)))
+    bound = t.Defn(t.softmax(result.logits, *result.axes)) if real else definition
+    site = row(op, bound)
+    if site is None or site.axis.sort != t.KEY or site.direct is None or result.axes != (site.axis,):
         return None
     source = op.inputs[site.direct]
-    support = keys(op, definition, restriction=visible_keys(source))
-    if support.empty or not divisor(op, definition, ()):
+    if (keys(op, bound, restriction=visible_keys(source)).empty or not divisor(op, definition, ())
+            or not site.ordered and keys(op, t.Defn(result.logits)).empty):
         return None
     return source
 
@@ -404,7 +390,8 @@ def carries(op, y):
         return (Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(m.out)),)
     if stopped(y) or (act := activation(y)) and act.preserves_values:
         return (Carry(Role.SAME),)
-    if (_rows(op, y) or row_input(op, t.Defn(y)) is x) and plain_rows(x):
+    if (row_input(op, t.Defn(y)) is x and plain_rows(x)
+            and all(a.labels == y.labels for a in t.walk(y) if isinstance(a, t.Input))):
         return (Carry(Role.ROWS),)
     if r := radial(y):
         if (r.square.groups != 1 or len(set(dims)) != len(dims) or not set(r.dims) <= set(dims)

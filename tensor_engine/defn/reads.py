@@ -16,7 +16,7 @@ from ..graph import Dim, Op, exact_count
 from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
 from .memo import dependent
-from .scalar import _kernel
+from .scalar import _binding
 
 SORTS = {term.BATCH: "b", term.POSITION: "p", term.KEY: "k", term.FEATURE: "f", term.ENTRIES: "e"}
 RELATIONS = {"identity": "identity", "pfx": "prefix", "across": "across", "all": "all", "top": "top"}
@@ -308,7 +308,7 @@ def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
         if isinstance(t, term.Ein):
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
-            fn = _kernel(t.fn) if query in ("degrees", "transition") else t.fn
+            fn = _binding(t, registered=False) if query in ("degrees", "transition") else t.fn
             # Only the degree theorem allows an arbitrary fixed node-local slope.
             if query == "transition" and (fn != t.fn or "@" in t.fn):
                 raise DerivationError("the transition wire needs the original scalar kernel")

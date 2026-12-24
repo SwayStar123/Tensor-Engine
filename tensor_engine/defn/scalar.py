@@ -22,37 +22,15 @@ from .memo import dependent
 _KERNELS = dict(ACTIVATIONS)
 
 
-def _kernel(fn, *, registry=False) -> str | None:
-    """The original executor's validated family name, or None for a replacement."""
-    # Until torch_ops is loaded its table comes from the registry.
-    table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
-    family, member, _ = fn.partition("@")
-    current = ACTIVATIONS.get(family)
-    # A new registration may carry its own executor contract, never a built-in wire law.
-    original = _KERNELS.get(family, current if registry else None)
-    if original is None:
-        return fn if family not in ACTIVATIONS and fn not in ACTIVATIONS and fn not in table else None
-    if current is None or current.torch is not original.torch:
-        return None
-    if not member:
-        return fn if fn not in table or table[fn] is resolve(original.torch) else None
-    if current.parameter is not original.parameter or fn in ACTIVATIONS or fn in table:
-        return None
-    try:
-        ACTIVATIONS[fn]  # The registry validates the parameter and constructs the member.
-    except (KeyError, ValueError):
-        return None
-    return family
-
-
 def machine_epsilon(ctx):
     """The machine epsilon literal, resolved at execution, not at trace."""
     import torch
     return torch.finfo(ctx.dtype).eps
 
 
-def _binding(t):
-    """Resolve a scalar constructor, validating any family member and its actual execution table."""
+def _binding(t, *, registered=True):
+    """Resolve a scalar constructor, validating any family member and its actual execution table: None for a replaced
+    executor, and, unless ``registered``, for a new registration (its own executor contract, never a built-in law)."""
     from .program import require
     from .regions import _ARITY
     fn = t.fn
@@ -66,8 +44,11 @@ def _binding(t):
             require(False, t, "a registered scalar family member")
     if name in _ARITY:
         require(len(t.args) == _ARITY[name], t, "the scalar constructor's arity")
+    executor = sys.modules.get("tensor_engine.torch_ops")
+    # Until torch_ops is loaded its table comes from the registry.
+    table = {} if executor is None else executor.ACTIVATIONS
     if name not in ACTIVATIONS:
-        return None if name in _KERNELS else name
+        return None if name in _KERNELS or fn in table else name
     if name in _KERNELS:
         # Metadata (e.g. a readout certificate) can change without changing execution.
         original, current = _KERNELS[name], ACTIVATIONS[name]
@@ -81,15 +62,15 @@ def _binding(t):
     else:
         require(name not in _ARITY and "@" not in name, t,
                 "an unambiguous registration distinct from arithmetic and family keys")
-    executor = sys.modules.get("tensor_engine.torch_ops")
+        if not registered:
+            return None
     # A generated member is resolved from the family, not a separately installed kernel.
-    if executor is not None and fn in executor.ACTIVATIONS:
+    if fn in table:
         try:
             expected = resolve(ACTIVATIONS[fn].torch)
         except ImportError:
             require(False, t, "torch to validate the loaded execution table")
-        require(name == fn and executor.ACTIVATIONS[fn] is expected,
-                t, f"an execution contract for the replacement of {fn}")
+        require(name == fn and table[fn] is expected, t, f"an execution contract for the replacement of {fn}")
     return name
 
 

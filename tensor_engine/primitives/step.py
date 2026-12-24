@@ -16,7 +16,7 @@ from .base import Dependence, Primitive, Sums
 
 class Step(Primitive):
     kind = "step"
-    rule_set, assumes, _ = rules.declare(kind, rules.step())
+    rule_set, assumes = rules.declare(kind, rules.step())
     sums_operands = False
     unit_constant = False
     builders = ("step",)

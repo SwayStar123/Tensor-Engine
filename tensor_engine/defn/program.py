@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from .. import core
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..graph import CountDAG, Dim, conv_extent, graph_inputs, parameter_axes
+from ..graph import CountDAG, Dim, conv_extent, parameter_axes
 from . import contractions, memo, term
 from .correspondence import agrees, labelled, placed, reduction_axes
 from .reads import CONSTRUCTORS
@@ -80,7 +80,6 @@ class Reading:
             if lifted:
                 from .rules import read
                 return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
-        from .. import core
         from ..primitives.base import product_sources
         keys, queries = set(), set()
         # A standalone arithmetic instruction can use its own broadcast law without a sum witness.
@@ -473,20 +472,6 @@ def _position_extent(g, source, value, label):
     return growth, finite
 
 
-def key_row(source, key):
-    """The normalizer and the contraction it reads use the same physical key count."""
-    def build(g, name, factor, scores, *, extent_of):
-        from ..primitives.base import visible_keys
-        positions = [l for l in source.labels if l.sort == term.POSITION]
-        require(len(positions) == 1 and visible_keys(scores) is None, source,
-                "a single query axis with unrestricted key visibility")
-        query, = positions
-        queries, _ = extent_of(source, scores, query)
-        keys, extent = extent_of(source, scores, key)
-        return g.softmax(scores, name, mask="none", keys=keys, queries=queries, key_count=extent)
-    return build
-
-
 def contraction(product, ports, scaled):
     """Bind the role counts to a shipped sum. Correspondence checks the actual axis incidences."""
     from .run import is_run
@@ -497,7 +482,6 @@ def contraction(product, ports, scaled):
     require(over or not scaled, product, "a scaled key sum law")
 
     def build(g, name, factor, a, b, *, extent_of):
-        from .. import core
         require(core.available(), product, "verified contraction moments or a stated joint law")
         options = dict(scale=factor if scaled else ONE) if over else {}
         for axis in set(ports.left.labels).intersection(ports.right.labels):

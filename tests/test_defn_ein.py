@@ -485,7 +485,7 @@ def test_key_gram_requires_no_other_position_on_the_values():
     q, k, v = [g.input(s, d, encoding="dense") for s in ("q", "k", "v")]
     p = g.softmax(g.contract(q, k, d, "scores"), "weights", mask="none")
     op = g.attend(p, v, "read").producer
-    ctx = SimpleNamespace(notes={}, seq_len=3, position_count=lambda _: 3)
+    ctx = SimpleNamespace(notes={}, seq_len=3, position_count=lambda _: 3, position_axis=None)
     weights = of(p.producer).predict(p.producer, [(1., 0.)], ctx)
     moments = [weights, (1., 0.)]
     assert of(op).predict(op, moments, ctx)[0] > 0
@@ -558,7 +558,7 @@ def test_key_row_keeps_the_finite_count_for_first_step_score_energy():
     explicit = g.softmax(g.contract(q, k, d, "dot", key_count=2), "p", mask="none", key_count=2)
 
     def energy(op):
-        ctx = SimpleNamespace(notes={}, seq_len=1, position_count=lambda n: 1 if n is None else n)
+        ctx = SimpleNamespace(notes={}, seq_len=1, position_count=lambda n: 1 if n is None else n, position_axis=None)
         of(op).predict(op, [(1., 0.)], ctx)
         sc = SimpleNamespace(ctx=ctx, extent=lambda _: 1, seq_len=1)
         rows = first_step_rows(op, [SimpleNamespace(score_classes=None)], sc, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
@@ -1043,7 +1043,7 @@ def test_row_gram_has_the_finite_query_extent(queries):
     direct = g.attend(row.output, v, "direct")
     for result in (out, direct):
         op = result.producer
-        ctx = SimpleNamespace(notes={}, seq_len=5, position_count=lambda n: 5 if n is None else n)
+        ctx = SimpleNamespace(notes={}, seq_len=5, position_count=lambda n: 5 if n is None else n, position_axis=None)
         weight = of(row).predict(row, [(1., 0.)], ctx)
         ctx.moments = {row.output: laws.opaque(weight), v: laws.opaque((1., 0.))}
         _, rho = of(op).predict(op, [weight, (1., 0.)], ctx)

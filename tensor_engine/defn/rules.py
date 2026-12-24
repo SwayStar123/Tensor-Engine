@@ -748,16 +748,17 @@ def _export(name, result, forward_homogeneity):
 def _bind_hand(op, out, declared, transfer):
     from ..primitives import of
     pattern = transfer.rule_set(declared.name, declared.forward_homogeneity)
-    bindings = ein.unify(declared, pattern)
+    # The export adds only its transfer to the plain program; a program subtype evaluates differently.
+    bindings = ein.unify(declared, pattern) if type(pattern) in (type(declared), InstructionRules) else None
     require(bindings is not None, out, "the same claim program as the declared hand rule")
-    from ..primitives.base import Primitive
-    reader = of(op).own_stated
-    stated = reader(op)
+    from ..primitives.base import Primitive, _transfer
+    primitive = of(op)
+    reader = getattr(primitive.own_stated, "__func__", None)
     symbol = ein.symbols()
-    func = getattr(reader, "__func__", None)
-    # The base reader returns the declared transfer's own statement (calculus step 2b).
-    require((transfer.stated is None or func is Primitive.own_stated or symbol(func) == symbol(transfer.stated))
-            and set(map(symbol, transfer.assumes)) <= set(map(symbol, stated)),
+    # The base reader states this transfer's premises only when it resolves to this same transfer.
+    states = (transfer.stated is None or symbol(reader) == symbol(transfer.stated)
+              or reader is Primitive.own_stated and _transfer(primitive, op) is transfer)
+    require(states and set(map(symbol, transfer.assumes)) <= set(map(symbol, primitive.own_stated(op))),
             out, "the premises of the declared law")
     if not bindings:
         return

@@ -660,7 +660,7 @@ private lemma ordinary_eq (ht : Term.wellFormed t.term xs out) (env : Env ℝ) (
   · rename_i h
     split
     · rename_i q hq
-      simp only [Valued.step, h, hq, Netsor.ofRat_real]
+      simp only [Valued.step, h, hq, Term.ofRat_real]
       rfl
     · trivial
   · rename_i ls i l o shift h

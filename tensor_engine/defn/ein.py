@@ -289,6 +289,9 @@ def unify(actual, pattern):
             actual, *args = projection(a)
             expected, *required = projection(b)
             return symbol(actual) == symbol(expected) and same(tuple(args), tuple(required))
+        if isinstance(a, r.RuleSet) and isinstance(b, r.RuleSet):
+            # Compare the claim program, not the generating transfer (absent on hand programs).
+            return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(r.RuleSet) if f.name != "source")
         if type(a) is not type(b):
             return False
         if a is b:
