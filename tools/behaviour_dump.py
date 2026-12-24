@@ -6,7 +6,8 @@ Two sections, compared with their golden files by `tests/test_behaviour_dump.py`
   (`tests/derivation_grid.py`, ``<graph>.txt``), derived exponents and rendered rules for its optimizers x
   assumption sets x gauges x training scales; ``calculus.txt``, the optimizer calculus on its own, the
   batch / duration schedules and the rule helpers; ``rank_auto.txt``, the rank="auto" cases; ``preconditioners.txt``,
-  a grid graph under the execution cases' preconditioning optimizers. Changes whenever a rule changes (rules.py,
+  a grid graph under the execution cases' preconditioning optimizers; ``traced_hdit.txt``, HDiT through the frontend.
+  Changes whenever a rule changes (rules.py,
   calculus.py, solve.py): regenerate it after an intended change. A change shows which models moved, and changes to
   different models never conflict.
 * ``execution`` (tests/golden/execution.txt): what the torch side executes. Traced graphs (frontend)
@@ -63,7 +64,8 @@ def derivation_shards() -> dict:
     shards = {name: partial(_graph_dump, name) for name in GRAPHS}
     replicas = {f"replica_{model}_{optimizer}": partial(_replica_dump, model, optimizer)
                 for model, optimizer in REPLICA_GOLDENS}
-    extra = {"calculus": _calculus_dump, "rank_auto": _rank_auto_dump, "preconditioners": _preconditioner_dump}
+    extra = {"calculus": _calculus_dump, "rank_auto": _rank_auto_dump, "preconditioners": _preconditioner_dump,
+             "traced_hdit": _traced_hdit_dump}
     assert not (shards.keys() | replicas.keys()) & extra.keys() and not shards.keys() & replicas.keys(), (
         "a grid graph or replica shadows another shard")
     return {**shards, **replicas, **extra}
@@ -106,6 +108,25 @@ def _replica_dump(model: str, optimizer: str) -> str:
     exposures = [f"  exposure {name}: scale={rule.exposure.scale} constant={rule.exposure.constant}"
                  for name, rule in rules[0].items() if rule.exposure != Exposure()]
     return "\n".join([format_derivation_case(f"{model} / {optimizer} / default", d, rules), *exposures]) + "\n"
+
+
+def _traced_hdit_dump() -> str:
+    """HDiT through the frontend (its physical reshapes and qkv / GEGLU feature selections, which the hand-written
+    `hdit` graph has not), stacks declared, under a mean-squared-error loss and Adam."""
+    import torch
+
+    from tensor_engine import ADAM, derive_for, parameterize, trace
+    from tensor_engine.model_zoo.hdit import HDiT
+    from tensor_engine.objectives import MSE
+    from tests.derivation_grid import RULE_SETTINGS, format_derivation_case
+    torch.manual_seed(0)
+    # check=False: HDiT's sliced-feature physical reshape has no executable rule (todo P0.10.1)
+    traced = trace(lambda w: HDiT(w, image=16), lambda m: (torch.randn(1, 3, 16, 16), torch.randn(1, 1)), (32, 64),
+                   {"x": "BCHW", "c_noise": "BF"}, stacks={"down": "depth_outer", "up": "depth_outer",
+                                                          "mid": "depth_mid"}, check=False, objective=MSE)
+    d = derive_for(traced.graph, ADAM)
+    rules = (parameterize(d, ADAM, gauge, ts) for gauge, ts in RULE_SETTINGS)
+    return format_derivation_case("traced hdit / adam / default", d, rules) + "\n"
 
 
 def _calculus_dump() -> str:

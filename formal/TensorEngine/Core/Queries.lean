@@ -64,6 +64,7 @@ def proved : List (String × List String) :=
    ("reads.seed", reads "seedAt_holds"), ("reads.seedev", reads "seedEventually_holds"),
    ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
+   ("reads.covering", ["TensorEngine.Core.Term.Covering.fold_sound"]),
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("equivalent", ["TensorEngine.Core.Term.Canonical.equivalent_sound"]),
    ("ray", ["TensorEngine.Core.Degree.ray_sound"]),

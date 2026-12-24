@@ -432,9 +432,10 @@ def check_index_map(site: Site):
 
 
 def _hidden(t, value) -> list[int]:
-    """The axes the transfer's points leave out: the batch and, past the positions, the keys or slots."""
+    """The axes the transfer's points leave out: the batch and, past the positions, the keys or slots (none where every
+    lead axis past the batch is a position, `grid_axes`)."""
     count = lead(t, value)
-    return [0, 2] if count is not None and count > 2 else [0]
+    return [0, 2] if count is not None and count > 2 and grid_axes(t, value) != tuple(range(1, count)) else [0]
 
 
 def _covers(site: Site, w, g) -> list[str]:

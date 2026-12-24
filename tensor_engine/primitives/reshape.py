@@ -12,7 +12,7 @@ import numpy as np
 from .. import rulelang
 from ..assumptions import SCALED_REGROUP_DIVISIBLE
 from ..capture import Law
-from ..defn import movement, term
+from ..defn import movement, reads, term
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, position_pick, total_size
@@ -22,7 +22,7 @@ from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
 from .base import (MAPS, NORMALISED, POSITION, SELECTS_ENTRIES,
                    Dependence, Primitive, Sums, Tail, laid_out_pairwise,
-                   passes, rescaled)
+                   passes, rescaled, term_for)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -201,18 +201,10 @@ def _regroup(joint: Dim, major: Dim, minor: Dim, split: bool) -> tuple[Regroup, 
     return (Regroup(joint, major, minor, major.built_gcd, split, True),) if major.built_gcd else ()
 
 
-def _keeps_batch(op) -> bool:
-    """Whether a fold keeps the batch axis as it is and makes no key or slot axis (an executed shape that states one
-    starts with the batch and has at most one other axis that is no feature)."""
-    shape = op.attrs["physical_shape"] if "physical_shape" in op.attrs else None
-    return shape is None or shape[0] == "batch" and sum(
-        not isinstance(a, Dim) and not _single(a) for a in shape[1:]) <= 1
-
-
-def _fold_keys(op) -> str:
+def _fold_keys(op, pairwise: bool) -> str:
     """The key relation of a regroup of positions and features: the identity, also of scores laid out (batch, queries,
-    keys) whose output keeps three lead axes (a view); else, with the key axis regrouped, not known."""
-    if not laid_out_pairwise(op.inputs[0]):
+    keys; ``pairwise``) whose output keeps three lead axes (a view); else, with the key axis regrouped, not known."""
+    if not pairwise:
         return "identity"
     shape = op.attrs["physical_shape"] if "physical_shape" in op.attrs else ()
     return "identity" if sum(not isinstance(a, Dim) and not _single(a) for a in shape) == 3 else "top"
@@ -313,11 +305,11 @@ def _storage(attrs):
     return (term.UNPLACED,)
 
 
-def _physical(op, before):
+def _physical(op, before, pairwise):
     attrs = op.attrs
     if "order" in attrs and before is not None and len(before) != len(attrs["order"]):
         before = None
-    labels = movement.axes(before) if before is not None else _storage(attrs)
+    labels = movement.axes(before, pairwise) if before is not None else _storage(attrs)
     if "order" in attrs:
         return term.move(tuple(labels[j] for j in attrs["order"]), term.Radix((), ()), term.Input(labels, 0))
     if "physical_index" in attrs:
@@ -352,14 +344,17 @@ def _view(op):
     return term.move(out, term.Radix(channels, (channel,), ("infer",)), value)
 
 
-def _reshape(op):
+def _reshape(op, pairwise=False):
+    """``pairwise``: the input is laid out (batch, queries, keys, ...), its key axis labelled as one (else read as a
+    position, but for a position index)."""
     x, dims, attrs = op.inputs[0], op.output.dims, op.attrs
     if attrs.get("physical_identity"):
         return _view(op)
     if {"order", "physical_shape", "physical_index"} & attrs.keys():
-        return _physical(op, term.placement(x))
-    selected = attrs["select"] if "select" in attrs else {}
-    pairwise = "position_index" in attrs and laid_out_pairwise(x)
+        return _physical(op, term.placement(x), pairwise)
+    # a feature selection over several position axes (`feature_select`, not executed) crops as `select` does
+    selected = attrs.get("select") or attrs.get("feature_select") or {}
+    pairwise = pairwise or "position_index" in attrs and laid_out_pairwise(x)
     lead = term.leading(x, pairwise)
     axis, index = position_pick(attrs) or (None, None)
     if axis is not None and term.UNPLACED in lead:
@@ -380,7 +375,7 @@ def _reshape(op):
     if axis is not None and index is None:
         # The executor inserts before the addressed slot; the old axis is still present.
         at = axis % len(value.labels)
-        unit = term.Label("insert", term.POSITION, extent=1, width=1)
+        unit = term.Label("insert", term.POSITION, extent=1, width=1, fixed=True)
         value = term.move((*value.labels[:at], unit, *value.labels[at:]), term.Bc(unit, 1), value)
     elif index is not None:
         value = _pick(value, axis, index)
@@ -533,8 +528,11 @@ class Reshape(Gather, Primitive):
         elif "physical_index" in attrs or ordered:      # a feature unbind, an axis order
             relation = Map("regroup", "gather", moves=ordered and _swaps_positions(attrs["order"], x.physical_layout))
         else:       # a fold or unfold between positions and features: an entry's position depends on its feature
-            keys = _fold_keys(op)
-            relation = Map(("window", True), keys, moves=True, covers=keys == "identity" and _keeps_batch(op))
+            pairwise = laid_out_pairwise(x)
+            # the core decides coverage on a term naming the key axis, which no covering fold regroups
+            covering = term.Defn(_reshape(op, pairwise), None) if pairwise else term_for(self, op)
+            relation = Map(("window", True), _fold_keys(op, pairwise), moves=True,
+                           covers=reads.covering(op, covering, 0))
         select = attrs.get("select") if attrs.get("slice") else None
         if select and len(x.dims) == len(op.output.dims) and all(
                 x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):

@@ -3282,3 +3282,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`solve.merged_counts`) is a LOWER bound with ceiling s K^-1/2 (`bounds._open_means`, claims.SUM_OF_MEAN_PLUS_NOISE),
   as the damped rows already read it; fixes the pool case's `param W_out` along compression and replaces its
   per-case logits deviation. Only for gradients measured at init.
+- **Fold coverage and unit-position picks decided by the verified core (2026-12-24).** A reshape covers its input
+  only where the core proves its term a fold reading every entry (`Core/Covering.lean`, `fold_sound`: under the
+  executed entry count a bijection keeping each example's entries; no core: not covering, stated). The Python
+  declaration is gone with its holes: a batch behind a position (`source_batch_axis` != 0 mixes examples) and a feature
+  selection over several position axes (`feature_select`, now a crop in its term) do not cover; nor does a regrouped
+  key axis (the covering term labels a pairwise input's key axis, which no fold regroups). A unit position read by a pick needs its
+  extent fixed by construction (`Label.fixed`: inserted, a unit slice, an executed reshape's literal, kept by a
+  coordinatewise op), not a traced layout's (`flat_unit`, `pick_unit`). HDiT's unpatchify and AdaRMSNorm scale keep
+  full reads (were SOME: partial-read CLT sums, depth_outer^-1/2). Traced HDiT's coefficients unchanged (its qkv and
+  GEGLU chunks no longer cover; the GEGLU up-projection is read at some positions), now pinned (golden `traced_hdit`).

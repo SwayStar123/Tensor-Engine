@@ -216,14 +216,15 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
     a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
     set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
-    `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine and no step
-    leaf has a range."""
+    `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine, no step
+    leaf has a range and no fold covers its input."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
         "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile", "degrees", "ray", "step_leaf",
+        "covering",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -295,6 +296,13 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
     add = g.add(op.output, op.inputs[0], "z").producer
     assert defn_scalar.affine(add, of(add).defn(add)) == (False, False)
+    grid = Graph()
+    d = grid.dim("d", base_size=3)
+    flat = grid.input("x", d, encoding=DENSE)
+    flat.layout = ("batch", 4, d)
+    fold = grid.reshape(flat, (d,), "folded").producer
+    fold.attrs.update(physical_shape=("batch", 2, 2, d), source_batch_axis=0)
+    assert not any(m.covers for m in of(fold).index_map(fold).inputs)
     term_reads = defn_reads.reads(op, of(op).defn(op))
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
     assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None

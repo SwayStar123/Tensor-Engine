@@ -372,7 +372,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
             facts = (attrs["plain_rows"], attrs["nonempty_rows"], many)
             return " ".join([f"pair {base} {scale} {size(extent)}", *(str(int(v)) for v in facts),
                              "_" if cap is None else str(cap)])
-        return f"{SORTS[lab.sort]} {base} {scale} {size(extent)}"
+        tag = "u" if lab.sort == term.POSITION and lab.fixed else SORTS[lab.sort]     # `Label.fixed`
+        return f"{tag} {base} {scale} {size(extent)}"
 
     def index(lab):
         return labels.setdefault(lab, len(labels))
@@ -478,6 +479,14 @@ def covers_members(op, defn, i, dim):
     if defn is None or _unplaced(defn) or dims.count(dim) != 1 or any(x.one_hot for x in _inputs(defn).values()):
         return False
     return ask(f"{_encode(op, defn, 'reads.member')} {i} {dims.index(dim)}") == "1"
+
+
+@core.verified(lambda op, defn, i: False)
+def covering(op, defn, i) -> bool:
+    """Whether the term reads every entry of input ``i``, each once and in its own example (`Covering.fold`).
+    `fold_sound`'s premise that the radix keeps the entry count (`entries ext axes = entries ext outs`) is assumed, not
+    checked: torch's reshape keeps numel, and the term's extents are the executed ones."""
+    return defn is not None and not _unplaced(defn) and ask(f"{_encode(op, defn, 'reads.covering')} {i}") == "1"
 
 
 def _crop(op):

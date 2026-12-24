@@ -21,14 +21,17 @@
    `whole` gives value classes, siblings give lag and separation. Returns need, unlocated flag, lag (`_` if unsure).
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
-   `reads.term`, `reads.norms`, `reads.member`: label dictionary, upstream pair masks, topological nodes, root, input and
-   output dim lists (`defn/reads.py`). The first returns per-input readings (a map as above, in `showReading`'s order:
+   `reads.term`, `reads.norms`, `reads.member`, `reads.covering`: label dictionary (a fixed-extent position `u`,
+   `Label.fixed`), upstream pair masks, topological nodes, root, input and output dim lists (`defn/reads.py`). The
+   first returns per-input readings (a map as above, in `showReading`'s order:
    relation, block, kept, features, whole dims, passes, detached, lag, unsure, moves, covers; then keys, consumed,
    through, absent, locals), then the row count. The second returns normalization sum nodes with their direct feature
-   inputs, if any. The last takes an input and a feature slot and returns its structural coverage bit. -/
+   inputs, if any. `reads.member` takes an input and a feature slot and returns its structural coverage bit;
+   `reads.covering` takes an input and returns whether the root is a fold reading its every entry (`Covering.fold`). -/
 import TensorEngine.Core.ReadsDemand
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Member
+import TensorEngine.Core.Covering
 
 namespace TensorEngine.Core.ReadsApi
 
@@ -270,7 +273,8 @@ def size : Parser Size := do sizeF (← get).length
 def label : Parser Label := do
   let tag ← token
   let sort ← match tag with
-    | "b" => pure Kind.batch | "p" => pure .position | "k" | "pair" => pure .key | "f" | "tiles" => pure .feature | "e" => pure .entries
+    | "b" => pure Kind.batch | "p" | "u" => pure .position | "k" | "pair" => pure .key | "f" | "tiles" => pure .feature
+    | "e" => pure .entries
     | t => throw s!"expected a label sort, got '{t}'"
   let base ← nat
   let scale ← nat
@@ -284,7 +288,7 @@ def label : Parser Label := do
     let many ← bit
     let cap ← optInt
     return {sort, base, scale, extent, plain, nonempty, many, cap := cap.map Int.toNat}
-  pure {sort, base, scale, extent}
+  pure {sort, base, scale, extent, fixed := tag == "u"}
 
 def movement : Parser Movement := do
   let a ← nat
@@ -442,8 +446,9 @@ def op : Parser String := do
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
   | "reads.pairs" => return showBit (aligned (← repeatP origin (← nat)))
-  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" => do
+  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" | tag@"reads.covering" => do
       let (t, xs, y) ← termDims
+      if tag == "reads.covering" then return showBit (Covering.fold t (← nat))
       if tag == "reads.member" then
         let i ← nat
         let k ← nat

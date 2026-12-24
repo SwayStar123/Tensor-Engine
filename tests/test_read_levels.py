@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import functools
 from dataclasses import replace
+from fractions import Fraction
 from unittest import mock
 
 import pytest
@@ -19,6 +20,8 @@ from tensor_engine.assumptions import DROPOUT_EVAL_SUPPORT
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives.base import laid_out_pairwise
+from tensor_engine.primitives.reshape import _fold_keys
 from tensor_engine.solve import position_reads
 from tests.read_levels_grid import FEATURES, GRID, Programs
 
@@ -457,8 +460,8 @@ def test_a_fold_hiding_a_position_in_the_batch_does_not_declare_covers_and_the_o
         assert _oracle(sites)
 
 
-def _key_fold_sites() -> list:
-    """The executed sites of a fold of (batch, 4, d) into (batch, 2, 2, d): the new axis a key or slot."""
+def _grid_fold_sites() -> list:
+    """The executed sites of a fold of (batch, 4, d) into a recorded (batch, 2, 2, d): a two-axis position grid."""
     from tensor_engine import Graph
     g = Graph()
     d = g.dim("d", base_size=3)
@@ -474,11 +477,81 @@ def _key_fold_sites() -> list:
     return [site for site in soundness.sites(model, model.tape) if site.op.output.name == "folded"]
 
 
-def test_a_bijective_fold_that_makes_a_key_axis_does_not_cover_and_the_oracle_refutes_it_if_it_did():
-    sites = _key_fold_sites()
-    assert sites and not any(m.covers for m in PRIMITIVES["reshape"].index_map(sites[0].op).inputs)
-    with _declared("reshape", lambda op, i, m: replace(m, covers=True)):
-        assert _oracle(sites)
+def test_a_bijective_fold_onto_a_recorded_position_grid_covers_and_the_oracle_accepts_it():
+    """An unpatchify's fold (HDiT's): a recorded layout's lead axes are all positions, read as one
+    (`counts.position_axes`), so a row-major fold reads every input entry at some output position."""
+    sites = _grid_fold_sites()
+    assert sites and all(m.covers for m in PRIMITIVES["reshape"].index_map(sites[0].op).inputs)
+    assert not _oracle(sites)
+
+
+def _covers(op) -> bool:
+    return any(m.covers for m in PRIMITIVES["reshape"].index_map(op).inputs)
+
+
+def test_a_fold_reading_the_batch_behind_a_position_does_not_cover():
+    """(4, batch, d) regrouped row-major into (batch, 4, d): an example's output reads other examples' entries. The
+    point oracle hides the batch, so the core's term verdict (`Covering.fold`: the batch in the radix) is the check."""
+    from tensor_engine import Graph
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = (4, "batch", d)
+    folded = g.reshape(x, (d,), "folded")
+    folded.producer.attrs.update(physical_shape=("batch", 4, d), source_batch_axis=1)
+    assert not _covers(folded.producer)
+
+
+def test_a_feature_selection_folded_onto_positions_does_not_cover():
+    """A third of the features over a (batch, 2, 2, d) grid (HDiT's qkv chunk, `feature_select`): it drops the other
+    entries; its term crops the features as `select` does, so no fold reads every entry."""
+    from tensor_engine import Graph
+    g = Graph()
+    d, third = g.dim("d", base_size=6), g.dim("third", base_size=2)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    h.layout = ("batch", 2, 2, d)
+    chunk = g.slice(h, (third,), "chunk")
+    chunk.producer.attrs["feature_select"] = {0: (Fraction(0), Fraction(1, 3))}
+    assert not _covers(chunk.producer)
+
+
+def test_a_fold_regrouping_the_key_axis_does_not_cover():
+    """Scores laid out (batch, queries, keys, f) refolded into (batch, -1, 2, f): three lead axes, so its key relation
+    is the identity, but the radix regroups the key axis, which the covering term labels a key (`Covering.regroupable`)."""
+    from tensor_engine import Graph
+    g = Graph()
+    f, d = g.dim("f"), g.dim("d", width=1)
+    copies = g.expand(g.input("x", f, encoding="dense"), (f, d), "copies", new=(1,))
+    scores = g.contract(copies, copies, d, "scores")
+    scores.layout = ("batch", 4, 4, f)
+    folded = g.reshape(scores, (f,), "folded")
+    folded.producer.attrs.update(physical_shape=("batch", "infer", 2, f), source_batch_axis=0)
+    op = folded.producer
+    assert laid_out_pairwise(scores) and _fold_keys(op, True) == "identity"
+    assert not _covers(op)
+
+
+@pytest.mark.parametrize("made", ["traced", "executed", "inserted"])
+def test_a_broadcast_operand_s_unit_position_is_read_at_one_coordinate_only_where_its_extent_is_fixed(made):
+    """h * s with s laid out (batch, 1, d): read at its one position (identity) where an executed reshape writes that
+    literal 1 or an insertion addressed from the end (unsqueeze(-2)) makes it, refused (top) where the 1 is a traced
+    build's layout (`Label.fixed`)."""
+    from tensor_engine import Graph
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    h.layout = ("batch", 4, d)
+    s = g.linear(g.input("c", g.dim("cf"), encoding="dense"), d, "S")
+    if made == "executed":
+        s = g.reshape(s, (d,), "scale")
+        s.producer.attrs.update(physical_shape=("batch", 1, d), source_batch_axis=0)
+    elif made == "inserted":
+        s.layout = ("batch", d)
+        s = g.slice(s, (d,), "scale", position_index=(-1, None))
+    s.layout = ("batch", 1, d)
+    product = g.mul(h, s, "product").producer
+    read = PRIMITIVES[product.kind].index_map(product).inputs[1]
+    assert read.positions == ("top" if made == "traced" else "identity")
 
 
 def _merge_sites() -> list:
