@@ -84,6 +84,16 @@ def _centred_single(op, shape=None) -> bool:
     return op.attrs.get("norm_kind") == "layer" and entries == 1
 
 
+def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
+    """Keep ||k||² ≤ 2 even when the kernel flushes subnormals. The sum of squares loses at most n u
+    relatively (u the unit roundoff) plus n times the smallest normal absolutely. Allow twice that
+    absolute loss in the additive floor, or four times it in the squared clamping threshold."""
+    import torch
+    info = torch.finfo(dtype)
+    floor = eps * eps / 2 if norm.attrs.get("clamp", False) else eps
+    return 16 * n * info.eps <= 1 and floor >= 2 * n * info.tiny
+
+
 def _eps(op, ctx=None) -> float:
     """The executed eps: the dtype's machine eps where it is the default (the traced dtype's without ``ctx``)."""
     if op.attrs.get("default_eps") and ctx is not None:
@@ -290,8 +300,15 @@ class Norm(Primitive):
         constant_gain = op.attrs.get("constant_gain")         # absent for a unit gain
         if constant_gain is not None:
             y = term.co("mul", y, term.Const((), constant_gain))
+        rounding = None
+        if square.how == "sum" and op.param is None and constant_gain is None:
+            def guard(key, ctx):
+                return _rounds_to_unit(op, key.shape[-1], key.dtype, _eps(op, ctx)) and bool(key.isfinite().all())
+
+            rounding = term.L2Rounding(Fraction(2), guard)
+
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx),
-                         origins=() if _centred_single(op) else (0,), centres=centres)
+                         origins=() if _centred_single(op) else (0,), centres=centres, l2_rounding=rounding)
 
     rule_set, assumes = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)

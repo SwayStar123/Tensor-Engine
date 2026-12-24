@@ -184,6 +184,8 @@ BRIDGES = {
     'step_norm_mean': 'undeclared',
     'stochastic_rounding_variance': 'one-sided',
     'sum_of_mean_plus_noise': 'undeclared',
+    'transition_memory': 'one-sided',
+    'transition_propagation': 'one-sided',
     'unit_rms_rescale': 'rule',
     'used_once_init_rate': 'rule',
     'weight_decay_equilibrium': 'conditional',

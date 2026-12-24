@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
 
-from . import core, finite_width
+from . import core, executors, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision, Deduplicated,
@@ -469,6 +469,7 @@ def refusal(d: Derivation, optimizer: Optimizer,
     return None
 
 
+@executors.read_from(lambda d, *args, **kwargs: getattr(d, "executors", None))   # anything else: refused inside
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE,

@@ -146,19 +146,19 @@ def concatSlice : Expr :=
 
 /-- `defn.scan.QUERY` -/
 def deltaRuleQuery : Expr :=
-  (.need (.item .input (some "q")) "slot q")
+  (.need (.item .input (some (.port 0))) "missing equation port 0")
 
 /-- `defn.scan.KEY` -/
 def deltaRuleKey : Expr :=
-  (.need (.item .input (some "k")) "slot k")
+  (.need (.item .input (some (.port 1))) "missing equation port 1")
 
 /-- `defn.scan.VALUE` -/
 def deltaRuleValue : Expr :=
-  (.need (.item .input (some "v")) "slot v")
+  (.need (.item .input (some (.port 2))) "missing equation port 2")
 
 /-- `defn.scan.WRITE` -/
 def deltaRuleWrite : Expr :=
-  (.orElse (.item .input (some "beta")) .unit)
+  (.orElse (.item .input (some (.port 3))) .unit)
 
 /-- `defn.scan.MEMORY` -/
 def deltaRuleMemory : Expr :=
@@ -170,11 +170,11 @@ def deltaRuleMoment : Expr :=
 
 /-- `defn.scan.ERASURE` -/
 def deltaRuleErasure : Expr :=
-  (.seq (.regime (.item .input (some "k")) (.maxOf (.sumGains (.item .featureSize (some "q")) (.lit "independent"))) false "key length") (.ite (.not (.absent (.item .input (some "beta")))) (.regime (.item .input (some "beta")) .unit false "write strength") .none))
+  (.seq (.regime (.item .input (some (.port 1))) (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.lit "independent"))) false "key length" true) (.ite (.not (.absent (.item .input (some (.port 3))))) (.regime (.item .input (some (.port 3))) .unit false "write strength" true) .none))
 
 /-- `defn.scan.FORWARD` -/
 def deltaRuleForward : Expr :=
-  (.seq (.ite (.not (.absent (.item .input (some "decay")))) (.regime (.item .input (some "decay")) .unit true "decay") .none) (.seq (.ite (.flag .erase) (.seq deltaRuleErasure (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" deltaRuleWrite (.cons "k" deltaRuleKey (.cons "size" (.item .featureSize (some "q")) .nil))) true) .unit)) .none) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.maxOf (.sumGains (.item .featureSize (some "q")) (.lit "aligned"))) (.maxOf (.sumGains (.item .featureSize (some "q")) (.lit "independent")))) (.cons "memory_sum" (.ite (.flag .coherentAverage) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) .nil)))))) false)))
+  (.seq (.ite (.not (.absent (.item .input (some (.port 4))))) (.regime (.item .input (some (.port 4))) .unit true "decay" false) .none) (.seq (.ite (.bound 0) (.seq deltaRuleErasure (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" deltaRuleWrite (.cons "k" deltaRuleKey (.cons "size" (.item .featureSize (some (.port 0))) .nil))) true) .unit)) .none) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ite (.or (.bound 2) (.flag .initCoherent)) (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.lit "aligned"))) (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.lit "independent")))) (.cons "memory_sum" (.ite (.flag .coherentAverage) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) .nil)))))) false)))
 
 /-- `defn.scan.STATE` -/
 def deltaRuleState : Expr :=
@@ -182,23 +182,23 @@ def deltaRuleState : Expr :=
 
 /-- `defn.scan.TRAINED_CONTRACTION` -/
 def deltaRuleTrainedContraction : Expr :=
-  (.seq (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" deltaRuleWrite (.cons "k" (.item .change (some "k")) (.cons "size" (.item .featureSize (some "q")) .nil))) true) .unit) (.seq (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" (.item .change (some "beta")) (.cons "k" deltaRuleKey (.cons "size" (.item .featureSize (some "q")) .nil))) true) .unit) (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" (.item .change (some "beta")) (.cons "k" (.item .change (some "k")) (.cons "size" (.item .featureSize (some "q")) .nil))) true) .unit)))
+  (.seq (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" deltaRuleWrite (.cons "k" (.item .change (some (.port 1))) (.cons "size" (.item .featureSize (some (.port 0))) .nil))) true) .unit) (.seq (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" (.item .change (some (.port 3))) (.cons "k" deltaRuleKey (.cons "size" (.item .featureSize (some (.port 0))) .nil))) true) .unit) (.require (.claim Claims.DELTA_RULE_CONTRACTION (.cons "beta" (.item .change (some (.port 3))) (.cons "k" (.item .change (some (.port 1))) (.cons "size" (.item .featureSize (some (.port 0))) .nil))) true) .unit)))
 
 /-- `defn.scan.KEY_STEP` -/
 def deltaRuleKeyStep : Expr :=
-  (.require (.sub (.item .change (some "k")) deltaRuleKey) .unit)
+  (.require (.sub (.item .change (some (.port 1))) deltaRuleKey) .unit)
 
 /-- `defn.scan.CHANGE` -/
 def deltaRuleChange : Expr :=
-  (.letE "key" (.maxOf (.sumGains (.item .featureSize (some "q")) (.var .activationAlignment))) (.letE "memory" (.ite (.strIn (.var .activationAlignment) ["aligned"]) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) (.letE "state" deltaRuleState (.cat (.cat (.cat (.cat (.cat (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" (.item .change (some "q")) (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" (.item .change (some "k")) (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" (.item .change (some "v")) (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" (.item .change (some "beta")) (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some "decay"))) (.ref "state"))) (.ite (.flag .erase) (.cat (.sum (.sum (.sum (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some "k"))) deltaRuleWrite) deltaRuleKey) (.ref "key")) (.ref "state")) (.sum (.sum (.sum (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some "beta"))) deltaRuleKey) deltaRuleKey) (.ref "key")) (.ref "state"))) .none)))))
+  (.letE "key" (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.var .activationAlignment))) (.letE "memory" (.ite (.strIn (.var .activationAlignment) ["aligned"]) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) (.letE "state" deltaRuleState (.cat (.cat (.cat (.cat (.cat (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" (.item .change (some (.port 0))) (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" (.item .change (some (.port 1))) (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" (.item .change (some (.port 2))) (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.claim Claims.DELTA_RULE_UNROLL (.cons "beta" (.item .change (some (.port 3))) (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "key_sum" (.ref "key") (.cons "memory_sum" (.ref "memory") .nil)))))) true)) (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some (.port 4)))) (.ref "state"))) (.ite (.bound 0) (.cat (.sum (.sum (.sum (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some (.port 1)))) deltaRuleWrite) deltaRuleKey) (.ref "key")) (.ref "state")) (.sum (.sum (.sum (.sum (.sum (.sum (.sum deltaRuleQuery (.ref "key")) (.ref "memory")) (.item .change (some (.port 3)))) deltaRuleKey) deltaRuleKey) (.ref "key")) (.ref "state"))) .none)))))
 
 /-- `defn.scan.DELTA` -/
 def deltaRuleDelta : Expr :=
-  (.seq (.ite (.flag .erase) (.seq deltaRuleKeyStep deltaRuleTrainedContraction) .none) deltaRuleChange)
+  (.seq (.ite (.bound 0) (.seq deltaRuleKeyStep deltaRuleTrainedContraction) .none) deltaRuleChange)
 
 /-- `defn.scan.GRADIENT` -/
 def deltaRuleGradient : Expr :=
-  (.letE "key" (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.maxOf (.sumGains (.item .featureSize (some "q")) (.lit "aligned"))) (.maxOf (.sumGains (.item .featureSize (some "q")) (.var .gradientCoherence)))) (.letE "value" (.maxOf (.sumGains (.item .featureSize (some "v")) (.var .gradientCoherence))) (.letE "memory" (.ite (.strIn (.var .gradientCoherence) ["aligned"]) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) (.case (.var .slot) (.cons ["q"] (.claim Claims.DELTA_RULE_BACKWARD_QUERY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cons ["k"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_KEY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) (.cons ["v"] (.claim Claims.DELTA_RULE_BACKWARD_VALUE (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cons ["beta"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_BETA (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) (.cons ["decay"] (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_DECAY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") (.cons "channel_sum" (.ite (.strIn (.var .per) ["channel"]) .unit (.ref "key")) .nil))))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.flag .erase) (.term (.ref "paths") 1 (some 2)) .none))) .nil)))))))))
+  (.letE "key" (.ite (.or (.bound 2) (.flag .initCoherent)) (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.lit "aligned"))) (.maxOf (.sumGains (.item .featureSize (some (.port 0))) (.var .gradientCoherence)))) (.letE "value" (.maxOf (.sumGains (.item .featureSize (some (.port 2))) (.var .gradientCoherence))) (.letE "memory" (.ite (.strIn (.var .gradientCoherence) ["aligned"]) (.term deltaRuleMoment 0 (some 2)) (.term deltaRuleMoment 1 (some 2))) (.ite (.atPort 0) (.claim Claims.DELTA_RULE_BACKWARD_QUERY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.ite (.atPort 1) (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_KEY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.bound 0) (.term (.ref "paths") 1 (some 2)) .none))) (.ite (.atPort 2) (.claim Claims.DELTA_RULE_BACKWARD_VALUE (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.ite (.atPort 3) (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_BETA (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") .nil)))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.bound 0) (.term (.ref "paths") 1 (some 2)) .none))) (.ite (.atPort 4) (.letE "paths" (.claim Claims.DELTA_RULE_BACKWARD_DECAY (.cons "beta" deltaRuleWrite (.cons "q" deltaRuleQuery (.cons "k" deltaRuleKey (.cons "v" deltaRuleValue (.cons "g" (.var .grad) (.cons "key_sum" (.ref "key") (.cons "value_sum" (.ref "value") (.cons "memory_sum" (.ref "memory") (.cons "channel_sum" (.ite (.bound 1) .unit (.ref "key")) .nil))))))))) false) (.cat (.term (.ref "paths") 0 (some 2)) (.ite (.bound 0) (.term (.ref "paths") 1 (some 2)) .none))) (.fail "unbound rule input")))))))))
 
 /-- `primitives.depth_read.SOURCES` -/
 def depthReadSources : Expr :=
@@ -390,7 +390,7 @@ def linearParamActivation : Expr :=
 
 /-- `primitives.mix.REST` -/
 def mixRest : Expr :=
-  (.sub (.item .size (some "values")) (.var .overSize))
+  (.sub (.item .size (some (.named "values"))) (.var .overSize))
 
 /-- `primitives.mix.SUMMED` -/
 def mixSummed : Expr :=
@@ -546,7 +546,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `act` -/
 @[simp] def act : RuleSet where
-  forward := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus", "tanh"]) (.regime (.input 0) .unit true "input") .none) (.case (.var .fn) (.cons ["abs"] (.claim Claims.ACT_ABS_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["bounded_decay"] (.claim Claims.BOUNDED_DECAY_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["exp"] (.ite (.flag .nonpositiveInput) (.claim Claims.ACT_EXP_NONPOSITIVE_FORWARD (.cons "x" (.input 0) .nil) false) (.ite (.flag .subgaussianInput) (.claim Claims.ACT_EXP_SUBGAUSSIAN_FORWARD (.cons "x" (.input 0) .nil) false) (.claim Claims.ACT_EXP_FORWARD (.cons "x" (.input 0) .nil) false))) (.cons ["gelu", "hardswish", "relu6", "silu", "tanh"] (.claim Claims.ACT_BOUNDED_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["gelu_tanh", "identity", "sin"] (.input 0) (.cons ["hardsigmoid"] (.claim Claims.ACT_HARDSIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["leaky_relu"] (.claim Claims.ACT_LEAKY_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["relu"] (.claim Claims.ACT_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sigmoid"] (.claim Claims.ACT_SIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sqrt"] (.claim Claims.ACT_SQRT_FORWARD (.cons "x" (.input 0) .nil) false) .nil)))))))))))))
+  forward := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus", "tanh"]) (.regime (.input 0) .unit true "input" false) .none) (.case (.var .fn) (.cons ["abs"] (.claim Claims.ACT_ABS_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["bounded_decay"] (.claim Claims.BOUNDED_DECAY_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["exp"] (.ite (.flag .nonpositiveInput) (.claim Claims.ACT_EXP_NONPOSITIVE_FORWARD (.cons "x" (.input 0) .nil) false) (.ite (.flag .subgaussianInput) (.claim Claims.ACT_EXP_SUBGAUSSIAN_FORWARD (.cons "x" (.input 0) .nil) false) (.claim Claims.ACT_EXP_FORWARD (.cons "x" (.input 0) .nil) false))) (.cons ["gelu", "hardswish", "relu6", "silu", "tanh"] (.claim Claims.ACT_BOUNDED_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["gelu_tanh", "identity", "sin"] (.input 0) (.cons ["hardsigmoid"] (.claim Claims.ACT_HARDSIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["leaky_relu"] (.claim Claims.ACT_LEAKY_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["relu"] (.claim Claims.ACT_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sigmoid"] (.claim Claims.ACT_SIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sqrt"] (.claim Claims.ACT_SQRT_FORWARD (.cons "x" (.input 0) .nil) false) .nil)))))))))))))
   delta := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus", "tanh"]) (.ite (.absent (.change 0)) .none (.require (.change 0) .unit)) .none) (.case (.var .fn) (.cons ["abs", "bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "leaky_relu", "relu6", "silu", "sin"] (.claim Claims.ACT_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) (.cons ["exp"] (.ite (.flag .nonpositiveInput) (.claim Claims.ACT_EXP_NONPOSITIVE_CHANGE (.cons "dx" (.change 0) .nil) true) (.ite (.flag .subgaussianInput) (.claim Claims.ACT_EXP_SUBGAUSSIAN_CHANGE (.cons "dx" (.change 0) .nil) true) (.claim Claims.ACT_EXP_LIPSCHITZ (.cons "dx" (.change 0) .nil) true))) (.cons ["relu"] (.claim Claims.ACT_RELU_CHANGE (.cons "dx" (.change 0) .nil) true) (.cons ["sigmoid", "tanh"] (.claim Claims.ACT_SATURATING_CHANGE (.cons "dx" (.change 0) .nil) true) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) (.cons ["sqrt"] (.claim Claims.ACT_SQRT_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) .nil))))))))
   backward := .inputs [(.case (.var .fn) (.cons ["abs", "bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "leaky_relu", "relu", "relu6", "sigmoid", "silu", "sin", "tanh"] (.claim Claims.ACT_BACKWARD (.cons "g" (.var .grad) .nil) false) (.cons ["exp"] (.ite (.flag .nonpositiveInput) (.claim Claims.ACT_EXP_NONPOSITIVE_BACKWARD (.cons "g" (.var .grad) .nil) false) (.ite (.flag .subgaussianInput) (.claim Claims.ACT_EXP_SUBGAUSSIAN_BACKWARD (.cons "g" (.var .grad) .nil) false) (.claim Claims.ACT_EXP_BACKWARD (.cons "g" (.var .grad) .nil) false))) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_BACKWARD (.cons "g" (.var .grad) .nil) false) (.cons ["sqrt"] (.claim Claims.ACT_SQRT_BACKWARD (.cons "g" (.var .grad) .nil) false) .nil)))))]
   paramActivation := none
@@ -637,7 +637,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `feature_softmax` -/
 @[simp] def feature_softmax : RuleSet where
-  forward := (.seq (.regime (.input 0) .unit true "input") (.claim Claims.BLOCK_SOFTMAX_WEIGHTS (.cons "size" (.var .overSize) .nil) false))
+  forward := (.seq (.regime (.input 0) .unit true "input" false) (.claim Claims.BLOCK_SOFTMAX_WEIGHTS (.cons "size" (.var .overSize) .nil) false))
   delta := (.ite (.absent (.change 0)) .none (.seq (.require (.change 0) .unit) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "size" (.var .overSize) .nil)) false)))
   backward := .inputs [(.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.var .grad) (.cons "size" (.var .overSize) .nil)) false)]
   paramActivation := none
@@ -700,7 +700,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `norm` -/
 @[simp] def norm : RuleSet where
-  forward := (.seq (.regime (.input 0) normL2Length false "input") (.ite (.flag .floorBound) (.sum normOutput normRoot) normOutput))
+  forward := (.seq (.regime (.input 0) normL2Length false "input" false) (.ite (.flag .floorBound) (.sum normOutput normRoot) normOutput))
   delta := (.ite (.flag .zeroGain) .none (.letE "gain" normOutput (.cat (.ite (.absent (.change 0)) .none (.saturate (.ite (.flag .floorBound) (.sum (.sub (.sum (.ref "gain") (.change 0)) (.input 0)) normRoot) (.sub (.sum (.ref "gain") (.change 0)) (.input 0))) (.ref "gain"))) (.ite (.flag .floorBound) (.sum (.ite (.flag .hasParam) (.var .mu) .none) normRoot) (.ite (.flag .hasParam) (.var .mu) .none)))))
   backward := .inputs [(.ite (.flag .floorBound) (.sum (.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.ite (.strIn (.var .normKind) ["layer"]) (.claim Claims.LAYER_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false))) normRoot) (.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.ite (.strIn (.var .normKind) ["layer"]) (.claim Claims.LAYER_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false))))]
   paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.ite (.flag .floorBound) (.sum normL2Shift normRoot) normL2Shift) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.ite (.flag .floorBound) (.sum normL2Shift normRoot) normL2Shift) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.ite (.flag .floorBound) (.sum normL2Shift normRoot) normL2Shift) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))))
@@ -714,14 +714,14 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `pointwise` -/
 @[simp] def pointwise : RuleSet where
-  forward := (.seq (.ite (.strIn (.var .chartMode) ["bounded", "unit"]) (.regime (.input 0) .unit true "input (no growing scalar chart certificate)") .none) (.seq (.ite (.strIn (.var .chartMode) ["unit", "growing"]) (.require (.sub .unit (.input 0)) .unit) .none) (.claim Claims.CHART_TRANSFER (.cons "factor" .unit (.cons "profile" (.cat (.ite (.strIn (.var .chartValue) ["flat"]) .unit (.times (.input 0) (.var .chartValue))) (.ite (.strIn (.var .chartValueOuter) ["same"]) .none (.times (.input 0) (.var .chartValueOuter)))) .nil)) true)))
+  forward := (.seq (.ite (.strIn (.var .chartMode) ["bounded", "unit"]) (.regime (.input 0) .unit true "input (no growing scalar chart certificate)" false) .none) (.seq (.ite (.strIn (.var .chartMode) ["unit", "growing"]) (.require (.sub .unit (.input 0)) .unit) .none) (.claim Claims.CHART_TRANSFER (.cons "factor" .unit (.cons "profile" (.cat (.ite (.strIn (.var .chartValue) ["flat"]) .unit (.times (.input 0) (.var .chartValue))) (.ite (.strIn (.var .chartValueOuter) ["same"]) .none (.times (.input 0) (.var .chartValueOuter)))) .nil)) true)))
   delta := (.seq (.ite (.strIn (.var .chartMode) ["bounded", "unit"]) (.require (.change 0) .unit) .none) (.claim Claims.CHART_TRANSFER (.cons "factor" (.change 0) (.cons "profile" (.cat (.ite (.strIn (.var .chartSlope) ["flat"]) .unit (.times (.cat (.input 0) (.change 0)) (.var .chartSlope))) (.ite (.strIn (.var .chartSlopeOuter) ["same"]) .none (.times (.cat (.input 0) (.change 0)) (.var .chartSlopeOuter)))) .nil)) true))
   backward := .inputs [(.claim Claims.CHART_TRANSFER (.cons "factor" (.var .grad) (.cons "profile" (.cat (.ite (.strIn (.var .chartSlope) ["flat"]) .unit (.times (.input 0) (.var .chartSlope))) (.ite (.strIn (.var .chartSlopeOuter) ["same"]) .none (.times (.input 0) (.var .chartSlopeOuter)))) .nil)) true)]
   paramActivation := none
 
 /-- `pool` -/
 @[simp] def pool : RuleSet where
-  forward := (.seq (.regime (.input 1) .unit true "logits") (.seq (.ite (.and (.flag .ownsParam) (.not (.and (.absent (.var .sigma)) (.absent (.var .grown))))) (.regime (.orElse (.var .sigma) (.var .grown)) .unit true "positional bias") .none) (.prune (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" (.var .blockSize) (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.ite (.flag .coherentAverage) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.var .blockSize) (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.var .blockSize) (.var .valueIndependence))))) .nil))) false))))
+  forward := (.seq (.regime (.input 1) .unit true "logits" false) (.seq (.ite (.and (.flag .ownsParam) (.not (.and (.absent (.var .sigma)) (.absent (.var .grown))))) (.regime (.orElse (.var .sigma) (.var .grown)) .unit true "positional bias" false) .none) (.prune (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" (.var .blockSize) (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.ite (.flag .coherentAverage) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.var .blockSize) (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.var .blockSize) (.var .valueIndependence))))) .nil))) false))))
   delta := (.seq (.require (.change 1) .unit) (.seq (.require (.ite (.flag .hasParam) (.var .mu) .none) .unit) (.letE "moved" (.cat (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 1) (.cons "size" (.var .blockSize) .nil)) true) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.ite (.flag .hasParam) (.var .mu) .none) (.cons "size" (.var .blockSize) .nil)) true)) (.letE "gain" (.maxOf (.sumGains (.var .blockSize) (.var .activationAlignment))) (.cat (.cat (.sum (.claim Claims.MUL_DELTA (.cons "da" (.ref "moved") (.cons "b" (.input 0) .nil)) true) (.ref "gain")) (.sum (.claim Claims.MUL_DELTA (.cons "a" poolWeight (.cons "b" (.input 0) (.cons "db" (.change 0) .nil))) true) (.prune (.cat (.sumGains (.var .blockSize) (.var .activationAlignment)) (.sumGains (.var .blockSize) (.var .valueIndependence)))))) (.sum (.claim Claims.MUL_DELTA (.cons "da" (.ref "moved") (.cons "db" (.change 0) .nil)) true) (.ref "gain")))))))
   backward := .inputs [(.sum (.var .grad) poolWeight), (.term (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.sum (.var .grad) (.input 0)) (.cons "size" (.var .blockSize) .nil)) false) 0 (some 1))]
   paramActivation := some (.term (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.input 0) (.cons "size" (.var .blockSize) .nil)) false) 0 (some 1))
@@ -770,7 +770,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `scan` -/
 @[simp] def scan : RuleSet where
-  forward := (.seq (.ite (.strIn (.var .fn) ["prod"]) (.regime (.input 0) .unit true "input") .none) (.input 0))
+  forward := (.seq (.ite (.strIn (.var .fn) ["prod"]) (.regime (.input 0) .unit true "input" false) .none) (.input 0))
   delta := (.ite (.strIn (.var .fn) ["prod"]) (.seq (.require (.change 0) .unit) (.change 0)) (.change 0))
   backward := .inputs [(.var .grad)]
   paramActivation := none
@@ -791,21 +791,21 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `sink_softmax` -/
 @[simp] def sink_softmax : RuleSet where
-  forward := (.seq (.regime (.input 0) .unit true "input") (.seq (.regime (.orElse (.var .sigma) (.var .grown)) .unit true "sink logit") (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false)))
+  forward := (.seq (.regime (.input 0) .unit true "input" false) (.seq (.regime (.orElse (.var .sigma) (.var .grown)) .unit true "sink logit" false) (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false)))
   delta := (.cat (.seq (.require (.change 0) .unit) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "size" softmaxVisible .nil)) true)) (.seq (.require (.ite (.flag .hasParam) (.var .mu) .none) .unit) (.sum (.sum (.ite (.flag .hasParam) (.var .mu) .none) sinkSoftmaxWeight) sinkSoftmaxWeight)))
   backward := .inputs [(.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.var .grad) (.cons "size" softmaxVisible .nil)) false)]
   paramActivation := some (.sum sinkSoftmaxWeight (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none)))))
 
 /-- `sinkhorn` -/
 @[simp] def sinkhorn : RuleSet where
-  forward := (.seq (.regime (.input 0) .unit true "input") (.claim Claims.SINKHORN_EXECUTED (.cons "size" (.var .rowsSize) .nil) true))
+  forward := (.seq (.regime (.input 0) .unit true "input" false) (.claim Claims.SINKHORN_EXECUTED (.cons "size" (.var .rowsSize) .nil) true))
   delta := (.ite (.absent (.change 0)) .none (.seq (.require (.change 0) .unit) (.claim Claims.SINKHORN_STEP_DERIVATIVE (.cons "v" (.change 0) (.cons "size" (.var .rowsSize) .nil)) false)))
   backward := .inputs [(.claim Claims.SINKHORN_STEP_DERIVATIVE (.cons "v" (.var .grad) (.cons "size" (.var .rowsSize) .nil)) false)]
   paramActivation := none
 
 /-- `softmax` -/
 @[simp] def softmax : RuleSet where
-  forward := (.seq (.regime (.input 0) .unit true "input") (.claim Claims.SOFTMAX_UNIFORM_INIT (.cons "keys" softmaxVisible .nil) false))
+  forward := (.seq (.regime (.input 0) .unit true "input" false) (.claim Claims.SOFTMAX_UNIFORM_INIT (.cons "keys" softmaxVisible .nil) false))
   delta := (.ite (.absent (.change 0)) .none (.seq (.require (.change 0) .unit) (.claim Claims.SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "keys" softmaxVisible .nil)) false)))
   backward := .inputs [(.claim Claims.SOFTMAX_DERIVATIVE (.cons "v" (.var .grad) (.cons "keys" softmaxVisible .nil)) false)]
   paramActivation := none

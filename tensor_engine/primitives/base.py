@@ -63,7 +63,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Callable, Mapping, NamedTuple
 
-from .. import core, measurable, provenance, rules
+from .. import core, executors, measurable, provenance, rules
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import Flag, semantics
@@ -803,6 +803,8 @@ class Primitive:
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
         """The obligations this op's rules decide in place of stating them (`Derivation.decided`): where its rules are an
         instruction transfer, the instruction's (`defn.rules.Transfer.decided`)."""
+        if (defn := term_for(self, op)) is not None and isinstance(defn.out, term.Rec) and not core.available():
+            return ()  # Rec transfer selection requires the verified transition; its premise stays stated.
         instruction = _transfer(self, op)
         if instruction is None or instruction.decided is None:
             return ()
@@ -2117,11 +2119,12 @@ class Primitive:
 
     def run(self, op: Op, xs: list, w, ctx):
         """The output from the input values and the parameter as used (multiplier x stored; None without one): its
-        term's kernel (`Defn.executes_as`)."""
-        defn = term_for(self, op)
-        if defn is None:
-            raise NotImplementedError(self.kind)
-        return defn.executes_as(xs, w, ctx)
+        term's kernel (`Defn.executes_as`), bound and run from the context's executors."""
+        with executors.bound(getattr(ctx, "executors", None)):
+            defn = term_for(self, op)
+            if defn is None:
+                raise NotImplementedError(self.kind)
+            return defn.executes_as(xs, w, ctx)
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
         """The output's `Moments` at init. Set ``ctx.declared_moments=True`` only for exact standalone port RMSs,

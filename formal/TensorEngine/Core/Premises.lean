@@ -192,8 +192,6 @@ def room (powers : List Rat) (entries : Nat) (centred assumed : Bool) : Bool :=
   if powers.isEmpty then assumed || (if centred then 3 else 2) ≤ entries
   else powers.all (0 < ·)
 
-def erasure (lo hi : Rat) : Bool := 0 ≤ lo && lo ≤ hi && hi ≤ 2
-
 /-- At the ceiling of a nonnegative port, a full selection has no random weights. -/
 def saturated (rms cap : Rat) (k n : Nat) : Bool :=
   0 < cap && rms == cap && 0 < k && k == n
@@ -270,7 +268,6 @@ def run : Parser String := do
     | "discharge" => do
       pure (discharge (← edge) (← repeatP site (← nat)) (← ids) (← repeatP axis (← nat)) (← flag))
     | "room" => do pure (room (← powers) (← nat) (← flag) (← flag))
-    | "erasure" => do pure (erasure (← rat) (← rat))
     | t => throw s!"unknown premise {t}"
   if !(← get).isEmpty then throw "trailing input"
   return toString result

@@ -28,9 +28,11 @@ gradients are the exact vector-Jacobian products of the read and of one step (cl
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from itertools import combinations
 
 from .. import provenance, rules
+from ..rulelang import Attr
 from ..assumptions import (ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from .. import claims as claim_registry
@@ -221,60 +223,96 @@ def energy_grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _short_memory(op) -> bool:
-    """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
-    inputs = dict(zip(op.attrs["slots"], op.inputs))
-    # Read erasure even without decay: the span's norm-1 transition needs it too.
-    erasure = not op.attrs["erase"] or scan_rules.erasure_contracts(inputs)
-    return "decay" in inputs and scan_rules.contraction_certificate(inputs["decay"]) is not None and erasure
+def _gate_intervals(rec, xs, certificate):
+    """Bind the producer intervals while the same evidence is available as for the transition."""
+    from .. import core
+    from . import of
+    transition = scan_rules.rank_one(rec)
+    if transition is None:
+        return None
+    inputs = transition.bind(xs)
+    bands = {}
+    for slot in (transition.decay, transition.strength if transition.erase else None):
+        if slot is None:
+            continue
+        producer = scan_rules.transition_source(inputs[slot]).producer
+        if producer is not None and not core.available():
+            return None  # A fresh binding cannot distinguish an unbounded gate from a lost contract.
+        band = of(producer).value_bounds(producer) if producer is not None else None
+        cap = certificate.consumer_bound if slot is transition.decay and certificate is not None else None
+        bands[slot] = band, cap
+    return bands
 
 
-def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
-    """Whether the executed L2 ``norm`` of ``n`` entries keeps ||k||^2 <= 2 in ``dtype``: its sum of squares errs by at
-    most n u relatively (unit roundoff u; n u <= 1/8 gives 7/8) and n delta / 2 absolutely (delta the smallest
-    subnormal, each square's underflow), which an eps >= n delta (added) or eps^2 >= 2 n delta (clamped) dominates."""
+def _scan(op, rec, bands, xs, ctx):
+    """Run the bound transition under its key and gate contracts."""
     import torch
-    info = torch.finfo(dtype)
-    delta = info.tiny * info.eps
-    floor = eps * eps / 2 if norm.attrs.get("clamp", False) else eps
-    return 16 * n * info.eps <= 1 and floor >= n * delta
-
-
-def _scan(op, xs, ctx):
-    """`torch_ops.delta_rule`, refused where a short memory's unit keys do not round to unit in the executed dtype."""
     from ..torch_ops import delta_rule
-    from .norm import _eps
-    s = dict(zip(op.attrs["slots"], xs))
-    if op.attrs["erase"] and _short_memory(op):
-        root = scan_rules.held(op.inputs[op.attrs["slots"].index("k")])[0].producer
-        eps = _eps(root, ctx)
-        if not _rounds_to_unit(root, s["k"].shape[-1], ctx.dtype, eps):
-            raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "
-                                  f"{root.output.name} (eps {eps:g}, {s['k'].shape[-1]} entries) does not round to "
-                                  f"in {ctx.dtype}: the erasure may amplify")
-    return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
+    from ..defn.program import require
+    from ..defn.run import matching_extents
+    require(scan_rules.physical_axes(rec, op.inputs), rec, "the physical operand axes of the recurrence")
+    transition = scan_rules.require_transition(rec)
+    fixed = scan_rules.fixed_trace_length(op.inputs, op.counts)
+    axes = ((tuple((l, 1) for l in arg.labels), xs[arg.index].shape) for arg in rec.args)
+    if not matching_extents(axes, None if fixed is None else {rec.labels[1]: (fixed,)}):
+        raise DerivationError(f"{op.output.name}: the recurrence inputs must have the same position extent "
+                              "and agree on every shared axis extent")
+    s = transition.bind(xs)
+    key = s[transition.key]
+    inputs = transition.bind(op.inputs)
+    rounding = scan_rules.rounding_source(transition, inputs)
+    if rounding is not None:
+        root, guard = rounding
+        if not guard.check(key, ctx):
+            raise DerivationError(f"{op.output.name}: {root.output.name} ({key.shape[-1]} entries) does not round to "
+                                  f"the erasure bound in {key.dtype}: the erasure may amplify")
+    require(bands is not None, rec, "verified producer evidence for the gate interval")
+    for slot, (band, cap) in bands.items():
+        gate = s[slot]
+        valid = gate.isfinite()
+        if band is not None:
+            lo, hi = band
+            valid = valid & (gate >= lo) & (gate <= hi)
+        if cap is not None:
+            # Comparing in a narrow gate dtype could round the certified cap back to one.
+            valid = valid & (gate.to(torch.promote_types(gate.dtype, torch.float32)).abs() <= cap)
+        if not valid.all():
+            raise DerivationError(f"{op.output.name}: {inputs[slot].name} must be finite and satisfy its gate interval")
+    return delta_rule(s[transition.probe], key, s[transition.value], s.get(transition.decay),
+                      s.get(transition.strength), erase=transition.erase)
 
 
-def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE), dv=term.Label("v", term.FEATURE),
-                memory=None, position=term.P):
-    shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead}
-    if "decay" in slots:      # per channel or per head
-        shapes["decay"] = lead + (dk,) * channel
-    args = tuple(term.Input((term.B, position, *shapes[slot]), i) for i, slot in enumerate(slots))
-    state = (term.B, *lead, dk, dv)
+def _expression(inputs, erase, indices, span):
+    """Build the equation in role order; the argument addresses belong to the call site."""
+    probe, _, value, strength, decay = (inputs[i] if i is not None else None for i in indices)
+    lead = term.leading(probe)[2:] + term.features(probe.dims[:-1])
+    dk, dv = term.feature(probe.dims[-1], "/k"), term.feature(value.dims[-1], "/v")
+    shapes = [(*lead, dk), (*lead, dk), (*lead, dv)]
+    if strength is not None:
+        shapes.append(lead)
+    if decay is not None:
+        shapes.append((*lead, dk) if decay.dims == probe.dims else lead)
+    position = term.position(span)
+    present = tuple(i for i in indices if i is not None)
+    args = tuple(term.Input((term.B, position, *shape), i) for i, shape in zip(present, shapes, strict=True))
 
-    def step(s, *at):
-        a = dict(zip(slots, at))
-        if "decay" in a:
-            s = term.co("mul", a["decay"], s)
-        write = term.co("mul", a["beta"], a["k"]) if "beta" in a else a["k"]
+    def step(state, *at):
+        slots = iter(at)
+        q, k, v, beta, gate = (next(slots) if i is not None else None for i in indices)
+        if gate is not None:
+            state = term.co("mul", gate, state)
+        write = term.co("mul", beta, k) if beta is not None else k
         if erase:
-            erased = term.ein((term.B, *lead, dv), a["k"], s, name="erasure")
-            s = term.co("sub", s, term.co("mul", write, erased))
-        s = term.co("add", s, term.co("mul", write, a["v"]))
-        return s, term.ein((term.B, *lead, dv), a["q"], s, name="read")
+            erased = term.ein((term.B, *lead, dv), k, state, name="erasure")
+            state = term.co("sub", state, term.co("mul", write, erased))
+        state = term.co("add", state, term.co("mul", write, v))
+        return state, term.ein((term.B, *lead, dv), q, state, name="read")
 
-    return term.recurrence(args, state, (term.B, position, *lead, dv), memory, step, "memory")
+    return term.recurrence(args, (term.B, *lead, dk, dv), (term.B, position, *lead, dv), span, step, "memory")
+
+
+SPAN = Attr("span")
+HORIZON = Attr("memory")
 
 
 from ..defn import scan as scan_rules  # noqa: E402  (after the statements it reads: it imports them from this module)
@@ -299,32 +337,28 @@ class DeltaRule(Primitive):
         change of v moves o by dV w and of a per-head decay by V diag(c) w, both O(|o|); beta's at s too, erasing or
         not: it scales the solve's row s by d beta_s / beta_s through a unit lower-triangular map of entries at most 1
         (P141). A per-channel decay enters P, and q, k move w itself: not radial."""
-        slots = op.attrs["slots"]
-        dk, dv = (orders.numel(op.inputs[slots.index(s)].dims[-1:]) for s in ("q", "v"))
+        tr, inputs = scan_rules.binding(op)
+        dk, dv = (orders.numel(inputs[s].dims[-1:]) for s in (tr.key, tr.value))
         if threshold >= min(dk, dv):
             return ()
-        lead = len(op.inputs[slots.index("q")].dims) - 1
-        radial = {"v", "beta"}
-        if "decay" in slots and len(op.inputs[slots.index("decay")].dims) == lead:
-            radial.add("decay")
-        return tuple(i for i, s in enumerate(slots) if s in radial)
+        radial = (tr.value, tr.strength, tr.decay if tr.per == "head" else None)
+        return tuple(sorted(tr.index(s) for s in radial if s is not None))
 
     def defn(self, op):
         """A recurrence along the positions from a zero state S (lead x dk x dv): S <- decay S (per channel or head),
         minus, erasing, beta k (k . S), plus beta k v; the output q . S."""
-        slots = op.attrs["slots"]
-        ins = dict(zip(slots, op.inputs))
-        lead = term.leading(ins["q"])[2:] + term.features(ins["q"].dims[:-1])
-        dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
-        memory = op.attrs["memory" if _short_memory(op) else "span"]
-        channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
-        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
-        return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx), coherence=op.attrs["memory"])
+        from ..defn.memo import scope
+        out = _expression(op.inputs, op.attrs["erase"], op.attrs["operand_indices"], op.attrs["span"])
+        with scope():
+            certificate = scan_rules.memory_certificate(out, op.inputs)
+            bands = _gate_intervals(out, op.inputs, certificate)
+            if certificate is not None:
+                out = replace(out, memory=op.attrs["memory"])
+        return term.Defn(out, lambda xs, w, ctx: _scan(op, out, bands, xs, ctx), coherence=op.attrs["memory"])
 
     sums = Sums.DECLARED
 
     def sum_rule(self, op, d):
-        from dataclasses import replace
         from ..defn import accumulate
         from ..defn.contractions import summed
         from .base import backward_coherence, backward_sum, gradient_formed
@@ -339,7 +373,8 @@ class DeltaRule(Primitive):
                 law = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
                 sums.append(_read_sum(site.what, memory, law, op, d, (TRAINED_MEMORY,)))
             else:
-                shared = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
+                tr, inputs = scan_rules.binding(op)
+                shared = inputs[tr.probe] is inputs[tr.key] or rules.init_coherent(op, d.assumptions)
                 law = Coherence.ALIGNED if shared else Coherence.INDEPENDENT
                 sums.append(_read_sum(site.what, site.length, law, op, d))
         keys = set(summed(scan.out))
@@ -372,10 +407,12 @@ class DeltaRule(Primitive):
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
             return Law.UNKNOWN
-        return averaged(laws[2])
+        tr, _ = scan_rules.binding(op)
+        return averaged(laws[tr.index(tr.value)])
 
     def capture_inputs(self, op, laws, scales):
-        return (2,)
+        tr, _ = scan_rules.binding(op)
+        return (tr.index(tr.value),)
 
     @staticmethod
     def delta_rule(graph: Graph, q: Tensor, k: Tensor, v: Tensor, decay: Tensor | None, beta: Tensor | None,
@@ -417,8 +454,10 @@ class DeltaRule(Primitive):
         if not memory.le(graph.counts.seq):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.counts.seq} on some ray: "
                              "a state cannot hold more positions than exist")
+        addresses = iter(range(len(inputs)))
+        indices = tuple(None if t is None else next(addresses) for t in (q, k, v, beta, decay))
         return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory, span=graph.counts.seq,
-                         erase=bool(erase), slots=tuple(slots), **per)
+                         erase=bool(erase), slots=tuple(slots), operand_indices=indices, **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set, assumes = exponents.declare(kind, exponents.summary(scan_rules.unroll, 0))
@@ -427,14 +466,15 @@ class DeltaRule(Primitive):
     def rescaling(self, op):
         # o = sum_s beta_s (q . Phi k_s) v_s: degree one in q, v, k and beta; the erasure's I - beta k k^T ties k and
         # beta (beta k^2 fixed), and pins k without a beta slot; the decay enters Phi's products: pinned
-        index = {slot: i for i, slot in enumerate(op.attrs["slots"])}
-        tied = op.attrs["erase"] and "beta" in index
-        free = ("q", "v") if op.attrs["erase"] and not tied else ("q", "v", "k", "beta")
-        ties = ({index["k"]: 2, index["beta"]: 1},) if tied else ()
-        return rescaled(op, {index[slot]: 1 for slot in free if slot in index}, ties)
+        tr, _ = scan_rules.binding(op)
+        tied = tr.erase and tr.strength is not None
+        free = (tr.probe, tr.value) if tr.erase and not tied else (tr.probe, tr.value, tr.key, tr.strength)
+        ties = ({tr.index(tr.key): 2, tr.index(tr.strength): 1},) if tied else ()
+        return rescaled(op, {tr.index(s): 1 for s in free if s is not None}, ties)
 
     def carried(self, op):
-        return (op.inputs[2],)             # mixes the values' coordinates over positions
+        tr, inputs = scan_rules.binding(op)
+        return (inputs[tr.value],)
 
     def dependence(self, op):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
@@ -442,25 +482,29 @@ class DeltaRule(Primitive):
         # derives (UNCORRELATED_SCORES). Its second moment pairs the keys' covariance across positions with the
         # values' (claims.DELTA_RULE_SHARED_PROJECTION); a self-query's scores are its keys' Gram
         memory = op.attrs["memory"]
-        return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
+        tr, inputs = scan_rules.binding(op)
+        q, k, v = (tr.index(s) for s in (tr.probe, tr.key, tr.value))
+        tied = inputs[tr.probe] is inputs[tr.key]
+        return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if set(pair) != {q, k}),
                           averaged=memory, given_input=not provenance.count_grows(memory),
-                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
+                          across=((k, v),) + (((q, k),) if tied else ()), means=(k, v))
 
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
-        s = dict(zip(op.attrs["slots"], xs))
+        tr, inputs = scan_rules.binding(op)
+        s = tr.bind(xs)
         # odd in q and v (linear) and in k (the state is odd in k: writes are linear in k, the erasure even)
-        gates = provenance.par_generic(*(s[slot] for slot in ("beta", "decay") if slot in s))
-        q, k = op.inputs[0], op.inputs[1]
-        out = provenance.par_mul(provenance.par_mul(provenance.par_mul(s["q"], s["k"]), s["v"]), gates)
+        gates = provenance.par_generic(*(s[slot] for slot in (tr.strength, tr.decay) if slot in s))
+        q, k = inputs[tr.probe], inputs[tr.key]
+        out = provenance.par_mul(provenance.par_mul(provenance.par_mul(s[tr.probe], s[tr.key]), s[tr.value]), gates)
         if not provenance.grows(q.dims[-1:]):
             return out
-        pq, pk = (provenance.summed_parity(s[slot], sweep.out) for slot in ("q", "k"))
+        pq, pk = (provenance.summed_parity(s[slot], sweep.out) for slot in (tr.probe, tr.key))
         coherent = q is k or not provenance.odd_product(pq, pk)
         if q is k:
             reason = "an operand with itself"
         elif coherent:
-            reason = provenance.coherent_reason("q and k", s["q"], s["k"], sweep.out.pretrained)
+            reason = provenance.coherent_reason("q and k", s[tr.probe], s[tr.key], sweep.out.pretrained)
         else:
             reason = "odd under " + ", ".join(provenance.odd_sources(pq, pk))
         over = q.dims[-1:]
@@ -475,25 +519,26 @@ class DeltaRule(Primitive):
         # |d decay| + e a (K^2 |dbeta| + 2 b K |dk|) and ||d(beta k v^T)|| <= K V |dbeta| + b V |dk| + b K |dv|, gives
         # ||dS_t|| <= G x (those terms), and do_t = S_t^T dq + dS_t^T q'. A head's l2 norm is at most the slot's
         # (sqrt(numel) RMS); the output's RMS over H dv features is at most a head's l2 norm / sqrt(dv).
-        slots = op.attrs["slots"]
-        s, dims = dict(zip(slots, xs)), dict(zip(slots, (t.dims for t in op.inputs)))
-        root = {name: extent(ctx, dims[name]) ** 0.5 for name in ("q", "k", "v")}
+        tr, inputs = scan_rules.binding(op)
+        slots = sorted(inputs, key=tr.index)
+        s, dims = tr.bind(xs), {slot: x.dims for slot, x in inputs.items()}
+        root = {name: extent(ctx, dims[name]) ** 0.5 for name in (tr.probe, tr.key, tr.value)}
         q, k, v = (least(root[n] * s[n].size_in("rms"), extent(ctx, dims[n][-1:]) ** 0.5 * s[n].size_in("max"))
-                   for n in ("q", "k", "v"))
-        b = s["beta"].size_in("max") if "beta" in s else const(1.0)
-        a = s["decay"].size_in("max") if "decay" in s else const(1.0)
-        e = 1.0 if op.attrs["erase"] else 0.0
+                   for n in (tr.probe, tr.key, tr.value))
+        b = s[tr.strength].size_in("max") if tr.strength in s else const(1.0)
+        a = s[tr.decay].size_in("max") if tr.decay in s else const(1.0)
+        e = 1.0 if tr.erase else 0.0
         rho = a * (1 + e * b * k * k)
         g = const(1.0)
         for _ in range(ctx.seq_len - 1):
             g = 1 + rho * g
         sigma = b * k * v * g
-        out = extent(ctx, dims["v"][-1:]) ** -0.5
+        out = extent(ctx, dims[tr.value][-1:]) ** -0.5
         reads = q * g * out
-        lips = {"q": sigma * root["q"] * out, "k": reads * (2 * e * a * b * k * sigma + b * v) * root["k"],
-                "v": reads * b * k * root["v"], "beta": reads * (e * a * k * k * sigma + k * v),
-                "decay": reads * sigma * (1 + e * b * k * k)}
-        return OpBound(tuple("max" if name in ("beta", "decay") else "rms" for name in slots),
+        lips = {tr.probe: sigma * root[tr.probe] * out, tr.key: reads * (2 * e * a * b * k * sigma + b * v) * root[tr.key],
+                tr.value: reads * b * k * root[tr.value], tr.strength: reads * (e * a * k * k * sigma + k * v),
+                tr.decay: reads * sigma * (1 + e * b * k * k)}
+        return OpBound(tuple("max" if name in (tr.strength, tr.decay) else "rms" for name in slots),
                        tuple(lips[name] for name in slots), q * sigma * out)
 
     # ----- execution -----------------------------------------------------------------------------------------------
@@ -511,12 +556,13 @@ class DeltaRule(Primitive):
         tape's (moments are LLN limits)."""
         from ..tp.series import Scalar, Series
         from ..tp.tape import Node
-        tape, slots = model.tape, op.attrs["slots"]
+        tape = model.tape
+        tr, _ = scan_rules.binding(op)
 
         def scan(*nodes):
-            s = dict(zip(slots, nodes))
-            q, k, v = s["q"], s["k"], s["v"]
-            decay, beta, erase = s.get("decay"), s.get("beta"), op.attrs["erase"]
+            s = tr.bind(nodes)
+            q, k, v = s[tr.probe], s[tr.key], s[tr.value]
+            decay, beta, erase = s.get(tr.decay), s.get(tr.strength), tr.erase
             T = q.shape[1]
             lead_axes, dk, dv = tuple(q.axes[2:-1]), q.axes[-1], v.axes[-1]
             key_moment = (dk,) if model.layout.grows(dk) else ()

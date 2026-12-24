@@ -533,11 +533,8 @@ def _instruction(t, visit, local, region):
         case term.Co():
             return _coordinate(t, visit, local, region)
         case term.Rec():
-            from .scan import rank_one, unroll
-            transition = rank_one(t)
-            require(transition, t, "a differentiated transition bound for this recurrence")
-            return Reading(t, tuple(map(visit, t.args)), program.unroll(t, transition), summary(unroll, 0),
-                           domain=lambda op: transition.matches(op, t))
+            from .scan import reading
+            return reading(t, visit)
         case term.Stop(arg=x):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.stop_gradient(a, n), stopped())
         case term.Const(value=0, like=term.Input() as x):
@@ -926,8 +923,9 @@ def instantiate(op, out, declared, *, requested=None):
         require(out is actual, out, "the executed multiplier including its table and inverse")
         if any(isinstance(v, term.Co) and v.fn == "div" for v in nodes):
             require(bounds.known_scale(op, actual), out, "a certified nonzero denominator for the executed table")
-    require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
-            and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
+    inputs = cell.local_inputs()
+    require(cell.transfer is not None and len(inputs) == len(op.inputs)
+            and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(inputs)),
             out, "one local instruction with the op's actual input ports")
     if requested is not None:
         require(requested.transfer is cell.transfer, out, "the transfer of this exact instruction")

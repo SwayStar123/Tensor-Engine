@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from .. import coordinates, core
-from . import structure, term
+from . import bounds, term
 from .memo import fact
 
 
@@ -42,7 +42,7 @@ def _path(defn):
                 step = "start"
             case term.Fold(step=term.Input() as x, stream=term.Input()) if t is defn.out and t.labels == x.labels:
                 step = "replace"
-            case term.Co(args=(x,)) if (t.labels == x.labels and (act := structure.activation(t))
+            case term.Co(args=(x,)) if (t.labels == x.labels and (act := bounds.image(t))
                                         and act.preserves_values):
                 step = "identity"
             case term.Co(fn="add", args=(x, term.Const() | term.Buf())) if t.labels == x.labels:

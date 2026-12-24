@@ -30,6 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import Assumptions
+from . import executors
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -117,7 +118,12 @@ class _Params(torch.nn.ParameterDict):
         return [(k.replace(self.DOT, "."), v) for k, v in super().items()]
 
 
+# a method read from the model's executors: the tables of what it runs
+_from_executors = executors.read_from(lambda model, *args, **kwargs: model.executors)
+
+
 class GraphModel(torch.nn.Module):
+    @executors.read_from(lambda model, graph, derivation, *args, **kwargs: derivation and derivation.executors)
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
                  init_law: InitLaw | str = InitLaw.GAUSSIAN, *, product_trial: bool = False):
@@ -136,6 +142,8 @@ class GraphModel(torch.nn.Module):
             limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
             require_ray_domain(limits, shape.ratios, refused)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
+        # what every op runs from: the derivation's executors (bound above), else (rules alone) the tables as they are now
+        self.executors = executors.capture()
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
@@ -220,7 +228,8 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth, position_axis=lambda t: self._extents[t].axis)
+                           init_growth=self.init_growth, position_axis=lambda t: self._extents[t].axis,
+                           executors=self.executors)
 
     @cached_property
     def _extents(self):
@@ -278,6 +287,7 @@ class GraphModel(torch.nn.Module):
 
     # ----- init-time scale theory ---------------------------------------------------------------
     @cached_property
+    @_from_executors
     def correlated(self) -> dict:
         """The ops reading correlated operands as independent (`provenance.correlated_operands`) by output name, with
         their records: every constant read from their independence rejects."""
@@ -287,6 +297,7 @@ class GraphModel(torch.nn.Module):
         return out
 
     @cached_property
+    @_from_executors
     def scalar_maps(self) -> dict[str, ScalarMap]:
         """The ops of `correlated` whose output is a scalar function of one zero-mean Gaussian tensor in their own block
         (`scalar_maps.scalar_maps`), by output name: their init moments are computed under its Gaussian law."""
@@ -302,6 +313,7 @@ class GraphModel(torch.nn.Module):
                                          or c.law_mean)]
 
     @cached_property
+    @_from_executors
     def own_rows(self) -> dict[str, OwnRow]:
         """The linear uses reading their weight's own rows (`own_rows.own_rows`), by output name; their moment reads the
         init law's fourth moment, of independent entries only."""
@@ -311,6 +323,7 @@ class GraphModel(torch.nn.Module):
                 for name, row in rows.items()}
 
     @cached_property
+    @_from_executors
     def unpredicted(self) -> dict[str, str]:
         """Why each op whose init moment has no rule has none, by output name: dependent operands (not a `scalar_maps`
         op) through its first dependent record, or an own-row use whose coefficient `own_rows` does not derive.
@@ -323,10 +336,12 @@ class GraphModel(torch.nn.Module):
                 out[name] = row.refusal()
         return out
 
+    @_from_executors
     def weight_std(self, op: Op) -> float:
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
         return weight_std(op, self.ctx)
 
+    @_from_executors
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
                       with_rho: bool = False, make_unit: bool = False, batch: int | None = None,
                       inputs: Mapping[str, float] | None = None, with_laws: bool = False):
@@ -408,6 +423,7 @@ class GraphModel(torch.nn.Module):
         return out
 
     @cached_property
+    @_from_executors
     def _fact_producers(self) -> frozenset[Op]:
         """The ops a rule reads by value (`Primitive.fact_producers`): unit scaling gives them no constant."""
         assumptions = (resolve_assumptions(self.graph, Assumptions()) if self.derivation is None
@@ -428,6 +444,7 @@ class GraphModel(torch.nn.Module):
         gains = rule.gains([x[0] for x in xs], y[0], OwnNumbers(ctx))
         return {s: sum(g * c.get(s, 0.0) for g, c in zip(gains, ins) if g is not None) for s in sources}
 
+    @_from_executors
     def unit_op_scales(self, seq_len: int) -> dict[tuple[Op, int], float]:
         """Unit scaling's op constants: divide the output of each op with a unit-scaling constant (per layer) by its
         predicted init RMS, correlations across positions included, so it starts at unit scale; a producer a rule reads
@@ -480,6 +497,7 @@ class GraphModel(torch.nn.Module):
         value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
         return torch.nn.Parameter(value, requires_grad=op.param.trainable)
 
+    @_from_executors
     def initial_params(self) -> dict[str, torch.nn.Parameter]:
         """Every stored parameter at a fresh engine init (`_init`), drawn in graph order from the global RNG; a shared
         parameter at its first use."""
@@ -511,6 +529,7 @@ class GraphModel(torch.nn.Module):
         the parameter is shared between uses with different base gains under unit scaling)."""
         return self.use_multiplier(self.first_use[name])
 
+    @_from_executors
     def factor(self, op: Op) -> float:
         """The op's fused multiplier: fixed, or derived (relative to the base shape) times the op's base
         value (`Primitive.base_factor`)."""
@@ -548,6 +567,7 @@ class GraphModel(torch.nn.Module):
         return frozenset(reads)
 
     @cached_property
+    @_from_executors
     def _init_forward(self) -> dict[str, Mono] | None:
         """Every tensor's init scale under the rules: `solve.forward_scales` at sigma = init std x multiplier."""
         if self.derivation is None:
@@ -589,6 +609,7 @@ class GraphModel(torch.nn.Module):
             else:
                 run(op, 0)
 
+    @_from_executors
     def forward(self, tokens: torch.Tensor | None, record: bool = False, retain_grad: bool = False,
                 inputs: Mapping[str, torch.Tensor] | None = None, fold: bool = False):
         """Returns logits for each loss input and, if ``record``, every tensor (block tensors per layer).
@@ -629,6 +650,7 @@ class GraphModel(torch.nn.Module):
             w = w.detach()
         return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
 
+    @_from_executors
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""
         w = None if op.param is None else self.used_parameter(op, layer)

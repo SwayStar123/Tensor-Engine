@@ -92,7 +92,8 @@ def test_a_gate_reading_a_residual_stream_states_its_pooled_energy():
     default) and `pooled gate energy` is stated. Load-bearing: the executed energy at layer 1 is ~3% (10 bands) below
     the pooled reading; layer 0 (the stream is x) holds it."""
     g = stream_graph()
-    assert POOLED_GATE_ENERGY in _stated(g) and gate_laws(g.tensors["o"].producer)["decay"] is None
+    op = g.tensors["o"].producer
+    assert POOLED_GATE_ENERGY in _stated(g) and gate_laws(op)[op.attrs["slots"].index("decay")] is None
     scales = {"x": 1.0, "r": 4.0}
     _, pooled, mean, band = _scan(g, BASE, scales, 64, depth={"stream": 2}, layer=0)
     assert abs(mean - pooled) < band, ("layer 0 control", mean, pooled, band)

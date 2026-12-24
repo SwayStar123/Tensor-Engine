@@ -8,6 +8,6 @@ defaultTargets = ["TensorEngineCore"]
 name = "TensorEngineCore"
 roots = ["TensorEngine.Core.Api"]
 # every module Api may import: `tools/build_core.py` `modules` (Api's import closure) must stay inside these
-globs = ["TensorEngine.Core.+", "TensorEngine.Rules.+", "TensorEngine.Generated.Desiderata",
+globs = ["TensorEngine.Core.+", "TensorEngine.Rules.+",
          "TensorEngine.Generated.Credit", "TensorEngine.Generated.Readings", "TensorEngine.Generated.Rests",
          "TensorEngine.Ops", "TensorEngine.Ops.Elementwise"]

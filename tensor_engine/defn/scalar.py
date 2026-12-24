@@ -22,6 +22,29 @@ from .memo import dependent
 _KERNELS = dict(ACTIVATIONS)
 
 
+def _kernel(fn, *, registry=False) -> str | None:
+    """The original executor's validated family name, or None for a replacement."""
+    # Until torch_ops is loaded its table comes from the registry.
+    table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
+    family, member, _ = fn.partition("@")
+    current = ACTIVATIONS.get(family)
+    # A new registration may carry its own executor contract, never a built-in wire law.
+    original = _KERNELS.get(family, current if registry else None)
+    if original is None:
+        return fn if family not in ACTIVATIONS and fn not in ACTIVATIONS and fn not in table else None
+    if current is None or current.torch is not original.torch:
+        return None
+    if not member:
+        return fn if fn not in table or table[fn] is resolve(original.torch) else None
+    if current.parameter is not original.parameter or fn in ACTIVATIONS or fn in table:
+        return None
+    try:
+        ACTIVATIONS[fn]  # The registry validates the parameter and constructs the member.
+    except (KeyError, ValueError):
+        return None
+    return family
+
+
 def machine_epsilon(ctx):
     """The machine epsilon literal, resolved at execution, not at trace."""
     import torch

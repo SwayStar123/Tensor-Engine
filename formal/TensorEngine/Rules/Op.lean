@@ -105,6 +105,8 @@ structure OpInfo where
   chartSlopeOuter : String := ""
   hiddenDiagonal : Option Exp := none -- keymask: P^1/2 below a hidden self-contraction diagonal (`keymask.hidden_diagonal`)
   slots : List String := []          -- attrs["slots"], in input order
+  properties : Array Bool := #[]     -- checked equation properties in theorem order
+  ports : Array (Option Nat) := #[]  -- theorem role → bound input, absent optional roles kept
   memory : Option Exp := none        -- attrs.get("memory")
   erase : Bool := false              -- attrs.get("erase")
   copyAxis : String := ""            -- attrs["copy_axis"].name: the dim an op records as its copy axis ("": none)

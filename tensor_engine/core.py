@@ -224,6 +224,58 @@ def _fraction(q: Fraction) -> str:
     return " ".join(map(_integer, _parts(q)))
 
 
+def _transition_port(x) -> str:
+    """Direct producer contracts, in the producer's logical feature order."""
+    from .defn.memo import term_for
+    from .defn.reads import valued
+    from .primitives import of
+    from .defn.scan import transition_source
+    x = transition_source(x)
+    if x.producer is None:
+        return "0 0"
+    p = of(x.producer)
+    producer = term_for(p, x.producer)
+    bounds = p.value_bounds(x.producer)
+    body = "0"
+    if producer is not None:
+        try:
+            wire, _ = valued(x.producer, producer, "transition")
+        except DerivationError:
+            return "0 0"   # Unknown port evidence need not invalidate an unrelated state update.
+        rounding = producer.l2_rounding
+        cap = "0" if rounding is None else "1 " + _fraction(rounding.squared_cap)
+        body = f"1 {wire.partition(' ')[2]} {cap}"
+    band = "0" if bounds is None else "1 " + " ".join(_fraction(Fraction(q)) for q in bounds)
+    return f"{body} {band}"
+
+
+@verified(lambda op, definition, erasure=None: None)
+def transition_radius(op, definition, erasure: tuple[int, int | None] | None = None) -> Fraction | None:
+    """Real step gain on the declared layout, producer intervals and guarded key caps.
+    Without a rounding contract a real unit ball alone never certifies the extra
+    (key port, optional strength port) premise for executed keys."""
+    from .defn import memo, term
+    from .defn.reads import valued
+    from .defn.scan import physical_axes
+    if isinstance(definition.out, term.Rec) and not physical_axes(definition.out, op.inputs):
+        return None
+    try:
+        wire, _ = valued(op, definition, "transition")
+        request = "0"
+        if erasure is not None:
+            key, strength = erasure
+            request = f"1 {key} " + ("0" if strength is None else f"1 {strength}")
+        with memo.scope():
+            answer = ask(" ".join([wire, *map(_transition_port, op.inputs), request]))
+        if answer == "_":
+            return None
+        num, den = answer.split()
+        return Fraction(int(num, 0), int(den, 0))
+    except (DerivationError, CoreError):
+        # The valued wire excludes e.g. reversed scans and slots absent from the DAG.
+        return None
+
+
 def _mono(m: Mono) -> str:
     return " ".join([str(len(m._powers)), *(f"{_name(a)} {_fraction(p)}" for a, p in m._powers)])
 

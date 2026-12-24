@@ -3286,3 +3286,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   floats a product's literal to its top and pulls it out of a sum or mean; `selection.selected_sum` reads products of
   any shape and size and literals anywhere, including inside an unnormalized measure (the one-Ein, three-factor shape
   is gone).
+- **Executors are frozen per reading (2026-12-23).** A swap in `activations.ACTIVATIONS` or `torch_ops.ACTIVATIONS` could
+  change what an existing scan or `GraphModel` ran (a decay cap dropped on rebind, memoised evidence unchecked). Each
+  reading now takes a snapshot (`executors`): memo scopes, derivations, bound kernels and `GraphModel` read and run from
+  it, and caches reading the tables are keyed on it. A later write reaches new readings only.
+- **The snapshot covers setup and loading (2026-12-23).** `GraphModel` construction, init readings and scale gates, and
+  `parameterize`, now read the derivation's tables, not the live ones. A pickle carries a content digest per entry, and
+  a load refuses, naming the table and entries, where this process's differ.
+- **Saved derivations are portable (2026-12-24).** A pickled snapshot identifies each table entry by qualified names,
+  closed-over parameters and declared fields (floats to 12 digits), not bytecode, so it loads on another Python or torch;
+  a refusal names the entry and both functions. Two different lambdas of one scope read alike. A table first imported
+  after a derivation no longer refuses its pickle.

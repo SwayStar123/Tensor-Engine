@@ -54,6 +54,7 @@ import TensorEngine.Axioms.AttentionHeads
 import TensorEngine.Axioms.TrainedStack
 import TensorEngine.Axioms.AdamPositions
 import TensorEngine.Axioms.Recurrence
+import TensorEngine.Axioms.Transition
 import TensorEngine.Axioms.StreamMix
 import TensorEngine.Axioms.Routing
 import TensorEngine.Axioms.UpdateNorms

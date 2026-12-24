@@ -15,7 +15,7 @@ from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.parameterization import COEFFICIENTS, factor_branches, require_branch, require_factor_branch
-from tensor_engine.primitives.delta_rule import _rounds_to_unit
+from tensor_engine.primitives.norm import _rounds_to_unit
 from tensor_engine.primitives.feature_softmax import (sharpness_deviation)
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.torch_model import GraphModel, Shape

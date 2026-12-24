@@ -329,7 +329,7 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
     have := kr_eval env bound
     simp only [eval]; kr_tac
   | .fail what => by simp only [eval]; kr_tac
-  | .regime operand gain saturates _ => by
+  | .regime operand gain saturates _ _ => by
     have := kr_eval env operand
     have := kr_eval env gain
     simp only [eval]; kr_tac
@@ -396,6 +396,8 @@ theorem kr_holds (env : Env) : ∀ c : Cond, KR (holds env c)
   | .absent e => by
     have := kr_eval env e
     simp only [holds]; kr_tac
+  | .bound _ => by simp only [holds]; exact kr_need _ _
+  | .atPort _ => by simp only [holds]; exact kr_pure _
   | .flag f => by simp only [holds]; exact kr_pure _
   | .deviatingAlong axis => by
     simp only [holds]

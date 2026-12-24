@@ -20,11 +20,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from enum import Enum, auto
+from fractions import Fraction
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
+from ..executors import Kernel
 from .memo import fact, table
 from ..exponents import ONE, Mono, is_mono
 from ..graph import Dim, ExtentTuple, Reduction
@@ -554,6 +556,13 @@ class Rec(Term):
 
 
 @dataclass(frozen=True)
+class L2Rounding:
+    """The squared-norm bound when the kernel guard accepts (key, ctx)."""
+    squared_cap: Fraction
+    check: Callable
+
+
+@dataclass(frozen=True)
 class Defn:
     out: Term
     executes_as: Callable | None = None       # kernel for a primitive; absent for Graph.define
@@ -565,6 +574,11 @@ class Defn:
     coherence: Mono | None = None        # effective horizon of the moment reading
     tape_layout: bool = False   # lowering converts physical axes to the TP tape layout
     domain: tuple[Ix, ...] = ()  # index requirements retained after simplifying the value
+    l2_rounding: L2Rounding | None = None
+
+    def __post_init__(self):
+        if self.executes_as is not None and not isinstance(self.executes_as, Kernel):
+            object.__setattr__(self, "executes_as", Kernel(self.executes_as))
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,

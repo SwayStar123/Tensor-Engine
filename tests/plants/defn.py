@@ -114,6 +114,47 @@ def _direction(reverse):
     return reads._encode(op, term.Defn(out))
 
 
+def _projection_collision(conflict):
+    from tensor_engine.rulecheck_fields import _projections
+    from tensor_engine.rulelang import Item, Port, RuleSet, Sum, NOTHING
+    a = Port(0, lambda _: 0)
+    b = Port(0, lambda _: 1) if conflict else a
+    return _projections(RuleSet("probe", Sum(Item("input", a), Item("size", b)), NOTHING, ()))
+
+
+def _shared_fibre(entries):
+    from tensor_engine.defn import run
+    d = term.feature(Graph().dim("d"))
+    args = tuple(term.Input((term.B, term.P, d), i) for i in range(2))
+    rec = term.recurrence(args, (term.B, d), args[0].labels, ONE, lambda s, u, v: (u, v), "memory")
+    xs = [torch.ones(1, 2, n) for n in (3, entries)]
+    return run.interpret(term.Defn(rec), None, xs, None, context())
+
+
+def _transition_wire(fault):
+    """The transition certificate needs the actual scalar, axes, step instructions and bound slots."""
+    from tensor_engine.defn.diff import Differential
+    g = Graph()
+    d = g.dim("d")
+    op = g.act(g.input("x", d, encoding=DENSE), "relu").producer
+    lab = term.Label("unplaced", term.STORAGE) if fault == "layout" else term.feature(d)
+    x = term.Input((term.B, term.P, lab), 0)
+
+    def update(s, u):
+        gate = term.co("leaky_relu@0.2" if fault == "family" else "sigmoid", u)
+        y = term.ein(s.labels, s, gate)
+        if fault == "differential":
+            y = Differential(s.labels, y.args, like=u)
+        if fault == "missing":
+            y = u
+        if fault == "unknown":
+            y = term.Term(s.labels)
+        return y, y
+
+    r = term.recurrence((x,), (term.B, lab), x.labels, ONE, update, "memory")
+    return reads.valued(op, term.Defn(r), "transition")
+
+
 def _undeclared(growing, contraction, name=None):
     g = Graph()
     d = g.dim("d", width=int(growing))
@@ -415,14 +456,21 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
           "tensor_engine.defn.term:_walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
-          "tensor_engine.defn.reads:_degree_kernel": Plant(
-              lambda: reads._degree_kernel("leaky_relu@2"), lambda: reads._degree_kernel("leaky_relu@0.25"),
+          "tensor_engine.defn.scalar:_kernel": Plant(
+              lambda: scalar._kernel("leaky_relu@2"), lambda: scalar._kernel("leaky_relu@0.25"),
               fired=lambda name: name is None, silent=lambda name: name == "leaky_relu"),
-          "tensor_engine.defn.reads:_wire.<locals>.node": guards(
-              _direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
+          "tensor_engine.defn.reads:_wire.<locals>.ls": guards(
+              _transition_wire, (None,), [("layout",)], DerivationError),
+          "tensor_engine.defn.reads:_wire.<locals>.node": (
+              *guards(_direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
+              *guards(_transition_wire, (None,), [("differential",), ("family",), ("missing",), ("unknown",)],
+                      DerivationError)),
           "tensor_engine.defn.constants:_Abstract._pair": guards(
               _abstract_pair, (term.Const((), 1),),
               [(term.Slot(()),)], _UnsupportedTerm),
+          "tensor_engine.rulecheck_fields:_projections.<locals>.record": guards(
+              _projection_collision, (False,), [(True,)], ValueError),
+          "tensor_engine.defn.run:_unrolled": guards(_shared_fibre, (3,), [(1,)], ValueError),
           "tensor_engine.defn.run:_Interpreter._shape": guards(_extent, (True,), [(False,)]),
           "tensor_engine.defn.run:_Interpreter._move": guards(
               _movement, (term.Aff(term.P, term.P),),

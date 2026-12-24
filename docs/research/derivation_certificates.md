@@ -83,7 +83,7 @@ reports the member premises a solve uses with every certified step (`named_repor
   holds every claim a row rests on is stated, not mechanised. An empty set of alternatives
   is allowed only with no change terms and no failure on this solve (`LazyMember`).
 * Nondegenerate (`nondegenerate_met`): every op has a recipe forward call. `regimeReads` takes the saturating
-  reads and `Generated.desideratumReads` from the specialized rules, resolving named slots before substitution.
+  reads and those marked as desiderata on each specialized regime, resolving operand addresses before substitution.
   For a forward read with an exact attained operand, impose `operand + gain ≥ 0` even when missed. Otherwise
   (including delta reads), the attained scale at `x*` must meet that threshold or the read must have its own
   premise, `nondegenerate read at <operand> (<slot>, <role>) at <output>`. The operand and role are escaped;
@@ -241,7 +241,8 @@ its output gradient back to the input. A decided choice needs all possible branc
 `sends`, `csum`, `osum`, `live` and `loss` are trusted.
 A sum's premise (`Under.over`, `Generated.gradientCounts`) is unnecessary only where its count evaluates to
 exponent zero on this projection. Other decided facts have no core checker yet
-(a contraction's share in an upper-bound row);
+(a contraction's share in an upper-bound row, or the `ports` and `properties` of an equation binding:
+strict replay refuses these reads because the bound graph does not prove the equations);
 `parameterize` is not certified.
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as

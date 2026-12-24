@@ -60,7 +60,7 @@ def Expr.linear (bound : List String) : Expr → Bool
   | .maxOf b | .prune b => !b.tainted bound && b.linear bound
   | .effectiveCount s _ | .sumGains s _ => !s.tainted bound && s.linear bound
   | .saturate a b => a.linear bound && b.linear bound
-  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ _ =>
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ _ _ =>
     a.linear bound && b.linear bound
   | .ite c a b => c.linear bound && a.linear bound && b.linear bound
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.linear bound
@@ -87,7 +87,7 @@ def Cases.linear (bound : List String) : Cases → Bool
   | .cons _ e rest => e.linear bound && rest.linear bound
 
 def Cond.linear (bound : List String) : Cond → Bool
-  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+  | .flag _ | .bound _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
   | .absent e => e.linear bound
   | .le a b => !a.tainted bound && !b.tainted bound && a.linear bound && b.linear bound
   | .not c => c.linear bound
@@ -112,7 +112,7 @@ def Expr.claims : Expr → List ClaimRead
   | .deviation _ _ b | .each _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b => b.claims
   | e@(.effectiveCount b _) | e@(.sumGains b _) => .helper e :: b.claims
   | .scale c _ _ b => .named c.name :: b.claims
-  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _ _
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _ _ _
   | .letE _ a b => a.claims ++ b.claims
   | .ite c a b => c.claims ++ a.claims ++ b.claims
   | .claim c args _ | .actingClaim c args _ _ _ => .named c.name :: args.claims
@@ -134,7 +134,7 @@ def Cases.claims : Cases → List ClaimRead
   | .cons _ e rest => e.claims ++ rest.claims
 
 def Cond.claims : Cond → List ClaimRead
-  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => []
+  | .flag _ | .bound _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => []
   | .absent e => e.claims
   | .le a b => a.claims ++ b.claims
   | .not c => c.claims
@@ -316,7 +316,7 @@ def Expr.refMono (n : String) (mono : Bool) : Expr → Bool
   | .acting parts _ _ _ => parts.refMono n mono
   | .deviation _ _ b | .each _ b | .term b _ _ | .maxOf b | .prune b | .scale _ _ _ b | .times b _
   | .effectiveCount b _ | .sumGains b _ => b.refMono n false
-  | .sub a b | .orElse a b | .saturate a b | .regime a b _ _ => a.refMono n false && b.refMono n false
+  | .sub a b | .orElse a b | .saturate a b | .regime a b _ _ _ => a.refMono n false && b.refMono n false
   | .case _ cs => cs.refMono n mono
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.refMono n
   | .updateGains fi fo _ pos rank _ =>
@@ -341,8 +341,12 @@ def Cond.refMono (n : String) : Cond → Bool
   | .le a b => a.refMono n false && b.refMono n false
   | .not c => c.refMono n
   | .and a b | .or a b => a.refMono n && b.refMono n
-  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+  | .flag _ | .bound _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
 end
+
+/-- A permutation check alone does not establish that the graph's ports and
+    properties bind the executed equations. Strict replay cannot assume them. -/
+def equationBinding := "equation binding (ports and properties)"
 
 mutual
 /-- The decided items `e` reads (any branch). `mono`: `e`'s terms reach the rule's terms and effects unchanged or summed
@@ -353,6 +357,7 @@ mutual
 def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List String
   | .var v => (v.decided env own).toList
   | .attr a => a.decided.toList
+  | .item _ (some (.port _)) => [equationBinding]
   | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ | .ref _ => []
   | .sum a b | .cat a b | .seq a b => a.decided env own mono ++ b.decided env own mono
   | .ite (.flag .floorBound) a b =>
@@ -368,7 +373,7 @@ def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List 
   | .saturate a b =>
     (if mono || saturateExact env a b then [] else ["saturate (a minimum over unknowns)"]) ++
       a.decided env own ++ b.decided env own
-  | .sub a b | .orElse a b | .regime a b _ _ => a.decided env own ++ b.decided env own
+  | .sub a b | .orElse a b | .regime a b _ _ _ => a.decided env own ++ b.decided env own
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.decided env own
   | .updateGains fi fo how pos rank _ =>
     fi.decided env own ++ fo.decided env own ++ how.decided env own ++ pos.decided env own ++ rank.decided env own
@@ -393,6 +398,7 @@ def Cond.decided (env : Env) (own : Own) : Cond → List String
   | .flag f => (f.decided env own).toList
   | .fixedSums _ _ => ["fixed sums (vocabulary.fixes_sums)"]
   | .strIn s _ => s.decided env own
+  | .bound _ | .atPort _ => [equationBinding]
   | .deviatingAlong _ | .onCopies _ _ => []
   | .absent e => e.decided env own
   | .le a b => a.decided env own ++ b.decided env own
@@ -418,7 +424,7 @@ def Expr.substFrag : Expr → Bool
   | .propagationGain .. => false
   | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => true
   | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .deviation _ _ b => b.substFrag
-  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ _ | .letE _ a b =>
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ _ _ | .letE _ a b =>
     a.substFrag && b.substFrag
   | .ite c a b => c.substFrag && a.substFrag && b.substFrag
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.substFrag
@@ -439,7 +445,7 @@ def Cases.substFrag : Cases → Bool
 
 def Cond.substFrag : Cond → Bool
   | .le _ _ => false
-  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+  | .flag _ | .bound _ | .atPort _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
   | .absent e => e.substFrag
   | .not c => c.substFrag
   | .and a b | .or a b => a.substFrag && b.substFrag
@@ -451,7 +457,7 @@ def Expr.has (p : Expr → Bool) (e : Expr) : Bool :=
   p e || match e with
   | .each _ b | .scale _ _ _ b | .times b _ | .maxOf b | .prune b | .term b _ _ | .need b _ | .emit _ b
   | .deviation _ _ b | .effectiveCount b _ | .sumGains b _ => b.has p
-  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .letE _ a b | .require a b | .regime a b _ _
+  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .letE _ a b | .require a b | .regime a b _ _ _
   | .seq a b => a.has p || b.has p
   | .ite c a b => c.has p || a.has p || b.has p
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.has p
@@ -573,7 +579,7 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
   | .saturate a b => return .saturate (← a.specialize env.atExact own tainted) (← b.specialize env own tainted)
   | .require a b => return .require (← a.specialize env own tainted) (← b.specialize env own tainted)
   | .seq a b => return .seq (← a.specialize env own tainted) (← b.specialize env own tainted)
-  | .regime a b s w => return .regime (← a.specialize env own tainted) (← b.specialize env own tainted) s w
+  | .regime a b s w d => return .regime (← a.specialize env own tainted) (← b.specialize env own tainted) s w d
   | .scale c n t b => return .scale c n t (← b.specialize env own tainted)
   | .times b r => return .times (← b.specialize env own tainted) r
   | .maxOf b => return .maxOf (← b.specialize env own tainted)

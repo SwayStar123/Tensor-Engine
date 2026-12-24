@@ -14,11 +14,11 @@ def moments(rec: term.Rec, transition, op, xs, ctx):
     from ..primitives.delta_rule import gate_atoms, energy_grows
     from .scan import gate_laws
     erase, channel = transition.erase, transition.per == "channel"
-    s = dict(zip(transition.slots, xs))
-    dk = ctx.numel((rec.at[1].labels[-1].dim,))
-    (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
-    beta, rho_beta = s.get("beta", (1.0, 1.0))
-    alpha, rho_alpha = s.get("decay", (1.0, 1.0))
+    s = transition.bind(xs)
+    dk = ctx.numel((transition.key.labels[-1].dim,))
+    (q, rho_q), (k, rho_k), (v, rho_v) = s[transition.probe], s[transition.key], s[transition.value]
+    beta, rho_beta = s.get(transition.strength, (1.0, 1.0))
+    alpha, rho_alpha = s.get(transition.decay, (1.0, 1.0))
     T = ctx.seq_len
     if T == 1:          # o = beta (q . k) v, independent factors (as `mul`): no gate law read
         return q * k * v * beta * math.sqrt(dk), rho_beta * rho_q * rho_k * rho_v
@@ -27,8 +27,8 @@ def moments(rec: term.Rec, transition, op, xs, ctx):
             raise FirstStepRefused(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
                                    "nonnegative gate i.i.d. across positions, which the init moments read")
     laws = gate_laws(op)
-    wb, mbs, sbs = gate_atoms(laws.get("beta"), (beta, rho_beta), ctx)
-    wa, mas, sas = gate_atoms(laws.get("decay"), (alpha, rho_alpha), ctx)
+    wb, mbs, sbs = gate_atoms(laws.get(transition.index(transition.strength)), (beta, rho_beta), ctx)
+    wa, mas, sas = gate_atoms(laws.get(transition.index(transition.decay)), (alpha, rho_alpha), ctx)
     key = dk * k ** 2                                           # K^2
 
     def recursion(mb, sb):

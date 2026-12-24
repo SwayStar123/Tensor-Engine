@@ -12,9 +12,11 @@ from .. import claims as claims_package
 from .. import rules
 from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
 from ..assumptions import GradientScale
+from ..defn import memo
 from ..errors import DerivationError, TermCount
 from ..exponents import ONE
-from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
+from . import (walk, Absent, Acting, And, Attr, Bound, ByPort, Case, Cat, Change, Claim, Cond,
+               DeviatingAlong, Deviation, Do, Each, Port,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
@@ -160,6 +162,8 @@ def _copy_deviation(env, input: int, attr: str) -> list | None:
 
 
 def holds(cond: Cond, env) -> bool:
+    if isinstance(cond, Bound):
+        return cond.read(env.op)
     if isinstance(cond, DeviatingAlong):
         return env.ctx.deviation_axis == _axis(env, cond.axis)
     if isinstance(cond, OnCopies):
@@ -199,8 +203,21 @@ def _eval_Var(node, env) -> list:
     return _terms(VARS[node.name](env))
 
 
+def _operand(op, ref):
+    if isinstance(ref, Port):
+        return ref.index(op)
+    return slot_index(op, ref) if isinstance(ref, str) else ref
+
+
+def _eval_ByPort(node, env) -> list:
+    index = current_item(env)
+    port, path = next((p, e) for p, e in node.paths if p.index(env.op) == index)
+    _record(node, env, str(port.role))
+    return evaluate(path, env)
+
+
 def _eval_Item(node, env) -> list:
-    index = current_item(env) if node.slot is None else slot_index(env.op, node.slot)
+    index = current_item(env) if node.slot is None else _operand(env.op, node.slot)
     return [] if index is None else _terms(ITEMS[node.what](env, index))
 
 
@@ -390,7 +407,7 @@ def _eval_Deviation(node, env) -> list:
 
 def _regime_input(node: Regime, op) -> int | None:
     """The input a `Regime` reads (None: the parameter, or the op has no input of that name)."""
-    return slot_index(op, node.input_index) if isinstance(node.input_index, str) else node.input_index
+    return _operand(op, node.input_index)
 
 
 @_effect
@@ -409,7 +426,7 @@ def _eval_Regime(node, env) -> list:
                               f"{node.input_index!r}, but has none")
     else:
         operand = env.xs[index]
-    rules._regime(env.ctx, env.op, operand, index, node.what, node.saturates, gain)
+    rules._regime(env.ctx, env.op, operand, index, node.what, node.saturates, gain, node.divisor, node.desideratum)
     return []
 
 
@@ -487,6 +504,7 @@ _EVALUATORS = {
     Change: _eval_Change,
     Var: _eval_Var,
     Item: _eval_Item,
+    ByPort: _eval_ByPort,
     Each: _eval_Each,
     Attr: _eval_Attr,
     Unit: _eval_Unit,
@@ -603,8 +621,9 @@ class _Recorder:
     def channel(self):
         raise ValueError("a Regime declaration cannot depend on the channel")
 
-    def regime(self, input_index, what, saturates, gain):
-        self.reads.append((input_index, what, saturates, gain))
+    def regime(self, input_index, what, saturates, gain, divisor, desideratum):
+        from ..primitives.base import RegimeRead
+        self.reads.append(RegimeRead(input_index, what, saturates, gain, divisor=divisor, desideratum=desideratum))
 
     def require_le(self, *_):
         pass
@@ -633,11 +652,11 @@ def _regime_effects(rs: RuleSet) -> tuple:
     return effects if held else ()
 
 
+@memo.scope()
 def regime_reads(rs: RuleSet, op) -> tuple:
     """The operand reads (`RegimeRead`) ``op``'s forward rule declares, by evaluating its effects on unit scales with a
     recording context (the declared reads depend on the op alone, so the values, which may read the assumptions, are not
     evaluated)."""
-    from ..primitives.base import RegimeRead
     effects = _regime_effects(rs)
     if not effects:
         return ()
@@ -647,23 +666,22 @@ def regime_reads(rs: RuleSet, op) -> tuple:
                lambda: recorder.factor(op))
     for effect in effects:
         evaluate(effect, env)
-    marked = [(n, (_regime_input(n, op), n.what)) for n in walk(rs.forward) if isinstance(n, Regime)]
-    divisors = {key for n, key in marked if n.divisor}
-    desiderata = {key for n, key in marked if n.desideratum}
-    return tuple(RegimeRead(*read, divisor=read[:2] in divisors, desideratum=read[:2] in desiderata)
-                 for read in recorder.reads)
+    return tuple(recorder.reads)
 
 
+@memo.scope()
 def forward(rs: RuleSet, op, xs: list, p, ctx) -> list:
     env = _Env(rs, "forward", op, xs, [], None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op))
     return evaluate(rs.forward, env)
 
 
+@memo.scope()
 def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
     env = _Env(rs, "delta", op, xs, dxs, None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op))
     return evaluate(rs.delta, env)
 
 
+@memo.scope()
 def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
     each = isinstance(rs.backward, Each)
@@ -674,6 +692,7 @@ def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     return out
 
 
+@memo.scope()
 def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):
     if rs.param_activation is None:
         raise AssertionError(f"{op.kind} has no parameter")

@@ -12,6 +12,7 @@
    reading by the output and by the next state; an operand reaching the next state only as a factor of the state
    (a decay) is never read at the first position (the state is zero there). Soundness:
    `Proofs/Core/Term.lean`. -/
+import Std.Data.HashSet.Basic
 import TensorEngine.Core.Reads
 import TensorEngine.Core.TermIndex
 
@@ -516,35 +517,65 @@ def Test.valid (ls : List Nat) (count : Nat) : Test → Bool
   | .band i j k l w => [i,j,k,l].all ls.contains && w.valid count
   | .other => true
 
-def Node.valid (t : Term) (xs : List Dims) (i : Nat) (n : Node) : Bool :=
-  let has := fun a => (node t a).labels.contains
+def Node.valid (t : Term) (xs : Array Dims) (i : Nat) (n : Node) : Bool :=
+  let has := fun a => (Std.HashSet.ofList (node t a).labels).contains
   let slot := fun a => match node t a with | .slot _ => true | _ => false
-  n.labels.all (· < t.labels.size) && n.labels.eraseDups.length == n.labels.length &&
+  n.labels.all (· < t.labels.size) &&
   n.refs.all (· < i) && match n with
-  | .input j ls => j < xs.length && (xs.getD j []).all (fun d => ls.contains d.2)
+  | .input j ls =>
+    let axes := Std.HashSet.ofList ls
+    j < xs.size && (xs.getD j []).all (fun d => axes.contains d.2)
   | .co _ fn args =>
       args.length == (if fn == "where" then 3 else
         if ["mul","pow","add","sub","div","max","min"].contains fn then 2 else 1)
   | .sel ls l a => ls.contains l && has a l
-  | .red ls over a _ => over.all (has a) && ls.all (has a)
+  | .red ls over a _ =>
+    let axes := Std.HashSet.ofList (node t a).labels
+    over.all axes.contains && ls.all axes.contains
   | .move ls es => !es.isEmpty && es.all fun (a,axes,ix) =>
       axes.all (has a) && ix.valid ls axes t.labels.size
   | .pred ls test => test.valid ls t.labels.size
-  | .recur _ args s slots _ _ => slot s && slots.all slot && args.length == slots.length &&
-      !args.isEmpty && !slots.contains s && slots.eraseDups.length == slots.length
+  | .recur _ args s slots _ _ => slot s && slots.all slot && args.length == slots.length && !args.isEmpty
   | .stop ls a | .shape ls a | .fold ls a _ => ls == (node t a).labels
   | .ein _ args => !args.isEmpty
   | .opaque .. => false
   | _ => true
 
+/-- Each input node must own its index. The parser bounds the table by
+    the port count before validating even an untrusted index. -/
+def Term.inputOwners (t : Term) (count : Nat) : Array Nat :=
+  (List.range t.nodes.size).foldl (fun owners n => match node t n with
+    | .input i _ => owners.setIfInBounds i n
+    | _ => owners) (Array.replicate count 0)
+
+def Node.ownsInput (owners : Array Nat) (n : Nat) : Node → Bool
+  | .input i _ => owners[i]? == some n
+  | _ => true
+
+/-- Labels at each node and binders in a Rec are distinct. Reuse two stamp arrays:
+    a slot has already occurred here iff its stamp is the current node. -/
+def Term.uniqueAxesAndBinders (t : Term) : Bool := Id.run do
+  let mut seen := Array.replicate t.nodes.size t.nodes.size
+  let mut axes := Array.replicate t.labels.size t.nodes.size
+  for i in [:t.nodes.size] do
+    for l in (node t i).labels do
+      if axes.getD l i == i then return false
+      axes := axes.setIfInBounds l i
+    if let .recur _ _ state slots _ _ := node t i then
+      for s in state :: slots do
+        if seen.getD s i == i then return false
+        seen := seen.setIfInBounds s i
+  return true
+
 def wellFormed (t : Term) (xs : List Dims) (y : Dims) : Bool :=
-  let inputs := t.nodes.toList.filterMap fun n => match n with | .input i _ => some i | _ => none
+  let inputs := xs.toArray
+  let owners := t.inputOwners inputs.size
+  let outputs := Std.HashSet.ofList (node t t.root).labels
   let dim := fun d : String × Nat => d.2 < t.labels.size && (labelOf t d.2).sort == .feature
   t.root + 1 == t.nodes.size && t.labels.all (fun l => l.extent.valid t.labels.size) &&
     t.masks.all (fun m => m.1 < t.labels.size && (labelOf t m.1).sort == .key) &&
-    (xs ++ [y]).all (fun ds => ds.all dim) && y.all (fun d => (node t t.root).labels.contains d.2) &&
-    inputs.eraseDups.length == inputs.length &&
-    t.nodes.toList.zipIdx.all fun (n,i) => n.valid t xs i
+    (xs ++ [y]).all (fun ds => ds.all dim) && y.all (fun d => outputs.contains d.2) &&
+    t.uniqueAxesAndBinders && t.nodes.toList.zipIdx.all fun (n,i) => n.valid t inputs i && n.ownsInput owners i
 
 
 def names (ds : Dims) : List String := ds.map (·.1)

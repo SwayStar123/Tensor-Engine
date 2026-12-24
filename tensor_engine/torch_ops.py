@@ -22,13 +22,14 @@ import torch.nn.functional as F
 
 from .activations import function, resolve, torch_functions
 from .errors import UnsupportedMeasurementError
+from .executors import Executors, Table
 from .primitives.rope import ROPE_BASE
 from .exponents import Mono
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, Tensor, count_value
 from .init_law import InitLaw
 from .primitives.base import Moments
 
-ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
+ACTIVATIONS = Table(__name__, torch_functions)  # name -> executed function (`activations.ACTIVATIONS`)
 
 
 def delta_rule(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, decay: torch.Tensor | None = None,
@@ -437,6 +438,7 @@ class Context:
     forward_scale: Callable[[str], Mono | None] | None = None  # how a tensor's init RMS grows (`GraphModel.forward_scale`)
     init_growth: Callable[[str], Mono | None] | None = None  # the same, no grown part read (`GraphModel.init_growth`)
     position_axis: Callable[[Tensor], object] | None = None    # exact position extent expression (index_maps.extents)
+    executors: Executors | None = None            # what the kernels run from (None: the current tables)
 
     _shape: tuple | None = field(default=None, init=False, repr=False, compare=False)
     _shape_cache: dict = field(default_factory=dict, init=False, repr=False, compare=False)

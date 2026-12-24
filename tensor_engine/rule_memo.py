@@ -196,8 +196,8 @@ class _View:
     def issue(self, message: str) -> None:
         self._effect("issue", message)
 
-    def regime(self, input_index, what, saturates, gain) -> None:
-        self._effect("regime", input_index, what, saturates, gain)
+    def regime(self, *args) -> None:
+        self._effect("regime", *args)
 
     def emit(self, channel, term) -> None:
         if self.emitted is None:        # outside a delta rule's own terms (`forward_terms`): not recordable

@@ -74,6 +74,7 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, kernel_regularity, measurable, parts, provenance,
                primitives, rule_memo, rules)
+from .executors import Executors, capture as capture_executors
 from .core import UNAVAILABLE, available as core_available, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
@@ -518,6 +519,8 @@ class Derivation(DesiderataReport):
     # the stepped parameters a coefficient of whose step is read from the gradient's scale (`_use_crossovers`)
     gradient_sized: frozenset[str] = frozenset()
     claims_read: frozenset[str] = frozenset()   # the claims the derivation computed from (`claims_computed`)
+    # the executor tables it read; a `GraphModel` of it runs from them
+    executors: Executors = field(default_factory=capture_executors, repr=False, compare=False)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
     # per parameter, the stated assumptions dropped beside one implying them (`calculus.deduplicated`)
@@ -957,7 +960,7 @@ class _LPContext(_Channels):
         # for the op being built: its operands (None outside its forward rule's first call), and the inputs its rule
         # reads against an O(1) scale of its own (`rules._regime`)
         self.operands: tuple[Tensor, ...] | None = None
-        self.reads: list[tuple[int | None, str, bool, Mono]] = []
+        self.reads: list[tuple[int | None, str, bool, Mono, bool]] = []
         self.used_known = False        # the rule being built read the previous solve's scales (`sound`)
         self.frozen = False            # rows being added come from such rules
         self.divided: set[str] = set()     # tensors a rule reads negatively (divides by)
@@ -975,13 +978,14 @@ class _LPContext(_Channels):
         if (log := _row_log.get()) is not None:
             log.row(self, source)
 
-    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
+    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono,
+               divisor: bool = False, desideratum: bool = False) -> None:
         if self.operands is None:           # the rule re-read at exact or earlier scales (`build`)
             return
         if input_index is not None and not 0 <= input_index < len(self.operands):
             raise EngineBug(
                 f"a rule reads its {what} from input {input_index}, but the op has {len(self.operands)} inputs")
-        self.reads.append((input_index, what, saturates, gain))
+        self.reads.append((input_index, what, saturates, gain, desideratum))
 
     def require_le(self, expr, bound: Mono, why: str) -> None:
         if not self.checking:
@@ -2171,9 +2175,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             streamed.add(out)
         if not whole:
             partial[out] = dict(NO_CHANGE)
-        required = {(read.input_index, read.what)
-                    for read in primitives.of(op).regime_reads(op) if read.desideratum}
-        for index, what, saturates, gain in dict.fromkeys(ctx.reads):
+        for index, what, saturates, gain, required in dict.fromkeys(ctx.reads):
             t = name if index is None else op.inputs[index]
             if isinstance(t, str):        # the op's own parameter: its init scale and its update
                 sigma, mu, grown = live[t].sigma, live[t].mu, live[t].grown
@@ -2184,7 +2186,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 change_scale = [] if mu is None else typed([mu], weak)
                 why = f"parameter {t} is Theta(1) in training (read by {out.name})"
                 read = Read(out.name, op.kind, t, what, saturates, gain, lower(forward_scale, why),
-                            lower(change_scale, why), index, desideratum=(index, what) in required)
+                            lower(change_scale, why), index, desideratum=required)
                 reads.append(read)
                 witness = lower(forward_scale + change_scale, why)
                 if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
@@ -2193,7 +2195,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
-            if init_zero[t] and not change_terms_of.get(t) and saturates and (index, what) not in required:
+            if init_zero[t] and not change_terms_of.get(t) and saturates and not required:
                 continue          # zero at every step and every size (a `zero` op's output): no ray where it vanishes
             forward_scale = forward_typed[t]
             # an absorbed change is not read; one the op may absorb part of is not known attained (`absorption`)
@@ -2203,7 +2205,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             why = f"{t.name} is Theta(1) in training (read by {out.name})"
             read = Read(out.name, op.kind, t.name, what, saturates, gain, lower(forward_scale, why),
                         None if t.name in absorbed else lower(change_scale, why), index,
-                        desideratum=(index, what) in required,
+                        desideratum=required,
                         change_seen=not absorbed.get(t.name), change_open=bool(change_scale) and t.name in absorbed)
             reads.append(read)
             witness = lower(forward_scale + change_scale, why)
@@ -7789,7 +7791,8 @@ class _EvalContext(_Channels):
         finally:
             self.reading = outer
 
-    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
+    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono,
+               divisor: bool = False, desideratum: bool = False) -> None:
         """Checked on the evaluated scales (`Derivation.regimes`, from `build`'s reads)."""
 
     def issue(self, message: str) -> None:

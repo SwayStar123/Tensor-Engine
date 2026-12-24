@@ -254,7 +254,7 @@ def divisorPremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) 
     (candidates lowerCall c rs Option.none k).filterMap Except.toOption
   let roots := used.flatMap fun d =>
     (divisors c d.own d.left ++ divisors c d.own d.right).filterMap fun e => (c.vars[e.1]?).map (·.2)
-  ((scalePremises c rs ex roots).map fun premise => { premise }) ++ used.flatMap (·.path)
+  ((scalePremises c rs ex roots).map fun premise => ({ premise } : Source)) ++ used.flatMap (·.path)
 
 /-- Move a divisor's contribution to the bound. -/
 def substitute (c : Cert) (ss : Scales) (own : Option Nat) (r : Row) : Row :=

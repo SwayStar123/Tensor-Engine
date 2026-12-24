@@ -25,6 +25,7 @@ import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
 import TensorEngine.Core.Fold
 import TensorEngine.Core.InitMoment
+import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
@@ -44,6 +45,7 @@ import TensorEngine.Core.Step
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
+import TensorEngine.Core.Transition
 import TensorEngine.Core.Transport
 import TensorEngine.Core.VanishApi
 
@@ -67,6 +69,8 @@ def proved : List (String × List String) :=
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("equivalent", ["TensorEngine.Core.Term.Canonical.equivalent_sound"]),
+   ("transition", ["TensorEngine.Core.Transition.check_sound", "TensorEngine.Core.Transition.unitBall_sound",
+                   "TensorEngine.Core.Transition.Cap.erase", "TensorEngine.Core.Transition.directSum_sound"]),
    ("ray", ["TensorEngine.Core.Degree.ray_sound"]),
    ("degrees", ["TensorEngine.Core.Degree.exact_sound", "TensorEngine.Core.Degree.floor_sound",
                 "TensorEngine.Core.Degree.eval_agrees"]),
@@ -138,7 +142,7 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Premises.active_sound",
      "TensorEngine.Core.Premises.fresh_sound", "TensorEngine.Core.Premises.covered_sound",
      "TensorEngine.Core.Premises.discharge_sound", "TensorEngine.Core.Premises.room_sound",
-     "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
+     "TensorEngine.Core.Premises.spread_sound",
      "TensorEngine.Core.Premises.massGuard_sound", "TensorEngine.Core.Premises.privateWrite_sound",
      "TensorEngine.Core.Premises.saturated_sound",
      "TensorEngine.Core.Premises.contracted_sound", "TensorEngine.Core.Premises.consumed_sound"]),
@@ -222,6 +226,7 @@ def query (request : String) : Except String String :=
     | some "fold.history" => Fold.direction.run' tokens.tail
     | some "alternating" => Alternating.query.run' tokens.tail
     | some "equivalent" => Term.Canonical.query.run' tokens.tail
+    | some "transition" => Transition.reply.run' tokens.tail
     | some "degrees" => (Degree.run false).run' tokens.tail
     | some "ray" => (Degree.run true).run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail

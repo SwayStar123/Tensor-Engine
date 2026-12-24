@@ -604,7 +604,7 @@ def _group_limit(masked: int):
                                                    "x", mask)], 0, "p")
 
 
-def _run_scan(dtype, entries: int):
+def _run_scan(dtype, entries: int, mismatched=False, regrouped=False, strength=None):
     """The certified erasing scan (unit keys, bounded decay and write strength) run in ``dtype`` on keys of ``entries``
     entries: refused where its L2 norm's rounding bound fails (float16 at 128 entries: 128 u > 1/16)."""
     op = _producer(gated_scan("bounded_decay", True, True, "sigmoid"), "o")
@@ -612,6 +612,12 @@ def _run_scan(dtype, entries: int):
     shapes = {"q": (entries,), "k": (entries,), "v": (2,), "decay": (entries,), "beta": ()}
     xs = [torch.rand((1, 4, 1, *shapes[slot]), generator=gen, dtype=torch.float64) for slot in op.attrs["slots"]]
     xs = [x / x.norm(dim=-1, keepdim=True) if slot == "k" else x for slot, x in zip(op.attrs["slots"], xs)]
+    if mismatched:
+        xs[-1] = xs[-1][:, :2]
+    if strength is not None:
+        xs[op.attrs["slots"].index("beta")].fill_(strength)
+    if regrouped:
+        xs[0] = xs[0].reshape(1, 4, 2, entries // 2)
     return of(op).run(op, [x.to(dtype) for x in xs], None, SimpleNamespace(dtype=dtype))
 
 
@@ -631,9 +637,15 @@ def _router_build(width: int, experts: int, projected: bool = False):
 
 
 FEATURE_SOFTMAX = {
-    "tensor_engine.primitives.delta_rule:_scan": Plant(lambda: _run_scan(torch.float16, 128),
-                                                               lambda: _run_scan(torch.float32, 128),
-                                                               raises=DerivationError),
+    "tensor_engine.primitives.delta_rule:_scan": (
+        Plant(lambda: _run_scan(torch.float32, 4, strength=1.25), lambda: _run_scan(torch.float32, 4),
+              raises=DerivationError),
+        Plant(lambda: _run_scan(torch.float32, 4, strength=float("nan")), lambda: _run_scan(torch.float32, 4),
+              raises=DerivationError),
+        Plant(lambda: _run_scan(torch.float16, 128), lambda: _run_scan(torch.float32, 128), raises=DerivationError),
+        Plant(lambda: _run_scan(torch.float32, 128, True), lambda: _run_scan(torch.float32, 128), raises=DerivationError),
+        Plant(lambda: _run_scan(torch.float32, 128, regrouped=True), lambda: _run_scan(torch.float32, 128),
+              raises=DerivationError)),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.feature_softmax": _against(
         _feature_softmax, (lambda: _feature_softmax("a"), ValueError), (lambda: _feature_softmax(layout="ba"),
                                                                         DerivationError),

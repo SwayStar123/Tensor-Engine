@@ -5,19 +5,18 @@ one label names). Without the core every read is the top: `index_maps.unknown`, 
 from __future__ import annotations
 
 import math
-import sys
 from dataclasses import dataclass
 from fractions import Fraction
 from numbers import Rational, Real
 
 from .. import core
-from ..activations import ACTIVATIONS, resolve
 from ..assumptions import DROPOUT_EVAL_SUPPORT
 from ..errors import DerivationError
 from ..graph import Dim, Op, exact_count
 from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
 from .memo import dependent
+from .scalar import _kernel
 
 SORTS = {term.BATCH: "b", term.POSITION: "p", term.KEY: "k", term.FEATURE: "f", term.ENTRIES: "e"}
 RELATIONS = {"identity": "identity", "pfx": "prefix", "across": "across", "all": "all", "top": "top"}
@@ -157,29 +156,6 @@ def boundary(axis, fraction):
 VALUE_NODES = {term.Input, term.Param, term.Const, term.Fac, term.Buf, term.Draw, term.Sel,
                 term.Co, term.Red, term.Move, term.Ein, term.Stop}
 CONSTRUCTORS = VALUE_NODES | {term.Pred, term.Slot, term.Fold, term.Rec}
-_BUILTINS = ACTIVATIONS.copy()
-
-
-def _degree_kernel(fn) -> str | None:
-    """Use a validated family name; the degree theorem allows any fixed node-local slope."""
-    # Until torch_ops is loaded its table comes from the registry.
-    table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
-    family, member, _ = fn.partition("@")
-    original = _BUILTINS.get(family)
-    if original is None:
-        return fn if family not in ACTIVATIONS and fn not in ACTIVATIONS and fn not in table else None
-    current = ACTIVATIONS.get(family)
-    if current is None or current.torch is not original.torch:
-        return None
-    if not member:
-        return fn if fn not in table or table[fn] is resolve(original.torch) else None
-    if current.parameter is not original.parameter or fn in ACTIVATIONS or fn in table:
-        return None
-    try:
-        ACTIVATIONS[fn]  # The registry validates the parameter and constructs the member.
-    except (KeyError, ValueError):
-        return None
-    return family
 
 
 def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
@@ -197,6 +173,8 @@ def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
         ids.update((id(x), ids[id(first)]) for x, first in aliases.items())
 
     def ls(labs) -> str:
+        if query == "transition" and any(lab.packed or lab.sort not in SORTS for lab in labs):
+            raise DerivationError("the transition wire needs placed, unpacked physical labels")
         if query != "degrees":  # Value indexing uses the physical (possibly packed) axis.
             labs = tuple(u for lab in labs for u in lab.packed or (lab,))
         return " ".join([str(len(labs)), *(str(labels.setdefault(lab, len(labels))) for lab in labs)])
@@ -284,6 +262,10 @@ def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
         if id(t) in unresolved:
             return f"leaf {own}"
         if values and type(t) not in constructors:
+            if query == "transition":
+                if isinstance(t, term.Ein):
+                    raise DerivationError("the transition wire does not encode a differential's shape reduction")
+                raise DerivationError(f"the transition wire does not encode {type(t).__name__}")
             return f"opaque {own} 0"
         if isinstance(t, term.Input):
             # Env.input has one coordinate representation per slot, not one per read.
@@ -326,18 +308,19 @@ def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
         if isinstance(t, term.Ein):
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
+            fn = _kernel(t.fn) if query in ("degrees", "transition") else t.fn
+            # Only the degree theorem allows an arbitrary fixed node-local slope.
+            if query == "transition" and (fn != t.fn or "@" in t.fn):
+                raise DerivationError("the transition wire needs the original scalar kernel")
             # A tensor attribute can broadcast beyond the operands' grid.
-            fn = t.fn
-            if fn == "clamp" and (values and query != "degrees" or query == "reads.member"):
+            if t.fn == "clamp" and (values and query != "degrees" or query == "reads.member"):
                 floor = _literal(t.attr)
                 if floor is None:
                     return f"opaque {own} {ns(t.args)}"
                 if values:
                     return f"co {own} %clamp:{core._fraction(floor).replace(' ', ':')} {ns(t.args)}"
-            if query == "degrees":
-                fn = _degree_kernel(fn)
-                if fn is None or t.attr is not None and _literal(t.attr) is None:
-                    return f"opaque {own} {ns(t.args)}"
+            if query == "degrees" and (fn is None or t.attr is not None and _literal(t.attr) is None):
+                return f"opaque {own} {ns(t.args)}"
             return f"co {own} {core._name(fn)} {ns(t.args)}"
         if isinstance(t, term.Red):
             additive = t.how == "sum"
@@ -352,6 +335,8 @@ def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
                 return f"route {own} {ns(t.args)}"
             return f"move {own} {len(t.args)} {movement(t)}"
         if isinstance(t, term.Rec):
+            if query == "transition" and any(id(slot) not in ids for slot in (t.state, *t.at)):
+                raise DerivationError("the transition wire needs every slot in the valued DAG")
             if t.reverse:
                 raise DerivationError("cannot issue forward reads for a reversed recurrence")
             return f"rec {own} {ns(t.args)} {ids[id(t.state)]} {ns(t.at)} {ids[id(t.next)]} {ids[id(t.out)]}"

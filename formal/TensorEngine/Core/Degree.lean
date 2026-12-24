@@ -226,11 +226,11 @@ def run (rows : Bool) : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   let slots := (List.range arity).map some ++ [none]
   let diagram : Diagram := ⟨⟨t, vs.toArray⟩, extra.toArray⟩
-  let valid := nodes.zipIdx.all fun (nd, n) => match nd with
+  let valid := t.uniqueAxesAndBinders && nodes.zipIdx.all fun (nd, n) => match nd with
     | .input j _ => j < arity
     | .move .. => nd.refs.all (· < n)
-    | .red ls over a _ => nd.valid t [] n && over.Nodup && reductionLabels diagram n a ls over
-    | _ => nd.valid t [] n
+    | .red ls over a _ => nd.valid t #[] n && over.Nodup && reductionLabels diagram n a ls over
+    | _ => nd.valid t #[] n
   if let some (i, keep) := scope then
     return if valid && i < arity && ray diagram i keep then "1" else "_"
   if !valid then return " ".intercalate (slots.map fun _ => "_")

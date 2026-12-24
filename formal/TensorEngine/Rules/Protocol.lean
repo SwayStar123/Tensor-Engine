@@ -115,7 +115,7 @@ def answer (fn : String) (f : Fields) : Except String String := do
     return runRule (pure [some (initGain (← mono f "size"))])
   if fn == "eval_regime" then
     let env : Env := { op := ← opInfo f, xs := ← list f "xs", p := none, ctx := ← context f }
-    return runRule (some' (eval env (.regime (.input 0) (.input 1) (bool f "saturates") "input")))
+    return runRule (some' (eval env (.regime (.input 0) (.input 1) (bool f "saturates") "input" false)))
   if fn == "sweep" || fn == "sweep_builtin" then
     return ← answerSweep f
   if fn == "prune" then
