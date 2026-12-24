@@ -1,7 +1,9 @@
 """Width rules for transformers: attention scaling, QK-norm, GLU, and Complete(d)P."""
+from fractions import Fraction
+
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Mono, derive, derive_for, parameterize, trace
+from tensor_engine import ADAM, Assumptions, Mono, derive, derive_for, parameterize, rescaling, trace
 
 from . import references as ref
 from tensor_engine.model_zoo.models import transformer
@@ -76,32 +78,33 @@ def test_attention_scale_when_heads_grow_against_autop():
 
 @cache
 def _traced_attention(fused, unscaled=False, proj=False):
-    """Adam's rules for `Attention` (two heads, head_dim growing with the width) traced from torch."""
+    """Adam's derivation of `Attention` (two heads, head_dim growing with the width) traced from torch, and its rules."""
     d = derive_for(trace(lambda width: Attention(width, fused, unscaled, proj), attention_example, None, {"x": "BTF"},
                          axes={"width": (32, 64)}).graph, ADAM)
     assert d.issues == []
-    return parameterize(d, ADAM)
+    return d, parameterize(d, ADAM)
 
 
 def test_code_fixed_attention_logits_against_autop():
-    """Logits the code divides by sqrt(head_dim) (separate or fused Q, K, V) or leaves unscaled: the engine's q / k
-    split moved into AutoP's gauge (the query at muP: its offset from muP onto the key), the fused projection as derived,
-    and the output projection's offset from muP (init and lr alike). muP is the engine's own rule for a projection
-    outside the logits."""
+    """Logits the code divides by sqrt(head_dim) (separate or fused Q, K, V) or leaves unscaled. Separate: the engine's
+    rules moved along its own exact q / k gauge (`rescaling.gauges`, `rescaling.moved_rule`) to AutoP's point, the
+    query at muP (the engine's rule for v, a projection outside the logits). Fused: the projection as derived, and the
+    output projection's offset from a separate-projection control (init and lr alike)."""
     quantities = ("init_std", "lr")
     engine = {}
     for logits, unscaled in (("sqrt", False), ("unscaled", True)):
-        rules = _traced_attention(False, unscaled)
-        mup = rules["v.weight"]
-        offsets = {(name, quantity): getattr(rules[name], quantity) - getattr(mup, quantity)
-                   for name in ("q.weight", "k.weight") for quantity in quantities}
-        assert len(set(offsets.values())) == 1   # one offset for init and lr: q -> c q, k -> k / c is a symmetry
-        for quantity in quantities:
-            engine[(logits, "W_k", quantity)] = getattr(rules["k.weight"], quantity) + offsets["q.weight", quantity]
-    fused, control = _traced_attention(True, proj=True), _traced_attention(False, proj=True)["proj.weight"]
-    over = {getattr(fused["proj.weight"], quantity) - getattr(control, quantity) for quantity in quantities}
+        d, rules = _traced_attention(False, unscaled)
+        (direction,) = [v for g in rescaling.gauges(d.graph, ADAM) if not g.stated for v in g.basis
+                        if {"q.weight", "k.weight"} <= set(v) <= {"q.weight", "q.bias", "k.weight", "k.bias"}]
+        unit = (rules["v.weight"].init_std - rules["q.weight"].init_std) * Fraction(1, direction["q.weight"])
+        moved = {name: rescaling.moved_rule(rules[name], unit * k, ADAM, d.params[name])
+                 for name, k in direction.items()}
+        assert {q: moved["q.weight"][q] for q in quantities} == {q: getattr(rules["v.weight"], q) for q in quantities}
+        engine.update({(logits, "W_k", q): moved["k.weight"][q] for q in quantities})
+    fused, control = _traced_attention(True, proj=True)[1], _traced_attention(False, proj=True)[1]
+    over = {getattr(fused["proj.weight"], q) - getattr(control["proj.weight"], q) for q in quantities}
     assert len(over) == 1
-    engine.update({("fused", "W_qkv", quantity): getattr(fused["qkv.weight"], quantity) for quantity in quantities})
+    engine.update({("fused", "W_qkv", q): getattr(fused["qkv.weight"], q) for q in quantities})
     engine[("fused", "W_o", "over_mup")] = over.pop()
     assert not [key for key in ref.KNOWN_DISAGREEMENTS if key[0] == "AUTOP_ATTENTION"]
     assert engine == ref.AUTOP_ATTENTION

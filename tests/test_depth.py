@@ -73,7 +73,8 @@ def test_free_branch_scale_against_autop():
         return value
     engine = {("branch", "multiplier"): d.factors["res_attn"], ("hidden", "adam_eps"): depth_part("eps"),
               ("hidden", "adam_lr"): depth_part("lr")}
-    assert engine[("hidden", "adam_lr")] == Mono()
+    (completep,) = {Mono.of(depth=ref.COMPLETEP_ALPHA_ONE[(name, "lr")].get("depth")) for name in ("W_q", "W_up")}
+    assert engine[("hidden", "adam_lr")] == completep     # the engine sides with CompleteP's table
     for field, claim in ref.AUTOP_DEPTH.items():
         assert (engine[field] != claim) == (("AUTOP_DEPTH", *field) in ref.KNOWN_DISAGREEMENTS), field
 

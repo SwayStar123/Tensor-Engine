@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — LAMB's and LARS's batch rules are underived: the trust ratio imposes fixed memory (open)
+
+At a fixed data budget AutoP gives LAMB lr ~ B and LARS lr ~ B^1/2 [F:225-227]; a blind derivation agrees (LAMB: the
+trust ratio |w|/|m/√v| over slow moments, 1 − β1 ~ B, divides out Adam's B^1/2; LARS: |g| ~ B^-1/2 noise-dominated,
+so the ratio grows as B^1/2 at a fixed damped β). The engine returns neither: a normalised `Relative` imposes fixed
+memory on its inner transform (`relative.py:84-85`), so a slow inner (optax's decays passed as rates) is refused
+(`calculus.py:438`), and the fixed-beta stationary response and integrated covariance of `adam_trust` / `sgd_trust`
+are underived (`sde.py:862-865`). Missing: the post-filter response of a per-tensor normalised step, on fixed and
+slow inner memory. Recorded: `KNOWN_DISAGREEMENTS[("AUTOP_BATCH_LAMB" | "AUTOP_BATCH_LARS", "lr")]`.
+
+## 2026-12-24 — Lion's and Muon's lr ~ B needs slow momentum; the engine's default memory is fixed
+
+AutoP's Lion and Muon lr ~ B [R:263-264, R:294-295] hold with momentum decays passed as rates (slow memory, 1 − β ~ B).
+The engine's defaults declare fixed memory (`Elementwise(damped=False)` → `calculus.py:1408-1409`; `Orthogonal`
+`calculus.py:2318`): Lion then derives lr (B/D)^1/2 (fuzz A10, `docs/research/fuzz_report.md:256`) and default
+quintic Muon stays undetermined; declared slow they derive B, matching AutoP (`test_autop_batch_rules_at_fixed_examples`).
+The blind derivation splits the same way: lr ~ B only when the momentum buffer carries the sign's (polar map's) noise,
+B^1/2 when the fresh term does (β fixed). Not a disagreement: two declared memory classes, each consistent. Open: the
+quintic Muon fixed-memory response (todo, fuzz A10).
+
 ## 2026-12-24 — AutoP's overlapping rules: what agrees, four mismatches, and its ε takes no side over duration
 
 AutoP (`docs/papers/autop.md`) recorded against the engine (`AUTOP_*`, `tests/references.py`); each mismatch derived by

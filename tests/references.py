@@ -660,12 +660,12 @@ KNOWN_DISAGREEMENTS.update({
     ("AUTOP_BATCH_LAMB", "lr"): (
         "Engine gap, AutoP right. LAMB's trust ratio over Adam's slow moments (1 - beta1 ~ B) gives lr ~ B "
         "(independent derivation, findings 2026-12-24); the engine refuses: the trust ratio forces fixed memory, "
-        "whose stationary response is underived (fuzzer finding A10, `docs/research/fuzz_report.md`), and a slow "
-        "inner memory is refused at construction."),
+        "whose stationary response is underived (`sde.py:862-865`), and a slow inner memory is refused at "
+        "construction (`relative.py:84-85`, `calculus.py:438`); findings 2026-12-24."),
     ("AUTOP_BATCH_LARS", "lr"): (
         "Engine gap, AutoP right. LARS's trust ratio over a noise-dominated gradient grows as B^1/2, so with damped "
         "momentum at fixed beta lr ~ B^1/2 (independent derivation, findings 2026-12-24); the engine leaves the "
-        "fixed-beta trust-ratio response underived (fuzzer finding A10)."),
+        "fixed-beta trust-ratio response underived (`sde.py:862-865`); findings 2026-12-24."),
     ("AUTOP_DEPTH", "hidden", "adam_lr"): (
         "AutoP error (`docs/papers/autop.md` 9a.5). Under an explicit 1/L multiplier a hidden matrix's Adam lr is L^0 "
         "(each block's coherent learned term 1/L, CompleteP's m_L^(alpha-1)), as AutoP's own code expects "
