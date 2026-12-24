@@ -952,15 +952,27 @@ def gist(reason):
 
 
 def report_groups(label, rows, top=None):
-    """Failures grouped by the stage that failed and the reason's gist, most frequent first: the engine's to-do list."""
-    groups = defaultdict(list)
+    """Failures grouped by the stage that failed and the reason's gist, most frequent first: the engine's to-do list.
+    Hand hooks are also tallied one by one, and the engine's own verdict at a later stage, where an earlier
+    attribution failure hides it."""
+    groups, hooks, later = defaultdict(list), defaultdict(Counter), defaultdict(list)
     for name, row in rows.items():
+        name = name.removeprefix("aten.")
         if row["stage"] != "derived":
-            groups[failing(row), row["kind"], gist(row["reason"])].append(name.removeprefix("aten."))
+            groups[failing(row), row["kind"], gist(row["reason"])].append(name)
+        if row["kind"] == "hand":
+            hooks[failing(row)].update(row["reason"].removeprefix("hand hooks: ").split(", "))
+        if engine := row.get("engine"):
+            later[engine["fails"], engine["kind"], gist(engine["reason"])].append(name)
     for stage in STAGES[1:]:
         ranked = sorted(((k, v) for k, v in groups.items() if k[0] == stage), key=lambda item: -len(item[1]))
         for (_, kind, reason), names in ranked[:top]:
             print(f"{label}: fails {stage} [{kind}] ({len(names)}) {reason}: {', '.join(names)}")
+        if hooks[stage]:
+            print(f"{label}: fails {stage}, hand hooks by overload count:",
+                  ", ".join(f"{k} {v}" for k, v in hooks[stage].most_common()))
+    for (stage, kind, reason), names in sorted(later.items(), key=lambda item: -len(item[1])):
+        print(f"{label}: behind those, the engine fails {stage} [{kind}] ({len(names)}) {reason}: {', '.join(names)}")
 
 
 def report_optimizers(rows):
@@ -970,60 +982,6 @@ def report_optimizers(rows):
             groups[row["class"], row["reason"]].append(name)
     for (status, reason), names in sorted(groups.items(), key=lambda item: -len(item[1])):
         print(f"optimizers: {status} ({len(names)}) {reason}: {', '.join(names)}")
-
-
-def summary(rows, extra=()):
-    counts = Counter(row["class"] for row in rows.values())
-    d, n = counts["derived"], len(rows)
-    return f"derived {d} / {n} ({100 * d / n:.1f}%)" + "".join(
-        f", {k} {counts[k]}" for k in ("hand", "decomposed", *ORDER[3:], "no_probe", *extra)
-    )
-
-
-def valid_result(row, aten):
-    if not isinstance(row, dict) or not isinstance(row.get("reason"), str) or not isinstance(row.get("rules"), dict):
-        return False
-    status = row.get("class")
-    if not aten:
-        return status in ORDER
-    if not isinstance(row.get("export"), dict) or row.get("worst", status) not in ORDER:
-        return False
-    return status in ORDER or (status == "decomposed" and isinstance(row.get("parts"), dict))
-
-
-def isolated(name, metric=DIRECT):
-    command = [sys.executable, "-m", "tools.calculus_coverage", name, metric]
-    env = dict(os.environ, PYTHONHASHSEED="0", OMP_NUM_THREADS="1")
-    try:
-        p = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, env=env, timeout=300)
-        if not p.returncode:
-            row = json.loads(p.stdout)
-            if valid_result(row, name.partition(".")[0] == "aten"):
-                return row
-            reason = "invalid worker result"
-        else:
-            reason = f"worker exit {p.returncode}"
-    except subprocess.TimeoutExpired:
-        reason = "timeout"
-    except (ValueError, RecursionError):
-        reason = "non-JSON stdout"
-    return {"class": "tool_error", "reason": reason, "export": {}, "rules": {}}
-
-
-def headline(metric, rows, check):
-    if check["class"] != "derived" and not any(r["class"] == "derived" for r in rows.values()):
-        return f"{metric}: vacuous (neither rows nor shipped control derived)"
-    return f"{metric}: {summary(rows)}"
-
-
-def report_groups(label, rows):
-    groups = defaultdict(list)
-    for name, row in rows.items():
-        status = row.get("worst", row["class"])
-        if status in ORDER[3:]:
-            groups[status, row["reason"]].append(name)
-    for (status, reason), names in sorted(groups.items(), key=lambda item: -len(item[1])):
-        print(f"{label}: {status} ({len(names)}) {reason}: {', '.join(names)}")
 
 
 def report(data):
