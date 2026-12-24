@@ -58,16 +58,18 @@ class FiLM(nn.Module):
 
 
 class Attention(nn.Module):
-    """One attention block: ``fused``, timm's qkv Linear -> reshape -> permute -> unbind; else separate q / k / v."""
+    """One attention block: ``fused``, timm's qkv Linear -> reshape -> permute -> unbind; else separate q / k / v.
+    Logits over sqrt(head_dim), or ``unscaled`` (T5's); ``proj``: an output projection on the heads."""
 
-    def __init__(self, width=32, fused=True):
+    def __init__(self, width=32, fused=True, unscaled=False, proj=False):
         super().__init__()
-        self.fused = fused
+        self.fused, self.scale = fused, 1.0 if unscaled else None
         self.inp = nn.Linear(8, width)
         if fused:
             self.qkv = nn.Linear(width, 3 * width)
         else:
             self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
+        self.proj = nn.Linear(width, width) if proj else None
         self.out = nn.Linear(width, 4)
 
     def forward(self, x):
@@ -77,8 +79,8 @@ class Attention(nn.Module):
             q, k, v = self.qkv(h).reshape(b, t, 3, HEADS, d // HEADS).permute(2, 0, 3, 1, 4).unbind(0)
         else:
             q, k, v = (f(h).view(b, t, HEADS, d // HEADS).transpose(1, 2) for f in (self.q, self.k, self.v))
-        y = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, t, d)
-        return self.out(h + y).mean(1)
+        y = F.scaled_dot_product_attention(q, k, v, scale=self.scale).transpose(1, 2).reshape(b, t, d)
+        return self.out(h + (y if self.proj is None else self.proj(y))).mean(1)
 
 
 def adaln_example(_model):

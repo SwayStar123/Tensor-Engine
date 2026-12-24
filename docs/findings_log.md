@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — AutoP's overlapping rules: agreement except three, and its ε takes no side over duration
+
+AutoP (`docs/papers/autop.md`) recorded against the engine (`AUTOP_*`, `tests/references.py`), each mismatch derived
+by a separate agent blind to both sides. Agree: Adam's SDE rules at a fixed data budget (lr B^1/2, 1 − β B, ε B^-1/2,
+AdamW decay B^1/2), undamped SGDm B^2, width µP with ε per optimizer (Adam n^-1, RMSprop n^-2, Lion decay n, AdamW
+decay n), soft-routed experts (ε E^-1, SGDm lr E), fused QKV n^-3/4 / n^-5/4, heads at a fixed head dim, 1 − β and
+decay ~ 1/T; separate Q, K only up to the q/k gauge. Lion and Muon lr B need slow momentum (AutoP's decays as rates):
+the engine's default fixed memory gives Lion B^1/2, and the blind derivation finds lr ~ B only when the momentum buffer
+carries the sign's noise, B^1/2 when the fresh term does. Three mismatches:
+- CompleteP depth: AutoP's "ε and lr L^-1" [F:204] is an AutoP error; under the 1/L multiplier the hidden Adam lr is
+  L^0 (the engine, CompleteP, AutoP's own code), and no matrix in either gauge has both at L^-1.
+- SGD lr over steps: AutoP's 1/T is a fixed continuous-time horizon (each step's gradient at its initial scale); the
+  engine's noise-dominated family gives T^-1/2; a loss-optimal rate on a loss falling as time^-a is T^-a/(1+a), which
+  AutoP's own sweeps (T^-0.24, T^-0.5) measure. A differing criterion, not a bug; γ_D stays open in the engine.
+- LAMB lr ~ B: AutoP right (trust ratio over slow Adam moments), the engine refuses (fixed-memory trust ratio, A10).
+ε over duration: AutoP states ε ~ B^-1/2 at a fixed budget only, where Complete(d)P and the engine already agree, so it
+does not side with Complete(d)P's √(D/B). In theory √v carries no D power under any duration criterion (v is a
+normalised moment of the per-step gradient), so ε ~ B^-1/2 D^0 for a fixed ε/√v, the engine's; √(D/B) needs an
+unnormalised accumulator or a mixed objective. Derivations: blind agents, not formalised.
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

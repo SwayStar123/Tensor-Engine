@@ -19,10 +19,11 @@ _AXES = {
 _SYMBOLS = {symbol: axis for axis, group in _AXES.items() for symbol in group}
 _SYMBOLS.update({rf"\{name}_{{\text{{base}}}}": None for name in ("sigma", "eta", "lambda", "epsilon")})
 # Rewritten before parsing: Complete(d)P's macros (`docs/papers/complete_d_p.md`, [tab:7-13], colour only) and prose
-# stating a reciprocal.
+# stating a reciprocal or a constant.
 _MACROS = {
     r"\mNmone": "m_N^{-1}", r"\mNmtwo": "m_N^{-2}", r"\mNN": "m_N", r"\mLalphamone": r"m_L^{\alpha-1}",
     r"\mLmalpha": r"m_L^{-\alpha}", r"\mBB": "m_B", r"\mDD": "m_D", "inversely proportional to": "/",
+    "order one": "1",
 }
 _MACRO = re.compile("(?:" + "|".join(re.escape(m) for m in sorted(_MACROS, key=len, reverse=True)) + ")(?![A-Za-z])")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -52,6 +53,22 @@ def _group(tokens):
         depth += (token == "{") - (token == "}")
         group.append(token)
     return group[:-1]
+
+
+def _script(tokens):
+    """Remove and return a script's argument: a `{...}` group, Markdown's `(...)` (`B^(1/2)`), a sign and the number
+    after it (`n^-1/2`, `B^+0.50`), or the single next token."""
+    if tokens[0] == "(":
+        tokens.pop(0)
+        return _parenthesised(tokens)
+    if tokens[0] in ("+", "-"):
+        argument = tokens[:2]
+        del tokens[:2]
+        if tokens[:1] == ["/"]:
+            argument += tokens[:2]
+            del tokens[:2]
+        return argument
+    return _group(tokens)
 
 
 def _parenthesised(tokens):
@@ -163,7 +180,7 @@ def _scale(tokens, symbols):
         elif token == r"\left" and tokens[:1] == ["("]:
             tokens.pop(0)
             value = _scale(_parenthesised(tokens), symbols)
-        elif token == "(" and _is_base(tokens):
+        elif token == "(" and (_is_base(tokens) or sign == -1):   # a base, or a denominator `1/(a b)`
             value = _scale(_parenthesised(tokens), symbols)
         elif token in symbols and isinstance(symbols[token], Mono):
             value = symbols[token]
@@ -175,7 +192,7 @@ def _scale(tokens, symbols):
             raise ValueError(f"undefined symbol {token!r}")
         while tokens and tokens[0] in ("_", "^"):
             script = tokens.pop(0)
-            argument = _group(tokens)
+            argument = _script(tokens)
             if script == "_":
                 raise ValueError(f"subscripted symbol {token!r}_{''.join(argument)!r} is not bound")
             if script == "^" and argument not in ([r"\top"], [r"\trsp"]):  # a transpose is not a power
@@ -217,10 +234,11 @@ def _occurrences(text, term):
 
 
 def _number(root, number):
-    """The value a `Number` anchors: the right-hand side of its unique `lhs=rhs` term."""
+    """The value a `Number` anchors: the right-hand side of its unique `lhs=rhs` term, or the last field of a printed
+    `name value` row."""
     if _occurrences(_excerpt(root, number), number.term) != 1:
         raise ValueError(f"term {number.term!r} is not unique in {number.lines}")
-    return Fraction(number.term.rpartition("=")[2].strip(" $"))
+    return Fraction(re.split(r"=|\s+", number.term.strip(" $"))[-1])
 
 
 def _parse_exponents(source, root):
@@ -231,7 +249,7 @@ def _parse_exponents(source, root):
     if source.term is not None:
         if _occurrences(text, source.term) != 1:
             raise ValueError(f"term {source.term!r} is not unique in {text!r}")
-        text = source.term.rpartition("=")[2]  # a term `lhs=rhs` states the value rhs
+        text = re.split("[=~∝]", source.term)[-1]  # a term `lhs=rhs` (or `~`, `∝`) states the value rhs
     symbols = {**_SYMBOLS, **{symbol: _number(root, value) if isinstance(value, ref.Number) else value
                               for symbol, value in source.bind}}
     exponents = _scale(_tokens(_MACRO.sub(lambda match: _MACROS[match.group()] + " ", text), symbols), symbols)
@@ -239,8 +257,9 @@ def _parse_exponents(source, root):
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# What a Quote must say per category; "same": a value set equal to its reference's (another optimizer's, other runs').
-_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent", "same": r"\bsame\b"}
+# What a Quote must say per category; "same": a value set equal to its reference's (another optimizer's, other runs',
+# the base size's).
+_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent", "same": r"\b(?:same|unchanged|fixed)\b"}
 # A negation within the three words before the category word reverses the claim ("not the same", "never correlated").
 _NEGATED = re.compile(r"(?:\b(?:not|no|never|neither|nor)\b|n't)\W+(?:\w+\W+){0,2}$", re.IGNORECASE)
 
@@ -390,6 +409,27 @@ def test_parser_reads_extremes_monomial_symbols_and_equations(tmp_path):
         parse(r"$A^{2a}$", bind=width + (("a", Fraction(1, 2)),))
     with pytest.raises(ValueError, match="subscripted symbol"):
         parse(r"$d_{ff}^{-1}$")
+
+
+def test_parser_reads_markdown_powers_relations_and_printed_rows(tmp_path):
+    """AutoP's Markdown: unbraced signed and parenthesised powers, `~` / `∝` relations, a `1/(a b)` denominator, prose
+    "order one", and a `Number` read off a printed `name value` row."""
+    def parse(text, **kwargs):
+        (tmp_path / "f.md").write_text(f"{text} % [t:1]\n  hp:lr/W1   -1 % [t:2]\n", encoding="utf-8")
+        return _parse_exponents(ref.Source("f.md", "t:1", **kwargs), tmp_path)
+
+    width = (("n", "width"),)
+    assert parse("B^+0.50", bind=(("B", "batch"),)) == Mono.of(batch="1/2")
+    assert parse("n^-1/2", bind=width) == parse("n^(-1/2)", bind=width) == Mono.of(width="-1/2")
+    assert parse("lr ~ n^-1 and n^2", term="lr ~ n^-1", bind=(("lr", None),) + width) == Mono.of(width=-1)
+    assert parse("lr ∝ n", term="lr ∝ n", bind=(("lr", None),) + width) == Mono.of(width=1)
+    assert parse("1/(lr n)", bind=(("lr", None),) + width) == Mono.of(width=-1)
+    assert parse("order one") == Mono()
+    assert parse("n^s", bind=width + (("s", ref.Number("f.md", "t:2", "hp:lr/W1   -1")),)) == Mono.of(width=-1)
+    with pytest.raises(ValueError, match="undefined symbol"):
+        parse("(n)", bind=width)                     # a bare group is still no factor
+    with pytest.raises(ValueError, match="not unique"):
+        parse("n^s", bind=width + (("s", ref.Number("f.md", "t:2", "hp:lr/W1   -2")),))
 
 
 class ContentCitation(NamedTuple):

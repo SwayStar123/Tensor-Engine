@@ -11,6 +11,7 @@ Oddness does not sign a trained matrix's own-update product: tanh(x) tanh(−x) 
 Without a joint input law the readout coherence assumption there is for generic constants only.
 
 A model-level loss-rate κ does not predict optimal-lr shifts: a pre-registered replication passes 3/9 (one global lr 5/9, shuffle p = 0.92); the first test's 11/12 most likely reflected the headline-definition choice and a pair set of common-Jacobian rescalings, argued, not tested ([log](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)).
+AutoP's overlapping rules agree with the engine except three: its CompleteP hidden lr L^-1 (an AutoP error), SGD lr 1/T over steps (a fixed-horizon criterion against the engine's T^-1/2) and LAMB lr B (an engine gap); its ε B^-1/2 is stated along B only and does not side with Complete(d)P's √(D/B), which no fixed ε/√v criterion gives ([log](findings_log.md#2026-12-24--autops-overlapping-rules-agreement-except-three-and-its-ε-takes-no-side-over-duration)).
 Adam's √B batch lr holds while B < B_simple at both ends (P135: η* = B^(1−a) g(D)). The duration power γ_D is not graph-determined: measured runs leave the matched horizon (γ_D = −½; optimum D^-0.37 → D^-0.11), so the engine takes γ_D as an assertion and leaves it undetermined without one; depth transfers. O19 ([premise](findings_log.md#2026-11-19--the-duration-lrs-token-power-is-an-asserted-exponent-γ_d-the-batch-power-needs-only-noise-dominance); [log](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime); [first miss](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)).
 SOAP's and Shampoo's flat U Vᵀ reading holds only while the gradient stays diagonal in the statistics' eigenbases and
 (SOAP) the eps sits above eigh's roundoff, which grows with the rank (an undetermined width crossover); the noisy
@@ -733,6 +734,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [AutoP's overlapping rules: agreement except three, and its ε takes no side over duration](findings_log.md#2026-12-24--autops-overlapping-rules-agreement-except-three-and-its-ε-takes-no-side-over-duration)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
 - [A floored norm keeps shared input scale](findings_log.md#2026-12-18--a-floored-norm-keeps-shared-input-scale)

@@ -1,7 +1,7 @@
 # Paper references — source-anchored
 
 One file per paper (exception: the universality papers share `nongaussian_tp.md`): every formula, parameterization
-table, assumption, definition and theorem as the paper states it, transcribed from the arXiv TeX source, each item
+table, assumption, definition and theorem as the paper states it, transcribed from the arXiv TeX source (AutoP: its repository's docs at a pinned commit), each item
 anchored to `file:line` in that source. The paper's own content (sections 1–8) and our notes on it (section 9) are
 kept separate, so the original stays intact even where it is wrong:
 
@@ -15,10 +15,14 @@ notes; these files are what they are checked against. Every file was written fro
 checked against the TeX by a separate reviewer (every rule-table cell, a mechanical anchor check, and every 9a
 claim recomputed).
 
-The TeX sources are gitignored. Fetch them with:
+The sources are gitignored. Each `sources.txt` line is `slug id`: an arXiv id, or `git+<url>@<commit>` for a source
+that is a repository at a pinned commit (AutoP). Fetch them with:
 
 ```bash
-cd references/papers && while read slug id; do mkdir -p $slug && curl -sL "https://arxiv.org/e-print/$id" | tar xz -C $slug; sleep 3; done < ../../docs/papers/sources.txt
+cd references/papers && while read slug id; do mkdir -p $slug && case $id in
+  git+*) src=${id#git+}; git clone -q "${src%@*}" $slug && git -C $slug checkout -q "${src##*@}" ;;
+  *) curl -sL "https://arxiv.org/e-print/$id" | tar xz -C $slug; sleep 3 ;;
+esac; done < ../../docs/papers/sources.txt
 ```
 
 Anchors are relative to `references/papers/<slug>/` at the pinned version in `sources.txt`. Each file's header
@@ -55,6 +59,7 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | mup_lr_empirical | 2404.05728v6 | An Empirical Study of μP Learning Rate Transfer |
 | mup_lr_proof | 2511.01734v3 | A Proof of Learning Rate Transfer under μP |
 | hybrid_ssm_transfer | 2610.01172v1 | Learning Rate Transfer for Hybrid Transformer-SSM Architectures |
+| autop | GitHub @ 20c99344 | Scaling General Architectures and Optimizers with Automatic Parameterization (AutoP; NeurIPS 2026; the repo's docs, no TeX) |
 
 ## Universality: non-Gaussian and Haar-orthogonal initialization
 

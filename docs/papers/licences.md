@@ -10,6 +10,7 @@ citation, and refuses one with no row here.
 
 | file | source | licence | verdict | quoted words | citation |
 |---|---|---|---|---|---|
+| autop | GitHub shikaiqiu/automatic-parameterization @ 20c99344 | MIT | ship | 857 | Qiu, Marek, Chen, Potapczynski and Wilson, Scaling General Architectures and Optimizers with Automatic Parameterization (NeurIPS 2026; github.com/shikaiqiu/automatic-parameterization) |
 | adafactor | arXiv 1804.04235v1 | arXiv non-exclusive | paraphrase | 200 | Adafactor: Adaptive Learning Rates with Sublinear Memory Cost (arXiv:1804.04235) |
 | adam_mini | arXiv 2406.16793v7 | CC BY 4.0 | ship | 313 | Adam-mini: Use Fewer Learning Rates To Gain More (arXiv:2406.16793) |
 | adamuon | arXiv 2507.11005v3 | arXiv non-exclusive | paraphrase | 348 | AdaMuon: Adaptive Muon Optimizer (arXiv:2507.11005) |
