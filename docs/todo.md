@@ -1556,6 +1556,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     on each side); `exp` of a router logit (`primitives/act.py` ~151: derive a sub-Gaussian law at init for a linear
     output); a causal mask built from the runtime length (`frontend.py` ~6734: accept `tril` of a ones table of the
     traced length as the fixed table).
+  - *Differential coverage left*: 1 - beta clocks compared only over batch (literal betas in the width and depth
+    pairs); traced sizes differ (AutoP base 64 / L 4, engine probes 4-32 / L 1-2); AutoP's steady state and data mean
+    vs the engine's onset reading are not separated per row.
   - *Memory-class defaults*: shipped `LION` is fixed memory and `SGD` slow (heavy ball); a momentum-free SGD needs
     `Identity(memory_class=FIXED)` and `param_groups` refuses base β1 = 0. Document or derive the default per transform.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
