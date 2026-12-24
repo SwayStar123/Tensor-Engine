@@ -6,6 +6,12 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-19)
 
+The engine's fan_in (LLN) update exponent is the fan_in ≫ P_sign branch; late in training (P_sign → tokens per step)
+the CLT branch's coefficients (hidden Adam lr n^-1/2, wd n^1/2, the engine's own independent reading) apply. Kosson et
+al.'s and Hyperball's measured width transfer point there; it is a stated premise, not an engine bug, and the engine
+does not yet report both branches. Ten optimizer / batch papers found no engine bug; three carry rule-level paper errors
+([log](findings_log.md#2026-12-24--ten-optimizer-decay-and-batch-papers-against-the-engine-no-engine-bug-late-alignment-is-the-clt-branch)).
+
 Shared-source products, previously refused by `Graph.define` on master, derive under normalised moment and joint small-ball premises, not marginal independence.
 Oddness does not sign a trained matrix's own-update product: tanh(x) tanh(−x) < 0 for x ≠ 0.
 Without a joint input law the readout coherence assumption there is for generic constants only.
@@ -697,7 +703,8 @@ before they are relied on.
 - **Trained limits beyond one step with a trained stream / readout:** the rectangular and per-head init theorem
   and one-layer trained limits are proved (T10); T ≥ 2 with a trained stream / readout is done under Adam (ε > 0) for
   the square regime (task 44). Open: the block regime, SGD, GQA / MQA training.
-- **Adafactor's β₂ clock** (1 − β₂_t = t^-0.8): no memory class expresses it; the factored moment, update clipping and
+- **Adafactor's β₂ clock** (1 − β₂_t = t^-0.8): its last-step exponent is the declarable hybrid pair (1, H^4/5); no
+  statement covers its within-run profile (nor log-time's δ/s, 2026-12-24). The factored moment, update clipping and
   relative step are executed (2026-10-29; todo 13).
 - **Uniqueness modulo gauge:** the full quotient theorem remains open; the two-sided form is false (T8).
 - **Primitive coverage:** every primitive has a TP limit (T12); Lean rule-model coverage for frontier primitives
@@ -733,6 +740,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Ten optimizer, decay and batch papers against the engine: no engine bug; late alignment is the CLT branch](findings_log.md#2026-12-24--ten-optimizer-decay-and-batch-papers-against-the-engine-no-engine-bug-late-alignment-is-the-clt-branch)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
 - [A floored norm keeps shared input scale](findings_log.md#2026-12-18--a-floored-norm-keeps-shared-input-scale)
