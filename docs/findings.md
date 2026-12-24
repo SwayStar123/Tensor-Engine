@@ -6,13 +6,14 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-12-24)
 
-The engine's fan_in (LLN) update exponent is the fan_in ≫ P_sign branch of the sign step; once P_sign (the critical
-batch, falling with the gradient SNR) exceeds fan_in, the CLT branch's coefficients (hidden Adam lr n^-1/2, wd n^1/2,
-the engine's own independent reading) apply. Kosson et al.'s tested (η/m, mλ) is the engine default (through the
-shared lr·wd invariant); their measured alignment ratio ≈ 1 fits the CLT branch but also aligned updates once decay
-forgets the init. Hyperball's AdamH drift (f ≲ 0.02) fits the independent reading (n^0). A stated premise, not an engine
-bug; the engine does not yet report both branches. Ten optimizer / batch papers found no engine bug; three carry
-rule-level paper errors ([log](findings_log.md#2026-12-24--ten-optimizer-decay-and-batch-papers-against-the-engine-no-engine-bug-late-alignment-may-sit-on-the-clt-branch)).
+The engine's fan_in (LLN) update exponent is the fan_in ≫ P_sign branch of the sign step. Identifying Kosson et al.'s
+toy with the sign law (μ² = 1/B + φ/(1+φ)), P_sign ≈ min(B, 1 + 1/φ), not the critical batch alone; the CLT branch
+(hidden Adam lr n^-1/2, wd n^1/2, the engine's own independent reading) needs B ≫ fan_in and a gradient SNR φ ≪
+1/fan_in. Kosson et al.'s tested (η/m, mλ) is the engine default (through the shared lr·wd invariant); their measured
+alignment ratio ≈ 1 fits the CLT branch but also aligned updates once decay forgets the init. Hyperball's AdamH drift
+(f ≲ 0.02) fits the independent reading (n^0). A stated premise, not an engine bug; the engine does not yet report both
+branches. Ten optimizer / batch papers found no engine bug; three carry rule-level paper errors
+([log](findings_log.md#2026-12-24--ten-optimizer-decay-and-batch-papers-against-the-engine-no-engine-bug-late-alignment-may-sit-on-the-clt-branch)).
 
 Shared-source products, previously refused by `Graph.define` on master, derive under normalised moment and joint small-ball premises, not marginal independence.
 Oddness does not sign a trained matrix's own-update product: tanh(x) tanh(−x) < 0 for x ≠ 0.
@@ -742,6 +743,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Correction: Compagnoni's β conversion, Kosson's toy, the HDiT drift, Marek's lr bound](findings_log.md#2026-12-24--correction-compagnonis-β-conversion-kossons-toy-the-hdit-drift-mareks-lr-bound)
 - [Ten optimizer, decay and batch papers against the engine: no engine bug; late alignment may sit on the CLT branch](findings_log.md#2026-12-24--ten-optimizer-decay-and-batch-papers-against-the-engine-no-engine-bug-late-alignment-may-sit-on-the-clt-branch)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)

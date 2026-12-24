@@ -111,34 +111,17 @@ Resolution (independent derivation, 2026-12-24):
 - Sophia, ADOPT, batch heuristics: out of scope.
 
 ## Literal TeX excerpts
+
+Fragments of TeX source lines, only those `tests/references.py` sources (the licence allows paraphrase only, `licences.md`); `…` marks a cut, `% [prefix:N]` is the source line number, not TeX.
+
 `iclr2026_preprint.tex`:
+
 ```tex
-Sophia & $\text{clip}\!\left(\dfrac{\vecm^{(t)}}{\max\{ \gamma \vech^{(t)}, \epsilon \}}, 1\right) + \lambda \matW_l^{(t)}$ \\ % [P:227]
-    \item Scale the learning rate such that $\Delta \matW_l = - \eta \; n^{-c} \; \Psi( \{ \nabla_{\matW_l} \mathcal{L} \} )$ % [P:246]
-        \left\Vert \Delta \matW_l \vech_l( \vecx_i ) \right\Vert_2 = \Theta \left( \left\Vert \frac{1}{B} \Delta \matW_l^{(i)} \vech_l(\vecx_i) \right\Vert_2 \right). % [P:306]
-Init. Var. & $1 \; \color{red}{(\tfrac{1}{n_{l-1}})}$ & $1 \; \color{red}{(\tfrac{1}{n^2_{l-1}})}$ & $1 \; \color{red}{(\tfrac{1}{n_{l-1}})}$ \\[0.2cm] % [P:360]
-Multiplier & $\tfrac{1}{\sqrt{n_{l-1}}} \; \color{red}{(1)}$ & $\tfrac{1}{n_{l-1}} \; \color{red}{(1)}$ & $\tfrac{1}{\sqrt{n_{l-1}}} \; \color{red}{(1)}$ \\[0.2cm] % [P:361]
-AdamW / ADOPT & $1 \; \color{red}{(1)}$ & $\tfrac{1}{n_{l-1}} \; \color{red}{(\tfrac{1}{n_{l-1}})}$ & $\tfrac{1}{n_{l-1}} \; \color{red}{(\tfrac{1}{n_{l-1}})}$ \\[0.2cm] % [P:362]
-Sophia LR & $1 \; \color{red}{(-)}$ & $\tfrac{1}{n_{l-1}} \; \color{red}{(-)}$ & $\tfrac{1}{n_{l-1}} \; \color{red}{(-)}$ \\[0.2cm] % [P:363]
-LAMB LR & $1 \; \color{red}{(-)}$ & $1 \; \color{red}{(-)}$ & $1 \; \color{red}{(-)}$ \\[0.2cm] % [P:364]
-Shampoo LR & $\sqrt{n_l} \; \color{red}{(-)}$ & $\tfrac{1}{\sqrt{n_{l-1}}} \; \color{red}{(-)}$ & $\sqrt{\tfrac{n_l}{n_{l-1}}} \; \color{red}{(-)}$\\ % [P:365]
-Muon LR (designed for hidden layers only) & NA & NA & $1 \; \color{red}{(-)}$\\ % [P:366]
-\sigma_l = \Theta \left( \frac{1}{\sqrt{n_{l-1}}} \min \left\{ 1, \sqrt{\frac{n_l}{n_{l-1}}}\right\} \right); \quad \quad \quad \eta = \Theta \left( \frac{1}{n_{l-1}} \right), % [P:411]
+… \sqrt{\frac{n_l}{n_{l-1}}}\right\} \right); \quad \quad \quad \eta = \Theta \left( \frac{1}{n_{l-1}} \right), % [P:411]
 \sigma_l = \Theta \left( \frac{1}{\sqrt{n_{l-1}}} \min \left\{ 1, \sqrt{\frac{n_l}{n_{l-1}}}\right\} \right); \quad \quad \quad \eta = \Theta \left( 1 \right), % [P:416]
-\sigma_l = \Theta \left( \frac{1}{\sqrt{n_{l-1}}} \min \left\{ 1, \sqrt{\frac{n_l}{n_{l-1}}}\right\} \right); \quad \quad \quad \eta = \Theta \left( \sqrt{ \frac{n_l}{n_{l-1}} }\right), % [P:421]
-where $n_{l-1} = 1$ for input weights and $n_l = 1$ for output weights. % [P:423]
-For a linear MLP trained with a batch size of $1$, it can be shown using first order Taylor series expansion that $|| \nabla_{\matW_l} \mathcal{L}||_* = \Theta( \sqrt{\frac{n_{l-1}}{n_l}} )$ \citep[p. 9]{yang2023spectral}. Further, since $\nabla_{\matW_l} \mathcal{L}$ is a rank one matrix, $|| \nabla_{\matW_l} \mathcal{L}||_* = || \nabla_{\vech_l} \mathcal{L} ||_2 || \vech_{l-1} ||_2 = || \nabla_{\vech_l} \mathcal{L} ||_2 \Theta(\sqrt{n_{l-1}})$, using property (\ref{eqn:spec_frob_rank1}) and condition (\ref{eqn:feature_vec_mup}). Then, $|| \nabla_{\vech_l} \mathcal{L} ||_2 = \Theta(1/\sqrt{n_l})$. % [P:434]
-Typically, HPs like $\beta_1$ and $\beta_2$ are width-independent and have $\Theta(1)$ order of magnitude. Thus, these parameters are not dominant when analyzing the momentum terms and do not require separate scaling rules. Similarly, the adaptive noise term $\epsilon$ requires no scaling if it is fixed at a very small value. However, empirical studies show that $\epsilon$ may affect the performance of $\mu$P under certain training regimes \citep{blake2025umup, dey2025don}. In such cases the scaling law for $\epsilon$ can be derived as follows. From (\ref{eqn:adamw_rule}), we observe that for the above scaling law to hold, the spectral norm of $\epsilon$ should have the same order of magnitude as the spectral norm of $\sqrt{ \hat{v}}$. Now, $|| \sqrt{\hat{v}} ||_* = || \nabla_{\matW_l} \mathcal{L} ||_* = \Theta( \sqrt{n_{l-1}/n_l} )$ and $|| \epsilon \mathbf{1}_{n_l \times n_{l-1}} ||_* \approx \epsilon || \mathbf{1}_{n_l \times n_{l-1}} ||_\annot{F} = \epsilon \Theta( \sqrt{n_l n_{l-1}} )$. Therefore, a factor of $\frac{1}{n_l}$ scales $\epsilon$ to the appropriate order of magnitude. % [P:531]
-\revised{On the other hand, }for the derived $\mu$P scaling to hold for (\ref{eqn:adamw_rule}), the spectral norm of the weight decay term, $|| \lambda \matW_l ||_*$, must have the same order of magnitude as the spectral norm of the gradient term, which is $\Theta( \sqrt{n_l n_{l-1}} )$. Since, $|| \lambda \matW_l ||_* = \lambda || \matW_l ||_* = \lambda \Theta( \sqrt{n_l / n_{l-1}} )$, where the last equality follows from condition (\ref{eqn:spectral_cond}), then $\lambda$ should be scaled by a factor of $n_{l-1}$. The above results are consistent with Table 1 in \citep{dey2025don}. % [P:534]
-From condition (\ref{eqn:spectral_cond}), we know $|| \matW_l ||_\annot{F} \approx || \matW_l ||_* = \Theta \left( \sqrt{ \frac{n_l }{n_{l-1}} } \right)$. Observe that the term in the denominator is the update rule for (\ref{eqn:adamw_rule}) and we can use the result in (\ref{eqn:adam_lamb_scale}) to determine its order of magnitude. Therefore, % [P:556]
-|| \vecr_l + \lambda \matW_l ||_\annot{F} = \Theta \left( \sqrt{n_l n_{l-1}} \right) \quad \quad \text{ and } \quad \quad \frac{|| \matW_l ||_\annot{F}}{|| \vecr_l + \lambda \matW_l ||_\annot{F}} = \Theta\left( \frac{1}{n_{l-1}} \right). % [P:559]
-where the second equality follows using the same reasoning as for AdamW. Then condition (\ref{eqn:LR_condition}) holds if $c_1 = c_2 = 0$.} \revised{Note that by invoking result (\ref{eqn:adam_lamb_scale}) from AdamW's analysis to determine the order of magnitude of $||\vecr_l + \lambda \matW_l ||_\annot{F}$ in (\ref{eqn:lamb_scale_intermediate}), we implicitly assume that the HPs $\lambda$ and $\epsilon$ have been appropriately scaled following the analysis in Section \ref{sec:MuP_Adamw}. Therefore, the HPs in (\ref{eqn:lamb}) follow the same scaling rule as (\ref{eqn:adamw_rule}). } % [P:571]
-\frac{\vecm^{(t)}}{ \max{ \{ \gamma \vech^{(t)}, \epsilon \} } }, 1 \right) - \eta^{(t)} \lambda \matW_l^{(t)} % [P:616]
-   \frac{\vecm^{(t)}}{ \max{ \{ \gamma \vech^{(t)}, \epsilon \} } }, 1 \right)  - \lambda \matW_l^{(t)} \right\Vert_* = \Theta \left( \sqrt{\frac{n_l}{n_{l-1}}} \right). % [P:624]
-Observe that the clip$(\cdot, 1)$ bounds the coordinate-wise weight updates as, $| [ \Delta \matW_l ]_\annot{i, j} | \le 1$. Therefore, we can compute an upper bound for the Frobenius norm and get % [P:637]
-   &\le \eta (n_l)^{-c_1} (n_{l-1})^{-c_2} \frac{1}{\gamma} \Theta( \sqrt{n_l n_{l-1}} ). % [P:642]
-\revised{Note that the momentum terms $\beta_1$ and $\beta_2$ do not require any additional scaling because they have $\Theta(1)$, width-indepedent order of magnitude, where as the HPs $\lambda$ and $\epsilon$ follow the same scaling as the HPs of AdamW because Sophia and AdamW have the same $\mu$P scaling.} % [P:645]
-Additionally, when $\gamma = 1$, all the elements in the weight update are clipped to $1$, and the upper bound holds exactly. Thus, we get the same scaling as AdamW. % [P:649]
-Note that the $\delta$ HP in (\ref{eqn:shampoo}) is akin to the momentum HPs in (\ref{eqn:adamw_rule}) and have a $\Theta(1)$ order of magnitude. Therefore, $\delta$ doesn't contribute to the calculations of $\matL_l$ and $\matR_l$, and it doesn't require any further scaling. % [P:721]
+… \sqrt{\frac{n_l}{n_{l-1}}}\right\} \right); \quad \quad \quad \eta = \Theta \left( \sqrt{ \frac{n_l}{n_{l-1}} }\right), % [P:421]
+… \epsilon \Theta( \sqrt{n_l n_{l-1}} )$. Therefore, a factor of $\frac{1}{n_l}$ scales $\epsilon$ to the appropriate order of magnitude. % [P:531]
+… (\ref{eqn:spectral_cond}), then $\lambda$ should be scaled by a factor of $n_{l-1}$. The above results are consistent with Table 1 in \citep{dey2025don}. % [P:534]
+… akin to the momentum HPs in (\ref{eqn:adamw_rule}) and have a $\Theta(1)$ order of magnitude. Therefore, $\delta$ doesn't contribute … % [P:721]
 \matW_l^{(t+1)} = \matW_l^{(t)} - \eta^{(t+1)} \sqrt{\frac{n_l}{n_{l-1}}} \matO_l^{(t)} % [P:1201]
 ```

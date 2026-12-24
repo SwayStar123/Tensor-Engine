@@ -1,7 +1,7 @@
 # Logarithmic-time Schedules for Scaling Language Models with Momentum
 arXiv 2602.05298v2 · Damien Ferbach, Courtney Paquette, Gauthier Gidel, Katie Everett, Elliot Paquette · source: references/papers/logtime_schedules/arxiv_paper.tex (`main`) and `sections_arxiv/*.tex`
 
-Anchors: `[p:N]` is line N of file p: `main` = arxiv_paper.tex; in `sections_arxiv/`: `intro`, `contrib` (contributions), `exp` (experimental_setting), `build` (building_adana_new), `kappa` (sparsity_kappa_sensitivity_new), `wd` (weight_decay), `rel` (related_work), `setup`, each with suffix `_arxiv.tex`; `alg` (algorithms), `base` (baselining_procedure), `scal` (scaling_laws), `qwen`, `batch`, `adem` (ademamix), `extwd` (extended_weight_decay), `sg` (sparse_gradients), `hil` (hilberg), `nest` (Nesterov_formulations), `syn` (synthetic), `proofs` = `appendix_<name>_arxiv.tex`. `\cut{...}` blocks are not compiled and not transcribed. The paper's $D$ is the parameter count and $N$ the tokens [exp:50]; below, ours: $D$ tokens, $B$ batch, $T=D/B$ steps.
+Anchors: `[p:N]` is line N of file p: `main` = arxiv_paper.tex; in `sections_arxiv/`: `intro`, `contrib` (contributions), `exp` (experimental_setting), `build` (building_adana_new), `kappa` (sparsity_kappa_sensitivity_new), `wd` (weight_decay), `rel` (related_work), `setup`, each with suffix `_arxiv.tex`; `alg` (algorithms), `base` (baselining_procedure), `scal` (scaling_laws), `qwen`, `batch`, `adem` (ademamix), `extwd` (extended_weight_decay), `sg` (sparse_gradients), `hil` (hilberg), `nest` (Nesterov_formulations), `syn` (synthetic), `proofs`, `fail` (failure_modes_full) = `appendix_<name>_arxiv.tex`. `\cut{...}` blocks are not compiled and not transcribed. The paper's $D$ is the parameter count and $N$ the tokens [exp:50]; below, ours: $D$ tokens, $B$ batch, $T=D/B$ steps.
 
 | Item | Status |
 |---|---|
@@ -22,6 +22,7 @@ Anchors: `[p:N]` is line N of file p: `main` = arxiv_paper.tex; in `sections_arx
   $\gamma^*$ is the peak lr, $\gamma(t)$ the warmup/cosine multiplier, $\epsilon$ outside the root.
 - Weight decay is **independent** ($\gamma(t)\lambda\theta$, no $\gamma^*$): $\lambda_{\text{ind}}=\gamma^*\lambda_{\text{cwd}}$ [alg:30].
 - AdamW baseline: constant $\beta_1,\beta_2$, constant $\lambda$ [alg:8-26].
+- Dana-Star ("DanaStar" below): ADana with a per-parameter update-probability estimator $\tau$, run on the effective time $t_{\rm eff}=\max\{t\,\tau_{t+1},1\}$ for sparsely updated parameters [fail:10-28].
 - AdEMAMix correspondence: its long-momentum beta, here $\beta_1$, is the AdEMAMix paper's $\beta_3$ [alg:143-190].
 
 ## 3. Assumptions
@@ -60,7 +61,7 @@ Anchors: `[p:N]` is line N of file p: `main` = arxiv_paper.tex; in `sections_arx
 
 ## 7. Empirical claims
 
-- FineWeb, Enoki ladder (heads 14-40, 10-30 layers, 64 per head) [exp:1-42]; sequences 2048, batch 32, warmup 2%, cosine to 0.1, clip 0.5, independent decay not on embeddings, norms or biases [exp:55-79]; all runs share one seed [setup:32].
+- FineWeb, Enoki ladder (heads 14-40, 10-30 layers, 64 per head; its 186M-2.62B rows are a subset of the 45M-2.6B range the paper reports [main:325]) [exp:1-42]; sequences 2048, batch 32, warmup 2%, cosine to 0.1, clip 0.5, independent decay not on embeddings, norms or biases [exp:55-79]; all runs share one seed [setup:32].
 - $\kappa\in[0.75,0.9]$ beat AdamW, best about 0.85 [build:216]; $\omega$ optimum roughly constant across scales [wd:22].
 - Log-time decay alone: about 10% compute gain for AdamW and AdEMAMix [wd:49-51].
 - Batch: larger $B$ favours larger $\tilde\alpha$ or smaller $\kappa$; lr is re-fitted at batch 512 and no lr-vs-batch rule is stated [build:260-262], [batch:83].
@@ -116,35 +117,16 @@ Resolution (independent derivation, 2026-12-24):
 
 ## Literal TeX excerpts
 
-Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is the source line number, not TeX.
+Fragments of TeX source lines, only those `tests/references.py` sources (the licence allows paraphrase only, `licences.md`); `…` marks a cut, `% [prefix:N]` is the source line number, not TeX.
 
 `sections_arxiv/intro_arxiv.tex`:
 
 ```tex
 \STATE \quad \textcolor{myteal}{$\beta_1(t) = \beta_2(t) = 1 - \nicefrac{\delta}{(\delta + t)}$} \COMMENT{Logarithmic time} % [intro:49]
-\STATE \quad \textcolor{myorange}{$\lambda(t) = \nicefrac{\omega}{t}$} \COMMENT{Decaying weight-decay} % [intro:50]
-\STATE $\theta_{t+1} = \theta_t - \gamma(t) \left ( \gamma^* \cdot \frac{g_{t+1} + \textcolor{myroyalblue}{\alpha(t)} \cdot m_{t+1}}{\sqrt{v_{t+1}} + \epsilon} + \textcolor{myorange}{\lambda(t)} \cdot \theta_t \right )$ %\COMMENT{Parameter update} % [intro:57]
-```
-
-`sections_arxiv/building_adana_new_arxiv.tex`:
-
-```tex
-\alpha(t) = \tilde{\alpha} \cdot (1+t)^{1-\kappa}, \quad \text{where $\kappa >0$.}  % [build:153]
 ```
 
 `sections_arxiv/appendix_baselining_procedure_arxiv.tex`:
 
 ```tex
-\paragraph{Weight-Decay.} All algorithms use independent weight decay \citep{loshchilov2017decoupled}, and we do not apply weight decay to embeddings and layer-norm parameters. We use and compare two different types of weight-decay, either constant $\lambda(t) = \omega / T $ or log-time decaying $\lambda(t) = \omega / (T/10 + t)$ where $\omega$ is a hyperparameter. See Section~\ref{sec:weight_decay} for more details. % [base:50]
-\text{\AdamW:} \quad & \gamma^* = 1.28 \times 10^1 \cdot (1.67 \times 10^4 + P)^{-0.515}, \label{eq:adamw_enoki_lr}\\ % [base:142]
-\text{\DanaMKfour:} \quad & \gamma^* = 5.60 \times 10^1 \cdot (5.71 \times 10^3 + P)^{-0.708}, \label{eq:danamk4_enoki_lr}\\ % [base:143]
-\text{\Ademamix:} \quad & \gamma^* = 4.51 \cdot (6.71 \times 10^3 + P)^{-0.503}, \label{eq:ademamix_enoki_lr}\\ % [base:144]
-\text{\Muon:} \quad & \gamma^* = 2.19 \cdot (5.64 \times 10^4 + P)^{-0.417}. \label{eq:dmuon_enoki_lr} % [base:145]
-\kappa = 0.85: \quad & \gamma^* = 2.25 \times 10^1 \cdot (1.22 \times 10^5 + P)^{-0.618}, \label{eq:adana_kappa085_lr}\\ % [base:193]
-```
-
-`sections_arxiv/appendix_ademamix_arxiv.tex` and `appendix_batch_arxiv.tex`:
-
-```tex
-The empirical relationship shown in \Cref{fig:alpha_scaling_batch} suggests that the optimal $\gamma_3 = \tilde{\alpha} \cdot T^{1-\kappa}$ scales as a power law in batch size, i.e., $\tilde{\alpha} \propto B^{\eta}$ for some exponent $\eta > 0$. Based on our fits, increasing batch size from 32 to 512 (a factor of 16) requires approximately a 2.5$\times$ increase in $\tilde{\alpha}$ to maintain optimal performance and implies an exponent of $\eta \approx 0.33$. % [batch:67]
+… different types of weight-decay, either constant $\lambda(t) = \omega / T $ or log-time decaying $\lambda(t) = \omega / (T/10 + t)$ where … % [base:50]
 ```

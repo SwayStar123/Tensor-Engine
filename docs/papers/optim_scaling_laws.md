@@ -72,7 +72,7 @@ Table `tab:budget-transfer-batch-change` (long run at a chosen $b_1$) [arxiv:582
 
 ### 4.3 SGD (no momentum, cited bound $\frac{\Delta_0}{\eta K}+\frac{L\eta\sigma^2}{b}$ on the mean squared gradient norm)
 
-Fixed $K$: $\eta^\star\propto\sqrt{b/K}$ [arxiv:1302-1307]. Fixed $T$: $\eta^\star\propto bT^{-1/2}$ and the optimised value $\sqrt{\Delta_0L\sigma^2/T}$ is independent of $b$: no token-optimal batch [arxiv:1311-1328]. The bound needs $\eta\le1/L$ [arxiv:1293].
+Fixed $K$: $\eta^\star\propto\sqrt{b/K}$ [arxiv:1302-1307]. Fixed $T$: $\eta^\star\propto bT^{-1/2}$ and the optimised value $\sqrt{\Delta_0L\sigma^2/T}$ is independent of $b$: no token-optimal batch [arxiv:1311-1328]. The bound needs $\eta\le1/L$ [arxiv:1291].
 
 ## 5. Theorems and corollaries
 
@@ -108,8 +108,8 @@ None: the TeX gives no code URL.
 
 ### 9a. Errors/typos/inconsistencies in the paper
 
-1. **VERIFIED, the $2^{1/4}$ cap on momentum retuning holds in the proxy but not for the cited bound's constants.** With the bound's own $\eta$ terms, $\tilde C_3=L(\frac72+\frac2\alpha)$, $\tilde C_2=2\rho\sigma\sqrt\alpha$, Theorem 1's formula gives $4\sqrt{\rho\sigma}(\Delta_0L)^{1/4}(2+3.5\alpha)^{1/4}T^{-1/4}$: from $\alpha=1$ to $\alpha\to0$ the gain is $2.75^{1/4}\approx1.29>1.19$. The 1.19 [arxiv:321, 330, 1067] comes from replacing $\frac72+\frac2\alpha$ by $4(1+\frac1\alpha)$ [arxiv:165-172].
-2. **VERIFIED, main text and appendix disagree on which theorem allows $\eta^\star$ to rise with $T$.** [arxiv:426] says a positive exponent "can arise without contradicting" Theorem 1; the appendix says that under the fixed-momentum proxy $\eta^\star(T)$ "cannot increase" [arxiv:1515] and obtains $p-3/4>0$ only from the Theorem 2 schedule [arxiv:1517-1528].
+1. **SUSPECTED, the $2^{1/4}$ cap on momentum retuning is the proxy's, not the cited bound's.** The paper introduces the proxy "up to constant factors" [arxiv:172], so this is a caveat on the cap's reach, not a contradiction. With the bound's own $\eta$ terms, $\tilde C_3=L(\frac72+\frac2\alpha)$, $\tilde C_2=2\rho\sigma\sqrt\alpha$, Theorem 1's formula gives $4\sqrt{\rho\sigma}(\Delta_0L)^{1/4}(2+3.5\alpha)^{1/4}T^{-1/4}$: from $\alpha=1$ to $\alpha\to0$ the gain is $2.75^{1/4}\approx1.29>1.19$. The 1.19 [arxiv:321, 330, 1067] comes from replacing $\frac72+\frac2\alpha$ by $4(1+\frac1\alpha)$ [arxiv:165-172].
+2. **SUSPECTED, loose main-text sentence on what allows $\eta^\star$ to rise with $T$.** [arxiv:426] says a positive exponent "can arise without contradicting" Theorem 1; the appendix says that under the fixed-momentum proxy $\eta^\star(T)$ "cannot increase" [arxiv:1515] and obtains $p-3/4>0$ only from the Theorem 2 schedule [arxiv:1517-1528]. Read as "along a batch path, not at fixed momentum", the two agree; only the attribution is loose.
 3. **VERIFIED, no power-law batch path gives an asymptotically increasing $\eta^\star$ in the proxy.** $\eta^\star=\sqrt{b\Delta_0/(TL(\frac72+\frac2\alpha))}$ [arxiv:815] with $b\le T$, $\alpha\le1$ gives $\eta^\star\le\sqrt{\Delta_0/(5.5L)}$, and $\to0$ for any $b=T^p$, $p<1$ (at $p=1$, $\alpha=1$ and $\eta^\star$ is constant). So "specific batch size scaling rules indeed lead to an increasing optimal learning rate as the token budget grows" [arxiv:109] holds at most over a finite range; the $p>3/4$ path of [arxiv:1528] has $\alpha\propto T^{p-1/2}$ saturating [arxiv:1531].
 4. **SUSPECTED, wrong theorem number.** "with tuned $\alpha$ ... $b^\star(T)$ is pinned only by lower-order terms (Theorem~2)" [arxiv:1342]: Theorem 2 has $b$ fixed; the pinned $b^\star$ is Theorem 3's (`thm:tuned-token`). The citation could instead mean Theorem 2's leading-order flatness in $b$.
 5. **VERIFIED, omission.** The main text lists three assumptions [arxiv:135] for a bound that also needs $m^0=g_b^0$ [arxiv:1360-1369]; matched initialisation is named only in the appendix and conclusion [arxiv:462].

@@ -124,52 +124,23 @@ Resolution (independent derivation, 2026-12-24):
 
 ## Literal TeX excerpts
 
-Verbatim lines of the TeX source (runs of spaces collapsed, blank and comment lines omitted); `% [prefix:N]` is the source line number, not TeX.
-
-`body/03_01_introduction.tex`:
-
-```tex
-When computing the \gls{ema} update (\Cref{def:ema}) of a model undergoing stochastic optimization with batch size $\hat B=\kappa B$, % [intro:56]
-use a momentum $\hat\rho=\rho^\kappa$ and scale other optimizers according to their own scaling rules. % [intro:57]
-```
+Fragments of TeX source lines, only those `tests/references.py` sources (the licence allows paraphrase only, `licences.md`); `…` marks a cut, `% [prefix:N]` is the source line number, not TeX.
 
 `body/03_02_a_momentum_scaling_rule.tex`:
 
 ```tex
-When running \gls{sgd} (\Cref{def:sgd}) with batch size $\hat B=\kappa B$, % [rule:41]
 use a learning rate $\hat\eta=\kappa\eta$ \citep{DBLP:journals/corr/Krizhevsky14,DBLP:journals/corr/GoyalDGNWKTJH17}. % [rule:42]
-gives % [rule:149]
 $\hat{\rho} = 1 - \kappa\times(1 - \rho)$, which is a linear relationship between $1 -\rho$ and $\eta$. % [rule:150]
 ```
 
 `body/05_00_toolbox.tex`:
 
 ```tex
-In this case, these quantities should be scaled to achieve the desired condition in the same amount of time, i.e. as above $\widehat {N}_{\text{iter}}={N}_{\text{iter}}/\kappa$, where ${N}_{\text{iter}}$ is the number of iterations specified at the base batch size $B$. % [tool:33]
-Concretely, if training is specified in a number of steps, then doubling the batch size implies you should train for half the number of steps. % [tool:34]
-When running RMSProp \citep{rmsprop} with batch size $\hat B=\kappa B$, % [tool:51]
-use a learning rate $\hat\eta=\sqrt\kappa\eta$, % [tool:52]
-beta coefficient $\hat\beta=1-\kappa\times(1-\beta)$, and adaptivity parameter % [tool:53]
-$\hat\epsilon=\frac\epsilon{\sqrt\kappa}$ % [tool:54]
-When running Adam \citep{DBLP:journals/corr/KingmaB14} with batch size $\hat B=\kappa B$, % [tool:60]
+… same amount of time, i.e. as above $\widehat {N}_{\text{iter}}={N}_{\text{iter}}/\kappa$, where ${N}_{\text{iter}}$ is the number of iterations specified … % [tool:33]
 use a learning rate $\hat\eta=\sqrt\kappa\eta$, % [tool:61]
-beta coefficients % [tool:62]
 $\hat\beta_1=1-\kappa\times(1-\beta_1)$, % [tool:63]
 $\hat\beta_2=1-\kappa\times(1-\beta_2)$, and adaptivity parameter % [tool:64]
 $\hat\epsilon=\frac\epsilon{\sqrt\kappa}$ % [tool:65]
-1-\hat\eta \,\hat \lambda = (1 - \eta\,\lambda)^\kappa. % [tool:94]
 \frac{\eta}{\hat \eta}\times % [tool:101]
 \kappa \,\lambda % [tool:102]
-use a penalty term $\hat\lambda=(\kappa \hat\eta / \eta)\,\lambda$, % [tool:109]
-and when using \emph{square-root} scaling for the learning rate $\eta$ (e.g. in the case of the Adam Scaling Rule (\Cref{def:adam-sr})) then the weight decay penalty should also be scaled with a \emph{square-root} as is proposed in \citet{DBLP:conf/iclr/LoshchilovH19}. % [tool:116]
-Finally, we see that if the implementation of weight decay does not have an update scaled by the learning rate, i.e. the update is $\rvtheta_{t+1}=(1-\lambda)\,\rvtheta_t$, then the scaling rule is optimizer-independent, and becomes linear for small weight decay, i.e. $\hat\lambda=\kappa\lambda$, % [tool:118]
-and for arbitrary $\lambda$ takes the form $\hat\lambda=1-(1-\lambda)^\kappa$. % [tool:119]
-```
-
-`body/05_01_ema_approximation_theorem.tex`:
-
-```tex
-Assume that $f$ is continuously differentiable, with $f\in G^3$ and $\mSigma^{\frac12}\in G^2$ (\Cref{def:polynomial-growth}). Then, for any time horizon $T >0$ and test function $g\in G^2$ , there exists a constant $c>0$ such that % [sde:36]
-\hat{\gamma} = 1 - (1-\gamma) \times \kappa,\enspace \hat{\eta} = \eta \times \sqrt{\kappa}, \text{ and } \hat{\rho} = 1 - (1 - \rho)\times \kappa\enspace. % [sde:116]
-\hat{\eta} = \eta \times \sqrt{\kappa},\text{ and } \hat{\rho} = 1 - (1-\rho)\times \kappa. % [sde:150]
 ```

@@ -659,25 +659,25 @@ KNOWN_DISAGREEMENTS.update({
 })
 
 KNOWN_DISAGREEMENTS[("PROPER_WD", "hidden", "weight_decay")] = (
-    "A differing assumption: which width scale the steady-state weight holds. The engine's default decay radius `update` "
-    "holds it at the update scale (lr * wd width-free, lambda ~ d), `init` at the init scale (lambda ~ d^0); the paper's "
-    "d^1/2 rests on a spectral-alignment exponent rho ~ d^3/4 read off its plots [main:250-259], not derived. See "
-    "findings 2026-12-24.")
+    "A differing assumption: which width scale the steady-state weight holds. The engine's default decay radius "
+    "`update` holds it at the update scale (lr * wd width-free, lambda ~ d), `init` at the init scale (lambda ~ d^0); "
+    "the paper's d^1/2 rests on a spectral-alignment exponent rho ~ d^3/4 read off its plots [main:250-259], not "
+    "derived. See findings 2026-12-24.")
 KNOWN_DISAGREEMENTS[("SMALL_BATCH", "one_minus_beta1")] = (
-    "A differing declared memory class: the paper's fixed beta1 with a moving beta2 is the hybrid class; default Adam is "
-    "slow. With memory_class='hybrid' both agree.")
+    "A differing declared memory class: the paper's fixed beta1 with a moving beta2 is the hybrid class; default Adam "
+    "is slow. With memory_class='hybrid' both agree.")
 for _quantity in ("one_minus_beta1", "one_minus_beta2"):
     KNOWN_DISAGREEMENTS[("ADAPTIVE_SDES", _quantity)] = (
-        "Paper error: its 'match the speed of X' argument drops the sqrt(delta) the preconditioner P^-1 carries; under "
-        "its own Adam(W) SDE the trajectory in rescaled time is invariant only for 1 - beta ~ delta (Malladi's rule and "
-        "the slow clock), and its loss bound has no beta [main:493]. See `docs/papers/adaptive_sdes.md` 9a and findings "
-        "2026-12-24.")
+        "Paper error: its 'match the speed of X' argument drops the sqrt(delta) the preconditioner P^-1 carries; "
+        "under its own Adam(W) SDE the trajectory in rescaled time is invariant only for 1 - beta ~ delta (Malladi's "
+        "rule and the slow clock), and its loss bound has no beta [main:493]. See `docs/papers/adaptive_sdes.md` 9a "
+        "and findings 2026-12-24.")
 
 KNOWN_DISAGREEMENTS.update({
     ("SPECTRAL_OPTIMIZERS", "hidden", "lamb_lr"): (
-        "Regime-split: with weak decay the paper's Theta(1) is a paper error (it takes ||W||_F for ||W||_* [P:556]; the "
-        "hidden step's spectral norm grows as sqrt(n)); with the paper's own lambda ~ n_{l-1} inside the trust ratio, "
-        "decay dominates the hidden direction and Theta(1) is right, but that is not the engine's executed rule "
+        "Regime-split: with weak decay the paper's Theta(1) is a paper error (it takes ||W||_F for ||W||_* [P:556]; "
+        "the hidden step's spectral norm grows as sqrt(n)); with the paper's own lambda ~ n_{l-1} inside the trust "
+        "ratio, decay dominates the hidden direction and Theta(1) is right, but that is not the engine's executed rule "
         "(decoupled decay, `RELATIVE_WEIGHT_SCALE`). See findings 2026-12-24."),
     ("SPECTRAL_OPTIMIZERS", "input", "shampoo_eps"): (
         "Paper error for input weights: a width-free delta dominates the input Gram eigenvalue ||G||_F^2 = "
@@ -690,10 +690,11 @@ KNOWN_DISAGREEMENTS.update({
         "set C has radius a/lambda [tex:1167]); the engine holds eta/lambda fixed, which keeps the noise-driven "
         "equilibrium norm. The paper's own branching run applies the engine's decay per token [tex:7688]."),
     ("HYPERBALL", "hidden", "adam_lr"): (
-        "Differing assumption: the output change is eta sqrt(1 + f^2 n) for a coherent share f of the unit Adam update; "
-        "the engine reads f = Theta(1) (attained alignment, muP's Adam premise), the paper's isotropic ansatz "
-        "[th:118-124] f <~ n^-1/2; a 1.4x drift allows f <~ 0.02. `Assumptions(update_alignment=\"independent\")` "
-        "states the paper's side and gives n^0. See findings 2026-12-24."),
+        "Differing assumption: the output change is eta sqrt(1 + f^2 n) for a coherent share f of the unit Adam "
+        "update; the engine reads f = Theta(1) (attained alignment, muP's Adam premise), the paper's isotropic ansatz "
+        "[th:118-124] f <~ n^-1/2; a 1.4x drift allows f <~ 0.02. "
+        "`Assumptions(update_alignment=\"independent\")` states the paper's side and gives n^0. See findings "
+        "2026-12-24."),
 })
 
 # Unverified external claims: external derivations (P-numbered) and a reader's derivation (not
@@ -930,7 +931,8 @@ _SPECTRAL_OPT_SYMBOLS = ((r"\Theta(1)", None), (r"\Theta", None))
 
 
 def _muon_batch_sources(line, lr, beta1):
-    """Muon's (lr, momentum, lambda) rule line of the batch-optimizer paper, `lr` and `beta1` its value-bearing terms."""
+    """Muon's (lr, momentum, lambda) rule line of the batch-optimizer paper, `lr` and `beta1` its value-bearing
+    terms."""
     bind = ((r"\eta_{\rm M}", None), (r"\lambda_{\rm M}", None), (r"\kappa", "batch"))
     return {"lr": Source(_BATCH_OPT, line, term=lr, bind=bind),
             "one_minus_beta1": beta1,

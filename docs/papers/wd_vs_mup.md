@@ -117,7 +117,7 @@ Agreements (checked):
 - `docs/findings_log.md` "2026-10-04 — Noise-scale claim, weight-decay principle, codegen, formalization map (PR #3)" reports that this paper's empirical result favours the fixed timescale: consistent with [tex:296-299].
 
 Mismatches and open points:
-1. Alignment. The engine reads aligned updates coherently (LLN) and states where that fails (`assumptions.py:1754-1764`, `UPDATE_INPUT_ALIGNMENT`; `assumptions.py:2638-2647`, first step: fails where $BT$ reaches a growing fan); at many tokens it calls the coefficient undetermined where the population pairing's limit is zero (`assumptions.py:1761-1764`). The paper measures that in LLM training the update alignment becomes width-dependent and the ratio $\approx1$ rather than $\sqrt C$ [tex:303, tex:356], and attributes it to $B\gg C$ at falling SNR [tex:727] (toy model). A differing regime of a stated assumption, not a contradiction of the rule under it. The paper's sign-update alignment $\alpha^2=1/C+\mu^2$ is the engine's sign law $P_{\rm sign}=\mu^{-2}$ (`tensor_engine/assumptions.py:1792-1798`, `tensor_engine/rules.py:405-408, 425-426`): the LLN branch is $C\gg P_{\rm sign}$, and if the gradient SNR falls until $P_{\rm sign}\gg C$ (the paper's late-training picture, toy model only) the CLT branch applies.
+1. Alignment. The engine reads aligned updates coherently (LLN) and states where that fails (`assumptions.py:1754-1764`, `UPDATE_INPUT_ALIGNMENT`; `assumptions.py:2638-2647`, first step: fails where $BT$ reaches a growing fan); at many tokens it calls the coefficient undetermined where the population pairing's limit is zero (`assumptions.py:1761-1764`). The paper measures that in LLM training the update alignment becomes width-dependent and the ratio $\approx1$ rather than $\sqrt C$ [tex:303, tex:356], and attributes it to $B\gg C$ at falling SNR [tex:727] (toy model). A differing regime of a stated assumption, not a contradiction of the rule under it. The paper's toy is plain GD [tex:664-667], with $\alpha^2\approx1/C+1/B+\varphi/(1+\varphi)$ [tex:722-724]. The engine's sign law, $\alpha^2=1/C+\mu^2$ with $P_{\rm sign}=\mu^{-2}$ (`tensor_engine/assumptions.py:1792-1798`, `tensor_engine/rules.py:405-408, 425-426`), only resembles it under our identification $\mu^2=1/B+\varphi/(1+\varphi)$. Then $P_{\rm sign}\approx\min(B,1+1/\varphi)$, not the critical batch alone: the LLN branch is $C\gg P_{\rm sign}$, and the CLT branch ($P_{\rm sign}\gg C$) needs both $B\gg C$ and a low signal-to-noise ratio, $\varphi\ll1/C$ (the paper's late-training picture [tex:727], toy model only).
 2. Width law. The default engine gives a hidden Adam matrix lr $n^{-1}$, wd $n$. In the norm model that is $\mu$P's $n^{-1/2}$ relative update at init (standard parameterization) and a width-free one in equilibrium ($\eta\lambda$ constant), so the late-training width law agrees [tex:304]. With the compiled core, `derive(g, Assumptions(update_alignment="independent"), optimizer=ADAM)` gives hidden lr $n^{-1/2}$, wd $n^{1/2}$ (both decay radii; the paper's untested pair [tex:406]); aligned or sign alignment gives lr $n^{-1}$, wd $n$ ("update" radius) or $1$ ("init"). The paper's main rule $(\eta/m, m\lambda)$ is the engine default through the shared invariant $\eta\lambda$, so it is not evidence for alignment; a ratio $\approx1$ also follows once decay forgets init. The engine selects no alignment regime by training length. Open: the declared $P_{\rm eff}$ (`tensor_engine/assumptions.py:733-743`) should say that $P_{\rm sign}$ moves over training; report both branches with the crossover fan-in $=P_{\rm sign}$.
 3. Momentum factor. [tex:741-795] takes the per-step update RMS to be $\eta$, giving $\sqrt{2\eta\lambda}$; Table 1 (`docs/papers/rotational_equilibrium.md:68`) has $\sqrt{2\eta\lambda(1-\beta_1)/(1+\beta_1)}$, and `docs/findings.md:496-498` has the radius² factor $K_a$. No width exponent changes at fixed $\beta_1$.
 
@@ -129,42 +129,9 @@ Resolution (independent derivation, 2026-12-24):
 
 ## Literal TeX excerpts
 
+Fragments of TeX source lines, only those `tests/references.py` sources (the licence allows paraphrase only, `licences.md`); `…` marks a cut, `% [prefix:N]` is the source line number, not TeX.
+
 ```tex
-\alpha_{\Delta \mW} := \frac{\|\Delta \mY\|}{\|\Delta \mW\| \|\mX\|} = \frac{\|\Delta \mW \mX\|}{\|\Delta \mW\| \|\mX\|} = \sqrt{\sum_{k,b} \frac{\|\Delta \vw_k \|^2}{\|\Delta \mW\|^2} \frac{\| \vx_b \|^2}{\|\mX\|^2} \cos^2\angle(\Delta \vw_k, \vx_b)} \in [0, 1] % [tex:183]
-AdamW's normalization of the weight updates makes $\|\Delta \mW\| \propto \eta \sqrt{KC}$, which in turn gives relative updates $\|\Delta \mW\|/\|\mW\| \propto \sqrt{\eta \lambda}$. % [tex:196]
-Crucially, note that the learning rate $\eta$ and weight decay $\lambda$ affect the relative updates in equilibrium the same way, only their product $\eta \lambda$ matters. In summary: % [tex:197]
-\begin{flalign} % [tex:198]
-&& \|\mW\| \propto \sqrt{KC\eta/\lambda}, && \textstyle \frac{\|\Delta\mW\|}{\|\mW\|} \propto \sqrt{\eta\lambda} \label{eq:equilibrium} && \ann{equilibrium effect of weight decay} % [tex:199]
-\end{flalign} % [tex:200]
-\begin{flalign}\label{eq:mup_prescribed_scaling} % [tex:248]
-&& \textstyle \frac{\|\Delta \mW\|}{\|\mW\|} \propto \left(\frac{\alpha_{\Delta \mW}}{\alpha_{\mW}}\right)^{-1} \propto \frac{1}{\sqrt{m}}~~\ann{relative update size} && \implies && \eta = \eta_\text{base}/m~~\ann{Adam LR} && % [tex:249]
-\end{flalign} % [tex:250]
-The $\eta$ scaling follows from the relative one based on $\|\Delta \mW\| \propto \eta \sqrt{KC}$ for Adam and ${\|\mW\|\!\approx\!\sqrt{K}}$. % [tex:251]
-&& (\eta, \lambda) &\mapsto (\eta/m, \lambda) & \ann{standard scaling} \\ % [tex:267]
 && (\eta, \lambda) &\mapsto (\eta/m, m\lambda) &\ann{independent scaling} % [tex:268]
-Note that independent scaling keeps the product $\eta\lambda$ constant, meaning the relative updates in equilibrium are not scaled at all (see \Eqref{eq:equilibrium}). % [tex:271]
-This fundamentally differs from $\mu$P's prescribed scaling in \Eqref{eq:mup_prescribed_scaling}, meaning that \textbf{independent weight decay scaling contradicts {\boldmath $\mu$}P by eventually overriding its update scaling.} % [tex:272]
-On the other hand standard weight decay scaling results in equilibrium behavior that follows the relative update scaling prescribed by $\mu$P. % [tex:273]
-Once this happens, \textbf{relative weight changes should be the same across both network widths in order to produce the same relative representation changes, which is exactly what independent weight decay achieves} in practice, matching theoretical models. % [tex:304]
-Based on the order-one alignment ratios that we find to dominate practical training, the relative weight updates should be kept roughly constant across widths. % [tex:385]
-The initial downscaling of the relative update is always $1/m$ where $m$ is width ratio used for $\mu$P's scaling. % [tex:393]
-\begin{flalign}\label{eq:idealized_warmup_effect} % [tex:397]
-&& s_t = \sqrt{\frac{1+(\rho_0^2/\rho_\infty^2-1)a^{2t}}{1+(m^2\rho_0^2/\rho_\infty^2-1)a^{2t}}} ~~\underset{\text{if } \rho_0=\rho_\infty}{=}~~ \frac{1}{\sqrt{1+(m^2-1)a^{2t}}} && \ann{simple warmup effect} % [tex:398]
-\end{flalign} % [tex:399]
-where $a := 1 - \eta\lambda$ is the decay multiplier at each step, $\rho_t$ is the weight RMS, $\rho_0$ is the initialization RMS value, and $\rho_\infty = \frac{\eta}{2 \lambda}$ is the predicted weight RMS in equilibrium. % [tex:400]
-Even without any assumptions about the alignment ratio, it would make sense to scale the learning rate and weight decay $(\eta, \lambda) \mapsto (\eta/\sqrt{m}, \sqrt{m} \cdot \lambda)$. % [tex:406]
-This scales $\rho_\infty \propto 1/\sqrt{m}$, matching how variance preserving initialization scales $\rho_0 \propto 1/\sqrt{m}$. % [tex:407]
-\E[\alpha_{\Delta\mW}] \approx \sqrt{\frac{(C+2) + (B-1) + (1+B)^2\varphi + \varphi (B-1) + B^2 \varphi^2 (C+2) + 2 B \varphi C }{(1 + B \varphi)(1 + \varphi) C B}} % [tex:718]
-\begin{equation} % [tex:722]
-\E[\alpha_{\Delta\mW}] \approx \sqrt{C^{-1} + B^{-1} + \varphi/(1 + \varphi)} % [tex:723]
-\end{equation} % [tex:724]
-\|\mathbf{W}_{t+1}\|^2 = (1 - \eta_t\lambda)^2 \|\mathbf{W}_t\|^2 + \|\Delta \mW_t\|^2 % [tex:741]
-\rho_t^2=\rho_{\infty}^2 + (\rho_0^2-\rho_\infty^2)a^{2t} & & \rho_{\infty}^2=\frac{\eta^2}{1-a^2}\approx \frac{\eta}{2\lambda} % [tex:773]
-\frac{\|\Delta\mW_t\|}{\|\mW\|} = \sqrt{\frac{\eta^2}{\rho_t^2}} = \sqrt{\frac{\eta^2}{\rho_0^2 \cdot a^{2t} + \eta^2 \frac{1-a^{2t}}{1-a^2}}} \xrightarrow[t \to \infty]{} \sqrt{2 \eta\lambda - \eta^2\lambda^2} \approx \sqrt{2\eta\lambda} % [tex:795]
-This experiment shows \verb|layers.13.feed_forward.w1| for a learning rate $\eta=4 \times 10^{-3}$ and weight decay $\lambda=0.1$. % [tex:1022]
-Note that this is the LR-WD product that gives the best results for standard scaling of the $16 \times$ configuration in Figure~\ref{fig:teaser}, after applying the $\mu$P scaling to the LR. % [tex:1023]
-The learning rate and weight decay values reported here are the actual values used in the optimizer, after any $\mu$P scaling or similar transformations. % [tex:1118]
-In contrast the best value for standard weight decay scaling is $(\eta, \lambda)=(6.4 \cdot 10^{-2}, 0.1)$ which has a lower $\eta\lambda$ product and is thus not shown here, but note the significantly lower weight decay value and what this implies in light of the following observations. % [tex:1131]
-For a scale-invariant weight, \citet{kosson2024weightdecay} predicts $\|\mW\|_\text{RMS} \to \sqrt{\eta/\lambda}$ for sufficiently long training with fixed hyperparameters. % [tex:1145]
-This directly contradicts $\mu$P's prediction for the scaling of the relative weight update size, see Equation~\ref{eq:mup_prescribed_scaling} (which we emphasize is consistent with multiple prior $\mu$P works). % [tex:1224]
+… the learning rate and weight decay $(\eta, \lambda) \mapsto (\eta/\sqrt{m}, \sqrt{m} \cdot \lambda)$. % [tex:406]
 ```

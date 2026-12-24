@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — Correction: Compagnoni's β conversion, Kosson's toy, the HDiT drift, Marek's lr bound
+
+Corrects "Ten optimizer, decay and batch papers against the engine" (below), after a review against the TeX:
+
+- **Compagnoni et al.:** "ρ̃ = κρ with β = 1 − ηρ gives δ, not κ" is wrong. The rescaled SDEs keep one step = base η,
+  with κ on the drift and noise √η α_i ρ_i σ/√(Bδ) [main:2048-2050], so 1 − β̃ = ηρ̃ = κ(1 − β), as the paper states.
+  The paper error rests on the other slip alone: X moves δ times faster (P⁻¹ carries √δ), so speed matching needs δ.
+- **Kosson et al.:** α² = 1/C + μ² is the engine's sign law, not the paper's. The paper's toy is plain GD
+  [tex:664-667] with α² ≈ 1/C + 1/B + φ/(1+φ) [tex:722-724]; it resembles the sign law only under our identification
+  μ² = 1/B + φ/(1+φ). Then P_sign ≈ min(B, 1 + 1/φ) is not the critical batch (below it P_sign ~ B), and the CLT
+  branch needs B ≫ C as well as φ ≪ 1/C.
+- **Hyperball:** HDiT's relative exponent −0.19 (measured over 64→512) is ≈1.7x over Hyperball's 16x width, above the
+  1.4x behind f ≲ 0.02 (it reads f ≈ 0.03): between the n^0 and n^-1/2 readings, not inside that bound.
+- **Marek et al.:** "≥ B^1/2 under the weak-force premise" cited no engine statement. The engine's derived regimes give
+  lr B^1/2 (noise-dominated) and B (mean-dominated) at fixed tokens (`tests/test_batch_duration.py:1295-1311`); none
+  gives the paper's ≈ B^0.16, but no bound over all regimes is stated.
+
 ## 2026-12-24 — Ten optimizer, decay and batch papers against the engine: no engine bug; late alignment may sit on the CLT branch
 
 New notes `docs/papers/{spectral_optimizers, proper_wd, wd_vs_mup, batch_optimizer, small_batch, optim_scaling_laws,
