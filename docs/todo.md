@@ -1150,6 +1150,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   logit: disjoint towers' hidden layers then overlap spuriously, 2x their joint energy); a per-head bias with its head,
   or a scalar gain on the logits with a partial head, is read as disjoint (low). Carry each gradient's loss coordinates
   through the sweep (as `reach` carries losses) and read a_p a_q |S_p ∩ S_q| V / (|S_p| |S_q|).
+- **First-step composition loose ends (cl-first-step-co reviews).** `Piecewise` closed forms have no cancellation guard
+  (|x+1| - 1 - x at RMS 0.05 reads 1e-47; relu(x - 10) raises a raw ValueError): give them `_summed`'s. A non-piecewise
+  `Function` that vanishes on an interval (tanh(relu x)) reports no `zero_pieces`. `regions.scalar_function` raises
+  without the core before its None cases (affine, several leaves), and swallows the program-excess reason. A non-Gaussian
+  input of mean zero is still read as Gaussian (as before). The composition's input of derived mean is refused: derive
+  its law (h + 1 Gaussian: f(m + z)) rather than refuse.
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
   input features (blind to broadcast copies): run it zoo-wide on the parameter's own dims. `USE_COUNTS` is hand-written:
   compare against the derivation. Over-statements follow unrecorded layouts (`transformer` states it on `W_o0`, not

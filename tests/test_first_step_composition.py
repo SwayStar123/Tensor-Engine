@@ -91,6 +91,7 @@ def test_a_composition_steps_as_its_functions_gaussian_moments(case):
 CLOSED = {
     "x^2 e^x": (lambda b, x: b.mul(b.sq(x), b.exp(x)), lambda t: t * t * np.exp(t), ()),
     "x sin(2x + 1)": (lambda b, x: b.mul(x, b.sin(b.add(b.add(x, x), b.rat(1)))), lambda t: t * np.sin(2 * t + 1), ()),
+    "cos x": (lambda b, x: b.sin(b.add(x, b.mul(b.pi(), b.rat(0.5)))), np.cos, ()),
     "x + sin 1": (lambda b, x: b.add(x, b.sin(b.rat(1))), lambda t: t + np.sin(1), ()),
     "|x - 1| + x": (lambda b, x: b.add(b.abs(b.sub(x, b.rat(1))), x), lambda t: np.abs(t - 1) + t, (1.0,)),
     "relu x relu(x + 1/2)": (lambda b, x: b.mul(b.add(x, b.abs(x)), b.add(b.add(x, b.rat(0.5)), b.abs(b.add(x, b.rat(0.5))))),

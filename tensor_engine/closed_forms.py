@@ -10,6 +10,7 @@ quadrature. Inputs are centred Gaussians of variance ``v``; a kernel reads two o
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 from dataclasses import dataclass
 
 import numpy as np
@@ -286,6 +287,36 @@ _MAX_TERMS = 4096
 CANCELLATION = 1e-6     # a closed-form sum kept only above this share of its terms' magnitude (float64 rounding)
 
 
+def _exact(op, args, e) -> tuple[Fraction, Fraction, bool] | None:
+    """An affine slot's constant part a + b pi (rational a, b) and whether it is x-free; None for any other slot."""
+    if op == "x":
+        return Fraction(0), Fraction(0), False
+    if op == "r":
+        return Fraction(int(args[0]), int(args[1])), Fraction(0), True
+    if op == "pi":
+        return Fraction(0), Fraction(1), True
+    if not e or None in e:
+        return None
+    if op in ("+", "-"):
+        sign = 1 if op == "+" else -1
+        return e[0][0] + sign * e[1][0], e[0][1] + sign * e[1][1], e[0][2] and e[1][2]
+    if op == "neg":
+        return -e[0][0], -e[0][1], e[0][2]
+    if op == "*" and (scale := next((f for f in e if f[2] and f[1] == 0), None)) is not None:
+        other = e[1] if scale is e[0] else e[0]
+        return scale[0] * other[0], scale[0] * other[1], other[2]
+    if op == "*" and e[0][2] and e[1][2] and 0 in (e[0][1], e[1][1]):
+        return e[0][0] * e[1][0], e[0][0] * e[1][1] + e[0][1] * e[1][0], True
+    return None
+
+
+def _phase(affine) -> complex | None:
+    """e^(i s) exactly for a constant part s = b pi, b a multiple of 1/2: i^(2b); None otherwise (rounded by numpy)."""
+    if affine is None or affine[0] != 0 or (2 * affine[1]).denominator != 1:
+        return None
+    return (1, 1j, -1, -1j)[int(2 * affine[1]) % 4]
+
+
 def _summed(terms) -> float | None:
     """The real part of a sum of complex terms; None where it is not finite or cancels below `CANCELLATION` of the
     terms' total magnitude (the core's quadrature, or a refusal, reads it then)."""
@@ -323,9 +354,12 @@ class ExpPolynomial:
     def of(cls, instructions: tuple[str, ...]) -> ExpPolynomial | None:
         """A one-variable `gauss_quad.Program` as an exponential polynomial; None where an instruction is none."""
         slots: list[Terms] = []
+        exact: list = []        # each slot's `_exact` form
         for line in instructions:
             op, *args = line.split()
             a = [slots[int(i)] for i in args] if op not in ("r", "p") else []
+            e = [exact[int(i)] for i in args] if op not in ("r", "p") else []
+            exact.append(_exact(op, args, e))
             if op == "x":
                 term = {(1, 0j): 1 + 0j}
             elif op in ("r", "pi"):
@@ -342,8 +376,10 @@ class ExpPolynomial:
                 term = {(0, 0j): 1 / a[0][0, 0j]}
             elif op in ("exp", "sin") and set(a[0]) <= {(0, 0j), (1, 0j)}:
                 rate, shift = a[0].get((1, 0j), 0j), a[0].get((0, 0j), 0j)
+                phase = _phase(e[0]) if op == "sin" else None
+                turn = np.exp(1j * shift) if phase is None else phase
                 parts = ([((0, rate), np.exp(shift))] if op == "exp" else
-                         [((0, 1j * rate), np.exp(1j * shift) / 2j), ((0, -1j * rate), -np.exp(-1j * shift) / 2j)])
+                         [((0, 1j * rate), turn / 2j), ((0, -1j * rate), -turn.conjugate() / 2j)])
                 term = {}
                 for key, c in parts:        # sin of a constant: its two rates coincide
                     term[key] = term.get(key, 0) + c
