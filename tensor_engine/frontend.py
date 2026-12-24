@@ -9699,8 +9699,10 @@ class _Builder:
                 if x.physical_axes is not None else 0)
             shape = self.physical_shape(n, axes)
             output.producer.attrs["physical_shape"] = tuple(shape)
-            # An inserted singleton is a broadcast placeholder, not a position source.
-            if core.available():
+            # An executed literal is a fixed extent only where no source position is runtime (else unknown: replayed);
+            # an inserted singleton is a broadcast placeholder, not a position source.
+            if core.available() and not any(axis.role == "pos" and read_at_runtime(axis.runtime_position)
+                                            for axis in x.axes):
                 axes = [replace(axis, runtime_position=size) if axis.role == "pos" and not axis.inserted else axis
                         for axis, size in zip(axes, shape, strict=True)]
             result = Value(output, axes)

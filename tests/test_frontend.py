@@ -7805,6 +7805,53 @@ def test_reshape_refuses_a_runtime_extent_folded_into_features(layout, fan_in, f
         trace(Model, examples, (4, 8), {"x": layout})
 
 
+_REGROUPS = {     # (input, layout, the regroup of the projected h, the regrouped position axis)
+    "head_split": ((2, 6, 3), "BTF", lambda h: h.view(*h.shape[:2], 2, -1).transpose(1, 2), 2),
+    "unflatten_rows": ((2, 6, 3), "BTF", lambda h: h.reshape(-1, h.shape[-1]).unflatten(0, (2, h.shape[1])), 1),
+    "window_split": ((2, 8, 3), "BTF", lambda h: h.reshape(h.shape[0], h.shape[1] // 2, 2, h.shape[2]), 1),
+    "patchify": ((2, 3, 4, 4), "BCHW", lambda h: h.reshape(*h.shape[:2], h.shape[2] // 2, 2, h.shape[3] // 2, 2), 2),
+    "grid_merge": ((2, 3, 4, 4), "BCHW", lambda h: h.reshape(*h.shape[:2], h.shape[2] * h.shape[3]), 2),
+    "grid_merge_literal": ((2, 3, 4, 4), "BCHW", lambda h: h.reshape(h.shape[0], h.shape[1], 16), 2),
+}
+
+
+def _regrouped_reader(form, reader):
+    shape, layout, regroup, dim = _REGROUPS[form]
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False) if layout == "BTF" else nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, x):
+            h = regroup(self.proj(x))
+            return h * reader(h, dim)
+
+    return Model, (lambda _: (torch.randn(*shape),)), {"x": layout}
+
+
+@pytest.mark.parametrize("form", [form for form in _REGROUPS if form != "grid_merge_literal"])
+def test_a_regrouped_position_extent_read_as_a_constant_is_refused(form):
+    """A head split, row unflatten, window split, patchify or grid merge keeps the position axis's runtime extent
+    expression, so its size read back as a scalar is replayed at the cut positions and refused."""
+    model, examples, layout = _regrouped_reader(form, lambda h, dim: h.shape[dim] // 2)
+    with pytest.raises(FrontendError, match=r"floordiv(?:_\d+)? is computed from the runtime position extent: its "
+                                            r"traced value would be baked in as Θ\(1\)"):
+        trace(model, examples, (4, 8), layout)
+
+
+@pytest.mark.parametrize("reader", [lambda h, dim: h.shape[dim] // 2, lambda h, dim: h.new_full((), h.shape[dim])],
+                         ids=["floordiv", "new_full"])
+def test_a_runtime_grid_regrouped_to_a_literal_extent_is_not_a_fixed_axis(reader):
+    """A runtime grid merged into a literal extent has no fixed extent: with the core, the regroup records no executed
+    literal for it (`_Builder.regroup`), so its size read back is replayed in full and refused, not stood in at the
+    traced size and baked in."""
+    model, examples, layout = _regrouped_reader("grid_merge_literal", reader)
+    with pytest.raises(FrontendError, match=r"could not be replayed at other batch and position extents .*shape "
+                                            r"'\[2, 4, 16\]' is invalid"):
+        trace(model, examples, (4, 8), layout)
+
+
 @pytest.mark.parametrize("reader, refusal", [
     (lambda q, k, table: F.scaled_dot_product_attention(q, k, k, attn_mask=table),
      "fixed attention mask has no derivable visible-key scaling law"),
