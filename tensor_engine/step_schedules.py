@@ -41,9 +41,11 @@ ADAGRAD_ACCUMULATION = Stated(
     "degree-0 per-entry division (|u| <= 1) with eps tracking sqrt(S_t), so the width exponents are the uncorrected "
     "RMSprop's, its first step Sign(g) exactly. Along duration, read at a fixed fraction s = t / K of the run, V_t's gap "
     "1 / t moves with the horizon (hybrid memory, whose limit reads a constant rate: here the rate 1 / s, a profile "
-    "fixed in normalised time, read as the iso-horizon rule's clocks are; its s^-1/2 start is integrable, but the early "
-    "steps it weights are not shown to match across K) and the step carries t^-1/2 (`sde.STEP_CLOCK_READING`). It holds "
-    "no beta: a rendered beta2 is the clock's, not a setting.")
+    "fixed in normalised time, read as the iso-horizon rule's clocks are; the early steps it weights are not shown to "
+    "match across K) and the step carries t^-1/2 (`sde.STEP_CLOCK_READING`). The s^-1/2 start is integrable for the "
+    "drift only: the per-step variance goes as lr_t^2 ~ 1 / t and sum 1 / t ~ log K, so the accumulated gradient noise "
+    "is log K times its RMSprop reading's (in variance) and spread over every scale of t; no exponent carries the log. "
+    "It holds no beta: a rendered beta2 is the clock's, not a setting.")
 
 
 def rho(t: int, beta2: float) -> float:
@@ -87,15 +89,21 @@ class Rectified(Wrapper):
         return Identity(memory_class=MemoryClass.FIXED, form=None)
 
     @staticmethod
+    def rho_limit(beta2: float) -> float:
+        """rho_inf; refused where rho_t, rising to it, never passes the threshold."""
+        rho_inf = 2 / (1 - beta2) - 1
+        if rho_inf <= RECTIFIED_THRESHOLD:
+            raise ValueError(f"betas[1]={beta2}: rho_inf = 2 / (1 - beta2) - 1 <= 5, so every step is the "
+                             "un-rectified lr m_hat, bias-corrected momentum SGD, which no transform executes")
+        return rho_inf
+
+    @staticmethod
     def rectification(t: int, beta2: float) -> float | None:
         """r_t at step t; None while rho_t <= 5 (the step is m_hat)."""
-        rho_inf, rho_t = 2 / (1 - beta2) - 1, rho(t, beta2)
+        rho_inf, rho_t = Rectified.rho_limit(beta2), rho(t, beta2)
         if rho_t <= RECTIFIED_THRESHOLD:
             return None
         return math.sqrt((rho_t - 4) * (rho_t - 2) * rho_inf / ((rho_inf - 4) * (rho_inf - 2) * rho_t))
-
-    def steady_from(self, betas):
-        return next(t for t in range(1, 1 << 20) if self.rectification(t, betas[1]) is not None)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()

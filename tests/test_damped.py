@@ -10,6 +10,7 @@ import torch
 import torch.nn as nn
 
 from tests.beta_domains import domain_betas
+from tests.transients import steady_from
 from tensor_engine import Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, SPREAD_POOLING
 from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
@@ -38,9 +39,9 @@ C = 4.0
 
 def _stream(transform, eps: float, dtype, substitute=None, steps: int = 4):
     """The steps on a fixed gradient stream in ``dtype``, recorded (``substitute``: each use's eps), ``steps`` past any
-    transient before the steady map (`Transform.steady_from`)."""
+    transient before the steady map (`transients.steady_from`)."""
     generator = torch.Generator().manual_seed(7)
-    steps += transform.steady_from(BETAS) - 1
+    steps += steady_from(transform, BETAS) - 1
     gradients = [torch.randn(6, 5, generator=generator, dtype=torch.double).to(dtype) for _ in range(steps)]
     weight = torch.randn(6, 5, generator=generator, dtype=torch.double).to(dtype)
     state = {}

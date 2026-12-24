@@ -697,11 +697,6 @@ class Transform:
         changes with the step index (`step_schedules.Rectified`)."""
         return self
 
-    def steady_from(self, betas) -> int:
-        """The first step whose map is its steady one (its declared output, damping and homogeneity): 1 unless a
-        fixed-count transient runs another (`step_schedules.Rectified`)."""
-        return 1
-
     @property
     def step_clock(self) -> tuple[Fraction, Fraction]:
         """(p, q): at step t its step is t^p times its steady reading's, eps added to a quantity t^q its steady
@@ -1051,7 +1046,6 @@ class Wrapper(Transform):
     momentum_filter = _inner_hook("momentum_filter")
     step_bounds = _inner_hook("step_bounds")
     step_scale_filter = _inner_hook("step_scale_filter")
-    steady_from = _inner_hook("steady_from")
     zero_state_term = _inner_hook("zero_state_term")
     full_rank_rms = _inner_hook("full_rank_rms")
     sign_type = _inner_hook("sign_type")

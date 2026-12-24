@@ -23,6 +23,7 @@ from tensor_engine.newton_schulz import Orthogonaliser, newton_schulz_polynomial
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_schedules, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import NORMUON_STEP, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
+from tests.transients import steady_from
 
 TRANSFORMS = executed_transforms() + (
     Dual(kind="spectral"), Dual(kind="rows"), Dual(kind="sign"), Grafted(Identity(), Elementwise()),
@@ -56,8 +57,8 @@ STREAMS = {"square": _square, "row_space": _row_space}
 
 def _run(transform: Transform, gradients, c: float, c_weight: float, eps: float) -> torch.Tensor:
     """The last step on ``gradients`` scaled by c, the weight by c_weight, from a zero state, the first gradient run
-    through any transient before the steady map (`Transform.steady_from`)."""
-    gradients = [gradients[0]] * (transform.steady_from(BETAS) - 1) + list(gradients)
+    through any transient before the steady map (`transients.steady_from`)."""
+    gradients = [gradients[0]] * (steady_from(transform, BETAS) - 1) + list(gradients)
     weight = c_weight * torch.randn(*gradients[0].shape, generator=torch.Generator().manual_seed(6),
                                     dtype=torch.double)
     state = {}

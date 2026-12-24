@@ -194,13 +194,15 @@ def bfloat16_saturated_branch() -> Stated:
         "orthogonal saturated Newton-Schulz branch in bfloat16",
         f"{base.statement} Executed in bfloat16 (unit roundoff u = 2^-8, `orthogonalise_floored`, torch.optim.Muon's): "
         "its rounding is read as unstructured, O(u) relative to each iterate, and the quintic's linear gain a^K ~ "
-        f"{NEWTON_SCHULZ_LINEAR_GAIN:.3g} lifts its part off the gradient's span to O(1) singular values: ||O||_F^2 "
-        "gains a Theta(1) term in rank and shape, so a rank-r step's Theta(r) and every exponent stay the exact "
-        "quintic's, the counted directions within O(u). That noise is not aligned with the layer's input: the step's "
-        "action is the quintic's, its Frobenius constant off by a relative O(1 / r) at r uses (a one-use first step "
-        "is not read, `_bfloat16_first_step`). The divisor max(||M||_F, eps) is ||M||_F + eps's reading wherever eps "
-        "<= ||M||_F, as the eps rule keeps it. Not proved: the band, the capture certificate and the first-step "
-        "coefficients are about the exact quintic (its capture is stated uncertified).",
+        f"{NEWTON_SCHULZ_LINEAR_GAIN:.3g} lifts its part off the gradient's span to O(1) singular values. Measured, "
+        "not derived: ||O||_F^2 exceeds the exact quintic's by about 1.3-1.7, not growing over the ranks 1-256 and "
+        "widths 64-1024 tested; read as Theta(1) in rank and shape, a rank-r step's Theta(r) and every exponent stay "
+        "the exact quintic's, the counted directions within O(u). That noise is not aligned with the layer's input: "
+        "the step's action is the quintic's, its Frobenius constant off by a relative O(1 / r) at r uses (a one-use "
+        "first step is not read, `_bfloat16_first_step`). The divisor max(||M||_F, eps) is ||M||_F + eps's reading "
+        "wherever eps <= ||M||_F, as the eps rule keeps it. Not proved: that excess's size or its Theta(1) order; the "
+        "band, the capture certificate and the first-step coefficients are about the exact quintic (its capture is "
+        "stated uncertified).",
         special_cases=("rank_window",), gradient_rank=True)
 
 

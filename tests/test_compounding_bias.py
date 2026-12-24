@@ -10,6 +10,7 @@ from scipy import special, stats
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import bands
 from tests.summed_objective import objective_factor, reduce_batch
+from tests.transients import steady_from
 from tensor_engine import ADAM, SGD, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import ROW_STEP_HITS
 from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
@@ -509,11 +510,11 @@ def test_onsets_solve_their_conditions():
 
 
 def _flushed_step_ratio(transform) -> float:
-    """A first steady fp16 step's entry (`Transform.steady_from`, the transient run on the same gradient) whose stored
+    """A first steady fp16 step's entry (`transients.steady_from`, the transient run on the same gradient) whose stored
     second moment flushes to zero, at eps over at 2 eps (2: m / eps)."""
     g = torch.full((4, 6), 1e-4, dtype=torch.float16)
     g[0, 0] = 1.0           # an unflushed entry beside it
-    steady, steps = transform.steady_from((0.9, 0.999)), []
+    steady, steps = steady_from(transform, (0.9, 0.999)), []
     for eps in (1e-3, 2e-3):
         state = {}
         for t in range(1, steady + 1):

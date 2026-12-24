@@ -16,7 +16,7 @@ from .exponents import Mono
 from .filter_transforms import ScheduledNesterov
 from .frontend import Traced
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, Orthogonaliser
-from .step_schedules import RECTIFIED_THRESHOLD, Accumulated, Rectified
+from .step_schedules import Accumulated, Rectified
 from .update_norms import MUON_LR_ADJUSTMENTS, PostSecondMoment, ShapeScaled
 
 # each group's base values, as `Traced.param_groups` takes them, by the group setting holding each; SGD's and RMSprop's
@@ -94,10 +94,7 @@ def _asgd(group: dict) -> Chain:
 
 
 def _radam(group: dict) -> Chain:
-    beta2 = group["betas"][1]
-    if 2 / (1 - beta2) - 1 <= RECTIFIED_THRESHOLD:     # rho_t rises to rho_inf: never rectified
-        raise ValueError(f"betas[1]={beta2}: rho_inf = 2 / (1 - beta2) - 1 <= 5, so every step is the un-rectified "
-                         "lr m_hat, bias-corrected momentum SGD, which no transform executes")
+    Rectified.rho_limit(group["betas"][1])
     step = Rectified()
     return Chain(step) if group["decoupled_weight_decay"] else _coupled(step, group["weight_decay"])
 

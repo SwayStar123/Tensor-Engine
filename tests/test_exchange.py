@@ -28,6 +28,7 @@ from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.update_norms import NORMUON_STEP, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.test_op_order import pair
+from tests.transients import steady_from
 
 GRID = ("deep_alpha_half", "deep_normalized_alpha_half")    # the grid's models whose q / k norm gains trade
 NORMUON = Chain(NORMUON_STEP)   # one eps added to ||M||_F (gradient grade 1) and to a row moment of O (grade 0)
@@ -94,10 +95,10 @@ DECLARED_TRANSFORMS = tuple(t for t in (
 @pytest.mark.parametrize("gradient_scale, weight_scale", [(4.0, 1.0), (1.0, 4.0)])
 def test_each_declared_covariance_matches_execution(transform, gradient_scale, weight_scale):
     """Validate each declared transform and composition, scaling gradients/eps and weights independently. Powers of
-    two make the scaling bitwise (including the Gram fourth root); eight steady steps (`Transform.steady_from`) cross
+    two make the scaling bitwise (including the Gram fourth root); eight steady steps (`transients.steady_from`) cross
     cached preconditioner refreshes."""
     h = transform.homogeneity
-    steady = transform.steady_from((0.8, 0.95))
+    steady = steady_from(transform, (0.8, 0.95))
     generator = torch.Generator().manual_seed(8)
     base_state, scaled_state = {}, {}
     eps = 0.3

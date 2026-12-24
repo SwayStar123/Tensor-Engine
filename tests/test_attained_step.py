@@ -26,6 +26,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.step_schedules import Accumulated, Rectified
 from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, MUON_LR_ADJUSTMENTS, NORMUON_STEP, Balanced, Clipped,
                                         PostSecondMoment, ShapeScaled, SignOrthogonal, UnitRMS)
+from tests.transients import steady_from
 
 
 SHIPPED = tuple(v for v in (getattr(tensor_engine, name) for name in tensor_engine.__all__) if isinstance(v, Optimizer))
@@ -65,10 +66,11 @@ def _walk():
 
 
 def _step(transform, scale=1.0, eps=1e-8):
-    """The executed (8, 6) step after two float64 gradients past any transient (`Transform.steady_from`), from a fresh
+    """The executed (8, 6) step after two float64 gradients past any transient (`transients.steady_from`), from a fresh
     state."""
     gen = torch.Generator().manual_seed(0)
-    gradients = [torch.randn(8, 6, generator=gen, dtype=torch.float64) for _ in range(transform.steady_from(BETAS) + 1)]
+    steps = steady_from(transform, BETAS) + 1
+    gradients = [torch.randn(8, 6, generator=gen, dtype=torch.float64) for _ in range(steps)]
     weight = torch.randn(8, 6, generator=gen, dtype=torch.float64)
     state = {}
     for t, g in enumerate(gradients, 1):

@@ -26,7 +26,7 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, 
 from tensor_engine.capture import Law
 from tensor_engine.newton_schulz import _bfloat16_first_step
 from tensor_engine.step_schedules import Accumulated, Rectified
-from tensor_engine.stock_reading import _adagrad, _adam, _asgd, _muon, _radam, _rmsprop, read_optimizer
+from tensor_engine.stock_reading import _adagrad, _adam, _asgd, _muon, _rmsprop, read_optimizer
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
@@ -85,7 +85,6 @@ BETAS = (0.9, 0.99)
 RMSPROP = {"alpha": 0.99, "centered": False, "momentum": 0.0, "weight_decay": 0.0}   # a torch.optim.RMSprop group
 ADAM_GROUP = {"amsgrad": False, "decoupled_weight_decay": False, "weight_decay": 0.0}
 ADAGRAD_GROUP = {"lr_decay": 0.0, "initial_accumulator_value": 0.0, "weight_decay": 0.0}
-RADAM_GROUP = {"betas": (0.9, 0.999), "decoupled_weight_decay": False, "weight_decay": 0.0}
 MUON_GROUP = {"ns_coefficients": (3.4445, -4.775, 2.0315), "ns_steps": 5, "nesterov": True, "momentum": 0.95,
               "adjust_lr_fn": None}
 
@@ -235,11 +234,11 @@ CALCULUS = {
     "tensor_engine.newton_schulz:_bfloat16_first_step": Plant(lambda: _bfloat16_first_step(_law(uses=1)),
                                                              lambda: _bfloat16_first_step(_law()),
                                                              raises=FirstStepRefused),
-    "tensor_engine.stock_reading:_radam": Plant(lambda: _radam({**RADAM_GROUP, "betas": (0.9, 0.6)}),
-                                                lambda: _radam(RADAM_GROUP), raises=ValueError),
     "tensor_engine.stock_reading:_muon": tuple(
         Plant(lambda f=f: _muon({**MUON_GROUP, **f}), lambda: _muon(MUON_GROUP), raises=ValueError)
         for f in ({"ns_steps": 6}, {"adjust_lr_fn": "none"})),
+    "tensor_engine.step_schedules:Rectified.rho_limit": Plant(
+        lambda: Rectified.rho_limit(0.6), lambda: Rectified.rho_limit(0.999), raises=ValueError),
     "tensor_engine.step_schedules:Rectified.__post_init__": Plant(
         lambda: Rectified(inner=Elementwise(damped=False)), Rectified, raises=ValueError),
     "tensor_engine.update_norms:ShapeScaled.__post_init__": tuple(

@@ -250,7 +250,9 @@ STEP_CLOCK_READING = Stated(
     "A step carrying a built-in t^p (`Transform.step_clock`) is matched as its effective step: gamma_D and the matched "
     "lr, eps and decoupled decay are the effective step's at a fixed fraction s = t / K of the run, the profile in s "
     "held fixed; the base lr reported is the matched one times K^-p, eps times K^q, decoupled decay times K^p "
-    "(lr times decay unchanged).")
+    "(lr times decay unchanged). At p = -1/2 (Adagrad) the profile s^-1/2 is integrable for the drift only: the "
+    "per-step variance s^-1 is not, so the accumulated gradient noise is log K times a constant profile's (in "
+    "variance), spread over every scale of t; no exponent carries the log.")
 STEP_CLOCK_OPEN = ("a built-in t^p step clock is read only under co-scaled eps: a fixed eps against a quantity growing "
                    "as t^q stops dominating along the run")
 CO_SCALED_EPS = "co-scaled eps"
