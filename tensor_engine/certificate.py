@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from . import core, measurable, overlap, primitives, rules, solve
+from . import core, measurable, overlap, primitives, provenance, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import reads, term
@@ -192,14 +192,8 @@ def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
     return fields
 
 
-def split_rows(graph, a: Assumptions) -> frozenset[str]:
-    """The outputs of the ops whose row the solve splits (`op` lines' `split`): one per derivation, not per solve."""
-    return frozenset(op.output.name for op in graph.ops
-                     if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None)
-
-
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
-                zeros: dict[str, bool], split: frozenset[str]) -> list[str]:
+                zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
     op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`), then
@@ -219,7 +213,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "factor": factor, "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
-                "split": "1" if op.output.name in split else "0",
+                "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
                 **node_fields(graph, op, zeros[op.output.name], enc),
                 "addends": "1" if algebra.shift else "0",
                 "loss": "1" if op.output.name in losses else "0",
@@ -407,6 +401,12 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
     derivation = box["d"]
+    with provenance.scoped({}):     # the graph's declared zero set, as unscoped: its queries computed once, not per solve
+        return derivation, _emitted(derivation, lexes, log)
+
+
+def _emitted(derivation, lexes: list, log) -> list[Emitted]:
+    """`emit`'s certificates of ``derivation``'s final solves ``lexes``, built as ``log`` recorded them."""
     _rank_source(derivation.assumptions)
     graph = derivation.graph
     zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
@@ -414,7 +414,6 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     decided = list(_decisions(derivation, lexes))
     passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
     ops = {id(op): i for i, op in enumerate(graph.ops)}
-    split = split_rows(graph, derivation.assumptions)
     out = []
     for k, lex in enumerate(lexes):
         build = log.builds[id(lex.rows)]
@@ -426,7 +425,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         axis = lex.axis if isinstance(lex.axis, str) else "ray"
         weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
         enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros, split)
+        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
         lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                   f"assume {_assume(derivation.assumptions, enc)}",
                   *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),
@@ -453,7 +452,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
         text = "\n".join(lines + step_lines + disjunctions + proofs + ub_lines + tail + premises)
         out.append(Emitted(text, list(lex.variables), bound, solution))
-    return derivation, redual(out)
+    return redual(out)
 
 
 def _proof_tokens(proof) -> list[str]:
