@@ -270,13 +270,15 @@ def _default_assumptions(graph, defaults):
     return defaults[graph]
 
 
-def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
+def rule_keys(ops, defaults=None, copy: bool = False, resolved: dict | None = None) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
     the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
     (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
-    (`attainment.settled`). ``copy``: the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone."""
+    (`attainment.settled`). ``copy``: the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone.
+    ``resolved``: each graph's resolutions, filled here, shared by calls on the same graphs (`Assumptions` is frozen)."""
     defaults = {} if defaults is None else defaults
-    keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
+    resolved = {} if resolved is None else resolved
+    keys, symbolic, table = {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
         if graph not in resolved:
             with memoized({}):
@@ -778,17 +780,22 @@ def distinct_ops(ops, defaults) -> list:
 
 
 @pytest.fixture(scope="module")
-def returned():
+def graph_ops():
+    """`GRAPHS`' distinct ops (`distinct_ops`) and their graphs' resolutions (`rule_keys`' ``defaults`` and
+    ``resolved``), resolved once for both key sets."""
     defaults = {}
     ops = ((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops)
-    return rule_keys(distinct_ops(ops, defaults), defaults)
+    return distinct_ops(ops, defaults), defaults, {}
 
 
 @pytest.fixture(scope="module")
-def copy_returned():
-    defaults = {}
-    ops = ((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops)
-    return rule_keys(distinct_ops(ops, defaults), defaults, copy=True)
+def returned(graph_ops):
+    return rule_keys(*graph_ops[:2], resolved=graph_ops[2])
+
+
+@pytest.fixture(scope="module")
+def copy_returned(graph_ops):
+    return rule_keys(*graph_ops[:2], copy=True, resolved=graph_ops[2])
 
 
 def test_every_upper_claim_term_a_copy_rule_reads_has_an_entry(copy_returned):
