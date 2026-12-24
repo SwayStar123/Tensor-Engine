@@ -434,7 +434,7 @@ KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
     "heads grow (r ~ n), the K/V projections map width to a fixed size; the engine treats them like "
     "readouts (init and lr 1/n), because the residual input's change is aligned with W_K^T through "
     "backprop (summed over r copies), whereas GQA-muP's formula would give n^-1/2 for both. Measured "
-    "(experiments/init_gain.py gqa, tests/test_propagation_measured.py): the squared gain of W_k0 / W_v0 on the "
+    "(`experiments/init_gain.py gqa`, findings 2026-10-04): the squared gain of W_k0 / W_v0 on the "
     "change of their input, relative to the CLT gain, is a + b n with b > 0 (b_K = 0.0024, b_V = 0.008, Adam and "
     "SGD, widths 64 .. 2048; W_q, whose fan_out grows, has b ~ 0), so a part of that change IS built through "
     "W^T and W acts on it coherently: the engine's n^-1 is the largest init stable at every width and GQA-muP's "
@@ -457,6 +457,13 @@ MUP_MOE_ROUTER_FIXED = {
 COMPLETE_MUE_ROUTER = {
     "init_std": n("-1/2"), "multiplier": ONE, "adam_lr": n(-1),
 }
+
+KNOWN_DISAGREEMENTS[("COMPLETE_MUE_ROUTER", "gate", "init_std")] = (
+    "At a fixed expert count only. Complete-muE gives the router readout the hidden-layer rule, init n^-1/2, without "
+    "arguing which case applies (`docs/papers/complete_mue.md` 9a-3, [L:383-388]). Its output dimension is then fixed, "
+    "so it is a readout: the engine derives n^-1 (vanishing logits), muP's output rule, as muP-for-MoE classifies the "
+    "router (`docs/papers/mup_moe.md`). The lr agrees, and with a growing expert count so does the init. We believe "
+    "the engine.")
 
 # MSSP Table 1, weight-multiplier-free μP columns (`docs/papers/moe_mss.md`, §4.1, [main:692-701]), as width
 # exponents: Regime I has fixed M and K; Regime III grows M, K, N and N_e together (M ~ N), so its

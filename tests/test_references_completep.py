@@ -205,6 +205,17 @@ def test_traced_concrete_completep_matches_table_one_with_recorded_disagreements
         check_claim(reference_name, name, quantity, concrete, claims)
 
 
+def test_completep_appendix_branch_biases():
+    """The appendix's alpha = 1 bias model against every in-block bias with a gradient (b_k has none)."""
+    traced, _, concrete = concrete_completep_rules(Fraction(1))
+    claims = ref.COMPLETEP_BRANCH_BIAS
+    (factor,) = {op.inputs[1].producer.attrs["factor"] for op in traced.graph.ops if op.kind == "residual"}
+    assert factor == claims[("branch", "multiplier")]
+    for name in ("b_q", "b_v", "b_o", "b_up", "b_down"):
+        rule = concrete[CONCRETE_NAMES[name]]       # Adam's step is its lr
+        assert (rule.init_std, rule.lr) == (claims[("bias", "init_std")], claims[("bias", "update")]), name
+
+
 def completep_graph():
     return models.completep_transformer(Mono.of(depth=-1))
 

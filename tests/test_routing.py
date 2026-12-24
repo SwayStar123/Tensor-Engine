@@ -209,14 +209,16 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
         assert engine["adam_eps"] == table["adam_eps"] + init_grad(d) - d.params["gate"].grad
 
     # Complete-μE (weights renormalised over the active experts, `docs/papers/complete_mue.md`, its reference k >= 2)
-    # disagrees when experts are fixed, but agrees on init/LR when they grow with width.
+    # disagrees on init when experts are fixed (recorded), and agrees on init/LR when they grow with width.
     _, normalised_adam = _derive(topk_moe(False, normalize=True, top=2), ADAM)
     _, normalised_growing_adam = _derive(topk_moe(True, normalize=True, top=2), ADAM)
-    for adam, disagreements in ((normalised_adam, {"init_std"}), (normalised_growing_adam, set())):
+    assert normalised_adam["gate"].init_std == minus_one
+    for adam, fixed in ((normalised_adam, True), (normalised_growing_adam, False)):
         engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier, "adam_lr": adam["gate"].lr}
         assert engine.keys() == ref.COMPLETE_MUE_ROUTER.keys()
         for quantity, expected in ref.COMPLETE_MUE_ROUTER.items():
-            assert (engine[quantity] != expected) == (quantity in disagreements), quantity
+            known = fixed and ("COMPLETE_MUE_ROUTER", "gate", quantity) in ref.KNOWN_DISAGREEMENTS
+            assert (engine[quantity] != expected) == known, quantity
 
 
 @pytest.mark.parametrize("growing_experts", [False, True])

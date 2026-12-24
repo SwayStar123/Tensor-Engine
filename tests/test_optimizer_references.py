@@ -178,6 +178,13 @@ def _scg_engine(result):
     return {"fw_stepsize": result.weight_decay_decoupled, "one_minus_beta1": result.one_minus_beta1}
 
 
+def test_slow_sign_lr_along_steps_against_p9():
+    """p9 Thm 14: sign after a slow EMA (1 - beta = 1 / K) has lr ~ K^-1 at fixed batch, K = tokens / batch."""
+    slow = ref.at_matched_horizon(Elementwise(damped=False, memory_class="slow"), SCALE)
+    assert slow.one_minus_beta1.get("tokens") == slow.steps.get("tokens") * -1 == -1
+    _compare("P9_SIGN_SLOW_EMA", {"lr_along_steps": Mono.of(tokens=slow.lr.get("tokens"))})
+
+
 def test_scg_batch_against_the_normalised_after_filter_transforms():
     """The paper's beta ~ 1/K and alpha ~ B T^-2/3 against the sign and polar steps. Slow sign, slow Muon and slow
     Dual take 1 - beta1 from the declared clock (docs/research/scg_batch.md M9)."""

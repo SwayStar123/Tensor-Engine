@@ -24,7 +24,7 @@ Exponents: n width, L depth, B batch, D tokens. KD = the cell's `KNOWN_DISAGREEM
 | COMPLETE_D_P_EPS | complete_d_p tab:47-50 | 4/0/0 | | |
 | COMPLETEP_ALPHA_HALF | completep main:183-239 | 33/16/0 | unembed init, mult, lr, eps (gauge; equal once folded); hidden wd n→L^½n (W_q, W_k: max(L^½, n)); W_q, W_k eps L^-½n^-1→L^-½n^-2, lr L^-½n^-1→min(L^-½, n^-1); b_q lr L^-½→min(L^-½n, 1); b_k lr L^-½→none | KD; F "CompleteP attention" (literal 1/N score) |
 | COMPLETEP_ALPHA_ONE | same | 42/7/0 | unembed (4, gauge); W_q, W_k eps L^-1n^-1→L^-1n^-2; b_k lr 1→none | same |
-| COMPLETEP_BRANCH_SCALE, _BIAS | completep main:210-215, app:110-114 | 5/0/0 | | BIAS has no test; checked by hand (traced model: init 1, lr 1, branch L^-1) |
+| COMPLETEP_BRANCH_SCALE, _BIAS | completep main:210-215, app:110-114 | 5/0/0 | |  |
 | U_MUP | u_mup s4:52-57 | 5/1/0 | input lr n^-½→1 | KD (paper: empirical); F "Paper conflicts (2026-10-07)", open |
 | MUON_SPECTRAL | scion Method:121-127 | 3/0/0 | | |
 | COMPLETE_D_P_TRANSFORMER | complete_d_p tab:33-55 | 18/2/0 | q_norm0 eps 1→n^-½; ln_f eps 1→n^-1 | KD; F final-norm ε |
@@ -34,7 +34,7 @@ Exponents: n width, L depth, B batch, D tokens. KD = the cell's `KNOWN_DISAGREEM
 | SCG_BATCH | scg_batch main:351-365, 1301 | 1/1/2 | 1−β1 BD^-⅔→BD^-1 | KD; F log 2026-11-05 |
 | POWER_LINES_ADAMW | power_lines lam:130-145 | 0/2/0 | timescale (D/N)^-0.527→1; wd D^-0.473→BD^-1 | KD; F log 2026-10-06 |
 | MUP_MOE_ROUTER_FIXED | mup_moe L:204 | 3/0/0 | | equal in the unit gauge |
-| COMPLETE_MUE_ROUTER | complete_mue L:383-388 | 2/1/0 | fixed expert count: init n^-½→n^-1 (growing count: agrees) | complete_mue 9a-3 and `test_routing`; **no KD entry** |
+| COMPLETE_MUE_ROUTER | complete_mue L:383-388 | 2/1/0 | fixed expert count: init n^-½→n^-1 (growing count: agrees) | KD; complete_mue 9a-3 |
 | MSSP_ROUTER_REGIME_I, III | moe_mss main:692-702, app:403 | 8/2/0 | adam eps: I 1→n^-½; III n^-1→n^-3/2 | KD |
 | DEPTH_COHERENCE_CLAIMS | completep, tp6, depthwise, infinite_depth_dynamics, modular_norm | 8/3/0 | Depth-μP, Bordelon, Yao multiplier L^-½→L^-1 | KD |
 | ATTENTION_LOGIT_SCALE, _HEADS | tp5, u_mup, multihead_limits, modular_norm, dit_mup | 6/0/0 | | |
@@ -57,7 +57,7 @@ Exponents: n width, L depth, B batch, D tokens. KD = the cell's `KNOWN_DISAGREEM
 | KIMI_K2_MLA_QK_CLIP | agrees (kimi_k2 pre:53-59; `test_conformance`) |
 | KIMI_K3_PER_HEAD_MUON | dimensions match kimi_k3; sqrt(12/7) check passes (no paper scaling claim) |
 | MODULA_GPT / _MLP | GPT agrees; MLP L^-1→1, explained. Measured from code absent here: not re-checked (only the 1/L block is in the TeX) |
-| P9 (unverified) | agrees: lr BD^-1 = K^-1 (no test compares it) |
+| P9 (unverified) | agrees: lr BD^-1 = K^-1 |
 | P11 (unverified) | B (SGD), B^½ (Adam, Lion, Muon) → Undetermined, no iso-horizon family; explained (KD, fuzz_report A3) |
 | P16 (unverified) | 10 cells agree |
 | READER_SCG (unverified) | wd agrees; lr and 1−β1 differ, explained (KD) |
@@ -70,9 +70,6 @@ Exponents: n width, L depth, B batch, D tokens. KD = the cell's `KNOWN_DISAGREEM
   hidden AdamW. SGD hidden agrees with TP5.
 
 ## Gaps noticed, not changed
-- COMPLETE_MUE_ROUTER's disagreement lives in a test, not in `KNOWN_DISAGREEMENTS`.
-- The GQA_MUP entry cites `tests/test_propagation_measured.py`, which does not exist.
-- COMPLETEP_BRANCH_BIAS and P9 are compared by no test.
 - CompleteP's Table 1 and appendix disagree on final-LN lr (completep 9a-2); the record and the engine follow the table.
 - Test run before this audit's edits: 1066 passed, 9 failed, 1 xfailed (`test_frontend` not run whole). The failures
   compare no reference: `test_routing` (7), `test_calculus::test_transforms_state_their_assumptions_and_derive_for_reports_them`,
