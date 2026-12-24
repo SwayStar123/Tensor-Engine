@@ -25,7 +25,7 @@ from torch import nn
 from tests.beta_domains import domain_betas
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.exponents import ONE, mono_max
+from tensor_engine.exponents import ONE, Envelope, mono_max
 from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
@@ -37,10 +37,10 @@ from tensor_engine.kinks import BAND, check_kinks, null_residual
 from tensor_engine.primitives import forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
-from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _inputs, _ratios, conformance,
-                                    engine_slope, expect, expected_quantities, fired, gate, held_reading,
-                                    mean_loss, measure, measure_first_step, measured, off, powered_seeds,
-                                    stale)
+from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _bound_slopes, _classes, _inputs, _ratios,
+                                    conformance, engine_slope, expect, expected_quantities, fired, gate,
+                                    held_reading, mean_loss, measure, measure_first_step, measured, off,
+                                    powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
@@ -1718,34 +1718,47 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
     assert fired and "(upper bound)" in fired[0], validate.fired(checks, DEPTH_SIZES)
 
 
-def test_a_bounded_deviation_fires_beyond_its_offset():
-    """The pool case along compression with its values' multiplier r^+1 off: the positional bias's gradient, a
-    deviation offset by its derived +1/2 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
+def test_an_open_mean_fires_above_its_reach():
+    """The pool case along compression (every gradient merged into the T / r pooled positions, `bounds._open_means`)
+    with its values' multiplier r^+1 off: the positional bias's gradient rises past its lower bound's ceiling, the noise
+    of the shrinking mean (r^+1/2 above its exponent), which fails; as built its rows pass (`test_primitive_case`)."""
     case = _cases()["pool"]
-    checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
-                                edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
-                    case.deviations(), "compression")
+    checks = conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
+                         edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression"))
     fired = _fired(checks, case.allowance, "param   pooled_bias ")
-    assert fired and "(lower deviation, offset +0.50)" in fired[0], validate.fired(checks, case.allowance)
+    assert fired and fired[0].endswith("above its ceiling -0.50"), validate.fired(checks, case.allowance)
 
 
-@pytest.mark.parametrize("bias, skip, expected", [(False, False, ["W_z"]), (True, False, ["W_z", "p_bias"]),
-                                                  (False, True, []), (True, True, ["p_bias"])])
-def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_through_its_logits(bias, skip,
-                                                                                                   expected):
-    """The logits' map and the bias carry it, with or without a bias; a map whose output is also read out (a skip)
-    and the shared input map (upstream of the values too) do not."""
-    from tensor_engine.graph import DENSE
-    from tensor_engine.primitives.pool import _through_logits
-    g = Graph()
-    d = g.dim("d", width=1)
-    h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in")
-    z = g.linear(h, d, "W_z")
-    out = g.pool(g.linear(h, d, "W_v"), z, g.dim("block", compression=1), "p", bias=bias)
-    g.loss(g.linear(out, g.dim("classes"), "W_out"))
-    if skip:
-        g.loss(g.linear(z, g.dim("skip"), "W_skip"))
-    assert _through_logits(g, out.producer) == expected
+def test_an_open_mean_bounds_only_gradients_measured_at_init():
+    """After a step the mean builds and no noise domination is derived, so the pool case's parameter rows along
+    compression are checked on both sides again (`bounds.bounds`, ``at_init``); at init each is a lower bound with a
+    ceiling."""
+    case = _cases()["pool"]
+    kwargs = dict(case.kwargs) | {"seeds": 2}
+
+    def rows(step):
+        checks = conformance(case.graph(), ADAM, "compression", **kwargs, step=step)
+        return {c.name: (c.side, c.ceiling is not None) for c in checks if c.quantity == "param"}
+    at_init, stepped = rows(1), rows(2)
+    assert at_init and set(at_init.values()) == {(LOWER, True)}
+    assert set(stepped) == set(at_init) and set(stepped.values()) == {(None, False)}
+
+
+@pytest.mark.parametrize("side, floored, expected", [(LOWER, False, (LOWER, 0.0, True)),
+                                                     (UPPER, False, (UPPER, 0.5, False)),
+                                                     (UPPER, True, (LOWER, 0.0, True))])
+def test_an_open_mean_s_reach_moves_an_envelope_row_s_fitted_slope(side, floored, expected):
+    """An envelope reading max(1, r^-1) over ratios spanning its crossover fits a slope (-1/2) that is not its
+    exponent (0): the reach r^+1/2 moves the fitted far edge, a LOWER bound's ceiling or an UPPER one's closed side;
+    an UPPER bound whose floor leads there is two-sided on its reading but still reaches that far."""
+    m, ratios = Envelope(((ONE,), (Mono.of(compression=-1),))), (0.25, 1, 4)
+    bound = Bound(side, "open mean", floor=m if floored else None, reach=Mono.of(compression=Fraction(1, 2)))
+    found, floor, ceiling = _bound_slopes(bound, m, "compression", ratios)
+    engine = engine_slope(m, "compression", ratios)
+    assert engine == pytest.approx(-0.5) and floor is None
+    assert (found.side, found.slack, ceiling is not None) == (expected[0], pytest.approx(expected[1]), expected[2])
+    if ceiling is not None:
+        assert ceiling == pytest.approx(engine + 0.5)
 
 
 @pytest.mark.parametrize("copied", [True, False])

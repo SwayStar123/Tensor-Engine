@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — A parameter gradient merged into a shrinking count is a lower bound reaching its noise
+
+The pool case along compression (T / r pooled positions) failed `param W_out`: engine -0.50, measured -0.08 (se 0.02).
+The step's gradient is the mean of K terms, max(m, s K^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE); the engine read s (one
+use's) for every param row, but at init with targets independent of the input m is ~0, so with K = B T / r the noise
+reads r^-1/2 r^+1/2 = r^0. Damped rows already read this open mean (`solve.labelled_eps_readings`); param rows now do
+(`bounds._open_means`): LOWER at s, ceiling s K^-1/2 at the fewest merged groups (`solve.merged_counts`). It subsumes
+the pool case's per-case logits deviation (+1/2), deleted. Init only: after a step the mean builds and noise
+domination is not derived, so those rows stay two-sided on the training-scale reading.
+
+eps consequence: eps is sized on s. With m ~ 0 the true gradient is s K^-1/2, so eps is K^1/2 too large against it, an
+excess growing with batch and sequence length and falling as r^-1/2 along compression (eps / gradient, K = B T / r). Open:
+todo.md, [eps at a merged gradient's noise](todo.md) (sizing eps there needs the mean proved zero).
+
+Rows changed from two-sided to one-sided (conformance corpus; adam and muon alike, pool along compression only):
+`param` W_in, W_v, W_z, W_v2, W_z2, W_out, pooled_bias, pooled_overlap_bias. All lower bounds with a +1/2 ceiling
+(measured above the exponent: -0.05, -0.12, +0.32, +0.02, +0.38, +0.42, +0.62, +0.63); W_z, W_z2 and the two biases
+were offset deviations (a band about +1/2) before. No other primitive case has a shrinking merged count, and the release
+replicas (deepseek_v41, kimi_k3) merge no count that varies along any axis: compressed attention is not covered there.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

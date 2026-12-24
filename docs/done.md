@@ -3278,3 +3278,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Open-mean param rows (2026-12-24).** A parameter gradient whose terms merge into a count shrinking along the axis
+  (`solve.merged_counts`) is a LOWER bound with ceiling s K^-1/2 (`bounds._open_means`, claims.SUM_OF_MEAN_PLUS_NOISE),
+  as the damped rows already read it; fixes the pool case's `param W_out` along compression and replaces its
+  per-case logits deviation. Only for gradients measured at init.

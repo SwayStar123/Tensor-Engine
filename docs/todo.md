@@ -1203,12 +1203,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `ACCEPT_SEEDS` gates the target phase, and the budget decision is the user's then.
   `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
   PROTOCOL "Paired verdicts"
-- **Init-noise deviation along a shrinking loss count** (findings 2026-11-17). Init-measured parameter gradients are
-  their mean's noise, P_eff^-1/2 above the engine's coherent reading (exact in training: flat under a mean-building
-  loss); along compression P_eff = B T / r shrinks. The pool case documents it by path (`pool._through_logits`);
-  break-it shows more carriers (a bias after the pool +0.51, W_in / W_v / W_out with random logits up to +0.4, the
-  values' maps −0.47 at B T = 4096). Derive the offset from the derivation (the per-loss-position gradient's common
-  part and P_eff) and gate every case by it.
+- **Init-noise deviation along a shrinking loss count** (findings 2026-11-17). Parameter gradients merged into a
+  shrinking count are bounded at init (findings 2026-12-24). Left: parameters outside `solve.merged_counts` that carry the
+  noise (a bias after the pool), and deriving the offset from the per-loss-position gradient's common part.
 - **Validator eps degree** (findings 2026-11-25). The validator executes BASE_EPS/T for every optimizer; a degree-2 eps
   (Adafactor, Kronecker) should use BASE_EPS^degree.
 - **Fixed position counts in crossovers** (findings 2026-11-25). A pool over P independent positions reads its init at
@@ -1282,7 +1279,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **eps classes.** hyper_residual's `W_res`, `S_res`: derive the mixing's gradient (now only bounded above), then size their eps.
   softplus' backward (`act_softplus_backward`) is upper-only, so every parameter below a softplus has an undetermined
   damped row under Adam: prove its lower bound as `act_exp_nonpositive_backward`'s.
-- **eps at a merged gradient's noise.** `solve.merged_counts` leaves every merged mean open (the pool's maps, bias and readout: one-sided). Derive the symmetry argument that proves one zero (a zero-sum local backward over the group, exchangeable slots from position-wise ops with no per-position table) to size eps at the noise.
+- **eps at a merged gradient's noise.** `solve.merged_counts` leaves every merged mean open (the pool's maps, bias and readout: one-sided). Derive the symmetry argument that proves one zero (a zero-sum local backward over the group, exchangeable slots from position-wise ops with no per-position table) to size eps at the noise. Also: `W_in` / `W_v` measure coherent yet are one-sided (lost power). Narrowing to each use's own P_eff does not work: `W_z` / `W_z2` have a fixed P_eff and measure the merged count's noise (+0.32, +0.38).
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
   - Muon's unsplit-router refusal resolved by the selected-row bound sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19).
