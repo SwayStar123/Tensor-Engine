@@ -3,6 +3,7 @@ lazily (a rule reads only what it uses). The Lean semantics reads the same names
 `Env.attr`, `Env.str`, `Env.flag`; `tests/test_rulelang.py` checks the lists agree)."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Callable
 
 from .. import rules
@@ -112,10 +113,17 @@ def earliest(op, t, a) -> bool:
     return a is not None and op.output.name in a.earliest and Graph.stream_of(t).name in a.earliest
 
 
+def direct_attr(name: str) -> bool:
+    """Only direct attribute reads are invariant across rule contexts."""
+    return name != "depth"
+
+
 def attr(env, name: str):
     """The op's attribute as the evaluation reads it: a stream op's ``depth`` (its stream's blocks so far) is O(1) at
     its block's earliest layer."""
-    return ONE if name == "depth" and earliest(env.op, env.op.output, env.a) else env.op.attrs.get(name)
+    if not direct_attr(name) and earliest(env.op, env.op.output, env.a):
+        return ONE
+    return env.op.attrs.get(name)
 
 
 def _stack_depth(env):
@@ -185,11 +193,33 @@ def _floor_bound(env) -> bool:
     return floor_bound(env.op)
 
 
+@dataclass(frozen=True)
+class Size:
+    """A shape leaf retains its source both for evaluation and for labelled count binding."""
+    attribute: str | None = None
+    port: int | None = None
+
+    def __call__(self, env, index=None):
+        if self.attribute is not None:
+            return total_size(as_dims(env.op.attrs[self.attribute]))
+        port = self.port if index is None else index
+        return (env.op.output if port is None else env.op.inputs[port]).size
+
+
+@dataclass(frozen=True)
+class StringAttribute:
+    """A direct string read, independent of rule context."""
+    attribute: str
+
+    def __call__(self, env):
+        return env.op.attrs.get(self.attribute)
+
+
 # name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
 ITEMS: dict[str, Callable] = {
     "input": lambda env, index: env.xs[index],
     "change": lambda env, index: env.dxs[index],
-    "size": lambda env, index: env.op.inputs[index].size,
+    "size": Size(),
     "feature_size": _feature_size,
 }
 
@@ -200,13 +230,13 @@ VARS: dict[str, Callable] = {
     "factor": lambda env: _required(env.factor(), "factor"),
     "param_fan_in": lambda env: env.op.param.fan_in,
     "param_fan_out": lambda env: env.op.param.fan_out,
-    "output_size": lambda env: env.op.output.size,
-    "input_size": lambda env: env.op.inputs[0].size,
-    "copy_axis_size": lambda env: env.op.attrs["copy_axis"].size,
+    "output_size": Size(),
+    "input_size": Size(port=0),
+    "copy_axis_size": Size("copy_axis"),
     "dominant_input_size": _dominant_input_size,
     "stack_depth": _stack_depth,
-    "over_size": lambda env: total_size(as_dims(env.op.attrs["over"])),
-    "targets_size": lambda env: total_size(env.op.attrs["targets"]),
+    "over_size": Size("over"),
+    "targets_size": Size("targets"),
     "rows_size": lambda env: env.op.attrs["rows"].size,
     "block_size": lambda env: env.op.attrs["block"].size,
     "kernel_size": lambda env: env.op.attrs["kernel"].size,
@@ -243,7 +273,7 @@ STRS: dict[str, Callable] = {
     "chart_value_outer": lambda env: _chart(env).value_outer or "same",
     "chart_slope_outer": lambda env: _chart(env).slope_outer or "same",
     "fn": lambda env: env.op.attrs["fn"],
-    "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
+    "norm_kind": StringAttribute("norm_kind"),
     "per": lambda env: env.op.attrs["per"],
     "slot": _slot,
     # route: beta of the margin law, a positive fraction (`Assumptions.route_margin_exponent`)

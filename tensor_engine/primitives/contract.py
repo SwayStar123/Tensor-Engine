@@ -8,26 +8,19 @@ from dataclasses import replace
 import numpy as np
 
 from .. import provenance, rulelang
-from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS, Stated)
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, Stated
 from ..claims import KEY_POSITION_NULL
-from ..defn import contractions, term
+from ..defn import contractions, ein, term
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
-from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
-                        SumGains, Var, activation_gain, claim, present, trained_common)
+from ..rulelang import DX, G, K, X, Change, Input, Sum, Var, activation_gain, present
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, first_step_keys, grown_attr_axes, key_position_count, passes, rescaled)
-from .base import coherent_sum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
-
-
-def _coherent(op, assumptions) -> bool:
-    """Whether the forward reads every contracted coordinate coherent at init (no CLT part left)."""
-    return op.inputs[0] is op.inputs[1] or coherent_sum(op, assumptions, OVER)
 
 
 INDEPENDENT_ROWS = Stated(
@@ -38,14 +31,6 @@ INDEPENDENT_ROWS = Stated(
 
 
 OVER = Var("over_size")
-SCORE = dict(a=X, b=Input(1), size=OVER, factor=K)
-
-
-def _score_gradient(name: str, other: Expr, count: Expr) -> Expr:
-    """An operand's gradient: the sum over ``count`` pairs (the keys a query sees for a, the queries that see a key
-    for b) of the score gradient times the other operand."""
-    return claim(name, grad=G, factor=K, count=count, noise=other,
-                 mean=Sum(other, trained_common(count, Str("value_independence"))))
 
 
 class Contract(Primitive):
@@ -63,8 +48,9 @@ class Contract(Primitive):
         return IndexMap((Map(passes=True, whole=over), replace(keys, passes=True, whole=over)), None)
 
     def defn(self, op):
-        query = term.position(op.attrs["queries"])
-        key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=key_position_count(op))
+        query = replace(term.position(op.attrs["queries"]), count_source=softmax.ATTENDING.e)
+        key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=key_position_count(op),
+                         count_source=softmax.VISIBLE.e)
         free = term.leading(op.inputs[0])[2:] + term.features(op.output.dims)
         dims = free + tuple(term.feature(d, f"/over{i}", attr=("over", i)) for i, d in enumerate(op.attrs["over"]))
         q = term.Input((term.B, query, *dims), 0)
@@ -111,10 +97,7 @@ class Contract(Primitive):
         # query / key projections, or copies along a dim; `provenance.init_coherence` derives this: the product of the
         # operands is even under every random source's sign flip but those read as copies along it): that coherent
         # sum over those dims, summed as a CLT sum over the rest.
-        forward=If(Flag("same_inputs"), claim("CONTRACT_SELF_DIAGONAL", **SCORE),
-                   If(INIT_COHERENT, Sum(claim("CONTRACT_SELF_DIAGONAL", **{**SCORE, "size": COHERENT_SIZE}),
-                                         SumGains(Sub(OVER, COHERENT_SIZE), "independent")),
-                      claim("CONTRACT_INIT_FORWARD", **SCORE))),
+        forward=ein.emit(ein.pair_moments(X, Input(1), OVER)),
         delta=Sum(present("MUL_DELTA", a=X, da=DX, b=Input(1), db=Change(1)), activation_gain(OVER), K),
         # dS is treated as independent of the operands' noise (gradient independence); the init beta reading is exact
         # for repeated content only (claims.CONTRACT_BACKWARD_KEYS). Scores S_ij = a_i . b_j over the implicit key
@@ -122,14 +105,11 @@ class Contract(Primitive):
         # that see each key (coherent once training correlates dS with b) (claims.CONTRACT_BACKWARD_KEYS / _QUERIES).
         # The other operand's part aligned with dS: all of it once training correlates dS with it, else a common part
         # of relative size T^-beta/2 (value_independence), T the count of its sum.
-        backward=(_score_gradient("CONTRACT_BACKWARD_KEYS", Input(1), softmax.VISIBLE),
-                  _score_gradient("CONTRACT_BACKWARD_QUERIES", X, softmax.ATTENDING)))
+        backward=(ein.emit(ein.position_sum(G, Input(1), softmax.VISIBLE, term.KEY)),
+                  ein.emit(ein.position_sum(G, X, softmax.ATTENDING, term.POSITION))))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
 
-    def own_stated(self, op, assumptions=None):
-        if _coherent(op, assumptions):
-            return super().own_stated(op, assumptions)
-        return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
+    own_stated = contractions.paired_premises
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor

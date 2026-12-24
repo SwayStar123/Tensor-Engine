@@ -31,20 +31,128 @@ structure Edge where
   value : Nat
   carried : Bool
 
-/-- One occurrence in the whole rule program. An unsupported context (including
-    a read outside the local pullback) is encoded as none, not omitted. -/
+/-- The syntax of a shape count. A binding is the axis occurrences at a port,
+    dimension attribute or position witness. Operands refer to preceding instructions. -/
+inductive CountOp where
+  | leaf (binding : Nat)
+  | product (args : List Nat)
+  | quotient (whole part : Nat)
+
+structure Count where
+  bindings : Array (List Nat)
+  code : List CountOp
+
+def CountOp.eval (bindings values : Array (List Nat)) : CountOp → Option (List Nat)
+  | .leaf i => bindings[i]?
+  | .product refs => do
+    let items ← refs.mapM (fun i => values[i]?)
+    return items.flatten
+  | .quotient i j => do
+    let whole ← values[i]?
+    let part ← values[j]?
+    let rest := whole.filter fun a => !part.contains a
+    guard (whole.mergeSort == (part ++ rest).mergeSort)
+    return rest
+
+/-- Only disjoint products and exact quotients denote sets of axes. Memoizing
+    each instruction avoids expanding shared subexpressions, including empty products. -/
+def Count.run (bindings : Array (List Nat)) : List CountOp → Array (List Nat) → Option (List Nat)
+  | [], values => values.back?.map (·.mergeSort)
+  | op :: ops, values => do
+    let axes ← op.eval bindings values
+    guard (decide axes.Nodup)
+    run bindings ops (values.push axes)
+
+def Count.denote (q : Count) := Count.run q.bindings q.code #[]
+
+/-- Instruction symbols and declaration identities share an alphabet between
+    the emitted and required DAGs. Scope and application edges remain typed. -/
+inductive Instruction where
+  | count
+  | input (port : Nat)
+  | call (law : Nat) (present : Bool) (names args : List Nat)
+  | scope (initial : Bool) (premises : List Nat) (body over : Nat)
+  | maximum (body : Nat)
+  | branch (test : Nat) (choice : Option Bool) (yes no : Nat)
+  | add (first : Nat) (rest : List Nat)
+  | other (header children : List Nat)
+  deriving DecidableEq
+
+def Instruction.before (i : Nat) : Instruction → Bool
+  | .call _ _ names args => names.length == args.length && args.all (· < i)
+  | .scope _ _ body over => body < i && over < i
+  | .maximum body => body < i
+  | .branch test _ yes no => test < i && yes < i && no < i
+  | .add first rest => first < i && rest.all (· < i)
+  | .other head children => !head.isEmpty && children.all (· < i)
+  | _ => true
+
+abbrev Program := Array Instruction
+
+def wellFormed (p : Program) : Prop :=
+  (∀ i : Fin p.size, Instruction.before i p[i]) ∧
+  ∃ i : Fin p.size, (match p[i] with | .call .. => true | _ => false) = true
+
+instance (p : Program) : Decidable (wellFormed p) := by unfold wellFormed; infer_instance
+
+structure Instance where
+  actual : Program
+  required : Program
+
+def conforms (b : Instance) : Bool :=
+  decide (wellFormed b.actual ∧ b.actual = b.required)
+
+/-- A mandatory reading follows a resolved guard or survives both arms of
+    a dynamic one. Every summand is evaluated, so any mandatory child suffices. -/
+def mandatory (law : Nat) (seen : Array Bool) : Option Instruction → Bool
+  | some (.call c false _ _) => c == law
+  | some (.branch _ (some b) yes no) => seen[if b then yes else no]? == some true
+  | some (.branch _ none yes no) => seen[yes]? == some true && seen[no]? == some true
+  | some (.add x xs) => (x :: xs).any fun j => seen[j]? == some true
+  | _ => false
+
+def marks (p : Program) (law : Nat) : Nat → Array Bool
+  | 0 => #[]
+  | n+1 =>
+    let seen := marks p law n
+    seen.push (mandatory law seen p[n]?)
+
+def active (b : Instance) (law : Nat) : Bool :=
+  conforms b && (marks b.actual law b.actual.size)[b.actual.size - 1]? == some true
+
+/-- The whole guard context. The count variable has a single typed binding
+    shared by every use, including both guards and the common component. -/
 structure Read where
   result : Nat
   noise : Nat
-  initOnly : Bool
-  aligned : Bool
-  count : Nat
-  initCount : Nat
-  alignedCount : Nat
+  program : Instance
+  count : Count
+  source : List Nat
+  target : List Nat
+  law : Nat
+  uncorrelated : Nat
+  alignment : Nat
+
+def Read.scoped (r : Read) : Nat → Nat → Bool → Bool → Bool
+  | 0, _, _, _ => false
+  | n+1, i, init, aligned =>
+    let p := r.program.actual
+    match p[i]? with
+    | some (.maximum child) => r.scoped n child init aligned
+    | some (.scope initial premises body over) =>
+      decide (p[over]? = some .count) &&
+      r.scoped n body (init || (initial && premises.contains r.uncorrelated))
+        (aligned || (!initial && premises.contains r.alignment))
+    | some (.call law false _ args) =>
+      init && aligned && law == r.law &&
+      args.any (fun j => decide (p[j]? = some .count)) &&
+      args.any (fun j => decide (p[j]? = some (.input r.noise)))
+    | _ => false
 
 def matchesEdge (r : Read) (e : Edge) : Bool :=
-  r.result == e.coefficient && r.noise == e.value && r.initOnly && r.aligned &&
-  r.count == r.initCount && r.count == r.alignedCount
+  r.result == e.coefficient && r.noise == e.value && conforms r.program &&
+  r.scoped r.program.actual.size (r.program.actual.size - 1) false false &&
+  r.count.denote == some ((r.source.filter fun axis => !r.target.contains axis).mergeSort)
 
 /-- Is it safe to leave this result uncut for the given upper-bound claim?
     Unknown scope cuts every result. -/
@@ -74,7 +182,8 @@ def coordinates (weights : List Nat) (values : List Axis) (grown : Bool) : Bool 
 def discharge (edge : Edge) (uses : List (Option Read)) (weights : List Nat)
     (values : List Axis) (grown : Bool) : Bool :=
   match uses with
-  | [some r] => matchesEdge r edge && !edge.carried && coordinates weights values grown
+  | [some r] => matchesEdge r edge && !edge.carried &&
+    r.source == values.map Axis.label && r.target == weights && coordinates weights values grown
   | _ => false
 
 /-- Enough room for the radial direction and (when centred) the constant.
@@ -113,9 +222,33 @@ open Protocol
 
 private def edge : Parser Edge := do return ⟨← nat, ← nat, ← flag⟩
 private def axis : Parser Axis := do return ⟨← nat, ← flag, ← flag, ← flag, ← flag⟩
+private def instruction : Parser Instruction := do
+  match ← token with
+  | "count" => return .count
+  | "input" => return .input (← nat)
+  | "call" => return .call (← nat) (← flag) (← ids) (← ids)
+  | "scope" => return .scope (← flag) (← ids) (← nat) (← nat)
+  | "max" => return .maximum (← nat)
+  | "branch" =>
+    let test ← nat
+    let choice ← if ← flag then do pure (some (← flag)) else pure none
+    return .branch test choice (← nat) (← nat)
+  | "add" => return .add (← nat) (← ids)
+  | "other" => return .other (← ids) (← ids)
+  | t => throw s!"unknown adjoint instruction {t}"
+private def instanceP : Parser Instance := do
+  return ⟨(← repeatP instruction (← nat)).toArray, (← repeatP instruction (← nat)).toArray⟩
+private def countOp : Parser CountOp := do
+  match ← token with
+  | "leaf" => return .leaf (← nat)
+  | "product" => return .product (← ids)
+  | "quotient" => return .quotient (← nat) (← nat)
+  | t => throw s!"unknown count operation {t}"
+private def quantity : Parser Count := do
+  return ⟨(← repeatP ids (← nat)).toArray, ← repeatP countOp (← nat)⟩
 private def site : Parser (Option Read) := do
   if !(← flag) then return none
-  return some ⟨← nat, ← nat, ← flag, ← flag, ← nat, ← nat, ← nat⟩
+  return some ⟨← nat, ← nat, ← instanceP, ← quantity, ← ids, ← ids, ← nat, ← nat, ← nat⟩
 private def powers : Parser (List Rat) := do repeatP rat (← nat)
 
 def run : Parser String := do
@@ -131,6 +264,8 @@ def run : Parser String := do
     | "scan" => do pure (scan (← boundedList ids) (← boundedList powers))
     | "gate" => do pure (gate (← ids) (← ids) (← ids) (← ids))
     | "fresh" => do pure (fresh (← nat) (← ids) (← ids) (← flag))
+    | "quantity" => do pure ((← quantity).denote == some (← ids).mergeSort)
+    | "active" => do pure (active (← instanceP) (← nat))
     | "covered" => do pure (covered (← boundedList edge) (← repeatP site (← nat)) (← nat))
     | "discharge" => do
       pure (discharge (← edge) (← repeatP site (← nat)) (← ids) (← repeatP axis (← nat)) (← flag))

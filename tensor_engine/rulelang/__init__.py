@@ -484,14 +484,19 @@ def value_change_gains(size: Expr) -> Expr:
     return Prune(Cat(activation_gains(size), SumGains(size, Str("value_independence"))))
 
 
-def averaged_product_delta(weight: Expr, dweights: Expr, values: Expr, dvalues: Expr, size: Expr) -> Expr:
-    """The change of a normalised average sum_k w_k v_k over ``size`` positions (claims.MUL_DELTA): each weights' change
-    (its terms ``dweights``, summing to zero over the positions, so it reads the values' deviation) on the values and on
-    their change with the alignment gain, the weights on the values' change with `value_change_gains`."""
+def _product_delta(**args):
+    return present("MUL_DELTA", **args)
+
+
+def row_product_delta(weight: Expr, dweights: Expr, values: Expr, dvalues: Expr, size: Expr, *,
+                      delta=_product_delta) -> Expr:
+    """Exact finite difference of a row product, with no mass constraint on the weights.
+    Both dw*v and dw*dv use the alignment gain on the full factors (including common components).
+    The w*dv term also allows the values' own coherence. No cancellation is assumed."""
     return Let("moved", dweights, Let("gain", activation_gain(size), Cat(
-        Sum(present("MUL_DELTA", da=Ref("moved"), b=values), Ref("gain")),
-        Sum(present("MUL_DELTA", a=weight, b=values, db=dvalues), value_change_gains(size)),
-        Sum(present("MUL_DELTA", da=Ref("moved"), db=dvalues), Ref("gain")))))
+        Sum(delta(da=Ref("moved"), b=values), Ref("gain")),
+        Sum(delta(a=weight, b=values, db=dvalues), value_change_gains(size)),
+        Sum(delta(da=Ref("moved"), db=dvalues), Ref("gain")))))
 
 
 # ----- rule sets ---------------------------------------------------------------------------------------------------

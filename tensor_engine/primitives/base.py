@@ -2420,10 +2420,14 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def coherent_sum(op: Op, assumptions, size) -> bool:
-    """Whether the forward reads its whole ``size`` sum coherent at init (``assumptions`` None: not read)."""
-    return (assumptions is not None and rules.init_coherent(op, assumptions)
-            and rules.coherent_size(op, assumptions) == semantics.quantity(size, op))
+def coherent_sum(op: Op, assumptions) -> bool:
+    """Whether the sole forward sum is wholly coherent (otherwise retain its CLT premise)."""
+    from collections import Counter
+    if assumptions is None or not rules.init_coherent(op, assumptions):
+        return False
+    # Size equality alone misses fixed factors. Require one witness for every occurrence.
+    required = tuple(d.name for d in rules.summed_dims(op))
+    return bool(required) and Counter(required) == Counter(rules.coherent_dims(op, assumptions))
 
 
 def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = ()) -> Accumulation:
@@ -3222,6 +3226,66 @@ def independent_operands(op: Op, with_param: bool = False) -> bool:
             return False
         seen |= s
     return True
+
+
+@dataclass(frozen=True)
+class ProductSources:
+    draws: frozenset
+    risk: Op | None = None
+    multiplied: bool = False
+    separated: bool = True
+
+
+def _product_supports(out, inputs):
+    """Supports of both input-derived factors at each executed product, even through views."""
+    supports = {}
+    for node in term.walk(out):
+        if isinstance(node, term.Input):
+            supports[node] = inputs[node.index].draws
+            continue
+        parts = [supports[x] for x in node.operands]
+        if isinstance(node, term.Co) and node.fn == "mul" and len(parts) == 2 and all(parts):
+            yield parts
+        supports[node] = frozenset().union(*parts)
+
+
+def product_sources(t, memo):
+    """Keep the first potentially fixed sum across *all* ancestor paths, including joint
+    centring over a group. This is a conservative barrier, never a proof of cancellation.
+    """
+    from . import of
+    from ..defn import contractions, evidence, normalise
+
+    def known(x):
+        if x.producer is None:
+            return ProductSources(frozenset({("input", x.source)}))
+        return memo[x.producer]
+
+    for op in _upstream(t, memo):
+        own = _draws(op)
+        if op.param is not None:
+            own = own | {("param", op.param.name)}
+        inputs = [known(x) for x in op.inputs]
+        primitive = of(op)
+        definition = term_for(primitive, op)
+        # A monomial law covers the pointwise product, not the sum over its entries.
+        multiplied = any(x.multiplied for x in inputs)
+        separated = all(x.separated for x in inputs)
+        # Single-port scalar regions carry their own higher-moment law.
+        if definition is not None and len(inputs) > 1:
+            for factors in _product_supports(definition.out, inputs):
+                multiplied = True
+                separated = separated and evidence.proves("apart", *evidence.supports(*factors))
+        risk = next((x.risk for x in inputs if x.risk is not None), None)
+        if risk is None:
+            projection = normalise.parts(definition.out) if definition else None
+            if (primitive.fixed_sums(op) or projection is not None
+                    and contractions.centred_source(projection[2]) is not None):
+                risk = op
+        for source in inputs:
+            own = source.draws if not own else own | source.draws
+        memo[op] = ProductSources(own, risk, multiplied, separated)
+    return known(t)
 
 
 def random_sources(t) -> frozenset:

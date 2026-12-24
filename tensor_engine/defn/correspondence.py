@@ -50,9 +50,40 @@ def _metadata(x):
     return replace(x, statistic=statistic(x), axes=x.axes or reduction_axes(x))
 
 
+def _factored(cell, op):
+    """Check a two-wire expansion against the original Ein on the very same local ports."""
+    from types import SimpleNamespace
+    if not core.available() or len(cell.operands) != 1 or len(op.inputs) != 1:
+        return None
+    mul, = cell.operands
+    intermediate, = op.inputs
+    if intermediate.producer is None or len(mul.operands) != 2:
+        return None
+    inputs = intermediate.producer.inputs
+    ports = {}
+    for i, x in enumerate(mul.operands):
+        leaf = term.Input(x.source.labels, i)
+        for endpoint in (x.node, x.source):
+            if ports.setdefault(endpoint, leaf) is not leaf:
+                return None
+    if len(mul.operands) != len(inputs):
+        return None
+    expanded = replace(cell.node, arg=mul.source)
+    local = SimpleNamespace(inputs=inputs, output=op.output, attrs={})
+    axes = {l: l for l in mul.source.labels}
+    proposed, original = (_local(node, dict(ports)) for node in (expanded, cell.source))
+    if proposed is not None and original is not None and _verified(local, proposed, original, axes):
+        return expanded
+    return None
+
+
 def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.source
+    if isinstance(source, term.Ein) and isinstance(cell.node, term.Red):
+        source = _factored(cell, op)
+        if source is None:
+            return False
     if isinstance(source, (term.Ein, term.Red)) and "base_factor" not in op.attrs:
         actual = _checked_unscaled(actual, op)
     labels, inverse, slots = {}, {}, {}

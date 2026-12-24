@@ -642,15 +642,14 @@ def row_note(op, i, ctx):
 
 
 def _ein(y, op, read, ctx):
-    from .key_sum import over_keys
     a, b = y.args
     summed = set(contractions.summed(y))
     if isinstance(b, t.Param) and summed <= set(b.labels):
         return _projection(y).apply(op, read(a), ctx)
-    if over_keys(y, a, b) and isinstance(a, t.Input):
-        score, mask = row_note(op, a.index, ctx)
-        queries = _positions(op, a.index, ctx)
-        return _average(queries, _keys(op, b, mask, ctx), score, mask, _even(read(b), op))
+    if (ports := contractions.row_ports(y)) and isinstance(ports.left, t.Input):
+        score, mask = row_note(op, ports.left.index, ctx)
+        queries = _positions(op, ports.left.index, ctx)
+        return _average(queries, _keys(op, ports.right, mask, ctx), score, mask, _even(read(ports.right), op))
     if not _leaves(a) & _leaves(b) and not {"param"} & (_leaves(a) | _leaves(b)):
         return _clt(y.labels, (a, b), summed, op, read, ctx)
     raise FirstStepRefused(f"{op.output.name}: no moment law for this contraction")

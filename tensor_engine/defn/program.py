@@ -49,6 +49,7 @@ class Reading:
     arithmetic_ports: frozenset = frozenset()
     domain: Callable | None = None
     premises: tuple = ()
+    positioned: bool = False  # builder reads the physical witnesses of its operand axes
 
     @property
     def source(self):
@@ -72,7 +73,28 @@ class Reading:
             if lifted:
                 from .rules import read
                 return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
+        from .. import core
+        from ..primitives.base import product_sources
+        keys, queries = set(), set()
+        # A standalone arithmetic instruction can use its own broadcast law without a sum witness.
+        check_spans = core.available() or bool(graph.counts.position_extents)
+        for node in term.walk(self.node):
+            check_spans |= isinstance(node, (term.Ein, term.Red))
+            if isinstance(node, term.Ein) and len(node.args) == 2 and (ports := contractions.roles(node)):
+                if ports.key is not None:
+                    keys.add(ports.key)
+                if ports.query is not None:
+                    queries.add(ports.query)
         values = {}
+        witnesses = {}
+        supports = {}
+
+        def extent(source, value, axis):
+            key = value, source.labels.index(axis), axis
+            if key not in witnesses:
+                witnesses[key] = _position_extent(graph, source, value, axis)
+            return witnesses[key]
+
         resources = set()
         number = 0
 
@@ -91,7 +113,7 @@ class Reading:
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
-                require(placed(x, t), t, "one label per recorded physical input axis")
+                require(placed(x, _storage(t, keys, queries)), t, "one label per recorded physical input axis")
                 values[cell] = x
                 return x
             require(cell.build is not None, t, "a tensor carrier or a registered table contract")
@@ -116,8 +138,29 @@ class Reading:
             lifted_name = name if cell.resource in storage and len(storage) == 1 else label
             require(not isinstance(cell.resource, term.Param) or lifted_name not in graph.params, t,
                     "a fresh parameter for this instruction")
+            # Equal scale annotations cannot rule out a singleton expansion at an entrywise join.
+            entry = (isinstance(t, term.Co) and all(a.node.labels == t.labels for a in cell.operands))
+            if check_spans and entry and len(xs) > 1:
+                for axis in t.labels:
+                    if axis.sort in (term.POSITION, term.KEY):
+                        spans = {extent(a.node, x, axis) for a, x in zip(cell.operands, xs)}
+                        require(len(spans) == 1, t, "matching physical positions or a broadcast adjoint")
+            # With free features on both sides, output order cannot choose which sum cancels.
+            dot = contractions.binary_product(t)
+            ports = contractions.roles(dot) if dot is not None and cell.positioned else None
+            symmetric = ports and all(block.features for block in ports.blocks()[1:])
+            if isinstance(t, term.Red) or dot is not None and contractions.summed(dot):
+                for x in xs:
+                    source = product_sources(x, supports)
+                    if source.multiplied:
+                        require(core.available(), t, core.UNAVAILABLE.name + ": product support separation")
+                        require(source.separated, t, "a joint fourth-moment sum law for a product sharing a source")
+                    require(not (symmetric or source.multiplied) or source.risk is None, t,
+                            "a symmetric fixed-sum correction before reduction")
             options = ({"storage_name": lifted_name, "draw": cell.resource in draws}
                        if cell.resource in storage else {})
+            if cell.positioned:
+                options["extent_of"] = extent
             y = cell.build(graph, label, factor, *xs, **options)
             from ..primitives import of
             op = y.producer
@@ -127,7 +170,7 @@ class Reading:
             # A real-valued rewrite does not extend to hidden -inf entries: check the original program instead.
             if cell is not key and any((r := visible_keys(x)) and r.hidden == MASKED for x in xs):
                 require(agrees(key, definition.out, op), t, "a translation law on masked entries")
-            actual = definition.out
+            actual = _pair_axes(cell, definition.out, keys)
             wire = cell
             if cell.negative is not None:
                 # The negative edge was checked separately. Compare the composition to the original source.
@@ -139,9 +182,16 @@ class Reading:
                 operands[i], = operands[i].operands
                 wire = replace(cell, operands=tuple(operands))
             require(op.inputs == xs and y.dims == dims(t) and agrees(wire, actual, op),
-                    t, "the same computation and labelled axes in the expanded definition")
+                    t, "the same computation and labelled axes in the expanded definition, or a permutation law")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
+            # Entrywise maps and sums preserve the checked extents of surviving labels.
+            if entry or cell.positioned:
+                for a, x in zip(cell.operands, xs):
+                    for axis in set(t.labels).intersection(a.node.labels):
+                        witness = x, a.node.labels.index(axis), axis
+                        if witness in witnesses:
+                            witnesses[y, t.labels.index(axis), axis] = witnesses[witness]
             values[key] = y
             return y
 
@@ -149,8 +199,10 @@ class Reading:
         before = len(graph.ops)
         params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
+        from .. import index_maps
         try:
-            y = apply(self)
+            with index_maps.fixed_inputs(graph):
+                y = apply(self)
             # A chart checks its original execution first. Also certify any folded arithmetic
             # before committing the expanded graph.
             _source_scales(self.source)
@@ -158,6 +210,8 @@ class Reading:
                 graph.stated.extend(p for p in cell.premises if p not in graph.stated)
             return y
         except Exception:
+            # The incremental position pass may already have visited the provisional ops.
+            index_maps.invalidate_extents(graph)
             del graph.ops[before:]
             graph.params, graph.tensors, graph.base_uses = params, tensors, uses
             for op, attrs, pairs in readers:
@@ -334,6 +388,147 @@ def projection(t, parts):
                 "a fixed floor and an ungrouped trailing feature statistic")
         return g.norm(x, name, gain=gain is not None, over=over, gain_dims=dims(gain) if gain else None,
                       kind=kind, eps=eps, clamp=clamp, constant_gain=constant)
+    return build
+
+
+# Erase pair roles at storage and restore them at entrywise wires without moving or merging axis occurrences.
+def _storage(port, keys, queries):
+    """Query and key counts are local to the contraction, not stored position metadata."""
+    if keys.isdisjoint(port.labels) and queries.isdisjoint(port.labels):
+        return port
+    return replace(port, labels=tuple(replace(l, sort=term.POSITION, count=None)
+                                      if l in keys or l in queries else l for l in port.labels))
+
+
+def _pair_axes(cell, actual, keys):
+    """An entrywise instruction stores both members of a pair as positions."""
+    from .canonical import rebuild
+    labels = cell.source.labels
+    if not keys or not isinstance(actual, term.Co) or len(actual.labels) != len(labels):
+        return actual
+    roles = {a: replace(a, sort=term.KEY) for a, b in zip(actual.labels, labels)
+             if a.sort == term.POSITION and b in keys}
+    if not roles:
+        return actual
+    nodes = {}
+    for x in term.walk(actual):
+        if not isinstance(x, (term.Input, term.Co, term.Fac, term.Const)) or x.labels and x.labels != actual.labels:
+            return actual
+        nodes[x] = replace(rebuild(x, nodes), labels=tuple(roles.get(l, l) for l in x.labels))
+    return nodes[actual]
+
+
+def _position_extent(g, source, value, label):
+    """Read the extent of this axis occurrence, not just its annotation or the graph default."""
+    from ..exponents import is_mono
+    from ..index_maps import extents
+    from ..primitives.base import contracted_pairs, weights_logits
+    from ..primitives.keymask import score_axes
+
+    axis = source.labels.index(label)
+    layout = value.physical_layout
+    if layout is None:
+        # Only the query and key occurrences of an unplaced pair have a position witness.
+        lead = term.leading(value, pairwise=True)
+        require(axis < len(lead) and lead[axis].sort == label.sort and
+                label == next(l for l in source.labels if l.sort == label.sort), source,
+                "a physical extent for the carried position of this pair")
+        value = weights_logits(value) or value
+        pairs = contracted_pairs(value)
+        axes = score_axes(g, value)
+        require(pairs is not None and axes is not None, source, "a pair with known physical query and key extents")
+        query_extent, key_extent = axes
+        expected, extent = (pairs.keys, key_extent) if label.sort == term.KEY else (pairs.queries, query_extent)
+    else:
+        require(len(layout) == len(source.labels), source, "one physical extent per position label")
+        expected = ONE if isinstance(layout[axis], int) else layout[axis]
+        # IndexMap transports the primary position only. Other positions need their own witness.
+        primary = term.laid_out(value, term.features(value.dims), layout=layout)
+        if primary[axis] == term.P:
+            # A projection copies growth into the layout, not the finite input-axis witness.
+            span = extents(g, building=True).get(value)
+            require(span is not None, source, "an index map for this position")
+            extent = span.axis
+        else:
+            extent = layout[axis]
+            require(isinstance(extent, int), source, "a finite extent for a secondary carried position")
+    if layout is not None and isinstance(layout[axis], int):
+        require(extent == layout[axis], source, "the recorded finite extent of the physical position axis")
+    if isinstance(extent, int):
+        growth, finite = ONE, extent
+    elif isinstance(extent, tuple) and extent[:1] == ("input",):
+        _, growth = g.counts.position_extents.get(extent[1:], (None, None))
+        finite = extent
+    else:
+        require(extent == g.counts.seq, source, "a finite extent law for an independent position scale")
+        growth, finite = extent, None
+    require(is_mono(growth) and expected == growth, source, "the recorded growth law of the physical position axis")
+    return growth, finite
+
+
+def key_row(source, key):
+    """The normalizer and the contraction it reads use the same physical key count."""
+    def build(g, name, factor, scores, *, extent_of):
+        from ..primitives.base import visible_keys
+        positions = [l for l in source.labels if l.sort == term.POSITION]
+        require(len(positions) == 1 and visible_keys(scores) is None, source,
+                "a single query axis with unrestricted key visibility")
+        query, = positions
+        queries, _ = extent_of(source, scores, query)
+        keys, extent = extent_of(source, scores, key)
+        return g.softmax(scores, name, mask="none", keys=keys, queries=queries, key_count=extent)
+    return build
+
+
+def contraction(product, ports, scaled):
+    """Bind the role counts to a shipped sum. Correspondence checks the actual axis incidences."""
+    from .run import is_run
+    require(all(sum(map(is_run, a.labels)) <= 1 for a in product.args), product,
+            "at most one variable-width position axis per operand")
+    over = tuple(l.dim for l in ports.over if l.sort == term.FEATURE)
+    require(all(over), product, "a feature count for the summed axes")
+    require(over or not scaled, product, "a scaled key sum law")
+
+    def build(g, name, factor, a, b, *, extent_of):
+        from .. import core
+        require(core.available(), product, "verified contraction moments or a stated joint law")
+        options = dict(scale=factor if scaled else ONE) if over else {}
+        for axis in set(ports.left.labels).intersection(ports.right.labels):
+            if axis.sort == term.POSITION:
+                require(extent_of(ports.left, a, axis) == extent_of(ports.right, b, axis),
+                        product, "the same physical extent for a carried position, or a broadcast adjoint")
+        if ports.key is not None:
+            if ports.query is None:
+                # The broadcast must insert its singleton on the executed pair layout's key.
+                lead = term.leading(b, pairwise=True)
+                require(tuple(l.sort for l in lead) == tuple(l.sort for l in ports.right.labels
+                                                             if l.sort != term.FEATURE), product,
+                        "key insertion at the executed broadcast axis")
+            keys, extent = extent_of(ports.right, b, ports.key)
+            if ports.query is not None:
+                queries, _ = extent_of(ports.left, a, ports.query)
+                options.update(queries=queries, key_count=extent)
+            if ports.attends:
+                require(extent_of(ports.left, a, ports.key) == (keys, extent), product,
+                        "the same physical key extent in both factors")
+            if not ports.scores:
+                from ..primitives import softmax
+                from ..primitives.base import ZERO, visible_keys
+                pairs = a if ports.attends else b
+                if pairs.physical_layout is None or visible_keys(pairs) is not None:
+                    shown = softmax.pairs_of(g, pairs, None, None, ZERO)
+                    require(shown.keys == keys and (not ports.attends or shown.queries == queries), product,
+                            "a visible-key sum law for restricted pairs")
+            options["keys"] = keys
+        try:
+            # Lower the bound axis and any outer position product, never search declarations for a rule.
+            if ports.attends:
+                return g.attend(a, b, name, **options)
+            if ports.scores:
+                return g.contract(a, b, over, name, **options)
+            return g.mix(a, b, over, name, **options)
+        except ValueError as exc:
+            require(False, product, f"a contraction kernel for these feature axes: {exc}")
     return build
 
 

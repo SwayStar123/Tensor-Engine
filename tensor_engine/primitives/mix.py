@@ -22,26 +22,23 @@ from dataclasses import replace
 
 import numpy as np
 
-from ..defn import term
+from ..defn import contractions, ein, term
 from ..objectives import CROSS_ENTROPY
 from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
-                           UNCORRELATED_SUMMED_COORDINATES, VALUES_GRADIENT_INDEPENDENCE, Stated)
+from ..assumptions import PRODUCT_CHANGE_MOMENTS, Stated
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, exact_count
 from ..lipschitz import OpBound, extent, factor, least
-from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
-                        Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
-                        activation_gain, aligned_gain, claim, common_part, init_under, present, semantics, str_eq)
+from ..rulelang import (DX, G, K, X, Absent, Attr, Change, If, Input, Item, Ref, Sub, Sum, Var, activation_gain,
+                        present, semantics)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
 from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, rescaled, weights_logits)
-from .base import coherent_sum
 
 
 STREAM_MOMENTS = Stated(
@@ -135,18 +132,13 @@ VALUES, OVER = Input(1), Var("over_size")
 AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
 # the coordinates the weights' gradient sums over: the values' other dims, and the keys for pair values
 REST = Sub(Item("size", "values"), OVER)
-SUMMED = If(Absent(Attr("keys")), REST, Sum(REST, Attr("keys")))
+KEY_COUNT = Attr("keys")
+SUMMED = If(Absent(KEY_COUNT), REST, Sum(REST, KEY_COUNT))
 # a sum of n terms, changes aligned with what they mix (activation_alignment), times the multiplier
 GAIN = Sum(activation_gain(OVER), K)
 # the product's change (claims.MUL_DELTA), summed; its part through the values' change alone
 CHANGE = Sum(present("MUL_DELTA", a=X, da=DX, b=VALUES, db=Change(1)), Ref("gain"))
 VALUES_CHANGE = Sum(present("MUL_DELTA", a=X, b=VALUES, db=Change(1)), Ref("gain"))
-
-
-def annihilated(seen):
-    """The change when the weights' sums over the summed dim stay fixed and the values are copies along it: the weights'
-    change acts on the values' deviation ``seen`` only (claims.FIXED_SUM_ANNIHILATION)."""
-    return Cat(VALUES_CHANGE, Sum(present("FIXED_SUM_ANNIHILATION", change=DX, deviation=seen), Ref("gain")))
 
 
 def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_targets: int = 0):
@@ -187,38 +179,24 @@ class Mix(Primitive):
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (PRODUCT_CHANGE_MOMENTS,)
 
-    def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
+    own_stated = contractions.weighted_premises
 
     rule_set = rulelang.RuleSet(
         "mix",
         # coherent at init along some summed dims (weights and values share a random source or correlate along them,
         # `provenance`): a law-of-large-numbers sum over those (claims.WEIGHTED_SUM_COHERENT) of CLT sums over the rest;
         # otherwise orthogonal terms, CLT (claims.WEIGHTED_SUM_ORTHOGONAL)
-        forward=If(INIT_COHERENT,
-                   Sum(claim("WEIGHTED_SUM_COHERENT", size=COHERENT_SIZE, weight=X, x=VALUES, factor=K),
-                       SumGains(Sub(OVER, COHERENT_SIZE), "independent")),
-                   claim("WEIGHTED_SUM_ORTHOGONAL", size=OVER, weight=X, x=VALUES, factor=K)),
+        forward=ein.emit(ein.weighted_moments(X, VALUES, OVER)),
         # weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) change the read of values that are
         # copies along it through their deviation only: the one propagated along that axis in its deviation channel,
         # the context's in the others (another axis' deviation channel, or values off the copy flow: the values)
-        delta=Let("gain", GAIN, If(FixedSums(0, AXIS),
-                                   If(str_eq(Str("channel"), "deviation"),
-                                      If(DeviatingAlong(AXIS), annihilated(Change(1)), CHANGE),
-                                      If(OnCopies(1, AXIS), annihilated(Deviation(1, AXIS, NOTHING)), CHANGE)),
-                                   CHANGE)),
+        delta=ein.emit(ein.copy_change(X, DX, VALUES, Change(1), GAIN, CHANGE, VALUES_CHANGE, AXIS)),
         # weights: dw_i = s sum_r g_r x_ir over the values' other coordinates (and the keys for pair values):
         # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP); values:
         # dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
-        backward=(init_under((UNCORRELATED_SUMMED_COORDINATES,), Under(
-                      (COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                      claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED,
-                            mean=Sum(VALUES, common_part(SUMMED, Str("gradient_coherence"))), noise=VALUES, factor=K),
-                      SUMMED), SUMMED),
-                  Under((VALUES_GRADIENT_INDEPENDENCE,), Sum(claim("WEIGHTED_SUM_VJP", grad=G, weight=X, factor=K),
-                                                             aligned_gain(Var("targets_size"), Str("gradient_coherence"))),
-                        Var("targets_size"))))
+        backward=(ein.emit(ein.coefficient_sum(G, VALUES, K, SUMMED)),
+                  ein.emit(ein.target_sum(G, X, Var("targets_size")))))
     claims = rule_set.claims()
 
     builders = ("mix",)
@@ -390,13 +368,13 @@ class Mix(Primitive):
     def defn(self, op):
         """Per query, contract weights and values over their shared features, keeping targets or pairs."""
         keys, order = op.attrs.get("keys"), op.attrs.get("values_order")
-        copy = (("copy_axis", 0),) if "copy_axis" in op.attrs else ()
+        copy = ((AXIS, 0),) if AXIS in op.attrs else ()
         over = tuple(term.feature(d, f"/over{j}", attr=copy + (("over", j),))
                      for j, d in enumerate(op.attrs["over"]))
         targets = tuple(term.feature(d, f"/target{j}", attr=("targets", j))
                         for j, d in enumerate(op.attrs["targets"]))
         rest = term.features(op.inputs[1].dims[len(over):])
-        key = () if keys is None else (term.Label("key", term.KEY, count=keys),)
+        key = () if keys is None else (term.Label("key", term.KEY, count=keys, count_source=KEY_COUNT),)
         lead = term.leading(op.inputs[0])
         if order is not None:
             positions = len(order) - 1 - len(over) - len(rest) - len(key)

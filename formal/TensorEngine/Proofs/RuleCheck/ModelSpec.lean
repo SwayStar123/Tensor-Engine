@@ -41,7 +41,7 @@ def productDelta (a da b db : Option Exp) (gain : Exp) : RuleM (List Exp) := do
   let ts ← MUL_DELTA.present [("a", a), ("da", da), ("b", b), ("db", db)]
   return ts.map (·.add gain)
 
-/-- The change of a normalised average (`rulelang.averaged_product_delta`): the weights' changes `dws` on the values
+/-- The change of a normalised average (`rulelang.row_product_delta`): the weights' changes `dws` on the values
     and on their change with the alignment gain, the weights `w` on the values' change with `valueChangeGains`
     (claims.MUL_DELTA). -/
 def averagedProductDelta (w : Exp) (dws : List (Option Exp)) (v : Exp) (dv : Option Exp) (size : Exp)

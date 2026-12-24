@@ -14,6 +14,8 @@ certain nowhere and possibly everywhere (`core.UNAVAILABLE` is stated)."""
 from __future__ import annotations
 
 import functools
+from contextlib import contextmanager
+from contextvars import ContextVar
 import weakref
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -282,6 +284,25 @@ NOT_DERIVED = Extent(None, None, False)
 _BUILDING: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
+_FIXED_INPUTS = ContextVar("fixed_input_graph", default=None)
+
+
+@contextmanager
+def fixed_inputs(graph: Graph):
+    """A Defn binding appends only ops. Re-read existing inputs once, including fresh recordings."""
+    invalidate_extents(graph)
+    token = _FIXED_INPUTS.set(graph)
+    try:
+        yield
+    finally:
+        _FIXED_INPUTS.reset(token)
+
+
+def invalidate_extents(graph: Graph):
+    """Restart the incremental pass after a layout change or rollback of provisional ops."""
+    _BUILDING.pop(graph, None)
+
+
 def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     """Per tensor, its `Extent`: a graph input's from its layout; an op's output from its inputs' through its
     `IndexMap` (`_related`), its axis and count else from its recorded layout (a count both give must agree: else an
@@ -302,7 +323,8 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     if not building:
         return dataflow.forward(graph, "position extents", source, transfer)
     value, done = _BUILDING.get(graph, ({}, 0))
-    dataflow.extend(graph, value, source, transfer, graph.ops[done:])
+    inputs = () if _FIXED_INPUTS.get() is graph and graph in _BUILDING else graph.tensors.values()
+    dataflow.extend(graph, value, source, transfer, graph.ops[done:], inputs=inputs)
     _BUILDING[graph] = (value, len(graph.ops))
     return value
 

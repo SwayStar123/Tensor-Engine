@@ -21,12 +21,16 @@ from __future__ import annotations
 from collections.abc import Callable
 from enum import Enum, auto
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
 from .memo import fact, table
 from ..exponents import ONE, Mono, is_mono
 from ..graph import Dim, ExtentTuple, Reduction
+
+if TYPE_CHECKING:
+    from ..rulelang import Attr
 
 BATCH, POSITION, KEY, FEATURE, ENTRIES, STORAGE = "b", "p", "k", "f", "e", "s"
 
@@ -57,6 +61,8 @@ class Label:
     packed: tuple[Label, ...] = ()
     attr: tuple = ()        # graph attribute and axis naming this dim, or several such pairs
     width: int | None = None        # a position label's executed axes (None: the run the other labels leave)
+
+    count_source: Attr | None = field(default=None, compare=False, repr=False)  # shape witness, not axis identity
 
     def __post_init__(self):
         if type(self.extent) is tuple:

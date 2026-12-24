@@ -18,10 +18,9 @@ from .. import rulelang as r
 from ..activations import ACTIVATIONS
 from ..steps import STEPS
 from ..errors import DerivationError
-from ..exponents import ONE
 from ..assumptions import DRAW_ACTION, STEP_ATTAINMENT, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
-from . import bounds, contractions, memo, program, structure, term
+from . import bounds, contractions, ein, memo, program, structure, term
 from .canonical import canonical, number
 from .mask import Inverted
 from .program import Reading, require
@@ -393,14 +392,29 @@ class _Ratio(Reading):
 
 
 def _contraction(t, product, visit):
-    from . import key_sum, matrix
+    from . import matrix
+    # With no exclusive labels neither operand is a coefficient. Factor the
+    # bilinear map into the same local product and reduction used by Red(mul).
     a, b = product.args
+    if a.labels == b.labels and not any(isinstance(x, term.Param) for x in product.args):
+        over = contractions.summed(product)
+        proposal = term.co("mul", a, b)
+        if over:
+            from .. import core
+            require(core.available(), t, "verified contraction correspondence")
+            proposal = term.red("sum", over, proposal)
+        require(t is product and proposal.labels == product.labels, t, "a product permutation law")
+        return visit(proposal)
+    ports = contractions.resolve_roles(product)
+    if isinstance(ports, contractions.MissingLaw):
+        require(False, t, ports.description)
+    a, b = ports.left, ports.right
     scaled = product is not t
     if isinstance(b, term.Param):
         # A fresh declaration has no storage slots yet. Allocate the builder's output side first.
         weight = b
         if not b.slots:
-            read = contractions.summed(product)
+            read = ports.over
             written = tuple(l for l in product.labels if l not in a.labels)
             require(b.labels in (written + read, read + written), t, "a full input and output side for the matrix action")
             weight = replace(b, labels=written + read, slots=matrix.slots(written, read))
@@ -412,26 +426,9 @@ def _contraction(t, product, visit):
         build = program.matmul(replace(product, args=(a, weight)), scaled, frames)
         return Reading(t, (visit(source),), build, summary(matrix.contraction, 1), b,
                        domain=lambda op: matrix.applies(op, product, source))
-    if a.labels == b.labels:
-        multiplied = term.co("mul", a, b)
-        if product.labels == multiplied.labels:
-            return visit(multiplied)
-        bound = contractions.summed(product)
-        reduced = term.red("sum", bound, multiplied)
-        require(reduced.labels == product.labels, t, "a supported output permutation for this contraction")
-        return visit(reduced)
-    args = visit(a), visit(b)
-    if not scaled and key_sum.over_keys(product, a, b):
-        return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
-                       summary(key_sum.key_sum, 2), domain=lambda op: (
-                           a.labels[1].count == op.attrs["queries"] and a.labels[2].count == op.attrs["keys"]))
-    over = contractions.summed(product)
-    if (over and a.labels[:2] == b.labels[:2] == (term.B, term.P)
-            and a.labels[2:2 + len(over)] == b.labels[2:2 + len(over)] == over
-            and product.labels == (*a.labels[:2], *a.labels[2 + len(over):], *b.labels[2 + len(over):])):
-        return Reading(t, args, lambda g, n, k, w, v: g.mix(w, v, tuple(l.dim for l in over), n,
-                                                           scale=k if scaled else ONE))
-    require(False, t, "a Gram law for this contraction and its two adjoint sums")
+    require(ports.over, t, "a broadcast product and its adjoint sums")
+    return Reading(t, (visit(a), visit(b)), program.contraction(product, ports, scaled), ein.transfer(ports),
+                   positioned=True)
 
 
 def _fold(t, visit):
@@ -662,7 +659,9 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         on_join = not local and any(a in joins for a in node.args)
         if not local and base in joins and node not in shifts and node.fn in ("add", "sub", "mul", "sq"):
             return None     # graph arithmetic on graph operands; a square is the product of its operand with itself
-        registered = on_join and structure.activation(replace(node, args=tuple(
+        # Scalar charts cannot transport a physical key; keep its local maps.
+        paired = any(axis.sort == term.KEY for axis in node.labels)
+        registered = (on_join or paired) and structure.activation(replace(node, args=tuple(
             term.Input(a.labels, i) for i, a in enumerate(node.args))))
         if base in boundaries and not local and not registered:
             require(node in boundaries and original in paths, original,
@@ -672,7 +671,7 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
             from ..primitives.act import executed
             return Reading(node, tuple(map(visit, node.args)), program.activation(original.fn), activation(),
                            domain=lambda op: executed(op) == original.fn)
-        if not use_chart or node in signed_ports or base is None or base is node or node.labels != base.labels:
+        if paired or not use_chart or node in signed_ports or base is None or base is node or node.labels != base.labels:
             return None
         operand = visit(base)
         return Reading(node, (operand,), regions.builder(original, operand.source), chart)
@@ -747,6 +746,35 @@ def _export(name, result, forward_homogeneity):
     return program_type(name, result.value, result.change, _backward(result.pull(G)), result.parameter,
                         forward_homogeneity=forward_homogeneity, reads_logits=result.reads_logits,
                         ranks=result.ranks, source=result, state_direction=result.state_direction)
+
+
+def _bind_hand(op, out, declared, transfer):
+    from ..primitives import of
+    pattern = transfer.rule_set(declared.name, declared.forward_homogeneity)
+    bindings = ein.unify(declared, pattern)
+    require(bindings is not None, out, "the same claim program as the declared hand rule")
+    from ..primitives.base import Primitive
+    reader = of(op).own_stated
+    stated = reader(op)
+    symbol = ein.symbols()
+    func = getattr(reader, "__func__", None)
+    # The base reader returns the declared transfer's own statement (calculus step 2b).
+    require((transfer.stated is None or func is Primitive.own_stated or symbol(func) == symbol(transfer.stated))
+            and set(map(symbol, transfer.assumes)) <= set(map(symbol, stated)),
+            out, "the premises of the declared law")
+    if not bindings:
+        return
+    product = contractions.binary_product(out)
+    require(product is not None, out, "a unique binary contraction with at most one multiplier")
+    ports = contractions.roles(product)
+    require(ports, out, "the same reduction axes in the emitted kernel")
+    inputs = {x.index: x for x in product.args}
+    for expr, block in bindings:
+        if isinstance(block, ein.FixedAxis):
+            require(block.matches(op, expr, inputs), out, "the reduced occurrence for the fixed-sum guard")
+        else:
+            require(contractions.count_matches(op, expr, block.labels(inputs), ports), out,
+                    "the product of the counts of the reduced labels")
 
 
 def _replay_program(rules):
@@ -854,6 +882,9 @@ def instantiate(op, out, declared, *, requested=None):
         out = actual
     if declared.source is None:
         if requested is not None and requested.transfer is not None:
+            if contractions.binary_product(out) is not None:
+                _bind_hand(op, out, declared, requested.transfer)
+                return declared
             proposed = requested.transfer.rule_set(declared.name, declared.forward_homogeneity)
             require(declared is of(op).rule_set and requested.transfer is read(out, local=True).transfer
                     and _replay_program(declared) == _replay_program(proposed),

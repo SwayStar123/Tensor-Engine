@@ -1,26 +1,12 @@
 """A contraction over visible keys, with distinct counts in its two adjoints."""
+from dataclasses import dataclass, replace
+
 from .. import rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES,
-                           PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION, UNCORRELATED_SUMMED_COORDINATES,
-                           VALUES_GRADIENT_INDEPENDENCE)
+from ..assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SCORE_REMAINDER
 from ..graph import total_size
 from ..primitives import softmax
 from ..primitives.base import pairwise_contractions
-from ..rulelang import (COHERENT_AVERAGE, Absent, If, Input, Prune, Scale, Str, Sub, Sum, Under, Var,
-                        averaged_product_delta, claim, common_part, init_under, trained_common)
-from . import term
-from .rules import Transfer
-
-
-def over_keys(out, p, v, *, secondary=False):
-    """p[b,q,k,h] v[b,k,h,d] -> y[b,q,h,d], with h and d possibly empty."""
-    if len(p.labels) < 3:
-        return False
-    b, q, k, *heads = p.labels
-    return ((b.sort, q.sort, k.sort) == (term.BATCH, term.POSITION, term.KEY)
-            and v.labels[:2 + len(heads)] == (b, k, *heads) and out.labels == (b, q, *v.labels[2:])
-            and all(l.sort == term.FEATURE or secondary and l.sort == term.POSITION and l in heads
-                    for l in v.labels[2:]))
+from . import contractions, term
 
 
 def grows_apart(grows, fixed) -> bool:
@@ -35,75 +21,106 @@ def grows_apart(grows, fixed) -> bool:
     return any(grows.at(edge) > 0 for edge in edges)
 
 
-SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
-VALUES_COMMON = common_part(softmax.VISIBLE, Str("value_independence"))     # the values' common part over the keys
-OVERLAP_COMMON = Scale("EQUICORRELATED_SUM", "effective", Var("across_effective_count"), term=0)
+def row_source(weights):
+    """The score edge of a unit-mass row, not an arbitrary score-producing input."""
+    from ..primitives import of
+    from .memo import term_for
+    from .queries import row_input
+    op = weights.producer
+    if op is not None and (d := term_for(of(op), op)):
+        return row_input(op, d)
+    return None
 
 
-def score_sizes(op, slot=0):
-    """(scores, contracted sizes, retained size) when the scores are contractions behind a softmax, else None."""
-    normaliser = softmax.softmax_of(op.inputs[slot])
-    if normaliser is None:
+@dataclass(frozen=True)
+class UnknownRow:
+    """Keep disclosures for possible score inputs, without granting a unit-mass law."""
+    inputs: tuple
+
+
+def score_sizes(op, slot):
+    """Return None only outside the score law; a failed row check is not negative evidence."""
+    from ..primitives import of
+    from .memo import term_for
+    from .keys import keys
+    weights = op.inputs[slot]
+    scores = row_source(weights)
+    if scores is None:
+        parent = weights.producer
+        if parent is None:
+            return None
+        definition = term_for(of(parent), parent)
+        if definition is not None:
+            # The key projection marks a denominator with an extra, discarded slot.
+            view = keys(parent, definition)
+            if view.kind == "weights" and view.read:
+                return None
+        return UnknownRow(tuple(parent.inputs))
+    sources = pairwise_contractions(scores)
+    if not sources:
         return None
-    scores = normaliser.inputs[0]
-    contractions = pairwise_contractions(scores)
-    if not contractions:
-        return None
-    return scores, [total_size(c.attrs["over"]) for c in contractions], total_size(scores.dims)
+    return scores, [block.length for c in sources for block in of(c).forward_sums(c)], total_size(scores.dims)
 
 
-def score_stated(self, op, assumptions=None):
-    sizes = score_sizes(op)
-    # a retained (head) axis grows at a fixed contracted size; the statement is needed if any contraction behind
-    # the scores needs it
-    heads = sizes is not None and any(grows_apart(sizes[2], contracted) for contracted in sizes[1])
-    values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
-    # the overlap read's claim regime (claims.ATTENTION_SCORE_SCALE_MOMENT)
-    overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
-    return (self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
-            + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
+@dataclass(frozen=True)
+class RowPremises(contractions.Premises):
+    growing_heads: tuple = (HEAD_AVERAGED_SCORES,)
+    overlap: tuple = (SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME)
+
+    def __call__(self, primitive, op, assumptions=None):
+        from .memo import term_for
+        from .. import core
+        out = term_for(primitive, op).out
+        dot = contractions.binary_product(out)
+        ports = contractions.roles(dot) if dot is not None else None
+        if not ports or not ports.row_action() or not isinstance(ports.left, term.Input):
+            from .program import require
+            require(False, out, "the labelled row and value edges of a key sum")
+        sizes = score_sizes(op, ports.left.index)
+        # Some retained axis grows at a fixed contracted size behind the scores.
+        heads = not core.available() or isinstance(sizes, UnknownRow) or (sizes is not None and any(
+            grows_apart(sizes[2], contracted) for contracted in sizes[1]))
+        values = ()
+        if assumptions is not None:
+            local = replace(assumptions, activation_alignment=rules.activation_alignment(op, assumptions))
+            values = rules.value_change_stated(ports.key.count, local)
+        overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
+        return primitive.assumes + (self.growing_heads if heads else ()) + values + (self.overlap if overlap else ())
 
 
-def key_sum(p, v):
-    """Conditionally common part plus noise. With shared sources, read the overlap or the coherent bound."""
-    keys, queries = softmax.VISIBLE, softmax.ATTENDING
-    shared = If(Absent(Var("across_overlap")), common_part(keys, "aligned"),
-                claim("ATTENTION_SCORE_SCALE_MOMENT", common=OVERLAP_COMMON,
-                      logits=Input(2), overlap=Var("across_overlap")))
-    mean = Sum(v.value, If(COHERENT_AVERAGE, shared, VALUES_COMMON))
-    value = Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=keys, weight=p.value, noise=v.value, mean=mean))
-    change = averaged_product_delta(p.value, p.change, v.value, v.change, keys)
-
-    def pull(g):
-        dp = claim("ATTEND_BACKWARD_PROBS", grad=g, count=SUMMED, noise=v.value,
-                   mean=Sum(v.value, common_part(SUMMED, Str("gradient_coherence"))))
-        dv = claim("ATTEND_BACKWARD_VALUES", weight=p.value, count=queries, noise=g,
-                   mean=Sum(g, trained_common(queries, Str("value_independence"))))
-        yield from p.pull(init_under((UNCORRELATED_SUMMED_COORDINATES,),
-                                     Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), dp, SUMMED), SUMMED))
-        yield from v.pull(Under((VALUES_GRADIENT_INDEPENDENCE,), dv, queries))
-    return Transfer(value, change, pull, (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS), stated=score_stated, reads_logits=True)
+score_stated = RowPremises()
 
 
 def diagnostics(op, slot):
     from ..assumptions import ALIGNED_HEAD_CHANGE
     from ..primitives.base import RegimeRead
     sizes = score_sizes(op, slot)
-    if sizes is None or not any(grows_apart(c, sizes[2]) for c in sizes[1]):
+    if isinstance(sizes, UnknownRow):
+        sources = sizes.inputs
+    elif sizes is not None and any(grows_apart(c, sizes[2]) for c in sizes[1]):
+        sources = (sizes[0],)
+    else:
         return ()
-    return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
-                       ratio_of=sizes[0], diagnostic=True),)
+    return tuple(RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
+                            ratio_of=score, diagnostic=True) for score in sources)
 
 
 def averaging(op, out):
     """The energy and conditional-law claims require a unit-mass softmax on a prefix."""
     from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
     from ..primitives.base import Averaging
-    p = out.args[0]      # p[b,q,k,...] (`over_keys`)
-    probs = op.inputs[p.index]
-    normalizer = softmax.softmax_of(probs)
-    if normalizer is None or not softmax.plain_rows(normalizer.inputs[0]):
+    from ..exponents import ONE
+    dot = contractions.binary_product(out)
+    if dot is None or op.has_factor and op.factor != ONE:
         return None
-    return Averaging(op.output.name, p.labels[2].count, probs.dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
+    ports = contractions.row_ports(dot)
+    if ports is None or not isinstance(ports.left, term.Input):
+        return None
+    p = ports.left
+    probs = op.inputs[p.index]
+    scores = row_source(probs)
+    if scores is None or not softmax.plain_rows(scores):
+        return None
+    return Averaging(op.output.name, ports.key.count, probs.dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
                      ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",
                      "probabilities", "keys")

@@ -20,6 +20,7 @@ import TensorEngine.Core.Alternating
 import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
 import TensorEngine.Core.Canonical
+import TensorEngine.Core.Chart
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
 import TensorEngine.Core.Fold
@@ -133,6 +134,8 @@ def proved : List (String × List String) :=
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("premise", ["TensorEngine.Core.Premises.apart_sound", "TensorEngine.Core.Premises.disjoint_reads",
      "TensorEngine.Core.Premises.scan_sound", "TensorEngine.Core.Premises.gate_sound",
+     "TensorEngine.Core.Premises.quantity_sound", "TensorEngine.Core.Premises.conforms_sound",
+     "TensorEngine.Core.Premises.active_sound",
      "TensorEngine.Core.Premises.fresh_sound", "TensorEngine.Core.Premises.covered_sound",
      "TensorEngine.Core.Premises.discharge_sound", "TensorEngine.Core.Premises.room_sound",
      "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
