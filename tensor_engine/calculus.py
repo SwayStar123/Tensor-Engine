@@ -1134,29 +1134,38 @@ HYBRID_FALLING_STEP = Stated(
 
 
 class Momentum(Choice):
-    """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
-    EMA (M, c = 1 - mu) or a Nesterov EMA (mu M + (1 - mu) G, c = 1 - mu; `update_norms.Balanced`)."""
+    """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1 - dampening;
+    SGD's, which starts M_1 = G), an EMA (M, c = 1 - mu) or a Nesterov EMA (mu M + (1 - mu) G, c = 1 - mu;
+    `update_norms.Balanced`). Only heavy ball reads ``dampening`` (torch.optim.SGD refuses it with Nesterov)."""
     NESTEROV = "nesterov"
     HEAVY_BALL = "heavy_ball"
     EMA = "ema"
     NESTEROV_EMA = "nesterov_ema"
 
-    def filter(self, mu: float) -> Filter:  # boundary: float — executed filter taps
-        """The step's linear filter on the gradient sequence."""
+    def filter(self, mu: float, dampening: float = 0.0) -> Filter:  # boundary: float — executed filter taps
+        """The step's stationary linear filter on the gradient sequence (`start`: its first-step term)."""
         if self is Momentum.NESTEROV:
             return Filter.geometric(1 + mu, mu, mu)
         if self is Momentum.NESTEROV_EMA:
             # h_0 = 1 - mu^2 (both G terms), h_k = mu (1 - mu) mu^k (mu M_{t-1})
             return Filter.geometric(1 - mu * mu, mu * (1 - mu), mu)
-        return Filter.ema(mu) if self is Momentum.EMA else Filter.geometric(1.0, 1.0, mu)
+        return Filter.ema(mu) if self is Momentum.EMA else Filter.geometric(1 - dampening, 1 - dampening, mu)
 
-    def step(self, g, state: dict, mu: float):
+    def start(self, mu: float, dampening: float = 0.0) -> Filter | None:  # boundary: float — executed filter taps
+        """`Transform.zero_state_term` of the executed recurrence: heavy ball's M_1 = G exceeds the stationary (1 -
+        dampening) G_1 by dampening G_1, carried on as dampening mu^T G_1 (None: zero-initialised, no difference)."""
+        return Filter.geometric(-dampening, -dampening, mu) if dampening else None
+
+    def step(self, g, state: dict, mu: float, dampening: float = 0.0):
         """The filtered gradient the step transforms, updating ``state`` (the returned tensor may be its own)."""
         import torch
 
-        if "m" not in state:
+        first = "m" not in state
+        if first:
             state["m"] = torch.zeros_like(g)
-        state["m"].mul_(mu).add_(g, alpha=1 - mu if self in (Momentum.EMA, Momentum.NESTEROV_EMA) else 1)
+        # torch.optim.SGD's first step copies the gradient (`start`)
+        gain = 1 - mu if self in (Momentum.EMA, Momentum.NESTEROV_EMA) else 1.0 if first else 1 - dampening
+        state["m"].mul_(mu).add_(g, alpha=gain)
         if self is Momentum.NESTEROV:
             return g + mu * state["m"]
         return state["m"] * mu + g * (1 - mu) if self is Momentum.NESTEROV_EMA else state["m"]
@@ -1165,10 +1174,11 @@ class Momentum(Choice):
 @dataclass(frozen=True)
 class Identity(Transform):
     """SGD: Q(G) = G, executed through ``form`` momentum (`Momentum`; heavy ball by default, torch.optim.SGD's; None:
-    no momentum buffer, no beta read). Every form is a fixed linear filter of the gradients, so the exponents do not read
-    it. Vectors run SGD too."""
+    no momentum buffer, no beta read) at ``dampening`` (heavy ball's, in [0, 1)). Every form is a fixed linear filter of
+    the gradients, so the exponents do not read it. Vectors run SGD too."""
     memory_class: MemoryClass = MemoryClass.SLOW
     form: Momentum | None = Momentum.HEAVY_BALL
+    dampening: float = 0.0
     executable = True
     entrywise = True
     linear = True               # every form is a fixed linear filter of the gradients
@@ -1188,16 +1198,21 @@ class Identity(Transform):
             object.__setattr__(self, "form", None if self.form is None else Momentum(self.form))
         except ValueError:
             raise ValueError(f"transform sgd: unknown momentum form {self.form!r}") from None
+        if self.dampening and (self.form is not Momentum.HEAVY_BALL or not 0 < self.dampening < 1):
+            raise ValueError(f"transform sgd: dampening {self.dampening} with {self.form} momentum: a heavy-ball input "
+                             "gain 1 - dampening in (0, 1] only (dampening 1 never feeds a later gradient in)")
+        object.__setattr__(self, "dampening", float(self.dampening))
         object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
 
     def __repr__(self):
-        form = "" if self.form is Momentum.HEAVY_BALL else f", form={self.form!r}"     # default unprinted: goldens
-        return f"{type(self).__qualname__}(memory_class={self.memory_class!r}{form})"
+        form = "" if self.form is Momentum.HEAVY_BALL else f", form={self.form!r}"     # defaults unprinted: goldens
+        dampening = f", dampening={self.dampening!r}" if self.dampening else ""
+        return f"{type(self).__qualname__}(memory_class={self.memory_class!r}{form}{dampening})"
 
     @property
     def name(self):
         if self.form is Momentum.HEAVY_BALL:
-            return "sgd"
+            return f"sgd_dampening{self.dampening}" if self.dampening else "sgd"
         return f"sgd_{'no_momentum' if self.form is None else self.form.value}"
 
     @property
@@ -1207,7 +1222,8 @@ class Identity(Transform):
 
     @property
     def stock(self):
-        return "SGD" if self._unit_first_step else None     # `torch_bridge` renders no Nesterov
+        # `torch_bridge` renders no Nesterov and no dampening
+        return "SGD" if self._unit_first_step and not self.dampening else None
 
     @property
     def step_form(self):
@@ -1223,13 +1239,13 @@ class Identity(Transform):
 
     @classmethod
     def variants(cls):
-        return cls(), cls(form=Momentum.NESTEROV)
+        return cls(), cls(form=Momentum.NESTEROV), cls(dampening=0.5)
 
     def vectors(self):
         return self
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        return (g if self.form is None else self.form.step(g, state, betas[0])).clone()
+        return (g if self.form is None else self.form.step(g, state, betas[0], self.dampening)).clone()
 
     def limit_rule(self):
         from .tp.limits import LINEAR
@@ -1238,11 +1254,15 @@ class Identity(Transform):
     def first_step(self, law, betas):  # boundary: float — numeric first-step constants
         from .step_constants import StepResponse
         gain = law.grad_f2()                    # <G, G> = ||G||_F^2 (claims.STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN)
-        h0 = self.momentum_filter(betas)(0)     # the first step is h_0 G (M starts at zero)
+        start = self.zero_state_term(betas)     # the first step is h_0 G less its zero-state term's e_0 G
+        h0 = self.momentum_filter(betas)(0) - (0.0 if start is None else start(0))
         return StepResponse(h0 * gain, h0 * math.sqrt(gain))
 
     def momentum_filter(self, betas):
-        return Filter((1,)) if self.form is None else self.form.filter(betas[0])
+        return Filter((1,)) if self.form is None else self.form.filter(betas[0], self.dampening)
+
+    def zero_state_term(self, betas):
+        return None if self.form is None else self.form.start(betas[0], self.dampening)
 
 FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",

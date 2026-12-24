@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import torch
 
 from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Momentum, Optimizer, SecondMoment
+from .filter_transforms import ScheduledNesterov
 from .frontend import Traced
 from .update_norms import PostSecondMoment
 
@@ -41,11 +42,9 @@ def _plain_sgd() -> Identity:
 def _sgd(group: dict) -> Chain:
     if not group["momentum"]:
         return _coupled(_plain_sgd(), group["weight_decay"])     # torch reads no dampening either
-    if group["dampening"]:
-        raise ValueError(f"dampening={group['dampening']}: torch.optim.SGD scales every gradient after the first by 1 - "
-                         "dampening, which no `Momentum` form executes")
+    # torch refuses Nesterov with dampening; heavy ball's M_1 = G, then M <- mu M + (1 - dampening) G
     form = Momentum.NESTEROV if group["nesterov"] else Momentum.HEAVY_BALL
-    return _coupled(Identity(form=form), group["weight_decay"])
+    return _coupled(Identity(form=form, dampening=group["dampening"]), group["weight_decay"])
 
 
 def _adam(group: dict) -> Chain:
@@ -53,6 +52,11 @@ def _adam(group: dict) -> Chain:
         raise ValueError("the group holds no decoupled_weight_decay (this torch's Adam predates it), so whether its "
                          "weight_decay is coupled is not read: use a newer torch")
     step = Elementwise(amsgrad=group["amsgrad"])
+    return Chain(step) if group["decoupled_weight_decay"] else _coupled(step, group["weight_decay"])
+
+
+def _nadam(group: dict) -> Chain:
+    step = ScheduledNesterov(decay=group["momentum_decay"])
     return Chain(step) if group["decoupled_weight_decay"] else _coupled(step, group["weight_decay"])
 
 
@@ -85,13 +89,8 @@ def _asgd(group: dict) -> Chain:
 
 
 READERS = {torch.optim.SGD: _sgd, torch.optim.Adam: _adam, torch.optim.AdamW: _adamw, torch.optim.ASGD: _asgd,
-           torch.optim.RMSprop: _rmsprop}
+           torch.optim.RMSprop: _rmsprop, torch.optim.NAdam: _nadam}
 _REFUSALS = {
-    "NAdam": "its step is degree 0 (mu_t in [beta1 / 2, beta1] scales a bias-corrected Nesterov EMA over sqrt(V_hat) "
-        "by an O(1) factor; mu_t's approach to beta1 is a fixed transient of 1 / (momentum_decay ln(1/0.96)) steps, "
-        "~6100 at the default, not on the horizon clock), so its width exponents would be Adam's, but no transform "
-        "executes the step-indexed mu_t and the correction by the product of the mu's, so no conformance case would "
-        "check the reading",
     "RAdam": "its first steps (rho_t <= 5, a fixed count of about five) are un-rectified momentum steps lr m_hat of "
         "gradient degree 1, later ones r_t-rectified Adam steps (degree 0, r_t in (0, 1] rising to 1 over the second "
         "moment's window): the engine's step-one readings (first-step certificates, onset) read one degree for every "

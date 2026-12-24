@@ -19,6 +19,7 @@ from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.sde import TrainingScale
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.stock_reading import READERS, REFUSED, read_optimizer
+from tensor_engine.filter_transforms import ScheduledNesterov
 from tensor_engine.update_norms import PostSecondMoment
 from tests.cached import cache
 from tools.coefficient_certificates import CertificateDerivation, certify
@@ -54,6 +55,7 @@ READINGS = [
     (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, nesterov=True), Chain(Identity(form=Momentum.NESTEROV))),
     (lambda p: torch.optim.SGD(p, lr=0.1), Chain(PLAIN)),
     (lambda p: torch.optim.SGD(p, lr=0.1, dampening=0.5), Chain(PLAIN)),     # torch reads no dampening at momentum 0
+    (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, dampening=0.5), Chain(Identity(dampening=0.5))),
     (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, weight_decay=0.01, foreach=False),
      Chain(Identity(), gradient_coupled_l2=True, coupled_decay=0.01)),
     (lambda p: torch.optim.Adam(p), ADAM),
@@ -64,6 +66,10 @@ READINGS = [
     (lambda p: torch.optim.ASGD(p, lambd=0.0, weight_decay=0.01),
      Chain(PLAIN, gradient_coupled_l2=True, coupled_decay=0.01)),
     (lambda p: torch.optim.AdamW(p, amsgrad=True), Chain(Elementwise(amsgrad=True))),
+    (lambda p: torch.optim.NAdam(p), Chain(ScheduledNesterov())),
+    (lambda p: torch.optim.NAdam(p, weight_decay=0.1, momentum_decay=0.002),
+     Chain(ScheduledNesterov(decay=0.002), gradient_coupled_l2=True, coupled_decay=0.1)),
+    (lambda p: torch.optim.NAdam(p, weight_decay=0.1, decoupled_weight_decay=True), Chain(ScheduledNesterov())),
     (lambda p: torch.optim.RMSprop(p, alpha=0.9, weight_decay=0.01),
      Chain(PostSecondMoment(PLAIN, SecondMoment.ENTRY, beta=0.9), gradient_coupled_l2=True, coupled_decay=0.01)),
 ]
@@ -94,7 +100,7 @@ def test_every_stock_class_is_read_or_refused():
 
 
 @pytest.mark.parametrize("build, setting", [
-    (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, dampening=0.5), "dampening=0.5"),
+    (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, dampening=1.0), "transform sgd: dampening 1.0"),
     (lambda p: torch.optim.RMSprop(p, centered=True), "centered=True"),
     (lambda p: torch.optim.RMSprop(p, momentum=0.9), "momentum=0.9"),
     (lambda p: torch.optim.AdamW(p, maximize=True), "maximize=True"),
@@ -324,6 +330,24 @@ def test_first_step_readings_follow_the_momentum_form():
                for t in reasons[Momentum.NESTEROV].values())
 
 
+def test_dampened_momentum_is_its_stationary_filter_less_its_first_step_term():
+    """torch's M_1 = G, M <- mu M + (1 - d) G is the stationary filter (1 - d) mu^k on the gradients less the zero-state
+    term -d mu^T on the first (`Transform.zero_state_term`, read by the capture ledger), so its first step is G."""
+    torch.manual_seed(0)
+    transform, betas = _read(lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, dampening=0.3)).transform, (0.9, 0.99)
+    weight = nn.Parameter(torch.zeros(5, dtype=torch.float64))
+    optimizer = torch.optim.SGD([weight], lr=0.1, momentum=0.9, dampening=0.3)
+    grads = torch.randn(6, 5, dtype=torch.float64)
+    stationary, start = transform.momentum_filter(betas), transform.zero_state_term(betas)
+    for t, grad in enumerate(grads):
+        weight.grad = grad.clone()
+        optimizer.step()
+        expected = sum(stationary(k) * grads[t - k] for k in range(t + 1)) - start(t) * grads[0]
+        torch.testing.assert_close(optimizer.state[weight]["momentum_buffer"], expected)
+    law = SimpleNamespace(grad_f2=lambda: 4.0)
+    assert transform.first_step(law, betas) == Identity().first_step(law, betas)
+
+
 def test_nesterov_derives_heavy_balls_rules():
     """The calculus's SGD step is the gradient whatever its momentum form (`Identity.entry` reads no filter), so a
     Nesterov reading derives the heavy-ball descriptor's rules."""
@@ -335,15 +359,18 @@ def test_nesterov_derives_heavy_balls_rules():
 
 
 EXECUTED = [
+    (lambda params: torch.optim.SGD(params, lr=0.01, momentum=0.9, dampening=0.5), (0.9, 0.999)),
     (lambda params: torch.optim.AdamW(params, lr=0.01, weight_decay=0.0, amsgrad=True), (0.9, 0.999)),
     (lambda params: torch.optim.RMSprop(params, lr=0.01, alpha=0.9), (0.9, 0.999)),
+    (lambda params: torch.optim.NAdam(params, lr=0.01, betas=(0.8, 0.99), momentum_decay=0.04), (0.8, 0.99)),
 ]
 
 
-@pytest.mark.parametrize("build, betas", EXECUTED, ids=["amsgrad", "rmsprop"])
+@pytest.mark.parametrize("build, betas", EXECUTED, ids=["dampening", "amsgrad", "rmsprop", "nadam"])
 def test_a_reading_executes_its_class_step(build, betas):
     """The read transform's executed step is the torch class's own, a gradient spike included (the run max holds it);
-    RMSprop's reads no beta (alpha is its descriptor's)."""
+    dampened momentum starts from the gradient itself; RMSprop's reads no beta (alpha is its descriptor's); NAdam's
+    runs its momentum schedule (torch keeps its product of mu's in float32)."""
     torch.manual_seed(0)
     model = MLP(4)
     optimizer = build(model.parameters())
@@ -355,12 +382,12 @@ def test_a_reading_executes_its_class_step(build, betas):
         optimizer.zero_grad()
         weight.grad = grad.clone()
         optimizer.step()
-        ours -= 0.01 * transform.execute(grad, state, step, betas, optimizer.param_groups[0]["eps"])
+        ours -= 0.01 * transform.execute(grad, state, step, betas, optimizer.param_groups[0].get("eps", 0.0))
     torch.testing.assert_close(ours, weight.detach())
 
 
-@pytest.mark.parametrize("build", [lambda p: torch.optim.AdamW(p, amsgrad=True), lambda p: torch.optim.RMSprop(p)],
-                         ids=["amsgrad", "rmsprop"])
+@pytest.mark.parametrize("build", [lambda p: torch.optim.AdamW(p, amsgrad=True), lambda p: torch.optim.RMSprop(p),
+                                   lambda p: torch.optim.NAdam(p)], ids=["amsgrad", "rmsprop", "nadam"])
 def test_degree_zero_readings_derive_adams_width_rules(build):
     """The calculus predicts a degree-0 step with eps on a degree-1 quantity (`noise_powers`), Adam's: so every
     parameter's lr and eps, biases included (a post-moment over an entrywise inner normalises vectors too), are Adam's.
@@ -373,8 +400,28 @@ def test_degree_zero_readings_derive_adams_width_rules(build):
         assert descriptor.noise_powers(r.param, r.geometry) == ADAM.noise_powers(r.param, r.geometry)
     read, shipped = parameterize(derivation, descriptor), parameterize(adam, ADAM)
     assert {n: (r.lr, r.eps) for n, r in read.items()} == {n: (r.lr, r.eps) for n, r in shipped.items()}
-    amsgrad = descriptor.transform == Elementwise(amsgrad=True)
-    assert ("run-max second moment tracks V" in {s.name for s in derivation.stated}) is amsgrad
+    stated = {s.name for s in derivation.stated}
+    assert ("run-max second moment tracks V" in stated) is (descriptor.transform == Elementwise(amsgrad=True))
+    assert ("nadam momentum schedule" in stated) is isinstance(descriptor.transform, ScheduledNesterov)
+
+
+def test_nadams_step_stays_within_its_nesterov_bound():
+    """Every executed NAdam weight is at most the Nesterov filter's (1 + beta1 on g, beta1^(k+1) at lag k), so by
+    Cauchy-Schwarz |u| <= sqrt(sum_k h_k^2 / (beta2^k (1 - beta2))) over the run, also on the history that grows Adam's
+    step at beta1^2 just below beta2; at beta1^2 above beta2 the pair is refused, as Adam's is."""
+    betas = (0.9, 0.82)
+    check_betas(ScheduledNesterov(), betas, "g")
+    with pytest.raises(ValueError, match="unbounded over the run"):
+        check_betas(ScheduledNesterov(), (0.9, 0.8), "g")
+    b1, b2 = betas
+    ratio = b1 ** 2 / b2       # h_k^2 / b2^k = b1^2 ratio^k past h_0 = 1 + b1: a geometric sum
+    bound = np.sqrt(((1 + b1) ** 2 + b1 ** 2 * ratio / (1 - ratio)) / (1 - b2))
+    torch.manual_seed(0)
+    for history in (lambda t: 0.9 ** t, lambda t: torch.randn(()).item()):
+        state = {}
+        steps = [abs(ScheduledNesterov().execute(torch.full((1, 1), history(t), dtype=torch.float64), state, t, betas,
+                                                 0.0).item()) for t in range(1, 400)]
+        assert max(steps) <= bound
 
 
 def test_amsgrads_run_max_bounds_its_step_where_adams_grows():

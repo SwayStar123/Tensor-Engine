@@ -4,6 +4,8 @@
   tails, its exponents Adam's.
 * `Corrected`: MARS's gradient correction (Yuan et al. 2024) on any inner transform: a two-tap prefilter of the
   gradient sequence, composed with the inner's filter; its exponents are the inner's.
+* `ScheduledNesterov`: NAdam (Dozat 2016, torch.optim.NAdam): Adam whose numerator is a Nesterov EMA under a
+  step-indexed momentum schedule; its stationary filter the Nesterov EMA, its exponents Adam's.
 
 Registered with `calculus` on import (`Transform.__init_subclass__`).
 """
@@ -13,8 +15,8 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import (ADAM_RESPONSE_SCOPE, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform,
-                       Wrapper, _inner)
+from .calculus import (ADAM_RESPONSE_SCOPE, Chain, Elementwise, MemoryClass, Momentum, Orthogonal, ResponseScope,
+                       StepForm, Transform, Wrapper, _inner)
 from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
                      ADAM_SDE_MIXTURE_COVARIANCE_EFREE, ADAM_SDE_MIXTURE_EFREE, ADAM_SDE_MIXTURE_LINEAR_RESPONSE,
                      ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SCALED_LINEAR_RESPONSE,
@@ -244,6 +246,82 @@ class Corrected(Wrapper):
         term = self.inner.momentum_filter(betas).scaled(self.gain)
         inner = self.inner.zero_state_term(betas)
         return term if inner is None else term + inner
+
+
+NADAM_SCHEDULE = Stated(
+    "nadam momentum schedule",
+    "Executed: NAdam's [(1 - mu_t) / (1 - P_t) g + mu_{t+1} / (1 - P_{t+1}) m] / (sqrt(v_hat) + eps), mu_t = beta1 (1 "
+    "- 0.96^(psi t) / 2), P_t = mu_1 ... mu_t, m Adam's EMA (torch.optim.NAdam). mu_t rises from beta1 / 2 to beta1 "
+    "over ~1 / (psi ln(1/0.96)) steps, a count fixed in steps, not on a horizon clock (so the memory is fixed); the "
+    "rules read the stationary step, the bias-corrected Nesterov EMA of beta1 (each transient weight within O(1) of "
+    "it at fixed betas: the g weight in [beta1 (1 - beta1) / 2, 1 + beta1], none above the Nesterov filter's).")
+
+
+@dataclass(frozen=True)
+class ScheduledNesterov(Wrapper):
+    """NAdam: the inner Adam step's numerator replaced by (1 - mu_t) / (1 - P_t) g + mu_{t+1} / (1 - P_{t+1}) m under
+    the schedule mu_t = beta1 (1 - 0.96^(psi t) / 2), ``decay`` psi (torch's momentum_decay; `NADAM_SCHEDULE`). Every
+    weight is positive and at most the Nesterov filter's (1 + beta1 on g, beta1^(k + 1) at lag k, since mu_t <= beta1
+    and P_{t+1} <= beta1): its step bound. Degree 0 with eps on sqrt(V): the inner's exponents."""
+    inner: Elementwise = Elementwise(memory_class=MemoryClass.FIXED)
+    decay: float = 0.004
+    imposed_memory = (MemoryClass.FIXED,)   # mu_t's transient is fixed in steps
+    own_assumptions = (NADAM_SCHEDULE,)
+    covariant = _inner("covariant")         # its numerator stays linear in the gradients
+
+    def __post_init__(self):
+        inner = self.inner
+        if not (isinstance(inner, Elementwise) and inner.damped and inner.plain_step):
+            raise ValueError(f"ScheduledNesterov over {inner.name}: NAdam's numerator replaces Adam's per-entry one")
+        if self.decay < 0:
+            raise ValueError(f"ScheduledNesterov decay {self.decay}: psi >= 0 (0 holds mu_t at beta1 / 2)")
+        super().__post_init__()
+
+    @property
+    def name(self):
+        return "nadam" if self.decay == 0.004 else f"nadam_decay{self.decay}"     # the name carries a non-default psi
+
+    @property
+    def row_blocks(self):
+        return self.inner.row_blocks
+
+    @classmethod
+    def variants(cls):
+        return (cls(),)
+
+    def mu(self, t: int, beta1):
+        """mu_t, the momentum at step t."""
+        return beta1 * (1 - 0.5 * 0.96 ** (t * self.decay))
+
+    def unit_ball(self):
+        return None     # Adam's divisor, a preconditioner, not a norm
+
+    def step_map(self, law):
+        return self.inner.step_map(law)     # its first step is the inner's times `first_step`'s factor
+
+    def execute(self, g, state, t, betas, eps, *, weight=None):
+        self._executed()
+        inner = state.setdefault("inner", {})
+        _, divisor = self.inner.moments(g, inner, betas, eps)
+        mu, following = self.mu(t, betas[0]), self.mu(t + 1, betas[0])
+        product = state["product"] = state.get("product", 1.0) * mu
+        return ((1 - mu) / (1 - product) * g + following / (1 - product * following) * inner["m"]) / divisor
+
+    def first_step(self, law, betas):
+        """m_1 = (1 - beta1) g and P_1 = mu_1: the inner's first step times 1 + mu_2 (1 - beta1) / (1 - mu_1 mu_2)."""
+        from .step_constants import StepResponse
+        mu, following = self.mu(1, betas[0]), self.mu(2, betas[0])
+        inner = self.inner.first_step(law, betas)
+        factor = 1 + following * (1 - betas[0]) / (1 - mu * following)
+        return StepResponse(factor * inner.gain, factor * inner.fro)
+
+    def momentum_filter(self, betas):
+        """The stationary (P -> 0) numerator (1 - mu) g + mu m, mu = beta1 (beta1 / 2 at psi = 0): the Nesterov EMA."""
+        mu = betas[0] if self.decay else betas[0] / 2
+        return Filter.geometric(1 - mu + mu * (1 - betas[0]), mu * (1 - betas[0]), betas[0])
+
+    def step_bounds(self, betas):
+        return ((Momentum.NESTEROV.filter(betas[0]), self.inner.second_moment_filter(betas)),)
 
 
 ADEMAMIX = Chain(AdEMAMix(), "ademamix")

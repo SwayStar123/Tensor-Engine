@@ -20,11 +20,11 @@ from tensor_engine import liveness as live
 from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _parameter, at_zero, member
 from tensor_engine.along import Along, summand_cosines
 from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, Identity, Kronecker, Manifold,
-                                    MemoryClocks, Orthogonal, Rotated, _composed_memory_class, _outer_products,
-                                    _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
+                                    MemoryClocks, Momentum, Orthogonal, Rotated, _composed_memory_class,
+                                    _outer_products, _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
                                     full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
-from tensor_engine.stock_reading import _adam, _asgd, _rmsprop, _sgd, read_optimizer
+from tensor_engine.stock_reading import _adam, _asgd, _rmsprop, read_optimizer
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
@@ -81,7 +81,6 @@ NOT_CHECKS = {
 W = Mono.of(width=1)
 BETAS = (0.9, 0.99)
 RMSPROP = {"alpha": 0.99, "centered": False, "momentum": 0.0, "weight_decay": 0.0}   # a torch.optim.RMSprop group
-SGD_GROUP = {"momentum": 0.9, "dampening": 0.0, "nesterov": False, "weight_decay": 0.0}
 ADAM_GROUP = {"amsgrad": False, "decoupled_weight_decay": False, "weight_decay": 0.0}
 
 
@@ -93,14 +92,14 @@ def _read(faults: str | None = None):
                              graph=SimpleNamespace(params={"w": SimpleNamespace(trainable=True)}))
     first, second = model.parameters()
     groups = [{"params": [first]}, {"params": [second]}]
-    kind = {"class": torch.optim.NAdam, "subclass": type("Sub", (torch.optim.SGD,), {})}.get(faults, torch.optim.SGD)
+    kind = {"class": torch.optim.Rprop, "subclass": type("Sub", (torch.optim.SGD,), {})}.get(faults, torch.optim.SGD)
     if faults == "groups":
         groups[1]["lr"] = 0.2
     if faults == "untrained":
         groups.pop()
     if faults == "foreign":
         groups.append({"params": [nn.Parameter(torch.zeros(1))]})
-    extra = {"maximize": {"maximize": True}, "setting": {"momentum": 0.9, "dampening": 0.5}}.get(faults, {})
+    extra = {"maximize": {"maximize": True}, "setting": {"momentum": 0.9, "dampening": 1.0}}.get(faults, {})
     return read_optimizer(kind(groups, lr=0.1, **extra), traced, model)
 
 
@@ -197,10 +196,11 @@ CALCULUS = {
         Plant(lambda f=f: Elementwise(**f), lambda: Elementwise(memory_class="fixed", moment="factored", power=2),
               raises=ValueError)
         for f in ({"moment": "planted"}, {"power": 3}, {"damped": False, "power": 2}, {"amsgrad": True, "power": 2})),
-    "tensor_engine.calculus:Identity.__post_init__": Plant(lambda: Identity(form="planted"),
-                                                          lambda: Identity(form=None), raises=ValueError),
-    "tensor_engine.stock_reading:_sgd": Plant(lambda: _sgd({**SGD_GROUP, "dampening": 0.5}), lambda: _sgd(SGD_GROUP),
-                                              raises=ValueError),
+    "tensor_engine.calculus:Identity.__post_init__": (
+        Plant(lambda: Identity(form="planted"), lambda: Identity(form=None), raises=ValueError),
+        Plant(lambda: Identity(dampening=1.0), lambda: Identity(dampening=0.5), raises=ValueError),
+        Plant(lambda: Identity(form=Momentum.NESTEROV, dampening=0.5), lambda: Identity(form=Momentum.NESTEROV),
+              raises=ValueError)),
     "tensor_engine.stock_reading:_adam": Plant(lambda: _adam({"amsgrad": False, "weight_decay": 0.0}),
                                                lambda: _adam(ADAM_GROUP), raises=ValueError),
     "tensor_engine.stock_reading:_asgd": Plant(lambda: _asgd({"lambd": 1e-4, "weight_decay": 0.0}),

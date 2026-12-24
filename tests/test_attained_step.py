@@ -45,12 +45,13 @@ def test_the_decision_per_executed_variant():
     gradient (SGD) is exempt."""
     undamped = {t.name for t in VARIANTS if t.damping is None}
     needs = {t.name for t in VARIANTS if t.needs_attained_step}
-    assert undamped == {"sgd", "sgd_nesterov", "lion", "sgd_trust", "balanced", "mars_lion"}
+    assert undamped == {"sgd", "sgd_nesterov", "sgd_dampening0.5", "lion", "sgd_trust", "balanced", "mars_lion"}
     assert needs == {"adam", "adam_factored", "adam_mini_rows", "adam_mini_columns", "shampoo", "soap", "adam_trust",
                      "adam_factored_clipped_relative", "muon_rows_moment_rms", "sign_muon_entry_moment_rms",
                      "adam_factored_clipped", "ademamix_adam", "mars_adam", "lion", "sgd_trust", "balanced",
-                     "mars_lion", "muon", "muon_rms", "mars_muon", "adam_amsgrad", "sgd_no_momentum_entry_moment"}
-    assert {t.name for t in VARIANTS if not t.gradient_free_step and t.damping is None} == {"sgd", "sgd_nesterov"}
+                     "mars_lion", "muon", "muon_rms", "mars_muon", "adam_amsgrad", "sgd_no_momentum_entry_moment", "nadam"}
+    assert {t.name for t in VARIANTS if not t.gradient_free_step and t.damping is None} == {"sgd", "sgd_nesterov",
+                                                                                           "sgd_dampening0.5"}
 
 
 def _walk():
@@ -413,8 +414,8 @@ def test_capture_uses_rules_a_and_b_only_where_the_row_space_is_kept():
     assert depth and all(normuon.capture[n].depth.outcome is Outcome.CONDITIONAL for n in depth)
     assert all(adamuon.capture[n].depth.outcome is Outcome.UNDETERMINED for n in depth)
     assert SignOrthogonal().needs_attained_step       # a sign argument, as Lion's
-    assert {t.name for t in VARIANTS if t.keeps_row_space} == {"sgd", "sgd_nesterov", "sgd_trust", "muon", "muon_rms",
-                                                               "muon_rows_moment_rms", "mars_muon"}
+    assert {t.name for t in VARIANTS if t.keeps_row_space} == {"sgd", "sgd_nesterov", "sgd_dampening0.5", "sgd_trust",
+                                                               "muon", "muon_rms", "muon_rows_moment_rms", "mars_muon"}
 
 
 def test_a_graft_states_its_norms_uncertified_capture_beside_its_directions():
