@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from functools import cached_property, wraps
+from functools import cached_property
 from typing import Mapping
 
 import torch
@@ -118,16 +118,12 @@ class _Params(torch.nn.ParameterDict):
         return [(k.replace(self.DOT, "."), v) for k, v in super().items()]
 
 
-def _from_executors(method):
-    """``method`` read from the model's executors: the tables of what it runs."""
-    @wraps(method)
-    def held(model, *args, **kwargs):
-        with executors.bound(model.executors):
-            return method(model, *args, **kwargs)
-    return held
+# a method read from the model's executors: the tables of what it runs
+_from_executors = executors.read_from(lambda model, *args, **kwargs: model.executors)
 
 
 class GraphModel(torch.nn.Module):
+    @executors.read_from(lambda model, graph, derivation, *args, **kwargs: derivation and derivation.executors)
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
                  init_law: InitLaw | str = InitLaw.GAUSSIAN, *, product_trial: bool = False):
@@ -139,12 +135,6 @@ class GraphModel(torch.nn.Module):
         init RMS (`unit_op_scales`), so every tensor starts at unit scale. ``product_trial``: execute externally chosen
         trial coefficients, not an engine prediction."""
         super().__init__()
-        # what every reading and op runs from: the derivation's executors, else (rules alone) the tables as they are now
-        self.executors = executors.capture() if derivation is None else derivation.executors
-        with executors.bound(self.executors):
-            self._build(graph, derivation, rules, shape, base_std, unit, seq_len, init_law, product_trial)
-
-    def _build(self, graph, derivation, rules, shape, base_std, unit, seq_len, init_law, product_trial) -> None:
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         refused = None if derivation is None else derivation.outside_domain
         if not product_trial or refused is not None:
@@ -152,6 +142,8 @@ class GraphModel(torch.nn.Module):
             limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
             require_ray_domain(limits, shape.ratios, refused)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
+        # what every op runs from: the derivation's executors (bound above), else (rules alone) the tables as they are now
+        self.executors = executors.capture()
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}

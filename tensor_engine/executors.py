@@ -4,13 +4,12 @@ write to a table reaches new readings only. It needs no torch."""
 from __future__ import annotations
 
 import hashlib
-import importlib
 from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from enum import Enum
-from functools import partial
+from functools import partial, wraps
 from types import CodeType, FunctionType, MappingProxyType, MethodType, ModuleType
 
 from .errors import DerivationError
@@ -28,13 +27,16 @@ class Table(MutableMapping):
 
     def __init__(self, module: str, origin: Callable[[], dict],
                  member: Callable[[Mapping, str], object] | None = None):
-        self.module, self._origin, self._member = module, origin, member
+        self.__module__, self._origin, self._member = module, origin, member
         token = _bound.set(None)        # the live entries are never made from a snapshot
         try:
             self._live = origin()
         finally:
             _bound.reset(token)
         _TABLES.append(self)
+
+    def __reduce__(self):
+        return "ACTIVATIONS"        # by reference (`__module__`): unpickling imports the table's module
 
     def _entries(self) -> Mapping:
         held = _bound.get()
@@ -96,7 +98,7 @@ class Executors:
         # Functions do not travel: a load reads its own tables, so they are compared with these at both ends.
         if not self.live():
             raise DerivationError("executor tables were replaced since this reading: it cannot be pickled")
-        return _restore, ({table.module: _digests(self.entries(table)) for table in _TABLES},)
+        return _restore, ({table: _digests(self.entries(table)) for table in _TABLES},)
 
 
 def _digests(entries: Mapping) -> dict[str, str]:
@@ -146,17 +148,14 @@ def _content(value, path: tuple):
     return each(type(value), getattr(value, "__dict__", None) or repr(value))
 
 
-def _restore(saved: dict[str, dict[str, str]]) -> Executors:
+def _restore(saved: dict[Table, dict[str, str]]) -> Executors:
     """A loaded reading's executors: this process's, refused where a table differs from the pickled one."""
-    for module in saved:
-        importlib.import_module(module)     # a table not made yet here
     held = capture()
-    tables = {table.module: table for table in _TABLES}
-    for module, digests in saved.items():
-        found = _digests(held.entries(tables[module]))
+    for table, digests in saved.items():
+        found = _digests(held.entries(table))
         if changed := sorted(n for n in digests.keys() | found.keys() if digests.get(n) != found.get(n)):
-            raise DerivationError(f"executor table {module}.ACTIVATIONS differs from the pickled reading's at "
-                                  f"{changed}: it cannot be loaded")
+            raise DerivationError(f"executor table {table.__module__}.ACTIVATIONS differs from the pickled reading's "
+                                  f"at {changed}: it cannot be loaded")
     return held
 
 
@@ -181,6 +180,17 @@ def bound(held: Executors | None):
         yield
     finally:
         _bound.reset(token)
+
+
+def read_from(pick: Callable[..., Executors | None]):
+    """Decorate a function to run `bound` to what ``pick`` takes from its arguments."""
+    def decorate(run: Callable):
+        @wraps(run)
+        def held(*args, **kwargs):
+            with bound(pick(*args, **kwargs)):
+                return run(*args, **kwargs)
+        return held
+    return decorate
 
 
 class Kernel:

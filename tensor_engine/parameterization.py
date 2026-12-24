@@ -469,6 +469,7 @@ def refusal(d: Derivation, optimizer: Optimizer,
     return None
 
 
+@executors.read_from(lambda d, *args, **kwargs: getattr(d, "executors", None))   # anything else: refused inside
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
@@ -508,12 +509,6 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
-    with executors.bound(d.executors):      # every table read from here is the derivation's
-        return _parameterized(d, optimizer, gauge, training, decay_radius, run, base)
-
-
-def _parameterized(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run,
-                   base) -> dict[str, Rule]:
     if refused := d.outside_domain:
         premises, roles = coefficient_premises(d), parameter_roles(d.graph)
         rules = {}
