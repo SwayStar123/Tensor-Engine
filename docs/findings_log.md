@@ -3,6 +3,68 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — Correction: Compagnoni's β conversion, Kosson's toy, the HDiT drift, Marek's lr bound
+
+Corrects "Ten optimizer, decay and batch papers against the engine" (below), after a review against the TeX:
+
+- **Compagnoni et al.:** "ρ̃ = κρ with β = 1 − ηρ gives δ, not κ" is wrong. The rescaled SDEs keep one step = base η,
+  with κ on the drift and noise √η α_i ρ_i σ/√(Bδ) [main:2048-2050], so 1 − β̃ = ηρ̃ = κ(1 − β), as the paper states.
+  The paper error rests on the other slip alone: X moves δ times faster (P⁻¹ carries √δ), so speed matching needs δ.
+- **Kosson et al.:** α² = 1/C + μ² is the engine's sign law, not the paper's. The paper's toy is plain GD
+  [tex:664-667] with α² ≈ 1/C + 1/B + φ/(1+φ) [tex:722-724]; it resembles the sign law only under our identification
+  μ² = 1/B + φ/(1+φ). Then P_sign ≈ min(B, 1 + 1/φ) is not the critical batch (below it P_sign ~ B), and the CLT
+  branch needs B ≫ C as well as φ ≪ 1/C.
+- **Hyperball:** HDiT's relative exponent −0.19 (measured over 64→512) is ≈1.7x over Hyperball's 16x width, above the
+  1.4x behind f ≲ 0.02 (it reads f ≈ 0.03): between the n^0 and n^-1/2 readings, not inside that bound.
+- **Marek et al.:** "≥ B^1/2 under the weak-force premise" cited no engine statement. The engine's derived regimes give
+  lr B^1/2 (noise-dominated) and B (mean-dominated) at fixed tokens (`tests/test_batch_duration.py:1295-1311`); none
+  gives the paper's ≈ B^0.16, but no bound over all regimes is stated.
+
+## 2026-12-24 — Ten optimizer, decay and batch papers against the engine: no engine bug; late alignment may sit on the CLT branch
+
+New notes `docs/papers/{spectral_optimizers, proper_wd, wd_vs_mup, batch_optimizer, small_batch, optim_scaling_laws,
+logtime_schedules, ema_scaling, adaptive_sdes, hyperball}.md`; records in `tests/references.py`. Each mismatch had an
+independent derivation (engine runs with the verified core). Verdicts:
+
+- **Late-training alignment (Kosson et al. 2510.19093; Hyperball 2606.16899): differing assumption.** The sign step's
+  alignment with its input is α² = 1/C + μ², P_sign = μ⁻² (the toy formula [tex:723] checks out by Monte Carlo; this
+  is the engine's own sign law, `TESTED_USE_NONCANCELLATION`). The engine's fan_in (LLN) exponent is the C ≫ P_sign
+  branch; if the gradient SNR falls until P_sign ≫ C, the CLT branch applies, where the engine's own
+  `update_alignment="independent"` gives hidden Adam lr n^-1/2, wd n^1/2: Kosson's untested [tex:406] pair. Their
+  tested (η/m, mλ) is the engine default through the shared lr·wd invariant; their alignment ratio ≈ 1 also follows
+  from aligned updates once decay forgets the init. Hyperball's AdamH lr drifts ≤ 1.4x (one √2 grid step) over 16x
+  width [exp:82] against the engine's n^-1/2 (4x), same relative-lr units: output change η√(1 + f²n) for a coherent
+  share f of the update, so f ≲ 0.02 (HDiT's measured −0.19, 2026-09-30, fits); `update_alignment="independent"`
+  gives AdamH n^0, the paper's side. Open: say in `declared P_eff` that
+  P_sign moves over training; report both branches.
+- **AdamW decay vs width (Fan et al. 2510.15262): differing assumption.** λ ∝ √d holds the steady-state RMS
+  √(η/(2λ)) at d^-3/4, between the engine's `update` radius (λ ∝ d) and `init` radius (λ ∝ d⁰); the 3/4 is read off
+  spectra over d = 256..2048 [main:250-259], derived by nothing (possibly a crossover in T/d).
+- **Compagnoni et al. 2411.15958: paper error in its β rule.** Its 1 − β ∝ √δ drops the √δ of P⁻¹: under its own
+  Adam(W) SDE the law in rescaled time is invariant only for 1 − β ∝ δ (Malladi, the slow clock), and ρ̃ = κρ with
+  β = 1 − ηρ gives δ, not κ. Its lr, wd agree; ε agrees in its ε → 0 limit.
+- **Busbridge et al. 2307.13813:** Adam rules agree with the slow class; its boxed decay [tool:109] is a paper error
+  (κ^3/2); its SGD+EMA SDE theorem is false as stated (f = θ⁴/4; Lipschitz drift omitted). Model EMA: outside the
+  engine's coefficients; the paper cannot separate a slow from a batch-only clock.
+- **Marek et al. 2507.07101:** β₂ half-life fixed in tokens = the slow/hybrid second clock along B (first order; the
+  engine's linear rendering is the stated "beta clock kept"); fixed β₁ is the hybrid class, not default slow Adam's.
+  Its lr (≈3x over B = 1..1024) fits no engine regime (≥ B^1/2 under the weak-force premise): open, a step-capped regime.
+- **2610.08975 (batch-dependent optimizer):** its SDE Muon rule (κ, μ^κ, λ fixed) is the engine's slow Orthogonal; its
+  Frank–Wolfe rule agrees on lr √κ and fixed μ but holds λ fixed by choice [tex:462] where the engine holds η/λ
+  (η·λ: √κ vs κ), a differing assumption; its saturated sign end (η ∝ B) is refused by the engine (sound gap). Nothing
+  here derives the quintic Muon fixed-memory rule (todo O10).
+- **2603.15958 (optimizer scaling laws):** lr laws agree wherever both apply (fixed α: B^1/2 D^-1/2; SGD: B D^-1/2;
+  η ∝ √(αb/T) is the engine's √(hB/D) at every declared clock); its tuned α ∝ bT^-1/2 grows with B and is refused by
+  `MemoryClocks` (the clock itself is valid only for b ≲ √T): a differing criterion (bound minimisation) plus a scope gap.
+- **2602.05298 (log-time schedules):** 1 − β_t = δ/(δ+t) and λ = ω/T are the slow class and its decay; the profile
+  c(s) = δ/s (polynomial averaging) is assumed, not covered, by `SLOW_MEMORY_RESPONSE` (constant c_i). Its growing
+  damping α ∝ T^{1−κ} departs from `ADEMAMIX_CLOCK`'s O(1). Adafactor's t^-0.8 is declarable as the hybrid pair
+  (1, H^4/5) ("joint limit on nonstandard clocks"); only its within-run profile is uncovered.
+- **2602.20937 (spectral conditions across optimizers):** every width cell agrees (Adam, Shampoo, Muon) except LAMB's
+  hidden lr Θ(1), a paper error with weak decay (‖W‖_F taken for ‖W‖_* [P:556]) and right only under its own
+  decay-dominated λ ∝ n_{l-1} inside the trust ratio (not the engine's executed rule), and its width-free Shampoo δ,
+  a paper error for input weights.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the
