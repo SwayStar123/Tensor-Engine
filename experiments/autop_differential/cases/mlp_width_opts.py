@@ -8,7 +8,7 @@ hyperparameter leaf here. Each run is solved twice: with a forward multiplier pe
 where AutoP's gauge may sit elsewhere on the exact symmetries (ReLU's homogeneity), and with them held at 1
 (`_fixed_mult`). Convention: AutoP judges at training's steady state, the engine by its step rules.
 """
-from .common import adam, mlp_mse, muon, zeros
+from .common import adam, decayed, heavy_ball, lion, mlp_mse, muon, zeros
 
 D_IN, D_OUT, B, STEPS = 8, 1, 4, 4
 LEAVES = {"W0.weight": "W0", "W1.weight": "W1", "w.weight": "w"}
@@ -46,22 +46,17 @@ def autop_program(opt, act="relu", decay=None, mults=True):
             def step(state, t):
                 p, m, v = state
                 g = jax.grad(loss)(p)
-                if opt == "sgd":
-                    m = {k: B1 * m[k] + g[k] for k in p}
-                    u = m
-                elif opt == "lion":
-                    u = {k: jnp.sign(B1 * m[k] + (1 - B1) * g[k]) for k in p}
-                    m = {k: B2 * m[k] + (1 - B2) * g[k] for k in p}
-                elif opt == "muon":
-                    pairs = {k: muon(g[k], m[k], MUON_MU, hp["eps"][k]) for k in p}
-                    u, m = {k: pairs[k][0] for k in p}, {k: pairs[k][1] for k in p}
-                else:
+                if opt == "adam":
                     u, m, v = adam(g, m, v, t, hp["eps"], B1, B2)
+                else:
+                    step_of = {"sgd": lambda k: heavy_ball(g[k], m[k], B1),
+                               "lion": lambda k: lion(g[k], m[k], 1 - B1, 1 - B2),
+                               "muon": lambda k: muon(g[k], m[k], MUON_MU, hp["eps"][k])}[opt]
+                    pairs = {k: step_of(k) for k in p}
+                    u, m = {k: pairs[k][0] for k in p}, {k: pairs[k][1] for k in p}
                 new = {k: p[k] - hp["lr"][k] * u[k] for k in p}
-                if decay == "torch":
-                    new = {k: new[k] - hp["lr"][k] * hp["wd"][k] * p[k] for k in p}
-                elif decay == "independent":
-                    new = {k: new[k] - hp["wd"][k] * p[k] for k in p}
+                if decay:
+                    new = {k: decayed(new[k], p[k], hp["lr"][k], hp["wd"][k], decay) for k in p}
                 return (new, m, v), None
 
             start = (params, zeros(params), zeros(params))

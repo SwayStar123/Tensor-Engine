@@ -35,6 +35,24 @@ def adam(g, m, v, t, eps, b1=0.9, b2=0.99):
     return {k: bias_corrected(m[k], v[k], t, b1, b2, eps[k]) for k in g}, m, v
 
 
+def heavy_ball(g, m, beta):
+    """One undamped momentum step on a leaf: (direction, momentum)."""
+    m = beta * m + g
+    return m, m
+
+
+def lion(g, m, r1, r2):
+    """One Lion step on a leaf, rates r = 1 - beta: (direction, momentum); r1 reads the sign, r2 advances m."""
+    import jax.numpy as jnp
+
+    return jnp.sign(m + r1 * (g - m)), m + r2 * (g - m)
+
+
+def decayed(new, p, lr, wd, form):
+    """``new`` with weight decay of the old ``p``: "torch" (lr wd p) or "independent" (wd p)."""
+    return new - (lr * wd if form == "torch" else wd) * p
+
+
 def orthogonalise(g, eps):
     """Five quintic Newton-Schulz steps of g / (||g||_F + eps), on the smaller side, no shape factor."""
     import jax.numpy as jnp

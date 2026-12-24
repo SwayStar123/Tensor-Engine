@@ -73,7 +73,8 @@ def test_shared_qk_norm_epsilon_sits_at_its_init_gradient():
 
 
 class _QKNormBlock(nn.Module):
-    """Pre-norm block over width (2 heads), QK-norm and a literal 1/sqrt(d_head); a unit gain marker on q or the logits."""
+    """Pre-norm block over width (2 heads), QK-norm and a literal 1/sqrt(d_head); a unit gain marker on q or the
+    logits."""
 
     def __init__(self, d, mark):
         super().__init__()
@@ -106,7 +107,8 @@ class _QKNormBlock(nn.Module):
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="findings_log 2026-12-24 AutoP differential: logit gain depends on the multiplier's placement")
+                   reason="findings_log 2026-12-24 AutoP differential: logit gain depends on the "
+                          "multiplier's placement")
 def test_free_multiplier_coefficients_do_not_depend_on_where_it_is_written():
     """A free multiplier's derived coefficients do not depend on where a mathematically identical one is written."""
     tok = torch.randint(0, 16, (4, 4), generator=torch.Generator().manual_seed(0))

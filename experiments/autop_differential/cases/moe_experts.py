@@ -68,21 +68,18 @@ AUTOP_RUNS = {f"{routing}_{opt}": {"program": autop_program(routing, opt),
               for routing in ("soft", "topk") for opt in ("sgd", "adam")}
 
 
-def engine_tables():
+def engine_model(routing):
+    """The builder `trace` calls with the expert count."""
     import torch
     from torch import nn
-
-    from tensor_engine import ADAM, MSE, SGD, derive_for, parameterize, trace
-    from ..engine_side import guarded, table
 
     global grouped_linear, route      # torch.fx records them as ops only where the forward finds them as globals
     from tensor_engine.primitives.grouped import grouped_linear
     from tensor_engine.primitives.route import route
 
     class MoE(nn.Module):
-        def __init__(self, experts, routing):
+        def __init__(self, experts):
             super().__init__()
-            self.routing = routing
             self.W0 = nn.Linear(D_IN, N, bias=False)
             self.R = nn.Linear(N, experts, bias=False)
             self.W1e = nn.Parameter(torch.randn(experts, 2 * N, N) / N ** 0.5)
@@ -93,13 +90,22 @@ def engine_tables():
             h = torch.relu(self.W0(x))
             probs = torch.softmax(self.R(h), -1)
             values = grouped_linear(torch.relu(grouped_linear(h, self.W1e)), self.W2e, batched=True)
-            mix = (probs.unsqueeze(-1) * values).sum(-2) if self.routing == "soft" else route(probs, values, K)
+            mix = (probs.unsqueeze(-1) * values).sum(-2) if routing == "soft" else route(probs, values, K)
             return self.wout(h + mix)
+
+    return MoE
+
+
+def engine_tables():
+    import torch
+
+    from tensor_engine import ADAM, MSE, SGD, derive_for, parameterize, trace
+    from ..engine_side import guarded, table
 
     x = torch.randn(B, D_IN)
 
     def one(routing, opt, fields):
-        traced = trace(lambda experts: MoE(experts, routing), lambda m: (x,), None, {"x": "BF"},
+        traced = trace(engine_model(routing), lambda m: (x,), None, {"x": "BF"},
                        axes={"experts": (4, 8)}, objective=MSE)
         derivation = derive_for(traced.graph, opt)
         out = table(parameterize(derivation, opt), "experts", LEAVES, fields)

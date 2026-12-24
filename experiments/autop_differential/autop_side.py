@@ -15,6 +15,16 @@ def _clean(value):
     return {k: float(v) for k, v in value.items()} if isinstance(value, dict) else value
 
 
+EPS_MISS = "term:div:const^"      # AutoP's requirement that an eps track the quantity it is added to
+
+
+def eps_only_repair(violations, table: dict) -> dict:
+    """The missed eps keys moved by their misses, when eps misses are all the table has; else {}."""
+    if not violations or not all(str(rule).startswith(EPS_MISS + "hp:eps/") for rule, _ in violations):
+        return {}
+    return {key: table[key] - float(miss) for key, miss in ((str(r)[len(EPS_MISS):], d) for r, d in violations)}
+
+
 def main(case: str, engine_path: str, out_path: str) -> None:
     from autop import autop, check
 
@@ -43,6 +53,9 @@ def main(case: str, engine_path: str, out_path: str) -> None:
             c = check(program, kwargs["base"], kwargs["symbol"], table, **scaled)
             entry["check_engine"] = {"meets": bool(c.meets), "violations": [list(map(str, v)) for v in c.violations],
                                      "as_written": _clean(c.as_written), "checked": table}
+            if repair := eps_only_repair(c.violations, table):
+                again = check(program, kwargs["base"], kwargs["symbol"], table | repair, **scaled)
+                entry["check_engine"]["eps_repair"] = {"meets": bool(again.meets), "keys": repair}
         out[name] = entry
     Path(out_path).write_text(json.dumps(out, indent=1))
 

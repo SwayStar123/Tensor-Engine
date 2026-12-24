@@ -16,7 +16,7 @@ meets=True without it, and on AutoP's own optax Adam).
 """
 from fractions import Fraction
 
-from .common import bias_corrected, mlp_mse, muon, zeros
+from .common import bias_corrected, decayed, heavy_ball, lion, mlp_mse, muon, zeros
 from .mlp_width_opts import D_IN, traced_mlp
 
 WIDTH, B_EVAL = 16, 4
@@ -56,11 +56,9 @@ def autop_program(opt):
                     if opt == "sgd":
                         u = g[k]
                     elif opt == "sgdm":
-                        nm[k] = (1 - hp["r1"]) * m[k] + g[k]
-                        u = nm[k]
+                        u, nm[k] = heavy_ball(g[k], m[k], 1 - hp["r1"])
                     elif opt == "lion":
-                        u = jnp.sign(m[k] + hp["r1"] * (g[k] - m[k]))
-                        nm[k] = m[k] + hp["r2"] * (g[k] - m[k])
+                        u, nm[k] = lion(g[k], m[k], hp["r1"], hp["r2"])
                     elif opt == "muon":
                         u, nm[k] = muon(g[k], m[k], 1 - hp["r1"], hp["eps"])
                     else:
@@ -68,10 +66,9 @@ def autop_program(opt):
                         nv[k] = v[k] + hp["r2"] * (g[k] ** 2 - v[k])
                         u = bias_corrected(nm[k], nv[k], t, 1 - hp["r1"], 1 - hp["r2"], hp["eps"])
                     new[k] = p[k] - hp["lr"] * u
-                    if opt == "adamw":
-                        new[k] = new[k] - hp["lr"] * hp["wd"] * p[k]
-                    elif opt == "adamw_indep":
-                        new[k] = new[k] - hp["wd"] * p[k]
+                    if opt.startswith("adamw"):
+                        form = "independent" if opt == "adamw_indep" else "torch"
+                        new[k] = decayed(new[k], p[k], hp["lr"], hp["wd"], form)
                 return (new, nm, nv, t + 1.0), None
 
             start = (params, zeros(params), zeros(params), jnp.float32(0.0))

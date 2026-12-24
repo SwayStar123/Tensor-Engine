@@ -1538,7 +1538,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - *Top-k member sum* (xfail `test_frontend_moe.py`): `grouped.py` `BROADCAST_BACKWARD`'s coherent branch reads
     `GROUPED_MEMBER_SUM` over all G members; read `SPARSE_ALIGNED_SUM` over the active k for a routed cotangent.
   - *Logit gain placement* (xfail `test_transformer_width.py`): a multiplier after q·k cannot relieve the absolute
-    "changes by O(1) per step" bound on the raw scores (`solve.py` ~2306, `_resolved` ~8730); bound the scores relative
+    "changes by O(1) per step" bound on the raw scores (`solve.py` `_bound_var`, ~2306); bound the scores relative
     to their consumer's multiplier. Also open: why the pre-matmul writing still reports a conflict (nondegenerate
     softmax input short n^-1/2).
   - *Indexed RoPE buffer* (xfail `test_frontend_reach.py`; `frontend.py` ~3973): under the fx trace (not

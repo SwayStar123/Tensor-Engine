@@ -1,8 +1,9 @@
-"""`python -m experiments.autop_differential.run <case> [...]`: the engine's tables, then AutoP's solve and its check of
-the engine's table (in AutoP's venv), then one side-by-side markdown table per run, under
-results/autop_differential/."""
+"""`python -m experiments.autop_differential.run [--autop-python PATH] <case> [...]`: the engine's tables, then AutoP's
+solve and its check of the engine's table (in AutoP's interpreter; `AUTOP_PYTHON` also names it), then one side-by-side
+markdown table per run, under results/autop_differential/."""
 from __future__ import annotations
 
+import argparse
 import importlib
 import json
 import os
@@ -12,7 +13,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parents[1] / "results" / "autop_differential"
-AUTOP_PYTHON = os.environ.get("AUTOP_PYTHON", "/home/user/autop_venv/bin/python")
 
 
 def fmt(v) -> str:
@@ -74,6 +74,10 @@ def run_section(run: str, e: dict, a: dict) -> list[str]:
     if chk.get("violations"):
         lines += ["", f"AutoP check of the {column} table misses: " + "; ".join(
             f"{r} by {d}" for r, d in chk["violations"][:12])]
+    if repair := chk.get("eps_repair"):
+        moved = ", ".join(f"{k} at {v:+g}" for k, v in repair["keys"].items())
+        lines += ["", f"Every miss is an eps. With only {moved}: meets={repair['meets']} (a NO row above may only be "
+                      "that miss seen through a symmetry)."]
     if not a["meets"]:
         lines += ["", "AutoP's own answer misses: " + "; ".join(f"{r} by {d}" for r, d in a["violations"][:12])]
     for k, v in notes.items():
@@ -90,13 +94,20 @@ def side_by_side(case: str, engine: dict, autop: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main(cases: list[str]) -> None:
+def main(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(description="Engine tables next to AutoP's.")
+    parser.add_argument("cases", nargs="+")
+    parser.add_argument("--autop-python", default=os.environ.get("AUTOP_PYTHON"),
+                        help="interpreter of the venv holding AutoP (default: $AUTOP_PYTHON)")
+    args = parser.parse_args(argv)
+    if not args.autop_python:
+        parser.error("name AutoP's interpreter with --autop-python or AUTOP_PYTHON")
     OUT.mkdir(parents=True, exist_ok=True)
-    for case in cases:
+    for case in args.cases:
         module = importlib.import_module(f"experiments.autop_differential.cases.{case}")
         engine_path, autop_path = OUT / f"{case}.engine.json", OUT / f"{case}.autop.json"
         engine_path.write_text(json.dumps(module.engine_tables(), indent=1))
-        subprocess.run([AUTOP_PYTHON, str(HERE / "autop_side.py"), case, str(engine_path), str(autop_path)],
+        subprocess.run([args.autop_python, str(HERE / "autop_side.py"), case, str(engine_path), str(autop_path)],
                        check=True, cwd=HERE)
         report = side_by_side(case, json.loads(engine_path.read_text()), json.loads(autop_path.read_text()))
         (OUT / f"{case}.md").write_text(report)
