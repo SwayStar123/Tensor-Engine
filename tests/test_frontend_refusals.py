@@ -37,7 +37,7 @@ def _trace(body, **options):
 
 
 def _scores(m, q, k):
-    heads = lambda y: y.view(2, 5, 2, m.width // 2).transpose(1, 2)  # noqa: E731
+    heads = lambda y: y.view(*y.shape[:2], 2, m.width // 2).transpose(1, 2)  # noqa: E731
     return heads(q) @ heads(k).transpose(-2, -1), heads(q)
 
 
@@ -431,3 +431,122 @@ def test_zero_pool_logits_are_a_zero_tensor_of_the_values_layout():
 def test_nonzero_fixed_pool_logits_are_refused():
     with pytest.raises(FrontendError, match=r"^pool: pool's fixed logits must be a zero table of the values' shape$"):
         trace(lambda width: _BlockAverage(width, torch.ones_like), TOKENS, (8, 16), {"x": "BTF"})
+
+
+class _Extents(nn.Module):
+    """``body(self, x)`` over a projected input, with a fixed (6, 6) buffer."""
+    def __init__(self, width, body):
+        super().__init__()
+        self.body = body
+        self.proj, self.head = nn.Linear(3, width, bias=False), nn.Linear(width, 5, bias=False)
+        self.register_buffer("adj", torch.ones(6, 6))
+
+    def forward(self, x):
+        return self.body(self, x)
+
+
+def _extents(body, x, layout="BTF", **options):
+    return trace(lambda width: _Extents(width, body), lambda _: (x,), (4, 8), {"x": layout}, **options)
+
+
+def _gain(norm):
+    def body(m, x):
+        h = m.proj(x)
+        return m.head(norm(h, h.shape[-1:], weight=torch.full((h.shape[-1],), 1.0 / x.shape[0])))
+    return body
+
+
+def _contrastive(m, x):
+    z = m.proj(x)
+    scores = z @ z.transpose(0, 1)
+    return scores.masked_fill(torch.ones(z.shape[0], z.shape[0]).triu(1).bool(), float("-inf"))
+
+
+@pytest.mark.parametrize("body, layout", [
+    (_gain(F.layer_norm), "BTF"),
+    (_gain(F.rms_norm), "BTF"),
+    (lambda m, x: m.head((m.adj / x.shape[0]) @ m.proj(x)), "BTF"),                # a fixed matmul operand
+    (lambda m, x: m.head(m.proj(x)[:, torch.arange(x.shape[1]) // x.shape[0]]), "BTF"),     # a gather's index
+    (_contrastive, "BF"),                                                          # a self-mask over the batch
+], ids=["layer_norm_gain", "rms_norm_gain", "matmul_table", "gather_index", "batch_self_mask"])
+def test_fixed_tables_computed_from_the_batch_extent_are_refused(body, layout):
+    """A const table is certified free of the extents where it is classified, whatever later reads it."""
+    x = torch.randn(4, 6, 3) if layout == "BTF" else torch.randn(4, 3)
+    with pytest.raises(FrontendError, match=r"is computed from the runtime batch extent: its traced value would be "
+                                            r"baked in as Θ\(1\)"):
+        _extents(body, x, layout, objective=CROSS_ENTROPY)
+
+
+def test_a_periodic_function_of_the_position_extent_is_refused():
+    """T % 8 agrees at T and T // 2 for T = 16; the second position point (T + 1) sees it."""
+    with pytest.raises(FrontendError, match=r"mul: \w+ is computed from the runtime position extent"):
+        _extents(lambda m, x: m.head(m.proj(x) * (x.shape[1] % 8 + 1)), torch.randn(4, 16, 3),
+                 objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("eps, reason", [
+    (lambda h, x: 1e-5 * (h.shape[-1] // h.shape[-1]), None),
+    (lambda h, x: 1.0 / x.shape[1], r"layer_norm: truediv is computed from the runtime position extent"),
+    (lambda h, x: 1e-5 * x.shape[0], r"layer_norm: mul is computed from the runtime batch extent"),
+], ids=["fixed", "position", "batch"])
+def test_layer_norm_eps_read_from_a_shape_is_certified(eps, reason):
+    def body(m, x):
+        h = m.proj(x)
+        return m.head(F.layer_norm(h, h.shape[-1:], eps=eps(h, x)))
+
+    if reason is None:
+        _extents(body, torch.randn(4, 6, 3), objective=CROSS_ENTROPY)
+        return
+    with pytest.raises(FrontendError, match=reason):
+        _extents(body, torch.randn(4, 6, 3), objective=CROSS_ENTROPY)
+
+
+def _harmonic(m, x):
+    n = sum(1.0 / (t + 1) for t in range(x.shape[1]))     # unrolled by Dynamo under a guard on T
+    return m.head(m.proj(x) / n)
+
+
+def _window(m, x):
+    if x.shape[1] > 8:
+        x = x[:, -8:]
+    return m.head(m.proj(x))
+
+
+def _branch_on_positions(m, x):     # FX cannot trace it: Dynamo does, the batch extent read as a scale
+    if x.shape[1] > 100:
+        x = x * 2
+    return m.head(m.proj(x) / x.shape[0])
+
+
+@pytest.mark.parametrize("body, x, reason", [
+    (_harmonic, torch.randn(4, 16, 3), r"its pos extent \(axis 1\): .*guards \[\"L\['x'\]\.size\(\)\[1\] == 16\"\]"),
+    (_window, torch.randn(4, 16, 3), r"its pos extent \(axis 1\): .*guards \[\"9 <= L\['x'\]\.size\(\)\[1\]\"\]"),
+    (_branch_on_positions, torch.randn(1, 16, 3), r"its batch extent \(axis 0\): Dynamo specialised it to the "
+                                                  r"literal 1 \(it specialises every extent of 0 or 1"),
+    (_harmonic, torch.randn(4, 1, 3), r"its pos extent \(axis 1\): Dynamo specialised it to the literal 1"),
+], ids=["unrolled_loop", "window_crop", "unit_batch", "unit_position"])
+def test_a_dynamo_trace_that_fixes_an_input_extent_is_refused(body, x, reason):
+    """Dynamo's graph holds only where its shape guards do; those on a batch or position extent (or one specialised
+    to a literal) would bake the traced extent in."""
+    with pytest.raises(FrontendError, match=r"input 'x': the Dynamo trace fixes " + reason):
+        _extents(body, x, objective=CROSS_ENTROPY)
+
+
+class _CrossAttention(nn.Module):
+    """Decoder queries attending to encoder keys, every head view sized by literals (no extent lineage)."""
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
+
+    def forward(self, src, tgt):
+        heads = lambda y: y.view(2, 5, 2, self.width // 2).transpose(1, 2)  # noqa: E731
+        scores = heads(self.q(tgt)) @ heads(self.k(src)).transpose(-2, -1)
+        return (scores.softmax(-1) @ heads(self.v(src))).transpose(1, 2).reshape(2, 5, self.width)
+
+
+def test_attention_keys_without_extent_lineage_are_refused():
+    """Traced with source length = target length, keys of no lineage are not counted as the queries."""
+    with pytest.raises(FrontendError, match=r"attention keys \(extents \(5, 5, 5\)\) have no extent lineage"):
+        trace(_CrossAttention, lambda m: (torch.randn(2, 5, m.width), torch.randn(2, 5, m.width)), (8, 16),
+              {"src": "BTF", "tgt": "BTF"}, objective=CROSS_ENTROPY, check=False)

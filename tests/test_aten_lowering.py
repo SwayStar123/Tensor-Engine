@@ -275,17 +275,17 @@ def test_a_gate_by_an_indicator_in_a_residual_stack_derives_as_relu():
     (lambda a, b: a.shape[0] ** b, r"pow_1: getitem is computed from the runtime batch extent"),
     (lambda a: a / a.shape[0], r"truediv: getitem is computed from the runtime batch extent"),
     (lambda a: torch.maximum(a, torch.tensor(-math.inf)), r"maximum lowered to Core ATen reads .*, a fixed table whose entries are not one finite literal"),
-    *[(body, r"maximum: \w+ is computed from the runtime batch extent") for body in (
+    *[(body, r"\w+\)?: \w+ is computed from the runtime batch extent") for body in (
         lambda a: torch.maximum(a, a.new_full((), a.shape[0])),
         lambda a: torch.maximum(a, torch.ones(()) * a.shape[0]),
         lambda a: torch.maximum(a, torch.ones(a.shape[0]).sum()),
         lambda a: torch.maximum(a, torch.ones_like(a).sum()),
         lambda a: torch.maximum(a, torch.arange(a.shape[0]).sum()))],
-    *[(body, r"maximum: \w+ is computed from the runtime position extent") for body in (
+    *[(body, r"\w+\)?: \w+ is computed from the runtime position extent") for body in (
         lambda a: torch.maximum(a, torch.ones(a.shape[1]).sum()),
         lambda a: torch.maximum(a, (torch.arange(a.shape[1]) + 0).sum()))],
     (lambda a: torch.maximum(a, a.new_full((), a.shape[1])), r"new_full: getitem is computed from the runtime position"),
-    *[(body, r"\w+: \w+ is computed from the runtime batch extent") for body in (     # the arithmetic arms' tables
+    *[(body, r"\w+\)?: \w+ is computed from the runtime batch extent") for body in (     # the arithmetic arms' tables
         lambda a: a / a.new_full((), a.shape[0]), lambda a: a * (torch.ones(()) * a.shape[0]),
         lambda a: a + torch.ones(a.shape[0]).sum(),
         lambda a: a * torch.ones(a.shape[0]).cumsum(0).reshape(-1, 1, 1),      # a batch-index table: not equivariant
@@ -304,12 +304,13 @@ def test_a_gate_by_an_indicator_in_a_residual_stack_derives_as_relu():
        r"axis") for body in (
         lambda a: a[:, :, None].expand(-1, -1, a.shape[0], -1).sum(2),
         lambda a: a.unsqueeze(2).repeat(1, 1, a.shape[0], 1).mean(2),
-        lambda a: a.unsqueeze(2).repeat_interleave(a.shape[0], dim=2).sum(2),
-        lambda a: a.unsqueeze(2).expand(-1, -1, a.new_ones(a.shape[0]).sum().long().item(), -1).sum(2))],
+        lambda a: a.unsqueeze(2).repeat_interleave(a.shape[0], dim=2).sum(2))],
     *[(body, r"sizes output axis 2 by the runtime batch extent, but it is traced as a feat axis") for body in (
         lambda a: a * a.sum(-1, keepdim=True).repeat(1, 1, a.shape[0]).sum(-1, keepdim=True),
         lambda a: a * a.sum(-1, keepdim=True).expand(torch.ones(a.shape[0], a.shape[1], a.shape[0]).shape)
-        .sum(-1, keepdim=True),
+        .sum(-1, keepdim=True))],
+    *[(body, r"\w+ \(a fixed table\): \w+ is computed from the runtime batch extent") for body in (   # a count table
+        lambda a: a.unsqueeze(2).expand(-1, -1, a.new_ones(a.shape[0]).sum().long().item(), -1).sum(2),
         lambda a: a * a.sum(-1, keepdim=True).repeat_interleave(torch.full((), a.shape[0]), dim=-1)
         .sum(-1, keepdim=True))],
     *[(body, r"sizes output axis 2 by the runtime position extent, but it is traced as a feat axis") for body in (

@@ -254,12 +254,13 @@ def padded_extent(source, before, after):
 
 def checked_key_count(n, query_axis: Axis, key_axis: Axis, query_sizes, key_sizes):
     """The key positions' count expression when it differs from the queries' (cross-attention, appended positions),
-    else None. Keys of UNKNOWN lineage are counted only as the queries, themselves UNKNOWN, at equal traced extents:
-    any other count would be read off the traced extents."""
+    else None. Keys of UNKNOWN lineage are refused: equal traced extents do not make them the queries' (an
+    encoder-decoder traced with source length = target length)."""
     key, query = canonical_extent(key_axis.runtime_position), canonical_extent(query_axis.runtime_position)
-    if lineage(key) == UNKNOWN and (lineage(query) != UNKNOWN or query_sizes != key_sizes):
-        raise FrontendError(f"{n.name}: attention keys (extents {key_sizes}) have no extent lineage to count them "
-                            f"from beside queries of {lineage(query)} extent (extents {query_sizes})")
+    if lineage(key) == UNKNOWN:
+        raise FrontendError(f"{n.name}: attention keys (extents {key_sizes}) have no extent lineage: their position "
+                            "axis is sized from no model input's extent and no fixed source, so their count would be "
+                            f"read off the traced extents (queries: {lineage(query)} extent, extents {query_sizes})")
     return None if key == query else key
 
 
@@ -404,6 +405,7 @@ SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x
 SHAPE_ONLY = {"expand", "view", "reshape", "repeat", "zeros", "ones"}     # scalar arguments set only the shape
 FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the given shape
 COPIES = {"expand", "expand_as", "broadcast_to", "repeat", "tile", "repeat_interleave"}  # sizes: `copy_extents`
+DYNAMO_EXTENTS = "tensor_engine_dynamo_extents"     # an input node's ``meta`` key: `_dynamo_extents`
 EXPORT_CONSTANT = "_tensor_engine_export_constant_"   # a Dynamo graph's tensor constant, as a module buffer
 EXPONENT_DENOMINATOR = 16     # `exponents` reads the nearest rational exponent with at most this denominator
 INDEX_READS = {"getitem", "__getitem__", "index_select", "take", "gather"}      # ops reading their first argument at indices
@@ -3416,7 +3418,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
     try:
         # equal extents keep their own symbols
         with torch.fx.experimental._config.patch(use_duck_shape=False), _state_restored(m):
-            exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
+            exported, guards = torch._dynamo.export(m, aten_graph=False)(*inputs)
     except Exception as export_error:
         branch = _data_dependent_branch(export_error)
         if branch is not None:
@@ -3440,6 +3442,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
         for index, node in enumerate(exported.graph.nodes):
             if node.op == "placeholder":
                 node.name = node.target = next(argument_names)
+                node.meta[DYNAMO_EXTENTS] = _dynamo_extents(node, guards)
             if node.op != "get_attr":
                 continue
             value = attribute(exported, node.target)
@@ -3459,6 +3462,29 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
     except Exception as reconstruction_error:
         raise FrontendError(f"torch.export graph reconstruction failed: {reconstruction_error}") \
             from reconstruction_error
+
+
+def _dynamo_extents(placeholder, guards) -> dict[int, str]:
+    """Each axis of a Dynamo graph's input ``placeholder`` (named as the forward's argument) whose graph holds at its
+    traced extent only: the reason (specialised to a literal, or guarded by shape control flow); the unconditional
+    ``2 <= size`` lower bound of every dynamic extent is no guard."""
+    value = placeholder.meta.get("example_value")
+    if not isinstance(value, torch.Tensor):
+        return {}
+    reasons = {}
+    for k, size in enumerate(value.shape):
+        source = f"L[{placeholder.name!r}].size()[{k}]"
+        guarded = [part for guard in guards if guard.code_list for code in guard.code_list
+                   for part in code.split(" and ")
+                   if source in part and "stride()" not in part and "storage_offset()" not in part
+                   and part != f"2 <= {source}"]
+        if isinstance(size, int):
+            reasons[k] = (f"Dynamo specialised it to the literal {size}"
+                          + (" (it specialises every extent of 0 or 1: use an example with extent >= 2)"
+                             if size <= 1 else f" (guards {guarded})"))
+        elif guarded:
+            reasons[k] = f"Dynamo's graph holds only under the guards {guarded} (control flow on it)"
+    return reasons
 
 
 CONSULTED = "tensor_engine_consulted"     # a graph's ``meta`` key: the modules a rewrite read beyond its graph's calls
@@ -5225,7 +5251,7 @@ class _Builder:
                     value.selection = (value.selection[0], rewrite(value.selection[1]))
         return rewritten(axes)
 
-    def depends_on_runtime_extent(self, value, batch: bool = False) -> bool:
+    def depends_on_runtime_extent(self, value, *, batch: bool) -> bool:
         """Whether ``value`` reads a runtime position extent (with ``batch``, or the batch extent)."""
         def runtime(axis):
             return axis.runtime_position is not None or batch and axis.role == "batch"
@@ -5244,13 +5270,13 @@ class _Builder:
             fx.map_arg((value.args, value.kwargs), dependencies.append)
         elif isinstance(value, (slice, tuple, list)):
             dependencies.extend((value.start, value.stop, value.step) if isinstance(value, slice) else value)
-        return any(self.depends_on_runtime_extent(arg, batch) for arg in dependencies)
+        return any(self.depends_on_runtime_extent(arg, batch=batch) for arg in dependencies)
 
     def extent_expression(self, n, value, what: str):
         """An integer argument computed from runtime position extents as a count expression the executor evaluates at
         the runtime extents (`selector_expression`), checked to give the traced value in every build; any other
         argument as traced (a literal)."""
-        if not self.depends_on_runtime_extent(value):     # no executor replays the batch extent
+        if not self.depends_on_runtime_extent(value, batch=False):     # no executor replays the batch extent
             self.reject_runtime_literal(value, f"{n.name}: {what}")
             values = {record[value.name] if isinstance(value, fx.Node) else value for record in self.records}
             if len(values) != 1:
@@ -5278,7 +5304,7 @@ class _Builder:
         not a tensor is certified by `extent_free`. ``sizes``: ``value`` only sets a view's sizes (`SHAPE_ONLY`), where
         the batch extent is the batch axis itself and passes; a runtime position extent refuses."""
         if sizes:
-            if self.depends_on_runtime_extent(value):
+            if self.depends_on_runtime_extent(value, batch=False):
                 raise FrontendError(f"{what}: resolving a runtime position extent to its traced value is not supported")
             return
         fx.map_arg(value, lambda m: None if isinstance(self.records[0].get(m.name), torch.Tensor)
@@ -5584,6 +5610,9 @@ class _Builder:
             if op_key(n1) in COPIES:
                 self.copy_roles[n1.name] = self.copy_extents(n1)
             value = self.visit(n1)
+            if isinstance(value, Value) and value.kind == "const" \
+                    and isinstance(self.records[0].get(n1.name), torch.Tensor):
+                self.extent_free(n1, f"{n1.name} (a fixed table)")     # every reader bakes a const in as traced
             self.values[n1.name] = value
             if self.copy_roles.get(n1.name):
                 self.check_copy_roles(n1)
@@ -5905,9 +5934,10 @@ class _Builder:
             if not (target in ("add", "iadd", *SUBTRACTIONS) or target == "scaled_dot_product_attention" and not any(
                     isinstance(v, Value) and v.kind == "gathered" for v in attended)):
                 raise FrontendError(f"{n1.name}: {GATHERED_USE}")
-        # scalar arguments: an expand's sizes, or numbers that are not a runtime extent
+        # scalar arguments: an expand's sizes, or numbers that are not a runtime position extent (a batch-derived one
+        # may size or fill a const, which `extent_free` certifies when the const is classified)
         scalars = all(isinstance(v, Value) or isinstance(v, tuple) and all(isinstance(x, numbers.Number) for x in v)
-                      and (target in SHAPE_ONLY or not self.depends_on_runtime_extent(node))
+                      and (target in SHAPE_ONLY or not self.depends_on_runtime_extent(node, batch=False))
                       for node, v in zip(operand_nodes, tensor_args))
         if values and scalars and target in VALUE_FREE or not values and scalars and n1.target in FACTORIES:
             return Value(None, [], "const")   # values independent of the operands', e.g. new_ones, torch.ones(n)
@@ -6369,6 +6399,11 @@ class _Builder:
         axes = []
         for k, letter in enumerate(layout):
             role = LAYOUT_ROLES[letter]
+            guarded = next((reason for node in self.groups[n.name]
+                            if (reason := node.meta.get(DYNAMO_EXTENTS, {}).get(k))), None)
+            if role != "feat" and guarded:
+                raise FrontendError(f"input {n.name!r}: the Dynamo trace fixes its {role} extent (axis {k}): {guarded}, "
+                                    "so the graph would bake the traced extent in")
             self.unit_batch |= role == "batch" and 1 in self.sizes(n, k)
             if role == "batch":
                 self.batch_extents.add(self.sizes(n, k)[0])
@@ -7456,8 +7491,7 @@ class _Builder:
                 self.record_param(name, self.params[0][name])
                 self.refuse_zero_gain(n1.name, name, weight_node)
             eps_index, eps_default = (4, 1e-5) if is_layer_norm else (3, None)     # torch's defaults
-            eps_values = [node_argument(node, "eps", eps_index, eps_default)
-                          for node in self.groups[n1.name]]
+            eps_values = self.literal(n1, eps_index, "eps", eps_default)     # certified free of the extents
             if any(value != eps_values[0] for value in eps_values[1:]):
                 raise FrontendError(f"{n1.name}: normalization epsilon varies between builds")
             eps = eps_values[0]
@@ -7754,7 +7788,7 @@ class _Builder:
         2n + 1 entries (rows repeated in turn) and cut to n - 1 (not for n = 1, where no smaller batch runs), where it is
         the record resized the same way along every axis whose length changed (a batch-shaped table passes, one
         depending on the batch index or extent does not), and with their
-        position axes cut to n // 2 (2 for n = 1), where it holds the record on the index range both cover (a number:
+        position axes cut to n // 2 (2 for n = 1) and grown to n + 1, where it holds the record on the index range both cover (a number:
         equals it). Returns the tensor values; refuses naming the input or extent otherwise, or when a replay fails
         (state or an in-place write the record does not show fails the first replay). A finite check: a value equal at
         those extents and not at others (``min(B, c)``, c < n) passes (`docs/todo.md`)."""
@@ -7787,7 +7821,7 @@ class _Builder:
     def replays(self, read, outs, what: str, fixed: bool = False, shaped=()):
         """`extent_free`'s replays: for each build k and step (``extent``: "" for the recorded inputs, "batch" for their
         batch axes grown from n to 2n + 1 entries and then, if one has n >= 2, cut to n - 1, "position" for their
-        position axes cut to n // 2 (2 for n = 1); only the first with ``fixed``), yields (k, (extent,
+        position axes cut to n // 2 (2 for n = 1) and then grown to n + 1; only the first with ``fixed``), yields (k, (extent,
         `_replayed_equal`'s resize), the replayed values of fx nodes ``outs``, then those of ``shaped``). It replays
         the nodes whose values reach ``outs`` (`_certificate_inputs`); a tensor they read only the metadata of, and each
         of ``shaped`` (read for its sizes), is its record sized at the step (`stand_in`), or replayed where its traced
@@ -7800,7 +7834,9 @@ class _Builder:
             ("batch", "batch", lambda n: 2 * n + 1, "repeat"),
             # a second batch point: a value saturating at the traced n is unchanged by growth; n = 1 has no smaller run
             *([("batch", "batch", lambda n: n - 1 if n > 1 else n, "repeat")] if batched > 1 else []),
-            ("position", "pos", lambda n: n // 2 if n > 1 else 2, "prefix")) if step[1] in present and not fixed)]
+            ("position", "pos", lambda n: n // 2 if n > 1 else 2, "prefix"),
+            # a second position point: n + 1 is coprime to n, so no period of a function of T (T % 8) passes both
+            ("position", "pos", lambda n: n + 1, "prefix")) if step[1] in present and not fixed)]
         for k, record in enumerate(self.records):
             bases = {nodes[k].name: name for name, nodes in self.groups.items()}
             nodes = [self.groups[m.name][k] for m in outs]
@@ -8148,7 +8184,7 @@ class _Builder:
         Its start must be a fixed offset from the sequence's start and its stop from its end (literals, a start
         nonnegative, a stop negative or open): the ids then keep the tokens' extent up to a constant at every length."""
         k = self.position_axis_of(n, ids)
-        if len(set(self.literal(n, 1))) != 1 or self.depends_on_runtime_extent(n.args[1]):
+        if len(set(self.literal(n, 1))) != 1 or self.depends_on_runtime_extent(n.args[1], batch=True):
             raise FrontendError(f"{n.name}: a slice of window ids by bounds computed from runtime extents or "
                                 "differing between builds; only fixed offsets from the sequence's ends are modelled")
         items = _index_items(n.args[1], len(ids.axes))
@@ -8771,7 +8807,7 @@ class _Builder:
             return False
         tensors = _ancestors([node], through)
         return not any(m.op == "placeholder" for m in tensors) and not any(
-            self.depends_on_runtime_extent(m) for m in scalars)
+            self.depends_on_runtime_extent(m, batch=True) for m in scalars)
 
     def traced_zero(self, table_node) -> bool:
         """Whether fixed table ``table_node`` is all zeros in every traced build."""
@@ -10421,7 +10457,7 @@ class _Builder:
         # position axes sliced, the rest whole: a crop where the bounds read runtime extents, several axes are cut or
         # the axis is not a token layout's (the selection below needs one)
         cut = [j for j, item in enumerate(raw_items) if item != slice(None)]
-        runtime = any(isinstance(item, slice) and self.depends_on_runtime_extent(item) for item in raw_items)
+        runtime = any(isinstance(item, slice) and self.depends_on_runtime_extent(item, batch=False) for item in raw_items)
         if cut and len(raw_items) <= rank and all(isinstance(raw_items[j], slice) and x.axes[j].role == "pos"
                                                   for j in cut) \
                 and (runtime or cut != [1] or not self.standard_layout(x)):
@@ -10739,9 +10775,9 @@ class _Builder:
         if isinstance(sizes, (tuple, list)):
             size = sizes[k]
             return (self.extent_expression(n, size, "the zeros' extent")
-                    if self.depends_on_runtime_extent(size) else None)
+                    if self.depends_on_runtime_extent(size, batch=False) else None)
         axes = self.shape_axes(sizes)
-        if axes is None and self.depends_on_runtime_extent(sizes):
+        if axes is None and self.depends_on_runtime_extent(sizes, batch=False):
             raise FrontendError(f"{n.name}: the zeros' shape {_expression(sizes)} reads a runtime position extent "
                                 "through an expression whose entries are not read one by one")
         return None if axes is None else axes[k].runtime_position
