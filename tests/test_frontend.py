@@ -8,6 +8,7 @@ import weakref
 from dataclasses import replace
 from fractions import Fraction
 from functools import partial
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -7801,7 +7802,7 @@ def test_reshape_refuses_a_runtime_extent_folded_into_features(layout, fan_in, f
 
     examples = lambda _: (torch.randn(2, 4, 8) if layout == "BTF" else torch.randn(2, 3),)
     with pytest.raises(FrontendError, match=r"reshape(?:_\d+)?: flattening into features a batch axis or a position "
-                                            r"axis whose extent is read at runtime is not modelled"):
+                                            r"axis whose extent is not fixed \(read at runtime"):
         trace(Model, examples, (4, 8), {"x": layout})
 
 
@@ -7812,6 +7813,8 @@ _REGROUPS = {     # (input, layout, the regroup of the projected h, the regroupe
     "patchify": ((2, 3, 4, 4), "BCHW", lambda h: h.reshape(*h.shape[:2], h.shape[2] // 2, 2, h.shape[3] // 2, 2), 2),
     "grid_merge": ((2, 3, 4, 4), "BCHW", lambda h: h.reshape(*h.shape[:2], h.shape[2] * h.shape[3]), 2),
     "grid_merge_literal": ((2, 3, 4, 4), "BCHW", lambda h: h.reshape(h.shape[0], h.shape[1], 16), 2),
+    "grid_merge_literal_split": ((2, 3, 4, 4), "BCHW",
+                                 lambda h: h.reshape(h.shape[0], h.shape[1], 16).view(h.shape[0], h.shape[1], 2, 8), 3),
 }
 
 
@@ -7830,7 +7833,7 @@ def _regrouped_reader(form, reader):
     return Model, (lambda _: (torch.randn(*shape),)), {"x": layout}
 
 
-@pytest.mark.parametrize("form", [form for form in _REGROUPS if form != "grid_merge_literal"])
+@pytest.mark.parametrize("form", [form for form in _REGROUPS if not form.startswith("grid_merge_literal")])
 def test_a_regrouped_position_extent_read_as_a_constant_is_refused(form):
     """A head split, row unflatten, window split, patchify or grid merge keeps the position axis's runtime extent
     expression, so its size read back as a scalar is replayed at the cut positions and refused."""
@@ -7840,13 +7843,14 @@ def test_a_regrouped_position_extent_read_as_a_constant_is_refused(form):
         trace(model, examples, (4, 8), layout)
 
 
+@pytest.mark.parametrize("form", ["grid_merge_literal", "grid_merge_literal_split"])
 @pytest.mark.parametrize("reader", [lambda h, dim: h.shape[dim] // 2, lambda h, dim: h.new_full((), h.shape[dim])],
                          ids=["floordiv", "new_full"])
-def test_a_runtime_grid_regrouped_to_a_literal_extent_is_not_a_fixed_axis(reader):
-    """A runtime grid merged into a literal extent has no fixed extent: with the core, the regroup records no executed
-    literal for it (`_Builder.regroup`), so its size read back is replayed in full and refused, not stood in at the
-    traced size and baked in."""
-    model, examples, layout = _regrouped_reader("grid_merge_literal", reader)
+def test_a_runtime_grid_regrouped_to_a_literal_extent_is_not_a_fixed_axis(reader, form):
+    """A runtime grid merged into a literal extent has UNKNOWN lineage, and so has every regroup of it (literal sizes
+    included: only FIXED parts give a literal), so its size read back is replayed in full and refused, not stood in at
+    the traced size and baked in."""
+    model, examples, layout = _regrouped_reader(form, reader)
     with pytest.raises(FrontendError, match=r"could not be replayed at other batch and position extents .*shape "
                                             r"'\[2, 4, 16\]' is invalid"):
         trace(model, examples, (4, 8), layout)
@@ -9884,24 +9888,28 @@ def test_matmul_cross_attention_key_count_is_the_source_extent():
 
 
 # unit test only: every traced route gives attention operands an input lineage (parameters cannot be attention operands)
-def test_axes_without_lineage_need_equal_traced_extents():
-    from types import SimpleNamespace
-
+def test_keys_without_lineage_are_counted_only_as_lineage_free_queries_of_equal_extents():
     from tensor_engine.frontend import Axis, checked_key_count
 
-    n, bare = SimpleNamespace(name="attn"), Axis("pos")
-    assert checked_key_count(n, bare, bare, (4, 8), (4, 8)) is None
-    with pytest.raises(FrontendError, match=r"attn: attention query extents \(4, 8\) and key extents \(6, 12\) differ"):
-        checked_key_count(n, bare, bare, (4, 8), (6, 12))
+    bare, fixed, runtime = Axis("pos"), Axis("pos", runtime_position=4), Axis("pos", runtime_position=("input", "x", 1))
+    assert checked_key_count(_ATTN, bare, bare, (4, 8), (4, 8)) is None
+    for query, sizes in ((bare, (6, 12)), (fixed, (4, 4)), (runtime, (4, 8))):
+        with pytest.raises(FrontendError, match=r"attn: attention keys \(extents .*\) have no extent lineage"):
+            checked_key_count(_ATTN, query, bare, (4, 4) if query is fixed else (4, 8), sizes)
+
+
+_ATTN = SimpleNamespace(name="attn")
 
 
 def test_self_attention_lineage_in_either_operand_order_records_no_key_count():
-    from tensor_engine.frontend import Axis, finite_key_count
+    from tensor_engine.frontend import Axis, checked_key_count
 
     a, b = ("input", "x", 1), ("input", "x", 2)
+    count = lambda query, key: checked_key_count(_ATTN, Axis("pos", runtime_position=query),  # noqa: E731
+                                                 Axis("pos", runtime_position=key), (), ())
     for query, key in ((("mul", a, b), ("mul", b, a)), (("mul", b, a), ("mul", a, b))):
-        assert finite_key_count(Axis("pos", runtime_position=query), Axis("pos", runtime_position=key)) is None
-    assert finite_key_count(Axis("pos", runtime_position=a), Axis("pos", runtime_position=("add", a, 1))) == ("add", a, 1)
+        assert count(query, key) is None
+    assert count(a, ("add", a, 1)) == ("add", a, 1)
 
 
 def test_traced_input_extents_reach_attention_predictions_and_first_step():
@@ -10027,15 +10035,16 @@ def test_window_attention_scores_keep_the_stored_key_count():
 
 
 def test_extent_canonicalisation_flattens_associative_trees_and_folds_literals():
-    from tensor_engine.frontend import Axis, finite_key_count
+    from tensor_engine.frontend import Axis, checked_key_count
 
     a, b, c = (("input", "x", k) for k in range(3))
-    axis = lambda extent: Axis("pos", runtime_position=extent)  # noqa: E731
+    count = lambda query, key: checked_key_count(_ATTN, Axis("pos", runtime_position=query),  # noqa: E731
+                                                 Axis("pos", runtime_position=key), (), ())
     left = ("add", ("add", a, b), ("add", c, 1), 2)
     right = ("add", 3, c, ("add", b, a))
-    assert finite_key_count(axis(left), axis(right)) is None
-    assert finite_key_count(axis(("mul", ("mul", a, 2), ("mul", b, 3))), axis(("mul", 6, b, a))) is None
-    assert finite_key_count(axis(left), axis(("add", 4, c, b, a))) == ("add", a, b, c, 4)
+    assert count(left, right) is None
+    assert count(("mul", ("mul", a, 2), ("mul", b, 3)), ("mul", 6, b, a)) is None
+    assert count(left, ("add", 4, c, b, a)) == ("add", a, b, c, 4)
 
 
 def test_chained_matmul_cross_attention_keeps_query_lineage_and_source_key_count():

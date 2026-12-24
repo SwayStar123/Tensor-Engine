@@ -69,7 +69,7 @@ from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
-from . import aten_lowering, certified, core
+from . import aten_lowering, certified
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
@@ -170,8 +170,9 @@ def set_multiplier_values(values: Mapping[str, float], ratios: Mapping[str, Frac
 class Axis:
     role: str                  # "batch", "pos" or "feat"
     dim: Dim | None = None     # engine dim for feature axes
-    # Execution lineage is not part of structural axis equality (e.g. token and position embeddings align).
-    runtime_position: tuple | None = field(default=None, compare=False)
+    # Execution lineage (`lineage`: RUNTIME, FIXED or UNKNOWN) is not part of structural axis equality (e.g. token and
+    # position embeddings align).
+    runtime_position: tuple | int | None = field(default=None, compare=False)
     source_extent: tuple | None = field(default=None, compare=False)
     # batch and position axes a reshape flattened into this batch axis, with their sizes (`_Builder.reshape`)
     merged: tuple | None = field(default=None, compare=False)
@@ -223,14 +224,23 @@ def _combined_terms(terms: list) -> list:
             for base, coefficient in coefficients.values() if coefficient]
 
 
-def read_at_runtime(extent) -> bool:
-    """Whether a runtime extent expression reads a runtime size: one built from literals alone (or whose runtime terms
-    cancel, `canonical_extent`) is fixed."""
+RUNTIME, FIXED, UNKNOWN = "runtime", "fixed", "unknown"
+
+
+def lineage(extent) -> str:
+    """An extent lineage's kind: RUNTIME (an expression reading a model input's extent), FIXED (literals alone, or
+    runtime terms that cancel, `canonical_extent`; recorded only from a source proving it fixed: a literal or fixed
+    index, a fixed table, a parameter, fixed parts) or UNKNOWN (None: no lineage, so possibly runtime)."""
     def reads(e) -> bool:
         if isinstance(e, tuple) and e[0] != "input":
             return any(reads(operand) for operand in e[1:])
         return e is not None and not isinstance(e, (int, float))
-    return reads(canonical_extent(extent))
+    return UNKNOWN if extent is None else RUNTIME if reads(canonical_extent(extent)) else FIXED
+
+
+def fixed_extent(axis: "Axis") -> bool:
+    """Whether a position axis's extent is positively fixed: a FIXED lineage, or a size-1 axis the model inserted."""
+    return axis.inserted or lineage(axis.runtime_position) == FIXED
 
 
 def padded_extent(source, before, after):
@@ -242,27 +252,15 @@ def padded_extent(source, before, after):
     return ("add", source, before, after)
 
 
-def finite_key_count(query_axis: Axis, key_axis: Axis):
-    """The key positions' count expression when it differs from the queries' (cross-attention, appended positions),
-    else None."""
-    if key_axis.runtime_position is None and read_at_runtime(query_axis.runtime_position):
-        raise FrontendError("attention over a fixed-size key axis with a runtime-varying query axis: its key count "
-                            "is not represented")
-    key = canonical_extent(key_axis.runtime_position)
-    if key == canonical_extent(query_axis.runtime_position):
-        return None
-    return key
-
-
 def checked_key_count(n, query_axis: Axis, key_axis: Axis, query_sizes, key_sizes):
-    """`finite_key_count`, checked against the traced extents: axes without an input lineage carry no count, so
-    extents that differ between them would silently read as the queries'."""
-    if key_axis.runtime_position is None and not read_at_runtime(query_axis.runtime_position) and query_sizes != key_sizes:
-        if query_axis.runtime_position is None or len(set(key_sizes)) != 1:
-            raise FrontendError(f"{n.name}: attention query extents {query_sizes} and key extents {key_sizes} differ "
-                                "but their position axes have no input lineage to count the keys from")
-        return key_sizes[0]     # fixed keys against fixed queries (None queries may be the sequence)
-    return finite_key_count(query_axis, key_axis)
+    """The key positions' count expression when it differs from the queries' (cross-attention, appended positions),
+    else None. Keys of UNKNOWN lineage are counted only as the queries, themselves UNKNOWN, at equal traced extents:
+    any other count would be read off the traced extents."""
+    key, query = canonical_extent(key_axis.runtime_position), canonical_extent(query_axis.runtime_position)
+    if lineage(key) == UNKNOWN and (lineage(query) != UNKNOWN or query_sizes != key_sizes):
+        raise FrontendError(f"{n.name}: attention keys (extents {key_sizes}) have no extent lineage to count them "
+                            f"from beside queries of {lineage(query)} extent (extents {query_sizes})")
+    return None if key == query else key
 
 
 @dataclass
@@ -5201,8 +5199,8 @@ class _Builder:
     def rebase_position_lineage(self, axes: list[Axis], graph_input: Tensor, source) -> list[Axis]:
         """Make extents represented by an encoded input (the FX node ``source``) read that Graph input's physical
         axes."""
-        replacements = {axis.runtime_position: ("input", graph_input.name, k)
-                        for k, axis in enumerate(axes) if axis.runtime_position is not None}
+        replacements = {axis.runtime_position: ("input", graph_input.name, k)     # a FIXED literal stays itself
+                        for k, axis in enumerate(axes) if lineage(axis.runtime_position) == RUNTIME}
         for k, axis in enumerate(axes):
             if axis.role == "pos":
                 self.record_extent((graph_input.name, k), self.sizes(source, k))
@@ -7175,8 +7173,7 @@ class _Builder:
                                     zero_init=self.is_zero(parameter_name), param_name=parameter_name,
                                     uses=self.factor(*batch_counts))
             token = self.g.reshape(token, (heads, head_dim), f"{n.name}_{label}_token_heads")
-            extent = axis.runtime_position or self.sizes(n.args[1], 1 if mod.batch_first else 0)[0]
-            extent = ("add", extent, 1)
+            extent = None if axis.runtime_position is None else ("add", axis.runtime_position, 1)
             output = self.g.concat([source, token], (heads, head_dim), f"{n.name}_{label}_append",
                                    along="positions")
             return output, replace(axis, runtime_position=extent, source_extent=extent)
@@ -7861,7 +7858,7 @@ class _Builder:
         sizes = {}
         for j, axis in enumerate(value.axes):
             try:
-                if axis.role not in ("batch", "pos") and read_at_runtime(axis.runtime_position):
+                if axis.role not in ("batch", "pos") and lineage(axis.runtime_position) == RUNTIME:
                     return None
                 if axis.role == "batch" and (axis.merged is not None or batch != {x.shape[j]}) \
                         or axis.role == "pos" and (axis.runtime_position is None
@@ -7983,7 +7980,7 @@ class _Builder:
         axes = list(x.axes)
         for k in affected:
             source, (before, after) = axes[k].runtime_position, replayed[k]
-            extent = self.sizes(n, k)[0] if source is None else ("add", source, before + after) \
+            extent = None if source is None else ("add", source, before + after) \
                 if (before, after) == amounts[k] else padded_extent(source, before, after)
             axes[k] = Axis("pos", runtime_position=extent)
         output = self.g.spatial_transform(x.tensor, n.name, ("pad", expressions, value),
@@ -8022,7 +8019,7 @@ class _Builder:
         axes = list(x.axes)
         for k, factor in enumerate(factors, 2):
             source = axes[k].runtime_position
-            axes[k] = Axis("pos", runtime_position=self.sizes(n, k)[0] if source is None else ("mul", source, factor))
+            axes[k] = Axis("pos", runtime_position=None if source is None else ("mul", source, factor))
         input_shape = tuple("batch" if axis.role == "batch" else
                             self.dim(*self.sizes(n.args[0], k)).size if axis.role == "pos" else
                             self.dim(*self.sizes(n.args[0], k)) for k, axis in enumerate(x.axes))
@@ -8910,9 +8907,9 @@ class _Builder:
         axis, sizes = x.axes[k], self.sizes(source, k)
         if axis.role == "batch":
             return Count(B, "batch")        # the engine's batch axis (`sde.B`), whatever the traced batch sizes
-        if axis.runtime_position is None and len(set(sizes)) != 1:
+        if not axis.inserted and axis.runtime_position is None:
             raise FrontendError(f"{n.name}: a reduction over a position axis of unknown count")
-        return Count(self.factor(*sizes), sizes[0] if axis.runtime_position is None else axis.runtime_position)
+        return Count(self.factor(*sizes), 1 if axis.inserted else axis.runtime_position)
 
     def record_layout(self, x: Value) -> None:
         """`Traced.executed_layouts` and `Traced.axis_dims` of ``x``'s tensor, where each torch axis is one executed
@@ -9546,11 +9543,10 @@ class _Builder:
         axes, i, j, flattened, folded = [], 0, 0, False, []
         while i < len(ins) or j < len(outs):
             if i < len(ins) and ins[i] == one and (j >= len(outs) or outs[j] != one):
-                if read_at_runtime(x.axes[i].runtime_position):
-                    raise FrontendError(f"{n.name}: a position axis of traced extent 1 that its runtime extent can "
-                                        "grow "
-                                        "(e.g. one window at the traced size) is merged away; trace at an input size "
-                                        "where it exceeds 1")
+                if x.axes[i].role == "pos" and not fixed_extent(x.axes[i]):
+                    raise FrontendError(f"{n.name}: a position axis of traced extent 1 whose extent is not fixed "
+                                        f"({lineage(x.axes[i].runtime_position)} lineage: e.g. one window at the "
+                                        "traced size) is merged away; trace at an input size where it exceeds 1")
                 i += 1
                 continue
             # a traced size-1 output is a new axis unless its extent reads a runtime extent (a split, e.g. one window)
@@ -9589,19 +9585,23 @@ class _Builder:
             # the role of the parts that grow between builds; among fixed parts only, the largest's
             grown = {x.axes[k].role for k in group_in if len(set(ins[k])) > 1}
             role = grown.pop() if len(grown) == 1 else x.axes[max(group_in, key=lambda k: order(ins[k]))].role
-            if role not in ("batch", "pos") and any(
-                    x.axes[k].role == "batch" or read_at_runtime(x.axes[k].runtime_position) for k in group_in):
+            # every part a feature or a fixed position: the group's extents are fixed
+            fixed = all(axis.role == "feat" or axis.role == "pos" and fixed_extent(axis) for axis in parts)
+            if role not in ("batch", "pos") and not fixed:
                 raise FrontendError(f"{n.name}: flattening into features a batch axis or a position axis whose extent "
-                                    "is read at runtime is not modelled (only a fixed block of positions folds)")
+                                    "is not fixed (read at runtime, or of unknown lineage) is not modelled (only a "
+                                    "fixed block of positions folds)")
             positions = [k for k in group_in if x.axes[k].role == "pos" and ins[k] != one]
-            if role == "feat" and positions and not any(read_at_runtime(x.axes[k].runtime_position) for k in positions):
+            if role == "feat" and positions:
                 folded += group_in      # fixed positions folded into features, as `flatten` folds them
-            runtime_inputs = [k for k in group_in if read_at_runtime(x.axes[k].runtime_position)]
+            runtime_inputs = [k for k in group_in if lineage(x.axes[k].runtime_position) == RUNTIME]
+            unknown = any(axis.role == "pos" and not axis.inserted and lineage(axis.runtime_position) == UNKNOWN
+                          for axis in parts)
             runtime_outputs = {k: runtime_shape[k] for k in group_out
                                if runtime_inputs and runtime_shape[k] is not None}
             inferred_outputs = [k for k in group_out
                                 if isinstance(shape_args[k], int) and shape_args[k] == -1]
-            if runtime_inputs and not runtime_outputs and len(inferred_outputs) == 1:
+            if runtime_inputs and not runtime_outputs and len(inferred_outputs) == 1 and not unknown:
                 # the inferred extent: the merged inputs' over the other outputs'
                 fixed_sizes = [ins[k] for k in group_in if k not in runtime_inputs]
                 divisors = [outs[k] for k in group_out if k != inferred_outputs[0]]
@@ -9625,9 +9625,11 @@ class _Builder:
                     "read from the runtime extents (literal sizes, or an expression other than products and floor "
                     "quotients of tensor sizes, e.g. int(T ** 0.5)); write each from the input's sizes (e.g. an "
                     "unpatchify's grid as x.shape[-2] // patch)")
-            if role == "pos" and positions and not runtime_inputs and all(
-                    x.axes[k].runtime_position is not None for k in positions):     # every part a fixed lineage
+            if role == "pos" and positions and fixed:      # a literal only where every part is fixed
                 runtime_outputs = {k: outs[k][0] for k in group_out if len(set(outs[k])) == 1}
+            elif role == "pos" and runtime_outputs and not unknown:     # a literal beside the runtime outputs
+                runtime_outputs |= {k: shape_args[k] for k in group_out if k not in runtime_outputs
+                                    and type(shape_args[k]) is int and shape_args[k] > 0 and len(set(outs[k])) == 1}
             kept = x.axes[group_in[0]].merged if len(group_in) == len(group_out) == 1 else None   # rows kept whole
             axes += [Axis(role, self.dim(*outs[k]) if role == "feat" else None,
                          runtime_position=runtime_outputs.get(k), merged=kept) for k in group_out]
@@ -9699,12 +9701,6 @@ class _Builder:
                 if x.physical_axes is not None else 0)
             shape = self.physical_shape(n, axes)
             output.producer.attrs["physical_shape"] = tuple(shape)
-            # An executed literal is a fixed extent only where no source position is runtime (else unknown: replayed);
-            # an inserted singleton is a broadcast placeholder, not a position source.
-            if core.available() and not any(axis.role == "pos" and read_at_runtime(axis.runtime_position)
-                                            for axis in x.axes):
-                axes = [replace(axis, runtime_position=size) if axis.role == "pos" and not axis.inserted else axis
-                        for axis, size in zip(axes, shape, strict=True)]
             result = Value(output, axes)
             if not self.standard_layout(result):
                 result.physical_axes = [axis.role for axis in axes]
@@ -9805,10 +9801,9 @@ class _Builder:
         group = x.axes[start:end + 1]
         after = x.axes[end + 1:]
         if all(a.role == "pos" for a in group):
-            sources = [a.runtime_position if a.runtime_position is not None else self.sizes(n.args[0], start + k)[0]
-                       for k, a in enumerate(group)]
-            runtime_position = (canonical_extent(("mul", *sources)) if any(a.runtime_position is not None for a in group)
-                                else None)
+            # an inserted singleton counts 1; any part of unknown lineage leaves the product unknown
+            sources = [1 if a.inserted else a.runtime_position for a in group]
+            runtime_position = None if None in sources else canonical_extent(("mul", *sources))
             # the keys alone stay keys; merged with other positions the axis is (query, key) pairs: no loss role
             spread = [k for k, a in enumerate(group) if any(size != 1 for size in self.sizes(n.args[0], start + k))]
             keys = (all(group[k].keys for k in spread) or None) if any(a.keys for a in group) else False
@@ -9825,10 +9820,11 @@ class _Builder:
         """Position axes of fixed extent flattened with features (``group``: the flattened axes; a space-to-depth, e.g.
         Swin's patch merging): an executed regrouping, each output entry one input entry; the positions shrink by a
         fixed factor."""
-        if any(x.axes[k].role != "feat" and (x.axes[k].role != "pos" or read_at_runtime(x.axes[k].runtime_position)
+        if any(x.axes[k].role != "feat" and (x.axes[k].role != "pos" or not fixed_extent(x.axes[k])
                                              or len(set(self.sizes(n.args[0], k))) != 1) for k in group):
             raise FrontendError(f"{n.name}: flattening into features a batch axis or a position axis whose extent "
-                                "grows or is read at runtime is not modelled (only a fixed block of positions folds)")
+                                "grows or is not fixed (read at runtime, or of unknown lineage) is not modelled (only "
+                                "a fixed block of positions folds)")
         x = self.position_layout(n, x, n.args[0])
         if x.physical_axes is None:
             x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
@@ -9940,10 +9936,7 @@ class _Builder:
         taps = self.dim(*([math.prod(kernel)] * len(self.records)))
         output_feature = self.dim(*self.sizes(node, 1))
         sources = [x.axes[k].runtime_position for k in (2, 3)]
-        position = None if not any(sources) else ("mul", *[
-            extent(source, axis) if source is not None else count_value(extent(self.sizes(node.args[0], axis + 2)[0],
-                                                                                 axis), None)
-            for axis, source in enumerate(sources)])
+        position = None if None in sources else ("mul", *[extent(source, axis) for axis, source in enumerate(sources)])
         gathered = self.g.unfold(x.tensor, x.tensor.dims + (taps,), node.name + "_gather",
                                  {"kind": "spatial", **config})
         output = self.g.reshape(gathered, (output_feature,), node.name)
@@ -10123,19 +10116,19 @@ class _Builder:
             axes = list(x.axes)
             extents = []
             for (node, original), value in zip(pairs, parts):
-                # a parameter (e.g. a CLS token) has its own fixed extent, not the axes it was broadcast like
-                extent = None if original.kind == "param" else value.axes[dim].source_extent
-                if extent is None and original.kind != "param":
-                    extent = value.axes[dim].runtime_position
                 sizes = self.sizes(node, dim)
+                # a parameter (e.g. a CLS token) has its own fixed extent, not the axes it was broadcast like
+                if original.kind == "param":
+                    extent = sizes[0] if len(set(sizes)) == 1 else None
+                else:
+                    extent = value.axes[dim].source_extent or value.axes[dim].runtime_position
                 if extent is None and len(set(sizes)) != 1:
                     raise FrontendError(f"{n.name}: concatenated physical axis {dim} has no runtime source and "
                                         f"differs between builds {sizes}")
-                extents.append(extent if extent is not None else sizes[0])
-            lineage = ("add", *extents)
-            runtime = x.axes[dim].role == "pos" and read_at_runtime(lineage)
-            axes[dim] = Axis(x.axes[dim].role, runtime_position=lineage if runtime else None,
-                             source_extent=lineage)
+                extents.append(extent)
+            total = None if None in extents else ("add", *extents)     # a part of unknown lineage: unknown
+            axes[dim] = Axis(x.axes[dim].role, runtime_position=total if x.axes[dim].role == "pos" else None,
+                             source_extent=total)
             execution_axis = None if joined else 0 if batch else dim
             tensor = self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions",
                                    physical_axis=execution_axis)
@@ -10583,10 +10576,8 @@ class _Builder:
                                     "Python) in a build is not modelled as a crop")
             extent = x.axes[k].runtime_position
             if extent is None:
-                if len(set(sizes)) != 1:
-                    raise FrontendError(f"{n.name}: a position slice of an axis that grows with a scaling axis and "
-                                        "has no runtime extent")
-                extent = sizes[0]
+                raise FrontendError(f"{n.name}: a position slice of an axis of unknown extent lineage: its crop "
+                                    "amounts would be read off the traced extent")
             start = 0 if bounds.start is None else self.extent_expression(n, bounds.start, "slice")
             stop = extent if bounds.stop is None else self.extent_expression(n, bounds.stop, "slice")
             builds = [build + (-(cut.start or 0), (size if cut.stop is None else cut.stop) - size)
@@ -10638,7 +10629,7 @@ class _Builder:
             raise FrontendError(f"{n.name}: a gather from a position axis whose extent differs between builds")
         x = self.position_layout(n, x, n.args[0])
         axes = list(x.axes)
-        axes[k] = Axis("pos")      # a fixed extent
+        axes[k] = Axis("pos", runtime_position=len(index))      # fixed: the index table's length
         output = self.g.slice(x.tensor, self.feat_dims(axes), n.name, position_index=(k, index.tolist()))
         output.layout = self.position_shape(n, axes)
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
@@ -10764,7 +10755,7 @@ class _Builder:
         except (ValueError, DerivationError) as exc:
             raise FrontendError(str(exc)) from exc
         axes = list(x.axes)
-        axes[k] = Axis("pos")
+        axes[k] = Axis("pos", runtime_position=table.shape[0])     # fixed: the table's rows
         output.layout = self.position_shape(n, axes)
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 

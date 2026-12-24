@@ -5,7 +5,7 @@ import re
 import pytest
 import torch
 
-from tensor_engine import ADAM, core, derive_for, trace
+from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.graph import exact_count
 from tensor_engine.objectives import MSE
@@ -76,20 +76,11 @@ class FixedGrid(torch.nn.Module):
         return self.conv(grid) + self.shift(cond)[:, :, None, None]
 
 
-def _fixed_grid():
-    return trace(FixedGrid, lambda _: (torch.randn(2, 8, 3), torch.randn(2, 4)), (4, 8),
-                 {"x": "BTF", "cond": "BF"}, objective=MSE)
-
-
 def test_literal_grid_survives_convolution_for_the_broadcast():
-    grid = _fixed_grid().graph.loss_inputs[0]
+    """The gather at a fixed index table gives the grid a FIXED lineage, which the regroup splits into literals."""
+    grid = trace(FixedGrid, lambda _: (torch.randn(2, 8, 3), torch.randn(2, 4)), (4, 8),
+                 {"x": "BTF", "cond": "BF"}, objective=MSE).graph.loss_inputs[0]
     assert tuple(map(exact_count, grid.physical_layout[2:])) == (2, 3)
-
-
-def test_literal_grid_without_core_keeps_the_unknown_broadcast(monkeypatch):
-    monkeypatch.setattr(core, "_LIB", None)
-    with pytest.raises(FrontendError, match=r"the axes of operand conv\.bias are unknown"):
-        _fixed_grid()
 
 
 def test_unflatten_of_the_fused_channels_of_a_conv_layout_is_their_reshape():

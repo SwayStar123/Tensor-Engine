@@ -251,9 +251,9 @@ def _connected(how: str):
                                              {"blocks": frozenset()}, concrete)
 
 
-def _key_count(key_sizes: tuple):
-    """Query and key position axes without an input lineage, at query extents (4, 4, 4)."""
-    return checked_key_count(SimpleNamespace(name="scores"), Axis("pos"), Axis("pos"), (4, 4, 4), key_sizes)
+def _key_count(key_sizes: tuple, query: Axis = Axis("pos")):
+    """Keys without an extent lineage beside ``query``, at query extents (4, 4, 4)."""
+    return checked_key_count(SimpleNamespace(name="scores"), query, Axis("pos"), (4, 4, 4), key_sizes)
 
 
 def _drift(rms: list[float]):
@@ -427,6 +427,9 @@ def _size_scalars(eps):
 VALUE = torch.tensor([[1.0, -2.0], [3.0, 4.0]], dtype=torch.float64)
 
 
+NOT_CHECKS = {"tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf":
+              "A leaf other than a model input's axis gives no stand-in (the value is replayed), not a refusal."}
+
 PLANTS = {
     "tensor_engine.frontend:_mask_positions": tuple(
         Plant(fault=lambda mask=mask, extents=extents: frontend._mask_positions("m", mask, extents),
@@ -460,8 +463,10 @@ PLANTS = {
     "tensor_engine.frontend:_check_stack_connections": tuple(
         Plant(fault=lambda how=how: _connected(how), clean=lambda: _connected("sequential"), raises=FrontendError)
         for how in RETURNS if how != "sequential"),
-    "tensor_engine.frontend:checked_key_count": Plant(
-        fault=lambda: _key_count((6, 6, 6)), clean=lambda: _key_count((4, 4, 4)), raises=FrontendError),
+    "tensor_engine.frontend:checked_key_count": tuple(
+        Plant(fault=fault, clean=lambda: _key_count((4, 4, 4)), raises=FrontendError) for fault in (
+            lambda: _key_count((6, 6, 6)), lambda: _key_count((4, 4, 4), Axis("pos", runtime_position=4)),
+            lambda: _key_count((4, 4, 4), Axis("pos", runtime_position=("input", "x", 1))))),
     "tensor_engine.frontend:_Builder.rms_exponent_drift": (
         Plant(fault=lambda: _drift([1.0, 1.015]), clean=lambda: _drift([1.0, 1 + 1e-8])),
         Plant(fault=lambda: _drift([0.0, 1.0]), clean=lambda: _drift([0.0, 0.0]))),

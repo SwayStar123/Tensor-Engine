@@ -243,7 +243,8 @@ def test_window_attention_reads_an_integer_feature_index_and_an_indexed_bias_tab
 
 def test_one_traced_window_merged_into_the_batch_is_refused():
     """At 4 x 4 images the 2 x 2 grid is one window: its count, 1 at the traced size, would be merged away."""
-    with pytest.raises(FrontendError, match="a position axis of traced extent 1 that its runtime extent can grow"):
+    with pytest.raises(FrontendError, match=r"a position axis of traced extent 1 whose extent is not fixed "
+                                            r"\(runtime lineage"):
         trace(lambda w: Windows(w, "partition"), lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
 
 
@@ -354,8 +355,8 @@ class Pairs(nn.Module):
 
 
 def test_an_inferred_extent_merging_runtime_positions_with_growing_features_is_refused():
-    with pytest.raises(FrontendError, match="flattening into features a batch axis or a position axis whose extent is "
-                                            "read at runtime is not modelled"):
+    with pytest.raises(FrontendError, match=r"flattening into features a batch axis or a position axis whose extent is "
+                                            r"not fixed \(read at runtime"):
         trace(Pairs, IMAGES, (8, 16), {"x": "BCHW"})
 
 

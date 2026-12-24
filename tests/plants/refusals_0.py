@@ -22,7 +22,7 @@ from tensor_engine.claims import act_lower
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import (Axis, _activation, _apply_parameter_operation, _fx_trace,
-                                    _permutation_order, _record, _third_value, _validate_gqa_heads, finite_key_count,
+                                    _permutation_order, _record, _third_value, _validate_gqa_heads,
                                     position_axis, repeated_blocks, trace)
 from tensor_engine.fx_ops import ACTIVATION_FUNCTIONS
 from tensor_engine.grades import Formed
@@ -1085,9 +1085,6 @@ PLANTS = {
     "tensor_engine.frontend:position_axis": guards(
         lambda *roles: position_axis(SimpleNamespace(name="q"), SimpleNamespace(axes=[Axis(role) for role in roles])),
         ("batch", "pos", "feat"), [("batch", "feat")], raises=FrontendError),
-    "tensor_engine.frontend:finite_key_count": guards(
-        finite_key_count, (Axis("pos"), Axis("pos")), [(Axis("pos", runtime_position=("input", "x", 1)), Axis("pos"))],
-        raises=FrontendError),
     "tensor_engine.frontend:_validate_gqa_heads": guards(
         _validate_gqa_heads, ("sdpa", 8, 2, 2), [("sdpa", 8, 2, 4), ("sdpa", 6, 4, 4)], raises=FrontendError),
     "tensor_engine.frontend:_Recorder.run_node": guards(_recorded, (4,), [(5,)], raises=FrontendError),
