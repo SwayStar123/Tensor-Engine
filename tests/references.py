@@ -768,10 +768,11 @@ KNOWN_DISAGREEMENTS[("COMPLETE_SCION_ALPHA_HALF", "hidden", "decay_step")] = (
 DISAGREEMENT_ENGINE_VALUES[("COMPLETE_SCION_ALPHA_HALF", "hidden", "decay_step")] = ONE
 # Its LMO factors in width (vocabulary fixed): sign 1 / d_in, spectral sqrt(d_l / d_{l-1}), sign 1 / d_L [a:142].
 COMPLETE_SCION_WIDTH = {("embed", "lr"): ONE, ("hidden", "lr"): ONE, ("unembed", "lr"): n(-1)}
-# Depth transfer by L-smoothness: no depth correction to AdamW's, Muon's or sign descent's lr (`depth_lsmooth.md`).
+# Depth transfer by L-smoothness: no depth correction to AdamW's, Muon's or sign descent's lr
+# (`docs/papers/depth_lsmooth.md`).
 DEPTH_LSMOOTH_LR = {("hidden", "lr"): Mono()}
-# Attention-MLP interaction: hidden lr of SGD and signSGD at alpha = 1/2, 1 (`attn_mlp_interaction.md`, §4); signSGD's
-# width factor is apart.
+# Attention-MLP interaction: hidden lr of SGD and signSGD at alpha = 1/2, 1
+# (`docs/papers/attn_mlp_interaction.md`, §4); signSGD's width factor is apart.
 ATTN_MLP_INTERACTION_LR = {
     ("alpha_half", "sgd_lr"): ONE, ("alpha_one", "sgd_lr"): Mono.of(depth=1),
     ("alpha_half", "sign_lr"): Mono.of(depth="-1/2"), ("alpha_one", "sign_lr"): ONE,
@@ -798,7 +799,7 @@ for _name in ("W_up", "W_down"):
     KNOWN_DISAGREEMENTS[("MOE_DMFT", _name, "eps")] = _MOE_DMFT_EXPERT_EPS
 KNOWN_DISAGREEMENTS[("MOE_DMFT", "W_router", "eps")] = (
     "The same unsupported column (no n_exp^-1), and a differing convention: the engine sizes the router's eps at its "
-    "init gradient; the trained one would give n^0 alpha^0 n_exp^-1 L^-1 (`docs/findings_log.md`, 2026-12-22)."
+    "init gradient; the trained one would give n^0 alpha^0 n_exp^-1 L^-1 (findings 2026-12-22)."
 )
 DISAGREEMENT_ENGINE_VALUES.update({
     ("MOE_DMFT", "W_router", "eps"): Mono.of(width="-1/2", depth=-1, alpha="-1/2", experts=-1),

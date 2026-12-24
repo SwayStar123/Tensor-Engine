@@ -85,7 +85,7 @@ class ShrunkInitMeetsNonLazy(Exception):
 
 @pytest.mark.xfail(strict=True, raises=ShrunkInitMeetsNonLazy,
                    reason="non_lazy compares a tensor's own change with its init scale, not its trained one, so a "
-                          "depth-shrunk init meets it (docs/findings_log.md, 2026-12-24)")
+                          "depth-shrunk init meets it (findings 2026-12-24)")
 def test_non_lazy_is_not_met_by_shrinking_the_init():
     """With c = L^-1 imposed, letting init depend on depth should not drop H's unmet non_lazy: the reference is the
     derivation with depth-independent init (embedding init, residual factors, H's verdict), whose verdict rests on H's
