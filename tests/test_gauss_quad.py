@@ -4,6 +4,7 @@ quadrature, the several-slot request answers as one request per slot, the parity
 Mehler's series encloses the correlation map."""
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 from fractions import Fraction
@@ -494,11 +495,21 @@ def test_a_prefetched_batch_gives_each_request_its_own_reply():
     groups = {}
     for text in texts:
         quad_table.group(groups, text)
-    with mock.patch.dict(quad_table._replies, clear=True):
+    with mock.patch.object(quad_table, "_replies", {}):
         quad_table.prefetch(groups)
         batched = dict(quad_table._replies)
     assert batched == {quad_table._digest(text): core.request(text) for text in texts}
-    with mock.patch.dict(quad_table._replies, clear=True), \
+    with mock.patch.object(quad_table, "_replies", {}), \
             mock.patch.object(core, "ask", side_effect=core.CoreError("nest-shift: refused")):
         quad_table.prefetch(groups)
         assert quad_table._replies == {}
+
+
+@pytest.mark.parametrize("reply, kept", [("ok 1 1", True), ("error planted", False)])
+def test_the_process_keeps_only_a_decoded_core_reply(reply, kept):
+    """`quad_table.ask` keeps a reply beyond the table only once it decodes: a refusal is asked again, never read."""
+    with mock.patch.object(quad_table, "_replies", {}), mock.patch.object(core, "request", lambda text: reply):
+        for _ in range(2):
+            with contextlib.nullcontext() if kept else pytest.raises(core.CoreError):
+                assert quad_table.ask("quad planted") == "1 1"
+        assert quad_table._replies == ({quad_table._digest("quad planted"): reply} if kept else {})

@@ -102,12 +102,18 @@ def _kurtosis(m2, enclosure=None):
         return constants._kurtosis("tanh", 1.0, False)
 
 
-def _nested(*, stop=1):
+def _nested(*, stop=1, shift=False):
     b = Program()
     x = b.var()
     slot = b.exp(b.sub(x, b.exp(x)))
     return gauss_quad.nested([], b, slot, left=0, right=2, grid=0, z_grid=0, start=-1,
-                             blocks=[([], [stop])])
+                             blocks=[([], [stop])], shift=shift)
+
+
+def _collecting(shift):
+    """`_nested` inside a `prefetched` first pass: an unanswered nest-shift request is collected, not asked."""
+    with mock.patch.object(gauss_quad, "_collected", {}):
+        return _nested(shift=shift)
 
 
 def _missing_core():
@@ -121,7 +127,8 @@ PLANTS = {
     "tensor_engine.gauss_quad:nested": (
         Plant(_missing_core, _nested, raises=DerivationError, core=True),
         Plant(lambda: _nested(stop=-1), _nested, raises=DerivationError, core=True),
-        Plant(lambda: _answered("ok broken", _nested), _nested, raises=gauss_quad.core.CoreError, core=True)),
+        Plant(lambda: _answered("ok broken", _nested), _nested, raises=gauss_quad.core.CoreError, core=True),
+        Plant(lambda: _collecting(True), lambda: _collecting(False), raises=gauss_quad._Deferred, core=True)),
     "tensor_engine.constants:checked": Plant(_wide_range, lambda: constants.act_moment_range("tanh", 2, 1.0),
                                               raises=DerivationError, core=True),
     "tensor_engine.constants:_kurtosis": (

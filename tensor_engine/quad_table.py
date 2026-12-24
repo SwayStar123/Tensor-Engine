@@ -29,7 +29,7 @@ TABLE = Path(__file__).with_name("quad_table.json")
 STAMP = core.LIBRARY.with_name("quad_table.stamp")
 
 _recorded: dict[str, str] | None = None     # while generating: every request's reply, the table unread
-_replies: dict[str, str] = {}               # this process's core replies beyond the table, by request digest
+_replies: dict[str, str] = {}               # this process's decoded core replies beyond the table, by request digest
 BATCH = 64      # requests per batched core request (`prefetch`): the core holds their shared expansions at once
 
 
@@ -64,10 +64,12 @@ def ask(text: str) -> str:
     refusal raises."""
     key = _digest(text)
     reply = _known(key)
-    if reply is None:
-        reply = core.request(text)
-        (_replies if _recorded is None else _recorded)[key] = reply
-    return core.decode_reply(text, reply)
+    if reply is not None:
+        return core.decode_reply(text, reply)
+    reply = core.request(text)
+    decoded = core.decode_reply(text, reply)        # a refused or malformed reply raises here, unkept
+    (_replies if _recorded is None else _recorded)[key] = reply
+    return decoded
 
 
 def group(groups: dict, text: str) -> None:

@@ -203,3 +203,23 @@ def test_a_nested_integral_is_asked_of_the_core_once_per_run_but_not_while_the_e
     assert [shared(nest), shared(nest), shared(quad), shared(quad)] == ["ok 1", "ok 1", "ok 2", "ok 3"]
     monkeypatch.setattr(quad_table, "BATCH", 2)
     assert shared(nest) == "ok 4"
+
+
+def test_the_process_core_replies_serve_and_keep_only_while_the_engine_is_pristine(monkeypatch):
+    """`quad_table._replies` (`PristineReplies`): a reply kept while pristine is not read once the core is patched,
+    and one asked under the patch is not kept."""
+    from tensor_engine import core, quad_table
+    replies = quad_table._replies
+    assert isinstance(replies, derive_cache.PristineReplies)
+    key, other = quad_table._digest("quad kept"), quad_table._digest("quad patched")
+    replies[key] = "ok 1"
+    try:
+        assert replies.get(key) == "ok 1"
+        with monkeypatch.context() as patch:
+            patch.setattr(core, "request", lambda text: "ok 2")
+            assert replies.get(key) is None
+            replies[other] = "ok 2"
+            replies.update({other: "ok 2"})
+        assert other not in replies and replies.get(key) == "ok 1"
+    finally:
+        dict.pop(replies, key, None)

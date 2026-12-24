@@ -11,7 +11,8 @@ path from the arguments, through containers and attributes but not sets, or by i
 its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored.
 
 The core's nested integrals (`SHARED_REQUESTS`, pure in their request's text) are shared alike: the first process to
-ask one asks the core, the others read its reply (`shared_request`)."""
+ask one asks the core, the others read its reply (`shared_request`); a process keeps its replies only while pristine
+(`PristineReplies`)."""
 import ast
 import builtins
 import copyreg
@@ -412,6 +413,27 @@ def shared_request(original):
     return request
 
 
+class PristineReplies(dict):
+    """`quad_table._replies` read and kept only while the engine is pristine and its library loaded (as
+    `shared_request` shares): a reply a patched engine or core asked is never kept, and none kept serves one."""
+
+    def get(self, key, default=None):
+        return super().get(key, default) if key in self and _sharing() else default
+
+    def __setitem__(self, key, value):
+        if _sharing():
+            super().__setitem__(key, value)
+
+    def update(self, replies):
+        if _sharing():
+            super().update(replies)
+
+
+def _sharing() -> bool:
+    from tensor_engine import core
+    return core._LIB is not None and pristine.intact()
+
+
 class _Named(dict):
     """A wrapper's globals: this module's, read live, under the wrapped function's module name."""
 
@@ -451,3 +473,7 @@ def install(nonce: str) -> None:
     core.request = shared_request(core.request)
     pristine.note()
     pristine.seen[core.__name__] = pristine.bindings(core)
+    quad_table = importlib.import_module(f"{ENGINE}.quad_table")
+    quad_table._replies = PristineReplies()
+    pristine.note()
+    pristine.seen[quad_table.__name__] = pristine.bindings(quad_table)
