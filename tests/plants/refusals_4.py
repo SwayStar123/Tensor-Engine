@@ -24,7 +24,7 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, 
                                     _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
                                     full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
-from tensor_engine.stock_reading import _rmsprop
+from tensor_engine.stock_reading import _adam, _asgd, _rmsprop, _sgd, read_optimizer
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
@@ -81,6 +81,27 @@ NOT_CHECKS = {
 W = Mono.of(width=1)
 BETAS = (0.9, 0.99)
 RMSPROP = {"alpha": 0.99, "centered": False, "momentum": 0.0, "weight_decay": 0.0}   # a torch.optim.RMSprop group
+SGD_GROUP = {"momentum": 0.9, "dampening": 0.0, "nesterov": False, "weight_decay": 0.0}
+ADAM_GROUP = {"amsgrad": False, "decoupled_weight_decay": False, "weight_decay": 0.0}
+
+
+def _read(faults: str | None = None):
+    """`read_optimizer` on two linear maps the trace derives as one engine parameter (a stack's), one group each,
+    refused by ``faults``."""
+    model = nn.ModuleList([nn.Linear(2, 2, bias=False), nn.Linear(2, 2, bias=False)])
+    traced = SimpleNamespace(engine_name=lambda name: "w",
+                             graph=SimpleNamespace(params={"w": SimpleNamespace(trainable=True)}))
+    first, second = model.parameters()
+    groups = [{"params": [first]}, {"params": [second]}]
+    kind = {"class": torch.optim.NAdam, "subclass": type("Sub", (torch.optim.SGD,), {})}.get(faults, torch.optim.SGD)
+    if faults == "groups":
+        groups[1]["lr"] = 0.2
+    if faults == "untrained":
+        groups.pop()
+    if faults == "foreign":
+        groups.append({"params": [nn.Parameter(torch.zeros(1))]})
+    extra = {"maximize": {"maximize": True}, "setting": {"momentum": 0.9, "dampening": 0.5}}.get(faults, {})
+    return read_optimizer(kind(groups, lr=0.1, **extra), traced, model)
 
 
 @cache
@@ -176,6 +197,17 @@ CALCULUS = {
         Plant(lambda f=f: Elementwise(**f), lambda: Elementwise(memory_class="fixed", moment="factored", power=2),
               raises=ValueError)
         for f in ({"moment": "planted"}, {"power": 3}, {"damped": False, "power": 2}, {"amsgrad": True, "power": 2})),
+    "tensor_engine.calculus:Identity.__post_init__": Plant(lambda: Identity(form="planted"),
+                                                          lambda: Identity(form=None), raises=ValueError),
+    "tensor_engine.stock_reading:_sgd": Plant(lambda: _sgd({**SGD_GROUP, "dampening": 0.5}), lambda: _sgd(SGD_GROUP),
+                                              raises=ValueError),
+    "tensor_engine.stock_reading:_adam": Plant(lambda: _adam({"amsgrad": False, "weight_decay": 0.0}),
+                                               lambda: _adam(ADAM_GROUP), raises=ValueError),
+    "tensor_engine.stock_reading:_asgd": Plant(lambda: _asgd({"lambd": 1e-4, "weight_decay": 0.0}),
+                                               lambda: _asgd({"lambd": 0.0, "weight_decay": 0.0}), raises=ValueError),
+    "tensor_engine.stock_reading:read_optimizer": tuple(
+        Plant(lambda f=f: _read(f), _read, raises=ValueError)
+        for f in ("class", "subclass", "maximize", "setting", "foreign", "untrained", "groups")),
     "tensor_engine.stock_reading:_rmsprop": tuple(
         Plant(lambda f=f: _rmsprop({**RMSPROP, **f}), lambda: _rmsprop(RMSPROP), raises=ValueError)
         for f in ({"centered": True}, {"momentum": 0.9})),

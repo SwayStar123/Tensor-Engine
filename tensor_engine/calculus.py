@@ -1460,6 +1460,10 @@ class Elementwise(Transform):
 
     covariant = True
 
+    def __repr__(self):
+        shown = (f.name for f in dataclasses.fields(self) if f.name != "amsgrad" or self.amsgrad)  # default unprinted
+        return f"{type(self).__qualname__}({', '.join(f'{name}={getattr(self, name)!r}' for name in shown)})"
+
     @property
     def bias_corrected(self) -> bool:
         return self.damped
@@ -3440,7 +3444,8 @@ def reads_rank(transform: Transform) -> bool:
 
 
 def transform_named(name: str, **settings) -> Transform:
-    """The executed transform called ``name`` (`Transform.name`), with ``settings`` (`with_settings`)."""
+    """The executed transform called ``name`` (`Transform.name`), with ``settings`` (`with_settings`). A name carries
+    any setting it does not default (RMSprop's alpha: ``..._beta0.9``), so such a name is unknown, not rebuilt."""
     transform = next((t for t in executed_transforms() if t.name == name), None)
     if transform is None:
         known = ", ".join(t.name for t in executed_transforms())

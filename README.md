@@ -328,7 +328,8 @@ group's lr, eps, betas and weight decay per engine name, the keywords `param_gro
 (`**reading.bases`): each parameter's coefficients scale its own group's base, so AdamW without decay on biases and
 norms renders no decay there. Groups are matched to the trace's parameters (stacked blocks, tied and parametrized
 weights; one engine name read with two descriptors or bases is refused), and every parameter the trace trains must be
-in one. SGD groups must share momentum (torch's SGD and RMSprop hold no betas, so the caller passes `base_betas`).
+in one. SGD's momentum is its `base_betas` (beta1; it reads no beta2), so the caller passes none; torch's RMSprop,
+ASGD and momentum-free SGD hold and read none, so there the caller passes `base_betas`.
 Every base value `param_groups` takes is one value or a mapping from engine name to its own, as are `parameterize`'s
 `run` and `base`. Every other class (NAdam, RAdam, Adamax, Adagrad, Adadelta, Rprop, SparseAdam, LBFGS, Muon,
 Adafactor) and setting (RMSprop's `centered` and `momentum`, `dampening`, `maximize`) is refused with the reason. A

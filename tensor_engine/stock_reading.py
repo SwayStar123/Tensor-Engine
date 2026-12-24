@@ -14,7 +14,7 @@ from .frontend import Traced
 from .update_norms import PostSecondMoment
 
 # each group's base values, as `Traced.param_groups` takes them, by the group setting holding each; SGD's and RMSprop's
-# torch groups hold no betas, so their base betas are the caller's
+# torch groups hold no betas: SGD's momentum is its beta1 (`_bases`), a momentum-free reading's base betas the caller's
 BASES = {"base_lr": "lr", "base_eps": "eps", "base_weight_decay": "weight_decay", "base_betas": "betas"}
 
 
@@ -23,7 +23,7 @@ class Reading:
     """A torch optimizer as the engine reads it: the descriptor to derive with (`derive_for`, `parameterize`) and its
     groups' base values, the keywords `Traced.param_groups` and `codegen.generate` take (each one value where every
     trained parameter's group holds the same, else one per engine name). A group without weight decay reads None: its
-    parameters get none."""
+    parameters get none. ``base_betas`` is absent where the caller passes it: RMSprop, ASGD, momentum-free SGD."""
     optimizer: Optimizer
     bases: dict
 
@@ -49,8 +49,15 @@ def _sgd(group: dict) -> Chain:
 
 
 def _adam(group: dict) -> Chain:
+    if "decoupled_weight_decay" not in group:
+        raise ValueError("the group holds no decoupled_weight_decay (this torch's Adam predates it), so whether its "
+                         "weight_decay is coupled is not read: use a newer torch")
     step = Elementwise(amsgrad=group["amsgrad"])
     return Chain(step) if group["decoupled_weight_decay"] else _coupled(step, group["weight_decay"])
+
+
+def _adamw(group: dict) -> Chain:
+    return _adam({"decoupled_weight_decay": True, **group})     # decoupled by class where the group does not say
 
 
 def _rmsprop(group: dict) -> Chain:
@@ -77,7 +84,7 @@ def _asgd(group: dict) -> Chain:
     return _coupled(_plain_sgd(), group["weight_decay"])     # its average ax is not read by the step
 
 
-READERS = {torch.optim.SGD: _sgd, torch.optim.Adam: _adam, torch.optim.AdamW: _adam, torch.optim.ASGD: _asgd,
+READERS = {torch.optim.SGD: _sgd, torch.optim.Adam: _adam, torch.optim.AdamW: _adamw, torch.optim.ASGD: _asgd,
            torch.optim.RMSprop: _rmsprop}
 _REFUSALS = {
     "NAdam": "its step is degree 0 (mu_t in [beta1 / 2, beta1] scales a bias-corrected Nesterov EMA over sqrt(V_hat) "
@@ -127,8 +134,14 @@ def _base(setting: str, value):
     return None if setting == "weight_decay" and not value else float(value)
 
 
-def _bases(group: dict) -> dict:
-    return {key: _base(setting, group[setting]) for key, setting in BASES.items() if setting in group}
+def _bases(group: dict, momentum: float | None) -> dict:
+    """``group``'s base values. ``momentum``: None, or where SGD groups hold momentum, the one a momentum-free group's
+    unread base betas take. SGD's beta1 is its momentum; it holds and reads no beta2, given as beta1."""
+    bases = {key: _base(setting, group[setting]) for key, setting in BASES.items() if setting in group}
+    if momentum is not None:
+        beta1 = float(group["momentum"]) or momentum
+        bases["base_betas"] = (beta1, beta1)
+    return bases
 
 
 def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torch.nn.Module) -> Reading:
@@ -136,8 +149,7 @@ def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torc
     parameter's descriptor and base values (lr, eps, betas, weight decay) its own group's. Groups reading different
     descriptors (Nesterov on some, coupled L2 on some) give an `Assignment` by the trace's engine names. Raises
     ValueError naming why a class or a setting is refused, a parameter the trace trains and ``optimizer`` does not,
-    an engine name (a stacked block, a tied weight) two groups read differently, or SGD groups differing in momentum
-    (its beta1: torch holds no beta2, so the caller passes one ``base_betas``)."""
+    or an engine name (a stacked block, a tied weight) two groups read differently."""
     kind = type(optimizer)
     name = f"torch.optim.{kind.__name__}"
     if kind in REFUSED:
@@ -154,12 +166,8 @@ def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torc
             descriptors.append(READERS[kind](group))
         except ValueError as refusal:
             raise ValueError(f"{name} group {index}: {refusal}") from None
-    # a group without momentum reads no beta1, so it may sit beside one with
-    momenta = {float(g["momentum"]) for g in optimizer.param_groups if g.get("momentum")}
-    if len(momenta) > 1:
-        raise ValueError(f"{name}: its groups differ in momentum ({sorted(momenta)}), its beta1: torch.optim.SGD holds "
-                         "no beta2, so the reading gives no base betas and the caller's one base_betas reads one beta1")
-    read = {id(p): (descriptor, _bases(group))
+    momentum = next((float(g["momentum"]) for g in optimizer.param_groups if g.get("momentum")), None)
+    read = {id(p): (descriptor, _bases(group, momentum))
             for group, descriptor in zip(optimizer.param_groups, descriptors) for p in group["params"]}
     named = list(model.named_parameters(remove_duplicate=False))
     if not read.keys() <= {id(p) for _, p in named}:

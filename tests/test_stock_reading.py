@@ -12,7 +12,7 @@ from tensor_engine import ADAM, MSE, SGD, Graph, Mono, MultiplierFree, derive_fo
 from tensor_engine.codegen import generate
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.calculus import (Assignment, Chain, Elementwise, Identity, MemoryClass, Momentum, SecondMoment,
-                                    StepForm, check_betas)
+                                    StepForm, check_betas, transform_named)
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.parameterization import coefficient_premises
@@ -105,6 +105,28 @@ def test_a_setting_no_transform_executes_is_refused_by_name(build, setting):
         _read(build)
 
 
+def test_an_adam_group_without_decoupled_weight_decay_is_refused_by_name():
+    """An older torch's Adam group does not say whether its decay is coupled; AdamW's class does."""
+    for kind, refused in ((torch.optim.Adam, True), (torch.optim.AdamW, False)):
+        model = MLP(4)
+        optimizer = kind(model.parameters(), weight_decay=0.1)
+        del optimizer.param_groups[0]["decoupled_weight_decay"]
+        if refused:
+            with pytest.raises(ValueError, match="holds no decoupled_weight_decay"):
+                read_optimizer(optimizer, TRACED(), model)
+        else:
+            assert read_optimizer(optimizer, TRACED(), model).optimizer == ADAM
+
+
+def test_rmsprops_name_carries_alpha_so_it_is_not_rebuilt_at_another():
+    """`transform_named` knows RMSprop at alpha 0.99 only: another alpha's name is refused, not read as 0.99."""
+    default = _read(torch.optim.RMSprop).transform
+    other = _read(lambda p: torch.optim.RMSprop(p, alpha=0.9)).transform
+    assert transform_named(default.name) == default and other.name == f"{default.name}_beta0.9"
+    with pytest.raises(ValueError, match="unknown transform name"):
+        transform_named(other.name)
+
+
 def test_a_subclass_is_refused():
     """A subclass may override the step its base class reads."""
     class Custom(torch.optim.AdamW):
@@ -134,13 +156,22 @@ def test_groups_differing_in_a_base_value_give_each_engine_parameter_its_own(kin
     assert reading.bases[setting] == {name: values[name.endswith("bias")] for name in TRACED().graph.params}
 
 
-def test_sgd_groups_differing_in_momentum_are_refused():
-    """SGD's torch groups hold no beta2, so the caller's one base_betas reads one beta1."""
-    model = MLP(4)
+@pytest.mark.parametrize("momenta", [(0.5, 0.5), (0.9, 0.5), (0.0, 0.5)])
+def test_sgd_momentum_is_each_groups_beta1_and_renders_as_read(momenta):
+    """torch's SGD momentum is carried as each group's base beta1, so its stock groups run it, and a caller's own
+    base_betas beside the reading's is a TypeError, never a silent override."""
+    traced, model = TRACED(), MLP(4)
     weights, biases = _weights_and_biases(model)
-    optimizer = torch.optim.SGD([{"params": weights, "momentum": 0.9}, {"params": biases, "momentum": 0.5}], lr=0.1)
-    with pytest.raises(ValueError, match="groups differ in momentum"):
-        read_optimizer(optimizer, TRACED(), model)
+    optimizer = torch.optim.SGD([{"params": weights, "momentum": momenta[0]},
+                                 {"params": biases, "momentum": momenta[1]}], lr=0.1)
+    reading = read_optimizer(optimizer, traced, model)
+    rules = parameterize(derive_for(traced.graph, reading.optimizer), reading.optimizer)
+    render = dict(reference={"width": 4}, optimizer=reading.optimizer, stock=True, **reading.bases)
+    groups = traced.param_groups(model, rules, {"width": 4}, **render)
+    assert {g["name"]: g["momentum"] for g in groups} == \
+        {n: momenta[n.endswith("bias")] for n in traced.graph.params}
+    with pytest.raises(TypeError, match="base_betas"):
+        traced.param_groups(model, rules, {"width": 4}, base_betas=(0.9, 0.999), **render)
 
 
 def _groups_by_form(model, nesterov_weights=True):
