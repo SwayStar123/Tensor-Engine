@@ -27,6 +27,15 @@ TP5_TABLE3 = {
     ("input", "adam_lr"): ONE, ("bias", "adam_lr"): ONE, ("hidden", "adam_lr"): n(-1), ("output", "adam_lr"): n(-1),
 }
 
+# TP5 App. B (`docs/papers/tp5.md`, Optimizer variants, [tex:1256, 1262]): Adam eps added after the square root
+# ~ 1/fan_in "for all parameters" (read in the Table 3 gauge), weight decay independent of width in SGD and AdamW.
+TP5_ADAM_EPS = {
+    ("input", "adam_eps"): ONE, ("hidden", "adam_eps"): n(-1), ("output", "adam_eps"): n(-1),
+    ("bias", "adam_eps"): ONE,
+}
+TP5_WEIGHT_DECAY = {(role, quantity): "independent"
+                    for role in ("input", "hidden", "output", "bias") for quantity in ("sgd_wd", "adamw_wd")}
+
 # Complete(d)P (Mlodozeniec et al. 2025), Table 1, width part of Adam epsilon
 # (`docs/papers/complete_d_p.md`, §4.1, [tab:46-50]).
 # (It notes CompleteP's table had the input-embedding epsilon constant: a table typo in CompleteP v2-v3, whose appendix
@@ -166,6 +175,23 @@ KNOWN_DISAGREEMENTS = {
         "output by 1/L; the engine has no depth axis there and gives each layer its own maximal update. Residual "
         "stacks agree (MODULA_GPT).") for role in ("input", "hidden", "output")},
 }
+
+_TP5_EPS = (
+    "TP5 sets eps by fan_in for every parameter, an aside to derivations that assume eps negligible [tex:1255-1256]. "
+    "The engine matches eps to each parameter's per-entry gradient: embedding and bias n^-1 (TP5 1), head 1 (TP5 n^-1; "
+    "a bias or gain in a residual block also L^-1, which TP5 does not address). Complete(d)P's eps rows "
+    "(`docs/papers/complete_d_p.md` [tab:47-50]) and CompleteP's eqn:adam_eps (`docs/papers/completep.md` "
+    "[app:219-222], head after folding its multiplier) agree with the engine. We believe the engine.")
+KNOWN_DISAGREEMENTS.update({("TP5_ADAM_EPS", role, "adam_eps"): _TP5_EPS for role in ("input", "output", "bias")})
+
+_TP5_WD = (
+    "TP5 holds weight decay width-independent [tex:1262] and lists it as not muTransferable. The engine keeps "
+    "lr * weight_decay constant, so weight_decay is the inverse of the lr's width factor (head n under SGD and AdamW, "
+    "hidden n under AdamW, input weights and biases n^-1 under SGD). CompleteP's hidden AdamW decay n "
+    "(`docs/papers/completep.md` [main:206-208]) and Complete(d)P's (`docs/papers/complete_d_p.md` [tab:53-54]) agree "
+    "with the engine. A differing decay desideratum.")
+KNOWN_DISAGREEMENTS.update({("TP5_WEIGHT_DECAY", role, quantity): _TP5_WD for role, quantity in (
+    ("output", "sgd_wd"), ("output", "adamw_wd"), ("hidden", "adamw_wd"), ("input", "sgd_wd"), ("bias", "sgd_wd"))})
 
 KNOWN_DISAGREEMENTS[("MOONLIGHT_MUON", "hidden", "muon_lr")] = (
     "A differing desideratum, not a width rule: Moonlight matches Muon's update RMS to AdamW's (~0.2) so both share one "
@@ -718,7 +744,7 @@ NOT_ENGINE_COEFFICIENTS = {
 
 PAPER_CLAIM_RECORDS = {
     name: globals()[name] for name in (
-        "TP5_TABLE3", "COMPLETE_D_P_EPS", "COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE",
+        "TP5_TABLE3", "TP5_ADAM_EPS", "TP5_WEIGHT_DECAY", "COMPLETE_D_P_EPS", "COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE",
         "COMPLETEP_BRANCH_SCALE", "COMPLETEP_BRANCH_BIAS", "U_MUP", "MUON_SPECTRAL", "COMPLETE_D_P_TRANSFORMER",
         "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", "COMPLETE_D_P_REST_WD_ALPHA_HALF",
         "COMPLETE_D_P_REST_WD_ALPHA_ONE", "COMPLETE_D_P_SCHEDULE", "SCG_BATCH",
@@ -942,6 +968,14 @@ PAPER_CLAIM_EVIDENCE = {
                                  bind=((r"\fanin", None),) if row == "init" and role in ("input", "bias") else ())
         for row, quantity in (("init", "init_std"), ("sgd", "sgd_lr"), ("adam", "adam_lr"))
         for role, column in _TP5_COLUMNS[row].items()
+    },
+    "TP5_ADAM_EPS": {
+        (role, "adam_eps"): Source(_TP5, "tex:1256", term=r"$1/\fanin$", bind=_fans(role, r"\fanout", r"\fanin"))
+        for role in _FANS
+    },
+    "TP5_WEIGHT_DECAY": {
+        field: Quote(_TP5, "tex:1262", "Weight decay should be scaled independently of width in SGD and AdamW")
+        for field in TP5_WEIGHT_DECAY
     },
     "COMPLETE_D_P_EPS": {
         ("input", "adam_eps"): _cdp("emb_eps", 2),

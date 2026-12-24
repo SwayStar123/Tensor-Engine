@@ -27,6 +27,9 @@ def engine_values():
         values[(param, "adam_eps")] = tables["adam"][param].eps
         values[(param, "sgd_lr")] = tables["sgd"][param].lr
         values[(param, "muon_lr")] = tables["muon"][param].lr
+        for quantity, optimizer in (("adamw_wd", "adam"), ("sgd_wd", "sgd")):
+            decay = tables[optimizer][param].weight_decay
+            values[(param, quantity)] = "independent" if decay.get("width") == 0 else decay
         values[(param, "multiplier")] = tables["unit"][param].multiplier
         values[(param, "unit_adam_lr")] = tables["unit"][param].lr
     return values, tables
@@ -52,6 +55,14 @@ def test_derivation_is_clean():
 
 def test_tp5_table3():
     compare("TP5_TABLE3", ref.TP5_TABLE3)
+
+
+def test_tp5_adam_epsilon():
+    compare("TP5_ADAM_EPS", ref.TP5_ADAM_EPS)
+
+
+def test_tp5_weight_decay():
+    compare("TP5_WEIGHT_DECAY", ref.TP5_WEIGHT_DECAY)
 
 
 def test_complete_d_p_epsilon():
