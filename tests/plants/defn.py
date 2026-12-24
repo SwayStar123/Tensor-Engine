@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from unittest import mock
 
 import numpy as np
 import torch
 
+from tensor_engine import core
 from tensor_engine.defn import counts, laws, pointwise, reads, scalar, selection, term
 from tensor_engine.defn.constants import _Abstract, _UnsupportedTerm
 from tensor_engine.errors import DerivationError, FirstStepRefused
@@ -14,6 +16,7 @@ from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.objectives import MSE
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import default_start, term_for
+from tensor_engine.primitives.step import Step
 from tests.plants import Plant, guards
 from tests.plants.refusals_3 import context
 from tests.plants.refusals_6 import _model
@@ -388,10 +391,21 @@ LAWS = {
 }
 
 
+def _step(fn: str, held: bool = True):
+    """`Step.step` of leaf ``fn`` on an input; without ``held``, with a core holding no leaf."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding=DENSE)
+    with mock.patch.object(core, "step_leaf", core.step_leaf if held else lambda fn: None):
+        return Step.step(g, x, fn)
+
+
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
 PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
               _stack_lead, (False,), [(True,)], raises=DerivationError),
           "tensor_engine.defn.selection:applies": guards(_selected, (True,), [(False,)], DerivationError),
+          # an unknown leaf has no rule; one the verified core holds no range for has no bound
+          "tensor_engine.primitives.step:Step.step": tuple(replace(plant, core=True) for plant in guards(
+              _step, ("positive",), [("sign",), ("positive", False)], raises=(ValueError, DerivationError))),
           "tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),

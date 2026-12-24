@@ -279,7 +279,7 @@ def test_runtime_id_comparison_is_rejected():
             return self.embed(ids) * (ids <= 2).unsqueeze(-1)
 
     examples = iter((torch.zeros(2, 4, dtype=torch.long), *(torch.full((2, 4), 3, dtype=torch.long),) * 2))
-    with pytest.raises(FrontendError, match=r"unsupported op.*le"):
+    with pytest.raises(FrontendError, match=r"le at le .*reads ids, a 'ids' value: a lowered call reads computed"):
         trace(RuntimeMask, lambda _: (next(examples),), (8, 16), {"ids": "BT"})
 
 
@@ -313,7 +313,8 @@ def test_keyword_runtime_id_comparison_is_rejected(operation, operand, all_keywo
             return self.embed(ids) * mask.unsqueeze(-1)
 
     # against a buffer the comparison is a feature map of the ids (`frontend.FEATURE_MAP_USE`)
-    reason = rf"unsupported op.*{operation}" if operand == "positions" else "only through a linear map"
+    lowered = rf"{operation} at {operation} .*a lowered call reads computed floats"
+    reason = lowered if operand == "positions" else "only through a linear map"
     with pytest.raises(FrontendError, match=reason):
         trace(RuntimeMask, lambda _: (torch.zeros(2, 4, dtype=torch.long),), (8, 16), {"ids": "BT"})
 
@@ -5596,12 +5597,13 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
 @pytest.mark.parametrize(("fn", "reason"), (
     (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant .* no positive floor for its input"),
     (lambda x: (x * x).sqrt(), "no positive floor"), (lambda x: torch.sqrt(torch.sigmoid(x)), "no positive floor"),
-    (lambda x: x.rsqrt(), "rsqrt"),
-    (lambda x: (1 + x*x).rsqrt(), "rsqrt"),
-    (lambda x: (x.square() + .5)**.25, "only literal integer powers"),
-    (lambda x: x ** 0.5, "only literal integer powers.*write x \\*\\* 0.5 as torch.sqrt"),
-    (lambda x: x ** -1, "only literal integer powers"),
-    (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base"),
+    (lambda x: x.rsqrt(), r"Co\(rsqrt\).*verified scalar chart calculus"),
+    (lambda x: (1 + x*x).rsqrt(), r"Co\(rsqrt\).*verified scalar chart calculus"),
+    (lambda x: (x.square() + .5)**.25, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** 0.5, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** -1, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** x, "pow.Tensor_Tensor: no scalar law"),
+    (lambda x: 2 ** x, r"Co\(exp\).*bounded range law for a computed argument"),
     (lambda x: x ** x.shape[-1], r"varies with a scaling axis \(read from a shape")))
 def test_powers_without_a_scale_rule_are_refused(fn, reason):
     """A power with no rule, and sqrt of an input the graph does not floor at a positive constant (h * h is only
@@ -5729,8 +5731,8 @@ def test_a_power_of_a_non_activation_is_refused_by_its_kind():
 
 
 def test_a_shape_derived_constant_exponent_traces_as_a_product():
-    """x ** x.shape[0] at a fixed batch of 2 is x ** 2 at every build: one `mul` of x with itself."""
-    t = trace(lambda w: Elementwise(w, lambda x: x ** x.shape[0]), lambda m: (torch.randn(2, 32),), (32, 64),
+    """x ** x.ndim of a rank-2 x is x ** 2 at every build: one `mul` of x with itself."""
+    t = trace(lambda w: Elementwise(w, lambda x: x ** x.ndim), lambda m: (torch.randn(2, 32),), (32, 64),
               {"x": "BF"})
     (mul,) = [op for op in t.graph.ops if op.kind == "mul"]
     assert mul.inputs[0] is mul.inputs[1]
@@ -7722,7 +7724,9 @@ def test_functional_pool_rejects_runtime_extent_configuration():
             return F.max_pool2d(self.conv(x), x.shape[-1])
 
     examples = lambda _: (torch.randn(2, 3, 4, 4),)
-    with pytest.raises(FrontendError, match="max_pool2d: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"max_pool2d: getitem(?:_\d+)?"
+                                             r" is computed from the runtime position extent: its traced value "
+                                             r"would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BCHW"})
 
     model = Model(4)
@@ -7740,7 +7744,9 @@ def test_functional_pool_rejects_runtime_shape_slice_configuration():
             return F.avg_pool2d(y, y.shape[-2:])
 
     examples = lambda _: (torch.randn(2, 3, 4, 4),)
-    with pytest.raises(FrontendError, match="avg_pool2d: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"avg_pool2d: getitem(?:_\d+)?"
+                                             r" is computed from the runtime position extent: its traced value "
+                                             r"would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BCHW"})
 
     model = Model(4)
@@ -7758,13 +7764,62 @@ def test_scalar_literal_rejects_runtime_extent_value(extent):
             return self.proj(x) * extent(x)
 
     examples = lambda _: (torch.randn(2, 4, 3),)
-    with pytest.raises(FrontendError, match="mul: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"mul: (?:getitem|numel)(?:_\d+)?"
+                                             r" is computed from the runtime (?:position|batch) extent: its traced "
+                                             r"value would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BTF"})
 
     model = Model(4)
     x = torch.randn(2, 6, 3)
     assert torch.equal(model(x), model.proj(x) * extent(x))
 
+
+
+@pytest.mark.parametrize("layout, fan_in, folded", [
+    ("BTF", 8, lambda x, h: x.reshape(x.shape[0], -1).shape[1] // 8),    # T: (B, T * 8) as a feature axis
+    ("BF", 3, lambda x, h: h.reshape(-1).shape[0] // h.shape[-1]),        # B: (B * w) as a feature axis
+], ids=["position", "batch"])
+def test_reshape_refuses_a_runtime_extent_folded_into_features(layout, fan_in, folded):
+    """A batch or runtime position axis merged into a feature axis (whose extent the stand-in replay keeps fixed)
+    refuses, as `flatten` does: its size read back would bake the traced extent in as Θ(1)."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(fan_in, width, bias=False)
+
+        def forward(self, x):
+            h = self.proj(x)
+            return h * folded(x, h)
+
+    examples = lambda _: (torch.randn(2, 4, 8) if layout == "BTF" else torch.randn(2, 3),)
+    with pytest.raises(FrontendError, match=r"reshape(?:_\d+)?: flattening into features a batch axis or a position "
+                                            r"axis whose extent is read at runtime is not modelled"):
+        trace(Model, examples, (4, 8), {"x": layout})
+
+
+@pytest.mark.parametrize("reader, refusal", [
+    (lambda q, k, table: F.scaled_dot_product_attention(q, k, k, attn_mask=table),
+     "fixed attention mask has no derivable visible-key scaling law"),
+    (lambda q, k, table: q * table.float().sum(0)[:, None],
+     r"getitem(?:_\d+)? is computed from the runtime position extent: its traced value would be baked in as Θ\(1\)"),
+], ids=["mask", "sum"])
+def test_a_fixed_position_table_copied_along_positions_is_judged_by_its_reader(reader, refusal):
+    """A fixed table off arange(T) compared with a constant and copied along positions has no axes of its own
+    (`check_copy_roles` defers it); its reader certifies it: the mask law, or `extent_free` of the sum's T-fold count."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q = nn.Linear(3, width, bias=False)
+            self.k = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            t = x.shape[1]
+            table = (torch.arange(t, device=x.device) < 3)[None, :].expand(t, t)
+            return reader(self.q(x), self.k(x), table)
+
+    examples = lambda _: (torch.randn(2, 6, 3),)
+    with pytest.raises(FrontendError, match=refusal):
+        trace(Model, examples, (4, 8), {"x": "BTF"})
 
 def test_parameter_map_rejects_runtime_extent_operand():
     class Model(nn.Module):
@@ -7986,7 +8041,9 @@ def test_position_integer_index_rejects_runtime_extent_value():
             return self.proj(x)[:, x.shape[1] // 2]
 
     examples = lambda _: (torch.randn(2, 4, 3),)
-    with pytest.raises(FrontendError, match=r"getitem(?:_\d+)?: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"getitem(?:_\d+)?: floordiv(?:_\d+)?"
+                                             r" is computed from the runtime position extent: its traced value "
+                                             r"would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BTF"})
 
     model = Model(4)
@@ -9382,7 +9439,7 @@ def test_reduction_missing_rules_reject_precisely():
 
     with pytest.raises(FrontendError, match="mean.*dtype must equal the input dtype"):
         trace(DtypeChange, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
-    with pytest.raises(FrontendError, match="amax.*winner-dependent reduction and backward rule"):
+    with pytest.raises(FrontendError, match=r"amax.*need a max reduction moment bound and a bound on its adjoint"):
         trace(Maximum, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BFT"})
 
 
@@ -9398,7 +9455,7 @@ def test_growing_maximum_is_rejected_without_a_stated_tail_law():
     def inputs(model):
         return (torch.randn(2, model.width, 3),)
 
-    with pytest.raises(FrontendError, match=r"amax.*depends on the input law.s tail.*no such law is stated"):
+    with pytest.raises(FrontendError, match=r"amax.*depends on the input law.s tail .*no such law is stated"):
         trace(Maximum, inputs, (4, 8), {"x": "BTF"})
 
 

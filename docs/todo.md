@@ -1529,7 +1529,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
+  kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
+  read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions
+  (lowered operands carry runtime position extents, not the power-law layout `position_reduce` verifies), and
+  feature means without the core (lowered `Red(mean)` needs the core's correspondence; the arm builds it directly).
+  Missing laws: `Red(max)` over a fixed count (value, change and winner adjoint), `var` with correction c != 0 (n / (n - c)
+  is no exact binary64 literal at a fixed count and no literal at a growing one). Kept until the lowered path matches:
+  `CLAMPS` (clamp_max(x, 0) refuses lowered: a kink off a port), `neg`, `SHIFTED_*`, the integer-power product
+  (without the core the lowered chart refuses), and `ACTIVATION_FUNCTIONS/METHODS` (coefficients match with and
+  without the core; still read by `_activation_names`, capped-node analysis, the layout `entrywise` check and
+  `_leaf_functions`). `2**x` refuses lowered (exp of a computed argument) while `exp(x*ln 2)` derives.
+- **Extent certificate (`_Builder.extent_free`) is a finite check.** Baked operands, fixed tables and literal
+  scalars and copy sizes replay at batch extents 2B + 1 (rows repeated) and B - 1 (none at B = 1) and position extent
+  T // 2 only: a value equal at B - 1, B and 2B + 1 (resized alike; positions on the common prefix) passes though it
+  depends on the extent elsewhere, e.g. `min(B, c)` with c < B. A symbolic replay (sizes as symbols) would close it.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
+- **ATen lowering I2 leftovers.** argmax/argmin (a winner index read as `Stop`) and the `max_eq` mask (needs amax);
+  isnan/isinf; the score-mask `masked_fill`/`where` arm and `MASK_HINT` (a non-finite fill) stay until step 5; the
+  `clamp` arm refuses bounds that `where`-spelt clamps derive. The jump law (§4) would tighten the O(1) step change.
 
 - **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop
   the eval-mode premise edge by edge; check that a life carried through dropout's origins is withdrawn with it.

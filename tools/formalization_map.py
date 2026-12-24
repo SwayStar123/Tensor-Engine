@@ -1019,6 +1019,10 @@ ASSUMPTION_DISPOSITIONS = {
                                    "position only while r <= T: true at operating shapes, not in the limit along a "
                                    "growing compression; assumed where the core certifies none "
                                    "(`index_maps.fitted_blocks`, `index_maps.rests_on_fitted`)"),
+    "step leaf attainment": ("conditional modelling assumption, not proved — the value and change bounds are proved "
+                             "upper bounds (`Core.Step.value_sound`, `change_sound`); read as attained they need "
+                             "Theta(1) input mass on more than one piece and a change moving a Theta(1) fraction "
+                             "across a breakpoint (small ball, no density law)"),
     "verified core unavailable": ("environment, not an assumption — the verified core's library is not built in "
                                   "this process (`tensor_engine.core`): its conservative fallbacks answered, so an "
                                   "order between scales reads as unknown and the derivation proves no more than with "

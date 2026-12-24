@@ -5,6 +5,7 @@ import contextlib
 import importlib
 import inspect
 import itertools
+import math
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache, partial
@@ -302,6 +303,7 @@ GATHER = lambda m, q, k: q[:, torch.tensor([0, 2, 4])]  # noqa: E731
 GATHERED_CAT = lambda m, q, k: torch.cat([GATHER(m, q, k), GATHER(m, k, q)], 1)  # noqa: E731
 CROP = lambda m, q, k: q[:, None][:, :, 1:3]  # noqa: E731
 COPIES = lambda m, q, k: q[:, :, None].expand(2, 5, 3, m.width).flatten(2)  # noqa: E731
+BATCH_MASK = lambda m, q, k: q * torch.ones(q.shape[0], q.shape[1], 1)  # noqa: E731
 HEADS_FIRST = lambda m, q, k: q.view(2, 5, 2, m.width // 2).permute(0, 2, 1, 3)  # noqa: E731
 
 
@@ -340,6 +342,12 @@ def _again(method: str, source, edit=lambda args: args, **keywords):
     internal value the traced models do not produce."""
     args, recorded = _recorded(method, source)
     return getattr(_Builder, method)(*edit(list(args)), **{**recorded, **keywords})
+
+
+def _model_input(args):
+    """An edit of a recorded call's node to the traced model's first input."""
+    builder = args[0]
+    return [builder, next(n for n in builder.gms[0].graph.nodes if n.op == "placeholder"), *args[2:]]
 
 
 def _changed(k: int, **fields):
@@ -452,6 +460,23 @@ def _wide_table(args):
                                           for record in builder.records]), *args[1:]]
 
 
+def _unbroadcastable(args):
+    """An edit of `lowered`'s recorded builder to records holding its second operand cut to 3 features."""
+    builder, n = args[:2]
+    second = n.args[1].name
+    return [_Overridden(builder, records=[{**record, second: record[second][..., :3]} for record in builder.records]),
+            *args[1:]]
+
+
+def _grown_position(args):
+    """An edit of `reshape`'s recorded call merging a runtime position axis with a fixed position axis that grows
+    between the builds (its inferred extent then has no one runtime expression)."""
+    builder, n, x = args
+    sizes = {n.args[0].name: [(2, 5, 2 << k, 4) for k in range(3)], n.name: [(2, 10 << k, 4) for k in range(3)]}
+    return [_Overridden(builder, shapes=lambda real, node: sizes.get(node.name) or real(node)), n,
+            replace(x, axes=[*x.axes[:2], Axis("pos"), x.axes[3]])]
+
+
 def _grid(view):
     """`tests.test_frontend_reach`'s width x width buffer added through ``view``."""
     return trace(lambda width: _Grid(width, view), lambda m: (torch.randn(2, m.width ** 2),), (8, 16), {"x": "BF"},
@@ -509,7 +534,6 @@ BUILDER = {
         "test_frontend_reach::test_added_buffer_rms_drift_is_accepted_inside_its_sampling_noise_only[-1-False-pair]",
         "test_frontend_reach::test_added_buffer_growing_along_positions_rejects")),
     "multiply": (_b(lambda m, q, k: q * k), (
-        R_ + "test_division_with_a_rounding_mode_is_refused[function]",
         P_ + "test_a_zero_table_computed_from_a_runtime_extent_is_refused",
         P_ + "test_a_zero_table_that_broadcasts_the_tensor_is_refused",
         F_ + "test_fixed_table_products_execute_or_reject_reciprocal[2.0-False-reverse_div]",
@@ -525,12 +549,33 @@ BUILDER = {
     "power": (F_ + "test_a_shape_derived_constant_exponent_traces_as_a_product", tuple(
         F_ + test for test in (
             "test_a_power_of_a_non_activation_is_refused_by_its_kind",
-            "test_powers_without_a_scale_rule_are_refused[<lambda>-literal base]",
-            "test_powers_without_a_scale_rule_are_refused[<lambda>-only literal integer powers.*write x \\\\*\\\\* 0.5 "
-            "as torch.sqrt]",
-            "test_powers_without_a_scale_rule_are_refused[<lambda>-tensor exponent]",
             "test_powers_without_a_scale_rule_are_refused[<lambda>-varies with a scaling axis \\\\(read from a "
             "shape]"))),
+    "lowered": (_b(lambda m, q, k: torch.expm1(q)), (
+        _b(lambda m, q, k: torch.atan(q)), _b(lambda m, q, k: F.elu(q, alpha=m.width / 8)),
+        _a("lowered", lambda m, q, k: torch.maximum(q, k), _unbroadcastable))),
+    "lowered_operand": (_b(lambda m, q, k: torch.maximum(q, k)), (
+        _b(lambda m, q, k: torch.maximum(q, m.q.bias)), _b(lambda m, q, k: torch.maximum(q, torch.tensor(-math.inf))))),
+    "extent_free": (_b(BATCH_MASK), (
+        _b(lambda m, q, k: q / q.new_full((), q.shape[0])),
+        _b(lambda m, q, k: q * torch.ones(q.shape[0], 1, 1).add_(q.shape[0])),
+        _b(lambda m, q, k: q * torch.ones(q.shape[0]).cumsum(0).reshape(-1, 1, 1)),     # a batch-index table
+        _b(lambda m, q, k: q.masked_fill(torch.ones(1, 1, 1, dtype=torch.bool), torch.numel(q))))),
+    "value_free": (_b(BATCH_MASK), (_a("value_free", BATCH_MASK, lambda args: [args[0], [_model_input(args)[1]],
+                                                                                *args[2:]]),)),
+    "replays": (_b(BATCH_MASK), (
+        _b(lambda m, q, k: q * torch.ones(q.shape[0]).reshape(2)[0]),
+        _b(lambda m, q, k: q / q.new_full((), torch.rand(()).item())))),                 # one sample of a draw
+    "copy_extents": (_b(COPIES), (                       # sizes of any spelling, replayed
+        _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[0] + 1).sum(-1, keepdim=True)),
+        _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[0] * q.shape[1]).sum(-1, keepdim=True)),
+        _b(lambda m, q, k: q.expand(q.shape[0] // 2 * 2, -1, -1)),
+        _b(lambda m, q, k: q * torch.repeat_interleave(q.new_full((2,), 2).long()).sum()))),
+    "check_copy_roles": (_b(lambda m, q, k: q + q.mean(1, keepdim=True).expand(-1, q.shape[1], -1)), (
+        _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[1]).sum(-1, keepdim=True)),
+        _b(lambda m, q, k: q * q.sum(-1, keepdim=True).repeat_interleave(torch.full((), q.shape[0]), dim=-1)
+           .sum(-1, keepdim=True)),
+        _b(lambda m, q, k: q + m.q.bias.expand(q.shape[1], -1)))),
     "lerp": (F_ + "test_mean_equal_shape_broadcast_layout_values_and_both_gradients[False-False-lerp]",
              (_b(lambda m, q, k: torch.lerp(q, k, 0.5)),)),
     "canonical_operand": (_b(lambda m, q, k: q @ k.transpose(-1, -2)),
@@ -557,7 +602,10 @@ BUILDER = {
     "reshape": (_b(lambda m, q, k: q.view(2, 5, 2, m.width // 2).flatten(2)), (
         P_ + "test_one_traced_window_merged_into_the_batch_is_refused", _b(lambda m, q, k: q.reshape(2, -1)),
         _b(lambda m, q, k: q.reshape(2, 5 * m.width)), _b(lambda m, q, k: q.reshape(10, 2, m.width // 2)),
-        R_ + "test_unflatten_sizes_read_off_a_traced_shape_split_features_as_written")),
+        R_ + "test_unflatten_sizes_read_off_a_traced_shape_split_features_as_written",
+        _b(lambda m, q, k: q.view(2, q.shape[1], 2, m.width // 2).reshape(2, 10, m.width // 2)),
+        _a("reshape", lambda m, q, k: q.view(2, q.shape[1], 2, m.width // 2).reshape(2, -1, m.width // 2),
+           _grown_position))),
     "regroup_rows": (WINDOWS, (_a("regroup_rows", WINDOWS, lambda a: [*a[:3], [*a[3][:-1], Axis("feat")]]),)),
     "kept_fraction": (_b(lambda m, q, k: q[..., : m.width // 2]), (_b(lambda m, q, k: q[..., :4]),)),
     "permute": (_b(HEADS_FIRST), (
@@ -569,8 +617,6 @@ BUILDER = {
         F_ + "test_mean_explicit_dtype_rejects[False-False]", F_ + "test_mean_cross_build_keepdim_rejects[False]",
         _a("reduction", MEAN, _overridden(literal=_literal("dim", (2, -1)))),
         _b(lambda m, q, k: q.view(2, 5, 2, m.width // 2).mean((1, 3))),
-        F_ + "test_growing_maximum_is_rejected_without_a_stated_tail_law",
-        _b(lambda m, q, k: q.view(2, 5, 2, m.width // 2).amax(2)),
         F_ + "test_getitem_none_combined_selection_values_shapes_gradients[True-False-selector1]")),
     "fixed_count": (F_ + "test_spatial_positions_flatten_executes_and_canonicalizes[False]", (
         F_ + "test_adaptive_pooling_rejects_growing_output_with_fixed_input[AdaptiveAvgPool2d-adaptive_avg_pool2d-"
@@ -598,17 +644,16 @@ BUILDER = {
         _a("concat", FEATURE_CAT, _overridden(position_copies=lambda real, n, node, v, roles, suffix: replace(
             v, axes=[Axis("pos"), *v.axes[1:]]) if suffix == "_part1" else real(n, node, v, roles, suffix))))),
     "repeat": (F_ + "test_mean_unsqueeze_repeat_shapes_values_input_gradients[feature_chain-False]",
-               (R_ + "test_tensor_repeats_are_refused", _b(lambda m, q, k: q.transpose(0, 2).repeat_interleave(2)))),
+               (R_ + "test_tensor_repeats_are_refused", _b(lambda m, q, k: q * q[0, 0].view(2, m.width // 2).repeat_interleave(2).sum()))),
     "copies": (_b(COPIES), (
-        _b(lambda m, q, k: q.expand(3, 2, 5, m.width).sum(0)),
-        _b(lambda m, q, k: q[:, :, None].expand(size=(2, 5, 3, m.width)).flatten(2)),
-        _b(lambda m, q, k: q.repeat(1, 1, 2)))),
+        _b(lambda m, q, k: q.expand(3, 2, 5, m.width).sum(0)), _b(lambda m, q, k: q.repeat(1, 1, 2)))),
     "expand_copies": (_b(COPIES), (_a("expand_copies", COPIES, lambda a: [*a[:4], _node(a, "q"), *a[5:]]),
                                    _a("expand_copies", COPIES, _rekeyed(_batch_second, renamed=True)))),
     "copy_axis": (_b(COPIES), (
         _b(lambda m, q, k: q.repeat(1, 2, 1)), "test_frontend_reach::test_copies_over_a_runtime_extent_stay_ambiguous",
         _b(lambda m, q, k: q.mean(1, keepdim=True).expand(2, 3, m.width)),
-        _b(lambda m, q, k: q.mean(1)[:, None].expand(2, 3, m.width)))),
+        _b(lambda m, q, k: q.mean(1)[:, None].expand(2, 3, m.width)),
+        _b(lambda m, q, k: q[:, :, None].expand(-1, -1, q.shape[0], -1).sum(2)))),       # a second batch axis
     "index": (_b(lambda m, q, k: q[:, :, : m.width // 2]), (
         _b(lambda m, q, k: q[:, :, : q.shape[1]]), F_ + "test_position_selector_variation_reject[int-False]",
         F_ + "test_growing_position_selection_is_rejected[False-0]",

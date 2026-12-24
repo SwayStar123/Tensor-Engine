@@ -410,6 +410,10 @@ def unroll(t, transition):
     return build
 
 
+def step(fn):
+    return lambda g, name, factor, x: g.step(x, fn, name)
+
+
 def mask(t, law, per):
     def build(g, name, factor, x):
         require(law.factor is None and not law.attention_layout, t, "a fixed Bernoulli probability")
