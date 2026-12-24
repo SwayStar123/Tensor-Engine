@@ -25,8 +25,10 @@ def fmt(v) -> str:
 
 def verdict(ee, ae, interval, refused: bool, symmetric: bool) -> str:
     """The `equal` column; `symmetric`: AutoP's check of the whole table (no key as written) meets."""
-    if ae is not None and (refused or isinstance(ee, str)):
+    if ae is not None and (refused or (isinstance(ee, str) and ee.startswith("Undetermined"))):
         return "refused"
+    if ae is not None and isinstance(ee, str):
+        return "text"
     if ae is None or ee is None:
         return "n/a"
     lo, hi = interval
