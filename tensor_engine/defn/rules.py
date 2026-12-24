@@ -388,7 +388,7 @@ class _Ratio(Reading):
         if operand.source is not logits:
             operand = replace(operand, original=logits)
         stable = term.softmax(logits, axis, sink=row.sink)
-        return Reading(stable, (operand,), self.build, resource=row.sink)
+        return Reading(stable, (operand,), self.build, resource=row.sink, positioned=self.positioned)
 
 
 def _contraction(t, product, visit):
@@ -469,17 +469,18 @@ def _coordinate(t, visit, local, region):
                     and all(l.sort == term.FEATURE for l in row.sink.labels), t,
                     "an extra logit layout with one parameter per trailing feature coordinate")
 
-        def build(g, name, factor, a):
+        def build(g, name, factor, a, *, extent_of=None):
             if axis.sort == term.KEY:
-                count = program.pair_count(t, a)
+                keys, queries, count = program.key_counts(t, x, axis, a, extent_of)
+                counts = dict(mask="none", keys=keys, queries=queries, key_count=count)
                 if row.sink is None:
-                    return g.softmax(a, name, mask="none", key_count=count)
-                return g.sink_softmax(a, name, sink=name, mask="none", key_count=count)
+                    return g.softmax(a, name, **counts)
+                return g.sink_softmax(a, name, sink=name, **counts)
             require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
             return g.feature_softmax(a, axis.dim, name)
 
         premises = (POSITIVE_MASS, SMOOTH_ROWS) + ((PAIR_DOMAIN,) if axis.sort == term.KEY else ())
-        return _Ratio(t, (visit(x),), build, resource=row.sink, premises=premises)
+        return _Ratio(t, (visit(x),), build, resource=row.sink, premises=premises, positioned=axis.sort == term.KEY)
     if t.fn in STEPS:
         return Reading(t, (visit(t.args[0]),), program.step(t.fn), step())
     if cell := region(t):

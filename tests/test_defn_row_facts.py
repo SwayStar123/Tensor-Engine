@@ -1053,8 +1053,11 @@ def test_selected_broadcast_adjoint_does_not_become_a_plain_contraction():
 
 @pytest.mark.parametrize("fixed_key", [False, True])
 @pytest.mark.parametrize("extra", [False, True])
-def test_pair_layout_alone_is_not_a_key_count(fixed_key, extra):
+def test_unproduced_scores_read_their_counts_by_label_role(fixed_key, extra):
     from tensor_engine import Mono
+    from tensor_engine.primitives.base import key_position_count
+    from tensor_engine.primitives.softmax import ATTENDING, VISIBLE
+    from tensor_engine.rulelang.semantics import quantity
     g = Graph(seq=Mono.of(width=1))
     d = g.dim("d", base_size=2)
     a = g.input("x", d, encoding="dense")
@@ -1062,10 +1065,15 @@ def test_pair_layout_alone_is_not_a_key_count(fixed_key, extra):
     key = t.Label("key", t.KEY, extent=2 if fixed_key else "infer")
     h = t.feature(d)
     x = t.Input((t.B, t.P, key, h), 0)
-    out = t.softmax(x, key, sink=t.Param((h,)) if extra else None)
-    with pytest.raises(DerivationError, match="key and query counts"):
-        g.define(t.Defn(out), [a], "bad")
-    assert not g.params
+    out = t.Defn(t.softmax(x, key, sink=t.Param((h,)) if extra else None))
+    if not fixed_key:
+        # The term's key is the layout's secondary axis: its growing extent has no witness.
+        with pytest.raises(DerivationError, match="finite extent for a secondary carried position"):
+            g.define(out, [a], "bad")
+        assert not g.params
+        return
+    op = g.define(out, [a], "row").producer
+    assert (-quantity(VISIBLE, op), quantity(ATTENDING, op), key_position_count(op)) == (Mono(), g.counts.seq, 2)
 
 
 @pytest.mark.parametrize("masked", ["scores", "values"])
