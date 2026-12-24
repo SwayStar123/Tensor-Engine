@@ -3184,6 +3184,23 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (the hand rule refused); sums over a growing axis still refuse, naming the gradient identical along it.
   Plants (`tests/plants/step_transport.py`) found a port error in the copy rule (the projected gradient read the `Stat` for
   its along), fixed.
+- Per-group base values (2026-12-23): `read_optimizer` returns a `Reading` (descriptor, `bases`): each group's lr, eps,
+  betas and weight decay per engine name (no decay: None), which `param_groups` / `generate` take as one value or a
+  mapping (`sde.base_of`), as `parameterize`'s `run` and `base` do; every check against a base reads the parameter's
+  own. AdamW without decay on biases and norms, and coupled L2 on some groups, render; only SGD groups differing in
+  momentum stay refused (torch holds no beta2, so the caller's `base_betas` is one).
+- Stock torch.optim readings (2026-12-23): `stock_reading.read_optimizer` reads a torch optimizer's groups as a
+  composition of existing transforms: SGD (heavy ball; Nesterov via the new `Identity.form`; no momentum: fixed memory),
+  Adam and AdamW (L2 coupled unless decoupled), ASGD with `lambd=0`; momentum-free is `Identity(form=None)`, which
+  reads no beta; groups reading different descriptors key an `Assignment` by the trace's engine names, and groups with
+  different base values or a trained parameter in none are refused. Only heavy ball and no momentum have the SGD closed
+  first step. NAdam, RAdam, Adamax, Adagrad, Adadelta, RMSprop, Rprop, SparseAdam, LBFGS, Muon,
+  Adafactor, `amsgrad`, `dampening` and `maximize` are refused naming the missing rule. `tests/test_stock_reading.py`.
+- Stock readings, round 2 (2026-12-23): `amsgrad` derives as `Elementwise(amsgrad=True)` (Adam's exponents, stated
+  `RUN_MAX_SECOND_MOMENT`: the run max tracks V); RMSprop (uncentred, momentum 0) as `PostSecondMoment` over plain SGD
+  (alpha fixed; a post-moment over an entrywise inner now normalises vectors too). Adamax, Adagrad, NAdam, RAdam,
+  Muon, centred RMSprop and its momentum keep sharper refusals naming the missing claim or rule.
+  `tests/test_stock_reading.py`.
 - **Fixed-count reads state their terms' moments (2026-12-22).** `claims.core.read_under` dropped every regime of a read
   over a count that does not grow, including its per-term part (`contract_backward_keys` at a fixed sequence: E[(dS b)^2]
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted

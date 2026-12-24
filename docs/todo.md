@@ -1090,6 +1090,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Stock optimizers still refused (`stock_reading.REFUSED`).** torch Muon needs an orthogonaliser rule for its bfloat16
+  `max(||M||_F, eps)` normalisation (its `adjust_lr_fn` factors are lr exponents, given in the refusal); Adamax a
+  running-max step-bound claim and estimator; Adagrad, NAdam, RAdam, Adafactor step-indexed schedules (RAdam: a step-one
+  degree differing from the steady one); RMSprop's momentum a filter after a normaliser, `centered` an SNR-sized step.
+  amsgrad's `RUN_MAX_SECOND_MOMENT` could be decided by `onset.peak_gradients` (a step g / g_peak) instead of stated.
 - **Mapped-parameter term.** `reads.py:70` puts `_` on the certificate's value wire for a mapped Param, which `NetsorTermCompile` refuses as "a buffer leaf" (conservative, misnamed: the wire should encode a mapped parameter); `Param.differential` is the derivative at init (step 1 only); the `value_mapped` predicates in init / writes / bounds / rescaling / affine_lineage / queries / `laws.whole` could read the term.
 - **Core claim lists (O34 review).** `branchClaims` drops `.helper` reads in decided branch conditions (latent: nothing enforces no gain helper there). Mechanise `Replayed.used`: `evalProv` + `usedExpr_covers`, so `matching`'s credit lemma discharges "the row's claims list holds every claim its check relies on". `usedExpr .require` drops the bound's claims under an absent sum/sub (no generated bound reads one today). Plant `_require_unstated`: match only the dropped premise on `require` rows, and its clean case should assert certified verdicts. `test_a_covered_ops_non_lazy_row_needs_no_member_premise`: tie the justified row to W_in.
 - **Counterfactual premise reach (readout-norm review).** `onset._raise_bears` (a premise reaches p iff p's readings differ without it) is one shadow run for one premise group: make it a shared rule or fold it away. W_out in copy-sum `readout_norm` lists 'attained change not cancelled' twice (the derivation's and the raised corner's): merge same-named statements.

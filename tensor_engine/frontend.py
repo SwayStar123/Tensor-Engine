@@ -1271,9 +1271,11 @@ class Traced:
                 hooks.clear()
         return folded
 
-    def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
-                     base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
-                     *, reference: Mapping[str, float], base_betas: tuple[float, float],
+    def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
+                     base_lr: float | Mapping[str, float], base_eps: float | Mapping[str, float] | None = None,
+                     optimizer=None, base_weight_decay: float | Mapping[str, float | None] | None = None,
+                     *, reference: Mapping[str, float],
+                     base_betas: tuple[float, float] | Mapping[str, tuple[float, float]],
                      base_steps: float | Run | tuple[float, float] | None = None, moving=joint,
                      confirmed: frozenset[str] = frozenset(),
                      reference_confirmed: frozenset[str] = frozenset(), stock: bool = False) -> list[dict]:
@@ -1281,7 +1283,8 @@ class Traced:
         betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and weight decay (0
         unless ``base_weight_decay``), for the target asked for: `torch_optim.EngineOptimizer` with an engine
         ``optimizer`` descriptor (e.g. a `Sphere`), a torch.optim class with ``stock``. ``scale`` must be the one the
-        model is built at; ``base_steps``, ``moving`` and ``confirmed`` as `torch_bridge.param_groups` takes them. The
+        model is built at; ``base_steps``, ``moving`` and ``confirmed`` as `torch_bridge.param_groups` takes them, and
+        each base value one for every parameter or one per engine name (`stock_reading.read_optimizer`'s). The
         base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
         F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
         with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
