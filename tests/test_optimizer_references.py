@@ -13,7 +13,6 @@ from tensor_engine.calculus import (H, Chain, Grafted, Identity, Kronecker, Memo
 from tensor_engine.dual import Dual
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.relative import Relative
-from tensor_engine.sde import schedule
 from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
