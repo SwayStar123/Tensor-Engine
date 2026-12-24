@@ -81,6 +81,7 @@ import TensorEngine.Rules.Claims.LinearBackwardRandom
 import TensorEngine.Rules.Claims.LinearInitCoherent
 import TensorEngine.Rules.Claims.LinearLookup
 import TensorEngine.Rules.Claims.LinearZeroInitGrown
+import TensorEngine.Rules.Claims.MonomialExponent
 import TensorEngine.Rules.Claims.MulBackward
 import TensorEngine.Rules.Claims.MulDelta
 import TensorEngine.Rules.Claims.MulForward
@@ -553,7 +554,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `add` -/
 @[simp] def add : RuleSet where
-  forward := (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false)
+  forward := (.ite (.flag .jointLaw) (.cat (.input 0) (.input 1)) (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false))
   delta := (.claim Claims.ADD_BOUND (.cons "a" (.change 0) (.cons "b" (.change 1) .nil)) true)
   backward := .inputs [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false), (.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
   paramActivation := none
@@ -693,7 +694,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `mul` -/
 @[simp] def mul : RuleSet where
-  forward := (.claim Claims.MUL_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false)
+  forward := (.ite (.flag .jointLaw) (.claim Claims.MONOMIAL_EXPONENT (.cons "partial" (.input 0) (.cons "factor" (.input 1) .nil)) false) (.claim Claims.MUL_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false))
   delta := (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "da" (.change 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true)
   backward := .inputs [(.claim Claims.MUL_BACKWARD (.cons "g" (.var .grad) (.cons "other" (.input 1) .nil)) false), (.claim Claims.MUL_BACKWARD (.cons "g" (.var .grad) (.cons "other" (.input 0) .nil)) false)]
   paramActivation := none

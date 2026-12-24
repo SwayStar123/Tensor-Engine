@@ -166,17 +166,24 @@ theorem forward_add_lower (op : OpInfo) (hk : op.kind = "add") (x y : Exp) (rest
     (hle : y.le x = true) (qz qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c)
     (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) :
     ∀ m, maxList ts = some m → Lower A r qz m := by
-  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, ADD_FORWARD] at h
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  intro m hm
-  simp [maxList] at hm
-  subst hm
-  refine lower_of_le (lower_of_val_eq hx ?_) hc hid
-  have := val_max_of_le (A := A) (r := r) (a := one.add x) (b := one.add y) ?_
-  · simpa using this
-  · rw [le_true_iff] at hle ⊢
-    intro z
-    simpa using hle z
+  cases hj : ctx.jointLaw
+  · simp [forwardPrim, hk, hj, nth, need, Claim.exponent, Claim.termValue, ADD_FORWARD] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    intro m hm
+    simp [maxList] at hm
+    subst hm
+    refine lower_of_le (lower_of_val_eq hx ?_) hc hid
+    have := val_max_of_le (A := A) (r := r) (a := one.add x) (b := one.add y) ?_
+    · simpa using this
+    · rw [le_true_iff] at hle ⊢
+      intro z
+      simpa using hle z
+  · simp [forwardPrim, hk, hj, nth, need] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    intro m hm
+    simp [maxList] at hm
+    subst hm
+    exact lower_of_le (lower_of_val_eq hx (val_max_of_le hle)) hc hid
 
 /-! ### the bridge: per op, which lower claim -/
 

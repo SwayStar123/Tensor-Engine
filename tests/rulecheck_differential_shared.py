@@ -99,6 +99,7 @@ from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
 from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine import rulecheck_fields as rf
+from tensor_engine.defn import rules as defn_rules
 from tensor_engine import rulelang
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang import lean as rulelang_lean
@@ -647,8 +648,9 @@ class _Context:
     deviations of the op's inputs (per input, None: all absent); it records the rule's `require_le` and `emit` calls."""
 
     def __init__(self, assumptions, channel="shared", factor=None, exact=None,
-                 deviation_axis="", deviations=None, inputs=(), tied=False):
+                 deviation_axis="", deviations=None, inputs=(), tied=False, joint_law=False):
         self.assumptions, self.channel, self._factor, self._exact = assumptions, channel, factor, exact
+        self.joint_law = joint_law      # `defn.rules.joint_law` on the recorded call's graph (`_replayed_joint_law`)
         self.requires, self.emits = [], []
         self.deviation_axis, self.tied = deviation_axis, tied
         self.deviations = {}
@@ -739,6 +741,21 @@ _MOVE_COVERAGE: list[tuple[set, set]] = []
 
 
 @contextlib.contextmanager
+def _replayed_joint_law():
+    """A replay on a standalone `_Context` reads the recorded call's `defn.rules.joint_law` (computed on its graph by
+    `_record`, sent to Lean as `joint_law`) where the engine reads the graph's moment facts."""
+    real = defn_rules.joint_law
+
+    def joint_law(declared, op, xs, p, ctx):
+        return ctx.joint_law if isinstance(ctx, _Context) else real(declared, op, xs, p, ctx)
+    defn_rules.joint_law = joint_law
+    try:
+        yield
+    finally:
+        defn_rules.joint_law = real
+
+
+@contextlib.contextmanager
 def _rule_window():
     """`window()`, and the rule-set arms (`semantics.record_branches`) taken inside it."""
     with window(), semantics.record_branches() as taken:
@@ -764,7 +781,8 @@ def _op_fields(op, a) -> dict:
     return memo[key][2]
 
 
-def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
+def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None,
+                 joint_law=False) -> dict:
     """The fields of `_call`'s query."""
     # the op's own activation alignment (`rules.activation_alignment`): the per-op override resolved as the rules read it
     fields = {**_op_fields(op, a), **rf.assumption_fields(a, op), "aa": rules.activation_alignment(op, a),
@@ -773,7 +791,7 @@ def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviatio
         fields.update(rf.param_fields(p), channel=channel,
                       factor=rf.opt(factor if "factor" in op.attrs else None), exact=rf.opt(exact),
                       deviation_axis=rf.token(deviation_axis) if deviation_axis else "-",
-                      deviations=rf.deviations(op, deviations))
+                      deviations=rf.deviations(op, deviations), joint_law="1" if joint_law else "0")
         if fn == "delta":
             fields.update(dxs=rf.monos(dxs))
     elif fn == "backward":
@@ -790,15 +808,15 @@ def _call(impl: dict, fn: str, *args, tied=False):
 
 
 def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
-                     deviation_axis="", deviations=None, tied=False):
+                     deviation_axis="", deviations=None, joint_law=False, tied=False):
     """The answer of `_call`'s rule: ``ERROR`` where the rule raises, `rf.Piecewise` where a term is piecewise."""
     has_factor = "factor" in op.attrs
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
         if fn in ("forward", "delta"):
             ctx = _Context(a, channel, factor if has_factor else None, exact, deviation_axis, deviations, op.inputs,
-                           tied)
-            with _rule_window():
+                           tied, joint_law)
+            with _rule_window(), _replayed_joint_law():
                 out = (impl["forward"](op, xs, p, ctx) if fn == "forward" else impl["delta"](op, xs, dxs, p, ctx))
             expected = _expected(out, ctx.requires, ctx.emits)
         elif fn == "backward":
@@ -852,6 +870,12 @@ def _map_devs(devs, f):
     return None if devs is None else [None if d is None else [f(t) for t in d] for d in devs]
 
 
+def _joint_law(op, xs, p, ctx) -> bool:
+    """`defn.rules.joint_law` of a forward call on its evaluation context (False for a kind without a rule set)."""
+    primitive = primitives.of(op)
+    return primitive.rule_set is not None and defn_rules.joint_law(primitive._rules(op), op, xs, p, ctx)
+
+
 def _declares_own_parameter_regime_read(op) -> bool:
     return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
@@ -901,12 +925,12 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
             along_assumed[key] = a, solve._along_assumptions(a, rates, graph, h)
         return along_assumed[key][1]
 
-    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies) -> bool:
+    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies, joint) -> bool:
         """Add the call's queries; whether it is piecewise (made along rays)."""
         axis, devs = copies
         piecewise = False
         try:
-            calls = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)]
+            calls = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs, joint)]
         except rf.Piecewise:
             piecewise = True
             calls = []
@@ -917,7 +941,7 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
                                    [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
                                    _along(factor, rates), _along(exact, rates),
                                    along_assumptions(a, rates, graph, h), channel, axis,
-                                   _map_devs(devs, lambda t: _along(t, rates))))
+                                   _map_devs(devs, lambda t: _along(t, rates)), joint))
         for q, expected in calls:
             if checked:
                 assert expected != ERROR, q
@@ -927,12 +951,12 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
         return piecewise
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
-            copies=("", None)):
+            copies=("", None), joint=False):
         if (only is not None and only != (fn, op.kind)) or claims_core.attribution() is not None:
             return      # under attribution a rule's readings are tagged (`attainment.Symbolic`): not the plain rule's
 
         def compute():
-            piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
+            piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies, joint)
             axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
             scaled = [(role, ax) for role, m in _scales(xs, dxs, g, p, factor, copies[1]) if m is not None
                       for ax in axes]
@@ -949,15 +973,15 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
                     moves_made |= kind_read
                 for ys, dys, h, q, f, devs in _moved(xs, dxs, g, p, factor, copies[1], axes):
                     record(fn, op, ys, dys, h, q, f, ys[0] if exact is not None else None, a, channel, False,
-                           (copies[0], devs))
+                           (copies[0], devs), joint)
             if p is not None and not (fn == "forward" and _declares_own_parameter_regime_read(op)):
                 # The Lean model cannot represent this malformed missing-scales call.
-                record(fn, op, xs, dxs, g, None, factor, exact, a, channel, False, copies)
+                record(fn, op, xs, dxs, g, None, factor, exact, a, channel, False, copies, joint)
 
         devs = None if copies[1] is None else tuple(None if d is None else exact_key(d) for d in copies[1])
         with unlogged(), shifted(None):     # the probes stay out of the rule's claim reads and tags (`bound_types`)
             once((fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
-                  exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs), (op, a), compute)
+                  exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs, joint), (op, a), compute)
 
     def factor_of(op, ctx):
         return ctx.factor(op) if "factor" in op.attrs else None
@@ -966,7 +990,7 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
         # a pretrained weight's grown part is read through the op's delta rule, which a norm gives its input's exact
         # scale (evaluation reads the input scale itself)
         add("forward", op, xs, p=p, factor=factor_of(op, ctx), exact=xs[0] if xs else None, a=ctx.assumptions,
-            channel=ctx.channel, copies=_copies(op, ctx))
+            channel=ctx.channel, copies=_copies(op, ctx), joint=_joint_law(op, xs, p, ctx))
         return real["forward"](op, xs, p, ctx)
 
     def delta(op, xs, dxs, p, ctx):

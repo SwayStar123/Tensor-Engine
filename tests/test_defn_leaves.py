@@ -331,7 +331,8 @@ def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
         terms = of(op).forward(op, [values[v] for v in op.inputs], None, ctx)
         assert len(terms) == 2 and terms[0] == terms[1]
         values[op.output] = terms[0]
-    assert values[y] == values[inputs[0]] and len(visits) == 3 * 20
+    # per add: the joint-law `If`, the claim and its two ports
+    assert values[y] == values[inputs[0]] and len(visits) == 4 * 20
 
 
 def test_parameter_start_applies_before_graph_zero_starts():
@@ -595,6 +596,7 @@ def test_local_weight_binds_storage_and_differential(monkeypatch, native):
 
 def test_hand_and_derived_sums_select_the_same_moment_law():
     from types import SimpleNamespace
+    from tensor_engine.rulelang import semantics
     from tensor_engine.assumptions import INIT_SUM_SEPARATION
     from tensor_engine.claims.core import regimes_read
     g, (x,), (a,) = _graph(False)
@@ -603,7 +605,7 @@ def test_hand_and_derived_sums_select_the_same_moment_law():
     b = t.Input(a.labels, 1)
     for program in (of(op).rule_set, rules.arithmetic("sum", lambda: co("add", b, a))[0]):
         with regimes_read(None) as log:
-            assert rules.forward(program, op, [Mono(), Mono()], None, ctx) == [Mono(), Mono()]
+            assert semantics.forward(program, op, [Mono(), Mono()], None, ctx) == [Mono(), Mono()]
         assert [premise for _, premise in log] == [INIT_SUM_SEPARATION]
 
 

@@ -68,8 +68,8 @@ def alternatives() -> tuple[tuple[str, str, tuple[str, ...], tuple[tuple[str, st
     from .. import claims
     from ..defn.rules import SumRules
     joint = tuple((c.name, c.bounds.value) for c in (getattr(claims, name) for name in SumRules.joint_claims))
-    return tuple((claim.name, SumRules.moment.name, tuple(p.name for p in SumRules.joint), joint)
-                 for claim in sorted(claims.CLAIMS.values(), key=lambda c: c.name) if SumRules.moment in claim.rests)
+    return tuple((claim.name, SumRules.premise.name, tuple(p.name for p in SumRules.joint), joint)
+                 for claim in sorted(claims.CLAIMS.values(), key=lambda c: c.name) if SumRules.premise in claim.rests)
 
 
 def _string(s: str) -> str:

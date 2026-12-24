@@ -18,16 +18,19 @@ section rule
 variable {A : Finset String} {r : String → ℝ} {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
   {x y e : Exp}
 
-/-- The rule's output exponent for `mul` (claims.MUL_FORWARD): the inputs' sum. -/
+/-- The rule's output exponent for `mul` (claims.MUL_FORWARD, or claims.MONOMIAL_EXPONENT under the joint law): the
+    inputs' sum. -/
 theorem mul_rule_val (hk : op.kind = "mul") (hng : pretrainedShape p = false)
     (h : (forwardNode op inputs p ctx).rule [x, y] = some e) : val A r e = val A r x + val A r y := by
   obtain ⟨ts, eff, hrun, -, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, Claims.MUL_FORWARD] at hrun
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
-  simp [maxList] at hm
-  subst hm
-  simp
+  cases hj : ctx.jointLaw <;>
+    simp [forwardPrim, hk, hj, nth, need, Claim.exponent, Claim.termValue, Claims.MUL_FORWARD,
+      Claims.MONOMIAL_EXPONENT] at hrun <;>
+  · obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
+    simp [maxList] at hm
+    subst hm
+    simp
 
 /-- An independent sum over no growing count (the CLT part of a contraction coherent along every contracted dim):
     the one term 0. -/
