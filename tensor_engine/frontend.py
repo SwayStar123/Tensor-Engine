@@ -7933,8 +7933,8 @@ class _Builder:
 
     def lowered_operand(self, n, m, index: int, contracted: bool = False,
                         acted: bool = False) -> tuple[aten_lowering.Lowered, Value | None]:
-        """Tensor operand ``m`` of a lowered call: a computed float or a parameter (a view of one) as its graph input,
-        a fixed table holding one finite literal in every build and at other extents (`extent_free`) as that literal.
+        """Tensor operand ``m`` of a lowered call: a computed float or a parameter (a view of one, read only by
+        contractions: ``contracted``) as its graph input, a fixed table holding one finite literal in every build and at other extents (`extent_free`) as that literal.
         ``acted``: read only by a parameter's matrix action, which reads it as ``F.linear`` does (`_LoweredRegion`):
         unmaterialised, its labels its axes' roles."""
         x = self.val(m)
@@ -7942,6 +7942,9 @@ class _Builder:
             if x.kind == "const" else []
         entries = {v for table in tables for v in table.reshape(-1).tolist()}
         if x.kind == "param":
+            if not contracted:      # by use, not by axes: a 0-dim parameter has none to mark it
+                raise FrontendError(f"{_unsupported(n.target, n)} lowered to Core ATen reads {m.name}, a parameter, "
+                                    "which only a contraction reads")
             labels = [term.Label(f"{x.param}#{k}", term.STORAGE) for k in range(self.mapped_parameter(x)[0].dim())]
             return aten_lowering.Lowered(term.Input(tuple(labels), index), labels), x
         if x.kind == "const" and len(entries) == 1 and math.isfinite(next(iter(entries))):

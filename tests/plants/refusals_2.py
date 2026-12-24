@@ -557,7 +557,7 @@ BUILDER = {
             "test_powers_without_a_scale_rule_are_refused[<lambda>-varies with a scaling axis \\\\(read from a "
             "shape]"))),
     "lowered": (_b(lambda m, q, k: torch.expm1(q)), (
-        _b(lambda m, q, k: torch.atan(q)), _b(lambda m, q, k: torch.maximum(q, m.q.bias)))),        # a parameter read
+        _b(lambda m, q, k: torch.atan(q)),)),
     "lowering": (_b(lambda m, q, k: torch.expm1(q)), (
         _b(lambda m, q, k: F.elu(q, alpha=m.width / 8)), _b(lambda m, q, k: q * torch.as_tensor(q.detach().numpy())),
         _a("lowering", lambda m, q, k: torch.maximum(q, k), lambda a: _unbroadcastable(a, lowerings={})))),
@@ -568,6 +568,8 @@ BUILDER = {
         _b(lambda m, q, k: torch.ops.aten.expand(q, [2, -1, -1])),)),        # the traced batch, no other
     "copies_no_extent": (_b(lambda m, q, k: _copies(q, 3)), (_b(lambda m, q, k: _copies(q, 2)),      # the batch
                                                             _b(lambda m, q, k: _copies(q, 5)))),     # the positions
+    "lowered_operand": (_b(lambda m, q, k: torch.maximum(q, k)), (       # a parameter outside a contraction
+        _b(lambda m, q, k: torch.maximum(q, m.q.bias)), _b(lambda m, q, k: torch.maximum(q, m.q.bias[0])))),
     "lowered_input": (_b(lambda m, q, k: torch.maximum(q, k)), (
         _b(lambda m, q, k: torch.maximum(q, torch.tensor(-math.inf))),)),
     "extent_free": (_b(BATCH_MASK), (

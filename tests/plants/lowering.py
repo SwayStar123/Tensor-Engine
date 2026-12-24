@@ -248,7 +248,6 @@ PLANTS = {
             lambda: _read(lambda x: x + _TABLE, _ONE),
             lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE),
             lambda: _read(lambda x: x.dim(), _ONE),
-            lambda: aten_lowering.to_term([aten_lowering.lower(torch.exp, [torch.randn(6, 6)])], [_lowered(_S)]),
             lambda: _read(lambda x: x.squeeze(1), ((2, 1, 6),), ((2, 3, 6),)))) +      # its rank differs by build
     (Plant(lambda: _replayed(lambda x: x.view(*x.shape[:2], 2, 3).neg()), lambda: _replayed(None),
            raises=FrontendError),),

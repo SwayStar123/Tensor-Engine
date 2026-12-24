@@ -711,8 +711,6 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], dim=None, replays:
                      for name, v in a.items() if isinstance(v, Lowered)}
             env[node] = CONTRACTIONS[key](a | {"parameters": parameters, "sizes": sizes})
             continue
-        if any(map(_parameter, tensors)):
-            raise FrontendError(f"{node.target} reads a parameter, which only a contraction reads")
         if node.target in INDEX:
             x = a["self"]
             builds = [nodes[k] for nodes in graphs]

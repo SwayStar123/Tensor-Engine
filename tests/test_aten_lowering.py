@@ -850,3 +850,25 @@ def test_step_kernels_stay_in_the_cores_ranges():
             assert at_nan == 0
         residual = y - float(slope) * real
         assert bool(((residual >= float(low)) & (residual <= float(high))).all()), fn
+
+
+class _Scaled(nn.Module):
+    """The projected input and a 0-dim gain handed to ``body(h, scale)``, read out."""
+
+    def __init__(self, width, body):
+        super().__init__()
+        self.body, self.inp, self.out = body, nn.Linear(8, width), nn.Linear(width, 4)
+        self.scale = nn.Parameter(torch.ones(()))
+
+    def forward(self, x):
+        return self.out(self.body(self.inp(x), self.scale))
+
+
+@pytest.mark.parametrize("body, reason", [
+    (lambda h, scale: torch.maximum(h, scale), r"reads scale, a parameter, which only a contraction reads"),
+    (lambda h, scale: h + scale.view(1, 1, 1), r"parameter scale added as a bias must vary along trailing features")])
+def test_a_0_dim_parameter_outside_a_contraction_is_refused_by_name(body, reason):
+    """It has no axis to mark it a parameter: a lowered call refuses it by its use, the bias arm by its shape."""
+    with pytest.raises(FrontendError, match=reason):
+        trace(lambda width: _Scaled(width, body), lambda m: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"},
+              objective=CROSS_ENTROPY)
