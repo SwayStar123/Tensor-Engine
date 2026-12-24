@@ -204,6 +204,12 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig) -> Callable[[i
     return read
 
 
+@pytest.fixture(scope="module")
+def primcheck_dumps(replay_group) -> list[dict]:
+    """Every group's replays: the entries the group units (`_a` to `_d`, schedule's `FIRST`) build."""
+    return [dump for group in range(GROUPS) for dump in replay_group(group)]
+
+
 def replay_test(group) -> Callable:
     @requires_lean
     def test_checked_replays(replay_group) -> None:

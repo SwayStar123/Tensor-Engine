@@ -1,6 +1,7 @@
-"""Audit the Lean Ops source inventory."""
+"""Audit the Lean Ops source inventory, and every executable op's coverage over the replays the group units build."""
 
-from tests.primcheck_audit import _ops_modules
+from tests.lean_runner import requires_lean
+from tests.primcheck_audit import _ops_modules, coverage_build, coverage_failure, primcheck_dumps, replay_group
 from tests.primcheck_replay import _probe_source
 
 
@@ -12,3 +13,8 @@ def test_inventory_imports_ops_modules_without_existing_importers(tmp_path):
     modules = _ops_modules(tmp_path)
     assert modules == ["TensorEngine.Ops", "TensorEngine.Ops.Nested.Unimported"]
     assert "import TensorEngine.Ops.Nested.Unimported\n" in _probe_source(modules, "")
+
+
+@requires_lean
+def test_every_executable_op_has_primcheck_coverage(primcheck_dumps):
+    assert (failure := coverage_failure(primcheck_dumps)) is None, failure

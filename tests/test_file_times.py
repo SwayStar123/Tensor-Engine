@@ -12,8 +12,8 @@ from _pytest.reports import TestReport
 
 from tests import schedule
 from tests.child_process import cores
-from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, MARGIN_GIB, READERS, REFERENCE_GIB, ROOT, SUITE_SECONDS,
-                            WORKERS, projected_run, read, suite_files, unit_of, weights)
+from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, MARGIN_GIB, READ_FIXTURES, READERS, REFERENCE_GIB, ROOT,
+                            SUITE_SECONDS, WORKERS, projected_run, read, suite_files, unit_of, weights)
 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
 # a synthetic suite on two workers and a 12.25 GiB budget: (seconds, tests, increase, retained in GiB) per unit.
@@ -97,10 +97,10 @@ def test_every_collected_unit_has_a_time_and_a_memory_row(request):
     assert not {unit: (unit in times, unit in memory) for unit in units if unit not in times or unit not in memory}
 
 
-def test_the_readers_are_the_units_requesting_the_corpus(request):
-    """`READERS`, held back by the scheduler, are exactly the units with an item requesting the corpus."""
-    assert {unit_of(item.nodeid) for item in _suite_items(request) if "rulecheck_corpus" in item.fixturenames} \
-        == READERS
+def test_the_readers_are_the_units_requesting_a_shared_entry(request):
+    """`READERS`, held back by the scheduler, are exactly the units with an item requesting a `READ_FIXTURES` entry."""
+    assert {unit_of(item.nodeid) for item in _suite_items(request)
+            if set(READ_FIXTURES) & set(item.fixturenames)} == READERS
 
 
 SHORT_LIVED = """
