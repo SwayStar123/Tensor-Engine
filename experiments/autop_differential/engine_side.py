@@ -1,9 +1,11 @@
-"""The engine's rules as AutoP-named exponent tables: `init:<leaf>`, `hp:<kind>/<leaf>` (kind lr, eps, wd, r1, r2, mult)."""
+"""The engine's rules as AutoP-named exponent tables: `init:<leaf>`, `hp:<kind>/<leaf>` (kind lr,
+eps, wd, r1, r2, mult)."""
 from __future__ import annotations
 
 from fractions import Fraction
 
-from tensor_engine.exponents import Envelope, Mono
+from tensor_engine.errors import REFUSALS
+from tensor_engine.exponents import Mono
 
 FIELDS = {"init_std": "init:{}", "lr": "hp:lr/{}", "eps": "hp:eps/{}", "weight_decay": "hp:wd/{}",
           "one_minus_beta1": "hp:r1/{}", "one_minus_beta2": "hp:r2/{}", "multiplier": "hp:mult/{}"}
@@ -30,13 +32,9 @@ def table(rules, axis: str, leaves: dict[str, str], fields=tuple(FIELDS)) -> dic
     return out
 
 
-def is_envelope(value) -> bool:
-    return isinstance(value, Envelope)
-
-
 def guarded(derive) -> dict:
     """`derive()`'s table, or the engine's refusal text under "refused" (a capability gap, not a crash)."""
     try:
         return derive()
-    except Exception as error:
+    except REFUSALS as error:
         return {"refused": f"{type(error).__name__}: {error}"}

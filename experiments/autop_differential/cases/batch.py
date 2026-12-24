@@ -100,8 +100,12 @@ def run(opt):
 
 
 # engine run -> the AutoP program it is compared with
-PROGRAM = {"sgd": "sgd", "sgd_default": "sgd", "sgdm": "sgdm", "adam": "adam", "lion": "lion", "lion_slow": "lion", "muon": "muon",
-           "muon_slow": "muon", "adamw": "adamw", "adamw_indep": "adamw_indep"}
+PROGRAM = {"sgd": "sgd", "sgd_default_mismatch": "sgd", "sgdm": "sgdm", "adam": "adam", "lion": "lion",
+           "lion_slow": "lion", "muon": "muon", "muon_slow": "muon", "adamw": "adamw", "adamw_indep": "adamw_indep"}
+_FIXED = "memory-class convention: the shipped {} descriptor holds its momentum fixed on the run (`{}_slow`: slow)"
+NOTES = {"sgd_default_mismatch": ("_mismatch", "descriptor mismatch: the engine's shipped SGD is heavy ball with slow "
+                                  "memory, AutoP's program is plain SGD"),
+         "lion": ("_memory", _FIXED.format("LION", "lion")), "muon": ("_memory", _FIXED.format("MUON", "muon"))}
 AUTOP_RUNS = {name: run(opt) for name, opt in PROGRAM.items()}
 
 
@@ -130,7 +134,7 @@ def engine_tables():
     traced = trace(MLP, lambda m: (x,), widths=(4, 8), layouts={"x": "BF"}, objective=MSE)
     optimizers = {
         "sgd": Chain(Identity(memory_class=MemoryClass.FIXED), "sgd"),      # no momentum: nothing to hold on the run
-        "sgd_default": SGD,      # the shipped descriptor, slow memory, read against the plain step
+        "sgd_default_mismatch": SGD,      # the shipped descriptor, slow memory, read against the plain step
         "sgdm": SGD, "adam": ADAM, "lion": LION,
         "lion_slow": Chain(Elementwise(damped=False, memory_class=MemoryClass.SLOW), "lion"),
         "muon": MUON, "muon_slow": Chain(Orthogonal(memory_class=MemoryClass.SLOW), "muon"),
@@ -172,6 +176,9 @@ def engine_tables():
         schedule = parameter_schedules(d, optimizer,
                                        TrainingScale.noise_dominated(duration_exponent=gamma))["W1.weight"]
         out["_assumes"] = ", ".join(a.name for a in schedule.assumes) or "none"
+        if name in NOTES:
+            key, note = NOTES[name]
+            out[key] = note
         return out
 
     return {name: guarded(lambda name=name: derive(name)) for name in optimizers}

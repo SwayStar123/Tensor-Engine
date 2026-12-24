@@ -1,9 +1,11 @@
-"""Pair: a residual mixture of E expert MLPs (AutoP's experiments/moe_experts/moe.py) over the experts E, at fixed width.
+"""Pair: a residual mixture of E expert MLPs (AutoP's experiments/moe_experts/moe.py) over the experts E, at fixed
+width.
 
 h = relu(x W0^T), probs = softmax(h R^T), expert e: relu(h W1_e^T) W2_e^T, out = (h + mix) wout, mean squared loss over
-B = 8. Soft: mix = sum_e probs_e y_e. Top-k (k = 2, fixed): softmax over the two selected logits, which the engine writes
-as `route(probs, y, 2)` (the selected probabilities renormalised). Fresh batch per step, 4 steps, SGD or bias-corrected
-Adam (torch's: eps on sqrt(v_hat)); betas are literals. Init std is the program's; both sides read only exponents.
+B = 8. Soft: mix = sum_e probs_e y_e. Top-k (k = 2, fixed): softmax over the two selected logits, which the engine
+writes as `route(probs, y, 2)` (the selected probabilities renormalised). Fresh batch per step, 4 steps, SGD or
+bias-corrected Adam (torch's: eps on sqrt(v_hat)); betas are literals. Init std is the program's; both sides read
+only exponents.
 Conventions: AutoP judges the trained steady state, the engine its own first-step and maximal-update rules. Under SGD
 AutoP's moe.py adds momentum; plain SGD here (the same rows).
 """
@@ -19,7 +21,8 @@ def autop_program(routing, opt):
 
         experts = sizes["experts"]
         keys = jax.random.split(jax.random.PRNGKey(0), 7)
-        shapes = {"W0": (N, D_IN), "R": (experts, N), "W1e": (experts, 2 * N, N), "W2e": (experts, N, 2 * N), "wout": (N,)}
+        shapes = {"W0": (N, D_IN), "R": (experts, N), "W1e": (experts, 2 * N, N), "W2e": (experts, N, 2 * N),
+                  "wout": (N,)}
         stds = {"W0": D_IN ** -0.5, "R": N ** -0.5, "W1e": N ** -0.5, "W2e": (2 * N) ** -0.5, "wout": N ** -0.5}
         params = {k: stds[k] * jax.random.normal(key, shapes[k]) for k, key in zip(shapes, keys)}
         data = {"x": jax.random.normal(keys[5], (STEPS, B, D_IN)), "y": jax.random.normal(keys[6], (STEPS, B))}

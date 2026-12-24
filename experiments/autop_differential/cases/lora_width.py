@@ -1,11 +1,11 @@
 """Pair: AutoP's autop/examples/lora.py over width: h = relu(x W0^T), relu(h W1^T + alpha (h A^T) B^T), h wout, mean
 squared loss, B = 4, rank 2; W0, W1 frozen; A, W0, W1, wout N(0, 1), B zero; A, B, wout trained by Adam (torch's form).
 
-`adam` runs the example's own program; `sgd` is the same program under plain SGD (betas literals). alpha = 1 is a
-literal of the engine's forward: the engine has no alpha hyperparameter (`_alpha` records its refusal of one), so
-hp:alpha is reported as 0, the fixed literal. `adam_pretrained` / `sgd_pretrained`: the engine's `pretrained=` base
-(trained previously with the same optimizer) against the same AutoP program, whose base is a fresh N(0, 1) draw.
-Conventions: AutoP's gauge is its program as written (no multipliers); the engine's is the multiplier-free muP gauge.
+`adam` runs the example's own program; `sgd` is the same program under plain SGD (betas literals). alpha is the
+engine's `multiplier(x, "alpha")` marker, a factor it derives. `adam_pretrained` / `sgd_pretrained`: the engine's
+`pretrained=` base (trained previously with the same optimizer) against the same AutoP program, whose base is a fresh
+N(0, 1) draw.
+Conventions: AutoP's gauge is its program as written; the engine's is the muP gauge.
 """
 D_IN, RANK, B, STEPS = 8, 2, 4, 4
 LEAVES = {"W0.weight": "W0", "W1.weight": "W1", "A.weight": "A", "B.weight": "B", "wout.weight": "wout"}
@@ -57,8 +57,9 @@ def engine_tables():
     from torch import nn
 
     from tensor_engine import ADAM, MSE, SGD, derive_for, parameterize, trace
+    from tensor_engine.frontend import multiplier
 
-    from ..engine_side import guarded, table
+    from ..engine_side import exponent, guarded, table
 
     class LoRA(nn.Module):
         def __init__(self, width):
@@ -74,22 +75,20 @@ def engine_tables():
 
         def forward(self, x):
             h = torch.relu(self.W0(x))
-            h = torch.relu(self.W1(h) + self.B(self.A(h)))
+            h = torch.relu(self.W1(h) + multiplier(self.B(self.A(h)), "alpha"))
             return self.wout(h)
 
     x = torch.randn(B, D_IN)
 
-    def traced_at(pretrained=None, free=None):
-        return trace(LoRA, lambda m: (x,), widths=(16, 32), layouts={"x": "BF"}, objective=MSE,
-                     pretrained=pretrained, free=free)
+    def traced_at(pretrained=None):
+        return trace(LoRA, lambda m: (x,), widths=(16, 32), layouts={"x": "BF"}, objective=MSE, pretrained=pretrained)
 
     def one(opt, pretrained):
         derivation = derive_for(traced_at(opt if pretrained else None).graph, opt)
         fields = ("init_std", "lr", "multiplier") + (("eps",) if opt is ADAM else ())
         out = table(parameterize(derivation, opt), "width", LEAVES, fields)
-        out["hp:alpha"] = 0.0
+        out["hp:alpha"] = exponent(derivation.factors["alpha"], "width")
         out["_issues"] = f"issues={derivation.issues} lazy={derivation.lazy()}"
-        out["_alpha"] = str(guarded(lambda: traced_at(free={"B": ("width",)}) and {"refused": "accepted"})["refused"])
         return out
 
     return {name + suffix: guarded(lambda: one(opt, bool(suffix)))

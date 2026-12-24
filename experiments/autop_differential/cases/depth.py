@@ -109,6 +109,10 @@ def engine_table(opt, branch=2, mult=False, gain=False):
     rules = parameterize(derivation, optimizer)
     fields = ("init_std", "lr") + (("eps",) if opt == "adam" else ())
     out = table(rules, "depth", {p: leaf for p, leaf in PATHS.items() if p in rules}, fields)
+    blocks = [name for name in rules if name.startswith("blocks.")]
+    differ = sorted(name for name in blocks if any(
+        str(getattr(rules[name], f)) != str(getattr(rules["blocks.0." + name.split(".", 2)[2]], f)) for f in fields))
+    out["_blocks"] = f"{len(blocks)} block parameters; rules differing from blocks.0's: {differ or 'none'}"
     if mult:
         out["hp:mult"] = exponent(derivation.factors["res"], "depth")
         lazy = derive_for(traced.graph, optimizer, Assumptions(desiderata=()), init_independent_of=("depth",))
@@ -135,14 +139,17 @@ def depthmup_table(opt, mult):
         out["hp:lr/W2"] -= a if adam else 2 * a
         if adam:
             out["hp:eps/W2"] += a       # gradient of the absorbed W2 carries gamma no longer
+    out["_column"] = "paper"
     out["_source"] = "paper table (docs/papers/completep.md Table 1 / depthwise.md [L:1950]), not an engine output"
     return out
 
 
 _ARCHS = {"mlp2": {}, "mlp2_mult": {"mult": True}, "mlp2_gain": {"gain": True},
-          "mlp2_gain_mult": {"gain": True, "mult": True}, "mlp1": {"branch": 1}, "mlp1_mult": {"branch": 1, "mult": True}}
+          "mlp2_gain_mult": {"gain": True, "mult": True}, "mlp1": {"branch": 1},
+          "mlp1_mult": {"branch": 1, "mult": True}}
 _RUNS = {f"{arch}_{opt}": (opt, kwargs) for arch, kwargs in _ARCHS.items() for opt in ("sgd", "adam")}
-_PAPER = {f"depthmup_{gauge}_{opt}": (opt, gauge == "mult") for gauge in ("mult", "absorbed") for opt in ("sgd", "adam")}
+_PAPER = {f"depthmup_{gauge}_{opt}": (opt, gauge == "mult") for gauge in ("mult", "absorbed")
+          for opt in ("sgd", "adam")}
 _BASE = {"base": {"depth": DEPTH}, "symbol": "depth"}
 
 AUTOP_RUNS = {name: {"program": autop_program(opt, **kwargs), "kwargs": _BASE} for name, (opt, kwargs) in _RUNS.items()}

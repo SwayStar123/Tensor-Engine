@@ -7,12 +7,13 @@ multiplies them by hp mult/attn; `unscaled` multiplies by mult/attn alone; `head
 `qknorm` RMS-normalizes q and k per head (`qknorm_literal` without the multiplier);
 `rope` rotates them; `fused` computes q, k and v with one weight.
 
-Conventions that differ: AutoP's `mult/attn` is a hyperparameter it solves for; the engine holds the traced constant
-unless `Derivation.numeric_scales` moves it, so its table reports the constant's exponent there (0 if unmoved; a
-`free=` module around the logits derived no multiplier either). AutoP judges at the training loop's steady state, the
-engine sizes eps at the smallest gradient of its run. Every draw is N(0, 1); base constants are not compared.
+`mult/attn` is the engine's `multiplier(scores, "attn")` marker, a factor it derives on top of the traced constant (a
+constant moved by `Derivation.numeric_scales` would be reported as text).
+Conventions that differ: AutoP judges at the training loop's steady state, the engine sizes eps at the smallest
+gradient of its run. Every draw is N(0, 1); base constants are not compared.
 """
 import math
+import textwrap
 
 V, S, B, STEPS = 16, 4, 4, 4
 LEAVES = ("emb", "Wq", "Wk", "Wv", "Wo", "W1", "W2", "Wout")
@@ -121,6 +122,8 @@ def engine_model(symbol, mode, qknorm=False, rope=False, fused=False):
     import torch.nn.functional as F
     from torch import nn
 
+    from tensor_engine.frontend import multiplier
+
     class Block(nn.Module):
         def __init__(self, size):
             super().__init__()
@@ -158,6 +161,8 @@ def engine_model(symbol, mode, qknorm=False, rope=False, fused=False):
                 q, k = (part * cos + torch.cat((-part[..., part.shape[-1] // 2:], part[..., :part.shape[-1] // 2]),
                                                dim=-1) * sin for part in (q, k))
             scores = torch.matmul(q, k.transpose(-1, -2)) * self.scale
+            if mode != "literal":
+                scores = multiplier(scores, "attn")
             weights = F.softmax(scores.masked_fill(self.blind, float("-inf")), dim=-1)
             x = x + self.o(torch.matmul(weights, v).transpose(1, 2).reshape(batch, seq, d))
             x = x + self.down(F.gelu(self.up(self.norm2(x))))
@@ -169,7 +174,7 @@ def engine_model(symbol, mode, qknorm=False, rope=False, fused=False):
 def engine_table(symbol, mode, qknorm=False, rope=False, fused=False):
     import torch
 
-    from tensor_engine import ADAM, CROSS_ENTROPY, derive_for, format_stated, parameterize, trace
+    from tensor_engine import ADAM, CROSS_ENTROPY, derive_for, parameterize, trace
 
     from ..engine_side import exponent, table
 
@@ -187,14 +192,13 @@ def engine_table(symbol, mode, qknorm=False, rope=False, fused=False):
     out = table(rules, symbol, leaves, ("init_std", "lr", "eps"))
     moved = {key: exponent(value, symbol) for key, value in derivation.numeric_scales.items()}
     if mode != "literal":
-        out["hp:mult/attn"] = 0.0 if not moved else str(moved)
+        out["hp:mult/attn"] = str(moved) if moved else exponent(derivation.factors["attn"], symbol)
     multipliers = {p: exponent(rules[p].multiplier, symbol) for p in leaves}
     out["_multipliers"] = (f"parameter multipliers {({p: e for p, e in multipliers.items() if e} or 'all 1')}; "
                            f"numeric_scales {moved or 'none'}; factors {dict(derivation.factors) or 'none'}")
-    out["_stated"] = ", ".join(sorted({line.split(":")[0] for line in format_stated(derivation.stated).splitlines()
-                                       if ":" in line}))[:900]
+    out["_stated"] = ", ".join(sorted({s.family or s.name for s in derivation.stated}))
     if derivation.issues:
-        out["_issues"] = str(derivation.issues)[:900]
+        out["_issues"] = textwrap.shorten(str(derivation.issues), 900, placeholder=" ...")
     return out
 
 

@@ -32,15 +32,17 @@ def main(case: str, engine_path: str, out_path: str) -> None:
             continue
         entry = {"exponents": _clean(res.exponents), "meets": bool(res.meets),
                  "intervals": {k: [float(a), float(b)] for k, (a, b) in res.intervals.items()},
-                 "symmetries": [_clean(s) for s in res.symmetries], "violations": [list(map(str, v)) for v in res.violations],
+                 "symmetries": [_clean(s) for s in res.symmetries],
+                 "violations": [list(map(str, v)) for v in res.violations],
                  "warnings": [str(w) for w in res.warnings], "seconds": time.time() - start}
         table = {k: v for k, v in engine.get(name, {}).items() if isinstance(v, float) and k in res.exponents}
         entry["engine_unknown_keys"] = sorted(k for k in engine.get(name, {})
                                              if k not in res.exponents and not k.startswith("_") and k != "refused")
         if table:
-            c = check(program, kwargs["base"], kwargs["symbol"], table, **({"scaled": kwargs["scaled"]} if "scaled" in kwargs else {}))
+            scaled = {"scaled": kwargs["scaled"]} if "scaled" in kwargs else {}
+            c = check(program, kwargs["base"], kwargs["symbol"], table, **scaled)
             entry["check_engine"] = {"meets": bool(c.meets), "violations": [list(map(str, v)) for v in c.violations],
-                                     "checked": table}
+                                     "as_written": _clean(c.as_written), "checked": table}
         out[name] = entry
     Path(out_path).write_text(json.dumps(out, indent=1))
 
