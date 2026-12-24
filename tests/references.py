@@ -534,6 +534,22 @@ ADAFACTOR_BOX = {"one_minus_beta1": ONE, "one_minus_beta2_last_step": Mono.of(ba
 # Q1#Q2 takes Q1's lr, given both parts' stable ranks Theta(1) [L:1127] (ratio Theta(1) [L:428]). Recorded: the hidden
 # lr over Q1's at rank one, inside that premise; at full rank it is outside it.
 GRAFTING_LR = {"hidden_over_q1_rank_one": ONE}
+# Fan et al.'s proper weight decay (`docs/papers/proper_wd.md`, the width table [main:268-269]; AdamW, PyTorch-coupled
+# decay, width d): hidden matrices lr d^-1 and weight_decay d^1/2, vectors lr Theta(1). The vectors' lambda = 0 is a
+# constant, not an exponent, so it is not a record.
+PROPER_WD = {("hidden", "lr"): n(-1), ("hidden", "weight_decay"): n("1/2"), ("vector", "lr"): ONE}
+# Kosson et al. (`docs/papers/wd_vs_mup.md`, coupled decay, width m): the paper's "independent scaling" (eta / m,
+# m lambda) [tex:268], and its untested suggestion (eta / sqrt(m), sqrt(m) lambda) [tex:406].
+KOSSON_INDEPENDENT = {("hidden", "lr"): n(-1), ("hidden", "weight_decay"): n(1)}
+KOSSON_SUGGESTED = {("hidden", "lr"): n("-1/2"), ("hidden", "weight_decay"): n("1/2")}
+# Marek et al. (`docs/papers/small_batch.md`), batch exponents at fixed tokens: beta1 = 0.9 at every batch [P:303], and
+# beta2 -> beta2^(B'/B), a half-life fixed in tokens [P:287], recorded to first order (1 - beta2 ~ B). Its lr (about 3x
+# from B = 1 to 1024, no exponent) is not a record.
+SMALL_BATCH = {"one_minus_beta1": ONE, "one_minus_beta2": Mono.of(batch=1)}
+# Compagnoni et al. (`docs/papers/adaptive_sdes.md`), AdamW's batch factor delta: lr kappa = sqrt(delta) [main:485],
+# decoupled decay sqrt(delta) [main:2498], 1 - beta_i scaled by kappa [main:486]. No token axis.
+ADAPTIVE_SDES = {quantity: Mono.of(batch="1/2")
+                 for quantity in ("lr", "weight_decay", "one_minus_beta1", "one_minus_beta2")}
 
 
 def _cells(lr, eps=None):
@@ -605,6 +621,21 @@ KNOWN_DISAGREEMENTS.update({
         "update n^-1 over a weight n^-1/2 is n^-1/2, while embedding and head steps are width-free. The box's one rho "
         "for every parameter is a constant choice at the paper's one width, which states no width rule."),
 })
+
+KNOWN_DISAGREEMENTS[("PROPER_WD", "hidden", "weight_decay")] = (
+    "A differing assumption: which width scale the steady-state weight holds. The engine's default decay radius `update` "
+    "holds it at the update scale (lr * wd width-free, lambda ~ d), `init` at the init scale (lambda ~ d^0); the paper's "
+    "d^1/2 rests on a spectral-alignment exponent rho ~ d^3/4 read off its plots [main:250-259], not derived. See "
+    "findings 2026-12-24.")
+KNOWN_DISAGREEMENTS[("SMALL_BATCH", "one_minus_beta1")] = (
+    "A differing declared memory class: the paper's fixed beta1 with a moving beta2 is the hybrid class; default Adam is "
+    "slow. With memory_class='hybrid' both agree.")
+for _quantity in ("one_minus_beta1", "one_minus_beta2"):
+    KNOWN_DISAGREEMENTS[("ADAPTIVE_SDES", _quantity)] = (
+        "Paper error: its 'match the speed of X' argument drops the sqrt(delta) the preconditioner P^-1 carries; under "
+        "its own Adam(W) SDE the trajectory in rescaled time is invariant only for 1 - beta ~ delta (Malladi's rule and "
+        "the slow clock), and its loss bound has no beta [main:493]. See `docs/papers/adaptive_sdes.md` 9a and findings "
+        "2026-12-24.")
 
 # Unverified external claims: external derivations (P-numbered) and a reader's derivation (not
 # papers: no transcribed source, so outside `PAPER_CLAIM_RECORDS` and its source check).
@@ -727,7 +758,8 @@ PAPER_CLAIM_RECORDS = {
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
         "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
-        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH",
+        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH", "PROPER_WD",
+        "KOSSON_INDEPENDENT", "KOSSON_SUGGESTED", "SMALL_BATCH", "ADAPTIVE_SDES",
     )
 }
 PAPER_CLAIM_RECORDS.update({f"QIU_{name}": claims for name, claims in QIU_WIDTH.items()})
@@ -784,6 +816,10 @@ _MARS = "docs/papers/mars.md"
 _ADAFACTOR = "docs/papers/adafactor.md"
 _SCG = "docs/papers/scg_batch.md"
 _PRECOND = "docs/papers/precond_transfer.md"
+_PROPER_WD = "docs/papers/proper_wd.md"
+_KOSSON = "docs/papers/wd_vs_mup.md"
+_SMALL_BATCH = "docs/papers/small_batch.md"
+_SDES = "docs/papers/adaptive_sdes.md"
 _STEPS = Mono.of(tokens=1, batch=-1)  # a run's steps D / B
 
 # CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
@@ -809,6 +845,7 @@ _TP5_COLUMNS = {
 _UMUP_ROWS = {"mult": "s4:52-53", "lr": "s4:56-57"}
 _MSSP_ROWS = {"init": "main:692-693", "sgd": "main:695-696", "adam": "main:698-699", "eps": "main:701-702"}
 _ETA = ((r"\eta", None),)  # the global learning rate of u-muP's and Depth-muP's tables
+_KOSSON_SYMBOLS = _ETA + ((r"\lambda", None), ("m", "width"))
 
 
 def _completep_sources(alpha):
@@ -1124,5 +1161,30 @@ PAPER_CLAIM_EVIDENCE = {
     # The table's grafting cell: the lr is eta_{Q_1}, read as a constant times it
     "GRAFTING_LR": {
         field: Source(_PRECOND, "L:303-307", cell=4, bind=((r"\eta_{Q_1}", None),)) for field in GRAFTING_LR
+    },
+    "PROPER_WD": {
+        ("hidden", "lr"): Source(_PROPER_WD, "main:269", cell=2, term="d^{-1}"),
+        ("hidden", "weight_decay"): Source(_PROPER_WD, "main:269", cell=3, term=r"\sqrt{d}"),
+        ("vector", "lr"): Source(_PROPER_WD, "main:268", cell=2, term=r"\Theta_d(1)", bind=((r"\Theta_d(1)", None),)),
+    },
+    "KOSSON_INDEPENDENT": {
+        ("hidden", "lr"): Source(_KOSSON, "tex:268", term=r"\eta/m", bind=_KOSSON_SYMBOLS),
+        ("hidden", "weight_decay"): Source(_KOSSON, "tex:268", term=r"m\lambda", bind=_KOSSON_SYMBOLS),
+    },
+    "KOSSON_SUGGESTED": {
+        ("hidden", "lr"): Source(_KOSSON, "tex:406", term=r"\eta/\sqrt{m}", bind=_KOSSON_SYMBOLS),
+        ("hidden", "weight_decay"): Source(_KOSSON, "tex:406", term=r"\sqrt{m} \cdot \lambda", bind=_KOSSON_SYMBOLS),
+    },
+    # beta2's exponent is B*/B, so to first order 1 - beta2 ~ B*
+    "SMALL_BATCH": {
+        "one_minus_beta1": Source(_SMALL_BATCH, "P:303", term=r"\beta_1=0.9"),
+        "one_minus_beta2": Source(_SMALL_BATCH, "P:287", term="B^*/B", bind=(("B^*", "batch"), ("B", None))),
+    },
+    # kappa = sqrt(delta) [main:485]
+    "ADAPTIVE_SDES": {
+        "lr": Source(_SDES, "main:485", term=r"\kappa = \sqrt{\delta}", bind=((r"\delta", "batch"),)),
+        "weight_decay": Source(_SDES, "main:2498", term=r"\sqrt{\delta}", bind=((r"\delta", "batch"),)),
+        **{beta: Source(_SDES, "main:486", term=r"\kappa", bind=((r"\kappa", Mono.of(batch="1/2")),))
+           for beta in ("one_minus_beta1", "one_minus_beta2")},
     },
 }

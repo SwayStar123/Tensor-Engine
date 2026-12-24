@@ -6,7 +6,8 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, LION, MARS, MUON, NORMUON,
-                           Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive_for, parameterize)
+                           Assumptions, Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive, derive_for,
+                           parameterize)
 from tensor_engine.calculus import (H, Chain, Grafted, Kronecker, MemoryClass, MemoryClocks, transform_rule_data,
                                     with_settings)
 from tensor_engine.dual import Dual
@@ -209,6 +210,38 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
         slow_muon = _scg_engine(ref.at_matched_horizon(transform_rule_data(transform), SCALE))
         assert slow_muon == slow_sign                 # the executed beta1 filter is accepted: derived like sign's
         _compare("SCG_BATCH", slow_muon)
+
+
+def _hidden_cells(rules, quantities=("lr", "weight_decay")):
+    return {("hidden", quantity): _one(getattr(rules[name], quantity) for name in HIDDEN) for quantity in quantities}
+
+
+def test_proper_wd_width_rule():
+    """Hidden lr and the vectors' lr agree; the paper's d^1/2 weight decay sits between the engine's two radii."""
+    rules = _default_rules(ADAM)
+    _compare("PROPER_WD", {**_hidden_cells(rules), ("vector", "lr"): _one(rules[name].lr for name in VECTORS)})
+    init = parameterize(derive_for(deep_transformer(), ADAM), ADAM, decay_radius="init")
+    assert _hidden_cells(init)[("hidden", "weight_decay")] == Mono()
+
+
+def test_kosson_weight_decay_scalings():
+    """Independent scaling is the engine's default; the suggested sqrt(m) pair is its rule under independent updates."""
+    _compare("KOSSON_INDEPENDENT", _hidden_cells(_default_rules(ADAM)))
+    # a bare `derive`: `derive_for` takes each parameter's update structure from the optimizer
+    derivation = derive(deep_transformer(), Assumptions(update_alignment="independent"), optimizer=ADAM)
+    _compare("KOSSON_SUGGESTED", _hidden_cells(parameterize(derivation, ADAM)))
+
+
+def test_small_batch_betas_by_memory_class():
+    hybrid = Chain(Elementwise(memory_class="hybrid"), "adam_hybrid")
+    for name, optimizer in (("SMALL_BATCH", ADAM), ("SMALL_BATCH_HYBRID", hybrid)):
+        engine = _schedule(optimizer)
+        _compare(name, {beta: _batch(engine[beta], "tokens") for beta in ref.SMALL_BATCH}, "SMALL_BATCH")
+
+
+def test_adaptive_sdes_batch_rule():
+    engine = _schedule(ADAM)
+    _compare("ADAPTIVE_SDES", {quantity: _batch(engine[quantity], "tokens") for quantity in ref.ADAPTIVE_SDES})
 
 
 P16_READOUTS = {"sign": Elementwise(damped=False), "polar": Orthogonal(orthogonaliser="exact_polar")}
