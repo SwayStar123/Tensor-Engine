@@ -55,7 +55,7 @@ from tensor_engine.solve import derive_for, unattained_reasons
 from tests import bands, disk_cache
 from tests.cached import cache, copied
 from tests.test_conformance_cases import (ATTNRES_QUERIES, _at_measurement, _case_derivation, _cases,
-                                          _counts, _deriving, _optimizer, _plain_derivation,
+                                          _counts, _deriving, _optimizer,
                                           _shared_derivation, _structure, gate_rows, lr_miss)
 from tests.diagnosed import DiagnosedMiss, expect_departure
 from tests.known_misses import listed
@@ -1887,6 +1887,15 @@ def test_one_run_measures_every_selected_step_as_a_run_per_step(kind, monkeypatc
     assert together[1][3].first_step is not None and "own" in first and ("update" in first) == (kind != "decay")
 
 
+def test_conformance_at_a_tuple_of_steps_checks_each_as_a_run_per_step():
+    """`validate.conformance` at steps (1, 3) gives each step the checks it gives at that step alone."""
+    run = dict(base=MLP["base"], batch=1, seq=1, seeds=2)
+    together = validate.conformance(mlp(), ADAM, "width", (1, 2, 4), step=(1, 3), **run)
+    assert list(together) == [1, 3]
+    for step in (1, 3):
+        assert repr(together[step]) == repr(validate.conformance(mlp(), ADAM, "width", (1, 2, 4), step=step, **run))
+
+
 class _FailingUpdate(validate.EngineOptimizer):
     """An update that raises at its ``FAILS``-th step."""
     FAILS = 3
@@ -1965,9 +1974,8 @@ def test_state_direction_bends_are_the_same_under_each_case_optimizer():
                                                        if d.why == STATE_SHARE}
         for opt in case.optimizers if offsets else ():
             checked += 1
-            with _deriving(_plain_derivation(case), solve):
-                assert state_direction_bends(case.graph(), _optimizer(opt), dict(case.kwargs)) == pytest.approx(
-                    offsets, abs=1e-9), (kind, opt)
+            assert state_direction_bends(case.graph(), _optimizer(opt), dict(case.kwargs)) == pytest.approx(
+                offsets, abs=1e-9), (kind, opt)
     assert checked, "no case carries a query's finite-depth bend"
 
 
@@ -2032,8 +2040,7 @@ def test_final_gain_bend_is_the_same_under_each_case_optimizer():
         for dev in (d for d in case.deviations() if d.why == FINAL_GAIN_MEAN):
             checked += 1
             for opt in case.optimizers:
-                with _deriving(_plain_derivation(case), solve):
-                    bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs))[0].offset
+                bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs))[0].offset
                 assert bend == pytest.approx(dev.offset, abs=1e-9), (kind, opt)
     assert checked, "no case carries the final gain's mean"
 
@@ -2080,13 +2087,6 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
     assert _observed(first) == _observed(fresh("adam"))
     muon = _case_derivation(case.graph, "muon", _counts(case), arguments, options)
     assert _observed(muon) == _observed(fresh("muon")) != _observed(first)
-
-
-def test_shared_plain_derivation_equals_a_fresh_one():
-    case = _cases()["pool"]
-    first = _plain_derivation(case)(case.graph(), _optimizer("adam"))
-    assert _observed(first) == _observed(derive_for(case.graph(), _optimizer("adam")))
-    assert first is not _plain_derivation(case)(case.graph(), _optimizer("adam"))
 
 
 # Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and

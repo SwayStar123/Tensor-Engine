@@ -11,8 +11,8 @@ path from the arguments, through containers and attributes but not sets, or by i
 its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored.
 
 The core's nested integrals (`SHARED_REQUESTS`, pure in their request's text) are shared alike: the first process to
-ask one asks the core, the others read its reply (`shared_request`); a process keeps its replies only while pristine
-(`PristineReplies`)."""
+ask one asks the core, the others read its reply (`shared_request`); a process keeps its replies only while the core is
+intact (`IntactReplies`)."""
 import ast
 import builtins
 import copyreg
@@ -36,7 +36,10 @@ import filelock
 
 from tests import disk_cache
 
-BOUNDARIES = (("tensor_engine.solve", "derive"), ("tensor_engine.solve", "derive_for"))
+# a conformance case's derived bends (`depth_read`) too: pure in their arguments, each read by several units
+BOUNDARIES = (("tensor_engine.solve", "derive"), ("tensor_engine.solve", "derive_for"),
+              ("tensor_engine.primitives.depth_read", "final_gain_bend"),
+              ("tensor_engine.primitives.depth_read", "state_direction_bends"))
 SHARED_REQUESTS = ("nest", "nest-shift")
 ENGINE = "tensor_engine"
 REPO = Path(__file__).resolve().parents[1]
@@ -246,9 +249,13 @@ class Pristine:
                 var.get(None) is not value for var, value in self.contexts.items()) or (
                 exponents is not None and exponents.search_steps_remaining() is not None):
             return False
-        for name, before in self.seen.items():
-            module = sys.modules.get(name)
-            if module is None:
+        return self.unpatched(*self.seen)
+
+    def unpatched(self, *names: str) -> bool:
+        """Whether the engine modules ``names`` hold their bindings as imported (`rewrapped` ones aside)."""
+        for name in names:
+            module, before = sys.modules.get(name), self.seen.get(name)
+            if module is None or before is None:
                 return False
             now = self.bindings(module)
             if any(now.get(key, before) is not value and not rewrapped(now.get(key, before), value)
@@ -386,17 +393,25 @@ def wrap(original):
     return functools.update_wrapper(filed, original)
 
 
+def core_intact() -> bool:
+    """Whether a core reply read now is the built core's for its text: its library loaded and the modules that ask it
+    (`core`, `quad_table`) as imported. A reply is a function of its text and the core alone, so a patch elsewhere in
+    the engine (a test routing `derive_for`) leaves it valid."""
+    from tensor_engine import core
+    return core._LIB is not None and pristine.unpatched(core.__name__, f"{ENGINE}.quad_table")
+
+
 def shared_request(original):
     """`core.request` answering a nested integral (`SHARED_REQUESTS`) from the run's entry for its text, asked of the
-    core by the first process to ask (the others wait on its lock), while the engine is pristine, its library loaded
-    and no quad table is being generated."""
-    from tensor_engine import core, quad_table
+    core by the first process to ask (the others wait on its lock), while the core is intact (`core_intact`) and no
+    quad table is being generated."""
+    from tensor_engine import quad_table
 
     @functools.wraps(original)
     def request(text):
         root = disk_cache.ROOT
-        if (root is None or text.split(None, 1)[0] not in SHARED_REQUESTS or core._LIB is None
-                or quad_table._recorded is not None or not pristine.intact()):
+        if (root is None or text.split(None, 1)[0] not in SHARED_REQUESTS or quad_table._recorded is not None
+                or not core_intact()):
             return original(text)
         folder = root / "derive_cache" / run[0]
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -413,25 +428,20 @@ def shared_request(original):
     return request
 
 
-class PristineReplies(dict):
-    """`quad_table._replies` read and kept only while the engine is pristine and its library loaded (as
-    `shared_request` shares): a reply a patched engine or core asked is never kept, and none kept serves one."""
+class IntactReplies(dict):
+    """`quad_table._replies` read and kept only while the core is intact (`core_intact`, as `shared_request` shares): a
+    reply a patched core asked is never kept, and none kept serves one."""
 
     def get(self, key, default=None):
-        return super().get(key, default) if key in self and _sharing() else default
+        return super().get(key, default) if key in self and core_intact() else default
 
     def __setitem__(self, key, value):
-        if _sharing():
+        if core_intact():
             super().__setitem__(key, value)
 
     def update(self, replies):
-        if _sharing():
+        if core_intact():
             super().update(replies)
-
-
-def _sharing() -> bool:
-    from tensor_engine import core
-    return core._LIB is not None and pristine.intact()
 
 
 class _Named(dict):
@@ -474,6 +484,6 @@ def install(nonce: str) -> None:
     pristine.note()
     pristine.seen[core.__name__] = pristine.bindings(core)
     quad_table = importlib.import_module(f"{ENGINE}.quad_table")
-    quad_table._replies = PristineReplies()
+    quad_table._replies = IntactReplies()
     pristine.note()
     pristine.seen[quad_table.__name__] = pristine.bindings(quad_table)

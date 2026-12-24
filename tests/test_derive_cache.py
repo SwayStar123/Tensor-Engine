@@ -194,23 +194,29 @@ def test_a_result_naming_a_global_of_an_engine_module_the_reader_has_not_importe
     assert loaded[0] is sys.modules["tensor_engine.torch_ops"].ACTIVATIONS
 
 
-def test_a_nested_integral_is_asked_of_the_core_once_per_run_but_not_while_the_engine_is_patched(tmp_path, monkeypatch):
+def test_a_nested_integral_is_asked_of_the_core_once_per_run_but_not_while_its_askers_are_patched(tmp_path,
+                                                                                                     monkeypatch):
+    """Shared while `core` and `quad_table` are as imported (a reply is a function of its text and the core), whatever
+    else of the engine is patched."""
     from tensor_engine import quad_table
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     asked = []
     shared = derive_cache.shared_request(lambda text: asked.append(text) or f"ok {len(asked)}")
     nest, quad = "nest-shift\n0 1\n2 3", "quad 0 1"
     assert [shared(nest), shared(nest), shared(quad), shared(quad)] == ["ok 1", "ok 1", "ok 2", "ok 3"]
+    with monkeypatch.context() as patch:
+        patch.setattr(solve, "derive_for", lambda *args, **kwargs: None)
+        assert not derive_cache.pristine.intact() and shared(nest) == "ok 1"
     monkeypatch.setattr(quad_table, "BATCH", 2)
     assert shared(nest) == "ok 4"
 
 
-def test_the_process_core_replies_serve_and_keep_only_while_the_engine_is_pristine(monkeypatch):
-    """`quad_table._replies` (`PristineReplies`): a reply kept while pristine is not read once the core is patched,
-    and one asked under the patch is not kept."""
+def test_the_process_core_replies_serve_and_keep_only_while_the_core_is_intact(monkeypatch):
+    """`quad_table._replies` (`IntactReplies`): a reply kept while the core is intact is not read once the core is
+    patched, and one asked under the patch is not kept."""
     from tensor_engine import core, quad_table
     replies = quad_table._replies
-    assert isinstance(replies, derive_cache.PristineReplies)
+    assert isinstance(replies, derive_cache.IntactReplies)
     key, other = quad_table._digest("quad kept"), quad_table._digest("quad patched")
     replies[key] = "ok 1"
     try:

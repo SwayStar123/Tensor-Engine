@@ -4,13 +4,12 @@ runs."""
 import dataclasses
 import math
 from contextlib import contextmanager
-from dataclasses import replace
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import parameterize, primitives, solve, validate
+from tensor_engine import parameterize, primitives, validate
 from tensor_engine.assumptions import FIRST_STEP_ALIGNMENT
 from tensor_engine.calculus import ADAM, MUON
 from tensor_engine.exponents import ONE
@@ -113,33 +112,9 @@ def _case_ids():
 @cache
 def _cases():
     """The unretired cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`); a
-    case's deviations derive its graph through `_plain_derivation`."""
+    case's deviations and bends share their derivations and outcomes across the run (`tests.derive_cache`)."""
     from tensor_engine.primitives import conformance_cases
-    return {kind: _sharing_deviations(case) for kind, case in conformance_cases().items() if not retired(kind)}
-
-
-def _sharing_deviations(case):
-    if case.deviations is tuple:
-        return case
-
-    def deviations():
-        with _deriving(_plain_derivation(case), solve):
-            return case.deviations()
-    return replace(case, deviations=deviations)
-
-
-@copied
-def _plain_graph_derivation(build, optimizer, arguments, options):
-    return derive_for(build(), optimizer, *arguments, **dict(options))
-
-
-def _plain_derivation(case):
-    """A `derive_for` of a case's graph as built, not at a measurement's base sizes (as a deviation derives it), shared
-    across a case's deviations and tests."""
-    def shared(graph, optimizer, *arguments, **options):
-        assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph derived"
-        return _plain_graph_derivation(case.graph, optimizer, arguments, tuple(sorted(options.items())))
-    return shared
+    return {kind: case for kind, case in conformance_cases().items() if not retired(kind)}
 
 
 def _counts(case):
