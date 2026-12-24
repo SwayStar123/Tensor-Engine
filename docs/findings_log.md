@@ -3,6 +3,56 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — Referee: the onset-sized Q/K Adam ε is a stated convention, not a defect
+
+In a pre-norm block over width (`experiments/autop_differential/cases/transformer_width.py`) the engine sizes W_q / W_k
+Adam ε at their init gradient, n^-5/4 (literal 1/√d) / n^-1 (unscaled); their trained gradient, which the engine also
+derives, is n^-3/4 / n^-1/2. The gap is the score sensitivity ⟨dout, v⟩: a CLT sum at init (n^-1/2), coherent once W_out
+/ W_v train (O(1)). In torch (`measure_qk_eps.py`: literal block, engine init / lr / ε, one fixed batch, n = 32..1024,
+three seeds, W_q and W_k) the step-1 gradient slopes are -1.18..-1.30; the largest gradient of steps 2..8 slopes
+-0.77..-0.93, their ratio +0.34..+0.42: growth with width, short of the derived 1/2 at these widths. AutoP sizes ε at
+the steady state, n^1/2 higher after its Q/K symmetry. Every γ ∈ [0, 1/2] below the trained gradient is stable and
+maximal from step 2 (W_q's growth comes from undamped steps); γ = 1/2 alone damps no onset step, γ = 0 alone keeps ε
+active in training. Stated per parameter (`EPS_BELOW_TRAINED_GRADIENT`, on q / k only). Convention, the owner's call as
+for the 2026-12-22 router ε (`cl-eps-trained-scale`); CLAUDE.md's "ε tracks the quantity it is added to" holds at the
+onset reading only, and its wording should say which.
+In the side-by-side tables this one miss also marks symmetry-equivalent init, lr and mult rows NO: with only the missed
+ε exponents raised by 1/2 (W_q / W_k, or W_qkv when fused), AutoP's check accepts all six tables whose only misses are
+those (literal, scaled, unscaled, rope, fused_literal, fused; JAX 0.10.2).
+
+## 2026-12-24 — AutoP differential: three gauge-dependent or loose engine readings
+
+AutoP (Qiu et al., NeurIPS 2026, @20c9934) run as an outside oracle on paired JAX/torch programs
+(`experiments/autop_differential/`): MLP over width (SGD, Adam, Lion, Muon, AdamW), depth, a transformer block over
+width and heads, batch at a fixed budget, soft MoE over experts, LoRA over width. Most pairs agree exactly or along
+AutoP's exact symmetries. Three engine defects, each confirmed by an independent derivation, and a frontend refusal with
+a false message; four strict xfails pin them:
+- **Depth, one-matrix branch** (`test_depth.py`): `h + W2 relu(norm(h))` gets branch scale L^-1 with a `multiplier(..,
+  "res")` marker and L^-1/2 without it. The unmarked writing's W2 reads the unattained `propagation_split` claim, so
+  `solve.py` (~2149) exempts the whole op from its non_lazy row and `Derivation.unmet()` drops it: the answer depends on
+  the writing, and only `lazy()` (not `unmet()` or `undetermined()`) reports the lazy tensor. The exemption is
+  deliberate (desiderata rest on no unattained reading), but coarser than needed: the binding own-channel comparison is
+  attained. Open: which desideratum fixes α for a one-matrix branch (engine non-laziness: 1; AutoP's init terms at
+  scale: 1/2, Depth-μP's chosen value); CompleteP's D3 does not apply to a branch linear in its weight.
+- **Top-k MoE over experts** (`test_frontend_moe.py`): dL/dh and dL/dW0 read experts^(1/2) (SGD lr W0 E^-1/2, Adam ε
+  E^1/2); by hand they are Θ(1), as measured (`measure_topk_grad.py`, engine init, E 4..1024, three seeds: slopes of
+  dL/dh -0.02..+0.02, of dL/dW0 -0.03..+0.02). `grouped.py` `BROADCAST_BACKWARD`'s coherent branch sums the k-sparse
+  cotangent over all G members (`GROUPED_MEMBER_SUM`, a documented loose bound: "G bounds sqrt(k G)") and the slack
+  reaches the rules unflagged; `SPARSE_ALIGNED_SUM` is the tight bound. AutoP refuses top-k: found while porting, not an
+  oracle disagreement.
+- **QK-norm logit gain** (`test_transformer_width.py`): `multiplier(scores, ..)` after q·k derives 1 (non_lazy unmet);
+  `multiplier(q, ..)` before it, the same function, derives n^-1/2 with μP lrs (theory's and AutoP's gain), but Q/K ε
+  n^-3/2 and an unmet nondegenerate softmax input. Both report no stable parameterization: one infeasible set resolved
+  differently by writing. Likely the absolute "changes by O(1) per step" bound on the raw scores (`solve.py` ~2306).
+  With the literal 1/√d fixed the engine's conflict is right (per-tensor non-laziness); README "Attention"'s 1/d does
+  not reach QK-norm models.
+A frontend refusal with a false message (`test_frontend_reach.py`): under the default fx trace `inv_freq[None, :]` is
+refused as "frequencies are neither a module buffer"; `use_export=True` reads it as rope with the same rules.
+Also seen, over batch: the shipped `LION` (fixed memory) reads lr b^-1/2 and fixed betas where AutoP has b^-1 and moving
+ones (`lion_slow` agrees), and the shipped `SGD` (slow-memory heavy ball) read against plain SGD gives lr b^-2 for
+AutoP's b^-1 (b = 1/B); `MUON`'s fixed-β batch schedule is refused; batch lr is withheld at a fixed budget without an
+asserted γ_D.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

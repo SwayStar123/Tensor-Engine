@@ -1529,6 +1529,38 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **AutoP differential (findings 2026-12-24, PR #761): defects, gaps and open questions.** Each missing piece:
+  - *One-matrix branch writing dependence* (xfail `test_depth.py`): narrow `solve.py`'s (~2149) whole-op attainment
+    exemption to the unattained channel (`propagation_split`), so the attained own-channel non_lazy row stays; list an
+    exempt lazy tensor in `Derivation.unmet()` (`desiderata.py:230`), not only in `lazy()`.
+  - *α of a one-matrix branch* (theory): CompleteP's D3 is vacuous there; per-block non-laziness gives 1, init terms at
+    scale give 1/2. Decide which desideratum rules, and state it.
+  - *Top-k member sum* (xfail `test_frontend_moe.py`): `grouped.py` `BROADCAST_BACKWARD`'s coherent branch reads
+    `GROUPED_MEMBER_SUM` over all G members; read `SPARSE_ALIGNED_SUM` over the active k for a routed cotangent.
+  - *Logit gain placement* (xfail `test_transformer_width.py`): a multiplier after q·k cannot relieve the absolute
+    "changes by O(1) per step" bound on the raw scores (`solve.py` `_bound_var`, ~2306); bound the scores relative
+    to their consumer's multiplier. Also open: why the pre-matmul writing still reports a conflict (nondegenerate
+    softmax input short n^-1/2).
+  - *Indexed RoPE buffer* (xfail `test_frontend_reach.py`; `frontend.py` ~3973): under the fx trace (not
+    `use_export=True`) `self.freqs[None, :]` becomes `_tensor_constant0`, so the rope match misses the buffer and the
+    refusal falsely says the frequencies are not a buffer; follow the indexed buffer's lineage.
+  - *Muon fixed-β over batch* (`sde.py` ~862): derive the fixed-memory stationary response and integrated covariance for
+    the orthogonalised transform (AutoP: lr B, ε B^-1 at slow memory; the engine matches only with slow memory).
+  - *Batch lr at a fixed budget*: `sde.py` (~278) withholds lr without `duration_exponent`, but at fixed D the B power is
+    γ-independent; render the B exponent and keep only the D power undetermined.
+  - *Depth-μP not renderable*: no α knob; `Coherence.INDEPENDENT` changes the blocks' own updates too (SGD lr L^1/2).
+    Add an explicit residual exponent (with its lr / ε factors) as a stated choice, or document why not.
+  - *Depth traced from base > 1* (`frontend.py` ~4363): `axes={"depth": (2, 4)}` refuses ("added block '2' pairs
+    ambiguously"); pair blocks by position when the base build has several.
+  - *Frontend reach*: `einsum("be,bed->bd")` (`fx_rewrites.py` ~482: lower a batched contraction with one free label
+    on each side); `exp` of a router logit (`primitives/act.py` ~151: derive a sub-Gaussian law at init for a linear
+    output); a causal mask built from the runtime length (`frontend.py` ~6734: accept `tril` of a ones table of the
+    traced length as the fixed table).
+  - *Differential coverage left*: 1 - beta clocks compared only over batch (literal betas in the width and depth
+    pairs); traced sizes differ (AutoP base 64 / L 4, engine probes 4-32 / L 1-2); AutoP's steady state and data mean
+    vs the engine's onset reading are not separated per row.
+  - *Memory-class defaults*: shipped `LION` is fixed memory and `SGD` slow (heavy ball); a momentum-free SGD needs
+    `Identity(memory_class=FIXED)` and `param_groups` refuses base β1 = 0. Document or derive the default per transform.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
 
 - **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop
