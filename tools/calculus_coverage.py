@@ -56,9 +56,9 @@ def universe():
             yield str(op)
 
 
-# Tensor witnesses: independent trained activations of the probe input, each also as a bool mask of itself (for ops
-# that need a bool or integer input), and a weight read as a matrix.
-TENSORS = (("x", "x>0"), ("peer", "peer>0"), ("matrix", "other"))
+# Tensor witnesses: independent trained activations of the probe input, each also as a bool mask of itself and as
+# integer ids (for ops that need a bool, integer or index input), and a weight read as a matrix.
+TENSORS = (("x", "x>0", "ids(x)"), ("peer", "peer>0", "ids(peer)"), ("matrix", "other"))
 ACTIVATIONS = ("x", "peer", "other")
 EXTENT, OMIT = "extent", object()     # a creation op's feature extent; an argument left at its default
 
@@ -78,9 +78,9 @@ def candidates(schema, n):
         if a.has_default_value() and not (t == "Optional[number]" or t == "Optional[Tensor]" and len(taken) < 2):
             if t == "int" and a.default_value == 0 and sum(str(x.real_type) == t for x in schema.arguments) == 1:
                 kwargs[a.name] = (1,)
-            elif t in ("List[int]", "Optional[List[int]]") and not a.default_value:
-                # an empty or absent axis list means every axis, the batch's included: also try the feature axis
-                kwargs[a.name] = (OMIT, [1] * (a.N or 1))
+            elif t in ("List[int]", "Optional[List[int]]", "Optional[int]") and not a.default_value:
+                # an empty or absent axis means every axis, the batch's included: also try the feature axis
+                kwargs[a.name] = (OMIT, 1 if t == "Optional[int]" else [1] * (a.N or 1))
             continue
         if t == "Tensor" or t == "Optional[Tensor]" and a.has_default_value():
             if not (value := next(tensors, None)):
@@ -100,7 +100,10 @@ def candidates(schema, n):
         raise NoProbe("multiple extents")
     options, names = [*kwargs.values(), *options], tuple(kwargs)
     for shape in ((BATCH, n // 2**k, *(2,) * k) for k in range(4)):
-        sizes = (list(shape), [shape[-1]], [1], [1, 0], [2, 2])
+        # sizes, and axis lists that keep the batch axis first: the other axes reversed, or each repeated twice
+        sizes = (list(shape), [shape[-1]], [1], [1, 0], [2, 2], [1, *(2,) * (len(shape) - 1)])
+        if len(shape) > 2:
+            sizes += ([0, *range(len(shape) - 1, 0, -1)],)
         for values in itertools.product(*(sizes if o == ("sizes",) else o for o in options)):
             values = [n if v == EXTENT else v for v in values]
             yield shape, values, names
@@ -131,8 +134,11 @@ class Sandwich(torch.nn.Module):
         if self.other:
             values["other"] = project(self.other)
         for name in ("x", "peer"):
-            if f"{name}>0" in self.args and name in values:
-                values[f"{name}>0"] = values[name] > 0
+            if name in values:
+                if f"{name}>0" in self.args:
+                    values[f"{name}>0"] = values[name] > 0
+                if f"ids({name})" in self.args:
+                    values[f"ids({name})"] = (values[name] > 0).long()
         if "peers" in self.args:
             values["peers"] = [values["x"], values["peer"]]
         return values
@@ -173,7 +179,8 @@ def separable(m, n):
         with torch.random.fork_rng():
             torch.manual_seed(1)
             outputs.append(rows(m.body(v)[1]))
-    return torch.equal(outputs[0][1:], outputs[1][1:])
+    a, b = (o[1:] for o in outputs)
+    return bool(((a == b) | a.isnan() & b.isnan()).all())
 
 
 def build(n, fn=torch.tanh, spec=None, info=None):
@@ -182,7 +189,7 @@ def build(n, fn=torch.tanh, spec=None, info=None):
     m.shape, m.args, m.kwargs = spec or ((BATCH, n), ["x"], ())
     m.matrix = torch.nn.Linear(n, n, bias=False) if "matrix" in m.args else None
     m.peer = (torch.nn.Linear(n, n, bias=False)
-              if {"peer", "peer>0", "peers"} & {a for a in m.args if isinstance(a, str)} else None)
+              if {"peer", "peer>0", "ids(peer)", "peers"} & {a for a in m.args if isinstance(a, str)} else None)
     m.other = torch.nn.Linear(n, n, bias=False) if "other" in m.args else None
     m.unpack = m.real = m.cast = m.combine = False
     values = m.activations(torch.randn(BATCH, n))
@@ -194,7 +201,7 @@ def build(n, fn=torch.tanh, spec=None, info=None):
     if not isinstance(y, torch.Tensor) or not y.numel():
         raise NoProbe("no nonempty tensor result")
     m.real, m.cast = y.is_complex(), not y.is_complex() and not y.is_floating_point()
-    m.combine = not {"x", "x>0", "peers"} & {a for a in m.args if isinstance(a, str)}
+    m.combine = not {"x", "x>0", "ids(x)", "peers"} & {a for a in m.args if isinstance(a, str)}
     if m.combine and y.ndim and tuple(y.shape) != tuple(values["x"].shape[-y.ndim :]):
         raise NoProbe("creation output does not fill the activation's trailing shape")
     with torch.no_grad():
@@ -207,8 +214,11 @@ def build(n, fn=torch.tanh, spec=None, info=None):
         values, y = m.body(torch.randn(BATCH, n))
         live = [k for k in ACTIVATIONS if k in values and values[k].requires_grad]
         if y.requires_grad and live:
-            grads = torch.autograd.grad((rows(y) * torch.randn_like(rows(y))).sum(), [values[k] for k in live],
-                                        allow_unused=True)
+            try:
+                grads = torch.autograd.grad((rows(y) * torch.randn_like(rows(y))).sum(), [values[k] for k in live],
+                                            allow_unused=True)
+            except RuntimeError as error:
+                raise NoProbe(f"no gradient: {str(error).splitlines()[0]}") from error
         else:
             grads = [None] * len(live)
     for k, g in zip(live, grads, strict=True):
