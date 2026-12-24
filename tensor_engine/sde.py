@@ -245,6 +245,14 @@ def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
     )
 
 
+STEP_CLOCK_READING = Stated(
+    "step clock reading",
+    "A step carrying a built-in t^p (`Transform.step_clock`) is matched as its effective step: gamma_D and the matched "
+    "lr, eps and decoupled decay are the effective step's at a fixed fraction s = t / K of the run, the profile in s "
+    "held fixed; the base lr reported is the matched one times K^-p, eps times K^q, decoupled decay times K^p "
+    "(lr times decay unchanged).")
+STEP_CLOCK_OPEN = ("a built-in t^p step clock is read only under co-scaled eps: a fixed eps against a quantity growing "
+                   "as t^q stops dominating along the run")
 CO_SCALED_EPS = "co-scaled eps"
 DOMINANT_EPS = "dominant eps"
 
@@ -1031,10 +1039,15 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         return Undetermined(text.reason(tag, reply))
 
     lr, gain, damping, decay, per_step, coupled, update, diffusion = (quantity() for _ in range(8))
-    lr_power, eps_power = data.transform.step_clock     # its built-in t^p, read at a fixed fraction of the K steps
-    lr, damping = (x + steps * k if k and isinstance(x, Mono) else x
-                   for x, k in ((lr, -lr_power), (damping, eps_power)))
     assumptions, decided = [AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE], []       # every answer reads K = D/B and the noise
+    lr_power, eps_power = data.transform.step_clock     # its built-in t^p, read at a fixed fraction of the K steps
+    if (lr_power or eps_power) and dominant is False:
+        # co-scaled eps: the base lr, eps and decoupled decay of the effective step times K^-p, K^q, K^p
+        lr, damping, decay = (x + steps * k if isinstance(x, Mono) else x
+                              for x, k in ((lr, -lr_power), (damping, eps_power), (decay, lr_power)))
+        assumptions.append(STEP_CLOCK_READING)
+    elif lr_power or eps_power:
+        lr = damping = decay = Undetermined(STEP_CLOCK_OPEN)
     offset = CertificateStatus.UNCHECKED
     for tag in reply:
         if tag in _DECISIONS:

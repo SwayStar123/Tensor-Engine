@@ -65,9 +65,10 @@ def _walk():
 
 
 def _step(transform, scale=1.0, eps=1e-8):
-    """The executed (8, 6) step after eight float64 gradients (past RAdam's un-rectified ~5), from a fresh state."""
+    """The executed (8, 6) step after two float64 gradients past any transient (`Transform.steady_from`), from a fresh
+    state."""
     gen = torch.Generator().manual_seed(0)
-    gradients = [torch.randn(8, 6, generator=gen, dtype=torch.float64) for _ in range(8)]
+    gradients = [torch.randn(8, 6, generator=gen, dtype=torch.float64) for _ in range(transform.steady_from(BETAS) + 1)]
     weight = torch.randn(8, 6, generator=gen, dtype=torch.float64)
     state = {}
     for t, g in enumerate(gradients, 1):
@@ -320,8 +321,10 @@ WRAPPED = [UnitRMS(Orthogonal()), UnitRMS(FIXED_ADAM, by="actual"), Clipped(Orth
            Relative(Orthogonal()), Relative(Orthogonal(), normalised=False), Relative(FIXED_ADAM),
            Corrected(Orthogonal()), Corrected(), AdEMAMix(), ScheduledNesterov(), Rectified(), Accumulated(),
            ShapeScaled(Orthogonal(), *MUON_LR_ADJUSTMENTS["original"])]
-BFLOAT16 = [t for t in VARIANTS if getattr(getattr(t, "inner", None), "orthogonaliser", None) is Orthogonaliser.NEWTON_SCHULZ_BF16]
-ROW_SPACE_CASES = [*(t for t in VARIANTS if t not in BFLOAT16), *WRAPPED, SignOrthogonal(), *(Dual(kind=k) for k in ("spectral", "rows", "columns", "sign")),
+BFLOAT16 = [t for t in VARIANTS
+            if getattr(getattr(t, "inner", None), "orthogonaliser", None) is Orthogonaliser.NEWTON_SCHULZ_BF16]
+ROW_SPACE_CASES = [*(t for t in VARIANTS if t not in BFLOAT16), *WRAPPED, SignOrthogonal(),
+                   *(Dual(kind=k) for k in ("spectral", "rows", "columns", "sign")),
                    NORMUON_STEP, ADAMUON_STEP, Grafted(Identity(memory_class="fixed"), Orthogonal()),
                    Grafted(Orthogonal(), Elementwise(damped=False)), Grafted(Orthogonal(), Dual(kind="columns")),
                    Grafted(FIXED_ADAM, Identity(memory_class="fixed"))]

@@ -1099,7 +1099,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   normaliser (no calculus piece: the duration rule and the TP limit read the gradient's filter), `centered` an
   SNR-sized step. Muon's `ShapeScaled` on a table stored (fan-in, fan-out) is refused: derive the stored side.
   RAdam's steps 2 to ~5 (lr m_hat, degree 1) are read as the steady step (stated): read them through the onset
-  recurrence. Adagrad's and RMSprop's duration rules need a declared stationary response.
+  recurrence. Adagrad's and RMSprop's duration rules need a declared stationary response; Adagrad's hybrid class
+  renders a beta2 clock it holds no setting for and rests on `HYBRID_LIMIT`'s constant rate (its rate is 1 / s).
+  bf16 Muon: `capture._capture`'s diffuse branch still offers rule C to a step leaving the row space.
+  LAMB / LARS: derive the trust ratio's batch scaling (AutoP, PR #760: LAMB lr ~ B, LARS lr ~ sqrt(B)).
   `validate`'s zero-state abstention (1 - beta1 scaling along batch / duration) also fires on dampened SGD, whose first
   tap is exactly G: condition it on the first step depending on the zero state.
   amsgrad's `RUN_MAX_SECOND_MOMENT` could be decided by `onset.peak_gradients` (a step g / g_peak) instead of stated.

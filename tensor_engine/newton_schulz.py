@@ -193,14 +193,14 @@ def bfloat16_saturated_branch() -> Stated:
     return Stated(
         "orthogonal saturated Newton-Schulz branch in bfloat16",
         f"{base.statement} Executed in bfloat16 (unit roundoff u = 2^-8, `orthogonalise_floored`, torch.optim.Muon's): "
-        "its rounding is read as unstructured, each iteration's error O(u) relative to its iterate, and the quintic's "
-        f"linear gain a^K ~ {NEWTON_SCHULZ_LINEAR_GAIN:.3g} lifts the part in directions the gradient leaves empty to "
-        "O(1) singular values: ||O||_F^2 gains a term Theta(1) in rank and shape, so a rank-r step's Theta(r) and every "
-        "exponent stay the exact quintic's, the counted directions within O(u) of its; that noise is not aligned with "
-        "the layer's input, so the step's action on it is the quintic's. Its Frobenius constant differs by a relative "
-        "O(1 / r): a bounded-rank first step is not read (`_bfloat16_first_step`). The divisor max(||M||_F, eps) is "
-        "||M||_F + eps's reading wherever eps <= ||M||_F, as the eps rule keeps it. Not proved: the band, the capture "
-        "certificate and the first-step coefficients are about the exact quintic (its capture is stated uncertified).",
+        "its rounding is read as unstructured, O(u) relative to each iterate, and the quintic's linear gain a^K ~ "
+        f"{NEWTON_SCHULZ_LINEAR_GAIN:.3g} lifts its part off the gradient's span to O(1) singular values: ||O||_F^2 "
+        "gains a Theta(1) term in rank and shape, so a rank-r step's Theta(r) and every exponent stay the exact "
+        "quintic's, the counted directions within O(u). That noise is not aligned with the layer's input: the step's "
+        "action is the quintic's, its Frobenius constant off by a relative O(1 / r) at r uses (a one-use first step "
+        "is not read, `_bfloat16_first_step`). The divisor max(||M||_F, eps) is ||M||_F + eps's reading wherever eps "
+        "<= ||M||_F, as the eps rule keeps it. Not proved: the band, the capture certificate and the first-step "
+        "coefficients are about the exact quintic (its capture is stated uncertified).",
         special_cases=base.special_cases, gradient_rank=True)
 
 
@@ -239,7 +239,7 @@ def _quintic_first_step(law):
 
 def _bfloat16_first_step(law):
     from .errors import FirstStepRefused
-    if law.matrix and law.uses == 1 and not (law.mean or law.mean_sd):
+    if law.matrix and law.uses == 1:
         raise FirstStepRefused("a rank-one first step in bfloat16: rounding lifted by the quintic's linear gain adds "
                                "a Theta(1) share of ||O||_F^2 the exact quintic's reading omits "
                                "(`bfloat16_saturated_branch`)")
@@ -315,7 +315,8 @@ RULES = {
     Orthogonaliser.NEWTON_SCHULZ_BF16: OrthogonaliserRules(
         orthogonalise_floored, newton_schulz_polynomial, QUINTIC_MONOTONICITY,
         _bfloat16_first_step, _quintic_record, _quintic_span_core, proved_op=False, linear_branch=False,
-        eps_inert=False, formed=Formed.BFLOAT16, spectrum=lambda branch: bfloat16_saturated_branch(), flat_spectrum=True),
+        eps_inert=False, formed=Formed.BFLOAT16, spectrum=lambda branch: bfloat16_saturated_branch(),
+        flat_spectrum=True),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps, quantity: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,

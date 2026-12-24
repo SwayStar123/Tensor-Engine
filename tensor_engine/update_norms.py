@@ -241,8 +241,11 @@ class ShapeScaled(Wrapper):
 
     def __post_init__(self):
         object.__setattr__(self, "terms", tuple((Fraction(a), Fraction(b)) for a, b in self.terms))
-        if self.gamma <= 0 or not self.terms:
-            raise ValueError(f"ShapeScaled gamma={self.gamma}, terms={self.terms}: a positive factor of one term or more")
+        (a, b), *rest = self.terms or ((None, None),)
+        # two terms switch where rows^(a - c) = cols^(d - b): at the fans' meeting (`entry_crossovers`) iff a - c = d - b
+        if self.gamma <= 0 or a is None or len(rest) > 1 or any(a - c != d - b for c, d in rest):
+            raise ValueError(f"ShapeScaled gamma={self.gamma}, terms={self.terms}: a positive factor of one term, or "
+                             "of two meeting where the fans do")
         super().__post_init__()
 
     @property

@@ -697,10 +697,16 @@ class Transform:
         changes with the step index (`step_schedules.Rectified`)."""
         return self
 
+    def steady_from(self, betas) -> int:
+        """The first step whose map is its steady one (its declared output, damping and homogeneity): 1 unless a
+        fixed-count transient runs another (`step_schedules.Rectified`)."""
+        return 1
+
     @property
     def step_clock(self) -> tuple[Fraction, Fraction]:
         """(p, q): at step t its step is t^p times its steady reading's, eps added to a quantity t^q its steady
-        reading's (`step_schedules.Accumulated`); the duration rule moves the base lr by K^-p and eps by K^q."""
+        reading's (`step_schedules.Accumulated`); the duration rule moves the base lr by K^-p, eps by K^q and decoupled
+        decay by K^p (`sde.STEP_CLOCK_READING`)."""
         return Fraction(0), Fraction(0)
 
     @property
@@ -1045,6 +1051,7 @@ class Wrapper(Transform):
     momentum_filter = _inner_hook("momentum_filter")
     step_bounds = _inner_hook("step_bounds")
     step_scale_filter = _inner_hook("step_scale_filter")
+    steady_from = _inner_hook("steady_from")
     zero_state_term = _inner_hook("zero_state_term")
     full_rank_rms = _inner_hook("full_rank_rms")
     sign_type = _inner_hook("sign_type")
@@ -4189,4 +4196,5 @@ class Sphere(Assignment):
 
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
-from . import dual, relative, update_norms, filter_transforms, step_schedules  # noqa: E402,F401  (registration order: `executed_transforms`)
+# registration order: `executed_transforms`
+from . import dual, relative, update_norms, filter_transforms, step_schedules  # noqa: E402,F401

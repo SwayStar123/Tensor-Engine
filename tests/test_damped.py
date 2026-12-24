@@ -37,8 +37,10 @@ C = 4.0
 
 
 def _stream(transform, eps: float, dtype, substitute=None, steps: int = 4):
-    """The steps on a fixed gradient stream in ``dtype``, recorded (``substitute``: each use's eps)."""
+    """The steps on a fixed gradient stream in ``dtype``, recorded (``substitute``: each use's eps), ``steps`` past any
+    transient before the steady map (`Transform.steady_from`)."""
     generator = torch.Generator().manual_seed(7)
+    steps += transform.steady_from(BETAS) - 1
     gradients = [torch.randn(6, 5, generator=generator, dtype=torch.double).to(dtype) for _ in range(steps)]
     weight = torch.randn(6, 5, generator=generator, dtype=torch.double).to(dtype)
     state = {}

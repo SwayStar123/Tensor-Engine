@@ -509,10 +509,16 @@ def test_onsets_solve_their_conditions():
 
 
 def _flushed_step_ratio(transform) -> float:
-    """A first fp16 step's entry whose stored second moment flushes to zero, at eps over at 2 eps (2: m / eps)."""
+    """A first steady fp16 step's entry (`Transform.steady_from`, the transient run on the same gradient) whose stored
+    second moment flushes to zero, at eps over at 2 eps (2: m / eps)."""
     g = torch.full((4, 6), 1e-4, dtype=torch.float16)
     g[0, 0] = 1.0           # an unflushed entry beside it
-    steps = [transform.execute(g.clone(), {}, 1, (0.9, 0.999), eps) for eps in (1e-3, 2e-3)]
+    steady, steps = transform.steady_from((0.9, 0.999)), []
+    for eps in (1e-3, 2e-3):
+        state = {}
+        for t in range(1, steady + 1):
+            step = transform.execute(g.clone(), state, t, (0.9, 0.999), eps)
+        steps.append(step)
     return float(steps[0][1, 1] / steps[1][1, 1])
 
 

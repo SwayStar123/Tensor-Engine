@@ -40,9 +40,10 @@ ADAGRAD_ACCUMULATION = Stated(
     "the t gradients' squares = t V_t, V_t their uniform mean: lr t^-1/2 g / (sqrt(V_t) + t^-1/2 eps). Each step is a "
     "degree-0 per-entry division (|u| <= 1) with eps tracking sqrt(S_t), so the width exponents are the uncorrected "
     "RMSprop's, its first step Sign(g) exactly. Along duration, read at a fixed fraction s = t / K of the run, V_t's gap "
-    "1 / t moves with the horizon (hybrid memory) and the base lr and eps carry K^1/2 beside the constant-lr rule's: "
-    "the s^-1/2 step and 1 / s gap profiles are taken as fixed in normalised time, as the iso-horizon rule's clocks "
-    "are; the profile's s^-1/2 start is integrable, but the early steps it weights are not shown to match across K.")
+    "1 / t moves with the horizon (hybrid memory, whose limit reads a constant rate: here the rate 1 / s, a profile "
+    "fixed in normalised time, read as the iso-horizon rule's clocks are; its s^-1/2 start is integrable, but the early "
+    "steps it weights are not shown to match across K) and the step carries t^-1/2 (`sde.STEP_CLOCK_READING`). It holds "
+    "no beta: a rendered beta2 is the clock's, not a setting.")
 
 
 def rho(t: int, beta2: float) -> float:
@@ -93,6 +94,9 @@ class Rectified(Wrapper):
             return None
         return math.sqrt((rho_t - 4) * (rho_t - 2) * rho_inf / ((rho_inf - 4) * (rho_inf - 2) * rho_t))
 
+    def steady_from(self, betas):
+        return next(t for t in range(1, 1 << 20) if self.rectification(t, betas[1]) is not None)
+
     def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
         # torch divides by (sqrt(v) + eps) / sqrt(1 - beta2^t): Adam's divisor at eps / sqrt(1 - beta2^t)
@@ -118,14 +122,14 @@ class Accumulated(PostSecondMoment):
     exponent and its first step are `PostSecondMoment`'s at beta = 0 (V_1 = Q^2, |u| <= 1); its memory is the run's."""
     inner: Identity = Identity(memory_class=MemoryClass.FIXED, form=None)
     beta: float = 0.0
-    own_assumptions = (ADAGRAD_ACCUMULATION,)
     step_clock = (Fraction(-1, 2), Fraction(1, 2))
     memory_class = MemoryClass.HYBRID       # S's uniform mean on the horizon clock; no first moment
 
     def __post_init__(self):
-        if self.inner != Identity(memory_class=MemoryClass.FIXED, form=None) or self.beta or SecondMoment(self.block) is not SecondMoment.ENTRY:
-            raise ValueError(f"Accumulated over {self.inner.name}, block {self.block}, beta {self.beta}: Adagrad sums the "
-                             "plain gradient's squares per entry")
+        plain = isinstance(self.inner, Identity) and self.inner.form is None     # no buffer: its class is moot
+        if not plain or self.beta or SecondMoment(self.block) is not SecondMoment.ENTRY:
+            raise ValueError(f"Accumulated over {self.inner.name}, block {self.block}, beta {self.beta}: Adagrad sums "
+                             "the plain gradient's squares per entry")
         super().__post_init__()
 
     @property
@@ -139,6 +143,10 @@ class Accumulated(PostSecondMoment):
     @property
     def imposed_memory(self):
         return ()
+
+    @property
+    def own_assumptions(self):
+        return super().own_assumptions + (ADAGRAD_ACCUMULATION,)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch

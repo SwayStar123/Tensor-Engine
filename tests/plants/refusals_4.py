@@ -111,7 +111,8 @@ def _read(faults: str | None = None):
     if faults == "twice":
         return read_optimizer((kind(groups, lr=0.1), torch.optim.SGD([first], lr=0.1)), traced, model)
     if faults in ("vector", "stored"):     # Muon steps each as one matrix, its factor read off the stored shape
-        traced.graph.params["w"] = SimpleNamespace(trainable=True, group_dims=(), in_dims=() if faults == "vector" else (0,))
+        dims = () if faults == "vector" else (0,)
+        traced.graph.params["w"] = SimpleNamespace(trainable=True, group_dims=(), in_dims=dims)
         traced.transposed = {"w"}
         return read_optimizer(torch.optim.Muon(model.parameters()), traced, model)
     return read_optimizer(kind(groups, lr=0.1, **extra), traced, model)
@@ -241,8 +242,9 @@ CALCULUS = {
         for f in ({"ns_steps": 6}, {"adjust_lr_fn": "none"})),
     "tensor_engine.step_schedules:Rectified.__post_init__": Plant(
         lambda: Rectified(inner=Elementwise(damped=False)), Rectified, raises=ValueError),
-    "tensor_engine.update_norms:ShapeScaled.__post_init__": Plant(lambda: ShapeScaled(terms=()),
-                                                                 lambda: ShapeScaled(terms=((0, 0),)), raises=ValueError),
+    "tensor_engine.update_norms:ShapeScaled.__post_init__": tuple(
+        Plant(lambda f=f: ShapeScaled(terms=f), lambda: ShapeScaled(terms=((0, 0),)), raises=ValueError)
+        for f in ((), ((0, 0), (1, Fraction(-1, 2))))),
     "tensor_engine.validate:_first_map_orders": Plant(lambda: _first_orders(True), lambda: _first_orders(False),
                                                       raises=DerivationError),
     "tensor_engine.stock_reading:_asgd": Plant(lambda: _asgd({"lambd": 1e-4, "weight_decay": 0.0}),

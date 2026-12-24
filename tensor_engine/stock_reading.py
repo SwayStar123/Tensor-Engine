@@ -29,7 +29,7 @@ class Reading:
     """A torch optimizer as the engine reads it: the descriptor to derive with (`derive_for`, `parameterize`) and its
     groups' base values, the keywords `Traced.param_groups` and `codegen.generate` take (each one value where every
     trained parameter's group holds the same, else one per engine name). A group without weight decay reads None: its
-    parameters get none. ``base_betas`` is absent where the caller passes it: RMSprop, ASGD, momentum-free SGD."""
+    parameters get none. ``base_betas`` is absent where the caller passes it: RMSprop, Adagrad, ASGD, momentum-free SGD."""
     optimizer: Optimizer
     bases: dict
 
@@ -145,9 +145,11 @@ _REFUSALS = {
     "LBFGS": "its step is the inverse-Hessian estimate of its stored curvature pairs (s, y) applied to the gradient "
         "of all parameters at once, re-evaluating the loss through a closure up to max_iter times per step (line "
         "search only if line_search_fn is set; none by default): not a per-parameter map of a gradient history",
-    "Adafactor": "its beta2_t = 1 - t^beta2_decay and its step size rho_t = min(lr, t^-1/2) are step-indexed "
-        "schedules, rho_t relative to max(eps2, RMS(theta)): the calculus's Adafactor (`update_norms.ADAFACTOR`, "
-        "`relative.Relative` over it) runs a fixed beta2 and a constant lr",
+    "Adafactor": "its width exponents are the factored estimator's under `relative.Relative` (`update_norms.ADAFACTOR`), "
+        "but its schedules are step-indexed: 1 - beta2_t = t^beta2_decay, a second-moment clock (s K)^-0.8 at a fixed "
+        "fraction s of the run, and rho_t = min(lr, t^-1/2), which crosses from constant to t^-1/2 at t = lr^-2, so "
+        "the duration rule's lr reading depends on K against lr^-2 (no `Transform.step_clock` holds over both); and "
+        "torch floors V at eps1^2 rather than adding eps (`Elementwise(power=2)`), with no first moment",
 }
 
 _SIDES = (Mono(), Mono.of(fan_in=1), Mono.of(fan_out=1))     # a gradient and two distinct sides
@@ -252,5 +254,6 @@ def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Opti
         names = frozenset(engine for engine, own in chosen.items() if own == descriptor)
         rules.append((lambda param, geometry, names=names: param.name in names, descriptor, None))
     rules.append((lambda param, geometry: not param.trainable, descriptors[0], None))     # frozen: takes no step
-    return Reading(Assignment(rules, " + ".join(f"{kind.__name__.lower()}" for kind in dict.fromkeys(kinds)) + " groups"),
+    named = " + ".join(kind.__name__.lower() for kind in dict.fromkeys(kinds))
+    return Reading(Assignment(rules, f"{named} groups"),
                    bases)

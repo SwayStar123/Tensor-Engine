@@ -16,7 +16,7 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Identity, Me
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.parameterization import coefficient_premises
-from tensor_engine.sde import StationaryResponse, TrainingScale, parameter_schedules
+from tensor_engine.sde import EpsilonResponse, StationaryResponse, TrainingScale, Undetermined, parameter_schedules
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.stock_reading import READERS, REFUSED, read_optimizer
 from tensor_engine.filter_transforms import ScheduledNesterov
@@ -423,20 +423,28 @@ def test_degree_zero_readings_derive_adams_width_rules(build):
     assert ("adagrad accumulation" in stated) is isinstance(descriptor.transform, Accumulated)
 
 
-def test_adagrads_duration_rule_moves_lr_and_eps_by_its_step_clock(monkeypatch):
-    """Adagrad's step at t is t^-1/2 times a uniform-mean step whose eps is added to t^1/2 sqrt(V)
-    (`Accumulated.step_clock`): its base lr and eps are the clock-free rule's times K^1/2, K the steps."""
+@pytest.mark.parametrize("response", [EpsilonResponse.CO_SCALED, EpsilonResponse.FIXED_DOMINANT])
+def test_adagrads_duration_rule_is_rmsprops_at_its_effective_step(response):
+    """Adagrad is lr t^-1/2 g / (sqrt(V_t) + t^-1/2 eps), V_t the uniform mean: under co-scaled eps its base lr, eps
+    and decoupled decay are the uncorrected RMSprop's matched ones times K^1/2, K^1/2, K^-1/2 (lr times decay and the
+    per-step decay unmoved); a fixed eps stops dominating the growing sqrt(S), so there they are undetermined."""
     graph = TRACED().graph
-    descriptor = _read(torch.optim.Adagrad)
-    derivation = derive_for(graph, descriptor)
+    adagrad = _read(torch.optim.Adagrad)
+    rmsprop = _read(lambda p: torch.optim.RMSprop(p))
     scale = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
-    scale = TrainingScale(**{**scale.__dict__, "stationary_response": StationaryResponse.CENTRED})
-    clocked = parameter_schedules(derivation, descriptor, scale)
-    monkeypatch.setattr(Accumulated, "step_clock", (Fraction(0), Fraction(0)))
-    free = parameter_schedules(derivation, descriptor, scale)
+    scale = TrainingScale(**{**scale.__dict__, "stationary_response": StationaryResponse.CENTRED,
+                             "epsilon_response": response})
+    clocked = parameter_schedules(derive_for(graph, adagrad), adagrad, scale)
+    plain = parameter_schedules(derive_for(graph, rmsprop), rmsprop, scale)
     for name, s in clocked.items():
-        assert isinstance(s.lr, Mono) and isinstance(s.eps, Mono), name
-        assert (s.lr, s.eps) == (free[name].lr + s.steps / 2, free[name].eps + s.steps / 2), name
+        r = plain[name]
+        if response is EpsilonResponse.FIXED_DOMINANT:
+            assert all(isinstance(x, Undetermined) for x in (s.lr, s.eps, s.weight_decay)), name
+            continue
+        half = s.steps / 2
+        assert (s.lr, s.eps, s.weight_decay) == (r.lr + half, r.eps + half, r.weight_decay - half), name
+        assert s.weight_decay_decoupled == r.weight_decay_decoupled, name
+        assert "step clock reading" in {a.name for a in s.assumes}, name
 
 
 @pytest.mark.parametrize("decay", [0.0, 0.004, 1.0])
@@ -660,7 +668,8 @@ def test_a_muon_groups_unknown_adjust_lr_fn_is_refused():
 
 
 @pytest.mark.parametrize("settings, match", [
-    ({"ns_steps": 6}, r"ns_coefficients=.*, ns_steps=6"), ({"ns_coefficients": (3.0, -3.2, 1.2)}, r"ns_coefficients=\(3.0")])
+    ({"ns_steps": 6}, r"ns_coefficients=.*, ns_steps=6"),
+    ({"ns_coefficients": (3.0, -3.2, 1.2)}, r"ns_coefficients=\(3.0")])
 def test_muon_off_the_derived_quintic_is_refused(settings, match):
     with pytest.raises(ValueError, match=f"torch.optim.Muon group 0: {match}"):
         model = MLP(4)

@@ -335,7 +335,7 @@ group's lr, eps, betas and weight decay per engine name, the keywords `param_gro
 norms renders no decay there. Groups are matched to the trace's parameters (stacked blocks, tied and parametrized
 weights; one engine name read with two descriptors or bases is refused), and every parameter the trace trains must be
 in one, by one optimizer. SGD's and Muon's momentum is its `base_betas` (beta1; it reads no beta2), so the caller passes none; torch's RMSprop,
-ASGD and momentum-free SGD hold and read none, so there the caller passes `base_betas`.
+Adagrad, ASGD and momentum-free SGD hold and read none, so there the caller passes `base_betas`.
 Every base value `param_groups` takes is one value or a mapping from engine name to its own, as are `parameterize`'s
 `run` and `base`. Every other class (Adamax, Adadelta, Rprop, SparseAdam, LBFGS, Adafactor) and setting (RMSprop's
 `centered` and `momentum`, ASGD's `lambd`, Adagrad's `lr_decay` and `initial_accumulator_value`, RAdam at rho_inf <= 5,
