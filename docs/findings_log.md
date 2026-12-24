@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-24 — Ten optimizer, decay and batch papers against the engine: no engine bug; late alignment is the CLT branch
+## 2026-12-24 — Ten optimizer, decay and batch papers against the engine: no engine bug; late alignment may sit on the CLT branch
 
 New notes `docs/papers/{spectral_optimizers, proper_wd, wd_vs_mup, batch_optimizer, small_batch, optim_scaling_laws,
 logtime_schedules, ema_scaling, adaptive_sdes, hyperball}.md`; records in `tests/references.py`. Each mismatch had an
@@ -12,12 +12,13 @@ independent derivation (engine runs with the verified core). Verdicts:
 - **Late-training alignment (Kosson et al. 2510.19093; Hyperball 2606.16899): differing assumption.** The sign step's
   alignment with its input is α² = 1/C + μ², P_sign = μ⁻² (the toy formula [tex:723] checks out by Monte Carlo; this
   is the engine's own sign law, `TESTED_USE_NONCANCELLATION`). The engine's fan_in (LLN) exponent is the C ≫ P_sign
-  branch; late training (P_sign → tokens per step ≫ C) is the CLT branch, where the engine's own
+  branch; if the gradient SNR falls until P_sign ≫ C, the CLT branch applies, where the engine's own
   `update_alignment="independent"` gives hidden Adam lr n^-1/2, wd n^1/2: Kosson's untested [tex:406] pair. Their
-  tested (η/m, mλ) is the engine default only through the shared lr·wd invariant, not evidence for alignment.
-  Hyperball's AdamH lr drifts ≈1.4x over 16x width [exp:82] against the engine's n^-1/2 (4x), same relative-lr units:
-  output change η√(1 + f²n) for a coherent share f of the update; 1.4x needs f ≈ 0.02 (HDiT's measured −0.19,
-  2026-09-30, fits). Open: say in `declared P_eff` that P_sign moves over training; report both branches.
+  tested (η/m, mλ) is the engine default through the shared lr·wd invariant; their alignment ratio ≈ 1 also follows
+  from aligned updates once decay forgets the init. Hyperball's AdamH lr drifts ≤ 1.4x (one √2 grid step) over 16x
+  width [exp:82] against the engine's n^-1/2 (4x), same relative-lr units: output change η√(1 + f²n) for a coherent
+  share f of the update, so f ≲ 0.02 (HDiT's measured −0.19, 2026-09-30, fits). Open: say in `declared P_eff` that
+  P_sign moves over training; report both branches.
 - **AdamW decay vs width (Fan et al. 2510.15262): differing assumption.** λ ∝ √d holds the steady-state RMS
   √(η/(2λ)) at d^-3/4, between the engine's `update` radius (λ ∝ d) and `init` radius (λ ∝ d⁰); the 3/4 is read off
   spectra over d = 256..2048 [main:250-259], derived by nothing (possibly a crossover in T/d).
@@ -36,7 +37,7 @@ independent derivation (engine runs with the verified core). Verdicts:
   here derives the quintic Muon fixed-memory rule (todo O10).
 - **2603.15958 (optimizer scaling laws):** lr laws agree wherever both apply (fixed α: B^1/2 D^-1/2; SGD: B D^-1/2;
   η ∝ √(αb/T) is the engine's √(hB/D) at every declared clock); its tuned α ∝ bT^-1/2 grows with B and is refused by
-  `MemoryClocks` (valid only for b ≲ √T): a differing criterion (bound minimisation) plus a scope gap.
+  `MemoryClocks` (the clock itself is valid only for b ≲ √T): a differing criterion (bound minimisation) plus a scope gap.
 - **2602.05298 (log-time schedules):** 1 − β_t = δ/(δ+t) and λ = ω/T are the slow class and its decay; the profile
   c(s) = δ/s (polynomial averaging) is assumed, not covered, by `SLOW_MEMORY_RESPONSE` (constant c_i). Its growing
   damping α ∝ T^{1−κ} departs from `ADEMAMIX_CLOCK`'s O(1). Stale: Adafactor's t^-0.8 is declarable as the hybrid pair
