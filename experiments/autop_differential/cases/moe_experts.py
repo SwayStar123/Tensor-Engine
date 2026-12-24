@@ -9,6 +9,8 @@ only exponents.
 Conventions: AutoP judges the trained steady state, the engine its own first-step and maximal-update rules. Under SGD
 AutoP's moe.py adds momentum; plain SGD here (the same rows).
 """
+from .common import adam, issues, zeros
+
 D_IN, N, B, K, STEPS = 8, 16, 8, 2, 4
 LEAVES = {"W0.weight": "W0", "R.weight": "R", "W1e": "W1e", "W2e": "W2e", "wout.weight": "wout"}
 
@@ -49,14 +51,11 @@ def autop_program(routing, opt):
                 g = jax.grad(loss)(p, *batch)
                 if opt == "sgd":
                     return ({k: p[k] - hp["lr"][k] * g[k] for k in p}, m, v, t + 1), None
-                m = {k: 0.9 * m[k] + 0.1 * g[k] for k in p}
-                v = {k: 0.99 * v[k] + 0.01 * g[k] ** 2 for k in p}
-                c1, c2 = 1 - 0.9 ** (t + 1), 1 - 0.99 ** (t + 1)
-                u = {k: (m[k] / c1) / (jnp.sqrt(v[k] / c2) + hp["eps"][k]) for k in p}
+                u, m, v = adam(g, m, v, t, hp["eps"])
                 return ({k: p[k] - hp["lr"][k] * u[k] for k in p}, m, v, t + 1), None
 
-            zeros = {k: jnp.zeros_like(x) for k, x in params.items()}
-            (trained, *_), _ = jax.lax.scan(step, (params, zeros, zeros, 0), (data["x"], data["y"]))
+            start = (params, zeros(params), zeros(params), 0)
+            (trained, *_), _ = jax.lax.scan(step, start, (data["x"], data["y"]))
             return loss(trained, data["x"][0], data["y"][0])
 
         return fn, (params, data, hp)
@@ -106,7 +105,7 @@ def engine_tables():
         out = table(parameterize(derivation, opt), "experts", LEAVES, fields)
         out["_stated"] = ", ".join(s.name for s in derivation.stated
                                    if any(w in s.name for w in ("rout", "expert", "spread", "key-count", "exposure")))
-        out["_issues"] = f"issues={derivation.issues} lazy={derivation.lazy()}"
+        out["_issues"] = issues(derivation)
         return out
 
     out = {}

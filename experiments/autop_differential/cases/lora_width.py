@@ -7,6 +7,8 @@ engine's `multiplier(x, "alpha")` marker, a factor it derives. `adam_pretrained`
 N(0, 1) draw.
 Conventions: AutoP's gauge is its program as written; the engine's is the muP gauge.
 """
+from .common import issues
+
 D_IN, RANK, B, STEPS = 8, 2, 4, 4
 LEAVES = {"W0.weight": "W0", "W1.weight": "W1", "A.weight": "A", "B.weight": "B", "wout.weight": "wout"}
 
@@ -88,7 +90,7 @@ def engine_tables():
         fields = ("init_std", "lr", "multiplier") + (("eps",) if opt is ADAM else ())
         out = table(parameterize(derivation, opt), "width", LEAVES, fields)
         out["hp:alpha"] = exponent(derivation.factors["alpha"], "width")
-        out["_issues"] = f"issues={derivation.issues} lazy={derivation.lazy()}"
+        out["_issues"] = issues(derivation)
         return out
 
     return {name + suffix: guarded(lambda: one(opt, bool(suffix)))

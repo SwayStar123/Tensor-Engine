@@ -4,23 +4,17 @@
 path, `EngineOptimizer`'s p *= 1 - lr wd before the step otherwise). "independent_form": AutoP's usual
 p <- p - lr u - wd p, where the engine's column converts as wd_independent = lr * wd_torch, so exponents add.
 """
-from .mlp_width_opts import LEAVES, assumptions, autop_runs, traced_mlp, with_fixed
+from .mlp_width_opts import LEAVES, autop_runs, derived, with_fixed
 
 AUTOP_RUNS = autop_runs({f"{form}_form": ("adam", "relu", form) for form in ("torch", "independent")})
 
 
 def engine_tables():
-    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine import ADAM
 
-    from ..engine_side import guarded, table
+    from ..engine_side import guarded
 
-    def derive():
-        rules = parameterize(derive_for(traced_mlp("relu").graph, ADAM), ADAM)
-        entry = table(rules, "width", LEAVES, ("init_std", "lr", "eps", "multiplier", "weight_decay"))
-        entry["_assumes"] = assumptions(rules)
-        return entry
-
-    torch_form = guarded(derive)
+    torch_form = guarded(lambda: derived("relu", ADAM, ("init_std", "lr", "eps", "multiplier", "weight_decay"))[2])
     independent = dict(torch_form)
     for leaf in LEAVES.values():
         lr, wd = independent.get(f"hp:lr/{leaf}"), independent.get(f"hp:wd/{leaf}")

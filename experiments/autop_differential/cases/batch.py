@@ -16,9 +16,11 @@ meets=True without it, and on AutoP's own optax Adam).
 """
 from fractions import Fraction
 
-D_IN, WIDTH, B_EVAL = 8, 16, 4
+from .common import bias_corrected, mlp_mse, muon, zeros
+from .mlp_width_opts import D_IN, traced_mlp
+
+WIDTH, B_EVAL = 16, 4
 BASE, SCALED = {"B": 8, "T": 4}, {"B": 4, "T": 8}
-NS = (3.4445, -4.7750, 2.0315)      # tensor_engine.newton_schulz's quintic, five steps
 HP = {"sgd": ("lr",), "sgdm": ("lr", "r1"), "adam": ("lr", "r1", "r2", "eps"), "lion": ("lr", "r1", "r2"),
       "muon": ("lr", "r1", "eps"), "adamw": ("lr", "r1", "r2", "eps", "wd"),
       "adamw_indep": ("lr", "r1", "r2", "eps", "wd")}
@@ -42,21 +44,9 @@ def autop_program(opt):
                 "ye": rng.standard_normal((B_EVAL, 1)).astype(np.float32)}
         hp = {k: np.float32(VALUES[k]) for k in HP[opt]}
 
-        def orthogonalise(g, eps):
-            x = g / (jnp.sqrt(jnp.sum(g ** 2)) + eps)
-            tall = x.shape[0] > x.shape[1]
-            x = x.T if tall else x
-            a, b, c = NS
-            for _ in range(5):
-                s = x @ x.T
-                x = a * x + (b * s + c * s @ s) @ x
-            return x.T if tall else x
-
         def fn(params, data, hp):
             def loss(p, x, y):
-                h = jax.nn.relu(x @ p["W0"].T)
-                h = jax.nn.relu(h @ p["W1"].T)
-                return jnp.mean((h @ p["wout"].T - y) ** 2)
+                return mlp_mse(p, x, y, jax.nn.relu, "wout")
 
             def step(carry, xy):
                 p, m, v, t = carry
@@ -72,13 +62,11 @@ def autop_program(opt):
                         u = jnp.sign(m[k] + hp["r1"] * (g[k] - m[k]))
                         nm[k] = m[k] + hp["r2"] * (g[k] - m[k])
                     elif opt == "muon":
-                        nm[k] = (1 - hp["r1"]) * m[k] + g[k]
-                        u = orthogonalise(g[k] + (1 - hp["r1"]) * nm[k], hp["eps"])
+                        u, nm[k] = muon(g[k], m[k], 1 - hp["r1"], hp["eps"])
                     else:
                         nm[k] = m[k] + hp["r1"] * (g[k] - m[k])
                         nv[k] = v[k] + hp["r2"] * (g[k] ** 2 - v[k])
-                        c1, c2 = 1 - (1 - hp["r1"]) ** (t + 1), 1 - (1 - hp["r2"]) ** (t + 1)
-                        u = (nm[k] / c1) / (jnp.sqrt(nv[k] / c2) + hp["eps"])
+                        u = bias_corrected(nm[k], nv[k], t, 1 - hp["r1"], 1 - hp["r2"], hp["eps"])
                     new[k] = p[k] - hp["lr"] * u
                     if opt == "adamw":
                         new[k] = new[k] - hp["lr"] * hp["wd"] * p[k]
@@ -86,8 +74,8 @@ def autop_program(opt):
                         new[k] = new[k] - hp["wd"] * p[k]
                 return (new, nm, nv, t + 1.0), None
 
-            zeros = {k: jnp.zeros_like(x) for k, x in params.items()}
-            (p, _, _, _), _ = jax.lax.scan(step, (params, zeros, dict(zeros), jnp.float32(0.0)), (data["x"], data["y"]))
+            start = (params, zeros(params), zeros(params), jnp.float32(0.0))
+            (p, _, _, _), _ = jax.lax.scan(step, start, (data["x"], data["y"]))
             return loss(p, data["xe"], data["ye"])
 
         return fn, (params, data, hp)
@@ -110,28 +98,14 @@ AUTOP_RUNS = {name: run(opt) for name, opt in PROGRAM.items()}
 
 
 def engine_tables():
-    import torch
-    from torch import nn
-
-    from tensor_engine import ADAM, LION, MSE, MUON, SGD, Chain, Elementwise, Orthogonal, TrainingScale, derive_for
-    from tensor_engine import parameterize, trace
+    from tensor_engine import ADAM, LION, MUON, SGD, Chain, Elementwise, Orthogonal, TrainingScale, derive_for
+    from tensor_engine import parameterize
     from tensor_engine.calculus import Identity, MemoryClass
     from tensor_engine.sde import parameter_schedules
 
     from ..engine_side import exponent, guarded
 
-    class MLP(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.W0 = nn.Linear(D_IN, width, bias=False)
-            self.W1 = nn.Linear(width, width, bias=False)
-            self.wout = nn.Linear(width, 1, bias=False)
-
-        def forward(self, x):
-            return self.wout(torch.relu(self.W1(torch.relu(self.W0(x)))))
-
-    x = torch.randn(BASE["B"], D_IN)
-    traced = trace(MLP, lambda m: (x,), widths=(4, 8), layouts={"x": "BF"}, objective=MSE)
+    traced = traced_mlp("relu", "wout", BASE["B"])
     optimizers = {
         "sgd": Chain(Identity(memory_class=MemoryClass.FIXED), "sgd"),      # no momentum: nothing to hold on the run
         "sgd_default_mismatch": SGD,      # the shipped descriptor, slow memory, read against the plain step

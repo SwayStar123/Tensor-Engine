@@ -15,6 +15,8 @@ gradient of its run. Every draw is N(0, 1); base constants are not compared.
 import math
 import textwrap
 
+from .common import adam, zeros
+
 V, S, B, STEPS = 16, 4, 4, 4
 LEAVES = ("emb", "Wq", "Wk", "Wv", "Wo", "W1", "W2", "Wout")
 FUSED = ("emb", "Wqkv", "Wo", "W1", "W2", "Wout")
@@ -95,14 +97,11 @@ def autop_program(symbol, mode, qknorm=False, rope=False, fused=False):
             def step(state, t):
                 p, m, v = state
                 g = jax.grad(loss)(p)
-                m = {k: 0.9 * m[k] + 0.1 * g[k] for k in p}
-                v = {k: 0.99 * v[k] + 0.01 * g[k] ** 2 for k in p}
-                c1, c2 = 1 - 0.9 ** (t + 1), 1 - 0.99 ** (t + 1)
-                u = {k: (m[k] / c1) / (jnp.sqrt(v[k] / c2) + hp["eps"][k]) for k in p}
+                u, m, v = adam(g, m, v, t, hp["eps"])
                 return ({k: p[k] - hp["lr"][k] * u[k] for k in p}, m, v), None
 
-            zeros = {k: jnp.zeros_like(x) for k, x in params.items()}
-            (trained, _, _), _ = jax.lax.scan(step, (params, zeros, zeros), jnp.arange(STEPS))
+            start = (params, zeros(params), zeros(params))
+            (trained, _, _), _ = jax.lax.scan(step, start, jnp.arange(STEPS))
             return loss(trained)
 
         return fn, (params, data, hp)
