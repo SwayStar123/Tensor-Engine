@@ -429,25 +429,31 @@ def _crossed(optimizer, step):
             if c.axis == "width" and c.applies(step)}
 
 
-@pytest.mark.parametrize("step", [1, 3])
-def test_the_damped_rows_hold_their_error_rate_under_the_null(step):
+STEPS = (1, 3)     # measured in one run per seed set (`validate.measure`'s tuple of steps: exactly as runs per step)
+
+
+def test_the_damped_rows_hold_their_error_rate_under_the_null():
     """The null at the operating point: the shipped engine on an MLP, SEED_SETS seed sets of each damped family held out
     from the planted runs', measured at steps 1 and 3. The production gate (ERROR_RATE over the run's every test, plus
     the finite-size allowance) rejects a damped row in at most the binomial 99.9% quantile of the runs at the damped
-    rows' share of that rate (underpowered rows are no rejection: the planted test holds their power at the fault's
-    size); the rows across an eps crossover (SOAP's matrices past step one) are undetermined, naming their premise."""
+    rows' share of that rate, at each step (underpowered rows are no rejection: the planted test holds their power at
+    the fault's size); the rows across an eps crossover (SOAP's matrices past step one) are undetermined, naming their
+    premise."""
     families = list(FAMILIES.values())
-    runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=step, base_betas=domain_betas(optimizer.transform),
+    runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=STEPS,
+                                    base_betas=domain_betas(optimizer.transform),
                                     seed_offset=MLP["seeds"] * (SEED_SETS * i + k + 1)))
             for i, (optimizer, _) in enumerate(families) for k in range(SEED_SETS)]
-    for optimizer, checks in runs:
-        assert _gated(checks)[2] == _crossed(optimizer, step)
-        assert all(EIGENBASIS_DIAGONAL_GRADIENT.name in c.undetermined for c in _damped(checks) if c.undetermined)
     assert _crossed(SOAP, 3) and not _crossed(SOAP, 1)
-    share = max(ERROR_RATE * n_tests([c for c in _damped(checks) if c.undetermined is None]) / n_tests(checks)
-                for _, checks in runs)
-    rejections = sum(bool(_gated(checks)[0]) for _, checks in runs)
-    assert rejections <= scipy.stats.binom.ppf(0.999, len(runs), share)
+    for step in STEPS:
+        for optimizer, by_step in runs:
+            checks = by_step[step]
+            assert _gated(checks)[2] == _crossed(optimizer, step)
+            assert all(EIGENBASIS_DIAGONAL_GRADIENT.name in c.undetermined for c in _damped(checks) if c.undetermined)
+        share = max(ERROR_RATE * n_tests([c for c in _damped(by_step[step]) if c.undetermined is None])
+                    / n_tests(by_step[step]) for _, by_step in runs)
+        rejections = sum(bool(_gated(by_step[step])[0]) for _, by_step in runs)
+        assert rejections <= scipy.stats.binom.ppf(0.999, len(runs), share), step
 
 
 def _planted(monkeypatch, family_class, shift):
@@ -461,29 +467,31 @@ def _planted(monkeypatch, family_class, shift):
 
 
 @pytest.mark.parametrize("sign", [1, -1], ids=["too large", "too small"])
-@pytest.mark.parametrize("step", [1, 3])
 @pytest.mark.parametrize("family", FAMILIES)
-def test_a_planted_eps_fault_fires_on_exactly_the_parameters_it_moves(monkeypatch, family, step, sign):
+def test_a_planted_eps_fault_fires_on_exactly_the_parameters_it_moves(monkeypatch, family, sign):
     """The family's eps rule planted n^(1/2) too large or too small per gradient power of the quantity it damps: on the
     MLP every damped row is sized on a reading its steps observe (two-sided), and the production gate fails exactly the
     damped rows of the parameters whose rendered eps it moves (SOAP's matrices past step one aside: undetermined),
-    measured after the first step and after the third (the smallest reading over the steps, `validate.smallest_damped`).
+    measured after the first step and after the third (the smallest reading over the steps, `validate.smallest_damped`;
+    both in one run, `STEPS`).
     """
     optimizer, family_class = FAMILIES[family]
     graph = mlp()
     clean = parameterize(derive_for(graph, optimizer), optimizer)
-    crossed = _crossed(optimizer, step)      # a planted eps may meet the reading past the crossover there
+    crossed = {step: _crossed(optimizer, step) for step in STEPS}   # a planted eps may meet the reading past them
     _planted(monkeypatch, family_class, SHIFT * sign)
     planted = parameterize(derive_for(graph, optimizer), optimizer)
     moved = {name for name, rule in planted.items() if rule.eps != clean[name].eps}
     assert moved
-    checks = conformance(graph, optimizer, "width", **MLP, step=step, base_betas=domain_betas(optimizer.transform))
-    assert all(c.bound is None for c in _damped(checks))
-    assert _gated(checks)[2] <= crossed and _gated(checks)[0] == moved - crossed
-    level = ERROR_RATE / n_tests(checks)
     shift = {name: abs(engine_slope(planted[name].eps, "width", MLP["ratios"])
                        - engine_slope(clean[name].eps, "width", MLP["ratios"])) for name in moved}
-    assert all(ALLOWANCE + c.margin(level) < shift[c.name] for c in _damped(checks) if c.name in moved - crossed)
+    by_step = conformance(graph, optimizer, "width", **MLP, step=STEPS, base_betas=domain_betas(optimizer.transform))
+    for step, checks in by_step.items():
+        assert all(c.bound is None for c in _damped(checks))
+        assert _gated(checks)[2] <= crossed[step] and _gated(checks)[0] == moved - crossed[step], step
+        level = ERROR_RATE / n_tests(checks)
+        assert all(ALLOWANCE + c.margin(level) < shift[c.name] for c in _damped(checks)
+                   if c.name in moved - crossed[step]), step
 
 
 # a stack read from an outer readout: the solver derives no reading Adam's eps is sized on (`solve.eps_readings`)

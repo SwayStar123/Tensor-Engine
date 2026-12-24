@@ -2077,8 +2077,8 @@ def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> di
 @structural.scope()
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
-                step: int = 1, allowance: float = SMALL_SIZES, own_row_budget: float | None = None,
-                **kwargs) -> list[Check]:
+                step: int | tuple[int, ...] = 1, allowance: float = SMALL_SIZES,
+                own_row_budget: float | None = None, **kwargs) -> list[Check] | dict[int, list[Check]]:
     """Compare engine exponents with measured GraphModel slopes along one axis.
 
     Args:
@@ -2089,7 +2089,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
         base: Base sizes for width-like dimensions.
         base_depth: Base sizes for depth axes.
         gradient_scale: The reading gradients measured after a step are compared with (`gradient_reading`).
-        step: The optimizer update measured (:func:`measure`'s); it selects the crossovers that bound it.
+        step: The optimizer update measured (:func:`measure`'s); it selects the crossovers that bound it. A strictly
+            increasing tuple measures each in one run (:func:`measure`'s) and returns {step: its checks}.
         allowance: The gate's finite-size allowance, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts read
             (`aligned_rows`).
         own_row_budget: The seconds a forked worker may take over one own row (`_own_rows`; default
@@ -2110,15 +2111,20 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
 
     At ``step`` 1 the gradients are measured at init and compared with the derivation's init reading (sums over
     independent terms, CLT) whatever ``gradient_scale``: a measurement at init cannot confirm the training one."""
+    steps = step if isinstance(step, tuple) else (step,)
     supplied = kwargs.get("derivation")
     refusal = None if supplied is None else supplied.ray_refusal({axis: Fraction(1)})
     if refusal := refusal or excluded_axis(graph):
-        return _domain_checks(expected_quantities(graph, first_step=step == 1), refusal)
-    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
-                                      gradient_scale=gradient_scale, **kwargs)
-    checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step,
-                     own_row_budget=own_row_budget)
-    return aligned_rows(checks, executed, ERROR_RATE / max(n_tests(checks), 1), allowance)[0]     # `gate`'s level
+        found = {s: _domain_checks(expected_quantities(graph, first_step=s == 1), refusal) for s in steps}
+    else:
+        measured = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
+                           gradient_scale=gradient_scale, **kwargs)
+        found = {}
+        for s, (d, rules, data, executed) in (measured if isinstance(step, tuple) else {step: measured}).items():
+            checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=s,
+                             own_row_budget=own_row_budget)
+            found[s] = aligned_rows(checks, executed, ERROR_RATE / max(n_tests(checks), 1), allowance)[0]  # `gate`'s
+    return found if isinstance(step, tuple) else found[step]
 
 
 # A parameter gradient's and displacement's seeds hold mean squares; every other quantity's an RMS.
