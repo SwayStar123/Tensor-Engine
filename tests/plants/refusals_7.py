@@ -16,7 +16,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, core, derive_for
-from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
+from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
 from tensor_engine.crossover import Crossover, Reach
@@ -37,7 +37,7 @@ from tensor_engine.formats import E4M3
 from tensor_engine.frontend import _symbolic_trace, trace
 from tensor_engine.intervals import I
 from tensor_engine.model_zoo import models as M
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rulelang import X
 from tensor_engine.score_clip import clip_plan
@@ -934,6 +934,25 @@ def _led(out):
                               for a in out.args))
 
 
+def _scalar_map_step(fault: bool):
+    """`step_constants._scalar_map` at y = x softplus(x) (softplus's program exceeds it: no exact chart program) or the
+    clean y = x x, x = W1 of a growing input: ops reading one Gaussian tensor at two places."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("width", width=1), "W1")
+    y = g.mul(h, g.act(h, "softplus", name="s") if fault else h, "y")
+    g.loss(g.linear(y, g.dim("classes"), "W2"), MSE)
+    return predict(g, ADAM, {"width": 16, "in": 8, "classes": 4}, {"width": 1.0}, 1, 1,
+                   data=DataLaw(gaussian_target_rms=1.0))
+
+
+def _scalar_function(available: bool):
+    """`regions.scalar_function` of cos x with the verified core available or not."""
+    from tensor_engine.defn.regions import scalar_function
+    x = term.Input((term.B, term.P, "width"), 0)
+    with mock.patch.object(core, "available", lambda: available):
+        return scalar_function(term.co("cos", x))
+
+
 def _activation_step(mean: float = 0.0, broken: bool = False, fn: str | None = None):
     """`Primitive.first_step` at that relu: its input's derived mean along its fixed axes replaced by ``mean`` (the
     Gaussian moments read it zero), its term's labels not its input's where ``broken``, its function ``fn``."""
@@ -997,6 +1016,10 @@ REST = {
               raises=FirstStepRefused),     # a drawn parameter times a constant is read as a gain
         Plant(lambda: _offset_step(True), lambda: _offset_step(False), raises=UnsupportedFirstStepError),
         Plant(lambda: _parameter_step("bias", reread=True), lambda: _parameter_step("bias"), raises=UnsupportedFirstStepError)),
+    "tensor_engine.step_constants:_scalar_map": Plant(lambda: _scalar_map_step(True), lambda: _scalar_map_step(False),
+                                                      raises=FirstStepRefused, core=True),
+    "tensor_engine.defn.regions:scalar_function": Plant(lambda: _scalar_function(False), lambda: _scalar_function(True),
+                                                        raises=DerivationError, core=True),
     "tensor_engine.step_constants:pointwise_rule": Plant(lambda: _activation_step(0.5), lambda: _activation_step(0.0),
                                                          raises=UnsupportedFirstStepError),
     "tensor_engine.grades:Expression.grade": guards(lambda e: e.grade, (STATE,),

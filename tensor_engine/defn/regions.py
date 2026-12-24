@@ -603,7 +603,7 @@ _AFFINE = ("add", "sub", "neg", "identity")
 
 def scalar_function(out, *, affine=False):
     """``out`` as a `scalar_function.Function` of its one non-literal leaf (`_instruction`'s chart programs), with that
-    leaf; None where it reads several leaves, is affine in its leaf (unless ``affine``), or a node has no chart
+    leaf; None where it reads several leaves, is affine in its leaf (unless ``affine``), or a node has no exact chart
     program; refused without the core."""
     b, leaves, slots = gauss_quad.Program(), [], {}
     x = b.var()
@@ -612,8 +612,6 @@ def scalar_function(out, *, affine=False):
         if n not in slots:
             if (q := number(n)) is not None:
                 slots[n] = b.rat(q)
-            elif isinstance(n, term.Co) and getattr(_REGISTERED.get(n.fn.partition("@")[0]), "program_excess", 0):
-                raise DerivationError(f"{n.fn}: its program exceeds the executed function")
             elif isinstance(n, term.Co) and n.fn != "identity":
                 slots[n] = _instruction(b, n, *map(emit, n.args))
             elif isinstance(n, term.Co):
@@ -625,6 +623,9 @@ def scalar_function(out, *, affine=False):
 
     if not core.available():
         raise DerivationError(f"{_text(out)}: {core.UNAVAILABLE.name}: its moments read the core's chart programs")
+    if any(isinstance(n, term.Co) and getattr(_REGISTERED.get(n.fn.partition("@")[0]), "program_excess", 0)
+           for n in term.walk(out)):
+        return None         # a leaf whose program exceeds the executed function: no exact chart program
     try:
         emit(out)
     except DerivationError:
