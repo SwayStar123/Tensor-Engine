@@ -3296,7 +3296,10 @@ UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
     "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
     "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis; members that share "
-    "weights, or outputs correlated with their scores (in training), add more coherently")
+    "weights, or outputs correlated with their scores (in training), add more coherently. Moment prediction assumes "
+    "distinct input and draw sources are independent, fresh matrix entries are independent across the stored member "
+    "axis, and conditioning on selection preserves member second moments. Mass sums use monotone rounding without "
+    "flushing positive terms, with every partial sum bounded by its integer entry cap times its count.")
 
 
 UNCORRELATED_OWN_CHANGES = Stated(

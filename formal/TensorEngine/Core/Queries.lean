@@ -30,6 +30,7 @@ import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Premises
 import TensorEngine.Core.Projection
 import TensorEngine.Core.Rank
+import TensorEngine.Core.RowApi
 import TensorEngine.Core.ScalarBoundsApi
 import TensorEngine.Core.ScalarKeysApi
 import TensorEngine.Core.ScalarSeries
@@ -135,6 +136,8 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Premises.fresh_sound", "TensorEngine.Core.Premises.covered_sound",
      "TensorEngine.Core.Premises.discharge_sound", "TensorEngine.Core.Premises.room_sound",
      "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
+     "TensorEngine.Core.Premises.massGuard_sound", "TensorEngine.Core.Premises.privateWrite_sound",
+     "TensorEngine.Core.Premises.saturated_sound",
      "TensorEngine.Core.Premises.contracted_sound", "TensorEngine.Core.Premises.consumed_sound"]),
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
      "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
@@ -145,6 +148,13 @@ def proved : List (String × List String) :=
       "coupling_sound", "transfer_sound", "leaf_sound", "conditioned_sound",
       "addWrite_sound", "pass_sound", "retain_sound", "spread_sound",
       "budget_sound"]).map ("TensorEngine.Core.InitMoment." ++ ·)),
+   ("row.facts", ["TensorEngine.Core.Term.Bound.Holds.nn", "TensorEngine.Core.Term.Bound.Holds.pos",
+     "TensorEngine.Core.Term.Valued.rowReady_leaf", "TensorEngine.Core.Term.Valued.domain_sound",
+     "TensorEngine.Core.Term.Valued.range_sound", "TensorEngine.Core.Term.Valued.shift_sound",
+     "TensorEngine.Core.Term.Valued.rewrite_row", "TensorEngine.Core.Term.Valued.recenter", "TensorEngine.Core.Term.Valued.vjp_zero",
+     "TensorEngine.Core.Term.Valued.simplex_sound", "TensorEngine.Core.Term.Valued.edge_sound",
+     "TensorEngine.Core.Term.Valued.own_sound",
+     "TensorEngine.Core.Term.Valued.normalized_sound", "TensorEngine.Core.Term.Valued.normalized_vjp"]),
    ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
    ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
@@ -204,6 +214,7 @@ def query (request : String) : Except String String :=
         let n ← Protocol.nat
         let parts ← Protocol.ids
         pure (toString (Transport.separate n parts)) : Protocol.Parser String).run' tokens.tail
+    | some "row.facts" => RowApi.run.run' tokens.tail
     | some "fold" => Fold.reply.run' tokens.tail
     | some "fold.history" => Fold.direction.run' tokens.tail
     | some "alternating" => Alternating.query.run' tokens.tail

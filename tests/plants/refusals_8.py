@@ -664,7 +664,7 @@ ROUTE = {
                                                                 DerivationError),
     "tensor_engine.defn.term:ScaledCount.resolve": guards(_executed_k, ("mono", {"experts": 1}), [
         ("mono",), ("mono", {"experts": 1.25})]),
-    "tensor_engine.primitives.route:executed_k": guards(_executed_k, (None,), [(None, None, 5)]),
+    "tensor_engine.defn.term:member_count": guards(_executed_k, (None,), [(None, None, 5)]),
     "tensor_engine.primitives.route:refresh_routed_support": _keyed(_routed, [{"fault": "declared"}],
                                                                     DerivationError),
     "tensor_engine.primitives.route:route": guards(

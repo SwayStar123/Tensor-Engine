@@ -73,6 +73,14 @@ def _sign(reply: str | None):
         return core.sign_of_product([])
 
 
+def _row_reply(tail):
+    from tensor_engine.defn import term
+    from tensor_engine.graph import Op, Tensor
+    op = Op("", (), Tensor("out", ()))
+    with mock.patch.object(core, "ask", return_value="_ _ unknown unknown 0 _ _ _ 0 0" + tail):
+        return core.row_facts(op, term.Defn(term.Const((), 1)))
+
+
 def _time(built: bool):
     with mock.patch.object(core, "_LIB", object() if built else None), mock.patch.object(core, "ask", return_value=""):
         return core._time_reply("time.schedule")
@@ -145,6 +153,8 @@ PLANTS = {
                                              raises=pytest.UsageError),
     "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
                                  Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
+    "tensor_engine.core:row_facts": Plant(lambda: _row_reply(" trailing"), lambda: _row_reply(""),
+                                          raises=core.CoreError, core=True),
     "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
     "tensor_engine.core:request": Plant(lambda: _requested(False), lambda: _requested(True), raises=core.CoreError),
     "tensor_engine.core:decode_reply": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),

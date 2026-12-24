@@ -30,8 +30,12 @@ class Members:
 @dependent
 def binding(op):
     from ..primitives import of
-    from .selection import parts
-    scores, values, sel, *_ = parts(term_for(of(op), op).out)
+    from .selection import selected_sum
+    from .program import require
+    out = term_for(of(op), op).out
+    parts = selected_sum(out)
+    require(parts is not None, out, "a verified selected measure and its normalization domain")
+    scores, values, sel, *_ = parts
     return Members(op.inputs[scores.index], op.inputs[values.index], sel, scores.index, sel.arg is not scores)
 
 

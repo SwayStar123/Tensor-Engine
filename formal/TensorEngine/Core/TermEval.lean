@@ -17,7 +17,7 @@
    - `masked` (−∞ is not real), `sel` (a top-k is not locally a function of given slots);
    - `fold`, `recur` (a growing axis), `table`, `shape`, `slot`, `opaque` (no value data on the wire);
    - `cat` (several operands), a non-zero-padded window, a size naming a dim, a grouped or first-winner max, red prod;
-   - log, softplus, gelu (no `Scalar` op), hardsigmoid (float32 slope), and run.py's
+   - softplus, gelu (no `Scalar` op), hardsigmoid (float32 slope), and run.py's
      other functions (pow, reciprocal, equal, share, slope, winner, other acts).
    Division is the scalar type's: over ℝ x / 0 = 0, on Float NaN (a mean over zero rows). -/
 import TensorEngine.Core.Protocol
@@ -67,14 +67,14 @@ structure Valued where
 
 /-- The scalar functions a `co` node applies (`Fn.ofName` reads the term's name). -/
 inductive Fn where
-  | add | sub | mul | div | neg | sq | sqrt | sqrt0 | clamp (floor : Rat) | rsqrt | exp | max | min | identity
+  | add | sub | mul | div | neg | sq | sqrt | sqrt0 | clamp (floor : Rat) | rsqrt | exp | log | max | min | identity
   | relu | tanh | sigmoid | silu | sin | cos | abs | «where»
   deriving Repr, Inhabited, BEq, DecidableEq
 
 def Fn.ofName : String → Option Fn
   | "add" => some .add | "sub" => some .sub | "mul" => some .mul | "div" => some .div | "neg" => some .neg
   | "sq" => some .sq | "sqrt" => some .sqrt | "sqrt0" => some .sqrt0
-  | "rsqrt" => some .rsqrt | "exp" => some .exp
+  | "rsqrt" => some .rsqrt | "exp" => some .exp | "log" => some .log
   | "max" => some .max | "min" => some .min | "identity" => some .identity
   | "relu" => some .relu | "tanh" => some .tanh | "sigmoid" => some .sigmoid | "silu" => some .silu
   | "sin" => some .sin | "cos" => some .cos | "abs" => some .abs | "where" => some .where
@@ -101,10 +101,12 @@ abbrev Tensor (α : Type) := Coord → α
 
 /-- The scalar operations a value needs (`LT` and `decLt` for relu's and max/min's branches). -/
 class Num (α : Type) extends Zero α, One α, Add α, Sub α, Mul α, Neg α, Div α, Max α, Min α, LT α, Scalar α where
+  log : α → α
   decLt : DecidableRel (α := α) (· < ·)
   equal : α → α → Bool
 
 instance : Num Float where
+  log := Float.log
   decLt a b := inferInstanceAs (Decidable (a < b))
   equal a b := a == b
 
@@ -167,6 +169,7 @@ def Fn.apply : Fn → List α → α
   | .clamp q, [a] => Max.max a (ofRat q)
   | .rsqrt, [a] => 1 / Scalar.sqrt a
   | .exp, [a] => Scalar.exp a
+  | .log, [a] => Num.log a
   | .identity, [a] => a
   | .relu, [a] => Ops.relu a
   | .tanh, [a] => Ops.tanhAct a
@@ -196,6 +199,7 @@ def Fn.partial : Fn → Nat → List α → α
   | .clamp q, _, [a] => if ofRat q < a then 1 else 0
   | .rsqrt, _, [a] => -(1 / Scalar.sqrt a) / (Scalar.ofNat 2 * a)
   | .exp, _, [a] => Scalar.exp a
+  | .log, _, [a] => 1 / a
   | .identity, _, [_] => 1
   | .relu, _, [a] => reluVjp 1 a
   | .tanh, _, [a] => tanhVjp 1 a
@@ -323,6 +327,10 @@ structure Env (α : Type) where
   input : Nat → List Nat → α
   leaf : Nat → List Nat → α
   draw : Nat → List Nat → α
+
+/-- A node-order fold, with indexed access to summaries already computed. -/
+def scan {β : Type} (d : β) (F : (Nat → β) → Nat → β) (N : Nat) : Array β :=
+  (List.range N).foldl (fun vs n => vs.push (F (vs.getD · d) n)) #[]
 
 namespace Valued
 

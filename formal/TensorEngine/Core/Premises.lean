@@ -85,6 +85,19 @@ def room (powers : List Rat) (entries : Nat) (centred assumed : Bool) : Bool :=
 
 def erasure (lo hi : Rat) : Bool := 0 ≤ lo && lo ≤ hi && hi ≤ 2
 
+/-- At the ceiling of a nonnegative port, a full selection has no random weights. -/
+def saturated (rms cap : Rat) (k n : Nat) : Bool :=
+  0 < cap && rms == cap && 0 < k && k == n
+
+/-- Finite selected-mass guard. Bounds refer to the current execution precision. -/
+def massGuard (positive : Bool) (k : Nat) (rms cap eps tiny exactLimit largest : Rat) : Bool :=
+  0 < k && 0 < tiny && 0 ≤ eps && (positive || tiny ≤ eps) && rms ≤ cap &&
+    k * cap ≤ exactLimit && k * cap + eps ≤ largest
+
+/-- Occurrence labels, not dimension sizes, identify the free member axis of the fresh draw. -/
+def privateWrite (member : Nat) (output stored : List Nat) (draw : Nat) (flips : List Nat) : Bool :=
+  output == [member] && stored.contains member && flips == [draw]
+
 def spread (powers : List Rat) (biased positive capped : Bool) : Bool :=
   powers.isEmpty && !biased && positive && capped
 
@@ -107,6 +120,10 @@ private def powers : Parser (List Rat) := do repeatP rat (← nat)
 
 def run : Parser String := do
   let result ← match ← token with
+    | "saturated" => do pure (saturated (← rat) (← rat) (← nat) (← nat))
+    | "massGuard" => do
+      pure (massGuard (← flag) (← nat) (← rat) (← rat) (← rat) (← rat) (← rat) (← rat))
+    | "privateWrite" => do pure (privateWrite (← nat) (← ids) (← ids) (← nat) (← ids))
     | "spread" => do pure (spread (← powers) (← flag) (← flag) (← flag))
     | "contracted" => do pure (contracted (← repeatP ids (← nat)))
     | "consumed" => do pure (consumed (← nat) (← nat) (← flag))

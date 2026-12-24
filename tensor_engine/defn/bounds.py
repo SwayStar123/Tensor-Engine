@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import lru_cache
 from numbers import Real
@@ -15,7 +15,7 @@ from ..checks import Passed
 from ..exponents import Mono
 from ..graph import total_size
 from . import term
-from .memo import dependent, fact, term_for
+from .memo import dependent, fact, table, term_for
 from .scalar import _function, _list, _nonempty, _number
 
 
@@ -258,33 +258,313 @@ def variant(op, out):
     return None
 
 
-def _logits(t):
-    """x (and a sink) of exp(x - s) / (sum exp(x - s) [+ exp(sink - s)]) with s constant along the sum, else None: s
-    cancels, so the ratio's derivative reads only them."""
-    match t:
-        case term.Co(fn="div", args=(term.Co(fn="exp", args=(term.Co(fn="sub", args=(x, s)),)) as e, den)):
-            total, sinks = den, ()
-            match den:
-                case term.Co(fn="add", args=(term.Red() as part, term.Co(fn="exp", args=(term.Co(
-                        fn="sub", args=(sink, shift)),)))) if shift is s:
-                    total, sinks = part, (sink,)
-            match total:
-                case term.Red(how="sum", arg=arg, over=over) if arg is e and not any(a in s.labels for a in over):
-                    return (x, *sinks)
-    return None
+def _leaves(t):
+    """A port for each non-literal leaf, in walk order."""
+    from .canonical import number
+    ports = {}
+    for x in term.walk(t):
+        if not x.operands and number(x) is None and x not in ports:
+            ports[x] = term.Input(x.labels, len(ports))
+    return ports
+
+
+def _normal(t):
+    """The canonical form of ``t`` where the core proves it the same function of the leaves, else ``t``: a Python
+    normal form only proposes."""
+    from .canonical import canonical
+    from .correspondence import _local
+    from .reads import valued
+    from ..graph import Op
+    proposal = canonical(t)
+    ports = _leaves(t)
+    if proposal == t or set(_leaves(proposal)) - set(ports):
+        return t
+    op = Op("", tuple(_port(x.labels) for x in ports), _port(t.labels))
+    a, b = (_local(x, dict(ports)) for x in (t, proposal))
+    if a is None or b is None or not all(map(_declared, (*term.walk(a), *term.walk(b)))):
+        return t
+    return proposal if core.equivalent(valued(op, term.Defn(a), "")[0], valued(op, term.Defn(b), "")[0]) else t
+
+
+@fact
+def point(t):
+    """The literal the core's exact-real range proves ``t`` equal to everywhere on its domain, if any."""
+    from .canonical import _literal, number
+    from .correspondence import _local
+    from ..graph import Op
+    if not core.available() or number(t) is not None:
+        return None
+    ports = _leaves(t)
+    out = _local(t, ports)
+    if out is None or not all(map(_declared, term.walk(out))):
+        return None
+    row = core.row_facts(Op("", tuple(_port(x.labels) for x in ports), _port(out.labels)), term.Defn(out)).get(out)
+    if row is None or row.lo is None or row.lo != row.hi or row.lo[1]:
+        return None
+    return _literal(row.lo[0])
+
+
+def _edge(x):
+    """Propose a same-label port and the other operand: a literal (None), a shift, or a term the core proves a literal
+    (substituted). Only the core's edge certificate permits dropping the other operand."""
+    from .canonical import number
+    if not isinstance(x, term.Co) or x.attr is not None or len(x.args) != 2:
+        return None
+    ports = [a for a in x.args if a.labels == x.labels and number(a) is None]
+    if len(ports) != 1:
+        return None
+    a, = ports
+    b, = (arg for arg in x.args if arg is not a)
+    if number(b) is not None:
+        return a, None, {}
+    # A live sum can be a proved literal (a simplex sum), a temperature and not a shift. A detached field is read as a
+    # shift unproved: its prefixes are not resubmitted per edge.
+    if not isinstance(b, term.Stop) and (c := point(b)) is not None:
+        return a, None, {b: c}
+    return (a, b, {}) if isinstance(b, (term.Stop, term.Red)) else None
+
+
+def _live(field):
+    """Stops leave the value action unchanged. Cache every shared prefix."""
+    known, path = table(_live), []
+    while field not in known and isinstance(field, term.Stop):
+        path.append(field)
+        field = field.arg
+    value = known.get(field, field)
+    for x in path:
+        known[x] = value
+    return value
+
+
+def _translation(z, axes):
+    """Only propose cuts. shift_sound checks each local wire; rewrite_row consumes the composed row path."""
+    from .canonical import rebuild
+    from .correspondence import _local
+    known = table((_translation, axes))
+    path = []
+    x = z
+    while x not in known:
+        edge = _edge(x)
+        if edge is None:
+            known[x] = None if isinstance(x, term.Co) and any(isinstance(a, term.Stop) for a in x.args) else x
+            break
+        a, b, literal = edge
+        path.append((x, a, b, literal))
+        x = a
+    for x, a, b, literal in reversed(path):
+        stripped = known[a]
+        if stripped is None or b is None and stripped is a:
+            known[x] = stripped if stripped is None else _normal(rebuild(x, literal)) if literal else x
+            continue
+        # Check the frontier before rebuilding: an unrelated shared field is visited once, not per logit.
+        if b is not None and _offset_reads(b, axes) != {a}:
+            known[x] = None
+            continue
+        port = term.Input(a.labels, 0)
+        # A first translation can be an arbitrary verified row field. Recentring an earlier
+        # translation additionally needs the value action of the field on this port.
+        ports, others = {a: port, **literal}, ()
+        if b is not None:
+            if stripped is a:
+                ports[b] = term.Input(b.labels, 1)
+                others = (b.labels,)
+            else:
+                live = _live(b)
+                if any(child is not a for child in live.operands):
+                    known[x] = None
+                    continue
+                ports[b] = rebuild(live, ports)
+        action = character(_local(x, ports), axes, others)
+        if (action is None or b is not None and action.translated is not port
+                or not all(c.kind in ("shifted", "invariant") for c in (action.value, action.held))):
+            known[x] = None
+            continue
+        # A further recentering must remove the previous shift. Otherwise even bounded logits can overflow.
+        if b is not None and stripped is not a and action.value != core.Shift("invariant"):
+            known[x] = None
+            continue
+        if b is not None:
+            known[x] = stripped
+        else:
+            # Readers take a substituted literal in normal form, licensed by the core against the certified term.
+            known[x] = _normal(rebuild(x, {a: stripped, **literal})) if literal else rebuild(x, {a: stripped})
+    return known[z]
+
+
+def _declared(x):
+    """A cut cannot erase contradictory statistic metadata absent from the valued wire."""
+    from .normalise import statistic
+    from .correspondence import labelled
+    if isinstance(x, term.Red):
+        return (labelled(x) and x.groups == 1 and x.first is None
+                and (x.statistic is None or x.statistic == statistic(replace(x, statistic=None))))
+    return not isinstance(x, term.Co) or x.attr is None
+
+
+def _port(labels):
+    from ..graph import Tensor
+    return Tensor("logit", tuple(l.dim for l in labels if l.sort == term.FEATURE))
+
+
+def character(out, axes, others=()):
+    """The input is a local logit port, not necessarily a graph input."""
+    from .correspondence import labelled
+    from ..graph import Op
+    if out is None or not all(labelled(x) and _declared(x) for x in term.walk(out)):
+        return None
+    slot = _port(out.labels)
+    inputs = (slot, *map(_port, others))
+    return core.row_facts(Op("", inputs, slot), term.Defn(out), 0, axes).get(out)
+
+
+def _certificate(out, axes):
+    result = character(out, axes)
+    return (result is not None and result.simplex == axes
+            and result.value == result.held == core.Shift("invariant"))
+
+
+@dataclass(frozen=True)
+class Ratio:
+    logits: term.Term
+    axes: tuple
+    sink: term.Param | None = None
+
+
+@fact
+def _measure_region(t):
+    """Expose the additive mass region, with arbitrary expressions at its logit and offset ports."""
+    from .correspondence import _local
+    from ..graph import Op
+    if not core.available() or not isinstance(t, term.Co) or t.fn != "div":
+        return None
+    # Cut after one translation edge per exponential. Longer shift chains are certified edge by edge.
+    # Each additive constructor is needed only once per path. Further occurrences
+    # are arbitrary mass ports, even if they themselves have a large additive DAG.
+    region, pending = {t: None}, [(a, ()) for a in t.operands]
+    while pending:
+        x, path = pending.pop()
+        if isinstance(x, term.Co) and x.fn == "exp":
+            region[x] = None
+            region.update((a, None) for a in x.args if isinstance(a, term.Co) and a.fn in ("add", "sub"))
+        elif (isinstance(x, term.Red) and x.how == "sum") or (isinstance(x, term.Co) and x.fn == "add"):
+            if type(x) not in path:
+                region[x] = None
+                pending.extend((a, (*path, type(x))) for a in x.operands)
+    ports = {}
+    for node in region:
+        for a in node.operands:
+            if a not in region and a not in ports:
+                ports[a] = term.Input(a.labels, len(ports))
+    inputs = tuple(_port(x.labels) for x in ports)
+    out = _local(t, ports)
+    if out is None or not all(map(_declared, term.walk(out))):
+        return None
+    result = core.row_facts(Op("", inputs, _port(out.labels)), term.Defn(out)).get(out)
+    if result is None or result.own is None:
+        return None
+    return result, {v: k for k, v in ports.items()}
+
+
+def own_sum(t):
+    """The core identifies both occurrences of a mass by their one valued DAG address."""
+    region = _measure_region(t)
+    if region is None:
+        return None
+    result, source = region
+    mass, extra, axes = result.own
+    return source[mass], axes, source.get(extra)
+
+
+@fact
+def ratio(t):
+    """The core reads the actual quotient and cancels any common extra-slot offset, including zero."""
+    from .correspondence import _local
+    region = _measure_region(t)
+    if region is None:
+        return None
+    result, source = region
+    if result.normalized is None:
+        return None
+    z, sink, offset, axes = result.normalized
+    z, sink, offset = source[z], source.get(sink), source.get(offset)
+    if z.labels != t.labels:
+        return None
+    if sink is not None:
+        if (len(axes) != 1 or axes[0].sort != term.KEY or not isinstance(sink, term.Param)
+                or sink.differential is not None or not set(sink.labels) <= set(t.labels).difference(axes)):
+            return None
+        if offset is not None and not _offset_reads(offset, axes) <= {z, sink}:
+            return None
+        return Ratio(z, axes, sink)
+    if not _certificate(_local(t, {z: term.Input(z.labels, 0)}), axes):
+        return None
+    logits = _translation(z, axes)
+    return Ratio(logits, axes) if logits is not None else None
+
+
+def _offset_step(x):
+    """Check one edge of an erased expression, with already defined operands as free real ports."""
+    from ..graph import Op
+    from .canonical import rebuild
+    from .scalar import scalar
+    # No erased literal arithmetic without a floating-intermediate witness.
+    if not isinstance(x, (term.Stop, term.Red, term.Co)) or not _declared(x):
+        return False
+    ports = {}
+    for arg in x.operands:
+        if arg not in ports:
+            ports[arg] = term.Input(arg.labels, len(ports))
+    node = rebuild(x, ports) if ports else x
+    op = Op("", tuple(_port(a.labels) for a in ports), _port(node.labels))
+    definition = term.Defn(node)
+    facts = core.row_facts(op, definition)
+    if not facts:
+        return False
+    # Limit the syntax of proposed cuts. Finiteness of executed intermediates remains a premise.
+    if isinstance(x, term.Red):
+        return x.how in ("mean", "max")
+    if isinstance(x, term.Stop) or x.fn in ("max", "min"):
+        return True
+    span = facts[node]
+    return span.lo is not None and span.hi is not None and scalar(op, definition).safe
+
+
+@fact
+def _offset_reads(root, axes):
+    """The frontier at key tensors and parameters. A shared row need not know which logits consume it."""
+    known = table((_offset_reads, axes))
+    stack = [(root, False)]
+    while stack:
+        x, done = stack.pop()
+        if x in known:
+            continue
+        if isinstance(x, term.Param) or any(l in axes for l in x.labels):
+            known[x] = {x}
+        elif done:
+            reads = set().union(*(known[a] for a in x.operands))
+            known[x] = reads if len(reads) <= 2 and _offset_step(x) else {None}
+        else:
+            stack.append((x, True))
+            stack.extend((a, False) for a in x.operands)
+    return known[root]
 
 
 def _events(out):
     """Hazards on every derivative path: `term.walk`'s terms plus a max's first-winner term, a cancelling shift's
-    excepted (`_logits`)."""
+    excepted (`ratio`)."""
     seen, todo = set(), [out]
     while todo:
         t = todo.pop()
         if id(t) in seen:
             continue
         seen.add(id(t))
-        logits = _logits(t)
-        todo.extend(term.children(t) if logits is None else logits)
+        row = ratio(t)
+        if row:
+            todo.append(row.logits)
+            if row.sink is not None:
+                todo.append(row.sink)
+        else:
+            todo.extend(term.children(t))
         if isinstance(t, term.Red) and t.first is not None:
             todo.append(t.first)
         if isinstance(t, term.Sel):

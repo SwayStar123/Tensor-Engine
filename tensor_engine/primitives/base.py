@@ -75,7 +75,7 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, SUMMED, Dim
+from ..graph import AVERAGED, DENSE, SUMMED, Dim, physical_count
 from ..defn import alternating, bounds, contractions, copy, fold, memo, pointwise, slots as slot_algebra, term
 from ..defn.memo import term_for
 from ..defn.entrywise import read as scalar_program
@@ -2124,8 +2124,9 @@ class Primitive:
         return defn.executes_as(xs, w, ctx)
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
-        """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the
-        consumer's inputs' moments in ``ctx.notes`` (keyed by its output tensor; one prediction pass), e.g. softmax
+        """The output's `Moments` at init. Set ``ctx.declared_moments=True`` only for exact standalone port RMSs,
+        never estimates or gauge constants. An op may leave extra information for consumers in ``ctx.notes``
+        (keyed by its output tensor; one prediction pass), e.g. softmax
         records its scores' RMS and mask for the attend that averages with its probabilities."""
         from ..defn import laws
         defn = term_for(self, op)
@@ -3481,6 +3482,11 @@ def own_counts(op) -> PairCounts:
 _PRESERVED_QUERIES = object()
 
 
+def pair_query_scale(op, default):
+    """The declared output query scale after a broadcast; None means unresolved."""
+    return op.attrs.get("pair_query_scale", default)
+
+
 def _pair_sources(t):
     """Contractions supplying pairs to ``t``, with any downstream broadcast query scale (None: unresolved)."""
     from . import of
@@ -3496,7 +3502,7 @@ def _pair_sources(t):
             yield op, own_counts(op).queries if queries is _PRESERVED_QUERIES else queries
             continue
         if queries is _PRESERVED_QUERIES:
-            queries = op.attrs.get("pair_query_scale", _PRESERVED_QUERIES)
+            queries = pair_query_scale(op, _PRESERVED_QUERIES)
         stack.extend((op.inputs[i], queries) for i in prim.pair_inputs(op))
 
 
@@ -3664,9 +3670,12 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
     return tighter
 
 
-def count_attrs(key_count) -> dict:
+def count_attrs(graph, key_count) -> dict:
     """The op attribute of a finite key-position count expression (none: the keys are the queries' positions)."""
-    return {} if key_count is None else {"position_count": key_count}
+    if key_count is None:
+        return {}
+    # Compact shared sums before the expression is copied into attributes and used as a label.
+    return {"position_count": physical_count(graph, key_count)}
 
 
 def key_position_count(op: Op) -> CountExpr:
@@ -3678,14 +3687,23 @@ def finite_keys(op, ctx) -> int:
     return ctx.position_count(key_position_count(op))
 
 
-def first_step_keys(op, sc, source) -> int:
-    """An attention op's key count (`finite_keys`), checked against its key-side operand's position extent (``source``, a
-    `step_constants.Stat`)."""
-    keys = finite_keys(op, sc.ctx)
-    if sc.extent(source) != keys:
-        raise UnsupportedFirstStepError(
-            op.kind, op, f"its key-side operand has {sc.extent(source)} positions but the op counts {keys} keys")
+def key_domain(op, ctx, inherited):
+    """All physical key counts. An omitted consumer declaration inherits the producer's, even the sequence."""
+    keys = {ctx.position_count(e) for e in inherited}
+    # Without the core an omitted consumer count still has to match its own sequence default.
+    if not keys or key_position_count(op) is not None or not core.available():
+        keys.add(finite_keys(op, ctx))
     return keys
+
+
+def first_step_keys(op, sc, source, inherited=()) -> int:
+    """Check declared counts against the key-side operand's position extent."""
+    keys = key_domain(op, sc.ctx, inherited)
+    if keys != {sc.extent(source)}:
+        counts = " and ".join(map(str, sorted(keys)))
+        raise UnsupportedFirstStepError(
+            op.kind, op, f"its key-side operand has {sc.extent(source)} positions but the op counts {counts} keys")
+    return keys.pop()
 
 
 def mix(a: Moments, b: Moments) -> Moments:

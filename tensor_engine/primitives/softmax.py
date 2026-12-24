@@ -126,7 +126,7 @@ class Softmax(Primitive):
         if key_count is None and plain and (axes := score_axes(graph, x)) is not None and exact_count(axes[1]) == 1:
             key_count = 1
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=shown.keys, queries=shown.queries, mask=mask,
-                         plain_rows=plain, nonempty_rows=nonempty, **count_attrs(key_count))
+                         plain_rows=plain, nonempty_rows=nonempty, **count_attrs(graph, key_count))
 
     rule_set = rulelang.RuleSet(
         "softmax",
@@ -167,7 +167,7 @@ class Softmax(Primitive):
     def predict(self, op, xs, ctx):
         # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
         # that reads these probabilities
-        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx))
+        ctx.notes[op.output] = (xs[0][0], predicted_visibility(op, ctx))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -271,6 +271,12 @@ def pairs_of(graph: Graph, t: Tensor, keys: Mono | None, queries: Mono | None, h
     if queries is None and shown.queries is None:
         raise DerivationError(f"{t.name}: the input query scale is unresolved; give queries")
     return PairCounts(shown.keys if keys is None else keys, shown.queries if queries is None else queries)
+
+
+def predicted_visibility(op, ctx) -> Visibility:
+    from ..defn.laws import score_key_counts
+    counts = score_key_counts(op, ctx)
+    return replace(row_visibility(op, ctx), key_counts=counts)
 
 
 def row_visibility(op, ctx) -> Visibility:
@@ -807,8 +813,7 @@ def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len
                                                      "law (their keys are not exchangeable)")
     if queries != seq_len:
         raise UnsupportedFirstStepError(
-            op.kind, op, f"`Attend.predict` and the forward moments take the query count from the loss length "
-                         f"({seq_len}), so {queries} queries have no forward moments")
+            op.kind, op, f"first-step row transport requires the loss length ({seq_len}), got {queries} queries")
     visible = mask.mask(queries, keys)
     empty = _empty_rows(visible)
     if empty.size:
@@ -818,6 +823,15 @@ def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len
 
 def visible_rows(mask: Visibility, queries: int, keys: int) -> np.ndarray:
     """``mask``'s (queries, keys) visible keys; a row seeing none is defined only with a sink (all its weight on it)."""
+    pending, seen = [mask], set()
+    while pending:
+        part = pending.pop()
+        if id(part) in seen:
+            continue
+        seen.add(id(part))
+        if part.parts:
+            raise DerivationError("joined visibility needs the join axis and constituent key extents")
+        pending.extend(p for p in (part.within, part.extent) if p is not None)
     visible = mask.mask(queries, keys)
     empty = _empty_rows(visible)
     if empty.size and mask.sink is None:

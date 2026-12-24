@@ -24,11 +24,27 @@ from types import SimpleNamespace
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
-from .memo import fact
+from .memo import fact, table
 from ..exponents import ONE, Mono, is_mono
-from ..graph import Dim, Reduction
+from ..graph import Dim, ExtentTuple, Reduction
 
 BATCH, POSITION, KEY, FEATURE, ENTRIES, STORAGE = "b", "p", "k", "f", "e", "s"
+
+
+def _intern_extent(expr):
+    """Preserve raw size DAGs before labels become keys, including non-count index expressions."""
+    known = table(_intern_extent)
+    pending = [(expr, False)]
+    while pending:
+        x, done = pending.pop()
+        if id(x) in known:
+            continue
+        if not done:
+            pending.append((x, True))
+            pending.extend((a, False) for a in x if type(a) is tuple)
+        else:
+            known[id(x)] = x, ExtentTuple(known[id(a)][1] if type(a) is tuple else a for a in x)
+    return known[id(expr)][1]
 
 
 @dataclass(frozen=True)
@@ -41,6 +57,10 @@ class Label:
     packed: tuple[Label, ...] = ()
     attr: tuple = ()        # graph attribute and axis naming this dim, or several such pairs
     width: int | None = None        # a position label's executed axes (None: the run the other labels leave)
+
+    def __post_init__(self):
+        if type(self.extent) is tuple:
+            object.__setattr__(self, "extent", _intern_extent(self.extent))
 
     @property
     def terms(self) -> Mono:
@@ -318,6 +338,13 @@ def _extent_law(count):
     if isinstance(count, (Dim, ScaledCount)):
         return count.size, count.base_size
     return None, None
+
+
+def member_count(k, members, where, refusal=ValueError):
+    """The executed support of a nonempty selection, before any normalization."""
+    if type(k) is not int or not 0 < k <= members:
+        raise refusal(f"{where}: k = {k} must be between 1 and {members} members")
+    return k
 
 
 @dataclass(frozen=True, eq=False)

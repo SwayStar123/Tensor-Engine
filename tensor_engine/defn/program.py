@@ -10,10 +10,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from .. import core
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..graph import Dim, conv_extent, parameter_axes
-from . import contractions, term
+from ..graph import CountDAG, Dim, conv_extent, graph_inputs, parameter_axes
+from . import contractions, memo, term
 from .correspondence import agrees, labelled, placed, reduction_axes
 from .reads import CONSTRUCTORS
 
@@ -45,20 +46,29 @@ class Reading:
     table: bool = False
     materialize: bool = False
     carriers: frozenset = frozenset()
+    arithmetic_ports: frozenset = frozenset()
     domain: Callable | None = None
+    premises: tuple = ()
 
     @property
     def source(self):
         return self.node if self.original is None else self.original
 
+    def representative(self):
+        return self
+
+    # Share row tables while expanding, not bindings of a graph still being built.
+    @memo.scope(bindings=False)
     def bind(self, graph, inputs, name, factor=ONE, *, storage=frozenset(), draws=frozenset()):
         for leaf in term.walk(self.source, auxiliary=True):
             require(type(leaf) in CONSTRUCTORS, leaf, "an execution law for this constructor")
+            require(core.executor_matches(leaf), leaf, "the registered scalar executor")
+            require(core.finite_literal(leaf), leaf, "finite scalar literals for a real-valued definition")
             require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
             if isinstance(leaf, term.Param):
                 require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
         if not storage:
-            expanded, lifted = _carriers(self.source, self.carriers)
+            expanded, lifted = _carriers(self.source, self.carriers, self.arithmetic_ports)
             if lifted:
                 from .rules import read
                 return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
@@ -70,7 +80,10 @@ class Reading:
             nonlocal number
             if cell in values:
                 return values[cell]
+            key = cell
+            cell = cell.representative()
             t = cell.node
+            require(core.executor_matches(t), t, "the registered scalar executor")
             if isinstance(t, term.Input):
                 source = cell.source
                 require(isinstance(source, term.Input) and source.index == t.index and source.labels == t.labels
@@ -97,7 +110,7 @@ class Reading:
                     require((not axes or labels[-len(features):] == features)
                             and tuple(features[i] for i in axes) == cell.resource.labels, t,
                             "the parameter's exact executed axis occurrences")
-            label = name if cell is self else f"{name}_{number}"
+            label = name if key is self else f"{name}_{number}"
             number += 1
             # A single lifted resource belongs to the definition, not to the temporary broadcast wire.
             lifted_name = name if cell.resource in storage and len(storage) == 1 else label
@@ -108,8 +121,12 @@ class Reading:
             y = cell.build(graph, label, factor, *xs, **options)
             from ..primitives import of
             op = y.producer
-            from ..primitives.base import term_for
+            from ..primitives.base import MASKED, term_for, visible_keys
             definition = term_for(of(op), op)
+            require(all(map(core.executor_matches, term.walk(definition.out))), t, "the registered scalar executor")
+            # A real-valued rewrite does not extend to hidden -inf entries: check the original program instead.
+            if cell is not key and any((r := visible_keys(x)) and r.hidden == MASKED for x in xs):
+                require(agrees(key, definition.out, op), t, "a translation law on masked entries")
             actual = definition.out
             wire = cell
             if cell.negative is not None:
@@ -125,7 +142,7 @@ class Reading:
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
-            values[cell] = y
+            values[key] = y
             return y
 
         # A refused candidate must not leave new parameters, readers or outputs on the caller's graph.
@@ -137,6 +154,8 @@ class Reading:
             # A chart checks its original execution first. Also certify any folded arithmetic
             # before committing the expanded graph.
             _source_scales(self.source)
+            for cell in values:
+                graph.stated.extend(p for p in cell.premises if p not in graph.stated)
             return y
         except Exception:
             del graph.ops[before:]
@@ -200,7 +219,7 @@ def scaled_shifts(nodes):
     return {a for a in nodes if a in scaled and isinstance(a, term.Param) and a.start == term.Start.DRAW}
 
 
-def _carriers(root, draws):
+def _carriers(root, draws, ports):
     """Allocate storage used on several edges once. Broadcast on a zero with the output layout."""
     # Allocation uses the original edges and the binding's draw policy; canonicalisation may fuse those edges.
     from collections import Counter
@@ -212,6 +231,8 @@ def _carriers(root, draws):
         if isinstance(x, term.Co):
             needed.update(a for a in x.args if isinstance(a, term.Param)
                           and (x.fn == "sub" or x.labels != root.labels and set(x.labels) == set(root.labels)))
+    # References inside a summary cut are not independent arithmetic uses of its storage.
+    needed.intersection_update(ports)
     if not needed:
         return root, frozenset()
     carrier = next((v for v in nodes if isinstance(v, term.Input) and v.labels == root.labels), None)
@@ -268,12 +289,12 @@ def arithmetic(t, args):
             return (g.add if fn == "add" else g.mul)(*xs, name)
         if resource is not None:
             if fn == "add":
-                require(leaf.start == term.Start.DRAW, leaf, "a non-draw additive initialization law")
+                require(leaf.start == term.Start.DRAW, leaf, "a non-draw additive initialization law for this start")
                 axes = dims(leaf)
                 require(not axes or x.dims[-len(axes):] == axes, leaf, "a storage law for non-trailing bias axes")
                 # Only a multiplicative use needs a draw. Carrier allocation does not change a shift's zero start.
                 return g.bias(x, name, axes, zero_init=not draw, param_name=storage_name)
-            require(leaf.start == term.Start.ONES, leaf, "a diagonal initialization law")
+            require(leaf.start == term.Start.ONES, leaf, "a diagonal initialization law for this start")
             return g.gain(x, name, dims(leaf))
         if isinstance(leaf, term.Fac):
             require(fn == "mul", t, "a multiplicative use of the output factor")
@@ -393,19 +414,80 @@ def movement(t):
     return build
 
 
+def pair_count(t, scores):
+    """Collect declarations under PAIR_DOMAIN, not a proof of runtime shape or broadcast compatibility."""
+    from ..primitives import of
+    from ..primitives.base import key_position_count, own_counts, pair_query_scale, visible_keys
+    missing = "producer key and query counts for every contributing pair port"
+    checked = memo.table(pair_count)
+    lengths = memo.table(CountDAG).setdefault(pair_count, CountDAG())
+    pending = [(scores, False)]
+    while pending:
+        x, done = pending.pop()
+        if x in checked:
+            continue
+        op = x.producer
+        require(op is not None, t, missing)
+        require(visible_keys(x) is None, t, "a masked moment law for the finite query domain and joint visibility")
+        primitive = of(op)
+        if not primitive.contracts_pairs(op):
+            require(primitive.pair_inputs(op), t, missing)
+            if not done:
+                pending.append((x, True))
+                pending.extend((a, False) for a in op.inputs)
+                continue
+            domains = {checked[a][:2] for a in op.inputs}
+            require(len(domains) == 1, t, "uniform key and query counts across joined or selected domains")
+            sizes = tuple(checked[a][2] for a in op.inputs)
+            definition = memo.term_for(primitive, op)
+            require(definition is not None, t, "a finite key-domain map")
+            out = definition.out
+            require(not any(isinstance(y, term.Move) and y is not out for y in term.walk(out)),
+                    t, "a finite key count through a nested index map")
+            if isinstance(out, term.Move):
+                require(isinstance(out.ix, term.Cat) and all(isinstance(a, term.Input) for a in out.args),
+                        t, "a finite key count through this index map")
+                require(out.ix.out.sort == term.KEY, t, "a finite query count through this join")
+                parts = tuple(sizes[a.index] for a in out.args)
+                sizes = (lengths.join(parts),)
+            require(sizes and all(n == sizes[0] for n in sizes), t, "a common finite key count")
+            keys, queries = next(iter(domains))
+            require(pair_query_scale(op, queries) == queries, t, missing)
+            checked[x] = keys, queries, sizes[0]
+            continue
+        require(all(term.leading(a) == (term.B, term.P) for a in op.inputs), t,
+                "a pair contraction layout with one position axis per operand")
+        counts = own_counts(op)
+        require(counts.queries is not None, t, missing)
+        checked[x] = counts.keys, counts.queries, lengths.read(key_position_count(op))
+    return lengths.emit(checked[scores][2])
+
+
 def selected(t, parts):
     scores, _, sel, normalize, floor, multiplier = parts
     eps = floor.value if normalize else 0.
-    scale = multiplier.value
+    scale = multiplier.constant.value
 
     def build(g, name, factor, s, v):
+        from ..primitives.base import MASKED, visible_keys
+        require(not any((r := visible_keys(x)) and (r.hidden == MASKED or r.pairs is None) for x in (s, v)),
+                t, "finite selection operands even outside the gathered support")
+        require(len(v.dims) >= 2, t, "a selection law for scalar member values")
+        # A gather takes its complete leading shape from the indices, unlike a broadcasting Ein.
+        from .selection import matching_positions
+        require(matching_positions(s, v, g.counts), t,
+                "matching executed score and value positions or a broadcast adjoint law")
         k = sel.executed_k
-        require(sel.arg is scores and isinstance(eps, (int, float)) and isinstance(scale, (int, float))
+        require(sel.arg is scores, t, "a ranking correspondence for an external selection bias")
+        require(isinstance(eps, (int, float)) and isinstance(scale, (int, float))
                 and isinstance(k, (int, Dim, term.ScaledCount)),
                 t, "a supported selection count and a fixed score scale")
         base = k.base_size if isinstance(k, term.ScaledCount) else k if isinstance(k, int) else None
-        return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else sel.k, name, normalize=normalize,
-                       top_base_size=base, eps=eps, scale=factor, base_scale=scale)
+        try:
+            return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else sel.k, name, normalize=normalize,
+                           top_base_size=base, eps=eps, scale=factor if multiplier.fused else ONE, base_scale=scale)
+        except ValueError as error:
+            require(False, t, f"valid selection parameters: {error}")
     return build
 
 

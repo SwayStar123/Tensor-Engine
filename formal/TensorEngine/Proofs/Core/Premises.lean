@@ -2,6 +2,8 @@
    the complete conditions for using those facts, not a probabilistic assertion about
    arbitrary tensors. Independence of distinct source draws remains the data law. -/
 import TensorEngine.Core.Premises
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Linarith
 
 namespace TensorEngine.Core.Premises
@@ -110,6 +112,46 @@ theorem erasure_sound {lo hi beta normSq : Rat} (h : erasure lo hi)
     0 ≤ beta * normSq ∧ beta * normSq ≤ 2 := by
   simp [erasure] at h
   constructor <;> nlinarith
+
+/-- An exact port RMS, not a propagated estimate. Over the finite support of the
+    executed dtype, every positive-probability entry attains the same positive cap. -/
+theorem saturated_sound {rms cap k n} (h : saturated rms cap k n)
+    {ι : Type} (s : Finset ι) (p x : ι → ℝ)
+    (prob : ∀ i ∈ s, 0 < p i) (mass : ∑ i ∈ s, p i = 1)
+    (bounds : ∀ i ∈ s, 0 ≤ x i ∧ x i ≤ cap)
+    (energy : ∑ i ∈ s, p i * x i ^ 2 = (rms : ℝ) ^ 2) :
+    0 < k ∧ k = n ∧ 0 < cap ∧ ∀ i ∈ s, x i = cap := by
+  simp [saturated] at h
+  obtain ⟨⟨⟨hc, hcap⟩, hk⟩, he⟩ := h
+  subst cap
+  refine ⟨hk, he, hc, ?_⟩
+  have deficit : ∑ i ∈ s, p i * ((rms : ℝ) ^ 2 - x i ^ 2) = 0 := by
+    simp only [mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul, energy, mass, one_mul, sub_self]
+  have nn (i) (hi : i ∈ s) : 0 ≤ p i * ((rms : ℝ) ^ 2 - x i ^ 2) :=
+    mul_nonneg (prob i hi).le (sub_nonneg.mpr (pow_le_pow_left₀ (bounds i hi).1 (bounds i hi).2 2))
+  intro i hi
+  have eq := (Finset.sum_eq_zero_iff_of_nonneg nn).mp deficit i hi
+  have sq := (mul_eq_zero.mp eq).resolve_left (prob i hi).ne'
+  nlinarith [(bounds i hi).1, (bounds i hi).2]
+
+/-- Given the nonnegative executed partial sum under monotone rounding, its floor
+    leaves a positive denominator within the machine maximum. -/
+theorem massGuard_sound {positive k rms cap eps tiny exactLimit largest}
+    (h : massGuard positive k rms cap eps tiny exactLimit largest) {total : Rat}
+    (nn : 0 ≤ total) (pos : positive → 0 < total) (upper : total ≤ k * cap) :
+    0 < k ∧ rms ≤ cap ∧ k * cap ≤ exactLimit ∧ 0 < total + eps ∧ total + eps ≤ largest := by
+  simp [massGuard] at h
+  obtain ⟨⟨⟨⟨⟨⟨hk, ht⟩, he⟩, hpos⟩, hr⟩, hi⟩, hu⟩ := h
+  refine ⟨hk, hr, hi, ?_, by linarith⟩
+  rcases hpos with hp | hp
+  · exact add_pos_of_pos_of_nonneg (pos hp) he
+  · linarith
+
+theorem privateWrite_sound {member output stored draw flips}
+    (h : privateWrite member output stored draw flips) :
+    output = [member] ∧ member ∈ stored ∧ flips = [draw] := by
+  simp [privateWrite] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
 
 theorem spread_sound {powers biased positive capped} (h : spread powers biased positive capped)
     {lo hi : Rat} (floor : positive → 0 < lo) {scores : Nat → Rat}

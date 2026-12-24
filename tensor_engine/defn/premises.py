@@ -34,13 +34,23 @@ def capture_stated(out, primitive, op, laws, scales):
     return (JOINT_CAPTURE_INDEPENDENCE,) if used else ()
 
 
+def _selection(out):
+    """Missing certification is not evidence that a selection has no obligations."""
+    from .program import require
+    parts = selection.selected_sum(out)
+    if parts is None and out is not None:
+        require(not any(isinstance(x, term.Sel) and not x.finite for x in term.walk(out)),
+                out, "a verified measure for selection obligations")
+    return parts
+
+
 def issues(definition, op, assumptions):
     if definition is None:
         return ()
     out = definition.out
     if isinstance(out, term.Rec) and (transition := scan.rank_one(out)):
         return scan.issues(op, definition, transition)
-    if selected := selection.parts(out):
+    if selected := _selection(out):
         return selection.issues(op, assumptions, selected)
     if operands := fold.projected_write(op, out):
         _, branch = operands
@@ -54,7 +64,7 @@ def issues(definition, op, assumptions):
 
 
 def upstream_stated(out, primitive, op, d, optimizer):
-    if selected := selection.parts(out):
+    if selected := _selection(out):
         return selection.upstream(op, d, optimizer, selected)
     if projection := normalise.parts(out):
         return (FIXED_NORM_GROUP_ENTRIES,) if normalise.undeclared_fixed_extent(projection[2], d.graph) else ()

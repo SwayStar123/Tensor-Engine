@@ -76,7 +76,7 @@ class Attend(Primitive):
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         shown = pairs_of(graph, probs, keys, queries, ZERO)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
-                         **count_attrs(key_count))
+                         **count_attrs(graph, key_count))
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[1])             # an average of the values over the keys
@@ -152,7 +152,7 @@ class Attend(Primitive):
         from ..use_kernels import Uses
         score_rms, mask = row_note(op, 0, sc.ctx)
         t = sc.extent(xs[0])                                            # the queries
-        keys = first_step_keys(op, sc, xs[1])
+        keys = first_step_keys(op, sc, xs[1], mask.key_counts)
         visible = first_step_visibility(op, mask, t, keys, sc.seq_len)
         # the rows' classes the softmax read (`softmax.ScoreClasses`); the values' zero positions enter through their
         # covariance; the output's rms and uses follow this key-centred law, `predict` the uncentred score RMS

@@ -13,13 +13,13 @@ from functools import partial
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from .. import constants
+from .. import constants, core
 from ..assumptions import Stated
 from ..init_law import InitLaw
 from .memo import dependent, fact
 from ..exponents import ONE
 from ..errors import DerivationError, FirstStepRefused
-from ..primitives.base import finite_keys, fresh_use, init_value, unknown_value, weight_std
+from ..primitives.base import fresh_use, init_value, key_domain, key_position_count, unknown_value, weight_std
 from . import contractions, term as t
 
 ENERGY_AT_MEAN = Stated(
@@ -335,10 +335,30 @@ class Selected:
     score: Law
     ranks_score: bool
     eps: float | None = None
+    score_range: tuple[str, int] | None = None
 
     def contract(self, v, scale, ctx):
+        from ..primitives.base import NONNEGATIVE, POSITIVE
         from ..selected import admissible, energy
-        k, s = self.mask.resolve(ctx), self.score.rms
+        k = t.member_count(self.mask.resolve(ctx), ctx.size(self.mask.along.dim), "selection", FirstStepRefused)
+        s = self.score.rms
+        if self.eps is not None and not (
+                isinstance(self.eps, (int, float, Fraction)) and math.isfinite(self.eps) and self.eps >= 0
+                and math.isfinite(s) and s >= 0 and 0 < k * s + self.eps < math.inf):
+            raise FirstStepRefused("selected normalization requires a finite positive mass and a nonnegative floor")
+        # A one-row energy cannot transport a cross-position Gram: the overlap of the two selected
+        # supports and their weights is missing. Under the independent data law only the diagonal survives.
+        if any(g.rho != 0 or g.table is not None for g in v.gram.values()):
+            raise FirstStepRefused("selected moments need joint selection overlap for correlated positions")
+        if self.eps is not None:
+            import torch
+            info = torch.finfo(ctx.dtype)
+            floor, upper = self.score_range or (None, 0)
+            from . import evidence
+            limits = (s, upper, self.eps, info.tiny, 2 / info.eps, info.max)
+            if floor not in (POSITIVE, NONNEGATIVE) or not evidence.proves(
+                    "massGuard", int(floor == POSITIVE), k, *map(evidence.number, limits)):
+                raise FirstStepRefused("selected normalization needs a certified positive finite denominator")
         image = self.score.image
         if self.eps is None and self.mask.every:
             return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram, selected=(k * s ** 2, k * s ** 2))
@@ -356,11 +376,244 @@ class Selected:
         return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram)
 
 
-def _selected(parts, op, read, ctx):
+@dataclass(frozen=True)
+class _Support:
+    """Each component is empty, a singleton, or unknown. A missing summary has an untracked stream."""
+    data: frozenset | None
+    draws: frozenset | None
+
+
+def _union(groups):
+    result = frozenset()
+    for group in groups:
+        if group is None:
+            return None
+        result |= group
+        if len(result) > 1:
+            return None
+    return result
+
+
+def _member_sources(source, ctx):
+    """Bounded support per prediction node. Graph data and conditional draws have different roles."""
+    from ..primitives.base import STREAMED, _draws, _upstream
+    known = ctx.notes.setdefault(_member_sources, {}) if hasattr(ctx, "notes") else {}
+
+    def sources(x):
+        if x.producer is None:
+            return _Support(frozenset({x.source}), frozenset())
+        return known[x.producer]
+
+    for producer in _upstream(source, known):
+        args = [sources(x) for x in producer.inputs]
+        draws = _draws(producer)
+        if STREAMED in draws or None in args:
+            known[producer] = None
+        else:
+            known[producer] = _Support(_union(x.data for x in args), _union((draws, *(x.draws for x in args))))
+    return sources(source)
+
+
+def _separate_members(scores, values, member, ctx, *, fixed=False):
+    """Use independent raw data or a private fresh matrix write. Views alone do not witness distinct members."""
+    from ..primitives import of
+    from . import evidence, writes
+    left, right = _member_sources(scores, ctx), _member_sources(values, ctx)
+    if left is None or right is None:
+        return False
+    producer = values.producer
+    # Fixed weights have no random support. The member coordinates must still be orthogonal.
+    if not fixed:
+        if (left.data is None or right.data is None
+                or not evidence.proves("apart", *evidence.supports(left.data, right.data))):
+            return False
+        if producer is not None and (left.draws is None or right.draws is None
+                or not evidence.proves("apart", *evidence.supports(left.draws, right.draws))):
+            return False
+    if producer is None:
+        return True
+    p = producer.param
+    if (p is None or p.tied or values.dims.count(member) != 1
+            or not of(producer).applies_matrix(producer) or not writes.fresh(producer)):
+        return False
+    # Match the free label occurrence to the stored parameter, not just its dimension name.
+    from .memo import term_for
+    definition = term_for(of(producer), producer)
+    if definition is None:
+        return False
+    labels = [l for l in definition.out.labels if l.sort == t.FEATURE and l.dim == member]
+    stored = [l for x in t.walk(definition.out) if isinstance(x, t.Param) for l in x.labels]
+    # Each support query numbers its first occurrence zero, in the same namespace as the second list.
+    output, storage = evidence.supports(labels, stored)
+    _, flips = evidence.supports([p.name], writes.witness(values).flips)
+    return evidence.proves("privateWrite", 0, output, storage, 0, flips)
+
+
+def _score_range(source, ctx):
+    """Both the exact row and the dtype-specific scalar wire must witness the claimed bounds."""
+    from ..primitives import of
+    from ..primitives.base import NONNEGATIVE, POSITIVE
+    from .memo import term_for
+    from .scalar import scalar
+    op = source.producer
+    if op is None or (definition := term_for(of(op), op)) is None or getattr(ctx, "unit", False):
+        return None
+    fact = core.row_facts(op, definition).get(definition.out)
+    if fact is None or not fact.nonnegative or fact.hi is None:
+        return None
+    executed = scalar(op, definition, (), None, (), str(ctx.dtype).removeprefix("torch."))
+    if not executed.safe or executed.bounds is None:
+        return None
+    _, upper = executed.bounds
+    if fact.positive and executed.lower == POSITIVE:
+        return POSITIVE, upper
+    if executed.lower in (POSITIVE, NONNEGATIVE):
+        return NONNEGATIVE, upper
+    return None
+
+
+def _selection_ports(parts, op, read, ctx, supplied):
+    from ..primitives.base import POSITIVE
+    from . import evidence
+    score, v, mask, normalize, _, _ = parts
+    if (len(v.labels) <= len(score.labels) or score.index == v.index
+            or not all(0 <= p.index < len(op.inputs) for p in (score, v))
+            or op.inputs[score.index] is op.inputs[v.index]):
+        return None
+    scores, values = op.inputs[score.index], op.inputs[v.index]
+    from .selection import matching_positions
+    if not matching_positions(scores, values, op.counts, ctx):
+        return None
+    law = read(score)
+    score_range = _score_range(scores, ctx) if normalize else None
+    fixed = False
+    if (supplied and score_range is not None and math.isfinite(law.rms)
+            and scores.dims == values.dims[:1] == (mask.along.dim,)):
+        _, cap = score_range
+        k, n = mask.resolve(ctx), ctx.size(mask.along.dim)
+        if type(k) is int and type(n) is int and k >= 0 and n >= 0:
+            fixed = evidence.proves("saturated", evidence.number(law.rms), evidence.number(cap), k, n)
+            if fixed:
+                score_range = POSITIVE, cap
+    if _separate_members(scores, values, mask.along.dim, ctx, fixed=fixed):
+        return law, score_range
+
+
+def _selected(parts, op, read, ctx, supplied):
     score, v, mask, normalize, floor, scale = parts
+    ports = _selection_ports(parts, op, read, ctx, supplied)
+    if ports is None:
+        raise FirstStepRefused("selected moments need distinct score and member-value ports with matching positions")
+    law, score_range = ports
     eps = floor.resolve(ctx) if normalize else None
-    w = Selected(mask, read(score), mask.arg is score or mask.every, eps)
-    return w.contract(read(v), scale.resolve(ctx) * ctx.factor(op), ctx)
+    if normalize and isinstance(eps, (float, int, Fraction)):
+        import torch
+        eps = torch.tensor(float(eps), dtype=ctx.dtype).item()
+    w = Selected(mask, law, mask.arg is score or mask.every, eps, score_range)
+    return w.contract(read(v), scale.resolve(op, ctx), ctx)
+
+
+def _positions(op, i, ctx):
+    """The extent of the port's position label, not a visible-pair growth exponent."""
+    from ..exponents import is_mono
+    from ..graph import count_value
+    from ..index_maps import FREE, local_axis
+    source = op.inputs[i]
+    cache = getattr(ctx, "shape_cache", {})
+    axis = (ctx.position_axis(source) if ctx.position_axis is not None else
+            local_axis(source, op.counts, cache.setdefault(local_axis, {}), physical=True))
+    if axis is None or axis is FREE:
+        raise FirstStepRefused(f"{source.name}: no finite position extent for the row moments")
+
+    def leaf(e):
+        # Only the graph's sequence scale names a length in an index-map expression.
+        if is_mono(e):
+            if op.counts is None or e != op.counts.seq:
+                raise FirstStepRefused(f"{source.name}: position growth {e} has no finite extent")
+            e = None
+        return ctx.position_count(e)
+    return count_value(axis, leaf, _memo=cache.setdefault(_positions, {}))
+
+
+def _input_keys(source, counts, ctx):
+    """Bind the physical key label on a producerless pair tensor, just as on its query port."""
+    from ..exponents import is_mono
+    layout = source.physical_layout
+    if layout is None:
+        return None
+    labels = t.bind_axes(layout, source.dims, t.features(source.dims), pairwise=True)
+    for i, (lab, extent) in enumerate(zip(labels, layout)):
+        # A raw row may store the normalized axis itself as a feature. The kernel still reduces axis 2.
+        if i == 2 and lab.sort == t.FEATURE and lab.dim is not None:
+            return ctx.size(lab.dim)
+        if lab.sort == t.KEY:
+            if (source.name, i) in ctx.position_extents:
+                return ctx.position_count(("input", source.name, i))
+            if is_mono(extent):
+                return ctx.position_count(None) if counts is not None and extent == counts.seq else None
+            return ctx.position_count(extent) if extent is not None else None
+    return None
+
+
+def score_key_counts(op, ctx):
+    """The physical key axis behind a normalized row. Carry each pair domain once per prediction."""
+    from ..primitives import of
+    from ..primitives.base import finite_keys
+    from .memo import term_for
+
+    scores, = op.inputs
+    known = getattr(ctx, "shape_cache", {}).setdefault(score_key_counts, {})
+    pending = [(scores, False)]
+    while pending:
+        x, done = pending.pop()
+        if x in known:
+            continue
+        producer = x.producer
+        if producer is None:
+            known[x] = _input_keys(x, op.counts, ctx)
+            continue
+        rule = of(producer)
+        definition = term_for(rule, producer)
+        if rule.contracts_pairs(producer):
+            key, = (a for a in t.walk(definition.out) if isinstance(a, t.Input)
+                    and any(l.sort == t.KEY for l in a.labels))
+            count = _positions(producer, key.index, ctx)
+            if count != finite_keys(producer, ctx):
+                raise FirstStepRefused(f"{x.name}: the contraction's physical key extent disagrees with its count")
+            known[x] = count
+            continue
+        sources = tuple(producer.inputs[i] for i in rule.pair_inputs(producer))
+        if not done:
+            pending.append((x, True))
+            pending.extend((source, False) for source in sources)
+            continue
+        sizes = [known[source] for source in sources]
+        out = definition.out if definition is not None else None
+        joined = isinstance(out, t.Move) and isinstance(out.ix, t.Cat)
+        unsupported = out is None or any(isinstance(y, t.Move) and not (y is out and joined)
+                                         for y in t.walk(out))
+        if unsupported or not sizes or None in sizes:
+            known[x] = None
+        elif joined and out.ix.out.sort == t.KEY:
+            known[x] = sum(sizes)
+        elif all(n == sizes[0] for n in sizes):
+            known[x] = sizes[0]
+        else:
+            known[x] = None
+    if known[scores] is None or known[scores] != finite_keys(op, ctx):
+        raise FirstStepRefused(f"{scores.name}: no common physical key extent for the normalized row")
+    return key_position_count(op), known[scores]
+
+
+def _keys(op, values, mask, ctx):
+    """The normalized row and its consumer bind the same axis as the values."""
+    counts = key_domain(op, ctx, mask.key_counts)
+    # Stop is the identity on the primal, including all of its coordinate bindings.
+    while isinstance(values, t.Stop):
+        values = values.arg
+    if not isinstance(values, t.Input) or counts != {_positions(op, values.index, ctx)}:
+        raise FirstStepRefused(f"{op.output.name}: need one common key extent for rows, consumer and values")
+    return counts.pop()
 
 
 def _average(queries, keys, score, mask, values):
@@ -396,7 +649,8 @@ def _ein(y, op, read, ctx):
         return _projection(y).apply(op, read(a), ctx)
     if over_keys(y, a, b) and isinstance(a, t.Input):
         score, mask = row_note(op, a.index, ctx)
-        return _average(ctx.seq_len, finite_keys(op, ctx), score, mask, _even(read(b), op))
+        queries = _positions(op, a.index, ctx)
+        return _average(queries, _keys(op, b, mask, ctx), score, mask, _even(read(b), op))
     if not _leaves(a) & _leaves(b) and not {"param"} & (_leaves(a) | _leaves(b)):
         return _clt(y.labels, (a, b), summed, op, read, ctx)
     raise FirstStepRefused(f"{op.output.name}: no moment law for this contraction")
@@ -688,7 +942,7 @@ def _even(law, op) -> Law:
     return law
 
 
-def evaluate(out, op, xs, ctx) -> Law:
+def evaluate(out, op, xs, ctx, *, supplied=False) -> Law:
     from . import selection, scan, structure
     from .rec import moments
 
@@ -707,6 +961,10 @@ def evaluate(out, op, xs, ctx) -> Law:
         if isinstance(y, t.Move) and len(y.args) == 1 and (isinstance(y.ix, (t.Radix, t.Aff)) or (
                 isinstance(y.ix, t.Gat) and isinstance(y.ix.ids, (slice, int)))):   # distinct entries: their mean cosine
             return opaque(_even(read(y.args[0]), op).moments)
+        # SELECTION_LAYOUT states gather correspondence, with or without outer scalar factors.
+        if (isinstance(y, (t.Ein, t.Co)) and core.available()
+                and (parts := selection.selected_sum(y)) and selection.matches(None, parts)):
+            return _selected(parts, op, lambda z: _even(read(z), op), ctx, supplied)
         if isinstance(y, t.Ein):
             return _ein(y, op, read, ctx)
         if isinstance(y, t.Co):
@@ -719,8 +977,6 @@ def evaluate(out, op, xs, ctx) -> Law:
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x))
-            if (parts := selection.parts(y)) and selection.matches(None, parts):
-                return _selected(parts, op, lambda z: _even(read(z), op), ctx)
         if (law := _polynomial(y, op, read, ctx)) is not None:
             return law
         if isinstance(y, t.Red) and y.how in ("sum", "mean") and y.groups == 1:
@@ -735,7 +991,8 @@ def evaluate(out, op, xs, ctx) -> Law:
 def predict(out, op, xs, ctx):
     state = getattr(ctx, "moments", None)
     inputs = [state[x] for x in op.inputs] if state is not None else list(map(opaque, xs))
-    law = evaluate(out, op, inputs, ctx)
+    # Only externally specified port RMSs are declarations, not estimated graph moments.
+    law = evaluate(out, op, inputs, ctx, supplied=state is None and getattr(ctx, "declared_moments", False))
     for x, law_x in zip(op.inputs, inputs):
         if law is law_x and x in ctx.notes:            # the identity carries its input's row law
             ctx.notes[op.output] = ctx.notes[x]

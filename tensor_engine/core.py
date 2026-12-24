@@ -16,6 +16,7 @@ rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import math
 import operator
 import os
 import sys
@@ -23,8 +24,10 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import lru_cache, wraps
+from numbers import Real
 from pathlib import Path
 
+from .activations import ACTIVATIONS as _ACTIVATIONS
 from .assumptions import Stated, Structure
 from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import Mono, Scale, _exact, is_mono, normal, representation
@@ -448,6 +451,148 @@ def moment_facts(lines: str) -> dict[str, str]:
     """Output -> moment premise discharged by the certificate checker on these bound graph lines."""
     return {_unname(name): _unname(premise) for name, premise in
             (row.split(" ") for row in _moment_reply(lines).splitlines())}
+
+
+@dataclass(frozen=True)
+class Shift:
+    """An additive shift or exponential factor uses coefficient times the row translation."""
+    kind: str
+    coefficient: Fraction | None = None
+
+
+@dataclass(frozen=True)
+class RowFact:
+    """Finite endpoints are (bound, strict). Only held invariance certifies a centred VJP."""
+    lo: tuple[Fraction, bool] | None
+    hi: tuple[Fraction, bool] | None
+    value: Shift
+    held: Shift
+    simplex: tuple
+    translated: object | None
+    normalized: tuple | None
+    own: tuple | None
+    nonnegative: bool
+    positive: bool
+
+
+def finite_literal(node):
+    """Only fixed real data witnesses a literal; Buf.recorded covers every entry the callback reads."""
+    from .defn import term
+    if isinstance(node, term.Buf):
+        value = node.recorded
+    elif isinstance(node, term.Const):
+        value = node.value
+    else:
+        return True
+    if value is None or callable(value):
+        return False
+    if isinstance(value, Real):
+        return isinstance(value, (int, Fraction)) or math.isfinite(value)
+    torch = sys.modules.get("torch")
+    if torch is not None and isinstance(value, torch.Tensor):
+        return not value.is_complex() and bool(value.isfinite().all())
+    import numpy as np
+    try:
+        a = np.asarray(value)
+        return a.dtype.kind in "biuf" and bool(np.isfinite(a).all())
+    except (TypeError, ValueError):
+        return False
+
+
+# Late registrations can shadow a scalar instruction introduced by canonicalization.
+_EXECUTORS = dict(_ACTIVATIONS)
+
+
+def executor_matches(node):
+    """Check the registry and, if already loaded, the actual execution table without importing torch."""
+    from .activations import resolve
+    from .defn import term
+    if isinstance(node, term.Ein):
+        # The plain wire has no primal shape for a broadcast adjoint's sum-to-size.
+        return type(node) is term.Ein
+    if not isinstance(node, term.Co):
+        return True
+    name, member, _ = node.fn.partition("@")
+    declared = _EXECUTORS.get(name)
+    if _ACTIVATIONS.get(name) is not declared:
+        return False
+    execution = sys.modules.get(__package__ + ".torch_ops")
+    if member:
+        # A family factory, never an explicit override in either dispatch table.
+        return (declared is not None and declared.parameter is not None
+                and node.fn not in _ACTIVATIONS and (execution is None or node.fn not in execution.ACTIVATIONS))
+    return (execution is None or declared is None
+            or execution.ACTIVATIONS.get(name) is resolve(declared.torch))
+
+
+@verified(lambda op, defn, port=None, axes=(): {})
+def row_facts(op, defn, port=None, axes=()) -> dict:
+    """Exact-real facts per Defn node, optionally translating one port along axes.
+    Requires positive label extents matching the term, defined operations, and for
+    the VJP, smooth live nodes. Not a floating-point safety or uniform-floor test."""
+    from .defn import reads, term
+    from .primitives.base import MASKED, visible_keys
+
+    if any((r := visible_keys(x)) and r.hidden == MASKED for x in op.inputs):
+        return {}
+    ports, aliases = {}, {}
+    for x in term.walk(defn.out):
+        if isinstance(x, term.Input):
+            first = ports.setdefault(x.index, x)
+            if first.labels != x.labels or first.one_hot != x.one_hot:
+                return {}
+            if first is not x:
+                aliases[x] = first
+        if not executor_matches(x):
+            return {}
+        if any(l.sort not in reads.SORTS or l.packed or l.sort == term.FEATURE and l.dim is None for l in x.labels):
+            return {}
+    wire, labels = reads.valued(op, defn, "row.facts", aliases=aliases)
+    ids = {lab: i for i, lab in enumerate(labels)}
+    over = [ids.get(lab) for axis in axes for lab in axis.packed or (axis,)]
+    if None in over:
+        return {}
+    args = ["_" if port is None else str(operator.index(port)), str(len(over)), *map(str, over)]
+    reply = ask(" ".join([wire, *args]))
+    if reply == "_":
+        return {}
+    tokens = iter(reply.split())
+
+    def fraction():
+        return Fraction(int(next(tokens)), int(next(tokens)))
+
+    def endpoint():
+        strict = next(tokens)
+        return None if strict == "_" else (fraction(), strict == "1")
+
+    def shift():
+        kind = next(tokens)
+        return Shift(kind, fraction() if kind in ("shifted", "scaled") else None)
+
+    nodes = [x for x in term.walk(defn.out) if x not in aliases]
+
+    def address():
+        i = next(tokens)
+        return None if i == "_" else nodes[int(i)]
+
+    def axes_of_sum():
+        return tuple(labels[int(next(tokens))] for _ in range(int(next(tokens))))
+
+    facts = {}
+    for node in term.walk(defn.out):
+        if node in aliases:
+            facts[node] = facts[aliases[node]]
+            continue
+        lo, hi, value, held = endpoint(), endpoint(), shift(), shift()
+        simplex, translated, logits = axes_of_sum(), address(), address()
+        normal = None if logits is None else (logits, address(), address(), axes_of_sum())
+        mass = address()
+        own = None if mass is None else (mass, address(), axes_of_sum())
+        facts[node] = RowFact(lo, hi, value, held, simplex, translated, normal, own,
+                              next(tokens) == "1", next(tokens) == "1")
+    if next(tokens, None) is not None:
+        raise CoreError("row.facts: trailing reply")
+    return facts
 
 
 @lru_cache(maxsize=256)
@@ -1028,7 +1173,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
+        if text.startswith(("reads.", "row.facts ", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
                             "chart ", "chart.leaf ", "chart.action ", "chart.profile ")):
             if request(text) != logged:
                 differences += 1

@@ -1,6 +1,9 @@
 """Sum over a detached selection. The VJP holds it fixed; a finite change can also cross its boundary."""
 import math
+from fractions import Fraction
+from typing import NamedTuple
 
+from .. import core
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST, RESCALED_ROUTED_UPDATE,
                            ROUTE_CROSSING, SPREAD_ROUTING, UNSPLIT_ROUTER_UPDATE, Decided, Decision, Stated)
 from ..errors import DerivationError
@@ -9,39 +12,198 @@ from ..param_geometry import routed_share
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
-from . import term
+from . import memo, term
 from .rules import JointCapture, Transfer
 from .memo import fact
 
 
-@fact
-def parts(t):
-    """A selected sum, optionally divided by the sum of those same scores."""
-    match t:
-        case term.Co(fn="mul", args=(term.Ein(args=(a, v)) as total,
-                                    term.Co(fn="mul", args=(term.Const(labels=()) as scale, term.Fac())))):
-            pass
-        case _:
+def _product(t, atoms=frozenset()):
+    """The factors of a product, with multiplicity, in any association, stopping at ``atoms``. A node reached twice
+    stays one factor, so a shared DAG is read once."""
+    factors, pending, seen = [], [t], set()
+    while pending:
+        x = pending.pop()
+        if (isinstance(x, term.Co) and x.fn == "mul" and x.attr is None and len(x.args) == 2 and x not in seen
+                and x not in atoms):
+            seen.add(x)
+            pending.extend(x.args)
+        else:
+            factors.append(x)
+    return factors
+
+
+def _constant_product(factors):
+    """The exact product of literal factors, or None if any factor is not a literal."""
+    from .canonical import number
+    q = Fraction(1)
+    for x in factors:
+        if (v := number(x)) is None:
             return None
-    axis = eps = None
-    match a:
-        case term.Co(fn="div", args=(w, term.Co(fn="add", args=(
-                term.Red(how="sum", over=(axis,), arg=u), term.Const(labels=()) as eps)))) if u is w:
-            a = w
-    match a:
-        case term.Co(fn="mul", args=(s, term.Sel(finite=False) as sel)):
-            n = sel.along
-            if (axis is not None and n != axis or n.sort != term.FEATURE
-                    or s.labels[-1:] != (n,) or v.labels[:len(s.labels)] != s.labels
-                    or any(lab.sort == term.FEATURE for lab in s.labels[:-1])
-                    or total.labels != tuple(lab for lab in v.labels if lab != n)):
-                return None
-            if sel.arg is s:
-                return s, v, sel, axis is not None, eps, scale
-            match sel.arg:
-                case term.Co(fn="add", args=(x, term.Buf(labels=(bias,)))) if x is s and bias == n:
-                    return s, v, sel, axis is not None, eps, scale
+        q *= v
+    return q
+
+
+class Scale(NamedTuple):
+    constant: term.Const
+    fused: bool
+
+    def resolve(self, op, ctx):
+        return self.constant.resolve(ctx) * (ctx.factor(op) if self.fused else 1.)
+
+
+def _split(args, role):
+    """Partition a product by role, preserving multiplicity even for repeated operands."""
+    yes, no = [], []
+    for arg in args:
+        (yes if role(arg) else no).append(arg)
+    return yes, no
+
+
+def _ranked(rank):
+    """The ranking and the operands of its additive translation, if any: the terms `_ranking` can read as the score."""
+    return (rank, *rank.args) if isinstance(rank, term.Co) and rank.fn == "add" and rank.attr is None else (rank,)
+
+
+def _ranking(sel, score):
+    """A detached ranking port. A registered additive bias must translate with the score, live and held."""
+    from .bounds import character
+    from .correspondence import _local
+    rank, *operands = _ranked(sel.arg)
+    if rank is score:
+        return True
+    if not operands:
+        return False
+    sources, offsets = _split(operands, lambda x: x is score)
+    if len(sources) != 1 or len(offsets) != 1:
+        return False
+    bias, = offsets
+    if bias.labels != (sel.along,):
+        return False
+    if not core.available():
+        # The registered balancing buffer has the stated SELECTION_BIAS premise. No new binding without a core.
+        return isinstance(bias, term.Buf)
+    # A compound external ranking has no binding or update law. Never expand its shared prefixes here.
+    if term.children(bias) or not isinstance(bias, (term.Buf, term.Const)):
+        return False
+    ports, others = {score: term.Input(score.labels, 0)}, ()
+    if isinstance(bias, term.Buf) and bias.recorded is None:
+        # Check the ranking law for every external bias, not a range for its runtime value.
+        ports[bias] = term.Input(bias.labels, 1)
+        others = (bias.labels,)
+    action = character(_local(rank, ports), (sel.along,), others)
+    return action is not None and action.value == action.held == core.Shift("shifted", 1)
+
+
+def _restriction(factors, axis):
+    """(score, indicator, literal) of a product of literals and an indicator of the largest entries of the score it
+    multiplies (or of its registered translation) along ``axis``."""
+    from .bounds import own_sum, ratio
+    selectors, rest = _split(factors, lambda x: isinstance(x, term.Sel))
+    if len(selectors) != 1:
+        return None
+    indicator, = selectors
+    scores, literals = _split(rest, lambda x: x.labels == indicator.labels)
+    if len(scores) != 1 or (q := _constant_product(literals)) is None or indicator.along != axis or indicator.finite:
+        return None
+    score, = scores
+    if own_sum(score):
+        row = ratio(score)
+        if row is None or row.axes != (axis,) or row.sink is not None:
+            return None
+    return (score, indicator, q) if _ranking(indicator, score) else None
+
+
+def _measure(weight, axis):
+    """Restriction by an indicator, with its literal factor; division by selected mass is a separate route premise
+    and takes no literal (it would rescale the floor)."""
+    from .bounds import own_sum
+    floor = None
+    if normalized := own_sum(weight):
+        weight, axes, floor = normalized
+        if floor is None:
+            floor = term.Const((), 0.)
+        if axes != (axis,) or not isinstance(floor, term.Const) or floor.labels:
+            return None
+    # The ranked score is one factor however it is spelled: find the indicator, then stop at what it ranks.
+    selectors = [x for x in _product(weight) if isinstance(x, term.Sel)]
+    if len(selectors) != 1:
+        return None
+    factors = _product(weight, frozenset(_ranked(selectors[0].arg)))
+    restriction = _restriction(factors, axis)
+    # A literal in a normalised measure cancels at floor 0 and rescales any other floor: neither is the route's scale.
+    # Without the core, only the two-factor measure.
+    if restriction is None or floor is not None and restriction[2] != 1 or not core.available() and len(factors) != 2:
+        return None
+    score, indicator, q = restriction
+    return score, indicator, floor, q
+
+
+@fact
+def selected_sum(t):
+    """A product, in any association and order, of literals, at most one fused multiplier and one linear contraction
+    over a member axis of an indicator-restricted measure with a value operand."""
+    from .canonical import _literal as literal
+    from .contractions import summed
+    totals, factors = _split(_product(t), lambda x: type(x) is term.Ein)
+    if len(totals) != 1:
+        return None
+    total, = totals
+    axes = summed(total)
+    if len(axes) != 1:
+        return None
+    axis, = axes
+    if axis.sort != term.FEATURE or axis.dim is None:
+        return None
+    fused, rest = _split(factors, lambda x: isinstance(x, term.Fac) and not x.labels)
+    if len(fused) > 1 or (q := _constant_product(rest)) is None:
+        return None
+    if not core.available() and len(rest) > 1:
+        return None  # correspondence through literals needs the core's normal form
+    measures, values = [], []
+    for arg in total.args:
+        if measure := _measure(arg, axis):
+            measures.append(measure)
+        else:
+            values.append(arg)
+    if len(measures) != 1 or len(values) != 1:
+        return None
+    (s, sel, floor, inner), = measures
+    v, = values
+    scale = Scale(literal(q * inner), bool(fused))
+    if (s.labels[-1:] == (axis,) and v.labels[:len(s.labels)] == s.labels
+            and not any(l.sort == term.FEATURE for l in s.labels[:-1])
+            and t.labels == total.labels == tuple(l for l in v.labels if l != axis)):
+        return s, v, sel, floor is not None, floor, scale
     return None
+
+
+def matching_positions(scores, values, counts, ctx=None):
+    """Gather requires identical position domains, including the recorded physical sizes behind equal scales."""
+    from ..index_maps import FREE, local_axis
+    left, right = scores.physical_layout, values.physical_layout
+    if counts is None and left is right is None:
+        return True  # abstract moment ports: the supplied common layout premise
+    if (left is None or right is None or None in left or left[-len(scores.dims):] != scores.dims
+            or right[-len(values.dims):] != values.dims):
+        return False
+    lead = left[:-len(scores.dims)]
+    if lead != right[:-len(values.dims)]:
+        return False
+    if counts is None:
+        return True
+    cache = getattr(ctx, "notes", memo.table(matching_positions)).setdefault(local_axis, {})
+    a, b = (local_axis(x, counts, cache) for x in (scores, values))
+    if a is None or a != b or a is FREE and len(lead) > 1:
+        return False
+    if getattr(ctx, "position_axis", None) is not None and ctx.position_axis(scores) != ctx.position_axis(values):
+        return False
+    # Additional recorded axes have no IndexMap transport. Do not equate unrelated runtime bindings.
+    for i in range(len(lead)):
+        for recording in (counts.position_extents, getattr(ctx, "position_extents", {})):
+            x, y = (recording.get((port.name, i)) for port in (scores, values))
+            if x != y or x is not None and x[1] is None:
+                return False
+    return True
 
 
 def matches(normalize, parts_):
@@ -67,7 +229,8 @@ def applies(op, parts_):
             # A global no-flip certificate must still hold on a ray. A ray alone cannot certify the whole family.
             and (not op.attrs["selects_all"] or sel.every)
             and (sel.arg is not scores) == op.attrs["selection_bias"]
-            and (not normalized or floor.value == op.attrs["eps"]) and scale.value == op.attrs["base_scale"])
+            and (not normalized or floor.value == op.attrs["eps"]) and scale.fused
+            and scale.constant.value == op.attrs["base_scale"])
 
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")

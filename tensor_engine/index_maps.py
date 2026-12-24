@@ -289,11 +289,16 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     from .counts import CountAnalysis
     analysis = CountAnalysis(graph.counts)
 
+    from .graph import physical_count
+    shared = {}
+
     def source(t):
-        return _source(graph, t, analysis)
+        extent = _source(t, analysis, shared)
+        return extent._replace(axis=physical_count(graph, extent.axis))
 
     def transfer(op, ins):
-        return _transfer(op, ins, analysis, building)
+        extent = _transfer(op, ins, analysis, building, shared)
+        return extent._replace(axis=physical_count(graph, extent.axis))
     if not building:
         return dataflow.forward(graph, "position extents", source, transfer)
     value, done = _BUILDING.get(graph, ({}, 0))
@@ -302,16 +307,38 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     return value
 
 
-def _source(graph: Graph, t: Tensor, analysis) -> Extent:
+def local_axis(t, counts, cache, *, physical=False):
+    """The same extent pass for a standalone prediction, where only the upstream ops are available."""
+    from .counts import CountAnalysis
+    from .graph import CountDAG
+    from .primitives.base import _upstream
+    if counts is None:
+        return None
+    key = id(counts), physical
+    if key not in cache:
+        cache[key] = CountAnalysis(counts), CountDAG(), None if physical else {}, {}
+    analysis, dag, shared, known = cache[key]
+
+    def read(x):
+        return _source(x, analysis, shared) if x.producer is None else known[x.producer]
+
+    for op in _upstream(t, known):
+        extent = _transfer(op, [read(x) for x in op.inputs], analysis, False, shared)
+        known[op] = extent._replace(axis=dag.emit(dag.read(extent.axis)))
+    return read(t).axis
+
+
+def _source(t: Tensor, analysis, shared) -> Extent:
     from .counts import POSITION_FREE, Positions, layout_positions, layout_lead
     from .exponents import ONE
     count = layout_positions(t, analysis) or Positions(layout_lead(t) or t.name, ONE)
     layout = t.physical_layout
-    sequence = layout is None or tuple(layout[:2]) == ("batch", graph.counts.seq) and len(layout) == 2 + len(t.dims)
-    return Extent(FREE if count == POSITION_FREE else _shared(graph.counts, _input_axis(graph, t)), count, sequence)
+    sequence = layout is None or tuple(layout[:2]) == ("batch", analysis.counts.seq) and len(layout) == 2 + len(t.dims)
+    axis = FREE if count == POSITION_FREE else _shared(analysis.counts, _input_axis(analysis.counts, t), shared)
+    return Extent(axis, count, sequence)
 
 
-def _input_axis(graph: Graph, t: Tensor):
+def _input_axis(counts, t: Tensor):
     """A graph input's position axis extent: its layout's after the batch's (a traced one its runtime extent, which a run
     may change; one rewritten to its scale, a position reduction's, the recorded axis it is); None where it has none
     there."""
@@ -319,10 +346,10 @@ def _input_axis(graph: Graph, t: Tensor):
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch" or any(layout[1] is d for d in t.dims):
         return None
-    return ("input", t.name, 1) if is_mono(layout[1]) and (t.name, 1) in graph.counts.position_extents else layout[1]
+    return ("input", t.name, 1) if is_mono(layout[1]) and (t.name, 1) in counts.position_extents else layout[1]
 
 
-def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
+def _transfer(op: Op, ins: list, analysis, building: bool, shared) -> Extent:
     from .counts import POSITION_FREE, layout_positions, absolute
     from .primitives import of
     from .primitives.base import key_axis, pairwise_contractions
@@ -340,22 +367,24 @@ def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:
         return Extent(axis, None, sequence)        # its layout not final: not read
     if count is None:
         count = recorded
-    recorded_axis = _shared(analysis.counts, _recorded_axis(op.output))
+    recorded_axis = _shared(analysis.counts, _recorded_axis(op.output), shared)
     return Extent(FREE if count == POSITION_FREE else recorded_axis if axis is None else axis, count, sequence)
 
 
-def _shared(counts, expr):
+def _shared(counts, expr, known):
     """``expr`` with each graph input axis named by the first recording its extent law
     (`Graph.counts.position_extents`, a known scale: equal at every shape), as `frontend` names input layouts, so one
     extent has one name."""
-    if not isinstance(expr, tuple):
+    if known is None or not isinstance(expr, tuple):
         return expr
     if expr[0] == "input":
         recorded = counts.position_extents.get(expr[1:])
         if recorded is None or recorded[1] is None:
             return expr
         return ("input", *next(key for key, extent in counts.position_extents.items() if extent == recorded))
-    return (expr[0], *(_shared(counts, arg) for arg in expr[1:]))
+    if id(expr) not in known:
+        known[id(expr)] = expr, (expr[0], *(_shared(counts, arg, known) for arg in expr[1:]))
+    return known[id(expr)][1]
 
 
 def recorded_index(t: Tensor) -> int | None:
@@ -428,10 +457,19 @@ def _broadcast(axes: list):
     placed = [a for a in axes if a is not FREE]
     if not placed:
         return FREE
-    if wide := [a for a in placed if a is not None and at_least(a, 2)]:
-        return wide[0]
-    found = {a for a in placed if not _one(a)} or set(placed)
-    return found.pop() if len(found) == 1 and None not in found else None
+    candidates = [a for a in placed if not _one(a)] or placed
+    if all(a == candidates[0] for a in candidates):
+        return candidates[0]
+    # The optional wider witness must be local: do not encode a growing dynamic prefix at every use.
+    from .graph import _CountTuple
+    for a in candidates:
+        if isinstance(a, _CountTuple) and a.fixed is not None:
+            if at_least(a.fixed, 2):
+                return a
+        elif a is not None and not (isinstance(a, tuple) and any(
+                isinstance(x, tuple) and x[0] != "input" for x in a[1:])) and at_least(a, 2):
+            return a
+    return None
 
 
 def _one(extent) -> bool:
@@ -473,6 +511,7 @@ class _Encoder:
     def __init__(self):
         self.ids: dict = {}
         self.named: list = []
+        self.supported = True
 
     def id(self, obj) -> str:
         if obj not in self.ids:
@@ -481,29 +520,46 @@ class _Encoder:
         return self.ids[obj]
 
     def expr(self, e) -> str:
-        if isinstance(e, _Bound):
-            return f"B {self.expr(e.extent)}"
-        if isinstance(e, (bool, float, Fraction)):      # no leaf, outside the class
-            return f"o ={self.id(e)} {_token(exact_count(e))} 0"
-        if isinstance(e, int):
-            return f"c {e}"
-        if isinstance(e, Dim) and e.extent is not None:
-            return f"d {self.id(e)} {e.extent}"
-        if not isinstance(e, tuple) or e[0] == "input":
-            return f"l {self.id(e)}"
-        kind, *args = e
-        if kind in _KINDS:
-            return " ".join([_KINDS[kind], str(len(args)), *map(self.expr, args)])
-        if kind == "floordiv" and len(args) == 2:
-            return f"/ {self.expr(args[0])} {self.expr(args[1])}"
-        if kind == "conv" and all(type(v) is int for v in args[1:]):     # its `count_value`, in the core's arithmetic
-            return self.expr(conv_extent(*args))
-        if kind == "slice" and len(args) == 4 and all(b is None or type(b) is int for b in args[1:]):
-            return " ".join(["s", self.expr(args[0]), *("_" if b is None else str(b) for b in args[1:])])
-        if kind == "slice":     # its kind names the bounds present, so different slices stay apart
-            kind = "slice" + "".join("0" if b is None else "1" for b in args[1:])
-            args = [args[0], *(b for b in args[1:] if b is not None)]
-        return " ".join(["o", kind, _token(exact_count(e)), str(len(args)), *map(self.expr, args)])
+        from .counts import MAX_COUNT_TERMS
+        seen = {}
+        remaining = MAX_COUNT_TERMS
+
+        def encode(e):
+            nonlocal remaining
+            remaining -= 1
+            if remaining < 0:
+                self.supported = False
+                return "_"
+            if isinstance(e, _Bound):
+                return f"B {encode(e.extent)}"
+            if isinstance(e, (bool, float, Fraction)):      # no leaf, outside the class
+                return f"o ={self.id(e)} {_token(exact_count(e))} 0"
+            if isinstance(e, int):
+                return f"c {e}"
+            if isinstance(e, Dim) and e.extent is not None:
+                return f"d {self.id(e)} {e.extent}"
+            if not isinstance(e, tuple) or e[0] == "input":
+                return f"l {self.id(e)}"
+            # No references on the tree wire. Invalidate this query rather than unroll a shared composite.
+            if id(e) in seen or len(e) - 1 > remaining:
+                self.supported = False
+                return "_"
+            seen[id(e)] = e
+            kind, *args = e
+            if kind in _KINDS:
+                return " ".join([_KINDS[kind], str(len(args)), *map(encode, args)])
+            if kind == "floordiv" and len(args) == 2:
+                return f"/ {encode(args[0])} {encode(args[1])}"
+            if kind == "conv" and all(type(v) is int for v in args[1:]):     # its `count_value`, in the core's arithmetic
+                return encode(conv_extent(*args))
+            if kind == "slice" and len(args) == 4 and all(b is None or type(b) is int for b in args[1:]):
+                return " ".join(["s", encode(args[0]), *("_" if b is None else str(b) for b in args[1:])])
+            if kind == "slice":     # its kind names the bounds present, so different slices stay apart
+                kind = "slice" + "".join("0" if b is None else "1" for b in args[1:])
+                args = [args[0], *(b for b in args[1:] if b is not None)]
+            return " ".join(["o", kind, _token(exact_count(e)), str(len(args)), *map(encode, args)])
+
+        return encode(e)
 
     def span(self, s) -> str:
         return "F" if s is FREE else "N" if s is None else f"E {self.expr(s)}"
@@ -621,6 +677,8 @@ def transfer(inputs: list[Input], out_span, out_dims: tuple, out: Reads, at) -> 
                          str(len(x.dims)), *map(e.id, x.dims)]) for x in inputs]
     rest = " ".join([str(len(encoded)), *encoded, e.span(out_span), str(len(out_dims)), *map(e.id, out_dims),
                      e.reads(out)])
+    if not e.supported:
+        return _anywhere(inputs, out_span, out_dims, out, at)
     d = _Decoder(ask(f"reads.pullev {rest}" if at is EVENTUALLY else f"reads.pull 0 {at} {rest}"), e.named)
     found = [d.reads() for _ in range(d.int())]
     return found, d.thresholds() if at is EVENTUALLY else ()
@@ -718,6 +776,8 @@ def _seed(least, at) -> tuple[Reads, tuple]:
     """A loss input's read, some position claimed only where proven (`seedAt_holds`), and the thresholds recorded."""
     e = _Encoder()
     floor = "_" if least is None else e.expr(least)
+    if not e.supported:
+        return _seed_anywhere(least, at)
     d = _Decoder(ask(f"reads.seedev {floor}" if at is EVENTUALLY else f"reads.seed {at} {floor}"), e.named)
     return d.flat(), d.thresholds() if at is EVENTUALLY else ()
 
@@ -729,7 +789,9 @@ def _never(extent, c: int) -> bool:
 @core.verified(_never)
 def at_least(extent, c: int) -> bool:
     """Whether ``extent`` is at least ``c`` at every shape (`atLeastAt_sound`)."""
-    return ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
+    e = _Encoder()
+    expr = e.expr(extent)
+    return e.supported and ask(f"reads.atleast 1 {expr} {c}") == "true"
 
 
 @core.verified(lambda queries, keys, count, width, ratio, group, need: (None, False))
@@ -737,6 +799,8 @@ def mask_lag(queries, keys, count, width, ratio, group, need) -> tuple[int | Non
     """First row with `need` visible members, and whether no row can have that many (`maskLag_sound`)."""
     e = _Encoder()
     axes = f"{e.span(queries)} {e.expr(keys)} {e.expr(count)} {e.expr(width)}"
+    if not e.supported:
+        return None, False
     lag, short = ask(f"reads.mask {axes} {_token(ratio)} {group} {need}").split()
     return (None if lag == "_" else int(lag)), short == "1"
 
@@ -931,6 +995,23 @@ def rests_on_counts(graph: Graph, cut) -> Fired:
                for t, read in reads(graph, cut)[0].items())
 
 
+def _floor_join(parts):
+    """max is associative and idempotent. Keep common lower bounds once, without hashing their trees."""
+    from .counts import MAX_COUNT_TERMS
+    if len(parts) < 2:
+        return parts[0] if parts else 0
+    terms = {}
+    for part in parts:
+        joined = isinstance(part, tuple) and part[0] == "max"
+        if joined and len(part) > MAX_COUNT_TERMS + 1:
+            return ("max", *parts)
+        for x in (part[1:] if joined else (part,)):
+            terms[id(x)] = x
+            if len(terms) > MAX_COUNT_TERMS:
+                return ("max", *parts)  # retain the DAG; the bounded wire may decline it
+    return next(iter(terms.values())) if len(terms) == 1 else ("max", *terms.values())
+
+
 def _floors(graph: Graph, spans: dict) -> dict:
     """Per tensor, (a lower bound on its position count, as an expression in the free counts (None: no positions); the
     `fitted_blocks` outputs its expression contains). An underived input's is a free count; an op's underived axis has
@@ -950,7 +1031,7 @@ def _floors(graph: Graph, spans: dict) -> dict:
         # a kept input's positions are the output's; a regroup or covering windows leave at least one
         found = [(n if m.keeps else ("min", n, 1), basis) for m, (n, basis) in zip(of(op).index_map(op).inputs, ins)
                  if n is not None and (m.keeps or m.kind == "regroup" or m.positions == ("window", True))]
-        floor = 0 if not found else found[0][0] if len(found) == 1 else ("max", *(n for n, _ in found))
+        floor = _floor_join([n for n, _ in found])
         return floor, frozenset().union(*(basis for _, basis in found))
     return dataflow.forward(graph, "position floors", lambda t: (None, frozenset()) if spans[t] is FREE else (
         (_Count(t.name), frozenset({_Count(t.name)})) if spans[t] is None else (_Bound(spans[t]), frozenset())), least)

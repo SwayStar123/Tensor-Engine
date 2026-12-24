@@ -220,7 +220,12 @@ class GraphModel(torch.nn.Module):
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
                            factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth)
+                           init_growth=self.init_growth, position_axis=lambda t: self._extents[t].axis)
+
+    @cached_property
+    def _extents(self):
+        from .index_maps import extents
+        return extents(self.graph)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -343,7 +348,8 @@ class GraphModel(torch.nn.Module):
         and Gram over those features are read at their means, under the indicated assumptions."""
         from .defn.laws import Law, opaque
         state: dict[Tensor, Law] = {}
-        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=None if unit_inputs else state)
+        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, declared_moments=False,
+                      moments=None if unit_inputs else state)
         own: dict[Tensor, dict[Op, float]] = {}        # each tensor's coefficient on an own-row source's output
         out: dict[str, list] = {}
 

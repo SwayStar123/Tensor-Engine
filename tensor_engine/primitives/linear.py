@@ -361,7 +361,7 @@ class Linear(MatrixUse):
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
                scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
                positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None,
-               over: tuple[Dim, ...] | None = None, parameter_transpose: bool | None = None) -> Tensor:
+               over: Dim | tuple[Dim, ...] | None = None, parameter_transpose: bool | None = None) -> Tensor:
         """Contract trailing feature dims with a weight matrix of shape ``out + over`` (default: all feature dims).
 
         ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
@@ -374,7 +374,7 @@ class Linear(MatrixUse):
         the traced base build, before the broadcast feature dims (`Graph.base_uses`).
         """
         out = as_dims(out)
-        over = x.dims if over is None else over
+        over = x.dims if over is None else as_dims(over)
         if not over or x.dims[-len(over):] != over:
             raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
         prefix = x.dims[:-len(over)]

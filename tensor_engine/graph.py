@@ -19,6 +19,7 @@ import copy
 import itertools
 import math
 import weakref
+from collections import Counter
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from collections.abc import Callable
@@ -71,25 +72,228 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
 CountExpr = Union[None, int, str, tuple, Dim]
 
 
+class ExtentTuple(tuple):
+    """Immutable count terms can be shared by attribute owners. Cache the tuple hash per node."""
+
+    def __new__(cls, parts):
+        node = super().__new__(cls, parts)
+        node._hash = tuple.__hash__(node)
+        return node
+
+    def __hash__(self):
+        return self._hash
+
+    def __eq__(self, other):
+        if not isinstance(other, tuple):
+            return NotImplemented
+        seen, pending = set(), [(self, other)]
+        while pending:
+            x, y = pending.pop()
+            if x is y:
+                continue
+            if isinstance(x, tuple) and isinstance(y, tuple):
+                pair = id(x), id(y)
+                if pair in seen:
+                    continue
+                if len(x) != len(y):
+                    return False
+                seen.add(pair)
+                pending.extend(zip(x, y))
+            elif not x == y:
+                return False
+        return True
+
+    def __ne__(self, other):
+        if not isinstance(other, tuple):
+            return NotImplemented
+        return not self == other
+
+    def __repr__(self):
+        # Even diagnostics must not print a shared expression once per path.
+        ids, nodes, pending = {}, [], [(self, False)]
+        while pending:
+            x, done = pending.pop()
+            if id(x) in ids:
+                continue
+            if not done:
+                pending.append((x, True))
+                pending.extend((a, False) for a in x if isinstance(a, ExtentTuple))
+                continue
+            ids[id(x)] = len(nodes)
+            nodes.append(tuple(f"@{ids[id(a)]}" if isinstance(a, ExtentTuple) else a for a in x))
+        return f"CountDAG({nodes!r})"
+
+    def __deepcopy__(self, memo):
+        pending = [(self, False)]
+        while pending:
+            node, done = pending.pop()
+            if id(node) in memo:
+                continue
+            if not done:
+                pending.append((node, True))
+                pending.extend((a, False) for a in node if isinstance(a, ExtentTuple))
+                continue
+            memo[id(node)] = type(node)(copy.deepcopy(x, memo) for x in node)
+        return memo[id(self)]
+
+    def __reduce__(self):
+        return type(self), (tuple(self),)
+
+
+class _CountTuple(ExtentTuple):
+    def __new__(cls, parts):
+        node = super().__new__(cls, parts)
+        # Reuse children's fixed-size evidence. A dynamic child is not an omitted slice argument.
+        if any(isinstance(x, cls) and x.fixed is None for x in node[1:]):
+            node.fixed = None
+        else:
+            node.fixed = exact_count(tuple(x.fixed if isinstance(x, cls) else x for x in node))
+        return node
+
+
+class CountDAG:
+    """Intern finite counts by constructor and child addresses, never by hashing a nested expression."""
+
+    def __init__(self):
+        self._sources = {}
+        self._ids = {}
+        self._expressions = {}
+        self._multiples = {}
+
+    def join(self, parts):
+        """One step per join: retain shared subexpressions, folding repeated copies by multiplicity."""
+        key = ("add", parts)
+        if key in self._ids:
+            return self._ids[key]
+        node = self._ids[key] = len(self._ids)
+        terms = []
+        for child, copies in Counter(parts).items():
+            factor, base = self._multiples.get(child, (1, self._expressions[child]))
+            factor *= copies
+            terms.append(base if factor == 1 else _CountTuple(("mul", factor, base)))
+            if len(parts) == copies:
+                self._multiples[node] = factor, base
+        # A unary sum is explicit: a bare None would mean an omitted bound inside a slice.
+        self._expressions[node] = (terms[0] if len(terms) == 1 and len(parts) > 1
+                                   else _CountTuple(("add", *terms)))
+        return node
+
+    def read(self, expr):
+        pending = [(expr, False)]
+        while pending:
+            x, done = pending.pop()
+            if id(x) in self._sources:
+                continue
+            if isinstance(x, tuple):
+                op, *args = x
+                if not done:
+                    pending.append((x, True))
+                    pending.extend((a, False) for a in args)
+                    continue
+                parts = tuple(self._sources[id(a)][1] for a in args)
+                if op == "add":
+                    node = self.join(parts)
+                else:
+                    key = (op, parts)
+                    node = self._ids.setdefault(key, len(self._ids))
+                    if node not in self._expressions:
+                        self._expressions[node] = _CountTuple((op, *(self._expressions[a] for a in parts)))
+            else:
+                node = self._ids.setdefault((None, type(x), x), len(self._ids))
+                self._expressions[node] = x
+            self._sources[id(x)] = x, node
+        return self._sources[id(expr)][1]
+
+    def emit(self, root):
+        expr = self._expressions[root]
+        self._sources[id(expr)] = expr, root
+        return expr
+
+
+def count_tree(expr):
+    """The tree-only size wires must not unroll a shared count. Evaluation itself stays exact."""
+    from .counts import MAX_COUNT_TERMS
+    seen, pending = set(), [expr]
+    while pending:
+        node = pending.pop()
+        if len(seen) >= MAX_COUNT_TERMS:
+            return False
+        if not isinstance(node, tuple) or not node or node[0] == "input":
+            continue
+        if id(node) in seen:
+            return False
+        seen.add(id(node))
+        pending.extend(node[1:])
+    return True
+
+
+_COUNT_TERMS = weakref.WeakKeyDictionary()
+
+
+def physical_count(graph, expr):
+    """Keep immutable prefixes shared across distinct consumers in the same graph."""
+    if not isinstance(expr, tuple) or isinstance(expr, _CountTuple):
+        return expr
+    lengths = _COUNT_TERMS.setdefault(graph, CountDAG())
+    return lengths.emit(lengths.read(expr))
+
+
 def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -> tuple:
     """A convolution's output extent over ``source`` positions, as an add / floordiv expression."""
     return ("add", ("floordiv", ("add", source, 2 * padding - dilation * (kernel - 1) - 1), stride), 1)
 
 
-def count_value(expr: CountExpr, leaf) -> int:
+_MAX_COUNT_BITS = 4096  # decline before a shared product creates an exponentially large integer
+
+
+def count_value(expr: CountExpr, leaf, *, _memo=None, _special=None, _fixed=False) -> int:
     """The value of a count or traced extent expression; ``leaf`` gives that of a graph input's axis
     ``("input", name, axis)``, of a `Dim` (its size), of None (the sequence length) and of "batch"."""
     if isinstance(expr, int):
         return expr
     if not isinstance(expr, tuple) or expr[0] == "input":
         return leaf(expr)
-    kind, *args = expr
+    # Index maps share subexpressions. Hashing a nested tuple would itself expand every shared path.
+    memo = {} if _memo is None else _memo
+
+    stack = [(expr, False)]
+    while stack:
+        node, done = stack.pop()
+        if id(node) in memo:
+            continue
+        if isinstance(node, int):
+            value = node
+        elif not isinstance(node, tuple) or node[0] == "input":
+            value = leaf(node)
+        else:
+            kind, *args = node
+            # Rounding and resize take a literal ratio, not another count.
+            children = args[:1] if kind in ("round", "resize") else args
+            if not done:
+                stack.append((node, True))
+                stack.extend((children[i], False) for i in reversed(range(len(children)))
+                             if not (kind == "slice" and i and children[i] is None))
+                continue
+            values = [None if kind == "slice" and i and a is None else memo[id(a)][1]
+                      for i, a in enumerate(children)]
+            oversized = kind == "mul" and sum(abs(int(x)).bit_length() for x in values) > _MAX_COUNT_BITS
+            if oversized and _fixed:
+                return None
+            value = NotImplemented if oversized else _count_step(node, values, _special)
+            if value is NotImplemented:
+                raise ValueError(f"unsupported or oversized count operation {kind!r}")
+        memo[id(node)] = node, value
+    return memo[id(expr)][1]
+
+
+def _count_step(expr, values, special):
+    kind = expr[0]
     if kind == "slice":
-        start, stop, step = (None if arg is None else count_value(arg, leaf) for arg in args[1:])
-        return len(range(count_value(args[0], leaf))[slice(start, stop, step)])
+        return len(range(values[0])[slice(*values[1:])])
     if kind == "resize":
-        return math.floor(count_value(args[0], leaf) * args[1])
-    values = [count_value(arg, leaf) for arg in args]
+        return math.floor(values[0] * expr[2])
+    if special is not None and kind in ("broadcast", "round"):
+        return special(expr, values)
     if kind == "add":
         return sum(values)
     if kind == "mul":
@@ -99,12 +303,12 @@ def count_value(expr: CountExpr, leaf) -> int:
     if kind == "mod":
         return values[0] % values[1]
     if kind == "conv":
-        return count_value(conv_extent(*values), leaf)
+        return count_value(conv_extent(*values), None)  # fixed expansion on already evaluated integers
     if kind == "pool":
         source, kernel, stride, padding, dilation, ceil_mode = values
         output = (source + 2 * padding - dilation * (kernel - 1) - 1 + (stride - 1 if ceil_mode else 0)) // stride + 1
         return output - 1 if ceil_mode and (output - 1) * stride >= source + padding else output
-    raise ValueError(f"unknown count expression {expr!r}")
+    return NotImplemented
 
 
 class _Unfixed(Exception):
@@ -114,6 +318,9 @@ class _Unfixed(Exception):
 def exact_count(expr: CountExpr, *, positions=None, undeclared=None) -> int | None:
     """The count at every shape. Optional fixed position bindings and a trial extent for
     fixed dimensions lacking a declared size let a statistic distinguish those unknowns."""
+    if isinstance(expr, _CountTuple) and positions is None and undeclared is None:
+        return expr.fixed
+
     def leaf(value):
         if isinstance(value, Dim) and not value.size.powers:
             if value.extent is not None:
@@ -126,7 +333,7 @@ def exact_count(expr: CountExpr, *, positions=None, undeclared=None) -> int | No
                 return base
         raise _Unfixed
     try:
-        return count_value(expr, leaf)
+        return count_value(expr, leaf, _fixed=True)
     except _Unfixed:
         return None
 
@@ -786,11 +993,25 @@ class Graph:
         def mapped(m: Mono) -> Mono:
             return along_scale(m, rates, axis)
 
+        layouts = {}
+
         def mapped_entry(entry):
-            # a layout entry: a scale, or a count expression over entries (`counts.raw_scale`), e.g. a concat's add
-            if is_mono(entry):
-                return mapped(entry)
-            return tuple(map(mapped_entry, entry)) if isinstance(entry, tuple) else entry
+            # Share remapped layout/count prefixes across the graph.
+            pending = [(entry, False)]
+            while pending:
+                x, done = pending.pop()
+                if id(x) in layouts:
+                    continue
+                if not isinstance(x, tuple):
+                    result = mapped(x) if is_mono(x) else x
+                elif done:
+                    result = tuple(layouts[id(arg)][1] for arg in x)
+                else:
+                    pending.append((x, True))
+                    pending.extend((arg, False) for arg in x)
+                    continue
+                layouts[id(x)] = x, result
+            return layouts[id(entry)][1]
 
         g = copy.deepcopy(self)
         g.counts.seq = mapped(g.counts.seq)
@@ -814,6 +1035,9 @@ class Graph:
                     op.attrs[key] = mapped(value)
                 elif isinstance(value, Reduction):
                     op.attrs[key] = value.mapped(mapped)
+                elif isinstance(value, _CountTuple):
+                    # Dim hashes changed after deepcopy. Intern afresh from the mapped dimensions.
+                    op.attrs[key] = physical_count(g, tuple(value))
             if op.free_axes is not None:
                 op.attrs["free_axes"] = (axis,) if any(rates.get(a) for a in op.free_axes) else ()
             if op.own_pairs is not None:
@@ -923,7 +1147,8 @@ class Graph:
         """The graph's whole content (ops, their wiring, names, dims, attributes, pair counts and parameter
         declarations; the loss, returned and unit-scale tensors; the depth ties): ops are mutated in place."""
         return (tuple((id(op), op.kind, op.output.name, op.output.dims, tuple((id(t), t.dims) for t in op.inputs),
-                       repr(op.param), repr(op.attrs), repr(op.own_pairs)) for op in self.ops),
+                       repr(op.param), tuple((k, v if isinstance(v, _CountTuple) else repr(v))
+                                             for k, v in op.attrs.items()), repr(op.own_pairs)) for op in self.ops),
                 tuple(map(id, self.loss_inputs)), tuple(map(id, self.return_inputs)), tuple(map(id, self.unit_tensors)),
                 tuple(sorted(self.depth_tied)))
 

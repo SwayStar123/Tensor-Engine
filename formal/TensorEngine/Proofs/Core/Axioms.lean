@@ -37,6 +37,7 @@ import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
+import TensorEngine.Proofs.Core.ShiftCharacter
 import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
@@ -54,6 +55,20 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms Term.Bound.Holds.nn
+#print axioms Term.Bound.Holds.pos
+#print axioms Term.Valued.rowReady_leaf
+#print axioms Term.Valued.domain_sound
+#print axioms Term.Valued.range_sound
+#print axioms Term.Valued.shift_sound
+#print axioms Term.Valued.rewrite_row
+#print axioms Term.Valued.recenter
+#print axioms Term.Valued.vjp_zero
+#print axioms Term.Valued.simplex_sound
+#print axioms Term.Valued.edge_sound
+#print axioms Term.Valued.own_sound
+#print axioms Term.Valued.normalized_sound
+#print axioms Term.Valued.normalized_vjp
 #print axioms Projection.place_sound
 #print axioms Projection.paired_sound
 #print axioms AxisImage.coverage
@@ -97,7 +112,10 @@ namespace TensorEngine.Core
 #print axioms Premises.discharge_sound
 #print axioms Premises.room_sound
 #print axioms Premises.erasure_sound
+#print axioms Premises.massGuard_sound
+#print axioms Premises.privateWrite_sound
 #print axioms Premises.spread_sound
+#print axioms Premises.saturated_sound
 #print axioms Premises.contracted_sound
 #print axioms Premises.consumed_sound
 #print axioms Copy.support_sound

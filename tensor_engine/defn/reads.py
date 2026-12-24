@@ -61,9 +61,9 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
     return _wire(op, defn, query, tiles, False)[0]
 
 
-def valued(op: Op, defn: term.Defn, query="term", *, axes=()) -> tuple[str, tuple[term.Label, ...]]:
+def valued(op: Op, defn: term.Defn, query="term", *, axes=(), aliases=None) -> tuple[str, tuple[term.Label, ...]]:
     """The term's wire with each node's value data (`Core/TermEvalApi.lean`), and its labels in wire order."""
-    return _wire(op, defn, query, None, True, axes)
+    return _wire(op, defn, query, None, True, axes, aliases)
 
 
 def _literal(value):
@@ -182,13 +182,19 @@ def _degree_kernel(fn) -> str | None:
     return family
 
 
-def _wire(op, defn, query, tiles, values, axes=()):
+def _wire(op, defn, query, tiles, values, axes=(), aliases=None):
     labels = {lab: i for i, lab in enumerate(axes)}
     nodes = term.walk(defn.out)
+    if aliases:
+        # The wire has one node per input index, including repeated reads with the same labels.
+        nodes = [x for x in nodes if x not in aliases]
     if axes:
         # TermEval indexes supplied leaves by node. Give them stable addresses across operand permutations.
         nodes = sorted(nodes, key=lambda x: not isinstance(x, term.Param))
     ids = {id(t): k for k, t in enumerate(nodes)}
+
+    if aliases:
+        ids.update((id(x), ids[id(first)]) for x, first in aliases.items())
 
     def ls(labs) -> str:
         if query != "degrees":  # Value indexing uses the physical (possibly packed) axis.
@@ -199,6 +205,10 @@ def _wire(op, defn, query, tiles, values, axes=()):
         return " ".join([str(len(ts)), *(str(ids[id(t)]) for t in ts)])
 
     def size(e):
+        from ..graph import count_tree
+        return spelling(e) if count_tree(e) else "_"
+
+    def spelling(e):
         if isinstance(e, term.Label):
             return f"a {labels[e]}" if e in labels else "_"
         if isinstance(e, Dim):
@@ -212,7 +222,7 @@ def _wire(op, defn, query, tiles, values, axes=()):
                 return f"r {labels[a]} {q.numerator} {q.denominator}"
             if fn in ("add", "mul", "floordiv"):
                 symbol = {"add": "+", "mul": "*", "floordiv": "/"}[fn]
-                return f"{symbol} {size(a)} {size(b)}"
+                return f"{symbol} {spelling(a)} {spelling(b)}"
         return "_"
 
     def movement(t):
@@ -264,11 +274,15 @@ def _wire(op, defn, query, tiles, values, axes=()):
         return f"buffer {own} " + ("_" if rows is None else str(rows))
 
     bands = set()
+    # Row certificates need a finite source even for leaves that TermEval treats as free buffers.
+    unresolved = {id(t) for t in nodes if not core.finite_literal(t)} if query == "row.facts" else set()
 
     constructors = VALUE_NODES if query == "degrees" else CONSTRUCTORS
 
     def node(t) -> str:
         own = ls(t.labels)
+        if id(t) in unresolved:
+            return f"leaf {own}"
         if values and type(t) not in constructors:
             return f"opaque {own} 0"
         if isinstance(t, term.Input):
@@ -425,7 +439,7 @@ def _wire(op, defn, query, tiles, values, axes=()):
                 shown = visible_keys(op.inputs[i])
                 if shown is not None:
                     masks.append(f"{labels[k]} {int(shown.empty or shown.pairs is None)}")
-    vals = [str(len(nodes)), *(_value(t, index) for t in nodes)] if values else []
+    vals = [str(len(nodes)), *("_" if id(t) in unresolved else _value(t, index) for t in nodes)] if values else []
     if query in ("fold", "fold.history"):
         # A Bc's executed multiplicity is its own expression, not its label's extent.
         vals.extend(f"1 {index(t.ix.axis)} {size(t.ix.extent)}"

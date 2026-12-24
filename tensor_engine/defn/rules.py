@@ -338,15 +338,58 @@ def identity():
     return _port(0)
 
 
-def softmax_parts(t):
-    """The numerator and denominator share the *same* exponentials of centred logits."""
-    match t:
-        case term.Co(fn="div", args=(e, term.Red(how="sum", over=(axis,), arg=total))) if e is total:
-            match e:
-                case term.Co(fn="exp", args=(term.Co(fn="sub", args=(x, term.Stop(arg=term.Red(how="max") as shift))),)) if (
-                        shift.arg is x and shift.over == (axis,) and shift.groups == t.args[1].groups == 1):
-                    return x, axis
-    return None
+POSITIVE_MASS = Stated(
+    "positive mass in floating-point exponential rows",
+    "Every intermediate offset is finite in execution and source and emitted rows retain finite positive total "
+    "mass. Rounding (including underflow of individual "
+    "entries) preserves the predicted scales of weights and gradients.")
+
+
+PAIR_DOMAIN = Stated(
+    "uniform visible pair counts",
+    "The declared pair counts describe every contributing row block and each selection population, "
+    "including detached selectors, not just the largest source. Pair operands execute in their recorded "
+    "batch, position and trailing feature layouts. Every declared pair source covers its full domain. "
+    "Each intervening operation preserves these physical axes on every input without broadcasting, except "
+    "that a key concatenation appends the declared domains. Finite key counts match execution; an unspecified "
+    "count denotes the sequence length.")
+
+
+SELECTION_LAYOUT = Stated(
+    "common runtime position extents",
+    "The supplied score and value tensors have identical runtime leading shapes before the member axis. "
+    "All members, including those outside selection, are finite. Any selected normalization retains a positive "
+    "denominator in execution. The gather and its adjoint do not broadcast. "
+    "Contracting the indicator-restricted scores gives the same values and, with indices held, the same adjoints "
+    "as gathering those members and summing their weighted values, including any selected-mass normalization.")
+
+
+SELECTION_ORDER = Stated(
+    "floating-point ranking correspondence",
+    "Rounding preserves the selected indices, including at cutoff ties, and the scales of scores, "
+    "weighted values, and score and value gradients through all intermediate operations.")
+
+
+SMOOTH_ROWS = Stated(
+    "smooth live exponential rows",
+    "Live operations in the translation are differentiable, including a unique winner at every live maximum. "
+    "Detached row offsets are held fixed in the pullback.")
+
+
+class _Ratio(Reading):
+    """Justify recentering on the original wire, then bind the stable representative as usual."""
+
+    def representative(self):
+        from .bounds import ratio
+        row = ratio(self.source)
+        require(row and row.sink is self.resource and len(row.axes) == 1, self.source,
+                "a certified translation of the actual logits")
+        logits, (axis,) = row.logits, row.axes
+        operand, = self.operands
+        if operand.source is not logits:
+            operand = replace(operand, original=logits)
+        stable = term.softmax(logits, axis, sink=row.sink)
+        return Reading(stable, (operand,), self.build, resource=row.sink)
 
 
 def _contraction(t, product, visit):
@@ -410,21 +453,36 @@ def _fold(t, visit):
 
 
 def _coordinate(t, visit, local, region):
-    from . import normalise, selection
+    from . import normalise
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
         return Reading(t, (visit(x),), program.projection(t, parts), summary(normalise.normalise, 1), gain,
                        domain=lambda op: normalise.applies(op, parts))
-    if parts := selection.parts(t):
-        s, v, *_ = parts
-        return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
-                       domain=lambda op: selection.applies(op, parts))
-    if pair := softmax_parts(t):
-        x, axis = pair
-        if axis.sort == term.KEY:
-            return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
-        require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
-        return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
+    from .bounds import ratio
+    if row := ratio(t):
+        x, axes = row.logits, row.axes
+        require(len(axes) == 1, t, "a joint normalization law over these axes")
+        axis, = axes
+
+        if row.sink is not None:
+            require(row.sink.start is term.Start.DRAW, t, "a supported extra logit start")
+            # Moving query and key last leaves precisely the axes reshaped from the parameter.
+            require(tuple(l.sort for l in x.labels[:3]) == (term.BATCH, term.POSITION, term.KEY)
+                    and x.labels[2] == axis and x.labels[3:] == row.sink.labels
+                    and all(l.sort == term.FEATURE for l in row.sink.labels), t,
+                    "an extra logit layout with one parameter per trailing feature coordinate")
+
+        def build(g, name, factor, a):
+            if axis.sort == term.KEY:
+                count = program.pair_count(t, a)
+                if row.sink is None:
+                    return g.softmax(a, name, mask="none", key_count=count)
+                return g.sink_softmax(a, name, sink=name, mask="none", key_count=count)
+            require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
+            return g.feature_softmax(a, axis.dim, name)
+
+        premises = (POSITIVE_MASS, SMOOTH_ROWS) + ((PAIR_DOMAIN,) if axis.sort == term.KEY else ())
+        return _Ratio(t, (visit(x),), build, resource=row.sink, premises=premises)
     if t.fn in STEPS:
         return Reading(t, (visit(t.args[0]),), program.step(t.fn), step())
     if cell := region(t):
@@ -467,6 +525,11 @@ def _coordinate(t, visit, local, region):
 
 
 def _instruction(t, visit, local, region):
+    from . import selection
+    if parts := selection.selected_sum(t):
+        s, v, *_ = parts
+        return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
+                       domain=lambda op: selection.applies(op, parts), premises=(SELECTION_LAYOUT, SELECTION_ORDER))
     match t:
         case term.Input():
             return Reading(t, transfer=_port(t.index))
@@ -553,18 +616,23 @@ def _tables(root):
     return tables
 
 
+@memo.scope()
 def read(t: term.Term, *, local=False, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     from . import regions
-    regions.validate_inputs(t)
+    depth = regions.validate_inputs(t)
     ports, paths = regions.registry_paths(t)
     known, sources = {}, {}
+    for node in term.walk(t, auxiliary=True):
+        if isinstance(node, term.Ein):
+            require(type(node) is term.Ein, node, "a broadcast adjoint law for this contraction constructor")
     carriers = set()
     bounded = set()
     # The correspondence wire can name only one stored weight. Never reorder across allocations.
     nodes = term.walk(t)
     scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
-    if not scoped:
+    # Keep iterative certificates on their original DAG, not a second deep proposal.
+    if not scoped and depth <= regions.MAX_DEPTH:
         proposal = canonical(t, sources=sources, port=_peer_source)
         regions.validate_inputs(proposal)  # reassociation can deepen a balanced product
         if sum(isinstance(x, term.Param) for x in nodes) <= 1:
@@ -643,8 +711,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     if not local and any(isinstance(v, term.Param) for v in nodes):
         # Only ports visited by the arithmetic reader are free to allocate; opaque cuts own their internals.
         carriers.update(program.scaled_shifts(term.walk(t)).intersection(known))
-    if carriers:
-        result = replace(result, carriers=frozenset(carriers))
+        result = replace(result, carriers=frozenset(carriers),
+                         arithmetic_ports=frozenset(a for a in known if isinstance(a, term.Param)))
     if local and result.build is None:
         ports = {x.index: cell for x, cell in known.items() if isinstance(x, term.Input)}
         result = replace(result, operands=tuple(ports[i] for i in sorted(ports)))

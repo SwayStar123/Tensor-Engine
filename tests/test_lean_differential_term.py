@@ -479,6 +479,8 @@ HAND = {"repeated_operand": _square, "repeated_operand_and_shared_summed_label":
                                         lambda x, _: term.co("clamp", x, attr=.25)),
         "zero_safe_root": lambda: _hand(torch.tensor([[[0., 4.]]], dtype=torch.float64),
                                         lambda x, _: term.co("sqrt0", x)),
+        "log": lambda: _hand(torch.tensor([[0.5, 2.0]], dtype=torch.float64),
+                            lambda x, _: term.co("log", x), positions=0),
         "empty_batch_linear": lambda: _shipped(*_linear(0, 3, 4, 2)),
         "empty_batch_norm": lambda: _shipped(*_norm(0, 2, 5)),
         "unit_and_prime_extents_linear": lambda: _shipped(*_linear(1, 1, 7, 1, factor=0.25)),

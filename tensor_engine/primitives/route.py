@@ -864,9 +864,7 @@ def executed_k(op, ctx) -> int:
     count = selection_count(op)
     k = ctx.size(count) if isinstance(count, Dim) else count.resolve(ctx, f"route {op.output.name}")
     members = ctx.size(op.inputs[0].dims[0])
-    if not 0 < k <= members:
-        raise ValueError(f"route {op.output.name}: k = {k} must be between 1 and {members} members")
-    return k
+    return term.member_count(k, members, f"route {op.output.name}")
 
 
 def executed_bias(op, buffer):

@@ -5,6 +5,7 @@
    entry, `vjpInput_hasDerivAt`, `vjpLeaf_hasDerivAt`). A softmax's stopped max needs no winner. A move is linear and
    its `send` the adjoint of its read (`pair_pull`, `send_moved`); a predicate is constant. This is the value semantics
    the term compiler builds on and the torch differential tests check. -/
+import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import TensorEngine.Core.TermEval
 import TensorEngine.Proofs.ElementwiseBasic
 
@@ -15,12 +16,26 @@ namespace TensorEngine.Core.Term
 open TensorEngine.Ops
 
 noncomputable instance : Num ℝ where
+  log := Real.log
   decLt := Classical.decRel _
   equal a b := decide (a = b)
 
 @[simp] lemma equal_real (a b : ℝ) : Num.equal a b = true ↔ a = b := by
   change decide (a = b) = true ↔ _
   simp
+
+theorem ofRat_real (q : ℚ) : (ofRat q : ℝ) = q := by
+  rw [Rat.cast_def]
+  unfold ofRat
+  simp only [Ops.ofNat_real]
+  split_ifs with h
+  · have : (q.num.natAbs : ℝ) = -(q.num : ℝ) := by
+      rw [Nat.cast_natAbs, Int.cast_abs, abs_of_neg (by exact_mod_cast h)]
+    rw [this]
+    ring
+  · have : (q.num.natAbs : ℝ) = (q.num : ℝ) := by
+      rw [Nat.cast_natAbs, Int.cast_abs, abs_of_nonneg (by exact_mod_cast not_lt.1 h)]
+    rw [this]
 
 /-! ### Box sums -/
 
@@ -504,7 +519,7 @@ lemma Ix.eval_congr (e : Ix) {c c' : Coord} (h : ∀ l ∈ e.labels, c l = c' l)
 def Fn.Smooth : Fn → List ℝ → (Nat → Prop) → Prop
   | .relu, [a], _ | .abs, [a], _ => a ≠ 0
   | .max, [a, b], _ | .min, [a, b], _ => a ≠ b
-  | .sqrt, [a], _ | .sqrt0, [a], _ | .rsqrt, [a], _ => 0 < a
+  | .log, [a], _ | .sqrt, [a], _ | .sqrt0, [a], _ | .rsqrt, [a], _ => 0 < a
   | .clamp q, [a], _ => a ≠ ofRat q
   | .div, [_, b], _ => b ≠ 0
   | .where, [c, _, _], held => c ≠ 0 ∨ held 0
@@ -565,6 +580,9 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
         rw [Real.sq_sqrt hs.le]
         field_simp
     case exp => exact (Real.hasDerivAt_exp _).comp 0 ha
+    case log =>
+      rw [one_div]
+      exact (Real.hasDerivAt_log hs.ne').comp 0 ha
     case identity => simpa using ha
     case relu =>
       rcases hs.lt_or_gt with h | h
@@ -649,7 +667,7 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
 
 /-- The array a node-order fold pushes `F`'s values into (as `Valued.values` pushes `step`'s), read by index. -/
 def build {β : Type} (d : β) (F : (Nat → β) → Nat → β) (N : Nat) (n : Nat) : β :=
-  ((List.range N).foldl (fun vs n => vs.push (F (vs.getD · d) n)) #[]).getD n d
+  (scan d F N).getD n d
 
 private def pre {β : Type} (d : β) (F : (Nat → β) → Nat → β) (m : Nat) : Array β :=
   (List.range m).foldl (fun vs n => vs.push (F (vs.getD · d) n)) #[]

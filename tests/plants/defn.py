@@ -213,19 +213,20 @@ def _selected(record: bool):
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "a")
     g.route(scores, g.grouped(x, experts, d, "expert"), experts, top, "r")
     op = next(op for op in g.ops if op.kind == "route")
-    parts = selection.parts(term_for(of(op), op).out)
+    parts = selection.selected_sum(term_for(of(op), op).out)
     op = op if record else replace(op, attrs={k: v for k, v in op.attrs.items() if k != "eps"})
     return selection.applies(op, parts)
 
 
-def _attention(training: bool):
+def _attention(training: bool, axis=4, keys=None):
     """softmax, dropout, attend predicted in order: in training the mask leaves the attend's weights no row law."""
     g = Graph()
     heads = g.dim("heads")
     scores = g.input("s", (heads,), encoding=DENSE)
+    scores.layout = ("batch", g.counts.seq, 4, heads)
     values = g.input("v", (heads, g.dim("d")), encoding=DENSE)
-    out = g.attend(g.dropout(g.softmax(scores, "probs"), 0.1, "dropped"), values, "attn")
-    ctx = context(training=training, seq_len=4, notes={})
+    out = g.attend(g.dropout(g.softmax(scores, "probs"), 0.1, "dropped"), values, "attn", key_count=keys)
+    ctx = context(training=training, seq_len=4, notes={}, position_axis=lambda t: axis)
     moments = {scores: (1.0, 0.0), values: (1.0, 0.0)}
     for op in g.ops:
         if op.output not in moments:
@@ -379,6 +380,10 @@ LAWS = {
         lambda: _profile(True), lambda: _profile(False)),
     "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.even": guards(
         _softmax_of, (False,), [(True,)], DerivationError),
+    "tensor_engine.defn.laws:_positions": guards(_attention, (False,), [(False, None)], FirstStepRefused),
+    "tensor_engine.defn.laws:_positions.<locals>.leaf": guards(
+        _attention, (False, Mono()), [(False, Mono.of(width=1))], FirstStepRefused),
+    "tensor_engine.defn.laws:_keys": guards(_attention, (False,), [(False, 4, 3)], FirstStepRefused),
     "tensor_engine.defn.laws:row_note": guards(_attention, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.defn.laws:_entry": guards(_biased, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.defn.laws:_expand": guards(_product, (lambda x, y: term.co("mul", x, y),),
@@ -474,6 +479,45 @@ def _product(leaf):
 PLANTS["tensor_engine.defn.canonical:same_factor"] = Plant(
     lambda: _product(lambda: term.Draw((), None)),
     lambda: _product(lambda: term.Input((), 0)))
+
+
+def _selected_mass(rms, floor, rho=0.):
+    g = Graph()
+    m = term.feature(g.dim("m", base_size=4))
+    scores = term.Input((term.B, term.P, m), 0)
+    mask = term.Sel(scores.labels, scores, m, 2)
+    selected = laws.Selected(mask, laws.opaque((rms, 0.)), True, floor)
+    return selected.contract(laws.opaque((1., rho)), 1., context())
+
+
+PLANTS["tensor_engine.defn.laws:Selected.contract"] = guards(
+    _selected_mass, (1., None), [(0., 0.), (1., -2.), (1., 0., 1.), (1., 0.)], FirstStepRefused)
+
+
+def _member_ports(repeated):
+    g = Graph()
+    d = g.dim("members", base_size=4)
+    s = g.input("s", d, encoding=DENSE)
+    v = g.input("v", (d, g.dim("f")), encoding=DENSE)
+    op = g.route(s, v, d, g.dim("k", base_size=2), "route", normalize=False).producer
+    if repeated:
+        op = replace(op, inputs=(s, s))
+    return laws.evaluate(term_for(of(op), op).out, op, [laws.opaque((1., 0.))] * 2, context())
+
+
+def _origin_keys(width, declared):
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    q, k, v = (g.input(name, d, encoding=DENSE) for name in ("q", "k", "v"))
+    a = g.contract(q, k, d, "first", key_count=2)
+    b = g.contract(q, v, d, "second", key_count=declared)
+    op = g.softmax(g.add(a, b, "sum"), "p", mask="none", key_count=2).producer
+    return laws.score_key_counts(op, context(position_axis=lambda source: width if source is v else 2))
+
+
+PLANTS["tensor_engine.defn.laws:_selected"] = guards(_member_ports, (False,), [(True,)], FirstStepRefused)
+PLANTS["tensor_engine.defn.laws:score_key_counts"] = guards(
+    _origin_keys, (2, 2), [(1, 2), (1, 1)], FirstStepRefused)
 
 
 def _unit_power(n):

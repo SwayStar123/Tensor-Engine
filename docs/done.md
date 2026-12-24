@@ -3278,3 +3278,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Point literals and structural selections (calculus step 5b, 2026-12-23).** The core's exact-real ranges gain two
+  laws (`Core/Range.lean`): a normalized measure summed over its own labels is exactly 1 (`massOf`, shared with
+  `simplex`), and an inverse pair (exp of log on a positive range, log of exp) keeps its argument's range.
+  `bounds.point` reads a point range as a literal and a logit translation edge substitutes it, so a temperature spelled
+  `exp(log 2)` or `2 Σ softmax` derives (temperature variants 1/3 -> 3/3). The core's normal form (`Core/Canonical.lean`)
+  floats a product's literal to its top and pulls it out of a sum or mean; `selection.selected_sum` reads products of
+  any shape and size and literals anywhere, including inside an unnormalized measure (the one-Ein, three-factor shape
+  is gone).

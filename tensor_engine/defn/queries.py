@@ -298,19 +298,23 @@ def instruction(definition, op, ctx):
     return Outside(f"{name}: not a NETSOR instruction at init")
 
 
-@fact
-def _rows(y):
-    """A softmax of the input scores over keys, unmasked or with a causal prefix."""
-    from .rules import softmax_parts
-    parts = softmax_parts(y)
-    if not parts or parts[1].sort != t.KEY:
+def _rows(op, y):
+    """The row core binds the port; the key projection additionally certifies visible support."""
+    from .bounds import ratio
+    from .keys import keys
+    from .rows import row
+    if not (result := ratio(y)) or result.sink is not None or len(result.axes) != 1:
         return False
-    x, key = parts
-    match x:
-        case t.Co(fn="where", args=(t.Pred(pred=("<=", k, q)), scores, t.Const(value=v))) if (
-                k == key and q.sort == t.POSITION and math.isinf(v) and v < 0):
-            x = scores
-    return isinstance(x, t.Input) and x.labels == y.labels
+    axis, = result.axes
+    from ..core import finite_literal
+    # A masked logit is outside the real translation theorem. Bind its original support and shift.
+    real = all(map(finite_literal, t.walk(result.logits)))
+    definition = t.Defn(t.softmax(result.logits, axis) if real else y)
+    support = row(op, definition)
+    return (support is not None and support.direct is not None and result.axes == (support.axis,)
+            and not keys(op, definition).empty
+            and (support.ordered or not keys(op, t.Defn(result.logits)).empty)
+            and all(a.labels == y.labels for a in t.walk(result.logits) if isinstance(a, t.Input)))
 
 
 @dependent
@@ -352,7 +356,7 @@ def carries(op, y):
         return (Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(m.out)),)
     if stopped(y) or (act := activation(y)) and act.preserves_values:
         return (Carry(Role.SAME),)
-    if _rows(y) and plain_rows(x):
+    if _rows(op, y) and plain_rows(x):
         return (Carry(Role.ROWS),)
     if r := radial(y):
         if (r.square.groups != 1 or len(set(dims)) != len(dims) or not set(r.dims) <= set(dims)

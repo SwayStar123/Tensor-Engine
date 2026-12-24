@@ -34,7 +34,9 @@ def placed(x, t):
     layout = term.placement(x)
     if layout is None or len(layout) != len(t.labels):
         return False
-    axes = term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE))
+    features = tuple(l for l in t.labels if l.sort == term.FEATURE)
+    axes = (term.bind_axes(layout, x.dims, features, pairwise=True)
+            if core.available() and any(l.sort == term.KEY for l in t.labels) else term.laid_out(x, features))
     return all(_axis(a, b) for a, b in zip(axes, t.labels, strict=True))
 
 
@@ -85,7 +87,7 @@ def agrees(cell, actual, op):
                 return slots.setdefault(a, b) is b
             # Empty slots declare fresh storage; only pre-bound slots constrain its allocation.
             if isinstance(a, term.Param):
-                return ((not b.slots or a.slots == b.slots)
+                return (a.start is b.start and (not b.slots or a.slots == b.slots)
                         and (a.differential is None) == (b.differential is None)
                         and (a.differential is None or same(a.differential, b.differential)))
             if isinstance(a, term.Red):
@@ -133,7 +135,8 @@ def agrees(cell, actual, op):
     # Fresh weights have no storage order until binding. Address the same entries in the allocated order.
     if weight is not None:
         w = cell.resource
-        if w.slots and w.slots != weight.slots or any(l not in labels for l in weight.labels):
+        if (w.start is not weight.start or w.slots and w.slots != weight.slots
+                or any(l not in labels for l in weight.labels)):
             return False
         order = tuple(labels[l] for l in weight.labels)
         if w.labels != order:
@@ -142,6 +145,35 @@ def agrees(cell, actual, op):
             if w.slots or not read or order != written + read or w.labels != read + written:
                 return False
         ports[w] = replace(w, labels=order)
+    # A detached selector is a common external port only after checking its ranking, count and axis.
+    selectors = [x for x in term.walk(actual) if isinstance(x, term.Sel)]
+    if selectors:
+        from ..graph import Tensor
+        # Bound operand producers have their own correspondence; do not traverse shared rankings again.
+        cuts, pending, visited = [], [source], set(ports)
+        while pending:
+            x = pending.pop()
+            if x in visited:
+                continue
+            visited.add(x)
+            if isinstance(x, term.Sel):
+                cuts.append(x)
+            pending.extend(term.children(x))
+        seen.clear()
+        if len(selectors) != 1 or len(cuts) != 1 or not same(selectors[0], cuts[0]):
+            return False
+        selector, = selectors
+        i = len(op.inputs)
+        extra = Tensor("indicator", tuple(l.dim for l in selector.labels if l.sort == term.FEATURE))
+        op = replace(op, inputs=(*op.inputs, extra))
+        ports[cuts[0]] = term.Input(cuts[0].labels, i)
+        supplied = {x: x for x in term.walk(actual) if isinstance(x, term.Input)}
+        supplied[selector] = term.Input(selector.labels, i)
+        if op.factor == ONE:
+            supplied.update((x, term.Const((), 1.)) for x in term.walk(actual) if isinstance(x, term.Fac))
+        actual = _local(actual, supplied)
+        if actual is None:
+            return False
     # TermEval has one node per input; independent reads of the same local port share its address.
     leaves = {(x.index, x.labels, x.one_hot): y for x, y in ports.items() if isinstance(x, term.Input)}
     local = _local(source, ports, leaves)
@@ -182,16 +214,23 @@ def _checked_unscaled(actual, op):
 
 
 def _local(node, ports, leaves=None):
-    if node not in ports:
-        if isinstance(node, term.Input) and leaves:
-            ports[node] = leaves.get((node.index, node.labels, node.one_hot))
-            return ports[node]
-        if isinstance(node, (term.Input, term.Param)):
-            return None
-        for child in term.children(node, auxiliary=True):
-            if _local(child, ports, leaves) is None:
+    """Postorder substitution stops at the supplied ports, even on deep shared prefixes."""
+    stack = [(node, False)]
+    while stack:
+        x, done = stack.pop()
+        if x in ports:
+            continue
+        if isinstance(x, term.Input) and leaves:
+            ports[x] = leaves.get((x.index, x.labels, x.one_hot))
+            if ports[x] is None:
                 return None
-        ports[node] = rebuild(node, ports)
+        elif isinstance(x, (term.Input, term.Param)):
+            return None
+        elif done:
+            ports[x] = rebuild(x, ports)
+        else:
+            stack.append((x, True))
+            stack.extend((a, False) for a in term.children(x, auxiliary=True))
     return ports[node]
 
 
@@ -201,7 +240,8 @@ def _verified(op, actual, local, labels):
         return False
     for root, axes in ((actual, labels), (local, set(labels.values()))):
         for x in term.walk(root):
-            if (not isinstance(x, (term.Input, term.Param, term.Co, term.Red, term.Ein)) and number(x) is None
+            if (not core.executor_matches(x)
+                    or not isinstance(x, (term.Input, term.Param, term.Co, term.Red, term.Ein)) and number(x) is None
                     or any(l not in axes for l in x.labels)
                     or isinstance(x, term.Co) and x.attr is not None
                     or isinstance(x, term.Red) and x.first is not None):
