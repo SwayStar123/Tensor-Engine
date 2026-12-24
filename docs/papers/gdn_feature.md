@@ -165,9 +165,11 @@ https://github.com/lauyikfung/Amazon_Trainium_Optimizer/tree/main/gdn_mup_code [
 
 ### 9b. Our files against this paper
 
-No record in `tests/references.py` (kept as a todo: the fixed-heads GDN fixture is a trace of a custom module).
+Records `GDN_FEATURE_ADAM` and `GDN_FEATURE_SGD` in `tests/references.py`, checked by
+`test_fixed_heads_gdn_against_the_feature_learning_tables` (`tests/test_delta_mixers.py`: fixed heads, `bounded_decay`
+for the gate).
 
-1. **AdamW LRs AGREE** (all); **SGD $q,k,v$ LR 1 AGREES**.
+1. **AdamW LRs AGREE** ($q,k,v$, gates, scalars); **SGD $q,k,v$ LR 1 AGREES**.
 2. **$W_\alpha,W_\beta$ init (paper $n^{-1/2}$ std, variance $1/n$; engine $n^{-1}$) and SGD gate LRs (paper $W_\alpha,W_\beta$ $n^{-1/2}$, $a_{\log},b$ $n^{1/2}$; engine $n^{-1}$, 1) DISAGREE: differing assumption.** The paper sizes $\partial\mathcal L/\partial\alpha$ by a CLT sum at init [p:376], the engine by the aligned trained gradient (`tensor_engine/primitives/delta_rule.py:83-88`). An independent derivation ($g\perp o$ identity through the $\epsilon$-free RMSNorm) and a probe give $d^{-1/2}$ at init and $\Theta(1)$ after a few steps: they side with the engine.
 3. **Engine looseness (not soundness), SUSPECTED (no reproducer committed)**: without SiLU, the `SGD_PEAK` onset-box corner (norm gain at init order × scan sums at trained order) is jointly unattainable through the scale-invariant norm, giving rates $\sqrt d$ below maximal (q/k/v $n^{-1/2}$ etc.). The paper drops SiLU [p:133].
 4. **Exact gate gap**: the paper's softplus-exp decay gate leaves `unresolved` (`tensor_engine/defn/scan.py:366-368`: no contraction gap).
@@ -175,4 +177,16 @@ No record in `tests/references.py` (kept as a todo: the fixed-heads GDN fixture 
 6. **Decay init.** `tests/test_frontend.py:5089-5096` records GDN's per-head $A_{\log}$ as $\log U(1,16)$; the paper says $U(0,16)$ for $a_{\log}$ itself [p:209] (9a.7).
 7. **$\epsilon$, weight decay.** The paper states no scaling, so nothing to compare.
 
-Engine comparison (adjudicated 2026-12-24): AdamW LRs and SGD $q,k,v$ AGREE; gate init and SGD gate LRs DISAGREE (differing assumption).
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`gdn_feature/paper.tex` (SGD table, then AdamW table):
+
+```tex
+Multiplier & $1$ & $\frac{1}{n_{\ell-1}}$ & $1$ & $1$ & $1$ \\[6pt] % [p:461]
+SGD LR & $n_{\ell}$ & $n_{\ell-1}$ & $1$ & $\frac{1}{\sqrt{n_{\ell-1}}}$ {\color{gray}(1)} & $\sqrt{n_{\ell-1}}$ {\color{gray}(1)} \\ % [p:462]
+Initial variance & $\frac{1}{n_{\ell-1}}$ & $1$ & $\frac{1}{n_{\ell-1}}$ & $1$ \\ % [p:618]
+Multiplier & $1$ & $\frac{1}{n_{\ell-1}}$ & $1$ & $1$ \\ % [p:619]
+Learning rate & $1$ & $1$ & $\frac{1}{n_{\ell-1}}$ & $1$ \\ % [p:620]
+```

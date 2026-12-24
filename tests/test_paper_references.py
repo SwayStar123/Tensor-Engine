@@ -23,6 +23,7 @@ _SYMBOLS.update({rf"\{name}_{{\text{{base}}}}": None for name in ("sigma", "eta"
 _MACROS = {
     r"\mNmone": "m_N^{-1}", r"\mNmtwo": "m_N^{-2}", r"\mNN": "m_N", r"\mLalphamone": r"m_L^{\alpha-1}",
     r"\mLmalpha": r"m_L^{-\alpha}", r"\mBB": "m_B", r"\mDD": "m_D", "inversely proportional to": "/",
+    r"\eta_cL": r"\eta_c L",                   # juxtaposed product (`docs/papers/attn_mlp_interaction.md`)
 }
 _MACRO = re.compile("(?:" + "|".join(re.escape(m) for m in sorted(_MACROS, key=len, reverse=True)) + ")(?![A-Za-z])")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -240,7 +241,8 @@ def _parse_exponents(source, root):
 
 ROOT = Path(__file__).resolve().parents[1]
 # What a Quote must say per category; "same": a value set equal to its reference's (another optimizer's, other runs').
-_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent", "same": r"\bsame\b"}
+_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent", "same": r"\bsame\b",
+                   "uncorrected": r"\bwithout an additional depth-dependent\b"}
 # A negation within the three words before the category word reverses the claim ("not the same", "never correlated").
 _NEGATED = re.compile(r"(?:\b(?:not|no|never|neither|nor)\b|n't)\W+(?:\w+\W+){0,2}$", re.IGNORECASE)
 

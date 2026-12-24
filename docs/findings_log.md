@@ -9,14 +9,20 @@ non_lazy gap (open, proposed todo), found comparing arXiv 2612.26055 (`docs/pape
 `deep_transformer` with the MLP reading H = h + c·attn_out (c a separate add, not the stream write), c free derives
 c = Θ(1) from non_lazy at H. With c = L^-1 imposed and depth-independent init, the engine is correct: embedding init 1,
 `res_mlp` L^-1, non_lazy unmet at H by L^-1, a conflict issue. When init may depend on depth (the default), non_lazy is
-met by a depth-shrunk upstream init (embedding L^-1, `res_attn` and `res_mlp` L^-3/2; nothing unmet), because it
-compares own change with the init scale (`lazy()` and its LP row, `forward.min(ONE)`, solve.py ~766, ~2257-2261), not
-the trained one: after one Adam step (embedding lr Θ(1)) the stream is Θ(1) and the attention's share of H is L^-1.
+met by a depth-shrunk upstream init (embedding L^-1, `res_attn` and `res_mlp` L^-3/2; nothing unmet): after one Adam
+step (embedding lr Θ(1)) the stream is Θ(1) and the attention's share of H is L^-1. Cause: `Derivation.lazy` and
+`_attained_non_lazy` (solve.py:766, :817) and the build's non_lazy row (solve.py:2256-2261, `init` only) compare own
+change with the init scale. Proposed fix (untested): compare with the attained trained scale, max(init, attained change)
+∧ 1 (rows for the witnessed inherited terms too); and H gets no witness of the stream's Θ(1) change, since `carries`
+(solve.py:2155) is false when another operand (the c branch) is partial: carry the stream start's change through such an
+add under the stated noncancellation. (`delta`, an upper bound, in place of the attained change flags
+`readout_into_stack`'s `split` on an unattained bound.) Pinned:
+`tests/test_depth_zero_init.py::test_non_lazy_is_not_met_by_shrinking_the_init` (strict xfail).
 Related, documented: an imposed α > 1 derives silently (stream writes are outside non_lazy,
 assumptions.py:2964-2966); only lint's `_fading` reports the fading blocks, and the stated "trained depth coherence"
 text still reads alpha + gamma = 1.
 
-## 2026-12-24 — Ten depth / architecture papers against the engine: two published rules are paper errors, no coefficient changed
+## 2026-12-24 — Ten depth / architecture papers against the engine: one published rule is a paper error, no coefficient changed
 
 Transcribed and adjudicated (`docs/papers/`, each mismatch derived twice):
 - Agree: Loop-μP's one tied block (branch N^-1; lr, ε, init, wd N-free: a tied gradient is a coherent sum over visits,
@@ -25,9 +31,11 @@ Transcribed and adjudicated (`docs/papers/`, each mismatch derived twice):
   MoE DMFT init and lr, including the expert down init α^-1 n^-1/2 (derived coherent propagation); Hayou–Liu's
   invariant (η_E/σ_E)/(η_W/σ_W) = √d for vocab ≫ width, 1 at fixed vocab.
 - Paper errors: multipath's ResNet η ∝ K^-3/2 is K^-1 under its own model (its corollary carries the sequential Σmin
-  count via a mean-only bound; probes give K^-1, matching Depth-μP and the engine); MoE DMFT's ε column (no
-  principle; down α^-2 unsupported; n_exp^-1 missing from its own 1/n_act). Internal errors (no rule affected):
-  Hayou–Liu's variance formula for unequal token frequencies; GDN's contraction bound.
+  count via a mean-only bound; `experiments/multipath_resnet_lr.py` gives K^-1, matching Depth-μP and the engine).
+  Internal errors (no rule affected): Hayou–Liu's variance formula for unequal token frequencies; GDN's contraction
+  bound.
+- MoE DMFT's ε column: VERIFIED underived and not its model's gradient scale (down α^-2 against α^0; n_exp^-1 missing
+  from its own 1/n_act; `experiments/moe_dmft_eps.py`), SUSPECTED as an error (the paper states no ε convention).
 - Differing assumptions: Hayou–Liu's raw √d ratio (LVP = the engine's rule with a d^-1/2 embedding multiplier); GDN's
   SGD gate rates and W_α init (gradient sized at init by CLT, the engine's at its aligned trained scale; a probe aligns
   within steps).

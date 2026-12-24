@@ -77,11 +77,11 @@ None linked.
 
 ### 9b. Against our files
 
-- **AGREES at $\alpha=1$**: branch $\beta/K=L^{-1}$; no depth factor in the Adam, Muon or sign LR [m:152-155], as in CompleteP (`docs/papers/completep.md:85-92`) and `MODULA_GPT` (`tests/references.py:154-155`).
+- **AGREES at $\alpha=1$**: branch $\beta/K=L^{-1}$, and hidden LRs under Adam, Muon and sign descent have no depth factor [m:96-98] (`tests/test_depth.py::test_depth_free_hidden_lrs_at_the_inverse_depth_branch`).
 - **The theorems do not select $\alpha=1$**: they are upper bounds and hold at $\beta/K^2$ too (9a item 1). $\alpha=\frac12$ is not covered (worst case $1/K$ [m:424]); the engine gets $\alpha=1$ from non-laziness plus coherent own updates (`docs/findings.md:542-543`).
 - **Not compared.** The paper states no $\epsilon$ or raw-gradient SGD rule; general-$p$ norms have no engine norm kind (`tensor_engine/unit_ball.py:9-10` has entry, line, spectral).
 
-Engine comparison (adjudicated 2026-12-24): AGREES (branch $L^{-1}$, depth-free LRs). Recorded as `DEPTH_COHERENCE_CLAIMS["DEPTH_LSMOOTH", "multiplier"]` in `tests/references.py`.
+Engine comparison (adjudicated 2026-12-24): AGREES (branch $L^{-1}$, depth-free LRs). Recorded as `DEPTH_LSMOOTH_LR` and `DEPTH_COHERENCE_CLAIMS["DEPTH_LSMOOTH", "multiplier"]` in `tests/references.py`.
 
 ## Literal TeX excerpts
 
@@ -91,4 +91,7 @@ Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is t
 
 ```tex
 \alpha = \frac{\beta}{K}, \qquad \beta = \Theta(1). % [m:154]
+inequality, our bounds motivate a learning-rate scale without an additional % [m:96]
+depth-dependent curvature correction for updates bounded in the prescribed % [m:97]
+norm. This provides a geometric explanation of inverse-depth residual scaling % [m:98]
 ```

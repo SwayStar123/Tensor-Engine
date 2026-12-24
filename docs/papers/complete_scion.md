@@ -89,13 +89,13 @@ github.com/elinepot/CompleteSCION [m:53]; nanoGPT and DeiT code adapted from Pet
 
 `docs/papers/scion.md:13` records that Scion itself derives no depth rule; this paper adds one.
 
-1. **Hidden depth LR AGREES**: Muon LR $L^{\alpha-1}$ at $\alpha=1$ and at imposed $\frac12$, end layers depth-free (`tests/test_claims_trained_stack.py:97-109`).
-2. **Learned stream matrix AGREES**: $Z=I+D$ (zero-init $D$, multiplier 1) is expressible; the engine gives $D$ LR $L^{-1}$ (Adam $L^{-1}n^{-1}$, Muon $L^{-1}$) at both $\alpha$, matching $\gamma_Z\propto L^{-1}$.
-3. **Weight decay at $\alpha=\frac12$ differs**: SCG's decay is a fixed multiple of the step; the engine keeps lr·wd depth-free (`tensor_engine/calculus.py:308-319`). This is the known CompleteP decay disagreement (`tests/references.py:186-194`). At $\alpha=1$ they agree.
-4. **Width.** Spectral radius $\sqrt{d_\ell/d_{\ell-1}}$ is `MUON_SPECTRAL` (`tests/references.py:99`); sign end layers match `TP5_TABLE3`'s Adam exponents (`:23`). The one-hot vocabulary factor is not recorded (9a.6).
+1. **Hidden depth LR AGREES**: Muon LR $L^{\alpha-1}$ at $\alpha=1$ and at imposed $\frac12$, end layers depth-free (`tests/test_depth.py::test_muon_depth_lr_and_decay_against_complete_scion`).
+2. **Learned stream matrix AGREES**: $Z=I+D$ (zero-init $D$, multiplier 1) takes Muon LR $L^{-1}$ at both $\alpha$, matching $\gamma_Z\propto L^{-1}$ (`::test_a_learned_stream_matrix_takes_lr_one_over_L`). Its decay is not compared: SCG contracts $Z$, identity included.
+3. **Weight decay at $\alpha=\frac12$ differs**: SCG contracts by $\gamma_\ell$ per step; the engine keeps lr·wd depth-free. This is the CompleteP decay disagreement. At $\alpha=1$ and at the end layers they agree (the test of item 1).
+4. **Width AGREES** (vocabulary fixed): sign descent (`LION`) at the end layers and Muon inside give the LMO factors $n^0$, $n^0$, $n^{-1}$ (`::test_sign_ends_and_muon_hidden_match_complete_scion_across_width`). The one-hot vocabulary factor is not recorded (9a.6).
 5. **Optimizer.** No conditional-gradient transform; SCG equals an orthogonal or sign step with decoupled decay, and `SpectralBall` (`tensor_engine/calculus.py:3803`) clips at the init spectral norm.
 
-Engine comparison (adjudicated 2026-12-24): AGREES on depth LRs including $Z$; decay at $\alpha=\frac12$ is the known CompleteP disagreement. Recorded as `COMPLETE_SCION_ALPHA_HALF` / `_ALPHA_ONE` and `DEPTH_COHERENCE_CLAIMS["COMPLETE_SCION", "multiplier"]` in `tests/references.py`.
+Engine comparison (adjudicated 2026-12-24): AGREES on depth LRs including $Z$ and on width; decay at $\alpha=\frac12$ is the known CompleteP disagreement. Recorded as `COMPLETE_SCION_ALPHA_HALF` / `_ALPHA_ONE`, `_WIDTH` and `DEPTH_COHERENCE_CLAIMS["COMPLETE_SCION", "multiplier"]` in `tests/references.py`.
 
 ## Literal TeX excerpts
 
@@ -105,6 +105,8 @@ Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is t
 
 ```tex
 \textbf{Scaled LR} $\gamma_\ell$ & $\gamma_{\text{base}}$ & & $\textcolor{cyan}{L^{\alpha-1}}\gamma_{\text{base}}$ & & $\gamma_{\text{base}}$ \\ % [a:144]
+\textbf{LMO} $\lmo (M^{(\ell)})$ & $-\rho_{e} \textcolor{Green}{\frac{1}{d_{\text{in}}}} \text{sign}(M^{(0)})$ & & $-\rho_{h} \textcolor{Green}{\sqrt{\frac{d_\ell}{d_{\ell -1}}}}U^{(\ell)}{V^{(\ell)}}^\top$ & & $-\rho_{u} \textcolor{Green}{\frac{1}{d_L}} \text{sign}(M^{(L+1)})$ \\ % [a:142]
+\makecell[l]{\textbf{\bScion Update} \\ $\Delta W^{(\ell)} = \gamma_\ell ( \lmo(M^{(\ell)})-W^{(\ell)})$} % [a:149]
 h^{(\ell)} &= Z^{(\ell)} h^{(\ell - 1)} + L^{-\alpha} \mathcal{F}_\ell (h^{(\ell - 1)} ; \theta_{\mathcal{F}}^{(\ell)}) % [a:169]
 \gamma = \gamma_{\text{base}} L^{\alpha-1} \quad \text{ and } \quad \gamma_Z = {\gamma_Z}_{\text{base}} L^{-1}. % [a:249]
 This criterion is not necessary for hyperparameter transfer, but it distinguishes $\alpha=1$ from the other values in $[\nicefrac{1}{2}, 1]$ as the only value for which the dynamics stay non-linear in its parameter, for every scale. % [a:561]

@@ -104,14 +104,18 @@ No repository link; "see the supplementary materials for empirical implementatio
 2. **VERIFIED: router-LR step.** [M:399] states $\|\Delta W_{\rm router}\|\in\Theta(\sqrt n)$; with that and LLN alignment $h^T\Delta W=\Theta(n)$, against [M:393]. The norm is that of $\overline{\nabla W}$; $\eta=1/n$ is unaffected.
 3. **VERIFIED: independence of $\nu$ at finite $N_e$.** [M:579] takes only $N,E\to\infty$ and says the output does not depend on $\nu=E/N$. The residual noise there has variance $\alpha_\star LM=M/(\nu N_e)$ [D:197, D:209], which depends on $\nu$; it drops out only if also $L\to\infty$ or $N_e\to\infty$.
 4. **VERIFIED: DMFT and recipe initialise differently.** The DMFT needs random initial biases, its "main source" of expert disorder [D:16, D:223]; the recipe sets biases to zero [M:448, M:713]. Its $r_k(0)=0$ reduction [D:16] also does not cover $\gamma=1/2$, which [M:711] allows.
-5. **VERIFIED: the $\varepsilon$ column is unsupported.** The paper states no principle for Adam $\varepsilon$ and derives none of the entries: its derivation replaces Adam by SignGD, where $\varepsilon$ does not appear [M:372], and its experiments use a fixed "negligible" $\varepsilon=10^{-12}$ [M:735]. Against the gradient scales of its own model, the down-weight gradient has no $\alpha$ (table: $\alpha^{-2}$) and all three rows omit $n_{\rm exp}^{-1}$, which its own $1/n_{\rm act}$ normalisation gives at fixed $\kappa$ (9b).
+5. **VERIFIED: the $\varepsilon$ column is underived and is not the gradient's scale. SUSPECTED: that it is wrong.**
+   - Stated: router $n^{-1}L^{-1}$ [M:711], up $n^{-1}L^{-1}\alpha^{-1}$ [M:715-716], down $n^{-1}L^{-1}\alpha^{-2}$ [M:718], in a table captioned "as per derivation" [M:697]. The source has no $\varepsilon$ derivation and states no principle for it: the derivation replaces Adam by SignGD [M:372], the text announces only init variances and Adam LRs [M:367], and the experiments use a "negligible" $\varepsilon=10^{-12}$ [M:735].
+   - Recomputation from the paper's model: $\partial\mathcal L/\partial W_{\rm down}$ is $\phi(h_{\rm up})=\Theta(1)$ times the upstream gradient, with no $\alpha$; every router and expert gradient carries the $1/n_{\rm act}$ of [M:290], hence $n_{\rm exp}^{-1}$ at fixed $\kappa$, which no row has.
+   - Probe (`experiments/moe_dmft_eps.py`, numpy, one layer at the paper's init, stream gradient $1/(nL)$ per entry), slopes of the RMS gradient at init (router, up, down): $n$: $-0.50,-1.03,-1.02$; $\alpha$: $-0.53,-1.00,0.00$; $n_{\rm exp}$: $-1.03,-0.99,-0.99$; $L$: $-1.00,-1.00,-1.00$.
+   - Why only suspected: "$\varepsilon$ tracks the gradient" is our convention, and that of the CompleteP work the paper builds on [M:368] (`docs/papers/completep.md:115`, "same order as $\sqrt{v_t}$"), not one this paper states.
 6. **SUSPECTED: scope of the DMFT justification.** [M:666] says the whole recipe is "rigorously justified" by the DMFT "in a slightly simplified setup"; that setup is gradient flow without attention [D:2] or LN [M:547-553], the derivation is a saddle-point calculation, not a proof, and it derives no Adam LR or $\varepsilon$; and [M:675] calls a rigorous Adam treatment open.
 7. **VERIFIED, typos:** doubled $\sum_k$ in $M_{\sigma\sigma C_g}$ [D:78]; kernel $H^\ell$ in the router equation is undefined ([D:215]; [D:58] has $C_h$); the snippet prints the overlap fraction and labels it symmetric difference [M:758]; "$L\cdot n_{\rm embd}$ total experts" should be $L\cdot n_{\rm exp}$ [M:886].
 
 ### 9b. Our files
 
-- **Init and LR AGREE**: expert down init $\alpha^{-1}n^{-1/2}$ and LR $\alpha^{-1}n^{-1}$ (the engine derives the coherent operator-norm propagation for $W_{\rm down}$ itself; forcing independent propagation is refused), router init $n^{-1}$ ($\gamma=1$) and LR $n^{-1}$, branch $L^{-1}$, the $1/n_{\rm act}$ routing scale, no expert-count factor in init or LR.
-- **Adam $\epsilon$ DISAGREES on all three rows**:
+- **Init, LR and routing scale AGREE** (`tests/test_routing.py::test_moe_adam_rules_against_the_dmft_table`): expert down init $\alpha^{-1}n^{-1/2}$ and LR $\alpha^{-1}n^{-1}$ (the engine derives the coherent operator-norm propagation for $W_{\rm down}$; forced independent, the derivation does not settle), router init $n^{-1}$ ($\gamma=1$) and LR $n^{-1}$, the $1/n_{\rm act}$ routing scale, no expert-count factor. The branch $L^{-1}$ is imposed on the test graph.
+- **Adam $\epsilon$ DISAGREES on all three rows** (the same test):
 
   | row | paper | engine |
   |---|---|---|
@@ -119,12 +123,12 @@ No repository link; "see the supplementary materials for empirical implementatio
   | up | $\alpha^{-1}n^{-1}L^{-1}$ | $\alpha^{-1}n^{-1}L^{-1}n_{\rm exp}^{-1}$ |
   | down | $\alpha^{-2}n^{-1}L^{-1}$ | $n_{\rm exp}^{-1}n^{-1}L^{-1}$ |
 
-- **Expert rows: paper error** (9a item 5). An independent derivation and a numpy probe give the engine's per-entry gradient slopes in $n$, $\alpha$, $n_{\rm exp}$, $L$.
+- **Expert rows: the paper's column is unsupported** (9a item 5). The engine's exponents are the init gradient's, per an independent derivation and the probe.
 - **Router: differing convention.** The engine sizes $\epsilon$ at the init gradient; trained-gradient sizing would give $n^0\alpha^0n_{\rm exp}^{-1}L^{-1}$. This is the open init-vs-trained router-$\epsilon$ question (`docs/findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master`), not a bug.
 - **Not compared.** The expert bias is a non-gradient buffer in `route` (`tensor_engine/primitives/route.py:6-7`): no $\eta_{\rm bias}$ rule.
 - **Weight-decay naming.** $\tau=T\eta\lambda$ [M:771] is the reciprocal of $\tau$ in `docs/papers/power_lines.md:24`.
 
-Engine comparison (adjudicated 2026-12-24): init and LR AGREE; $\epsilon$ DISAGREES (expert rows paper error, router differing convention). Recorded as `MOE_DMFT` and `DEPTH_COHERENCE_CLAIMS["MOE_DMFT", "multiplier"]` in `tests/references.py`.
+Engine comparison (adjudicated 2026-12-24): init and LR AGREE; $\epsilon$ DISAGREES (expert rows: underived column that does not track the gradient, suspected paper error; router: also a differing convention). Recorded as `MOE_DMFT` and `DEPTH_COHERENCE_CLAIMS["MOE_DMFT", "multiplier"]` in `tests/references.py`.
 
 ## Literal TeX excerpts
 
@@ -134,6 +138,7 @@ Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is t
 
 ```tex
 h^{(2\ell+2)} = h^{(2\ell+1)} + \frac{1}{L}f_{\operatorname{MoE}}(\operatorname{LN}(h^{(2\ell+1)})). % [M:285]
+f_{\operatorname{MoE}}(h)\triangleq \frac{1}{n_{\operatorname{act}}}\sum_{i\in A(h)} g_i(h)\cdot E_i(h)\in\R^{n_{\operatorname{embd}}}, % [M:290]
 In the literature, \cite{shazeer2017outrageously} used $\gamma=\infty$ (zero router initialization) to ensure load balancing at step 0, \cite{lepikhin2020gshardscalinggiantmodels} used $\gamma=1/2$ such that router logits are $\Theta(1)$ at init, and \cite{mala2025mu} argues for $\gamma=1$, which mimics the final layer of mean-field MLPs. All experiments are done with $\gamma=1$ in the main text. % [M:410]
 Router weights $W^{(i)}, i\in [n_{\operatorname{exp}}]$& $\R^{n_{\operatorname{embd}}\times n_{\operatorname{exp}}}$ & $n_{\operatorname{embd}}^{-\gamma}$, $\gamma\geq 1/2$ & $n_{\operatorname{embd}}^{-1}$ &$n_{\operatorname{embd}}^{-1}L^{-1}$ % [M:711]
 Expert (up) $W^{(i)}_{\operatorname{up}}, i\in [n_{\operatorname{exp}}]$& $\R^{n_{\operatorname{embd}}\times \alpha_{\operatorname{ffn}}n_{\operatorname{embd}}}$ & $n_{\operatorname{embd}}^{-1/2}$ & $n_{\operatorname{embd}}^{-1}$ % [M:715]

@@ -10,7 +10,7 @@ non_lazy gap (open, proposed todo): when init may depend on depth, non_lazy is m
 because it compares own change with the init scale; with depth-independent init the engine reports the lazy operand
 correctly ([log](findings_log.md#2026-12-24--non_lazy-reads-a-tensors-own-change-against-its-init-scale-so-a-shrunk-init-satisfies-it)).
 Looped depth, MoE expert size, Scion depth and the vocab-invariant embedding ratio agree with the engine; the published
-multipath K^-3/2 and MoE-DMFT ε column are paper errors ([log](findings_log.md#2026-12-24--ten-depth--architecture-papers-against-the-engine-two-published-rules-are-paper-errors-no-coefficient-changed)).
+multipath K^-3/2 is a paper error; MoE-DMFT's ε column is underived and not its gradient's scale (suspected error) ([log](findings_log.md#2026-12-24--ten-depth--architecture-papers-against-the-engine-one-published-rule-is-a-paper-error-no-coefficient-changed)).
 
 Shared-source products, previously refused by `Graph.define` on master, derive under normalised moment and joint small-ball premises, not marginal independence.
 Oddness does not sign a trained matrix's own-update product: tanh(x) tanh(−x) < 0 for x ≠ 0.
@@ -740,7 +740,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [non_lazy reads a tensor's own change against its init scale, so a shrunk init satisfies it](findings_log.md#2026-12-24--non_lazy-reads-a-tensors-own-change-against-its-init-scale-so-a-shrunk-init-satisfies-it)
-- [Ten depth / architecture papers against the engine: two published rules are paper errors, no coefficient changed](findings_log.md#2026-12-24--ten-depth--architecture-papers-against-the-engine-two-published-rules-are-paper-errors-no-coefficient-changed)
+- [Ten depth / architecture papers against the engine: one published rule is a paper error, no coefficient changed](findings_log.md#2026-12-24--ten-depth--architecture-papers-against-the-engine-one-published-rule-is-a-paper-error-no-coefficient-changed)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
 - [A floored norm keeps shared input scale](findings_log.md#2026-12-18--a-floored-norm-keeps-shared-input-scale)

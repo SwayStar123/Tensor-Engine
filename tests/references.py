@@ -745,19 +745,40 @@ for _name in ("u", "v"):
     KNOWN_DISAGREEMENTS[("HIDDEN_WIDTH_FFN", _name, "init_std")] = (
         "Engine looseness, stated: on a separate ffn axis the engine holds W_a, W_b at the per-axis product (n^-1, "
         "ffn^-1) and reports the joint maximum unchecked (`per-axis product kept`, solve._crossed_fans); sigma_u, "
-        "sigma_v = Theta(1), sqrt(D) below the paper's critical scale, inside its MLU band."
+        "sigma_v = Theta(1), sqrt(D) below the paper's critical scale, inside its MLU band. On a ray the engine "
+        "derives the critical scale (tests/test_depth.py::test_hidden_width_critical_init_on_a_ray)."
     )
     DISAGREEMENT_ENGINE_VALUES[("HIDDEN_WIDTH_FFN", _name, "init_std")] = ONE
 
 # Complete Scion's LMO step sizes (`docs/papers/complete_scion.md`, §4, [a:144]) and its learned stream matrix Z's
 # ([a:249]).
 def _complete_scion(alpha):
-    return {("embed", "lr"): ONE, ("hidden", "lr"): Mono.of(depth=alpha - 1), ("unembed", "lr"): ONE,
+    lr = {"embed": ONE, "hidden": Mono.of(depth=alpha - 1), "unembed": ONE}
+    # decay_step is lr * wd: Scion's step contracts each weight by gamma (W -> (1 - gamma) W + gamma lmo)
+    return {**{(role, q): value for role, value in lr.items() for q in ("lr", "decay_step")},
             ("Z", "lr"): Mono.of(depth=-1)}
 
 
 COMPLETE_SCION_ALPHA_HALF = _complete_scion(Fraction(1, 2))
 COMPLETE_SCION_ALPHA_ONE = _complete_scion(Fraction(1))
+KNOWN_DISAGREEMENTS[("COMPLETE_SCION_ALPHA_HALF", "hidden", "decay_step")] = (
+    "The CompleteP decay disagreement: the engine keeps decay the size of the update (lr * wd depth-free), Scion's "
+    "contraction follows the lr."
+)
+DISAGREEMENT_ENGINE_VALUES[("COMPLETE_SCION_ALPHA_HALF", "hidden", "decay_step")] = ONE
+# Its LMO factors in width (vocabulary fixed): sign 1 / d_in, spectral sqrt(d_l / d_{l-1}), sign 1 / d_L [a:142].
+COMPLETE_SCION_WIDTH = {("embed", "lr"): ONE, ("hidden", "lr"): ONE, ("unembed", "lr"): n(-1)}
+# Depth transfer by L-smoothness: no depth correction to AdamW's, Muon's or sign descent's lr (`depth_lsmooth.md`).
+DEPTH_LSMOOTH_LR = {("hidden", "lr"): "uncorrected"}
+# Attention-MLP interaction: hidden lr of SGD and signSGD at alpha = 1/2, 1 (`attn_mlp_interaction.md`, §4); signSGD's
+# width factor is apart.
+ATTN_MLP_INTERACTION_LR = {
+    ("alpha_half", "sgd_lr"): ONE, ("alpha_one", "sgd_lr"): Mono.of(depth=1),
+    ("alpha_half", "sign_lr"): Mono.of(depth="-1/2"), ("alpha_one", "sign_lr"): ONE,
+    ("hidden", "sign_lr_width"): n(-1),
+}
+# Its proposal: the attention-to-MLP coefficient c_L = Theta(1), decoupled from the residual scale [M:709].
+ATTN_MLP_INTERACTION = {("c", "multiplier"): ONE}
 
 # The MoE rows of `table: moe scaling complete` (`docs/papers/moe_dmft.md`, §4.1, [M:711-718]) at the router's
 # gamma = 1 ([M:410]): width = n_embd, alpha = alpha_ffn, depth = L. The table has no factor in the expert count.
@@ -766,9 +787,10 @@ MOE_DMFT = {
     ("W_up", "init_std"): n("-1/2"), ("W_up", "lr"): n(-1), ("W_up", "eps"): Mono.of(width=-1, depth=-1, alpha=-1),
     ("W_down", "init_std"): Mono.of(width="-1/2", alpha=-1), ("W_down", "lr"): Mono.of(width=-1, alpha=-1),
     ("W_down", "eps"): Mono.of(width=-1, depth=-1, alpha=-2),
+    ("routed", "multiplier"): Mono.of(experts=-1),      # 1 / n_act at fixed sparsity [M:290]
 }
 _MOE_DMFT_EXPERT_EPS = (
-    "Paper error: the eps column follows from no stated principle (the derivation replaces Adam by SignGD and the "
+    "Unsupported column, suspected paper error: no eps derivation is given (the derivation replaces Adam by SignGD, the "
     "experiments use eps = 1e-12). The gradient of the paper's model falls as 1/n_exp (its 1/n_act at fixed "
     "sparsity), and the down weight's has no factor in alpha (`docs/papers/moe_dmft.md` 9a item 5)."
 )
@@ -797,8 +819,10 @@ for _quantity in ("init_std", "adam_lr"):
     KNOWN_DISAGREEMENTS[("EMBEDDING_LVP", "embed", _quantity)] = (
         "A differing assumption: LVP is the engine's rule times a d^-1/2 embedding multiplier (embedding activations "
         "and logits Theta(d^-1/2)), not an Adam abc partner; the two compute the same function only where a norm "
-        "reads the embedding alone. Their lr over init std agrees."
+        "reads the embedding alone (stated as a d^-1/2 logit scale, the engine derives LVP: "
+        "tests/test_mlp_width.py::test_lvp_is_the_engine_rule_at_a_stated_logit_scale). Their lr over init std agrees."
     )
+    DISAGREEMENT_ENGINE_VALUES[("EMBEDDING_LVP", "embed", _quantity)] = ONE
 
 # Wu et al., ResNet corollary (`docs/papers/multipath_transfer.md`, §5, [m:2207]): the one SGD lr for multiplier-free
 # branch weights of variance 1 / (K n) ([m:2011]), K residual blocks.
@@ -809,6 +833,36 @@ KNOWN_DISAGREEMENTS[("MULTIPATH_RESNET", "branch", "sgd_lr")] = (
     "(`docs/papers/multipath_transfer.md` 9a item 1)."
 )
 DISAGREEMENT_ENGINE_VALUES[("MULTIPATH_RESNET", "branch", "sgd_lr")] = Mono.of(depth=-1)
+
+
+# Gated DeltaNet, width d at fixed heads (`docs/papers/gdn_feature.md`, §4, `tab:gdn_formulation` [p:618-620],
+# `tab:gdn_sgd_formulation` [p:461-462]); n = d. The AdamW table puts W_alpha, W_beta among the hidden weights.
+_GDN_HIDDEN = ("W_q", "W_k", "W_v", "W_alpha", "W_beta")
+GDN_FEATURE_ADAM = {
+    **{(name, "multiplier"): ONE for name in (*_GDN_HIDDEN, "a_log", "b")},
+    **{(name, "init_std"): n("-1/2") for name in _GDN_HIDDEN},
+    **{(name, "lr"): n(-1) for name in _GDN_HIDDEN},
+    **{(name, "lr"): ONE for name in ("a_log", "b")},
+}
+GDN_FEATURE_SGD = {
+    **{(name, "multiplier"): ONE for name in (*_GDN_HIDDEN, "a_log", "b")},
+    **{(name, "lr"): ONE for name in ("W_q", "W_k", "W_v")},
+    **{(name, "lr"): n("-1/2") for name in ("W_alpha", "W_beta")},
+    **{(name, "lr"): n("1/2") for name in ("a_log", "b")},
+}
+for _name in ("W_alpha", "W_beta"):
+    KNOWN_DISAGREEMENTS[("GDN_FEATURE_ADAM", _name, "init_std")] = (
+        "Differing assumption: the paper sizes the gate gradient at init (CLT, [p:376]); once trained-aligned it is "
+        "Theta(1) and a hidden-class n^-1/2 init makes W_alpha^T dL/dz_alpha sqrt(n) too large. The engine's "
+        "readout-like n^-1 follows (two derivations, `docs/papers/gdn_feature.md` 9b)."
+    )
+    DISAGREEMENT_ENGINE_VALUES[("GDN_FEATURE_ADAM", _name, "init_std")] = n(-1)
+for _name, _engine in (("W_alpha", n(-1)), ("W_beta", n(-1)), ("a_log", ONE), ("b", ONE)):
+    KNOWN_DISAGREEMENTS[("GDN_FEATURE_SGD", _name, "lr")] = (
+        "Differing assumption: the same init-gradient against trained-aligned-gradient reading as the gate init "
+        "(`docs/papers/gdn_feature.md` 9b)."
+    )
+    DISAGREEMENT_ENGINE_VALUES[("GDN_FEATURE_SGD", _name, "lr")] = _engine
 
 
 PAPER_CLAIM_RECORDS = {
@@ -825,6 +879,8 @@ PAPER_CLAIM_RECORDS = {
         "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH", "LOOP_MUP_ONE_BLOCK",
         "HIDDEN_WIDTH", "COMPLETE_SCION_ALPHA_HALF", "COMPLETE_SCION_ALPHA_ONE", "MOE_DMFT", "EMBEDDING_LVP",
         "MULTIPATH_RESNET",
+        "COMPLETE_SCION_WIDTH", "DEPTH_LSMOOTH_LR", "ATTN_MLP_INTERACTION_LR", "ATTN_MLP_INTERACTION",
+        "GDN_FEATURE_ADAM", "GDN_FEATURE_SGD",
     )
 }
 PAPER_CLAIM_RECORDS.update({f"QIU_{name}": claims for name, claims in QIU_WIDTH.items()})
@@ -888,6 +944,7 @@ _CSCION = "docs/papers/complete_scion.md"
 _MOE_DMFT = "docs/papers/moe_dmft.md"
 _EMBEDDING = "docs/papers/embedding_lr.md"
 _MULTIPATH = "docs/papers/multipath_transfer.md"
+_GDN = "docs/papers/gdn_feature.md"
 _STEPS = Mono.of(tokens=1, batch=-1)  # a run's steps D / B
 
 # CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
@@ -950,8 +1007,36 @@ def _complete_scion_sources(alpha):
     bind = ((r"\alpha", alpha), (r"\gamma_{\text{base}}", None))
     sources = {(role, "lr"): Source(_CSCION, "a:144", cell, bind=bind)
                for role, cell in (("embed", 1), ("hidden", 3), ("unembed", 5))}
+    sources.update({(role, "decay_step"): source for (role, _), source in sources.items()})
     sources[("Z", "lr")] = Source(_CSCION, "a:249", term="L^{-1}", bind=bind)
     return sources
+
+
+def _complete_scion_width_sources():
+    def lmo(cell, term, *bind):
+        return Source(_CSCION, "a:142", cell, term=term, bind=bind)
+
+    return {
+        ("embed", "lr"): lmo(1, r"\frac{1}{d_{\text{in}}}", (r"d_{\text{in}}", None)),
+        ("hidden", "lr"): lmo(3, r"\sqrt{\frac{d_\ell}{d_{\ell -1}}}", (r"d_\ell", "width"),
+                              (r"d_{\ell -1}", "width")),
+        ("unembed", "lr"): lmo(5, r"\frac{1}{d_L}", (r"d_L", "width")),
+    }
+
+
+def _attn_sources():
+    doc = "docs/papers/attn_mlp_interaction.md"
+
+    def rate(lines, term, *bind):
+        return Source(doc, lines, term=term, bind=((r"\eta_c", None), ("L", "depth"), *bind))
+
+    return {
+        ("alpha_half", "sgd_lr"): rate("M:485", r"\eta_L=\eta_c"),
+        ("alpha_one", "sgd_lr"): rate("M:486", r"\eta_L=\eta_cL"),
+        **{(name, "sign_lr"): rate("A:134", r"\eta_L=\eta_cL^{\alpha-1}", (r"\alpha", alpha))
+           for name, alpha in (("alpha_half", Fraction(1, 2)), ("alpha_one", Fraction(1)))},
+        ("hidden", "sign_lr_width"): rate("A:144", "1/n", ("n", "width")),
+    }
 
 
 def _moe_dmft_sources():
@@ -964,6 +1049,8 @@ def _moe_dmft_sources():
     # the router's init cell also states the range of gamma
     sources[("W_router", "init_std")] = Source(
         _MOE_DMFT, "M:711", 2, term=r"n_{\operatorname{embd}}^{-\gamma}", bind=bind)
+    sources[("routed", "multiplier")] = Source(
+        _MOE_DMFT, "M:290", term=r"\frac{1}{n_{\operatorname{act}}}", bind=((r"n_{\operatorname{act}}", "experts"),))
     return sources
 
 
@@ -975,6 +1062,24 @@ def _embedding_lvp_sources():
                         for role, column in zip(("embed", "output", "hidden"), columns)})
     sources[("embed_over_output", "relative_adam_lr")] = Source(
         _EMBEDDING, "t:131", term=r"\frac{\sigma_E}{\sigma_W} \sqrt{d}", bind=bind)
+    return sources
+
+
+def _gdn_sources(record):
+    bind = ((r"n_{\ell-1}", "width"),)
+    adam = record == "GDN_FEATURE_ADAM"
+    lines = {"multiplier": "p:619" if adam else "p:461", "init_std": "p:618", "lr": "p:620" if adam else "p:462"}
+    sources = {}
+    for name, quantity in globals()[record]:
+        scalar = name in ("a_log", "b")
+        if adam:
+            column, term = (4 if scalar else 3), None
+        else:
+            gate = name in ("W_alpha", "W_beta")
+            column, term = (5 if scalar else 4 if gate else 3), None
+            if quantity == "lr" and (scalar or gate):  # the cell also prints muP's original factor
+                term = r"\sqrt{n_{\ell-1}}" if scalar else r"\frac{1}{\sqrt{n_{\ell-1}}}"
+        sources[(name, quantity)] = Source(_GDN, lines[quantity], column, quantity == "init_std", term, bind)
     return sources
 
 
@@ -1102,7 +1207,15 @@ PAPER_CLAIM_EVIDENCE = {
     "COMPLETE_SCION_ALPHA_HALF": _complete_scion_sources(Fraction(1, 2)),
     "COMPLETE_SCION_ALPHA_ONE": _complete_scion_sources(Fraction(1)),
     "MOE_DMFT": _moe_dmft_sources(),
+    "COMPLETE_SCION_WIDTH": _complete_scion_width_sources(),
+    "DEPTH_LSMOOTH_LR": {("hidden", "lr"): Quote(
+        _LSMOOTH, "m:96-98", "without an additional depth-dependent curvature correction")},
+    "ATTN_MLP_INTERACTION_LR": _attn_sources(),
+    "ATTN_MLP_INTERACTION": {("c", "multiplier"): Source(
+        "docs/papers/attn_mlp_interaction.md", "M:709", term=r"c_L=\Theta(1)", bind=((r"\Theta(1)", None),))},
     "EMBEDDING_LVP": _embedding_lvp_sources(),
+    "GDN_FEATURE_ADAM": _gdn_sources("GDN_FEATURE_ADAM"),
+    "GDN_FEATURE_SGD": _gdn_sources("GDN_FEATURE_SGD"),
     "MULTIPATH_RESNET": {("branch", "sgd_lr"): Source(_MULTIPATH, "m:2207", term="K^{-3/2}", bind=(("K", "depth"),))},
     **{f"QIU_{name}": {
         field: _qiu_source(name, field[1], _qiu_width_symbols(field[0], name.endswith("_BLOCKED")))

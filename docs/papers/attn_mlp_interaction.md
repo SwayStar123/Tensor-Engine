@@ -106,10 +106,24 @@ Recomputed and consistent: both rate tables, the tied rates [T:3149], the respon
 
 ### 9b. Relation to our files
 
-- **Depth rules AGREE**: SGD $\eta_c$ at $\alpha=\frac12$ and $\eta_cL$ at $\alpha=1$; signSGD $\eta_cL^{\alpha-1}/n$; $\alpha\ge\frac12$. The paper derives no $\epsilon$, decay or bias rule.
-- **The paper's decoupled $c$ is expressible and derived.** Zoo graphs tie $c_L=a_L$ (`tensor_engine/model_zoo/models.py:66-68`, `:140-146`); with $H=h+c\cdot{\rm attn}$ read by the MLP as a separate add, the engine derives $c=\Theta(1)$ from `non_lazy` at $H$, so the proposal follows from an existing desideratum.
-- **non_lazy gap (open, proposed todo), $c=L^{-1}$ imposed:** a gap in `non_lazy` when init may depend on depth: it is met by a depth-shrunk upstream init (embedding $L^{-1}$, `res_attn` and `res_mlp` $L^{-3/2}$, nothing unmet) because it compares own change with the init scale (`tensor_engine/solve.py:766`; LP row `:2258-2261`); with depth-independent init (`init_independent_of=("depth",)`) the engine reports the lazy $H$ correctly (embedding $1$, `res_mlp` $L^{-1}$, unmet `non_lazy` `{'H': L^-1}`).
+- **Hidden LRs AGREE**: SGD $\eta_c$ at $\alpha=\frac12$ and $\eta_cL$ at $\alpha=1$; signSGD (`LION`) $\eta_cL^{\alpha-1}/n$ (`tests/test_depth_zero_init.py::test_hidden_lrs_match_the_attention_mlp_interaction_paper`). The paper derives no $\epsilon$, decay or bias rule.
+- **The paper's decoupled $c$ is expressible and derived.** Zoo graphs tie $c_L=a_L$ (`tensor_engine/model_zoo/models.py:66-68`, `:140-146`); with $H=h+c\cdot{\rm attn}$ read by the MLP as a separate add, the engine derives $c=\Theta(1)$ from `non_lazy` at $H$, so the proposal follows from an existing desideratum. Recorded as `ATTN_MLP_INTERACTION` (`tests/references.py`, [M:709]); AGREES (`tests/test_depth_zero_init.py::test_interaction_coefficient_against_the_attention_mlp_paper`, on a two-MLP block).
+- **non_lazy gap (open, proposed todo), $c=L^{-1}$ imposed:** a gap in `non_lazy` when init may depend on depth: it is met by a depth-shrunk upstream init (embedding $L^{-1}$, `res_attn` and `res_mlp` $L^{-3/2}$, nothing unmet) because it compares own change with the init scale (`tensor_engine/solve.py:766`, `:817`; LP row `:2256-2261`; and `carries`, `:2155`, gives $H$ no witness of the stream's change); with depth-independent init (`init_independent_of=("depth",)`) the engine reports the lazy $H$ correctly (embedding $1$, `res_mlp` $L^{-1}$, unmet `non_lazy` `{'H': L^-1}`). Pinned as a strict xfail (`tests/test_depth_zero_init.py::test_non_lazy_is_not_met_by_shrinking_the_init`).
 - **Related documented gap.** An imposed $\alpha>1$ derives silently (`lazy()` empty; only `_fading`, `tensor_engine/linting.py:259`, reports the fading writes), since `non_lazy` is documented as non-stream only (`tensor_engine/assumptions.py:2964-2966`).
 - **TP VI.** `docs/papers/tp6.md:176` is a different within-block defect (product $\Delta W^{l2}\Delta W^{l1}$), not this paper's forward term.
 
-Engine comparison (adjudicated 2026-12-24): depth rules AGREE; decoupled coefficient derived; `non_lazy` gap (open, proposed todo) when $c=L^{-1}$ is imposed and init may depend on depth. No record.
+Engine comparison (adjudicated 2026-12-24): hidden LRs AGREE (`ATTN_MLP_INTERACTION_LR`); decoupled coefficient derived (`ATTN_MLP_INTERACTION`); `non_lazy` gap (open, proposed todo, strict xfail) when $c=L^{-1}$ is imposed and init may depend on depth.
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is the source line number, not TeX. `tests/references.py` points every sourced value here.
+
+`attn_mlp_interaction/iclr2027_conference.tex`, `app_adam.tex`:
+
+```tex
+$\eta_L=\eta_c$ for $\alpha=1/2$ and % [M:485]
+$\eta_L=\eta_cL$ for $\alpha=1$ are admissible hidden-weight learning rates. These conditions are sufficient for depth stability after one parameter update and, as at initialization in Proposition~\ref{prop:init-stability-main}, remain compatible with an independent interaction coefficient $c_L=\Theta(1)$. % [M:486]
+In this paper, we studied how depth scaling affects accumulated attention-to-MLP interaction in Transformers. Our initialization analysis and one-update mean-field bounds show that the standard tied choice causes this interaction to vanish under both Depth-$\mu$P and CompleteP residual scalings. We identify stability conditions allowing $c_L=\Theta(1)$ independently of $a_L$ and $b_L$. Experiments with multi-head normalized Transformers show that suitable fixed coefficients retain interaction and improve learning over the tested depths, with further gains from signed adaptive gates. These gains do not imply universal superiority over parallel blocks, which allow concurrent attention and MLP computation. The choice therefore involves a trade-off between learning performance and training efficiency. By contrast, the standard tied design retains the sequential dependency while its explicit within-block interaction becomes negligible as depth increases. Our findings therefore motivate treating residual scaling and within-block interaction as separate design choices. % [M:709]
+\eta_L=\eta_cL^{\alpha-1}, % [A:134]
+$\eta_c/\sqrt L$ for $\alpha=1/2$ and $\eta_c$ for $\alpha=1$, while the actual hidden parameter learning rates include an additional factor $1/n$. These agree with the hidden-weight Adam scalings of Depth-$\mu$P and CompleteP, respectively. % [A:144]
+```

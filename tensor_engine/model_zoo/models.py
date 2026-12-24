@@ -388,8 +388,8 @@ def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = 
     """
     from tensor_engine import Mono
     g = Graph()
-    d_in, d, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("out")
-    d_ff = g.dim("d_ff", ffn=1) if ff_axis else g.dim("d_ff", width=1)
+    d_in, d = g.dim("in"), g.dim("d_model", width=1)
+    d_ff, d_out = g.dim("d_ff", ffn=1) if ff_axis else g.dim("d_ff", width=1), g.dim("out")
     if stream not in {"prenorm", "normalized"}:
         raise ValueError(f"unknown stream {stream!r}")
     normalized = stream == "normalized"

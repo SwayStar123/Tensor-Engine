@@ -4,9 +4,10 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, derive_for, onset, parameterize, primitives, roles,
+from tensor_engine import (ADAM, LION, SGD, Assumptions, Graph, Mono, derive_for, onset, parameterize, primitives, roles,
                            rules, solve)
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.graph import DENSE
 from tensor_engine.assumptions import (
     DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, Propagation)
 from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
@@ -15,6 +16,7 @@ from tensor_engine.primitives import depth_read, residual
 from tensor_engine.primitives.base import derived_factor
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rulelang import Change, Require, semantics
+from tests import references as ref
 from tests.patching import patch_claim, patch_depth_coherence
 
 WIDTH_RAYS = ((), ("inner",), ("outer",), ("inner", "outer"))
@@ -40,6 +42,52 @@ def test_zero_init_writer_obeys_one_step_depth_rules(alpha):
     assert sgd.lr.get("depth") == 2 * alpha - 1
     assert adam.lr.get("depth") == alpha - 1
     assert adam.lr.get("width") == -1
+
+
+@pytest.mark.parametrize("alpha, case", [(Fraction(1, 2), "alpha_half"), (Fraction(1), "alpha_one")])
+def test_hidden_lrs_match_the_attention_mlp_interaction_paper(alpha, case):
+    """SGD's and signSGD's (the engine's LION) hidden rates at an imposed branch scale."""
+    claims = ref.ATTN_MLP_INTERACTION_LR
+    graph = prenorm_mlp_stack(Mono.of(depth=-alpha))
+    rules = {o: parameterize(derive_for(graph, o, init_independent_of=("depth",)), o) for o in (SGD, LION)}
+    for name in ("W_a", "W_b"):
+        assert rules[SGD][name].lr == claims[(case, "sgd_lr")], name
+        assert rules[LION][name].lr == claims[(case, "sign_lr")] + claims[("hidden", "sign_lr_width")], name
+
+
+def _interaction_block(c):
+    """One pre-norm block of two MLPs whose second reads H = h + c * (the first's write), c apart from the residual
+    scale (2612.26055's decoupled coefficient; ``c=None``: derived)."""
+    g = Graph()
+    d_in, d, ff, d_out = g.dim("in"), g.dim("d", width=1), g.dim("f", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in, encoding=DENSE), d, "embed"), "stream", depth=Mono.of(depth=1))
+    y = g.linear(g.act(g.linear(g.norm(h, "ln_1"), ff, "W_a"), "relu"), d, "W_b")
+    mixed = g.add(h, g.scale(y, c, "c", free_axes=("depth",)), "H")
+    z = g.linear(g.act(g.linear(g.norm(mixed, "ln_2"), ff, "W_c"), "relu"), d, "W_d")
+    g.loss(g.linear(g.norm(g.residual(g.residual(h, y, "res_1"), z, "res_2"), "ln_f"), d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def test_interaction_coefficient_against_the_attention_mlp_paper():
+    """non_lazy at H derives the paper's c = Theta(1); an imposed c = L^-1 (the tied choice under CompleteP) leaves H
+    lazy, reported when init may not depend on depth."""
+    free = derive_for(_interaction_block(None), ADAM)
+    assert free.unresolved == [] and free.lazy() == {}
+    assert free.factors["c"] == ref.ATTN_MLP_INTERACTION[("c", "multiplier")]
+    tied = derive_for(_interaction_block(Mono.of(depth=-1)), ADAM, init_independent_of=("depth",))
+    assert set(tied.lazy()) == set(tied.unmet()["non_lazy"]) == {"H"}
+
+
+@pytest.mark.xfail(strict=True, reason="non_lazy compares a tensor's own change with its init scale, not its trained "
+                                       "one, so a depth-shrunk init meets it (docs/findings_log.md, 2026-12-24)")
+def test_non_lazy_is_not_met_by_shrinking_the_init():
+    """With c = L^-1 imposed, letting init depend on depth must not hide the lazy H: the derivation is the one with
+    depth-independent init (embedding init, residual factors, H's unmet non_lazy)."""
+    graph = _interaction_block(Mono.of(depth=-1))
+    free_init, fixed_init = derive_for(graph, ADAM), derive_for(graph, ADAM, init_independent_of=("depth",))
+    assert parameterize(free_init, ADAM)["embed"].init_std == parameterize(fixed_init, ADAM)["embed"].init_std
+    assert free_init.factors == fixed_init.factors
+    assert free_init.unmet()["non_lazy"] == fixed_init.unmet()["non_lazy"]
 
 
 def _stream_updates(monkeypatch, graph=None, **kwargs):

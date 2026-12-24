@@ -239,13 +239,15 @@ def _moe_dmft_block():
 
 
 def test_moe_adam_rules_against_the_dmft_table():
-    """Init and lr of the router and expert matrices are the paper's; its Adam eps column is not."""
+    """The routing scale and the init and lr of the router and expert matrices are the paper's; its eps is not."""
     d, adam = _derive(_moe_dmft_block())
     # the expert-width factor of the down weight rests on its coherent (operator-norm) action, derived not assumed
     assert d.assumptions.propagation.share("W_down") == ONE
+    forced = derive_for(_moe_dmft_block(), ADAM, Assumptions(propagation=Propagation((("W_down", None),))))
+    assert forced.unresolved
     for (name, quantity), claimed in ref.MOE_DMFT.items():
         key = ("MOE_DMFT", name, quantity)
-        engine = getattr(adam[name], quantity)
+        engine = d.factors[name] if name == "routed" else getattr(adam[name], quantity)
         assert (engine != claimed) is (key in ref.KNOWN_DISAGREEMENTS), (key, engine)
         if key in ref.KNOWN_DISAGREEMENTS:
             assert engine == ref.DISAGREEMENT_ENGINE_VALUES[key], key
