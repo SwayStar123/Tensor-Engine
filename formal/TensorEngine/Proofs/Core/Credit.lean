@@ -1,6 +1,6 @@
 /- Soundness of the credit decision (`Core/Credit.lean`): in the strict check, every claim a row of a certified
-   coefficient's LP reads is credited by the table for the row's side, each of its own conditions a premise of the row stated for
-   the row's ops and undecided. Relative to the table's declared sides and conditions, `rowSide`, and the row's claims list
+   coefficient's LP reads is credited by the table for the side it is pinned to (`reread`: a moment alternative's claims)
+   or else the row's, each of its own conditions a premise of the row stated for the row's ops and undecided. Relative to the table's declared sides and conditions, `rowSide`, and the row's claims list
    (`checkRow`'s `read.1`) holding every claim its check relies on (for a replay, its `used`: the claims
    `usedExpr` counts, a superset of those the engine logs; that it holds every claim a row rests on is not mechanised); a row reading no claim is vacuously credited. -/
 import TensorEngine.Proofs.Core.Cert
@@ -10,17 +10,18 @@ namespace TensorEngine.Core.Cert
 open TensorEngine.Generated
 
 /-- Row `r`, justified by `w`, checks and every claim it reads (a reading no claim carries aside) has a credit table
-    entry, exact or of the row's side, whose own conditions are stated, undecided premises of the row. -/
+    entry, exact or of the side the claim is pinned to, else the row's, whose own conditions are stated, undecided
+    premises of the row. -/
 def Credited (c : Cert) (rs : List Replay) (r : Solver.Row) (w : Why) : Prop :=
-  ∃ read, checkRow c rs r w = .ok read ∧ ∀ name ∈ read.1, readingsAt.any (·.1 == name) = false →
-    ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = rowSide c w) ∧
+  ∃ read, checkRow c rs r w = .ok read ∧ ∀ name pin, (name, pin) ∈ read.1 → readingsAt.any (·.1 == name) = false →
+    ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = pin.getD (rowSide c w)) ∧
       ∀ cond ∈ cr.conditions, cond ∈ read.2.1.map (·.premise) ∧ conditionStated c (rowOps c w) cond = true
 
 theorem uncredited_sound {c : Cert} (h : c.whatIf = []) {w : Why} {read : Read} (hu : uncredited c w read = none)
-    {name : String} (hn : name ∈ read.1) (hr : readingsAt.any (·.1 == name) = false) :
-    ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = rowSide c w) ∧
+    {name : String} {pin : Option Side} (hn : (name, pin) ∈ read.1) (hr : readingsAt.any (·.1 == name) = false) :
+    ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = pin.getD (rowSide c w)) ∧
       ∀ cond ∈ cr.conditions, cond ∈ read.2.1.map (·.premise) ∧ conditionStated c (rowOps c w) cond = true := by
-  have hf := List.findSome?_eq_none_iff.mp hu name hn
+  have hf := List.findSome?_eq_none_iff.mp hu (name, pin) hn
   have ha : c.accepts s!"credit {name}" = false := (accepts_strict h _).1
   simp only [hr, ha, Bool.or_false, Bool.false_eq_true, ite_false, Option.map_eq_none_iff] at hf
   unfold creditFault at hf
@@ -51,7 +52,7 @@ theorem rowError_credited {c : Cert} (h : c.whatIf = []) {rs : List Replay} {r :
   unfold rowError at he
   split at he
   · rename_i read hread
-    exact ⟨read, hread, fun name hn hr => uncredited_sound h he hn hr⟩
+    exact ⟨read, hread, fun _ _ hn hr => uncredited_sound h he hn hr⟩
   · simp [(accepts_strict h _).1] at he
 
 /-- In the strict check every masked row is `0 ≤ 0` or a listed row that is `Credited`: the credit half of the headlines

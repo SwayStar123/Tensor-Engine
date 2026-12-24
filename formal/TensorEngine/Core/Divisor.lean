@@ -108,7 +108,7 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
     let rests := restsOn c rp.op d.pass rp.used
     match unstated c rp.op rests with
     | some e => .error (e.prefixed s!"call {k}: ")
-    | Option.none => .ok (rp.used, (rests.map fun (_, premise) => { premise }) ++ d.path, rp.frag)
+    | Option.none => .ok (reread c rp.op d.pass rp.used, (rests.map fun (_, premise) => { premise }) ++ d.path, rp.frag)
   | _ =>
     -- An unrelated exact-input or attained call cannot explain a mismatch of a replayed recipe term.
     let mismatch := Rejection.other s!"no replayed term of calls {calls} in the variable's channels justifies the row"

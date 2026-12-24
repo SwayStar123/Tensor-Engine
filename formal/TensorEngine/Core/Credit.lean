@@ -3,7 +3,6 @@
    A claim the table lacks is undeclared; a one-sided claim backs rows of its side only; a credit row's conditions must
    be premises of the row, stated for its ops and undecided; any row of a claim suffices. Lean core only. -/
 import TensorEngine.Core.Lazy
-import TensorEngine.Generated.Credit
 
 namespace TensorEngine.Core.Cert
 
@@ -55,12 +54,12 @@ def creditFault (c : Cert) (side : Side) (w : Why) (premises : List String) (nam
 def lowerConditions : List (String × String) :=
   (credits.filter (·.side == .lower)).flatMap fun cr => cr.conditions.map (cr.claim, ·)
 
-/-- The first claim of justified row `read` not credited for it, of family `credit <claim>` (what-ifs may accept it).
-    A reading no claim carries (`Generated.readingsAt`) is exempt: `restsOn` and `floorPremised` check its premise. -/
+/-- The first claim of justified row `read` not credited for it, of family `credit <claim>` (what-ifs may accept it):
+    on the side it is pinned to (`reread`), else the row's. A reading no claim carries (`Generated.readingsAt`) is exempt: `restsOn` and `floorPremised` check its premise. -/
 def uncredited (c : Cert) (w : Why) (read : Read) : Option Rejection :=
-  read.1.findSome? fun name =>
+  read.1.findSome? fun (name, pin) =>
     if readingsAt.any (·.1 == name) || c.accepts s!"credit {name}" then none
-    else (creditFault c (rowSide c w) w (read.2.1.map (·.premise)) name).map fun why =>
+    else (creditFault c (pin.getD (rowSide c w)) w (read.2.1.map (·.premise)) name).map fun why =>
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
 end TensorEngine.Core.Cert

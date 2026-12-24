@@ -667,28 +667,51 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
-/-- The premises a moment premise not shown at op output `out` gives way to (`Generated.momentAlternatives`: the
-    engine's joint reading of the same terms): where the premise is not stated undecided there and each of them is. -/
-def Cert.alternative (c : Cert) (out premise : String) : Option (List String) := do
-  let qs ← Generated.momentAlternatives.lookup premise
+/-- What claim `claim`'s premise `premise`, not shown at op output `out`, gives way to (`Generated.momentAlternatives`):
+    where the premise is not stated undecided there and each of a nonempty list of alternative premises is. A premise
+    the engine's Python decided is not stated undecided, so it too gives way to the (weaker) alternative premises. -/
+def Cert.alternative (c : Cert) (out claim premise : String) : Option Generated.MomentAlternative := do
+  let a ← Generated.momentAlternatives.find? fun a => a.claim == claim && a.premise == premise
   let premised := fun q => c.statedFor out q && (c.decided.lookup q).isNone
-  guard (!premised premise && qs.all premised)
-  pure qs
+  guard (!a.premises.isEmpty && !a.claims.isEmpty && !premised premise && a.premises.all premised)
+  pure a
 
-/-- The two forward premises, the product law and the position premise are discharged where the core shows them
-    (`discharged`); a moment premise left gives way to its `alternative`; at a forward call of an op in the forward
-    limit mask, the two forward premises are replaced by `limitPremise`, once per claim. -/
+/-- The (claim, premise) pairs `claims`, read by a call of op `op` in `pass`, keep: all but those the core shows
+    (`discharged`) and, at a forward call of an op in the forward limit mask, the two forward premises. -/
+def kept (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
+  let limit := pass == .forward && c.limit.mask.getD op false
+  (claimRests c op claims).filter fun (_, premise) =>
+    !(c.discharged op premise || limit && independentPremises.contains premise)
+
+/-- The alternative a kept premise of `claim` at op `op` gives way to, if any (`Cert.alternative`). -/
+def Cert.swap (c : Cert) (op : Nat) (pass : Pass) (claim : String) : Option Generated.MomentAlternative :=
+  let out := ((c.ops[op]?).map (·.out)).getD ""
+  (kept c op pass [claim]).findSome? fun (_, premise) => c.alternative out claim premise
+
+/-- `claims` as a call of op `op` in `pass` reads them: one whose premise gives way (`Cert.swap`) is read as its
+    alternative's claims, each pinned to its own side (together Theta, not the claim's identity); the rest unpinned,
+    on the side of the row reading them (`Core/Credit.lean`). -/
+def reread (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × Option Generated.Side) :=
+  (claims.flatMap fun claim => match c.swap op pass claim with
+    | some a => a.claims.map fun (name, side) => (name, some side)
+    | none => [(claim, none)]).eraseDups
+
+/-- The kept premises (`kept`), a premise that gives way read as its alternative's premises, each resting each of the
+    alternative's claims; at a forward call of an op in the forward limit mask, `limitPremise` once per claim that
+    rested on one of the two forward premises. -/
 def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × String) :=
   let rests := claimRests c op claims
   let out := ((c.ops[op]?).map (·.out)).getD ""
   let limit := pass == .forward && c.limit.mask.getD op false
   let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && independentPremises.contains q
-  let kept := rests.filter fun (_, premise) => !(c.discharged op premise || limit && independentPremises.contains premise)
-  kept.flatMap (fun (claim, premise) => ((c.alternative out premise).getD [premise]).map (claim, ·)) ++
+  (kept c op pass claims).flatMap (fun (claim, premise) => match c.alternative out claim premise with
+      | some a => a.claims.flatMap fun (name, _) => a.premises.map (name, ·)
+      | none => [(claim, premise)]) ++
     (if limit then swapped.map (·, limitPremise) else [])
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
-    premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/
+    premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use or
+    given way to its alternative (`restsOn`). -/
 def unstated (c : Cert) (op : Nat) (rests : List (String × String)) : Option Rejection :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
   let missing := rests.find? fun (_, premise) => !c.statedFor out premise || (c.decided.lookup premise).isSome

@@ -1497,8 +1497,10 @@ ROW_QUOTIENT_MOMENTS = Stated(
 
 INIT_SUM_SEPARATION = Stated(
     "init sum separation",
-    "The square-integrable summands at init satisfy E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform 0 ≤ ρ < 1. "
-    "Then noncancel_correlated gives the lower bound without requiring orthogonality.")
+    "A sum of exactly two square-integrable summands X, Y at init has E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform "
+    "0 ≤ ρ < 1. Then noncancel_correlated gives the lower bound without requiring orthogonality (pairwise ρ < 1 does "
+    "not keep three or more summands apart: three at pairwise correlation -1/2 can sum to zero). Where the core does "
+    "not show orthogonal addends, even where the engine decided them, the certificate reads this weaker premise.")
 
 SUM_SEPARATION = Stated(
     "signed sum separation",

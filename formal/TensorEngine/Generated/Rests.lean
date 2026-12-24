@@ -2,9 +2,11 @@
    (`tensor_engine/claims/rests.py`): (claim, premise), the claim's engine reading resting on the
    premise; (kind, claim, premise), the same at ops of that kind only; (claim, family), its reading at an
    op resting on the premise `<family> at <op>`; (reading, family), a rule reading no claim carries,
-   resting on that premise at its op (on a premise, in `rests`); and a moment premise's alternatives.
+   resting on that premise at its op (on a premise, in `rests`); and a claim's moment premise's
+   alternative.
    Compiled into the verified core (`Core/CertData.lean`). Lean core only. -/
 
+import TensorEngine.Generated.Credit
 import TensorEngine.Rules.Lang
 
 namespace TensorEngine.Generated
@@ -261,9 +263,17 @@ def readingsAt : List (String × String) := [
   ("nondegenerate", "nondegenerate read")
 ]
 
-/-- (premise, premises): a claim's premise the core does not show may rest on these instead. -/
-def momentAlternatives : List (String × List String) := [
-  ("orthogonal addends", ["init sum separation"])
+/-- A claim's premise the core may not show at an op, and what the claim's reading gives way to there: the
+    premises it rests on instead and the claims replacing it, each credited for its own side (together
+    Theta: `Proofs/Core/Alternative.lean`). -/
+structure MomentAlternative where
+  claim : String
+  premise : String
+  premises : List String
+  claims : List (String × Side)
+
+def momentAlternatives : List MomentAlternative := [
+  ⟨"add_forward", "orthogonal addends", ["init sum separation"], [("add_bound", .upper), ("noncancel_correlated", .lower)]⟩
 ]
 
 /-- (kind, direction, claim, premise) and the count whose growth needs that premise. -/

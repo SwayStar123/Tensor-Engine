@@ -712,10 +712,14 @@ class SumRules(r.RuleSet):
 
     moment = ORTHOGONAL_ADDENDS  # the premise of the exact reading
     joint = (INIT_SUM_SEPARATION,)  # the premises of the same terms where the moment premise is not shown
+    joint_claims = ("ADD_BOUND", "NONCANCEL_CORRELATED")  # their upper and lower bounds: Theta, not the identity
 
     @property
     def joint_value(self):
-        return r.Under(self.joint, Cat(*(value for _, value in self.forward.args)))
+        values = tuple(value for _, value in self.forward.args)
+        if len(values) != 2:    # pairwise separation does not keep three or more addends apart
+            raise DerivationError(f"{self.name}: init sum separation reads exactly two addends, not {len(values)}")
+        return r.Under(self.joint, Cat(*values))
 
 
 @memo.dependent
