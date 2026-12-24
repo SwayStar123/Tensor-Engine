@@ -107,10 +107,12 @@ Evidence: **sweep** = a training sweep or coordinate check reported in RESULTS; 
 | Fused QKV, logits ÷d | µP | solver | [R:62-63] |
 | Gemma (√d embed, norms) | output projections n^1/2 above µP (gauge) | solver | [R:64-68] |
 | Wav2Vec2 positional conv gain | n^1/2 | measured RMS, solver | [R:68-71] |
-| ResNet/RegNet | µP, channels as width | sweep (CNN) | [R:63-64, R:171] |
+| Cautious Adam | Adam's µP; the literal 1 in the rescaling reported short (n^-2 hidden, n^-1 others) | solver | [R:150-155] |
+| ResNet/RegNet | µP, channels as width | solver (the CIFAR CNN sweep [R:171] is a different network) | [R:63-64] |
 | 35 HF families | one answer each; BlenderbotSmall, Marian fall short | sweep on 12 causal LMs | [R:50-53, R:74-80, R:164] |
 | MLP input dim 49→3136 (first-layer lr 1/d); CNN image side (readout lr 1/fan-in) | | sweep | [R:172-173] |
-| optax contrib (Momo, SF-SGD, DoWG, DoG, Prodigy, D-Adaptation, MADGRAD) | µP of class; D-Adaptation/Prodigy d0 = layer's µP lr (n^0, n^-1, n^-1) | Prodigy sweep (DoWG sweep uninformative [R:432-435]); rest solver | [R:397-435] |
+| optax contrib: Momo, SF-SGD, Momo-Adam, AdEMAMix, D-Adaptation, Prodigy | µP of class; D-Adaptation/Prodigy d0 = layer's µP lr (n^0, n^-1, n^-1) | Prodigy sweep; rest solver | [R:397-403, R:414-420] |
+| optax contrib: DoWG; DoG; MADGRAD, Mechanic, COCOB | DoWG initial squared distance n, 1, n^-1; DoG only lr × initial distance pinned; MADGRAD etc. a wide family (inits n^-1/2, lrs open below); one shared instance: D-Adaptation, MADGRAD meet no exponents | solver (DoWG sweep uninformative [R:432-435]) | [R:405-413, R:421-423] |
 | Weight norm; spectral norm V0 | see 4.1 | sweep (flat 64-1024) | [F:221-222, F:241-242] |
 | Head dim, MLP hidden at fixed width; autoencoder bottleneck; GRU hidden; ViT CIFAR | little or no effect | sweep | [R:188-189] |
 | Heads at fixed width and head dim | no exponents | solver | [R:189-190] |
@@ -154,7 +156,7 @@ Rules hold below the critical batch size; above it the scaled lr exceeds the sta
 | Setting / axis | Rule | Evidence | Anchor |
 |---|---|---|---|
 | Pre-norm residual MLP / depth L | branch γ L^-1 (CompleteP); SGD block lr L^(2α−1); only α=1 meets | solver | [RM:137-145, R:27-29, code: autop/examples/depth.py:49-55] |
-| Adam | residual 1/L with ε and lr L^-1 | solver (suite) | [F:204-205] |
+| Adam | residual 1/L with ε and lr L^-1 | stated only; the suite expects lr L^0 (9a.5) | [F:204-205] |
 | Transformer/CNN depth | γ 1/L | sweep: best γ halves per doubling | [R:222-224, R:170, R:174] |
 | One matrix per block | Depth-µP | solver | [R:593-595] |
 | Context: selective SSM | step multiplier m S^-1 | solver; sweep slower than 1/S on flattened images | [R:30-33, R:222-226, R:168] |
@@ -278,14 +280,14 @@ The four found by measurement are items 1, 2, 3, 4 [F:481-485].
 ### 9a. Errors and inconsistencies inside AutoP
 
 1. **VERIFIED**: the optax width sweep has "eleven" optimizers in the text [R:134] and 12 in the table [R:165] and the script's run list [code: experiments/transformer_optimizers/README.md:17-22].
-2. **VERIFIED**: optax's schedule-free AdamW is reported to meet no exponents over the batch [R:304], yet the sweep of "optimizers as optax ships them" counts its measured 0.51/0.47 against 0.5, an exponent AutoP returns only for the hand-written variant [R:267-272, R:307-309].
+2. **SUSPECTED**: optax's schedule-free AdamW meets no exponents over the batch [R:304], yet the sweep of "optimizers as optax ships them" scores its 0.51/0.47 against 0.5 [R:267-272], an answer of the hand-written variant with x carried, which R:307-309 calls the same optimizer.
 3. **SUSPECTED** (overclaim): "Raises an explicit error on unsupported operations instead of silently returning a wrong answer" [RM:41]. Supported operations read approximately can return wrong exponents with `meets=True` and no error: sparse autoencoder [M:1592-1597, G:286-294], KAN radial/hat bases [G:278-285], supermask [M:1436-1437]. The limits are documented [M:1388].
 4. **SUSPECTED** (unqualified headline): README's batch row gives Adagrad B⁰ and NovoGrad B^(3/2) [RM:185]; optax's Adagrad has no solution and measures 0.20, 0.15 [R:273-274], and optax's NovoGrad has none on the transformer [R:239-241].
 5. **VERIFIED**: "Residual multiplier 1/L with Adam's epsilon and learning rate L^-1 (CompleteP)" [F:204] contradicts AutoP's own expected answers: in the multiplier gauge a hidden matrix's Adam lr is L^(alpha-1) = L^0 [code: autop/cases/resmlp.py:154-161]; L^-1 holds only for the branch outputs in the absorbed gauge [code: autop/cases/transformer.py:105-116], whose gradient carries no 1/L, so no one matrix has lr and ε both L^-1.
 
 ### 9b. Where our files bear on AutoP
 
-Engine comparisons: the AUTOP_* records [tests/references.py:612-673] and their tests (`test_*autop*` in
+Engine comparisons: the AUTOP_* records [tests/references.py:612-679] and their tests (`test_*autop*` in
 tests/test_optimizer_references.py, test_mlp_width.py, test_transformer_width.py, test_routing.py, test_depth.py).
 
 - **Agree**: Adam, AdamW and undamped SGDm at a fixed data budget; Lion and Muon lr B once their momentum is slow, as
@@ -294,9 +296,9 @@ tests/test_optimizer_references.py, test_mlp_width.py, test_transformer_width.py
   n^-5/4 with W_o n^1/4 above µP; soft-routed experts (ε E^-1, SGDm lr E); 1 − β and weight decay ~ 1/T.
 - **Gauge only**: separate Q, K with logits over √d or unscaled: the engine splits the missing factor over q and k
   (n^-3/4 / n^-5/4 and n^-1 / n^-3/2 each), AutoP puts it on k [R:57-59].
-- **Disagree** [tests/references.py:658-673]: CompleteP's hidden Adam lr (9a.5; the engine sides with AutoP's code);
-  SGD lr ~ 1/T over steps [G:207-209] against the engine's T^-1/2 on its noise-dominated family (a differing
-  assumption, findings 2026-12-24); LAMB lr ~ B [F:225-227], refused by the engine (fixed-memory trust ratio, gap A10).
+- **Disagree** [tests/references.py:659-679]: CompleteP's hidden Adam lr (9a.5; the engine sides with AutoP's code);
+  SGD lr ~ 1/T over steps [G:207-209] against T^-1/2 at the engine's asserted matched horizon (γ_D otherwise open; a
+  differing criterion, findings 2026-12-24); LAMB lr ~ B and LARS √B [F:225-227], underived in the engine (A10).
 - **Adam ε over duration.** AutoP states ε ∝ B^-1/2 at a fixed budget only [R:246-247] and no D-axis rule; along B it
   agrees with Complete(d)P and the engine, so it takes no side in the recorded Complete(d)P ε disagreement
   [tests/references.py:391-401]; its reading of each step's gradient at its initial scale [G:207-208] would give
@@ -345,6 +347,7 @@ scaling rules for Adam: % [RM:126]
   lambda ~ 1/(lr T)). % [F:212]
 - LAMB over the batch size: over T ~ 1/B steps, the drift at the next nonlinearity, with the trust ratio % [F:225]
   dividing out the B^1/2 that the noise puts in Adam's update, so the learning rate ~ B (measured), and % [F:226]
+  LARS, a normalized step, sqrt B. % [F:227]
 ```
 
 `docs/GUIDE.md`:

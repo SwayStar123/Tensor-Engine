@@ -20,7 +20,7 @@ that is a repository at a pinned commit (AutoP). Fetch them with:
 
 ```bash
 cd references/papers && while read slug id; do mkdir -p $slug && case $id in
-  git+*) src=${id#git+}; git clone -q "${src%@*}" $slug && git -C $slug checkout -q "${src##*@}" ;;
+  git+*) src=${id#git+}; [ -d $slug/.git ] || git clone -q "${src%@*}" $slug; git -C $slug checkout -q "${src##*@}" ;;
   *) curl -sL "https://arxiv.org/e-print/$id" | tar xz -C $slug; sleep 3 ;;
 esac; done < ../../docs/papers/sources.txt
 ```

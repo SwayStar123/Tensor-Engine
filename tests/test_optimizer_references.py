@@ -239,23 +239,23 @@ def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():
 def test_autop_batch_rules_at_fixed_examples():
     """AutoP's batch exponents at a fixed number of examples, optax's decays passed as rates, against the engine's
     matched-horizon schedule: Adam (AdamW's lr-coupled decay) and SGD's undamped momentum on their slow clocks, Muon on
-    the slow clock, Lion at AutoP's clocks (1 - b1 ~ B^1/2; b2 slow, its momentum "averaged over the run"); LAMB
-    refused. The engine's lr of Lion is B wherever 1 - b1 is at most B^1/2, AutoP's "or anything smaller"."""
+    the slow clock, Lion on declared clocks (b2 slow, its momentum "averaged over the run"); LAMB and LARS refused.
+    The engine's lr of Lion is B wherever 1 - b1 is at most B^1/2, AutoP's "or anything smaller"."""
     adam, sgd = _schedule(ADAM), _schedule(SGD)
     _compare("AUTOP_BATCH_ADAM", {quantity: _batch(adam[quantity], "tokens") for quantity in ref.AUTOP_BATCH_ADAM})
     _compare("AUTOP_BATCH_SGDM", {"lr": _batch(sgd["lr"], "tokens")})
     muon = ref.at_matched_horizon(transform_rule_data(Orthogonal(memory_class="slow")), SCALE)
     _compare("AUTOP_BATCH_MUON", {"lr": _batch(muon.lr, "tokens")})
-    lion = {}
-    for clock in (Fraction(1, 2), Fraction(3, 4), Fraction(1)):
-        clocks = MemoryClocks(H * clock, H)
-        lion[clock] = ref.at_matched_horizon(
-            transform_rule_data(Elementwise(damped=False, memory_class="slow"), memory_clocks=clocks), SCALE)
-    assert {_batch(result.lr, "tokens") for result in lion.values()} == {Mono.of(batch=1)}
-    half = lion[Fraction(1, 2)]
-    _compare("AUTOP_BATCH_LION", {"lr": _batch(half.lr, "tokens"),
-                                  "one_minus_beta1": _batch(half.one_minus_beta1, "tokens")})
-    _compare("AUTOP_BATCH_LAMB", {"lr": _batch(_schedule(LAMB)["lr"], "tokens")})
+    lion = []
+    for clock in (Fraction(1, 2), Fraction(3, 4), Fraction(1)):   # lr ~ B needs slow momentum
+        data = transform_rule_data(Elementwise(damped=False, memory_class="slow"),
+                                   memory_clocks=MemoryClocks(H * clock, H))
+        lion.append(_batch(ref.at_matched_horizon(data, SCALE).lr, "tokens"))
+    _compare("AUTOP_BATCH_LION", {"lr": _one(lion)})
+    for name, optimizer in (("AUTOP_BATCH_LAMB", LAMB), ("AUTOP_BATCH_LARS", LARS)):
+        lr = _schedule(optimizer)["lr"]
+        assert isinstance(lr, Undetermined) and "underived" in lr.reason
+        _compare(name, {"lr": _batch(lr, "tokens")})
 
 
 def _width(value):

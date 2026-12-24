@@ -70,8 +70,8 @@ def test_shared_qk_norm_epsilon_sits_at_its_init_gradient():
 
 def test_attention_scale_when_heads_grow_against_autop():
     """Heads at a fixed head dimension: the logits' factor stays the base size's."""
-    assert ref.AUTOP_HEADS == {"logit_factor": "same"}
-    assert set(derive(transformer(scale_heads=True)).factors.values()) == {Mono()}
+    (factor,) = set(derive(transformer(scale_heads=True)).factors.values())
+    assert {"logit_factor": "same" if factor == Mono() else factor} == ref.AUTOP_HEADS
 
 
 @cache
@@ -85,19 +85,23 @@ def _traced_attention(fused, unscaled=False, proj=False):
 
 def test_code_fixed_attention_logits_against_autop():
     """Logits the code divides by sqrt(head_dim) (separate or fused Q, K, V) or leaves unscaled: the engine's q / k
-    split moved into AutoP's gauge (the query at muP: its offset from muP onto the key, an exact symmetry of q . k), the
-    fused projection as derived, and the output projection's offset from muP (init and lr alike)."""
-    mup = {"init_std": n("-1/2"), "lr": n(-1)}
+    split moved into AutoP's gauge (the query at muP: its offset from muP onto the key), the fused projection as derived,
+    and the output projection's offset from muP (init and lr alike). muP is the engine's own rule for a projection
+    outside the logits."""
+    quantities = ("init_std", "lr")
     engine = {}
     for logits, unscaled in (("sqrt", False), ("unscaled", True)):
         rules = _traced_attention(False, unscaled)
-        for quantity in mup:
-            engine[(logits, "W_k", quantity)] = (getattr(rules["k.weight"], quantity)
-                                                 + getattr(rules["q.weight"], quantity) - mup[quantity])
-    fused = _traced_attention(True, proj=True)
-    over = {quantity: getattr(fused["proj.weight"], quantity) - mup[quantity] for quantity in mup}
-    assert len(set(over.values())) == 1
-    engine.update({("fused", "W_qkv", quantity): getattr(fused["qkv.weight"], quantity) for quantity in mup})
-    engine[("fused", "W_o", "over_mup")] = over["lr"]
+        mup = rules["v.weight"]
+        offsets = {(name, quantity): getattr(rules[name], quantity) - getattr(mup, quantity)
+                   for name in ("q.weight", "k.weight") for quantity in quantities}
+        assert len(set(offsets.values())) == 1   # one offset for init and lr: q -> c q, k -> k / c is a symmetry
+        for quantity in quantities:
+            engine[(logits, "W_k", quantity)] = getattr(rules["k.weight"], quantity) + offsets["q.weight", quantity]
+    fused, control = _traced_attention(True, proj=True), _traced_attention(False, proj=True)["proj.weight"]
+    over = {getattr(fused["proj.weight"], quantity) - getattr(control, quantity) for quantity in quantities}
+    assert len(over) == 1
+    engine.update({("fused", "W_qkv", quantity): getattr(fused["qkv.weight"], quantity) for quantity in quantities})
+    engine[("fused", "W_o", "over_mup")] = over.pop()
     assert not [key for key in ref.KNOWN_DISAGREEMENTS if key[0] == "AUTOP_ATTENTION"]
     assert engine == ref.AUTOP_ATTENTION

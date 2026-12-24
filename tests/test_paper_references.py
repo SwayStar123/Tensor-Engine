@@ -23,9 +23,11 @@ _SYMBOLS.update({rf"\{name}_{{\text{{base}}}}": None for name in ("sigma", "eta"
 _MACROS = {
     r"\mNmone": "m_N^{-1}", r"\mNmtwo": "m_N^{-2}", r"\mNN": "m_N", r"\mLalphamone": r"m_L^{\alpha-1}",
     r"\mLmalpha": r"m_L^{-\alpha}", r"\mBB": "m_B", r"\mDD": "m_D", "inversely proportional to": "/",
-    "order one": "1",
+    "order one": "1", "sqrt": r"\sqrt",
 }
-_MACRO = re.compile("(?:" + "|".join(re.escape(m) for m in sorted(_MACROS, key=len, reverse=True)) + ")(?![A-Za-z])")
+# A word macro starts a word of its own (`sqrt` is not the tail of `\sqrt`).
+_MACRO = re.compile("(?:" + "|".join((r"(?<![A-Za-z\\])" if m[0].isalpha() else "") + re.escape(m)
+                                     for m in sorted(_MACROS, key=len, reverse=True)) + ")(?![A-Za-z])")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # Layout and colour commands: the tokens that style the next group, and those that take arguments of their own.
 _STYLE = {"$", "*", "--", r"\,", r"\cdot", r"\times", r"\!", r"\begingroup", r"\endgroup", r"\hl", r"\ll", r"\textbf",
@@ -57,14 +59,14 @@ def _group(tokens):
 
 def _script(tokens):
     """Remove and return a script's argument: a `{...}` group, Markdown's `(...)` (`B^(1/2)`), a sign and the number
-    after it (`n^-1/2`, `B^+0.50`), or the single next token."""
+    after it (`n^-1/2`, `B^+0.50`; a `/` belongs to it only before a number), or the single next token."""
     if tokens[0] == "(":
         tokens.pop(0)
         return _parenthesised(tokens)
     if tokens[0] in ("+", "-"):
         argument = tokens[:2]
         del tokens[:2]
-        if tokens[:1] == ["/"]:
+        if tokens[:1] == ["/"] and len(tokens) > 1 and _NUMBER.fullmatch(tokens[1]):
             argument += tokens[:2]
             del tokens[:2]
         return argument
@@ -258,8 +260,9 @@ def _parse_exponents(source, root):
 
 ROOT = Path(__file__).resolve().parents[1]
 # What a Quote must say per category; "same": a value set equal to its reference's (another optimizer's, other runs',
-# the base size's).
-_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent", "same": r"\b(?:same|unchanged|fixed)\b"}
+# the base size's). Besides "same", only AutoP's two phrasings of it: "keeps ... fixed" and "logits unchanged".
+_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent",
+                   "same": r"\bsame\b|\bkeeps\b(?:(?!\bnot\b|\bnever\b)[^.;])*\bfixed\b|\blogits unchanged\b"}
 # A negation within the three words before the category word reverses the claim ("not the same", "never correlated").
 _NEGATED = re.compile(r"(?:\b(?:not|no|never|neither|nor)\b|n't)\W+(?:\w+\W+){0,2}$", re.IGNORECASE)
 
@@ -308,6 +311,8 @@ def test_quote_must_name_the_recorded_category():
     ("aligned", "the updates are correlated with the inputs", "the updates are not correlated with the inputs"),
     ("independent", "the weights are independent of the inputs", "the weights are never independent of the inputs"),
     ("same", "the same learning rate", "not the same learning rate"),
+    ("same", "it keeps every rate fixed", "it never keeps every rate fixed"),
+    ("same", "with the attention logits unchanged", "not with the logits unchanged"),
 ])
 def test_category_check_rejects_a_negated_quote(tmp_path, category, plain, negated):
     (tmp_path / "f.md").write_text(f"{plain}. {negated}. % [t:1]\n", encoding="utf-8")
@@ -316,6 +321,11 @@ def test_category_check_rejects_a_negated_quote(tmp_path, category, plain, negat
     _check_source(tmp_path, "q", ref.Quote("f.md", "t:1", plain), category)
     with pytest.raises(AssertionError, match="does not say"):
         _check_source(tmp_path, "q", ref.Quote("f.md", "t:1", negated), category)
+
+
+@pytest.mark.parametrize("text", ["at a fixed width", "the loss is unchanged", "it keeps the rate, not fixed"])
+def test_category_check_rejects_a_word_that_states_no_sameness(text):
+    assert not _says("same", text)
 
 
 def test_coverage_check_fails_when_a_field_loses_its_evidence():
@@ -425,6 +435,9 @@ def test_parser_reads_markdown_powers_relations_and_printed_rows(tmp_path):
     assert parse("lr ∝ n", term="lr ∝ n", bind=(("lr", None),) + width) == Mono.of(width=1)
     assert parse("1/(lr n)", bind=(("lr", None),) + width) == Mono.of(width=-1)
     assert parse("order one") == Mono()
+    assert parse("sqrt n", bind=width) == parse(r"$\sqrt{n}$", bind=width) == Mono.of(width="1/2")
+    abl = width + (("a", "batch"), ("b", "depth"))
+    assert parse("n^-1/2", bind=width) != parse("n^-1/(a b)", bind=abl) == Mono.of(width=-1, batch=-1, depth=-1)
     assert parse("n^s", bind=width + (("s", ref.Number("f.md", "t:2", "hp:lr/W1   -1")),)) == Mono.of(width=-1)
     with pytest.raises(ValueError, match="undefined symbol"):
         parse("(n)", bind=width)                     # a bare group is still no factor

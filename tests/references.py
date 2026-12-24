@@ -618,6 +618,7 @@ AUTOP_BATCH_ADAM = {"lr": _B / 2, "one_minus_beta1": _B, "one_minus_beta2": _B, 
 AUTOP_BATCH_LION = {"lr": _B, "one_minus_beta1": _B / 2}
 AUTOP_BATCH_MUON = {"lr": _B}
 AUTOP_BATCH_LAMB = {"lr": _B}
+AUTOP_BATCH_LARS = {"lr": _B / 2}
 AUTOP_BATCH_SGDM = {"lr": _B * 2}   # optax's undamped momentum t = g + b t [R:262]
 # The quick start's two-ReLU MLP under Adam [RM:83-91]: W0 reads 8 fixed inputs, w is the readout.
 AUTOP_MLP_ADAM = {(role, quantity): n(exponent) for role, exponents in (
@@ -660,6 +661,10 @@ KNOWN_DISAGREEMENTS.update({
         "Engine gap, AutoP right. LAMB's trust ratio over Adam's slow moments (1 - beta1 ~ B) gives lr ~ B (independent "
         "derivation, findings 2026-12-24); the engine refuses: the trust ratio forces fixed memory, whose stationary "
         "response is underived (A10), and a slow inner memory is refused at construction."),
+    ("AUTOP_BATCH_LARS", "lr"): (
+        "Engine gap, AutoP right. LARS's trust ratio over a noise-dominated gradient grows as B^1/2, so with damped "
+        "momentum at fixed beta lr ~ B^1/2 (independent derivation, findings 2026-12-24); the engine leaves the "
+        "fixed-beta trust-ratio response underived (A10)."),
     ("AUTOP_DEPTH", "hidden", "adam_lr"): (
         "AutoP error (`docs/papers/autop.md` 9a.5). Under an explicit 1/L multiplier a hidden matrix's Adam lr is L^0 "
         "(each block's coherent learned term 1/L, CompleteP's m_L^(alpha-1)), as AutoP's own code expects "
@@ -667,8 +672,9 @@ KNOWN_DISAGREEMENTS.update({
         "then L^0. F:204's eps L^-1 is right in the multiplier gauge."),
     ("AUTOP_STEPS", "sgd_lr"): (
         "Differing criterion (findings 2026-12-24). AutoP's 1/T reads each step's gradient at its initial scale "
-        "[G:207-208]: a fixed continuous-time horizon, extra steps only cooling the noise. The engine's noise-dominated "
-        "family (mean gradient ~ D^-1/2) gives B D^-1/2, T^-1/2 at fixed B; a loss-optimal rate on a loss falling as "
+        "[G:207-208]: a fixed continuous-time horizon, extra steps only cooling the noise. The engine leaves gamma_D "
+        "open; at its asserted matched horizon on the noise-dominated family (mean gradient ~ D^-1/2) it gives B D^-1/2, "
+        "T^-1/2 at fixed B; a loss-optimal rate on a loss falling as "
         "time^-a is T^-a/(1+a), between the two, as AutoP's own sweeps (T^-0.24, T^-0.5 [G:212]) measure."),
 })
 
@@ -760,6 +766,8 @@ KNOWN_DISAGREEMENTS.update({
 
 # Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.
 NOT_ENGINE_COEFFICIENTS = {
+    ("AUTOP_BATCH_LION", "one_minus_beta1"): (
+        "Lion's momentum clock is an input the user declares (`MemoryClocks`), not an exponent the engine derives"),
     ("AUTOP_TRANSFORMER", "hidden", "adagrad_accumulator"): (
         "the engine has no Adagrad (an undecayed sum of g^2) and so no initial accumulator; eps added to g^2 "
         "(`power=2`) is RMSprop's, recorded separately"),
@@ -797,7 +805,8 @@ PAPER_CLAIM_RECORDS = {
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
         "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
         "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH", "AUTOP_BATCH_ADAM",
-        "AUTOP_BATCH_LION", "AUTOP_BATCH_MUON", "AUTOP_BATCH_LAMB", "AUTOP_BATCH_SGDM", "AUTOP_MLP_ADAM",
+        "AUTOP_BATCH_LION", "AUTOP_BATCH_MUON", "AUTOP_BATCH_LAMB", "AUTOP_BATCH_LARS",
+        "AUTOP_BATCH_SGDM", "AUTOP_MLP_ADAM",
         "AUTOP_TRANSFORMER", "AUTOP_HEADS", "AUTOP_ATTENTION", "AUTOP_MOE_SOFT", "AUTOP_DEPTH", "AUTOP_STEPS",
     )
 }
@@ -1219,6 +1228,7 @@ PAPER_CLAIM_EVIDENCE = {
                          "one_minus_beta1": Source(_AUTOP, "R:264", term="B^(1/2)", bind=_AUTOP_B)},
     "AUTOP_BATCH_MUON": {"lr": Source(_AUTOP, "R:295", term="Muon's B", bind=(("Muon's", None),) + _AUTOP_B)},
     "AUTOP_BATCH_LAMB": {"lr": Source(_AUTOP, "F:226", term="learning rate ~ B", bind=_AUTOP_B)},
+    "AUTOP_BATCH_LARS": {"lr": Source(_AUTOP, "F:227", term="sqrt B", bind=_AUTOP_B)},
     "AUTOP_BATCH_SGDM": {"lr": Source(_AUTOP, "R:262", term="B^2", bind=_AUTOP_B)},
     # an exponent s means width^s [RM:94]; each row prints one
     "AUTOP_MLP_ADAM": {field: Source(_AUTOP, "RM:94", term="width^s", bind=(("width", "width"),
