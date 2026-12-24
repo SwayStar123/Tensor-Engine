@@ -6,12 +6,12 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, LION, MARS, MUON, NORMUON,
-                           Assumptions, Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive, derive_for,
-                           parameterize)
-from tensor_engine.calculus import (H, Chain, Grafted, Kronecker, MemoryClass, MemoryClocks, transform_rule_data,
-                                    with_settings)
+                           Assumptions, Elementwise, Mono, Orthogonal, Sphere, TrainingScale, Undetermined, derive,
+                           derive_for, parameterize)
+from tensor_engine.calculus import (H, Chain, Grafted, Identity, Kronecker, MemoryClass, MemoryClocks,
+                                    transform_rule_data, with_settings)
 from tensor_engine.dual import Dual
-from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.relative import Relative
 from tensor_engine.sde import schedule
 from tensor_engine.update_norms import NORMUON_STEP
@@ -259,6 +259,60 @@ def test_normalised_ema_lr_against_p16():
         scale = TrainingScale.noise_dominated(duration_exponent=None)
         engine[(readout, gamma)] = ref.at_matched_horizon(data, scale).lr
     _compare("P16_NORMALISED_EMA_LR", engine)
+
+
+def test_spectral_optimizers_width_table():
+    """Adam, Muon and Shampoo's lr agree; LAMB's hidden lr and Shampoo's damping at the input and output do not."""
+    shampoo = Chain(Kronecker("1/4", "1/4", rank="one"), "shampoo_one")
+    rules = {optimizer: _rules(optimizer, mlp(biases=False)) for optimizer in (ADAM, shampoo, MUON, LAMB)}
+    columns = {"adam_lr": (ADAM, "lr"), "adam_eps": (ADAM, "eps"), "weight_decay": (ADAM, "weight_decay"),
+               "shampoo_lr": (shampoo, "lr"), "shampoo_eps": (shampoo, "eps"), "muon_lr": (MUON, "lr"),
+               "lamb_lr": (LAMB, "lr")}
+    _compare("SPECTRAL_OPTIMIZERS", {
+        (role, quantity): getattr(rules[optimizer][name], column)
+        for role, name in (("input", "W_in"), ("hidden", "W_h1"), ("output", "W_out"))
+        for quantity, (optimizer, column) in columns.items()
+    })
+
+
+def test_batch_optimizer_muon_rules():
+    """The SDE rule is the engine's slow Muon; the bound's rule is its fixed exact polar, bar the weight decay."""
+    for name, transform in (("BATCH_OPTIMIZER_SDE", Orthogonal(memory_class="slow")),
+                            ("BATCH_OPTIMIZER_FW", Orthogonal(orthogonaliser="exact_polar"))):
+        engine = _schedule(Chain(transform, "muon_batch"))
+        _compare(name, {quantity: _batch(engine[quantity], "tokens") for quantity in getattr(ref, name)})
+
+
+def test_optim_scaling_laws_at_fixed_momentum():
+    """Theorem 1 against the fixed sign and polar readouts, the SGD law against fixed-memory SGD."""
+    for readout in P16_READOUTS.values():
+        fixed = ref.at_matched_horizon(transform_rule_data(replace(readout, memory_class="fixed")), SCALE)
+        assert fixed.one_minus_beta1 == Mono()      # the theorem's premise, a fixed momentum
+        _compare("OPTIM_SCALING_LAWS", {"lr": fixed.lr})
+    sgd = ref.at_matched_horizon(transform_rule_data(Identity(memory_class="fixed")), SCALE)
+    _compare("OPTIM_SCALING_LAWS_SGD", {"lr": sgd.lr})
+
+
+def test_logtime_schedules_are_the_slow_clock():
+    engine = ref.at_matched_horizon(ADAM.transform, SCALE)
+    _compare("LOGTIME_SCHEDULES", {quantity: getattr(engine, quantity) for quantity in ref.LOGTIME_SCHEDULES})
+
+
+def test_ema_scaling_rules():
+    engine = ref.at_matched_horizon(ADAM.transform, SCALE)
+    _compare("EMA_SCALING", {quantity: _batch(getattr(engine, quantity), "tokens") for quantity in ref.EMA_SCALING
+                             if ("EMA_SCALING", quantity) not in ref.NOT_ENGINE_COEFFICIENTS})
+    sgd = ref.at_matched_horizon(transform_rule_data(Identity(memory_class="fixed")), SCALE)
+    _compare("EMA_SCALING_SGD", {"lr": _batch(sgd.lr, "tokens")})
+
+
+def test_hyperball_hidden_width_rule():
+    """MuonH agrees; the engine's AdamH needs n^-1/2."""
+    engine = {}
+    for quantity, optimizer in (("muon_lr", MUON), ("adam_lr", ADAM)):
+        rules = _rules(Sphere(optimizer), deep_transformer())
+        engine[("hidden", quantity)] = Mono.of(width=_one(rules[name].lr for name in HIDDEN).get("width"))
+    _compare("HYPERBALL", engine)
 
 
 def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():

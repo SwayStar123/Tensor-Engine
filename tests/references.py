@@ -552,6 +552,42 @@ ADAPTIVE_SDES = {quantity: Mono.of(batch="1/2")
                  for quantity in ("lr", "weight_decay", "one_minus_beta1", "one_minus_beta2")}
 
 
+# Spectral conditions across optimizers (`docs/papers/spectral_optimizers.md`, the width table [P:360-366] and its
+# derivations): an MLP's input, hidden and output weights. `muon_lr` is the paper's whole coefficient on O, eta
+# sqrt(n_l / n_{l-1}) [P:1201] at eta Theta(1) [P:416]; `shampoo_eps` is its width-free damping delta [P:721].
+SPECTRAL_OPTIMIZERS = {
+    (role, quantity): value
+    for quantity, values in (
+        ("adam_lr", (ONE, n(-1), n(-1))), ("adam_eps", (n(-1), n(-1), ONE)), ("weight_decay", (ONE, n(1), n(1))),
+        ("shampoo_lr", (n("1/2"), ONE, n("-1/2"))), ("shampoo_eps", (ONE, ONE, ONE)),
+        ("muon_lr", (n("1/2"), ONE, n("-1/2"))), ("lamb_lr", (ONE, ONE, ONE)))
+    for role, value in zip(("input", "hidden", "output"), values)
+}
+# The best optimizer depends on batch size (`docs/papers/batch_optimizer.md`), Muon's batch exponents at fixed tokens:
+# the SDE rule [tex:450] (1 - mu^kappa ~ kappa to first order) and the Frank-Wolfe bound's rule [tex:476].
+BATCH_OPTIMIZER_SDE = {"lr": Mono.of(batch=1), "one_minus_beta1": Mono.of(batch=1), "weight_decay": ONE}
+BATCH_OPTIMIZER_FW = {"lr": Mono.of(batch="1/2"), "one_minus_beta1": ONE, "weight_decay": ONE}
+# Optimization-theory scaling laws (`docs/papers/optim_scaling_laws.md`): Theorem 1 (fixed momentum and batch)
+# [arxiv:240] and the cited SGD law [arxiv:1320]. The tuned-momentum Theorems 2 and 3 are not records: their clock is
+# outside the engine's clock language, and the batch is an input axis.
+OPTIM_SCALING_LAWS = {"lr": Mono.of(batch="1/2", tokens="-1/2")}
+OPTIM_SCALING_LAWS_SGD = {"lr": Mono.of(batch=1, tokens="-1/2")}
+# Logarithmic-time schedules (`docs/papers/logtime_schedules.md`) read at t ~ T: 1 - beta_i = delta / (delta + t)
+# [intro:49], and independent per-step decay omega / T [base:50]. The fitted lr exponents and alpha are not records.
+LOGTIME_SCHEDULES = {quantity: Mono.of(batch=1, tokens=-1)
+                     for quantity in ("one_minus_beta1", "one_minus_beta2", "weight_decay_decoupled")}
+# EMA scaling (`docs/papers/ema_scaling.md`), batch exponents at fixed tokens: its Adam rules [tool:60-65], the decay it
+# derives [tool:101-102], the step count [tool:33], the model EMA's momentum [rule:150] and its SGD lr [rule:42].
+EMA_SCALING = {"lr": Mono.of(batch="1/2"), "one_minus_beta1": Mono.of(batch=1), "one_minus_beta2": Mono.of(batch=1),
+               "eps": Mono.of(batch="-1/2"), "weight_decay": Mono.of(batch="1/2"), "steps": Mono.of(batch=-1),
+               "model_ema_one_minus_rho": Mono.of(batch=1)}
+EMA_SCALING_SGD = {"lr": Mono.of(batch=1)}
+# Hyperball (`docs/papers/hyperball.md`): hidden relative lr of MuonH and AdamH at width^0. Measured, not derived: about
+# 1.4x drift over d = 128..2048 [exp:82], one sqrt2 grid step. Depth is not recorded (its residual multiplier is
+# unstated).
+HYPERBALL = {("hidden", "muon_lr"): ONE, ("hidden", "adam_lr"): ONE}
+
+
 def _cells(lr, eps=None):
     """Exponents over the zoo's (input, hidden, output) roles per quantity."""
     roles = ("input", "hidden", "output")
@@ -636,6 +672,28 @@ for _quantity in ("one_minus_beta1", "one_minus_beta2"):
         "its own Adam(W) SDE the trajectory in rescaled time is invariant only for 1 - beta ~ delta (Malladi's rule and "
         "the slow clock), and its loss bound has no beta [main:493]. See `docs/papers/adaptive_sdes.md` 9a and findings "
         "2026-12-24.")
+
+KNOWN_DISAGREEMENTS.update({
+    ("SPECTRAL_OPTIMIZERS", "hidden", "lamb_lr"): (
+        "Regime-split: with weak decay the paper's Theta(1) is a paper error (it takes ||W||_F for ||W||_* [P:556]; the "
+        "hidden step's spectral norm grows as sqrt(n)); with the paper's own lambda ~ n_{l-1} inside the trust ratio, "
+        "decay dominates the hidden direction and Theta(1) is right, but that is not the engine's executed rule "
+        "(decoupled decay, `RELATIVE_WEIGHT_SCALE`). See findings 2026-12-24."),
+    ("SPECTRAL_OPTIMIZERS", "input", "shampoo_eps"): (
+        "Paper error for input weights: a width-free delta dominates the input Gram eigenvalue ||G||_F^2 = "
+        "n_{l-1}/n_l = 1/n [P:434] and cuts the update by sqrt(n)."),
+    ("SPECTRAL_OPTIMIZERS", "output", "shampoo_eps"): (
+        "Harmless: the engine records the largest delta that keeps the update, the output Gram eigenvalue n; the "
+        "paper's width-free delta is below it."),
+    ("BATCH_OPTIMIZER_FW", "weight_decay"): (
+        "Differing assumption: the paper holds lambda fixed by choice [tex:462] and its bound cannot rank lambda (its "
+        "set C has radius a/lambda [tex:1167]); the engine holds eta/lambda fixed, which keeps the noise-driven "
+        "equilibrium norm. The paper's own branching run applies the engine's decay per token [tex:7688]."),
+    ("HYPERBALL", "hidden", "adam_lr"): (
+        "Differing assumption: the output change is eta sqrt(1 + f^2 n) for a coherent share f of the unit Adam update; "
+        "the engine reads f = Theta(1) (attained alignment, muP's Adam premise), the paper's isotropic ansatz "
+        "[th:118-124] f <~ n^-1/2; its 1.4x needs only f ~ 0.02. See findings 2026-12-24."),
+})
 
 # Unverified external claims: external derivations (P-numbered) and a reader's derivation (not
 # papers: no transcribed source, so outside `PAPER_CLAIM_RECORDS` and its source check).
@@ -725,6 +783,9 @@ KNOWN_DISAGREEMENTS.update({
 
 # Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.
 NOT_ENGINE_COEFFICIENTS = {
+    ("EMA_SCALING", "model_ema_one_minus_rho"): (
+        "the engine has no model-EMA state; a teacher's EMA is parameter-driven, outside the optimizer calculus (stated, "
+        "not derived)"),
     ("ADEMAMIX_CLOCKS", "warmup"): (
         "the engine's warmup is an absolute step count (`AdEMAMix.warmup`); that it spans a fixed fraction of the steps "
         "is stated (`ADEMAMIX_CLOCK`), not derived"),
@@ -759,7 +820,9 @@ PAPER_CLAIM_RECORDS = {
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
         "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
         "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH", "PROPER_WD",
-        "KOSSON_INDEPENDENT", "KOSSON_SUGGESTED", "SMALL_BATCH", "ADAPTIVE_SDES",
+        "KOSSON_INDEPENDENT", "KOSSON_SUGGESTED", "SMALL_BATCH", "ADAPTIVE_SDES", "SPECTRAL_OPTIMIZERS",
+        "BATCH_OPTIMIZER_SDE", "BATCH_OPTIMIZER_FW", "OPTIM_SCALING_LAWS", "OPTIM_SCALING_LAWS_SGD",
+        "LOGTIME_SCHEDULES", "EMA_SCALING", "EMA_SCALING_SGD", "HYPERBALL",
     )
 }
 PAPER_CLAIM_RECORDS.update({f"QIU_{name}": claims for name, claims in QIU_WIDTH.items()})
@@ -820,6 +883,12 @@ _PROPER_WD = "docs/papers/proper_wd.md"
 _KOSSON = "docs/papers/wd_vs_mup.md"
 _SMALL_BATCH = "docs/papers/small_batch.md"
 _SDES = "docs/papers/adaptive_sdes.md"
+_SPECTRAL_OPT = "docs/papers/spectral_optimizers.md"
+_BATCH_OPT = "docs/papers/batch_optimizer.md"
+_SCALING_LAWS = "docs/papers/optim_scaling_laws.md"
+_LOGTIME = "docs/papers/logtime_schedules.md"
+_EMA = "docs/papers/ema_scaling.md"
+_HYPERBALL = "docs/papers/hyperball.md"
 _STEPS = Mono.of(tokens=1, batch=-1)  # a run's steps D / B
 
 # CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
@@ -846,6 +915,25 @@ _UMUP_ROWS = {"mult": "s4:52-53", "lr": "s4:56-57"}
 _MSSP_ROWS = {"init": "main:692-693", "sgd": "main:695-696", "adam": "main:698-699", "eps": "main:701-702"}
 _ETA = ((r"\eta", None),)  # the global learning rate of u-muP's and Depth-muP's tables
 _KOSSON_SYMBOLS = _ETA + ((r"\lambda", None), ("m", "width"))
+# Each spectral-optimizer field: its excerpt line and the value on it, in n_l and n_{l-1}.
+_SPECTRAL_OPT_TERMS = {
+    "adam_lr": ("P:411", r"\frac{1}{n_{l-1}}"),
+    "adam_eps": ("P:531", r"\frac{1}{n_l}"),
+    "weight_decay": ("P:534", "$n_{l-1}$"),
+    "shampoo_lr": ("P:421", r"\sqrt{ \frac{n_l}{n_{l-1}} }"),
+    "shampoo_eps": ("P:721", r"\Theta(1)"),
+    "muon_lr": ("P:1201", r"\sqrt{\frac{n_l}{n_{l-1}}}"),
+    "lamb_lr": ("P:416", r"\Theta \left( 1 \right)"),
+}
+_SPECTRAL_OPT_SYMBOLS = ((r"\Theta(1)", None), (r"\Theta", None))
+
+
+def _muon_batch_sources(line, lr, beta1):
+    """Muon's (lr, momentum, lambda) rule line of the batch-optimizer paper, `lr` and `beta1` its value-bearing terms."""
+    bind = ((r"\eta_{\rm M}", None), (r"\lambda_{\rm M}", None), (r"\kappa", "batch"))
+    return {"lr": Source(_BATCH_OPT, line, term=lr, bind=bind),
+            "one_minus_beta1": beta1,
+            "weight_decay": Source(_BATCH_OPT, line, term=r"\lambda_{\rm M}^{(\kappa)}=\lambda_{\rm M}", bind=bind)}
 
 
 def _completep_sources(alpha):
@@ -1187,4 +1275,48 @@ PAPER_CLAIM_EVIDENCE = {
         **{beta: Source(_SDES, "main:486", term=r"\kappa", bind=((r"\kappa", Mono.of(batch="1/2")),))
            for beta in ("one_minus_beta1", "one_minus_beta2")},
     },
+    "SPECTRAL_OPTIMIZERS": {
+        (role, quantity): Source(_SPECTRAL_OPT, line, term=term,
+                                 bind=_fans(role, "n_l", "n_{l-1}") + _SPECTRAL_OPT_SYMBOLS)
+        for role in ("input", "hidden", "output")
+        for quantity, (line, term) in _SPECTRAL_OPT_TERMS.items()
+    },
+    # 1 - mu^kappa ~ kappa (1 - mu)
+    "BATCH_OPTIMIZER_SDE": _muon_batch_sources(
+        "tex:450", r"\eta_{\rm M}^{(\kappa)}=\kappa\eta_{\rm M}",
+        Source(_BATCH_OPT, "tex:450", term=r"\mu^\kappa", bind=((r"\mu^\kappa", Mono.of(batch=1)),))),
+    "BATCH_OPTIMIZER_FW": _muon_batch_sources(
+        "tex:476", r"\eta_{\rm M}^{(\kappa)}=\sqrt{\kappa}\,\eta_{\rm M}",
+        Source(_BATCH_OPT, "tex:476", term=r"\mu^{(\kappa)}=\mu", bind=((r"\mu", None),))),
+    "OPTIM_SCALING_LAWS": {
+        "lr": Source(_SCALING_LAWS, "arxiv:240", term="b^{1/2} T^{-1/2}", bind=(("b", "batch"), ("T", "tokens"))),
+    },
+    "OPTIM_SCALING_LAWS_SGD": {
+        "lr": Source(_SCALING_LAWS, "arxiv:1320", term="b T^{-1/2}", bind=(("b", "batch"), ("T", "tokens"))),
+    },
+    "LOGTIME_SCHEDULES": {
+        **{beta: Source(_LOGTIME, "intro:49", term=r"\nicefrac{\delta}{(\delta + t)}",
+                        bind=((r"\delta", None), (r"(\delta + t)", _STEPS)))
+           for beta in ("one_minus_beta1", "one_minus_beta2")},
+        "weight_decay_decoupled": Source(_LOGTIME, "base:50", term=r"\omega / T $",
+                                         bind=((r"\omega", None), ("T", _STEPS))),
+    },
+    "EMA_SCALING": {
+        "lr": Source(_EMA, "tool:61", term=r"\sqrt\kappa", bind=((r"\kappa", "batch"),)),
+        "one_minus_beta1": Source(_EMA, "tool:63", term=r"\kappa", bind=((r"\kappa", "batch"),)),
+        "one_minus_beta2": Source(_EMA, "tool:64", term=r"\kappa", bind=((r"\kappa", "batch"),)),
+        "eps": Source(_EMA, "tool:65", term=r"\frac\epsilon{\sqrt\kappa}",
+                      bind=((r"\epsilon", None), (r"\kappa", "batch"))),
+        # eta_hat is the Adam rule's sqrt(kappa) eta [tool:61]
+        "weight_decay": Source(_EMA, "tool:101-102", bind=((r"\hat \eta", Mono.of(batch="1/2")), (r"\eta", None),
+                                                           (r"\lambda", None), (r"\kappa", "batch"))),
+        "steps": Source(_EMA, "tool:33", term=r"{N}_{\text{iter}}/\kappa",
+                        bind=((r"{N}_{\text{iter}}", None), (r"\kappa", "batch"))),
+        "model_ema_one_minus_rho": Source(_EMA, "rule:150", term=r"\kappa", bind=((r"\kappa", "batch"),)),
+    },
+    "EMA_SCALING_SGD": {
+        "lr": Source(_EMA, "rule:42", term=r"\hat\eta=\kappa\eta", bind=((r"\eta", None), (r"\kappa", "batch"))),
+    },
+    # the measured drift factor, a constant: width^0
+    "HYPERBALL": {field: Source(_HYPERBALL, "exp:82", term=r"1.4\times") for field in HYPERBALL},
 }
