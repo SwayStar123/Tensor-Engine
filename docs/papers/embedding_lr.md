@@ -107,4 +107,21 @@ None given.
 - **`UNIFORM_GROWTH` text is wrong at Zipf $s=1$** (`tensor_engine/assumptions.py:2770-2773`): the top row's share falls as $1/\log V$ and is fixed only for $s>1$; the paper's LV setting is $a\approx1$ [t:105-108].
 - **u-$\mu$P** has LVP's effective LR exponents but other inits (`docs/papers/u_mup.md:154`); the engine derives a constant embedding LR, a recorded disagreement (`tests/references.py`, `("U_MUP", "input", "unit_adam_lr")`).
 
-Engine comparison (adjudicated 2026-12-24): invariant ratio AGREES; raw LR ratio DISAGREES (differing assumption).
+Engine comparison (adjudicated 2026-12-24): invariant ratio AGREES; raw LR ratio DISAGREES (differing assumption). Recorded as `EMBEDDING_LVP` in `tests/references.py`.
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`embedding_lr/arxiv/theory.tex`:
+
+```tex
+\paragraph{Interpolation between regimes.} As $m$ grows, the asymptotics interpolate between the $\mu$P regime where $d$ term dominates in both $\bar{\delta}_E^i$ and $\bar{\delta}_W^i$, and the Large Vocabulary (LV) regime where $\sqrt{d}$ term dominates in $\bar{\delta}_E^i$ and $d$ term dominates in $\bar{\delta}_W^i$. In the latter, $\bar{\delta}_E^i$ becomes asymptotically $\Theta(\eta_E \sigma_W \sqrt{d})$, which differs from $\mu$P regime. In the LV regime, $\mu$P is no longer optimal. Empirically, we found that the best initialization in the LV regime is $\sigma_W = \sigma_E = d^{-1/2}$ which is the initialization used in standard parametrization (SP), which differs from $\mu$P's $\sigma_W=d^{-1}$ and $\sigma_E = 1$. This leads to $\eta_E/\eta_W = \Theta(\frac{\sigma_E}{\sigma_W} \sqrt{d}) = \Theta(\sqrt{d})$ unlike the $\Theta(d)$ ratio predicted by $\mu$P. Note that SP initialization was also found to lead to HP transfer in \cite{everett2024scalingexponentsparameterizationsoptimizers}, provided that the learning rates exponents are adapted accordingly. % [t:131]
+```
+
+`embedding_lr/arxiv/exps.tex`:
+
+```tex
+LVP (ours) & Init. Var. & $d^{-1}$ & $d^{-1}$ & $d^{-1}$ \\ % [e:16]
+& LR (Adam) & $\eta d^{-1/2}$ & $\eta d^{-1}$ & $\eta d^{-1}$ % [e:18]
+```

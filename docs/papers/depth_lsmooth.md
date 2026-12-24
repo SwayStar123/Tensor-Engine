@@ -81,4 +81,14 @@ None linked.
 - **The theorems do not select $\alpha=1$**: they are upper bounds and hold at $\beta/K^2$ too (9a item 1). $\alpha=\frac12$ is not covered (worst case $1/K$ [m:424]); the engine gets $\alpha=1$ from non-laziness plus coherent own updates (`docs/findings.md:536-537`).
 - **Not compared.** The paper states no $\epsilon$ or raw-gradient SGD rule; general-$p$ norms have no engine norm kind (`tensor_engine/unit_ball.py:9-10` has entry, line, spectral).
 
-Engine comparison (adjudicated 2026-12-24): AGREES (branch $L^{-1}$, depth-free LRs).
+Engine comparison (adjudicated 2026-12-24): AGREES (branch $L^{-1}$, depth-free LRs). Recorded as `DEPTH_COHERENCE_CLAIMS["DEPTH_LSMOOTH", "multiplier"]` in `tests/references.py`.
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`depth_lsmooth/main.tex`:
+
+```tex
+\alpha = \frac{\beta}{K}, \qquad \beta = \Theta(1). % [m:154]
+```

@@ -3,7 +3,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, CROSS_ENTROPY, MUON, SGD, Graph, Mono, derive, derive_for, parameterize
 
 from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tests import references as ref
@@ -90,6 +90,54 @@ def test_free_branch_scale_derives_the_hidden_width_gd_rules(ff_axis):
         if not ff_axis:
             claimed = Mono.of(depth=claimed.get("depth"), width=claimed.get("width") + claimed.get("ffn"))
         assert value == claimed, f"{key}: engine {value}, paper {claimed}"
+
+
+@pytest.mark.parametrize("alpha, name", [
+    (Fraction(1), "COMPLETE_SCION_ALPHA_ONE"), (Fraction(1, 2), "COMPLETE_SCION_ALPHA_HALF")])
+def test_muon_depth_lrs_match_complete_scion(alpha, name):
+    """Muon's depth factors, with the branch scale derived (alpha = 1) and imposed (alpha = 1/2)."""
+    claims = getattr(ref, name)
+    imposed = None if alpha == 1 else Mono.of(depth=-alpha)
+    rules = parameterize(derive_for(deep_transformer(branch_scale=imposed), MUON, init_independent_of=("depth",)), MUON)
+    for role, params in (("embed", ("embed",)), ("hidden", ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")),
+                         ("unembed", ("unembed",))):
+        for param in params:
+            assert rules[param].lr.get("depth") == claims[(role, "lr")].get("depth"), param
+
+
+def learned_stream_stack(branch_scale):
+    """A residual MLP stack whose stream matrix is learned, h <- (I + D) h + branch (Complete Scion's Z = I + D)."""
+    g = Graph()
+    d_in, d, d_ff, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("d_ff", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    up = g.act(g.linear(g.norm(h, "ln"), d_ff, "W_a"), "relu", name="act")
+    branch = g.linear(up, d, "W_b")
+    h = g.residual(h, g.linear(h, d, "D", zero_init=True), "res_z", scale=Mono())
+    h = g.residual(h, branch, "res", scale=branch_scale)
+    g.loss(g.linear(g.norm(h, "ln_f"), d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=lambda o: o.name)
+@pytest.mark.parametrize("alpha, name", [
+    (Fraction(1), "COMPLETE_SCION_ALPHA_ONE"), (Fraction(1, 2), "COMPLETE_SCION_ALPHA_HALF")])
+def test_a_learned_stream_matrix_takes_lr_one_over_L(optimizer, alpha, name):
+    """Z has no branch multiplier, so its step is 1/L whatever alpha is."""
+    imposed = None if alpha == 1 else Mono.of(depth=-alpha)
+    d = derive_for(learned_stream_stack(imposed), optimizer, init_independent_of=("depth",))
+    assert d.unresolved == []
+    assert parameterize(d, optimizer)["D"].lr.get("depth") == getattr(ref, name)[("Z", "lr")].get("depth")
+
+
+def test_effective_resnet_lr_against_the_multipath_law():
+    """The SGD lr of the multiplier-free branch weight (branch multiplier squared times the stored weight's lr), with
+    the paper's branch variance 1 / L."""
+    branch = Mono.of(depth="-1/2")
+    d = derive_for(prenorm_mlp_stack(branch_scale=branch), SGD)
+    engine = branch * 2 + parameterize(d, SGD)["W_a"].lr
+    key = ("MULTIPATH_RESNET", "branch", "sgd_lr")
+    assert (engine.get("depth") != ref.MULTIPATH_RESNET[key[1:]].get("depth")) is (key in ref.KNOWN_DISAGREEMENTS)
+    assert engine.get("depth") == ref.DISAGREEMENT_ENGINE_VALUES[key].get("depth")
 
 
 def test_alpha_half_imposed_scale_determines_effective_branch_scale():

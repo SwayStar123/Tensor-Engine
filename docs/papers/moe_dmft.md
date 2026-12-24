@@ -124,4 +124,19 @@ No repository link; "see the supplementary materials for empirical implementatio
 - **Not compared.** The expert bias is a non-gradient buffer in `route` (`tensor_engine/primitives/route.py:6-7`): no $\eta_{\rm bias}$ rule.
 - **Weight-decay naming.** $\tau=T\eta\lambda$ [M:771] is the reciprocal of $\tau$ in `docs/papers/power_lines.md:24`.
 
-Engine comparison (adjudicated 2026-12-24): init and LR AGREE; $\epsilon$ DISAGREES (expert rows paper error, router differing convention).
+Engine comparison (adjudicated 2026-12-24): init and LR AGREE; $\epsilon$ DISAGREES (expert rows paper error, router differing convention). Recorded as `MOE_DMFT` and `DEPTH_COHERENCE_CLAIMS["MOE_DMFT", "multiplier"]` in `tests/references.py`.
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`moe_dmft/ICML_Paper.tex`:
+
+```tex
+h^{(2\ell+2)} = h^{(2\ell+1)} + \frac{1}{L}f_{\operatorname{MoE}}(\operatorname{LN}(h^{(2\ell+1)})). % [M:285]
+In the literature, \cite{shazeer2017outrageously} used $\gamma=\infty$ (zero router initialization) to ensure load balancing at step 0, \cite{lepikhin2020gshardscalinggiantmodels} used $\gamma=1/2$ such that router logits are $\Theta(1)$ at init, and \cite{mala2025mu} argues for $\gamma=1$, which mimics the final layer of mean-field MLPs. All experiments are done with $\gamma=1$ in the main text. % [M:410]
+Router weights $W^{(i)}, i\in [n_{\operatorname{exp}}]$& $\R^{n_{\operatorname{embd}}\times n_{\operatorname{exp}}}$ & $n_{\operatorname{embd}}^{-\gamma}$, $\gamma\geq 1/2$ & $n_{\operatorname{embd}}^{-1}$ &$n_{\operatorname{embd}}^{-1}L^{-1}$ % [M:711]
+Expert (up) $W^{(i)}_{\operatorname{up}}, i\in [n_{\operatorname{exp}}]$& $\R^{n_{\operatorname{embd}}\times \alpha_{\operatorname{ffn}}n_{\operatorname{embd}}}$ & $n_{\operatorname{embd}}^{-1/2}$ & $n_{\operatorname{embd}}^{-1}$ % [M:715]
+&$n_{\operatorname{embd}}^{-1}L^{-1}\alpha_{\operatorname{ffn}}^{-1}$ % [M:716]
+Expert (dn) $W^{(i)}_{\operatorname{down}}, i\in [n_{\operatorname{exp}}]$& $\R^{n_{\operatorname{embd}}\times \alpha_{\operatorname{ffn}}n_{\operatorname{embd}}}$ & $n_{\operatorname{embd}}^{-1/2}\alpha_{\operatorname{ffn}}^{-1}$ & $n_{\operatorname{embd}}^{-1}\alpha_{\operatorname{ffn}}^{-1}$ & $n_{\operatorname{embd}}^{-1}L^{-1}\alpha_{\operatorname{ffn}}^{-2}$ % [M:718]
+```

@@ -474,6 +474,11 @@ DEPTH_COHERENCE_CLAIMS = {
     ("YAO_NFD", "multiplier"): Mono.of(depth="-1/2"),
     # Modula's residual block (L-1)/L * identity + 1/L * M (`docs/papers/modular_norm.md`, [appB:209]); no coherence argument
     ("MODULA", "multiplier"): Mono.of(depth=-1),
+    # multipliers only, no coherence argument: beta / K (`docs/papers/depth_lsmooth.md`, [m:154]); L^-alpha at alpha = 1
+    # (`docs/papers/complete_scion.md`, [a:169, a:561]); the MoE block's 1/L (`docs/papers/moe_dmft.md`, [M:285])
+    ("DEPTH_LSMOOTH", "multiplier"): Mono.of(depth=-1),
+    ("COMPLETE_SCION", "multiplier"): Mono.of(depth=-1),
+    ("MOE_DMFT", "multiplier"): Mono.of(depth=-1),
 }
 # Complete(d)P derives no depth rule (CompleteP's general-alpha table; alpha in {1/2, 1} both transfer empirically,
 # `docs/papers/complete_d_p.md:67,112`), so it has no entry.
@@ -734,6 +739,67 @@ HIDDEN_WIDTH = {
     ("v", "sgd_lr"): Mono.of(depth=1, ffn=1, width=1),
 }
 
+# Complete Scion's LMO step sizes (`docs/papers/complete_scion.md`, §4, [a:144]) and its learned stream matrix Z's
+# ([a:249]).
+def _complete_scion(alpha):
+    return {("embed", "lr"): ONE, ("hidden", "lr"): Mono.of(depth=alpha - 1), ("unembed", "lr"): ONE,
+            ("Z", "lr"): Mono.of(depth=-1)}
+
+
+COMPLETE_SCION_ALPHA_HALF = _complete_scion(Fraction(1, 2))
+COMPLETE_SCION_ALPHA_ONE = _complete_scion(Fraction(1))
+
+# The MoE rows of `table: moe scaling complete` (`docs/papers/moe_dmft.md`, §4.1, [M:711-718]) at the router's
+# gamma = 1 ([M:410]): width = n_embd, alpha = alpha_ffn, depth = L. The table has no factor in the expert count.
+MOE_DMFT = {
+    ("W_router", "init_std"): n(-1), ("W_router", "lr"): n(-1), ("W_router", "eps"): Mono.of(width=-1, depth=-1),
+    ("W_up", "init_std"): n("-1/2"), ("W_up", "lr"): n(-1), ("W_up", "eps"): Mono.of(width=-1, depth=-1, alpha=-1),
+    ("W_down", "init_std"): Mono.of(width="-1/2", alpha=-1), ("W_down", "lr"): Mono.of(width=-1, alpha=-1),
+    ("W_down", "eps"): Mono.of(width=-1, depth=-1, alpha=-2),
+}
+_MOE_DMFT_EXPERT_EPS = (
+    "Paper error: the eps column follows from no stated principle (the derivation replaces Adam by SignGD and the "
+    "experiments use eps = 1e-12). The gradient of the paper's model falls as 1/n_exp (its 1/n_act at fixed "
+    "sparsity), and the down weight's has no factor in alpha (`docs/papers/moe_dmft.md` 9a item 5)."
+)
+for _name in ("W_up", "W_down"):
+    KNOWN_DISAGREEMENTS[("MOE_DMFT", _name, "eps")] = _MOE_DMFT_EXPERT_EPS
+KNOWN_DISAGREEMENTS[("MOE_DMFT", "W_router", "eps")] = (
+    "The same unsupported column (no n_exp^-1), and a differing convention: the engine sizes the router's eps at its "
+    "init gradient; the trained one would give n^0 alpha^0 n_exp^-1 L^-1 (`docs/findings_log.md`, 2026-12-22)."
+)
+DISAGREEMENT_ENGINE_VALUES.update({
+    ("MOE_DMFT", "W_router", "eps"): Mono.of(width="-1/2", depth=-1, alpha="-1/2", experts=-1),
+    ("MOE_DMFT", "W_up", "eps"): Mono.of(width=-1, depth=-1, alpha=-1, experts=-1),
+    ("MOE_DMFT", "W_down", "eps"): Mono.of(width=-1, depth=-1, experts=-1),
+})
+
+# Hayou and Liu (`docs/papers/embedding_lr.md`, §4): their Large Vocabulary Parametrization under Adam, `tab:params`
+# ([e:16, e:18]), and, for m >> d, the gauge-invariant form of their sqrt(d) rule ([t:131]): each layer's lr over its
+# init std, embedding over output. Their fixed-m check misstates sigma_W ([t:91], 9a item 3) and is not recorded.
+EMBEDDING_LVP = {
+    ("embed", "init_std"): n("-1/2"), ("embed", "adam_lr"): n("-1/2"),
+    ("output", "init_std"): n("-1/2"), ("output", "adam_lr"): n(-1),
+    ("hidden", "init_std"): n("-1/2"), ("hidden", "adam_lr"): n(-1),
+    ("embed_over_output", "relative_adam_lr"): n("1/2"),
+}
+for _quantity in ("init_std", "adam_lr"):
+    KNOWN_DISAGREEMENTS[("EMBEDDING_LVP", "embed", _quantity)] = (
+        "A differing assumption: LVP is the engine's rule times a d^-1/2 logit multiplier (embedding activations and "
+        "logits Theta(d^-1/2)), not an Adam abc partner; the two compute the same function only where a norm reads "
+        "the embedding alone. Their lr over init std agrees."
+    )
+
+# Wu et al., ResNet corollary (`docs/papers/multipath_transfer.md`, §5, [m:2207]): the one SGD lr for multiplier-free
+# branch weights of variance 1 / (K n) ([m:2011]), K residual blocks.
+MULTIPATH_RESNET = {("branch", "sgd_lr"): Mono.of(depth="-3/2")}
+KNOWN_DISAGREEMENTS[("MULTIPATH_RESNET", "branch", "sgd_lr")] = (
+    "Paper error: the proof carries the sequential overlap count over to residual blocks by a corollary that bounds "
+    "only the mean propagation. Under the paper's own model the law is K^-1, as the engine and Depth-muP have it "
+    "(`docs/papers/multipath_transfer.md` 9a item 1)."
+)
+DISAGREEMENT_ENGINE_VALUES[("MULTIPATH_RESNET", "branch", "sgd_lr")] = Mono.of(depth=-1)
+
 
 PAPER_CLAIM_RECORDS = {
     name: globals()[name] for name in (
@@ -747,7 +813,8 @@ PAPER_CLAIM_RECORDS = {
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
         "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
         "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH", "LOOP_MUP_ONE_BLOCK",
-        "HIDDEN_WIDTH",
+        "HIDDEN_WIDTH", "COMPLETE_SCION_ALPHA_HALF", "COMPLETE_SCION_ALPHA_ONE", "MOE_DMFT", "EMBEDDING_LVP",
+        "MULTIPATH_RESNET",
     )
 }
 PAPER_CLAIM_RECORDS.update({f"QIU_{name}": claims for name, claims in QIU_WIDTH.items()})
@@ -806,6 +873,11 @@ _SCG = "docs/papers/scg_batch.md"
 _PRECOND = "docs/papers/precond_transfer.md"
 _LOOP = "docs/papers/loop_mup.md"
 _HIDDEN = "docs/papers/hidden_width.md"
+_LSMOOTH = "docs/papers/depth_lsmooth.md"
+_CSCION = "docs/papers/complete_scion.md"
+_MOE_DMFT = "docs/papers/moe_dmft.md"
+_EMBEDDING = "docs/papers/embedding_lr.md"
+_MULTIPATH = "docs/papers/multipath_transfer.md"
 _STEPS = Mono.of(tokens=1, batch=-1)  # a run's steps D / B
 
 # CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
@@ -860,6 +932,38 @@ def _hidden_width_sources():
         ("u", "sgd_lr"): term(505, r"\eta_{u} LMD"),
         ("v", "sgd_lr"): term(505, r"\eta_{v} LMD"),
     }
+
+
+def _complete_scion_sources(alpha):
+    bind = ((r"\alpha", alpha), (r"\gamma_{\text{base}}", None))
+    sources = {(role, "lr"): Source(_CSCION, "a:144", cell, bind=bind)
+               for role, cell in (("embed", 1), ("hidden", 3), ("unembed", 5))}
+    sources[("Z", "lr")] = Source(_CSCION, "a:249", term="L^{-1}", bind=bind)
+    return sources
+
+
+def _moe_dmft_sources():
+    bind = ((r"n_{\operatorname{embd}}", "width"), (r"\alpha_{\operatorname{ffn}}", "alpha"),
+            (r"\gamma", Number(_MOE_DMFT, "M:410", r"with $\gamma=1")))
+    sources = {}
+    for name, lines in (("W_router", "M:711"), ("W_up", "M:715-716"), ("W_down", "M:718")):
+        sources.update({(name, quantity): Source(_MOE_DMFT, lines, column, bind=bind)
+                        for quantity, column in (("init_std", 2), ("lr", 3), ("eps", 4))})
+    # the router's init cell also states the range of gamma
+    sources[("W_router", "init_std")] = Source(
+        _MOE_DMFT, "M:711", 2, term=r"n_{\operatorname{embd}}^{-\gamma}", bind=bind)
+    return sources
+
+
+def _embedding_lvp_sources():
+    bind = ((r"\eta", None), (r"\sigma_E", None), (r"\sigma_W", None))
+    sources = {}
+    for quantity, line, columns in (("init_std", "e:16", (2, 3, 4)), ("adam_lr", "e:18", (1, 2, 3))):
+        sources.update({(role, quantity): Source(_EMBEDDING, line, column, quantity == "init_std", bind=bind)
+                        for role, column in zip(("embed", "output", "hidden"), columns)})
+    sources[("embed_over_output", "relative_adam_lr")] = Source(
+        _EMBEDDING, "t:131", term=r"\frac{\sigma_E}{\sigma_W} \sqrt{d}", bind=bind)
+    return sources
 
 
 def _completep_sources(alpha):
@@ -983,6 +1087,11 @@ _QIU_DEPTH_SYMBOLS = tuple((symbol, None) for symbol in (r"\dout", r"\din", _B_O
 PAPER_CLAIM_EVIDENCE = {
     "LOOP_MUP_ONE_BLOCK": _loop_mup_sources(),
     "HIDDEN_WIDTH": _hidden_width_sources(),
+    "COMPLETE_SCION_ALPHA_HALF": _complete_scion_sources(Fraction(1, 2)),
+    "COMPLETE_SCION_ALPHA_ONE": _complete_scion_sources(Fraction(1)),
+    "MOE_DMFT": _moe_dmft_sources(),
+    "EMBEDDING_LVP": _embedding_lvp_sources(),
+    "MULTIPATH_RESNET": {("branch", "sgd_lr"): Source(_MULTIPATH, "m:2207", term="K^{-3/2}", bind=(("K", "depth"),))},
     **{f"QIU_{name}": {
         field: _qiu_source(name, field[1], _qiu_width_symbols(field[0], name.endswith("_BLOCKED")))
         for field in claims} for name, claims in QIU_WIDTH.items() if name != "SGD"},
@@ -1121,6 +1230,11 @@ PAPER_CLAIM_EVIDENCE = {
                                    "independent across layers."),
         ("YAO_NFD", "multiplier"): Source(_YAO, "prelim:19", term=r"1/\sqrt{L}"),
         ("MODULA", "multiplier"): Source(_MODULA, "appB:209", term=r"\tfrac{1}{L} * \module", bind=((r"\module", None),)),
+        ("DEPTH_LSMOOTH", "multiplier"): Source(
+            _LSMOOTH, "m:154", term=r"\alpha = \frac{\beta}{K}", bind=((r"\beta", None), ("K", "depth"))),
+        ("COMPLETE_SCION", "multiplier"): Source(
+            _CSCION, "a:169", term=r"L^{-\alpha}", bind=((r"\alpha", Number(_CSCION, "a:561", r"\alpha=1")),)),
+        ("MOE_DMFT", "multiplier"): Source(_MOE_DMFT, "M:285", term=r"\frac{1}{L}"),
     },
     "ATTENTION_LOGIT_SCALE": {
         "TP5": Source(_TP5, "tex:520", term="1/d"),

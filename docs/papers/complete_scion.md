@@ -95,4 +95,17 @@ github.com/elinepot/CompleteSCION [m:53]; nanoGPT and DeiT code adapted from Pet
 4. **Width.** Spectral radius $\sqrt{d_\ell/d_{\ell-1}}$ is `MUON_SPECTRAL` (`tests/references.py:99`); sign end layers match `TP5_TABLE3`'s Adam exponents (`:23`). The one-hot vocabulary factor is not recorded (9a.6).
 5. **Optimizer.** No conditional-gradient transform; SCG equals an orthogonal or sign step with decoupled decay, and `SpectralBall` (`tensor_engine/calculus.py:3803`) clips at the init spectral norm.
 
-Engine comparison (adjudicated 2026-12-24): AGREES on depth LRs including $Z$; decay at $\alpha=\frac12$ is the known CompleteP disagreement.
+Engine comparison (adjudicated 2026-12-24): AGREES on depth LRs including $Z$; decay at $\alpha=\frac12$ is the known CompleteP disagreement. Recorded as `COMPLETE_SCION_ALPHA_HALF` / `_ALPHA_ONE` and `DEPTH_COHERENCE_CLAIMS["COMPLETE_SCION", "multiplier"]` in `tests/references.py`.
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`complete_scion/sec-analysis.tex`:
+
+```tex
+\textbf{Scaled LR} $\gamma_\ell$ & $\gamma_{\text{base}}$ & & $\textcolor{cyan}{L^{\alpha-1}}\gamma_{\text{base}}$ & & $\gamma_{\text{base}}$ \\ % [a:144]
+h^{(\ell)} &= Z^{(\ell)} h^{(\ell - 1)} + L^{-\alpha} \mathcal{F}_\ell (h^{(\ell - 1)} ; \theta_{\mathcal{F}}^{(\ell)}) % [a:169]
+\gamma = \gamma_{\text{base}} L^{\alpha-1} \quad \text{ and } \quad \gamma_Z = {\gamma_Z}_{\text{base}} L^{-1}. % [a:249]
+This criterion is not necessary for hyperparameter transfer, but it distinguishes $\alpha=1$ from the other values in $[\nicefrac{1}{2}, 1]$ as the only value for which the dynamics stay non-linear in its parameter, for every scale. % [a:561]
+```

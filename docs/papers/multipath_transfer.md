@@ -103,4 +103,15 @@ None: the source links no repository.
 - **Transformer $-3/2$** (no branch factor, $\alpha=0$ [m:392-393]): suspected wrong for the same reason, undecided (9a item 2); outside the engine's $\alpha\in[\frac12,1]$.
 - **No width comparison.** The paper has one $\eta$ and no per-parameter width factors [m:302-307, 401-409].
 
-Engine comparison (adjudicated 2026-12-24): ResNet law DISAGREES (paper error; the engine gets effective $L^{-1}$); plain-stack and Transformer laws NOT EXPRESSIBLE. No record.
+Engine comparison (adjudicated 2026-12-24): ResNet law DISAGREES (paper error; the engine gets effective $L^{-1}$); plain-stack and Transformer laws NOT EXPRESSIBLE. Recorded as `MULTIPATH_RESNET` (`tests/references.py`, a known disagreement).
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`multipath_transfer/icml2026.tex`:
+
+```tex
+\mathrm{Var}\!\left(W^{(\ell)}_{ik}\right)=\frac{c}{K\,n}, % [m:2011]
+\eta_\star(K) = \Theta\!\bigl(K^{-3/2}\bigr). % [m:2207]
+```
