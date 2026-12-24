@@ -142,7 +142,8 @@ from .elementwise import *        # noqa: F401,F403
 from .gaussian import *           # noqa: F401,F403
 from .limits import *             # noqa: F401,F403
 from .linear import *             # noqa: F401,F403
-from .monomial import *           # noqa: F401,F403
+from .monomial import MONOMIAL_EXPONENT as MONOMIAL_EXPONENT, MONOMIAL_LOWER as MONOMIAL_LOWER
+from .monomial import MONOMIAL_UPPER as MONOMIAL_UPPER, ROW_QUOTIENT as ROW_QUOTIENT
 from .muon_limit import *        # noqa: F401,F403
 from .nonsmooth import *         # noqa: F401,F403
 from .norm import *               # noqa: F401,F403

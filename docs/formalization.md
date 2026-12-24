@@ -618,7 +618,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   change channels with requirements and emits, backward, param_activation and their helpers, every kind; claims'
   coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
   by the `rulecheck` exe
-- [x] One source for 44 of 44 kinds in the Lean model (P0.8.2): their rules are rule-language data
+- [x] One source for 45 of 45 kinds in the Lean model (P0.8.2): their rules are rule-language data
   (`tensor_engine/rulelang`, `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang
   --write`) and run by
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
@@ -3232,7 +3232,7 @@ numbering starts at 2; item 1 is gone):
 
 ### P0.8 Close the gap between the engine and the formalization (2026-10-03 review)
 
-The Lean rule model is generated from the engine's rule sets for 44 of the 44 kinds (P0.8.2; `docs/done.md` "Task 29").
+The Lean rule model is generated from the engine's rule sets for 45 of the 45 kinds (P0.8.2; `docs/done.md` "Task 29").
 
 ### P0.8.1 Coverage gate
 
@@ -3251,7 +3251,7 @@ collected queries and supplemental contexts) and executable protocol-consumption
 
 ### P0.8.2 One source for the rules
 
-44 of 44 kinds generated (`done.md`; formalization.md "Rule-level verification"). Open:
+45 of 45 kinds generated (`done.md`; formalization.md "Rule-level verification"). Open:
 - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`), with one Var per
   attribute size (`block_size`, `kernel_size`, `rows_size`, `copy_axis_size`); generic attribute reads need `OpInfo` to
   carry an attribute map (a protocol change);

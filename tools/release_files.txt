@@ -4376,6 +4376,7 @@ tensor_engine/_parametric_affine.py
 tensor_engine/_scalar.py
 tensor_engine/_version.py
 tensor_engine/absorption.py
+tensor_engine/action.py
 tensor_engine/activations.py
 tensor_engine/affine_lineage.py
 tensor_engine/along.py

@@ -440,8 +440,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
-        from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, RANDOM_FORWARD_INDEPENDENCE,
-                                               RELU_CHANGE_UNMASKED, SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE)
+        from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, ORTHOGONAL_ADDENDS,
+                                               RANDOM_FORWARD_INDEPENDENCE, RELU_CHANGE_UNMASKED, SPLIT_DRAW_LAW,
+                                               SUM_TERM_MOMENTS, UNBUILT_CHANGE_INDEPENDENCE)
+        from tensor_engine.provenance import PROJECTION_MOMENTS
         from tensor_engine.claims.positivity import READINGS, SIGN_OWN_UPDATE_READINGS
         # a sign step's own update readings, a grouped twin's (emitted) included, are its transform's
         # (`SIGN_OWN_UPDATE_READINGS`)
@@ -449,8 +451,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         # the primitives' attained rows' readings (`positivity.READINGS`); the init-scale random backward: an eps onset reading's (`solve.eps_readings`), not a transform's
         # the program's kernel regularity, read off the graph and the step's sign type (`kernel_regularity.stated`)
         # a linear map's init law and propagation split (`primitives/linear.py`, `rules.py`); an activation's attained
-        # backward row's gradient independence (`positivity`)
-        primitive = {VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
+        # backward row's gradient independence (`positivity`); a projection's conditional row moments
+        # (`provenance.PROJECTION_MOMENTS`), an add's addends (`claims.elementwise`), a counted read's terms
+        # (`claims.core.read_under`)
+        primitive = {PROJECTION_MOMENTS, ORTHOGONAL_ADDENDS, SUM_TERM_MOMENTS, VANISHING_Z_DOT, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE,
                      SUMMED_BACKWARD_NONCANCELLATION, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
                      RANDOM_FORWARD_INDEPENDENCE, FIXED_ID_LAW, BROAD_PREMISE_EXPORT, UPDATE_INPUT_ALIGNMENT,
                      DENSE_GRADIENT_SUPPORT, RANK_STABLE_LIMIT, DENSE_GRADIENT_SUPPORT.remainder, RELU_CHANGE_UNMASKED,

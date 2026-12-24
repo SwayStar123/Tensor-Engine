@@ -18,7 +18,6 @@ of a depth-alpha > 1/2 residual stack) is reported by `solve.Derivation.noise_ra
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from typing import Literal, get_args
 
 from ..capture import averaged

@@ -249,6 +249,13 @@ ASSUMPTION_DISPOSITIONS = {
     "representable second moment": "numerical premise, stated, neither checked nor derived — the executed (1 - b2) g^2 "
                                     "does not underflow at the rendered betas, eps and state dtype (Lean's reals do "
                                     "not underflow)",
+    "scalar chart law": "conditional input law, its consequences proved given it (`chart_transfer`) — the "
+                        "squared-multiplier weighted moment, supported-annulus mass and unit-scale convergence are "
+                        "stated of the input law, not derived; rounding is assumed to preserve the chart's comparisons",
+    "scalar support at " + PREFIX_MARK: ("conditional modelling assumption, not proved — a scalar region's input "
+                                         "variation and pullbacks survive copies, joins and nonlinearities at each "
+                                         "onset sweep, with its chart's support witnesses (derived in the verified "
+                                         "core, `core.chart`) listed in the statement"),
     "bounded input range at " + PREFIX_MARK: ("structural at init, derived from the graph "
                                               "(`primitives.base.entry_tail`): "
                                               "an on-range activation's input lies a.s. in an O(1) range; its "

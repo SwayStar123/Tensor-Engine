@@ -525,11 +525,20 @@ def mask_rule(sc: "StepContext", op, x: Stat, q: float, coordinate: bool) -> Ste
     return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses, **atoms)
 
 
+def forms_rule(rule: StepRule, factors: Sequence[float | None]) -> StepRule:
+    """``rule`` of an op's linear forms of its inputs as a rule of the inputs: each input's gradient is its form's times
+    |c| (``factors``: the adjoint's constants, None for a gradient that does not flow)."""
+    def backward(g):
+        return tuple(replace(s, rms=0.0, abs_mean=0.0, kurt=0.0) if c is None else scaled(s, abs(c))
+                     for s, c in zip(rule.backward(g), factors))
+    return replace(rule, backward=backward)
+
+
 def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
     """The rule of y = c T from that of T on inputs ``xs``: E|y|, an explicit RMS and the atoms' floors (inherited ones
     resolved) scale, the derived mean along fixed axes takes c's sign, a covariance is dropped, and the gradients reaching
     T are c times y's (a scaled gradient's target mean is not scaled with it: dropped). c = 0 is the fixed zero."""
-    if c == 1.0:
+    if Fraction(c) == 1:
         return rule
     atoms = {}
     for k, resolved in inherited_atoms(xs).items():
@@ -764,7 +773,7 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
     # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece adds its Gaussian
     # mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its per-use factors
     at_zero = float(activation.numpy(np.zeros(()))) ** 2
-    atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0, zero=a.zero and at_zero == 0.0)
+    atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0, zero=a.zero and Fraction(at_zero) == 0)
                       for a in (x.atom, x.row_atom))
     if activation.zero_pieces and r > 0:
         share = sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))

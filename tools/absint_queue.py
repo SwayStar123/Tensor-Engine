@@ -197,6 +197,12 @@ INIT: tuple[Open, ...] = (
           "uncorrelated, mean zero, of equal second moment).",
           "Two-sided: E ms = m² + E Σ_j p_j² E ξ² ∈ [E ms(x)/n, E ms(x)] (1/n ≤ Σ_j p_j² ≤ 1): lo = lo_x/n, "
           "hi = hi_x.", "CONVEX_MEAN_PLUS_NOISE", "convex_mean_plus_noise_identity_holds", needs="cross_entry"),
+    _init("pointwise_chart", "pointwise",
+          "The input x at RMS t, the per-entry law μ of x / t with the chart's weighted moment "
+          "∫ max(1, |z|)^(2 growth) dμ ≤ M and mass at least p on the witness's supported annulus (ε ≤ |z| ≤ A), "
+          "uniformly beyond N0; the region's scalar expression f executed entrywise.",
+          "Two-sided: l t^(2 degree) ≤ E f(x)² ≤ u t^(2 degree), with l, u and the onset T of CHART_TRANSFER at "
+          "(ε, A, M, p).", "CHART_TRANSFER", needs="per_entry"),
     _init("reshape_slice", "reshape",
           "Injective slice m ≤ n, Ops.reindex; for the exact bound, per-entry second moments equal.",
           "Exact under equal per-entry second moments, else upper only, hi = (n/m) hi_x.", "SELECT_FORWARD",
@@ -293,6 +299,13 @@ STEP: tuple[Open, ...] = (
           "hi_Δ, N0_Δ). Lower under the floor: lo = ℓ^k lo_Δ; else none (relu annihilates a change on its zero side).",
           "ACT_LIPSCHITZ ACT_RELU_CHANGE ACT_SATURATING_CHANGE ACT_SOFTPLUS_LIPSCHITZ "
           "ACT_EXP_LIPSCHITZ ACT_SQRT_LIPSCHITZ", needs="as_bound"),
+    _step("pointwise_step", "pointwise",
+          f"{STEP_INPUT}; the per-entry laws of x^0 and x^t meet the chart's weighted moment and supported-annulus "
+          "mass bounds, and the signed secant (f(x^t) − f(x^0)) / (x^t − x^0) has RMS within constants of the "
+          "slope's at the larger of the two scales (rounding preserving the comparisons).",
+          "Upper, and two-sided where the secant tracks the slope: E dmom_k(Δout) within constants of the slope's "
+          "chart RMS to the k times E dmom_k(Δ), the constants those of CHART_TRANSFER.", "CHART_TRANSFER",
+          needs="per_entry"),
     _step("keymask_step_lower", "keymask",
           f"{STEP_INPUT}; the visible set V the same at init and at step t; the change's per-entry moments equal "
           "on V and off it.",

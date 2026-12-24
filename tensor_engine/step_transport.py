@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 
@@ -234,10 +235,10 @@ def summed_rule(sc, op, source: Stat, reduced: tuple[int, ...]) -> StepRule:
         raise refused(op, "a sum over a growing axis broadcasts its gradient identically along it, which no `Stat` "
                           "field carries")
     along = source.along
-    if along is None or along.mean != 0.0 or along.cov is not None:
+    if along is None or Fraction(along.mean) != 0 or along.cov is not None:
         raise refused(op, "a sum of entries that are not independent of mean zero along their fixed axes (`Along`): "
                           "the law of their sums is not derived")
-    if source.abs_mean is not None or source.kurt != 3.0 or source.atom is not None or source.row_atom is not None:
+    if source.abs_mean is not None or Fraction(source.kurt) != 3 or source.atom is not None or source.row_atom is not None:
         raise refused(op, "a sum of entries that are not Gaussian: the law of a sum of entries with their own "
                           "mean absolute value, kurtosis or atom is not derived")
     fixed = [i for i, d in enumerate(dims) if not d.size.powers]
