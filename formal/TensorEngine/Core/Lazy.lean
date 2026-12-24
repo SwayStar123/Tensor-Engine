@@ -93,8 +93,9 @@ def lazyChoice (c : Cert) (g : GOp) (why : Option Rejection) : Option (List (Lis
       | some e => [.error (e.prefixed s!"x* misses {what}, and ")]
       | none => entries first
 
-/-- What a justified row read: the claims, their premises and the substitution fragment bit. -/
-abbrev Read := List String × List Source × Bool
+/-- What a justified row read: the claims, each pinned to the side it is credited for or read on the row's (`reread`),
+    their premises and the substitution fragment bit. -/
+abbrev Read := List (String × Option Generated.Side) × List Source × Bool
 
 abbrev LazyRead := Unit → Nat → GOp → Checked (List Lazy)
 
@@ -108,7 +109,7 @@ def lazyCovers (c : Cert) (replays : List Replay) (j : Nat) (g : GOp) (l : Lazy)
   let claims := (read.flatMap (·.used)).eraseDups
   if let some e := unstated c j (restsOn c j .change claims) then throw e
   let premises := (restsOn c j .change claims).map (·.2) ++ read.flatMap (·.premises)
-  pure (claims, ((premises ++ l.exactPremises).map fun premise => { premise }) ++ (ownPaths c l).getD [],
+  pure (reread c j .change claims, ((premises ++ l.exactPremises).map fun premise => { premise }) ++ (ownPaths c l).getD [],
     read.all (·.frag))
 
 /-- A listed non-lazy row must be implied by every alternative: here we require just one alternative. -/

@@ -126,5 +126,8 @@ structure Ctx where
   /-- Per input i, `ctx.deviation(inputs[i], attrs["copy_axis"])`: `none` absent, `some none` exact copies,
       `some (some e)` deviation `e`; read by `Deviation` / `OnCopies` whatever `deviationAxis` is. -/
   deviations : List (Option (Option Exp)) := []
+  /-- `defn.rules.joint_law` on the call's graph: its moment facts leave the declared law of a product's or sum's
+      inputs unproved, so its forward reads the joint law. -/
+  jointLaw : Bool := false
 
 end TensorEngine.Rules

@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Alternating
+import TensorEngine.Proofs.Core.Alternative
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Canonical
@@ -339,6 +340,10 @@ end TensorEngine.Core.Time
 
 namespace TensorEngine.Core.Cert
 
+#print axioms alternative_eq_some_iff
+#print axioms mem_reread_iff
+#print axioms momentAlternatives_eq
+#print axioms add_forward_alternative
 #print axioms restsOn_iff
 #print axioms discharged_iff
 #print axioms moment_sound_mul

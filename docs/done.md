@@ -3292,3 +3292,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   coordinatewise op), not a traced layout's (`flat_unit`, `pick_unit`). HDiT's unpatchify and AdaRMSNorm scale keep
   full reads (were SOME: partial-read CLT sums, depth_outer^-1/2). Traced HDiT's coefficients unchanged (its qkv and
   GEGLU chunks no longer cover; the GEGLU up-projection is read at some positions), now pinned (golden `traced_hdit`).
+- **The joint moment law in the rule model (2026-12-24).** A product's or sum's joint reading (claims.MONOMIAL_EXPONENT,
+  the separated sum) is a rule-language arm, `If(joint_law, joint, declared)`, not a Python-only rule-set swap: Lean's
+  `mul` / `add` read it through the `jointLaw` flag (context key `joint_law`, `defn.rules.joint_law` on the call's
+  graph), the differential test replays each forward call with its recorded decision. The joint product's soundness
+  drops independence: `forward_mul_joint_sound` takes ms(XY) ≤ K ms(X) ms(Y), which `fwdHyp_mulJoint_of_claim` derives
+  from claims.MONOMIAL_UPPER at k = (1, 1) for any coupling (K = (H_X H_Y)²); `forward_mul_sound` keeps the declared
+  arm's exact identity. `forward_add_sound`, `forward_add_lower` and the `add` / `mul` AbsInt kinds read both arms.
