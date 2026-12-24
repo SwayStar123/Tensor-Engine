@@ -1558,6 +1558,27 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   scalars and copy sizes replay at batch extents 2B + 1 (rows repeated) and B - 1 (none at B = 1) and position extent
   T // 2 only: a value equal at B - 1, B and 2B + 1 (resized alike; positions on the common prefix) passes though it
   depends on the extent elsewhere, e.g. `min(B, c)` with c < B. A symbolic replay (sizes as symbols) would close it.
+- **AutoP differential (findings 2026-12-24, PR #761): defects, gaps and open questions.** Each missing piece:
+  - *Indexed RoPE buffer* (xfail `test_frontend_reach.py`; `frontend.py` ~3973): under the fx trace (not
+    `use_export=True`) `self.freqs[None, :]` becomes `_tensor_constant0`, so the rope match misses the buffer and the
+    refusal falsely says the frequencies are not a buffer; follow the indexed buffer's lineage.
+  - *Muon fixed-β over batch* (`sde.py` ~862): derive the fixed-memory stationary response and integrated covariance for
+    the orthogonalised transform (AutoP: lr B, ε B^-1 at slow memory; the engine matches only with slow memory).
+  - *Batch lr at a fixed budget*: `sde.py` (~278) withholds lr without `duration_exponent`, but at fixed D the B power is
+    γ-independent; render the B exponent and keep only the D power undetermined.
+  - *Depth-μP not renderable*: no α knob; `Coherence.INDEPENDENT` changes the blocks' own updates too (SGD lr L^1/2).
+    Add an explicit residual exponent (with its lr / ε factors) as a stated choice, or document why not.
+  - *Depth traced from base > 1* (`frontend.py` ~4363): `axes={"depth": (2, 4)}` refuses ("added block '2' pairs
+    ambiguously"); pair blocks by position when the base build has several.
+  - *Frontend reach*: `einsum("be,bed->bd")` (`fx_rewrites.py` ~482: lower a batched contraction with one free label
+    on each side); `exp` of a router logit (`primitives/act.py` ~151: derive a sub-Gaussian law at init for a linear
+    output); a causal mask built from the runtime length (`frontend.py` ~6734: accept `tril` of a ones table of the
+    traced length as the fixed table).
+  - *Differential coverage left*: 1 - beta clocks compared only over batch (literal betas in the width and depth
+    pairs); traced sizes differ (AutoP base 64 / L 4, engine probes 4-32 / L 1-2); AutoP's steady state and data mean
+    vs the engine's onset reading are not separated per row.
+  - *Memory-class defaults*: shipped `LION` is fixed memory and `SGD` slow (heavy ball); a momentum-free SGD needs
+    `Identity(memory_class=FIXED)` and `param_groups` refuses base β1 = 0. Document or derive the default per transform.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
 - **ATen lowering I2 leftovers.** argmax/argmin (a winner index read as `Stop`) and the `max_eq` mask (needs amax);
   isnan/isinf; the score-mask `masked_fill`/`where` arm and `MASK_HINT` (a non-finite fill) stay until step 5; the

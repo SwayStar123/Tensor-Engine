@@ -1232,6 +1232,16 @@ def test_rotary_angles_as_an_outer_product_are_rope(angles):
     assert _rope(angles=angles, use_export=True)[1].attrs["buffer"] == "inv_freq"
 
 
+@pytest.mark.xfail(strict=True, raises=FrontendError, reason="findings_log 2026-12-24 AutoP differential: indexed RoPE "
+                                                           "buffer refused with a false message")
+def test_indexing_the_rotary_frequency_buffer_is_the_same_rope():
+    """Protects the default trace's rope reading: ``inv_freq[None, :]`` is the same buffer, so the same rope and
+    rules."""
+    indexed, rope = _rope(angles=lambda positions, frequencies: positions[:, None].float() * frequencies[None, :])
+    assert rope.attrs["buffer"] == "inv_freq"
+    assert _coefficients(indexed) == _coefficients(_rope()[0])
+
+
 def test_rotary_position_scale_is_read_from_its_literal():
     assert _rope(position_scale=0.5)[1].attrs["position_scale"] == 0.5
 

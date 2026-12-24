@@ -76,7 +76,8 @@ def test_shared_qk_norm_epsilon_sits_at_its_init_gradient():
 
 
 class _QKNormBlock(nn.Module):
-    """Pre-norm block over width (2 heads), QK-norm and a literal 1/sqrt(d_head); a unit gain marker on q or the logits."""
+    """Pre-norm block over width (2 heads), QK-norm and a literal 1/sqrt(d_head); a unit gain marker on q or the
+    logits."""
 
     def __init__(self, d, mark):
         super().__init__()

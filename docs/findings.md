@@ -755,6 +755,8 @@ before they are relied on.
 - [LAMB's and LARS's batch rules are underived: the trust ratio imposes fixed memory (open)](findings_log.md#2026-12-24--lambs-and-larss-batch-rules-are-underived-the-trust-ratio-imposes-fixed-memory-open)
 - [Lion's and Muon's lr ~ B needs slow momentum; the engine's default memory is fixed](findings_log.md#2026-12-24--lions-and-muons-lr--b-needs-slow-momentum-the-engines-default-memory-is-fixed)
 - [AutoP's overlapping rules: what agrees, four mismatches, and its ε takes no side over duration](findings_log.md#2026-12-24--autops-overlapping-rules-what-agrees-four-mismatches-and-its-ε-takes-no-side-over-duration)
+- [Referee: the onset-sized Q/K Adam ε is a stated convention, not a defect](findings_log.md#2026-12-24--referee-the-onset-sized-qk-adam-ε-is-a-stated-convention-not-a-defect)
+- [AutoP differential: three gauge-dependent or loose engine readings](findings_log.md#2026-12-24--autop-differential-three-gauge-dependent-or-loose-engine-readings)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
 - [A routed member's lr along experts keeps its limit; the MoE case's +0.27 is a located crossover](findings_log.md#2026-12-22--a-routed-members-lr-along-experts-keeps-its-limit-the-moe-cases-027-is-a-located-crossover)
