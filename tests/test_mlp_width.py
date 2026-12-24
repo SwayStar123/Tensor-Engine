@@ -58,6 +58,11 @@ def test_complete_d_p_epsilon():
     compare("COMPLETE_D_P_EPS", ref.COMPLETE_D_P_EPS)
 
 
+def test_autop_quick_start():
+    """AutoP's README MLP under Adam (W0 on a fixed input, W1 hidden, w the readout): init, lr and eps per layer."""
+    compare("AUTOP_MLP_ADAM", ref.AUTOP_MLP_ADAM)
+
+
 def test_u_mup_gauge():
     compare("U_MUP", ref.U_MUP)
 

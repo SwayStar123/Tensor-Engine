@@ -95,3 +95,4 @@ logtime_schedules 2602.05298v2
 ema_scaling 2307.13813v3
 adaptive_sdes 2411.15958v2
 hyperball 2606.16899v2
+autop git+https://github.com/shikaiqiu/automatic-parameterization@20c99344711db001ef891d3628522c5857f56aa8

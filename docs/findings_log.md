@@ -121,6 +121,54 @@ independent derivation (engine runs with the verified core). Verdicts:
   decay-dominated λ ∝ n_{l-1} inside the trust ratio (not the engine's executed rule), and its width-free Shampoo δ,
   a paper error for input weights.
 
+## 2026-12-24 — Correction: AutoP's duration sweeps do not measure T^-a/(1+a)
+
+The AutoP entry below says AutoP's sweeps (T^-0.24, T^-0.5) measure the loss-optimal rate T^-a/(1+a). They measure best
+lr over T only, neither the loss exponent a nor that formula: the values are consistent with it, no more.
+
+## 2026-12-24 — LAMB's and LARS's batch rules are underived: the trust ratio imposes fixed memory (open)
+
+At a fixed data budget AutoP gives LAMB lr ~ B and LARS lr ~ B^1/2 [F:225-227]; a blind derivation agrees (LAMB: the
+trust ratio |w|/|m/√v| over slow moments, 1 − β1 ~ B, divides out Adam's B^1/2; LARS: |g| ~ B^-1/2 noise-dominated,
+so the ratio grows as B^1/2 at a fixed damped β). The engine returns neither: a normalised `Relative` imposes fixed
+memory on its inner transform (`relative.py:84-85`), so a slow inner (optax's decays passed as rates) is refused
+(`calculus.py:438`), and the fixed-beta stationary response and integrated covariance of `adam_trust` / `sgd_trust`
+are underived (`sde.py:862-865`). Missing: the post-filter response of a per-tensor normalised step, on fixed and
+slow inner memory. Recorded: `KNOWN_DISAGREEMENTS[("AUTOP_BATCH_LAMB" | "AUTOP_BATCH_LARS", "lr")]`.
+
+## 2026-12-24 — Lion's and Muon's lr ~ B needs slow momentum; the engine's default memory is fixed
+
+AutoP's Lion and Muon lr ~ B [R:263-264, R:294-295] hold with momentum decays passed as rates (slow memory, 1 − β ~ B).
+The engine's defaults declare fixed memory (`Elementwise(damped=False)` → `calculus.py:1408-1409`; `Orthogonal`
+`calculus.py:2318`): Lion then derives lr (B/D)^1/2 (fuzz A10, `docs/research/fuzz_report.md:256`) and default
+quintic Muon stays undetermined; declared slow they derive B, matching AutoP (`test_autop_batch_rules_at_fixed_examples`).
+The blind derivation splits the same way: lr ~ B only when the momentum buffer carries the sign's (polar map's) noise,
+B^1/2 when the fresh term does (β fixed). Not a disagreement: two declared memory classes, each consistent. Open: the
+quintic Muon fixed-memory response (todo, fuzz A10).
+
+## 2026-12-24 — AutoP's overlapping rules: what agrees, four mismatches, and its ε takes no side over duration
+
+AutoP (`docs/papers/autop.md`) recorded against the engine (`AUTOP_*`, `tests/references.py`); each mismatch derived by
+a separate agent blind to both sides (not formalised). Of the rules compared, these agree: Adam's SDE rules at a fixed
+data budget (lr B^1/2, 1 − β B, ε B^-1/2, AdamW decay B^1/2), undamped SGDm B^2, width µP with ε per optimizer (Adam
+n^-1, RMSprop n^-2, Lion decay n, AdamW decay n), soft-routed experts (ε E^-1, SGDm lr E), fused QKV n^-3/4 / n^-5/4,
+heads at a fixed head dim, 1 − β and decay ~ 1/T; separate Q, K only up to the q/k gauge. Lion and Muon lr B agree only
+with slow momentum (AutoP's decays passed as rates): the engine's default memory is fixed (Lion B^1/2, Muon
+undetermined), and the blind derivation gets lr ~ B only when the momentum buffer carries the sign's noise.
+Mismatches:
+- CompleteP depth: AutoP's "ε and lr L^-1" [F:204] is an AutoP error; under the 1/L multiplier the hidden Adam lr is
+  L^0 (the engine, CompleteP, AutoP's own code), and no matrix in either gauge has both at L^-1.
+- SGD lr over steps: AutoP's 1/T fixes the continuous-time horizon (each step's gradient at its initial scale). The
+  engine leaves γ_D open; at its asserted matched horizon on the noise-dominated family it gives T^-1/2, and a
+  loss-optimal rate on a loss falling as time^-a is T^-a/(1+a), which AutoP's own sweeps (T^-0.24, T^-0.5) measure.
+  A differing criterion. Along D, 1 − β's power also depends on whether memory is fixed in SDE time or as a fraction of
+  the run (the declared memory class); the two coincide along B.
+- LAMB lr ~ B and LARS lr ~ B^1/2: AutoP right, the engine leaves both trust ratios underived (fuzzer finding A10, `docs/research/fuzz_report.md`).
+ε over duration: AutoP states ε ~ B^-1/2 at a fixed budget only, where Complete(d)P and the engine already agree, so it
+takes no side on Complete(d)P's √(D/B). With fixed one-sample noise on the iso-horizon family (assumed, as the engine's
+`eps_premise`), √v carries no D power, so a fixed ε/√v gives ε ~ B^-1/2 D^0; √(D/B) needs one-sample noise growing as
+D^1/2, an unnormalised accumulator or a mixed objective.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

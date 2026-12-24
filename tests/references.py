@@ -658,6 +658,83 @@ KNOWN_DISAGREEMENTS.update({
         "for every parameter is a constant choice at the paper's one width, which states no width rule."),
 })
 
+_STEPS = Mono.of(tokens=1, batch=-1)  # a run's steps D / B
+
+
+# AutoP (Qiu et al., NeurIPS 2026; `docs/papers/autop.md`, the repository's docs at 20c99344): exponents its solver
+# returns, in its gauge (multipliers at one, the query at muP [R:53, R:57]). Batch records: exponents in B at a fixed
+# number of examples [RM:125], optax's decays passed as rates [R:294, R:312]; r1, r2 are Adam's 1 - beta [RM:133-134].
+_B = Mono.of(batch=1)
+AUTOP_BATCH_ADAM = {"lr": _B / 2, "one_minus_beta1": _B, "one_minus_beta2": _B, "eps": _B / -2, "weight_decay": _B / 2}
+# Lion's 1 - b1 is a bound: B^1/2 "or anything smaller" [R:264]; its momentum is "averaged over the run" [R:263].
+AUTOP_BATCH_LION = {"lr": _B, "one_minus_beta1": _B / 2}
+AUTOP_BATCH_MUON = {"lr": _B}
+AUTOP_BATCH_LAMB = {"lr": _B}
+AUTOP_BATCH_LARS = {"lr": _B / 2}
+AUTOP_BATCH_SGDM = {"lr": _B * 2}   # optax's undamped momentum t = g + b t [R:262]
+# The quick start's two-ReLU MLP under Adam [RM:83-91]: W0 reads 8 fixed inputs, w is the readout.
+AUTOP_MLP_ADAM = {(role, quantity): n(exponent) for role, exponents in (
+    ("input", (0, 0, -1)), ("hidden", ("-1/2", -1, -1)), ("output", (-1, -1, 0)))
+    for quantity, exponent in zip(("init_std", "adam_lr", "adam_eps"), exponents)}
+# Its optax-optimizer transformer [R:144-145, R:374-375]; the Adagrad accumulator is v's initial value.
+AUTOP_TRANSFORMER = {
+    ("hidden", "adam_eps"): n(-1), ("hidden", "rmsprop_eps"): n(-2), ("hidden", "adagrad_accumulator"): n(-2),
+    ("hidden", "lion_weight_decay"): n(1), ("hidden", "muon_lr"): ONE,
+    **{(role, "adamw_weight_decay"): value for role, value in (
+        ("hidden", n(1)), ("output", n(1)), ("input", ONE), ("gain", ONE))},
+}
+# AutoP's words for a value set equal to the base size's.
+AUTOP_UNCHANGED = "logits unchanged"
+AUTOP_FIXED = "keeps every learning rate and initialization fixed"
+# Heads at a fixed head dimension: the logits' factor stays the base size's [RM:182].
+AUTOP_HEADS = {"logit_factor": AUTOP_UNCHANGED}
+# The attention of HuggingFace's Flax models over width [R:57-62], in AutoP's gauge (the query at muP); keys
+# (logits, projection, quantity): logits over sqrt(head_dim) with separate or "fused" Q, K, V, or unscaled.
+AUTOP_ATTENTION = {
+    ("sqrt", "W_k", "init_std"): n(-1), ("sqrt", "W_k", "lr"): n("-3/2"),
+    ("unscaled", "W_k", "init_std"): n("-3/2"), ("unscaled", "W_k", "lr"): n(-2),
+    ("fused", "W_qkv", "init_std"): n("-3/4"), ("fused", "W_qkv", "lr"): n("-5/4"),
+    ("fused", "W_o", "over_mup"): n("1/4"),
+}
+# Soft routing over E experts at a fixed width [R:339-341]: Adam's rates and inits kept, its eps E^-1; SGD with
+# momentum.
+AUTOP_MOE_SOFT = {
+    **{(part, quantity): AUTOP_FIXED for part in ("router", "experts") for quantity in ("adam_lr", "init_std")},
+    **{(part, "adam_eps"): Mono.of(experts=-1) for part in ("router", "experts")},
+    **{(part, "sgdm_lr"): Mono.of(experts=1) for part in ("router", "experts")},
+}
+# Depth, as F:204 states it for CompleteP's blocks.
+AUTOP_DEPTH = {("branch", "multiplier"): Mono.of(depth=-1), ("hidden", "adam_eps"): Mono.of(depth=-1),
+               ("hidden", "adam_lr"): Mono.of(depth=-1)}
+# Over the number of steps T (T ~ D / B): SGD's lr and Adam's 1 - beta [G:207-209], independent decay wd and the
+# per-step rate lr * lambda of coupled L2 [F:210-212].
+AUTOP_STEPS = {"sgd_lr": -_STEPS, "one_minus_beta1": -_STEPS, "one_minus_beta2": -_STEPS,
+               "weight_decay_independent": -_STEPS, "coupled_l2_step_rate": -_STEPS}
+
+KNOWN_DISAGREEMENTS.update({
+    ("AUTOP_BATCH_LAMB", "lr"): (
+        "Engine gap, AutoP right. LAMB's trust ratio over Adam's slow moments (1 - beta1 ~ B) gives lr ~ B "
+        "(independent derivation, findings 2026-12-24); the engine refuses: the trust ratio forces fixed memory, "
+        "whose stationary response is underived (`sde.py:862-865`), and a slow inner memory is refused at "
+        "construction (`relative.py:84-85`, `calculus.py:438`); findings 2026-12-24."),
+    ("AUTOP_BATCH_LARS", "lr"): (
+        "Engine gap, AutoP right. LARS's trust ratio over a noise-dominated gradient grows as B^1/2, so with damped "
+        "momentum at fixed beta lr ~ B^1/2 (independent derivation, findings 2026-12-24); the engine leaves the "
+        "fixed-beta trust-ratio response underived (`sde.py:862-865`); findings 2026-12-24."),
+    ("AUTOP_DEPTH", "hidden", "adam_lr"): (
+        "AutoP error (`docs/papers/autop.md` 9a.5). Under an explicit 1/L multiplier a hidden matrix's Adam lr is L^0 "
+        "(each block's coherent learned term 1/L, CompleteP's m_L^(alpha-1)), as AutoP's own code expects "
+        "(`cases/resmlp.py:158`); L^-1 holds only for the branch outputs with the multiplier absorbed, whose eps is "
+        "then L^0. F:204's eps L^-1 is right in the multiplier gauge."),
+    ("AUTOP_STEPS", "sgd_lr"): (
+        "Differing criterion (findings 2026-12-24). AutoP's 1/T reads each step's gradient at its initial scale "
+        "[G:207-208]: a fixed continuous-time horizon, extra steps only cooling the noise. The engine leaves gamma_D "
+        "open; at its asserted matched horizon on the noise-dominated family (mean gradient ~ D^-1/2) it gives "
+        "B D^-1/2, T^-1/2 at fixed B; a loss-optimal rate on a loss falling as time^-a is T^-a/(1+a), between the "
+        "two; AutoP's own sweeps (T^-0.24, T^-0.5 [G:212]) are consistent with that (they measure neither a nor the "
+        "formula)."),
+})
+
 KNOWN_DISAGREEMENTS[("PROPER_WD", "hidden", "weight_decay")] = (
     "A differing assumption: which width scale the steady-state weight holds. The engine's default decay radius "
     "`update` holds it at the update scale (lr * wd width-free, lambda ~ d), `init` at the init scale (lambda ~ d^0); "
@@ -788,6 +865,11 @@ NOT_ENGINE_COEFFICIENTS = {
     ("EMA_SCALING", "model_ema_one_minus_rho"): (
         "the engine has no model-EMA state; a teacher's EMA is parameter-driven, outside the optimizer "
         "calculus"),
+    ("AUTOP_BATCH_LION", "one_minus_beta1"): (
+        "Lion's momentum clock is an input the user declares (`MemoryClocks`), not an exponent the engine derives"),
+    ("AUTOP_TRANSFORMER", "hidden", "adagrad_accumulator"): (
+        "the engine has no Adagrad (an undecayed sum of g^2) and so no initial accumulator; eps added to g^2 "
+        "(`power=2`) is RMSprop's, recorded separately"),
     ("ADEMAMIX_CLOCKS", "warmup"): (
         "the engine's warmup is an absolute step count (`AdEMAMix.warmup`); that it spans a fixed fraction of the steps "
         "is stated (`ADEMAMIX_CLOCK`), not derived"),
@@ -825,13 +907,17 @@ PAPER_CLAIM_RECORDS = {
         "KOSSON_INDEPENDENT", "KOSSON_SUGGESTED", "SMALL_BATCH", "ADAPTIVE_SDES", "SPECTRAL_OPTIMIZERS",
         "BATCH_OPTIMIZER_SDE", "BATCH_OPTIMIZER_FW", "OPTIM_SCALING_LAWS", "OPTIM_SCALING_LAWS_SGD",
         "LOGTIME_SCHEDULES", "EMA_SCALING", "EMA_SCALING_SGD", "HYPERBALL",
+        "AUTOP_BATCH_ADAM", "AUTOP_BATCH_LION", "AUTOP_BATCH_MUON", "AUTOP_BATCH_LAMB", "AUTOP_BATCH_LARS",
+        "AUTOP_BATCH_SGDM", "AUTOP_MLP_ADAM",
+        "AUTOP_TRANSFORMER", "AUTOP_HEADS", "AUTOP_ATTENTION", "AUTOP_MOE_SOFT", "AUTOP_DEPTH", "AUTOP_STEPS",
     )
 }
 PAPER_CLAIM_RECORDS.update({f"QIU_{name}": claims for name, claims in QIU_WIDTH.items()})
 
 
 class Number(NamedTuple):
-    """A bind value the paper states: the right-hand side of the unique `term` `lhs=rhs` in the anchored excerpt."""
+    """A bind value the paper states: the right-hand side of the unique `term` `lhs=rhs` in the anchored excerpt, or the
+    last field of a printed `name value` row."""
     file: str
     lines: str
     term: str
@@ -891,7 +977,7 @@ _SCALING_LAWS = "docs/papers/optim_scaling_laws.md"
 _LOGTIME = "docs/papers/logtime_schedules.md"
 _EMA = "docs/papers/ema_scaling.md"
 _HYPERBALL = "docs/papers/hyperball.md"
-_STEPS = Mono.of(tokens=1, batch=-1)  # a run's steps D / B
+_AUTOP = "docs/papers/autop.md"
 
 # CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
 _CP_ROWS = {
@@ -1054,6 +1140,18 @@ def _qiu_width_symbols(role, blocked):
 
 
 _QIU_DEPTH_SYMBOLS = tuple((symbol, None) for symbol in (r"\dout", r"\din", _B_OUT, _B_IN, _N_BLK)) + (("L", "depth"),)
+
+# AutoP's symbols: B the batch, n the width, E the experts, L the depth, T the steps.
+_AUTOP_B, _AUTOP_N, _AUTOP_E, _AUTOP_L = ((("B", "batch"),), (("n", "width"),), (("E", "experts"),), (("L", "depth"),))
+_AUTOP_T = (("T", _STEPS),)
+# The quick start's printed rows [RM:83-91], (role, quantity) -> (anchor, row).
+_AUTOP_ROWS = {
+    ("input", "init_std"): ("RM:83", "init:W0    +0"), ("hidden", "init_std"): ("RM:84", "init:W1    -0.5"),
+    ("output", "init_std"): ("RM:85", "init:w     -1"), ("input", "adam_eps"): ("RM:86", "hp:eps/W0  -1"),
+    ("hidden", "adam_eps"): ("RM:87", "hp:eps/W1  -1"), ("output", "adam_eps"): ("RM:88", "hp:eps/w   +0"),
+    ("input", "adam_lr"): ("RM:89", "hp:lr/W0   +0"), ("hidden", "adam_lr"): ("RM:90", "hp:lr/W1   -1"),
+    ("output", "adam_lr"): ("RM:91", "hp:lr/w    -1"),
+}
 
 # Every record field has evidence: a Source whose excerpt states its exponents, or, for a categorical claim argued in
 # prose, a Quote; the paper-reference test checks both.
@@ -1323,4 +1421,61 @@ PAPER_CLAIM_EVIDENCE = {
     # the paper's stated rule, no exponent: width^0
     "HYPERBALL": {field: Source(_HYPERBALL, "exp:54-55", term="approximately scale invariant",
                                 bind=(("approximately scale invariant", None),)) for field in HYPERBALL},
+    "AUTOP_BATCH_ADAM": {
+        **{field: Source(_AUTOP, f"RM:{line}", term=term, bind=_AUTOP_B) for field, line, term in (
+            ("lr", 132, "B^+0.50"), ("one_minus_beta1", 133, "B^+1.00"), ("one_minus_beta2", 134, "B^+1.00"),
+            ("eps", 135, "B^-0.50"))},
+        "weight_decay": Source(_AUTOP, "R:313", term="B^(1/2)", bind=_AUTOP_B),
+    },
+    "AUTOP_BATCH_LION": {"lr": Source(_AUTOP, "R:263", term="B", bind=_AUTOP_B),
+                         "one_minus_beta1": Source(_AUTOP, "R:264", term="B^(1/2)", bind=_AUTOP_B)},
+    "AUTOP_BATCH_MUON": {"lr": Source(_AUTOP, "R:295", term="Muon's B", bind=(("Muon's", None),) + _AUTOP_B)},
+    "AUTOP_BATCH_LAMB": {"lr": Source(_AUTOP, "F:226", term="learning rate ~ B", bind=_AUTOP_B)},
+    "AUTOP_BATCH_LARS": {"lr": Source(_AUTOP, "F:227", term="sqrt B", bind=_AUTOP_B)},
+    "AUTOP_BATCH_SGDM": {"lr": Source(_AUTOP, "R:262", term="B^2", bind=_AUTOP_B)},
+    # an exponent s means width^s [RM:94]; each row prints one
+    "AUTOP_MLP_ADAM": {field: Source(_AUTOP, "RM:94", term="width^s", bind=(("width", "width"),
+                                                                       ("s", Number(_AUTOP, line, row))))
+                       for field, (line, row) in _AUTOP_ROWS.items()},
+    "AUTOP_TRANSFORMER": {
+        ("hidden", "adam_eps"): Source(_AUTOP, "R:144", term="n^-1", bind=_AUTOP_N),
+        ("hidden", "rmsprop_eps"): Source(_AUTOP, "R:144", term="n^-2", bind=_AUTOP_N),
+        ("hidden", "adagrad_accumulator"): Source(_AUTOP, "R:145", term="n^-2", bind=_AUTOP_N),
+        ("hidden", "lion_weight_decay"): Source(_AUTOP, "R:145", term="Lion's weight decay n",
+                                                bind=(("Lion's weight decay", None),) + _AUTOP_N),
+        ("hidden", "muon_lr"): Source(_AUTOP, "R:145", term="Muon's hidden matrices n^0",
+                                      bind=(("Muon's hidden matrices", None),) + _AUTOP_N),
+        **{(role, "adamw_weight_decay"): Source(
+            _AUTOP, "R:374", term="n for the hidden matrices and the readout",
+            bind=(("for the hidden matrices and the readout", None),) + _AUTOP_N) for role in ("hidden", "output")},
+        **{(role, "adamw_weight_decay"): Source(_AUTOP, "R:375", term="order one") for role in ("input", "gain")},
+    },
+    "AUTOP_HEADS": {"logit_factor": Quote(_AUTOP, "RM:182", "µP, with the attention logits unchanged")},
+    "AUTOP_ATTENTION": {
+        ("sqrt", "W_k", "init_std"): Source(_AUTOP, "R:57", term="n^(-1)", bind=_AUTOP_N),
+        ("sqrt", "W_k", "lr"): Source(_AUTOP, "R:57", term="n^(-3/2)", bind=_AUTOP_N),
+        ("unscaled", "W_k", "init_std"): Source(_AUTOP, "R:59", term="n^(-3/2)", bind=_AUTOP_N),
+        ("unscaled", "W_k", "lr"): Source(_AUTOP, "R:59", term="n^(-2)", bind=_AUTOP_N),
+        ("fused", "W_qkv", "init_std"): Source(_AUTOP, "R:61", term="n^(-3/4)", bind=_AUTOP_N),
+        ("fused", "W_qkv", "lr"): Source(_AUTOP, "R:61", term="n^(-5/4)", bind=_AUTOP_N),
+        ("fused", "W_o", "over_mup"): Source(_AUTOP, "R:62", term="n^(1/4)", bind=_AUTOP_N),
+    },
+    "AUTOP_MOE_SOFT": {
+        **{(part, quantity): Quote(_AUTOP, "R:339-340", "AutoP keeps every learning rate and initialization fixed")
+           for part in ("router", "experts") for quantity in ("adam_lr", "init_std")},
+        **{(part, "adam_eps"): Source(_AUTOP, "R:340", term="E^-1", bind=_AUTOP_E) for part in ("router", "experts")},
+        **{(part, "sgdm_lr"): Source(_AUTOP, "R:341", term="E", bind=_AUTOP_E) for part in ("router", "experts")},
+    },
+    "AUTOP_DEPTH": {
+        ("branch", "multiplier"): Source(_AUTOP, "F:204", term="1/L", bind=_AUTOP_L),
+        **{("hidden", quantity): Source(_AUTOP, "F:204", term="L^-1", bind=_AUTOP_L)
+           for quantity in ("adam_eps", "adam_lr")},
+    },
+    "AUTOP_STEPS": {
+        **{field: Source(_AUTOP, "G:209", term="1/T", bind=_AUTOP_T)
+           for field in ("sgd_lr", "one_minus_beta1", "one_minus_beta2")},
+        "weight_decay_independent": Source(_AUTOP, "F:211", term="wd ~ 1/T", bind=_AUTOP_T),
+        # lambda ~ 1/(lr T): the per-step rate lr * lambda ~ 1/T
+        "coupled_l2_step_rate": Source(_AUTOP, "F:212", term="lambda ~ 1/(lr T)", bind=(("lr", None),) + _AUTOP_T),
+    },
 }
