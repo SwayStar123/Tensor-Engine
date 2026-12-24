@@ -506,9 +506,9 @@ def _harmonic(m, x):
     return m.head(m.proj(x) / n)
 
 
-def _window(m, x):
-    if x.shape[1] > 8:
-        x = x[:, -8:]
+def _pooled_when_long(m, x):
+    if x.shape[1] > 8:      # taken at T = 16: the graph always pools
+        x = x[:, ::2]
     return m.head(m.proj(x))
 
 
@@ -521,13 +521,13 @@ def _branch_on_positions(m, x):     # FX cannot trace it: Dynamo does, the batch
 @pytest.mark.parametrize("body, x, reason", [
     (_harmonic, torch.randn(4, 16, 3), r"its shape guard \"L\['x'\]\.size\(\)\[1\] == 16\", false at another position "
                                        r"extent"),
-    (_window, torch.randn(4, 16, 3), r"its shape guard \"9 <= L\['x'\]\.size\(\)\[1\]\", false at another position "
-                                     r"extent"),
+    (_pooled_when_long, torch.randn(4, 16, 3), r"its shape guard \"9 <= L\['x'\]\.size\(\)\[1\]\", false at another "
+                                               r"position extent, where the graph does not compute the model"),
     (_branch_on_positions, torch.randn(1, 16, 3), r"input 'x': the Dynamo trace fixes its batch extent \(axis 0\): "
                                                   r"Dynamo specialised it to the literal 1 \(it specialises every extent"),
     (_harmonic, torch.randn(4, 1, 3), r"input 'x': the Dynamo trace fixes its pos extent \(axis 1\): Dynamo "
                                       r"specialised it to the literal 1"),
-], ids=["unrolled_loop", "window_crop", "unit_batch", "unit_position"])
+], ids=["unrolled_loop", "pooled_when_long", "unit_batch", "unit_position"])
 def test_a_dynamo_trace_that_fixes_an_input_extent_is_refused(body, x, reason):
     """Dynamo's graph holds only where its shape guards do: one false at another batch or position extent (or an
     extent specialised to a literal) would bake the traced extent in."""
@@ -535,11 +535,14 @@ def test_a_dynamo_trace_that_fixes_an_input_extent_is_refused(body, x, reason):
         _extents(body, x, objective=CROSS_ENTROPY)
 
 
-def test_a_dynamo_guard_holding_at_other_extents_is_the_graphs_domain():
-    """A crop past a window never taken at the replayed extents leaves the guard ``T <= 100``: the graph is exact."""
+@pytest.mark.parametrize("window", [100, 8])
+def test_a_dynamo_guard_the_graph_needs_nowhere_traces(window):
+    """``if T > W: x = x[:, -W:]``: untaken (W = 100) its guard ``T <= 100`` holds at the replayed extents; taken
+    (W = 8) its guard ``9 <= T`` fails at T = 8, where the crop is the identity, so the graph still computes the
+    model there (and at every T)."""
     def body(m, x):
-        if x.shape[1] > 100:
-            x = x[:, -100:]
+        if x.shape[1] > window:
+            x = x[:, -window:]
         return m.head(m.proj(x))
 
     _extents(body, torch.randn(4, 16, 3), objective=CROSS_ENTROPY)

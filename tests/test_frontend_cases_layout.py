@@ -142,9 +142,10 @@ def test_masked_exp_refuses_even_a_table_that_only_looks_causal_at_the_traced_ba
     u, = sequence_example(model)
     assert torch.equal(~model.hidden(u), LOWER)
     assert torch.equal(~model.hidden(u.repeat(2, 1, 1)), torch.ones_like(LOWER) if by_batch else LOWER)
-    with pytest.raises(FrontendError, match=r"unnormalized masked exp is unsupported .*fills \[-inf\].*"
-                                            r"for normalized attention .*is_causal=True or a fixed causal "
-                                            r"or causal-window attn_mask \(True means visible\)"):
+    with pytest.raises(FrontendError, match=r"lt \(a fixed table\): lt is computed from the runtime batch extent"
+                       if by_batch else r"unnormalized masked exp is unsupported .*fills \[-inf\].*for normalized "
+                                        r"attention .*is_causal=True or a fixed causal or causal-window attn_mask "
+                                        r"\(True means visible\)"):
         trace(lambda width: SegmentSum(width, by_batch=by_batch), sequence_example, None, {"u": "BTF"}, axes=AXES)
 
 

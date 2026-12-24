@@ -755,7 +755,7 @@ def test_input_feature_map_enters_through_a_linear_map(timestep, layout, use_exp
     """A diffusion timestep's sinusoidal embedding (an integer, or SD3's float per sample) is a dense input of the
     time-embedding linear map; any other use rejects."""
     module = _Timestep if layout == "" else _PerSample
-    example = lambda m: (torch.randn(len(timestep.reshape(-1)), 4, 8), timestep)  # noqa: E731
+    example = lambda m: (torch.randn(2, 4, 8), timestep)  # noqa: E731
     traced = trace(module, example, (8, 16), {"x": "BTF", "timestep": layout}, use_export=use_export)
     assert any(s.name == "input feature map" for s in traced.graph.stated)
     with pytest.raises(FrontendError, match="only through a linear map"):
@@ -1917,8 +1917,8 @@ def test_position_ids_replicated_over_another_inputs_batch_extent(use_export):
 
 @pytest.mark.parametrize("replicate", ["repeat", "expand"])
 def test_a_batch_of_one_keeps_its_role_under_fx_and_rejects_under_export(replicate):
-    """FX keeps the batch extent's lineage; Dynamo erases a size-1 extent to a literal, so the replicated axis cannot
-    be told from a position axis and the example is rejected rather than traced differently."""
+    """FX keeps the batch extent's lineage; Dynamo specialises a size-1 extent to a literal, so the example is
+    rejected rather than traced with the batch baked in."""
     def build(use_export, **options):
         return trace(lambda width: _PositionTable(width, replicate, "batch", **options),
                      lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
@@ -1926,16 +1926,17 @@ def test_a_batch_of_one_keeps_its_role_under_fx_and_rejects_under_export(replica
     build(False)
     with pytest.raises(FrontendError, match="a reduction over the batch axis is the module's objective"):
         build(False, reduce=True)
-    with pytest.raises(FrontendError, match="a literal size-1 extent may be the batch"):
+    with pytest.raises(FrontendError, match=r"input 'tokens': the Dynamo trace fixes its batch extent \(axis 0\): "
+                                            r"Dynamo specialised it to the literal 1"):
         build(True)
 
 
 @pytest.mark.parametrize("use_export", [False, True])
 def test_a_grown_position_extent_with_a_batch_of_one_rejects(use_export):
-    """Dynamo reduces ``tokens.shape[0] * tokens.shape[1]`` to the position extent when the batch is 1, so a position
-    extent cannot be trusted; at batch 2 the mix of roles rejects on its own."""
-    with pytest.raises(FrontendError, match=r"a position extent may be the batch|changes with the runtime batch and "
-                                            r"position extent"):
+    """Dynamo specialises a batch of 1 to a literal (``tokens.shape[0] * tokens.shape[1]`` becomes the position
+    extent), so the example is refused; under FX the mix of roles rejects on its own."""
+    with pytest.raises(FrontendError, match=r"Dynamo specialised it to the literal 1" if use_export else
+                       r"a position extent may be the batch|changes with the runtime batch and position extent"):
         trace(lambda width: _PositionTable(width, "expand", "mixed", reduce=True),
               lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
 

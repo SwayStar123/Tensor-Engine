@@ -310,11 +310,9 @@ class Written(TorchDispatchMode):
         return func(*args, **kwargs)
 
 
-def overwritten(nodes, record) -> dict:
-    """node -> an in-place write that may change its value while another node reads it (``meta["writes"]`` names the
-    storages written); it is unseen only when every holder has one user and the write is made inside the forward."""
+def _written(nodes, record):
+    """(write, the nodes outside its downstream holding a storage it writes) for each in-place write of ``nodes``."""
     held = {m: record.held(m.name) for m in nodes}
-    changed = {}
     for n in nodes:
         written = n.meta.get("writes")
         if not written:
@@ -325,9 +323,22 @@ def overwritten(nodes, record) -> dict:
                 if user not in downstream:
                     downstream.add(user)
                     stack.append(user)
-        holders = [m for m in nodes if m not in downstream and held[m] & written]
+        yield n, [m for m in nodes if m not in downstream and held[m] & written]
+
+
+def overwritten(nodes, record) -> dict:
+    """node -> an in-place write that may change its value while another node reads it (``meta["writes"]`` names the
+    storages written); it is unseen only when every holder has one user and the write is made inside the forward."""
+    changed = {}
+    for n, holders in _written(nodes, record):
         if any(len(m.users) != 1 or not set(m.users) <= {*holders, n} or m.op in ("placeholder", "get_attr")
                for m in holders):
             for m in holders:
                 changed.setdefault(m, n)
     return changed
+
+
+def written_later(nodes, record) -> set:
+    """The nodes whose storage a later in-place write changes, seen or not (`overwritten`): their record is not the
+    value they were made with."""
+    return {m for _, holders in _written(nodes, record) for m in holders}

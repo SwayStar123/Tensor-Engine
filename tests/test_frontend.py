@@ -5981,7 +5981,7 @@ def test_score_bias_rows_must_not_scale():
     ("scaled", "mul: an op on a parameter table read at a fixed index table must copy its entries"),
     ("finite", "scaled_dot_product_attention: a score bias with finite fixed entries"),
     ("parameter", "add: a parameter table read at a fixed index table .* enters the network only added to attention"),
-    ("batch", "scaled_dot_product_attention: a gathered table whose entries vary along batch"),
+    ("batch", r"mod \(a fixed table\): mod is computed from the runtime batch extent"),     # the bucket table
     ("as_value", "scaled_dot_product_attention: a parameter table read at a fixed index table .* enters the network"),
     ("keywords", "scaled_dot_product_attention: scaled_dot_product_attention's query, key and value passed by keyword"),
 ])
@@ -7880,11 +7880,12 @@ def test_a_runtime_grid_regrouped_to_a_literal_extent_is_not_a_fixed_axis(reader
     (lambda q, k, table: F.scaled_dot_product_attention(q, k, k, attn_mask=table),
      "fixed attention mask has no derivable visible-key scaling law"),
     (lambda q, k, table: q * table.float().sum(0)[:, None],
-     r"getitem(?:_\d+)? is computed from the runtime position extent: its traced value would be baked in as Θ\(1\)"),
+     r"sum_\d+ \(a fixed table\): sum_\d+ is computed from the runtime position extent: its traced value would be "
+     r"baked in as Θ\(1\)"),
 ], ids=["mask", "sum"])
 def test_a_fixed_position_table_copied_along_positions_is_judged_by_its_reader(reader, refusal):
     """A fixed table off arange(T) compared with a constant and copied along positions has no axes of its own
-    (`check_copy_roles` defers it); its reader certifies it: the mask law, or `extent_free` of the sum's T-fold count."""
+    (`check_copy_roles` defers it): the mask law judges it, and the sum's T-fold count is refused where it is made."""
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()

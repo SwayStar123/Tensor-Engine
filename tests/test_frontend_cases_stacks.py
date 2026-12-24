@@ -141,9 +141,12 @@ def test_blocks_asserting_with_a_message_formatted_from_their_input_are_found_re
     assert rendered(residual(checked=True)) == rendered(residual())
 
 
-def test_a_block_looping_over_its_inputs_length_is_the_loop_over_that_constant():
-    runtime = token_stack(lambda width: ScanBlock(width, runtime=True))
-    assert rendered(runtime) == rendered(token_stack(lambda width: ScanBlock(width, runtime=False)))
+def test_a_block_looping_over_its_inputs_length_is_refused_and_over_a_constant_traces():
+    """Dynamo unrolls ``range(h.shape[1])`` under the guard T == SEQ: at another length the graph is not the model."""
+    token_stack(lambda width: ScanBlock(width, runtime=False))
+    with pytest.raises(FrontendError, match=r"shape guard \"L\['x'\]\.size\(\)\[1\] == \d+\", false at another "
+                                            r"position extent, where the graph does not compute the model"):
+        token_stack(lambda width: ScanBlock(width, runtime=True))
 
 
 @pytest.mark.parametrize("mask", ["global", "call"])

@@ -86,7 +86,7 @@ from .exponents import ONE, Envelope, Mono, joint, moved
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      VARYING_READS, Recorded, Written, attribute, call_key, identity_root, node_argument, op_key,
-                     overwritten, returns_input, size_read, storages)
+                     overwritten, returns_input, size_read, storages, written_later)
 from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
                           canonical_functionals, canonical_maps, einsums_as_matmul, inherit_inserted, inherit_meta,
                           narrows_as_slices, out_of_place_augmented, parameter_matmuls_as_linear,
@@ -3480,6 +3480,9 @@ def _dynamo_extents(placeholder, guards) -> tuple[dict[int, int], tuple[str, ...
     return static, shape
 
 
+GUARD_NAMES = {"__builtins__": {}, "Max": max, "Min": min, "math": math, "torch": torch}    # what guard source calls
+
+
 class _Sizes:
     """An input's sizes at a replay point, as a shape guard reads them (``x.size()[k]``)."""
     def __init__(self, sizes):
@@ -5587,6 +5590,8 @@ class _Builder:
             index = {n: i for i, n in enumerate(build)}
             for m, writer in overwritten(build, Recorded(record)).items():
                 writes.setdefault(nodes[0][index[m]], nodes[0][index[writer]])
+        written = {nodes[0][index[m]] for build, record in zip(nodes, self.records)       # records not as made
+                   for index in [{n: i for i, n in enumerate(build)}] for m in written_later(build, Recorded(record))}
         self.by_name = [{m.name: m for m in build} for build in nodes]
         self.dynamo_guards()
         creator = {}            # engine tensor -> the node whose lowering made it
@@ -5613,8 +5618,9 @@ class _Builder:
             if op_key(n1) in COPIES:
                 self.copy_roles[n1.name] = self.copy_extents(n1)
             value = self.visit(n1)
-            # every reader bakes a const in as traced; a runtime selection is replayed, a written table is the writer's
-            if isinstance(value, Value) and value.kind == "const" and value.selection is None and n1 not in writes \
+            # every reader bakes a const in as traced; a runtime selection is replayed, a table written in place the
+            # writer's (its record is not its value as made)
+            if isinstance(value, Value) and value.kind == "const" and value.selection is None and n1 not in written \
                     and isinstance(self.records[0].get(n1.name), torch.Tensor):
                 self.extent_free(n1, f"{n1.name} (a fixed table)")
             self.values[n1.name] = value
@@ -7836,9 +7842,9 @@ class _Builder:
         """Refuse a Dynamo graph (`_dynamo_extents`) that holds at the traced extents only: a batch or position axis
         specialised to a literal, or a shape guard false at an `extent_steps` point (control flow on an extent:
         ``T == 16`` from an unrolled ``range(T)``, ``9 <= T`` from a crop taken past a window). A guard holding there
-        (equal input extents, ``T <= block_size``) is the graph's domain, as is a point where the model raises (a conv
-        input shorter than its kernel, a fixed position table of another length); a guard that does not evaluate
-        refuses."""
+        (equal input extents, ``T <= block_size``) is the graph's domain; one false where the graph still computes the
+        model exactly, or the model raises (a conv input shorter than its kernel, a fixed position table of another
+        length), is Dynamo's case split; a guard that does not evaluate refuses."""
         for k, gm in enumerate(self.gms):
             inputs = [p for p in gm.graph.nodes if p.op == "placeholder" and DYNAMO_EXTENTS in p.meta]
             for p in inputs:
@@ -7858,31 +7864,40 @@ class _Builder:
                                   for name, x in resized.items()}, "self": self.models[k]}}
                 for guard in guards:
                     try:
-                        holds = eval(guard, {"__builtins__": {}, "Max": max, "Min": min}, scope)     # noqa: S307
+                        holds = eval(guard, GUARD_NAMES, scope)     # noqa: S307 - Dynamo's own guard source
                     except Exception as error:     # noqa: BLE001 - its reason, named
                         holds = f"it does not evaluate ({type(error).__name__}: {error})"
                     if holds is True:
                         continue
-                    if isinstance(holds, str) or self.runs(k, [self.records[k][p.name] for p in inputs]) \
-                            and self.runs(k, list(resized.values())):
+                    if isinstance(holds, str) or not self.graph_is_model(k, list(resized.values())):
                         raise FrontendError(
                             f"Dynamo's graph holds only under its shape guard {guard!r}, "
                             + (holds if isinstance(holds, str) else f"false at another {extent} extent, where the "
-                               "model runs")
+                               "graph does not compute the model")
                             + ": Python control flow on a runtime extent would bake the traced extent in")
-                    break       # the model raises at this step: outside its domain, the guard is not the graph's
+                    break       # the graph is the model at this step: the guard was Dynamo's case split
 
-    def runs(self, k: int, inputs: list) -> bool:
-        """Whether build k's model runs on ``inputs`` (its state and the generators restored)."""
+    def graph_is_model(self, k: int, inputs: list) -> bool:
+        """Whether build k's graph computes its model's outputs exactly on ``inputs`` (the same draws, the model's
+        state restored), or the model raises there (outside its domain)."""
         states = generator_states()
-        try:
+
+        def outputs(run):
+            restore_generators(states)
             with _state_restored(self.models[k]), torch.no_grad():
-                self.models[k](*inputs)
-        except Exception:     # noqa: BLE001 - only whether it runs
+                return torch.utils._pytree.tree_leaves(run(*inputs))
+        try:
+            expected = outputs(self.models[k])
+        except Exception:     # noqa: BLE001 - the model does not run there
+            restore_generators(states)
+            return True
+        try:
+            computed = outputs(self.gms[k])
+        except Exception:     # noqa: BLE001 - the graph does not run where the model does
             return False
         finally:
             restore_generators(states)
-        return True
+        return len(computed) == len(expected) and all(_replayed_equal(c, e, None) for c, e in zip(computed, expected))
 
     def replays(self, read, outs, what: str, fixed: bool = False, shaped=()):
         """`extent_free`'s replays: for each build k and step (``extent``: "" for the recorded inputs, "batch" for their
