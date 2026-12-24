@@ -699,11 +699,9 @@ class Primitive:
         remainder beside it (`assumptions.beside`)."""
         items = self.own_stated(op, assumptions)
         defn = term_for(self, op)
-        if defn is not None and isinstance(defn.out, term.Co) and (
-                defn.out.fn == "add" and any(isinstance(t, term.Buf) for t in term.walk(defn.out))
-                or bounds.loaded_denominators(op, defn.out)):
-            items += loaded_table_stated(self, op)
         if defn is not None and isinstance(defn.out, term.Co) and defn.out.fn == "add":
+            if any(isinstance(t, term.Buf) for t in term.walk(defn.out)):
+                items += loaded_table_stated(self, op)
             if (self.hidden_after(op, ZERO) == RELEASED and (op.param is not None or len(op.inputs) > 1)
                     and any((r := visible_keys(t)) is not None and r.hidden == ZERO for t in op.inputs)
                     and visible_keys(op.output) is None):

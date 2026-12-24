@@ -324,8 +324,9 @@ def _executed_constants(out, tangent, atom=None):
     except ImportError:
         require(False, out, "the execution dtype kernels to certify scalar literal precision")
 
-    for name, dtype in zip(DTYPES, (torch.float64, torch.float32, torch.bfloat16, torch.float16), strict=True):
-        ctx = SimpleNamespace(dtype=dtype)
+    dtypes = {str(t).removeprefix("torch."): t for t in (torch.float16, torch.bfloat16, torch.float32, torch.float64)}
+    for name in DTYPES:
+        ctx = SimpleNamespace(dtype=dtypes[name])
         mapped = {}
         for n in nodes:
             value = n

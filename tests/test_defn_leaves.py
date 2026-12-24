@@ -1,11 +1,14 @@
 """Coefficient and execution boundary of pointwise user terms."""
+from types import SimpleNamespace
+
 import pytest
 import torch
 
 from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, parameterize
-from tensor_engine.assumptions import DRAW_ACTION, INDEPENDENT_FACTORS, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS
+from tensor_engine.assumptions import (DRAW_ACTION, INDEPENDENT_FACTORS, LOADED_TABLE_ENTRIES, MULTIPLIER_SCALE_BOUNDS,
+                                       PRODUCT_CHANGE_MOMENTS)
 from tensor_engine.claims import MONOMIAL_EXPONENT
-from tensor_engine.defn import rules, term as t
+from tensor_engine.defn import memo, rules, term as t
 from tensor_engine.defn.term import co
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
@@ -348,6 +351,44 @@ def test_parameter_start_applies_before_graph_zero_starts():
                 # Start chooses the nonzero law; an additive shift is zero-initialized like the shipped builder.
                 expected = "zero" if fn == "add" else "normal" if start == t.Start.DRAW else "const"
                 assert parameter_law(stored) == expected
+
+
+def _buffer_divisor(base=None):
+    g, xs, _ = _graph(False)
+    y = g.scale(*xs, Mono(), "quotient", base_factor=base)
+    y.producer.attrs.update(buffer="table", table_divide=True, physical_rank=3, buffer_axis=2)
+    return g, y
+
+
+def test_a_loaded_buffer_divisor_states_its_multiplier_and_table_premises():
+    """No bound on 1 / t follows from the loaded entries' RMS, so the multiplier premise is stated beside theirs."""
+    _, y = _buffer_divisor()
+    op = y.producer
+    assert {MULTIPLIER_SCALE_BOUNDS, LOADED_TABLE_ENTRIES} <= set(of(op).stated(op))
+    assert not any(d.name == MULTIPLIER_SCALE_BOUNDS.name for d in of(op).decided(op))
+
+
+@pytest.mark.parametrize("base", [0.0, float("inf"), float("nan"), 1e-8])
+def test_a_loaded_buffer_divisor_needs_a_certified_base_factor(base):
+    _, y = _buffer_divisor(base)
+    op = y.producer
+    with memo.scope(), pytest.raises(DerivationError, match="certified nonzero denominator"):
+        rules.instantiate(op, memo.term_for(of(op), op).out, of(op).rule_set)
+
+
+@pytest.mark.parametrize("entry", [0.0, 1e-5, float("inf"), float("nan")])
+def test_a_loaded_buffer_divisor_refuses_the_entries_a_recorded_one_does(entry):
+    """1 / 1e-5 is infinite in float16: the loaded values get the recorded table's check when executed."""
+    _, y = _buffer_divisor()
+    op = y.producer
+
+    def execute(value):
+        ctx = SimpleNamespace(buffer=lambda _: torch.tensor([value] * 8), factor=lambda _: 1.0, runtime_size=None)
+        return of(op).run(op, [torch.ones(1, 1, 8)], None, ctx)
+
+    assert torch.equal(execute(2.0), torch.full((1, 1, 8), 0.5))
+    with pytest.raises(DerivationError, match="loaded buffer 'table'"):
+        execute(entry)
 
 
 def test_registered_table_division_has_the_certified_reciprocal_scale():

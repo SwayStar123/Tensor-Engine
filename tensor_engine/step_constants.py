@@ -773,6 +773,8 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
     # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece adds its Gaussian
     # mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its per-use factors
     at_zero = float(activation.numpy(np.zeros(()))) ** 2
+    if not math.isfinite(at_zero) and (x.atom is not None or x.row_atom is not None):
+        raise FirstStepRefused(f"{op.output.name}: {fn}(0) is not finite, so the input's atom at 0 has no image")
     atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0, zero=a.zero and Fraction(at_zero) == 0)
                       for a in (x.atom, x.row_atom))
     if activation.zero_pieces and r > 0:

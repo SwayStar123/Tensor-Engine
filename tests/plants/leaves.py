@@ -1,11 +1,14 @@
 """Local arithmetic guards: replay the same program on the same executed operands."""
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 from unittest.mock import patch
+
+import torch
 
 from tensor_engine import DerivationError, Graph, Mono
 from tensor_engine.defn import bounds, memo, rules, term as t
-from tensor_engine.primitives import of
+from tensor_engine.primitives import of, scale
 from tests.plants import Plant, guards
 
 
@@ -81,7 +84,33 @@ def _divisor(value, certify):
         return rules.instantiate(op, out, of(op).rule_set)
 
 
+def _loaded(base):
+    g, x = _input()
+    op = g.scale(x, Mono(), "scale", base_factor=base).producer
+    op.attrs.update(buffer="table", table_divide=True, physical_rank=3, buffer_axis=2)
+    return op
+
+
+def _loaded_divisor(base):
+    with memo.scope():
+        op = _loaded(base)
+        return bounds.loaded_denominators(op, memo.term_for(of(op), op).out)
+
+
+def _loaded_entry(value):
+    ctx = SimpleNamespace(buffer=lambda _: torch.full((4,), value), runtime_size=None)
+    return scale._table(_loaded(None), torch.ones(1, 1, 4), ctx)
+
+
 PLANTS = {
+    "tensor_engine.defn.bounds:loaded_denominators": Plant(
+        lambda: _loaded_divisor(float("inf")), lambda: _loaded_divisor(2.), core=True),
+    # Nonzero in float64, but float16's reciprocal is infinite.
+    "tensor_engine.defn.bounds:certified_entries": Plant(
+        lambda: bounds.certified_entries(torch.tensor([1e-5]), True),
+        lambda: bounds.certified_entries(torch.tensor([2.]), True), core=True),
+    "tensor_engine.primitives.scale:_table": Plant(
+        lambda: _loaded_entry(1e-5), lambda: _loaded_entry(2.), raises=DerivationError, core=True),
     "tensor_engine.defn.program:Reading.bind.<locals>.apply": guards(_bind, (False,), [(True,)], DerivationError),
     "tensor_engine.defn.rules:_binary": guards(
         _product, (lambda x: x, t.Input((), 1)),

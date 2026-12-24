@@ -161,8 +161,8 @@ def test_polar_action_closes_on_a_coherence_from_its_structures_ranks(inputs, si
 ])
 def test_many_uncorrelated_uses_are_drawn_through_their_span(transform, expected, monkeypatch):
     """K = 1024 > 8 max(m, n) uncorrelated uses: the draw reads the step's action through the signals' span
-    (`step_constants._span_action`); its draws (the shipped seed 0 and 15 more) centre on each closed form, within
-    `bands.mean` of their scatter."""
+    (`step_constants._span_action`). 15 further draws centre on each closed form (`bands.mean`, the shipped seed 0
+    included), and the shipped draw alone lies in the single-draw prediction band of their scatter."""
     m, n, k = 32, 48, 1024
     context = Context()
     law = _law(m, n, k, 0.0)
@@ -174,6 +174,7 @@ def test_many_uncorrelated_uses_are_drawn_through_their_span(transform, expected
         monkeypatch.setattr(sc.np.random, "default_rng", lambda seed, offset=offset: rng(seed + offset))
         draws.append(sc.drawn_action(law, transform, BETAS))
     assert abs(np.mean(draws) - expected(n, k)) <= bands.mean(draws)
+    assert abs(shipped - expected(n, k)) <= bands.t(len(draws) - 2) * np.std(draws[1:], ddof=1)
 
 
 def test_a_quintic_muon_step_is_drawn_and_one_over_the_cap_is_read_isotropic(monkeypatch):

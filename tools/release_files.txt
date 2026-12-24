@@ -5174,6 +5174,7 @@ tests/test_first_step_concat_slice.py
 tests/test_first_step_lerp_offset.py
 tests/test_first_step_losses.py
 tests/test_first_step_mhc.py
+tests/test_first_step_nonfinite.py
 tests/test_first_step_norm_statistic.py
 tests/test_first_step_population.py
 tests/test_first_step_reading.py
