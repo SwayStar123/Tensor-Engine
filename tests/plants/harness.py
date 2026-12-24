@@ -1,4 +1,4 @@
-"""Refusal tests of the suite's own harness and the Lean-credit map's tooling, and plants of the recorders' guards."""
+"""Cases of the suite's own harness, of the Lean-credit map's tooling and of the recorders' guards."""
 from __future__ import annotations
 
 import ast
@@ -69,6 +69,9 @@ def _stale(published: str, credit: str):
         fm.main()
 
 
+EQUATION = fm.Conclusion(0, "Eq", "exact")
+
+
 def _not_total(statements: dict):
     return fm.not_total(SimpleNamespace(theorems=lambda: ["T"]), statements)
 
@@ -79,8 +82,8 @@ def _unstamped():
         return fm.published()
 
 
-def _dirty():
-    with mock.patch.object(subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout=" M file\n")):
+def _tree(status: str):
+    with mock.patch.object(subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout=status)):
         fm.require_clean()
 
 
@@ -94,8 +97,9 @@ def _report(one_sided=(), research=(), demoted: str = "rule"):
     claim = SimpleNamespace(name="claim")
     replaced = {"read_statements": {}, "total_claims": frozenset(), "roots": [], "read_deps": [],
                 "read_model_roots": set(), "read_one_sided_roots": set(), "sidedness_mismatches": list(one_sided),
-                "line_categories": {}, "file_areas": {}, "claim_reads": {}, "read_uses": None,
-                "claim_bridge": ("rule", False), "_demoted": demoted}
+                "line_categories": {"TensorEngine.M": {1: "rule"}}, "file_areas": {}, "claim_reads": {}, "read_uses": None,
+                "claim_bridge": ("rule", False), "_demoted": demoted,
+                "totality_section": [], "model_statement_section": [], "flags": []}
     with mock.patch.multiple(fm, **{name: mock.Mock(return_value=value) for name, value in replaced.items()},
                              AREAS={"a": SimpleNamespace(CLAIMS=[claim])},
                              RESEARCH_AREA_REASONS=dict.fromkeys(research, "why")), \
@@ -103,12 +107,13 @@ def _report(one_sided=(), research=(), demoted: str = "rule"):
         return fm.report("deps")
 
 
-def _lean(lake: str | None):
-    failed = SimpleNamespace(returncode=1, stdout="", stderr="boom")
+def _lean(lake: str | None, returncode: int = 1):
+    """``run_lean`` with ``lake`` found and Lean exiting ``returncode``, the dump being a file that exists."""
+    ran = SimpleNamespace(returncode=returncode, stdout="", stderr="")
     with mock.patch.object(fm.shutil, "which", lambda name: lake), \
-            mock.patch.object(subprocess, "run", lambda *args, **kwargs: failed), \
+            mock.patch.object(subprocess, "run", lambda *args, **kwargs: ran), \
             mock.patch.object(fm, "file_areas", dict):
-        fm.run_lean([], fm.ROOT / "no-dump", None)
+        fm.run_lean([], fm.ROOT / "pyproject.toml", None)
 
 
 def _recorder(taken: bool):
@@ -149,22 +154,33 @@ CASES = {
     "tests.conftest:TreePeak.stop": Refusal(_failed_watch, RuntimeError),
     "tools.formalization_map:_StatedCalls._special_cases":
         Refusal(lambda: _stated()._special_cases(_expression("names")), ValueError),
-    "tools.formalization_map:_StatedCalls._entailment_claims":
-        Refusal(lambda: _stated()._entailment_claims(_expression("pairs")), ValueError),
-    "tools.formalization_map:_StatedCalls.visit_Call":
-        Refusal(lambda: _stated().visit_Call(_expression("per_op(family)")), ValueError),
+    "tools.formalization_map:_StatedCalls._entailment_claims": Plant(
+        lambda: _stated()._entailment_claims(_expression("pairs")),
+        lambda: _stated()._entailment_claims(_expression("((child, 'claim'),)")), raises=ValueError),
+    "tools.formalization_map:_StatedCalls.visit_Call": Plant(
+        lambda: _stated().visit_Call(_expression("per_op(family)")),
+        lambda: _stated().visit_Call(_expression("per_op('family')")), raises=ValueError),
     "tools.formalization_map:grid_shares": Refusal(_grid_without_uncredited_lines, SystemExit),
-    "tools.formalization_map:main": refusals(_stale, [("other", "credit"), ("report", "other")], SystemExit),
-    "tools.formalization_map:not_total":
-        refusals(_not_total, [({},), ({"TensorEngine.T": ([], [])},)]),
+    "tools.formalization_map:main": tuple(
+        Plant(lambda a=a: _stale(*a), lambda: _stale("report", "credit"), raises=SystemExit)
+        for a in (("other", "credit"), ("report", "other"))),
+    "tools.formalization_map:not_total": (
+        *(Plant(lambda a=a: _not_total(a), lambda: _not_total({"TensorEngine.T": ([], [EQUATION])}), raises=ValueError)
+          for a in ({}, {"TensorEngine.T": ([], [])})),
+        *(Plant(lambda a=a: _not_total({"TensorEngine.T": a}),
+                lambda: _not_total({"TensorEngine.T": ([], [EQUATION])}), fired=lambda found: found is not None,
+                silent=lambda found: found is None)
+          for a in (([fm.Hypothesis("input", "h", (0,), "0 < x")], [EQUATION]),
+                    ([], [fm.Conclusion(0, "LE.le", "upper")])))),
     "tools.formalization_map:published": Refusal(_unstamped, SystemExit),
     "tools.formalization_map:release_rules": Refusal(_release_without_models, SystemExit),
-    "tools.formalization_map:report": (
-        Refusal(lambda: _report(one_sided=["claim"]), SystemExit),
-        Refusal(lambda: _report(research=["a"]), SystemExit),
-        Refusal(lambda: _report(demoted="conditional"), SystemExit)),
-    "tools.formalization_map:require_clean": Refusal(_dirty, SystemExit),
-    "tools.formalization_map:run_lean": refusals(_lean, [(None,), ("lake",)], SystemExit),
+    "tools.formalization_map:report": tuple(
+        Plant(lambda a=a: _report(**a), _report, raises=SystemExit)
+        for a in ({"one_sided": ["claim"]}, {"research": ["a"]}, {"demoted": "conditional"})),
+    "tools.formalization_map:require_clean":
+        Plant(lambda: _tree(" M file\n"), lambda: _tree(""), raises=SystemExit),
+    "tools.formalization_map:run_lean": tuple(
+        Plant(lambda a=a: _lean(*a), lambda: _lean("lake", 0), raises=SystemExit) for a in ((None,), ("lake",))),
     "tools.formalization_map:uncredited_area_reason": Refusal(lambda: fm.uncredited_area_reason("none", []), ValueError),
     "tests.branch_coverage:BranchRecorder.__enter__":
         Plant(lambda: _recorder(True), lambda: _recorder(False), raises=RuntimeError),

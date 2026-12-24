@@ -1,6 +1,6 @@
 """Every def that decides is a soundness guard with planted faults and clean cases, unless it is marked a refusal
-(`checks.refusal`, saying why its silence cannot let a wrong coefficient or baked extent through): then a test driving
-it suffices (`tests/plants`). A missing mark keeps a def a guard, so it cannot drop protection.
+(`checks.refusal`, saying why its silence cannot let through a wrong coefficient, baked extent or verification level):
+then a test driving it suffices (`tests/plants`). A missing mark keeps a def a guard, so it cannot drop protection.
 
 The deciding defs are found in the source of every module of `SOURCES` (`ast`, at any depth, private ones included): a
 def whose own body raises a refusal (`Found.refusal_sites`: any raised value but a programming error) or, in the

@@ -1534,8 +1534,6 @@ def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
             and any(f"TensorEngine.{t}" in one_sided_roots for t in c.theorems())]
 
 
-@refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-         "or an extent")
 def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None) -> None:
     """The dump of `lean_decl_deps.lean`. ``total`` None: only its statement lines, which decide ``total``."""
     lake = shutil.which("lake")
@@ -1633,8 +1631,6 @@ def read_statements(path: Path) -> dict[str, tuple[list[Hypothesis], list[Conclu
     return out
 
 
-@refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-         "or an extent")
 def not_total(claim, statements) -> tuple[str, str] | None:
     """Why Lean's statements do not show the claim exact on every input, as (reason, the hypothesis or conclusion
     head), or None when they do: the first of its theorems that assumes something of an input (every hypothesis, but
@@ -2067,8 +2063,8 @@ def read_uses(path: Path, areas: dict[str, str]) -> Uses:
     return Uses(theorems, dict(applies), areas)
 
 
-@refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-         "or an extent")
+@refusal("its via-use bridge reaches only the map's document: `credit_text` takes `claim_category`'s "
+         "bridges and `not_total`'s verdicts")
 def use_category(claim, area: str, category: str, uses: Uses, generated=None) -> str | None:
     """The engine bridge better than ``category`` that credits the claim via use, or None: the worst credit of its
     theorems. A theorem used by roots of better engine bridges (other than itself, so a claim is never credited for
@@ -2220,8 +2216,6 @@ def credit_text(total: dict[str, str]) -> str:
 
 # ------------------------------------------------------------------------------------------------ report
 
-@refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-         "or an extent")
 def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
     if deps_file is None:
         deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
@@ -2480,8 +2474,8 @@ class _StatedCalls(ast.NodeVisitor):
 
     visit_AnnAssign = visit_Assign
 
-    @refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-             "or an extent")
+    @refusal("`special_cases` reach only the map's assumption table: they discharge nothing and enter "
+             "no bridge or condition")
     def _special_cases(self, node) -> tuple[str, ...]:
         """The claims of a literal ``special_cases``; ValueError on any other form."""
         try:
@@ -2489,8 +2483,6 @@ class _StatedCalls(ast.NodeVisitor):
         except ValueError:
             raise ValueError(f"{'.'.join(self.scope)}: a Stated's special_cases is a literal tuple of claim names")
 
-    @refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-             "or an extent")
     def _entailment_claims(self, node) -> tuple[str, ...]:
         """The claims of a literal ``entails=((child, "claim"), ...)``; ValueError on any other form."""
         if node is None:
@@ -2503,8 +2495,6 @@ class _StatedCalls(ast.NodeVisitor):
             raise ValueError(f"{'.'.join(self.scope)}: a Stated's entails is a literal tuple of (child, claim name)")
         return tuple(p.elts[1].value for p in pairs)
 
-    @refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-             "or an extent")
     def visit_Call(self, node):
         called = getattr(node.func, "id", getattr(node.func, "attr", None))
         factory = next((args for site, args in STATED_FACTORIES.items() if site.rpartition(".")[2] == called), None)
@@ -2714,8 +2704,7 @@ def rule_gaps() -> dict[str, str]:
     return out
 
 
-@refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-         "or an extent")
+@refusal("its text reaches only the map's line for an area with no engine bridge")
 def uncredited_area_reason(area: str, categories: list[str]) -> str:
     """An audited research disposition, or the explicit fail-closed reason for demoted engine bridges."""
     if area in RESEARCH_AREA_REASONS:
@@ -2795,8 +2784,7 @@ RELEASE_WEIGHT = 3      # the release models' mean share counts three times the 
 ORDER_LENGTH = 30
 
 
-@refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-         "or an extent")
+@refusal("its shares reach only `--credit-order`'s ranked table in the checklist")
 def grid_shares() -> dict[str, dict[str, float]]:
     """By derivation-grid graph, each uncredited claim's share of the coefficients that read it, averaged over the
     graph's cases (the golden's ``verified`` and ``uncredited`` lines, `tools/behaviour_dump.py`)."""
@@ -2821,8 +2809,7 @@ def grid_shares() -> dict[str, dict[str, float]]:
     return out
 
 
-@refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-         "or an extent")
+@refusal("it reads the rules' verification for `--credit-order`'s ranked table and writes none")
 def release_rules() -> dict[str, dict]:
     """The release models' rules under Adam (`tests.known_misses.RELEASE_MODELS`), rendered as the engine arm renders
     them (`arms.engine_training`), their listed misses applied (`verification.failed`): the demos' dense Llama at the
@@ -2873,8 +2860,7 @@ def credit_order(grid: dict[str, dict[str, float]], release: dict[str, dict]) ->
     return table, [f"**{model}**: {counts(rules)}" for model, rules in release.items()]
 
 
-@refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-         "or an extent")
+@refusal("it reaches only `--check`'s comparison of the map's document; `credit.py` is compared apart")
 def published() -> str:
     """The published generated block, without its stamp (a block with none was not written by ``--write``)."""
     block = DOC.read_text(encoding="utf-8").split(BEGIN, 1)[1].split(END, 1)[0]
@@ -2883,8 +2869,6 @@ def published() -> str:
     return block.lstrip().split("\n", 1)[1]
 
 
-@refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-         "or an extent")
 def require_clean() -> None:
     """``--write`` stamps the commit it describes (a ``--deps`` dump belongs outside the tree)."""
     if dirty := subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True,
@@ -2892,8 +2876,6 @@ def require_clean() -> None:
         raise SystemExit(f"--write stamps the commit it describes; commit or stash first:\n{dirty}")
 
 
-@refusal("the Lean-credit map's tooling: silence misstates a report or a generated file, never a coefficient "
-         "or an extent")
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     mode = parser.add_mutually_exclusive_group()

@@ -8,8 +8,9 @@ Record = object     # several verdicts in one value; its plant reads which is th
 
 
 def refusal(why: str):
-    """Marks a def whose silence cannot let a wrong coefficient or baked extent through, ``why`` saying so; the def
-    itself is returned."""
+    """Marks a def whose silence cannot let through a wrong coefficient or baked extent, or misstate a coefficient's
+    reported verification level (`Rule.verification`, `claims.credit`), ``why`` saying so; the def itself is
+    returned."""
     def marked(fn):
         return fn
     return marked
