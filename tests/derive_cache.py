@@ -185,7 +185,10 @@ class Pristine:
                 or type(value).__module__ in self.seen)
 
     def engine_instance_dict(self, value) -> bool:
-        """The ``__dict__`` of an instance of an engine class (`vars` of a primitive, say)."""
+        """The ``__dict__`` of an instance of an engine class (`vars` of a primitive, say). Only a dict can be a
+        ``__dict__``: any other mapping (``os.environ``, which ``setenv`` patches) skips the heap scan."""
+        if not isinstance(value, dict):
+            return False
         frozen = gc.get_freeze_count()
         gc.unfreeze()       # get_referrers skips frozen objects (`conftest.module_boundary` freezes survivors)
         try:
@@ -404,7 +407,8 @@ def core_intact() -> bool:
 def shared_request(original):
     """`core.request` answering a nested integral (`SHARED_REQUESTS`) from the run's entry for its text, asked of the
     core by the first process to ask (the others wait on its lock), while the core is intact (`core_intact`) and no
-    quad table is being generated."""
+    quad table is being generated. Only an ``ok`` reply is shared: an error (a transient resource failure) stays the
+    asker's."""
     from tensor_engine import quad_table
 
     @functools.wraps(original)
@@ -420,6 +424,8 @@ def shared_request(original):
             if path.exists():
                 return path.read_text(encoding="utf-8")
             reply = original(text)
+            if not reply.startswith("ok "):
+                return reply
             fd, temp = tempfile.mkstemp(dir=folder)
             with os.fdopen(fd, "w", encoding="utf-8") as file:
                 file.write(reply)

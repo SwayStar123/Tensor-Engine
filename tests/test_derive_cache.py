@@ -60,6 +60,18 @@ def test_an_engine_instance_patched_by_attribute_or_through_its_dict_leaves_the_
     assert pristine.intact()
 
 
+def test_a_patched_variable_leaves_the_engine_pristine_without_a_heap_scan(monkeypatch):
+    """`setenv` patches ``os.environ``, which no instance holds as its ``__dict__`` (only a dict can be one): no
+    `gc.get_referrers` scan of the heap, whose cost grows with what the worker ran before."""
+    def scan(*objects):
+        raise AssertionError("heap scanned")
+    with monkeypatch.context() as patched:
+        patched.setattr(derive_cache.gc, "get_referrers", scan)
+        patched.setenv("TENSOR_ENGINE_UNREAD", "1")
+        patched.delenv("TENSOR_ENGINE_UNREAD")
+        assert derive_cache.pristine.intact()
+
+
 def test_a_memo_the_engine_rebuilds_after_an_undone_patch_leaves_the_engine_pristine(monkeypatch):
     from tensor_engine.activations import ACTIVATIONS
     from tensor_engine.primitives import act
@@ -209,6 +221,15 @@ def test_a_nested_integral_is_asked_of_the_core_once_per_run_but_not_while_its_a
         assert not derive_cache.pristine.intact() and shared(nest) == "ok 1"
     monkeypatch.setattr(quad_table, "BATCH", 2)
     assert shared(nest) == "ok 4"
+
+
+def test_a_nested_integral_error_reply_is_not_shared(tmp_path, monkeypatch):
+    """An ``error`` reply (a transient resource failure) reaches only its asker; the next asker asks the core again."""
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    replies = iter(["error out of memory", "ok 1"])
+    shared = derive_cache.shared_request(lambda text: next(replies))
+    nest = "nest-shift\n0 1\n2 3"
+    assert [shared(nest), shared(nest), shared(nest)] == ["error out of memory", "ok 1", "ok 1"]
 
 
 def test_the_process_core_replies_serve_and_keep_only_while_the_core_is_intact(monkeypatch):
