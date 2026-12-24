@@ -485,9 +485,10 @@ ASSUMPTION_DISPOSITIONS = {
     "trained random backward independence": ("conditional modelling assumption, refuted in general — past the query "
         "budget at fan_out / fan_in >= 1 gradient descent can drive W0^T g to s_min^2 ~ d^-2 or into W0^T's kernel "
         "(P60c); natural training stayed within [0.58, 3.6]; stated where `backward_scale` does not certify the use"),
-    "product scale coefficient": ("conditional modelling assumption, refuted as stated — P60b / P60c (on paper, "
-        "refereed, not in Lean) certify a Gaussian source's product scale by shape or within its query budget, not "
-        "its coefficient 1 (natural training measures 0.58 to 3.6)"),
+    "product scale delocalisation": ("conditional modelling assumption, not proved — P60b / P60c (on paper, "
+        "refereed, not in Lean) certify a Gaussian source's whole-vector product scale up to a factor fixed along the "
+        "family, by shape or within its query budget; the exponents read that order alone (not a coefficient 1); a "
+        "slice, mask or coordinate at the whole vector's order is assumed"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
     "target mean independence": ("conditional modelling assumption, refuted at random logits — the loss gradient's "
                                  "target mean follows each use's input, read independent where its coherent part is "
