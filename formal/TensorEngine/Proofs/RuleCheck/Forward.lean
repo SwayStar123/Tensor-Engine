@@ -255,35 +255,43 @@ theorem forward_scale_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind 
     simp; exact ⟨hkk, hx⟩
   · exact ⟨1, fun N hN => by simp [claimSum, termProd, GAIN_FORWARD, Q, hid N hN]⟩
 
-/-- A claim of one term, the product of its two inputs (claims.MUL_FORWARD, claims.MONOMIAL_EXPONENT): the product
-    of their quantities has the sum of their scales. -/
+/-- A claim of one term, the product of its two inputs (claims.MUL_FORWARD, claims.MONOMIAL_EXPONENT): `K` times
+    the product of their quantities has the sum of their scales. -/
 private theorem product_sound (hr : ∀ a, 0 ≤ r a) (c : Claim) (a b : String) (hab : a ≠ b)
     (hc : c.terms = [[(a, 1), (b, 1)]]) (x y : Exp) (ts : List Exp) (s s' : Effects)
     (h : (c.exponent [(a, x), (b, y)]).run s = .ok (ts, s'))
-    (qz qx qy : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
+    (qz qx qy : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N * qy N)) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
   let Q : String → ℝ → ℝ := fun nm => if nm = a then qx else qy
   refine exponent_sound_max hr c (by simp [hc]) _ ts s s' h Q ?_ ?_ qz ?_
   · simp only [hc, List.mem_singleton, forall_eq, List.forall_mem_cons, Q]
     simp [hab.symm]; exact ⟨h0.1, h0.2⟩
   · simp only [hc, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
     simp [hab, hab.symm]; exact ⟨hx, hy⟩
-  · exact ⟨1, fun N hN => by simp [claimSum, termProd, hc, Q, hab.symm, hid N hN]⟩
+  · exact ⟨K, fun N hN => (hid N hN).trans_eq (by simp [claimSum, termProd, hc, Q, hab.symm])⟩
 
-/-- `forward` of `mul`: claims.MUL_FORWARD, E[(XY)²] = E[X²] E[Y²] for independent factors; under the joint law
-    (`jointLaw`) claims.MONOMIAL_EXPONENT, whose scaling adds the same exponents. -/
+/-- `forward` of `mul` under the declared law: claims.MUL_FORWARD, E[(XY)²] = E[X²] E[Y²] for independent
+    factors. -/
 theorem forward_mul_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "mul") (x y : Exp) (rest : List Exp)
-    (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
+    (p : Option ParamScales) (ctx : Ctx) (hj : ctx.jointLaw = false) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx qy : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  cases hj : ctx.jointLaw
-  · have heq : (forwardPrim op (x :: y :: rest) p ctx).run s = (MUL_FORWARD.exponent [("a", x), ("b", y)]).run s := by
-      simp [forwardPrim, hk, hj, nth, need]
-    exact product_sound hr _ _ _ (by decide) rfl x y ts s s' (heq ▸ h) qz qx qy hx hy h0 hid
-  · have heq : (forwardPrim op (x :: y :: rest) p ctx).run s
-        = (MONOMIAL_EXPONENT.exponent [("partial", x), ("factor", y)]).run s := by
-      simp [forwardPrim, hk, hj, nth, need]
-    exact product_sound hr _ _ _ (by decide) rfl x y ts s s' (heq ▸ h) qz qx qy hx hy h0 hid
+  have heq : (forwardPrim op (x :: y :: rest) p ctx).run s = (MUL_FORWARD.exponent [("a", x), ("b", y)]).run s := by
+    simp [forwardPrim, hk, hj, nth, need]
+  exact product_sound hr _ _ _ (by decide) rfl x y ts s s' (heq ▸ h) qz qx qy hx hy h0 1
+    (fun N hN => (hid N hN).trans_le (one_mul _).ge)
+
+/-- `forward` of `mul` under the joint law (`jointLaw`): claims.MONOMIAL_EXPONENT, from ‖XY‖₂ ≤ ‖X‖₂ ‖Y‖₂ H_X H_Y
+    (claims.MONOMIAL_UPPER at k = (1, 1), any coupling; `fwdHyp_mulJoint_of_claim`), so K = (H_X H_Y)². -/
+theorem forward_mul_joint_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "mul") (x y : Exp)
+    (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (hj : ctx.jointLaw = true) (s : Effects) (ts : List Exp)
+    (s' : Effects) (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
+    (qz qx qy : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N * qy N)) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
+  have heq : (forwardPrim op (x :: y :: rest) p ctx).run s
+      = (MONOMIAL_EXPONENT.exponent [("partial", x), ("factor", y)]).run s := by
+    simp [forwardPrim, hk, hj, nth, need]
+  exact product_sound hr _ _ _ (by decide) rfl x y ts s s' (heq ▸ h) qz qx qy hx hy h0 K hid
 
 end TensorEngine.Rules

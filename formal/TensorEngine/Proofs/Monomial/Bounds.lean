@@ -112,7 +112,7 @@ private theorem moment {A : Ω → ℝ} {d : ℝ} (hd : 0 < d) (hA : MemLp A (or
   rw [lpNorm_eq_integral_norm_rpow_toReal hp ht hA.aestronglyMeasurable]
   simp only [Real.norm_eq_abs, abs_of_nonneg (ha _), he, inv_div]
 
-private theorem rms_sq {Z : Ω → ℝ} (hZ : MemLp Z 2 volume) :
+theorem Monomial.rms_sq {Z : Ω → ℝ} (hZ : MemLp Z 2 volume) :
     lpNorm Z 2 volume ^ 2 = ∫ ω, Z ω ^ 2 := by
   rw [lpNorm_eq_integral_norm_rpow_toReal (by norm_num) (by norm_num) hZ.aestronglyMeasurable]
   simp only [ENNReal.toReal_ofNat, Real.rpow_two, Real.norm_eq_abs, sq_abs]

@@ -76,9 +76,13 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_scale_sound hr op hk _ _ _ _ ctx hf {} ts eff hrun _ _ _ hx hkk h0 hid
     exact fin m hm hU
-  | mul hk h0 hid =>
+  | mul hk hj h0 hid =>
     cases hes with | cons hx hes => cases hes with | cons hy _ =>
-    obtain ⟨m, hm, hU⟩ := forward_mul_sound hr op hk _ _ _ _ ctx {} ts eff hrun _ _ _ hx hy h0 hid
+    obtain ⟨m, hm, hU⟩ := forward_mul_sound hr op hk _ _ _ _ ctx hj {} ts eff hrun _ _ _ hx hy h0 hid
+    exact fin m hm hU
+  | mulJoint hk hj h0 K hid =>
+    cases hes with | cons hx hes => cases hes with | cons hy _ =>
+    obtain ⟨m, hm, hU⟩ := forward_mul_joint_sound hr op hk _ _ _ _ ctx hj {} ts eff hrun _ _ _ hx hy h0 K hid
     exact fin m hm hU
   | normRms hk hfb hl hg h0 K hid =>
     cases hes with | cons hx _ =>
