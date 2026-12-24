@@ -193,9 +193,10 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - Every primitive and optimizer transform has a numerical conformance case (`tests/test_conformance.py`). A
   primitive's case retires once every claim it declares is Lean-credited and its torch op is primcheck-differentially
   checked. A case's power to see its rule is the conformance check's plant, not a per-case mutant.
-- A shipped check, and a test-side audit that is a shipped rule's only check, has a planted fault and a clean case
-  (`tests/plants/`); a bool verdict names its polarity (`tensor_engine.checks`). A check in the verified core has its
-  soundness proof instead.
+- A soundness guard (a check whose silence lets a wrong coefficient or a baked extent through, and a test-side audit
+  that is a shipped rule's only check) has a planted fault and a clean case (`tests/plants/`); a bool verdict names its
+  polarity (`tensor_engine.checks`). Any other refusal needs only a test that drives it and asserts the refusal. A
+  check in the verified core has its soundness proof instead.
 - A shipped check's statistic is calibrated against its null at the operating point; a closed-form null replaces the
   simulation. No fuzzers: a bug class worth hunting gets a decision procedure proved in the verified core.
 - Constants are selected on held-out data; baselines are tuned per condition; three seeds before a claim enters
