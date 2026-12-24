@@ -17,7 +17,7 @@ from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang.vocabulary import read_share
-from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
+from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, mlp, transformer
 from tests import bands
 from tests.cached import cache, deepcopy
 from tests.coherence import coherent
@@ -430,6 +430,17 @@ def test_a_z_dot_carrier_states_its_upper_bound_outside_one_reuse(fed_twice):
     stated = [why for why in rests if ZDOT_OWN_TERM.name in why]
     assert bool(stated) is fed_twice
     assert all("t0, s0" in why and "an upper bound" in why for why in stated)
+
+
+def test_a_z_dot_site_under_a_non_gaussian_init_states_the_z_dot_own_term():
+    """claims.TRANSPOSE_REUSE_STEIN's Stein step needs Gaussian entries: a uniform or orthogonal init restates
+    `Z-dot own term` (`init_law.stated`) on a graph with a Z-dot site, not on one without."""
+    from tensor_engine.assumptions import ZDOT_OWN_TERM
+    from tensor_engine.init_law import InitLaw, stated
+    graph = _zdot_carried(False)
+    assert ZDOT_OWN_TERM not in stated(InitLaw.GAUSSIAN, graph)
+    assert all(ZDOT_OWN_TERM in stated(law, graph) for law in (InitLaw.UNIFORM, InitLaw.ORTHOGONAL))
+    assert ZDOT_OWN_TERM not in stated(InitLaw.UNIFORM, mlp(depth=2))
 
 
 @pytest.mark.parametrize("variant", [{}, {"prefix": "m_"}, {"writes": 2}, {"final_norm": False}],

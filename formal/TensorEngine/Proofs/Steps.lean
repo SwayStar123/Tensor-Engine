@@ -320,8 +320,7 @@ theorem transpose_reuse_spectral_identity_holds : transpose_reuse_spectral_ident
   transpose_reuse_spectral_holds
 
 theorem transpose_reuse_stein_identity_holds : transpose_reuse_stein_identity :=
-  fun p m q k k' s C u F hd hb hb' j =>
-    transpose_reuse_stein_pi p m q k k' s C u F (fun i h => fderiv ℝ (F i) h) (fun i h => (hd i h).hasFDerivAt) hb hb' j
+  ⟨transpose_reuse_stein_pi, fun μ' _ => transpose_reuse_stein_prod μ', transpose_reuse_stein_variance⟩
 
 theorem transpose_reuse_stein_scaling_holds : transpose_reuse_stein_scaling := by
   intro N ω ρ υ σ κ f hN

@@ -957,10 +957,12 @@ ASSUMPTION_DISPOSITIONS = {
     "contraction forward moments": ("conditional modelling assumption — conditional isotropy, trace, integrability "
                                     "and uniform positive two-sided moment bounds are unproved from marginal RMS"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
-    "Z-dot own term": ("approximation, an upper bound — outside one fed vector reading no W, Yang's Z-dot is exact only "
-                       "in the width limit and each fed vector is paired with the rows' largest scale"),
-    "smooth Z-dot input": ("conditional modelling assumption — Stein's lemma needs x differentiable in h with polynomially "
-                           "bounded partials; a kinked activation meets it only weakly, not formalised"),
+    "Z-dot own term": ("approximation, an upper bound — outside one fed vector reading no W under a Gaussian init, "
+                       "Yang's Z-dot is exact only in the width limit and each fed vector is paired with the rows' "
+                       "largest scale"),
+    "smooth Z-dot input": ("conditional modelling assumption — Stein's lemma needs x continuous in h with polynomially "
+                           "bounded partials off a countable set; the Theta reading's concentration is proved for x "
+                           "coordinatewise in h only, premised through other layers"),
     "undrawn init read as a draw": ("conditional modelling approximation — a constant or kept init is read with the "
                                     "random-matrix readings of an i.i.d. zero-mean draw, which it does not satisfy"),
     "attained divisors at " + PREFIX_MARK: ("conditional modelling assumption — a divisor's upper bound is read as "

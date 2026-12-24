@@ -10269,8 +10269,9 @@ def _zdot_own(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, own: dict)
     """The own components ``op`` carries as TP's Z-dot term (`provenance.InitProvenance.zdot`: a use of W after its
     other side): each vector u fed there carries its own ones times k k' s^2 sum_i E[dx_i/dh_i], x the use's input and
     h = k' W u (claims.TRANSPOSE_REUSE_STEIN), read on exponents with x's component along W's rows at its own scale.
-    Exact where one vector was fed, it reads no W and x reads W only through W u; else stated (`ZDOT_OWN_TERM`), each
-    fed vector paired with the rows' largest scale: an upper bound."""
+    Proved where one vector was fed, it reads no W and x reads W only through W u (its Theta reading on
+    `SMOOTH_ZDOT_INPUT`); else stated (`ZDOT_OWN_TERM`), each fed vector paired with the rows' largest scale: an upper
+    bound. A non-Gaussian init is outside it too, restated by `init_law.stated`, the derivation not knowing the law."""
     from .provenance import init_provenance      # cycle: provenance imports solve
     no_rule = f"{op.kind} {op.output.name} carries it with no own rule"
     fed = init_provenance(graph).zdot.get(op.output.name)
