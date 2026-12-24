@@ -781,20 +781,6 @@ class Derivation(DesiderataReport):
         from .roles import stream_maps
         return _own_budget(self.graph.tensors[name].producer, stream_maps(self.graph))
 
-    def unattained_non_lazy(self) -> list[str]:
-        """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy only through a change
-        with an unattained part (`unattained_delta`): its attained part, or its own channels', is below the natural
-        scale, so only a bound reaches it. Where the attained parts reach it: `uncancelled_non_lazy`; where the whole
-        change is attained it is derived."""
-        return [name for name in self._unattained_non_lazy() if not self._attained_non_lazy(name)]
-
-    def exempt_non_lazy(self) -> list[str]:
-        """The `exempt` tensors `lazy` does not find lazy: no attained term compares their change with their init, so no
-        desideratum is enforced on them and their non-laziness rests on bounds alone."""
-        lazy, learning = self.lazy(), {t.name for t in self._learning()}
-        return [name for name in self.exempt if name not in lazy and self.delta[name] is not None
-                and name in learning]
-
     def uncancelled_non_lazy(self) -> list[str]:
         """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale: non-lazy
         assuming the unattained part does not cancel them (`attained_change_uncancelled`), unless it is shown smaller
@@ -1752,27 +1738,25 @@ def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
 
 
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
-    """State each open member on the derivation and the rules its family moved. Failures are not premises.
-    Without gaps, keep all members open: the attained reading still relies on absorption being complete."""
+    """State each member that did not fail on the derivation and the rules its family moved. Failures are not premises.
+    Every such member is stated, attained or open alike: an attained reading still relies on absorption being complete
+    (`absorption`), so a member's premise depends on nothing but its own verdict."""
     def member(r):
         return nondegenerate_read(r.tensor, r.op, r.input_index, r.what)
 
-    regimes = d.regimes()
-    reads = [r for r in d.reads if r.enforced]
     for family in d.assumptions.desiderata:
         if family == "non_lazy":
             members = [non_lazy_tensor(t.name) for t in d._learning() if d.delta[t.name] is not None]
-            opened = [non_lazy_tensor(t) for t in d.unattained_non_lazy() + d.exempt_non_lazy()]
             failed = {non_lazy_tensor(t).name: t for t in d.lazy()}
             for op in graph.ops:
                 if op.attrs.get("silent"):
                     t = op.output.name
                     failed[non_lazy_tensor(t).name] = f"{t} (absorbs every change)"
         else:
+            reads = [r for r in d.reads if r.enforced]
             members = [member(r) for r in reads]
-            opened = [member(r) for r in reads if regimes[r] == "unknown"]
             failed = {member(r).name: f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
-        items = tuple(dict.fromkeys(s for s in (opened if opened or failed else members) if s.name not in failed))
+        items = tuple(dict.fromkeys(s for s in members if s.name not in failed))
         d.stated += items
         for name in d.bound.get(family, ()):
             d.param_stated[name] = d.param_stated.get(name, ()) + items
@@ -2015,6 +1999,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     weak_params, unattained = unattained_gradients(graph, a, zero)
     readings = _unattained(graph, zero, a, structure)
     interior = graph.factor_interior()
+    gauged = {t for _, t in graph.factor_absorbers(zero).values()}
     from .roles import identity_streams, stream_maps
     maps = stream_maps(graph)
     # Under non_lazy, in both builds alike (their exact minimums are variables of both): a tensor -> (the sources of
@@ -2143,9 +2128,11 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                     why = f"{out.name} is exactly unit scale at init"
                     ctx.le(-lower(forward_typed[out], why, True).terms[0], ONE, why)
             ctx.frozen = forward_frozen
-            # a tensor a free multiplier's placement rescales has no O(1) scale of its own (`Graph.factor_interior`)
-            capped = out.name not in interior or _in_stream(op)
-            fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init", capped=capped)
+            # a tensor a free multiplier's placement rescales has no O(1) scale of its own (`Graph.factor_interior`); a
+            # parameter's use absorbing one keeps its init row alone, the gauge of the two (`Graph.factor_absorbers`)
+            fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init",
+                                  capped=out.name not in interior or _in_stream(op))
+            capped = out.name not in interior | gauged or _in_stream(op)
             ctx.frozen = ctx.used_known = False
             delta_before = len(used)
             operand_xs = [fwd[t] for t in rules.operands(op)]
@@ -2396,7 +2383,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # (claims.DROPOUT_NOISE): they rest the noise report on the fixed point, not a parameter's rule
     rule_rows = [expr for i, (expr, why) in enumerate(ctx.rows) if isinstance(why, Frozen) and i not in ctx.noise_rows]
     return Build(rows=ctx.rows, stability=stability, desiderata=pruning.after,
-                 reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
+                 reads=tuple(reads), exempt=tuple(dict.fromkeys(exempt)), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
                  terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces),
                  held=holding, frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
@@ -2590,14 +2577,21 @@ def _objective_segments(graph: Graph, zero: set[str], streams=frozenset()) -> li
     `_solve` lowers the maximised change to the one the stream's own update terms attain; ``streams``: those ordered
     (`derive` leaves out the ones the op order already attains: the same optimum). Likewise a block's parameters acting
     only on what earlier blocks wrote (`Primitive.deferred_inputs`, e.g. multi-stream mixing) come right after the op
-    that writes."""
+    that writes. A free multiplier a parameter absorbs (`Graph.factor_absorbers`) comes right after that parameter's
+    init, the gauge its output's O(1) init row fixes: the two trade, so its init and factor together are maximised before
+    its lr (as one weight's init is), whichever op writes the factor."""
     deferred = _deferred_params(graph)
     late = {name for names in deferred.values() for name in names}
     segments, seen = [], set()
+    absorbed: dict[str, list[Var]] = {}
+    for name, (param, _) in graph.factor_absorbers(zero).items():
+        absorbed.setdefault(param, []).append(Var("alpha", name))
+    placed = {v for factors in absorbed.values() for v in factors}
 
     def add(order, p) -> None:
         if p.name not in zero:
             order.append(Var("sigma", p.name))
+        order.extend(absorbed.get(p.name, ()))
         if p.trainable:
             order.append(Var("mu", p.name))
 
@@ -2609,7 +2603,7 @@ def _objective_segments(graph: Graph, zero: set[str], streams=frozenset()) -> li
         if p is not None and p.name not in seen and p.name not in late:   # a shared parameter: at its first use
             seen.add(p.name)
             add(order, p)
-        if op.is_free_scale:
+        if op.is_free_scale and Var("alpha", op.output.name) not in placed:
             order.append(Var("alpha", op.output.name))
         for name in deferred.get(id(op), ()):
             if name not in seen:
@@ -8740,9 +8734,10 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     each block's earliest layer's; their regimes are stated."""
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
-    interior = graph.factor_interior()
+    zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
+    uncapped = graph.factor_interior() | {t for _, t in graph.factor_absorbers(zero).values()}    # (`_build_rows`)
     for t in graph.tensors.values():
-        if t.producer is None or _in_stream(t.producer) or t.name in interior:
+        if t.producer is None or _in_stream(t.producer) or t.name in uncapped:
             continue
         for channel, value in change[t].items():
             if value is not None:
@@ -8792,7 +8787,6 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     uncertain = unproven_edges(graph)
     proven = _proven_grads(graph, acts, scales, ctx, symmetry, param_grads, seen, uncertain)
     support = _eps_support(graph, acts, scales, ctx, symmetry, seen, param_grads, proven, uncertain)
-    zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]

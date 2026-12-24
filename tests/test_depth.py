@@ -5,7 +5,8 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MSE, SGD, Mono, derive, derive_for, parameterize, trace
+from tensor_engine import ADAM, MSE, SGD, Assumptions, Mono, derive, derive_for, parameterize, trace
+from tensor_engine.assumptions import DESIDERATA
 from tensor_engine.frontend import multiplier
 from tensor_engine.model_zoo.models import deep_transformer
 from tests import references as ref
@@ -154,8 +155,11 @@ def test_depth_coherence_recorded_reference_table_consistency():
     assert half.unresolved == [] and half.lazy()["W_down"] == Mono.of(depth="-1/2")
 
 
-def test_branch_scale_is_the_same_with_and_without_the_residual_marker():
-    """Protects the derived branch scale: it depends on the function family, not on whether `multiplier` marks it."""
+@pytest.mark.parametrize("desiderata", [DESIDERATA, tuple(d for d in DESIDERATA if d != "non_lazy")],
+                         ids=["default", "without_non_lazy"])
+def test_branch_scale_is_the_same_with_and_without_the_residual_marker(desiderata):
+    """Protects the derived branch scale: it depends on the function family, not on whether `multiplier` marks it, with
+    or without the non-lazy desideratum (the marker's factor and the weight's init trade: `Graph.factor_absorbers`)."""
     width, data = 32, torch.randn(4, 8)
 
     class Block(nn.Module):
@@ -186,8 +190,8 @@ def test_branch_scale_is_the_same_with_and_without_the_residual_marker():
     def branch_scale(marked):
         traced = trace(lambda depth: Net(depth, marked), lambda m: (data,), None, {"x": "BF"},
                        axes={"depth": (1, 2)}, objective=MSE)
-        derivation = derive_for(traced.graph, SGD)
+        derivation = derive_for(traced.graph, SGD, Assumptions(desiderata=desiderata))
         init = parameterize(derivation, SGD)["blocks.0.down.weight"].init_std
         return init + derivation.factors["res"] if marked else init    # monomial product
 
-    assert branch_scale(True) == branch_scale(False) == Mono.of(depth="-1")
+    assert branch_scale(True) == branch_scale(False)

@@ -1529,9 +1529,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Marked and unmarked branches differ without `non_lazy`.** `h + W2 x` vs `h + multiplier(W2 x)`: L^-1/2 vs L^-1
-  under `desiderata=("nondegenerate",)`; the gauge's unit init of a multiplied weight makes its absolute step cap a
-  relative one. Derive the cap per function, not per writing.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
 
 - **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop

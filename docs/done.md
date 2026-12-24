@@ -3188,4 +3188,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
 - **AutoP differential defects (2026-12-24).** Per-comparison non-lazy exemption (`solve._build_rows`), no O(1) row on a
   free multiplier's placement-dependent tensors (`Graph.factor_interior`), a routed group's coherent member sum over its
-  active members (`grouped.SPARSE_MEMBERS`). Goldens: stated non-lazy premises only.
+  active members (`grouped.SPARSE_MEMBERS`), a factor a parameter absorbs maximised with its init and no step cap on
+  the output between (`Graph.factor_absorbers`), every non-failed desideratum member stated.

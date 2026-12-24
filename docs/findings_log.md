@@ -21,9 +21,13 @@ The three defects pinned on `cl-autop-differential` now pass (`test_depth.py`, `
   (coherent over blocks); the engine's non-lazy row (own change >= init scale) then needs the branch's init scale
   <= 1/L, and maximality takes it: α = 1, the row binding (`Derivation.bound["non_lazy"]`). Bordelon et al.'s 1/2 keeps
   the init terms at scale instead (CompleteP's D3 is silent: the branch is linear in its weight). The choice is the
-  stated desiderata's (`Assumptions.desiderata`), already exposed: without `non_lazy` the unmarked branch gets L^-1/2.
-  But the marked one keeps L^-1 there: the gauge pins a multiplied weight's init at 1, so its absolute step cap acts as
-  a relative one (todo).
+  stated desiderata's (`Assumptions.desiderata`), already exposed: without `non_lazy` both writings get L^-1/2. The
+  marked one had kept L^-1: its weight's output kept an absolute step cap, which the init gauge made relative. A factor
+  a parameter absorbs (`Graph.factor_absorbers`: alpha (W x) = (alpha W) x) leaves that output its init row only, the
+  gauge, and is maximised right after that init. Only along one path: a factor on a product could go into either side
+  (scores = alpha q.k), and order probes then left a matrix's lr unbounded.
+- **Desideratum premises.** Every member that did not fail is stated, attained or open: before, attained members were
+  stated only where no member was open, so W_q went unstated in attention shards while W_h1 was stated in MLP ones.
 
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
