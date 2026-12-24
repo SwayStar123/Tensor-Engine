@@ -4451,6 +4451,55 @@ def test_runtime_attention_masks_reject_naming_their_input(how, node, inputs):
     assert str(error.value) == f"{node}: {runtime_mask_reason(inputs)}"
 
 
+class _OffsetMask(nn.Module):
+    """One-head token attention masked to the keys at offsets [0, w) behind each query (``route``: SDPA's mask or a
+    masked_fill before the softmax); w unbounded (causal), a literal, the batch extent (read as a shape or summed from
+    batch copies) or half the length."""
+
+    def __init__(self, width, w, route):
+        super().__init__()
+        self.w, self.route = w, route
+        self.embed = nn.Embedding(16, width)
+        self.proj = nn.Linear(width, 3 * width)
+        self.out = nn.Linear(width, 16)
+        self.register_buffer("one", torch.ones(1))
+
+    def forward(self, tokens):
+        q, k, v = self.proj(self.embed(tokens)).chunk(3, dim=-1)
+        batch, length = tokens.shape
+        positions = torch.arange(length)
+        offsets = positions[:, None] - positions[None, :]
+        w = {"causal": lambda: None, "literal": lambda: 2, "shape": lambda: batch,
+             "copies": lambda: self.one.expand(batch, 1, 1).sum(0), "half": lambda: length // 2}[self.w]()
+        visible = offsets >= 0 if w is None else (offsets >= 0) & (offsets < w)
+        if self.route == "sdpa":
+            return self.out(F.scaled_dot_product_attention(q, k, v, attn_mask=visible))
+        scores = (q @ k.transpose(-1, -2)).masked_fill(~visible, float("-inf"))
+        return self.out(scores.softmax(-1) @ v)
+
+
+def _offset_mask(w, route):
+    return trace(lambda width: _OffsetMask(width, w, route), lambda _m: (torch.randint(0, 16, (2, 8)),), (8, 16),
+                 {"tokens": "BT"})
+
+
+@pytest.mark.parametrize("route", ["sdpa", "masked_fill"])
+def test_a_mask_reading_its_positions_only_is_certified(route):
+    """A mask is certified by `extent_free` before its law is read: one depending on the length only through its own
+    query and key positions traces as its law."""
+    assert next(op for op in _offset_mask("causal", route).graph.ops if op.kind == "softmax").attrs["mask"] == "causal"
+    assert next(op for op in _offset_mask("literal", route).graph.ops if op.kind == "keymask").attrs["count"] == 2
+
+
+@pytest.mark.parametrize("route", ["sdpa", "masked_fill"])
+@pytest.mark.parametrize("w, extent", [("shape", "batch"), ("copies", "batch"), ("half", "position")])
+def test_a_mask_reading_another_extent_refuses_naming_it(route, w, extent):
+    """A window as wide as the batch, or half the length, is no fixed-width window: its traced width would be baked
+    in as Θ(1)."""
+    with pytest.raises(FrontendError, match=f"is computed from the runtime {extent} extent"):
+        _offset_mask(w, route)
+
+
 def test_masks_not_computed_from_runtime_input_values_pass_the_check():
     """Masks from a runtime input's shape or a fixed buffer, runtime inputs that reach the scores only through the
     queries and keys or as a raw key, Q-K norms and softcapping are not runtime masks; a learned score bias gets its own
@@ -5972,7 +6021,7 @@ def test_score_bias_rows_must_not_scale():
     ("scaled", "mul: an op on a parameter table read at a fixed index table must copy its entries"),
     ("finite", "scaled_dot_product_attention: a score bias with finite fixed entries"),
     ("parameter", "add: a parameter table read at a fixed index table .* enters the network only added to attention"),
-    ("batch", "scaled_dot_product_attention: a gathered table whose entries vary along batch"),
+    ("batch", "rel_1: mod is computed from the runtime batch extent"),
     ("as_value", "scaled_dot_product_attention: a parameter table read at a fixed index table .* enters the network"),
     ("keywords", "scaled_dot_product_attention: scaled_dot_product_attention's query, key and value passed by keyword"),
 ])
