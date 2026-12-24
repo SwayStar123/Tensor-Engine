@@ -14,10 +14,10 @@ from dataclasses import fields, replace
 from fractions import Fraction
 
 from ..activations import ACTIVATIONS
-from ..exponents import Mono
+from ..exponents import Mono, same_type
 from .. import measurable
-from . import diff
-from .mask import Inverted
+from . import canonical, diff
+from .mask import Inverted, literal_rate
 from .term import FEATURE, POSITION, Co, Const, Draw, Fac, Fold, Input, Move, Param, Red, Slot, Stop, Term, co, walk
 
 def _divide(a: float, b: float) -> float | None:
@@ -119,7 +119,7 @@ def _same(a, b) -> bool:
     """Whether two terms, or their fields, are structurally equal."""
     if a is b:
         return True
-    if type(a) is not type(b):
+    if not same_type(a, b):
         return False
     if isinstance(a, Term):
         return all(_same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
@@ -128,27 +128,29 @@ def _same(a, b) -> bool:
     return a == b
 
 
-def _cotangent(t: Term, op, ctx) -> tuple[float, Term | None] | None:
-    """(c, f) where an adjoint term is the seed `Slot` times the constant c times at most one other factor f (None:
-    none), as nested products in any order; None for any other term."""
+def _cotangent(t: Term, op, ctx) -> tuple[float, Term | None, bool] | None:
+    """The seed times a constant and at most one other factor. Track whether every constant is a literal one."""
     if isinstance(t, Slot):
-        return 1.0, None
+        return 1.0, None, True
     if isinstance(t, diff.Transpose):
         return _cotangent(t.grad, op, ctx)
     if not isinstance(t, diff.Differential):
         return None
-    c, others, seeded = 1.0, [], False
+    c, others, seeded, unit = 1.0, [], False, True
     for a in t.args:
         if (k := _constant(a, op, ctx)) is not None:
             c *= k
+            unit = (unit and type(a) is Const and (type(a.value) is int or type(a.value) is float)
+                    and canonical.number(a) == 1)
         elif isinstance(a, (Slot, diff.Differential, diff.Transpose)):
             if seeded or (inner := _cotangent(a, op, ctx)) is None:
                 return None
             seeded, c = True, c * inner[0]
+            unit = unit and inner[2]
             others += [] if inner[1] is None else [inner[1]]
         else:
             others.append(a)
-    return (c, others[0] if others else None) if seeded and len(others) <= 1 else None
+    return (c, others[0] if others else None, unit) if seeded and len(others) <= 1 else None
 
 
 def _cotangent_factor(t: Term, op, ctx) -> float | None:
@@ -163,7 +165,7 @@ def _slope(d: Term, t: Co, k: int, op, ctx) -> float | None:
     read = _cotangent(d, op, ctx)
     if read is None:
         return None
-    c, factor = read
+    c, factor, _ = read
     partial = diff.partial(t, k)
     if factor is not None:
         return c if _same(factor, partial) else None
@@ -233,17 +235,16 @@ def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
 def _through(rule, factors):
     """``rule`` of an op's linear forms of its inputs as a rule of the inputs: each input's gradient is its form's times
     |c| (``factors``: the adjoint's constants, None for a gradient that does not flow)."""
-    if all(c == 1.0 for c in factors):
-        return rule
     from ..step_constants import scaled
+    pullback = rule.backward
 
     def backward(g):
         return tuple(replace(s, rms=0.0, abs_mean=0.0, kurt=0.0) if c is None else scaled(s, abs(c))
-                     for s, c in zip(rule.backward(g), factors))
+                     for s, c in zip(pullback(g), factors, strict=True))
     return replace(rule, backward=backward)
 
 
-def _parameter_gradient(d, op, xs, sc, labels, reference):
+def _parameter_gradient(d, op, xs, sc, labels, reference, drawn):
     """The gradient law of the op's parameter from its adjoint ``d`` (a seed over ``labels``): the seed times the
     constant 1 (the ``reference`` input's uses) or a linear form of one input, summed over the labels the parameter does
     not vary along, times the parameter differential's constant (`diff.adjoint`) the law carries; None for any other
@@ -253,9 +254,10 @@ def _parameter_gradient(d, op, xs, sc, labels, reference):
     read = _cotangent(d, op, sc.ctx)
     if read is None or any(lab.sort == POSITION and lab.dim is not None for lab in labels):
         return None         # a lead position axis: the uses `sc.uses` and K count are not those of the lead's copies
-    c, factor = read
+    c, factor, unit = read
     if factor is None:
-        if c != 1.0 or reference is None:
+        # _summed accepts a draw only as a single positive addend with no differential.
+        if reference is None or not (unit or drawn):
             return None
         x, dense = reference, False
     elif (form := _form(factor, op, sc.ctx)) is not None and set(factor.labels) == set(labels) and c * form[1] != 0:
@@ -278,7 +280,7 @@ def _summed(split, adjoint, t, op, xs, sc):
     if any(adjoint.get(i) is not None and c is None for i, c in enumerate(factors)):
         return None
     reference = xs[min(found)] if found else None
-    gradient = None if None not in adjoint else _parameter_gradient(adjoint[None], op, xs, sc, t.labels, reference)
+    gradient = None if None not in adjoint else _parameter_gradient(adjoint[None], op, xs, sc, t.labels, reference, bool(draws))
     if None in adjoint and (gradient is None or len(found) > 1):
         return None
     if len({op.inputs[i].name for i in found}) < len(found):
@@ -332,20 +334,12 @@ def _product(t, adjoint, op, xs, sc):
     return _through(rule, [factors[i], factors[j]])
 
 
-def _registered(fn: str) -> bool:
-    try:
-        ACTIVATIONS[fn]
-    except (KeyError, ValueError):
-        return False
-    return True
-
-
 def _pointwise(t, adjoint, op, xs, sc):
     """The `StepRule` of y = f(L), a registered scalar function (`activations.ACTIVATIONS`, a family member's key
     included) of a linear form of the op's one input over the output's labels, the adjoint the seed times the form's
     constant times f's partial; None for any other term."""
     from ..step_constants import pointwise_rule, signed
-    if not (isinstance(t, Co) and t.attr is None and len(t.args) == 1 and len(xs) == 1 and _registered(t.fn)
+    if not (isinstance(t, Co) and t.attr is None and len(t.args) == 1 and len(xs) == 1 and ACTIVATIONS.registered(t.fn)
             and _alike(t.args[0], t) and (form := _form(t.args[0], op, sc.ctx)) is not None):
         return None
     i, c = form
@@ -356,14 +350,15 @@ def _pointwise(t, adjoint, op, xs, sc):
 
 
 def _masked(t, adjoint, op, xs, sc):
-    """The `StepRule` of y = m L, m a `mask.Inverted` draw (keep probability 1 / E m^2 from the law) and L a linear form of
+    """The `StepRule` of y = m L, m a `mask.Inverted` draw (keep probability from the law) and L a linear form of
     the op's one input, in either order; the identity where it never drops (eval mode); None for any other term."""
     from ..step_constants import StepRule, mask_rule, signed
     if not (isinstance(t, Co) and t.fn == "mul" and len(t.args) == 2 and len(xs) == 1):
         return None
     for k in range(2):
         m = t.args[1 - k]
-        if (isinstance(m, Draw) and isinstance(m.law, Inverted) and _alike(t.args[k], t)
+        if (isinstance(m, Draw) and type(m.law) is Inverted and literal_rate(m.law.rate)
+                and _alike(t.args[k], t)
                 and (form := _form(t.args[k], op, sc.ctx)) is not None):
             break
     else:
@@ -373,9 +368,11 @@ def _masked(t, adjoint, op, xs, sc):
     if d is not None and (factor := _slope(d, t, k, op, sc.ctx)) is None:
         return None
     x = signed(xs[i], c)
-    mean, second = m.law.moments(sc.ctx)
-    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True) if second == 1.0
-            else mask_rule(sc, op, x, mean * mean / second, _alike(m, t)))
+    dropped = m.law.dropped(sc.ctx)
+    if not sc.ctx.training or not m.law.rate:
+        rule = StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
+    else:
+        rule = mask_rule(sc, op, x, dropped, _alike(m, t))
     return _through(rule, [None if d is None else factor])
 
 

@@ -126,10 +126,10 @@ def test_a_partial_sharing_the_stacks_source_is_no_independent_source(shared):
     partial = x if shared else g.input("y", d, encoding="dense")
     read = g.depth_read(g.depth_stack(x, "stack"), "read", partial=partial)
     g.loss(g.linear(read, g.dim("out"), "W_out"))
-    torch.manual_seed(0)
-    v = torch.randn(4096, dtype=torch.float64)
-    p = v if shared else torch.randn(4096, dtype=torch.float64)
-    executed = depth_read(v.view(1, 1, 1, -1), torch.zeros(4096, dtype=torch.float64), p.view(1, 1, -1))
+    # The four equally likely pairs of independent signs have unit second moments and zero cross moment.
+    v = torch.tensor([1., 1., -1., -1.], dtype=torch.float64)
+    p = v if shared else torch.tensor([1., -1., 1., -1.], dtype=v.dtype)
+    executed = depth_read(v.view(1, 1, 1, -1), torch.zeros_like(v), p.view(1, 1, -1))
     model = build(g)
     if shared:
         assert executed.pow(2).mean().sqrt() == pytest.approx(v.pow(2).mean().sqrt())
@@ -139,7 +139,7 @@ def test_a_partial_sharing_the_stacks_source_is_no_independent_source(shared):
     else:
         assert "read" not in model.correlated
         assert model.predicted_rms(2)["read"] == pytest.approx([2 ** -0.5])
-        assert executed.pow(2).mean().sqrt() == pytest.approx(2 ** -0.5, rel=0.05)
+        assert executed.pow(2).mean().item() == 1 / 2
 
 
 @pytest.mark.parametrize("zero_init", [True, False])

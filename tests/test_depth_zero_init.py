@@ -9,9 +9,11 @@ from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, derive_for, onse
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (
     DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, Propagation)
+from tensor_engine.claims.core import attribution
 from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
 from tensor_engine.model_zoo.models import prenorm_mlp_stack, readout_into_stack, two_stage_stack
-from tensor_engine.primitives import depth_read, residual
+from tensor_engine.defn import fold
+from tensor_engine.primitives import depth_read
 from tensor_engine.primitives.base import derived_factor
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rulelang import Change, Require, semantics
@@ -159,12 +161,14 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
     change (the L^-1 row; a multi-stream transport is nonexpansive): the derived changes meet it, and the same rule at
     each block's change raised by L^1/2 (an excessive action, below the L a row without the depth sum would allow)
     fails it. A depth stack's push is a residual onto the stack's state and has the same row
-    (`residual.grown_response`)."""
+    (`defn.fold.grown_response`)."""
     checked, excessive, stored = [], [], []
     require = semantics._EVALUATORS[Require]
 
     def record(node, env):        # the representative layer's: the earliest one sums one block (`solve.earliest_layer`)
-        if isinstance(node.bound, Change) and node.bound.index == 0 and not env.a.earliest:
+        # Claim attribution also evaluates Require, but on symbolic tags rather than solved changes.
+        if (attribution() is None and isinstance(node.bound, Change)
+                and node.bound.index == 0 and not env.a.earliest):
             (stream,) = semantics.evaluate(node.bound, env)
             pairs = [(t, stream) for t in semantics.evaluate(node.e, env)
                      if isinstance(t, Mono) and isinstance(stream, Mono)]
@@ -269,7 +273,7 @@ def test_prenorm_zero_init_grown_map_satisfies_inverse_depth_row(monkeypatch, al
     require = semantics._EVALUATORS[Require]
 
     def record(node, env):          # the near-identity row: per_block + depth <= stream
-        if node is residual.GROWN_RESPONSE.body.effect:
+        if node is fold.GROWN_RESPONSE.body.effect:
             (stream,) = semantics.evaluate(node.bound, env)
             checked.extend((t, stream) for t in semantics.evaluate(node.e, env)
                            if isinstance(t, Mono) and isinstance(stream, Mono))
@@ -633,8 +637,13 @@ def _zero_init_write_excess(graph, how, gain_how):
     return max(excess)
 
 
+def _readout_final_norm():
+    # A second crossed fan can exhaust the joint solve's budget, masking a missing coherent row.
+    return readout_into_stack(final_norm=True)
+
+
 @pytest.mark.parametrize("how", [Coherence.ALIGNED, Beta("1/2")])
-@pytest.mark.parametrize("graph", [readout_into_stack, two_stage_stack])
+@pytest.mark.parametrize("graph", [readout_into_stack, _readout_final_norm, two_stage_stack])
 def test_zero_init_writes_add_over_depth_as_their_updates_do(graph, how):
     """A zero-init block's write is what its updates build: L of them add at the stated depth coherence (L when
     aligned), not as a CLT sum of independent draws (claims.RESIDUAL_DEPTH_BOUND's hypothesis), so on every ray that
@@ -643,7 +652,7 @@ def test_zero_init_writes_add_over_depth_as_their_updates_do(graph, how):
 
 
 @pytest.mark.parametrize("how", [Coherence.ALIGNED, Beta("1/2")])
-@pytest.mark.parametrize("graph", [readout_into_stack, two_stage_stack])
+@pytest.mark.parametrize("graph", [_readout_final_norm, two_stage_stack])
 def test_zero_init_writes_read_as_a_clt_sum_exceed_their_stream(graph, how, monkeypatch):
     """Planted: without the built writes' coherent reading (`solve._built_writes`), they are read as a CLT sum, and
     their depth sum at the stated coherence exceeds the stream on some ray."""

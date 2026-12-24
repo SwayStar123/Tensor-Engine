@@ -434,8 +434,9 @@ def test_attention_over_beta_half_tokens_follows_the_derived_read():
 
 
 def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features: int = 0,
-                      coupled: bool = False, key_order: tuple | None = None, score_order: tuple | None = None) -> Graph:
-    """q, k, v maps of one input of ``features`` width powers (0: fixed size), ``normed`` (``coupled``: its statistic
+                      coupled: bool = False, eps: float = 0., key_order: tuple | None = None,
+                      score_order: tuple | None = None) -> Graph:
+    """q, k, v maps of one input of ``features`` width powers, exactly normed by default (``coupled``: its statistic
     summed over positions too; ``own_values``: v of an input of their own), scores contracted over a growing head dim at
     a derived multiplier, softmax over ``seq`` positions; ``key_order`` / ``score_order``: the keys' / the completed
     scores' executed axes permuted so."""
@@ -445,7 +446,7 @@ def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features
     def stream(name):
         h = g.linear(g.input(name, feats, encoding="dense"), d, f"W_{name}")
         over = Reduction.of(g, (Count(Mono.of(seq=1)), d), "h", ((1, 2), 3)) if coupled else None
-        return g.norm(h, f"h_{name}", over=over) if normed else h
+        return g.norm(h, f"h_{name}", over=over, eps=eps) if normed else h
     h = stream("x")
     q, k = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k")
     if key_order is not None:
@@ -513,10 +514,12 @@ def test_attention_whose_logits_shrink_reads_their_scale(beta, read):
         assert d.forward["o"] - d.forward["W_v"] == want and d.issues == []
 
 
-def test_attention_over_an_unnormed_input_keeps_its_coherent_upper_bound():
-    """Without a norm between the input and the maps P36's model does not hold (|h|^2 = n): the read stays coherent and
-    the shrinking scores are reported."""
-    d = derive_for(_normed_attention(False, N(1), normed=False), ADAM)
+@pytest.mark.parametrize("normed", [False, True], ids=["unnormed", "floored"])
+def test_attention_without_exact_input_normalisation_keeps_its_coherent_upper_bound(normed):
+    """Neither an unnormed input nor a positive floor gives P36's exact |h|^2 = n."""
+    graph = _normed_attention(False, N(1), normed=normed, eps=1e-12)
+    assert across_overlaps(graph) == ()
+    d = derive_for(graph, ADAM)
     assert d.forward["o"] == d.forward["W_v"]
     assert [i.split(";")[0] for i in d.issues] == [
         "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits"]
@@ -656,17 +659,20 @@ def test_a_normalised_residual_of_a_lookup_and_an_expanded_scalar_keeps_the_cohe
     assert purity >= share.square() - 1e-12  # P >= 1/4, rather than the isotropic 1/d
 
 
-@pytest.mark.parametrize("law,pretrained,zero,admitted", [
-    (None, None, False, True), ("const", None, False, True),
-    ("normal", None, False, False), ("rescaled", None, False, False),
-    (None, True, False, False), ("const", None, True, False)])
-def test_norm_overlap_carry_reads_its_own_gain_law(law, pretrained, zero, admitted):
+@pytest.mark.parametrize("law,constant,pretrained,zero,admitted", [
+    (None, None, None, False, True), ("const", 2.0, None, False, True),
+    ("const", None, None, False, False), ("const", 0.0, None, False, False),
+    ("normal", None, None, False, False), ("rescaled", None, None, False, False),
+    (None, None, True, False, False), ("const", 2.0, None, True, False)])
+def test_norm_overlap_carry_reads_its_own_gain_law(law, constant, pretrained, zero, admitted):
+    """An explicit constant gain needs a known nonzero value to preserve the normalised Gram."""
     from tensor_engine.primitives import of
     g = Graph()
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     h = g.norm(x, "ordinary_tensor_name", param_name="unrelated_parameter_name")
     op = h.producer
-    op.param.init_law, op.param.pretrained, op.param.zero_init = law, pretrained, zero
+    op.param.init_law, op.param.init_constant = law, constant
+    op.param.pretrained, op.param.zero_init = pretrained, zero
     assert (of(op).overlap_carry(op, 0) is not None) == admitted
     bare = g.norm(x, "without_gain", gain=False).producer
     assert of(bare).overlap_carry(bare, 0) is not None

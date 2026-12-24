@@ -20,7 +20,7 @@ from tensor_engine import solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min, swept,
                                    sweeping, witness)
-from tensor_engine.exponents import carries_axis, free, freed, is_envelope, is_mono, without_axes
+from tensor_engine.exponents import carries_axis, free, freed, is_envelope, is_mono, same_type, without_axes
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import Channel, ParamScales
 from tests.sweep_context import SweepContext
@@ -370,6 +370,11 @@ def test_free_refuses_a_type_test_that_tells_mono_from_envelope_on_a_carrying_sc
         for test in (is_mono, is_envelope):
             with pytest.raises(NotUniform, match="type test"):
                 test(carrying)
+        with pytest.raises(NotUniform, match="type test"):
+            same_type(carrying, plain)
+        with pytest.raises(NotUniform, match="type test"):
+            same_type(plain, carrying)
+        assert same_type(plain, ONE) and not same_type(True, 1)
         assert is_mono(plain) and not is_envelope(plain)
         1 / 0
     assert is_mono(carrying) and not is_envelope(carrying)

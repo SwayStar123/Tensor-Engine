@@ -13,6 +13,7 @@ from functools import lru_cache
 
 from .. import core
 from ..activations import ACTIVATIONS
+from ..uniform_value import host_tensor
 from . import term
 from .memo import dependent
 
@@ -111,8 +112,7 @@ def _encode(op, out, floors, ceilings, precision):
 
     def literal(x):
         if precision != "exact":
-            import torch
-            x = float(torch.tensor(float(x), dtype=_dtype(precision)))
+            x = float(host_tensor(float(x), dtype=_dtype(precision)))
         return _number(x) if math.isfinite(x) else None
 
     def table(value, fixed=True):
@@ -121,7 +121,7 @@ def _encode(op, out, floors, ceilings, precision):
         sign = "0 0 0 0"
         if not callable(value):
             import torch
-            x = torch.as_tensor(value, dtype=torch.float64)
+            x = host_tensor(value, dtype=torch.float64)
             if precision != "exact":
                 x = x.to(_dtype(precision)).double()
             if not x.isfinite().all():

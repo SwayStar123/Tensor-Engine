@@ -621,8 +621,19 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
         moved, _, _ = evaluate({**call.solution, **point})
     except (solve.DerivationError, KeyError):
         return None
-    worse = {family: set(bad) - set(base.unmet().get(family, {})) for family, bad in moved.unmet().items()}
-    return not moved.issues and not any(worse.values())
+    if moved.issues:
+        return False
+    before = base.unmet()
+    if any(bad.keys() - before.get(family, {}).keys() for family, bad in moved.unmet().items()):
+        return False
+    # S holds each witnessed read to its own level. An open change can prevent a public failure
+    # (unmet) but cannot supply an alternative to the certificate (solver_certificates._levels).
+    if "nondegenerate" in moved.assumptions.desiderata:
+        held = base.unwitnessed()
+        for read, scale in moved.unwitnessed().items():
+            if read not in held or scale.get("t") < held[read].get("t"):
+                return False
+    return True
 
 
 def _forward_term_problem(op, before, after, before_output, after_output) -> str | None:

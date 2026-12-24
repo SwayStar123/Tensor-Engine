@@ -138,9 +138,9 @@ def test_the_checker_refuses_a_tied_call():
     first = next(i for i, line in enumerate(lines) if line.startswith("call 0 "))
     lines[first] += " tie=1"
     report, = certificate.check([replace(cert, text="\n".join(lines))], accept=frozenset({"init coherence"}))
-    refused = ("uncertified: row 0: call 0: call 0 sets tie (an exact tie, its update read whole: copies.ties), decided "
-               "by the engine: no core fact checker")
-    assert report.verdicts[next(iter(report.verdicts))] == refused
+    refused = ("call 0: call 0 sets tie (an exact tie, its update read whole: copies.ties), decided by the engine: no "
+               "core fact checker")
+    assert report.rejected[0] == refused and f"uncertified: row 0: {refused}" in report.verdicts.values()
 
 
 def test_one_executed_step_keeps_tied_copies_exact():

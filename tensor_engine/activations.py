@@ -75,6 +75,7 @@ from __future__ import annotations
 
 import importlib
 import math
+from contextlib import suppress
 from dataclasses import dataclass, field
 from fractions import Fraction as F
 from functools import cached_property, lru_cache
@@ -494,11 +495,28 @@ class _Registry(dict):
     """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
 
     def __missing__(self, name: str) -> Activation:
-        family, _, value = name.partition("@")
-        parameter = self[family].parameter if value and dict.__contains__(self, family) else None
-        if parameter is None or not parameter.low < float(value) < parameter.high:
+        member = self.family_key(name)
+        if member is None:
             raise KeyError(name)
-        return parameter.member(float(value))
+        parameter, number = member
+        return parameter.member(number)
+
+    def family_key(self, name: str) -> tuple[Parameter, float] | None:
+        """Validate a family key without constructing its member."""
+        family, _, value = name.partition("@")
+        activation = self.get(family)
+        if activation is None or activation.parameter is None or not value:
+            return None
+        parameter = activation.parameter
+        number = None
+        with suppress(ValueError):     # malformed numeric option, not an error constructing the member
+            number = float(value)
+        if number is not None and parameter.low < number < parameter.high:
+            return parameter, number
+        return None
+
+    def registered(self, name: str) -> bool:
+        return name in self or self.family_key(name) is not None
 
 
 def _parameter(fn: str, options: dict):
@@ -534,7 +552,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
     return fn, {parameter.option: value}
 
 
-ACTIVATIONS: dict[str, Activation] = _Registry({
+ACTIVATIONS: _Registry = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",),
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
                            derivative=IDENTITY.derivative(), gaussian=IDENTITY,

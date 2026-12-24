@@ -1,8 +1,9 @@
-/- `primcheck`: evaluates the executable primitive definitions (`TensorEngine/Ops.lean`, `Ops/Rope.lean`) on Float.
+/- `primcheck`: evaluates the executable primitive definitions (`TensorEngine/Ops*`) on Float.
 
    Used by `tests/test_lean_differential.py` to compare them with `tensor_engine/torch_ops.py`.
    Protocol: `PrimCheck/Parse.lean`. Area ops have their own executables (`PrimCheck/<Area>.lean`).
 
+     concat_size k n_1 .. n_k                    -> total extent
      linear   m n factor W[m*n] x[n]              -> y[m]
      linearT  m n factor W[m*n] x[m]              -> y[n]
      linearWeightVjp P m n factor dy[P*m] x[P*n]  -> dw[m*n]
@@ -15,11 +16,19 @@
 -/
 import PrimCheck.Parse
 import TensorEngine.Ops
+import TensorEngine.Ops.Elementwise
 import TensorEngine.Ops.Rope
 
 open TensorEngine.Ops PrimCheck
 
 def run : String → Parser (List Float)
+  -- Observe the size apart from Elementwise's concatParts, whose result type depends on it.
+  | "concat_size" => do
+    let k ← nat
+    let mut sizes : Array Nat := #[]
+    for _ in [0:k] do
+      sizes := sizes.push (← nat)
+    pure [(concatSize k fun i => sizes.getD i.val 0).toFloat]
   | "linear" => do
     let m ← nat; let n ← nat; let k ← float
     let w ← matrix m n; let x ← vector n

@@ -6,6 +6,7 @@ import threading
 import traceback
 from contextlib import contextmanager
 from copy import deepcopy
+from dataclasses import fields, replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -29,6 +30,7 @@ from tensor_engine.model_zoo.models import (attention_block, deep_transformer, h
                                            mlp_with_positions, prenorm_tanh_stack, readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
+from tests.derive_cache import encode_plain
 from tests.witnessed_rows import witnessed
 from tests.test_stream_fixed_point import CAPPED, capped_stream
 
@@ -116,6 +118,20 @@ def test_matches_a_dense_linprog_oracle():
     assert solve._solve_axis(built, variables, order, "width", {}) == expected
 
 
+def _params_on(d, graph):
+    """Match refreshed parameters by name and value before identifying their graph-local references."""
+    params = {}
+    for name, result in d.params.items():
+        param = result.param
+        assert param is d.graph.params[name]
+        other = graph.params[name]
+        for field in fields(Param):
+            if field.compare:
+                assert getattr(param, field.name) == getattr(other, field.name)
+        params[name] = replace(result, param=other)
+    return params
+
+
 def test_derive_memo_is_exact_and_per_call(monkeypatch):
     """Inside `derive` the repeated solves reuse earlier solutions: the derivation is the same as without the memo,
     with fewer LP loops, and nothing is remembered once `derive` returns (or raises)."""
@@ -137,7 +153,8 @@ def test_derive_memo_is_exact_and_per_call(monkeypatch):
     calls.clear()
     without_memo = derive_for(graph, ADAM)
     assert memo_calls < len(calls)
-    assert with_memo.params == without_memo.params and with_memo.factors == without_memo.factors
+    assert with_memo.params == _params_on(without_memo, with_memo.graph)
+    assert with_memo.factors == without_memo.factors
     assert (with_memo.forward, with_memo.delta, with_memo.grad) == (without_memo.forward, without_memo.delta,
                                                                     without_memo.grad)
     assert with_memo.coupled == without_memo.coupled
@@ -149,7 +166,9 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     """A second `derive` of the same graph is a fresh memo; a failing `derive` resets it too."""
     graph = mlp()
     first, second = derive(graph), derive(graph)
-    assert first is not second and first.params == second.params
+    assert first is not second
+    assert first.graph is not second.graph
+    assert first.params == _params_on(second, first.graph)
     assert solve._solve_memo.get() is None
     with pytest.raises(solve.DerivationError):
         derive(Graph())                   # no loss
@@ -205,7 +224,9 @@ def test_solver_memory_optimizations_preserve_results_and_search_charges(monkeyp
     monkeypatch.setattr(solve, "_built", build_without_row_keys)
     reference, reference_steps = derive_with_search_charge()
 
-    assert optimized == reference
+    optimized_graph = encode_plain(optimized.graph)
+    assert optimized_graph is not None and optimized_graph == encode_plain(reference.graph)
+    assert optimized == replace(reference, graph=optimized.graph, params=_params_on(reference, optimized.graph))
     assert optimized.certificates and optimized.certificates == reference.certificates
     assert optimized_steps == reference_steps
     if optimizer is ADAM:
@@ -432,7 +453,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
-                     conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
+                     conflicts=conflicts, describe=lambda error, w, pins: solve._conflict(error, ""))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}

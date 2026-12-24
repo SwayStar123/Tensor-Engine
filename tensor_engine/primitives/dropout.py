@@ -18,7 +18,6 @@ of a depth-alpha > 1/2 residual stack) is reported by `solve.Derivation.noise_ra
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from typing import Literal, get_args
 
 from ..capture import averaged
@@ -26,7 +25,7 @@ from ..errors import LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
-from ..defn.mask import Inverted, masked, probability
+from ..defn.mask import Inverted, literal_rate, masked, probability
 from ..defn import pointwise, term
 from .base import Dependence, Primitive, Sums, rescaled
 
@@ -52,9 +51,13 @@ class Dropout(Primitive):
 
     def defn(self, op):
         x, = pointwise.inputs(op)
-        fixed = op.factor == ONE and "base_factor" not in op.attrs
-        law = self.draw_law(probability(op.attrs["p"], 1.) if fixed else op.attrs["p"],
-                            bool(op.attrs.get("attention_layout")), None if fixed else op, op.attrs["per"])
+        draw_rate, factor = op.attrs["p"], op
+        if op.factor == ONE and "base_factor" not in op.attrs and literal_rate(draw_rate):
+            folded = probability(draw_rate, 1.)
+            # Keep the original scaled law when folding would turn a positive declaration into zero.
+            if folded or not draw_rate:
+                draw_rate, factor = folded, None
+        law = self.draw_law(draw_rate, bool(op.attrs.get("attention_layout")), factor, op.attrs["per"])
         out = _expression(x, law)
 
         def execute(xs, w, ctx):

@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import fields, replace
 
 from .. import core
-from ..exponents import ONE
+from ..exponents import ONE, same_type
 from ..graph import Dim, total_size
 from . import term
 from .bounds import CountRatio, NominalCount
@@ -76,7 +76,7 @@ def agrees(cell, actual, op):
             if isinstance(a, term.Input):
                 return (b is cell.operands[a.index].source
                         and a.one_hot == (isinstance(b, term.Input) and b.one_hot))
-            if type(a) is not type(b):
+            if not same_type(a, b):
                 return False
             if (a, b) in seen:
                 return True
@@ -103,7 +103,7 @@ def agrees(cell, actual, op):
         if isinstance(a, term.Bc):
             return isinstance(b, term.Bc) and same(a.axis, b.axis) and _extent(a.extent) == _extent(b.extent)
         if isinstance(a, (term.Cat, term.Radix, term.Gat, term.Mod, term.Drop)):
-            return type(a) is type(b) and all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
+            return same_type(a, b) and all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
         return not callable(a) and not callable(b) and a == b
 
     if same(actual, source):
@@ -148,8 +148,10 @@ def agrees(cell, actual, op):
     if local is None:
         return False
     # A fixed scale's literal is carried by the execution context, not the Fac instruction.
-    if "base_factor" in op.attrs and op.factor == ONE:
-        actual = _local(actual, {x: term.Const((), op.attrs["base_factor"]) if isinstance(x, term.Fac) else x
+    absent = object()
+    base = op.attrs.get("base_factor", absent)
+    if base is not absent and op.factor == ONE:
+        actual = _local(actual, {x: term.Const((), base) if isinstance(x, term.Fac) else x
                                  for x in term.walk(actual)
                                  if isinstance(x, (term.Input, term.Fac))})
     return _verified(op, actual, local, labels)

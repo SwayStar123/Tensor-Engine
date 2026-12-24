@@ -91,8 +91,8 @@ def test_rests_on_merges_a_joint_rule_stated_with_different_owners():
     rule; those copies are one assumption."""
     from tensor_engine import SGD
     from tensor_engine.assumptions import PER_AXIS_PRODUCT_KEPT
-    from tensor_engine.model_zoo.models import readout_into_stack
-    d = derive_for(readout_into_stack(), SGD)
+    from tensor_engine.primitives.route import moe_block
+    d = derive_for(moe_block(layers=2), SGD)     # each block's router init held: one joint rule, two owners
     rules = parameterize(d, SGD)
     stated = (*d.stated, *(item for rule in rules.values() for item in rule.assumes))
     copies = {s for s in stated if s.name == PER_AXIS_PRODUCT_KEPT.name}

@@ -3,7 +3,7 @@ every claim, a line counts for the best bridge of the roots that use it, and eve
 attributed to an area. Nothing here reads `docs/formalization_map.md`: an integration train writes it (`--write`), and
 the release checks it current (`--check`)."""
 from tensor_engine import claim_readers
-from tensor_engine.claims import AREAS
+from tensor_engine.claims import AREAS, CLAIMS
 from tensor_engine.claims.core import Bounds
 from tests.lean_runner import failure, lake, requires_lean
 from tools import formalization_map as fm
@@ -627,7 +627,7 @@ def fixture_dump(tmp_path_factory):
                      + "".join(f"{group} {_NAME(n)} Fixtures\n" for group, n in _CREDIT_ROOTS), encoding="utf-8")
     areas.write_text(f"{_FIXTURES} Fixtures\n", encoding="utf-8")
     demote.write_text(f"{_DEMOTED} {fm.CONDITIONAL}\n", encoding="utf-8")
-    build = lake("build", "TensorEngine")
+    build = lake("build", "PrimCheckLib", *sorted({claim.library for claim in CLAIMS.values()}))
     assert build.returncode == 0, failure(build)
     proc = _dump(roots, areas, dump, demote)
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]

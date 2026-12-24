@@ -12,6 +12,12 @@ from typing import Callable, Iterator
 DTYPES = ("float64", "float32", "bfloat16", "float16")
 
 
+def host_tensor(value, *, dtype=None):
+    """Materialize recorded numbers for analysis, even when the model is built on the meta device."""
+    import torch
+    return torch.as_tensor(value, dtype=dtype, device="cpu")
+
+
 @dataclass(frozen=True)
 class Uniform:
     exact: Fraction
@@ -30,7 +36,7 @@ class Uniform:
         """``fn`` (an op's executed function of a 0-dim tensor) run in each dtype, with ``exact`` its exact value; None
         where an executed value is not finite."""
         import torch
-        executed = tuple(float(fn(torch.tensor(v, dtype=getattr(torch, d)))) for v, d in zip(self.executed, DTYPES))
+        executed = tuple(float(fn(host_tensor(v, dtype=getattr(torch, d)))) for v, d in zip(self.executed, DTYPES))
         return Uniform(exact, executed) if all(map(math.isfinite, executed)) else None
 
 

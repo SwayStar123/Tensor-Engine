@@ -23,6 +23,7 @@ import re
 import shutil
 import struct
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 
 import filelock
@@ -116,12 +117,14 @@ def runner(exe_name: str):
     list, op name first)."""
     exe = build_exe(exe_name)
 
-    def run(cases: list[list[str]]) -> list[torch.Tensor]:
+    def run(cases: list[list[str]], *, timeout=120, labels=None) -> list[torch.Tensor]:
         queries = [" ".join(c) for c in cases]
-        lines = run_exe(exe, queries, timeout=120)
+        lines = run_exe(exe, queries, timeout=timeout)
         outs = []
-        for query, line in zip(queries, lines, strict=True):
-            assert not line.startswith("error"), line
+        if labels is None:
+            labels = ((i, query[:240]) for i, query in enumerate(queries))
+        for query, line, label in zip(queries, lines, labels, strict=True):
+            assert not line.startswith("error"), (*label, line)
             out = decode(line)
             out.primcheck_case = (exe_name, query, line)    # what `check` records once it has compared `out`
             outs.append(out)
@@ -146,7 +149,12 @@ def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol
         assert err <= tol, f"{what} case {i}: Lean and torch_ops differ by {err:.3e} (> {tol})"
         worst = max(worst, err)
     print(f"{what}: {len(refs)} cases, max relative difference {worst:.2e}")
-    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):    # Coverage replays only checked outputs.
+    record_checked(lean_out)
+
+
+def record_checked(lean_out: Iterable[torch.Tensor]) -> None:
+    """Coverage replays only outputs already compared with their references."""
+    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):
         for got in lean_out:
             if case := getattr(got, "primcheck_case", None):
                 exe_name, query, answer = case

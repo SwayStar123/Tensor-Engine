@@ -356,7 +356,8 @@ def test_a_packed_in_proj_is_split_as_the_fused_projection(optimizer):
     proj = {op.output.name: "qkv.weight" for op in mha.graph.ops
             if op.param is not None and op.param.name == "attn.in_proj_weight"}
     rename = names | proj | {"attn_attended": "scaled_dot_product_attention",
-                             "attn_scores": "scaled_dot_product_attention_scores"}
+                             "attn_scores": "scaled_dot_product_attention_scores",
+                             "attn_probs": "scaled_dot_product_attention_probs", "attn_merge": "reshape"}
 
     def members(d, rename):
         return {(s.family or s.name, tuple(rename.get(t, t) for t in s.at) if s.family else ()) for s in d.stated}

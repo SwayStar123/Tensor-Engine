@@ -85,6 +85,12 @@ class Read:
             alternatives.append(derivation.attained_delta[self.tensor])
         return mono_max(alternatives) + self.gain if alternatives else None
 
+    def missing_change(self, derivation) -> bool:
+        """The read sees a change but neither the LP nor the evaluation witnesses any of it."""
+        return (not self.parameter and not self.ratio and self.change_seen and self.change is None
+                and not self.change_open and derivation.delta.get(self.tensor) is not None
+                and derivation.attained_delta.get(self.tensor) is None)
+
     def witnessed_scale(self, derivation):
         """`attained_scale` with an open change (`change_open`) as an alternative, as the read's nondegenerate row
         has it: what the solver checks that row against."""
@@ -126,6 +132,8 @@ class Desideratum:
     frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
     witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
     form: Callable | None = field(default=None, compare=False, repr=False)  # a witness term -> its alternatives
+    # For refutation only: an init-only row cannot exclude a change reaching the read at its upper bound.
+    change_bounds: tuple[Affine, ...] = ()
 
     def __post_init__(self):
         if self.family not in WITNESSED:
@@ -139,7 +147,8 @@ class Desideratum:
     def mapped(self, fn: Callable, **changes) -> Desideratum:
         """This row with every alternative (and its form, so they stay derived from the witness) mapped by ``fn``."""
         form = None if self.form is None else _Mapped(self.form, fn)
-        return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form, **changes)
+        return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form,
+                       change_bounds=tuple(map(fn, self.change_bounds)), **changes)
 
 
 class DesiderataReport:
@@ -226,7 +235,10 @@ class DesiderataReport:
         or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
         desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
         self._structure()
-        found = {"nondegenerate": self.unwitnessed(),
+        # A vanishing init alone does not refute an open read. Keep the search diagnostic in unwitnessed().
+        failed = {r: s for r, s in self.unwitnessed().items()
+                  if not r.missing_change(self) or not ONE.le(r.scale(self))}
+        found = {"nondegenerate": failed,
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:
