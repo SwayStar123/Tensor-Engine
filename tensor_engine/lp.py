@@ -11,7 +11,7 @@ from math import lcm
 import highspy
 import numpy as np
 
-from .checks import Passed
+from .checks import Guarded, Passed, guard
 from .errors import CertificateValidationError
 
 Row = tuple[dict[int, Fraction], Fraction]       # form . x <= bound
@@ -408,6 +408,7 @@ def witness_on(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
     return {r: value for r, value in repaired.items() if value}
 
 
+@guard(Guarded.COEFFICIENT)
 def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] | None = None,
            objectives: Sequence[int] | None = None, pins: dict[int, Fraction] | None = None,
            piece: bool = False) -> list[str]:
@@ -473,6 +474,7 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
     return problems
 
 
+@guard(Guarded.COEFFICIENT)
 def search_check(certificate: SearchCertificate) -> Passed:
     """Faithful Python transcription of Lean's ``Solver.searchCheck``."""
     pins = sorted(certificate.pin_values)
@@ -536,6 +538,7 @@ def search_check(certificate: SearchCertificate) -> Passed:
             and all(lex_le(point, result) for point in feasible))
 
 
+@guard(Guarded.COEFFICIENT)
 def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None,
                    objectives: Sequence[int] | None, pins: dict[int, Fraction] | None) -> list[str]:
     """Rebuild every leaf request from the root request and its split path."""

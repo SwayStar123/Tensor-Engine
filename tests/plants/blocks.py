@@ -6,8 +6,8 @@ from unittest import mock
 
 from tensor_engine import Graph, index_maps
 from tensor_engine.index_maps import _Count
-from tensor_engine.index_maps import ALL, NONE, Map
-from tests.plants import Plant
+from tensor_engine.index_maps import ALL, Map
+from tests.plants import Refusal
 
 
 def _gate(read):
@@ -34,12 +34,11 @@ def _counted(read):
         return index_maps.rests_on_counts(g, frozenset())
 
 
-PLANTS = {
+CASES = {
     # a lag has a position to start from only on an identity or prefix map
-    "tensor_engine.index_maps:lagged": Plant(lambda: index_maps.lagged(Map("across", lag=1)),
-                                             lambda: index_maps.lagged(Map("identity", lag=1)), raises=ValueError),
+    "tensor_engine.index_maps:lagged": Refusal(lambda: index_maps.lagged(Map("across", lag=1)), raises=ValueError),
     # fires where a read certain to reach some position rests on a free count; silent where it is unread
-    "tensor_engine.index_maps:rests_on_counts": Plant(lambda: _counted(ALL), lambda: _counted(NONE)),
+    "tensor_engine.index_maps:rests_on_counts": Refusal(lambda: _counted(ALL)),
     # fires where the loss reads a tensor whose floor rests on a fitted block; silent where that tensor is unread
-    "tensor_engine.index_maps:rests_on_fitted": Plant(lambda: _gate(ALL), lambda: _gate(NONE)),
+    "tensor_engine.index_maps:rests_on_fitted": Refusal(lambda: _gate(ALL)),
 }

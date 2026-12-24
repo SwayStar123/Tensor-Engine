@@ -37,7 +37,7 @@ _SLOPE_PEAK = ((0.0, 0.0, 0.0), (0.5, 0.25, 1.0), (1.0, 0.0, 0.0))
 _VALUE_STEP = ((0.0, 0.0, 1.0), (0.5, 0.5, 1.0), (1.0, 2.0, 1.0))
 
 
-PLANTS = {
+CASES = {
     "tensor_engine.kinks:check_kinks": (
         Plant(lambda: kinks.check_kinks(torch.relu, ()), lambda: kinks.check_kinks(torch.relu, (0.0,))),
         Plant(lambda: kinks.check_kinks(_shifted, ()), lambda: kinks.check_kinks(_shifted, (1 / 3,))),

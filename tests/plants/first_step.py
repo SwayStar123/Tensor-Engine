@@ -18,7 +18,7 @@ from tensor_engine.calculus import ADAM, Constraint
 from tensor_engine.damped import Sizes
 from tensor_engine.errors import UnsupportedMeasurementError as U
 from tensor_engine.validate import AtRoundoff, Check, Executed, ShippedModel, gate
-from tests.plants import Plant, guards
+from tests.plants import Plant, guards, refusals
 from tests.plants.validate import _cheap, _fitted, _mlp_measured
 from tests.test_conformance import MLP_SIZES
 from tests.test_first_step_alignment import RATIOS, _derived, _nus
@@ -90,7 +90,7 @@ def _agrees(a, b) -> object:
     return V._same_path([a], [b])
 
 
-PLANTS = {
+CASES = {
     "tensor_engine.validate:_update_checks": (
         Plant(lambda: _updated(STEEPER_UPDATE), _updated, fired=lambda out: bool(V.fired(out, MLP_SIZES)),
               silent=lambda out: bool(out) and gate(out, MLP_SIZES) == ([], [])),
@@ -108,30 +108,16 @@ PLANTS = {
         Plant(lambda: V._same_path([1.0], [1.0, 1.0]), lambda: V._same_path([1.0], [1.0])),
         Plant(lambda: V._same_path([1.0, None], [1.0, 0.5]),
               lambda: V._same_path([1.0, None, AtRoundoff(1e-9)], [1.0, None, 0.5]))),
-    "tensor_engine.validate:_same_path.<locals>.agrees": tuple(
-        Plant(lambda a=a, b=b: _agrees(a, b), lambda: _agrees(1.0, 1.0 + 1e-4))
-        for a, b in ((None, 1.0), (1.0, None), (1.0, AtRoundoff(1.0)), (1.0, 1.01))),
-    "tensor_engine.validate:_by_ratio": guards(V._by_ratio, ({"W": {1: 0.1, 2: 0.2}}, (1, 2)),
-                                               [({"W": {1: 0.1}}, (1, 2))]),
-    "tensor_engine.validate:_copies_pooled": guards(
-        lambda copies: V._copies_pooled(KEY, copies, NULL_FIRST, {}, False), ({"a": (0, 1.0), "b": (1, 4.0)},),
+    "tensor_engine.validate:_by_ratio": refusals(V._by_ratio, [({"W": {1: 0.1}}, (1, 2))]),
+    "tensor_engine.validate:_copies_pooled": refusals(
+        lambda copies: V._copies_pooled(KEY, copies, NULL_FIRST, {}, False),
         [({"a": (None, 1.0)},), ({"a": (0, 1.0), "b": (0, 4.0)},)], U),
-    "tensor_engine.validate:_unit_rows": guards(V._unit_rows, ([ROWS], True, HALVES), [
+    "tensor_engine.validate:_unit_rows": refusals(V._unit_rows, [
         ([ROWS], True, "its slice reads no block of its rows"), ([ROWS], False, HALVES), ([ROWS, ROWS], True, HALVES),
         ([ROWS], True, [(Fraction(0), Fraction(1, 3))])], U),
-    "tensor_engine.validate:damped_units": guards(
-        V.damped_units, ([(True, [[WHOLE]])], None),
+    "tensor_engine.validate:damped_units": refusals(
+        V.damped_units,
         [([(True, [[Sizes(torch.full((4,), math.inf), torch.ones(4), False, 1e-7)]])], None)], U),
-    "tensor_engine.validate:limiting_unit": guards(V.limiting_unit, ([(1.0, 2.0), (1.0, 3.0)],),
-                                                   [([(1.0, 2.0), (1.0,)],)], U),
+    "tensor_engine.validate:limiting_unit": refusals(V.limiting_unit, [([(1.0, 2.0), (1.0,)],)], U),
 }
 
-NOT_CHECKS = {
-    "tensor_engine.validate:first_step_rows": "whether `measure` records the first-step rows, a lookup of its step",
-    "tensor_engine.validate:first_step_reads_counts": "whether a first-step row reads the counts, an optimizer lookup",
-    "tensor_engine.validate:states_first_step_alignment": "whether a class's own row reads the premise, a lookup",
-    "tensor_engine.validate:_structural_zeros.<locals>.moves_loss": "whether a lone step reaches the loss, a graph "
-                                                                    "lookup",
-    "tensor_engine.validate:_structural_zeros.<locals>.moves_uses": "whether a lone step reaches its uses, a graph "
-                                                                    "lookup",
-}

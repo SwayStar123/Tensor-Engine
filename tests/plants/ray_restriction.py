@@ -37,7 +37,7 @@ def _unstated_before_the_fixes():
         return _audit()
 
 
-PLANTS = {
+CASES = {
     "tests.ray_restriction_audit:check_ray_restriction": (
         Plant(_unstated_before_the_fixes, _audit, fired=bool, silent=lambda found: not found, core=True),),
 }

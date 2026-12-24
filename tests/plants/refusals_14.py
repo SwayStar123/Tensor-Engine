@@ -12,7 +12,7 @@ import torch
 import torch.nn.functional as F
 from torch import fx, nn
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for
+from tensor_engine import Assumptions, Graph, Mono
 from tensor_engine._scalar import finite_real, full_rank_rms_width, integer_count
 from tensor_engine.calculus import Elementwise
 from tensor_engine import certified
@@ -31,7 +31,7 @@ from tensor_engine.sde import Undetermined
 from tensor_engine.solve import state_reads
 from tensor_engine.torch_bridge import _decay_range
 from tests.frontend_cases import Carried, carried_example
-from tests.plants import Plant, guards
+from tests.plants import Refusal, refusals
 from tests.test_depthmix import _unwritten_read
 from tests.test_frontend_cases import block_of
 from tests.test_frontend_reach import _recorded
@@ -49,33 +49,28 @@ def _interval(low: int, high: int, compare=None, run: bool = True):
 
 
 SCALARS = {
-    "tensor_engine._scalar:integer_count": guards(functools.partial(integer_count, minimum=1), (3,),
-                                                  {(True,): TypeError, (0,): ValueError}),
-    "tensor_engine._scalar:full_rank_rms_width": guards(full_rank_rms_width, (2, 3), [(0, 3)]),
-    "tensor_engine._scalar:finite_real": guards(finite_real, (1.5,), {("1.5",): TypeError, (math.inf,): ValueError}),
-    "tensor_engine.certified:nearest": guards(_interval, (3, 3), [
+    "tensor_engine._scalar:integer_count": refusals(functools.partial(integer_count, minimum=1),
+                                                    {(True,): TypeError, (0,): ValueError}),
+    "tensor_engine._scalar:full_rank_rms_width": refusals(full_rank_rms_width, [(0, 3)]),
+    "tensor_engine._scalar:finite_real": refusals(finite_real, {("1.5",): TypeError, (math.inf,): ValueError}),
+    "tensor_engine.certified:nearest": refusals(_interval, [
         (10 ** 400, 10 ** 400), (int(LARGEST), int(BEYOND), lambda middle: 1), (1, 2)]),
-    "tensor_engine.certified:directed": guards(lambda low, high: directed(_interval(low, high, run=False), True),
-                                               (3, 3), [(1, 2)]),
-    "tensor_engine.certified:sign": guards(lambda low, high: sign(_interval(low, high, run=False)), (1, 2),
-                                           [(-1, 1)]),
-    "tensor_engine.certified:_floor": guards(   # 10^6000.5: no precision up to CAP brings it within a few integers
-        lambda g: certified._floor([(Fraction(10), g)]), (Fraction(5, 2),), [(Fraction(12001, 2),)]),
+    "tensor_engine.certified:directed": refusals(lambda low, high: directed(_interval(low, high, run=False), True),
+                                                 [(1, 2)]),
+    "tensor_engine.certified:sign": refusals(lambda low, high: sign(_interval(low, high, run=False)), [(-1, 1)]),
+    "tensor_engine.certified:_floor": refusals(   # 10^6000.5: no precision up to CAP brings it within a few integers
+        lambda g: certified._floor([(Fraction(10), g)]), [(Fraction(12001, 2),)]),
     "tensor_engine.calculus:Elementwise.action_law": (
-        Plant(lambda: Elementwise().action_law(None, P_EFF),
-              lambda: Elementwise().action_law(None, P_EFF, damping=0.5), raises=ValueError),
-        Plant(lambda: Elementwise(damped=False).action_law(None, P_EFF, damping=0.5),
-              lambda: Elementwise(damped=False).action_law(None, P_EFF), raises=ValueError)),
-    "tensor_engine.coverage:_cell": guards(
-        lambda why: _cell("W", "lr", [("q", "n")], [], 0.05, why), ({("q", "n"): "not measured here"},),
-        [({},)]),
-    "tensor_engine.decay_reading:DecayRun.__post_init__": guards(
-        DecayRun, (1e-2, 0.1, 40), {(1e-2, 0.1, 40, 1): TypeError, (0.0, 0.1, 40): ValueError}),
-    "tensor_engine.defn.extents:check_repeat": guards(
-        lambda grown, have, want: check_repeat("expand x", _dims()[grown], _dims()[False], have, want),
-        (False, 2, 4), [(True, None, None), (False, 2, 3)]),
-    "tensor_engine.rules_data:_load_conformance": guards(
-        _load_conformance, ([{"axis": "width", "outcome": "passed", "why": "measured"}], "W.lr"),
+        Refusal(lambda: Elementwise().action_law(None, P_EFF), raises=ValueError),
+        Refusal(lambda: Elementwise(damped=False).action_law(None, P_EFF, damping=0.5), raises=ValueError)),
+    "tensor_engine.coverage:_cell": refusals(lambda why: _cell("W", "lr", [("q", "n")], [], 0.05, why), [({},)]),
+    "tensor_engine.decay_reading:DecayRun.__post_init__": refusals(
+        DecayRun, {(1e-2, 0.1, 40, 1): TypeError, (0.0, 0.1, 40): ValueError}),
+    "tensor_engine.defn.extents:check_repeat": refusals(
+        lambda grown, have, want: check_repeat("expand x", _dims()[grown], _dims()[False], have, want), [(True, None,
+                                                                                                          None), (False, 2, 3)]),
+    "tensor_engine.rules_data:_load_conformance": refusals(
+        _load_conformance,
         [("passed", "W.lr"), ([{"axis": "width", "outcome": "nowhere", "why": "measured"}], "W.lr")]),
 }
 
@@ -126,17 +121,16 @@ def _summed(dtype):
 
 
 FRONTEND = {
-    "tensor_engine.frontend:_canonical": guards(_canonical, ((1, 1),), [((1, True),)], raises=FrontendError),
-    "tensor_engine.frontend:stream_positions": Plant(
-        lambda: stream_positions(_nodes(2, mixed=True), block_of), lambda: stream_positions(_nodes(2), block_of),
+    "tensor_engine.frontend:_canonical": refusals(_canonical, [((1, True),)], raises=FrontendError),
+    "tensor_engine.frontend:stream_positions": Refusal(
+        lambda: stream_positions(_nodes(2, mixed=True), block_of),
         raises=FrontendError),
-    "tensor_engine.frontend:stream_inputs": guards(_carried, (1, (2,)), [(1, (2, True)), (1, None)],
-                                                    raises=FrontendError),
-    "tensor_engine.fx_rewrites:narrows_as_slices": guards(_narrow, (lambda x, n: torch.narrow(x, -1, 1, n),), [
+    "tensor_engine.frontend:stream_inputs": refusals(_carried, [(1, (2, True)), (1, None)], raises=FrontendError),
+    "tensor_engine.fx_rewrites:narrows_as_slices": refusals(_narrow, [
         (lambda x, n: torch.narrow(x, n, 0, 1),), (lambda x, n: torch.narrow(x, -1, n, 2),)],
         raises=FrontendError),
-    "tensor_engine.fx_rewrites:summed_stacks_promote_nothing": guards(_summed, (torch.float32,), [(torch.uint8,)],
-                                                                      raises=FrontendError),
+    "tensor_engine.fx_rewrites:summed_stacks_promote_nothing": refusals(_summed, [(torch.uint8,)],
+                                                                        raises=FrontendError),
 }
 
 
@@ -166,31 +160,26 @@ def _moments(after: int = 1, partial: float = 1.0, written: float = 2.0):
     return query_moments(model, names["start"], 8)
 
 
-@functools.cache
-def _partial_read():
-    return derive_for(_unwritten_read(partial=True), ADAM, Assumptions(gradient_scale="init"))
-
-
 def _range(reading=DecayReading.HORIZON, ratios=None, lr=1e-2):
     return _decay_range(SimpleNamespace(decay_reading=reading, step_share=Undetermined("not derived")),
                         ratios or {"width": 1.0}, lr, 1e-2, 0.1, 100)
 
 
 DEPTH_READS = {
-    "tensor_engine.key_share:key_share": guards(key_share, ([1.0, 1.0], 16), [([1.0, 1.0], 8)], DerivationError),
-    "tensor_engine.key_share:enclosure": guards(  # uncached: the call is seen
-        enclosure.__wrapped__, ((1.0, 1.0), 16),
+    "tensor_engine.key_share:key_share": refusals(key_share, [([1.0, 1.0], 8)], DerivationError),
+    "tensor_engine.key_share:enclosure": refusals(  # uncached: the call is seen
+        enclosure.__wrapped__,
         [((1.0, 1.0), 1), ((1.0, -1.0), 16), ((math.nan, 1.0), 16), ((1.0, 1e-320), 16)], DerivationError),
-    "tensor_engine.key_share:_quadrature": guards(_quadrature, ((((1.0, 20), (1.0, 16)),), 1e-13),
-                                                  [((((1.0, 7), (1.0, 3)),), 1e-13), ((((1.0, 11), (1.0, 7)),), 1e-13)],
-                                                  DerivationError),
-    "tensor_engine.primitives.depth_read:query_moments": guards(_moments, (), [(2,), (1, 2.0, 1.0)]),
-    "tensor_engine.solve:state_reads": Plant(
-        lambda: state_reads(_unwritten_read(), SimpleNamespace(assumptions=Assumptions())),
-        lambda: state_reads(_partial_read().graph, _partial_read()), raises=DerivationError),
+    "tensor_engine.key_share:_quadrature": refusals(_quadrature,
+                                                    [((((1.0, 7), (1.0, 3)),), 1e-13), ((((1.0, 11), (1.0, 7)),),
+                                                                                        1e-13)],
+                                                    DerivationError),
+    "tensor_engine.primitives.depth_read:query_moments": refusals(_moments, [(2,), (1, 2.0, 1.0)]),
+    "tensor_engine.solve:state_reads": Refusal(
+        lambda: state_reads(_unwritten_read(), SimpleNamespace(assumptions=Assumptions())), raises=DerivationError),
     "tensor_engine.torch_bridge:_decay_range": (
-        Plant(lambda: _range(None), _range), Plant(lambda: _range(lr=20.0), _range),
-        Plant(lambda: _range(ratios={"width": 2.0}), _range)),
+        Refusal(lambda: _range(None)), Refusal(lambda: _range(lr=20.0)),
+        Refusal(lambda: _range(ratios={"width": 2.0}))),
 }
 
-PLANTS = SCALARS | FRONTEND | DEPTH_READS
+CASES = SCALARS | FRONTEND | DEPTH_READS

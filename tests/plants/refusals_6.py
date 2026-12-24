@@ -19,7 +19,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, Sphere, derive_for, parameterize
 from tensor_engine import assumptions as A, calculus, core, rules
-from tensor_engine.assumptions import Assumptions, Beta, BroadcastMean, DataLaw, Decided, Stated, Structure
+from tensor_engine.assumptions import Assumptions, Beta, DataLaw, Decided, Stated, Structure
 from tensor_engine.backward_scale import band
 from tensor_engine.buffers import AlibiSlopes, BufferFamily, RotaryFrequencies
 from tensor_engine.calculus import (H, Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
@@ -27,19 +27,19 @@ from tensor_engine.calculus import (H, Chain, Elementwise, Kronecker, MemoryCloc
 from tensor_engine.contract import update_contract
 from tensor_engine.claims import CLAIMS
 from tensor_engine.copies import OpSymmetry
-from tensor_engine.defn.mask import channel, Inverted, probability
+from tensor_engine.defn.mask import channel, probability
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, UnlinkedAxes, \
     UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.graph import DENSE, POSITION_INDEX, IdMap
-from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack, transformer
+from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives import PRIMITIVES, offset as offset_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.frontend import _Builder
 from tensor_engine.primitives.dropout import drop_path
-from tensor_engine.rulelang import MaxOf, Str, UpdateGains, Var, lean
+from tensor_engine.rulelang import MaxOf, Str, Var, lean
 from tensor_engine.score_clip import ScoreClip
 from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
 from tensor_engine import step_constants as sc_module
@@ -52,15 +52,9 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine import torch_optim
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, layout_item, update_config
 from tensor_engine.use_kernels import Uses, _psd, _variance
-from tests.plants import Plant, calls, guards
+from tests.plants import Refusal, calls, refusals
 from tests.plants.refusals_3 import context
 from tests.step_constants_cases import TWO_HEADS_BASE, _contract_head, _law as case_law, predict, two_heads
-from tests.derivation_grid import BASE as TRANSFORMER_BASE
-
-NOT_CHECKS = {
-    f"tensor_engine.symbolic_betas:Gaps.{name}": "unplantable: a gap function refuses unconditionally, so no clean "
-                                                  "case returns"
-    for name in ("__array_function__", "__bool__", "__float__", "__getattr__.<locals>.refused")}
 
 
 # ----- assumptions ----------------------------------------------------------------------------------------------------
@@ -85,27 +79,25 @@ def _premised_evidence():
 
 
 ASSUMPTIONS = {
-    "tensor_engine.assumptions:Assumptions.__post_init__": guards(lambda kw: Assumptions(**kw), ({},), [
+    "tensor_engine.assumptions:Assumptions.__post_init__": refusals(lambda kw: Assumptions(**kw), [
         ({"propagation": "x"},), ({"value_independence": "x"},), ({"sinkhorn_defect_decay": Mono.of(width=-1)},),
         ({"init_coherent": (("h", ()),)},), ({"across_overlaps": (("h", ONE), ("h", ONE))},),
         ({"broadcast_means": (("h", 1),)},), ({"desiderata": ("bogus",)},), ({"route_margin_exponent": "x"},),
         ({"route_margin_exponent": 0},), ({"steps": -1},)]),
-    "tensor_engine.assumptions:Beta.__new__": guards(Beta, ("1/2",), [(1.5,), ("x",)]),
-    "tensor_engine.assumptions:DataLaw.__post_init__": guards(lambda law: DataLaw(tokens=law), ((0.5, 0.5),),
-                                                               [((0.5,),)]),
-    "tensor_engine.assumptions:Decided.__post_init__": guards(Decided, ("n", "derived", "r"), [("", "derived", "r")]),
-    "tensor_engine.assumptions:Stated.__post_init__": guards(
-        lambda kw: Stated("data law", "s", **kw), ({"irreducible": _supplied_mark()},),
+    "tensor_engine.assumptions:Beta.__new__": refusals(Beta, [(1.5,), ("x",)]),
+    "tensor_engine.assumptions:DataLaw.__post_init__": refusals(lambda law: DataLaw(tokens=law), [((0.5,),)]),
+    "tensor_engine.assumptions:Decided.__post_init__": refusals(Decided, [("", "derived", "r")]),
+    "tensor_engine.assumptions:Stated.__post_init__": refusals(
+        lambda kw: Stated("data law", "s", **kw),
         [({"irreducible": "x"},), ({"irreducible": A.Irreducible(DataLaw, (("tokens", None), ("targets", None)))},),
          ({"irreducible": _supplied_mark((("tokens", None),))},), ({"references": ("a",), "check": "b"},)],
         (TypeError, ValueError, ValueError, ValueError)),
-    "tensor_engine.assumptions:Stated._validate_evidence": guards(_evidence, ({"check": "floor_branch"},), [
+    "tensor_engine.assumptions:Stated._validate_evidence": refusals(_evidence, [
         ({"references": ("no such claim",)},), ({"references": ("adam_clock_bound",)},), ({"check": "bogus"},)]) + (
-        Plant(_premised_evidence, lambda: _evidence({"check": "floor_branch"}), raises=ValueError),),
-    "tensor_engine.assumptions:_declared": guards(A._declared, (DataLaw, "data law"), [(DataLaw, "x")]),
-    "tensor_engine.assumptions:_parse": guards(A._parse, ("aligned", A.Coherence, False, "c"),
-                                               [("x", A.Coherence, False, "c")]),
-    "tensor_engine.assumptions:_unit": guards(A._unit, (Beta("1/2"), "w"), [(Beta(2), "w")]),
+        Refusal(_premised_evidence, raises=ValueError),),
+    "tensor_engine.assumptions:_declared": refusals(A._declared, [(DataLaw, "x")]),
+    "tensor_engine.assumptions:_parse": refusals(A._parse, [("x", A.Coherence, False, "c")]),
+    "tensor_engine.assumptions:_unit": refusals(A._unit, [(Beta(2), "w")]),
 }
 
 
@@ -129,7 +121,8 @@ def _member_graph(recorded: bool):
     from tests.test_rank_reading import unrecorded_member_graph
     graph = unrecorded_member_graph()
     if recorded:
-        next(op for op in graph.ops if op.output.name == "up").attrs.update(exposure_scale=Mono(), exposure_constant=Fraction(1, 4))
+        next(op for op in graph.ops if op.output.name == "up").attrs.update(exposure_scale=Mono(),
+                                                                            exposure_constant=Fraction(1, 4))
     return graph
 
 
@@ -148,27 +141,22 @@ def _schedule(transform=ADAM.transform, scale=WEAK, **kw):
 
 
 SDE = {
-    "tensor_engine.sde:Exposure.__post_init__": guards(lambda c: Exposure(constant=c), (Fraction(1, 2),),
-                                                       [(0.5,), (0,)]),
-    "tensor_engine.sde:TrainingScale.__post_init__": guards(lambda kw: TrainingScale(**kw), ({},), [
+    "tensor_engine.sde:Exposure.__post_init__": refusals(lambda c: Exposure(constant=c), [(0.5,), (0,)]),
+    "tensor_engine.sde:TrainingScale.__post_init__": refusals(lambda kw: TrainingScale(**kw), [
         ({"stationary_response": "bogus"},), ({"axis_ranges": (("batch", 0, 1),)},), ({"duration_exponent": 0.5},),
         ({"mean_noise_ratio": 0},), ({"rho3": -1.0, "innovations": None},), ({"eps_bias": -1.0, "innovations": None},),
         ({"rho3": 1.0},)]),
     "tensor_engine.sde:parameter_exposures": (
-        Plant(lambda: parameter_exposures(mlp(2), ["ghost"]), lambda: parameter_exposures(mlp(2), ["W_out"]),
-              raises=ValueError),
-        Plant(lambda: parameter_exposures(routed_derivation().graph, routed_derivation().trained_uses),
-              lambda: parameter_exposures(mlp(2), ["W_out"]), raises=DerivationError),
-        Plant(lambda: parameter_exposures(_member_graph(False), ["up"]),
-              lambda: parameter_exposures(_member_graph(True), ["up"]), raises=DerivationError)),
+        Refusal(lambda: parameter_exposures(mlp(2), ["ghost"]), raises=ValueError),
+        Refusal(lambda: parameter_exposures(routed_derivation().graph, routed_derivation().trained_uses),
+                raises=DerivationError),
+        Refusal(lambda: parameter_exposures(_member_graph(False), ["up"]), raises=DerivationError)),
     "tensor_engine.sde:parameter_schedules": (
-        Plant(lambda: parameter_schedules(_in_batch_derivation(), ADAM, TrainingScale()),
-              lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError),
-        Plant(lambda: parameter_schedules(mlp_derivation(), ADAM, {}),
-              lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=ValueError),
-        Plant(lambda: parameter_schedules(mlp_derivation(SLOW_RANK_ONE), SLOW_RANK_ONE, TrainingScale()),
-              lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError)),
-    "tensor_engine.sde:schedule": tuple(Plant(lambda a=a: _schedule(**a), _schedule, raises=ValueError) for a in (
+        Refusal(lambda: parameter_schedules(_in_batch_derivation(), ADAM, TrainingScale()), raises=DerivationError),
+        Refusal(lambda: parameter_schedules(mlp_derivation(), ADAM, {}), raises=ValueError),
+        Refusal(lambda: parameter_schedules(mlp_derivation(SLOW_RANK_ONE), SLOW_RANK_ONE, TrainingScale()),
+                raises=DerivationError)),
+    "tensor_engine.sde:schedule": tuple(Refusal(lambda a=a: _schedule(**a), raises=ValueError) for a in (
         {"exposure": 1}, {"betas": (0.5,)},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(width=1), H))},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono(), H))},
@@ -176,9 +164,8 @@ SDE = {
         {"scale": replace(WEAK, displacement=Mono.of(width=1))},
         {"transform": Elementwise(memory_class="fixed"),
          "scale": replace(WEAK, stationary_response="skewed", innovations=None)})) + (
-             Plant(mock.patch.object(core, "schedule", mock.Mock(side_effect=core.CoreError("protocol")))(
-                       _schedule),
-                   _schedule, raises=core.CoreError),),
+             Refusal(mock.patch.object(core, "schedule", mock.Mock(side_effect=core.CoreError("protocol")))(
+                         _schedule), raises=core.CoreError),),
 }
 
 
@@ -202,15 +189,13 @@ def _alibi_sample(op=None, runtime=True):
 
 
 BUFFERS = {
-    "tensor_engine.buffers:BufferFamily.__post_init__": guards(BufferFamily, ("law", len), [(" ", len)]),
-    "tensor_engine.buffers:RotaryFrequencies.__post_init__": guards(lambda b: RotaryFrequencies(base=b), (10.0,),
-                                                                    [(0.0,)]),
-    "tensor_engine.buffers:RotaryFrequencies._sample": guards(
-        lambda op: RotaryFrequencies()._sample(op, SimpleNamespace(size=lambda d: 4)), (_rope_op(),), [(_alibi_op(),)]),
-    "tensor_engine.buffers:AlibiSlopes.__post_init__": guards(lambda s: AlibiSlopes(("tokens", 1), span=s), (8.0,),
-                                                              [(0.0,)]),
-    "tensor_engine.buffers:AlibiSlopes._sample": guards(_alibi_sample, (), [(_rope_op(),), (None, False)],
-                                                        (ValueError, FrontendError)),
+    "tensor_engine.buffers:BufferFamily.__post_init__": refusals(BufferFamily, [(" ", len)]),
+    "tensor_engine.buffers:RotaryFrequencies.__post_init__": refusals(lambda b: RotaryFrequencies(base=b), [(0.0,)]),
+    "tensor_engine.buffers:RotaryFrequencies._sample": refusals(
+        lambda op: RotaryFrequencies()._sample(op, SimpleNamespace(size=lambda d: 4)), [(_alibi_op(),)]),
+    "tensor_engine.buffers:AlibiSlopes.__post_init__": refusals(lambda s: AlibiSlopes(("tokens", 1), span=s), [(0.0,)]),
+    "tensor_engine.buffers:AlibiSlopes._sample": refusals(_alibi_sample, [(_rope_op(),), (None, False)],
+                                                          (ValueError, FrontendError)),
 }
 
 
@@ -220,12 +205,11 @@ GAP1, GAP2 = 1 - BETA1, 1 - BETA2
 ZERO_GAP = GAP1 - GAP1
 
 SYMBOLIC = {
-    "tensor_engine.symbolic_betas:Gaps.__array_ufunc__": Plant(lambda: np.sqrt(GAP1), lambda: np.add(GAP1, 1),
-                                                               raises=NotRational),
-    "tensor_engine.symbolic_betas:Gaps.__pow__": guards(lambda x, n: x ** n, (GAP1, 2), [(GAP1, 0.5), (ZERO_GAP, -1)],
-                                                        (NotRational, ZeroGap)),
-    "tensor_engine.symbolic_betas:Gaps.__truediv__": guards(lambda x: GAP1 / x, (GAP2,), [(ZERO_GAP,)], ZeroGap),
-    "tensor_engine.symbolic_betas:_pow": guards(lambda n: _pow(GAP1.num, n, GAP1.size), (2,), [(1000,)], NotEvaluated),
+    "tensor_engine.symbolic_betas:Gaps.__array_ufunc__": Refusal(lambda: np.sqrt(GAP1), raises=NotRational),
+    "tensor_engine.symbolic_betas:Gaps.__pow__": refusals(lambda x, n: x ** n, [(GAP1, 0.5), (ZERO_GAP, -1)],
+                                                          (NotRational, ZeroGap)),
+    "tensor_engine.symbolic_betas:Gaps.__truediv__": refusals(lambda x: GAP1 / x, [(ZERO_GAP,)], ZeroGap),
+    "tensor_engine.symbolic_betas:_pow": refusals(lambda n: _pow(GAP1.num, n, GAP1.size), [(1000,)], NotEvaluated),
 }
 
 
@@ -248,15 +232,13 @@ def _broadcast_mean(means):
 W = Mono.of(width=1)
 
 RULES = {
-    "tensor_engine.rules:coherent_entry": guards(_coherent_entry, (("hidden",),), [(("ghost",),)], DerivationError),
-    "tensor_engine.rules:_effective_count": guards(rules._effective_count, (W, Beta("1/2")), [(W, Beta("-1/2"))],
-                                                   DerivationError),
-    "tensor_engine.rules:update_gains": guards(lambda part: rules.update_gains(W, W, Structure.ALIGNED, part=part),
-                                               ("whole",), [("bogus",)]),
-    "tensor_engine.rules:propagation_gain": guards(lambda share, part: rules.propagation_gain(W, W, share, part),
-                                                   (None, "whole"), [(None, "bogus"), (None, "built")]),
-    "tensor_engine.rules:broadcast_mean": guards(
-        _broadcast_mean, (lambda op: ((op.output.name, BroadcastMean(None)),),), [(lambda op: None,)], DerivationError),
+    "tensor_engine.rules:coherent_entry": refusals(_coherent_entry, [(("ghost",),)], DerivationError),
+    "tensor_engine.rules:_effective_count": refusals(rules._effective_count, [(W, Beta("-1/2"))], DerivationError),
+    "tensor_engine.rules:update_gains": refusals(lambda part: rules.update_gains(W, W, Structure.ALIGNED, part=part),
+                                                 [("bogus",)]),
+    "tensor_engine.rules:propagation_gain": refusals(lambda share, part: rules.propagation_gain(W, W, share, part),
+                                                     [(None, "bogus"), (None, "built")]),
+    "tensor_engine.rules:broadcast_mean": refusals(_broadcast_mean, [(lambda op: None,)], DerivationError),
 }
 
 
@@ -299,25 +281,22 @@ def _centered(relative):
 
 
 SMALL = {
-    "tensor_engine.filter_transforms:AdEMAMix.__post_init__": guards(
-        lambda kw: AdEMAMix(**kw), ({},), [({"inner": Elementwise(damped=False)},), ({"memory": 0.5},)]),
-    "tensor_engine.filter_transforms:AdEMAMix.mixture": guards(AdEMAMix(warmup=10).mixture, (1, 0.9), [(1, 0.0)]),
-    "tensor_engine.use_kernels:Uses.across_matrix": guards(lambda a: Uses(np.eye(2), a).across_matrix,
-                                                           (np.zeros((2, 2)),), [(np.zeros((3, 3)),)]),
-    "tensor_engine.use_kernels:Uses.spread_across_matrix": guards(
-        lambda s: Uses(np.eye(2), 0.0, None, s).spread_across_matrix, (np.zeros((2, 2)),), [(np.zeros((3, 3)),)]),
-    "tensor_engine.use_kernels:_variance": guards(       # tr(A B) = -6 of two structures that are not covariances
-        _variance, (2.0, Uses(np.eye(2), 0.0), Uses(np.eye(2), 0.0), 1, "v"),
+    "tensor_engine.filter_transforms:AdEMAMix.__post_init__": refusals(
+        lambda kw: AdEMAMix(**kw), [({"inner": Elementwise(damped=False)},), ({"memory": 0.5},)]),
+    "tensor_engine.filter_transforms:AdEMAMix.mixture": refusals(AdEMAMix(warmup=10).mixture, [(1, 0.0)]),
+    "tensor_engine.use_kernels:Uses.across_matrix": refusals(lambda a: Uses(np.eye(2), a).across_matrix, [(np.zeros((3,
+                                                                                                                     3)),)]),
+    "tensor_engine.use_kernels:Uses.spread_across_matrix": refusals(
+        lambda s: Uses(np.eye(2), 0.0, None, s).spread_across_matrix, [(np.zeros((3, 3)),)]),
+    "tensor_engine.use_kernels:_variance": refusals(       # tr(A B) = -6 of two structures that are not covariances
+        _variance,
         [(-6.0, Uses(np.array([[1.0, -2.0], [-2.0, 1.0]]), 0.0), Uses(np.array([[1.0, 2.0], [2.0, 1.0]]), 0.0), 1,
           "v")]),
-    "tensor_engine.use_kernels:_psd": guards(_psd, (np.eye(2),), [(np.array([[1.0, 2.0], [2.0, 1.0]]),)],
-                                             FirstStepRefused),
-    "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
-    "tensor_engine.defn.copy:broadcasts": Plant(lambda: _copy_sources(False), lambda: _copy_sources(True),
-                                               raises=DerivationError, core=True),
-    "tensor_engine.defn.copy:flow": Plant(lambda: _joined_copies(False), lambda: _joined_copies(True),
-                                         raises=DerivationError, core=True),
-    "tensor_engine.copies:check_weight": guards(_centered, (ONE,), [(None,)], DerivationError),
+    "tensor_engine.use_kernels:_psd": refusals(_psd, [(np.array([[1.0, 2.0], [2.0, 1.0]]),)], FirstStepRefused),
+    "tensor_engine.backward_scale:band": refusals(band, [(1, 0.5)]),
+    "tensor_engine.defn.copy:broadcasts": Refusal(lambda: _copy_sources(False), raises=DerivationError, core=True),
+    "tensor_engine.defn.copy:flow": Refusal(lambda: _joined_copies(False), raises=DerivationError, core=True),
+    "tensor_engine.copies:check_weight": refusals(_centered, [(None,)], DerivationError),
 }
 
 
@@ -400,58 +379,56 @@ SHAMPOO_BLOCKS = Chain(Kronecker(block=4))      # blocked Shampoo: no torch exec
 TANGENT = {"step": "tangent", "sphere": True}
 
 TORCH_OPTIM = {
-    "tensor_engine.torch_optim:update_config": guards(_update_config, (ADAM,), [(SHAMPOO_BLOCKS,)],
-                                                      UnsupportedMeasurementError),
-    "tensor_engine.torch_optim:EngineOptimizer.__init__": Plant(lambda: EngineOptimizer([{"params": []}]), _optimizer,
-                                                                raises=ValueError),
+    "tensor_engine.torch_optim:update_config": refusals(_update_config, [(SHAMPOO_BLOCKS,)],
+                                                        UnsupportedMeasurementError),
+    "tensor_engine.torch_optim:EngineOptimizer.__init__": Refusal(lambda: EngineOptimizer([{"params": []}]),
+                                                                  raises=ValueError),
     "tensor_engine.torch_optim:EngineOptimizer.add_param_group": (
-        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
+        *refusals(lambda kw: EngineOptimizer([_group(), _group(**kw)]), [
             ({"kind": "adam"},), ({"memory_class": "slow"},), ({"optimizer": None},), ({"optimizer": SGD},)]),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate": (
-        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
+        *refusals(lambda kw: EngineOptimizer([_group(), _group(**kw)]), [
             ({"eps": None},), ({"betas": (0.9, 0.0)},), ({"eps": -1e-8},), ({"eps": math.nan},)]),
-        Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError),
+        Refusal(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), raises=UnsupportedMeasurementError),
     ),
-    "tensor_engine.torch_optim:EngineOptimizer._validate_contract": guards(
-        lambda edit, momentum=None: EngineOptimizer([edit(_group(**_derived("muon")))], momentum=momentum),
-        (lambda g: g, MUON.transform.momentum), [
+    "tensor_engine.torch_optim:EngineOptimizer._validate_contract": refusals(
+        lambda edit, momentum=None: EngineOptimizer([edit(_group(**_derived("muon")))], momentum=momentum), [
             (lambda g: g, 0.5), (lambda g: {**g, "momentum": 0.5},),
             (lambda g: {**g, "transform": with_settings(g["transform"], momentum=0.5)},),
             (lambda g: {**{k: v for k, v in g.items() if k != "transform"}, "direction": "adam"},),
             (lambda g: {**g, "sphere": True},), (lambda g: {**g, "contract": _derived("adam")["contract"]},),
             (lambda g: {**g, "side": "out"},), (lambda g: {**g, "out_ndim": 0},), (lambda g: {**g, "group_ndim": 1},),
             (lambda g: {**g, "transposed": True},),
-            (lambda g: {**g, "weight_decay": 0.1, "gradient_coupled_l2": True},)]) + guards(
-        _run_keyed, ("mine@1",), [("mine@2",)]) + guards(
-        _loaded, ("muon", True), [("muon", True, {"side": "out"}), ("muon", True, {"sphere": True}),
-                                  ("muon", True, {"weight_decay": 0.1, "gradient_coupled_l2": True})]) + (Plant(
+            (lambda g: {**g, "weight_decay": 0.1, "gradient_coupled_l2": True},)]) + refusals(
+        _run_keyed, [("mine@2",)]) + refusals(
+        _loaded, [("muon", True, {"side": "out"}), ("muon", True, {"sphere": True}),
+                                  ("muon", True, {"weight_decay": 0.1, "gradient_coupled_l2": True})]) + (Refusal(
         lambda: EngineOptimizer([_group(**{**_derived("muon"), "contract": tuple(
-            "manifold: 'user.Mine()'" if i.startswith("manifold: ") else i for i in _derived("muon")["contract"])})]),
-        lambda: EngineOptimizer([_group(**_derived("muon"))]), raises=UnsupportedMeasurementError),),
-    "tensor_engine.torch_optim:EngineOptimizer.load_state_dict": guards(
-        _loaded, ("muon", True), [("adam", True), (None, True), ("muon", False), ("muon", True, None, "pre"),
+            "manifold: 'user.Mine()'" if i.startswith("manifold: ") else i for i in _derived("muon")["contract"])})]), raises=UnsupportedMeasurementError),),
+    "tensor_engine.torch_optim:EngineOptimizer.load_state_dict": refusals(
+        _loaded, [("adam", True), (None, True), ("muon", False), ("muon", True, None, "pre"),
                                   ("muon", True, None, "post")]),
-    "tensor_engine.torch_optim:EngineOptimizer._validate_tangent": guards(
-        EngineOptimizer._validate_tangent, ({"step": "raw"},), [({"step": "raw", "tangent_gap": 1e-3},),
+    "tensor_engine.torch_optim:EngineOptimizer._validate_tangent": refusals(
+        EngineOptimizer._validate_tangent, [({"step": "raw", "tangent_gap": 1e-3},),
                                                                ({"step": "tangent", "sphere": False},),
                                                                ({**TANGENT, "transform": ADAM.transform},)],
         (ValueError, ValueError, UnsupportedMeasurementError)),
-    "tensor_engine.torch_optim:EngineOptimizer._validate_constraint": guards(
-        EngineOptimizer._validate_constraint, ({"constraint": None},), [
+    "tensor_engine.torch_optim:EngineOptimizer._validate_constraint": refusals(
+        EngineOptimizer._validate_constraint, [
             ({"constraint": "bogus"},), ({"constraint": "stiefel", "sphere": False, "per": "matrix"},),
             ({"constraint": "spectral_ball", "sphere": True, "step": "raw"},)]),
-    "tensor_engine.torch_optim:EngineOptimizer._validate_decay": guards(
-        EngineOptimizer._validate_decay, ({"sphere": False, "weight_decay": 0.1},), [({"sphere": True,
-                                                                                      "weight_decay": 0.1},)]),
-    "tensor_engine.torch_optim:EngineOptimizer._stiefel_points": guards(
-        lambda w: _optimizer(transform=MUON.transform, weight=w, sphere=True, constraint="stiefel"), (None,),
+    "tensor_engine.torch_optim:EngineOptimizer._validate_decay": refusals(
+        EngineOptimizer._validate_decay, [({"sphere": True,
+                                                                                        "weight_decay": 0.1},)]),
+    "tensor_engine.torch_optim:EngineOptimizer._stiefel_points": refusals(
+        lambda w: _optimizer(transform=MUON.transform, weight=w, sphere=True, constraint="stiefel"),
         [(torch.zeros(3, 4),)], UnsupportedMeasurementError),
-    "tensor_engine.torch_optim:_polar": guards(_polar, (GAUSSIAN,), [
+    "tensor_engine.torch_optim:_polar": refusals(_polar, [
         (torch.full((3, 4), math.nan),), (torch.zeros(3, 4),), (torch.ones(3, 4),), (GAUSSIAN, 1)],
         UnsupportedMeasurementError),
-    "tensor_engine.torch_optim:EngineOptimizer.step": guards(lambda kw: _stepped(**kw), (
-        {"transform": SGD.transform},), [({"transform": SGD.transform, "sparse": True},),
+    "tensor_engine.torch_optim:EngineOptimizer.step": refusals(lambda kw: _stepped(**kw),
+                                                               [({"transform": SGD.transform, "sparse": True},),
         ({"transform": SGD.transform, "step": "raw", "constraint": "spectral_ball", "weight_decay": 10.0},)],
         (UnsupportedMeasurementError, ValueError)),
 }
@@ -525,24 +502,22 @@ def _tied_heads():
 TOKENS = torch.zeros(2, 3, dtype=torch.long)
 
 TORCH_MODEL = {
-    "tensor_engine.torch_model:GraphModel.__init__.<locals>.validate_lineage": guards(
-        _lineage, (1,), [(("input", "ghost", 1),)]),
-    "tensor_engine.torch_model:GraphModel._runtime_size": guards(
-        lambda name: _alibi_model()._runtime_size(name, 1), ("tokens",), [("ghost",)]),
-    "tensor_engine.torch_model:GraphModel.fixed_buffer": guards(_fixed_buffer, ("freqs", torch.ones(4)), [
-        ("ghost",), ("freqs",)]) + guards(_family_buffer, (), [(torch.ones(1),)]),
+    "tensor_engine.torch_model:GraphModel.__init__.<locals>.validate_lineage": refusals(
+        _lineage, [(("input", "ghost", 1),)]),
+    "tensor_engine.torch_model:GraphModel._runtime_size": refusals(
+        lambda name: _alibi_model()._runtime_size(name, 1), [("ghost",)]),
+    "tensor_engine.torch_model:GraphModel.fixed_buffer": refusals(_fixed_buffer, [
+        ("ghost",), ("freqs",)]) + refusals(_family_buffer, [(torch.ones(1),)]),
     "tensor_engine.torch_model:GraphModel.forward": (
-        Plant(lambda: _dense_mlp()(TOKENS), lambda: _mlp_model()(TOKENS), raises=ValueError),
-        Plant(lambda: _mlp_model()(None), lambda: _mlp_model()(TOKENS), raises=ValueError)),
-    "tensor_engine.torch_model:GraphModel.predicted_rms": guards(
-        lambda inputs: _mlp_model().predicted_rms(4, inputs=inputs), (None,), [({"x": 1.0},), ({"ghost": 1.0},)]),
+        Refusal(lambda: _dense_mlp()(TOKENS), raises=ValueError),
+        Refusal(lambda: _mlp_model()(None), raises=ValueError)),
+    "tensor_engine.torch_model:GraphModel.predicted_rms": refusals(
+        lambda inputs: _mlp_model().predicted_rms(4, inputs=inputs), [({"x": 1.0},), ({"ghost": 1.0},)]),
     "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.run": (
-        Plant(lambda: _tied_heads()[1].predicted_rms(4), lambda: _mlp_model().predicted_rms(4),
-              raises=DerivationError),
-        Plant(lambda: _tied_heads()[0].predicted_rms(4, unit_inputs=True), lambda: _mlp_model().predicted_rms(4),
-              raises=DerivationError)),
-    "tensor_engine.torch_model:loss_fn": guards(
-        lambda targets: loss_fn([torch.zeros(2, 3, 4)], targets), (torch.zeros(2, 3, dtype=torch.long),),
+        Refusal(lambda: _tied_heads()[1].predicted_rms(4), raises=DerivationError),
+        Refusal(lambda: _tied_heads()[0].predicted_rms(4, unit_inputs=True), raises=DerivationError)),
+    "tensor_engine.torch_model:loss_fn": refusals(
+        lambda targets: loss_fn([torch.zeros(2, 3, 4)], targets),
         [(torch.zeros(2, 4, dtype=torch.long),)]),
 }
 
@@ -615,28 +590,27 @@ def _dropout_limit(exponent, per):
 
 
 DROPOUT = {
-    "tensor_engine.score_clip:ScoreClip.__init__": guards(
-        lambda tau: ScoreClip(SimpleNamespace(graph=Graph(), track=set()), tau), (.125,), [(-1.,), (0.,), (math.inf,)]),
-    "tensor_engine.defn.mask:probability": guards(probability, (.5, 2.**26), [(.5, 2.**27)]),
-    "tensor_engine.defn.mask:channel": guards(
-        lambda law: channel(PRIMITIVES["dropout"].defn(_dropout_op()).out, law), (Inverted,), [(None,)]),
-    "tensor_engine.primitives.dropout:Dropout.dropout": guards(
-        lambda kw: Graph().dropout(Graph().input("x", Graph().dim("d")), **kw), ({},), [({"per": "bogus"},),
-                                                                                    ({"p": 1.0},)]),
-    "tensor_engine.frontend:_Builder.bind_dropout": guards(
-        lambda rates, training: _Builder.bind_dropout(None, SimpleNamespace(name="drop"), "x", rates, training, "example"),
-        ((0.1,), (False,)), [((0.1, 0.1), (True, False)), ((1.5,), (True,))], FrontendError),
-    "tensor_engine.step_constants:mask_rule": guards(_dropout_first_step, (), [("example",),
-                                                                                            ("coordinate", True)],
-                                                                  FirstStepRefused),
-    "tensor_engine.primitives.dropout:Dropout.limit": guards(_dropout_limit, (0, "coordinate"), [
+    "tensor_engine.score_clip:ScoreClip.__init__": refusals(
+        lambda tau: ScoreClip(SimpleNamespace(graph=Graph(), track=set()), tau), [(-1.,), (0.,), (math.inf,)]),
+    "tensor_engine.defn.mask:probability": refusals(probability, [(.5, 2.**27)]),
+    "tensor_engine.defn.mask:channel": refusals(
+        lambda law: channel(PRIMITIVES["dropout"].defn(_dropout_op()).out, law), [(None,)]),
+    "tensor_engine.primitives.dropout:Dropout.dropout": refusals(
+        lambda kw: Graph().dropout(Graph().input("x", Graph().dim("d")), **kw), [({"per": "bogus"},),
+                                                                                      ({"p": 1.0},)]),
+    "tensor_engine.frontend:_Builder.bind_dropout": refusals(
+        lambda rates, training: _Builder.bind_dropout(None, SimpleNamespace(name="drop"), "x", rates, training,
+                                                      "example"), [((0.1, 0.1), (True, False)), ((1.5,),
+                                                                                                 (True,))], FrontendError),
+    "tensor_engine.step_constants:mask_rule": refusals(_dropout_first_step, [("example",),
+                                                                                              ("coordinate", True)],
+                                                                    FirstStepRefused),
+    "tensor_engine.primitives.dropout:Dropout.limit": refusals(_dropout_limit, [
         (-1, "example"), (Fraction(-1, 4), "coordinate")], LimitRefusal),
     "tensor_engine.primitives.dropout:Dropout.trace": (
-        Plant(lambda: _traced_drop(lambda: _TimmDrop(False), DROP_LIBRARIES["timm"]),
-              lambda: _traced_drop(lambda: _TimmDrop(True), DROP_LIBRARIES["timm"]), raises=FrontendError),
-        Plant(lambda: _traced_drop(lambda: _TorchvisionDrop("batch"), DROP_LIBRARIES["torchvision"]),
-              lambda: _traced_drop(lambda: _TorchvisionDrop("row"), DROP_LIBRARIES["torchvision"]),
-              raises=FrontendError)),
+        Refusal(lambda: _traced_drop(lambda: _TimmDrop(False), DROP_LIBRARIES["timm"]), raises=FrontendError),
+        Refusal(lambda: _traced_drop(lambda: _TorchvisionDrop("batch"), DROP_LIBRARIES["torchvision"]),
+                raises=FrontendError)),
 }
 
 
@@ -711,19 +685,18 @@ def _offset_limit(value):
 
 
 OFFSETS = {
-    "tensor_engine.primitives.feature_reduce:FeatureReduce.axis_links": guards(
-        _reduce_links, (False,), [(True,)], UnlinkedAxes),
-    "tensor_engine.primitives.feature_reduce:FeatureReduce.feature_reduce": guards(_feature_reduce, (), [
+    "tensor_engine.primitives.feature_reduce:FeatureReduce.axis_links": refusals(
+        _reduce_links, [(True,)], UnlinkedAxes),
+    "tensor_engine.primitives.feature_reduce:FeatureReduce.feature_reduce": refusals(_feature_reduce, [
         (fault,) for fault in ("operation", "none", "over", "layout", "rank", "twice", "selects", "out")]),
-    "tensor_engine.primitives.offset:Offset.offset": guards(
-        lambda kw: Graph().offset(Graph().input("x", Graph().dim("d")), "o", **kw), ({"value": 1.0},),
+    "tensor_engine.primitives.offset:Offset.offset": refusals(
+        lambda kw: Graph().offset(Graph().input("x", Graph().dim("d")), "o", **kw),
         [({"buffer": "b"},)]),
     "tensor_engine.primitives.offset:_constant": (
-        Plant(lambda: offset_module._constant(_offset_op(table_value=[1.0], table_selection=("x",)), torch.zeros(())),
-              lambda: offset_module._constant(_offset_op()), raises=ValueError),
-        Plant(lambda: offset_module._constant(_offset_op(buffer_axis=0)), lambda: offset_module._constant(_offset_op()),
-              raises=FirstStepRefused)),
-    "tensor_engine.primitives.offset:Offset.limit": guards(_offset_limit, (1.0,), [(float("-inf"),)], LimitRefusal),
+        Refusal(lambda: offset_module._constant(_offset_op(table_value=[1.0], table_selection=("x",)),
+                                                torch.zeros(())), raises=ValueError),
+        Refusal(lambda: offset_module._constant(_offset_op(buffer_axis=0)), raises=FirstStepRefused)),
+    "tensor_engine.primitives.offset:Offset.limit": refusals(_offset_limit, [(float("-inf"),)], LimitRefusal),
 }
 
 
@@ -745,15 +718,13 @@ def _aliased_parts():
 
 
 LEAN = {
-    "tensor_engine.rulelang.lean:_modelled_axis": guards(lean._modelled_axis, ("copy_axis",), [("over",)]),
-    "tensor_engine.rulelang.lean:_rank_argument": guards(lean._rank_argument, (Var("rank"),),
-                                                         [(MaxOf(Var("rank")),)]),
-    "tensor_engine.rulelang.lean:expr": guards(lean.expr, (UpdateGains(Var("fan_in"), Var("fan_out"), Str("structure"),
-                                                                      Var("positions"), Var("rank")),),
-                                               {(MaxOf(Var("rank")),): ValueError, (Str("how"),): TypeError}),
-    "tensor_engine.rulelang.lean:_fold": guards(lean._fold, ("add", (), {}, "zero"), [("add", (), {})]),
-    "tensor_engine.rulelang.lean:rule_sets": Plant(_duplicate_rule_set, lean.rule_sets, raises=ValueError),
-    "tensor_engine.rulelang.lean:parts": Plant(_aliased_parts, lean.parts, raises=ValueError),
+    "tensor_engine.rulelang.lean:_modelled_axis": refusals(lean._modelled_axis, [("over",)]),
+    "tensor_engine.rulelang.lean:_rank_argument": refusals(lean._rank_argument, [(MaxOf(Var("rank")),)]),
+    "tensor_engine.rulelang.lean:expr": refusals(lean.expr,
+                                                 {(MaxOf(Var("rank")),): ValueError, (Str("how"),): TypeError}),
+    "tensor_engine.rulelang.lean:_fold": refusals(lean._fold, [("add", (), {})]),
+    "tensor_engine.rulelang.lean:rule_sets": Refusal(_duplicate_rule_set, raises=ValueError),
+    "tensor_engine.rulelang.lean:parts": Refusal(_aliased_parts, raises=ValueError),
 }
 
 
@@ -771,10 +742,6 @@ def _valued():
     g = Graph()
     g.loss(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("out"), "W_out"), Objective("value", "sum"))
     return g, {"in": 8, "out": 4}
-
-
-def _clean_step():
-    return _step(*_readout())
 
 
 def _identical_bias_copies():
@@ -895,11 +862,6 @@ def _vocabulary_step(tokens=None):
 
 
 @cache
-def _clean_result():
-    return _clean_step()
-
-
-@cache
 def _pool_result():
     from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(), ADAM, BASE, {}, BATCH, SEQ)
@@ -986,91 +948,90 @@ def _law_entries(along, entrywise):
 
 STEP = {
     "tensor_engine.step_constants:step_constants": (
-        Plant(_tied_depth, _clean_step, raises=FirstStepRefused),
-        Plant(lambda: _step(*_readout(), input_stats={"ghost": None}), _clean_step, raises=ValueError),
-        Plant(lambda: _two_losses((0.7, 0.1, 0.1, 0.1)), _two_losses, raises=FirstStepRefused),
-        Plant(lambda: _step(*_valued()), _clean_step, raises=FirstStepRefused),
-        Plant(lambda: _step(_contract_head(), {"in": 8, "head": 16}), _clean_step, raises=FirstStepRefused),
-        Plant(lambda: _step(*_readout(1)), _clean_step, raises=FirstStepRefused)),
-    "tensor_engine.step_constants:_compose": tuple(Plant(fault, _clean_step, raises=FirstStepRefused) for fault in (
+        Refusal(_tied_depth, raises=FirstStepRefused),
+        Refusal(lambda: _step(*_readout(), input_stats={"ghost": None}), raises=ValueError),
+        Refusal(lambda: _two_losses((0.7, 0.1, 0.1, 0.1)), raises=FirstStepRefused),
+        Refusal(lambda: _step(*_valued()), raises=FirstStepRefused),
+        Refusal(lambda: _step(_contract_head(), {"in": 8, "head": 16}), raises=FirstStepRefused),
+        Refusal(lambda: _step(*_readout(1)), raises=FirstStepRefused)),
+    "tensor_engine.step_constants:_compose": tuple(Refusal(fault, raises=FirstStepRefused) for fault in (
         _own_rows, _correlated_product, lambda: _step(*_series()),
         lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon, _sliced_second, _pooled_two_losses)),
-    "tensor_engine.step_constants:StepConstants.loss": guards(lambda names: _two_losses_once().loss(names), ({"head_a"},),
-                                                              [(None,)], FirstStepRefused),
-    "tensor_engine.step_constants:ParamStep._one_loss": guards(
-        lambda name: _two_losses_once().params[(name, 0)].jacobian_ms, ("head_a",), [("W_h",)], FirstStepRefused),
+    "tensor_engine.step_constants:StepConstants.loss": refusals(lambda names: _two_losses_once().loss(names),
+                                                                [(None,)], FirstStepRefused),
+    "tensor_engine.step_constants:ParamStep._one_loss": refusals(
+        lambda name: _two_losses_once().params[(name, 0)].jacobian_ms, [("W_h",)], FirstStepRefused),
     "tensor_engine.step_constants:_rule": (
-        *guards(_scaled_probs, (1.0,), [(2.0,)], FirstStepRefused),
-        Plant(lambda: _step(*_identical_bias_copies()), lambda: _step(transformer(), TRANSFORMER_BASE),
-              raises=UnsupportedFirstStepError)),
-    "tensor_engine.step_constants:_input_positions": Plant(lambda: _projected("BHWF"), lambda: _projected("BTF"),
-                                                           raises=FirstStepRefused),
-    "tensor_engine.step_constants:_input_stat": Plant(lambda: _vocabulary_step((0.5, 0.5)), _vocabulary_step,
-                                                      raises=ValueError),
-    "tensor_engine.step_constants:GradientLaw.__post_init__": guards(
-        lambda delta, mean=0.0: _law(delta=delta, mean=mean), (Stat(0.1),),
+        *refusals(_scaled_probs, [(2.0,)], FirstStepRefused),
+        Refusal(lambda: _step(*_identical_bias_copies()), raises=UnsupportedFirstStepError)),
+    "tensor_engine.step_constants:_input_positions": Refusal(lambda: _projected("BHWF"), raises=FirstStepRefused),
+    "tensor_engine.step_constants:_input_stat": Refusal(lambda: _vocabulary_step((0.5, 0.5)), raises=ValueError),
+    "tensor_engine.step_constants:GradientLaw.__post_init__": refusals(
+        lambda delta, mean=0.0: _law(delta=delta, mean=mean),
         [(Stat(0.1, profile=np.ones(3)),), (Stat(0.1, profile=np.ones(16)), 1.0)], FirstStepRefused),
-    "tensor_engine.step_constants:ParamStep.cross_factor": guards(_cross, ("W_z",), [("W_out",)], FirstStepRefused),
-    "tensor_engine.step_constants:StepContext.coherence": guards(
-        _coherence, (Stat(1.0), Stat(1.0, loss_kernel=KERNEL)),
+    "tensor_engine.step_constants:ParamStep.cross_factor": refusals(_cross, [("W_out",)], FirstStepRefused),
+    "tensor_engine.step_constants:StepContext.coherence": refusals(
+        _coherence,
         [(Stat(1.0, positions=2), Stat(1.0, loss_kernel=KERNEL)), (Stat(1.0), Stat(1.0))],
         (ValueError, UnsupportedFirstStepError)),
-    "tensor_engine.step_constants:StepContext.uses_of": guards(
-        lambda x: _sc().uses_of(x), (Stat(1.0),), [(Stat(1.0, uses=Uses(np.eye(2), 0.0)),)]),
-    "tensor_engine.step_constants:StepContext.lookup_columns": guards(_lookup, (), [
+    "tensor_engine.step_constants:StepContext.uses_of": refusals(
+        lambda x: _sc().uses_of(x), [(Stat(1.0, uses=Uses(np.eye(2), 0.0)),)]),
+    "tensor_engine.step_constants:StepContext.lookup_columns": refusals(_lookup, [
         ((0.5, 0.5),), (None, POSITION_INDEX, 3), (None, None, None, True)]),
-    "tensor_engine.step_constants:_correlation": guards(sc_module._correlation, (np.eye(2), 1),
-                                                        [(np.array([[1.5]]), 1)], FirstStepRefused),
-    "tensor_engine.step_constants:mix_uses": guards(
-        lambda parts: mix_uses(_sc(), parts), (((Stat(1.0), 1.0), (Stat(1.0), 1.0)),),
+    "tensor_engine.step_constants:_correlation": refusals(sc_module._correlation,
+                                                          [(np.array([[1.5]]), 1)], FirstStepRefused),
+    "tensor_engine.step_constants:mix_uses": refusals(
+        lambda parts: mix_uses(_sc(), parts),
         [(((Stat(1.0, positions=2), 1.0), (Stat(1.0, positions=3), 1.0)),)]),
-    "tensor_engine.step_constants:chi2_mean": guards(lambda dof: chi2_mean((1,), 1.0, dof, 0.0), (8.0,),
-                                                     [(2.0,)], FirstStepRefused),
-    "tensor_engine.step_constants:_row_scale": guards(
-        lambda spectrum: sc_module._row_scale(_law(delta=Stat(0.1, profile=np.ones(16), spectrum=spectrum))),
-        (None,), [(np.arange(16.0, 0.0, -1.0),)], FirstStepRefused),
-    "tensor_engine.step_constants:spectral_divergence": guards(_spectral, (np.eye(2),), [
+    "tensor_engine.step_constants:chi2_mean": refusals(lambda dof: chi2_mean((1,), 1.0, dof, 0.0),
+                                                       [(2.0,)], FirstStepRefused),
+    "tensor_engine.step_constants:_row_scale": refusals(
+        lambda spectrum: sc_module._row_scale(_law(delta=Stat(0.1, profile=np.ones(16),
+                                                              spectrum=spectrum))), [(np.arange(16.0, 0.0,
+                                                                                                -1.0),)], FirstStepRefused),
+    "tensor_engine.step_constants:spectral_divergence": refusals(_spectral, [
         (np.zeros((2, 2)),), (np.diag([1.0, 0.0]), lambda t: t + 1.0)]),
-    "tensor_engine.step_constants:gradient_matrix": guards(lambda rows, cols: gradient_matrix(
-        case_law(rows=rows, cols=cols)), (4, 4), [(1 << 12, 1 << 13)], FirstStepRefused),
-    "tensor_engine.step_constants:_executed_first": guards(
-        lambda g: sc_module._executed_first(SGD.transform, np.asarray(g), DEFAULT_BETAS), (np.ones((2, 2)),),
+    "tensor_engine.step_constants:gradient_matrix": refusals(lambda rows, cols: gradient_matrix(
+        case_law(rows=rows, cols=cols)), [(1 << 12, 1 << 13)], FirstStepRefused),
+    "tensor_engine.step_constants:_executed_first": refusals(
+        lambda g: sc_module._executed_first(SGD.transform, np.asarray(g), DEFAULT_BETAS),
         [(np.full((2, 2), np.inf),)], FirstStepRefused),
-    "tensor_engine.step_constants:drawn_action": guards(
-        lambda law: drawn_action(law, SGD.transform, DEFAULT_BETAS), (_law(),),
+    "tensor_engine.step_constants:drawn_action": refusals(
+        lambda law: drawn_action(law, SGD.transform, DEFAULT_BETAS),
         [(_law(x=None),), (_law(delta=Stat(0.0)),)], FirstStepRefused),
-    "tensor_engine.step_constants:_span_action": guards(
-        lambda delta: sc_module._span_action(_law(uses=1e4, delta=delta), SGD.transform, DEFAULT_BETAS), (Stat(0.1),),
+    "tensor_engine.step_constants:_span_action": refusals(
+        lambda delta: sc_module._span_action(_law(uses=1e4, delta=delta), SGD.transform, DEFAULT_BETAS),
         [(Stat(0.0),)], FirstStepRefused),
-    "tensor_engine.action:_lookup": guards(_unselected_lookup, (4.0,), [(None,)], FirstStepRefused),
-    "tensor_engine.step_constants:_loss_stat": guards(lambda probs: sc_module._loss_stat(4, 1.0, 1, 1, probs),
-                                                      ((0.25,) * 4,), [((0.5, 0.5),)]),
-    "tensor_engine.step_constants:_profiled": guards(_profiled, ("act",), [
+    "tensor_engine.action:_lookup": refusals(_unselected_lookup, [(None,)], FirstStepRefused),
+    "tensor_engine.step_constants:_loss_stat": refusals(lambda probs: sc_module._loss_stat(4, 1.0, 1, 1, probs),
+                                                        [((0.5, 0.5),)]),
+    "tensor_engine.step_constants:_profiled": refusals(_profiled, [
         ("contract",), ("misread",), ("norm", np.ones(16), lambda g: (replace(g, profile=np.ones(3)),))],
         UnsupportedFirstStepError),
-    "tensor_engine.step_constants:_law_entries": guards(_law_entries, (np.eye(2), True), [
+    "tensor_engine.step_constants:_law_entries": refusals(_law_entries, [
         (np.eye(2), False), (np.diag([1.0, 2.0]), True)], UnsupportedFirstStepError),
-    "tensor_engine.step_constants:_total": guards(sc_module._total, ([Stat(1.0), Stat(1.0)],), [
+    "tensor_engine.step_constants:_total": refusals(sc_module._total, [
         ([Stat(1.0, positions=2), Stat(1.0, positions=3)],), ([Stat(1.0, coupled=Coupling(None, 1.4)), Stat(1.0)],),
         ([Stat(1.0, profile=np.ones(2)), Stat(1.0, profile=np.ones(3))],)],
-        (ValueError, FirstStepRefused, ValueError)) + guards(        # one coupling of exactly the paths it sums
-        sc_module._total, ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2))] * 2,), [
+        (ValueError, FirstStepRefused, ValueError)) + refusals(        # one coupling of exactly the paths it sums
+        sc_module._total, [
             ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2)), Stat(0.0, coupled=Coupling(None, 1.4, (), 2))],),
             ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2)), Stat(1.0, coupled=Coupling(None, 1.5, (), 2))],)],
         FirstStepRefused),
-    "tensor_engine.step_constants:coupled_population": guards(          # (K - 1) ceiling sqrt(kurtosis) against 5%
-        sc_module.coupled_population, ("W", 0.0003, 9.0, 50.0),
+    "tensor_engine.step_constants:coupled_population": refusals(          # (K - 1) ceiling sqrt(kurtosis) against 5%
+        sc_module.coupled_population,
         [("W", 0.0004, 9.0, 50.0), ("W", 0.0003, 16.0, 50.0), ("W", 0.0003, 9.0, 60.0)], FirstStepRefused),
-    "tensor_engine.step_constants:coherent_mean": guards(               # a low-rank mean under a step not entrywise
-        sc_module.coherent_mean, ("W", 0.1, True, True), [("W", 0.1, True, False)], FirstStepRefused)
-    + guards(sc_module.coherent_mean, ("W", 0.1, False, False), [("W", 0.1, True, False)], FirstStepRefused),
-    "tensor_engine.step_constants:_total.<locals>.merged": guards(
-        sc_module._total, ([Stat(1.0), Stat(1.0)],), [([Stat(1.0, loss_kernel=KERNEL), Stat(1.0)],)]),
-    "tensor_engine.step_constants:_merged_along": guards(
-        lambda sizes: sc_module._merged_along([Stat(1.0, along=Along(0.0, np.eye(n))) for n in sizes], [0.5, 0.5]),
-        ((2, 2),), [((2, 3),)]),
+    "tensor_engine.step_constants:coherent_mean": refusals(               # a low-rank mean under a step not entrywise
+        sc_module.coherent_mean, [("W", 0.1, True, False)], FirstStepRefused)
+    + refusals(sc_module.coherent_mean, [("W", 0.1, True, False)], FirstStepRefused),
+    "tensor_engine.step_constants:_total.<locals>.merged": refusals(
+        sc_module._total, [([Stat(1.0, loss_kernel=KERNEL), Stat(1.0)],)]),
+    "tensor_engine.step_constants:_merged_along": refusals(
+        lambda sizes: sc_module._merged_along([Stat(1.0, along=Along(0.0, np.eye(n))) for n in sizes], [0.5,
+                                                                                                        0.5]), [((2,
+                                                                                                                  3),)]),
 }
 
 
-PLANTS = (ASSUMPTIONS | SDE | BUFFERS | SYMBOLIC | RULES | SMALL | TORCH_OPTIM | TORCH_MODEL | DROPOUT | OFFSETS | LEAN
+CASES = (ASSUMPTIONS | SDE | BUFFERS | SYMBOLIC | RULES | SMALL | TORCH_OPTIM | TORCH_MODEL | DROPOUT | OFFSETS | LEAN
           | STEP)

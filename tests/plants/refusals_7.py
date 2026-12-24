@@ -20,7 +20,7 @@ from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
 from tensor_engine.crossover import Crossover, Reach
-from tensor_engine.claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT, CLAIMS
+from tensor_engine.claims import ATTENTION_VALUE_WEIGHT_GRADIENT, CLAIMS
 from tensor_engine.claims.core import PROBABILITY_WEIGHTS
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
@@ -51,24 +51,19 @@ from tensor_engine.tp.series import Series
 from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, UserModule, _ModuleRecorder
 from tests.first_step_mhc_cases import BASE as MHC_BASE
 from tests.plants.refusals_3 import context
-from tests.plants import Plant, calls, guards
+from tests.plants import Refusal, calls, refusals
 from tests.plants.refusals_6 import mlp_derivation
 from tests.plants.validate import AT
 from tests.plants.refusals_2 import stack_ops
-from tests.step_constants_cases import (TWO_HEADS_BASE, predict, test_first_step_runs_through_attention_layer_norm_and_an_activation,
+from tests.step_constants_cases import (TWO_HEADS_BASE, predict,
+                                        test_first_step_runs_through_attention_layer_norm_and_an_activation,
                                         two_heads)
 from tests.test_bounds_rank import AUTO_MUON, FEEDS, _fed, _measured
 from tests.test_crossovers import _coverage as coverage_crossover
-from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection, _trace as moe_trace
+from tests.test_frontend_moe import TOKENS as MOE_TOKENS, _Selection as Selection
 from tests.test_update_norms import _concatenated_score as concatenated_score
 
 U = UnsupportedMeasurementError
-
-NOT_CHECKS = {
-    "tensor_engine.primitives.base:Primitive.limit": "unplantable: the default refuses unconditionally (a primitive "
-                                                     "without a limit rule), so no clean case returns",
-    "tensor_engine.primitives.base:undeclared": "unplantable: refuses unconditionally (an undeclared accumulation), "
-                                                "so no clean case returns"}
 
 
 # ----- validate -------------------------------------------------------------------------------------------------------
@@ -253,53 +248,45 @@ def _first_step(fault=None):
 
 
 VALIDATE = {
-    "tensor_engine.validate:Check._require_calibrated": Plant(replace(AT, uncalibrated="no null")._require_calibrated,
-                                                             AT._require_calibrated, raises=ValueError),
-    "tensor_engine.validate:Check.band": Plant(lambda: _capped(0.01).band(0.1), lambda: _capped(0.2).band(0.1),
-                                               raises=ValueError),
-    "tensor_engine.validate:Check.margin": Plant(lambda: replace(AT, seeds=1).margin(0.05), lambda: AT.margin(0.05),
-                                                 raises=ValueError),
-    "tensor_engine.validate:Check.seeds_needed": guards(lambda c, a: c.seeds_needed(a, 0.05), (AT, 0.1), [
+    "tensor_engine.validate:Check._require_calibrated": Refusal(replace(AT,
+                                                                        uncalibrated="no null")._require_calibrated, raises=ValueError),
+    "tensor_engine.validate:Check.band": Refusal(lambda: _capped(0.01).band(0.1), raises=ValueError),
+    "tensor_engine.validate:Check.margin": Refusal(lambda: replace(AT, seeds=1).margin(0.05), raises=ValueError),
+    "tensor_engine.validate:Check.seeds_needed": refusals(lambda c, a: c.seeds_needed(a, 0.05), [
         (replace(AT, se=math.nan), 0.1), (AT, 0.0), (AT, 1e-15)]),
-    "tensor_engine.validate:Deviation.__post_init__": guards(lambda kw: _deviation(**kw), ({"offset": -0.1},), [
+    "tensor_engine.validate:Deviation.__post_init__": refusals(lambda kw: _deviation(**kw), [
         ({"side": "both"},), ({"derived": True},), ({"offset": -0.1, "cap": 0.1},), ({"offset": 0.1},),
         ({"cap": -0.1},), ({"premises": (DENSE_GRADIENT_SUPPORT,)},), ({"offset": 0.0},), ({"offset": math.nan},),
         ({"offset": -math.inf},), ({"cap": math.nan},), ({"cap": math.inf},)]),
-    "tensor_engine.validate:GradientPass.contribution": Plant(lambda: _contribution(None),
-                                                              lambda: _contribution(torch.ones(2)), raises=ValueError),
-    "tensor_engine.validate:UserModule._nodes": Plant(lambda: _nodes_of("output", ROLES), lambda: _nodes_of("x", ROLES),
-                                                      raises=ValueError),
-    "tensor_engine.validate:_ModuleRecorder.run_node": Plant(lambda: _recorder("int"), _recorder, raises=U),
+    "tensor_engine.validate:GradientPass.contribution": Refusal(lambda: _contribution(None), raises=ValueError),
+    "tensor_engine.validate:UserModule._nodes": Refusal(lambda: _nodes_of("output", ROLES), raises=ValueError),
+    "tensor_engine.validate:_ModuleRecorder.run_node": Refusal(lambda: _recorder("int"), raises=U),
     "tensor_engine.validate:_ModuleRecorder.stream_nodes": (
-        Plant(lambda: _recorder("plain").stream_nodes("blocks"), lambda: _recorder().stream_nodes("blocks"), raises=U),
-        Plant(lambda: _unread_stream().stream_nodes("blocks"), lambda: _recorder().stream_nodes("blocks"), raises=U)),
-    "tensor_engine.validate:_classes": Plant(
-        lambda: V._classes(SimpleNamespace(loss_inputs=(_tensor(2),)), None),
-        lambda: V._classes(M.mlp(), Shape(MLP_BASE, {}, {})), raises=U),
-    "tensor_engine.validate:_distinct_inputs": guards(_distinct, (True, 4), [(True, 1), (False, 2)], U),
-    "tensor_engine.validate:_finite_reading": guards(V._finite_reading, (1.0, "q"), [(math.nan, "q")], U),
-    "tensor_engine.validate:_recorded_nodes": guards(lambda at: V._recorded_nodes(_recorder(), "t", at),
-                                                     (("outside", 0),), [(("outside", 99),)], U),
-    "tensor_engine.validate:_recorded_values": guards(_values, ("x",), [("x", "role"), ("output",)], U),
-    "tensor_engine.validate:_structural_position": guards(
-        lambda name, positions: V._structural_position(TRACED, positions, name), ("t", {"x": ("outside", 0)}),
+        Refusal(lambda: _recorder("plain").stream_nodes("blocks"), raises=U),
+        Refusal(lambda: _unread_stream().stream_nodes("blocks"), raises=U)),
+    "tensor_engine.validate:_classes": Refusal(
+        lambda: V._classes(SimpleNamespace(loss_inputs=(_tensor(2),)), None), raises=U),
+    "tensor_engine.validate:_distinct_inputs": refusals(_distinct, [(True, 1), (False, 2)], U),
+    "tensor_engine.validate:_finite_reading": refusals(V._finite_reading, [(math.nan, "q")], U),
+    "tensor_engine.validate:_recorded_nodes": refusals(lambda at: V._recorded_nodes(_recorder(), "t", at),
+                                                       [(("outside", 99),)], U),
+    "tensor_engine.validate:_recorded_values": refusals(_values, [("x", "role"), ("output",)], U),
+    "tensor_engine.validate:_structural_position": refusals(
+        lambda name, positions: V._structural_position(TRACED, positions, name),
         [("u", {}), ("t", {})], U),
-    "tensor_engine.validate:draw_inputs": guards(_drawn, (), [([2, 3],)], U),
-    "tensor_engine.validate:measure": guards(lambda kw: _tiny_measure(**kw), ({},), [
+    "tensor_engine.validate:draw_inputs": refusals(_drawn, [([2, 3],)], U),
+    "tensor_engine.validate:measure": refusals(lambda kw: _tiny_measure(**kw), [
         ({"step": 0},), ({"edit_rules": list},), ({"edit_rules": lambda rules: {}},),
         ({"nulls": {1: None}},)]) + (
-        Plant(lambda: _stepped(2), lambda: _stepped(0), raises=RuntimeError),
-        Plant(lambda: _measured(_fed(FEEDS["untied ones gain"][0]), 4, 8), _tiny_measure, raises=U),
-        Plant(_routed_measure, _tiny_measure, raises=U),
-        Plant(lambda: _unfed(True), lambda: _unfed(False), raises=U)),
-    "tensor_engine.validate:measure.<locals>.deferred": Plant(lambda: _stepped(1), lambda: _stepped(0),
-                                                              raises=RuntimeError),
-    "tensor_engine.validate:measure.<locals>.uses_counted": Plant(_routed_measure, _tiny_measure, raises=U),
-    "tensor_engine.validate:measure_first_step": guards(_first_step, (), [("zero",), ("two",)], U),
-    "tensor_engine.validate:measure_noise": guards(_noise, ("mean",), [("first",)]),
-    "tensor_engine.validate:measure_spectra.<locals>.eigenvalues": guards(_spectra, (False,), [(True,)], U),
+        Refusal(lambda: _stepped(2), raises=RuntimeError),
+        Refusal(lambda: _measured(_fed(FEEDS["untied ones gain"][0]), 4, 8), raises=U),
+        Refusal(_routed_measure, raises=U),
+        Refusal(lambda: _unfed(True), raises=U)),
+    "tensor_engine.validate:measure.<locals>.uses_counted": Refusal(_routed_measure, raises=U),
+    "tensor_engine.validate:measure_first_step": refusals(_first_step, [("zero",), ("two",)], U),
+    "tensor_engine.validate:measure_noise": refusals(_noise, [("first",)]),
+    "tensor_engine.validate:measure_spectra.<locals>.eigenvalues": refusals(_spectra, [(True,)], U),
 }
-
 
 
 # ----- primitives.base ------------------------------------------------------------------------------------------------
@@ -378,31 +365,28 @@ def _gradient(effective=ONE, **fields):
 
 DIMS = tuple(M.mlp().dims.values())
 BASE = {
-    "tensor_engine.primitives.base:Averaging.__post_init__": guards(_averaging, (ATTENTION_AVERAGE_ENERGY,),
-                                                                    [(UNWEIGHTED,)]),
-    "tensor_engine.primitives.base:_capped": guards(lambda given: base._capped(_pairs(WIDE, given), _pairs(SEQ),
-                                                                                  _named()),
-                                                    (True,), [(False,)], DerivationError),
-    "tensor_engine.primitives.base:_stored_transposed": guards(lambda axes, groups: base._stored_transposed(
-        _raw(axes, groups)), ((1, 0), ()), [((0, 1, 2), ()), ((1, 0), ("g",))], DerivationError),
-    "tensor_engine.primitives.base:_tighter": guards(lambda keys: base._tighter(_pairs(keys), _pairs(SEQ), _named()),
-                                                     (SEQ,), [(WIDE,)], DerivationError),
-    "tensor_engine.primitives.base:attr_axes": guards(lambda i: base.attr_axes(*_transformer_contract(), i, "over"),
-                                                      (0,), [(None,)], DerivationError),
-    "tensor_engine.primitives.base:feature_axis": guards(base.feature_axis, ((DIMS[0], DIMS[1]), (DIMS[1],), 1),
-                                                         [((DIMS[0], DIMS[1]), (DIMS[2],), 1)], DerivationError),
-    "tensor_engine.primitives.base:first_step_keys": guards(_keys, (4,), [(3,)], UnsupportedFirstStepError),
-    "tensor_engine.primitives.base:mapped_parameter": guards(base.mapped_parameter, (_map([2.0] * 3), 1.0),
-                                                             [(_map([1.0, 2.0, 3.0]), 1.0)], DerivationError),
-    "tensor_engine.primitives.base:read_pairs": guards(_read_pairs, (SEQ,), [(WIDE,)], DerivationError),
-    "tensor_engine.primitives.base:refuse_unknown_gain": guards(lambda kind: base.refuse_unknown_gain(
-        _mlp_op(kind)[1]), ("bias",), [("linear",)], FirstStepRefused),
-    "tensor_engine.primitives.base:visible_counts": guards(_visible, (_pairs(SEQ),), [(None,)], DerivationError),
-    "tensor_engine.primitives.base:weights_logits": guards(_weights_logits, (False,), [(True,)], DerivationError),
-    "tensor_engine.primitives.base:weight_gradient": guards(lambda kw: _gradient(**kw), ({},), [
+    "tensor_engine.primitives.base:Averaging.__post_init__": refusals(_averaging, [(UNWEIGHTED,)]),
+    "tensor_engine.primitives.base:_capped": refusals(lambda given: base._capped(_pairs(WIDE, given), _pairs(SEQ),
+                                                                                    _named()), [(False,)], DerivationError),
+    "tensor_engine.primitives.base:_stored_transposed": refusals(lambda axes, groups: base._stored_transposed(
+        _raw(axes, groups)), [((0, 1, 2), ()), ((1, 0), ("g",))], DerivationError),
+    "tensor_engine.primitives.base:_tighter": refusals(lambda keys: base._tighter(_pairs(keys), _pairs(SEQ), _named()),
+                                                       [(WIDE,)], DerivationError),
+    "tensor_engine.primitives.base:attr_axes": refusals(lambda i: base.attr_axes(*_transformer_contract(), i, "over"),
+                                                        [(None,)], DerivationError),
+    "tensor_engine.primitives.base:feature_axis": refusals(base.feature_axis,
+                                                           [((DIMS[0], DIMS[1]), (DIMS[2],), 1)], DerivationError),
+    "tensor_engine.primitives.base:first_step_keys": refusals(_keys, [(3,)], UnsupportedFirstStepError),
+    "tensor_engine.primitives.base:mapped_parameter": refusals(base.mapped_parameter,
+                                                               [(_map([1.0, 2.0, 3.0]), 1.0)], DerivationError),
+    "tensor_engine.primitives.base:read_pairs": refusals(_read_pairs, [(WIDE,)], DerivationError),
+    "tensor_engine.primitives.base:refuse_unknown_gain": refusals(lambda kind: base.refuse_unknown_gain(
+        _mlp_op(kind)[1]), [("linear",)], FirstStepRefused),
+    "tensor_engine.primitives.base:visible_counts": refusals(_visible, [(None,)], DerivationError),
+    "tensor_engine.primitives.base:weights_logits": refusals(_weights_logits, [(True,)], DerivationError),
+    "tensor_engine.primitives.base:weight_gradient": refusals(lambda kw: _gradient(**kw), [
         ({"effective": WIDE},), ({"share": WIDE},), ({"spans": (WIDE,)},)]),
 }
-
 
 
 # ----- primitives.reshape ---------------------------------------------------------------------------------------------
@@ -446,38 +430,35 @@ def _limit(attrs, layout=None, mask=None, kept=True):
 
 
 RESHAPE_PLANTS = {
-    "tensor_engine.primitives.reshape:Reshape._executed_links": guards(
-        lambda order: RESHAPE._executed_links(reshape_op({"order": order}), ("batch", A, B)), ((0, 1, 2),),
+    "tensor_engine.primitives.reshape:Reshape._executed_links": refusals(
+        lambda order: RESHAPE._executed_links(reshape_op({"order": order}), ("batch", A, B)),
         [((0, 1),)], DerivationError),
-    "tensor_engine.primitives.reshape:Reshape.axis_links": guards(
+    "tensor_engine.primitives.reshape:Reshape.axis_links": refusals(
         lambda attrs, before, layout, after=(A, B), placement=None: RESHAPE.axis_links(
             reshape_op(attrs, before, after, layout, placement)),
-        ({"order": (0, 1, 2, 3)}, (A, B), None),
         [({}, (A, B), ("batch", B, A)), ({"order": (0, 1, 2, 3)}, (A, A), None), ({"order": (0, 1, 2)}, (A, B), None),
          ({"physical_index": (2, 0)}, (A, B), None, (B,)),
          ({"order": (0, 1, 2)}, (A, B), None, (A, B), ("batch", "t", "s", A, B))], DerivationError),
-    "tensor_engine.primitives.reshape:Reshape.limit": guards(
-        lambda attrs, layout=None, mask=None, kept=True: _limit(attrs, layout, mask, kept), ({},),
+    "tensor_engine.primitives.reshape:Reshape.limit": refusals(
+        lambda attrs, layout=None, mask=None, kept=True: _limit(attrs, layout, mask, kept),
         [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),
          ({}, None, None, False)], LimitRefusal),
-    "tensor_engine.primitives.reshape:Reshape.slice": guards(_sliced, ((1, 0),), [
+    "tensor_engine.primitives.reshape:Reshape.slice": refusals(_sliced, [
         (0,), (slice(0, 1),), ([1],), ((1, True),), ((1, [True, False, True, False]),), ((1, [True, 2]),),
         ((1, np.array([True, False, True, False])),), ((1, torch.tensor([True, False, True, False])),)]),
-    "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0, (1, 0)), [(1,), (0, (0, 0))]),
-    "tensor_engine.primitives.reshape:_run": guards(_run, ({"physical_shape": (2, 2, 3)},), [
+    "tensor_engine.primitives.reshape:Reshape.reshape": refusals(_reshaped, [(1,), (0, (0, 0))]),
+    "tensor_engine.primitives.reshape:_run": refusals(_run, [
         ({"physical_shape": (2, 5)},), ({"position_index": (1, 0)}, (A,), (B,), (2, 4, 2)),
         ({"slice": True}, (A,), (B,), (2, 4, 2))], (ValueError, ValueError, UnsupportedMeasurementError)),
-    "tensor_engine.primitives.reshape:_run.<locals>.runtime_extent": guards(
-        lambda leaf: _run({"physical_shape": (2, 2, leaf)}), (("input", "x", 1),), [("seq",)]),
-    "tensor_engine.primitives.reshape:_features": guards(
-        lambda layout: reshape_module._features(SimpleNamespace(name="t", dims=(A, B)), layout), (("batch", A, B),),
+    "tensor_engine.primitives.reshape:_run.<locals>.runtime_extent": refusals(
+        lambda leaf: _run({"physical_shape": (2, 2, leaf)}), [("seq",)]),
+    "tensor_engine.primitives.reshape:_features": refusals(
+        lambda layout: reshape_module._features(SimpleNamespace(name="t", dims=(A, B)), layout),
         [(("batch", B, A),)], DerivationError),
-    "tensor_engine.primitives.reshape:_linked": guards(
+    "tensor_engine.primitives.reshape:_linked": refusals(
         lambda before, pairs: reshape_module._linked(reshape_op({}), before, ("batch", A, B), pairs),
-        (("batch", A, B), [(0, 0), (1, 1), (2, 2)]),
         [(("batch", ("mul", A, B)), [(1, 1)]), (("batch", A, B), [(0, 0), (1, 2)])], DerivationError),
 }
-
 
 
 # ----- primitives.mix -------------------------------------------------------------------------------------------------
@@ -562,21 +543,19 @@ def _mixed_stream_backward(gradient):
 
 
 MIX = {
-    "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
-        _mixed_stream_backward, ({},), [({"along": None},), ({"radial": None},), ({"oblique": True},)],
+    "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": refusals(
+        _mixed_stream_backward, [({"along": None},), ({"radial": None},), ({"oblique": True},)],
         UnsupportedFirstStepError),
     "tensor_engine.primitives.mix:Mix.first_step": (
-        *guards(lambda kw: _mixed(**kw), ({"targets": False},), [({},), ({"width": 0, "copies": False},)],
-                FirstStepRefused),
-        Plant(_paired_first_step, lambda: _mixed(targets=False), raises=FirstStepRefused)),
-    "tensor_engine.primitives.mix:Mix.mix": guards(_mix_built, ("n", "nd", "n"), [
+        *refusals(lambda kw: _mixed(**kw), [({},), ({"width": 0, "copies": False},)], FirstStepRefused),
+        Refusal(_paired_first_step, raises=FirstStepRefused)),
+    "tensor_engine.primitives.mix:Mix.mix": refusals(_mix_built, [
         ("n", "nd", ""), ("tn", "nd", "n"), ("nt", "dn", "n"), ("nt", "nd", "n", SEQ)],
         (ValueError, ValueError, ValueError, DerivationError)),
     "tensor_engine.primitives.mix:Mix.trace": (
-        *guards(_mix_traced, ("clean",), [("position",), ("feature",)], FrontendError),
-        Plant(_misplaced, lambda: _mix_traced("clean"), raises=FrontendError)),
+        *refusals(_mix_traced, [("position",), ("feature",)], FrontendError),
+        Refusal(_misplaced, raises=FrontendError)),
 }
-
 
 
 # ----- crossover ------------------------------------------------------------------------------------------------------
@@ -599,24 +578,22 @@ def _shrunk_coverage(shrunk: bool):
 
 ABOVE = {"holds": "above", "kind": "sum"}
 CROSSOVER = {
-    "tensor_engine.crossover:Crossover.__post_init__": guards(lambda kw: _crossover(**kw), ({},), [
+    "tensor_engine.crossover:Crossover.__post_init__": refusals(lambda kw: _crossover(**kw), [
         ({"holds": "sideways"},), ({"regime": "bogus"},), ({"kind": "sum"},), ({"span": (0.0, 1.0)},),
         ({"held": (("depth", 2.0),)},)]),
-    "tensor_engine.crossover:Crossover.applies": guards(lambda step: _crossover().applies(step), (1,), [(0,)]),
-    "tensor_engine.crossover:Crossover.min_ratio": guards(
-        lambda leading: _crossover(**ABOVE, leading=Fraction(leading), dropped=Fraction(0)).min_ratio(0.1), (1,),
+    "tensor_engine.crossover:Crossover.applies": refusals(lambda step: _crossover().applies(step), [(0,)]),
+    "tensor_engine.crossover:Crossover.min_ratio": refusals(
+        lambda leading: _crossover(**ABOVE, leading=Fraction(leading), dropped=Fraction(0)).min_ratio(0.1),
         [(-1,)]),
-    "tensor_engine.crossover:Reach.__post_init__": guards(lambda kw: _reach(**kw), ({},), [
+    "tensor_engine.crossover:Reach.__post_init__": refusals(lambda kw: _reach(**kw), [
         ({"coefficient": None},), ({"coefficient": None, "why": "w", "cycle": True},),
         ({"coefficient": None, "why": "w", "tied": True},)]),
-    "tensor_engine.crossover:Reach.law": guards(lambda tied: _reach(tied=tied).law(), (False,), [(True,)]),
-    "tensor_engine.crossover:coverage_max_ratio": guards(
-        lambda draws, covered: crossover.coverage_max_ratio(coverage_crossover(draws, covered), 0.1), (8, 2), [(2, 8)],
+    "tensor_engine.crossover:Reach.law": refusals(lambda tied: _reach(tied=tied).law(), [(True,)]),
+    "tensor_engine.crossover:coverage_max_ratio": refusals(
+        lambda draws, covered: crossover.coverage_max_ratio(coverage_crossover(draws, covered), 0.1), [(2, 8)],
         DerivationError),
-    "tensor_engine.crossover:coverage_max_ratio.<locals>.at": guards(_shrunk_coverage, (False,), [(True,)],
-                                                                      ArithmeticError),
+    "tensor_engine.crossover:coverage_max_ratio.<locals>.at": refusals(_shrunk_coverage, [(True,)], ArithmeticError),
 }
-
 
 
 # ----- param_geometry -------------------------------------------------------------------------------------------------
@@ -649,25 +626,22 @@ def _step_count(step_batch: Fraction):
 
 
 PARAM_GEOMETRY = {
-    "tensor_engine.param_geometry:ParamGeometry._lookup_rows": guards(
-        lambda uses: PG.ParamGeometry(VOCAB, ONE, lookup_only=True, uses=uses)._lookup_rows, (VOCAB,), [(SEQ,)],
+    "tensor_engine.param_geometry:ParamGeometry._lookup_rows": refusals(
+        lambda uses: PG.ParamGeometry(VOCAB, ONE, lookup_only=True, uses=uses)._lookup_rows, [(SEQ,)],
         DerivationError),
-    "tensor_engine.param_geometry:_use_read": guards(_use_read, (), [(("out",),)]),
-    "tensor_engine.param_geometry:norm_value": guards(lambda kind: PG.norm_value(_spectral(kind), 0, torch.eye(4)),
-                                                      ("spectral",), [(None,)], DerivationError),
-    "tensor_engine.param_geometry:param_geometry": guards(_geometry, (), [(-WIDE,), (WIDE, SEQ)],
-                                                          (ValueError, DerivationError)),
-    "tensor_engine.param_geometry:routed_share": guards(PG.routed_share, (4, Fraction(1, 2), "w"),
-                                                        [(3, Fraction(1, 2), "w")], DerivationError),
-    "tensor_engine.param_geometry:slice_bounds": guards(PG.slice_bounds, ((Fraction(1, 3), Fraction(2, 3)), 6),
-                                                        [((Fraction(1, 3), Fraction(2, 3)), 4)]),
-    "tensor_engine.param_geometry:step_count": guards(_step_count, (Fraction(2),), [(Fraction(1, 2),)], DerivationError),
-    "tensor_engine.param_geometry:spectral_factor": guards(
-        lambda kind: PG.spectral_factor(_spectral(kind), 0, (4, 4)), ("spectral",), [(None,)], DerivationError),
-    "tensor_engine.param_geometry:summed": guards(lambda *counts: PG.summed("uses", counts), ((WIDE, 1), (ONE, 1)),
-                                                  [((WIDE, 1), (SEQ, 1))], DerivationError),
+    "tensor_engine.param_geometry:_use_read": refusals(_use_read, [(("out",),)]),
+    "tensor_engine.param_geometry:norm_value": refusals(lambda kind: PG.norm_value(_spectral(kind), 0, torch.eye(4)),
+                                                        [(None,)], DerivationError),
+    "tensor_engine.param_geometry:param_geometry": refusals(_geometry, [(-WIDE,), (WIDE, SEQ)],
+                                                            (ValueError, DerivationError)),
+    "tensor_engine.param_geometry:routed_share": refusals(PG.routed_share, [(3, Fraction(1, 2), "w")], DerivationError),
+    "tensor_engine.param_geometry:slice_bounds": refusals(PG.slice_bounds, [((Fraction(1, 3), Fraction(2, 3)), 4)]),
+    "tensor_engine.param_geometry:step_count": refusals(_step_count, [(Fraction(1, 2),)], DerivationError),
+    "tensor_engine.param_geometry:spectral_factor": refusals(
+        lambda kind: PG.spectral_factor(_spectral(kind), 0, (4, 4)), [(None,)], DerivationError),
+    "tensor_engine.param_geometry:summed": refusals(lambda *counts: PG.summed("uses", counts),
+                                                    [((WIDE, 1), (SEQ, 1))], DerivationError),
 }
-
 
 
 # ----- fx_rewrites ----------------------------------------------------------------------------------------------------
@@ -702,16 +676,15 @@ def _stacked(listed: bool):
 
 
 FX_REWRITES = {
-    "tensor_engine.fx_rewrites:_fake_shapes": guards(
-        lambda inner: fx_rewrites._fake_shapes(_gm(lambda a, b: a @ b), (torch.ones(2, 3), torch.ones(inner, 4))),
-        (3,), [(5,)], FrontendError),
-    "tensor_engine.fx_rewrites:einsum_plan": guards(lambda equation, count=2: fx_rewrites.einsum_plan(
-        "e", equation, count), ("ij,jk->ik",), [("ij,jk",), ("ij->ij",), ("ii,ij->j",), ("ij->i", 1),
+    "tensor_engine.fx_rewrites:_fake_shapes": refusals(
+        lambda inner: fx_rewrites._fake_shapes(_gm(lambda a, b: a @ b), (torch.ones(2, 3), torch.ones(inner,
+                                                                                                      4))), [(5,)], FrontendError),
+    "tensor_engine.fx_rewrites:einsum_plan": refusals(lambda equation, count=2: fx_rewrites.einsum_plan(
+        "e", equation, count), [("ij,jk",), ("ij->ij",), ("ii,ij->j",), ("ij->i", 1),
                                                ("ijk,jkl->il",)], FrontendError),
-    "tensor_engine.fx_rewrites:einsums_as_matmul": guards(_equation, (True,), [(False,)], FrontendError),
-    "tensor_engine.fx_rewrites:stacks_as_cat": guards(_stacked, (True,), [(False,)], FrontendError),
+    "tensor_engine.fx_rewrites:einsums_as_matmul": refusals(_equation, [(False,)], FrontendError),
+    "tensor_engine.fx_rewrites:stacks_as_cat": refusals(_stacked, [(False,)], FrontendError),
 }
-
 
 
 # ----- tp.series ------------------------------------------------------------------------------------------------------
@@ -723,15 +696,13 @@ def _smooth(**options):
 
 
 SERIES = {
-    "tensor_engine.tp.series:Series.value_rms": guards(
-        lambda floor: Series(floor=floor).value_rms(2.0) if floor else Series.of(torch.ones(3)).value_rms(2.0),
-        (None,), [(series.Floor(Fraction(0)),)], LimitRefusal),
-    "tensor_engine.tp.series:_shape_of": guards(lambda like: series._shape_of(Series(), like), (torch.ones(2),),
-                                                [(None,)]),
-    "tensor_engine.tp.series:l2_clamp_branches": guards(
+    "tensor_engine.tp.series:Series.value_rms": refusals(
+        lambda floor: Series(floor=floor).value_rms(2.0) if floor else Series.of(torch.ones(3)).value_rms(2.0), [(series.Floor(Fraction(0)),)], LimitRefusal),
+    "tensor_engine.tp.series:_shape_of": refusals(lambda like: series._shape_of(Series(), like), [(None,)]),
+    "tensor_engine.tp.series:l2_clamp_branches": refusals(
         lambda eps: series.l2_clamp_branches(Series.of(torch.ones(2, 3)), lambda t: t.sum(-1), eps,
-                                             series.Scalar(1.0), torch.ones(2, 3)), (1.0,), [(-1.0,)]),
-    "tensor_engine.tp.series:smooth": guards(lambda kw: _smooth(**kw), ({},), [
+                                             series.Scalar(1.0), torch.ones(2, 3)), [(-1.0,)]),
+    "tensor_engine.tp.series:smooth": refusals(lambda kw: _smooth(**kw), [
         ({"active": [True, True]},), ({"roles": ["bogus"]},), ({"window": Fraction(10), "all_orders": True},)],
         (ValueError, ValueError, LimitRefusal)),
 }
@@ -765,23 +736,22 @@ def _score(kind: str):
 
 
 SCORE_CLIP = {
-    "tensor_engine.score_clip:_score_components": guards(_score, ("clean",), [
+    "tensor_engine.score_clip:_score_components": refusals(_score, [
         ("one_sided",), ("axes",), ("counts",), ("incompatible",)], DerivationError),
-    "tensor_engine.score_clip:clip_plan": guards(_score, ("clean",), [("unscalable",), ("overlap",)],
-                                                 DerivationError),
+    "tensor_engine.score_clip:clip_plan": refusals(_score, [("unscalable",), ("overlap",)], DerivationError),
 }
 
 
 # ----- rulelang -------------------------------------------------------------------------------------------------------
 RULELANG = {
-    "tensor_engine.rulelang:Acting.__post_init__": guards(
-        lambda e, init, grown: rulelang.Acting(e, init, grown, True), (rulelang.Cat(X, X), (0,), (1,)),
+    "tensor_engine.rulelang:Acting.__post_init__": refusals(
+        lambda e, init, grown: rulelang.Acting(e, init, grown, True),
         [(X, (0,), (1,)), (rulelang.Cat(X, X), (0,), (0,)), (rulelang.Cat(X, X), (0,), (5,))],
         (TypeError, ValueError, ValueError)),
-    "tensor_engine.rulelang:Fail.__init__": guards(lambda arg: rulelang.Fail("w", a=arg), (X,),
-                                                   [(rulelang.Fail("inner"),)]),
-    "tensor_engine.rulelang:RuleSet.__post_init__": guards(
-        lambda first: rulelang.RuleSet("r", X, X, rulelang.Each(X, first)), (0,), [(1,)]),
+    "tensor_engine.rulelang:Fail.__init__": refusals(lambda arg: rulelang.Fail("w", a=arg),
+                                                     [(rulelang.Fail("inner"),)]),
+    "tensor_engine.rulelang:RuleSet.__post_init__": refusals(
+        lambda first: rulelang.RuleSet("r", X, X, rulelang.Each(X, first)), [(1,)]),
 }
 
 
@@ -804,10 +774,10 @@ def _scale_limit(table: bool):
 
 
 SCALE_PLANTS = {
-    "tensor_engine.primitives.scale:Scale.limit": guards(_scale_limit, (False,), [(True,)], LimitRefusal),
-    "tensor_engine.primitives.scale:Scale.limit_fluctuation": guards(
+    "tensor_engine.primitives.scale:Scale.limit": refusals(_scale_limit, [(True,)], LimitRefusal),
+    "tensor_engine.primitives.scale:Scale.limit_fluctuation": refusals(
         lambda table: SCALE.limit_fluctuation(_scale_op(table), SimpleNamespace(factor=lambda op: series.Scalar(2.0)),
-                                              0, Fraction(0), 1.0), (False,), [(True,)], LimitRefusal),
+                                              0, Fraction(0), 1.0), [(True,)], LimitRefusal),
 }
 
 
@@ -980,39 +950,35 @@ def _residual_step(normalized=False, same=False):
 
 REST = {
     "tensor_engine.primitives.base:Primitive.first_step": (
-        Plant(lambda: _derived_scale(table=[1.0, 2.0]), _derived_scale, raises=UnsupportedFirstStepError),
-        Plant(lambda: _derived_scale(excluded="stated"), _derived_scale, raises=UnsupportedFirstStepError),
-        Plant(lambda: _derived_product(True), _derived_product, raises=UnsupportedFirstStepError),
-        Plant(lambda: _two_growths(True), lambda: _two_growths(False), raises=UnsupportedFirstStepError),
-        *(Plant(lambda fn=fn: _labelled(fn, True), lambda fn=fn: _labelled(fn, False), raises=UnsupportedFirstStepError)
+        Refusal(lambda: _derived_scale(table=[1.0, 2.0]), raises=UnsupportedFirstStepError),
+        Refusal(lambda: _derived_scale(excluded="stated"), raises=UnsupportedFirstStepError),
+        Refusal(lambda: _derived_product(True), raises=UnsupportedFirstStepError),
+        Refusal(lambda: _two_growths(True), raises=UnsupportedFirstStepError),
+        *(Refusal(lambda fn=fn: _labelled(fn, True), raises=UnsupportedFirstStepError)
           for fn in ("add", "sub", "neg")),
-        Plant(lambda: _residual_step(normalized=True), _residual_step, raises=UnsupportedFirstStepError),
-        Plant(lambda: _residual_step(same=True), _residual_step, raises=UnsupportedFirstStepError),
-        Plant(lambda: _activation_step(broken=True), lambda: _activation_step(fn="leaky_relu@0.2"),
-              raises=UnsupportedFirstStepError),
-        *(Plant(lambda kind=kind, f=f: _parameter_step(kind, f), lambda kind=kind: _parameter_step(kind),
-                raises=UnsupportedFirstStepError)
+        Refusal(lambda: _residual_step(normalized=True), raises=UnsupportedFirstStepError),
+        Refusal(lambda: _residual_step(same=True), raises=UnsupportedFirstStepError),
+        Refusal(lambda: _activation_step(broken=True), raises=UnsupportedFirstStepError),
+        *(Refusal(lambda kind=kind, f=f: _parameter_step(kind, f), raises=UnsupportedFirstStepError)
           for kind, f in (("bias", _unlabelled), ("gain", _unlabelled), ("bias", _led), ("gain", _led))),
-        Plant(lambda: _parameter_step("bias", _scaled_parameter), lambda: _parameter_step("bias"),
-              raises=FirstStepRefused),     # a drawn parameter times a constant is read as a gain
-        Plant(lambda: _offset_step(True), lambda: _offset_step(False), raises=UnsupportedFirstStepError),
-        Plant(lambda: _parameter_step("bias", reread=True), lambda: _parameter_step("bias"), raises=UnsupportedFirstStepError)),
-    "tensor_engine.step_constants:pointwise_rule": Plant(lambda: _activation_step(0.5), lambda: _activation_step(0.0),
-                                                         raises=UnsupportedFirstStepError),
-    "tensor_engine.grades:Expression.grade": guards(lambda e: e.grade, (STATE,),
-                                                    [(grades.Polynomial(STATE, (1, 3), 1),)], grades.GradeError),
-    "tensor_engine.grades:Expression.powers_of": guards(lambda e, node: e.powers_of(node), (SIZE, STATE),
-                                                        [(STATE, SIZE)], grades.GradeError),
-    "tensor_engine.grades:Expression.without": guards(lambda e: e.without((SIZE,)), (SIZE,), [(STATE,)],
-                                                      grades.GradeError),
-    "tensor_engine._parametric_affine:_strict_witness_uncached": guards(_strict, (), [("unbounded",), ("disagree",)]),
-    "tensor_engine.primitives.depth_push:DepthPush.depth_push": guards(_pushed, ("stack",), [("input",),
-                                                                                              ("stream",)]),
-    "tensor_engine.formats:Format.round": guards(E4M3.round, (Fraction(1, 3),), [(Fraction(1000),)]),
-    "tensor_engine.topk_dispatch:_Region.__init__": Plant(
-        lambda: trace(lambda width: Selection(width, largest=False), MOE_TOKENS, (8, 16), {"tokens": "BT"}),
-        moe_trace, raises=FrontendError),
+        Refusal(lambda: _parameter_step("bias", _scaled_parameter),
+                raises=FirstStepRefused),     # a drawn parameter times a constant is read as a gain
+        Refusal(lambda: _offset_step(True), raises=UnsupportedFirstStepError),
+        Refusal(lambda: _parameter_step("bias", reread=True), raises=UnsupportedFirstStepError)),
+    "tensor_engine.step_constants:pointwise_rule": Refusal(lambda: _activation_step(0.5),
+                                                           raises=UnsupportedFirstStepError),
+    "tensor_engine.grades:Expression.grade": refusals(lambda e: e.grade,
+                                                      [(grades.Polynomial(STATE, (1, 3), 1),)], grades.GradeError),
+    "tensor_engine.grades:Expression.powers_of": refusals(lambda e, node: e.powers_of(node),
+                                                          [(STATE, SIZE)], grades.GradeError),
+    "tensor_engine.grades:Expression.without": refusals(lambda e: e.without((SIZE,)), [(STATE,)], grades.GradeError),
+    "tensor_engine._parametric_affine:_strict_witness_uncached": refusals(_strict, [("unbounded",), ("disagree",)]),
+    "tensor_engine.primitives.depth_push:DepthPush.depth_push": refusals(_pushed, [("input",), ("stream",)]),
+    "tensor_engine.formats:Format.round": refusals(E4M3.round, [(Fraction(1000),)]),
+    "tensor_engine.topk_dispatch:_Region.__init__": Refusal(
+        lambda: trace(lambda width: Selection(width, largest=False), MOE_TOKENS, (8, 16),
+                      {"tokens": "BT"}), raises=FrontendError),
 }
 
-PLANTS = (VALIDATE | BASE | RESHAPE_PLANTS | MIX | CROSSOVER | PARAM_GEOMETRY | FX_REWRITES | SERIES
+CASES = (VALIDATE | BASE | RESHAPE_PLANTS | MIX | CROSSOVER | PARAM_GEOMETRY | FX_REWRITES | SERIES
           | SCORE_CLIP | RULELANG | SCALE_PLANTS | REST)

@@ -100,6 +100,7 @@ from tensor_engine.claims import credit, positivity, rests
 from tensor_engine.claims.core import TERMS_BOUNDS
 from tensor_engine.claims.lean_credit import own_conditions, rows as credit_rows, side as credit_side
 from tensor_engine.verification import CREDITED
+from tensor_engine.checks import Guarded, guard
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -1990,6 +1991,7 @@ def read_ledger(path: Path = LEDGER) -> dict[str, int]:
             if line and not line.startswith("#") for theorem, count in [line.split()]}
 
 
+@guard(Guarded.COEFFICIENT)
 def check_hypotheses(statements, ledger: dict[str, int]) -> list[str]:
     """Each claim-theorem hypothesis (a `base` one of a scaling theorem aside) that maps to nothing: an unknown tag key,
     and a theorem whose untagged count differs from its ledger count; and each listed tag no hypothesis uses. An `hp_`

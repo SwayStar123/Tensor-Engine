@@ -13,12 +13,6 @@ from tests.primcheck_replay import OPS
 FILE = Path(__file__).resolve().relative_to(Path(__file__).resolve().parents[2]).as_posix()
 RULE = {(FILE, "last_statement_if")}
 
-NOT_CHECKS = {
-    "tests.branch_coverage:_inside": "whether an instruction's position lies in a source span: a geometry helper",
-    "tests.branch_coverage:BranchRecorder._operand": "whether a jump lands on an operand of its own condition: a "
-                                                     "geometry helper of `arms`",
-}
-
 
 def last_statement_if(x):
     if x:
@@ -92,7 +86,7 @@ def corrupted(corrupt) -> dict:
     return dump
 
 
-PLANTS = {
+CASES = {
     "tests.branch_coverage:unreviewed": (Plant(lambda: _branches(1), lambda: _branches(0, 1)),
                                          Plant(lambda: _branches(1), lambda: _branches(1, reviewed=True))),
     "tests.primcheck_audit:checked_witnesses": tuple(

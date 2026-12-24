@@ -39,8 +39,7 @@ from tensor_engine.newton_schulz import newton_schulz_energy
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.parametric import (ParameterRegion, ParametricAtlas, ParametricFamily, ParametricPin, ParametricRow,
-                                      RegionalCertificate)
+from tensor_engine.parametric import (ParametricAtlas, ParametricFamily, ParametricPin, ParametricRow)
 from tensor_engine.parametric_explore import (AtlasUncertified, _SparseFactorization, _split_tree, _solve_region,
                                               _unbounded_certificate, _Uncovered, explore)
 from tensor_engine.precision import stagnation
@@ -60,7 +59,7 @@ from tensor_engine.torch_ops import _map, id_reads, input_ids, shared_range
 from tensor_engine.torch_routing import AuxFreeBias
 from tensor_engine.tp.program import LimitModel, LogitsGrow, Trace, to_scalar, transform_of
 from tensor_engine.tp.series import Saturated, Series
-from tests.plants import Plant, calls, guards
+from tests.plants import Plant, Refusal, calls, refusals
 from tests.plants.engine_rest import CHOSEN, EITHER, INFEASIBLE, SYMBOLIC, UNBOUNDED, form
 from tests.plants.refusals_3 import _validate_shape, context
 from tests.plants.refusals_5 import _concat_shape
@@ -85,8 +84,7 @@ def _graph(act):
 
 def _graph_guard(check, clean, faults) -> tuple[Plant, ...]:
     """`guards` on a fresh graph each call: ``check(graph, x, *args)``."""
-    return tuple(Plant(_graph(lambda g, x, a=a: check(g, x, *a)), _graph(lambda g, x: check(g, x, *clean)),
-                       raises=ValueError) for a in faults)
+    return tuple(Refusal(_graph(lambda g, x, a=a: check(g, x, *a)), raises=ValueError) for a in faults)
 
 
 def _parameter(g, x, name, shared, *out):
@@ -142,10 +140,10 @@ def _fixed_ids(f):
 SHIFTED_IDS = SimpleNamespace(name="shifted", encoding="one_hot", dims=(VOCAB,), ids=IdMap(       # t - 1: row -1 at 0
     VOCAB, Mono(), 0, 8, 1, False, torch.int64, ((8, 8),), ((None, lambda t: t - 1),)))
 GRAPH = {
-    "tensor_engine.graph:Dim.validate_extent": guards(Dim("d", Mono(), 4).validate_extent, (4,), [(5,)]),
+    "tensor_engine.graph:Dim.validate_extent": refusals(Dim("d", Mono(), 4).validate_extent, [(5,)]),
     "tensor_engine.graph:Graph._op": (
-        *guards(_after_reduction, (False,), [(True,)], DerivationError),
-        *guards(_stream_role, ("start",), [("update",)], AssertionError)),
+        *refusals(_after_reduction, [(True,)], DerivationError),
+        *refusals(_stream_role, [("update",)], AssertionError)),
     "tensor_engine.graph:Graph._param": (
         *_graph_guard(_parameter, ("V", False), [("W", True, Dim("e", Mono(), 2)), ("W", False)]),
         *_graph_guard(_traced_constant, (1.0,), [(None,)])),
@@ -173,22 +171,19 @@ GRAPH = {
         ((4,),), (("d",), None, 0), (("d", "d"), None, 2), ((Count(Mono()),),), (("d",), ((0, 1), 3))]),
     "tensor_engine.graph:Reduction.of.<locals>.base": _graph_guard(
         _reduced, ((Count(Mono()),), ((1,), 3)), [((Count(Mono(), ("input", "y", 1)),), ((1,), 3))]),
-    "tensor_engine.graph:_unreserved": guards(_unreserved, ("dim", ("width",)), [("dim", (":width",))]),
-    "tensor_engine.graph:count_value": guards(count_value, (("add", 1, 2), None), [(("bogus", 1), None)]),
-    "tensor_engine.graph:IdMap.at": guards(IdMap(VOCAB, Mono(), 0, 4, 5, False, torch.int64, ((8, 8),),
-                                                 (((8, 8), abs),)).at,
-                                           (8, 8), [(16, 16)]),
-    "tensor_engine.torch_ops:id_reads": guards(id_reads, (TOKEN_INPUT, lambda d: 8),
-                                             [(TOKEN_INPUT, lambda d: 8, [0.5, 0.5])]),
-    "tensor_engine.torch_ops:shared_range": guards(shared_range, ([12, 4],), [([11, 4],)]),
-    "tensor_engine.torch_ops:_map": guards(     # 4 rows at the traced 8 ids; at 16, t reaches 16, t % 4 its 4
-        _map, (_fixed_ids(lambda t: t % 4), lambda d: 16), [(_fixed_ids(lambda t: t), lambda d: 16)]),
-    "tensor_engine.torch_ops:input_ids": guards(
-        input_ids, (TOKEN_INPUT, torch.tensor([7]), lambda d: 8),
+    "tensor_engine.graph:_unreserved": refusals(_unreserved, [("dim", (":width",))]),
+    "tensor_engine.graph:count_value": refusals(count_value, [(("bogus", 1), None)]),
+    "tensor_engine.graph:IdMap.at": refusals(IdMap(VOCAB, Mono(), 0, 4, 5, False, torch.int64, ((8, 8),),
+                                                   (((8, 8), abs),)).at, [(16, 16)]),
+    "tensor_engine.torch_ops:id_reads": refusals(id_reads, [(TOKEN_INPUT, lambda d: 8, [0.5, 0.5])]),
+    "tensor_engine.torch_ops:shared_range": refusals(shared_range, [([11, 4],)]),
+    "tensor_engine.torch_ops:_map": refusals(     # 4 rows at the traced 8 ids; at 16, t reaches 16, t % 4 its 4
+        _map, [(_fixed_ids(lambda t: t), lambda d: 16)]),
+    "tensor_engine.torch_ops:input_ids": refusals(
+        input_ids,
         [(TOKEN_INPUT, torch.tensor([-1]), lambda d: 8), (TOKEN_INPUT, torch.tensor([8]), lambda d: 8),
          (SHIFTED_IDS, torch.tensor([0]), lambda d: 8)]),
-    "tensor_engine.graph:parameter_axes": guards(
-        parameter_axes, (((d := Dim("d", Mono(), 4)),), (d,), "W"), [((d,), (Dim("e", Mono(), 4),), "W")]),
+    "tensor_engine.graph:parameter_axes": refusals(parameter_axes, [((Dim("d", Mono(), 4),), (Dim("e", Mono(), 4),), "W")]),
 }
 
 
@@ -274,80 +269,76 @@ def _lag_sum(*values):
 
 NUMERICS = {
     "tensor_engine.constants:_correlation": (
-        *guards(_closed_correlation, ("relu", 0.5), [("relu", 1.5)]),
-        *guards(_closed_correlation, ("relu", 0.5), [("relu", 0.5, True)], DerivationError),
-        *guards(lambda r: constants._correlation("relu", r, 0.5, False), (1.0,), [(0.0,)], DerivationError),
-        *guards(lambda fn: constants._correlation(fn, 0.0, 0.5, True), ("gelu",), [("relu",)], DerivationError),
-        *guards(constants._correlation, ("exp", 1e-200, 0.5, False), [("abs", 1e-200, 0.5, True)], DerivationError)),
-    "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
-    "tensor_engine.constants:gaussian_mean": guards(constants.gaussian_mean, (np.square,), [(np.square, 0.0)]),
-    "tensor_engine.constants:gaussian_mean_vector": guards(
-        lambda c: constants.gaussian_mean_vector(lambda u: u[..., 0] ** 2, c), ([[1.0]],), [([[-1.0]],)]),
+        *refusals(_closed_correlation, [("relu", 1.5)]),
+        *refusals(_closed_correlation, [("relu", 0.5, True)], DerivationError),
+        *refusals(lambda r: constants._correlation("relu", r, 0.5, False), [(0.0,)], DerivationError),
+        *refusals(lambda fn: constants._correlation(fn, 0.0, 0.5, True), [("relu",)], DerivationError),
+        *refusals(constants._correlation, [("abs", 1e-200, 0.5, True)], DerivationError)),
+    "tensor_engine.constants:_gaussian": refusals(constants._gaussian, [("sqrt",)], DerivationError),
+    "tensor_engine.constants:gaussian_mean": refusals(constants.gaussian_mean, [(np.square, 0.0)]),
+    "tensor_engine.constants:gaussian_mean_vector": refusals(
+        lambda c: constants.gaussian_mean_vector(lambda u: u[..., 0] ** 2, c), [([[-1.0]],)]),
     "tensor_engine.constants:scalar_moments": (
-        *guards(constants.scalar_moments, ("f", np.tanh, 1.0, 0.5), [("f", np.tanh, 1.0, 1.5)]),
-        *guards(constants.scalar_moments, ("f", np.tanh, 1.0, 0.5),
-                [("f", np.tanh, 0.0, 0.5), ("f", np.zeros_like, 1.0, 0.5)], DerivationError)),
-    "tensor_engine.compounding:_block": guards(compounding._block, (STATISTIC,), [(replace(STATISTIC, mean=True),)],
-                                               DerivationError),
-    "tensor_engine.compounding:flushed_fraction": guards(
-        compounding.flushed_fraction, (1e-2, 0.5, FP16.min_subnormal, STATISTIC),
+        *refusals(constants.scalar_moments, [("f", np.tanh, 1.0, 1.5)]),
+        *refusals(constants.scalar_moments,
+                  [("f", np.tanh, 0.0, 0.5), ("f", np.zeros_like, 1.0, 0.5)], DerivationError)),
+    "tensor_engine.compounding:_block": refusals(compounding._block, [(replace(STATISTIC, mean=True),)],
+                                                 DerivationError),
+    "tensor_engine.compounding:flushed_fraction": refusals(
+        compounding.flushed_fraction,
         [(1e-2, 0.5, FP16.min_subnormal, replace(STATISTIC, damped=True))], DerivationError),
     "tensor_engine.compounding:onsets": (
-        *guards(compounding.onsets, (EXPONENTS, BASE, {"width": 64.0}, FP16, 0.5), [
+        *refusals(compounding.onsets, [
             (EXPONENTS, replace(BASE, micro_batches=0), {"width": 64.0}, FP16, 0.5),
             (EXPONENTS, BASE, {"width": 64.0}, FP16, 1.5)], DerivationError),
-        *guards(compounding.onsets, (EXPONENTS, BASE, {"width": 64.0}, FP16, 0.5),
-                [(EXPONENTS, replace(BASE, eps=None), {"width": 64.0}, FP16, 0.5)])),
-    "tensor_engine.compounding:ratchet_path": guards(compounding.ratchet_path, ([1.0], 1.0, 1.0, FP16),
-                                                     [([1.0], 0.5, 1.0, FP16)], DerivationError),
-    "tensor_engine.compounding:residual_deviation": guards(compounding.residual_deviation, (0.5,), [(1.5,)]),
-    "tensor_engine.compounding:rise_band": guards(compounding.rise_band, (1, 1, FP16.unit_roundoff, "two-step"),
-                                                  [(0.5, 1, FP16.unit_roundoff, "two-step")], DerivationError),
-    "tensor_engine.compounding:update_bias": guards(compounding.update_bias, (0.0, 1.0, FP16), [
+        *refusals(compounding.onsets, [(EXPONENTS, replace(BASE, eps=None), {"width": 64.0}, FP16, 0.5)])),
+    "tensor_engine.compounding:ratchet_path": refusals(compounding.ratchet_path,
+                                                       [([1.0], 0.5, 1.0, FP16)], DerivationError),
+    "tensor_engine.compounding:residual_deviation": refusals(compounding.residual_deviation, [(1.5,)]),
+    "tensor_engine.compounding:rise_band": refusals(compounding.rise_band,
+                                                    [(0.5, 1, FP16.unit_roundoff, "two-step")], DerivationError),
+    "tensor_engine.compounding:update_bias": refusals(compounding.update_bias, [
         (1e-3, 0.0, FP16), (0.0, 1.0, FP16, 1.0)], DerivationError),
-    "tensor_engine.precision.stagnation:_largest_ratio": guards(
-        stagnation._largest_ratio, (_decay, 0.5), [(_decay, 1.5), (lambda ratio: 0.25 * _decay(ratio), 0.5)]),
-    "tensor_engine.precision.stagnation:stagnation": guards(
+    "tensor_engine.precision.stagnation:_largest_ratio": refusals(
+        stagnation._largest_ratio, [(_decay, 1.5), (lambda ratio: 0.25 * _decay(ratio), 0.5)]),
+    "tensor_engine.precision.stagnation:stagnation": refusals(
         lambda rms: stagnation.stagnation(_mlp_adam(), ADAM, FP16, stagnation.StepLaw.CONSTANT, 0.5,
-                                          {"W_h1": (rms, 1e-3)}, {"width": 64}), (0.125,), [(0.0,)]),
-    "tensor_engine.precision.stagnation:SchedulePiece.__post_init__": guards(
-        stagnation.SchedulePiece, (0, 1, 1, 0), [(0, 0, 1, 0), (0, 1, -1, 0), (0, math.inf, 1, 0),
+                                          {"W_h1": (rms, 1e-3)}, {"width": 64}), [(0.0,)]),
+    "tensor_engine.precision.stagnation:SchedulePiece.__post_init__": refusals(
+        stagnation.SchedulePiece, [(0, 0, 1, 0), (0, 1, -1, 0), (0, math.inf, 1, 0),
                                                  (0, 1, 1, 0, "inverse sqrt")]),
     "tensor_engine.precision.stagnation:schedule_tail": (
-        *guards(lambda peak, shape: stagnation.schedule_tail(E4M3, 1, peak, stagnation.StepLaw.GAUSSIAN, 0.5, shape),
-                (1, (_ARC,)), [(0, (_ARC,)), (1, ()), (1, (stagnation.SchedulePiece(0, 0.4, 1, 0), _ARC_AFTER_GAP))]),
-        *guards(_constant_tie, (False,), [(True,)], DerivationError)),
-    "tensor_engine.precision.stagnation:unchanged_fraction": guards(
-        lambda rms: stagnation.unchanged_fraction(E4M3, rms, lambda x: 1.0), (1.0,), [(0.0,), (math.inf,)]),
-    "tensor_engine.lag_enclosure:_total": guards(_lag_sum, (1.0, 2.0),
-                                                [(1e308, 1e308), (math.inf, -math.inf)], DerivationError),
-    "tensor_engine.precision.stagnation:_constant_cutoff": guards(
-        stagnation._constant_cutoff, (FP16, 1, 0.5), [(FP16, 1, 2), (E4M3, 400, 0.99)]),
-    "tensor_engine.precision.stagnation:_constant_cutoff.<locals>.below": guards(
-        _mass_rounding, (False,), [(True,)], DerivationError),
-    "tensor_engine.lag_enclosure:_no_nan": guards(_lag_sum, (0.0, 1.0), [(0.0, math.nan)], DerivationError),
-    "tensor_engine.lag_enclosure:_range": guards(_range, (newton_schulz_energy, 1.0), [(newton_schulz_energy, 4.0)]),
-    "tensor_engine.intervals:divide": guards(divide, (I.of(1), I.of(2)), [(I.of(1), I(Decimal(-1), Decimal(1)))]),
-    "tensor_engine.precision.stagnation:stays": guards(stagnation.stays, (FP16, 1, 0), [(FP16, Fraction(1, 3), 0)]),
-    "tensor_engine.gradient_spectrum:spread_exponent": guards(spread_exponent, (1,), [(-1,)]),
-    "tensor_engine.init_law:matrices": guards(_matrices, (False,), [(True,)], DerivationError),
-    "tensor_engine.torch_bridge:_stored_update_config": guards(_stored, (False,), [(True,)], DerivationError),
-    "tensor_engine.claims.coefficients:_smooth_readout_bracket_claim": guards(_smooth_readout_bracket_claim,
-                                                                              ("gelu",), [("relu",)]),
-    "tensor_engine.claims.clt:_layered_gram": guards(_gram, ([[1.0, 0.0]], 0), [([[1.0, 0.0]], 0, (np.cos,))]),
-    "tensor_engine.claims.clt:_layered_gram.<locals>.propagated": guards(_gram, ([[1.0, 0.0]], 0),
-                                                                         [([[1.0, 0.0], [1.0, 0.0]], 2)]),
-    "tensor_engine.claims.clt:_netsor_cov": guards(
-        lambda sigma: clt._netsor_cov(None, sigmas=[sigma], layers=[_unit], tests=[lambda u: u[..., 0]]), (1.0,),
+        *refusals(lambda peak, shape: stagnation.schedule_tail(E4M3, 1, peak, stagnation.StepLaw.GAUSSIAN, 0.5, shape),
+                  [(0, (_ARC,)), (1, ()), (1, (stagnation.SchedulePiece(0, 0.4, 1, 0), _ARC_AFTER_GAP))]),
+        *refusals(_constant_tie, [(True,)], DerivationError)),
+    "tensor_engine.precision.stagnation:unchanged_fraction": refusals(
+        lambda rms: stagnation.unchanged_fraction(E4M3, rms, lambda x: 1.0), [(0.0,), (math.inf,)]),
+    "tensor_engine.lag_enclosure:_total": refusals(_lag_sum, [(1e308, 1e308), (math.inf, -math.inf)], DerivationError),
+    "tensor_engine.precision.stagnation:_constant_cutoff": refusals(
+        stagnation._constant_cutoff, [(FP16, 1, 2), (E4M3, 400, 0.99)]),
+    "tensor_engine.precision.stagnation:_constant_cutoff.<locals>.below": refusals(
+        _mass_rounding, [(True,)], DerivationError),
+    "tensor_engine.lag_enclosure:_no_nan": refusals(_lag_sum, [(0.0, math.nan)], DerivationError),
+    "tensor_engine.lag_enclosure:_range": refusals(_range, [(newton_schulz_energy, 4.0)]),
+    "tensor_engine.intervals:divide": refusals(divide, [(I.of(1), I(Decimal(-1), Decimal(1)))]),
+    "tensor_engine.precision.stagnation:stays": refusals(stagnation.stays, [(FP16, Fraction(1, 3), 0)]),
+    "tensor_engine.gradient_spectrum:spread_exponent": refusals(spread_exponent, [(-1,)]),
+    "tensor_engine.init_law:matrices": refusals(_matrices, [(True,)], DerivationError),
+    "tensor_engine.torch_bridge:_stored_update_config": refusals(_stored, [(True,)], DerivationError),
+    "tensor_engine.claims.coefficients:_smooth_readout_bracket_claim": refusals(_smooth_readout_bracket_claim,
+                                                                                [("relu",)]),
+    "tensor_engine.claims.clt:_layered_gram": refusals(_gram, [([[1.0, 0.0]], 0, (np.cos,))]),
+    "tensor_engine.claims.clt:_layered_gram.<locals>.propagated": refusals(_gram, [([[1.0, 0.0], [1.0, 0.0]], 2)]),
+    "tensor_engine.claims.clt:_netsor_cov": refusals(
+        lambda sigma: clt._netsor_cov(None, sigmas=[sigma], layers=[_unit], tests=[lambda u: u[..., 0]]),
         [(0.0,)]),
     "tensor_engine.claims.core:Claim.__post_init__": (
-        *(Plant(lambda f=f: replace(CLAIM, **f), lambda: replace(CLAIM, over="x"), raises=ValueError)
+        *(Refusal(lambda f=f: replace(CLAIM, **f), raises=ValueError)
           for f in CLAIM_FAULTS),
-        Plant(lambda: replace(CLAIM, term_constants=(1.0,)), lambda: replace(CLAIM, term_constants=(Fraction(1),)),
-              raises=TypeError)),
-    "tensor_engine.claims.core:Claim._read_regime": guards(_coef, (False,), [(True,)]),
-    "tensor_engine.claims.core:Claim.evaluate": guards(
-        lambda evaluator: replace(CLAIM, evaluator=evaluator).evaluate(), (lambda constants: 1,), [(None,)]),
+        Refusal(lambda: replace(CLAIM, term_constants=(1.0,)), raises=TypeError)),
+    "tensor_engine.claims.core:Claim._read_regime": refusals(_coef, [(True,)]),
+    "tensor_engine.claims.core:Claim.evaluate": refusals(
+        lambda evaluator: replace(CLAIM, evaluator=evaluator).evaluate(), [(None,)]),
 }
 
 
@@ -503,17 +494,16 @@ def _balled():
 
 def _keyed(check, faults, raises=ValueError) -> tuple[Plant, ...]:
     """One plant per keyword dict of ``faults``, each against ``check()``."""
-    return tuple(Plant(lambda f=f: check(**f), check, raises=raises) for f in faults)
+    return tuple(Refusal(lambda f=f: check(**f), raises=raises) for f in faults)
 
 
 LOSS_GRADS = {"W_out": torch.zeros(2, 3, 2)}
 VALUE = Objective("value", "sum", "mean", "mean")       # a loss input whose entries are the loss terms
 LIMIT = {
     "tensor_engine.tp.program:LimitModel.__init__": (
-        Plant(lambda: LimitModel(_balled(), None, {}, None, {}), lambda: _limit(_mlp()), raises=LimitRefusal),
-        Plant(lambda: _limit(_mlp(), momentum=0.9), lambda: _limit(_mlp()), raises=ValueError)),
-    "tensor_engine.tp.program:LimitModel._init": Plant(lambda: _limit(_square(True)), lambda: _limit(_square(False)),
-                                                       raises=LimitRefusal),
+        Refusal(lambda: LimitModel(_balled(), None, {}, None, {}), raises=LimitRefusal),
+        Refusal(lambda: _limit(_mlp(), momentum=0.9), raises=ValueError)),
+    "tensor_engine.tp.program:LimitModel._init": Refusal(lambda: _limit(_square(True)), raises=LimitRefusal),
     "tensor_engine.tp.program:LimitModel.forward": (
         *_keyed(_forward, [{"fault": "grows"}], LimitRefusal),
         *_keyed(_forward, [{"inputs": None}, {"inputs": {"x": torch.ones(2, 3)}}])),
@@ -528,9 +518,7 @@ LIMIT = {
         *_keyed(_backward, [{"grown": "W_out"}], LogitsGrow),
         *_keyed(_backward, [{"fault": "counts"}, {"build": _scores, "objective": VALUE},
                             {"objective": MSE, "weights": torch.ones(2, 3)}], LimitRefusal)),
-    "tensor_engine.tp.program:LimitModel._law_seed": Plant(
-        lambda: _backward(objective=MSE), lambda: _backward(objective=MSE, targets=LOSS_GRADS["W_out"]),
-        raises=ValueError),
+    "tensor_engine.tp.program:LimitModel._law_seed": Refusal(lambda: _backward(objective=MSE), raises=ValueError),
     "tensor_engine.tp.program:LimitModel._cross_entropy_seed": (
         *_keyed(_backward, [{"fault": "classes"}, {"build": _scores, "weights": torch.ones(2, 3)}], LimitRefusal),
         *_keyed(_backward, [{"targets": torch.zeros(5, dtype=torch.long)}, {"weights": torch.ones(1)},
@@ -539,26 +527,24 @@ LIMIT = {
                                                         [{"fault": "grown"}, {"fault": "drops"}], LimitRefusal),
     "tensor_engine.tp.program:LimitModel._mapped_axes": _keyed(lambda fault=None: _forward(fault, _mapped),
                                                                [{"fault": "merges"}], LimitRefusal),
-    "tensor_engine.tp.program:LimitModel.validate_axes": guards(
+    "tensor_engine.tp.program:LimitModel.validate_axes": refusals(
         lambda name: _forwarded().validate_axes(_node(name), _forwarded().graph.tensors["W_in"],
-                                                _op(_forwarded(), "y"), "y"), ("W_in",), [("x",)]),
-    "tensor_engine.tp.program:LimitModel.map_axes": guards(_map_axes, (False,), [(True,)], LimitRefusal),
-    "tensor_engine.tp.program:LimitModel.fixed_map": guards(
+                                                _op(_forwarded(), "y"), "y"), [("x",)]),
+    "tensor_engine.tp.program:LimitModel.map_axes": refusals(_map_axes, [(True,)], LimitRefusal),
+    "tensor_engine.tp.program:LimitModel.fixed_map": refusals(
         lambda *expected: _forwarded().fixed_map(_node("x"), lambda v: v, _node("x").axes,
-                                                 expected_axes=expected or None), (), [("B",)]),
-    "tensor_engine.tp.program:LimitModel.init_input": guards(_init_input, (0,), [(1,)]),
-    "tensor_engine.tp.program:LimitModel.moment_fluctuation": guards(_fluctuation, ("a",), [("a", "b")],
-                                                                     LimitRefusal),
+                                                 expected_axes=expected or None), [("B",)]),
+    "tensor_engine.tp.program:LimitModel.init_input": refusals(_init_input, [(1,)]),
+    "tensor_engine.tp.program:LimitModel.moment_fluctuation": refusals(_fluctuation, [("a", "b")], LimitRefusal),
     "tensor_engine.tp.program:LimitModel.buffer": (
-        *guards(lambda name: _forwarded().buffer(name), ("fixed",), [("nowhere",)], LimitRefusal),
-        *guards(lambda name: _forwarded().buffer(name), ("fixed",), [("family",)])),
-    "tensor_engine.tp.program:LimitModel._runtime_size": guards(lambda name: _forwarded()._runtime_size(name, 0),
-                                                                ("x",), [("nowhere",)]),
-    "tensor_engine.tp.program:Trace.movement_rms": (*guards(_movement, (("x", 0), 0, 1), [(("x", 0), 1, 1)]),
-                                                    *guards(_movement, (("x", 0), 0, 1), [(("y", 0), 0, 1)],
-                                                             KeyError)),
-    "tensor_engine.tp.program:to_scalar": guards(to_scalar, (Mono(), {}), [(Undetermined("open"), {})], LimitRefusal),
-    "tensor_engine.tp.program:transform_of": guards(_transform, (SGD,), [(Sphere(SGD),)], LimitRefusal),
+        *refusals(lambda name: _forwarded().buffer(name), [("nowhere",)], LimitRefusal),
+        *refusals(lambda name: _forwarded().buffer(name), [("family",)])),
+    "tensor_engine.tp.program:LimitModel._runtime_size": refusals(lambda name: _forwarded()._runtime_size(name, 0),
+                                                                  [("nowhere",)]),
+    "tensor_engine.tp.program:Trace.movement_rms": (*refusals(_movement, [(("x", 0), 1, 1)]),
+                                                    *refusals(_movement, [(("y", 0), 0, 1)], KeyError)),
+    "tensor_engine.tp.program:to_scalar": refusals(to_scalar, [(Undetermined("open"), {})], LimitRefusal),
+    "tensor_engine.tp.program:transform_of": refusals(_transform, [(Sphere(SGD),)], LimitRefusal),
 }
 
 
@@ -658,17 +644,15 @@ ROUTE = {
                                                                   LimitRefusal),
     "tensor_engine.primitives.route:Route.trace": _keyed(_route_trace, [
         {"fault": f} for f in ("configured", "transposed", "values", "normalize", "eps", "bias")], FrontendError),
-    "tensor_engine.primitives.route:_exposure": guards(_exposure, ("r", Mono(), Dim("e", Mono(), 4), 2),
-                                                       [("r", Mono(), Dim("e", Mono(), 4), 5)]),
+    "tensor_engine.primitives.route:_exposure": refusals(_exposure, [("r", Mono(), Dim("e", Mono(), 4), 5)]),
     "tensor_engine.primitives.route:carried_selections": _keyed(_selections, [{"fault": "mixed"}, {"fault": "twice"}],
                                                                 DerivationError),
-    "tensor_engine.defn.term:ScaledCount.resolve": guards(_executed_k, ("mono", {"experts": 1}), [
-        ("mono",), ("mono", {"experts": 1.25})]),
-    "tensor_engine.primitives.route:executed_k": guards(_executed_k, (None,), [(None, None, 5)]),
+    "tensor_engine.defn.term:ScaledCount.resolve": refusals(_executed_k, [("mono",), ("mono", {"experts": 1.25})]),
+    "tensor_engine.primitives.route:executed_k": refusals(_executed_k, [(None, None, 5)]),
     "tensor_engine.primitives.route:refresh_routed_support": _keyed(_routed, [{"fault": "declared"}],
                                                                     DerivationError),
-    "tensor_engine.primitives.route:route": guards(
-        lambda k, **how: route(torch.ones(1, 2), torch.ones(1, 2, 1), k, **how), (1,), [(3,)]) + _keyed(
+    "tensor_engine.primitives.route:route": refusals(
+        lambda k, **how: route(torch.ones(1, 2), torch.ones(1, 2, 1), k, **how), [(3,)]) + _keyed(
         lambda **how: route(torch.ones(1, 2), torch.ones(1, 2, 1), 1, **how),
         [{"bias": torch.zeros(2), "configuration": AuxFreeBias(2, step=0.25)}, {"update_state": True}]),
 }
@@ -717,7 +701,7 @@ def _uncovered(family: ParametricFamily):
 
 def _checked(fault, *families) -> tuple[Plant, ...]:
     """``fault(family)`` against exploring ``family``, for each family."""
-    return tuple(Plant(lambda f=f: fault(f), lambda f=f: explore(f), raises=AtlasUncertified) for f in families)
+    return tuple(Refusal(lambda f=f: fault(f), raises=AtlasUncertified) for f in families)
 
 
 def _without_relaxation():
@@ -746,29 +730,29 @@ def _unverified():
         return _unbounded_certificate(UNBOUNDED, 0, (Fraction(0),), {}, ())
 
 
-COVERED = RegionalCertificate(ParameterRegion(), (), (), ())
 ORTHANT = (((Fraction(-1),), Fraction(0), False),)
 PARAMETRIC = {
-    "tensor_engine.parametric_explore:_SparseFactorization.add": guards(_factorization, (1, 1), [(1, 2)]),
+    "tensor_engine.parametric_explore:_SparseFactorization.add": refusals(_factorization, [(1, 2)]),
     "tensor_engine.parametric_explore:_SparseFactorization.solve": _keyed(
         lambda values=(1,): _factorization(*values, solve=True), [{"values": ()}]),
     "tensor_engine.parametric_explore:_explore": (*_checked(_rejected, BELOW), *_checked(_uncovered, BELOW)),
     "tensor_engine.parametric_explore:_explore_symbolic": (*_checked(_rejected, SYMBOLIC),
                                                             *_checked(_uncovered, SYMBOLIC)),
     "tensor_engine.parametric_explore:_explore_disjunction": _checked(_rejected, CHOSEN),
-    "tensor_engine.parametric_explore:_explore_disjunction.<locals>.add_at": Plant(
-        _without_relaxation, lambda: explore(CHOSEN), raises=ValueError),
+    "tensor_engine.parametric_explore:_explore_disjunction.<locals>.add_at": Refusal(
+        _without_relaxation, raises=ValueError),
     "tensor_engine.parametric_explore:_explore_branched_relaxation": _checked(_rejected, EITHER),
-    "tensor_engine.parametric_explore:_split_tree": guards(
-        lambda *certificates: _split_tree((), certificates, 1, path=ORTHANT), (COVERED,), [()], _Uncovered),
+    "tensor_engine.parametric_explore:_split_tree": refusals(
+        lambda *certificates: _split_tree((), certificates, 1, path=ORTHANT), [()], _Uncovered),
     "tensor_engine.parametric_explore:_solve_region": (
-        *guards(lambda family: _solve_region(family, (Fraction(0),)), (BELOW,), [(replace(INFEASIBLE, order=()),)]),
-        *guards(_misplaced, (BELOW,), [(replace(BELOW, rows=(ParametricRow({0: Fraction(1)}, form(0, 0)),),
-                                                           order=()),)])),
+        *refusals(lambda family: _solve_region(family, (Fraction(0),)), [(replace(INFEASIBLE, order=()),)]),
+        *refusals(_misplaced, [(replace(BELOW, rows=(ParametricRow({0: Fraction(1)}, form(0, 0)),), order=()),)])),
     "tensor_engine.parametric_explore:_unbounded_certificate": (
-        *guards(lambda family, fixed: _unbounded_certificate(family, 0, (Fraction(0),), fixed, ()),
-                (UNBOUNDED, {}), [(BELOW, {}), (SPLIT, {}), (PINNED, {})]),
-        Plant(_unverified, lambda: _unbounded_certificate(UNBOUNDED, 0, (Fraction(0),), {}, ()), raises=ValueError)),
+        *refusals(lambda family, fixed: _unbounded_certificate(family, 0, (Fraction(0),), fixed, ()), [(BELOW, {}),
+                                                                                                       (SPLIT,
+                                                                                                        {}), (PINNED,
+                                                                                                              {})]),
+        Refusal(_unverified, raises=ValueError)),
 }
 
 
@@ -953,18 +937,15 @@ def _offset_first_step(c: float):
 
 
 PRIMITIVE = {
-    "tensor_engine.primitives.feature_softmax:_root": guards(feature_softmax._root, (8, 1.0), [(8, 3.0)],
-                                                             FirstStepRefused),
+    "tensor_engine.primitives.feature_softmax:_root": refusals(feature_softmax._root, [(8, 3.0)], FirstStepRefused),
     "tensor_engine.primitives.lerp:_root_mean": (
-        Plant(lambda: lerp._root_mean(1.0, 1.0, 1e6), lambda: lerp._root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
-              core=True),),
-    "tensor_engine.step_constants:shift_rule": guards(_offset_first_step, (0.5,), [(-1.0,)],
-                                                                FirstStepRefused),
-    "tensor_engine.step_constants:enclosed_midpoint": guards(
-        enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
+        Refusal(lambda: lerp._root_mean(1.0, 1.0, 1e6), raises=FirstStepRefused, core=True),),
+    "tensor_engine.step_constants:shift_rule": refusals(_offset_first_step, [(-1.0,)], FirstStepRefused),
+    "tensor_engine.step_constants:enclosed_midpoint": refusals(
+        enclosed_midpoint, [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
         FirstStepRefused),
-    "tensor_engine.softmax_moments:MehlerSeries.__init__": guards(
-        MehlerSeries, (2, 0.0, BACKWARD), [(1, 1.0, BACKWARD)], DerivationError),
+    "tensor_engine.softmax_moments:MehlerSeries.__init__": refusals(
+        MehlerSeries, [(1, 1.0, BACKWARD)], DerivationError),
     "tensor_engine.primitives.delta_rule:DeltaRule.delta_rule": (
         *_keyed(_delta, [{"fault": f} for f in ("qk", "v", "beta", "decay", "structural", "longer")]),
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),
@@ -973,46 +954,42 @@ PRIMITIVE = {
     "tensor_engine.primitives.delta_rule:gate_atoms": (
         *_keyed(_predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}],
                 DerivationError),
-        Plant(lambda: _gate_law_pass(0.0), _gate_law_pass, raises=DerivationError, core=True),
-        Plant(_uneven_gate_pass, _gate_law_pass, raises=DerivationError, core=True)),
+        Refusal(lambda: _gate_law_pass(0.0), raises=DerivationError, core=True),
+        Refusal(_uneven_gate_pass, raises=DerivationError, core=True)),
     "tensor_engine.primitives.rope:Rope.rope": (*_keyed(_rope, [{"fault": "both"}]),
                                                 *_keyed(_rope, [{"fault": "positions"}], DerivationError)),
-    "tensor_engine.defn.extents:crop_grid": guards(_crop_extent, (6,), [(5,)]),
+    "tensor_engine.defn.extents:crop_grid": refusals(_crop_extent, [(5,)]),
     "tensor_engine.defn.extents:validate": (
-        *guards(_crop_extent, (6,), [(5,)]),
-        *guards(_rope_model, (4,), [(3,)]),
-        *guards(_slice_bounds, (4,), [(3,)]),
-        *guards(_repeat_extent, (4,), [(3,)]),
-        *guards(_validate_shape, (2,), [(1,)]),
-        Plant(lambda: _concat_shape(both=10), _concat_shape, raises=ValueError)),
-    "tensor_engine.primitives.rope:Rope.trace": (Plant(_odd_rope_trace, _rope_trace, raises=ValueError),
+        *refusals(_crop_extent, [(5,)]),
+        *refusals(_rope_model, [(3,)]),
+        *refusals(_slice_bounds, [(3,)]),
+        *refusals(_repeat_extent, [(3,)]),
+        *refusals(_validate_shape, [(1,)]),
+        Refusal(lambda: _concat_shape(both=10), raises=ValueError)),
+    "tensor_engine.primitives.rope:Rope.trace": (Refusal(_odd_rope_trace, raises=ValueError),
                                                  *_keyed(_rope_trace, [{"fault": "roles"}, {"fault": "differs"}],
                                                          FrontendError)),
-    "tensor_engine.primitives.rope:Rope.limit": guards(
-        lambda *frequencies: _limit(_rope_graph(frequencies)).forward(TOKENS, inputs=DENSE), (1.0, 0.5), [(1.0,)]),
-    "tensor_engine.primitives.rope:Rope.first_step.<locals>.backward": guards(
-        _rope_backward, ((1, 1, 1, 1),), [((1, 1, 2, 2),)], UnsupportedFirstStepError),
+    "tensor_engine.primitives.rope:Rope.limit": refusals(
+        lambda *frequencies: _limit(_rope_graph(frequencies)).forward(TOKENS, inputs=DENSE), [(1.0,)]),
+    "tensor_engine.primitives.rope:Rope.first_step.<locals>.backward": refusals(
+        _rope_backward, [((1, 1, 2, 2),)], UnsupportedFirstStepError),
     "tensor_engine.primitives.scan:Scan.scan": (
         *_keyed(_scan, [{"fn": "max"}, {"source": "unverified"}, {"axis": 5}]),
         *_keyed(_scan, [{"axis": 0}, {"axis": 2, "source": "wide"}, {"source": "long"}], DerivationError)),
-    "tensor_engine.primitives.spatial_transform:SpatialTransform.spatial_transform": guards(
-        _spatial, (("roll", (1,), (1,)), ("batch", 3, 2)), [(("roll", (1,), (1,)),)]),
-    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn": guards(
-        lambda transform: PRIMITIVES["spatial_transform"].defn(_spatial(transform).producer), (("pad", (1, 1), 0.0),),
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.spatial_transform": refusals(
+        _spatial, [(("roll", (1,), (1,)),)]),
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn": refusals(
+        lambda transform: PRIMITIVES["spatial_transform"].defn(_spatial(transform).producer),
         [(("twist",),)]),
-    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn.<locals>.execute": guards(
-        _spatial_run, ((("pad", (("add", -1, 0), 0), 0.0)), True), [(("pad", (("add", -5, 0), 0), 0.0), True)],
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn.<locals>.execute": refusals(
+        _spatial_run, [(("pad", (("add", -5, 0), 0), 0.0), True)],
         UnsupportedMeasurementError),
-    "tensor_engine.primitives.spatial_transform:_moved_axes": guards(_moved_axes, (("roll", (1,), (1,)), 2),
-                                                                      [(("twist",), 2)]),
+    "tensor_engine.primitives.spatial_transform:_moved_axes": refusals(_moved_axes, [(("twist",), 2)]),
     "tensor_engine.primitives.bias:Bias.bias": _keyed(lambda **how: _bias(**how), [
         {"param_slice": (Fraction(0), Fraction(1, 2))},
         {"param_slice": (Fraction(1, 2), Fraction(0)), "param_dims": (Dim("e", Mono(), 8),)}]),
-    "tensor_engine.defn.extents:crop_bounds": guards(_slice_bounds, (4,), [(3,)]),
+    "tensor_engine.defn.extents:crop_bounds": refusals(_slice_bounds, [(3,)]),
 }
 
-NOT_CHECKS = {f"tensor_engine.primitives.{key}": "unplantable: it refuses unconditionally, so no clean case returns"
-              for key in ("scan:Scan.predict", "spatial_transform:SpatialTransform.predict",
-                          "spatial_transform:SpatialTransform.limit_fluctuation")}
 
-PLANTS = GRAPH | NUMERICS | LIMIT | ROUTE | PARAMETRIC | PRIMITIVE
+CASES = GRAPH | NUMERICS | LIMIT | ROUTE | PARAMETRIC | PRIMITIVE

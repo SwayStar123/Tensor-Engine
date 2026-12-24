@@ -21,7 +21,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.sde import exposure_unit
 from tensor_engine.validate import DEFAULT_RATIOS, DEPARTURE, SMALL_SIZES, UPPER, Check, Finding
 from tensor_engine.verification import Outcome
-from tests.plants import Plant, guards, raiser
+from tests.plants import Plant, Refusal, raiser, refusals
 from tests.plants.validate import AT
 from tests.test_module_conformance import EXAMPLE, MODULE_SEEDS, MODULE_SIZES, BiaslessMLP
 from tests.tp_models import mlp_zero_readout
@@ -249,22 +249,21 @@ def _verified(wrong: bool):
                         max_seeds=MODULE_SEEDS)
 
 
-PLANTS = {
-    "tensor_engine.validate:Check.power": guards(lambda c: c.power(DEPARTURE, 0.05), (AT,), [
+CASES = {
+    "tensor_engine.validate:Check.power": refusals(lambda c: c.power(DEPARTURE, 0.05), [
         (replace(AT, seeds=1),), (replace(AT, se=math.nan),)]),
     "tensor_engine.validate:Finding.failure": Plant(
         lambda: Finding("signal", "W", "RMS ratio 1e-9", "rounding residue").failure(MODULE_SIZES, 0.05),
         lambda: Finding("signal", "W", "RMS ratio 1").failure(MODULE_SIZES, 0.05)),
-    "tensor_engine.validate:_node_layout": guards(lambda *acts: V._node_layout(_gm(*acts), STACKS), (None, None),
-                                                  [(None, torch.relu)], U),
-    "tensor_engine.validate:_node_layout.<locals>.agree": Plant(lambda: _layout_agrees(None, torch.relu),
-                                                                lambda: _layout_agrees(None, None)),
-    "tensor_engine.validate:_corresponds": guards(_corresponds, ((None, None), (None, None, None)), [
+    "tensor_engine.validate:_node_layout": refusals(lambda *acts: V._node_layout(_gm(*acts), STACKS),
+                                                    [(None, torch.relu)], U),
+    "tensor_engine.validate:_node_layout.<locals>.agree": Refusal(lambda: _layout_agrees(None, torch.relu)),
+    "tensor_engine.validate:_corresponds": refusals(_corresponds, [
         ((None, None), (torch.relu, torch.relu)), ((torch.relu, torch.relu), (torch.tanh, torch.tanh))], U),
-    "tensor_engine.validate:_live_blocks": guards(
-        lambda by_block, null: V._live_blocks(KEY, by_block, {KEY: null}, {}), ({0: 1.0, 1: 4.0}, (True, False)),
+    "tensor_engine.validate:_live_blocks": refusals(
+        lambda by_block, null: V._live_blocks(KEY, by_block, {KEY: null}, {}),
         [({0: math.nan, 1: 4.0}, (True, False)), ({0: 1.0, 1: 4.0}, (True, True))], (U, ValueError)),
-    "tensor_engine.validate:_cancellations": guards(_cancelled, (torch.float64, 0.0), {
+    "tensor_engine.validate:_cancellations": refusals(_cancelled, {
         (torch.float64, 1.0): ValueError, (torch.float32, 1.0): U, (torch.float32, 1.0, _unchecked_rerun): U}),
     "tensor_engine.validate:_init_unread": (
         Plant(lambda: _init_unread("ghost"), lambda: _init_unread("W_in")),

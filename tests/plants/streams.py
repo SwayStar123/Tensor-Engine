@@ -8,7 +8,7 @@ from tensor_engine.graph import DENSE, Graph
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.primitives.stream_map import StreamMap
 from tensor_engine.roles import map_refusal, maps_stream, unmapped_composition
-from tests.plants import Plant, guards
+from tests.plants import Refusal, refusals
 from tests.step_constants_cases import _head, predict
 from tests.test_stream_map import mapped_twice, stack
 
@@ -86,20 +86,18 @@ def _lerp_step(objective=CROSS_ENTROPY, heads=1):
                    data=DataLaw(gaussian_target_rms=1.0) if objective is MSE else None)
 
 
-PLANTS = {
+CASES = {
     "tensor_engine.roles:maps_stream": tuple(
-        Plant(lambda f=fault: _maps(f), lambda: _maps(_one_norm), fired=lambda v: v is None,
-              silent=lambda v: v == "normaliser")
+        Refusal(lambda f=fault: _maps(f), fired=lambda v: v is None)
         for fault in (_two_norms, lambda g, h, d: g.act(h, "relu", name="rectified"))),
-    "tensor_engine.primitives.stream_map:StreamMap.stream_map": guards(_stream_map, (_one_norm,), [(_two_norms,)]),
+    "tensor_engine.primitives.stream_map:StreamMap.stream_map": refusals(_stream_map, [(_two_norms,)]),
     "tensor_engine.roles:map_refusal": (
-        Plant(lambda: _refusal(_mapped_once(), zero=frozenset({"ln"})), lambda: _refusal(_mapped_once())),
-        Plant(lambda: _refusal(mapped_twice(lambda g, h: g.bias(h, "b")), "map0"), lambda: _refusal(_mapped_once()))),
+        Refusal(lambda: _refusal(_mapped_once(), zero=frozenset({"ln"}))),
+        Refusal(lambda: _refusal(mapped_twice(lambda g, h: g.bias(h, "b")), "map0"))),
     "tensor_engine.roles:unmapped_composition": (
-        Plant(lambda: _composition(_map_alone()), lambda: _composition(_mapped_once())),
-        Plant(lambda: _composition(mapped_twice(lambda g, h: g.norm(h, "ln1"), cyclic=True), "map0"),
-              lambda: _composition(_mapped_once()))),
-    "tensor_engine.graph:Graph.loss": guards(_lossed, (), [("named",), ("twice",), ("dimless",)]),
-    "tensor_engine.step_constants:population_gradient": guards(_lerp_step, (), [(MSE,), (CROSS_ENTROPY, 2)],
-                                                               FirstStepRefused),
+        Refusal(lambda: _composition(_map_alone())),
+        Refusal(lambda: _composition(mapped_twice(lambda g, h: g.norm(h, "ln1"), cyclic=True), "map0"))),
+    "tensor_engine.graph:Graph.loss": refusals(_lossed, [("named",), ("twice",), ("dimless",)]),
+    "tensor_engine.step_constants:population_gradient": refusals(_lerp_step, [(MSE,), (CROSS_ENTROPY, 2)],
+                                                                 FirstStepRefused),
 }

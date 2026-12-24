@@ -6,7 +6,7 @@ from unittest.mock import patch
 from tensor_engine import DerivationError, Graph, Mono
 from tensor_engine.defn import bounds, memo, rules, term as t
 from tensor_engine.primitives import of
-from tests.plants import Plant, guards
+from tests.plants import Refusal, refusals
 
 
 def _input():
@@ -81,26 +81,24 @@ def _divisor(value, certify):
         return rules.instantiate(op, out, of(op).rule_set)
 
 
-PLANTS = {
-    "tensor_engine.defn.program:Reading.bind.<locals>.apply": guards(_bind, (False,), [(True,)], DerivationError),
-    "tensor_engine.defn.rules:_binary": guards(
-        _product, (lambda x: x, t.Input((), 1)),
+CASES = {
+    "tensor_engine.defn.program:Reading.bind.<locals>.apply": refusals(_bind, [(True,)], DerivationError),
+    "tensor_engine.defn.rules:_binary": refusals(
+        _product,
         [(lambda x: t.co("mul", x, t.Param(())), t.Param(())),
          (lambda x: t.co("add", x, t.Input((), 1)), t.Input((), 2))], DerivationError),
     "tensor_engine.defn.program:require": (
-        *guards(_hand, (False,), [(True,)], DerivationError),
-        *guards(_crop, (lambda c: c,), [
+        *refusals(_hand, [(True,)], DerivationError),
+        *refusals(_crop, [
             (lambda c: replace(c, ix=replace(c.ix, hi=0)),),
             (lambda c: replace(c, args=(replace(c.args[0], slots=(("out_dims", 8),)),)),),
         ], DerivationError),
-        *guards(_offset, (1.,), [
+        *refusals(_offset, [
             (0.,), (1., lambda a: replace(a, labels=a.labels[1:])),
             (1., lambda a: replace(a, one_hot=not a.one_hot))], DerivationError),
-        Plant(lambda: _source_product(255.953125), lambda: _source_product(2.), raises=DerivationError, core=True),
-        Plant(lambda: _divisor(0., False), lambda: _divisor(2., False), raises=DerivationError, core=True)),
-    "tensor_engine.defn.bounds:fixed_scalar": Plant(
-        lambda: bounds.fixed_scalar(1e-8), lambda: bounds.fixed_scalar(2.), core=True),
+        Refusal(lambda: _source_product(255.953125), raises=DerivationError, core=True),
+        Refusal(lambda: _divisor(0., False), raises=DerivationError, core=True)),
+    "tensor_engine.defn.bounds:fixed_scalar": Refusal(lambda: bounds.fixed_scalar(1e-8), core=True),
     # Nonzero at half precision but its reciprocal overflows.
-    "tensor_engine.defn.bounds:known_scale": Plant(
-        lambda: _divisor(2. ** -20, True), lambda: _divisor(2., True), core=True),
+    "tensor_engine.defn.bounds:known_scale": Refusal(lambda: _divisor(2. ** -20, True), core=True),
 }

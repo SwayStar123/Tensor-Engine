@@ -6,7 +6,7 @@ from functools import cache
 from tensor_engine import ADAM, Graph, derive_for
 from tensor_engine.desiderata import unwitnessed
 from tensor_engine.objectives import CROSS_ENTROPY
-from tests.plants import Plant
+from tests.plants import Refusal
 
 
 def open_scores() -> Graph:
@@ -34,4 +34,4 @@ def _unwitnessed(open_change: bool):
     return unwitnessed(read if open_change else replace(read, change_open=False), d, {"width": 1})
 
 
-PLANTS = {"tensor_engine.desiderata:unwitnessed": Plant(lambda: _unwitnessed(False), lambda: _unwitnessed(True))}
+CASES = {"tensor_engine.desiderata:unwitnessed": Refusal(lambda: _unwitnessed(False))}

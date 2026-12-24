@@ -1,6 +1,7 @@
 """The concrete soundness oracle (`tensor_engine.soundness`) over every primitive: no declared fact is refuted on the
-corpus, every primitive and every probe is exercised, each probe refutes planted wrong declarations, its comparisons
-are calibrated against valid identities and small local violations, and the probes it cannot run are listed."""
+corpus, every primitive and every probe is exercised, its comparisons are calibrated against valid identities and
+small local violations, and the probes it cannot run are listed. The wrong declarations its probes refute (`PLANTED`)
+are its planted faults (`tests/plants/soundness.py`)."""
 from __future__ import annotations
 
 import functools
@@ -751,7 +752,8 @@ def _low_read_finite(self, op, step):
 _LINEAR_CONSTANTS = type(PRIMITIVES["linear"]).constants
 _SCAN_MAP = type(PRIMITIVES["scan"]).index_map     # the declared one, for a plant changing feature scans alone
 
-# (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
+# (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration its
+# probe refutes (`tests/plants/soundness.py`)
 PLANTED = [
     ("elementwise", "softmax", "elementwise", _plant(True)),
     ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
@@ -856,16 +858,6 @@ PLANTED = [
     ("visible_keys", "keymask", "visible_keys", _plant(lambda op: replace(  # a blocks row shows no key
         type(PRIMITIVES["keymask"]).pair_restriction(PRIMITIVES["keymask"], op), empty=False))),
 ]
-
-
-@pytest.mark.parametrize("fact, kind, attribute, value", PLANTED,
-                         ids=[f"{p[0]}-{p[1]}-{i}" for i, p in enumerate(PLANTED)])
-def test_a_planted_wrong_declaration_is_refuted(monkeypatch, fact, kind, attribute, value):
-    of_kind = [site for site in _all_sites() if site.op.kind == kind]     # executed (derived) before the plant
-    monkeypatch.setattr(type(PRIMITIVES[kind]), attribute, value)
-    assert of_kind
-    assert any(isinstance(found := soundness.check(site, (fact,)).get(fact), list) and found for site in of_kind), (
-        f"{fact} on {kind} not refuted")
 
 
 def _unfinite_mul(real):
@@ -1000,10 +992,6 @@ def test_input_independent_sums_must_agree_across_slices(monkeypatch):
     assert soundness.check_fixed_sums(site) == []
     weights[..., 0, 0] = 0
     assert soundness.check_fixed_sums(site)
-
-
-def test_controls_cover_every_probe():
-    assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
 
 
 def test_no_primitive_default_relies_on_a_probe():

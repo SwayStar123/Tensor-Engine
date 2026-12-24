@@ -47,7 +47,7 @@ CLEAN_FACTORS = {8: 1.07, 32: 1.07}
 CLEAN = comparison(CLEAN_FACTORS)
 CONVERGING = comparison({8: 1.0, 32: 1.08})
 
-PLANTS = {
+CASES = {
     "tests.tp_checks:Family.check": (
         Plant(lambda: matched(comparison({8: 1.15, 32: 1.15})).check(), lambda: matched(CLEAN).check(),
               raises=AssertionError),

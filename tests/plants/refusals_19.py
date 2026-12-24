@@ -24,9 +24,9 @@ from tests.frontend_cases_params import HeadSkip
 from tests.frontend_cases_split import Unpatchify, image_example
 from tests.frontend_cases_params import HEADDIM, Pair
 from tests.frontend_cases_params import tokens_example as params_example
-from tests.plants import Plant, calls, guards
+from tests.plants import Refusal, calls, refusals
 from tests.test_executor import _residual_layout, _residual_run
-from tests.test_frontend_reach import _joined, _latent_rules, _scalar_written, _written, _Block, _halves
+from tests.test_frontend_reach import _latent_rules, _scalar_written, _Block, _halves
 from tests.test_fused_slices import Attention, derived
 
 TOKENS = {"x": "BTF"}
@@ -176,59 +176,53 @@ def _tail_refusal(steps=(1, 1), why=None, blind=()):
     return tail.refusal({}, {"batch": 2, **{axis: 2 for axis in blind}}, steps)
 
 
-PLANTS = {
+CASES = {
     "tensor_engine.fx_ops:call_key": (
-        Plant(lambda: call_key("output", None), lambda: call_key("call_method", "relu"), fired=lambda key: key is None,
-              silent=lambda key: key == "relu"),),
+        Refusal(lambda: call_key("output", None), fired=lambda key: key is None),),
     "tensor_engine.fx_rewrites:_addcmul": tuple(
-        Plant(lambda f=f: _mapped(ADDCMUL[f]), lambda: _mapped(ADDCMUL["clean"]), raises=FrontendError)
+        Refusal(lambda f=f: _mapped(ADDCMUL[f]), raises=FrontendError)
         for f in ("out", "computed value")),
     "tensor_engine.fx_rewrites:_clamp": tuple(
-        Plant(lambda f=f: _mapped(CLAMPS[f]), lambda: _mapped(CLAMPS["clean"]), raises=FrontendError)
+        Refusal(lambda f=f: _mapped(CLAMPS[f]), raises=FrontendError)
         for f in CLAMPS if f != "clean"),
-    "tensor_engine.fx_rewrites:canonical_depth_to_space": Plant(
-        lambda: _unpatchified("pixel_shuffle_computed"), lambda: _unpatchified("pixel_shuffle"), raises=FrontendError),
+    "tensor_engine.fx_rewrites:canonical_depth_to_space": Refusal(
+        lambda: _unpatchified("pixel_shuffle_computed"), raises=FrontendError),
     "tensor_engine.fx_rewrites:parameter_repeats_as_broadcast": (
-        Plant(lambda: _repeated(REPEATS["another keyword"]), lambda: _repeated(REPEATS["clean"]), raises=FrontendError),
-        Plant(lambda: _skip("linear"), lambda: _skip("repeat_interleave"), raises=FrontendError),
-        Plant(lambda: _repeated(REPEATS["another shape"]), lambda: _repeated(REPEATS["clean"]),
-              raises=FrontendError)),
-    "tensor_engine.fx_rewrites:parameter_splits_as_indexing": Plant(
-        lambda: _split("empty_read"), lambda: _split("split"), raises=FrontendError),
+        Refusal(lambda: _repeated(REPEATS["another keyword"]), raises=FrontendError),
+        Refusal(lambda: _skip("linear"), raises=FrontendError),
+        Refusal(lambda: _repeated(REPEATS["another shape"]), raises=FrontendError)),
+    "tensor_engine.fx_rewrites:parameter_splits_as_indexing": Refusal(
+        lambda: _split("empty_read"), raises=FrontendError),
     "tensor_engine.fx_rewrites:slice_writes_as_cat": (
-        Plant(_pooled, lambda: _latent_rules(_written), raises=FrontendError),
-        Plant(lambda: _latent_rules(_scalar_written), lambda: _latent_rules(_joined), raises=FrontendError)),
+        Refusal(_pooled, raises=FrontendError),
+        Refusal(lambda: _latent_rules(_scalar_written), raises=FrontendError)),
     "tensor_engine.calculus:Rotated._unmodelled": (
-        Plant(lambda: Rotated(right=False, rank="one")._unmodelled("full"),
-              lambda: Rotated(rank="one", spread=HALF)._unmodelled("one")),
-        Plant(lambda: Rotated(rank="one", spread=HALF)._unmodelled("full"),
-              lambda: Rotated(rank="one", spread=HALF)._unmodelled("one"))),
-    "tensor_engine.liveness:executed.<locals>.axes": guards(
-        lambda layout: executed(_layout_graph(), layouts={"x": layout}), ((0, 1),), [((0, 1, 2, 3),)], Unexecuted),
+        Refusal(lambda: Rotated(right=False, rank="one")._unmodelled("full")),
+        Refusal(lambda: Rotated(rank="one", spread=HALF)._unmodelled("full"))),
+    "tensor_engine.liveness:executed.<locals>.axes": refusals(
+        lambda layout: executed(_layout_graph(), layouts={"x": layout}), [((0, 1, 2, 3),)], Unexecuted),
     "tensor_engine.parameterization:parameterize": (
-        *guards(_named, (None,), [(NO_RULE,)], DerivationError),
-        *guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [("adam",)], raises=TypeError),
-        *guards(_misfiled, (False,), [(True,)], EngineBug)),
-    "tensor_engine.primitives.residual:Residual.residual": guards(_residual_layout, ("scores", "stream"),
-                                                                  [("x", "scores"), ("scores", "x")], ValueError),
-    "tensor_engine.primitives.residual:Residual.defn.<locals>.execute": guards(_residual_run, ((2, 2, 2, 5),), [
+        *refusals(_named, [(NO_RULE,)], DerivationError),
+        *refusals(lambda optimizer: parameterize(_mlp_derived(), optimizer), [("adam",)], raises=TypeError),
+        *refusals(_misfiled, [(True,)], EngineBug)),
+    "tensor_engine.primitives.residual:Residual.residual": refusals(_residual_layout,
+                                                                    [("x", "scores"), ("scores", "x")], ValueError),
+    "tensor_engine.primitives.residual:Residual.defn.<locals>.execute": refusals(_residual_run, [
         ((2, 2, 5),), ((2, 2, 5), (2, 2, 2, 5), "permuted scores"), ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores")],
                                                              UnsupportedMeasurementError),
-    "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
-    "tensor_engine.primitives.route:Run.__post_init__": guards(Run, (Fraction(5, 4), math.floor), [
+    "tensor_engine.primitives.route:executed_bias": refusals(_bias, [(True,)]),
+    "tensor_engine.primitives.route:Run.__post_init__": refusals(Run, [
         (Fraction(5, 4), round), (Fraction(5, 4), math.trunc)], ValueError),
     "tensor_engine.primitives.route:SelectionTail.refusal": tuple(
-        Plant(lambda f=fault: _tail_refusal(**f), _tail_refusal, fired=lambda r: r is not None,
-              silent=lambda r: r is None)
+        Refusal(lambda f=fault: _tail_refusal(**f), fired=lambda r: r is not None)
         for fault in ({"steps": (10 ** 60,) * 2}, {"steps": None}, {"steps": Fraction(1)}, {"why": "coupled"},
                       {"blind": ("seq",)})),
-    "tensor_engine.rules_data:_load_claims": guards(_load_claims, (["sign_update_coherence"], "W"), [
-        ("sign_update_coherence", "W"), ([1], "W")]),
-    "tensor_engine.rules_data:_load_contract": guards(_load_contract, ({"optimizer": "adam", "update": ["u"]}, "W"), [
+    "tensor_engine.rules_data:_load_claims": refusals(_load_claims, [("sign_update_coherence", "W"), ([1], "W")]),
+    "tensor_engine.rules_data:_load_contract": refusals(_load_contract, [
         ({"optimizer": "adam"}, "W"), ({"optimizer": "adam", "update": "u"}, "W"),
-        ({"optimizer": "adam", "update": []}, "W"), ({"optimizer": "adam", "update": [""]}, "W"), ({"optimizer": "", "update": ["u"]}, "W"), ("adam", "W")]),
-    "tensor_engine.rules_data:_load_refused": guards(_load_refused, (["why"], "W"), [
-        ("why", "W"), ([""], "W"), ([1], "W")]),
-    "tensor_engine.solve:SolveLog.of": guards(_logged, (True,), [(False,)]),
-    "tensor_engine.solve:maxima_alone": guards(_maxima, (False,), [(True,)], EngineBug),
+        ({"optimizer": "adam", "update": []}, "W"), ({"optimizer": "adam", "update": [""]}, "W"), ({"optimizer": "",
+                                                                                                    "update": ["u"]}, "W"), ("adam", "W")]),
+    "tensor_engine.rules_data:_load_refused": refusals(_load_refused, [("why", "W"), ([""], "W"), ([1], "W")]),
+    "tensor_engine.solve:SolveLog.of": refusals(_logged, [(False,)]),
+    "tensor_engine.solve:maxima_alone": refusals(_maxima, [(True,)], EngineBug),
 }

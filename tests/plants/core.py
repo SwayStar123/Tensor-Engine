@@ -9,8 +9,6 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 from tensor_engine import core, index_maps, separable
 from tensor_engine.calculus import Elementwise
 from tensor_engine.errors import DerivationError
@@ -19,8 +17,7 @@ from tensor_engine.graph import Dim
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tensor_engine.symbolic_betas import Gaps
-from tests.conftest import check_core_built
-from tests.plants import Plant
+from tests.plants import Refusal
 
 
 def _step_bound(betas, reply=None):
@@ -124,12 +121,6 @@ def _requested(built: bool):
         return core.request("proved")
 
 
-def _session_check(built: bool):
-    """The suite's session check with a stand-in library loaded or none."""
-    with mock.patch.object(core, "_LIB", object() if built else None):
-        return check_core_built()
-
-
 def _regrouped(*features, cells=4, scaled=False, fixed=False):
     """A map merging dims a and b into d, with ``features`` (kind, out, in, lo, hi) naming dims by their names; a is
     a growing dim of 4 at the base build (``fixed``: a fixed dim of 4)."""
@@ -140,75 +131,57 @@ def _regrouped(*features, cells=4, scaled=False, fixed=False):
                           regroups=(index_maps.Regroup(dims["d"], dims["a"], dims["b"], cells, False, scaled),))
 
 
-PLANTS = {
-    "tests.conftest:check_core_built": Plant(lambda: _session_check(False), lambda: _session_check(True),
-                                             raises=pytest.UsageError),
-    "tensor_engine.core:_load": (Plant(lambda: _loaded(1), lambda: _loaded(0), raises=core.CoreError),
-                                 Plant(lambda: _loaded(0, loads=False), lambda: _loaded(0), raises=core.CoreError)),
-    "tensor_engine.core:_name": Plant(lambda: core._name(""), lambda: core._name("width"), raises=core.CoreError),
-    "tensor_engine.core:request": Plant(lambda: _requested(False), lambda: _requested(True), raises=core.CoreError),
-    "tensor_engine.core:decode_reply": Plant(lambda: _asked("error a malformed scale"), lambda: _asked("ok true"),
-                                    raises=core.CoreError),
+CASES = {
+    "tensor_engine.core:_load": (Refusal(lambda: _loaded(1), raises=core.CoreError),
+                                 Refusal(lambda: _loaded(0, loads=False), raises=core.CoreError)),
+    "tensor_engine.core:_name": Refusal(lambda: core._name(""), raises=core.CoreError),
+    "tensor_engine.core:request": Refusal(lambda: _requested(False), raises=core.CoreError),
+    "tensor_engine.core:decode_reply": Refusal(lambda: _asked("error a malformed scale"), raises=core.CoreError),
     "tensor_engine.core:unit_shift": (
-        Plant(lambda: _shift(False), lambda: _shift(True), raises=DerivationError),
-        Plant(lambda: _shift(True, Mono.of(batch=1).min(Mono.of(tokens=1))), lambda: _shift(True), raises=TypeError)),
+        Refusal(lambda: _shift(False), raises=DerivationError),
+        Refusal(lambda: _shift(True, Mono.of(batch=1).min(Mono.of(tokens=1))), raises=TypeError)),
     "tensor_engine.core:sign_of_product": (
-        Plant(lambda: _sign(None), lambda: _sign("ok 0"), raises=DerivationError),
-        Plant(lambda: _sign("error undecided"), lambda: _sign("ok 0"), raises=ValueError)),
-    "tensor_engine.core:_time_reply": Plant(lambda: _time(False), lambda: _time(True), raises=DerivationError),
-    "tensor_engine.core:filter_reply.<locals>.result": Plant(
-        lambda: _filter("invalid"), lambda: _filter("pole"), raises=core.CoreError),
-    "tensor_engine.core:_filter_report": Plant(
-        lambda: _filter("pole trailing"), lambda: _filter("pole"), raises=core.CoreError),
+        Refusal(lambda: _sign(None), raises=DerivationError),
+        Refusal(lambda: _sign("error undecided"), raises=ValueError)),
+    "tensor_engine.core:_time_reply": Refusal(lambda: _time(False), raises=DerivationError),
+    "tensor_engine.core:filter_reply.<locals>.result": Refusal(lambda: _filter("invalid"), raises=core.CoreError),
+    "tensor_engine.core:_filter_report": Refusal(lambda: _filter("pole trailing"), raises=core.CoreError),
     "tensor_engine.core:time_round": (
-        Plant(lambda: _rounded("error overstep 1 w 0 1 1 1 width 1 1"), lambda: _rounded("ok 0 0 0 0 0 0 0"),
-              raises=core.TimeOverstep),
-        Plant(lambda: _rounded("error a malformed scale"), lambda: _rounded("ok 0 0 0 0 0 0 0"),
-              raises=core.CoreError)),
-    "tensor_engine.core:TimeState.__post_init__": Plant(
-        lambda: core.TimeState("0 0 0 0 0 0 0 1"), core.TimeState, raises=core.CoreError),
-    "tensor_engine.core:chart_profile": Plant(
-        lambda: _profile(" trailing"), lambda: _profile(""), raises=core.CoreError, core=True),
-    "tensor_engine.core:chart": Plant(lambda: _chart(" trailing"), lambda: _chart(""), raises=core.CoreError, core=True),
-    "tensor_engine.core:half_line_moments": Plant(
-        lambda: _moments("1 3 0 1 0 1 1"), lambda: _moments("1 3 0 1 0 1 1 2"), raises=core.CoreError, core=True),
+        Refusal(lambda: _rounded("error overstep 1 w 0 1 1 1 width 1 1"), raises=core.TimeOverstep),
+        Refusal(lambda: _rounded("error a malformed scale"), raises=core.CoreError)),
+    "tensor_engine.core:TimeState.__post_init__": Refusal(
+        lambda: core.TimeState("0 0 0 0 0 0 0 1"), raises=core.CoreError),
+    "tensor_engine.core:chart_profile": Refusal(lambda: _profile(" trailing"), raises=core.CoreError, core=True),
+    "tensor_engine.core:chart": Refusal(lambda: _chart(" trailing"), raises=core.CoreError, core=True),
+    "tensor_engine.core:half_line_moments": Refusal(
+        lambda: _moments("1 3 0 1 0 1 1"), raises=core.CoreError, core=True),
     "tensor_engine.core:_step_bound": (
-        Plant(lambda: _step_bound((0.9, 1.0)), lambda: _step_bound((0.9, 0.99)), raises=ValueError, core=True),
-        Plant(lambda: _step_bound((0.9, 0.99), "invalid"), lambda: _step_bound((0.9, 0.99), "pole"),
-              raises=core.CoreError),
-        Plant(lambda: _step_bound((0.9, 0.99), "pole trailing"), lambda: _step_bound((0.9, 0.99), "pole"),
-              raises=core.CoreError)),
-    "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
-    "tensor_engine.core:_exp_mono": Plant(
-        lambda: core._exp_mono("width", "rank"), lambda: core._exp_mono("width:1/2", "rank"), raises=core.CoreError),
-    "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
-                                      raises=core.CoreError),
+        Refusal(lambda: _step_bound((0.9, 1.0)), raises=ValueError, core=True),
+        Refusal(lambda: _step_bound((0.9, 0.99), "invalid"), raises=core.CoreError),
+        Refusal(lambda: _step_bound((0.9, 0.99), "pole trailing"), raises=core.CoreError)),
+    "tensor_engine.core:replay": Refusal(lambda: _replayed(False), raises=core.CoreError),
+    "tensor_engine.core:_exp_mono": Refusal(lambda: core._exp_mono("width", "rank"), raises=core.CoreError),
+    "tensor_engine.core:_truth": Refusal(lambda: core._truth("maybe"), raises=core.CoreError),
     # the last block's queries feed its attention, its MLP up projection only per-token ops: a decider ignoring the
     # `own` flags passes the first
     "tensor_engine.separable:separable": (
-        Plant(lambda: separable.separable(transformer(), "W_q1"), lambda: separable.separable(transformer(), "W_up1"),
-              core=True),
+        Refusal(lambda: separable.separable(transformer(), "W_q1"), core=True),
         # a compact stream's block feeds the next layer's attention: fires only through the feedback edges
-        Plant(lambda: separable.separable(deep_transformer(), "W_up"),
-              lambda: separable.separable(deep_transformer(), "unembed"), core=True)),
-    "tensor_engine.index_maps:_Encoder.flat": Plant(
-        lambda: index_maps._Encoder().flat(replace(index_maps.ALL, missing=frozenset({-1}))),
-        lambda: index_maps._Encoder().flat(index_maps.ALL), raises=ValueError),
+        Refusal(lambda: separable.separable(deep_transformer(), "W_up"), core=True)),
+    "tensor_engine.index_maps:_Encoder.flat": Refusal(
+        lambda: index_maps._Encoder().flat(replace(index_maps.ALL, missing=frozenset({-1}))), raises=ValueError),
     "tensor_engine.index_maps:_Encoder.map": (
-        Plant(lambda: index_maps._Encoder().map(_regrouped(("place", "d", "k", 0, 1), scaled=True)),
-              lambda: index_maps._Encoder().map(_regrouped(scaled=True)), raises=ValueError),
+        Refusal(lambda: index_maps._Encoder().map(_regrouped(("place", "d", "k", 0, 1), scaled=True)),
+                raises=ValueError),
         # a scaled cells that does not divide the base build's extent
-        Plant(lambda: index_maps._Encoder().map(_regrouped(cells=3, scaled=True)),
-              lambda: index_maps._Encoder().map(_regrouped(cells=2, scaled=True)), raises=ValueError),
+        Refusal(lambda: index_maps._Encoder().map(_regrouped(cells=3, scaled=True)), raises=ValueError),
         # the fixed pull (not scaled) applied to a growing major
-        Plant(lambda: index_maps._Encoder().map(_regrouped()),
-              lambda: index_maps._Encoder().map(_regrouped(scaled=True)), raises=ValueError),
+        Refusal(lambda: index_maps._Encoder().map(_regrouped()), raises=ValueError),
         # a map that covers its input through a part key relation
-        Plant(lambda: index_maps._Encoder().map(replace(_regrouped(scaled=True), covers=True, keys="part")),
-              lambda: index_maps._Encoder().map(replace(_regrouped(scaled=True), covers=True)), raises=ValueError),
+        Refusal(lambda: index_maps._Encoder().map(replace(_regrouped(scaled=True), covers=True, keys="part")),
+                raises=ValueError),
         # a fixed major scaled
-        Plant(lambda: index_maps._Encoder().map(_regrouped(scaled=True, fixed=True)),
-              lambda: index_maps._Encoder().map(_regrouped(fixed=True)), raises=ValueError)),
-    "tensor_engine.index_maps:_Encoder.rel": Plant(lambda: index_maps._Encoder().rel(("unknown", 0)),
-                                                  lambda: index_maps._Encoder().rel(("pick", 0)), raises=ValueError),
+        Refusal(lambda: index_maps._Encoder().map(_regrouped(scaled=True, fixed=True)), raises=ValueError)),
+    "tensor_engine.index_maps:_Encoder.rel": Refusal(lambda: index_maps._Encoder().rel(("unknown", 0)),
+                                                     raises=ValueError),
 }

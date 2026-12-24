@@ -1,4 +1,5 @@
-"""Planted faults (`tests/test_plants.py`): one module per area, each a `PLANTS` dict keyed ``"module:qualname"``."""
+"""Planted faults of the soundness guards and tests of the other refusals (`tests/test_plants.py`): one module per area,
+each a `CASES` dict keyed ``"module:qualname"``: a guard's `Plant`s, or a refusal's `Refusal`s."""
 from __future__ import annotations
 
 import inspect
@@ -21,24 +22,42 @@ class Plant:
     core: bool = False        # needs the built verified core (`tools/build_core.py`; `test_core` requires it with Lean)
 
 
-def merged(*areas: dict[str, Plant | tuple[Plant, ...]]) -> dict[str, tuple[Plant, ...]]:
-    plants = {}
+@dataclass(frozen=True)
+class Refusal:
+    """``drive`` reaches the refusal and returns what it returned; it ``raises`` that refusal (None: returns a verdict,
+    read by ``fired``, else by its type)."""
+    drive: Callable[[], Any]
+    raises: type[BaseException] | None = None
+    fired: Callable[[Any], bool] | None = None
+    core: bool = False
+
+
+def merged(*areas: dict) -> dict[str, tuple]:
+    cases = {}
     for area in areas:
-        if twice := plants.keys() & area.keys():
-            raise ValueError(f"planted twice: {sorted(twice)}")
-        plants |= {key: found if isinstance(found, tuple) else (found,) for key, found in area.items()}
-    return plants
+        if twice := cases.keys() & area.keys():
+            raise ValueError(f"registered twice: {sorted(twice)}")
+        cases |= {key: found if isinstance(found, tuple) else (found,) for key, found in area.items()}
+    return cases
 
 
-def guards(check, clean: tuple, faults, raises=ValueError) -> tuple[Plant, ...]:
-    """One plant per argument tuple of ``faults`` against ``check(*clean)``; ``raises``: every fault's refusal or a
-    tuple of each one's (a dict ``faults`` maps each to its own)."""
+def _each(faults, raises) -> list[tuple[tuple, type[BaseException]]]:
+    """Each argument tuple of ``faults`` with its refusal: ``raises`` is every one's or a tuple of each one's (a dict
+    ``faults`` maps each to its own)."""
     if isinstance(faults, dict):
         faults, raises = tuple(faults), tuple(faults.values())
     faults = tuple(faults)
-    each = raises if isinstance(raises, tuple) else (raises,) * len(faults)
-    return tuple(Plant(lambda a=a: check(*a), lambda: check(*clean), raises=e)
-                 for a, e in zip(faults, each, strict=True))
+    return list(zip(faults, raises if isinstance(raises, tuple) else (raises,) * len(faults), strict=True))
+
+
+def guards(check, clean: tuple, faults, raises=ValueError) -> tuple[Plant, ...]:
+    """One plant per argument tuple of ``faults`` against ``check(*clean)``; ``raises`` as `_each`'s."""
+    return tuple(Plant(lambda a=a: check(*a), lambda: check(*clean), raises=e) for a, e in _each(faults, raises))
+
+
+def refusals(check, faults, raises=ValueError) -> tuple[Refusal, ...]:
+    """One refusal test per argument tuple of ``faults``; ``raises`` as `_each`'s."""
+    return tuple(Refusal(lambda a=a: check(*a), e) for a, e in _each(faults, raises))
 
 
 def calls(owner, name: str, run) -> list[tuple[tuple, dict]]:

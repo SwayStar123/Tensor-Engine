@@ -11,7 +11,7 @@ from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, _count, at_s
 from tensor_engine.sde import sums_batch
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.solve import _at_other_scale, reading_attained, unattained_readings
-from tests.plants import Plant, guards
+from tests.plants import Refusal, refusals
 
 
 def _head(objective: Objective, second: Objective | None = None) -> Graph:
@@ -69,30 +69,25 @@ def _shifted(both: bool):
 UNDECLARED = Objective()
 WIDE = Mono.of(width=1)
 
-PLANTS = {
-    "tensor_engine.objectives:seed_attained": Plant(lambda: _read(seed_attained, MSE),
-                                                     lambda: _read(seed_attained, CROSS_ENTROPY)),
+CASES = {
+    "tensor_engine.objectives:seed_attained": Refusal(lambda: _read(seed_attained, MSE)),
     "tensor_engine.solve:reading_attained": (
-        Plant(lambda: _attained(_gated(MSE), "alpha"), lambda: _attained(_gated(CROSS_ENTROPY), "alpha")),
-        Plant(lambda: _attained(_normed(2), "embed"), lambda: _attained(_normed(3), "embed")),
+        Refusal(lambda: _attained(_gated(MSE), "alpha")),
+        Refusal(lambda: _attained(_normed(2), "embed")),
         # by order alone: the qk-norm gains' attained path is below an unattained one's order, the stream's is not
-        Plant(lambda: _attained(derive_for(deep_transformer(), ADAM), "q_norm"),
-              lambda: _attained(derive_for(deep_transformer(), ADAM), "ln_attn"))),
-    "tensor_engine.objectives:Objective.__post_init__": guards(
-        Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted")]),
-    "tensor_engine.objectives:law": guards(lambda o: _read(law, o), (CROSS_ENTROPY,), [(UNDECLARED,)]),
-    "tensor_engine.objectives:_count": guards(
-        lambda reduction, count: _count(reduction, count, _head(UNDECLARED).loss_inputs[0], "feature entries"),
-        ("sum", WIDE), [("sum", None), (None, WIDE)]),
-    "tensor_engine.objectives:at_shape": guards(lambda o: _read(at_shape, o, 4, 8, 2), (CROSS_ENTROPY,),
-                                                [(Objective("cross_entropy", "sum", "mean"),)]),
-    "tensor_engine.objectives:batch_scale": guards(lambda o: _read(batch_scale, o, 4), (CROSS_ENTROPY,),
-                                                   [(Objective("cross_entropy", "sum", "mean"),)]),
-    "tensor_engine.sde:sums_batch": guards(
-        lambda *objectives: sums_batch(_head(*objectives)), (CROSS_ENTROPY, CROSS_ENTROPY),
+        Refusal(lambda: _attained(derive_for(deep_transformer(), ADAM), "q_norm"))),
+    "tensor_engine.objectives:Objective.__post_init__": refusals(Objective, [("planted",), (None, "planted")]),
+    "tensor_engine.objectives:law": refusals(lambda o: _read(law, o), [(UNDECLARED,)]),
+    "tensor_engine.objectives:_count": refusals(
+        lambda reduction, count: _count(reduction, count, _head(UNDECLARED).loss_inputs[0],
+                                        "feature entries"), [("sum", None), (None, WIDE)]),
+    "tensor_engine.objectives:at_shape": refusals(lambda o: _read(at_shape, o, 4, 8, 2),
+                                                  [(Objective("cross_entropy", "sum", "mean"),)]),
+    "tensor_engine.objectives:batch_scale": refusals(lambda o: _read(batch_scale, o, 4),
+                                                     [(Objective("cross_entropy", "sum", "mean"),)]),
+    "tensor_engine.sde:sums_batch": refusals(
+        lambda *objectives: sums_batch(_head(*objectives)),
         [(UNDECLARED,), (CROSS_ENTROPY, Objective("cross_entropy", "sum", "mean", "sum"))], DerivationError),
-    "tensor_engine.assumptions:DataLaw.mse_targets": Plant(lambda: DataLaw().mse_targets(),
-                                                          lambda: DataLaw(gaussian_target_rms=1.0).mse_targets(),
-                                                          raises=ValueError),
-    "tensor_engine.solve:_bypass": guards(_shifted, (False,), [(True,)], DerivationError),
+    "tensor_engine.assumptions:DataLaw.mse_targets": Refusal(lambda: DataLaw().mse_targets(), raises=ValueError),
+    "tensor_engine.solve:_bypass": refusals(_shifted, [(True,)], DerivationError),
 }

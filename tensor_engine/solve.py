@@ -104,7 +104,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensor, nondegenerate_read, propagation_start,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
-from .checks import Fired, Passed
+from .checks import Fired, Guarded, Passed, guard
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
                      DerivationError, EngineBug, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
@@ -5388,6 +5388,7 @@ def _certified_searches(requests):
             _gradient_evaluators.reset(token)
 
 
+@guard(Guarded.COEFFICIENT)
 def _verify_sampled_rules(derivation: Derivation, certificates: tuple) -> None:
     """Authenticate each sampled rule (`Derivation.coupled`) at every certified solve (or search over the stability
     case splits) that maximised its variable: on the samples, not on every ray."""
@@ -5402,6 +5403,7 @@ def _verify_sampled_rules(derivation: Derivation, certificates: tuple) -> None:
                                                  f"certified {c.point[c.names.index(label)]}")
 
 
+@guard(Guarded.COEFFICIENT)
 def _verify_gradients(derivation: Derivation, certificates: tuple) -> None:
     """Authenticate each returned gradient at every certified ray solve whose point the returned rules reproduce,
     against that solve's recorded gradient evaluation (itself re-run on the certified point)."""
@@ -5823,6 +5825,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
 MAX_FIXED_POINT_ITERATIONS = 10
 
 
+@guard(Guarded.COEFFICIENT)
 def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[str, Mono], zero: set[str],
                           grown: dict[str, Mono], d: Derivation, built: Build) -> None:
     """Stated unless `frozen_reads.greatest` certifies the reads the final solve (``built``) took from the previous one.
@@ -8633,6 +8636,7 @@ def _below(state: dict, bound: dict) -> bool:
     return a.keys() == b.keys() and all(x is None or b[p] is not None and x.le(b[p]) for p, x in a.items())
 
 
+@guard(Guarded.COEFFICIENT)
 def _check_solved_streams(least: dict, updated: dict, bounded: bool) -> None:
     """Check the concrete sweep at the solution, or at the upper bound if the solve bounded a group."""
     if updated != least and not (bounded and _below(updated, least)):

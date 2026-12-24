@@ -71,7 +71,7 @@ from .defn import memo as structural
 from .input_set import further_uses
 from .calculus import (TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declared, step_degree, step_one_rank,
                        update_descriptor)
-from .checks import Fired, Passed
+from .checks import Fired, Guarded, Passed, guard
 from .errors import (REFUSALS, DerivationError, FirstStepRefused, FrontendError, OpenBranchConstants,
                      UnsupportedMeasurementError)
 from .crossover import FLOORED_DIVISOR, Crossover
@@ -396,6 +396,7 @@ class Check:
             low, high = (low, middle) if middle >= 2 and self.power(departure, level, middle) >= power else (middle, high)
         return high
 
+    @guard(Guarded.COEFFICIENT)
     def failure(self, allowance: float, level: float) -> str | None:
         """Why the check fails at a finite-size ``allowance`` plus its margin (`margin`) on a closed side; None if it
         passes. An undetermined row fails as its named status, any other NaN slope as one; an upper bound's floor is
@@ -414,6 +415,7 @@ class Check:
             return f"{self}: above its ceiling {self.ceiling:+.2f}"
         return None
 
+    @guard(Guarded.COEFFICIENT)
     def seen(self, allowance: float, level: float) -> Fired:
         """Whether the check is powered at ``level`` (`seeds_needed`) and its point estimate beyond ``allowance`` on the
         open side: an underpowered run sees nothing."""
@@ -451,6 +453,7 @@ class Finding:
     floor = expected = bound = undetermined = refuted = uncalibrated = side = unmeasured = None
     unresolved = frozenset()
 
+    @guard(Guarded.COEFFICIENT)
     def failure(self, allowance: float, level: float) -> str | None:
         return None if self.failed is None else str(self)
 
@@ -473,6 +476,7 @@ def n_tests(checks: Sequence[Check | Finding]) -> int:
     return sum(0 if isinstance(c, Finding) else 1 + (c.floor is not None) + (c.ceiling is not None) for c in checks)
 
 
+@guard(Guarded.COEFFICIENT)
 def gate(checks: Sequence[Check], allowance: float, level: float | None = None) -> tuple[list[str], list[str]]:
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not) or refuting a stated
     premise (`Check.refuted`), and the others unresolved: undetermined ones (no exponent to compare, so never a
@@ -498,22 +502,26 @@ def gate(checks: Sequence[Check], allowance: float, level: float | None = None) 
     return failing, unresolved
 
 
+@guard(Guarded.COEFFICIENT)
 def off(checks: Sequence[Check], allowance: float) -> list[str]:
     """Every check `gate` fails, underpowered ones included."""
     failing, underpowered = gate(checks, allowance)
     return failing + underpowered
 
 
+@guard(Guarded.COEFFICIENT)
 def misses(checks: Sequence[Check], allowance: float, level: float | None = None) -> list[str]:
     """`gate`'s failures, underpowered ones included (unresolved, so not passed): what `verification.failed` charges."""
     return [*itertools.chain(*gate(checks, allowance, level))]
 
 
+@guard(Guarded.COEFFICIENT)
 def fired(checks: Sequence[Check], allowance: float) -> list[str]:
     """The failures only (`gate`): what a test that a mutant is detected asserts, so noise cannot pass it."""
     return gate(checks, allowance)[0]
 
 
+@guard(Guarded.COEFFICIENT)
 def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
     """New checks: ``checks`` with each `Deviation` that applies along ``axis`` (and to the check's derivation:
     `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation; a damped one of a parameter
@@ -545,6 +553,7 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
     return list(by_key.values())
 
 
+@guard(Guarded.COEFFICIENT)
 def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allowance: float) -> list[Deviation]:
     """The deviations seen (`Check.seen`, at each run's `gate` level) in none of ``runs`` (checks with the deviations
     attached, `expect`), except offsets derived under premises (`Deviation.premises`), which their runs check."""
@@ -587,6 +596,7 @@ class ConformanceCase:
         if not self.allowance < SHIFT:
             raise ValueError(f"allowance {self.allowance} hides a {SHIFT} exponent shift of the case's own rule")
 
+    @guard(Guarded.COEFFICIENT)
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""
         graph = self.graph()
@@ -1220,6 +1230,7 @@ def _rank_caps(counted: dict[str, ParamGeometry], capped, ratios: Mapping[str, f
             for name, g in counted.items() if name in capped}
 
 
+@guard(Guarded.COEFFICIENT)
 def _repeats(value, seen) -> Fired:
     """Whether ``value`` (a tensor or array, or a tuple of them) equals one of ``seen`` exactly, shape included."""
     def same(a, b) -> Fired:
@@ -1249,6 +1260,7 @@ def _distinct_inputs(graph, x, values, executions: int, reason: str) -> int:
     return len(distinct)
 
 
+@guard(Guarded.COEFFICIENT)
 def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, first: bool,
                        caps: Mapping[str, int] = MappingProxyType({})) -> frozenset[str]:
     """Check each declared use count (`counted_uses`; where ``caps`` holds a cap, below it: `_rank_caps`) against the
@@ -1756,6 +1768,7 @@ def resolved_roundoff(sizes, roundoff, narrow: list[dict[str, list]], wide: list
     return unmeasured
 
 
+@guard(Guarded.COEFFICIENT)
 def _same_path(narrow: list, wide: list) -> Passed:
     """Whether a step's units in float32 and float64 (`damped_units`) are one execution: every unit float32 resolves
     resolved in float64 and equal to 1e-3, every one it reads zero zero there too (units at roundoff aside)."""
@@ -2075,6 +2088,7 @@ def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> di
 
 
 @structural.scope()
+@guard(Guarded.COEFFICIENT)
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
                 step: int = 1, allowance: float = SMALL_SIZES, own_row_budget: float | None = None,
@@ -2365,6 +2379,7 @@ def _domain_checks(keys, refusal: Undetermined) -> list[Check]:
     return [Check(*key, math.nan, math.nan, math.nan, 0, undetermined=refusal.reason) for key in sorted(keys)]
 
 
+@guard(Guarded.COEFFICIENT)
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int,
             left_out: frozenset = frozenset(), own_row_budget: float | None = None) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
@@ -3145,6 +3160,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
             self.values[node.name, role] = x
         return value
 
+    @guard(Guarded.COEFFICIENT)
     def check_reference(self, node, call, run, args, kwargs, buffers) -> None:
         """Check the reference equals the fused op (``call(args, kwargs)``) in value and in one random-cotangent
         vector-Jacobian product, on float64 copies; ``buffers`` (keyword arguments) are copied, not differentiated."""
@@ -3411,6 +3427,7 @@ class _Carrier:
     def _mode(self, model, training: bool) -> None:
         self.traced.hold_modes(model.train(training))
 
+    @guard(Guarded.COEFFICIENT)
     def _loaded(self, model) -> Passed:
         """Load ``model``'s tensors into the carrier, in eval mode, gradients cleared, if laid out and shared alike
         (`tensor_layout`): whether its graphs then read of it what they read at its trace."""
@@ -3800,6 +3817,7 @@ class _Entries:
         self.dtype, self.shape = t.dtype, tuple(t.shape)
         self.bits = t.detach().cpu().clone().contiguous().reshape(-1).view(torch.uint8)
 
+    @guard(Guarded.COEFFICIENT)
     def __eq__(self, other) -> Passed:
         return (isinstance(other, _Entries) and (self.dtype, self.shape) == (other.dtype, other.shape)
                 and torch.equal(self.bits, other.bits))
@@ -3814,6 +3832,7 @@ class _Same:
     def __init__(self, t: torch.Tensor):
         self.t = t
 
+    @guard(Guarded.COEFFICIENT)
     def __eq__(self, other) -> Passed:
         return isinstance(other, _Same) and self.t is other.t
 
@@ -3878,6 +3897,7 @@ def _configuration(gm) -> list[dict[tuple[str, ...], object]]:
     return found
 
 
+@guard(Guarded.COEFFICIENT)
 def _checked_mode(executed: list[dict], checked: list[dict]) -> None:
     """Raise unless ``executed`` (the `_configuration` of the forward in eval mode, where rows run) is ``checked``'s
     (read in the mode `Traced.init_` compared with the trace), but for a ``training`` flag switched off (a dropout
@@ -4026,6 +4046,7 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     return changes, skipped, probed
 
 
+@guard(Guarded.COEFFICIENT)
 def _init_unread(d: Derivation, traced, name: str) -> str | None:
     """Why parameter ``name``'s executed init scale is not compared with its derived one (None: it is)."""
     if name not in d.scales:
@@ -4048,6 +4069,7 @@ def _effective_parameters(model, traced) -> dict[str, list]:
     return out
 
 
+@guard(Guarded.COEFFICIENT)
 def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, compared: Mapping) -> tuple[list, dict]:
     """Each stepped parameter's emitted eps against ``optimizer``'s eps law (`calculus.Optimizer.eps`) read at the
     gradient this pass measured (its "param" check, compared with ``compared``'s reading: `gradient_reading`): a wrong
@@ -4119,6 +4141,7 @@ def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: s
             if c.axis == axis and c.applies(1) and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
 
 
+@guard(Guarded.COEFFICIENT)
 def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads: Derivation,
                    executed: Executed) -> list:
     """Each stepped class's first stored displacement, made effective by its multiplier (shared by the lr and multiplier
@@ -4252,6 +4275,7 @@ def _crossing(c, axis: str | None = None) -> tuple[str, str, str, float | None]:
     return c.tensor, c.claim, c.axis, end if end is not None and math.isfinite(end) else None
 
 
+@guard(Guarded.COEFFICIENT)
 def _unplaced(checks) -> str | None:
     """The crossings a sweep's rows were still measured across (`Check.crossings`), each with where it ends; None:
     none."""
@@ -4322,6 +4346,7 @@ def executed_extents(traced) -> tuple[list[str], frozenset[str], str | None]:
 
 
 @structural.scope()
+@guard(Guarded.COEFFICIENT)
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
                        base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
@@ -4500,6 +4525,7 @@ class Verified:
 IDENTIFYING = ("forward", "delta", "own", "param", "update", "damped")
 
 
+@guard(Guarded.COEFFICIENT)
 def confirmed(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, optimizer,
               ratios, *, pilot_seeds: int = 4, max_seeds: int = 64, **options) -> tuple[ModuleConformance, int]:
     """`module_conformance` on fresh seeds, as many as an independent pilot shows its `IDENTIFYING` checks need for
@@ -4527,6 +4553,7 @@ def confirmed(build: Callable, example: Callable, traced, derivation: Derivation
     return found, seeds
 
 
+@guard(Guarded.COEFFICIENT)
 def verify(build: Callable, example: Callable, layouts: Mapping, optimizer, axes: Mapping, *,
            objective: Objective | None = None, **options) -> Verified:
     """Trace ``build`` along ``axes`` (``objective``: as `frontend.trace`), derive and render its rules, and verify
@@ -4537,6 +4564,7 @@ def verify(build: Callable, example: Callable, layouts: Mapping, optimizer, axes
                          **options)
 
 
+@guard(Guarded.COEFFICIENT)
 def verify_traced(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, optimizer, *,
                   ratios: Sequence[float] | Mapping[str, Sequence[float]] | None = None, pilot_seeds: int = 4,
                   max_seeds: int = 64, **options) -> Verified:
@@ -4589,6 +4617,7 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
     return {(c.quantity, c.name) for c in checks if c.quantity != "damped"}
 
 
+@guard(Guarded.COEFFICIENT)
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *,
             executed: Executed | None = None, own_row_budget: float | None = None) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
@@ -4733,6 +4762,7 @@ class CheckReading:
         return frozenset(self.margins) - set(self.refuted) - set(self.unmeasured) - set(self.partial)
 
     @property
+    @guard(Guarded.COEFFICIENT)
     def confirmed(self) -> Passed:
         """Some op measured, every op on every sampled row, none refuted: the assumption holds on this model."""
         return bool(self.margins) and not self.refuted and not self.unmeasured and not self.partial
@@ -4875,6 +4905,7 @@ class ShippedModel:
                                           if _layer_name(key) == name] for name in params},
                             tuple(drawn[name] for name in sorted(drawn)))
 
+    @guard(Guarded.COEFFICIENT)
     def undeclared(self, op) -> str | None:
         """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
         return None if self.inputs_are_data else law_free(self.derivation.graph, op)
@@ -4922,6 +4953,7 @@ class UserModule:
 
     undeclared = ShippedModel.undeclared
 
+    @guard(Guarded.COEFFICIENT)
     def surrogate(self) -> str | None:
         """Why the loss a `GradientPass` backpropagates (`_ModuleRecorder.loss`: the first returned value's declared
         objective) is not the user's: its law undeclared or no returned value located; None: it is."""
@@ -5328,6 +5360,7 @@ def _executed_upstream(graph, op) -> list:
     return list(found.values())
 
 
+@guard(Guarded.COEFFICIENT)
 def law_free(graph, op) -> str | None:
     """None where ``op``'s inputs at init depend on one graph input at most, ids each selecting its own position's rows
     (``op`` and every op upstream at any executed block position-wise: `PositionMap.rows`) or a position index; else
@@ -5382,6 +5415,7 @@ def _smallest_ratio(op, executions, side: bool | None = None, machine: bool = Fa
     return min(ratios), rows, zero
 
 
+@guard(Guarded.COEFFICIENT)
 def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool = False,
                  machine: bool = False) -> CheckReading:
     """Per op of ``stating`` (op -> its side, `_smallest_ratio`), each seed's `_smallest_ratio`; an op whose sampled
@@ -5418,6 +5452,7 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool
     return CheckReading({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
 
 
+@guard(Guarded.COEFFICIENT)
 def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """A diagnostic for users and tests, no premise (the branch the rules read is `floor_branch`'s): at init, at the
     base build, per op with an eps moment (`Primitive.eps_moment`), each seed's smallest ratio of a sampled row's
@@ -5428,6 +5463,7 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
         op, [d.forward[t.name] for t in op.inputs], [None] * len(op.inputs)) is not None}, seeds, first_seed)
 
 
+@guard(Guarded.COEFFICIENT)
 def floor_branch(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_branch` checked at init, at the base build: per op stating it, each seed's margin on the side
     its base moment is read on (`primitives.base.floor_bound`), comparing the mean row moment E m with eps as the rule
@@ -5463,6 +5499,7 @@ def _premised(d: Derivation) -> dict[Op, list[Premise]]:
 
 
 @structural.scope()
+@guard(Guarded.COEFFICIENT)
 def upstream_floor_rows(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.floor_rows_above_eps` checked at the sizes ``model`` executes: per floored norm it names, each
     seed's smallest ratio of a row's normalising moment to the larger of the traced epsilon (the location's) and the
@@ -5477,6 +5514,7 @@ upstream_floor_rows.checks = CHECKS[upstream_floor_rows.__name__]
 
 
 @structural.scope()
+@guard(Guarded.COEFFICIENT)
 def sinkhorn_logit_range(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.sinkhorn_logits_bounded` checked at the build ``model`` executes (`premise_readings` reads it at the
     base build, which places the location, and at the build applying it): per Sinkhorn it names, each seed's ratio of
@@ -5509,6 +5547,7 @@ sinkhorn_logit_range.checks = CHECKS[sinkhorn_logit_range.__name__]
 
 
 @structural.scope()
+@guard(Guarded.COEFFICIENT)
 def pool_output_floor(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.pool_output_floored` checked at the build ``model`` executes (as `sinkhorn_logit_range`): per pool
     it names, its premised output value held as executed (`_premised_values`)."""
@@ -5524,6 +5563,7 @@ PREMISE_READINGS = {FLOOR_ROWS_CHECK: (upstream_floor_rows, False), SINKHORN_RAN
 
 
 @structural.scope()
+@guard(Guarded.COEFFICIENT)
 def build_readings(model, *, seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
     """Per check a premised location of ``model``'s derivation names (`_premised`), its reading at ``model``'s build
     alone: evidence for that build, not for a base value's premise off the base build (`transferable`)."""
@@ -5531,6 +5571,7 @@ def build_readings(model, *, seeds: int = 3, first_seed: int = 0) -> dict[str, C
     return {check: PREMISE_READINGS[check][0](model, seeds=seeds, first_seed=first_seed) for check in checks}
 
 
+@guard(Guarded.COEFFICIENT)
 def transferable(at_build: Mapping[str, CheckReading], at_base: Mapping[str, CheckReading] | None,
                  off_base: bool) -> dict[str, CheckReading]:
     """Per check of ``at_build`` (`build_readings` at the build applying the locations), what that build may pass as
@@ -5555,6 +5596,7 @@ def transferable(at_build: Mapping[str, CheckReading], at_base: Mapping[str, Che
 
 
 @structural.scope()
+@guard(Guarded.COEFFICIENT)
 def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | UserModule | None = None, *,
                      seeds: int = 3, first_seed: int = 0) -> dict[str, CheckReading]:
     """`transferable` of ``model``'s `build_readings`, a base value's premise also read at ``base`` (the base build;
@@ -5566,6 +5608,7 @@ def premise_readings(model: ShippedModel | UserModule, base: ShippedModel | User
     return transferable(build_readings(model, seeds=seeds, first_seed=first_seed), at_base, bool(model.ratios))
 
 
+@guard(Guarded.COEFFICIENT)
 def merged(labelled) -> CheckReading:
     """One reading of a premise from its (label, reading)s, e.g. per build, forward or rank: each site's margins from
     every one, unmeasured, partial or failing where any is, named by label."""
@@ -5581,6 +5624,7 @@ def merged(labelled) -> CheckReading:
                         named("unmeasured"), named("partial"), named("failures"))
 
 
+@guard(Guarded.COEFFICIENT)
 def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckReading:
     """Per source of a ``check`` premise a location rests on, each seed's smallest ratio, over every tensor introducing
     it (`introduced_premises`: each premised value its own obligation) at each execution at the build ``model``
@@ -5647,6 +5691,7 @@ def _scaled_rms(x: torch.Tensor) -> float:
     return peak * (x / peak).pow(2).mean().sqrt().item() if peak else 0.0
 
 
+@guard(Guarded.COEFFICIENT)
 def _on_build(model, ops, margin, seeds: int, first_seed: int) -> CheckReading:
     """Per op of ``ops``, each seed's ``margin(op, inputs)`` (a string: why unmeasured) over its executions at the build
     ``model`` executes: one it names off the base (`UserModule.ratios`), else the base build, where an op executed at
@@ -5688,6 +5733,7 @@ def _base_blocks(graph, op) -> int | None:
     return 1 if streams is None else graph.base_depths.get(streams[-1])
 
 
+@guard(Guarded.COEFFICIENT)
 def divisor_rows(model: UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """At the build ``model`` executes, per floored divisor with a crossover whose base branch is eps-free, each seed's
     smallest ratio of a row's normalising moment to the larger of the traced and the executed epsilon (at least 1:
@@ -5739,6 +5785,7 @@ def _support(found: GradientPass, low: GradientPass, name: str, lookups, cotange
     return {label: (nonzero[label], reached[label]) for label in nonzero}
 
 
+@guard(Guarded.COEFFICIENT)
 def _zero_inputs(executed: Mapping, reading: Mapping) -> str | None:
     """Why the dense graph inputs the ops of ``reading`` (op -> those inputs' indices) read in their ``executed``
     executions are not shown free of exact zeros; None: they are."""
@@ -5775,6 +5822,7 @@ def _chance_tail(reads: np.ndarray, rate: float, missing: int) -> float:
     return max(0.0, 1.0 - float(below.sum()))
 
 
+@guard(Guarded.COEFFICIENT)
 def _decides(required: int, missing: int, rate: float, level: float, seeds: int) -> Passed:
     """Whether ``missing`` of ``required`` coordinates zero at each of ``seeds`` seeds would be below ``level`` by
     chance at ``rate``."""
@@ -5794,6 +5842,7 @@ def _deciding(required: int, missing: int, rate: float, level: float, read: int)
     return f"{hi} seeds decide"
 
 
+@guard(Guarded.COEFFICIENT)
 def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.DENSE_GRADIENT_SUPPORT` checked at init: per parameter stating it, the coordinates of its stored
     copies witnessed nonzero at some seed (`_support`) must cover the required ones. Law-free: a witness stands against
@@ -5881,6 +5930,7 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     return CheckReading(margins, unmeasured, partial, failures)
 
 
+@guard(Guarded.COEFFICIENT)
 def _contradicted(live: Liveness, counts: Mapping, dead: int, missing: int, lookup: bool) -> Fired:
     """Whether a coordinate ``live`` proves dead was witnessed nonzero: per stored copy where its label is a liveness
     key (the shipped model's), among the required coordinates; else (a module's labels) by count, a necessary check
@@ -5938,6 +5988,7 @@ def _radial_margin(op, uses) -> float | str:
     return "no statistic with a nonzero output gradient executed" if smallest == math.inf else smallest
 
 
+@guard(Guarded.COEFFICIENT)
 def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.BOUNDED_RADIAL_SHARE` checked at init: per op stating it, each seed's smallest tangential fraction
     of a sampled statistic's output gradient over its rounding floor (`_radial_margin`); a structurally radial gradient
@@ -5977,6 +6028,7 @@ def _p_values(observed: float, draw: Callable, units: int, draws: int) -> tuple[
     return (1 + above) / (1 + draws), (1 + below) / (1 + draws)
 
 
+@guard(Guarded.COEFFICIENT)
 def fixed_id_law(model: ShippedModel | UserModule, laws: Mapping[str, DataLaw] | None = None) -> CheckReading:
     """`assumptions.FIXED_ID_LAW` on the token laws the sizes of a sweep declare (``laws``: size label -> its
     `DataLaw`; None: every site unmeasured, as the generic runner calls it): per lookup op stating it, margin 1 where
@@ -6011,6 +6063,7 @@ class SweepRun:
     tokens: int
 
 
+@guard(Guarded.COEFFICIENT)
 def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_step: bool) -> CheckReading:
     """Per lookup parameter stating the premise (`sde.row_premises`, ``per_step``), one margin per run: the least-read
     row's expected hits (p the least positive token share of the model's declared law, `ShippedModel.data`,
@@ -6055,6 +6108,7 @@ def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_st
     return CheckReading(margins, unmeasured, failures=failures)
 
 
+@guard(Guarded.COEFFICIENT)
 def row_memory(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) -> CheckReading:
     """`assumptions.ROW_MEMORY` at ``runs`` (the base and every swept batch, `_row_hits`). A step normalised by the
     whole matrix (a sphere's) reads the memory term too, conservatively: its rare rows' steps are linear in their
@@ -6065,6 +6119,7 @@ def row_memory(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) 
 row_memory.checks = CHECKS[row_memory.__name__]
 
 
+@guard(Guarded.COEFFICIENT)
 def row_step_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) -> CheckReading:
     """`assumptions.ROW_STEP_HITS` at ``runs`` (`_row_hits`)."""
     return _row_hits(model, runs, per_step=True)
@@ -6121,6 +6176,7 @@ def _predicted_rms(model, scores: torch.Tensor, name: str, cache: dict) -> list 
     return found if isinstance(found, str) else found[name]
 
 
+@guard(Guarded.COEFFICIENT)
 def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_seed: int = 0) -> CheckReading:
     """`assumptions.SPREAD_ATTENTION` checked at init: per op stating it, each seed's mean over sampled rows of the
     scores' within-row variance over their predicted mean square (`_row_variances`; 1 for i.i.d. scores at the
@@ -6254,6 +6310,7 @@ def coherence_p_values(grams: Sequence, draws: int = NULL_DRAWS) -> tuple[float,
     return _p_values(sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws)
 
 
+@guard(Guarded.COEFFICIENT)
 def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
                             first_seed: int = 0) -> CheckReading:
     """`assumptions.USE_SUM_NONCANCELLATION` checked at init: per parameter stating it, its gradient split per example
@@ -6439,6 +6496,7 @@ def _alignment_verdict(nus: tuple[tuple[float, ...], ...], x, level: float,
                   f"allowance {allowance}: {decides}")
 
 
+@guard(Guarded.COEFFICIENT)
 def aligned_rows(checks: list, executed: Executed, level: float, allowance: float) -> tuple[list, CheckReading]:
     """``checks`` with each own row of a class stating `FIRST_STEP_ALIGNMENT` (`Executed.alignment`), not already
     undetermined, undetermined where its executed first steps refute it at the gate's ``level`` and ``allowance``
@@ -6474,6 +6532,7 @@ def aligned_rows(checks: list, executed: Executed, level: float, allowance: floa
 
 
 @structural.scope()
+@guard(Guarded.COEFFICIENT)
 def first_step_alignment(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.FIRST_STEP_ALIGNMENT` at the base build: per class stating it (`states_first_step_alignment`), each
     seed's and stored copy's nu over the rows its first update is built from (`_alignment_overlaps`), margin 1 / nu.

@@ -14,7 +14,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, DUAL, MUON, Mono, derive_for, overdrive, primitives, step_damping
+from tensor_engine import ADAM, DUAL, Mono, derive_for, overdrive, primitives, step_damping
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.claims import attainment
 from tensor_engine.claims.attainment import InitStructure, Symbolic, concrete, forward_attained, sym
@@ -25,7 +25,7 @@ from tensor_engine.frontend import Axis, Value, _Builder, trace
 from tensor_engine.graph import Graph
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo import models as M
-from tensor_engine.onset import TRAINED_ALIGNMENT, zero_at_init
+from tensor_engine.onset import zero_at_init
 from tensor_engine.overdrive import _use_index, use_drives
 from tensor_engine.provenance import Parity, _refuse_undetermined, init_provenance
 from tensor_engine.rules import Assumptions, ParamScales
@@ -34,7 +34,7 @@ from tensor_engine.tp.compare import _alignment_note, copy_deviation_rows, parti
 from tensor_engine.tp.series import Floor, Series
 from tensor_engine.tp.updates import leading_common, representable
 from tensor_engine.validate import at_measurement
-from tests.plants import Plant, calls, guards
+from tests.plants import Refusal, calls, refusals
 from tests.test_dual_overdrive import _tied_head
 from tests.test_embedding_max_norm import TOKENS as VIEWED_TOKENS, ViewedTable
 from tests.test_frontend_reach import _PositionTable, _trace_positions
@@ -178,55 +178,50 @@ def _unsettling(real):
     return lambda *args: replace(real(*args), unsettled=("a share still moving",))
 
 
-PLANTS = {
-    "tensor_engine.claims.attainment:Symbolic._read": Plant(
-        lambda: Symbolic().coef("claim", 0), lambda: _helper(True, False), raises=DerivationError),
-    "tensor_engine.claims.attainment:Symbolic._tag": Plant(
-        lambda: _helper(False, True), lambda: _helper(True, True), raises=DerivationError),
+CASES = {
+    "tensor_engine.claims.attainment:Symbolic._read": Refusal(
+        lambda: Symbolic().coef("claim", 0), raises=DerivationError),
+    "tensor_engine.claims.attainment:Symbolic._tag": Refusal(lambda: _helper(False, True), raises=DerivationError),
     "tensor_engine.claims.attainment:Symbolic.run": (
-        Plant(lambda: _running().run(*_linear()[0]), lambda: Symbolic().run(*_linear()[0]), raises=DerivationError),
-        Plant(lambda: _backward(True), lambda: _backward(False), raises=ValueError)),
-    "tensor_engine.claims.attainment:concrete": guards(
-        concrete, (sym("x0"), {"x0": Mono.of(width=1)}), [(sym("x0"), {})], DerivationError),
-    "tensor_engine.claims.attainment:forward_attained": guards(
-        _attained, ("attributed",), [(None,), ([],)], DerivationError),
-    "tensor_engine.tp.compare:_alignment_note": guards(
-        _alignment_note, (SimpleNamespace(stated=(TRAINED_ALIGNMENT,)),), [(SimpleNamespace(stated=()),)]),
-    "tensor_engine.tp.compare:compare": guards(
-        _rank_compare, (MUON.with_settings(rank="auto"), True), [(Chain(Orthogonal(rank="full"), "muon"), False)],
+        Refusal(lambda: _running().run(*_linear()[0]), raises=DerivationError),
+        Refusal(lambda: _backward(True), raises=ValueError)),
+    "tensor_engine.claims.attainment:concrete": refusals(concrete, [(sym("x0"), {})], DerivationError),
+    "tensor_engine.claims.attainment:forward_attained": refusals(_attained, [(None,), ([],)], DerivationError),
+    "tensor_engine.tp.compare:_alignment_note": refusals(_alignment_note, [(SimpleNamespace(stated=()),)]),
+    "tensor_engine.tp.compare:compare": refusals(
+        _rank_compare, [(Chain(Orthogonal(rank="full"), "muon"), False)],
         LimitRefusal),
-    "tensor_engine.tp.compare:copy_deviation_rows": guards(
-        lambda fault: fault(), (_deviation,), [(lambda: _deviation(_deviating("tokens")),), (_off_axis,),
+    "tensor_engine.tp.compare:copy_deviation_rows": refusals(
+        lambda fault: fault(), [(lambda: _deviation(_deviating("tokens")),), (_off_axis,),
                                                 (lambda: _deviation(_absent),)]),
-    "tensor_engine.tp.compare:particle_noise": guards(_noise, ({("delta", "real", 1)},), [({("delta", "zero", 1)},)]),
-    "tensor_engine.tp.updates:leading_common": guards(
-        _gradient, ((Series.of(_D) + Series.of(_E, HALF), _X), (-_D, _X)), [
+    "tensor_engine.tp.compare:particle_noise": refusals(_noise, [({("delta", "zero", 1)},)]),
+    "tensor_engine.tp.updates:leading_common": refusals(
+        _gradient, [
             ((Series({Fraction(0): Series.of(torch.zeros(8, 1, dtype=torch.float64)).terms[Fraction(0)]},
                      Floor(Fraction(-1))), _X),),
             ((Series(Series.of(_D).terms, Floor(Fraction(0))), _X),),
             ((Series.of((0.5 + 1e-12) * _D) + Series.of(_E, HALF), _X), (-(0.5 - 1e-12) * _D, _X)),
             ((_D, _X), (-_D, _X))], LimitRefusal),
-    "tensor_engine.tp.updates:representable": guards(
-        representable, (torch.ones(2), "a move"), [(torch.tensor([1.0, float("inf")]), "a move")], LimitRefusal),
-    "tensor_engine.provenance:Parity.of": guards(Parity.of, ({"a": -1, "b": 0},), [({"a": 1},), ({"a": True},)]),
-    "tensor_engine.provenance:_refuse_undetermined": guards(
-        lambda change: _refuse_undetermined(change(_provenance())), (lambda out: out,), [
+    "tensor_engine.tp.updates:representable": refusals(
+        representable, [(torch.tensor([1.0, float("inf")]), "a move")], LimitRefusal),
+    "tensor_engine.provenance:Parity.of": refusals(Parity.of, [({"a": 1},), ({"a": True},)]),
+    "tensor_engine.provenance:_refuse_undetermined": refusals(
+        lambda change: _refuse_undetermined(change(_provenance())), [
             (lambda out: replace(out, moving=["W_in"]),),
             (lambda out: replace(out, unsettled={"stream": ["W_in"]},
                                  contractions=[replace(out.contractions[0], lineage=True)]),)], DerivationError),
-    "tensor_engine.linear_filter:Filter.__post_init__": guards(
-        Filter, ((1.0,), ((0.5, 0.5),)), [((),), ((1.0,), ((0.5, 1.5),))]),
-    "tensor_engine.linear_filter:Filter.autocorrelation": guards(
-        lambda taps: Filter(taps).autocorrelation(), ((1.0, 0.5),), [((0.0,),)]),
-    "tensor_engine.claims.shift_exp:_difference": guards(
-        _difference, (Q(theta("tau"), Mono.of(width=1)), Q(theta("moment"), Mono.of(width=1)), "a bound"), [
+    "tensor_engine.linear_filter:Filter.__post_init__": refusals(Filter, [((),), ((1.0,), ((0.5, 1.5),))]),
+    "tensor_engine.linear_filter:Filter.autocorrelation": refusals(
+        lambda taps: Filter(taps).autocorrelation(), [((0.0,),)]),
+    "tensor_engine.claims.shift_exp:_difference": refusals(
+        _difference, [
             (Q(theta("tau"), Mono.of(width=1)), C(1), "a bound"),
             (C(1), Q(theta("eta"), Mono.of(width=1)), "a bound")]),
     "tensor_engine.step_damping:_damping": (
-        Plant(lambda: _damping(("onset_of", _late)), _damping, raises=RuntimeError),
-        Plant(lambda: _damping(("evaluate_with_shares", _unsettling)), _damping, raises=DerivationError)),
-    "tensor_engine.overdrive:_use_index": guards(
-        lambda index: _use_index(index(_use_call()[0]), *_use_call()[1:]), (lambda index: index,),
+        Refusal(lambda: _damping(("onset_of", _late)), raises=RuntimeError),
+        Refusal(lambda: _damping(("evaluate_with_shares", _unsettling)), raises=DerivationError)),
+    "tensor_engine.overdrive:_use_index": refusals(
+        lambda index: _use_index(index(_use_call()[0]), *_use_call()[1:]),
         [(lambda index: {},)], DerivationError),
 }
 
@@ -712,12 +707,11 @@ FRONTEND = {
         x.shape[0], -1)), dim=1).mean(1, keepdim=True), lambda w: {"emb": nn.Embedding(64, w)})]),
 }
 
-PLANTS["tensor_engine.frontend:_Builder.position_axis_of"] = tuple(
-    Plant(lambda axes=axes: _Builder.position_axis_of(SimpleNamespace(name="ids"), Value(None, axes, "ids")),
-          lambda: _Builder.position_axis_of(SimpleNamespace(name="ids"), Value(None, [Axis("batch"), Axis("pos")],
-                                                                              "ids")), raises=FrontendError)
+CASES["tensor_engine.frontend:_Builder.position_axis_of"] = tuple(
+    Refusal(lambda axes=axes: _Builder.position_axis_of(SimpleNamespace(name="ids"), Value(None, axes, "ids")),
+            raises=FrontendError)
     for axes in ([Axis("batch")], [Axis("pos"), Axis("pos")]))
 
-PLANTS |= {f"tensor_engine.frontend:_Builder.{method}": tuple(Plant(fault, clean, raises=FrontendError)
+CASES |= {f"tensor_engine.frontend:_Builder.{method}": tuple(Refusal(fault, raises=FrontendError)
                                                              for fault in faults)
            for method, (clean, faults) in FRONTEND.items()}

@@ -51,7 +51,7 @@ def _plateau(predecessor: bool) -> bool:
         return scan_gaps.check_constant_plateau(tail())
 
 
-PLANTS = {
+CASES = {
     "tests.scan_gaps:check_lift_two": Plant(lambda: _trend_case(True), lambda: _trend_case(False)),
     "tests.scan_gaps:check_constant_plateau": Plant(lambda: _plateau(True), lambda: _plateau(False)),
     "tests.scan_gaps:check_both_meetings": Plant(lambda: scan_gaps.check_both_meetings(scan_gaps.grid_crossings()),

@@ -65,7 +65,7 @@ def _leaked():
     return replace(d, op_stated={**d.op_stated, other: d.op_stated[route]})
 
 
-PLANTS = {
+CASES = {
     # an op's own premises listing route margin by hand, by a module name and by a function's local import
     "tests.premise_audit:check_hand_sites": (
         Plant(lambda: _hand_sites("def own_stated(self, op):\n    return (ROUTE_MARGIN,)\n"), lambda: _hand_sites("")),

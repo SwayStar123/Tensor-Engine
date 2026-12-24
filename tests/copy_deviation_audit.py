@@ -15,7 +15,7 @@ from torch import nn
 
 from tensor_engine import (ADAM, MSE, SGD, Assumptions, EngineOptimizer, Graph, copies, derive_for, parameterize, solve,
                            trace)
-from tensor_engine.checks import Fired
+from tensor_engine.checks import Fired, Guarded, guard
 from tensor_engine.exponents import ONE, Mono, mono_max
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.grouped import grouped_linear
@@ -270,6 +270,7 @@ def executed_slopes(build: type, scale: str) -> Mean:
     return Mean.of(slopes)
 
 
+@guard(Guarded.COEFFICIENT)
 def deviation_misses(case: Case) -> Fired:
     """Whether ``case``'s derived deviation misses its expectation: another exponent than the exact one, or outside the
     executed slope's band (`Mean.within`); a refused derivation misses."""
@@ -297,6 +298,7 @@ def _lp_deviations(graph: Graph) -> tuple[dict, list]:
     return returned, [row for row, _ in built.rows]
 
 
+@guard(Guarded.COEFFICIENT)
 def lp_misses_deviation(graph: Graph) -> Fired:
     """Whether the LP, when it visits an op some op derived on a copy flow, reads its output as exact copies (None)
     while the evaluation finds it deviating: its consumers then read it exact."""
@@ -306,6 +308,7 @@ def lp_misses_deviation(graph: Graph) -> Fired:
                for flow in copies.flows(graph) for (name, axis), value in d.deviation.items() if axis == flow.axis)
 
 
+@guard(Guarded.COEFFICIENT)
 def mixing_drops_stream_deviation(graph: Graph, stream: str, mixing: str) -> Fired:
     """Whether no LP row reads the mixing's change on the stream's deviation (claims.FIXED_SUM_ANNIHILATION's dM^T E_X,
     the mixing's whole action on copies whose fixed sums cancel the rest)."""
@@ -328,6 +331,7 @@ def _parts(g: Graph, scales: dict, updates: dict, fwd: dict | None = None, chang
     return copies.deviation_pass(g, flow, init, changes, scales, updates, ctx, {}), ctx
 
 
+@guard(Guarded.COEFFICIENT)
 def surviving_product_missed(drawn: bool, change: Fraction) -> Fired:
     """Whether the trained part of a fixed-sum mixing's deviation is not its change met by the values' init deviation:
     two copies, M a Sinkhorn of logits (``drawn``: per-copy random, so M also deviates at init; else zero-init, exact at
@@ -347,6 +351,7 @@ def surviving_product_missed(drawn: bool, change: Fraction) -> Fired:
     return parts[weights][1] is None or parts[mixed][1] != parts[weights][1] + e
 
 
+@guard(Guarded.COEFFICIENT)
 def branch_change_missed() -> Fired:
     """Whether a hyper-connection's write c, deviating at init (entry scale e = width^-1), met by the branch's shared
     change db (off the copy flow, a = width^-2) is missing from the trained part: c_b db - c_bar db = (c_b - c_bar) db,
@@ -364,6 +369,7 @@ def branch_change_missed() -> Fired:
     return parts[out][1] != e + a
 
 
+@guard(Guarded.COEFFICIENT)
 def lookup_update_missed() -> Fired:
     """Whether the trained part of a lookup of ids that deviate at init is not its shared trainable table's update acting
     on the whole output (the change rule's own term for that update: the lookup is linear in its table, not its ids)."""
@@ -400,6 +406,7 @@ def centered_readout_reading() -> Mono:
     return parts[g.tensors["r"]][1]
 
 
+@guard(Guarded.COEFFICIENT)
 def centered_readout_understated() -> Fired:
     """Whether `centered_readout_reading` lies outside the band of `CENTERED`'s executed step (derived rules)."""
     return not executed_slopes(CenteredReadout, TRAINED).within(float(centered_readout_reading().get("width")))
@@ -460,6 +467,7 @@ def copy_spread(graph: Graph, values: dict[str, torch.Tensor], name: str, axis: 
     return max((w - w.narrow(k, 0, 1)).abs().max().item() for k, dim in enumerate(dims) if dim == axis)
 
 
+@guard(Guarded.COEFFICIENT)
 def tie_refuted(graph: Graph) -> Fired:
     """Whether a copy axis the engine decides is an exact tie (`copies.ties`) has a tied trainable parameter (not drawn
     per copy) whose copies one executed SGD step (`stepped_copies`) leaves differing: a tie the execution refutes."""

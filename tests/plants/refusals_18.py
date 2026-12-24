@@ -10,7 +10,7 @@ from tensor_engine.errors import FrontendError
 from tests.frontend_cases_layout import AXES as MASK_AXES, MaskedAttention, attention_example
 from tests.frontend_cases_params import AXES as FUSED_AXES, FusedProjection, tokens_example
 from tests.frontend_cases_split import conv_example
-from tests.plants import Plant
+from tests.plants import Refusal
 from tests.test_frontend_cases_misc import AXES as NOISE_AXES, DATA, Noisy
 
 WIDTHS = (32, 64)
@@ -115,23 +115,19 @@ def _fused(offset: int):
                  axes=FUSED_AXES)
 
 
-PLANTS = {
-    "tensor_engine.frontend:_Builder.dim": Plant(
-        lambda: _fused(0), lambda: _draw("clean"), raises=FrontendError),
+CASES = {
+    "tensor_engine.frontend:_Builder.dim": Refusal(lambda: _fused(0), raises=FrontendError),
     "tensor_engine.frontend:_Builder.random_draw": tuple(
-        Plant(lambda form=form: _noisy(form), lambda: _draw("clean"), raises=FrontendError)
+        Refusal(lambda form=form: _noisy(form), raises=FrontendError)
         for form in ("uniform", "bernoulli", "mean", "stacked")),
     "tensor_engine.frontend:_Builder.drawn_axes": tuple(
-        Plant(lambda form=form: _draw(form), lambda: _draw("clean"), raises=FrontendError)
+        Refusal(lambda form=form: _draw(form), raises=FrontendError)
         for form in ("not_fresh", "flattened")) + (
-        Plant(lambda: _noisy("literal"), lambda: _draw("clean"), raises=FrontendError),),
-    "tensor_engine.frontend:_ReplayedDraws.__torch_function__": Plant(
-        lambda: _replayed([]), lambda: _replayed([torch.zeros(3)]), raises=FrontendError),
-    "tensor_engine.frontend:_Builder.score_mask": Plant(
-        lambda: _masked("large_negative"), lambda: _masked("masked_fill"), raises=FrontendError),
+        Refusal(lambda: _noisy("literal"), raises=FrontendError),),
+    "tensor_engine.frontend:_ReplayedDraws.__torch_function__": Refusal(lambda: _replayed([]), raises=FrontendError),
+    "tensor_engine.frontend:_Builder.score_mask": Refusal(lambda: _masked("large_negative"), raises=FrontendError),
     "tensor_engine.frontend:_Builder.regroup_features": tuple(
-        Plant(lambda form=form: _conv(form), lambda: _conv("heads"), raises=FrontendError)
+        Refusal(lambda form=form: _conv(form), raises=FrontendError)
         for form in ("mixed", "dropped")),
-    "tensor_engine.frontend:_Builder.reinserted": Plant(
-        lambda: _inserted(True), lambda: _inserted(False), raises=FrontendError),
+    "tensor_engine.frontend:_Builder.reinserted": Refusal(lambda: _inserted(True), raises=FrontendError),
 }

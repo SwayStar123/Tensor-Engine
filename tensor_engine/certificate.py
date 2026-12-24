@@ -40,6 +40,7 @@ from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
 from .uniqueness import Space
+from .checks import Guarded, guard
 
 UNAVAILABLE = "uncertified (core unavailable)"
 PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
@@ -619,6 +620,7 @@ def what_if_head(accept: frozenset) -> str:
     return f"what-if (accepted {'|'.join(map(token, sorted(accept)))}) " if accept else ""
 
 
+@guard(Guarded.COEFFICIENT)
 def check(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Report]:
     """Check one derivation in solve order. A nonempty ``accept`` gives a what-if, never a verdict."""
     if not emitted:
@@ -636,6 +638,7 @@ def check(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Repor
         raise core.CoreError("cert: malformed report") from error
 
 
+@guard(Guarded.COEFFICIENT)
 def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     """Bind the reply to its solve, mode, exponents and values."""
     head, assume, *lines = reply.split("\n")

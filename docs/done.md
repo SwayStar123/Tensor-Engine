@@ -3186,3 +3186,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
   regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
   do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
+- **Plants only for soundness guards (2026-12-24).** A guard is marked `@guard(Guarded.COEFFICIENT | EXTENT)`
+  (`tensor_engine.checks`; 175 defs: each holds an engine result to independent evidence). `tests/test_plants.py` requires
+  plants exactly for marked guards and, for every other def raising a refusal or returning a verdict, a `Refusal` test it
+  runs, every refusal raise of the def's own body reached. Non-guard plants became refusal tests (clean cases dropped);
+  the soundness probes planted twice (`test_soundness` and `refusals_15`) live once in `tests/plants/soundness.py`;
+  `NOT_CHECKS` keeps only found defs with nothing to drive, each with its reason.

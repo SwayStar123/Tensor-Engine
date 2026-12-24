@@ -14,7 +14,7 @@ from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.objectives import MSE
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import default_start, term_for
-from tests.plants import Plant, guards
+from tests.plants import Refusal, refusals
 from tests.plants.refusals_3 import context
 from tests.plants.refusals_6 import _model
 
@@ -194,10 +194,7 @@ def _extent(known):
     return _Interpreter(None, [], None, None)._shape(axis)
 
 
-NOT_CHECKS = {"tensor_engine.defn.bases:_extent.<locals>.leaf":
-              "An unresolved extent returns an unknown base count, not a refusal.",
-              "tensor_engine.defn.reads:_ix": "a predicate's wire expression, or None (sent without "
-                                              "value data)"}
+NOT_CHECKS = {"tensor_engine.defn.reads:_ix": "a predicate's wire expression, or None (sent without value data)"}
 
 
 def _selected(record: bool):
@@ -344,89 +341,84 @@ def _softmax_of(shift: bool):
 
 LAWS = {
     # a loaded buffer's statistics are not derived, nor a max's
-    "tensor_engine.defn.laws:evaluate.<locals>.read": guards(_product, (lambda x, y: term.co("mul", x, y),), {
+    "tensor_engine.defn.laws:evaluate.<locals>.read": refusals(_product, {
         (lambda x, y: term.co("mul", x, term.Buf(x.labels)),): FirstStepRefused,
         (lambda x, y: term.red("max", x.labels[-1:], x),): FirstStepRefused}),
-    "tensor_engine.defn.laws:_even": guards(_product, (_relu, laws.opaque((1.0, 0.0)), laws.opaque((1.0, 0.0))),
-                                            [(_relu, _drawn(), laws.opaque((1.0, 0.0)))], FirstStepRefused),
+    "tensor_engine.defn.laws:_even": refusals(_product, [(_relu, _drawn(), laws.opaque((1.0, 0.0)))], FirstStepRefused),
     # a read atom of uneven entries needs one profiled field per axis its labels name once, over positions alone
-    "tensor_engine.defn.laws:_uneven": guards(_product, (_mul, _drawn(), laws.opaque((1.0, 0.0))), [
+    "tensor_engine.defn.laws:_uneven": refusals(_product, [
         (_mul, _drawn(scale=False), laws.opaque((1.0, 0.0))),
         (_mul, _drawn(sorts=(term.POSITION, term.KEY)), laws.opaque((1.0, 0.0))),
         (lambda x, y: _mul(replace(x, labels=x.labels[:1] + x.labels[2:]), y), _drawn(), laws.opaque((1.0, 0.0))),
         (_tabled(((OTHER_POSITION,), ONES)),),
         (_tabled(((term.P,), ONES), ((term.P,), ONES[:2])),)], FirstStepRefused),
-    "tensor_engine.defn.laws:_table": guards(_product, (_tabled(((term.P,), ONES)),), [
+    "tensor_engine.defn.laws:_table": refusals(_product, [
         (_tabled(((term.P,), [1.0, float("nan"), 3.0, 4.0])),),
         (_tabled(((term.P,), [ONES[:2], ONES[2:]])),),
         (_tabled((lambda x: x.labels[2:], [ONES[:2], ONES[2:]])),),
         (_tabled(((KEY_AXIS,), ONES)),),
         (_tabled((lambda x: term.features((x.labels[2].dim,) * 2), [ONES[:2], ONES[2:]])),)], FirstStepRefused),
-    "tensor_engine.defn.laws:_ein": guards(
-        _product, (lambda x, y: term.ein(x.labels[:2], x, y),), [(lambda x, y: term.ein(x.labels[:2], x, x),)],
+    "tensor_engine.defn.laws:_ein": refusals(
+        _product, [(lambda x, y: term.ein(x.labels[:2], x, x),)],
         FirstStepRefused),
-    "tensor_engine.defn.laws:_clt": guards(_product, (_summed(lambda labels: labels[2:]),), [
+    "tensor_engine.defn.laws:_clt": refusals(_product, [
         (_summed(lambda labels: labels[1:2]),),
         (lambda x, y: term.red("sum", x.labels[2:], replace(x, labels=(*x.labels[:2], KEY_AXIS, x.labels[2]))),)],
         FirstStepRefused),
-    "tensor_engine.defn.laws:_broadcast": guards(_product, (_copies(False),), [(_copies(True),)], FirstStepRefused),
-    "tensor_engine.defn.laws:Projection.profiled": guards(_projected, (False,), [(True,)], FirstStepRefused),
-    "tensor_engine.primitives.base:default_start": guards(_started, (term.Start.DRAW,), [(term.Start.ONES,)]),
-    "tensor_engine.primitives.base:Primitive.first_step_profile": Plant(
-        lambda: _profile(True), lambda: _profile(False)),
-    "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.even": guards(
-        _softmax_of, (False,), [(True,)], DerivationError),
-    "tensor_engine.defn.laws:row_note": guards(_attention, (False,), [(True,)], FirstStepRefused),
-    "tensor_engine.defn.laws:_entry": guards(_biased, (False,), [(True,)], FirstStepRefused),
-    "tensor_engine.defn.laws:_expand": guards(_product, (lambda x, y: term.co("mul", x, y),),
-                                              [(lambda x, y: term.co("mul", x, x),)], FirstStepRefused),
-    "tensor_engine.defn.laws:_polynomial": guards(_product, (lambda x, y: term.co("mul", x, term.co("relu", y)),), {
+    "tensor_engine.defn.laws:_broadcast": refusals(_product, [(_copies(True),)], FirstStepRefused),
+    "tensor_engine.defn.laws:Projection.profiled": refusals(_projected, [(True,)], FirstStepRefused),
+    "tensor_engine.primitives.base:default_start": refusals(_started, [(term.Start.ONES,)]),
+    "tensor_engine.primitives.base:Primitive.first_step_profile": Refusal(lambda: _profile(True)),
+    "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.even": refusals(
+        _softmax_of, [(True,)], DerivationError),
+    "tensor_engine.defn.laws:row_note": refusals(_attention, [(True,)], FirstStepRefused),
+    "tensor_engine.defn.laws:_entry": refusals(_biased, [(True,)], FirstStepRefused),
+    "tensor_engine.defn.laws:_expand": refusals(_product, [(lambda x, y: term.co("mul", x, x),)], FirstStepRefused),
+    "tensor_engine.defn.laws:_polynomial": refusals(_product, {
         (lambda x, y: term.co("mul", x, term.co("relu", x)),): FirstStepRefused,
         (lambda x, y: term.co("mul", x, _keyed(y)),): FirstStepRefused}),
     # a recorded buffer's values bound it only while it holds still
-    "tensor_engine.defn.scalar:_encode.<locals>.instruction": guards(_buffered, (False,), [(True,)]),
+    "tensor_engine.defn.scalar:_encode.<locals>.instruction": refusals(_buffered, [(True,)]),
 }
 
 
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
-PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
-              _stack_lead, (False,), [(True,)], raises=DerivationError),
-          "tensor_engine.defn.selection:applies": guards(_selected, (True,), [(False,)], DerivationError),
-          "tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
-          "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
-          "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
-          "tensor_engine.defn.term:_walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
-          "tensor_engine.defn.reads:_degree_kernel": Plant(
-              lambda: reads._degree_kernel("leaky_relu@2"), lambda: reads._degree_kernel("leaky_relu@0.25"),
-              fired=lambda name: name is None, silent=lambda name: name == "leaky_relu"),
-          "tensor_engine.defn.reads:_wire.<locals>.node": guards(
-              _direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
-          "tensor_engine.defn.constants:_Abstract._pair": guards(
-              _abstract_pair, (term.Const((), 1),),
+CASES = LAWS | {"tensor_engine.primitives.depth_stack:_lead": refusals(_stack_lead, [(True,)], raises=DerivationError),
+          "tensor_engine.defn.selection:applies": refusals(_selected, [(False,)], DerivationError),
+          "tensor_engine.graph:CountContext.check_multiple": refusals(_multiple, [(9,)]),
+          "tensor_engine.defn.pointwise:parameter_labels": refusals(_broadcast, [(2,), (None,)], DerivationError),
+          "tensor_engine.defn.pointwise:inputs": refusals(_added, [(0,)], DerivationError),
+          "tensor_engine.defn.term:_walk": refusals(_cycle, [(True,)], raises=DerivationError),
+          "tensor_engine.defn.reads:_degree_kernel": Refusal(
+              lambda: reads._degree_kernel("leaky_relu@2"),
+              fired=lambda name: name is None),
+          "tensor_engine.defn.reads:_wire.<locals>.node": refusals(
+              _direction, [(True,), (None,)], raises=(DerivationError, TypeError)),
+          "tensor_engine.defn.constants:_Abstract._pair": refusals(
+              _abstract_pair,
               [(term.Slot(()),)], _UnsupportedTerm),
-          "tensor_engine.defn.run:_Interpreter._shape": guards(_extent, (True,), [(False,)]),
-          "tensor_engine.defn.run:_Interpreter._move": guards(
-              _movement, (term.Aff(term.P, term.P),),
+          "tensor_engine.defn.run:_Interpreter._shape": refusals(_extent, [(False,)]),
+          "tensor_engine.defn.run:_Interpreter._move": refusals(
+              _movement,
               [(term.Aff(term.P, term.P, kernel=(1, 1)),), (term.Aff(term.P, term.P, kernel=2),),
                (term.Drop(term.P),)]),
-          "tensor_engine.defn.run:_affine": guards(
-              _movement, (term.Aff(term.P, term.P),), [(term.Aff(term.P, term.P, mode="invalid"),)]),
-          "tensor_engine.defn.term:feature_order": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
-          "tensor_engine.defn.term:pair": guards(_pair, (True,), [(False,)], raises=DerivationError),
-          "tensor_engine.defn.term:laid_out": (*guards(_duplicate_axis, (False,), [(True,)]),
-                                               *guards(_axis_layout, ("ok",), [("extra",), ("missing",)])),
+          "tensor_engine.defn.run:_affine": refusals(_movement, [(term.Aff(term.P, term.P, mode="invalid"),)]),
+          "tensor_engine.defn.term:feature_order": refusals(_laid_out, [("dd",), ("d",)]),
+          "tensor_engine.defn.term:pair": refusals(_pair, [(False,)], raises=DerivationError),
+          "tensor_engine.defn.term:laid_out": (*refusals(_duplicate_axis, [(True,)]),
+                                               *refusals(_axis_layout, [("extra",), ("missing",)])),
           # a summed feature label naming no input or parameter slot has no coordinate to anchor
-          "tensor_engine.defn.counts:inventory.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
-          "tensor_engine.defn.counts:_display": guards(
-              _undeclared, (False, False), [(True, True), (True, False), (True, False, "named")],
+          "tensor_engine.defn.counts:inventory.<locals>.total": refusals(_forward_sums, [("g",)]),
+          "tensor_engine.defn.counts:_display": refusals(
+              _undeclared, [(True, True), (True, False), (True, False, "named")],
               raises=DerivationError),
-          "tensor_engine.defn.counts:_terms": guards(_unknown, (True,), [(False,)], raises=DerivationError),
+          "tensor_engine.defn.counts:_terms": refusals(_unknown, [(False,)], raises=DerivationError),
           # a reduction naming axes of no recorded rank, or an axis that does not hold the extent it names (the
           # kernel reduces exactly the named axes), has no labelling
-          "tensor_engine.primitives.norm:_normalise": guards(
-              lambda shape: _norm("e", axes=(1,), rank=2).executes_as([torch.ones(shape)], torch.ones(2), context()),
-              ((2, 2),), [((1, 2, 2),)]),
-          "tensor_engine.primitives.norm:_labels": guards(_norm, (), [
+          "tensor_engine.primitives.norm:_normalise": refusals(
+              lambda shape: _norm("e", axes=(1,), rank=2).executes_as([torch.ones(shape)], torch.ones(2),
+                                                                      context()), [((1, 2, 2),)]),
+          "tensor_engine.primitives.norm:_labels": refusals(_norm, [
               ("e", "links", "e", (2,), 3), ("e", "links", "e", None, 3),
               ("ef", True, "", ()), ("ef", True, "e"), ("ef", "split", "f", None, None), ("ef", "split", "f", None, 4),
               ("ef", "split", "f", None, 6),
@@ -434,22 +426,21 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
               ("ef", True, "f", None, 1, "f")]),
           # a layout of another rank than the executed one, or axes placing a dim after the one it follows or too many
           # dims, place no features
-          "tensor_engine.primitives.norm:_entries": guards(_norm, (), [("e", True), ("e", False, "ee", (2, 3)),
-                                                                       ("ef", False, "e", (2,), 3, "f"),
-                                                                       ("e", False, "e", (0,), 5),
-                                                                       ("ef", False, "e", (1,), 5, "f")]),
+          "tensor_engine.primitives.norm:_entries": refusals(_norm, [("e", True), ("e", False, "ee", (2, 3)),
+                                                                         ("ef", False, "e", (2,), 3, "f"),
+                                                                         ("e", False, "e", (0,), 5),
+                                                                         ("ef", False, "e", (1,), 5, "f")]),
           # a gain over dims the trailing executed axes do not hold has no labelling
-          "tensor_engine.primitives.norm:_gain_labels": guards(_norm, (), [("ee", True, "e", (3,), 4, "o")]),
+          "tensor_engine.primitives.norm:_gain_labels": refusals(_norm, [("ee", True, "e", (3,), 4, "o")]),
           # a tensor with more or fewer axes than the labels it is read with (no run among them, or two) has no reading
-          "tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,), (1,), (4, 2)]),
+          "tensor_engine.defn.run:_spread": refusals(_spread, [(3,), (1,), (4, 2)]),
           # reduction axes of no recorded rank, out of its range or not one per extent, or a trailing reduction wider than its
           # rank, name no executed axes
-          "tensor_engine.graph:Reduction.__post_init__": guards(_ranked, (3,), [(None,), (0,), (3, (0, 1)), (0, None)]),
+          "tensor_engine.graph:Reduction.__post_init__": refusals(_ranked, [(None,), (0,), (3, (0, 1)), (0, None)]),
           # a count scaling with the batch that is not the batch's expression is no position count
-          "tensor_engine.graph:Count.__post_init__": guards(Count, (Mono.of(position=1),),
-                                                            [(Mono.of(batch=1),)]),
+          "tensor_engine.graph:Count.__post_init__": refusals(Count, [(Mono.of(batch=1),)]),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
-          "tensor_engine.primitives.linear:MatrixUse.defn": guards(_linear, (2,), [(1,)])}
+          "tensor_engine.primitives.linear:MatrixUse.defn": refusals(_linear, [(1,)])}
 
 
 def _product(leaf):
@@ -457,9 +448,7 @@ def _product(leaf):
     return canonical(term.co("mul", leaf(), leaf())).fn == "sq"
 
 
-PLANTS["tensor_engine.defn.canonical:same_factor"] = Plant(
-    lambda: _product(lambda: term.Draw((), None)),
-    lambda: _product(lambda: term.Input((), 0)))
+CASES["tensor_engine.defn.canonical:same_factor"] = Refusal(lambda: _product(lambda: term.Draw((), None)))
 
 
 def _unit_power(n):
@@ -470,5 +459,4 @@ def _unit_power(n):
     regions._unit((y, slope), None)
 
 
-PLANTS["tensor_engine.defn.regions:_unit"] = Plant(
-    lambda: _unit_power(2**18), lambda: _unit_power(2), raises=DerivationError, core=True)
+CASES["tensor_engine.defn.regions:_unit"] = Refusal(lambda: _unit_power(2**18), raises=DerivationError, core=True)

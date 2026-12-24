@@ -37,12 +37,7 @@ def _check(hypotheses: list[fm.Hypothesis] | None, ledger: dict[str, int], liste
     return fm.check_hypotheses(statements, ledger)
 
 
-NOT_CHECKS = {      # defs of `tools/formalization_map.py` the plants' sources reach that decide nothing
-    "tools.formalization_map:use_category": "the engine bridge a claim is credited via use, or None",
-    "tools.formalization_map:use_category.<locals>.credit": "the best credit of one theorem, or None",
-}
-
-PLANTS = {
+CASES = {
     "tools.formalization_map:check_hypotheses": (
         Plant(lambda: _check([PREMISE, UNTAGGED], {}), lambda: _check([PREMISE, UNTAGGED], {THEOREM: 1})),
         Plant(lambda: _check([fm.Hypothesis("input", "hp_bogus", (0,), "0 ≤ c")], {}), lambda: _check([PREMISE], {})),

@@ -1,4 +1,5 @@
-"""Planted faults of the concrete soundness oracle: each probe refutes `tests.test_soundness`'s wrong declaration."""
+"""Planted faults of the concrete soundness oracle: each probe refutes each of `tests.test_soundness`'s wrong
+declarations of its fact."""
 from __future__ import annotations
 
 import contextlib
@@ -16,10 +17,6 @@ from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.plants import Plant
 from tests.test_soundness import PLANTED, _corpus, keyed_mix_site, plain_softmax_site
 
-# fact -> its first planted wrong declaration (kind, `Primitive` attribute, value)
-FAULTS = {}
-for fact, kind, attribute, value in PLANTED:
-    FAULTS.setdefault(fact, (kind, attribute, value))
 # corpus graphs searched first: the only one executing the planted kind, or the one declaring the fact
 FIRST = {"noise_channel": ("conformance dropout",),
          "entry_ceiling": ("nonpositive entries",)}
@@ -76,28 +73,27 @@ def _any_refuted(found: dict) -> bool:
     return any(map(_refutes, found.values()))
 
 
-def _wrong(fact: str):
-    """``fact``'s planted wrong declaration, as a patch of its kind's `Primitive` class; and the kind."""
-    kind, attribute, value = FAULTS[fact]
-    return functools.partial(mock.patch.object, type(PRIMITIVES[kind]), attribute, value), kind
+def _wrong(kind: str, attribute: str, value):
+    """A planted wrong declaration, as a patch of its kind's `Primitive` class."""
+    return functools.partial(mock.patch.object, type(PRIMITIVES[kind]), attribute, value)
 
 
-def _probe(fact: str, check) -> Plant:
+def _probe(fact: str, check, kind: str, attribute: str, value) -> Plant:
     """The fault: the first site of the planted kind ``check`` refutes; the clean case: the first site it probes
     (unrefuted on the corpus, `tests.test_soundness`)."""
-    patch, kind = _wrong(fact)
-
     def call(site):
         with torch.no_grad():
             return check(site)
     first = FIRST.get(fact, ())
-    return Plant(lambda: _first(call, _refutes, kind, first, patch), lambda: _first(call, _probed, None, first))
+    return Plant(lambda: _first(call, _refutes, kind, first, _wrong(kind, attribute, value)),
+                 lambda: _first(call, _probed, None, first))
 
 
 def _whole() -> Plant:
     """`soundness.check` of one fact refutes the planted elementwise softmax; every fact a site declares holds."""
-    patch, kind = _wrong("elementwise")
-    return Plant(lambda: _first(lambda site: soundness.check(site, ("elementwise",)), _any_refuted, kind, (), patch),
+    patch = _wrong("softmax", "elementwise", next(value for fact, _, _, value in PLANTED if fact == "elementwise"))
+    return Plant(lambda: _first(lambda site: soundness.check(site, ("elementwise",)), _any_refuted, "softmax", (),
+                                patch),
                  lambda: _first(soundness.check, bool), fired=_any_refuted,
                  silent=lambda found: not _any_refuted(found))
 
@@ -138,13 +134,14 @@ def _premised_key_support(plant: bool):
         return soundness.check_index_map(site)
 
 
-PLANTS = {f"tensor_engine.soundness:{check.__name__}": _probe(fact, check) for fact, check in soundness.CHECKS.items()}
-PLANTS["tensor_engine.soundness:unchecked_extent"] = Plant(lambda: _unchecked(False), lambda: _unchecked(True),
+CASES = {f"tensor_engine.soundness:{check.__name__}": tuple(_probe(fact, check, *wrong) for planted, *wrong in PLANTED
+                                                           if planted == fact)
+         for fact, check in soundness.CHECKS.items()}
+CASES["tensor_engine.soundness:unchecked_extent"] = Plant(lambda: _unchecked(False), lambda: _unchecked(True),
                                                            fired=lambda why: why is not None,
                                                            silent=lambda why: why is None)
-PLANTS["tensor_engine.soundness:check"] = _whole()
-PLANTS["tensor_engine.soundness:check_index_map"] = (
-    PLANTS["tensor_engine.soundness:check_index_map"],
+CASES["tensor_engine.soundness:check"] = _whole()
+CASES["tensor_engine.soundness:check_index_map"] += (
     Plant(lambda: _keyed_mix(True), lambda: _keyed_mix(False), fired=_refutes,
           silent=lambda found: found == []),
     Plant(lambda: _premised_key_support(True), lambda: _premised_key_support(False), fired=_refutes,

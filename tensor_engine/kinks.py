@@ -16,6 +16,8 @@ from collections.abc import Callable
 
 import torch
 
+from .checks import Guarded, guard
+
 BAND = 1e-3
 WIDTH = 1e-9
 SPAN = 32.0
@@ -44,6 +46,7 @@ def _scale(*values: float) -> float:
     return max(1.0, *map(abs, values))
 
 
+@guard(Guarded.COEFFICIENT)
 def _step(a: Point, b: Point) -> str | None:
     """What jumps from ``a`` to ``b`` beyond the band: phi' (its change), phi (its change past the trapezoid's)."""
     (xa, va, da), (xb, vb, db) = a, b
@@ -54,6 +57,7 @@ def _step(a: Point, b: Point) -> str | None:
     return None
 
 
+@guard(Guarded.COEFFICIENT)
 def _jumps(span: Span) -> str | None:
     """What jumps in the interval beyond the band: phi' (off the line through its ends'), phi (past the trapezoid)."""
     (xa, va, da), (xm, _, dm), (xb, vb, db) = span
@@ -108,6 +112,7 @@ def _spans(fn: Callable, declared: tuple[float, ...]) -> tuple[list[Span], list[
     return spans, found
 
 
+@guard(Guarded.COEFFICIENT)
 def check_kinks(fn: Callable, declared: tuple[float, ...]) -> list[str]:
     """Each undeclared jump or non-finite phi' of the executed ``fn`` (entrywise on a float64 vector), and each declared
     kink where nothing jumps or phi is not finite."""

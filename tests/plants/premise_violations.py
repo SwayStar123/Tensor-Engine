@@ -8,7 +8,7 @@ from tensor_engine.exponents import Mono, ONE, mono_max, nonnegative_ray
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.defn import normalise, fold
 from tensor_engine.primitives import of
-from tests.plants import Plant, guards
+from tests.plants import Refusal, refusals
 
 
 def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, residue=True, wrapper=None):
@@ -23,7 +23,8 @@ def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, resid
         if wrapper == "opaque":
             branch = g.act(branch, "relu", name="opaque")
         if fault:
-            echo = g.scale(g.stop_gradient(x, "detached"), shrink if wrapper == "scale" else ONE, "echo", base_factor=-1.0)
+            echo = g.scale(g.stop_gradient(x, "detached"), shrink if wrapper == "scale" else ONE, "echo",
+                           base_factor=-1.0)
             branch = g.add(g.scale(branch, shrink, "small"), echo, "write") if residue else echo
             if wrapper == "bias":
                 branch = g.bias(branch, "zero_bias")
@@ -54,7 +55,7 @@ def _plant(written, reading, **clean):
         op = d.graph.tensors["y"].producer
         out = of(op).defn(op).out
         return reading(fold.projected_write(op, out), d) if written else reading(op, d, normalise.parts(out))
-    return Plant(run, lambda: run(**clean), fired=bool, silent=lambda reason: not reason)
+    return Refusal(run, fired=bool)
 
 
 def _ray(shrink):
@@ -87,15 +88,12 @@ def _echo(available):
         return terms(graph.tensors["echo"], lambda t: False)
 
 
-PLANTS = {
-    "tensor_engine.affine_lineage:terms": guards(_echo, (True,), [(False,)], DerivationError),
-    "tensor_engine.affine_lineage:identically_zero": (Plant(_identically_zero, lambda: _identically_zero(factor=-0.5)),
-                                                      Plant(_identically_zero,
-                                                            lambda: _identically_zero(power=Mono.of(width=-1)))),
-    "tensor_engine.affine_lineage:smaller_ray": Plant(lambda: _ray(Mono.of(width=-1)), lambda: _ray(ONE)),
-    "tensor_engine.exponents:nonnegative_ray": Plant(
-        lambda: _equality_ray(ONE), lambda: _equality_ray(Mono.of(width=1, heads=1)),
-        fired=bool, silent=lambda ray: ray is None),
+CASES = {
+    "tensor_engine.affine_lineage:terms": refusals(_echo, [(False,)], DerivationError),
+    "tensor_engine.affine_lineage:identically_zero": (Refusal(_identically_zero),
+                                                      Refusal(_identically_zero)),
+    "tensor_engine.affine_lineage:smaller_ray": Refusal(lambda: _ray(Mono.of(width=-1))),
+    "tensor_engine.exponents:nonnegative_ray": Refusal(lambda: _equality_ray(ONE), fired=bool),
     "tensor_engine.defn.normalise:centred_share_failure": (_plant(False, normalise.centred_share_failure, fault=False),
                                                        _plant(False, normalise.centred_share_failure, shrink=ONE)),
     "tensor_engine.defn.fold:write_correlation_failure": _plant(True, fold.write_correlation_failure, fault=False),

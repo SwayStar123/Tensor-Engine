@@ -10,7 +10,7 @@ import itertools
 from fractions import Fraction
 
 from tensor_engine import Assumptions, Graph, derive_for, provenance, rule_memo, solve
-from tensor_engine.checks import Record
+from tensor_engine.checks import Guarded, Record, guard
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.uniqueness import rescaling_problems
 
@@ -20,6 +20,7 @@ def diagonals(graph: Graph) -> list[dict[str, Fraction]]:
     return [dict.fromkeys(pair, Fraction(1)) for pair in itertools.combinations(sorted(graph.scaling_axes), 2)]
 
 
+@guard(Guarded.COEFFICIENT)
 def check_ray_restriction(graph: Graph, optimizer, rays: list[dict[str, Fraction]],
                           assumptions: Assumptions = Assumptions()) -> Record:
     """By ray, why the separate point is not the ray's up to a rescaling (a ray outside the derivation's domain or

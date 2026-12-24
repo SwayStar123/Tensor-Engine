@@ -16,9 +16,9 @@ from tensor_engine import ADAM, Mono, derive, frontend, linting, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
 from tensor_engine.model_zoo.torch_models import MLP
-from tensor_engine.objectives import CROSS_ENTROPY, Objective
+from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.torch_model import GraphModel
-from tests.plants import Plant
+from tests.plants import Plant, Refusal
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
 from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
@@ -40,7 +40,6 @@ class _Unconvertible(MLP):
             self.count = nn.Parameter(torch.zeros(3, dtype=torch.long), requires_grad=False)
         elif what == "complex buffer":
             self.register_buffer("phase", torch.zeros(3, dtype=torch.complex64))
-
 
 
 class _TwoInputs(MLP):
@@ -427,10 +426,9 @@ def _size_scalars(eps):
 VALUE = torch.tensor([[1.0, -2.0], [3.0, 4.0]], dtype=torch.float64)
 
 
-PLANTS = {
+CASES = {
     "tensor_engine.frontend:_mask_positions": tuple(
-        Plant(fault=lambda mask=mask, extents=extents: frontend._mask_positions("m", mask, extents),
-              clean=lambda: frontend._mask_positions("m", [True, False, True, False], (4, 4)), raises=FrontendError)
+        Refusal(lambda mask=mask, extents=extents: frontend._mask_positions("m", mask, extents), raises=FrontendError)
         for mask, extents in (([True, False, True], (4, 4)), ([True, False, True, False], (6, 6)),
                               ([True, False, True, False], (4, 6)))),
     "tensor_engine.frontend:_check_graph": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
@@ -444,12 +442,11 @@ PLANTS = {
                 raises=error) for build, _, error in SCENARIOS.values()),
         Plant(fault=lambda: _stacked_plan(2), clean=lambda: _stacked_plan(1), raises=ValueError)),
     "tensor_engine.frontend:Traced.check_multiplier": tuple(
-        Plant(fault=fault, clean=lambda: _multipliers(False), raises=FrontendError)
+        Refusal(fault, raises=FrontendError)
         for fault in (lambda: _multipliers(True), _mapped_multipliers, _balled_multipliers)),
-    "tensor_engine.frontend:_check_families_consumed": Plant(
-        fault=lambda: _families(["table", "ghost"]), clean=lambda: _families(["table"]), raises=FrontendError),
-    "tensor_engine.frontend:_check_batch_unsplit": Plant(
-        fault=lambda: _split_rows(True), clean=lambda: _split_rows(False), raises=FrontendError),
+    "tensor_engine.frontend:_check_families_consumed": Refusal(
+        lambda: _families(["table", "ghost"]), raises=FrontendError),
+    "tensor_engine.frontend:_check_batch_unsplit": Refusal(lambda: _split_rows(True), raises=FrontendError),
     "tensor_engine.frontend:_check_parameter_sharing": Plant(
         fault=lambda: _tied(lambda width: width == 16), clean=lambda: _tied(lambda width: False),
         raises=FrontendError),
@@ -466,26 +463,15 @@ PLANTS = {
         Plant(fault=lambda: _drift([1.0, 1.015]), clean=lambda: _drift([1.0, 1 + 1e-8])),
         Plant(fault=lambda: _drift([0.0, 1.0]), clean=lambda: _drift([0.0, 0.0]))),
     "tensor_engine.frontend:_load_check_buffers": (
-        Plant(lambda: _loaded(frontend._load_check_buffers, _drop("shift")),
-              lambda: _loaded(frontend._load_check_buffers), raises=FrontendError),
-        Plant(lambda: _loaded(frontend._load_check_buffers, _aliased(1.0), aliases={"again": "shift"}),
-              lambda: _loaded(frontend._load_check_buffers, _aliased(0.0), aliases={"again": "shift"}),
-              raises=FrontendError)),
+        Refusal(lambda: _loaded(frontend._load_check_buffers, _drop("shift")), raises=FrontendError),
+        Refusal(lambda: _loaded(frontend._load_check_buffers, _aliased(1.0), aliases={"again": "shift"}),
+                raises=FrontendError)),
     "tensor_engine.frontend:_load_check_parameters": (
-        Plant(lambda: _loaded(frontend._load_check_parameters, _drop("head")),
-              lambda: _loaded(frontend._load_check_parameters), raises=FrontendError),
-        Plant(lambda: _loaded(frontend._load_check_parameters, lambda model: model.register_parameter(
-            "bias_alias", nn.Parameter(model.fc.bias.detach() + 1))),
-              lambda: _loaded(frontend._load_check_parameters), raises=FrontendError),
-        Plant(lambda: _loaded(frontend._load_check_parameters, lambda model: setattr(
-            model.fc, "weight", nn.Parameter(torch.zeros(17, 32, dtype=torch.float64)))),
-              lambda: _loaded(frontend._load_check_parameters), raises=FrontendError)),
-    "tensor_engine.frontend:_build_check_graph": Plant(
-        lambda: frontend._build_check_graph(_graph_check()[0], _module(_drop("head"))),
-        lambda: frontend._build_check_graph(_graph_check()[0], _module()), raises=FrontendError),
-    "tensor_engine.frontend:_run_check_graph": (
-        Plant(lambda: _rerun(inputs=(torch.zeros(2, 7, dtype=torch.float64),)), _rerun, raises=FrontendError),
-        Plant(lambda: _rerun(model=nn.Linear(5, 5).double()), _rerun, raises=FrontendError)),
+        Refusal(lambda: _loaded(frontend._load_check_parameters, _drop("head")), raises=FrontendError),
+        Refusal(lambda: _loaded(frontend._load_check_parameters, lambda model: model.register_parameter(
+            "bias_alias", nn.Parameter(model.fc.bias.detach() + 1))), raises=FrontendError),
+        Refusal(lambda: _loaded(frontend._load_check_parameters, lambda model: setattr(
+            model.fc, "weight", nn.Parameter(torch.zeros(17, 32, dtype=torch.float64)))), raises=FrontendError)),
     "tensor_engine.frontend:_compare_check_outputs": (
         Plant(lambda: frontend._compare_check_outputs([VALUE], [VALUE, VALUE]),
               lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError),
@@ -502,29 +488,26 @@ PLANTS = {
         lambda: _rerouted(_spent), lambda: _rerouted(lambda model, inputs, outputs: outputs), raises=FrontendError),
     "tensor_engine.frontend:_compare_check_constrained_parameters": Plant(
         lambda: _balled(lambda stored: stored.mul_(2)), _balled, raises=FrontendError),
-    "tensor_engine.frontend:_engine_outputs": Plant(
-        lambda: _rerun(inputs=(torch.zeros(2, 7, dtype=torch.float64),)), _rerun, raises=FrontendError),
+    "tensor_engine.frontend:_engine_outputs": Refusal(
+        lambda: _rerun(inputs=(torch.zeros(2, 7, dtype=torch.float64),)), raises=FrontendError),
     "tensor_engine.frontend:_module_outputs": (
-        Plant(lambda: _rerun(model=nn.Linear(5, 5).double()), _rerun, raises=FrontendError),
-        Plant(lambda: _replayed(False), lambda: _replayed(True), raises=FrontendError)),
+        Refusal(lambda: _rerun(model=nn.Linear(5, 5).double()), raises=FrontendError),
+        Refusal(lambda: _replayed(False), raises=FrontendError)),
     "tensor_engine.frontend:_Builder.objective_reduction": tuple(
-        Plant(lambda body=body: _returned(body), lambda: _returned(lambda y: y.mean()), raises=FrontendError)
+        Refusal(lambda body=body: _returned(body), raises=FrontendError)
         for body in (lambda y: y.mean(0), lambda y: y.sum((0, 1, 2), keepdim=True))),
-    "tensor_engine.frontend:_Builder.boundary_objective": Plant(
-        lambda: _returned(lambda y: y.mean(), CROSS_ENTROPY),
-        lambda: _returned(lambda y: y.mean(), Objective(batch="mean")), raises=FrontendError),
-    "tensor_engine.frontend:_Builder.continuation": Plant(
-        lambda: _postnorm(stack(MixedStream)), _postnorm, raises=FrontendError),
-    "tensor_engine.frontend:_Builder.refuse_other_feedback": Plant(
-        lambda: _postnorm(Early, **DECLARED[0]), lambda: _postnorm(**DECLARED[0]), raises=FrontendError),
-    "tensor_engine.frontend:_stream_leaves": Plant(lambda: _edges(shape=(32, 8)), _edges, raises=FrontendError),
+    "tensor_engine.frontend:_Builder.boundary_objective": Refusal(
+        lambda: _returned(lambda y: y.mean(), CROSS_ENTROPY), raises=FrontendError),
+    "tensor_engine.frontend:_Builder.continuation": Refusal(
+        lambda: _postnorm(stack(MixedStream)), raises=FrontendError),
+    "tensor_engine.frontend:_Builder.refuse_other_feedback": Refusal(
+        lambda: _postnorm(Early, **DECLARED[0]), raises=FrontendError),
+    "tensor_engine.frontend:_stream_leaves": Refusal(lambda: _edges(shape=(32, 8)), raises=FrontendError),
     "tensor_engine.frontend:_check_stack_edges": tuple(
         Plant(lambda build=build: _edges(build), _edges, raises=FrontendError)
         for build in (LaterGated, _Broadcast, TupleStack)),
-    "tensor_engine.linting:_size_scalars": Plant(
-        lambda: _size_scalars(lambda w: 1.0 / w), lambda: _size_scalars(lambda w: 1e-5),
-        fired=lambda found: [f.kind for f in found] == ["size_scalar"], silent=lambda found: found == []),
-    "tensor_engine.frontend:_data_dependent_branch": Plant(
-        fault=lambda: _data_dependent_branch(_export_error(Branch)),
-        clean=lambda: _data_dependent_branch(_export_error(_TwoInputs))),
+    "tensor_engine.linting:_size_scalars": Refusal(
+        lambda: _size_scalars(lambda w: 1.0 / w),
+        fired=lambda found: [f.kind for f in found] == ["size_scalar"]),
+    "tensor_engine.frontend:_data_dependent_branch": Refusal(lambda: _data_dependent_branch(_export_error(Branch))),
 }

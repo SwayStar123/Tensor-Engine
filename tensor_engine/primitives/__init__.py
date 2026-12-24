@@ -54,6 +54,7 @@ from .stream import Stream
 from .stream_map import StreamMap
 from .unfold import Unfold
 from .zero import Zero
+from ..checks import Guarded, guard
 
 PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Linear(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
@@ -64,6 +65,7 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
 KINDS = frozenset(PRIMITIVES)
 
 
+@guard(Guarded.COEFFICIENT)
 def check_rule_sets(primitives: dict[str, Primitive]) -> None:
     """Every kind's forward, delta and backward run its rule set, and its copy rule (`copy_backward`) is defined in this
     package: the sweeps' free passes (`exponents.free`) are certified only through these, so a kind's own Python is
@@ -116,6 +118,7 @@ def forward_homogeneity_certificates() -> tuple[tuple[str, str], ...]:
     return FORWARD_HOMOGENEITY_CERTIFICATES
 
 
+@guard(Guarded.COEFFICIENT)
 def forward_homogeneity_theorem(op) -> str | None:
     """Return and validate the Lean theorem attached to a shipped forward rule (linked, and reading no regime)."""
     certificates = dict(forward_homogeneity_certificates())
@@ -132,6 +135,7 @@ def forward_homogeneity_theorem(op) -> str | None:
     return declared
 
 
+@guard(Guarded.COEFFICIENT)
 def check_forward_homogeneity(op, inputs, terms) -> None:
     """Reject a certified Python rule that no longer has the identity shape proved in Lean."""
     theorem = forward_homogeneity_theorem(op)

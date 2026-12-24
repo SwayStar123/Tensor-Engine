@@ -32,6 +32,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from tensor_engine.checks import Guarded, guard
+
 HAVE_MONITORING = hasattr(sys, "monitoring")
 
 Span = tuple[int, int, int, int]       # (line, col, end line, end col), columns in UTF-8 bytes as `ast` and `co_positions`
@@ -361,6 +363,7 @@ class BranchRecorder:
         return name.replace(".<locals>", "")
 
 
+@guard(Guarded.COEFFICIENT)
 def unreviewed(arms: list[tuple[Arm, bool]], reviewed) -> str | None:
     """The coverage gate's failure: each arm of ``arms`` (`BranchRecorder.arms`) not taken and whose key is not in
     ``reviewed``, with its key; None when every arm ran or is reviewed."""

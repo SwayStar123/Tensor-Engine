@@ -34,7 +34,7 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_id_law_premises as ids
 from tests.derivation_grid import BASE
-from tests.plants import Plant
+from tests.plants import Plant, Refusal
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
 from tests.test_own_rows import FORKS, Unrebuilt, failing_fork, held, reading, watchdog
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
@@ -329,15 +329,11 @@ def _read_ahead(*names: str, fork_fails: int = 0, lock=None):
 
 
 OWN_ROWS = {"tensor_engine.validate:_own_rows": (
-                Plant(lambda: _read_ahead("a", "raises", "c"), lambda: _read_ahead("a", "b", "c"), raises=ValueError),
-                Plant(lambda: _read_ahead("a", "b", "c", fork_fails=2), lambda: _read_ahead("a", "b", "c"),
-                      raises=OSError),
-                Plant(lambda: validate._own_rows(["a", "b"], budget=math.inf), lambda: _read_ahead("a", "b"),
-                      raises=ValueError),
-                Plant(lambda: _read_ahead("a", "b", lock=validate._FORKING), lambda: _read_ahead("a", "b"),
-                      raises=TimeoutError),
-                Plant(lambda: _read_ahead("a", "b", lock=exponents._EMPTY_CONES_LOCK), lambda: _read_ahead("a", "b"),
-                      raises=TimeoutError))}
+                Refusal(lambda: _read_ahead("a", "raises", "c"), raises=ValueError),
+                Refusal(lambda: _read_ahead("a", "b", "c", fork_fails=2), raises=OSError),
+                Refusal(lambda: validate._own_rows(["a", "b"], budget=math.inf), raises=ValueError),
+                Refusal(lambda: _read_ahead("a", "b", lock=validate._FORKING), raises=TimeoutError),
+                Refusal(lambda: _read_ahead("a", "b", lock=exponents._EMPTY_CONES_LOCK), raises=TimeoutError))}
 
 
 def _fewest_deciding(required: int, missing: int, rate: float) -> int:
@@ -349,16 +345,16 @@ def _fewest_deciding(required: int, missing: int, rate: float) -> int:
     return next(seeds for seeds in range(1, 100) if tail(seeds) < ERROR_RATE)
 
 
-PLANTS = {
+CASES = {
     "tensor_engine.validate:_decides": tuple(
         Plant(lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5) - 1),
               lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5)))
         for missing in (1, 2)),
     "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(lambda sweep: validate.DEFAULT_RATIOS),
                                               lambda: _unplaced(lambda sweep: sweep.ratios)),
-    "tensor_engine.validate:_decoded": Plant(
-        lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", Unrebuilt(1, 2)))), "a"),
-        lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", 1))), "a"), raises=validate.Undecoded),
+    "tensor_engine.validate:_decoded": Refusal(
+        lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", Unrebuilt(1, 2)))),
+                                  "a"), raises=validate.Undecoded),
     "tensor_engine.validate:Check.failure": Plant(lambda: OFF.failure(MODULE_SIZES, ERROR_RATE),
                                                   lambda: AT.failure(MODULE_SIZES, ERROR_RATE)),
     "tensor_engine.validate:gate": Plant(lambda: gate([OFF], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES),
@@ -395,8 +391,8 @@ PLANTS = {
         Plant(lambda: _zeros("not executed"), lambda: _zeros([((torch.ones(2),), None, None)])),
         Plant(lambda: _zeros([((torch.ones(2),), None, None), ((torch.tensor([1.0, 0.0]),), None, None)]),
               lambda: _zeros([((torch.ones(2),), None, None)]))),
-    "tensor_engine.validate:ConformanceCase.__post_init__": Plant(
-        lambda: ConformanceCase(M.mlp, 0.75), lambda: ConformanceCase(M.mlp, MLP_SIZES), raises=ValueError),
+    "tensor_engine.validate:ConformanceCase.__post_init__": Refusal(
+        lambda: ConformanceCase(M.mlp, 0.75), raises=ValueError),
     "tensor_engine.validate:ConformanceCase.measure": (
         Plant(lambda: _case_measure(True), _case_measure, fired=_mlp_fired, silent=MLP_CLEAN),
         Plant(lambda: _case_measure(edit=DROPPED), _case_measure, raises=ValueError),
@@ -415,7 +411,7 @@ PLANTS = {
         # measured at an earliest copy the compared reading does not select
         Plant(lambda: _fitted(measured=_cheap, earliest=frozenset({"W_in"})), lambda: _fitted(measured=_cheap),
               raises=ValueError)),
-    "tensor_engine.validate:own_bounded": Plant(lambda: _own(True), lambda: _own(False), raises=DerivationError),
+    "tensor_engine.validate:own_bounded": Refusal(lambda: _own(True), raises=DerivationError),
     "tensor_engine.validate:_ModuleRecorder.check_reference": Plant(lambda: _sdpa_run(True), lambda: _sdpa_run(False),
                                                                     raises=AssertionError),
     "tensor_engine.validate:law_free": Plant(
@@ -476,10 +472,6 @@ PLANTS = {
         Plant(lambda: validate._repeats(USE, [USE[:2], USE.clone()]),
               lambda: validate._repeats(USE, [USE[:2], 2 * USE])),
         Plant(lambda: validate._repeats((USE,), [(USE.clone(),)]), lambda: validate._repeats((USE,), []))),
-    "tensor_engine.validate:_repeats.<locals>.same": tuple(
-        Plant(lambda: validate._repeats((USE, USE), [(USE.clone(), USE.clone())]),
-              lambda other=other: validate._repeats((USE, USE), [other]))
-        for other in ((USE,), (USE, 2 * USE), (USE, USE.reshape(1, 3, 4)))),
     "tensor_engine.validate:spread_attention": (
         Plant(*(lambda factor=factor: spread_attention(Replayed(_transformer().derivation, 0.7, factor=factor,
                                                                 rising=True)) for factor in (3.0, 1.0))),
@@ -506,7 +498,4 @@ PLANTS = {
 NOT_CHECKS = {
     "tensor_engine.validate:_domain_checks": "formats the refusal already decided by the graph-wide domain",
     "tensor_engine.validate:CheckReading.__deepcopy__": "a read-only reading's copy is itself",
-    "tensor_engine.validate:Deviation.bounded": "whether an offset or a cap is set, a label of the deviation",
-    "tensor_engine.validate:counted_uses.<locals>.reads_uses": "whether a rank reading has a uses term, a lookup",
-    "tensor_engine.verification:credited": "a claim's credit lookup (`claims.credit.BRIDGES`)",
 } | ({} if FORKS else dict.fromkeys(OWN_ROWS, "without fork no row is read ahead: nothing is re-raised or unpickled"))

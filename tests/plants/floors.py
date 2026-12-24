@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 import math
-from contextlib import nullcontext
 from functools import cache
-from unittest import mock
 
 import torch
 import torch.nn.functional as F
@@ -17,22 +15,25 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.measurable import EVERY, Rows
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, inherited_premises, require_branch,
+from tensor_engine.parameterization import (STEP_FIELDS, factor_branches, require_branch,
                                             require_factor_branch)
-from tensor_engine.primitives import base
 from tensor_engine.primitives.base import floor_certificate, other_eps
 from tensor_engine.validate import (CheckReading, ShippedModel, UserModule, _checked_mode, _configuration, _Entries,
                                    _on_build, _Same, build_readings, divisor_rows, floor_branch, merged,
                                    premise_readings, transferable, upstream_floor_rows)
 from tests import test_norm_eps_dominance as eps
 from tests import test_pool_base_value as pools
-from tests.plants import Plant, guards
+from tests.plants import Plant, Refusal, guards, refusals
 
 NOT_CHECKS = {
     "tensor_engine.measurable:weakest": "the weakest of row-floor level labels",
     "tensor_engine.measurable:jointly": "the joint level of row-floor level labels",
 }
-NONE = {"fired": lambda level: level is None, "silent": lambda level: level is not None}   # None: no floor derived
+
+
+def _unfloored(level) -> bool:
+    """None: no floor derived."""
+    return level is None
 
 
 def _op(d, name: str):
@@ -142,21 +143,6 @@ def _scaled_mhc():
     return eps._premised_mhc(logit_scale=0.05)
 
 
-@cache
-def _pool_premised():
-    """A pool into a floored norm: the norm's location is premised on the pool's logit scale."""
-    g, out, _, _ = pools._graph(2)
-    g.loss(g.linear(g.norm(g.scale(out, Mono.of(width=-1), "s"), "n", eps=1e-6), g.dim("o", base_size=4), "Wo"),
-           CROSS_ENTROPY)
-    return derive_for(g, ADAM)
-
-
-def _inherited(sourceless: bool):
-    """`inherited_premises` of `_pool_premised`, its premised locations naming no source when ``sourceless``."""
-    with mock.patch.object(base, "lower_premises", lambda *args: frozenset()) if sourceless else nullcontext():
-        return inherited_premises(_pool_premised())
-
-
 def _divisor_rows(latent_eps: float | None, ratio: int):
     """`divisor_rows` on `_LatentModule` built at ``ratio`` x its base width (eps 0.02: its latent rows, above it at the
     base, below it by 16x)."""
@@ -248,35 +234,25 @@ def _branch(factor: float = 1.0):
     return floor_branch(shipped if factor == 1.0 else eps._at_scale(shipped, factor), seeds=eps.SEEDS)
 
 
-PLANTS = {
-    "tensor_engine.assumptions:floor_attained": guards(floor_attained, ("output", "n"), [("bogus", "n")]),
+CASES = {
+    "tensor_engine.assumptions:floor_attained": refusals(floor_attained, [("bogus", "n")]),
     "tensor_engine.primitives.base:floor_certificate": (
-        Plant(lambda: floor_certificate(*_certified(), "gradient"), lambda: floor_certificate(*_certified(), "output"),
-              **NONE),
-        Plant(lambda: _certificate("echo_norm"), lambda: _certificate("fresh_norm"), **NONE),
-        Plant(lambda: _certificate("raw_norm"), lambda: _certificate("fresh_norm"), **NONE)),
-    "tensor_engine.primitives.base:Primitive.init_rows": Plant(
-        lambda: _rows("of", "echo_sum"), lambda: _rows("of", "fresh_sum"), **NONE),
-    "tensor_engine.measurable:Rows.of": (Plant(lambda: _rows("of", "x"), lambda: _rows("of", "fresh_sum"), **NONE),
-                                         Plant(lambda: _rows("of", "echo_sum"), lambda: _rows("of", "fresh_sum"),
-                                               **NONE)),
-    "tensor_engine.measurable:Rows.kept": Plant(lambda: _rows("kept", "W_in", "fresh_sum", level=None),
-                                                lambda: _rows("kept", "W_in", "fresh_sum"), **NONE),
-    "tensor_engine.measurable:Rows.fresh": Plant(lambda: _rows("fresh", "W_in", "W_mid"),
-                                                 lambda: _rows("fresh", "W_mid", "W_in"), **NONE),
-    "tensor_engine.measurable:Rows.summed": Plant(lambda: _rows("summed", "W_in", "copy"),
-                                                  lambda: _rows("summed", "W_in", "W_mid"), **NONE),
-    "tensor_engine.primitives.base:other_eps": Plant(lambda: other_eps(*_machine(), torch.float32),
-                                                     lambda: other_eps(*_machine(), torch.float64)),
-    "tensor_engine.parameterization:require_branch": guards(
-        lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)], raises=DerivationError),
-    "tensor_engine.parameterization:require_factor_branch": guards(
-        lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
+        Refusal(lambda: floor_certificate(*_certified(), "gradient"), fired=_unfloored),
+        Refusal(lambda: _certificate("echo_norm"), fired=_unfloored),
+        Refusal(lambda: _certificate("raw_norm"), fired=_unfloored)),
+    "tensor_engine.primitives.base:Primitive.init_rows": Refusal(lambda: _rows("of", "echo_sum"), fired=_unfloored),
+    "tensor_engine.measurable:Rows.of": (Refusal(lambda: _rows("of", "x"), fired=_unfloored),
+                                         Refusal(lambda: _rows("of", "echo_sum"), fired=_unfloored)),
+    "tensor_engine.measurable:Rows.kept": Refusal(lambda: _rows("kept", "W_in", "fresh_sum", level=None),
+                                                  fired=_unfloored),
+    "tensor_engine.measurable:Rows.fresh": Refusal(lambda: _rows("fresh", "W_in", "W_mid"), fired=_unfloored),
+    "tensor_engine.measurable:Rows.summed": Refusal(lambda: _rows("summed", "W_in", "copy"), fired=_unfloored),
+    "tensor_engine.primitives.base:other_eps": Refusal(lambda: other_eps(*_machine(), torch.float32)),
+    "tensor_engine.parameterization:require_branch": refusals(
+        lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), [(128,)], raises=DerivationError),
+    "tensor_engine.parameterization:require_factor_branch": refusals(
+        lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
-    "tensor_engine.parameterization:inherited_premises": Plant(lambda: _inherited(True), lambda: _inherited(False),
-                                                               raises=AssertionError),
-    "tensor_engine.parameterization:inherited_premises.<locals>.premises": Plant(
-        lambda: _inherited(True), lambda: _inherited(False), raises=AssertionError),
     "tensor_engine.validate:sinkhorn_logit_range": (
         Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
         Plant(lambda: eps._collapsed_chain(1e-3), lambda: eps._collapsed_chain(1.0)),
@@ -294,8 +270,7 @@ PLANTS = {
         lambda: _base_build_reading(2), lambda: _base_build_reading(1),
         fired=lambda found: not found.margins and "not the base build" in found.unmeasured["B"],
         silent=lambda found: found.confirmed),
-    "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (FLOOR_ROWS_CHECK,),
-                                                      [("bogus",)]),
+    "tensor_engine.assumptions:lower_premise": refusals(lambda check: lower_premise(check, "q", []), [("bogus",)]),
     "tensor_engine.validate:floor_branch": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(lambda: _scaled_branch(64), lambda: _scaled_branch(32),
                                                   raises=ValueError)),
@@ -323,8 +298,7 @@ PLANTS = {
         lambda: build_readings(_upstream_model(1.0), seeds=eps.SEEDS),
         fired=lambda found: found[FLOOR_ROWS_CHECK].refuted == ("h",),
         silent=lambda found: found[FLOOR_ROWS_CHECK].confirmed),
-    "tensor_engine.validate:UserModule._at": Plant(lambda: _scaled_at({"batch": 8}), lambda: _scaled_at({"width": 64}),
-                                                   raises=ValueError),
+    "tensor_engine.validate:UserModule._at": Refusal(lambda: _scaled_at({"batch": 8}), raises=ValueError),
     "tensor_engine.validate:_checked_mode": guards(_checked_mode, (_norm(None), _norm(None)),
                                                    [(_norm(1.0), _norm(None)), (_norm(None, True), _norm(None)),
                                                     (_loss(F.l1_loss), _loss(F.mse_loss))],
@@ -337,8 +311,8 @@ PLANTS = {
     # an opaque leaf's submodules: their values and identity
     + guards(_checked_mode, _attention(), [_attention("bias"), _attention("swap")],
              raises=UnsupportedMeasurementError),
-    "tensor_engine.validate:_configuration.<locals>.plain": guards(_leaf, (0.5,), [(object(),)],
-                                                                   raises=UnsupportedMeasurementError),
+    "tensor_engine.validate:_configuration.<locals>.plain": refusals(_leaf, [(object(),)],
+                                                                     raises=UnsupportedMeasurementError),
     "tensor_engine.validate:_Entries.__eq__": Plant(lambda: _Entries(torch.zeros(2)) == _Entries(-torch.zeros(2)),
                                                     lambda: _Entries(torch.zeros(2)) == _Entries(torch.zeros(2)),
                                                     fired=lambda equal: not equal, silent=bool),

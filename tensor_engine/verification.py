@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 
-from .checks import Passed
+from .checks import Guarded, Passed, guard
 from .claims.credit import BRIDGES
 
 CREDITED = ("rule", "executor")
@@ -64,6 +64,7 @@ def charged(d, rules: Mapping) -> tuple:
                                 *(s for rule in rules.values() for s in rule.assumes))))
 
 
+@guard(Guarded.COEFFICIENT)
 def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verification:
     """A coefficient of derivation ``d`` resting on ``assumes`` too and reading the claims ``rendered`` too."""
     from .assumptions import Decision
@@ -88,6 +89,7 @@ def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verificati
     return Verification(level, uncredited, stated, issues)
 
 
+@guard(Guarded.COEFFICIENT)
 def statuses(d, rules: Mapping, rendered: Iterable[str]) -> dict[str, dict[str, Verification]]:
     """By rule (a parameter's) and coefficient with a value, its `Verification`; ``rendered``: the claims
     `parameterize` read."""
@@ -120,6 +122,7 @@ def conformed(rules: Mapping, cells: Mapping) -> dict:
         for c, v in rule.verification.items()}) for name, rule in rules.items()}, misses)
 
 
+@guard(Guarded.COEFFICIENT)
 def _follows_one(given: Verification, rendered: Verification) -> Passed:
     """`follows` for one coefficient."""
     added = given.misses[len(rendered.misses):]
@@ -129,6 +132,7 @@ def _follows_one(given: Verification, rendered: Verification) -> Passed:
             == rendered and given.level is level)
 
 
+@guard(Guarded.COEFFICIENT)
 def follows(given: Mapping[str, Verification] | None, rendered: Mapping[str, Verification]) -> Passed:
     """Whether ``given`` is ``rendered``, or it with executed misses or conformance applied (`failed`, `conformed`):
     never a stronger level."""
