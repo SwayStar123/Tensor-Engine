@@ -9592,7 +9592,9 @@ class _Builder:
             if role not in ("batch", "pos") and any(
                     x.axes[k].role == "batch" or read_at_runtime(x.axes[k].runtime_position) for k in group_in):
                 raise FrontendError(f"{n.name}: flattening into features a batch axis or a position axis whose extent "
-                                    "is read at runtime is not modelled (only a fixed block of positions folds)")
+                                    "is read at runtime is not modelled (only a fixed block of positions folds): it "
+                                    f"regroups the axes {[f'{x.axes[k].role} {ins[k][0]}' for k in group_in]} into "
+                                    f"axes of sizes {[outs[k][0] for k in group_out]}")
             positions = [k for k in group_in if x.axes[k].role == "pos" and ins[k] != one]
             if role == "feat" and positions and not any(read_at_runtime(x.axes[k].runtime_position) for k in positions):
                 folded += group_in      # fixed positions folded into features, as `flatten` folds them
