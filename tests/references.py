@@ -737,7 +737,17 @@ HIDDEN_WIDTH = {
     ("v", "branch_factor"): Mono.of(depth=-1, ffn=-1),
     ("u", "sgd_lr"): Mono.of(depth=1, ffn=1, width=1),
     ("v", "sgd_lr"): Mono.of(depth=1, ffn=1, width=1),
+    ("u", "init_std"): Mono.of(width="1/2"),
+    ("v", "init_std"): Mono.of(width="1/2"),     # the critical scale
 }
+# The inits with M on its own axis (with M ~ D the engine agrees).
+for _name in ("u", "v"):
+    KNOWN_DISAGREEMENTS[("HIDDEN_WIDTH_FFN", _name, "init_std")] = (
+        "Engine looseness, stated: on a separate ffn axis the engine holds W_a, W_b at the per-axis product (n^-1, "
+        "ffn^-1) and reports the joint maximum unchecked (`per-axis product kept`, solve._crossed_fans); sigma_u, "
+        "sigma_v = Theta(1), sqrt(D) below the paper's critical scale, inside its MLU band."
+    )
+    DISAGREEMENT_ENGINE_VALUES[("HIDDEN_WIDTH_FFN", _name, "init_std")] = ONE
 
 # Complete Scion's LMO step sizes (`docs/papers/complete_scion.md`, §4, [a:144]) and its learned stream matrix Z's
 # ([a:249]).
@@ -785,9 +795,9 @@ EMBEDDING_LVP = {
 }
 for _quantity in ("init_std", "adam_lr"):
     KNOWN_DISAGREEMENTS[("EMBEDDING_LVP", "embed", _quantity)] = (
-        "A differing assumption: LVP is the engine's rule times a d^-1/2 logit multiplier (embedding activations and "
-        "logits Theta(d^-1/2)), not an Adam abc partner; the two compute the same function only where a norm reads "
-        "the embedding alone. Their lr over init std agrees."
+        "A differing assumption: LVP is the engine's rule times a d^-1/2 embedding multiplier (embedding activations "
+        "and logits Theta(d^-1/2)), not an Adam abc partner; the two compute the same function only where a norm "
+        "reads the embedding alone. Their lr over init std agrees."
     )
 
 # Wu et al., ResNet corollary (`docs/papers/multipath_transfer.md`, §5, [m:2207]): the one SGD lr for multiplier-free
@@ -931,6 +941,8 @@ def _hidden_width_sources():
         ("v", "branch_factor"): term(488, r"\frac{1}{LM}"),
         ("u", "sgd_lr"): term(505, r"\eta_{u} LMD"),
         ("v", "sgd_lr"): term(505, r"\eta_{v} LMD"),
+        ("u", "init_std"): term(539, r"\sqrt{D}"),
+        ("v", "init_std"): term(603, r"\sqrt{D}"),
     }
 
 

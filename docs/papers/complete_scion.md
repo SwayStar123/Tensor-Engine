@@ -91,7 +91,7 @@ github.com/elinepot/CompleteSCION [m:53]; nanoGPT and DeiT code adapted from Pet
 
 1. **Hidden depth LR AGREES**: Muon LR $L^{\alpha-1}$ at $\alpha=1$ and at imposed $\frac12$, end layers depth-free (`tests/test_claims_trained_stack.py:97-109`).
 2. **Learned stream matrix AGREES**: $Z=I+D$ (zero-init $D$, multiplier 1) is expressible; the engine gives $D$ LR $L^{-1}$ (Adam $L^{-1}n^{-1}$, Muon $L^{-1}$) at both $\alpha$, matching $\gamma_Z\propto L^{-1}$.
-3. **Weight decay at $\alpha=\frac12$ differs**: SCG's decay is a fixed multiple of the step; the engine keeps lr·wd depth-free (`tensor_engine/calculus.py:308-319`). This is the known CompleteP decay disagreement (`tests/references.py:208-214`). At $\alpha=1$ they agree.
+3. **Weight decay at $\alpha=\frac12$ differs**: SCG's decay is a fixed multiple of the step; the engine keeps lr·wd depth-free (`tensor_engine/calculus.py:308-319`). This is the known CompleteP decay disagreement (`tests/references.py:186-194`). At $\alpha=1$ they agree.
 4. **Width.** Spectral radius $\sqrt{d_\ell/d_{\ell-1}}$ is `MUON_SPECTRAL` (`tests/references.py:99`); sign end layers match `TP5_TABLE3`'s Adam exponents (`:23`). The one-hot vocabulary factor is not recorded (9a.6).
 5. **Optimizer.** No conditional-gradient transform; SCG equals an orthogonal or sign step with decoupled decay, and `SpectralBall` (`tensor_engine/calculus.py:3803`) clips at the init spectral norm.
 

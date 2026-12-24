@@ -110,7 +110,7 @@ None linked.
 Agreements:
 - Untied column vs `docs/papers/completep.md:61-77`: same cells.
 - Coherence of tied layers: `tensor_engine/roles.py:162-167` reads depth-tied layers' propagated changes as adding coherently ($L$, not $\sqrt L$), the paper's mechanism [s:795-810]; `tensor_engine/solve.py:9249-9254` states it (near-identical inputs taken, not derived; claim `RESIDUAL_DEPTH_SUMS`, `tensor_engine/claims/rule_bundles.py:307`).
-- `tests/test_hyper_depth_tied.py:27-43`: a tied hyper-residual stack whose writes read the embedding, with depth-independent init, has no derivation at $L^{-1/2}$ (Adam, Muon, SGD) and derives at $L^{-1}$ (checked for Adam), consistent with $\alpha_N\ge1$ [s:1637-1639].
+- `tests/test_hyper_depth_tied.py:27-43`: a tied hyper-residual stack whose writes read the embedding, with depth-independent init, has no derivation at $L^{-1/2}$ (tested for Adam, Muon and SGD); its derivation at $L^{-1}$ is tested for Adam only, consistent with $\alpha_N\ge1$ [s:1637-1639].
 
 Other cells:
 - One tied block at depth $N$ (Adam): the engine derives every recorded one-block cell, branch $N^{-1}$ and no $N$ in init, LR, $\epsilon$ or WD (`tests/references.py` `LOOP_MUP_ONE_BLOCK`, `tests/test_depth_tied.py`).

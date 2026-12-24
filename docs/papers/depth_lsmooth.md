@@ -78,7 +78,7 @@ None linked.
 ### 9b. Against our files
 
 - **AGREES at $\alpha=1$**: branch $\beta/K=L^{-1}$; no depth factor in the Adam, Muon or sign LR [m:152-155], as in CompleteP (`docs/papers/completep.md:85-92`) and `MODULA_GPT` (`tests/references.py:154-155`).
-- **The theorems do not select $\alpha=1$**: they are upper bounds and hold at $\beta/K^2$ too (9a item 1). $\alpha=\frac12$ is not covered (worst case $1/K$ [m:424]); the engine gets $\alpha=1$ from non-laziness plus coherent own updates (`docs/findings.md:536-537`).
+- **The theorems do not select $\alpha=1$**: they are upper bounds and hold at $\beta/K^2$ too (9a item 1). $\alpha=\frac12$ is not covered (worst case $1/K$ [m:424]); the engine gets $\alpha=1$ from non-laziness plus coherent own updates (`docs/findings.md:542-543`).
 - **Not compared.** The paper states no $\epsilon$ or raw-gradient SGD rule; general-$p$ norms have no engine norm kind (`tensor_engine/unit_ball.py:9-10` has entry, line, spectral).
 
 Engine comparison (adjudicated 2026-12-24): AGREES (branch $L^{-1}$, depth-free LRs). Recorded as `DEPTH_COHERENCE_CLAIMS["DEPTH_LSMOOTH", "multiplier"]` in `tests/references.py`.

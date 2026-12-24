@@ -110,7 +110,7 @@ No repository link; "see the supplementary materials for empirical implementatio
 
 ### 9b. Our files
 
-- **Init and LR AGREE**: expert down init $\alpha^{-1}n^{-1/2}$ and LR $\alpha^{-1}n^{-1}$ (the engine derives the coherent operator-norm propagation for $W_{\rm down}$ itself; forcing independent propagation is refused, matching the ablation [M:843]), router init $n^{-1}$ ($\gamma=1$) and LR $n^{-1}$, branch $L^{-1}$, the $1/n_{\rm act}$ routing scale, no expert-count factor in init or LR.
+- **Init and LR AGREE**: expert down init $\alpha^{-1}n^{-1/2}$ and LR $\alpha^{-1}n^{-1}$ (the engine derives the coherent operator-norm propagation for $W_{\rm down}$ itself; forcing independent propagation is refused), router init $n^{-1}$ ($\gamma=1$) and LR $n^{-1}$, branch $L^{-1}$, the $1/n_{\rm act}$ routing scale, no expert-count factor in init or LR.
 - **Adam $\epsilon$ DISAGREES on all three rows**:
 
   | row | paper | engine |
@@ -120,7 +120,7 @@ No repository link; "see the supplementary materials for empirical implementatio
   | down | $\alpha^{-2}n^{-1}L^{-1}$ | $n_{\rm exp}^{-1}n^{-1}L^{-1}$ |
 
 - **Expert rows: paper error** (9a item 5). An independent derivation and a numpy probe give the engine's per-entry gradient slopes in $n$, $\alpha$, $n_{\rm exp}$, $L$.
-- **Router: differing convention.** The engine sizes $\epsilon$ at the init gradient; trained-gradient sizing would give $n^0\alpha^0n_{\rm exp}^{-1}L^{-1}$. This is the open init-vs-trained router-$\epsilon$ question (`docs/findings_log.md:6-14`), not a bug.
+- **Router: differing convention.** The engine sizes $\epsilon$ at the init gradient; trained-gradient sizing would give $n^0\alpha^0n_{\rm exp}^{-1}L^{-1}$. This is the open init-vs-trained router-$\epsilon$ question (`docs/findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master`), not a bug.
 - **Not compared.** The expert bias is a non-gradient buffer in `route` (`tensor_engine/primitives/route.py:6-7`): no $\eta_{\rm bias}$ rule.
 - **Weight-decay naming.** $\tau=T\eta\lambda$ [M:771] is the reciprocal of $\tau$ in `docs/papers/power_lines.md:24`.
 

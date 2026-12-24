@@ -99,7 +99,7 @@ None: the source links no repository.
 
 - **ResNet $-3/2$: PAPER ERROR** (9a item 1). Under the paper's own model and criterion $\eta_\star\propto K^{-1}$.
 - **The engine and Depth-μP agree with the corrected law.** Depth-μP (SGD, $L^{-1/2}$ multiplier, LR $L^0$, effective $a^2\eta=L^{-1}$; `docs/papers/tp6.md:84`) and the engine (SGD on `prenorm_mlp_stack(branch_scale=L^-1/2)`, `tensor_engine/model_zoo/models.py:382`: LR $L^0$; free scale: multiplier $L^{-1}$, LR $L$) give the same effective $L^{-1}$.
-- **Plain sequential $-3/2$**: right under its per-coordinate criterion [m:462-469], outside the engine (no plain-stack depth axis, `tests/references.py:184-188`).
+- **Plain sequential $-3/2$**: right under its per-coordinate criterion [m:462-469], outside the engine (no plain-stack depth axis, `tests/references.py:164-167`).
 - **Transformer $-3/2$** (no branch factor, $\alpha=0$ [m:392-393]): suspected wrong for the same reason, undecided (9a item 2); outside the engine's $\alpha\in[\frac12,1]$.
 - **No width comparison.** The paper has one $\eta$ and no per-parameter width factors [m:302-307, 401-409].
 

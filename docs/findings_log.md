@@ -5,17 +5,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-24 — non_lazy reads a tensor's own change against its init scale, so a shrunk init satisfies it
 
-Found comparing arXiv 2612.26055 (`docs/papers/attn_mlp_interaction.md`); two derivations concur. On `deep_transformer`
-with the MLP reading H = h + c·attn_out (c a separate add, not the stream write), c free derives c = Θ(1) from
-non_lazy at H: the paper's proposal follows from the existing desideratum. With c = L^-1 imposed, the solve meets
-non_lazy by shrinking the embedding init to L^-1 and `res_mlp` to L^-3/2; `lazy()` and `unmet()` are empty. After one
-Adam step (embedding lr Θ(1)) the stream is Θ(1) and the attention's share of H is L^-1: lazy in training. Cause:
-`lazy()` and its LP row compare own change with `forward.min(ONE)` (solve.py ~766, ~2257-2261), not the trained scale.
-Correct output: embed init 1, `res_mlp` L^-1, non_lazy unmet at H by L^-1. Open (todo). Related, documented: an
-imposed α > 1 derives silently (stream writes are outside non_lazy, assumptions.py:2964-2966); only lint's `_fading`
-reports the fading blocks, and the stated "trained depth coherence" text still reads alpha + gamma = 1.
+non_lazy gap (open, proposed todo), found comparing arXiv 2612.26055 (`docs/papers/attn_mlp_interaction.md`). On
+`deep_transformer` with the MLP reading H = h + c·attn_out (c a separate add, not the stream write), c free derives
+c = Θ(1) from non_lazy at H. With c = L^-1 imposed and depth-independent init, the engine is correct: embedding init 1,
+`res_mlp` L^-1, non_lazy unmet at H by L^-1, a conflict issue. When init may depend on depth (the default), non_lazy is
+met by a depth-shrunk upstream init (embedding L^-1, `res_attn` and `res_mlp` L^-3/2; nothing unmet), because it
+compares own change with the init scale (`lazy()` and its LP row, `forward.min(ONE)`, solve.py ~766, ~2257-2261), not
+the trained one: after one Adam step (embedding lr Θ(1)) the stream is Θ(1) and the attention's share of H is L^-1.
+Related, documented: an imposed α > 1 derives silently (stream writes are outside non_lazy,
+assumptions.py:2964-2966); only lint's `_fading` reports the fading blocks, and the stated "trained depth coherence"
+text still reads alpha + gamma = 1.
 
-## 2026-12-24 — Ten depth / architecture papers against the engine: four paper errors, no coefficient changed
+## 2026-12-24 — Ten depth / architecture papers against the engine: two published rules are paper errors, no coefficient changed
 
 Transcribed and adjudicated (`docs/papers/`, each mismatch derived twice):
 - Agree: Loop-μP's one tied block (branch N^-1; lr, ε, init, wd N-free: a tied gradient is a coherent sum over visits,
@@ -25,14 +26,15 @@ Transcribed and adjudicated (`docs/papers/`, each mismatch derived twice):
   invariant (η_E/σ_E)/(η_W/σ_W) = √d for vocab ≫ width, 1 at fixed vocab.
 - Paper errors: multipath's ResNet η ∝ K^-3/2 is K^-1 under its own model (its corollary carries the sequential Σmin
   count via a mean-only bound; probes give K^-1, matching Depth-μP and the engine); MoE DMFT's ε column (no
-  principle; down α^-2 unsupported; n_exp^-1 missing from its own 1/n_act); Hayou–Liu's variance formula for unequal
-  token frequencies; GDN's contraction bound.
-- Differing assumptions: Hayou–Liu's raw √d ratio (LVP = the engine's rule with a d^-1/2 logit multiplier); GDN's SGD
-  gate rates and W_α init (gradient sized at init by CLT, the engine's at its aligned trained scale; a probe aligns
-  within steps); Chizat's critical init on a separate ffn axis (the engine holds the per-axis product, √D below
-  critical, and states it).
-- Engine looseness, not soundness: GDN without SiLU, `SGD_PEAK`'s onset-box corner (norm gain at init order × scan
-  sums at trained order) is not jointly reachable through the scale-invariant norm; rates √d below maximal.
+  principle; down α^-2 unsupported; n_exp^-1 missing from its own 1/n_act). Internal errors (no rule affected):
+  Hayou–Liu's variance formula for unequal token frequencies; GDN's contraction bound.
+- Differing assumptions: Hayou–Liu's raw √d ratio (LVP = the engine's rule with a d^-1/2 embedding multiplier); GDN's
+  SGD gate rates and W_α init (gradient sized at init by CLT, the engine's at its aligned trained scale; a probe aligns
+  within steps).
+- Engine looseness, not soundness: Chizat's critical init on a separate ffn axis (the engine holds the per-axis product
+  and states it: σ_u, σ_v = Θ(1), √D below critical). SUSPECTED (no reproducer committed): GDN without SiLU,
+  `SGD_PEAK`'s onset-box corner (norm gain at init order × scan sums at trained order) is not jointly reachable through
+  the scale-invariant norm; rates √d below maximal.
 - Open: the head's update coherence over a growing vocab needs a target-spread law the engine does not state;
   UNIFORM_GROWTH's text is wrong at Zipf s = 1 (top share falls as 1/log V); Chizat's D > M critical scale.
 - Not expressible: L distinct × N tied layers, traced Python loops, DeepLoop's αx + f inside the norm, the
