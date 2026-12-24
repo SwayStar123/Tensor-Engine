@@ -17,7 +17,7 @@ from tensor_engine.claims import CLAIMS, NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.grades import Grade
 from tensor_engine.dual import Dual
-from tensor_engine.filter_transforms import AdEMAMix, Corrected
+from tensor_engine.filter_transforms import AdEMAMix, Corrected, ScheduledNesterov
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
@@ -316,7 +316,7 @@ WRAPPED = [UnitRMS(Orthogonal()), UnitRMS(FIXED_ADAM, by="actual"), Clipped(Orth
            *(PostSecondMoment(Orthogonal(), block) for block in BLOCKS),
            *(UnitRMS(PostSecondMoment(Orthogonal(), block), by="actual") for block in BLOCKS),
            Relative(Orthogonal()), Relative(Orthogonal(), normalised=False), Relative(FIXED_ADAM),
-           Corrected(Orthogonal()), Corrected(), AdEMAMix()]
+           Corrected(Orthogonal()), Corrected(), AdEMAMix(), ScheduledNesterov()]
 ROW_SPACE_CASES = [*VARIANTS, *WRAPPED, SignOrthogonal(), *(Dual(kind=k) for k in ("spectral", "rows", "columns", "sign")),
                    NORMUON_STEP, ADAMUON_STEP, Grafted(Identity(memory_class="fixed"), Orthogonal()),
                    Grafted(Orthogonal(), Elementwise(damped=False)), Grafted(Orthogonal(), Dual(kind="columns")),
