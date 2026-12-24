@@ -22,7 +22,7 @@ from tests.plants import Plant, calls
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
 from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
-from tests.test_frontend_refusals import TOKENS, _Stacked, _extents, _harmonic
+from tests.test_frontend_refusals import TOKENS, _Stacked, _extents, _harmonic, _mixed_while_short
 from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGated, MixedStream, PostNorm, TupleStack,
                                          example as postnorm_example, stack)
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
@@ -447,6 +447,14 @@ def _stand_in_leaf():
 
 
 SEQUENCE = torch.randn(4, 16, 3)
+SHORT = SEQUENCE[:, :8].contiguous()
+
+
+def _unsolved_guard(m, x):
+    h = m.proj(x)
+    if x.shape[1] % 1000003 != 1000002:
+        h = h * 2
+    return m.head(h)
 
 
 def _dynamo(body, x):
@@ -455,9 +463,12 @@ def _dynamo(body, x):
 
 PLANTS = {
     "tensor_engine.frontend:_Builder.dynamo_guards": tuple(
-        Plant(fault=lambda x=x: _dynamo(_harmonic, x), raises=FrontendError,
+        Plant(fault=lambda body=body, x=x: _dynamo(body, x), raises=FrontendError,
               clean=lambda: _dynamo(lambda m, x: m.head(m.proj(x)), SEQUENCE))
-        for x in (SEQUENCE, SEQUENCE[:, :1])),        # a guard T == 16; T specialised to 1
+        # a guard T == 16; T specialised to 1; a guard T <= 64 past every fixed replay point of T = 8; a guard false
+        # only at T = 1000002 (not found, not proved)
+        for body, x in ((_harmonic, SEQUENCE), (_harmonic, SEQUENCE[:, :1]), (_mixed_while_short, SHORT),
+                        (_unsolved_guard, SHORT))),
     "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": tuple(
         Plant(fault=lambda e=e: _stand_in_leaf()(e), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
               raises=ValueError) for e in ("batch", None)),       # no input's axis: the stand-in is declined

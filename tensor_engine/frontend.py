@@ -58,6 +58,7 @@ from types import CellType, CodeType, FunctionType, ModuleType, SimpleNamespace
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
+import sympy
 import torch
 import torch.fx as fx
 from torch.utils._python_dispatch import TorchDispatchMode
@@ -69,7 +70,7 @@ from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
-from . import aten_lowering, certified
+from . import aten_lowering, certified, shape_guards
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
@@ -3475,17 +3476,19 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
 
 def _dynamo_extents(placeholder, guards) -> tuple[dict[int, int], tuple[str, ...]]:
     """A Dynamo graph input's axes specialised to a literal size, and the graph's shape guards (`_Builder.
-    dynamo_guards`): their conjuncts reading an input's size, strides and storage offsets left out, and the lower bound
+    dynamo_guards`): their conjuncts reading an input's size, strides, storage offsets and view base (the example's
+    storage, not the model's) left out, and the lower bound
     2 every dynamic extent has (Dynamo specialises 0 and 1, not the model)."""
     value = placeholder.meta.get("example_value")
     static = {k: size for k, size in enumerate(value.shape) if isinstance(size, int)} \
         if isinstance(value, torch.Tensor) else {}
     shape = tuple(part for guard in guards if guard.create_fn_name() == "SHAPE_ENV" for code in guard.code_list
                   for part in code.split(" and ") if ".size()" in part and "stride()" not in part
-                  and "storage_offset()" not in part and not re.fullmatch(r"2 <= L\[[^]]+\]\.size\(\)\[\d+\]", part))
+                  and "storage_offset()" not in part and "._base" not in part and not re.fullmatch(r"2 <= L\[[^]]+\]\.size\(\)\[\d+\]", part))
     return static, shape
 
 
+RUN_GROWTH = 256    # `_Builder.dynamo_guards` runs the model at inputs at most this many times the traced ones' size
 GUARD_NAMES = {"__builtins__": {}, "Max": max, "Min": min, "math": math, "torch": torch}    # what guard source calls
 
 
@@ -6379,6 +6382,19 @@ class _Builder:
         raise FrontendError(f"{n.name}: the runtime selection of a fixed table differs between builds "
                             "other than by a feature size")
 
+    def arange_extent(self, n):
+        """``torch.arange``'s length as a runtime extent expression (`extent_expression`) where a bound reads one and
+        its step is 1; else None (UNKNOWN lineage)."""
+        bounds = [node_argument(n, "start", 0, 0), node_argument(n, "end", 1), node_argument(n, "step", 2, 1)] \
+            if len(n.args) > 1 else [n.kwargs.get("start", 0), node_argument(n, "end", 0), n.kwargs.get("step", 1)]
+        if bounds[2] != 1 or not any(self.depends_on_runtime_extent(bound, batch=False) for bound in bounds[:2]):
+            return None
+        try:
+            start, end = (self.extent_expression(n, bound, "arange's bound") for bound in bounds[:2])
+        except FrontendError:      # no count expression: UNKNOWN, which every count reader refuses or checks
+            return None
+        return canonical_extent(("add", end, ("mul", start, -1)))
+
     def selector_expression(self, n, value):
         """An integer argument of a table selection as a count expression (`graph.count_value`) over runtime
         position extents; None, ``...`` and slices of such expressions pass through."""
@@ -7700,7 +7716,7 @@ class _Builder:
                                     "batch: its traced value would be baked in as Θ(1)")
             return replace(args[0], axes=axes)
         if t is torch.arange:
-            return Value(None, [Axis("pos")], "ids", encoding=POSITION_INDEX)
+            return Value(None, [Axis("pos", runtime_position=self.arange_extent(n1))], "ids", encoding=POSITION_INDEX)
         # a score mask (`masks_scores`) goes to `score_mask`; any other fill is a selection the lowering reads
         if op_key(n1) == "masked_fill" and self.masks_scores(n1, fills := self.literal(n1, 2, "value")):
             return self.score_mask(n1, args[0], node_argument(n1, "mask", 1), fills, False)
@@ -7824,8 +7840,8 @@ class _Builder:
                                 "be baked in as a constant")
 
     def extent_steps(self) -> list:
-        """The (extent, role, size, `_replayed_equal` resize) points `replays` and `dynamo_guards` move the inputs'
-        axes of a role to (each axis of length n to size(n))."""
+        """The (extent, role, size, `_replayed_equal` resize) points `replays` moves the inputs' axes of a role to (each
+        axis of length n to size(n))."""
         present = {LAYOUT_ROLES.get(c) for c in "".join(self.layouts.values())}
         batched = max((self.records[0][p.name].shape[j] for p in self.gms[0].graph.nodes if p.op == "placeholder"
                        for j, c in enumerate(self.layouts.get(p.name, "")) if LAYOUT_ROLES.get(c) == "batch"), default=0)
@@ -7839,11 +7855,15 @@ class _Builder:
 
     def dynamo_guards(self) -> None:
         """Refuse a Dynamo graph (`_dynamo_extents`) that holds at the traced extents only: a batch or position axis
-        specialised to a literal, or a shape guard false at an `extent_steps` point (control flow on an extent:
-        ``T == 16`` from an unrolled ``range(T)``, ``9 <= T`` from a crop taken past a window). A guard holding there
-        (equal input extents, ``T <= block_size``) is the graph's domain; one false where the graph still computes the
-        model exactly, or the model raises (a conv input shorter than its kernel, a fixed position table of another
-        length), is Dynamo's case split, and so is one that does not evaluate there."""
+        specialised to a literal, or a shape guard over the inputs' batch and position extents (`shape_guards`) false at
+        an extent where the graph does not compute the model (control flow on an extent: ``T == 16`` from an unrolled
+        ``range(T)``, ``T <= 64`` from a branch taken while short). Each guard is tested at the extents nearest the
+        traced ones where it is false (`shape_guards.false_points`; every batch axis is the one batch extent, and the
+        inputs' position axes move together, or one alone where only that falsifies it); one the solver cannot decide
+        is refused. Where the graph computes the model it was Dynamo's case split (``9 <= T`` from a crop that is the
+        identity below its window); where the model raises (a position table of block_size rows), or the inputs there
+        outgrow `RUN_GROWTH` (torch's 32-bit indexing bound), it bounds the domain the derivation covers and is
+        stated."""
         for k, gm in enumerate(self.gms):
             inputs = [p for p in gm.graph.nodes if p.op == "placeholder" and DYNAMO_EXTENTS in p.meta]
             for p in inputs:
@@ -7854,31 +7874,58 @@ class _Builder:
                             f"input {p.name!r}: the Dynamo trace fixes its {role} extent (axis {j}): Dynamo specialised "
                             f"it to the literal {size}" + (" (it specialises every extent of 0 or 1: use an example "
                                                            "with extent >= 2)" if size <= 1 else ""))
-            guards = sorted({guard for p in inputs for guard in p.meta[DYNAMO_EXTENTS][1]})
-            for extent, role, size, _ in self.extent_steps():
-                resized = {p.name: _resized(x, {j: size(n) for j, n in enumerate(x.shape)
-                                                if LAYOUT_ROLES.get(self.layouts.get(p.name, "")[j:j + 1]) == role})
-                           if isinstance(x := self.records[k][p.name], torch.Tensor) else x for p in inputs}
-                scope = {"L": {**{name: _Sizes(x.shape) if isinstance(x, torch.Tensor) else x
-                                  for name, x in resized.items()}, "self": self.models[k]}}
-                for guard in guards:
-                    try:
-                        holds = eval(guard, GUARD_NAMES, scope)     # noqa: S307 - Dynamo's own guard source
-                    except Exception as error:     # noqa: BLE001 - its reason, named
-                        holds = f"which does not evaluate ({type(error).__name__}: {error})"
-                    if holds is True:
-                        continue
-                    if not self.graph_is_model(k, list(resized.values())):
-                        raise FrontendError(
-                            f"Dynamo's graph holds only under its shape guard {guard!r}, "
-                            + (holds if isinstance(holds, str) else "false")
-                            + f" at another {extent} extent, where the graph does not compute the model: Python "
-                            "control flow on a runtime extent would bake the traced extent in")
-                    break       # the graph is the model at this step: the guard was Dynamo's case split
+            records = {p.name: self.records[k][p.name] for p in inputs}
+            roles = {(name, j): role for name, x in records.items() if isinstance(x, torch.Tensor)
+                     for j in range(x.dim()) if (role := LAYOUT_ROLES.get(self.layouts.get(name, "")[j:j + 1]))
+                     in ("batch", "pos")}
+            batch = {records[name].shape[j] for (name, j), role in roles.items() if role == "batch"}
+            symbols = {key: sympy.Symbol("batch" if role == "batch" and len(batch) == 1 else f"{key[0]}_{key[1]}",
+                                         integer=True) for key, role in roles.items()}     # the layouts' one batch
+            traced = {symbols[name, j]: records[name].shape[j] for name, j in roles}
+            role_of = {symbols[key]: role for key, role in roles.items()}
 
-    def graph_is_model(self, k: int, inputs: list) -> bool:
+            def moves(s, role_of=role_of):     # its role's axes together, then it alone
+                return list(dict.fromkeys([frozenset(t for t in role_of if role_of[t] == role_of[s]), frozenset([s])]))
+
+            scope = {"L": {**{name: _Sizes(x.shape) if isinstance(x, torch.Tensor) else x
+                              for name, x in records.items()}, "self": self.models[k]}}
+
+            def fixed(source, scope=scope):
+                return eval(source, GUARD_NAMES, scope)     # noqa: S307 - Dynamo's own guard source
+            guards = {guard for p in inputs for guard in p.meta[DYNAMO_EXTENTS][1]}
+            for guard in sorted(guards, key=lambda guard: (len(guard), guard)):     # the simplest refusal first
+                try:
+                    points = shape_guards.false_points(shape_guards.formula(guard, symbols, fixed), traced, moves)
+                except shape_guards.Unsolved as error:
+                    raise FrontendError(f"Dynamo's graph holds only under its shape guard {guard!r}, which the engine "
+                                        f"cannot solve over the runtime extents ({error})") from None
+                for point in points:
+                    moved = {key: point[s] for key, s in symbols.items() if point[s] != traced[s]}
+                    extent = " and ".join(sorted({"position" if roles[key] == "pos" else "batch" for key in moved}))
+                    where = ", ".join(f"{name}'s axis {j} = {size}" for (name, j), size in moved.items())
+                    sizes = {p.name: [moved.get((p.name, j), n) for j, n in enumerate(x.shape)]
+                             for p in inputs if isinstance(x := records[p.name], torch.Tensor)}
+                    if sum(map(math.prod, sizes.values())) > RUN_GROWTH * sum(x.numel() for x in records.values()
+                                                                             if isinstance(x, torch.Tensor)):
+                        verdict, why = None, f"the engine does not run the model at {where} (inputs over {RUN_GROWTH} " \
+                                             "times the traced ones), the nearest extents where"
+                    else:
+                        resized = [_resized(x, dict(enumerate(sizes[p.name]))) if p.name in sizes else x
+                                   for p in inputs for x in [records[p.name]]]
+                        verdict, why = self.graph_is_model(k, resized), f"the model raises at {where}, where"
+                    if verdict is False:
+                        raise FrontendError(
+                            f"Dynamo's graph holds only under its shape guard {guard!r}, false at another {extent} "
+                            f"extent, where the graph does not compute the model ({where}): Python control flow on a "
+                            "runtime extent would bake the traced extent in")
+                    domain = Stated(f"extent domain {guard}", f"{why} Dynamo's shape guard {guard!r} is false: the "
+                                    f"traced graph, and the derivation, cover only the {extent} extents where it holds")
+                    if verdict is None and domain not in self.g.stated:
+                        self.g.stated.append(domain)
+
+    def graph_is_model(self, k: int, inputs: list) -> bool | None:
         """Whether build k's graph computes its model's outputs exactly on ``inputs`` (the same draws, the model's
-        state restored), or the model raises there (outside its domain)."""
+        state restored); None where the model raises (outside its domain)."""
         states = generator_states()
 
         def outputs(run):
@@ -7889,7 +7936,7 @@ class _Builder:
             expected = outputs(self.models[k])
         except Exception:     # noqa: BLE001 - the model does not run there
             restore_generators(states)
-            return True
+            return None
         try:
             computed = outputs(self.gms[k])
         except Exception:     # noqa: BLE001 - the graph does not run where the model does

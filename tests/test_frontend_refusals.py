@@ -543,17 +543,58 @@ def test_a_dynamo_trace_that_fixes_an_input_extent_is_refused(body, x, reason):
         _extents(body, x, objective=CROSS_ENTROPY)
 
 
-@pytest.mark.parametrize("window", [100, 8])
-def test_a_dynamo_guard_the_graph_needs_nowhere_traces(window):
-    """``if T > W: x = x[:, -W:]``: untaken (W = 100) its guard ``T <= 100`` holds at the replayed extents; taken
-    (W = 8) its guard ``9 <= T`` fails at T = 8, where the crop is the identity, so the graph still computes the
-    model there (and at every T)."""
+def _cropped(window):
     def body(m, x):
         if x.shape[1] > window:
             x = x[:, -window:]
         return m.head(m.proj(x))
+    return body
 
-    _extents(body, torch.randn(4, 16, 3), objective=CROSS_ENTROPY)
+
+def test_a_dynamo_guard_false_where_the_graph_is_the_model_traces():
+    """``if T > 8: x = x[:, -8:]`` taken at T = 16: its guard ``9 <= T`` is false from T = 8 down, where the crop is
+    the identity, so the graph still computes the model there."""
+    _extents(_cropped(8), torch.randn(4, 16, 3), objective=CROSS_ENTROPY)
+
+
+def _mixed_while_short(m, x):
+    h = m.proj(x)
+    if x.shape[1] <= 64:
+        h = h + h.cumsum(1)
+    return m.head(h)
+
+
+def _doubled_while_small(m, x):
+    h = m.proj(x)
+    if x.shape[0] <= 32:
+        h = h * 2
+    return m.head(h)
+
+
+@pytest.mark.parametrize("body, reason", [
+    (_cropped(100), r"shape guard \"L\['x'\]\.size\(\)\[1\] <= 100\", false at another position extent, where the "
+                    r"graph does not compute the model \(x's axis 1 = 101\)"),
+    (_mixed_while_short, r"shape guard \"L\['x'\]\.size\(\)\[1\] <= 64\", false at another position extent, where the "
+                         r"graph does not compute the model \(x's axis 1 = 65\)"),
+    (_doubled_while_small, r"shape guard \"L\['x'\]\.size\(\)\[0\] <= 32\", false at another batch extent, where the "
+                           r"graph does not compute the model \(x's axis 0 = 33\)"),
+], ids=["crop_untaken", "position_threshold", "batch_threshold"])
+def test_a_dynamo_threshold_guard_past_the_replay_points_is_refused(body, reason):
+    """A branch on an extent threshold far from the traced extent (T = 8, B = 4): the guard is solved for its boundary
+    and the graph checked just past it, not only at the fixed replay points."""
+    with pytest.raises(FrontendError, match=reason):
+        _extents(body, torch.randn(4, 8, 3), objective=CROSS_ENTROPY)
+
+
+def test_a_dynamo_guard_the_model_raises_past_is_its_stated_domain():
+    """A position table of 6 rows cropped to T: past its guard ``T <= 6`` the model itself raises, so the guard bounds
+    the model's domain and is stated."""
+    traced = _extents(lambda m, x: m.head(m.proj(x) + m.adj[: x.shape[1], :1]), torch.randn(4, 5, 3),
+                      objective=CROSS_ENTROPY, use_export=True)
+    (domain,) = [s for s in traced.graph.stated if s.name.startswith("extent domain")]
+    assert domain.name == "extent domain L['x'].size()[1] <= 6"
+    assert domain.statement.startswith("the model raises at x's axis 1 = 7, where Dynamo's shape guard "
+                                       "\"L['x'].size()[1] <= 6\" is false")
 
 
 class _CrossAttention(nn.Module):
@@ -567,6 +608,31 @@ class _CrossAttention(nn.Module):
         heads = lambda y: y.view(2, 5, 2, self.width // 2).transpose(1, 2)  # noqa: E731
         scores = heads(self.q(tgt)) @ heads(self.k(src)).transpose(-2, -1)
         return (scores.softmax(-1) @ heads(self.v(src))).transpose(1, 2).reshape(2, 5, self.width)
+
+
+class _PositionAttention(nn.Module):
+    """Queries over ``arange(T)`` and keys over ``arange(T * T // 8)``: both read x's extent, equal at T = 8."""
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.head = nn.Linear(3, width, bias=False), nn.Linear(width, 5, bias=False)
+        self.pos_q, self.pos_k = nn.Embedding(64, width), nn.Embedding(64, width)
+        self.wq, self.wk = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        h = self.inp(x)
+        pooled = h.mean(1, keepdim=True)
+        q = self.wq(self.pos_q(torch.arange(x.shape[1])) + pooled)
+        k = self.wk(self.pos_k(torch.arange(x.shape[1] * x.shape[1] // 8)) + pooled)
+        return self.head(h + (q @ k.transpose(-2, -1)).softmax(-1) @ k)
+
+
+def test_attention_keys_over_an_arange_are_counted_by_its_length():
+    """Each arange's ids carry its length's lineage, so keys of another length than the queries' are counted from
+    their own ids, not as the queries."""
+    traced = trace(_PositionAttention, lambda m: (torch.randn(4, 8, 3),), (8, 16), {"x": "BTF"},
+                   objective=CROSS_ENTROPY)
+    (softmax,) = [op for op in traced.graph.ops if op.kind == "softmax"]
+    assert softmax.attrs["position_count"] == ("input", "pos_k_ids", 0)
 
 
 def test_attention_keys_without_extent_lineage_are_refused():
