@@ -219,6 +219,40 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
             assert (engine[quantity] != expected) == (quantity in disagreements), quantity
 
 
+def _moe_dmft_block():
+    """One pre-norm MoE block on a depth stream (`docs/papers/moe_dmft.md`): the experts' hidden width on its own axis
+    ``alpha``, experts and active experts both on ``experts`` (fixed sparsity), the route scale left to the engine."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    ff = g.dim("ff", width=1, alpha=1)
+    experts = g.dim("experts", base_size=4, experts=1)
+    topk = g.dim("topk", base_size=1, experts=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
+    hidden = g.act(g.grouped(x, experts, ff, "W_up"), "gelu", "hidden")
+    values = g.grouped(hidden, experts, d, "W_down")
+    routed = g.route(scores, values, experts, topk, "routed", normalize=False, scale=None, free_axes=("experts",))
+    h = g.residual(h, routed, "res", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+def test_moe_adam_rules_against_the_dmft_table():
+    """The routing scale and the init and lr of the router and expert matrices are the paper's; its eps is not."""
+    d, adam = _derive(_moe_dmft_block())
+    # the expert-width factor of the down weight rests on its coherent (operator-norm) action, derived not assumed
+    assert d.assumptions.propagation.share("W_down") == ONE
+    forced = derive_for(_moe_dmft_block(), ADAM, Assumptions(propagation=Propagation((("W_down", None),))))
+    assert forced.unresolved and forced.unsettled
+    for (name, quantity), claimed in ref.MOE_DMFT.items():
+        key = ("MOE_DMFT", name, quantity)
+        engine = d.factors[name] if name == "routed" else getattr(adam[name], quantity)
+        assert (engine != claimed) is (key in ref.KNOWN_DISAGREEMENTS), (key, engine)
+        if key in ref.KNOWN_DISAGREEMENTS:
+            assert engine == ref.DISAGREEMENT_ENGINE_VALUES[key], key
+
+
 @pytest.mark.parametrize("growing_experts", [False, True])
 @pytest.mark.parametrize("optimizer", [ADAM, SGD])
 def test_router_rules_are_independent_of_parameter_names(growing_experts, optimizer):

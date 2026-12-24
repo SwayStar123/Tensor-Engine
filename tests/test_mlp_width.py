@@ -1,7 +1,7 @@
 """Width rules for MLPs: the engine must reproduce muP from first principles."""
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Mono, UnitInit, derive, derive_for, parameterize
+from tensor_engine import ADAM, CROSS_ENTROPY, MUON, SGD, Graph, Mono, UnitInit, derive, derive_for, parameterize
 from tensor_engine.solve import evaluate
 from tensor_engine.rules import ParamScales
 
@@ -110,3 +110,50 @@ def test_audit_detects_ntk_laziness():
     d = evaluate(g, ntk)
     assert d.issues == []
     assert "h1" in d.lazy()
+
+
+def vocabulary_mlp(vocab_grows, logit_scale=None):
+    """Token lookup, one ReLU layer, a readout over the same vocabulary (`docs/papers/embedding_lr.md`), its logits
+    optionally times a fixed ``logit_scale``."""
+    g = Graph()
+    vocab = g.dim("vocab", width=1) if vocab_grows else g.dim("vocab")
+    n = g.dim("hidden", width=1)
+    x = g.linear(g.input("tokens", vocab), n, "embed")
+    h = g.act(g.linear(x, n, "hidden"), "relu", name="h")
+    logits = g.linear(h, vocab, "output")
+    g.loss(logits if logit_scale is None else g.scale(logits, logit_scale, "logit_scale"), CROSS_ENTROPY)
+    return g
+
+
+def test_large_vocabulary_embedding_lr():
+    """At vocabulary ~ width: the engine's lr over init std, embedding over output, is Hayou and Liu's; its embedding
+    cells are not their parametrization's."""
+    rules = parameterize(derive_for(vocabulary_mlp(True), ADAM), ADAM)
+    cells = {(name, quantity): getattr(rules[name], field) for name in ("embed", "hidden", "output")
+             for quantity, field in (("init_std", "init_std"), ("adam_lr", "lr"))}
+    cells[("embed_over_output", "relative_adam_lr")] = (
+        rules["embed"].lr - rules["embed"].init_std - (rules["output"].lr - rules["output"].init_std))
+    assert cells.keys() == ref.EMBEDDING_LVP.keys()
+    for key, claimed in ref.EMBEDDING_LVP.items():
+        assert cells[key] == ref.DISAGREEMENT_ENGINE_VALUES.get(("EMBEDDING_LVP", *key), claimed), key
+        assert (cells[key] != claimed) is (("EMBEDDING_LVP", *key) in ref.KNOWN_DISAGREEMENTS), (key, cells[key])
+    # at a fixed vocabulary the same graph is muP (TP5 Table 3)
+    fixed = parameterize(derive_for(vocabulary_mlp(False), ADAM), ADAM)
+    for name, role in (("embed", "input"), ("hidden", "hidden"), ("output", "output")):
+        assert fixed[name].init_std == ref.TP5_TABLE3[(role, "init_std")], name
+        assert fixed[name].lr == ref.TP5_TABLE3[(role, "adam_lr")], name
+
+
+def test_lvp_is_the_engine_rule_at_a_stated_logit_scale():
+    """Hayou and Liu's choice stated as a fixed d^-1/2 logit scale: the engine's rules, with the scale folded into
+    the embedding by hand, are every LVP cell. By ReLU's positive homogeneity c U relu(W E e) = U relu(W (c E) e), so
+    the embedding's init std gains c and its Adam lr c (Adam's step, eps aside, does not read the gradient's size)."""
+    c = Mono.of(width="-1/2")
+    rules = parameterize(derive_for(vocabulary_mlp(True, logit_scale=c), ADAM), ADAM)
+    cells = {(name, quantity): getattr(rules[name], field) + (c if name == "embed" else Mono())
+             for name in ("embed", "hidden", "output") for quantity, field in (("init_std", "init_std"),
+                                                                                ("adam_lr", "lr"))}
+    cells[("embed_over_output", "relative_adam_lr")] = (
+        cells[("embed", "adam_lr")] - cells[("embed", "init_std")]
+        - (cells[("output", "adam_lr")] - cells[("output", "init_std")]))
+    assert cells == ref.EMBEDDING_LVP

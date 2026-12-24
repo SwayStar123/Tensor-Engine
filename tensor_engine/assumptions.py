@@ -2770,7 +2770,7 @@ ROW_STEP_HITS = Stated(
 UNIFORM_GROWTH = Stated(
     "uniform id growth",
     "Where the vocabulary grows along the sweep, token ids stay uniform over it, so a row's share of them falls as 1 / "
-    "vocabulary (Zipf ids with s >= 1 keep the top row's share fixed).")
+    "vocabulary (Zipf ids with s > 1 keep the top row's share fixed).")
 
 WINDOW_IDS = Stated(
     "window ids",

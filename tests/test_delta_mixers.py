@@ -7,11 +7,12 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive_for, parameterize, trace
+from tensor_engine import ADAM, SGD, derive_for, parameterize, trace
 from tensor_engine.primitives.delta_rule import POOLED_GATE_ENERGY
 from tensor_engine.activations import bounded_decay
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.torch_ops import delta_rule
+from tests import references as ref
 from tests.delta_mixer_helpers import coefficients
 
 KERNEL = 4
@@ -23,10 +24,12 @@ BASE_WIDTHS = (16, 32)
 
 
 class DeltaMixer(nn.Module):
-    """One decay per head (gdn) or per key channel through a fixed rank-head_dim bottleneck (kda)."""
+    """One decay per head (gdn) or per key channel through a fixed rank-head_dim bottleneck (kda). `heads` fixes the
+    head count (head_dim = width / heads) and adds the learned per-head decay scale exp(a_log)."""
 
-    def __init__(self, width: int, head_dim: int, mixer: str):
+    def __init__(self, width: int, head_dim: int, mixer: str, heads: int | None = None):
         super().__init__()
+        head_dim = width // heads if heads else head_dim
         self.heads, self.head_dim = width // head_dim, head_dim
         inner = self.heads * head_dim
         self.wq, self.wk, self.wv = (nn.Linear(width, inner, bias=False) for _ in range(3))
@@ -39,6 +42,7 @@ class DeltaMixer(nn.Module):
         else:
             self.a_proj = nn.Linear(width, self.heads, bias=False)
         self.decay_bias = nn.Parameter(torch.full((inner if self.channel else self.heads,), DECAY_BIAS))
+        self.a_log = nn.Parameter(torch.zeros(self.heads)) if heads else None
         self.g_proj = nn.Linear(width, inner, bias=False)
         self.wo = nn.Linear(inner, width, bias=False)
 
@@ -52,7 +56,8 @@ class DeltaMixer(nn.Module):
         if self.channel:
             decay = bounded_decay(self.f_up(self.f_down(z)) + self.decay_bias).view(shape)
         else:
-            decay = bounded_decay(self.a_proj(z) + self.decay_bias)
+            pre = self.a_proj(z) + self.decay_bias
+            decay = bounded_decay(pre if self.a_log is None else self.a_log.exp() * pre)
         o = F.rms_norm(delta_rule(q, k, v, decay, beta), (self.head_dim,))
         gate = torch.sigmoid(self.g_proj(z)).view(shape)
         return self.wo((gate * o).reshape(batch, seq, -1))
@@ -70,10 +75,10 @@ class SwiGLU(nn.Module):
 
 
 class Block(nn.Module):
-    def __init__(self, width: int, mixer: str):
+    def __init__(self, width: int, mixer: str, heads: int | None):
         super().__init__()
         self.attn_norm, self.mlp_norm = nn.RMSNorm(width), nn.RMSNorm(width)
-        self.mixer, self.mlp = DeltaMixer(width, HEAD_DIM, mixer), SwiGLU(width)
+        self.mixer, self.mlp = DeltaMixer(width, HEAD_DIM, mixer, heads), SwiGLU(width)
 
     def forward(self, x):
         x = x + self.mixer(self.attn_norm(x))
@@ -81,10 +86,10 @@ class Block(nn.Module):
 
 
 class DeltaLM(nn.Module):
-    def __init__(self, width: int, mixer: str):
+    def __init__(self, width: int, mixer: str, heads: int | None = None):
         super().__init__()
         self.tok = nn.Embedding(VOCAB, width)
-        self.block = Block(width, mixer)
+        self.block = Block(width, mixer, heads)
         self.norm = nn.RMSNorm(width)
         self.out = nn.Linear(width, VOCAB, bias=False)
 
@@ -96,11 +101,11 @@ def example(model):
     return (torch.randint(0, VOCAB, (2, SEQ)),)
 
 
-def case(mixer: str):
-    build = lambda width: DeltaLM(width, mixer)  # noqa: E731
+def case(mixer: str, optimizer=ADAM, heads: int | None = None):
+    build = lambda width: DeltaLM(width, mixer, heads)  # noqa: E731
     traced = trace(build, example, BASE_WIDTHS, {"idx": "BT"})
-    derivation = derive_for(traced.graph, ADAM)
-    return build, traced, derivation, parameterize(derivation, ADAM)
+    derivation = derive_for(traced.graph, optimizer)
+    return build, traced, derivation, parameterize(derivation, optimizer)
 
 
 @pytest.fixture(scope="module")
@@ -138,3 +143,21 @@ def test_kda_decay_bottleneck_takes_the_rules_of_the_readout_and_the_input_embed
         r = derivation.params[name]
         assert rules[name].eps == rules[name].multiplier + r.eps_gradient and r.eps_gradient.strictly_below(r.grad)
 
+
+# The paper's parameters in the fixture's names.
+GDN_PAPER_NAMES = {"W_q": "wq.weight", "W_k": "wk.weight", "W_v": "wv.weight", "W_alpha": "a_proj.weight",
+                   "W_beta": "b_proj.weight", "a_log": "a_log", "b": "decay_bias"}
+
+
+@pytest.mark.parametrize("record, optimizer", [("GDN_FEATURE_ADAM", ADAM), ("GDN_FEATURE_SGD", SGD)])
+def test_fixed_heads_gdn_against_the_feature_learning_tables(record, optimizer):
+    """GDN at a fixed head count. The paper's softplus-exp gate is unresolved in the engine (no contraction gap,
+    `defn/scan.py`); `bounded_decay` of the same pre-activation has the same width orders."""
+    _, _, derivation, rules = case("gdn", optimizer, heads=2)
+    assert derivation.unresolved == []
+    for (name, quantity), claimed in getattr(ref, record).items():
+        key = (record, name, quantity)
+        engine = getattr(rules[f"block.mixer.{GDN_PAPER_NAMES[name]}"], quantity)
+        assert (engine != claimed) is (key in ref.KNOWN_DISAGREEMENTS), (key, engine)
+        if key in ref.KNOWN_DISAGREEMENTS:
+            assert engine == ref.DISAGREEMENT_ENGINE_VALUES[key], key

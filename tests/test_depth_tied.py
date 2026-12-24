@@ -23,6 +23,7 @@ from tensor_engine.primitives.base import BUFFERS_DIFFER, IDENTICAL_PART, identi
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
 from tests import bands
+from tests import references as ref
 from tests.slope_null import SETS
 
 HALF = Mono.of(depth="-1/2")
@@ -71,8 +72,18 @@ def test_at_branch_multiplier_one_over_L_tied_and_untied_agree_and_at_one_over_s
     untied1 = derive_for(M.deep_transformer(branch_scale=Mono.of(depth=-1)), ADAM, init_independent_of=("depth",))
     assert {n: (r.sigma, r.mu) for n, r in tied1.params.items()} == {n: (r.sigma, r.mu) for n, r in untied1.params.items()}
     assert derive_for(M.deep_transformer(branch_scale=HALF), ADAM, init_independent_of=("depth",)).issues == []
+    # as Loop-muP: a shared block is stable at init iff its branch is at most 1/N (`docs/papers/loop_mup.md`, [s:1637-1639])
     with pytest.raises(DerivationError, match="no stable parameterization"):
         derive_for(M.deep_transformer(branch_scale=HALF, tied_depth=True), ADAM, init_independent_of=("depth",))
+
+
+def test_one_tied_block_derives_loop_mup():
+    """The loop count of one shared block is the depth axis of a tied graph: every recorded Loop-muP cell is derived."""
+    d = derive_for(M.deep_transformer(biases=True, tied_depth=True), ADAM, init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    for (name, quantity), claimed in ref.LOOP_MUP_ONE_BLOCK.items():
+        got = d.factors[name] if quantity == "multiplier" else getattr(rules[name], quantity)
+        assert got == claimed, f"{name}/{quantity}: engine {got}, paper {claimed}"
 
 
 def test_the_executor_shares_a_tied_weight_across_layers():

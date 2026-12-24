@@ -23,12 +23,13 @@ _SYMBOLS.update({rf"\{name}_{{\text{{base}}}}": None for name in ("sigma", "eta"
 _MACROS = {
     r"\mNmone": "m_N^{-1}", r"\mNmtwo": "m_N^{-2}", r"\mNN": "m_N", r"\mLalphamone": r"m_L^{\alpha-1}",
     r"\mLmalpha": r"m_L^{-\alpha}", r"\mBB": "m_B", r"\mDD": "m_D", "inversely proportional to": "/",
+    r"\eta_cL": r"\eta_c L",                   # juxtaposed product (`docs/papers/attn_mlp_interaction.md`)
 }
 _MACRO = re.compile("(?:" + "|".join(re.escape(m) for m in sorted(_MACROS, key=len, reverse=True)) + ")(?![A-Za-z])")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # Layout and colour commands: the tokens that style the next group, and those that take arguments of their own.
 _STYLE = {"$", "*", "--", r"\,", r"\cdot", r"\times", r"\!", r"\begingroup", r"\endgroup", r"\hl", r"\ll", r"\textbf",
-          r"\right", r"\displaystyle"}
+          r"\right", r"\displaystyle", r"\wterm", r"\dterm", r"\lterm"}
 _DISCARDED_GROUPS = {
     r"\multirow": 2, r"\multicolumn": 2, r"\color": 1, r"\textcolor": 1, r"\textsuperscript": 1, r"\phantom": 1,
     r"\rule": 2, r"\completepprevious": 1,
