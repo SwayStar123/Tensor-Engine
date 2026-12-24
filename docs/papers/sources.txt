@@ -85,3 +85,13 @@ products_random_matrices 2003.05437v1
 mx 2310.10537v3
 scg_trust_region 2503.12645v2
 scg_batch 2603.21191v2
+spectral_optimizers 2602.20937v1
+proper_wd 2510.15262v1
+wd_vs_mup 2510.19093v2
+batch_optimizer 2610.08975v2
+small_batch 2507.07101v4
+optim_scaling_laws 2603.15958v1
+logtime_schedules 2602.05298v2
+ema_scaling 2307.13813v3
+adaptive_sdes 2411.15958v2
+hyperball 2606.16899v2

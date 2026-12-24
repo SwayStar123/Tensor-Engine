@@ -6,13 +6,13 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, LION, MARS, MUON, NORMUON,
-                           Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive_for, parameterize)
-from tensor_engine.calculus import (H, Chain, Grafted, Kronecker, MemoryClass, MemoryClocks, transform_rule_data,
-                                    with_settings)
+                           Assumptions, Elementwise, Mono, Orthogonal, Sphere, TrainingScale, Undetermined, derive,
+                           derive_for, parameterize)
+from tensor_engine.calculus import (H, Chain, Grafted, Identity, Kronecker, MemoryClass, MemoryClocks,
+                                    transform_rule_data, with_settings)
 from tensor_engine.dual import Dual
-from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.relative import Relative
-from tensor_engine.sde import schedule
 from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
@@ -211,6 +211,55 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
         _compare("SCG_BATCH", slow_muon)
 
 
+def _hidden_cells(rules, quantities=("lr", "weight_decay")):
+    return {("hidden", quantity): _one(getattr(rules[name], quantity) for name in HIDDEN) for quantity in quantities}
+
+
+def test_proper_wd_width_rule():
+    """Hidden lr and the vectors' lr agree; the paper's d^1/2 weight decay sits between the engine's two radii."""
+    rules = _default_rules(ADAM)
+    _compare("PROPER_WD", {**_hidden_cells(rules), ("vector", "lr"): _one(rules[name].lr for name in VECTORS)})
+    init = parameterize(derive_for(deep_transformer(), ADAM), ADAM, decay_radius="init")
+    radii = (_hidden_cells(init), ref.PROPER_WD, _hidden_cells(rules))
+    init_wd, paper_wd, update_wd = (cells[("hidden", "weight_decay")].get("width") for cells in radii)
+    assert init_wd < paper_wd < update_wd
+    # each radius pinned by its own steady state, RMS^2 ~ lr / wd: the update's lr^2, the init's init_std^2
+    for radius, scale in ((rules, "lr"), (init, "init_std")):
+        lr, wd, rms = (_one(getattr(radius[name], quantity) for name in HIDDEN)
+                       for quantity in ("lr", "weight_decay", scale))
+        assert lr - wd == rms * 2, (scale, lr, wd, rms)
+
+
+def test_kosson_weight_decay_scalings():
+    """Independent scaling is the engine's default; the suggested sqrt(m) pair is its rule under independent updates."""
+    _compare("KOSSON_INDEPENDENT", _hidden_cells(_default_rules(ADAM)))
+    # a bare `derive`: `derive_for` takes each parameter's update structure from the optimizer
+    derivation = derive(deep_transformer(), Assumptions(update_alignment="independent"), optimizer=ADAM)
+    _compare("KOSSON_SUGGESTED", _hidden_cells(parameterize(derivation, ADAM)))
+
+
+def _malladi(quantity):
+    """Malladi et al.'s batch exponent at fixed tokens, recorded in `COMPLETE_D_P_SCHEDULE`."""
+    return _batch(ref.COMPLETE_D_P_SCHEDULE[quantity], "tokens")
+
+
+def test_small_batch_betas_by_memory_class():
+    hybrid = Chain(Elementwise(memory_class="hybrid"), "adam_hybrid")
+    engine = {name: {beta: _batch(_schedule(optimizer)[beta], "tokens") for beta in ref.SMALL_BATCH}
+              for name, optimizer in (("SMALL_BATCH", ADAM), ("SMALL_BATCH_HYBRID", hybrid))}
+    for name, betas in engine.items():
+        _compare(name, betas, "SMALL_BATCH")
+    # the disagreement's engine side: default slow Adam's beta1 runs Malladi et al.'s clock
+    assert engine["SMALL_BATCH"]["one_minus_beta1"] == _malladi("one_minus_beta1")
+
+
+def test_adaptive_sdes_batch_rule():
+    engine = {quantity: _batch(_schedule(ADAM)[quantity], "tokens") for quantity in ref.ADAPTIVE_SDES}
+    _compare("ADAPTIVE_SDES", engine)
+    for beta in ("one_minus_beta1", "one_minus_beta2"):     # the disagreement's engine side is Malladi's delta
+        assert engine[beta] == _malladi(beta), beta
+
+
 P16_READOUTS = {"sign": Elementwise(damped=False), "polar": Orthogonal(orthogonaliser="exact_polar")}
 
 
@@ -226,6 +275,79 @@ def test_normalised_ema_lr_against_p16():
         scale = TrainingScale.noise_dominated(duration_exponent=None)
         engine[(readout, gamma)] = ref.at_matched_horizon(data, scale).lr
     _compare("P16_NORMALISED_EMA_LR", engine)
+
+
+def test_spectral_optimizers_width_table():
+    """Adam, Muon and Shampoo's lr agree; LAMB's hidden lr and Shampoo's damping at the input and output do not."""
+    shampoo = Chain(Kronecker("1/4", "1/4", rank="one"), "shampoo_one")
+    rules = {optimizer: _rules(optimizer, mlp(biases=False)) for optimizer in (ADAM, shampoo, MUON, LAMB)}
+    columns = {"adam_lr": (ADAM, "lr"), "adam_eps": (ADAM, "eps"), "weight_decay": (ADAM, "weight_decay"),
+               "shampoo_lr": (shampoo, "lr"), "shampoo_eps": (shampoo, "eps"), "muon_lr": (MUON, "lr"),
+               "lamb_lr": (LAMB, "lr")}
+    engine = {
+        (role, quantity): getattr(rules[optimizer][name], column)
+        for role, name in (("input", "W_in"), ("hidden", "W_h1"), ("output", "W_out"))
+        for quantity, (optimizer, column) in columns.items()
+    }
+    _compare("SPECTRAL_OPTIMIZERS", engine)
+    for role in ("input", "output"):    # the damping's engine side is Qiu et al.'s Shampoo-1/4 column
+        assert engine[(role, "shampoo_eps")] == ref.QIU_WIDTH["SHAMPOO_QUARTER"][(role, "eps")], role
+    # LAMB's trust ratio makes its lr weight-relative: Adam's hidden lr in units of the weight's init scale
+    adam = rules[ADAM]["W_h1"]
+    assert engine[("hidden", "lamb_lr")] == adam.lr - adam.init_std
+
+
+def test_batch_optimizer_muon_rules():
+    """The SDE rule is the engine's slow Muon; the bound's rule is its fixed exact polar, bar the weight decay."""
+    engine = {}
+    for name, transform in (("BATCH_OPTIMIZER_SDE", Orthogonal(memory_class="slow")),
+                            ("BATCH_OPTIMIZER_FW", Orthogonal(orthogonaliser="exact_polar"))):
+        schedule = _schedule(Chain(transform, "muon_batch"))
+        engine[name] = {quantity: _batch(schedule[quantity], "tokens") for quantity in getattr(ref, name)}
+        _compare(name, engine[name])
+    exact_polar = engine["BATCH_OPTIMIZER_FW"]      # its decay holds eta / lambda: it rides with the lr
+    assert exact_polar["weight_decay"] == exact_polar["lr"]
+
+
+def test_optim_scaling_laws_at_fixed_momentum():
+    """Theorem 1 against the fixed sign and polar readouts, the SGD law against fixed-memory SGD."""
+    for readout in P16_READOUTS.values():
+        fixed = ref.at_matched_horizon(transform_rule_data(replace(readout, memory_class="fixed")), SCALE)
+        assert fixed.one_minus_beta1 == Mono()      # the theorem's premise, a fixed momentum
+        _compare("OPTIM_SCALING_LAWS", {"lr": fixed.lr})
+    sgd = ref.at_matched_horizon(transform_rule_data(Identity(memory_class="fixed")), SCALE)
+    _compare("OPTIM_SCALING_LAWS_SGD", {"lr": sgd.lr})
+
+
+def test_logtime_schedules_are_the_slow_clock():
+    engine = ref.at_matched_horizon(ADAM.transform, SCALE)
+    _compare("LOGTIME_SCHEDULES", {quantity: getattr(engine, quantity) for quantity in ref.LOGTIME_SCHEDULES})
+
+
+def test_ema_scaling_rules():
+    engine = ref.at_matched_horizon(ADAM.transform, SCALE)
+    _compare("EMA_SCALING", {quantity: _batch(getattr(engine, quantity), "tokens") for quantity in ref.EMA_SCALING
+                             if ("EMA_SCALING", quantity) not in ref.NOT_ENGINE_COEFFICIENTS})
+    sgd = ref.at_matched_horizon(transform_rule_data(Identity(memory_class="fixed")), SCALE)
+    _compare("EMA_SCALING_SGD", {"lr": _batch(sgd.lr, "tokens")})
+
+
+def test_hyperball_hidden_width_rule():
+    """MuonH agrees; AdamH needs n^-1/2 under aligned updates and agrees under independent ones."""
+    def width(rules):
+        return Mono.of(width=_one(rules[name].lr for name in HIDDEN).get("width"))
+
+    adam_h = Sphere(ADAM)
+    engine = {("hidden", "muon_lr"): width(_rules(Sphere(MUON), deep_transformer())),
+              ("hidden", "adam_lr"): width(_rules(adam_h, deep_transformer()))}
+    _compare("HYPERBALL", engine)
+    # the disagreement's engine side: Adam's aligned hidden lr in units of the weight's init scale
+    adam = _default_rules(ADAM)
+    relative = _one(adam[name].lr - adam[name].init_std for name in HIDDEN)
+    assert engine[("hidden", "adam_lr")] == Mono.of(width=relative.get("width"))
+    independent = derive(deep_transformer(), Assumptions(update_alignment="independent"), optimizer=adam_h)
+    engine[("hidden", "adam_lr")] = width(parameterize(independent, adam_h))
+    _compare("HYPERBALL_INDEPENDENT", engine, "HYPERBALL")      # MuonH's cell carried over from the aligned run
 
 
 def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():

@@ -15,9 +15,11 @@ citation, and refuses one with no row here.
 | adamuon | arXiv 2507.11005v3 | arXiv non-exclusive | paraphrase | 348 | AdaMuon: Adaptive Muon Optimizer (arXiv:2507.11005) |
 | adamw_wd | arXiv 2405.13698v3 | CC BY 4.0 | ship | 288 | How to set AdamW’s weight decay as you scale model and dataset size (arXiv:2405.13698) |
 | adaptive_sde | arXiv 2205.10287v3 | CC BY 4.0 | ship | 269 | On the SDEs and Scaling Rules for Adaptive Gradient Algorithms (arXiv:2205.10287) |
+| adaptive_sdes | arXiv 2411.15958v2 | CC BY 4.0 | ship | 72 | Adaptive Methods through the Lens of SDEs: Theoretical Insights on the Role of Noise (arXiv:2411.15958) |
 | ademamix | arXiv 2409.03137v2 | CC BY 4.0 | ship | 198 | The AdEMAMix Optimizer: Better, Faster, Older (arXiv:2409.03137) |
 | anthology | arXiv 2409.20325v2 | arXiv non-exclusive | paraphrase | 474 | Old Optimizer, New Norm: An Anthology (arXiv:2409.20325) |
 | attnres | arXiv 2603.15031v1 | CC BY-NC-ND 4.0 | paraphrase | 6 | Attention Residuals (arXiv:2603.15031) |
+| batch_optimizer | arXiv 2610.08975v2 | CC BY 4.0 | ship | 20 | The Best Optimizer Depends on Batch Size (arXiv:2610.08975) |
 | commutative_width_depth | arXiv 2310.01683v1 | CC BY 4.0 | ship | 219 | Commutative Width and Depth Scaling in Deep Neural Networks (arXiv:2310.01683) |
 | complete_d_p | arXiv 2512.22382v1 | arXiv non-exclusive | paraphrase | 615 | Completed Hyperparameter Transfer across Modules, Width, Depth, Batch and Duration (arXiv:2512.22382) |
 | complete_mue | arXiv 2605.23893v2 | arXiv non-exclusive | paraphrase | 534 | Complete-μE: Optimal Hyperparameter Transfer and Scaling for MoE Models (arXiv:2605.23893) |
@@ -30,12 +32,14 @@ citation, and refuses one with no row here.
 | depthwise | arXiv 2309.16620v2 | CC BY 4.0 | ship | 665 | Depthwise Hyperparameter Transfer in Residual Networks: Dynamics and Scaling Limit (arXiv:2309.16620) |
 | dit_mup | arXiv 2505.15270v3 | arXiv non-exclusive | paraphrase | 509 | Scaling Diffusion Transformers Efficiently via μP (arXiv:2505.15270) |
 | dmft | arXiv 2205.09653v3 | CC BY 4.0 | ship | 304 | Self-Consistent Dynamical Field Theory of Kernel Evolution in Wide Neural Networks (arXiv:2205.09653) |
+| ema_scaling | arXiv 2307.13813v3 | arXiv non-exclusive | paraphrase | 14 | How to Scale Your EMA (arXiv:2307.13813) |
 | fslr | arXiv 2502.17405v2 | CC BY 4.0 | ship | 500 | Function-Space Learning Rates (arXiv:2502.17405) |
 | gpt_oss | arXiv 2508.10925v1 | CC BY 4.0 | ship | 13 | gpt-oss-120b & gpt-oss-20b Model Card (arXiv:2508.10925) |
 | gqa_mup | arXiv 2605.15290v1 | CC BY 4.0 | ship | 597 | GQA-μP: The maximal parameterization update for grouped query attention (arXiv:2605.15290) |
 | higham_mary | MIMS EPrint 2018.33 (PDF) | none stated | paraphrase | 20 | Higham and Mary, A New Approach to Probabilistic Rounding Error Analysis, SIAM J. Sci. Comput. 41(5), 2019 |
 | hybrid_ssm_transfer | arXiv 2610.01172v1 | arXiv non-exclusive | paraphrase | 339 | Learning Rate Transfer for Hybrid Transformer-SSM Architectures (arXiv:2610.01172) |
 | hyper_connections | arXiv 2409.19606v3 | arXiv non-exclusive | paraphrase | 32 | Hyper-Connections (arXiv:2409.19606) |
+| hyperball | arXiv 2606.16899v2 | CC BY 4.0 | ship | 30 | Fantastic Pretraining Optimizers and Where to Find Them II: Hyperball Optimization (arXiv:2606.16899) |
 | hyperp | arXiv 2603.28743v2 | CC BY 4.0 | ship | 241 | Rethinking Language Model Scaling under Transferable Hypersphere Optimization (arXiv:2603.28743) |
 | infinite_depth_dynamics | arXiv 2512.21075v3 | arXiv non-exclusive | paraphrase | 245 | Feature Learning Dynamics in Infinite-Depth Neural Networks (arXiv:2512.21075) |
 | kimi_k2 | arXiv 2507.20534v1 | CC BY-NC-ND 4.0 | paraphrase | 0 | Kimi K2: Open Agentic Intelligence (arXiv:2507.20534) |
@@ -43,6 +47,7 @@ citation, and refuses one with no row here.
 | lamb | arXiv 1904.00962v5 | arXiv non-exclusive | paraphrase | 624 | Large Batch Optimization for Deep Learning: Training BERT in 76 minutes (LAMB) (arXiv:1904.00962) |
 | lars | arXiv 1708.03888v3 | arXiv non-exclusive | paraphrase | 375 | Large Batch Training of Convolutional Networks (LARS) (arXiv:1708.03888) |
 | lion | arXiv 2302.06675v4 | arXiv non-exclusive | paraphrase | 139 | Symbolic Discovery of Optimization Algorithms (Lion) (arXiv:2302.06675) |
+| logtime_schedules | arXiv 2602.05298v2 | arXiv non-exclusive | paraphrase | 19 | Logarithmic-time Schedules for Scaling Language Models with Momentum (arXiv:2602.05298) |
 | lora_plus | arXiv 2402.12354v2 | CC BY 4.0 | ship | 349 | LoRA+: Efficient Low Rank Adaptation of Large Models (arXiv:2402.12354) |
 | mars | arXiv 2411.10438v4 | arXiv non-exclusive | paraphrase | 189 | MARS: Unleashing the Power of Variance Reduction for Training Large Models (arXiv:2411.10438) |
 | mccandlish | arXiv 1812.06162v1 | arXiv non-exclusive | paraphrase | 0 | An Empirical Model of Large-Batch Training (arXiv:1812.06162) |
@@ -60,9 +65,11 @@ citation, and refuses one with no row here.
 | nongaussian_tp | TP III, Golikov & Yang (NeurIPS), math/0508519 and 10 arXiv papers | mixed (non-exclusive, CC BY 4.0, none) | paraphrase | 6 | Golikov and Yang, Non-Gaussian Tensor Programs (NeurIPS 2022), and the universality literature it builds on |
 | normalized_lr_transfer | arXiv 2604.27077v2 | CC BY 4.0 | ship | 770 | Learning Rate Transfer in Normalized Transformers (arXiv:2604.27077) |
 | normuon | arXiv 2510.05491v1 | CC BY 4.0 | ship | 238 | NorMuon: Making Muon more efficient and scalable (arXiv:2510.05491) |
+| optim_scaling_laws | arXiv 2603.15958v1 | CC BY 4.0 | ship | 67 | Deriving Hyperparameter Scaling Laws via Modern Optimization Theory (arXiv:2603.15958) |
 | power_lines | arXiv 2505.13738v2 | CC BY 4.0 | ship | 477 | Power Lines: Scaling Laws for Weight Decay and Batch Size in LLM Pre-training (arXiv:2505.13738) |
 | precond_transfer | arXiv 2512.05620v2 | arXiv non-exclusive | paraphrase | 603 | Hyperparameter Transfer Enables Consistent Gains of Matrix-Preconditioned Optimizers Across Scales (arXiv:2512.05620) |
 | products_random_matrices | arXiv 2003.05437v1 | arXiv non-exclusive | paraphrase | 0 | Matrix Concentration for Products (arXiv:2003.05437) |
+| proper_wd | arXiv 2510.15262v1 | CC BY 4.0 | ship | 32 | Robust Layerwise Scaling Rules by Proper Weight Decay Tuning (arXiv:2510.15262) |
 | qwen38_flash_next | official GitHub PDF, no arXiv version (model card and code: HF Qwen/Qwen3.8-Flash-Next) | unstated | paraphrase | 0 | Qwen Team, On the Design of Qwen3.8-Next Architecture: Evaluation, Efficiency, and Training Stability (Qwen3.8-Flash-Next technical report, 2026) |
 | rotational_equilibrium | arXiv 2305.17212v4 | arXiv non-exclusive | paraphrase | 815 | Rotational Equilibrium: How Weight Decay Balances Learning Across Neural Networks (arXiv:2305.17212) |
 | scaling_exponents | arXiv 2407.05872v2 | CC BY 4.0 | ship | 357 | Scaling Exponents Across Parameterizations and Optimizers (arXiv:2407.05872) |
@@ -72,8 +79,10 @@ citation, and refuses one with no row here.
 | second_order_mup | arXiv 2312.12226v2 | arXiv non-exclusive | paraphrase | 572 | On the Parameterization of Second-Order Optimization Effective Towards the Infinite Width (arXiv:2312.12226) |
 | shallow_horizons | arXiv 2609.35029v1 | arXiv non-exclusive | paraphrase | 97 | Fast Learning Rate Transfer in Shallow Linear Networks at Growing Training Horizons (arXiv:2609.35029) |
 | shampoo | arXiv 1802.09568v2 | arXiv non-exclusive | paraphrase | 0 | Shampoo: Preconditioned Stochastic Tensor Optimization (arXiv:1802.09568) |
+| small_batch | arXiv 2507.07101v4 | arXiv non-exclusive | paraphrase | 16 | Small Batch Size Training for Language Models: When Vanilla SGD Works, and Why Gradient Accumulation Is Wasteful (arXiv:2507.07101) |
 | soap | arXiv 2409.11321v2 | arXiv non-exclusive | paraphrase | 139 | SOAP: Improving and Stabilizing Shampoo using Adam (arXiv:2409.11321) |
 | spectral | arXiv 2310.17813v2 | CC BY 4.0 | ship | 581 | A Spectral Condition for Feature Learning (arXiv:2310.17813) |
+| spectral_optimizers | arXiv 2602.20937v1 | arXiv non-exclusive | paraphrase | 32 | Extending μP: Spectral Conditions for Feature Learning Across Optimizers (arXiv:2602.20937) |
 | streamingllm | arXiv 2309.17453v4 | CC BY 4.0 | ship | 0 | Efficient Streaming Language Models with Attention Sinks (arXiv:2309.17453) |
 | super_consistency | arXiv 2402.17457v2 | CC BY 4.0 | ship | 735 | Super Consistency of Neural Network Landscapes and Learning Rate Transfer (arXiv:2402.17457) |
 | token_horizons | arXiv 2409.19913v3 | CC BY 4.0 | ship | 279 | Scaling Optimal LR Across Token Horizons (arXiv:2409.19913) |
@@ -87,6 +96,7 @@ citation, and refuses one with no row here.
 | tp6 | arXiv 2310.02244v5 | CC BY 4.0 | ship | 1353 | Tensor Programs VI: Feature Learning in Infinite-Depth Neural Networks (Depth-μP) (arXiv:2310.02244) |
 | u_mup | arXiv 2407.17465v3 | CC BY-SA 4.0 | owner-decides | 541 | u-μP: The Unit-Scaled Maximal Update Parametrization (arXiv:2407.17465) |
 | unit_scaling | arXiv 2303.11257v2 | CC BY-SA 4.0 | owner-decides | 850 | Unit Scaling: Out-of-the-Box Low-Precision Training (arXiv:2303.11257) |
+| wd_vs_mup | arXiv 2510.19093v2 | arXiv non-exclusive | paraphrase | 49 | Weight Decay may matter more than muP for Learning Rate Transfer in Practice (arXiv:2510.19093) |
 | weight_sharing | arXiv 1902.04760v3 | arXiv non-exclusive | paraphrase | 329 | Scaling Limits of Wide Neural Networks with Weight Sharing (arXiv:1902.04760) |
 | width_depth_commute | arXiv 2302.00453v2 | CC BY 4.0 | ship | 247 | Width and Depth Limits Commute in Residual Networks (arXiv:2302.00453) |
 

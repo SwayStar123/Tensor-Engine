@@ -119,6 +119,8 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | normalized_lr_transfer | 2604.27077v2 | Learning Rate Transfer in Normalized Transformers |
 | hyperp | 2603.28743v2 | Rethinking Language Model Scaling under Transferable Hypersphere Optimization |
 | rotational_equilibrium | 2305.17212v4 | Rotational Equilibrium: How Weight Decay Balances Learning Across Neural Networks |
+| spectral_optimizers | 2602.20937v1 | Extending μP: Spectral Conditions for Feature Learning Across Optimizers |
+| hyperball | 2606.16899v2 | Fantastic Pretraining Optimizers and Where to Find Them II: Hyperball Optimization |
 
 ## Architecture reports and attention
 
@@ -141,6 +143,14 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | token_horizons | 2409.19913v3 | Scaling Optimal LR Across Token Horizons |
 | shallow_horizons | 2609.35029v1 | Fast Learning Rate Transfer in Shallow Linear Networks at Growing Training Horizons |
 | scg_batch | 2603.21191v2 | On the Role of Batch Size in Stochastic Conditional Gradient Methods |
+| proper_wd | 2510.15262v1 | Robust Layerwise Scaling Rules by Proper Weight Decay Tuning |
+| wd_vs_mup | 2510.19093v2 | Weight Decay may matter more than μP for Learning Rate Transfer in Practice |
+| batch_optimizer | 2610.08975v2 | The Best Optimizer Depends on Batch Size |
+| small_batch | 2507.07101v4 | Small Batch Size Training for Language Models: When Vanilla SGD Works, and Why Gradient Accumulation Is Wasteful |
+| optim_scaling_laws | 2603.15958v1 | Deriving Hyperparameter Scaling Laws via Modern Optimization Theory |
+| logtime_schedules | 2602.05298v2 | Logarithmic-time Schedules for Scaling Language Models with Momentum |
+| ema_scaling | 2307.13813v3 | How to Scale Your EMA |
+| adaptive_sdes | 2411.15958v2 | Adaptive Methods through the Lens of SDEs: Theoretical Insights on the Role of Noise |
 
 ## Numerical precision
 

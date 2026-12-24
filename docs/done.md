@@ -3321,3 +3321,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `provenance.scoped`, so the graph's provenance queries run once, not per solve (transformer 15 → 9 s; certificates
   byte-identical on mlp, transformer, deep_transformer, gpt). Per-coefficient narrowing by `Cert.readsOf` was built and
   withdrawn as unsound (todo "Per-coefficient premises").
+- **Ten optimizer, decay and batch papers transcribed and refereed (2026-12-24).** `docs/papers/{spectral_optimizers,
+  proper_wd, wd_vs_mup, batch_optimizer, small_batch, optim_scaling_laws, logtime_schedules, ema_scaling, adaptive_sdes,
+  hyperball}.md`, each checked against the TeX by a second agent; their rules recorded in `tests/references.py` against
+  the engine, each mismatch independently derived (findings 2026-12-24): no engine bug.
