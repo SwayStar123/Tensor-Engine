@@ -6,7 +6,7 @@ from functools import lru_cache
 from .. import core
 from . import bounds, term
 from .canonical import number
-from .contractions import contracts
+from .contractions import contracts, has_exponential
 from .memo import dependent, term_for
 from .scalar import _extent, _list, divisor, program
 
@@ -140,14 +140,12 @@ class _Reading:
 @dependent
 def candidate(op, defn):
     """Unknown row analyses must not suppress a score premise or substitute the weight scale. A candidate holds a
-    self-normalising product (`_Reading.normalises`), or a quotient whose divisor reaches a reduction."""
+    self-normalising product (`_Reading.normalises`), or both an exponential and a quotient (a net under it)."""
+    nodes = term.walk(defn.out, auxiliary=True)
+    if has_exponential(nodes) and any(isinstance(n, term.Co) and n.fn == "div" for n in nodes):
+        return True
     reading = _Reading(op, defn.out)
-    for n in term.walk(defn.out, auxiliary=True):
-        if isinstance(n, term.Co) and n.fn == "div" and next(reading.reductions(n.args[1]), None) is not None:
-            return True
-        if isinstance(_bare(n), term.Co | term.Ein) and reading.normalises(n):
-            return True
-    return False
+    return any(isinstance(_bare(n), term.Co | term.Ein) and reading.normalises(n) for n in nodes)
 
 
 @dependent

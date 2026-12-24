@@ -185,7 +185,7 @@ def _normalisers(x):
         "log-sum-exp": t.co("exp", t.co("sub", x, t.co("log", total(exp())))),
         "reciprocal first": t.co("mul", t.co("reciprocal", total(exp())), exp()),
         "negative power": t.co("mul", exp(), t.co("pow", total(exp()), t.Const((), -1))),
-        "quotient by a sum": t.co("div", exp(), total(x)),
+        "exp over another sum": t.co("div", exp(), total(x)),
     }
 
 
@@ -198,6 +198,9 @@ def _others(x):
                                                     t.Const((), -1))),
         "exp beside a norm": t.co("mul", t.co("exp", x), rms),
         "inverse of another sum": t.co("mul", t.co("exp", x), t.co("reciprocal", t.red("sum", x.labels[-1:], x))),
+        "l2 normalize": t.co("div", x, t.co("sqrt", t.co("add", t.red("sum", x.labels[-1:], t.co("sq", x)),
+                                                        t.Const((), 1e-12)))),
+        "quotient by a norm": t.co("div", x, t.co("sqrt", t.red("sum", x.labels[-1:], t.co("mul", x, x)))),
     }
 
 
@@ -206,7 +209,8 @@ def _input(op, i=0):
 
 
 def test_a_normaliser_in_any_spelling_is_a_row_candidate():
-    """x * (sum x)^-1 in any factor reading, or a quotient by a sum; not a product whose inverse sums another term."""
+    """x * (sum x)^-1 in any factor reading, or a term with an exp and a quotient; not a norm or another sum's
+    inverse."""
     op = _router()
     x = _input(op)
     assert {k: candidate(op, t.Defn(v)) for k, v in _normalisers(x).items()} == dict.fromkeys(_normalisers(x), True)
