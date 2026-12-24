@@ -630,7 +630,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
     a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles
     three of its files; every commit since 12-01 that rewrote one also changed the engine).
-    Suite work (`file_times.json` rows; 95.3 ks over 489 files on 2026-12-16, 87.9 ks now, projected 6,287 s; target
+    Suite work (`file_times.json` rows; 95.3 ks over 489 files on 2026-12-16, 85.3 ks now, projected 6,110 s; target
     ≤ ~50 ks for 3,600 s at `-n 14`). "Hand-written" is what the operation calculus deletes with its rules (no speed-ups there):
 
     | Category | ks | Hand-written | Delete | Share | Optimise |
