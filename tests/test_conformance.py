@@ -1718,34 +1718,15 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
     assert fired and "(upper bound)" in fired[0], validate.fired(checks, DEPTH_SIZES)
 
 
-def test_a_bounded_deviation_fires_beyond_its_offset():
-    """The pool case along compression with its values' multiplier r^+1 off: the positional bias's gradient, a
-    deviation offset by its derived +1/2 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
+def test_an_open_mean_fires_above_its_reach():
+    """The pool case along compression (every gradient merged into the T / r pooled positions, `bounds._open_means`)
+    with its values' multiplier r^+1 off: the positional bias's gradient rises past its lower bound's ceiling, the noise
+    of the shrinking mean (r^+1/2 above its exponent), which fails; as built its rows pass (`test_primitive_case`)."""
     case = _cases()["pool"]
-    checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
-                                edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
-                    case.deviations(), "compression")
+    checks = conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
+                         edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression"))
     fired = _fired(checks, case.allowance, "param   pooled_bias ")
-    assert fired and "(lower deviation, offset +0.50)" in fired[0], validate.fired(checks, case.allowance)
-
-
-@pytest.mark.parametrize("bias, skip, expected", [(False, False, ["W_z"]), (True, False, ["W_z", "p_bias"]),
-                                                  (False, True, []), (True, True, ["p_bias"])])
-def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_through_its_logits(bias, skip,
-                                                                                                   expected):
-    """The logits' map and the bias carry it, with or without a bias; a map whose output is also read out (a skip)
-    and the shared input map (upstream of the values too) do not."""
-    from tensor_engine.graph import DENSE
-    from tensor_engine.primitives.pool import _through_logits
-    g = Graph()
-    d = g.dim("d", width=1)
-    h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in")
-    z = g.linear(h, d, "W_z")
-    out = g.pool(g.linear(h, d, "W_v"), z, g.dim("block", compression=1), "p", bias=bias)
-    g.loss(g.linear(out, g.dim("classes"), "W_out"))
-    if skip:
-        g.loss(g.linear(z, g.dim("skip"), "W_skip"))
-    assert _through_logits(g, out.producer) == expected
+    assert fired and fired[0].endswith("above its ceiling -0.50"), validate.fired(checks, case.allowance)
 
 
 @pytest.mark.parametrize("copied", [True, False])

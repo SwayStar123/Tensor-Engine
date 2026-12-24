@@ -10,6 +10,10 @@ axis, or:
     a read in the stack's repeated block and of what carries its scale there (up to a normaliser) is the
     representative block's (l = L) and the copies pooled over the blocks are at least it: a lower bound
     (`solve.EARLIEST_LAYER`). A read run once after the stack is two-sided;
+  * an open mean: a parameter gradient whose terms merge into a count K shrinking along the axis
+    (`solve.merged_counts`) is their mean, max(m, s K^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE): s one use's reading (the
+    exponent), m not derived and at most s, so its slope lies between s's and s K^-1/2's at the fewest groups K: a
+    lower bound reaching that far;
   * a first step's unbuilt activation alignment: a contraction reads its change aligned through its own output's
     gradient (dq ~ sum_k dS k); where that gradient is below its steady order at step 1, the first step has not built
     the alignment, so a change that re-reading only those contractions independently puts lower (their term leads it)
@@ -31,7 +35,7 @@ from .provenance import change_coherence
 from .readings import reading, step_one_orders
 from .rules import update_gains
 from .sde import Undetermined
-from .solve import _history_reads
+from .solve import _history_reads, merged_counts
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 UNDETERMINED = "undetermined"       # its sides cannot be read: the check is undetermined, ``why`` its reason
@@ -45,6 +49,7 @@ class Bound:
     floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
     lift: Fraction | None = None    # a rank-one first step's largest gain change along the axis (`rank_one_lifts`)
     slack: float = 0.0              # a measured excess's reach past the closed side, beyond the allowance
+    reach: Mono | None = None       # a LOWER bound's far edge over the exponent (open side closed there), or None
 
 
 def bounds(d, grads, axis: str, first_step, pooled: Collection | None = None, source=None,
@@ -72,6 +77,12 @@ def bounds(d, grads, axis: str, first_step, pooled: Collection | None = None, so
     if stepped is not None:
         for key, bound in _unbuilt_alignment(d, axis, stepped, d if source is None else source).items():
             found[key] = _merged(key, found[key], bound, axis) if key in found else bound
+    for key, bound in _open_means(grads, axis).items():
+        other = found.get(key)
+        if other is not None and other.side == UPPER and other.lift is None:     # its closed side moved by the reach
+            found[key] = replace(other, why=f"{other.why}; {bound.why}", slack=other.slack + float(bound.reach.get(axis)))
+        else:
+            found[key] = bound if other is None else _merged(key, other, bound, axis)
     return found
 
 
@@ -81,7 +92,8 @@ def _merged(key, a: Bound, b: Bound, axis: str | None = None) -> Bound:
     most ``lift`` above the exponent (UPPER, witnessed parts only rising: its floor kept), a lowering one below it (its
     floor, which the lift may lower, dropped). Other opposite sides raise. Along ``axis`` they merge instead: opposite
     sides to `UNDETERMINED`, the lower floor (none where either has none, deliberately: an unfloored bound's open side
-    is not closed by the other's floor), the first's assumption kept."""
+    is not closed by the other's floor), the farther reach (none where either has none), the first's assumption
+    kept."""
     if UNDETERMINED in (a.side, b.side):
         return a if a.side == UNDETERMINED else b
     lifted = a if a.lift is not None else b if b.lift is not None else None
@@ -101,12 +113,27 @@ def _merged(key, a: Bound, b: Bound, axis: str | None = None) -> Bound:
     stated = a.stated if a.stated is not None else b.stated
     if axis is not None:
         floor = None if None in (a.floor, b.floor) else min(a.floor, b.floor, key=lambda f: f.get(axis))
-        return Bound(a.side, f"{a.why}; {b.why}", stated, floor, b.lift, a.slack + b.slack)
+        reach = None if None in (a.reach, b.reach) else max(a.reach, b.reach, key=lambda r: r.get(axis))
+        return Bound(a.side, f"{a.why}; {b.why}", stated, floor, b.lift, a.slack + b.slack, reach)
     for field in ("stated", "floor"):
         if None not in (getattr(a, field), getattr(b, field)) and getattr(a, field) != getattr(b, field):
             raise DerivationError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
     return Bound(a.side, f"{a.why}; {b.why}", stated, a.floor if a.floor is not None else b.floor, b.lift,
                  a.slack + b.slack)
+
+
+def _open_means(d, axis: str) -> dict[tuple[str, str], Bound]:
+    """Each parameter row of ``d`` whose gradient's terms merge into a count shrinking along ``axis``
+    (`solve.merged_counts`): a LOWER bound reaching K^-1/2 above its exponent at the fewest groups K (the module
+    docstring's open mean)."""
+    found = {}
+    for name, merged in merged_counts(d.graph).items():
+        if name in d.params and (shrinking := [k for k in merged if k.get(axis) < 0]):
+            fewest = min(shrinking, key=lambda k: k.get(axis))
+            found[("param", name)] = Bound(LOWER, (
+                f"its gradient is the mean of its terms merged into {fewest} groups, shrinking along {axis}: "
+                "max(m, s K^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE), the mean m not derived"), reach=-fewest / 2)
+    return found
 
 
 def _aligned_contractions(d) -> list[str]:

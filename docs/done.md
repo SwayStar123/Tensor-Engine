@@ -3186,3 +3186,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
   regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
   do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
+- **Open-mean param rows (2026-12-24).** A parameter gradient whose terms merge into a count shrinking along the axis
+  (`solve.merged_counts`) is a LOWER bound with ceiling s K^-1/2 (`bounds._open_means`, claims.SUM_OF_MEAN_PLUS_NOISE),
+  as the damped rows already read it; fixes the pool case's `param W_out` along compression and replaces its
+  per-case logits deviation.

@@ -2582,6 +2582,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                                  "does (a change's exponent is the largest of its contributions)")
         if quantity == "damped":
             bound, ceiling, incomplete, _ = damped_rows[name]
+        elif bound is not None and bound.reach is not None:
+            ceiling = engine_slope(m + bound.reach, axis, ratios)
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
             if (bound.floor.get(axis) >= m.get(axis) if is_mono(bound.floor) and is_mono(m) else floor >= engine):

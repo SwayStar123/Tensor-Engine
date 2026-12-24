@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — A parameter gradient merged into a shrinking count is a lower bound reaching its noise
+
+The pool case along compression (T / r pooled positions) failed `param W_out`: engine -0.50, measured -0.08 (se 0.02).
+The step's gradient is the mean of K terms, max(m, s K^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE); the engine read s (one
+use's) for every param row, but at init with targets independent of the input m is ~0, so with K = B T / r the noise
+reads r^-1/2 r^+1/2 = r^0. Damped rows already read this open mean (`solve.labelled_eps_readings`); param rows now do
+(`bounds._open_means`): LOWER at s, ceiling s K^-1/2 at the fewest merged groups (`solve.merged_counts`). It subsumes
+the pool case's per-case logits deviation (+1/2), deleted.
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the
