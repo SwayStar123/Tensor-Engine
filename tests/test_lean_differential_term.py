@@ -475,10 +475,19 @@ def _masked():
                  positions=0)
 
 
+def _unit_picks():
+    """A unit position read at -1 and dropped (a pick of 0): each reads its one coordinate (`Radix.pick_unit`)."""
+    def build(x, label):
+        b, p, a = x.labels
+        last = term.move((b, a), term.Gat(p, None, -1), x)
+        return term.ein((b, a), last, term.move((b, a), term.Drop(p), x))
+    return _hand(torch.randn(3, 1, 4, dtype=torch.float64, generator=torch.Generator().manual_seed(12)), build)
+
+
 HAND = {"repeated_operand": _square, "repeated_operand_and_shared_summed_label": _shared,
         "reversed_dilated_window": lambda: _window(2), "reversed_dilated_window_empty_batch": lambda: _window(0),
         "negative_slice_negative_roll_radix": _reindexed, "tied_max_where_abs_at_zero": _tied,
-        "table_floor32_and_mask": _masked,
+        "table_floor32_and_mask": _masked, "unit_position_picks": _unit_picks,
         "empty_batch_linear": lambda: _shipped(*_linear(0, 3, 4, 2)),
         "empty_batch_norm": lambda: _shipped(*_norm(0, 2, 5)),
         "unit_and_prime_extents_linear": lambda: _shipped(*_linear(1, 1, 7, 1, factor=0.25)),

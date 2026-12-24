@@ -113,7 +113,8 @@ class Map:
     each entry reads in full (a contraction's). An input dim neither related by a feature, passed nor whole is read at
     some coordinate, not known which; so is a dim named on two axes of either tensor (an (n, n) mixing's).
     ``regroups``: row-major merges and splits of adjacent feature dims, which keep a part of a dim and `every`.
-    ``covers``: with ``moves``, every input point is read by some output point (a bijective fold).
+    ``covers``: with ``moves``, every input point is read by some output point (a bijective fold: the core's
+    `reads.covering` verdict on the term).
     ``moves``: the position an entry reads depends on its other coordinates (a fold or unfold between positions and
     features): no position is certain. ``detached``: its value flows, no gradient reads it (a stop-gradient, a
     constant zero). ``lag``: none of its

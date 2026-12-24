@@ -482,6 +482,7 @@ formal/TensorEngine/Core/Chart.lean
 formal/TensorEngine/Core/Coherence.lean
 formal/TensorEngine/Core/Copy.lean
 formal/TensorEngine/Core/CopyApi.lean
+formal/TensorEngine/Core/Covering.lean
 formal/TensorEngine/Core/Credit.lean
 formal/TensorEngine/Core/Degree.lean
 formal/TensorEngine/Core/Dependence.lean
@@ -1645,6 +1646,7 @@ formal/TensorEngine/Proofs/Core/ProgramMeasurable.lean
 formal/TensorEngine/Proofs/Core/Projection.lean
 formal/TensorEngine/Proofs/Core/Protocol.lean
 formal/TensorEngine/Proofs/Core/Prune.lean
+formal/TensorEngine/Proofs/Core/Radix.lean
 formal/TensorEngine/Proofs/Core/Rank.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean

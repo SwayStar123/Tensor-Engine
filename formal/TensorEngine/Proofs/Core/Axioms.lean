@@ -24,6 +24,7 @@ import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
+import TensorEngine.Proofs.Core.Radix
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
@@ -768,6 +769,9 @@ namespace TensorEngine.Core.Term
 #print axioms passes_shared
 #print axioms localAlong_true
 #print axioms TensorEngine.Core.Term.Member.covers_all
+#print axioms TensorEngine.Core.Term.Covering.fold_sound
+#print axioms TensorEngine.Core.Term.flat_unit
+#print axioms TensorEngine.Core.Term.pick_unit
 #print axioms Test.coversPair_sound
 #print axioms analyse_upper
 #print axioms readings_sound

@@ -41,6 +41,7 @@ class Label:
     packed: tuple[Label, ...] = ()
     attr: tuple = ()        # graph attribute and axis naming this dim, or several such pairs
     width: int | None = None        # a position label's executed axes (None: the run the other labels leave)
+    fixed: bool = False     # the extent is the same literal at every shape by construction, not a traced size
 
     @property
     def terms(self) -> Mono:

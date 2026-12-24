@@ -7,6 +7,7 @@ from ..errors import DerivationError
 from ..exponents import ONE, is_mono
 from ..graph import Dim, exact_count, parameter_axes, position_pick
 from . import term
+from .memo import term_for
 
 
 def _unit_slice(start, stop, step):
@@ -17,26 +18,51 @@ def _unit_slice(start, stop, step):
 def _singleton(tensor, axis):
     """A recorded singleton or a unit slice along this physical axis, checked by Drop at execution."""
     layout = tensor.physical_layout
+    recorded = layout is not None and axis < len(layout) and exact_count(layout[axis]) == 1
+    return recorded or _fixed_unit(tensor, axis)
+
+
+def _fixed_unit(tensor, axis) -> bool:
+    """A singleton along this physical axis at every shape by construction: a unit slice or pick, an inserted axis, an
+    executed reshape's literal or one a coordinatewise op keeps, not a traced build's size (`Label.fixed`)."""
+    layout = tensor.physical_layout
     if layout is not None and axis < len(layout):
         extent = layout[axis]
-        if exact_count(extent) == 1:
-            return True
         if isinstance(extent, tuple) and extent[0] == "slice":
             return _unit_slice(*extent[2:])
     if tensor.producer is None:
         return False
     attrs = tensor.producer.attrs
+    shape = attrs.get("physical_shape")
+    if shape is not None and layout is not None and len(shape) == len(layout) and axis < len(shape):
+        return isinstance(shape[axis], Integral) and shape[axis] == 1
     pick = position_pick(attrs) or attrs.get("physical_index")
-    if pick is None or not isinstance(pick[0], int):
+    if pick is None:
+        return layout is not None and axis < len(layout) and exact_count(layout[axis]) == 1 and _kept_unit(
+            tensor.producer, axis)
+    if not isinstance(pick[0], int):
         return False
+    index = pick[1]
+    if index is None:
+        return pick[0] == axis          # an inserted axis
     parent = tensor.producer.inputs[0].physical_layout
     pos = pick[0] if pick[0] >= 0 or parent is None else len(parent) + pick[0]
     if pos != axis:
         return False
-    index = pick[1]
     if isinstance(index, slice):
         return _unit_slice(index.start, index.stop, index.step)
     return isinstance(index, (tuple, list)) and len(index) == 1
+
+
+def _kept_unit(op, axis) -> bool:
+    """Whether a coordinatewise op's (`same_coordinates`) output keeps a fixed unit along this axis: every input holds
+    the axis as one."""
+    from ..primitives import of
+    defn = term_for(of(op), op)
+    if defn is None or not same_coordinates(defn.out):
+        return False
+    gone = [_missing(op, x) for x in op.inputs]
+    return all(n is not None and 0 <= axis - n and _fixed_unit(x, axis - n) for x, n in zip(op.inputs, gone))
 
 
 def _rank(op) -> int:
@@ -116,7 +142,8 @@ def inputs(op) -> tuple[term.Term, ...]:
     args = []
     for i, (axes, gone) in enumerate(zip(singles, lacking)):
         copy = (axes - common) | gone
-        source = tuple(term.Label(f"singleton{k}:{i}", lab.sort, extent=1, width=1)
+        source = tuple(term.Label(f"singleton{k}:{i}", lab.sort, extent=1, width=1,
+                                  fixed=_fixed_unit(op.inputs[i], k - len(gone)))
                        if k in copy and k not in gone else lab for k, lab in enumerate(labels))
         value = term.Input(tuple(lab for k, lab in enumerate(source) if k not in gone), i)
         for k in sorted(copy):

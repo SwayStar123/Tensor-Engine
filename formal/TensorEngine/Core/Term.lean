@@ -53,6 +53,9 @@ structure Label where
   many : Bool := false
   cap : Option Nat := none
   tiles : List (Rat × Rat) := []
+  /-- The extent is the same literal at every shape by construction (an inserted axis, an executed reshape's literal),
+      not a traced build's size. -/
+  fixed : Bool := false
   deriving Repr, Inhabited, BEq
 
 inductive Test where
@@ -684,14 +687,15 @@ structure Reading where
   deriving Repr, Inhabited
 
 /-- A position singleton inserted or removed by a pure regroup, or read at its one coordinate (a pick of 0 or -1, a
-    broadcast operand's), has no effect on a row-major index: an operand of unit positions only has one position. -/
+    broadcast operand's), has no effect on a row-major index (`Proofs/Core/Radix.lean`: `flat_unit`, `pick_unit`). A
+    pick reads one entry where the axis holds more, so it needs the extent fixed at every shape (`Label.fixed`). -/
 def unitPosition (t : Term) (l : Nat) : Bool :=
   (labelOf t l).sort == .position && (labelOf t l).extent == .lit 1
 
 def squeezed (t : Term) (xs : Indices) (l : Nat) : Bool :=
   unitPosition t l && match lookup xs l with
     | [.apply _ (.radix ins outs) _] => (ins ++ outs).all (unitPosition t)
-    | [.apply _ (.pick i) _] => i == 0 || i == -1
+    | [.apply _ (.pick i) _] => (labelOf t l).fixed && (i == 0 || i == -1)
     | _ => false
 
 def rowLabels (t : Term) (ls : List Nat) : List Nat :=
