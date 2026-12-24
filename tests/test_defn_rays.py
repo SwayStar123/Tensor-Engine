@@ -105,7 +105,7 @@ def test_no_core_keeps_norm_conditional(monkeypatch, variant, clamp, eps):
     op = y.producer
     assert core.degrees(op, of(op).defn(op)) is None
     scale = of(op).rescaling(op)
-    assert PARAM not in scale.degrees and {PARAM: 1} in scale.ties
+    assert scale.degrees == {0: 0, PARAM: 1} and not scale.ties
     assert scale.stated[0] == (NORM_EPS_NEGLIGIBLE,)
     share = BOUNDED_CENTRED_SHARE if variant == "layer" else BOUNDED_RADIAL_SHARE
     assert {share, NONZERO_NORM_ROWS} <= set(of(op).own_stated(op))
@@ -117,6 +117,19 @@ def test_no_core_keeps_norm_conditional(monkeypatch, variant, clamp, eps):
                 derive_for(g, ADAM)
         else:
             assert core.UNAVAILABLE in derive_for(g, ADAM).stated
+
+
+def test_no_core_dominant_floor_pins_only_the_input(monkeypatch):
+    from tensor_engine.primitives.base import floor_bound
+
+    g = Graph()
+    h = g.input("x", g.dim("features", base_size=4), encoding="dense")
+    op = g.norm(h, "probe", eps=4.).producer
+    monkeypatch.setattr(core, "_LIB", None)
+    assert floor_bound(op)
+    action = of(op).rescaling(op)
+    assert action.degrees == {PARAM: 1} and action.ties == ({0: 1},)
+    assert not action.stated
 
 
 @pytest.mark.parametrize("split,groups,centres", [(False, 2, 2), (False, 3, 3), (True, 2, 2), (False, 1, 2)])

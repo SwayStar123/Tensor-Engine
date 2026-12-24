@@ -139,18 +139,9 @@ def proved() -> dict[str, tuple[str, ...]]:
 
 
 @dataclass(frozen=True)
-class DegreeProfile:
-    """At scale c, factor out c**degree and evaluate on the original inputs, multiplying each add's
-    left and right terms by c**left and c**right (pairs indexed in term.walk order)."""
-    degree: Fraction
-    shifts: tuple[tuple[Fraction, Fraction], ...]
-
-
-@dataclass(frozen=True)
 class FloorDegree:
-    """Two exact factorizations, not a homogeneity claim: extract the signal or the constant at each floor."""
-    signal: DegreeProfile
-    dominant: DegreeProfile
+    """Signal degree after adjusting the additive floor edges, not an exact character."""
+    degree: Fraction
 
 
 @dataclass(frozen=True)
@@ -162,7 +153,7 @@ class Degrees:
 @verified(lambda op, defn: None)
 def degrees(op, defn) -> Degrees | None:
     """Positive homogeneity of the term's value, one slot at a time; parameter occurrences scale together.
-    One linear DAG scan per slot (two for floors), excluding rational arithmetic and reply size.
+    One linear DAG scan per slot, excluding rational arithmetic and reply size.
     For well-labelled programs on the declared input grid, at fixed draws, routing and context.
     Every operand and intermediate uses finite real arithmetic (not bool or integer arithmetic).
     Requires nonzero divisors, real roots/powers on their domains and nonempty mean/max boxes
@@ -175,15 +166,10 @@ def degrees(op, defn) -> Degrees | None:
     def number():
         return Fraction(int(next(tokens), 0), int(next(tokens), 0))
 
-    def profile():
-        d = number()
-        shifts = tuple((number(), number()) for _ in range(int(next(tokens))))
-        return DegreeProfile(d, shifts)
-
     def slot():
         token = next(tokens)
         if token == "floor":
-            return FloorDegree(profile(), profile())
+            return FloorDegree(number())
         return None if token == "_" else Fraction(int(token, 0), int(next(tokens), 0))
 
     return Degrees(tuple(slot() for _ in op.inputs), slot())

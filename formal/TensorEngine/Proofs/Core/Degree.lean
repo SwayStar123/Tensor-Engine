@@ -143,7 +143,7 @@ private lemma unary_sound (ctx : Context) (n : Nat) {c : ℝ} (hc : 0 < c)
     case sq =>
       rw [mul hc, Rat.cast_ofNat, Real.rpow_two, sq]
       ring
-    case sqrt =>
+    case sqrt | sqrt0 =>
       rw [mul hc, Real.sqrt_mul hp.le]
       simp [Real.sqrt_eq_rpow]
     case rsqrt =>
@@ -175,12 +175,12 @@ private lemma split_sound {c : ℝ} (hc : 0 < c) (x y d : ℚ) (u v : ℝ) :
   rw [mul_div_cancel₀ _ (pos hc d).ne', mul_div_cancel₀ _ (pos hc d).ne']
 
 private lemma binary_sound (ctx : Context) (n : Nat) {c : ℝ} (hc : 0 < c)
-    (f : Function) (dom : Bool) (a b : Fact) (x y d : ℚ) (u v : ℝ)
+    (f : Function) (a b : Fact) (x y d : ℚ) (u v : ℝ)
     (ha : ∀ q : ℚ, a.literal = some q → factor c x * u = q ∧ u = q)
     (hb : ∀ q : ℚ, b.literal = some q → factor c y * v = q ∧ v = q)
-    (hd : (binary dom a b x y f).degree = some d) :
+    (hd : (binary a b x y f).degree = some d) :
     apply ctx n 1 (0,0) f [factor c x * u, factor c y * v] =
-      factor c d * apply ctx n c (binary dom a b x y f).shift f [u,v] := by
+      factor c d * apply ctx n c (binary a b x y f).shift f [u,v] := by
   cases f with
   | power =>
     simp only [binary] at hd
@@ -239,13 +239,13 @@ private lemma plain (ctx : Context) (n : Nat) (c : ℝ) (f : Function) (xs : Lis
   unfold apply
   split <;> simp
 
-private lemma not_literal (dom : Bool) (f : Function) (ds : Nat → Fact) (args : List Nat) :
-    (coordinate dom f ds args).literal = none := by
+private lemma not_literal (f : Function) (ds : Nat → Fact) (args : List Nat) :
+    (coordinate f ds args).literal = none := by
   have u (x : ℚ) : (unary x f).literal = none := by
     unfold unary
     split <;> simp [known, fixed]
     split <;> rfl
-  have b (a b : Fact) (x y : ℚ) : (binary dom a b x y f).literal = none := by
+  have b (a b : Fact) (x y : ℚ) : (binary a b x y f).literal = none := by
     unfold binary
     split <;> simp [known, plus, equal, fixed]
     all_goals split <;> first | rfl | split_ifs <;> rfl
@@ -256,11 +256,11 @@ private lemma not_literal (dom : Bool) (f : Function) (ds : Nat → Fact) (args 
   · split <;> rfl
 
 private lemma coordinate_sound (ctx : Context) (n : Nat) {c : ℝ} (hc : 0 < c)
-    (dom : Bool) (f : Function) (ds : Nat → Fact) (v w : Nat → Tensor ℝ) (args : List Nat)
+    (f : Function) (ds : Nat → Fact) (v w : Nat → Tensor ℝ) (args : List Nat)
     (ih : ∀ a ∈ args, Valid c (ds a) (v a) (w a)) :
-    Valid c (coordinate dom f ds args)
+    Valid c (coordinate f ds args)
       (fun p => apply ctx n 1 (0,0) f (args.map (v · p)))
-      (fun p => apply ctx n c (coordinate dom f ds args).shift f (args.map (w · p))) := by
+      (fun p => apply ctx n c (coordinate f ds args).shift f (args.map (w · p))) := by
   refine ⟨?_, by simp [not_literal]⟩
   intro d hd p
   unfold coordinate at hd ⊢
@@ -283,7 +283,7 @@ private lemma coordinate_sound (ctx : Context) (n : Nat) {c : ℝ} (hc : 0 < c)
         have hb := ih b (by simp)
         simp only [hx, hy] at hd
         simp only [List.map, ha.1 x hx p, hb.1 y hy p]
-        refine binary_sound ctx n hc f dom _ _ _ _ d _ _ ?_ ?_ hd
+        refine binary_sound ctx n hc f _ _ _ _ d _ _ ?_ ?_ hd
         · intro q hq
           rw [← ha.1 x hx p]
           exact ha.2 q hq p
@@ -368,12 +368,12 @@ private lemma routed_sound (ctx : Context) (n : Nat) (es : List Movement)
     | some edge => exact h edge.1 (List.mem_map_of_mem (List.mem_of_getElem? he)) _
 
 private lemma transfer_sound {t : Diagram} {e : Env ℝ}
-    (ctx : Context) {c : ℝ} (hc : 0 < c) (i : Slot) (dom : Bool)
+    (ctx : Context) {c : ℝ} (hc : 0 < c) (i : Slot)
     (ds : Nat → Fact) (v w : Nat → Tensor ℝ) (n : Nat)
     (ih : ∀ a ∈ (t.nd n).operands, Valid c (ds a) (v a) (w a)) :
-    Valid c (transfer t i dom ds n)
+    Valid c (transfer t i ds n)
       (step t ctx (scale t i c e) 1 (0,0) v n)
-      (step t ctx e c (transfer t i dom ds n).shift w n) := by
+      (step t ctx e c (transfer t i ds n).shift w n) := by
   have alignedIH (a : Nat) (ha : a ∈ (t.nd n).operands) :
       Valid c (ds a) (broadcastAt ctx n v a) (broadcastAt ctx n w a) :=
     ⟨fun d hd p => (ih a ha).1 d hd (ctx.broadcast n a p),
@@ -381,7 +381,7 @@ private lemma transfer_sound {t : Diagram} {e : Env ℝ}
   cases h : t.nd n <;> simp only [h, Node.operands] at ih alignedIH
   case co =>
     simpa only [step, transfer, h] using
-      coordinate_sound ctx n hc dom _ ds (broadcastAt ctx n v) (broadcastAt ctx n w) _ alignedIH
+      coordinate_sound ctx n hc _ ds (broadcastAt ctx n v) (broadcastAt ctx n w) _ alignedIH
   case ein ls args =>
     simp only [Valid, transfer, h, step, Valued.step]
     exact ⟨fun d hd => sum_scale _ _ _ _ _ (total_sound hc ds _ _ args alignedIH d hd), by simp⟩
@@ -447,9 +447,9 @@ private lemma transfer_sound {t : Diagram} {e : Env ℝ}
     · simp [Valid]
   all_goals simp [Valid, transfer, step, h, known, Valued.step, scale, parameter]
 
-private lemma transfer_congr (t : Diagram) (i : Slot) (dom : Bool) (n : Nat)
+private lemma transfer_congr (t : Diagram) (i : Slot) (n : Nat)
     (f g : Nat → Fact) (h : ∀ a ∈ (t.nd n).operands, f a = g a) :
-    transfer t i dom f n = transfer t i dom g n := by
+    transfer t i f n = transfer t i g n := by
   unfold transfer
   split <;> simp_all [Node.operands]
   · rename_i args _
@@ -483,19 +483,20 @@ private lemma step_congr (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (
   · rename_i _ _ _ _ he
     simp [Valued.step, he, h]
 
-private lemma profile_sound {t : Diagram} {e : Env ℝ} (ht : Domain t)
-    (ctx : Context) {c : ℝ} (hc : 0 < c) (i : Slot) (dom : Bool) (p : Profile)
-    (hp : profile t i dom = some p) :
-    eval t ctx (scale t i c e) = factor c p.degree • evaluate t ctx e c (p.shifts.getD · (0,0)) := by
-  let ds := fun n => (scan t i dom).getD n {}
+private lemma scan_sound {t : Diagram} {e : Env ℝ} (ht : Domain t)
+    (ctx : Context) {c : ℝ} (hc : 0 < c) (i : Slot) {d : ℚ}
+    (hd : ((scan t i).getD t.term.root {}).degree = some d) :
+    eval t ctx (scale t i c e) = factor c d •
+      evaluate t ctx e c (fun n => ((scan t i).getD n {}).shift) := by
+  let ds := fun n => (scan t i).getD n {}
   let v := build (fun _ => 0) (step t ctx (scale t i c e) 1 (0,0)) t.term.nodes.size
   let w := build (fun _ => 0) (fun get n => step t ctx e c (ds n).shift get n) t.term.nodes.size
   have inv (n : Nat) (hn : n < t.term.nodes.size) : Valid c (ds n) (v n) (w n) := by
     induction n using Nat.strong_induction_on with
     | h n ih =>
-      have hd : ds n = transfer t i dom ds n :=
-        build_eq ({} : Fact) (transfer t i dom) _ (fun m hm f g h =>
-          transfer_congr _ _ _ _ f g fun a ha => h a (ht.earlier m hm a ha)) hn
+      have hd : ds n = transfer t i ds n :=
+        build_eq ({} : Fact) (transfer t i) _ (fun m hm f g h =>
+          transfer_congr _ _ _ f g fun a ha => h a (ht.earlier m hm a ha)) hn
       have stepEq (e' : Env ℝ) (k : ℝ) (s : Nat → Shift) :=
         build_eq (fun _ => 0) (fun get n => step t ctx e' k (s n) get n) t.term.nodes.size
           (fun m hm f g h => step_congr _ _ _ _ _ _ f g fun a ha => h a (ht.earlier m hm a ha)) hn
@@ -503,20 +504,9 @@ private lemma profile_sound {t : Diagram} {e : Env ℝ} (ht : Domain t)
         stepEq _ 1 (fun _ => (0,0))
       have hw : w n = step t ctx e c (ds n).shift w n := stepEq e c (fun j => (ds j).shift)
       rw [hv, hw, hd]
-      exact transfer_sound (t := t) (e := e) ctx hc i dom ds v w n fun a ha =>
+      exact transfer_sound (t := t) (e := e) ctx hc i ds v w n fun a ha =>
         ih a (ht.earlier n hn a ha) (lt_trans (ht.earlier n hn a ha) hn)
-  change ((ds t.term.root).degree.bind fun x => some (Profile.mk x ((scan t i dom).map (·.shift)))) = some p at hp
-  cases hd : (ds t.term.root).degree with
-  | none => simp [hd] at hp
-  | some d =>
-    simp [hd] at hp
-    subst p
-    have hs : (fun n => ((scan t i dom).map (·.shift)).getD n (0,0)) = fun n => (ds n).shift := by
-      funext n
-      simp only [Array.getD_eq_getD_getElem?, Array.getElem?_map, ds]
-      cases (scan t i dom)[n]? <;> rfl
-    simp only [hs]
-    exact funext ((inv _ ht.root).1 d hd)
+  exact funext ((inv _ ht.root).1 d hd)
 
 private lemma unshifted (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) :
     evaluate t ctx e c (fun _ => (0,0)) = eval t ctx e := by
@@ -577,42 +567,31 @@ theorem eval_agrees {t : Diagram} (ht : t.evaluable)
 theorem exact_sound {t : Diagram} {e : Env ℝ} (ht : Domain t)
     (ctx : Context) {i : Slot} {d : ℚ} (h : read t i = some (.exact d)) {c : ℝ} (hc : 0 < c) :
     eval t ctx (scale t i c e) = c ^ (d : ℝ) • eval t ctx e := by
-  cases ha : profile t i false with
-  | none => simp [read, ha] at h
-  | some a =>
-    by_cases hz : a.shifts.all (· == (0,0))
-    · simp [-Array.all_eq_true, read, ha, hz] at h
-      subst d
-      have hs : (fun n => a.shifts.getD n (0,0)) = fun _ => (0,0) := by
-        funext n
-        simp only [Array.all_eq_true] at hz
-        by_cases hn : n < a.shifts.size
-        · simpa [Array.getD_eq_getD_getElem?, hn] using hz n hn
-        · simp [Array.getD_eq_getD_getElem?, hn]
-      have hp := profile_sound (e := e) ht ctx hc i false a ha
-      rw [hs, unshifted] at hp
-      exact hp
-    · cases hb : profile t i true <;> simp [-Array.all_eq_true, read, ha, hz, hb] at h
+  simp only [read, Option.map_eq_some_iff] at h
+  obtain ⟨a, hd, h⟩ := h
+  split at h <;> cases h
+  rename_i hz
+  have hs : (fun n => ((scan t i).getD n {}).shift) = fun _ => (0,0) := by
+    funext n
+    simp only [Array.all_eq_true] at hz
+    by_cases hn : n < (scan t i).size
+    · simpa [Array.getD_eq_getD_getElem?, hn] using hz n hn
+    · simp [Array.getD_eq_getD_getElem?, hn]
+  have hp := scan_sound (e := e) ht ctx hc i hd
+  rw [hs, unshifted] at hp
+  exact hp
 
-/-- At s + ε with s of degree x, the two expressions are
-    c^x (s + c^(-x) ε) and c^0 (c^x s + ε). Shifts compose through the DAG. -/
+/-- At s + ε with s of degree x, extract c^x (s + c^(-x) ε).
+    The residual powers are those computed by the same scan, not free parameters. -/
 theorem floor_sound {t : Diagram} {e : Env ℝ} (ht : Domain t)
-    (ctx : Context) {i : Slot} {a b : Profile} (h : read t i = some (.floor a b))
+    (ctx : Context) {i : Slot} {d : ℚ} (h : read t i = some (.floor d))
     {c : ℝ} (hc : 0 < c) :
-    ∀ p ∈ [a,b], eval t ctx (scale t i c e) =
-      c ^ (p.degree : ℝ) • evaluate t ctx e c (p.shifts.getD · (0,0)) := by
-  cases ha : profile t i false with
-  | none => simp [read, ha] at h
-  | some u =>
-    by_cases hz : u.shifts.all (· == (0,0))
-    · simp [-Array.all_eq_true, read, ha, hz] at h
-    · cases hb : profile t i true <;> simp [-Array.all_eq_true, read, ha, hz, hb] at h
-      obtain ⟨rfl,rfl⟩ := h
-      intro p hp
-      simp at hp
-      rcases hp with rfl | rfl
-      · exact profile_sound (e := e) ht ctx hc i false _ ha
-      · exact profile_sound (e := e) ht ctx hc i true _ hb
+    eval t ctx (scale t i c e) = c ^ (d : ℝ) •
+      evaluate t ctx e c (fun n => ((scan t i).getD n {}).shift) := by
+  simp only [read, Option.map_eq_some_iff] at h
+  obtain ⟨a, hd, h⟩ := h
+  split at h <;> cases h
+  exact scan_sound ht ctx hc i hd
 
 private lemma max_congr (ext : Nat → Nat) (ls : List Nat) (f g : Tensor ℝ) (p : Coord)
     (h : ∀ q : Coord, (∀ l, l ∉ ls → q l = p l) → f q = g q) :

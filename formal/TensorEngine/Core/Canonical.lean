@@ -9,7 +9,7 @@ inductive Op where
   deriving DecidableEq, Hashable
 
 inductive Unary where
-  | root | inv | reduce (how : How) (over : List Nat)
+  | root | root0 | clamp (floor : Rat) | inv | reduce (how : How) (over : List Nat)
   deriving DecidableEq
 
 inductive Form where
@@ -29,6 +29,8 @@ def key : Form → UInt64
 def unary (u : Unary) (a : Form) : Form :=
   let tag := match u with
     | .root => 3
+    | .root0 => 6
+    | .clamp q => hash (7, q.num, q.den)
     | .inv => 4
     | .reduce h ls => hash (5, h == .mean, ls)
   .unary u a (mixHash tag (key a))
@@ -55,6 +57,8 @@ def times : Form → Form → Form
 
 def one (a : Form) : Fn → Option Form
   | .sqrt => some (unary .root a)
+  | .sqrt0 => some (unary .root0 a)
+  | .clamp q => some (unary (.clamp q) a)
   | .rsqrt => some (inverse (unary .root a))
   | .sq => some (times a a)
   | .neg => some (scale a (-1))

@@ -8,6 +8,7 @@ import math
 import sys
 from dataclasses import dataclass
 from fractions import Fraction
+from numbers import Rational, Real
 
 from .. import core
 from ..activations import ACTIVATIONS, resolve
@@ -66,30 +67,36 @@ def valued(op: Op, defn: term.Defn, query="term", *, axes=()) -> tuple[str, tupl
 
 
 def _literal(value):
-    # Const.resolve calls callbacks first, even numeric subclasses. Only encode plain literals.
-    return type(value) in (int, Fraction) or type(value) is float and math.isfinite(value)
+    # Const.resolve invokes callbacks first, even numeric subclasses.
+    if callable(value) or isinstance(value, bool) or not isinstance(value, Real):
+        return None
+    if isinstance(value, Rational):
+        return Fraction(value)
+    if math.isfinite(value):
+        return Fraction(*value.as_integer_ratio()) if hasattr(value, "as_integer_ratio") else Fraction(float(value))
 
 
 def _value(t, label, *, value_only=False) -> str:
     """A node's value data: a leaf's source (a scalar constant exactly), a reduction's kind, a zero-padded affine move's
     tap order, a predicate's expression (``label``: a label's wire index); `_` for none."""
-    if value_only and isinstance(t, term.Co) and t.fn == "clamp" and _literal(t.attr):
-        return f"c {core._fraction(Fraction(t.attr))}"
+    if value_only and isinstance(t, term.Co) and t.fn == "clamp" and (q := _literal(t.attr)) is not None:
+        return f"c {core._fraction(q)}"
     if isinstance(t, term.Param):
         return "p" if value_only or t.differential is None else "_"
     if isinstance(t, term.Fac):
         return "f"
-    if type(t) is term.Const and _literal(t.value):
-        return f"c {core._fraction(Fraction(t.value))}"
+    if type(t) is term.Const and (q := _literal(t.value)) is not None:
+        return f"c {core._fraction(q)}"
     if isinstance(t, (term.Const, term.Buf)):
         return "b"
     if (isinstance(t, term.Red) and (value_only or t.groups == 1)
             and (t.how in ("sum", "mean") or t.how == "max" and t.first is None)):
         return t.how
     if isinstance(t, term.Move) and isinstance(t.ix, term.Aff):
+        fill = _literal(t.ix.fill)
         if value_only:
-            return f"c {core._fraction(Fraction(t.ix.fill))}" if _literal(t.ix.fill) else "_"
-        if t.ix.mode == "zeros" and _literal(t.ix.fill) and t.ix.fill == 0:
+            return f"c {core._fraction(fill)}" if fill is not None else "_"
+        if t.ix.mode == "zeros" and fill == 0:
             return f"aff {int(t.ix.reverse)}"
     if isinstance(t, term.Pred) and (e := _ix(t.pred, label)) is not None:
         return f"pred {e}"
@@ -258,9 +265,11 @@ def _wire(op, defn, query, tiles, values, axes=()):
 
     bands = set()
 
+    constructors = VALUE_NODES if query == "degrees" else CONSTRUCTORS
+
     def node(t) -> str:
         own = ls(t.labels)
-        if values and type(t) not in (VALUE_NODES if query == "degrees" else CONSTRUCTORS):
+        if values and type(t) not in constructors:
             return f"opaque {own} 0"
         if isinstance(t, term.Input):
             # Env.input has one coordinate representation per slot, not one per read.
@@ -275,11 +284,11 @@ def _wire(op, defn, query, tiles, values, axes=()):
             return f"stop {own} {ids[id(t.arg)]}"
         if isinstance(t, term.Fold):
             return f"fold {own} {ids[id(t.step)]} {ids[id(t.stream)]}"
-        if (isinstance(t, term.Const) and not t.labels and type(t.value) is float
-                and math.isinf(t.value) and t.value < 0):
+        if (type(t) is term.Const and not t.labels and isinstance(t.value, Real)
+                and not callable(t.value) and t.value == -math.inf):
             return "masked"
         if query == "degrees" and isinstance(t, (term.Const, term.Buf)):
-            if isinstance(t, term.Const) and not callable(t.value) and not _literal(t.value):
+            if isinstance(t, term.Const) and not callable(t.value) and _literal(t.value) is None:
                 return f"opaque {own} 0"
             return f"leaf {own}"
         if isinstance(t, term.Const) and t.like is not None:
@@ -305,9 +314,15 @@ def _wire(op, defn, query, tiles, values, axes=()):
         if isinstance(t, term.Co):
             # A tensor attribute can broadcast beyond the operands' grid.
             fn = t.fn
+            if fn == "clamp" and (values and query != "degrees" or query == "reads.member"):
+                floor = _literal(t.attr)
+                if floor is None:
+                    return f"opaque {own} {ns(t.args)}"
+                if values:
+                    return f"co {own} %clamp:{core._fraction(floor).replace(' ', ':')} {ns(t.args)}"
             if query == "degrees":
                 fn = _degree_kernel(fn)
-                if fn is None or t.attr is not None and not _literal(t.attr):
+                if fn is None or t.attr is not None and _literal(t.attr) is None:
                     return f"opaque {own} {ns(t.args)}"
             return f"co {own} {core._name(fn)} {ns(t.args)}"
         if isinstance(t, term.Red):

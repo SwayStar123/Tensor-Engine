@@ -43,6 +43,8 @@ def denote : Form → Jet
   | .lit q => literal q
   | .unary u a _ => match u with
     | .root => single .sqrt (denote a)
+    | .root0 => single .sqrt0 (denote a)
+    | .clamp q => single (.clamp q) (denote a)
     | .inv => recip (denote a)
     | .reduce h ls => reduce e ls (denote a) h
   | .binary op a b _ => double (opFn op) (denote a) (denote b)

@@ -16,6 +16,7 @@ from ..claims import CENTRED_MEAN_SQUARE
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor
+from ..physical_layout import expanded
 from ..tp import MOVED_TOL
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, pointwise, term
@@ -130,7 +131,10 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
         raise ValueError(f"{name}: normalisation requires at least one reduced axis")
     features, layout = term.features(x.dims), x.physical_layout
     rank = reduction.rank
+    links = x.placement
     if reduction.axes is None:
+        if layout is None and links is not None:
+            links = expanded(links)
         if layout is None:
             rank = len(x.dims) + 2
         elif rank is None:
@@ -159,9 +163,12 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
     order = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
     if reduction.axes is None:
-        generic = term.laid_out(x, features, b, layout=layout)  # one position run absorbs any extra axes
+        generic = term.laid_out(x, features, b, layout=layout if layout is not None else links)
         if sum(lab.sort == term.POSITION and lab.dim is None for lab in generic) <= 1:
-            order = generic
+            # The absorbing position run cannot displace a relative feature suffix.
+            tail = entries[-len(axes):]  # adjacent position axes of one run share a label
+            suffix = tuple(lab for k, lab in enumerate(tail) if k == 0 or lab != tail[k - 1])
+            order = tuple(l for l in generic if l not in suffix) + suffix
         elif reduction.rank is None:
             raise ValueError(f"{name}: a layout with several runs of position axes needs the executed rank of the "
                              "reduction (which of them the tensor keeps is unknown)")
@@ -172,11 +179,11 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
                 lab.sort == term.POSITION and lab.dim is None if isinstance(e, Count) else
                 lab.dim == e and lab.sort == term.FEATURE)
         # A proposed axis link can contradict a declaration, not certify transport.
-        if layout is None and x.placement is not None and isinstance(e, Dim):
+        if layout is None and links is not None and isinstance(e, Dim):
             if reduction.axes is None:
-                held = held and rank - a <= len(x.placement) and x.placement[a - rank] == e
-            elif len(x.placement) == rank:
-                held = held and x.placement[a] == e
+                held = held and rank - a <= len(links) and links[a - rank] == e
+            elif len(links) == rank:
+                held = held and links[a] == e
         if not held:
             raise ValueError(f"{name}: the executed axis {a} the reduction names does not hold {e}")
         over[lab] = None
@@ -394,6 +401,11 @@ class Norm(Primitive):
         # Keep the shipped coupling/floor reading on inferred layouts. Only a
         # recorded layout binds the physical fibres required by the ray theorem.
         source, = op.inputs
+        reduction = op.attrs["over"]
+        if (source.physical_layout is not None and reduction.axes is None
+                and source.physical_layout[-len(reduction.extents):] != reduction.extents):
+            # A position axis omitted at one rank can reappear inside the runtime suffix.
+            return [passes(out)] * (1 + (op.param is not None))
         scale = {SCALE} if position_wise and not floor_bound(op) else set()
         if scale and source.physical_layout is not None and not self._position_ray(op):
             scale.clear()
@@ -971,21 +983,16 @@ def _normalise(op, x, w, ctx, eps=None):
     """The executor's normalisation of ``x`` (without its gain unless ``w``); ``eps``: instead of the op's."""
     from .. import torch_ops
     reduction = op.attrs["over"]
-    rank = reduction.rank
-    if (channel := op.attrs.get("channel_axis")) is not None:
+    # Trailing reductions and a relative channel within that suffix bind at runtime.
+    rank = reduction.rank if reduction.axes is not None else None
+    channel = op.attrs.get("channel_axis")
+    if channel is not None and not -len(reduction.extents) <= channel < 0:
         source, = op.inputs
         _, _, entries = _labels(source, reduction, channel, op.output.name)
         rank = len(entries)
     if rank is not None and x.dim() != rank:
-        # Metadata-only views can insert a position run without moving a trailing feature suffix.
-        source, = op.inputs
-        order = source.physical_layout or term.placement(source)
-        width = len(reduction.extents)
-        relative = channel is None or -width <= channel < 0
-        if (reduction.axes is not None or not relative or not order
-                or order[-width:] != reduction.extents or x.dim() < width):
-            raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {rank}, "
-                             f"got {x.dim()}")
+        raise ValueError(f"{op.output.name}: reduction over {reduction.extents} requires rank {rank}, "
+                         f"got {x.dim()}")
     out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
                          kind=op.attrs["norm_kind"], clamp=op.attrs.get("clamp", False),
                          channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim()))

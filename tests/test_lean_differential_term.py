@@ -90,9 +90,6 @@ EXCLUDED = {
     "head_selection_one/shown": "not evaluable: sel",
     "head_selection_over/shown": "not evaluable: sel",
     "hyper_residual": "not evaluable: fold",
-    "linear_dim_lead/W": "label p holds 0 axes",
-    "linear_dim_lead/a": "label p holds 0 axes",
-    "linear_dim_lead/h": "label p holds 0 axes",
     "loaded_tables/gain": "not evaluable: table",
     "loaded_tables/selected": "not evaluable: table",
     "loaded_tables/shift": "not evaluable: table",
@@ -103,7 +100,6 @@ EXCLUDED = {
     "moves/mapped": "not evaluable: table",
     "moves/max": "not evaluable: move",
     "moves/padded": "not evaluable: move",
-    "norm_gains/a": "not evaluable: co clamp",
     "normalized/act": "not evaluable: co gelu",
     "normalized/probs": "not evaluable: masked",
     "parallel_block/k_rope": "not evaluable: co pow",
@@ -118,7 +114,6 @@ EXCLUDED = {
     "rotary/inverse": "not evaluable: co pow",
     "rotary/plain": "not evaluable: co pow",
     "route": "not evaluable: sel",
-    "scalar_maps/fixed": "not evaluable: co clamp",
     "scalar_maps/gelu_tanh": "not evaluable: co gelu_tanh",
     "scalar_maps/hardsigmoid": "not evaluable: co hardsigmoid",
     "scalar_maps/hardswish": "not evaluable: co hardswish",
@@ -157,7 +152,6 @@ EXCLUDED = {
     "traced_group_norm/bn2.weight": "not evaluable: red",
     "traced_group_norm/relu": "label p holds 2 axes",
     "traced_group_norm/relu_1": "label p holds 2 axes",
-    "traced_l2_over_batch/normalize": "not evaluable: co clamp",
     "traced_strided_conv/conv.weight": "a label broadcast from a singleton",
     "transformer/probs0": "not evaluable: masked",
     "transformer/probs1": "not evaluable: masked",
@@ -203,15 +197,17 @@ def _run(op, defn, xs, w, ctx, env=None):
 
 
 def _extents(interp, nodes, labels):
-    """Each wire label's extent: the size of its axis on every node holding it (one axis each)."""
+    """Each wire label's extent: the same cardinality on every node holding it."""
     seen = {}
     for t in nodes:
         v = interp.value(t)
+        sizes = iter(v.tensor.shape)
         for lab, n in v.axes:
-            if n != 1:
+            if n > 1:
                 raise Excluded(f"label {lab.name} holds {n} axes")
-        for (lab, _), size in zip(v.axes, v.tensor.shape, strict=True):
-            seen.setdefault(lab, set()).add(size)
+            # An omitted position run has one coordinate (the empty tuple).
+            seen.setdefault(lab, set()).add(next(sizes) if n else 1)
+        assert not list(sizes)
     if any(len(sizes) > 1 for sizes in seen.values()):
         raise Excluded("a label broadcast from a singleton")
 
@@ -479,6 +475,10 @@ HAND = {"repeated_operand": _square, "repeated_operand_and_shared_summed_label":
         "reversed_dilated_window": lambda: _window(2), "reversed_dilated_window_empty_batch": lambda: _window(0),
         "negative_slice_negative_roll_radix": _reindexed, "tied_max_where_abs_at_zero": _tied,
         "table_floor32_and_mask": _masked,
+        "clamp_at_floor": lambda: _hand(torch.tensor([[[0., .25, 4.]]], dtype=torch.float64),
+                                        lambda x, _: term.co("clamp", x, attr=.25)),
+        "zero_safe_root": lambda: _hand(torch.tensor([[[0., 4.]]], dtype=torch.float64),
+                                        lambda x, _: term.co("sqrt0", x)),
         "empty_batch_linear": lambda: _shipped(*_linear(0, 3, 4, 2)),
         "empty_batch_norm": lambda: _shipped(*_norm(0, 2, 5)),
         "unit_and_prime_extents_linear": lambda: _shipped(*_linear(1, 1, 7, 1, factor=0.25)),
@@ -502,3 +502,9 @@ def test_a_max_over_an_empty_box_is_an_error():
     over = next(t for t in term.walk(defn.out) if isinstance(t, term.Red)).over
     tokens = [*wire.split(), str(len(labels)), *("0" if lab in over else "2" for lab in labels)]
     assert run_exe(build_exe(PRIMCHECK), [" ".join(tokens)]) == ["error: a max over an empty box"]
+
+def test_zero_safe_root_does_not_mask_nan():
+    data = torch.tensor([[[float("nan"), 0., 4.]]], dtype=torch.float64)
+    result, = evaluate([_hand(data, lambda x, _: term.co("sqrt0", x))])
+    assert isinstance(result, Case), result
+    compare(result, nan=True)
