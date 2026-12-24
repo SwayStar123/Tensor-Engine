@@ -320,20 +320,27 @@ where one is given (the rule's must match it). An update no class executes exact
 sphere, Lion, SGD with decoupled decay, which `torch.optim.SGD` couples before its momentum) is refused: use
 `EngineOptimizer`. The mapping is exact for fixed betas; under a beta schedule `EngineOptimizer` weights past gradients
 by the product of each step's betas, a torch class by the current ones.
-`read_optimizer(torch_optimizer, traced, model)` reads a stock `torch.optim` optimizer as a `Reading`: the descriptor to
+`read_optimizer(optimizers, traced, model)` reads stock `torch.optim` optimizers (one, or several splitting the
+parameters: Muon's matrices beside AdamW's rest) as a `Reading`: the descriptor to
 derive with (SGD: heavy ball, its `dampening` too (M_1 = G, then mu M + (1 - dampening) G), Nesterov, no momentum: no
 beta read, fixed memory; Adam, AdamW (`amsgrad` too: Adam's exponents, its run max stated to track V); NAdam (Adam's width
 exponents on fixed memory, its momentum schedule read at its stationary limit, stated); RMSprop (uncentred, no momentum: the gradient over its own uncorrected RMS,
-alpha fixed); ASGD with `lambd=0`; `weight_decay` coupled as L2 where torch adds it to the gradient) and `bases`, each
+alpha fixed); RAdam (Adam's steady exponents on fixed memory, its first step lr g read as SGD's map at Adam's lr,
+its un-rectified transient stated); Adagrad (the uncorrected RMSprop's width exponents, its sum's t^-1/2 read along
+duration as K^1/2 on the base lr and eps, stated); Muon (the bfloat16 quintic over max(||M||_F, eps), its rounding's
+Theta(1) off-span part stated, and `adjust_lr_fn`'s shape factor as `ShapeScaled`, refused on a table stored
+(fan-in, fan-out) where the factor reads the stored side); ASGD with `lambd=0`; `weight_decay` coupled as L2 where torch adds it to the gradient) and `bases`, each
 group's lr, eps, betas and weight decay per engine name, the keywords `param_groups` and `generate` take
 (`**reading.bases`): each parameter's coefficients scale its own group's base, so AdamW without decay on biases and
 norms renders no decay there. Groups are matched to the trace's parameters (stacked blocks, tied and parametrized
 weights; one engine name read with two descriptors or bases is refused), and every parameter the trace trains must be
-in one. SGD's momentum is its `base_betas` (beta1; it reads no beta2), so the caller passes none; torch's RMSprop,
+in one, by one optimizer. SGD's and Muon's momentum is its `base_betas` (beta1; it reads no beta2), so the caller passes none; torch's RMSprop,
 ASGD and momentum-free SGD hold and read none, so there the caller passes `base_betas`.
 Every base value `param_groups` takes is one value or a mapping from engine name to its own, as are `parameterize`'s
-`run` and `base`. Every other class (RAdam, Adamax, Adagrad, Adadelta, Rprop, SparseAdam, LBFGS, Muon, Adafactor)
-and setting (RMSprop's `centered` and `momentum`, ASGD's `lambd`, `maximize`) is refused with the reason. A Nesterov or
+`run` and `base`. Every other class (Adamax, Adadelta, Rprop, SparseAdam, LBFGS, Adafactor) and setting (RMSprop's
+`centered` and `momentum`, ASGD's `lambd`, Adagrad's `lr_decay` and `initial_accumulator_value`, RAdam at rho_inf <= 5,
+Muon off its quintic, `maximize`) is refused with the reason. No `torch.optim` class renders RAdam's, Adagrad's or
+Muon's reading under `stock=True`: use `EngineOptimizer`. A Nesterov or
 NAdam step has no first-step certificate (its first step is not lr G or Adam's).
 `tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
 premises=coefficient_premises(derivation))` renders the same setup plan (initialization,

@@ -12,10 +12,11 @@ import torch
 
 from .calculus import (Assignment, Chain, Elementwise, Identity, MemoryClass, Momentum, Optimizer, Orthogonal,
                        SecondMoment)
+from .exponents import Mono
 from .filter_transforms import ScheduledNesterov
 from .frontend import Traced
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, Orthogonaliser
-from .step_schedules import RECTIFIED_THRESHOLD, Rectified
+from .step_schedules import RECTIFIED_THRESHOLD, Accumulated, Rectified
 from .update_norms import MUON_LR_ADJUSTMENTS, PostSecondMoment, ShapeScaled
 
 # each group's base values, as `Traced.param_groups` takes them, by the group setting holding each; SGD's and RMSprop's
@@ -101,6 +102,16 @@ def _radam(group: dict) -> Chain:
     return Chain(step) if group["decoupled_weight_decay"] else _coupled(step, group["weight_decay"])
 
 
+def _adagrad(group: dict) -> Chain:
+    if group["lr_decay"]:
+        raise ValueError(f"lr_decay={group['lr_decay']}: lr / (1 + (t - 1) lr_decay) crosses from constant to t^-1 at "
+                         "t ~ 1 / lr_decay, a schedule fixed in steps, not in the run's normalised time")
+    if group["initial_accumulator_value"]:
+        raise ValueError(f"initial_accumulator_value={group['initial_accumulator_value']}: a constant inside the root "
+                         "of the sum, a damping on g^2 the reading does not place")
+    return _coupled(Accumulated(), group["weight_decay"])
+
+
 def _muon(group: dict) -> Chain:
     coefficients, steps = tuple(map(float, group["ns_coefficients"])), group["ns_steps"]
     if (coefficients, steps) != (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS):
@@ -109,23 +120,22 @@ def _muon(group: dict) -> Chain:
     # buf.lerp_(g, 1 - mu): an EMA; Nesterov's g.lerp(buf, mu); bfloat16 Newton-Schulz over max(||M||_F, eps)
     form = Momentum.NESTEROV_EMA if group["nesterov"] else Momentum.EMA
     step = Orthogonal(momentum=float(group["momentum"]), form=form, orthogonaliser=Orthogonaliser.NEWTON_SCHULZ_BF16)
-    gamma, terms = MUON_LR_ADJUSTMENTS[group["adjust_lr_fn"] or "original"]
+    adjust = group["adjust_lr_fn"] or "original"
+    if adjust not in MUON_LR_ADJUSTMENTS:      # torch checks only the constructor's; a group's other name scales by 1
+        raise ValueError(f"adjust_lr_fn={adjust!r}: one of {sorted(MUON_LR_ADJUSTMENTS)}")
+    gamma, terms = MUON_LR_ADJUSTMENTS[adjust]
     return Chain(ShapeScaled(step, gamma, terms))     # decay lr * weight_decay, the unadjusted lr: decoupled
 
 
 READERS = {torch.optim.SGD: _sgd, torch.optim.Adam: _adam, torch.optim.AdamW: _adamw, torch.optim.ASGD: _asgd,
-           torch.optim.RMSprop: _rmsprop, torch.optim.NAdam: _nadam, torch.optim.RAdam: _radam, **({torch.optim.Muon: _muon} if hasattr(
-               torch.optim, "Muon") else {})}
+           torch.optim.RMSprop: _rmsprop, torch.optim.NAdam: _nadam, torch.optim.RAdam: _radam,
+           torch.optim.Adagrad: _adagrad, **({torch.optim.Muon: _muon} if hasattr(torch.optim, "Muon") else {})}
 _REFUSALS = {
     "Adamax": "it divides by u = max(beta2 u, |g| + eps), degree 0 and bounded (|m_t| <= (1 - beta1) / (1 - beta1 / "
         "beta2) u_t for beta1 < beta2, since u_t >= beta2^k |g_{t-k}|), so at fixed betas its width exponents would be "
         "Adam's with eps tracking g; but u is its window's largest |g|, ~ sqrt(2 ln(1 / (1 - beta2))) times the RMS "
         "on Gaussian noise, a log factor along a slow memory's clock, no claim proves its run bound (`step_bound` and "
         "`adam_step_bound` read the root of an EMA of squares) and no `SecondMoment` estimator executes it",
-    "Adagrad": "it divides by the root of the undecayed sum of g^2, t times the running mean's: its step is t^-1/2 "
-        "times a degree-0 step and its eps is added to a quantity ~ sqrt(t) g, so along duration lr carries the "
-        "horizon's K^1/2 and eps K^1/2 g; the duration rule (`sde.schedule`) reads a constant lr over the horizon "
-        "with EMA clocks, not a step-indexed t^-1/2 schedule",
     "Adadelta": "its step is sqrt(E[dx^2] + eps) / sqrt(E[g^2] + eps) g, sized by eps and its own past "
         "steps: no transform is lr times a map of the gradient history alone",
     "Rprop": "its per-entry step sizes are state multiplied by etas on sign agreement and bounded in absolute "
@@ -140,7 +150,9 @@ _REFUSALS = {
         "`relative.Relative` over it) runs a fixed beta2 and a constant lr",
 }
 
-MOMENTUM_BETA1 = (torch.optim.SGD,)      # classes whose momentum setting is the descriptor's beta1
+_SIDES = (Mono(), Mono.of(fan_in=1), Mono.of(fan_out=1))     # a gradient and two distinct sides
+# classes whose momentum setting is the descriptor's beta1
+MOMENTUM_BETA1 = tuple(c for c in (torch.optim.SGD, getattr(torch.optim, "Muon", None)) if c)
 # older torch lacks some (Muon, Adafactor)
 REFUSED = {cls: _REFUSALS[name] for name, cls in vars(torch.optim).items() if name in _REFUSALS}
 
@@ -154,7 +166,7 @@ def _base(setting: str, value):
 
 def _bases(group: dict, momentum: float | None) -> dict:
     """``group``'s base values. ``momentum``: None, or where SGD groups hold momentum, the one a momentum-free group's
-    unread base betas take. SGD's beta1 is its momentum; it holds and reads no beta2, given as beta1."""
+    unread base betas take. SGD's and Muon's beta1 is its momentum; they hold and read no beta2, given as beta1."""
     bases = {key: _base(setting, group[setting]) for key, setting in BASES.items() if setting in group}
     if momentum is not None:
         beta1 = float(group["momentum"]) or momentum
@@ -172,6 +184,8 @@ def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Opti
     an engine name (a stacked block, a tied weight) two groups read differently."""
     if isinstance(optimizers, torch.optim.Optimizer):
         optimizers = (optimizers,)
+    if not optimizers:
+        raise ValueError("no optimizer to read")
     kinds = [type(optimizer) for optimizer in optimizers]
     name = " + ".join(f"torch.optim.{kind.__name__}" for kind in kinds)
     groups, descriptors = [], []
@@ -194,7 +208,7 @@ def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Opti
     held_by = [id(p) for _, group in groups for p in group["params"]]
     if len(held_by) != len(set(held_by)):
         raise ValueError(f"{name}: a parameter is held by two optimizers")
-    # SGD's momentum is its beta1, which a momentum-free SGD group's unread betas take
+    # SGD's and Muon's momentum is its beta1, which a momentum-free SGD group's unread betas take
     momentum = next((float(g["momentum"]) for kind, g in groups if kind in MOMENTUM_BETA1 and g["momentum"]), None)
     read = {id(p): (descriptor, _bases(group, momentum if kind in MOMENTUM_BETA1 else None))
             for (kind, group), descriptor in zip(groups, descriptors) for p in group["params"]}
@@ -216,6 +230,10 @@ def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Opti
             raise ValueError(f"{name}: {torch_name} is stepped as one matrix by {descriptor.name}, but the engine "
                              f"derives {engine} as {'a stack of members' if param.group_dims else 'a vector'}, whose "
                              "executed step is not that matrix's")
+        transform = descriptor.transform
+        if transform.transposed().entry(*_SIDES) != transform.entry(*_SIDES) and engine in traced.transposed:
+            raise ValueError(f"{name}: {torch_name} is stored (fan-in, fan-out), and {descriptor.name} reads its step's "
+                             "size off the stored shape, which the derivation reads as (fan-out, fan-in)")
         if held.setdefault(engine, read[id(p)]) != read[id(p)]:
             (own, own_bases), (other, other_bases) = read[id(p)], held[engine]
             mine, theirs = (own.name, other.name) if own != other else (f"base values {own_bases}", other_bases)

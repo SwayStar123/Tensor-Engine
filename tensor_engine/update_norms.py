@@ -214,6 +214,18 @@ class UnitRMS(Wrapper):
         return self.gamma
 
 
+def _fan_crossings(tensor: str, geometry, claim: str, under: tuple) -> tuple[Crossover, ...]:
+    """Where a reading of the fans' min or max holds only past their meeting (`calculus._crossings`)."""
+    fi, fo = geometry.read_fan_in, geometry.fan_out
+    fans = (BaseCount("fan_in", "read fan-in", fi, geometry.base_read_fan_in),
+            BaseCount("fan_out", "fan-out", fo, geometry.base_fan_out))
+    if None in (fan.base for fan in fans):
+        return ()
+    return tuple(Crossover(tensor, "damped", c.axis, claim, "alternatives", c.derived, c.other, c.counts, c.ratio, 1,
+                           1.0, (), True, under, c.holds)
+                 for axis in sorted(fi.axes | fo.axes) for c in _crossings(axis, _limit(fans, axis), fans))
+
+
 @dataclass(frozen=True)
 class ShapeScaled(Wrapper):
     """Q'(G) = gamma max_k rows^a_k cols^b_k Q(G): a positive factor fixed by the shape of the (rows, cols) matrix the
@@ -261,6 +273,11 @@ class ShapeScaled(Wrapper):
 
     def vectors(self):
         return self.inner.vectors()
+
+    def entry_crossovers(self, tensor, geometry):
+        """The inner's, and where several terms' max switches: the fans' meeting, past which the largest holds."""
+        own = _fan_crossings(tensor, geometry, SHAPE_SCALED_ENTRY.name, ()) if len(self.terms) > 1 else ()
+        return self.inner.entry_crossovers(tensor, geometry) + own
 
     def transposed(self):
         return dataclasses.replace(self, inner=self.inner.transposed(), flipped=not self.flipped)
@@ -615,13 +632,7 @@ class SignOrthogonal(Orthogonal):
         one of a single use Sign(G) is the sign outer product: there it holds (regime "past step one"). The full-rank
         entry's min(fans) holds only past where they meet (`calculus._crossings`)."""
         fi, fo = geometry.read_fan_in, geometry.fan_out
-        fans = (BaseCount("fan_in", "read fan-in", fi, geometry.base_read_fan_in),
-                BaseCount("fan_out", "fan-out", fo, geometry.base_fan_out))
-        crossings = ([] if None in (fan.base for fan in fans) else
-                     [c for axis in sorted(fi.axes | fo.axes) for c in _crossings(axis, _limit(fans, axis), fans)])
-        full_rank = tuple(Crossover(tensor, "damped", c.axis, FULL_RANK_GRADIENT.name, "alternatives", c.derived,
-                                    c.other, c.counts, c.ratio, 1, 1.0, (), True, (FULL_RANK_GRADIENT,), c.holds)
-                          for c in crossings)
+        full_rank = _fan_crossings(tensor, geometry, FULL_RANK_GRADIENT.name, (FULL_RANK_GRADIENT,))
         if not isinstance(self.rank, ExactRank):
             return full_rank if self.rank == "full" else ()
         lifted, full = self.entry(ONE, fi, fo), self.full_rank().entry(ONE, fi, fo)

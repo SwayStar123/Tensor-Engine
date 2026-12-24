@@ -1031,6 +1031,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         return Undetermined(text.reason(tag, reply))
 
     lr, gain, damping, decay, per_step, coupled, update, diffusion = (quantity() for _ in range(8))
+    lr_power, eps_power = data.transform.step_clock     # its built-in t^p, read at a fixed fraction of the K steps
+    lr, damping = (x + steps * k if k and isinstance(x, Mono) else x
+                   for x, k in ((lr, -lr_power), (damping, eps_power)))
     assumptions, decided = [AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE], []       # every answer reads K = D/B and the noise
     offset = CertificateStatus.UNCHECKED
     for tag in reply:

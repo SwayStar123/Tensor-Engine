@@ -18,9 +18,10 @@ def unit_rms_rescale_identity : Prop :=
 def unit_rms_rescale_scaling : Prop :=
   ∀ (N g r : ℝ), 0 < N → N ^ g * N ^ r = N ^ ((1 : ℝ) * g + (1 : ℝ) * r)
 
-/-- A step Q scaled by a positive factor f has RMS f RMS(Q) (`unit_rms_rescale`). For f = gamma max_k m^a_k n^b_k at m = N^p, n = N^q (gamma > 0, N >= 1) each term is gamma N^(a_k p + b_k q), and the max of two such terms is gamma N^ of the max of their exponents (exact, rpow monotone in its exponent for N >= 1), so by induction f = gamma N^max_k(a_k p + b_k q). Exponent reading: the step's entry scale is the max over k of (a_k p) + (b_k q) + the inner entry's.
-    Used by: update_norms.ShapeScaled.entry (a fixed per-shape factor gamma max_k rows^a_k cols^b_k on a step: torch.optim.Muon's adjust_lr_fn; the rule reads each term at rows = a_k fan_out, cols = b_k fan_in and takes their max).
-    Read by (generated): update_norms.ShapeScaled.entry. -/
+/-- A step Q scaled by a positive factor f has RMS f RMS(Q) (`unit_rms_rescale`). For f = gamma max(m^a_1 n^b_1, m^a_2 n^b_2) at m = N^p, n = N^q (gamma > 0, N >= 1) each term is gamma N^(a_k p + b_k q), and the max of the two is gamma N^ of the max of their exponents (exact: rpow is monotone in its exponent for N >= 1). Exponent reading: the step's entry scale is the max over k of (a_k p) + (b_k q) + the inner entry's, along one growth N; on several axes each term is exact where it is the larger, past the fans' meeting (`ShapeScaled.entry_crossovers`).
+    Used by: update_norms.ShapeScaled.entry (a fixed per-shape factor gamma max_k rows^a_k cols^b_k on a step: torch.optim.Muon's adjust_lr_fn, at most two terms; the rule reads each term at rows = a_k times the stored rows' exponent, cols = b_k times the columns', and takes their max).
+    Read by (generated): update_norms.ShapeScaled.entry.
+    Mentioned, not read, by (generated): update_norms.ShapeScaled.entry_crossovers. -/
 def shape_scaled_entry_identity : Prop :=
   ∀ (N γ x y : ℝ), 1 ≤ N → 0 < γ → max (γ * N ^ x) (γ * N ^ y) = γ * N ^ (max x y)
 

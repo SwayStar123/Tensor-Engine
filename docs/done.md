@@ -3284,3 +3284,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   numerator (1 - mu) g + mu m; Adam's width exponents on fixed memory, `NADAM_SCHEDULE` stated; run bound by the
   dominating Nesterov filter). Adamax's and Adafactor's refusals name the window-max log factor and the rho_t schedule.
   At torch 2.14.1 defaults: 5 of 15 classes derived (SGD, Adam, AdamW, NAdam, RMSprop), 10 refused with reasons.
+- **Stock optimizer coverage, round 4 (2026-12-24).** torch Muon (bfloat16 quintic over max(||M||_F, eps) as an
+  orthogonaliser rule: its rounding, lifted by the quintic's linear gain, adds a Theta(1) off-span ||O||_F^2, so
+  exponents stay, the row space is not kept, a rank-one first step and the TP limit are refused; `adjust_lr_fn` as
+  `ShapeScaled`, Lean `shape_scaled_entry`, crossover at the fans' meeting; refused on a table stored transposed),
+  RAdam (`step_schedules.Rectified`; first step lr g through `Transform.first_step_transform` /
+  `Optimizer.first_steps`), Adagrad (`step_schedules.Accumulated`; `Transform.step_clock` moves the duration rule's
+  base lr and eps by K^1/2: lr B^0 D^0 at the matched horizon). `read_optimizer` takes several optimizers. The TP
+  limit applies dampened SGD's zero-state term. At torch 2.14.1: 8 of 15 classes derived, 7 refused with reasons.

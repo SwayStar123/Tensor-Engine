@@ -698,6 +698,12 @@ class Transform:
         return self
 
     @property
+    def step_clock(self) -> tuple[Fraction, Fraction]:
+        """(p, q): at step t its step is t^p times its steady reading's, eps added to a quantity t^q its steady
+        reading's (`step_schedules.Accumulated`); the duration rule moves the base lr by K^-p and eps by K^q."""
+        return Fraction(0), Fraction(0)
+
+    @property
     def gradient_free_step(self) -> bool:
         """Its step size does not scale with the gradient: its output's gradient grade is 0 in every regime."""
         return {grade.gradient for grade in self.output.grades} == {0}
@@ -1017,6 +1023,7 @@ class Wrapper(Transform):
     unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
+    step_clock = _inner("step_clock")
 
     @property
     def first_step_transform(self):
@@ -2415,7 +2422,11 @@ class Orthogonal(Transform):
     orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ
     executable = True
     normalises_after_filter = True
-    keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
+    @property
+    def keeps_row_space(self):
+        # U V^T: the polar factor of M has M's row space (the damping only scales M); bfloat16 rounding, lifted by the
+        # quintic's linear gain, leaves it (`newton_schulz.bfloat16_saturated_branch`)
+        return self.orthogonaliser.rules.formed is not Formed.BFLOAT16
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     covariant = True            # the exact polar's rank cut is relative to the top singular value
 
@@ -2597,6 +2608,10 @@ class Orthogonal(Transform):
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
+        if self.orthogonaliser.rules.formed is Formed.BFLOAT16:
+            raise LimitRefusal(f"limit of transform {self}: its bfloat16 rounding, lifted by the quintic's linear gain, "
+                               "leaves the span of the gradient's factors with Theta(1) singular values "
+                               "(`newton_schulz.bfloat16_saturated_branch`), which the limit's D K X^T cannot hold")
         return ORTHOGONAL
 
     def first_step(self, law, betas):

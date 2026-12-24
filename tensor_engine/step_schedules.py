@@ -3,6 +3,8 @@
 
 * `Rectified`: RAdam (Liu et al. 2020, torch.optim.RAdam): bias-corrected momentum steps while the second moment's
   variance estimate rho_t is at most 5, then Adam's step times the rectification r_t rising to 1.
+* `Accumulated`: Adagrad (Duchi et al. 2011, torch.optim.Adagrad): the gradient over the root of its undecayed sum of
+  squares, t^-1/2 times a uniform-mean RMSprop step (`Transform.step_clock`).
 
 Registered with `calculus` on import (`Transform.__init_subclass__`).
 """
@@ -10,9 +12,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 
 from .assumptions import Stated
-from .calculus import Elementwise, Identity, MemoryClass, OneUseDirection, StepForm, Wrapper, _inner
+from .calculus import Elementwise, Identity, MemoryClass, OneUseDirection, SecondMoment, StepForm, Wrapper, _inner
+from .damped import consumed
+from .update_norms import PostSecondMoment
 
 RECTIFIED_THRESHOLD = 5.0       # torch.optim.RAdam rectifies where rho_t > 5
 RADAM_TRANSIENT = Stated(
@@ -21,11 +26,23 @@ RADAM_TRANSIENT = Stated(
     "- beta2) - 1; rho_t ~ t as beta2 -> 1, so about the first 5 steps), then lr r_t m_hat / (sqrt(v_hat) + eps / "
     "sqrt(1 - beta2^t)), r_t = sqrt((rho_t - 4)(rho_t - 2) rho_inf / ((rho_inf - 4)(rho_inf - 2) rho_t)) in (0, 1] "
     "rising to 1 over ~1 / (1 - beta2) steps. The rules read the steady step (r = 1: Adam's) for every step past the "
-    "first, whose entry is the executed lr g (m_hat_1 = g, `Transform.first_step_transform`). Steps 2 to the switch "
-    "are lr m_hat, a convex combination of the gradients so far, of the first's order where the gradient's scale holds "
-    "over those steps; they and the rectified warm-up are a fixed count of steps only at a fixed beta2: the memory is "
-    "fixed. The un-rectified steps are at most the steady step's size only where the gradient's entries are O(1) per "
-    "unit of its entry: the derived first-step change says where they are not.")
+    "first, whose map is the executed lr g (m_hat_1 = g, `Transform.first_step_transform`). The un-rectified steps "
+    "number about 5 at any beta2 near 1 (rho_t ~ t - t^2 (1 - beta2) / 6), a count fixed in steps: steps 2 to the "
+    "switch are lr m_hat, of gradient degree 1 like the first, read as the steady step (an Adam step of the first's "
+    "order only where the gradient's entries are O(1)): the first step's derived change, not the steady one, is "
+    "theirs. The r_t warm-up runs on Adam's bias-correction clock with r_t in (0, 1], so it moves no exponent; the "
+    "memory is held fixed, as NAdam's fixed-count transient (`NADAM_SCHEDULE`), since the rules derive no transient "
+    "whose length moves with the horizon.")
+
+ADAGRAD_ACCUMULATION = Stated(
+    "adagrad accumulation",
+    "torch.optim.Adagrad (lr_decay = 0, initial_accumulator_value = 0) steps lr g / (sqrt(S_t) + eps), S_t the sum of "
+    "the t gradients' squares = t V_t, V_t their uniform mean: lr t^-1/2 g / (sqrt(V_t) + t^-1/2 eps). Each step is a "
+    "degree-0 per-entry division (|u| <= 1) with eps tracking sqrt(S_t), so the width exponents are the uncorrected "
+    "RMSprop's, its first step Sign(g) exactly. Along duration, read at a fixed fraction s = t / K of the run, V_t's gap "
+    "1 / t moves with the horizon (hybrid memory) and the base lr and eps carry K^1/2 beside the constant-lr rule's: "
+    "the s^-1/2 step and 1 / s gap profiles are taken as fixed in normalised time, as the iso-horizon rule's clocks "
+    "are; the profile's s^-1/2 start is integrable, but the early steps it weights are not shown to match across K.")
 
 
 def rho(t: int, beta2: float) -> float:
@@ -93,3 +110,42 @@ class Rectified(Wrapper):
     def unit_ball(self):
         """None: Adam's divisor, a preconditioner, not a norm."""
         return None
+
+
+@dataclass(frozen=True)
+class Accumulated(PostSecondMoment):
+    """Adagrad: Q(G) / (sqrt(S) + eps), S <- S + Q(G)^2 per entry, never decayed (`ADAGRAD_ACCUMULATION`). Every
+    exponent and its first step are `PostSecondMoment`'s at beta = 0 (V_1 = Q^2, |u| <= 1); its memory is the run's."""
+    inner: Identity = Identity(memory_class=MemoryClass.FIXED, form=None)
+    beta: float = 0.0
+    own_assumptions = (ADAGRAD_ACCUMULATION,)
+    step_clock = (Fraction(-1, 2), Fraction(1, 2))
+    memory_class = MemoryClass.HYBRID       # S's uniform mean on the horizon clock; no first moment
+
+    def __post_init__(self):
+        if self.inner != Identity(memory_class=MemoryClass.FIXED, form=None) or self.beta or SecondMoment(self.block) is not SecondMoment.ENTRY:
+            raise ValueError(f"Accumulated over {self.inner.name}, block {self.block}, beta {self.beta}: Adagrad sums the "
+                             "plain gradient's squares per entry")
+        super().__post_init__()
+
+    @property
+    def name(self):
+        return "adagrad"
+
+    @classmethod
+    def variants(cls):
+        return (cls(),)
+
+    @property
+    def imposed_memory(self):
+        return ()
+
+    def execute(self, g, state, t, betas, eps, *, weight=None):
+        import torch
+
+        self._executed()
+        if "sum" not in state:
+            state["sum"] = torch.zeros_like(g)
+        state["sum"].addcmul_(g, g)
+        root = state["sum"].sqrt()
+        return g / (root + consumed(eps, self._root, root, rows=True))

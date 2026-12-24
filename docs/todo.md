@@ -1093,10 +1093,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
-- **Stock optimizers still refused (`stock_reading.REFUSED`).** torch Muon needs an orthogonaliser rule for its bfloat16
-  `max(||M||_F, eps)` normalisation (its `adjust_lr_fn` factors are lr exponents, given in the refusal); Adamax a
-  running-max step-bound claim and estimator (and its window-max log factor under slow memory); Adagrad, RAdam,
-  Adafactor, ASGD (`lambd`) step-indexed schedules (RAdam: a step-one degree differing from the steady one); RMSprop's momentum a filter after a normaliser, `centered` an SNR-sized step.
+- **Stock optimizers still refused (`stock_reading.REFUSED`).** Adamax a running-max step-bound claim and estimator
+  (and its window-max log factor under slow memory); Adafactor its t^-0.8 beta2 clock, rho_t = min(lr, t^-1/2) (a
+  crossing at t = lr^-2) and eps1 as a floor; ASGD (`lambd`) its crossing schedule; RMSprop's momentum a filter after a
+  normaliser (no calculus piece: the duration rule and the TP limit read the gradient's filter), `centered` an
+  SNR-sized step. Muon's `ShapeScaled` on a table stored (fan-in, fan-out) is refused: derive the stored side.
+  RAdam's steps 2 to ~5 (lr m_hat, degree 1) are read as the steady step (stated): read them through the onset
+  recurrence. Adagrad's and RMSprop's duration rules need a declared stationary response.
   `validate`'s zero-state abstention (1 - beta1 scaling along batch / duration) also fires on dampened SGD, whose first
   tap is exactly G: condition it on the first step depending on the zero state.
   amsgrad's `RUN_MAX_SECOND_MOMENT` could be decided by `onset.peak_gradients` (a step g / g_peak) instead of stated.

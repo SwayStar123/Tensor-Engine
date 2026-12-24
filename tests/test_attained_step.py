@@ -19,12 +19,13 @@ from tensor_engine.grades import Grade
 from tensor_engine.dual import Dual
 from tensor_engine.filter_transforms import AdEMAMix, Corrected, ScheduledNesterov
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from tensor_engine.newton_schulz import spectrum_status
+from tensor_engine.newton_schulz import Orthogonaliser, spectrum_status
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.relative import Relative
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, NORMUON_STEP, Balanced, Clipped,
-                                        PostSecondMoment, SignOrthogonal, UnitRMS)
+from tensor_engine.step_schedules import Accumulated, Rectified
+from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, MUON_LR_ADJUSTMENTS, NORMUON_STEP, Balanced, Clipped,
+                                        PostSecondMoment, ShapeScaled, SignOrthogonal, UnitRMS)
 
 
 SHIPPED = tuple(v for v in (getattr(tensor_engine, name) for name in tensor_engine.__all__) if isinstance(v, Optimizer))
@@ -49,7 +50,8 @@ def test_the_decision_per_executed_variant():
     assert needs == {"adam", "adam_factored", "adam_mini_rows", "adam_mini_columns", "shampoo", "soap", "adam_trust",
                      "adam_factored_clipped_relative", "muon_rows_moment_rms", "sign_muon_entry_moment_rms",
                      "adam_factored_clipped", "ademamix_adam", "mars_adam", "lion", "sgd_trust", "balanced",
-                     "mars_lion", "muon", "muon_rms", "mars_muon", "adam_amsgrad", "sgd_no_momentum_entry_moment", "nadam"}
+                     "mars_lion", "muon", "muon_rms", "mars_muon", "adam_amsgrad", "sgd_no_momentum_entry_moment", "nadam",
+                     "radam", "adagrad", "muon_shape1_r0c0_r1/2c-1/2", "muon_shape0.2_r1/2c0_r0c1/2"}
     assert {t.name for t in VARIANTS if not t.gradient_free_step and t.damping is None} == {"sgd", "sgd_nesterov",
                                                                                            "sgd_dampening0.5"}
 
@@ -63,9 +65,9 @@ def _walk():
 
 
 def _step(transform, scale=1.0, eps=1e-8):
-    """The executed (8, 6) step after two float64 gradients, from a fresh state."""
+    """The executed (8, 6) step after eight float64 gradients (past RAdam's un-rectified ~5), from a fresh state."""
     gen = torch.Generator().manual_seed(0)
-    gradients = [torch.randn(8, 6, generator=gen, dtype=torch.float64) for _ in range(2)]
+    gradients = [torch.randn(8, 6, generator=gen, dtype=torch.float64) for _ in range(8)]
     weight = torch.randn(8, 6, generator=gen, dtype=torch.float64)
     state = {}
     for t, g in enumerate(gradients, 1):
@@ -316,8 +318,10 @@ WRAPPED = [UnitRMS(Orthogonal()), UnitRMS(FIXED_ADAM, by="actual"), Clipped(Orth
            *(PostSecondMoment(Orthogonal(), block) for block in BLOCKS),
            *(UnitRMS(PostSecondMoment(Orthogonal(), block), by="actual") for block in BLOCKS),
            Relative(Orthogonal()), Relative(Orthogonal(), normalised=False), Relative(FIXED_ADAM),
-           Corrected(Orthogonal()), Corrected(), AdEMAMix(), ScheduledNesterov()]
-ROW_SPACE_CASES = [*VARIANTS, *WRAPPED, SignOrthogonal(), *(Dual(kind=k) for k in ("spectral", "rows", "columns", "sign")),
+           Corrected(Orthogonal()), Corrected(), AdEMAMix(), ScheduledNesterov(), Rectified(), Accumulated(),
+           ShapeScaled(Orthogonal(), *MUON_LR_ADJUSTMENTS["original"])]
+BFLOAT16 = [t for t in VARIANTS if getattr(getattr(t, "inner", None), "orthogonaliser", None) is Orthogonaliser.NEWTON_SCHULZ_BF16]
+ROW_SPACE_CASES = [*(t for t in VARIANTS if t not in BFLOAT16), *WRAPPED, SignOrthogonal(), *(Dual(kind=k) for k in ("spectral", "rows", "columns", "sign")),
                    NORMUON_STEP, ADAMUON_STEP, Grafted(Identity(memory_class="fixed"), Orthogonal()),
                    Grafted(Orthogonal(), Elementwise(damped=False)), Grafted(Orthogonal(), Dual(kind="columns")),
                    Grafted(FIXED_ADAM, Identity(memory_class="fixed"))]
@@ -361,6 +365,20 @@ def test_keeps_row_space_is_what_the_executed_step_does(transform):
     """Declared True: the executed rows stay in M's row space; declared False: they leave it, except the listed
     conservative declarations (each with its reason)."""
     _check_row_space(transform)
+
+
+@pytest.mark.parametrize("transform", BFLOAT16, ids=lambda t: t.name)
+def test_bfloat16_newton_schulz_leaves_a_rank_one_gradients_row_space(transform):
+    """Declared not to keep it (`newton_schulz.bfloat16_saturated_branch`): on rank-one gradients the rounding the
+    quintic lifts is a Theta(1) share of the step, outside the gradients' row space (O(u) at full rank)."""
+    assert not transform.keeps_row_space
+    gen = torch.Generator().manual_seed(3)
+    x = torch.randn(1, 64, generator=gen, dtype=torch.float64)
+    state = {}
+    for t in range(1, 4):
+        u = transform.execute(torch.randn(64, 1, generator=gen, dtype=torch.float64) @ x, state, t, BETAS, 1e-8)
+    basis = x / x.norm()
+    assert (u - u @ basis.T @ basis).norm() > 0.5 * u.norm()
 
 
 def test_every_wrapper_class_is_checked():
