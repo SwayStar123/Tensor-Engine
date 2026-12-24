@@ -327,6 +327,14 @@ def engine(cfg):
 TRACE_BATCH = 8    # the traced sequences of every stage but coord, whose reference names its run's (`design.DESIGN`)
 
 
+def traced_engine(key):
+    """The engine arm's trace of `_engine_key`'s config, as derived from."""
+    builder, example = _builders(key)
+    axes, (batch, tokens) = dict(key[6]), key[7]     # the trace axes and reference
+    return trace(builder, example, None, {"idx": "BT"}, axes=axes,
+                 scale_bases={"batch": batch, "tokens": tokens}, objective=CROSS_ENTROPY)
+
+
 def _builders(key):
     """The model builder and example input the engine traces; module conformance rebuilds the model with them. The
     builder takes the traced axes as keywords; an untraced one's size is the config's (`HELD`)."""
@@ -440,10 +448,7 @@ class EngineRefusal(RuntimeError):
 
 @lru_cache(maxsize=None)
 def _cached_engine(key):
-    builder, example = _builders(key)
-    axes, (batch, tokens) = dict(key[6]), key[7]     # `_engine_key`'s trace axes and reference
-    traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
-                   scale_bases={"batch": batch, "tokens": tokens}, objective=CROSS_ENTROPY)
+    traced = traced_engine(key)
     derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM, MultiplierFree(), training=engine_training(derivation))
 

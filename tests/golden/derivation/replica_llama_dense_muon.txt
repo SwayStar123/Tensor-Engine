@@ -1,0 +1,823 @@
+=== llama_dense / muon / default
+  param tok.weight: sigma=1 mu=1 grad=n^-1 struct=flat
+  param blocks.0.attn_norm.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param blocks.0.mixer.wq.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.0.mixer.wk.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.0.mixer.wv.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.0.mixer.wo.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.0.mlp_norm.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param blocks.0.mlp.w1.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.0.mlp.w3.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.0.mlp.w2.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.1.attn_norm.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param blocks.1.mixer.wq.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.1.mixer.wk.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.1.mixer.wv.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.1.mixer.wo.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.1.mlp_norm.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param blocks.1.mlp.w1.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.1.mlp.w3.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.1.mlp.w2.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.2.attn_norm.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param blocks.2.mixer.wq.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.2.mixer.wk.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.2.mixer.wv.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.2.mixer.wo.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.2.mlp_norm.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param blocks.2.mlp.w1.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.2.mlp.w3.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.2.mlp.w2.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.3.attn_norm.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param blocks.3.mixer.wq.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.3.mixer.wk.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.3.mixer.wv.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.3.mixer.wo.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.3.mlp_norm.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param blocks.3.mlp.w1.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.3.mlp.w3.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param blocks.3.mlp.w2.weight: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
+  param norm.weight: sigma=1 mu=1 grad=n^-1 struct=sign
+  param out.weight: sigma=n^-1 mu=n^-1 grad=1 struct=flat
+  forward tok_ids: 1
+  forward tok.weight: 1
+  forward blocks.0.attn_norm.weight: 1
+  forward blocks.0.mixer.wq.weight: 1
+  forward view: 1
+  forward blocks.0.mixer.wk.weight: 1
+  forward view_1: 1
+  forward blocks.0.mixer.wv.weight: 1
+  forward view_2: 1
+  forward rms_norm: 1
+  forward rms_norm_1: 1
+  forward rotary: 1
+  forward rotary_1: 1
+  forward scaled_dot_product_attention_key_shared: 1
+  forward scaled_dot_product_attention_value_shared: 1
+  forward scaled_dot_product_attention_scores: 1
+  forward scaled_dot_product_attention_probs: 1
+  forward scaled_dot_product_attention: 1
+  forward reshape: 1
+  forward blocks.0.mixer.wo.weight: 1
+  forward add: 1
+  forward blocks.0.mlp_norm.weight: 1
+  forward blocks.0.mlp.w1.weight: 1
+  forward silu: 1
+  forward blocks.0.mlp.w3.weight: 1
+  forward mul: 1
+  forward blocks.0.mlp.w2.weight: 1
+  forward add_1: 1
+  forward blocks.1.attn_norm.weight: 1
+  forward blocks.1.mixer.wq.weight: 1
+  forward view_3: 1
+  forward blocks.1.mixer.wk.weight: 1
+  forward view_4: 1
+  forward blocks.1.mixer.wv.weight: 1
+  forward view_5: 1
+  forward rms_norm_2: 1
+  forward rms_norm_3: 1
+  forward rotary_2: 1
+  forward rotary_3: 1
+  forward scaled_dot_product_attention_1_key_shared: 1
+  forward scaled_dot_product_attention_1_value_shared: 1
+  forward scaled_dot_product_attention_1_scores: 1
+  forward scaled_dot_product_attention_1_probs: 1
+  forward scaled_dot_product_attention_1: 1
+  forward reshape_1: 1
+  forward blocks.1.mixer.wo.weight: 1
+  forward add_2: 1
+  forward blocks.1.mlp_norm.weight: 1
+  forward blocks.1.mlp.w1.weight: 1
+  forward silu_1: 1
+  forward blocks.1.mlp.w3.weight: 1
+  forward mul_1: 1
+  forward blocks.1.mlp.w2.weight: 1
+  forward add_3: 1
+  forward blocks.2.attn_norm.weight: 1
+  forward blocks.2.mixer.wq.weight: 1
+  forward view_6: 1
+  forward blocks.2.mixer.wk.weight: 1
+  forward view_7: 1
+  forward blocks.2.mixer.wv.weight: 1
+  forward view_8: 1
+  forward rms_norm_4: 1
+  forward rms_norm_5: 1
+  forward rotary_4: 1
+  forward rotary_5: 1
+  forward scaled_dot_product_attention_2_key_shared: 1
+  forward scaled_dot_product_attention_2_value_shared: 1
+  forward scaled_dot_product_attention_2_scores: 1
+  forward scaled_dot_product_attention_2_probs: 1
+  forward scaled_dot_product_attention_2: 1
+  forward reshape_2: 1
+  forward blocks.2.mixer.wo.weight: 1
+  forward add_4: 1
+  forward blocks.2.mlp_norm.weight: 1
+  forward blocks.2.mlp.w1.weight: 1
+  forward silu_2: 1
+  forward blocks.2.mlp.w3.weight: 1
+  forward mul_2: 1
+  forward blocks.2.mlp.w2.weight: 1
+  forward add_5: 1
+  forward blocks.3.attn_norm.weight: 1
+  forward blocks.3.mixer.wq.weight: 1
+  forward view_9: 1
+  forward blocks.3.mixer.wk.weight: 1
+  forward view_10: 1
+  forward blocks.3.mixer.wv.weight: 1
+  forward view_11: 1
+  forward rms_norm_6: 1
+  forward rms_norm_7: 1
+  forward rotary_6: 1
+  forward rotary_7: 1
+  forward scaled_dot_product_attention_3_key_shared: 1
+  forward scaled_dot_product_attention_3_value_shared: 1
+  forward scaled_dot_product_attention_3_scores: 1
+  forward scaled_dot_product_attention_3_probs: 1
+  forward scaled_dot_product_attention_3: 1
+  forward reshape_3: 1
+  forward blocks.3.mixer.wo.weight: 1
+  forward add_6: 1
+  forward blocks.3.mlp_norm.weight: 1
+  forward blocks.3.mlp.w1.weight: 1
+  forward silu_3: 1
+  forward blocks.3.mlp.w3.weight: 1
+  forward mul_3: 1
+  forward blocks.3.mlp.w2.weight: 1
+  forward add_7: 1
+  forward norm.weight: 1
+  forward out.weight: n^(-1/2)
+  delta tok_ids: None
+  delta tok.weight: 1
+  delta blocks.0.attn_norm.weight: 1
+  delta blocks.0.mixer.wq.weight: 1
+  delta view: 1
+  delta blocks.0.mixer.wk.weight: 1
+  delta view_1: 1
+  delta blocks.0.mixer.wv.weight: 1
+  delta view_2: 1
+  delta rms_norm: 1
+  delta rms_norm_1: 1
+  delta rotary: 1
+  delta rotary_1: 1
+  delta scaled_dot_product_attention_key_shared: 1
+  delta scaled_dot_product_attention_value_shared: 1
+  delta scaled_dot_product_attention_scores: 1
+  delta scaled_dot_product_attention_probs: 1
+  delta scaled_dot_product_attention: 1
+  delta reshape: 1
+  delta blocks.0.mixer.wo.weight: 1
+  delta add: 1
+  delta blocks.0.mlp_norm.weight: 1
+  delta blocks.0.mlp.w1.weight: 1
+  delta silu: 1
+  delta blocks.0.mlp.w3.weight: 1
+  delta mul: 1
+  delta blocks.0.mlp.w2.weight: 1
+  delta add_1: 1
+  delta blocks.1.attn_norm.weight: 1
+  delta blocks.1.mixer.wq.weight: 1
+  delta view_3: 1
+  delta blocks.1.mixer.wk.weight: 1
+  delta view_4: 1
+  delta blocks.1.mixer.wv.weight: 1
+  delta view_5: 1
+  delta rms_norm_2: 1
+  delta rms_norm_3: 1
+  delta rotary_2: 1
+  delta rotary_3: 1
+  delta scaled_dot_product_attention_1_key_shared: 1
+  delta scaled_dot_product_attention_1_value_shared: 1
+  delta scaled_dot_product_attention_1_scores: 1
+  delta scaled_dot_product_attention_1_probs: 1
+  delta scaled_dot_product_attention_1: 1
+  delta reshape_1: 1
+  delta blocks.1.mixer.wo.weight: 1
+  delta add_2: 1
+  delta blocks.1.mlp_norm.weight: 1
+  delta blocks.1.mlp.w1.weight: 1
+  delta silu_1: 1
+  delta blocks.1.mlp.w3.weight: 1
+  delta mul_1: 1
+  delta blocks.1.mlp.w2.weight: 1
+  delta add_3: 1
+  delta blocks.2.attn_norm.weight: 1
+  delta blocks.2.mixer.wq.weight: 1
+  delta view_6: 1
+  delta blocks.2.mixer.wk.weight: 1
+  delta view_7: 1
+  delta blocks.2.mixer.wv.weight: 1
+  delta view_8: 1
+  delta rms_norm_4: 1
+  delta rms_norm_5: 1
+  delta rotary_4: 1
+  delta rotary_5: 1
+  delta scaled_dot_product_attention_2_key_shared: 1
+  delta scaled_dot_product_attention_2_value_shared: 1
+  delta scaled_dot_product_attention_2_scores: 1
+  delta scaled_dot_product_attention_2_probs: 1
+  delta scaled_dot_product_attention_2: 1
+  delta reshape_2: 1
+  delta blocks.2.mixer.wo.weight: 1
+  delta add_4: 1
+  delta blocks.2.mlp_norm.weight: 1
+  delta blocks.2.mlp.w1.weight: 1
+  delta silu_2: 1
+  delta blocks.2.mlp.w3.weight: 1
+  delta mul_2: 1
+  delta blocks.2.mlp.w2.weight: 1
+  delta add_5: 1
+  delta blocks.3.attn_norm.weight: 1
+  delta blocks.3.mixer.wq.weight: 1
+  delta view_9: 1
+  delta blocks.3.mixer.wk.weight: 1
+  delta view_10: 1
+  delta blocks.3.mixer.wv.weight: 1
+  delta view_11: 1
+  delta rms_norm_6: 1
+  delta rms_norm_7: 1
+  delta rotary_6: 1
+  delta rotary_7: 1
+  delta scaled_dot_product_attention_3_key_shared: 1
+  delta scaled_dot_product_attention_3_value_shared: 1
+  delta scaled_dot_product_attention_3_scores: 1
+  delta scaled_dot_product_attention_3_probs: 1
+  delta scaled_dot_product_attention_3: 1
+  delta reshape_3: 1
+  delta blocks.3.mixer.wo.weight: 1
+  delta add_6: 1
+  delta blocks.3.mlp_norm.weight: 1
+  delta blocks.3.mlp.w1.weight: 1
+  delta silu_3: 1
+  delta blocks.3.mlp.w3.weight: 1
+  delta mul_3: 1
+  delta blocks.3.mlp.w2.weight: 1
+  delta add_7: 1
+  delta norm.weight: 1
+  delta out.weight: 1
+  own tok_ids: None
+  own tok.weight: 1
+  own blocks.0.attn_norm.weight: 1
+  own blocks.0.mixer.wq.weight: 1
+  own view: 1
+  own blocks.0.mixer.wk.weight: 1
+  own view_1: 1
+  own blocks.0.mixer.wv.weight: 1
+  own view_2: 1
+  own rms_norm: 1
+  own rms_norm_1: 1
+  own rotary: 1
+  own rotary_1: 1
+  own scaled_dot_product_attention_key_shared: 1
+  own scaled_dot_product_attention_value_shared: 1
+  own scaled_dot_product_attention_scores: 1
+  own scaled_dot_product_attention_probs: 1
+  own scaled_dot_product_attention: 1
+  own reshape: 1
+  own blocks.0.mixer.wo.weight: 1
+  own add: 1
+  own blocks.0.mlp_norm.weight: 1
+  own blocks.0.mlp.w1.weight: 1
+  own silu: 1
+  own blocks.0.mlp.w3.weight: 1
+  own mul: 1
+  own blocks.0.mlp.w2.weight: 1
+  own add_1: 1
+  own blocks.1.attn_norm.weight: 1
+  own blocks.1.mixer.wq.weight: 1
+  own view_3: 1
+  own blocks.1.mixer.wk.weight: 1
+  own view_4: 1
+  own blocks.1.mixer.wv.weight: 1
+  own view_5: 1
+  own rms_norm_2: 1
+  own rms_norm_3: 1
+  own rotary_2: 1
+  own rotary_3: 1
+  own scaled_dot_product_attention_1_key_shared: 1
+  own scaled_dot_product_attention_1_value_shared: 1
+  own scaled_dot_product_attention_1_scores: 1
+  own scaled_dot_product_attention_1_probs: 1
+  own scaled_dot_product_attention_1: 1
+  own reshape_1: 1
+  own blocks.1.mixer.wo.weight: 1
+  own add_2: 1
+  own blocks.1.mlp_norm.weight: 1
+  own blocks.1.mlp.w1.weight: 1
+  own silu_1: 1
+  own blocks.1.mlp.w3.weight: 1
+  own mul_1: 1
+  own blocks.1.mlp.w2.weight: 1
+  own add_3: 1
+  own blocks.2.attn_norm.weight: 1
+  own blocks.2.mixer.wq.weight: 1
+  own view_6: 1
+  own blocks.2.mixer.wk.weight: 1
+  own view_7: 1
+  own blocks.2.mixer.wv.weight: 1
+  own view_8: 1
+  own rms_norm_4: 1
+  own rms_norm_5: 1
+  own rotary_4: 1
+  own rotary_5: 1
+  own scaled_dot_product_attention_2_key_shared: 1
+  own scaled_dot_product_attention_2_value_shared: 1
+  own scaled_dot_product_attention_2_scores: 1
+  own scaled_dot_product_attention_2_probs: 1
+  own scaled_dot_product_attention_2: 1
+  own reshape_2: 1
+  own blocks.2.mixer.wo.weight: 1
+  own add_4: 1
+  own blocks.2.mlp_norm.weight: 1
+  own blocks.2.mlp.w1.weight: 1
+  own silu_2: 1
+  own blocks.2.mlp.w3.weight: 1
+  own mul_2: 1
+  own blocks.2.mlp.w2.weight: 1
+  own add_5: 1
+  own blocks.3.attn_norm.weight: 1
+  own blocks.3.mixer.wq.weight: 1
+  own view_9: 1
+  own blocks.3.mixer.wk.weight: 1
+  own view_10: 1
+  own blocks.3.mixer.wv.weight: 1
+  own view_11: 1
+  own rms_norm_6: 1
+  own rms_norm_7: 1
+  own rotary_6: 1
+  own rotary_7: 1
+  own scaled_dot_product_attention_3_key_shared: 1
+  own scaled_dot_product_attention_3_value_shared: 1
+  own scaled_dot_product_attention_3_scores: 1
+  own scaled_dot_product_attention_3_probs: 1
+  own scaled_dot_product_attention_3: 1
+  own reshape_3: 1
+  own blocks.3.mixer.wo.weight: 1
+  own add_6: 1
+  own blocks.3.mlp_norm.weight: 1
+  own blocks.3.mlp.w1.weight: 1
+  own silu_3: 1
+  own blocks.3.mlp.w3.weight: 1
+  own mul_3: 1
+  own blocks.3.mlp.w2.weight: 1
+  own add_7: 1
+  own norm.weight: 1
+  own out.weight: 1
+  grad out.weight: 1
+  grad norm.weight: n^-1
+  grad add_7: n^-1
+  grad blocks.3.mlp.w2.weight: n^-1
+  grad mul_3: n^-1
+  grad blocks.3.mlp.w3.weight: n^-1
+  grad silu_3: n^-1
+  grad blocks.3.mlp.w1.weight: n^-1
+  grad blocks.3.mlp_norm.weight: n^-1
+  grad add_6: n^-1
+  grad blocks.3.mixer.wo.weight: n^-1
+  grad reshape_3: n^-1
+  grad scaled_dot_product_attention_3: n^-1
+  grad scaled_dot_product_attention_3_probs: n^-1
+  grad scaled_dot_product_attention_3_scores: n^-1
+  grad scaled_dot_product_attention_3_value_shared: n^-1
+  grad scaled_dot_product_attention_3_key_shared: n^-1
+  grad rotary_7: n^-1
+  grad rotary_6: n^-1
+  grad rms_norm_7: n^-1
+  grad rms_norm_6: n^-1
+  grad view_11: n^-1
+  grad blocks.3.mixer.wv.weight: n^-1
+  grad view_10: n^-1
+  grad blocks.3.mixer.wk.weight: n^-1
+  grad view_9: n^-1
+  grad blocks.3.mixer.wq.weight: n^-1
+  grad blocks.3.attn_norm.weight: n^-1
+  grad add_5: n^-1
+  grad blocks.2.mlp.w2.weight: n^-1
+  grad mul_2: n^-1
+  grad blocks.2.mlp.w3.weight: n^-1
+  grad silu_2: n^-1
+  grad blocks.2.mlp.w1.weight: n^-1
+  grad blocks.2.mlp_norm.weight: n^-1
+  grad add_4: n^-1
+  grad blocks.2.mixer.wo.weight: n^-1
+  grad reshape_2: n^-1
+  grad scaled_dot_product_attention_2: n^-1
+  grad scaled_dot_product_attention_2_probs: n^-1
+  grad scaled_dot_product_attention_2_scores: n^-1
+  grad scaled_dot_product_attention_2_value_shared: n^-1
+  grad scaled_dot_product_attention_2_key_shared: n^-1
+  grad rotary_5: n^-1
+  grad rotary_4: n^-1
+  grad rms_norm_5: n^-1
+  grad rms_norm_4: n^-1
+  grad view_8: n^-1
+  grad blocks.2.mixer.wv.weight: n^-1
+  grad view_7: n^-1
+  grad blocks.2.mixer.wk.weight: n^-1
+  grad view_6: n^-1
+  grad blocks.2.mixer.wq.weight: n^-1
+  grad blocks.2.attn_norm.weight: n^-1
+  grad add_3: n^-1
+  grad blocks.1.mlp.w2.weight: n^-1
+  grad mul_1: n^-1
+  grad blocks.1.mlp.w3.weight: n^-1
+  grad silu_1: n^-1
+  grad blocks.1.mlp.w1.weight: n^-1
+  grad blocks.1.mlp_norm.weight: n^-1
+  grad add_2: n^-1
+  grad blocks.1.mixer.wo.weight: n^-1
+  grad reshape_1: n^-1
+  grad scaled_dot_product_attention_1: n^-1
+  grad scaled_dot_product_attention_1_probs: n^-1
+  grad scaled_dot_product_attention_1_scores: n^-1
+  grad scaled_dot_product_attention_1_value_shared: n^-1
+  grad scaled_dot_product_attention_1_key_shared: n^-1
+  grad rotary_3: n^-1
+  grad rotary_2: n^-1
+  grad rms_norm_3: n^-1
+  grad rms_norm_2: n^-1
+  grad view_5: n^-1
+  grad blocks.1.mixer.wv.weight: n^-1
+  grad view_4: n^-1
+  grad blocks.1.mixer.wk.weight: n^-1
+  grad view_3: n^-1
+  grad blocks.1.mixer.wq.weight: n^-1
+  grad blocks.1.attn_norm.weight: n^-1
+  grad add_1: n^-1
+  grad blocks.0.mlp.w2.weight: n^-1
+  grad mul: n^-1
+  grad blocks.0.mlp.w3.weight: n^-1
+  grad silu: n^-1
+  grad blocks.0.mlp.w1.weight: n^-1
+  grad blocks.0.mlp_norm.weight: n^-1
+  grad add: n^-1
+  grad blocks.0.mixer.wo.weight: n^-1
+  grad reshape: n^-1
+  grad scaled_dot_product_attention: n^-1
+  grad scaled_dot_product_attention_probs: n^-1
+  grad scaled_dot_product_attention_scores: n^-1
+  grad scaled_dot_product_attention_value_shared: n^-1
+  grad scaled_dot_product_attention_key_shared: n^-1
+  grad rotary_1: n^-1
+  grad rotary: n^-1
+  grad rms_norm_1: n^-1
+  grad rms_norm: n^-1
+  grad view_2: n^-1
+  grad blocks.0.mixer.wv.weight: n^-1
+  grad view_1: n^-1
+  grad blocks.0.mixer.wk.weight: n^-1
+  grad view: n^-1
+  grad blocks.0.mixer.wq.weight: n^-1
+  grad blocks.0.attn_norm.weight: n^-1
+  grad tok.weight: n^-1
+  grad tok_ids: 1
+  issues=[]
+  stated=['Gaussian init draws', 'activation gradient independence', 'at least two visible keys', 'attained accumulated update', 'attained alignment', 'attained change not cancelled', 'attained grown action on a new vector', 'attained score scale', 'attained step magnitude', 'attained training-scale gradient sum', 'backward alignment', 'bounded radial share', 'bounded radial share beyond the sample', 'canonical built part', 'change terms not anticorrelated', 'coefficient-gradient independence', 'common part of copy sum at scaled_dot_product_attention_1_key_shared', 'common part of copy sum at scaled_dot_product_attention_1_value_shared', 'common part of copy sum at scaled_dot_product_attention_2_key_shared', 'common part of copy sum at scaled_dot_product_attention_2_value_shared', 'common part of copy sum at scaled_dot_product_attention_3_key_shared', 'common part of copy sum at scaled_dot_product_attention_3_value_shared', 'common part of copy sum at scaled_dot_product_attention_key_shared', 'common part of copy sum at scaled_dot_product_attention_value_shared', 'conditional projection moments', 'conditionally Gaussian update coherence', 'consumer-sum noncancellation', 'contraction forward moments', 'dense gradient support', 'dense gradient support beyond the sample', 'fixed id law', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor attenuation attained in training', 'floored divisor eps-free branch at blocks.0.attn_norm.weight', 'floored divisor eps-free branch at blocks.0.mlp_norm.weight', 'floored divisor eps-free branch at blocks.1.attn_norm.weight', 'floored divisor eps-free branch at blocks.1.mlp_norm.weight', 'floored divisor eps-free branch at blocks.2.attn_norm.weight', 'floored divisor eps-free branch at blocks.2.mlp_norm.weight', 'floored divisor eps-free branch at blocks.3.attn_norm.weight', 'floored divisor eps-free branch at blocks.3.mlp_norm.weight', 'floored divisor eps-free branch at norm.weight', 'floored divisor eps-free branch at rms_norm', 'floored divisor eps-free branch at rms_norm_1', 'floored divisor eps-free branch at rms_norm_2', 'floored divisor eps-free branch at rms_norm_3', 'floored divisor eps-free branch at rms_norm_4', 'floored divisor eps-free branch at rms_norm_5', 'floored divisor eps-free branch at rms_norm_6', 'floored divisor eps-free branch at rms_norm_7', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'floored divisor gradient at its mean moment in training', 'gradient independence', 'grown regroup cells divide', 'head-averaged scores', 'monomial domain', 'monomial moments', 'monomial scales', 'monomial small ball', 'non-lazy tensor at blocks.0.attn_norm.weight', 'non-lazy tensor at blocks.0.mixer.wk.weight', 'non-lazy tensor at blocks.0.mixer.wo.weight', 'non-lazy tensor at blocks.0.mixer.wq.weight', 'non-lazy tensor at blocks.0.mixer.wv.weight', 'non-lazy tensor at blocks.0.mlp.w1.weight', 'non-lazy tensor at blocks.0.mlp.w2.weight', 'non-lazy tensor at blocks.0.mlp.w3.weight', 'non-lazy tensor at blocks.0.mlp_norm.weight', 'non-lazy tensor at blocks.1.attn_norm.weight', 'non-lazy tensor at blocks.1.mixer.wk.weight', 'non-lazy tensor at blocks.1.mixer.wo.weight', 'non-lazy tensor at blocks.1.mixer.wq.weight', 'non-lazy tensor at blocks.1.mixer.wv.weight', 'non-lazy tensor at blocks.1.mlp.w1.weight', 'non-lazy tensor at blocks.1.mlp.w2.weight', 'non-lazy tensor at blocks.1.mlp.w3.weight', 'non-lazy tensor at blocks.1.mlp_norm.weight', 'non-lazy tensor at blocks.2.attn_norm.weight', 'non-lazy tensor at blocks.2.mixer.wk.weight', 'non-lazy tensor at blocks.2.mixer.wo.weight', 'non-lazy tensor at blocks.2.mixer.wq.weight', 'non-lazy tensor at blocks.2.mixer.wv.weight', 'non-lazy tensor at blocks.2.mlp.w1.weight', 'non-lazy tensor at blocks.2.mlp.w2.weight', 'non-lazy tensor at blocks.2.mlp.w3.weight', 'non-lazy tensor at blocks.2.mlp_norm.weight', 'non-lazy tensor at blocks.3.attn_norm.weight', 'non-lazy tensor at blocks.3.mixer.wk.weight', 'non-lazy tensor at blocks.3.mixer.wo.weight', 'non-lazy tensor at blocks.3.mixer.wq.weight', 'non-lazy tensor at blocks.3.mixer.wv.weight', 'non-lazy tensor at blocks.3.mlp.w1.weight', 'non-lazy tensor at blocks.3.mlp.w2.weight', 'non-lazy tensor at blocks.3.mlp.w3.weight', 'non-lazy tensor at blocks.3.mlp_norm.weight', 'non-lazy tensor at norm.weight', 'non-lazy tensor at out.weight', 'non-lazy tensor at reshape', 'non-lazy tensor at reshape_1', 'non-lazy tensor at reshape_2', 'non-lazy tensor at reshape_3', 'non-lazy tensor at rms_norm', 'non-lazy tensor at rms_norm_1', 'non-lazy tensor at rms_norm_2', 'non-lazy tensor at rms_norm_3', 'non-lazy tensor at rms_norm_4', 'non-lazy tensor at rms_norm_5', 'non-lazy tensor at rms_norm_6', 'non-lazy tensor at rms_norm_7', 'non-lazy tensor at rotary', 'non-lazy tensor at rotary_1', 'non-lazy tensor at rotary_2', 'non-lazy tensor at rotary_3', 'non-lazy tensor at rotary_4', 'non-lazy tensor at rotary_5', 'non-lazy tensor at rotary_6', 'non-lazy tensor at rotary_7', 'non-lazy tensor at scaled_dot_product_attention', 'non-lazy tensor at scaled_dot_product_attention_1', 'non-lazy tensor at scaled_dot_product_attention_1_key_shared', 'non-lazy tensor at scaled_dot_product_attention_1_probs', 'non-lazy tensor at scaled_dot_product_attention_1_scores', 'non-lazy tensor at scaled_dot_product_attention_2', 'non-lazy tensor at scaled_dot_product_attention_2_key_shared', 'non-lazy tensor at scaled_dot_product_attention_2_probs', 'non-lazy tensor at scaled_dot_product_attention_2_scores', 'non-lazy tensor at scaled_dot_product_attention_3', 'non-lazy tensor at scaled_dot_product_attention_3_key_shared', 'non-lazy tensor at scaled_dot_product_attention_3_probs', 'non-lazy tensor at scaled_dot_product_attention_3_scores', 'non-lazy tensor at scaled_dot_product_attention_key_shared', 'non-lazy tensor at scaled_dot_product_attention_probs', 'non-lazy tensor at scaled_dot_product_attention_scores', 'non-lazy tensor at silu', 'non-lazy tensor at silu_1', 'non-lazy tensor at silu_2', 'non-lazy tensor at silu_3', 'nondegenerate read at blocks.0.mlp.w1.weight (input 0, input) at silu', 'nondegenerate read at blocks.1.mlp.w1.weight (input 0, input) at silu_1', 'nondegenerate read at blocks.2.mlp.w1.weight (input 0, input) at silu_2', 'nondegenerate read at blocks.3.mlp.w1.weight (input 0, input) at silu_3', 'nondegenerate read at scaled_dot_product_attention_1_scores (input 0, input) at scaled_dot_product_attention_1_probs', 'nondegenerate read at scaled_dot_product_attention_2_scores (input 0, input) at scaled_dot_product_attention_2_probs', 'nondegenerate read at scaled_dot_product_attention_3_scores (input 0, input) at scaled_dot_product_attention_3_probs', 'nondegenerate read at scaled_dot_product_attention_scores (input 0, input) at scaled_dot_product_attention_probs', 'normaliser input not cancelled, generic constants', 'operand coordinates uncorrelated', 'orthogonal input-covariance capture', 'orthogonal saturated Newton-Schulz branch', 'orthogonal_flat_spectrum', 'post-filter normalisation memory class', 'product change moments', 'product scale coefficient', "propagation split's draw law", 'random backward independence', 'readout coherence, generic constants', 'row-space share', 'signed sum separation', 'spread attention', 'spread attention beyond the sample', 'sum term moments', 'summed backward noncancellation', 'summed terms not anticorrelated', 'symmetric activation input', 'traced power laws along width', 'trained random backward independence', 'unbuilt change independence', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'value independence', 'values-gradient independence']
+  conventions=['diagnostic crossover constant', 'premises read broadly']
+  factors={}
+  coupled=[]
+  joint_optimality_unchecked=[]
+--- rules mup None
+param                      shape          multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+-------------------------  -------------  ----------  --------  --------  --------  --------  -------  -------
+tok.weight                 n256 x f50304  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+blocks.0.attn_norm.weight  n256           1           1         1         n^-1      1         1        1
+blocks.0.mixer.wq.weight   n256 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.0.mixer.wk.weight   n64 x n256     1           n^(-1/2)  1         1         1         1        1
+blocks.0.mixer.wv.weight   n64 x n256     1           n^(-1/2)  1         1         1         1        1
+blocks.0.mixer.wo.weight   n256 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.0.mlp_norm.weight   n256           1           1         1         n^-1      1         1        1
+blocks.0.mlp.w1.weight     n704 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.0.mlp.w3.weight     n704 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.0.mlp.w2.weight     n256 x n704    1           n^(-1/2)  1         1         1         1        1
+blocks.1.attn_norm.weight  n256           1           1         1         n^-1      1         1        1
+blocks.1.mixer.wq.weight   n256 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.1.mixer.wk.weight   n64 x n256     1           n^(-1/2)  1         1         1         1        1
+blocks.1.mixer.wv.weight   n64 x n256     1           n^(-1/2)  1         1         1         1        1
+blocks.1.mixer.wo.weight   n256 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.1.mlp_norm.weight   n256           1           1         1         n^-1      1         1        1
+blocks.1.mlp.w1.weight     n704 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.1.mlp.w3.weight     n704 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.1.mlp.w2.weight     n256 x n704    1           n^(-1/2)  1         1         1         1        1
+blocks.2.attn_norm.weight  n256           1           1         1         n^-1      1         1        1
+blocks.2.mixer.wq.weight   n256 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.2.mixer.wk.weight   n64 x n256     1           n^(-1/2)  1         1         1         1        1
+blocks.2.mixer.wv.weight   n64 x n256     1           n^(-1/2)  1         1         1         1        1
+blocks.2.mixer.wo.weight   n256 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.2.mlp_norm.weight   n256           1           1         1         n^-1      1         1        1
+blocks.2.mlp.w1.weight     n704 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.2.mlp.w3.weight     n704 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.2.mlp.w2.weight     n256 x n704    1           n^(-1/2)  1         1         1         1        1
+blocks.3.attn_norm.weight  n256           1           1         1         n^-1      1         1        1
+blocks.3.mixer.wq.weight   n256 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.3.mixer.wk.weight   n64 x n256     1           n^(-1/2)  1         1         1         1        1
+blocks.3.mixer.wv.weight   n64 x n256     1           n^(-1/2)  1         1         1         1        1
+blocks.3.mixer.wo.weight   n256 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.3.mlp_norm.weight   n256           1           1         1         n^-1      1         1        1
+blocks.3.mlp.w1.weight     n704 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.3.mlp.w3.weight     n704 x n256    1           n^(-1/2)  1         1         1         1        1
+blocks.3.mlp.w2.weight     n256 x n704    1           n^(-1/2)  1         1         1         1        1
+norm.weight                n256           1           1         1         n^-1      1         1        1
+out.weight                 f50304 x n256  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+uncredited: act_lipschitz 273, adam_step_bound 273, add_forward 273, attend_backward_probs 273, attend_backward_values 273, attend_mean_plus_noise 273, broadcast_backward_sum 273, contract_backward_keys 273, contract_backward_queries 273, contract_init_forward 273, equicorrelated_sum 273, gain_param_gradient 273, linear_backward_random 273, linear_init_forward 273, linear_lookup_rows 273, monomial_exponent 273, mul_backward 273, mul_forward 273, newton_schulz_band 273, propagation_split 273, reshape_backward_scatter 273, rms_norm_backward 273, softmax_derivative 273, softmax_uniform_init 273, spectral_entry_scale 273, weight_decay_equilibrium 273
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+param                      shape          multiplier  init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
+-------------------------  -------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
+tok.weight                 n256 x f50304  1           1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.0.mixer.wq.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mixer.wk.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mixer.wv.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mixer.wo.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.0.mlp.w1.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mlp.w3.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mlp.w2.weight     n256 x n704    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.1.mixer.wq.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mixer.wk.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mixer.wv.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mixer.wo.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.1.mlp.w1.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mlp.w3.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mlp.w2.weight     n256 x n704    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.2.mixer.wq.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mixer.wk.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mixer.wv.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mixer.wo.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.2.mlp.w1.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mlp.w3.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mlp.w2.weight     n256 x n704    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.3.mixer.wq.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mixer.wk.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mixer.wv.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mixer.wo.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.3.mlp.w1.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mlp.w3.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mlp.w2.weight     n256 x n704    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+norm.weight                n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+out.weight                 f50304 x n256  1           n^-1      undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+verified: 0 proved, 0 derived, 183 stated, 0 conformance-failed, 90 undetermined
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+param                      shape          multiplier  init std  lr                         eps                wd                         1-beta1  1-beta2
+-------------------------  -------------  ----------  --------  -------------------------  -----------------  -------------------------  -------  -------
+tok.weight                 n256 x f50304  1           1         B^(1/2) D^(-1/2) n^(1/2)   B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.0.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.0.mixer.wq.weight   n256 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.0.mixer.wk.weight   n64 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.0.mixer.wv.weight   n64 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.0.mixer.wo.weight   n256 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.0.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.0.mlp.w1.weight     n704 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.0.mlp.w3.weight     n704 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.0.mlp.w2.weight     n256 x n704    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.1.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.1.mixer.wq.weight   n256 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.1.mixer.wk.weight   n64 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.1.mixer.wv.weight   n64 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.1.mixer.wo.weight   n256 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.1.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.1.mlp.w1.weight     n704 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.1.mlp.w3.weight     n704 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.1.mlp.w2.weight     n256 x n704    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.2.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.2.mixer.wq.weight   n256 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.2.mixer.wk.weight   n64 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.2.mixer.wv.weight   n64 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.2.mixer.wo.weight   n256 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.2.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.2.mlp.w1.weight     n704 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.2.mlp.w3.weight     n704 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.2.mlp.w2.weight     n256 x n704    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.3.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.3.mixer.wq.weight   n256 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.3.mixer.wk.weight   n64 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.3.mixer.wv.weight   n64 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.3.mixer.wo.weight   n256 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.3.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.3.mlp.w1.weight     n704 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.3.mlp.w3.weight     n704 x n256    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+blocks.3.mlp.w2.weight     n256 x n704    1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
+norm.weight                n256           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+out.weight                 f50304 x n256  1           n^-1      B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(1/2)   B^(1/2) D^(-1/2) n^(1/2)   1        1
+verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+param                      shape          multiplier  init std  lr                                                                                                              eps                                                                                                             wd                                                                                                              1-beta1  1-beta2
+-------------------------  -------------  ----------  --------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  -------  -------
+tok.weight                 n256 x f50304  1           1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.attn_norm.weight  n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.0.mixer.wq.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mixer.wk.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mixer.wv.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mixer.wo.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mlp_norm.weight   n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.0.mlp.w1.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mlp.w3.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mlp.w2.weight     n256 x n704    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.attn_norm.weight  n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.1.mixer.wq.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mixer.wk.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mixer.wv.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mixer.wo.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mlp_norm.weight   n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.1.mlp.w1.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mlp.w3.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mlp.w2.weight     n256 x n704    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.attn_norm.weight  n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.2.mixer.wq.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mixer.wk.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mixer.wv.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mixer.wo.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mlp_norm.weight   n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.2.mlp.w1.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mlp.w3.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mlp.w2.weight     n256 x n704    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.attn_norm.weight  n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.3.mixer.wq.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mixer.wk.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mixer.wv.weight   n64 x n256     1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mixer.wo.weight   n256 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mlp_norm.weight   n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.3.mlp.w1.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mlp.w3.weight     n704 x n256    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mlp.w2.weight     n256 x n704    1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+norm.weight                n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+out.weight                 f50304 x n256  1           n^-1      undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+verified: 0 proved, 0 derived, 156 stated, 0 conformance-failed, 117 undetermined
+--- rules unit None
+param                      shape          multiplier  init std  lr       eps       wd        1-beta1  1-beta2
+-------------------------  -------------  ----------  --------  -------  --------  --------  -------  -------
+tok.weight                 n256 x f50304  1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.0.attn_norm.weight  n256           1           1         1        n^-1      1         1        1
+blocks.0.mixer.wq.weight   n256 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.0.mixer.wk.weight   n64 x n256     n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.0.mixer.wv.weight   n64 x n256     n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.0.mixer.wo.weight   n256 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.0.mlp_norm.weight   n256           1           1         1        n^-1      1         1        1
+blocks.0.mlp.w1.weight     n704 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.0.mlp.w3.weight     n704 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.0.mlp.w2.weight     n256 x n704    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.1.attn_norm.weight  n256           1           1         1        n^-1      1         1        1
+blocks.1.mixer.wq.weight   n256 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.1.mixer.wk.weight   n64 x n256     n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.1.mixer.wv.weight   n64 x n256     n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.1.mixer.wo.weight   n256 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.1.mlp_norm.weight   n256           1           1         1        n^-1      1         1        1
+blocks.1.mlp.w1.weight     n704 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.1.mlp.w3.weight     n704 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.1.mlp.w2.weight     n256 x n704    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.2.attn_norm.weight  n256           1           1         1        n^-1      1         1        1
+blocks.2.mixer.wq.weight   n256 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.2.mixer.wk.weight   n64 x n256     n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.2.mixer.wv.weight   n64 x n256     n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.2.mixer.wo.weight   n256 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.2.mlp_norm.weight   n256           1           1         1        n^-1      1         1        1
+blocks.2.mlp.w1.weight     n704 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.2.mlp.w3.weight     n704 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.2.mlp.w2.weight     n256 x n704    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.3.attn_norm.weight  n256           1           1         1        n^-1      1         1        1
+blocks.3.mixer.wq.weight   n256 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.3.mixer.wk.weight   n64 x n256     n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.3.mixer.wv.weight   n64 x n256     n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.3.mixer.wo.weight   n256 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.3.mlp_norm.weight   n256           1           1         1        n^-1      1         1        1
+blocks.3.mlp.w1.weight     n704 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.3.mlp.w3.weight     n704 x n256    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+blocks.3.mlp.w2.weight     n256 x n704    n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+norm.weight                n256           1           1         1        n^-1      1         1        1
+out.weight                 f50304 x n256  n^-1        1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+param                      shape          multiplier  init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
+-------------------------  -------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
+tok.weight                 n256 x f50304  1           1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.0.mixer.wq.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mixer.wk.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mixer.wv.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mixer.wo.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.0.mlp.w1.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mlp.w3.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.0.mlp.w2.weight     n256 x n704    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.1.mixer.wq.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mixer.wk.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mixer.wv.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mixer.wo.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.1.mlp.w1.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mlp.w3.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.1.mlp.w2.weight     n256 x n704    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.2.mixer.wq.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mixer.wk.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mixer.wv.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mixer.wo.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.2.mlp.w1.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mlp.w3.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.2.mlp.w2.weight     n256 x n704    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.3.mixer.wq.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mixer.wk.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mixer.wv.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mixer.wo.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+blocks.3.mlp.w1.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mlp.w3.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+blocks.3.mlp.w2.weight     n256 x n704    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+norm.weight                n256           1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+out.weight                 f50304 x n256  n^-1        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+verified: 0 proved, 0 derived, 183 stated, 0 conformance-failed, 90 undetermined
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+param                      shape          multiplier  init std  lr                        eps                wd                         1-beta1  1-beta2
+-------------------------  -------------  ----------  --------  ------------------------  -----------------  -------------------------  -------  -------
+tok.weight                 n256 x f50304  1           1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.0.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.0.mixer.wq.weight   n256 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.0.mixer.wk.weight   n64 x n256     n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.0.mixer.wv.weight   n64 x n256     n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.0.mixer.wo.weight   n256 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.0.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.0.mlp.w1.weight     n704 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.0.mlp.w3.weight     n704 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.0.mlp.w2.weight     n256 x n704    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.1.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.1.mixer.wq.weight   n256 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.1.mixer.wk.weight   n64 x n256     n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.1.mixer.wv.weight   n64 x n256     n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.1.mixer.wo.weight   n256 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.1.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.1.mlp.w1.weight     n704 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.1.mlp.w3.weight     n704 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.1.mlp.w2.weight     n256 x n704    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.2.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.2.mixer.wq.weight   n256 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.2.mixer.wk.weight   n64 x n256     n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.2.mixer.wv.weight   n64 x n256     n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.2.mixer.wo.weight   n256 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.2.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.2.mlp.w1.weight     n704 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.2.mlp.w3.weight     n704 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.2.mlp.w2.weight     n256 x n704    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.3.attn_norm.weight  n256           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.3.mixer.wq.weight   n256 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.3.mixer.wk.weight   n64 x n256     n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.3.mixer.wv.weight   n64 x n256     n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.3.mixer.wo.weight   n256 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.3.mlp_norm.weight   n256           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+blocks.3.mlp.w1.weight     n704 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.3.mlp.w3.weight     n704 x n256    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+blocks.3.mlp.w2.weight     n256 x n704    n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+norm.weight                n256           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
+out.weight                 f50304 x n256  n^-1        1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
+verified: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+param                      shape          multiplier  init std  lr                                                                                                              eps                                                                                                             wd                                                                                                              1-beta1  1-beta2
+-------------------------  -------------  ----------  --------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  --------------------------------------------------------------------------------------------------------------  -------  -------
+tok.weight                 n256 x f50304  1           1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.attn_norm.weight  n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.0.mixer.wq.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mixer.wk.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mixer.wv.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mixer.wo.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mlp_norm.weight   n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.0.mlp.w1.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mlp.w3.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.0.mlp.w2.weight     n256 x n704    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.attn_norm.weight  n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.1.mixer.wq.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mixer.wk.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mixer.wv.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mixer.wo.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mlp_norm.weight   n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.1.mlp.w1.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mlp.w3.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.1.mlp.w2.weight     n256 x n704    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.attn_norm.weight  n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.2.mixer.wq.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mixer.wk.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mixer.wv.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mixer.wo.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mlp_norm.weight   n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.2.mlp.w1.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mlp.w3.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.2.mlp.w2.weight     n256 x n704    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.attn_norm.weight  n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.3.mixer.wq.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mixer.wk.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mixer.wv.weight   n64 x n256     n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mixer.wo.weight   n256 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mlp_norm.weight   n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+blocks.3.mlp.w1.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mlp.w3.weight     n704 x n256    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+blocks.3.mlp.w2.weight     n256 x n704    n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+norm.weight                n256           1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+out.weight                 f50304 x n256  n^-1        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
+verified: 0 proved, 0 derived, 156 stated, 0 conformance-failed, 117 undetermined
