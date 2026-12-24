@@ -2,9 +2,11 @@
 from fractions import Fraction
 
 import pytest
+import torch
+from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, parameterize
-
+from tensor_engine import ADAM, MSE, SGD, Mono, derive, derive_for, parameterize, trace
+from tensor_engine.frontend import multiplier
 from tensor_engine.model_zoo.models import deep_transformer
 from tests import references as ref
 from .patching import patch_depth_coherence
@@ -150,3 +152,42 @@ def test_depth_coherence_recorded_reference_table_consistency():
     assert {("res_attn", Fraction(-1, 2)), ("res_mlp", Fraction(-1, 2))} <= choices
     half = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",))
     assert half.unresolved == [] and half.lazy()["W_down"] == Mono.of(depth="-1/2")
+
+
+def test_branch_scale_is_the_same_with_and_without_the_residual_marker():
+    """Protects the derived branch scale: it depends on the function family, not on whether `multiplier` marks it."""
+    width, data = 32, torch.randn(4, 8)
+
+    class Block(nn.Module):
+        def __init__(self, marked):
+            super().__init__()
+            self.marked = marked
+            self.norm = nn.RMSNorm(width, eps=1e-6, elementwise_affine=False)
+            self.down = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            out = self.down(torch.relu(self.norm(x)))
+            return x + (multiplier(out, "res") if self.marked else out)
+
+    class Net(nn.Module):
+        def __init__(self, depth, marked):
+            super().__init__()
+            self.Win = nn.Linear(8, width, bias=False)
+            self.blocks = nn.ModuleList(Block(marked) for _ in range(depth))
+            self.norm = nn.RMSNorm(width, eps=1e-6, elementwise_affine=False)
+            self.wout = nn.Linear(width, 1, bias=False)
+
+        def forward(self, x):
+            x = self.Win(x)
+            for block in self.blocks:
+                x = block(x)
+            return self.wout(self.norm(x))
+
+    def branch_scale(marked):
+        traced = trace(lambda depth: Net(depth, marked), lambda m: (data,), None, {"x": "BF"},
+                       axes={"depth": (1, 2)}, objective=MSE)
+        derivation = derive_for(traced.graph, SGD)
+        init = parameterize(derivation, SGD)["blocks.0.down.weight"].init_std
+        return init + derivation.factors["res"] if marked else init    # monomial product
+
+    assert branch_scale(True) == branch_scale(False)
