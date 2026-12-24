@@ -527,3 +527,23 @@ def test_step_kernels_stay_in_the_cores_ranges():
             assert at_nan == 0
         residual = y - float(slope) * real
         assert bool(((residual >= float(low)) & (residual <= float(high))).all()), fn
+
+
+class _Centred(nn.Module):
+    """A projection less its feature ``reduce`` (an ATen overload called directly, so it is lowered), a readout."""
+    def __init__(self, width, reduce):
+        super().__init__()
+        self.reduce = reduce
+        self.left, self.head = nn.Linear(3, width, bias=False), nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        h = self.left(x)
+        return self.head(h - self.reduce(h, [1], True))
+
+
+@pytest.mark.parametrize("use_export", [False, True], ids=["fx", "dynamo"])
+@pytest.mark.parametrize("reduce", [torch.ops.aten.mean.dim, torch.ops.aten.sum.dim_IntList], ids=["mean", "sum"])
+def test_a_lowered_feature_reduction_of_a_position_free_input_reads_its_feature_axis(reduce, use_export):
+    """A BF value is stored with an inserted size-1 position; the lowered term's torch axis 1 is its features."""
+    trace(lambda width: _Centred(width, reduce), lambda _: (torch.randn(4, 3),), (4, 8), {"x": "BF"},
+          objective=CROSS_ENTROPY, use_export=use_export)

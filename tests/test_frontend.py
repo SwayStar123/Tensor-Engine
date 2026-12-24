@@ -1365,6 +1365,21 @@ def test_graph_check_detects_scalar_gain_gradient_corruption(monkeypatch, input_
         trace(ScalarGain, example, (1, 2), {"x": "BF"})
 
 
+@pytest.mark.parametrize("use_export", [False, True], ids=["fx", "dynamo"])
+def test_graph_check_reads_a_missing_gradient_as_zero_against_an_exactly_zero_one(use_export):
+    """sign's lowered positive(x) - negative(x) has no autograd path where torch's backward is exactly zero."""
+    class Signed(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj, self.head = nn.Linear(3, width, bias=False), nn.Linear(width, 5, bias=False)
+
+        def forward(self, x):
+            return self.head(torch.sign(self.proj(x)))
+
+    trace(Signed, lambda _: (torch.randn(4, 6, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY,
+          use_export=use_export)
+
+
 @pytest.mark.parametrize("stored_shape", [(), (1,)])
 def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_shape):
     class Block(nn.Module):

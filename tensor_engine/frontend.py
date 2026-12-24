@@ -2390,12 +2390,18 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
         _compare_one_projection_gradients(traced, parameters, engine, members, projection, module_gradients,
                                           differentiable_gradients, emulated)
         for input_index, (expected, actual) in enumerate(zip(module_inputs, engine_inputs)):
+            if _no_gradient(expected, actual):
+                continue
             if expected is None or actual is None:
-                if expected is not actual:
-                    raise FrontendError(f"graph check input gradient differs for input {input_index}")
-            else:
-                _compare_check_tensor(expected, actual, f"input gradient for input {input_index}",
-                                      max(1.0, float(expected.detach().abs().max())))
+                raise FrontendError(f"graph check input gradient differs for input {input_index}")
+            _compare_check_tensor(expected, actual, f"input gradient for input {input_index}",
+                                  max(1.0, float(expected.detach().abs().max())))
+
+
+def _no_gradient(a: torch.Tensor | None, b: torch.Tensor | None) -> bool:
+    """Whether neither side has a gradient: no autograd path (None) on one, None or exactly zero on the other."""
+    return (a is None or b is None) and (a is None or not torch.count_nonzero(a)) and (
+        b is None or not torch.count_nonzero(b))
 
 
 def _compare_one_projection_gradients(traced: Traced, parameters, engine,
@@ -2428,13 +2434,13 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
             continue
         graph_gradient = engine.params[key].grad
         module_gradient = gradients.get(id(parameter))
-        if module_gradient is None and graph_gradient is None:
-            continue
         if graph_gradient is not None and _stored_reshaped(traced, engine, engine_name):
             graph_gradient = graph_gradient.reshape_as(parameter)
         if graph_gradient is not None and graph_gradient.shape != parameter.shape:
             raise FrontendError(f"graph check: parameter gradient {name!r} has shape {tuple(parameter.shape)}, "
                                 f"but the graph gradient has {tuple(graph_gradient.shape)}")
+        if _no_gradient(module_gradient, graph_gradient):
+            continue
         missing = module_gradient is None or graph_gradient is None
         if missing:
             difference = math.inf
@@ -7765,6 +7771,8 @@ class _Builder:
         entries = {v for table in tables for v in table.reshape(-1).tolist()}
         if x.kind == "float" and tuple(axis.role for axis in x.axes) != x.storage_axes:
             x = self.materialize_layout(n, x, m, force=True, suffix=f"_{m.name}")
+        if x.kind == "float":       # the term's axes are torch's: its tensor laid out as traced, no inserted position
+            x = self.traced_layout(n, x, m, _unsupported(n.target, n))
         labels = term.laid_out(x.tensor, term.features(x.tensor.dims)) if x.kind == "float" else ()
         finite = x.kind == "const" and len(entries) == 1 and math.isfinite(next(iter(entries)))
         reason = ("" if x.kind == "float" and len(labels) == len(x.axes) or finite
