@@ -83,15 +83,15 @@ None linked.
 6. **VERIFIED, Sophia clipping.** "When $\gamma=1$, all the elements ... are clipped to 1" [P:649] does not follow from clip: an entry with $|m|<h$ stays below 1. The $1/\gamma$ in the bound [P:642] has no source either (clip bounds entries by 1 [P:637]); it is harmless at $\gamma=\Theta(1)$.
 7. **VERIFIED, Muon scope.** The table marks input and output NA, "designed for hidden layers only" [P:366]; the result box gives Muon $\eta=\Theta(1)$ with $n_{l-1}=1$, $n_l=1$ included [P:414-423].
 8. **VERIFIED (typos).** A3 applies $\Delta\mathbf W_l$ to $\mathbf h_l$, not $\mathbf h_{l-1}$ [P:306]. The Sophia spectral condition has $-\lambda\mathbf W$ inside the norm against $+\lambda\mathbf W$ in $\Psi$ [P:624, P:227]. The Llama2 AdamW table labels two rows $1\times10^{-1}$ [P:2024, P:2028].
-9. **VERIFIED, lr stability claim.** "For AdamW ... the optimal learning rate stabilizes after a width of 128" [P:1267], but the NanoGPT minimum at width 1024 is at 2e-2 against 2e-1 elsewhere [P:1355-1357].
+9. **SUSPECTED, lr stability claim.** "For AdamW ... the optimal learning rate stabilizes after a width of 128" [P:1267], but the NanoGPT minimum at width 1024 is at 2e-2 against 2e-1 elsewhere [P:1355-1357]; the losses barely differ (2.5338 vs 2.5356, no seeds stated).
 
 Checked and correct: AdamW lr $c=(0,1)$, $\epsilon\propto1/n_l$ and $\lambda\propto n_{l-1}$ by spectral-norm matching [P:522, P:531, P:534]; Shampoo lr (for rank-one $G=uv^\top$ and pseudo-inverse roots, $L^{-1/4}GR^{-1/4}=\hat u\hat v^\top$, so the upper bound is attained) [P:719]; Muon $c=0$ [P:1219].
 
 ### 9b. Against our files
 Agreements:
-- AdamW lr $1/n_{l-1}$ [P:362] and $\epsilon\propto1/n_l$ [P:531] equal Qiu et al.'s Adam column (`tests/references.py:551`: lr $(1,n^{-1},n^{-1})$, $\epsilon$ $(n^{-1},n^{-1},1)$); `CLAUDE.md:24-25` (ε tracks what it is added to).
+- AdamW lr $1/n_{l-1}$ [P:362] and $\epsilon\propto1/n_l$ [P:531] equal Qiu et al.'s Adam column (`tests/references.py:603`: lr $(1,n^{-1},n^{-1})$, $\epsilon$ $(n^{-1},n^{-1},1)$); `CLAUDE.md:24-25` (ε tracks what it is added to).
 - $\lambda\propto n_{l-1}$ with $\eta\propto1/n_{l-1}$ [P:534] keeps $\eta\lambda$ width-free, the engine's decay principle (`CLAUDE.md:26`; `tensor_engine/calculus.py:308-332`, written for coupled decay); CompleteP's hidden $\lambda\propto n$ is `tests/references.py:70`.
-- Shampoo lr $\sqrt{n_l/n_{l-1}}$ [P:365] equals `tests/references.py:553` and `docs/papers/second_order_mup.md:52`.
+- Shampoo lr $\sqrt{n_l/n_{l-1}}$ [P:365] equals `tests/references.py:605` and `docs/papers/second_order_mup.md:52`.
 - Muon's total coefficient $\sqrt{n_l/n_{l-1}}$ on $\mathbf O$ [P:1201, P:416] equals `tests/references.py:99-101` (`MUON_SPECTRAL`) and, for hidden, `:109`.
 
 Engine run (compiled core; `parameterize(derive_for(mlp(biases=False), OPT), OPT)`; tuples are input, hidden, output): Adam lr $(1,n^{-1},n^{-1})$, $\epsilon$ $(n^{-1},n^{-1},1)$, wd $(1,n,n)$, init $(1,n^{-1/2},n^{-1})$; Shampoo lr $(n^{1/2},1,n^{-1/2})$ (preset and rank-one); Muon coefficient on $\mathbf O$ $(n^{1/2},1,n^{-1/2})$; LAMB lr $(1,n^{-1/2},1)$. All Adam, Shampoo-lr and Muon width cells agree.
@@ -99,22 +99,22 @@ Engine run (compiled core; `parameterize(derive_for(mlp(biases=False), OPT), OPT
 Mismatches:
 - LAMB lr: paper $\Theta(1)$ everywhere [P:364]; the engine derives hidden $n^{-1/2}$ (`tests/test_relative.py:90`), as in 9a.1 (gradient-dominated, $\lambda$ below $n^{1/2}$). Above that crossover decay dominates hidden weights and the paper's step is AdamW-$\mu$P (9a.1), a differing executed rule (next bullet).
 - LAMB decay: the paper's sits inside the normalised direction with $\lambda$ as AdamW [P:550, P:571]; the engine decouples it and takes lr·wd = lr² (`tensor_engine/relative.py:30-33`), so wd follows the lr (`tests/test_relative.py:86`; premise `tensor_engine/relative.py:26-33`). A different executed rule.
-- Shampoo damping: paper width-free $\delta$ [P:721]; Qiu et al. $(n^{-1},1,n)$ (`tests/references.py:553`, `docs/papers/precond_transfer.md:90`); the engine's damping follows the eigenvalue (`tensor_engine/calculus.py:2713-2715`): the rank-one engine $\epsilon$ $(n^{-1},1,n)$ equals Qiu; the full-rank preset's $(n^{-1},n^{-1},n)$ is outside the paper's batch-1 setting.
+- Shampoo damping: paper width-free $\delta$ [P:721]; Qiu et al. $(n^{-1},1,n)$ (`tests/references.py:605`, `docs/papers/precond_transfer.md:90`); the engine's damping follows the eigenvalue (`tensor_engine/calculus.py:2713-2715`): the rank-one engine $\epsilon$ $(n^{-1},1,n)$ equals Qiu; the full-rank preset's $(n^{-1},n^{-1},n)$ is outside the paper's batch-1 setting.
 - Sophia and ADOPT: the engine has neither transform, so nothing is compared (Sophia $\epsilon$: 9a.5).
 - Batch: the paper's linear / square-root heuristics [P:314] are not derived; the engine's batch rules come from its SDE factors (`CLAUDE.md:27`).
 
-Resolution (independent derivation, 2026-12-24): Adam, Shampoo-lr and Muon width cells agree; LAMB lr is a paper error in the gradient-dominated regime and, under the paper's decay-dominated $\lambda$, a differing executed rule (engine decouples decay; crossover $\lambda\sim n^{1/2}$); width-free Shampoo $\delta$ is a paper error for input weights only; Sophia and ADOPT are out of scope.
+Resolution (independent derivation, 2026-12-24):
+
+- LAMB lr: paper error if decay is weak; under its own $\lambda$, a differing executed rule.
+- LAMB decay: differing executed rule (decoupled).
+- Shampoo damping: paper error (input weights only).
+- Sophia, ADOPT, batch heuristics: out of scope.
 
 ## Literal TeX excerpts
 `iclr2026_preprint.tex`:
 ```tex
-AdamW / ADOPT & $\dfrac{\hat{\vecm}^{(t)}}{\sqrt{\hat{\vecv}^{(t)}} + \epsilon} + \lambda \matW_l^{(t)}$ \\ % [P:226]
 Sophia & $\text{clip}\!\left(\dfrac{\vecm^{(t)}}{\max\{ \gamma \vech^{(t)}, \epsilon \}}, 1\right) + \lambda \matW_l^{(t)}$ \\ % [P:227]
-LAMB & $\dfrac{\phi(||\matW_l^{(t)}||_\annot{F})}{||\vecr_l^{(t)} + \lambda \matW_l^{(t)}||_\annot{F}}\left(\vecr_l^{(t)} + \lambda \matW_l^{(t)}\right)$ \\ % [P:228]
-Shampoo & $( \matL^{(t)} )^{-1/4} \; \nabla_{\matW_l^{(t)}} \mathcal{L} \; ( \matR^{(t)})^{-1/4}$ \\ % [P:229]
-Muon & $\sqrt{\frac{n_l}{n_{l-1}}} \matO_l^{(t)}$\\ % [P:230]
     \item Scale the learning rate such that $\Delta \matW_l = - \eta \; n^{-c} \; \Psi( \{ \nabla_{\matW_l} \mathcal{L} \} )$ % [P:246]
-    || \matW_l ||_{*} = \Theta \left( \sqrt{ \frac{n_l}{n_{l-1}} } \right) \quad \text{ and } \quad || \Delta \matW_l ||_{*} = \Theta \left( \sqrt{ \frac{n_l}{n_{l-1}} } \right), \quad \text{ for } \quad l = 1, 2, \hdots, L. % [P:272]
         \left\Vert \Delta \matW_l \vech_l( \vecx_i ) \right\Vert_2 = \Theta \left( \left\Vert \frac{1}{B} \Delta \matW_l^{(i)} \vech_l(\vecx_i) \right\Vert_2 \right). % [P:306]
 Init. Var. & $1 \; \color{red}{(\tfrac{1}{n_{l-1}})}$ & $1 \; \color{red}{(\tfrac{1}{n^2_{l-1}})}$ & $1 \; \color{red}{(\tfrac{1}{n_{l-1}})}$ \\[0.2cm] % [P:360]
 Multiplier & $\tfrac{1}{\sqrt{n_{l-1}}} \; \color{red}{(1)}$ & $\tfrac{1}{n_{l-1}} \; \color{red}{(1)}$ & $\tfrac{1}{\sqrt{n_{l-1}}} \; \color{red}{(1)}$ \\[0.2cm] % [P:361]
@@ -128,26 +128,17 @@ Muon LR (designed for hidden layers only) & NA & NA & $1 \; \color{red}{(-)}$\\ 
 \sigma_l = \Theta \left( \frac{1}{\sqrt{n_{l-1}}} \min \left\{ 1, \sqrt{\frac{n_l}{n_{l-1}}}\right\} \right); \quad \quad \quad \eta = \Theta \left( \sqrt{ \frac{n_l}{n_{l-1}} }\right), % [P:421]
 where $n_{l-1} = 1$ for input weights and $n_l = 1$ for output weights. % [P:423]
 For a linear MLP trained with a batch size of $1$, it can be shown using first order Taylor series expansion that $|| \nabla_{\matW_l} \mathcal{L}||_* = \Theta( \sqrt{\frac{n_{l-1}}{n_l}} )$ \citep[p. 9]{yang2023spectral}. Further, since $\nabla_{\matW_l} \mathcal{L}$ is a rank one matrix, $|| \nabla_{\matW_l} \mathcal{L}||_* = || \nabla_{\vech_l} \mathcal{L} ||_2 || \vech_{l-1} ||_2 = || \nabla_{\vech_l} \mathcal{L} ||_2 \Theta(\sqrt{n_{l-1}})$, using property (\ref{eqn:spec_frob_rank1}) and condition (\ref{eqn:feature_vec_mup}). Then, $|| \nabla_{\vech_l} \mathcal{L} ||_2 = \Theta(1/\sqrt{n_l})$. % [P:434]
-\matW_l^{(t+1)} = \matW_l^{(t)} - \eta^{(t+1)} \left( \frac{\hat{\vecm}^{(t)}}{\sqrt{ \hat{\vecv}^{(t)} } + \epsilon} + \lambda \matW_l^{(t)} \right) % [P:493]
-By fixing $c_1 = 0$ and $c_2 = 1$, the spectral scaling condition in eq.(\ref{eqn:LR_condition}) is satisfied. Therefore, the learning rate for AdamW should be scaled by a factor of $1/n_{l-1}$. Observe that this scaling is consistent with the $\mu$P derived using the tensor programming approach \citep[Table 3]{yang2021tuning}, and this equivalence is highlighted in Table \ref{tab:MuP_table}. Fig. \ref{fig:adamw_cc_loss} further validates our derivation via the coordinate check plots and the \enquote{wider is better} phenomenon observed in the plot on the right. \revised{Since the update rule of ADOPT is similar to AdamW, we discuss $\mu$P for ADOPT in Appendix \ref{sec:app_MuP_derivations}.} % [P:522]
 Typically, HPs like $\beta_1$ and $\beta_2$ are width-independent and have $\Theta(1)$ order of magnitude. Thus, these parameters are not dominant when analyzing the momentum terms and do not require separate scaling rules. Similarly, the adaptive noise term $\epsilon$ requires no scaling if it is fixed at a very small value. However, empirical studies show that $\epsilon$ may affect the performance of $\mu$P under certain training regimes \citep{blake2025umup, dey2025don}. In such cases the scaling law for $\epsilon$ can be derived as follows. From (\ref{eqn:adamw_rule}), we observe that for the above scaling law to hold, the spectral norm of $\epsilon$ should have the same order of magnitude as the spectral norm of $\sqrt{ \hat{v}}$. Now, $|| \sqrt{\hat{v}} ||_* = || \nabla_{\matW_l} \mathcal{L} ||_* = \Theta( \sqrt{n_{l-1}/n_l} )$ and $|| \epsilon \mathbf{1}_{n_l \times n_{l-1}} ||_* \approx \epsilon || \mathbf{1}_{n_l \times n_{l-1}} ||_\annot{F} = \epsilon \Theta( \sqrt{n_l n_{l-1}} )$. Therefore, a factor of $\frac{1}{n_l}$ scales $\epsilon$ to the appropriate order of magnitude. % [P:531]
 \revised{On the other hand, }for the derived $\mu$P scaling to hold for (\ref{eqn:adamw_rule}), the spectral norm of the weight decay term, $|| \lambda \matW_l ||_*$, must have the same order of magnitude as the spectral norm of the gradient term, which is $\Theta( \sqrt{n_l n_{l-1}} )$. Since, $|| \lambda \matW_l ||_* = \lambda || \matW_l ||_* = \lambda \Theta( \sqrt{n_l / n_{l-1}} )$, where the last equality follows from condition (\ref{eqn:spectral_cond}), then $\lambda$ should be scaled by a factor of $n_{l-1}$. The above results are consistent with Table 1 in \citep{dey2025don}. % [P:534]
 From condition (\ref{eqn:spectral_cond}), we know $|| \matW_l ||_\annot{F} \approx || \matW_l ||_* = \Theta \left( \sqrt{ \frac{n_l }{n_{l-1}} } \right)$. Observe that the term in the denominator is the update rule for (\ref{eqn:adamw_rule}) and we can use the result in (\ref{eqn:adam_lamb_scale}) to determine its order of magnitude. Therefore, % [P:556]
 || \vecr_l + \lambda \matW_l ||_\annot{F} = \Theta \left( \sqrt{n_l n_{l-1}} \right) \quad \quad \text{ and } \quad \quad \frac{|| \matW_l ||_\annot{F}}{|| \vecr_l + \lambda \matW_l ||_\annot{F}} = \Theta\left( \frac{1}{n_{l-1}} \right). % [P:559]
 where the second equality follows using the same reasoning as for AdamW. Then condition (\ref{eqn:LR_condition}) holds if $c_1 = c_2 = 0$.} \revised{Note that by invoking result (\ref{eqn:adam_lamb_scale}) from AdamW's analysis to determine the order of magnitude of $||\vecr_l + \lambda \matW_l ||_\annot{F}$ in (\ref{eqn:lamb_scale_intermediate}), we implicitly assume that the HPs $\lambda$ and $\epsilon$ have been appropriately scaled following the analysis in Section \ref{sec:MuP_Adamw}. Therefore, the HPs in (\ref{eqn:lamb}) follow the same scaling rule as (\ref{eqn:adamw_rule}). } % [P:571]
-The above derivation suggests that the update rule for LAMB is implicitly independent of width scaling. Intuitively, this result holds because the layerwise gradient scaling in (\ref{eqn:lamb}) causes the effective learning rate to be different for each layer. % [P:574]
 \frac{\vecm^{(t)}}{ \max{ \{ \gamma \vech^{(t)}, \epsilon \} } }, 1 \right) - \eta^{(t)} \lambda \matW_l^{(t)} % [P:616]
    \frac{\vecm^{(t)}}{ \max{ \{ \gamma \vech^{(t)}, \epsilon \} } }, 1 \right)  - \lambda \matW_l^{(t)} \right\Vert_* = \Theta \left( \sqrt{\frac{n_l}{n_{l-1}}} \right). % [P:624]
 Observe that the clip$(\cdot, 1)$ bounds the coordinate-wise weight updates as, $| [ \Delta \matW_l ]_\annot{i, j} | \le 1$. Therefore, we can compute an upper bound for the Frobenius norm and get % [P:637]
    &\le \eta (n_l)^{-c_1} (n_{l-1})^{-c_2} \frac{1}{\gamma} \Theta( \sqrt{n_l n_{l-1}} ). % [P:642]
-Then, eq. (\ref{eqn:LR_condition}) is satisfied by fixing $c_1 = 0$ and $c_2 = 1$, resulting in the same $\mu$P scaling as AdamW. % [P:644]
 \revised{Note that the momentum terms $\beta_1$ and $\beta_2$ do not require any additional scaling because they have $\Theta(1)$, width-indepedent order of magnitude, where as the HPs $\lambda$ and $\epsilon$ follow the same scaling as the HPs of AdamW because Sophia and AdamW have the same $\mu$P scaling.} % [P:645]
 Additionally, when $\gamma = 1$, all the elements in the weight update are clipped to $1$, and the upper bound holds exactly. Thus, we get the same scaling as AdamW. % [P:649]
-\matW_l^{(t+1)} = \matW_l^{(t)} - \eta^{(t+1)} \left( \matL_l^{(t)} \right)^{-1/4} \nabla_{\matW_l} \mathcal{L} \left( \matR_l^{(t)} \right)^{-1/4} % [P:691]
-\text{where for some } \delta>0, \quad \matL_l^{(t)} &= \matL_l^{(t-1)} + \nabla_{\matW_l} \mathcal{L} \cdot \nabla_{\matW_l} \mathcal{L}^\annot{T} \quad ; \quad \matL_l^{(0)} = \delta \matI \in \real^{n_l \times n_l} \\ % [P:696]
-\quad \matR_l^{(t)} &= \matR_l^{(t-1)} + \nabla_{\matW_l} \mathcal{L}^\annot{T} \cdot \nabla_{\matW_l} \mathcal{L} \quad ; \quad \matR_l^{(0)} = \delta \matI \in \real^{ n_{l-1} \times n_{l-1} } % [P:697]
 Note that the $\delta$ HP in (\ref{eqn:shampoo}) is akin to the momentum HPs in (\ref{eqn:adamw_rule}) and have a $\Theta(1)$ order of magnitude. Therefore, $\delta$ doesn't contribute to the calculations of $\matL_l$ and $\matR_l$, and it doesn't require any further scaling. % [P:721]
 \matW_l^{(t+1)} = \matW_l^{(t)} - \eta^{(t+1)} \sqrt{\frac{n_l}{n_{l-1}}} \matO_l^{(t)} % [P:1201]
-Then condition (\ref{eqn:LR_condition}) holds if $c_1 = c_2 = 0$. Fig. \ref{fig:app_muon_figs} demonstrates the zero-shot learning rate transfer as well as the "wider is better" phenomenon for Muon. % [P:1219]
-Weight decay & 0.1 \\ % [P:1950]
 ```

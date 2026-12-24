@@ -99,11 +99,16 @@ Checked and correct: the $\erf$ drift and diffusion from the Gaussian noise; the
 **Mismatches**
 
 1. $1-\beta_i$: paper $\delta^{1/2}$ [main:486]; `references.py:315-316` $B/D$ (exponent 1 in batch). CLAUDE.md item 7 ties beta clocks to a memory class (`calculus.py:375-379, 423-426`: slow $H$ or fixed $O(1)$), neither of which gives $\delta^{1/2}$. Cause on the paper's side: 9a.2.
-2. $\epsilon$: paper none (9a.3); `references.py:317` batch $-1/2$, and `docs/findings.md:605-607` (engine $B^{-1/2}$). Omission, not a competing rule.
+2. $\epsilon$: paper none (9a.3); `references.py:317` batch $-1/2$, and `docs/findings.md:613-615` (engine $B^{-1/2}$). Omission, not a competing rule.
 3. Duration/steps: paper has no horizon; its Pythia experiment grows $B$ and tokens together at fixed steps [main:2501] and scales lr, $\theta$ by $\sqrt\delta$, where `references.py:313-318` gives no change ($(B/D)^{1/2}=1$). Differing assumption (its criterion is a $t\to\infty$ loss level); its lr shift $10^{-3}\to2\cdot10^{-3}$ is an empirical claim against the matched-horizon reading, on one model. The engine's lr duration power is itself unasserted by default (`tensor_engine/sde.py:272-281`).
 4. Adam regime: paper takes $1-\beta_1=\eta^{1-\zeta}$, $1-\beta_2=\mathcal O(\eta)$ [main:452]; the engine's hybrid limit takes a fixed first filter and a $B/D$ second (`sde.py:341-347`). An intermediate first-moment clock would be a declared `MemoryClocks` (`calculus.py:412-419`); whether the engine's response then agrees is to be checked by derivation.
 
-Resolution (independent derivation, 2026-12-24): the rule $1-\beta\sim\sqrt\delta$ is a paper error (9a.2; trajectory invariance in $s=\delta t$ needs factor $\delta$, the engine's slow class and Malladi's; the bound has no $\beta$ [main:493]); lr and weight decay agree; $\epsilon$ agrees in the $\epsilon\to0$ limit (fixed $\epsilon$ is dropped; keeping it needs $\epsilon\sim B^{-1/2}$); the fixed-steps Pythia path is a differing criterion (stationary level vs iso-horizon trajectory, where the engine predicts no change).
+Resolution (independent derivation, 2026-12-24):
+
+- $1-\beta\propto\sqrt\delta$: paper error (speed of $X$ omits $P^{-1}$).
+- $\epsilon$: paper omission ($\epsilon\to0$ limit only).
+- Fixed-steps path: differing criterion (stationary level against iso-horizon trajectory).
+- Intermediate first-moment clock: open.
 
 ## Literal TeX excerpts
 
@@ -112,8 +117,6 @@ Verbatim lines of the TeX source (runs of spaces collapsed, blank and comment li
 `main.tex`:
 
 ```tex
-\begin{definition}[Weak Approximation]\label{def:weak_approximation} % [main:201]
-& x_{k+1} = x_{k} - \eta \frac{\hat{m}_{k+1}}{\sqrt{\hat{v}_{k+1}}+\epsilon} - \eta \theta x_{k} , \quad \hat{m}_{k} = \frac{m_{k}}{1 - \beta_1^k}, \quad \hat{v}_{k} = \frac{v_{k}}{1 - \beta_2^k}, % [main:423]
 If $f$ is $\mu$-strongly convex and $L$-smooth, $\tr(\nabla^2 f(x)) \leq \mathcal{L}_{\tau}$, $X_*=0$, $\Sigma(x)=\sigma^2 I_d$, and $(\nabla f(x) )^2 = \mathcal{O}(\eta)$, $\Tilde{\eta} = \kappa \eta$, $\Tilde{B}= B \delta$, and $\Tilde{\rho_i} = \alpha_i \rho_i$, and $\Tilde{\theta} = \xi \theta$, AdamW satisfies % [main:475]
 \E[f(X_t) - f(X_*)] \overset{t \rightarrow \infty}{\leq} \frac{\eta \mathcal{L}_\tau \sigma L}{2} \frac{\kappa}{2 \mu \sqrt{B \delta} L + \sigma \xi \theta (L + \mu)}. % [main:480]
 We derive the novel scaling rule by 1) Preserving the upper bound, which requires that $\kappa = \sqrt{\delta}$ and $\xi = \kappa$; % [main:485]
@@ -131,5 +134,4 @@ By enforcing that the speed of $M_t$ and $V_t$ match that of $X_t$, one needs $\
 The analysis of \cite{Malladi2022AdamSDE} suggests that, when scaling batch size $B$ by a factor $\delta$, one also has to scale up $(\uparrow)$ the learning rate $\eta$ by a factor $\sqrt\delta$ and scale down $(\downarrow)$ $\beta_1$ to the value $1-\delta(1-\beta_1)$ and $\beta_2$ to the value $1-\delta(1-\beta_2)$. Our SDE analysis confirms similar rules~(Lemma~\ref{lemma:HPSR_AdamW_Insights}) but % [main:2495]
 \item Additionally suggests scaling up the decoupled weight decay parameter $\theta$ by a factor $\sqrt{\delta}$. % [main:2498]
 \end{enumerate} % [main:2499]
-We test this in the language modeling setting utilizing a Pythia-like 160M parameter transformer architecture~\citep{pythia} trained on 2.5B and 10B tokens from the SlimPajama dataset. We scale up the batch size by a factor of $\delta=4$ and keep the same number of iterations -- i.e., we have 10B tokens of training in the scaled-up runs. The sequence length in all of our experiments is 2048 tokens. We perform two experiments, and report results in Figure \ref{fig:pythia_rms} and Table \ref{tab:beta_values_reduced}: % [main:2501]
 ```

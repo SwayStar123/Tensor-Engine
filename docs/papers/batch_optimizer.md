@@ -122,8 +122,8 @@ Checked and correct: $\gamma'_{\rm samp}=\gamma_{\rm samp}$, $\rho'=\rho$ and bo
 
 Agreements (checked):
 
-- **SDE rule = our slow class.** Slow Muon takes the slow sign's $1-\beta_1\propto B/D$ and per-step decay $\propto B/D$ (`tests/test_optimizer_references.py:187-193, 208-211`), with lr $\propto B/D$ (`docs/research/adam_clock_rule.md:280`; asserted for slow sign at `tests/test_optimizer_references.py:191-192`), so $\lambda$ fixed: [tex:450], to first order in $1-\mu$.
-- **$\sqrt\kappa$ lr and fixed $\mu$** = our fixed-memory rule where derived (Lion, sign, `Dual`, exact-polar Muon: lr $\propto(B/D)^{1/2}$; `docs/research/optimizer_calculus.md:100`, `docs/findings.md:95`, Muon's default is `memory_class=FIXED`, `tensor_engine/calculus.py:2318`; Lion and Muon asserted fixed, `tests/test_optimizer_references.py:202`).
+- **SDE rule = our slow class.** Slow Muon takes the slow sign's $1-\beta_1\propto B/D$ and per-step decay $\propto B/D$ (`tests/test_optimizer_references.py:188-194, 209-212`), with lr $\propto B/D$ (`docs/research/adam_clock_rule.md:280`; asserted for slow sign at `tests/test_optimizer_references.py:192-193`), so $\lambda$ fixed: [tex:450], to first order in $1-\mu$.
+- **$\sqrt\kappa$ lr and fixed $\mu$** = our fixed-memory rule where derived (Lion, sign, `Dual`, exact-polar Muon: lr $\propto(B/D)^{1/2}$; `docs/research/optimizer_calculus.md:100`, `docs/findings.md:103`, Muon's default is `memory_class=FIXED`, `tensor_engine/calculus.py:2318`; Lion and Muon asserted fixed, `tests/test_optimizer_references.py:203`).
 - **CNR transition.** For fixed sign / polar only the $\sqrt B$ end is shipped; the $B$ end ($\eta\propto B/D$, $\lambda\propto1$; no scalar rule in the crossover) is a research note only (`docs/research/adam_clock_rule.md:275-282`, the drift-only rule at line 279), and the engine refuses fixed sign / polar on a mean-dominated scale (fixed-beta stationary response underived). The paper's $\sqrt B$ / $B$ lr limits and "no single exponent" [tex:254-256, 2180] match the note; its regime variable is the SNR $Bw^2\,\mathrm{CNR}$ [tex:2234]. The engine states its family premise in `ISO_HORIZON` (`tensor_engine/sde.py:173-182`).
 - Completed transfer's AdamW row = `COMPLETE_D_P_SCHEDULE` along batch (`tests/references.py:312-319`), Malladi's = `docs/papers/adaptive_sde.md:60-61` (the source of our square-root rule, `tests/references.py:308-310`). Power Lines' $\lambda\propto B$ at fixed lr = `docs/papers/power_lines.md:89`.
 
@@ -131,14 +131,20 @@ Engine runs (compiled core): default `MUON` undetermined; slow `Orthogonal` lr $
 
 Mismatches:
 
-- **Decay under the bound rule.** Engine (fixed memory, derived cases): $\lambda\propto\sqrt{B/D}$, so decay per step $\propto B/D$, total decay over the run fixed (`docs/research/adam_clock_rule.md:275`; Lion's decoupled decay per step checked against $1/K$, `tests/test_optimizer_references.py:196-198`). Paper's bound rule keeps $\lambda$ [tex:476], so decay over the run $\propto\kappa^{-1/2}$. Differing criterion: $\lambda$ is held by assumption ($\mathcal C$'s radius is $\propto1/\lambda$ [tex:1167]); only $\gamma_{\rm FW}$ is optimised. So $\gamma_{\rm FW}\propto\sqrt\kappa$ in the paper against the engine's $\eta\lambda\propto B/D$ (linear in $\kappa$); the paper holds $\lambda$ by choice [tex:462], and the bound cannot rank $\lambda$, since $\mathcal C$'s radius is $a/\lambda$.
+- **Decay under the bound rule.** Engine (fixed memory, derived cases): $\lambda\propto\sqrt{B/D}$, so decay per step $\propto B/D$, total decay over the run fixed (`docs/research/adam_clock_rule.md:275`; Lion's decoupled decay per step checked against $1/K$, `tests/test_optimizer_references.py:197-199`). Paper's bound rule keeps $\lambda$ [tex:476], so decay over the run $\propto\kappa^{-1/2}$. Differing criterion: $\lambda$ is held by assumption ($\mathcal C$'s radius is $\propto1/\lambda$ [tex:1167]); only $\gamma_{\rm FW}$ is optimised. So $\gamma_{\rm FW}\propto\sqrt\kappa$ in the paper against the engine's $\eta\lambda\propto B/D$ (linear in $\kappa$); the paper holds $\lambda$ by choice [tex:462], and the bound cannot rank $\lambda$, since $\mathcal C$'s radius is $a/\lambda$.
 - **SDE rule vs default Muon.** Default Muon is fixed memory (`tensor_engine/calculus.py:2317-2318`), so $\mu'=\mu$, not $\mu^\kappa$; $\mu^\kappa$ is our declared slow class.
 - **LLM selection** (fixed lr, $\lambda_{\rm M}\propto\kappa$) has our decay per step but not our $\sqrt\kappa$ lr. In the paper's grid, $\sqrt\kappa$ for $\eta_{\rm M},\lambda_{\rm M},\eta_{\rm A}$ with $\mu,\beta_1$ fixed, $\beta_2$ transported ranks 9 of 216 (mean regret 0.01209) [tex:3525] and is the 512K winner (`tab:muonw_transfer_batch_best`) [tex:2627]; CIFAR keeps $\lambda$. Empirical: a reference, not a target.
 - **Adam $\beta_1$.** Our default Adam is slow (`tensor_engine/calculus.py:1408`), so both betas move (`calculus.py:423-426`); the paper's selections keep $\beta_1$ and transport at most $\beta_2$ (our hybrid class, `CLAUDE.md` recipe item 7). Empirical; Marek's row matches hybrid.
-- **The open quintic rule** (`docs/todo.md:837-840`, `tests/references.py:687-690`, A10): the paper does not derive it. Its bound rule assumes an exact linear oracle (our exact polar, not the quintic) [tex:1137-1145]; its SDE assumes a $C^2$ map with global bounds and needs no stationary response [tex:926-928, 993-1020]. Its scalar NQM is sign momentum, not the quintic; it suggests $\sqrt\kappa$ is only the noise-dominated end.
+- **The open quintic rule** (`docs/todo.md:837-840`, `tests/references.py:776-779`, A10): the paper does not derive it. Its bound rule assumes an exact linear oracle (our exact polar, not the quintic) [tex:1137-1145]; its SDE assumes a $C^2$ map with global bounds and needs no stationary response [tex:926-928, 993-1020]. Its scalar NQM is sign momentum, not the quintic; it suggests $\sqrt\kappa$ is only the noise-dominated end.
 - **Related notes:** `docs/papers/scg_batch.md` records the source's parameter choices (§4.1) and the $\beta$ plateau behind the empirical row (`scg_batch.md:118`), not this paper's fixed-$\varepsilon$ batch conversion. `docs/papers/lamb.md:61` ($\sqrt\kappa$) and `lars.md:28` (linear) are not in Table 1; `muon_scalable.md`, `mccandlish.md`, `critical_batch.md` state no Muon batch rule to compare.
 
-Resolution (independent derivation, 2026-12-24): (1) SDE rule (lr $\kappa$, $\mu^\kappa$, $\lambda$ fixed) agrees with slow `Orthogonal` at leading order (Nesterov tied-$\omega$ caveat [tex:454]). (2) Bound rule: lr $\sqrt\kappa$ and fixed $\mu$ agree; decay is a differing assumption (the engine holds $\eta/\lambda$, the noise-equilibrium norm; the paper's own branching run used the engine's decay per token [tex:7688]). (3) NQM: the noise end agrees; saturated end: slow / hybrid Adam agrees ($B/D$), fixed sign / polar is refused (a sound gap; drift-only $\eta\sim B/D$, $\lambda\sim1$ is derivable, unshipped). (4) Quintic Muon: the paper derives nothing; open: the $a,g$ exponents of $b_B,\Gamma_B$ ($2a-g=1$), the $D$ exponent and the mean-dominated end.
+Resolution (independent derivation, 2026-12-24):
+
+- Bound-rule decay: differing assumption (fixed $\lambda$ against fixed $\eta/\lambda$).
+- SDE momentum: differing declared class (slow against default fixed).
+- LLM selection, Adam $\beta_1$: empirical references, not targets.
+- Saturated NQM end: fixed sign / polar refused (sound gap).
+- Quintic Muon: open; the paper derives nothing.
 
 ## Literal TeX excerpts
 
@@ -167,21 +173,9 @@ CIFAR & $\sqrt\kappa\,\eta$ & $\mu$ & $\lambda$ \\ % [tex:346]
 \citetalias{granziol2022learningrates} & $\sqrt\kappa\,\eta$ & -- & -- & -- \\ % [tex:369]
 LLM & $\eta$ & $\beta_1$ & $\beta_2^\kappa$ & $\lambda$ \\ % [tex:372]
 CIFAR & $\sqrt\kappa\,\eta$ & $\beta_1$ & $\beta_2$ & $\lambda$ \\ % [tex:373]
-\begin{aligned} M_t &= \mu M_{t-1}+(1-\mu)G_t, & \widetilde M_t &= \omega M_t+(1-\omega)G_t,\\ m_t &= \beta_{1,\rm A}m_{t-1}+(1-\beta_{1,\rm A})g_t, & v_t &= \beta_{2,\rm A}v_{t-1}+(1-\beta_{2,\rm A})g_t^{\odot2},\\ \widehat m_t &= m_t/(1-\beta_{1,\rm A}^{t}), & \widehat v_t &= v_t/(1-\beta_{2,\rm A}^{t}). \end{aligned} % [tex:403]
-\begin{aligned} W_{t+1} &= (1-\eta_{\rm M}\lambda_{\rm M})W_t-\eta_{\rm M}\operatorname{Orth}(\widetilde M_t),\\ \theta_{t+1} &= (1-\eta_{\rm A}\lambda_{\rm A})\theta_t-\eta_{\rm A}\widehat m_t/(\sqrt{\widehat v_t}+\epsilon). \end{aligned} % [tex:406]
 Neither theoretical prescription identifies a rule that is best in both settings. % [tex:418]
 \eta_{\rm M}^{(\kappa)}=\kappa\eta_{\rm M},\qquad \mu^{(\kappa)}=\mu^\kappa,\qquad \lambda_{\rm M}^{(\kappa)}=\lambda_{\rm M}. % [tex:450]
 \eta_{\rm M}^{(\kappa)}=\sqrt{\kappa}\,\eta_{\rm M},\qquad \mu^{(\kappa)}=\mu,\qquad \lambda_{\rm M}^{(\kappa)}=\lambda_{\rm M}. % [tex:476]
-Within language modeling, the best scaling rule also changes across target batch sizes within each setting. The best rules use square-root scaling for both learning rates at $256\mathrm K$ and $512\mathrm K$ tokens, but fixed learning rates and linear matrix weight-decay scaling at $1\mathrm M$ and $2\mathrm M$ (\Cref{fig:muonw_transfer_comparison,app:scaling_experiments}). % [tex:520]
-The best common rules in both settings keep Adam's first-moment coefficient $\beta_1$ and Muon's momentum coefficient $\mu$ fixed as batch size changes (\Cref{app:scaling_experiments}). % [tex:525]
-Specifically, increasing the \emph{curvature-to-noise ratio} (CNR), defined below, shifts the best scaling rule for SignSGD with momentum from approximately square-root toward linear. % [tex:627]
-\begin{equation} \lr'=\kappaBatch\lr, \qquad \mom'=\mom^{\kappaBatch}, \qquad \omega'=\omega, \qquad \wdc'=\wdc \label{eq:sde_scaling_rule} \end{equation} % [tex:941]
-\frac{B\Delta_1}{\tau\gamma} % [tex:1204]
-+L_{\mathrm{sm}}D^2\gamma % [tex:1205]
-\left(\frac12+ % [tex:1206]
-\frac{\omega\mom}{1-\mom}\right) % [tex:1207]
-+\frac{D\sigma}{\sqrt B}\notag\\ % [tex:1208]
-\gamma_\star(\kappa B_0)=\sqrt{\frac{c_1\kappa B_0}{\tau c_2}}=\sqrt{\kappa}\,\gamma_\star(B_0). % [tex:1408]
 \citet{islamov2026role}\textsuperscript{$\ddagger$} & $\kappa\eta$ & $1-\kappa(1-\mu)$ & $\lambda$ & -- & -- & -- & -- \\ % [tex:1443]
 Adam SDE~\citep{malladi2022sdes} & -- & -- & -- & $\sqrt\kappa\,\eta$ & $1-\kappa(1-\beta_1)$ & $1-\kappa(1-\beta_2)$ & -- \\ % [tex:1444]
 Completed transfer~\citep{mlodozeniec2025completed} & -- & -- & -- & $\sqrt\kappa\,\eta$ & $1-\kappa(1-\beta_1)$ & $1-\kappa(1-\beta_2)$ & $\sqrt\kappa\,\lambda$ \\ % [tex:1445]
@@ -198,11 +192,7 @@ Our Frank--Wolfe bound (\Cref{sec:convex}) & $\sqrt\kappa\,\eta$ & $\mu$ & $\lam
 \citet{islamov2026role}\textsuperscript{\S} & $\eta$ & $\mu$ & $\lambda$ & -- & -- & -- & -- \\ % [tex:1462]
 LLM: $216$-rule selection & $\eta$ & $\mu$ & $\kappa\lambda$ & $\eta$ & $\beta_1$ & $\beta_2^\kappa$ & $\lambda$ \\ % [tex:1463]
 CIFAR-5M: $648$-rule selection & $\sqrt\kappa\,\eta$ & $\mu$ & $\lambda$ & $\sqrt\kappa\,\eta$ & $\beta_1$ & $\beta_2$ & $\lambda$ \\ % [tex:1464]
-\label{eq:powerline_scaling_family} % [tex:1534]
 \eta'=\kappa\eta,\qquad % [tex:1576]
 \mu'=1-\kappa(1-\mu),\qquad % [tex:1577]
 \lambda'=\lambda. % [tex:1578]
-\label{eq:islamov_fixed_budget_transfer} % [tex:1579]
-\frac{\eta(B)}{\eta(1)}=\frac{B A(1)}{A(B)}. % [tex:2156]
-Since $\mathrm{erf}(x)\approx 2x/\sqrt\pi$ for small $x$ and $\mathrm{erf}(x)\to1$ for large $x$, the response grows as $\sqrt B$ when noise dominates and saturates when signal dominates, so \eqref{eq:nqm_movement_ansatz} interpolates between $\eta\propto\sqrt B$ and $\eta\propto B$. % [tex:2180]
 ```

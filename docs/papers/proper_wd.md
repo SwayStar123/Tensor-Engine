@@ -94,7 +94,11 @@ Checked and correct: $\sqrt{\eta_2/\lambda_2}\propto d^{-0.75}$ with $\eta_2\pro
 3. **Other references.** `tests/references.py:70` (CompleteP, `docs/papers/completep.md:68`) and Complete(d)P (`docs/papers/complete_d_p.md:189`) record hidden $\lambda\propto n$; `docs/papers/tp5.md:137` says decay scales independently of width. The paper contradicts both.
 4. **Vector decay.** $\lambda_1=0$ [main:268] is a base-constant choice; the engine assigns vectors an exponent from the same equilibrium rule and leaves base constants to tuning. Not an exponent conflict.
 
-Resolution (independent derivation, 2026-12-24): differing assumption (the radius held at steady state: the "update" reading gives $\lambda\propto d$, the engine default; "init" gives $d^0$; the paper's fitted $\rho\sim d^{0.75}$ gives $\sqrt d$). The paper's RMS $\sim\sqrt{\eta/\lambda}$ is right for Adam with $K_a=\Theta(1)$ (`DECAY_EQUILIBRIUM`, `tensor_engine/assumptions.py:1699-1715`). No rule change; the engine treats the reading as a choice (`tensor_engine/calculus.py:315-319, 333-335`).
+Resolution (independent derivation, 2026-12-24):
+
+- Matrix decay, horizon, other references: differing assumption (which alignment, hence radius, is held).
+- Vector decay: no conflict (a base constant).
+- The paper's $\sqrt{\eta/\lambda}$ radius is right under `DECAY_EQUILIBRIUM`'s premises (noise-dominated steps), not from homogeneity.
 
 ## Literal TeX excerpts
 
@@ -103,14 +107,9 @@ Verbatim lines of the TeX source (runs of spaces collapsed, blank and comment li
 `main.tex`:
 
 ```tex
-\item When scaling up the model width $d$, we observe that the top singular value magnitude approximately scales with $\sqrt{\eta/\lambda} \cdot d^{0.75}$. Together with the learning rate scaling $\eta_2 \propto d^{-1}$ for matrix-like parameters, maintaining sublayer gain invariance requires scaling the weight decay of matrix-like parameters as $\lambda_2 \propto \sqrt{d}$. Combined with fixing the vector-like sublayers (i.e., embedding layers and RMSNorm blocks) to a learning rate of $\eta_1 = \Theta_d(1)$ and weight decay $\lambda_1 = 0$, we show that the new hyperparameter scheme achieves both optimal learning rate and optimal weight decay transfer at the same time. % [main:76]
-\mW \leftarrow \mW - \eta \big( \hat \mG + \lambda \mW \big), % [main:121]
 Vector-like & $\sigma_1^2 = \Theta_d(1)$ & $\eta_1 = \Theta_d(1)$ \\ % [main:158]
 Matrix-like & $\sigma_2^2 = \Theta(d^{-1})$ & $\eta_2 = \Theta(d^{-1})$ \\ % [main:159]
 \|\mW\|_{\rms} = \Theta_d \bigg( \sqrt{\frac{\eta}{\lambda}} \bigg), % [main:184]
-\frac{\|\vy\|_{\rms}}{\|\vx\|_{\rms}} = \|\mW\|_{\rms} \cdot \rho(d), % [main:190]
-\sigma_i(\mW) \propto \sqrt{\frac{\eta}{\lambda}}, % [main:221]
-\sqrt{\frac{\eta}{\lambda}} \propto d^{-0.75} % [main:256]
 Vector-like & $\sigma_1^2 = \Theta_d(1)$ & $\eta_1 = \Theta_d(1)$ & $\lambda_1 = 0$ \\ % [main:268]
 Matrix-like & $\sigma_2^2 = \Theta(d^{-1})$ & $\eta_2 = \Theta(d^{-1})$ & $\lambda_2 = \Theta(\sqrt{d})$ \\ % [main:269]
 & Default $\eta_{\mathrm{base}} = 1.0 \times 10^{-3}$ % [main:441]

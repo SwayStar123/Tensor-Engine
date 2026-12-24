@@ -582,9 +582,9 @@ EMA_SCALING = {"lr": Mono.of(batch="1/2"), "one_minus_beta1": Mono.of(batch=1), 
                "eps": Mono.of(batch="-1/2"), "weight_decay": Mono.of(batch="1/2"), "steps": Mono.of(batch=-1),
                "model_ema_one_minus_rho": Mono.of(batch=1)}
 EMA_SCALING_SGD = {"lr": Mono.of(batch=1)}
-# Hyperball (`docs/papers/hyperball.md`): hidden relative lr of MuonH and AdamH at width^0. Measured, not derived: about
-# 1.4x drift over d = 128..2048 [exp:82], one sqrt2 grid step. Depth is not recorded (its residual multiplier is
-# unstated).
+# Hyperball (`docs/papers/hyperball.md`): hidden relative lr of MuonH and AdamH at width^0, stated as "approximately
+# scale invariant" [exp:54-55] (measured drift 1.4x, one sqrt2 grid step [exp:82]). Depth is not recorded (its
+# residual multiplier is unstated).
 HYPERBALL = {("hidden", "muon_lr"): ONE, ("hidden", "adam_lr"): ONE}
 
 
@@ -692,7 +692,7 @@ KNOWN_DISAGREEMENTS.update({
     ("HYPERBALL", "hidden", "adam_lr"): (
         "Differing assumption: the output change is eta sqrt(1 + f^2 n) for a coherent share f of the unit Adam update; "
         "the engine reads f = Theta(1) (attained alignment, muP's Adam premise), the paper's isotropic ansatz "
-        "[th:118-124] f <~ n^-1/2; its 1.4x needs only f ~ 0.02. See findings 2026-12-24."),
+        "[th:118-124] f <~ n^-1/2; a 1.4x drift allows f <~ 0.02. See findings 2026-12-24."),
 })
 
 # Unverified external claims: external derivations (P-numbered) and a reader's derivation (not
@@ -784,8 +784,8 @@ KNOWN_DISAGREEMENTS.update({
 # Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.
 NOT_ENGINE_COEFFICIENTS = {
     ("EMA_SCALING", "model_ema_one_minus_rho"): (
-        "the engine has no model-EMA state; a teacher's EMA is parameter-driven, outside the optimizer calculus (stated, "
-        "not derived)"),
+        "the engine has no model-EMA state; a teacher's EMA is parameter-driven, outside the optimizer "
+        "calculus"),
     ("ADEMAMIX_CLOCKS", "warmup"): (
         "the engine's warmup is an absolute step count (`AdEMAMix.warmup`); that it spans a fixed fraction of the steps "
         "is stated (`ADEMAMIX_CLOCK`), not derived"),
@@ -1317,6 +1317,7 @@ PAPER_CLAIM_EVIDENCE = {
     "EMA_SCALING_SGD": {
         "lr": Source(_EMA, "rule:42", term=r"\hat\eta=\kappa\eta", bind=((r"\eta", None), (r"\kappa", "batch"))),
     },
-    # the measured drift factor, a constant: width^0
-    "HYPERBALL": {field: Source(_HYPERBALL, "exp:82", term=r"1.4\times") for field in HYPERBALL},
+    # the paper's stated rule, no exponent: width^0
+    "HYPERBALL": {field: Source(_HYPERBALL, "exp:54-55", term="approximately scale invariant",
+                                bind=(("approximately scale invariant", None),)) for field in HYPERBALL},
 }

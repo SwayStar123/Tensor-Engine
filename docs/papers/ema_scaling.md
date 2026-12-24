@@ -106,7 +106,7 @@ Checked and correct: the matrix products and induction for $\mathbf A^\kappa$ wi
 
 1. **Batch slice of the optimizer betas.** Adam's $\hat\eta=\sqrt\kappa\eta$, $1-\hat\beta=\kappa(1-\beta)$, $\hat\epsilon=\epsilon/\sqrt\kappa$, $\hat N=N/\kappa$ [tool:59-68] are the batch exponents of `COMPLETE_D_P_SCHEDULE` (`tests/references.py:312-319`), which `tests/test_batch_duration.py:352-361` asserts the engine reproduces (at the matched horizon, noise-dominated family; eps only along $D$ differs). See also `docs/papers/adaptive_sde.md:159-163`.
 2. **Weight decay, derived form.** $\hat\lambda\approx(\eta/\hat\eta)\kappa\lambda$ [tool:99-103] gives $\sqrt\kappa$ for Adam, matching `weight_decay` batch $1/2$ (`tests/references.py:314`) and `CLAUDE.md:26` (decay keeps the size of the update). The boxed rule [tool:109] does not (9a.2); do not record it.
-3. **SGD linear rule** $\hat\eta=\kappa\eta$ [rule:40-44] holds at a fixed momentum, the engine's fixed memory class; its default slow SGD memory gives lr $\propto B^2D^{-3/2}$, a differing assumption (`tests/references.py:305-308`, `docs/findings.md:120`).
+3. **SGD linear rule** $\hat\eta=\kappa\eta$ [rule:40-44] holds at a fixed momentum, the engine's fixed memory class; its default slow SGD memory gives lr $\propto B^2D^{-3/2}$, a differing assumption (`tests/references.py:305-308`, `docs/findings.md:128`).
 4. **LAMB** "square-root law observed, not derived" [lim:15] is consistent with `docs/papers/lamb.md:135` (the rule named in prose; the engine reports `Undetermined`).
 
 **Mismatches / gaps**
@@ -116,7 +116,11 @@ Checked and correct: the matrix products and induction for $\mathbf A^\kappa$ wi
 7. **Linear vs exponential rendering.** The engine renders $1-\beta'=f(1-\beta)$ and refuses a result outside $[0,1)$ (`tensor_engine/torch_bridge.py:142-149`; `tensor_engine/assumptions.py:3201-3208`, "beta clock kept": $\beta^{f}$ not verified). The paper uses $\rho^\kappa$ for the model EMA [intro:57] but linear complements for $\beta_1,\beta_2$ [tool:63-64], so no conflict for optimizer betas. The engine's reason for the linear form (heavy ball's gain $1/(1-\beta)$ absorbed by lr) has no counterpart for a model EMA, which has no gain.
 8. **Noise regime.** The adaptive derivation assumes high gradient noise [sde:93], the engine's noise-dominated family; the paper gives no rule outside it [lim:12] (cf. `docs/papers/adaptive_sde.md`, mismatch 5).
 
-Resolution (independent derivation, 2026-12-24): Adam batch rules agree with slow-class Adam (lr $B^{1/2}$, $1-\beta$ $B$, $\epsilon$ $B^{-1/2}$, wd $B^{1/2}$, decoupled wd $B$); the boxed rule [tool:109] is a paper error (9a.2); SGD lr $\kappa$ agrees under the fixed class; the model EMA is out of scope (open if a teacher EMA is ever claimed); the SDE theorem is false as stated (9a.1), with no engine impact.
+Resolution (independent derivation, 2026-12-24):
+
+- Boxed decay rule [tool:109]: paper error.
+- Model EMA and its clock: out of scope.
+- Beta rendering, noise regime: no conflict.
 
 ## Literal TeX excerpts
 
@@ -125,7 +129,6 @@ Verbatim lines of the TeX source (runs of spaces collapsed, blank and comment li
 `body/03_01_introduction.tex`:
 
 ```tex
-\rho \,\rvzeta_t + (1-\rho)\,\rvtheta_t % [intro:25]
 When computing the \gls{ema} update (\Cref{def:ema}) of a model undergoing stochastic optimization with batch size $\hat B=\kappa B$, % [intro:56]
 use a momentum $\hat\rho=\rho^\kappa$ and scale other optimizers according to their own scaling rules. % [intro:57]
 ```
@@ -137,8 +140,6 @@ When running \gls{sgd} (\Cref{def:sgd}) with batch size $\hat B=\kappa B$, % [ru
 use a learning rate $\hat\eta=\kappa\eta$ \citep{DBLP:journals/corr/Krizhevsky14,DBLP:journals/corr/GoyalDGNWKTJH17}. % [rule:42]
 gives % [rule:149]
 $\hat{\rho} = 1 - \kappa\times(1 - \rho)$, which is a linear relationship between $1 -\rho$ and $\eta$. % [rule:150]
-\begin{corollary}[Validity of the EMA Scaling Rule] % [rule:183]
-\max_{k=0,\,\dots\,,\, \lfloor T /\eta \rfloor} |\mathbb{E}[g(\rvtheta_{\lfloor k / \kappa \rfloor}^{(\kappa B)}, \rvzeta_{\lfloor k / \kappa \rfloor}^{(\kappa B)})] - \mathbb{E}[g(\rvtheta_k^{(B)}, \rvzeta_k^{(B)})]| \leq c\times \eta . % [rule:189]
 ```
 
 `body/05_00_toolbox.tex`:
@@ -168,13 +169,7 @@ and for arbitrary $\lambda$ takes the form $\hat\lambda=1-(1-\lambda)^\kappa$. %
 `body/05_01_ema_approximation_theorem.tex`:
 
 ```tex
-Define $\beta_0 = (1-\rho) / \eta$, $\sigma_0 = \sigma\sqrt{\eta}$, and define the SDE for $X_t = (\Theta_t, Z_t)$, starting from $X_0 = \vx_0$, by % [sde:29]
 Assume that $f$ is continuously differentiable, with $f\in G^3$ and $\mSigma^{\frac12}\in G^2$ (\Cref{def:polynomial-growth}). Then, for any time horizon $T >0$ and test function $g\in G^2$ , there exists a constant $c>0$ such that % [sde:36]
-\max_{k=0,\dots, \lfloor T /\eta \rfloor} |\mathbb{E}[g(X_{\eta k})] - \mathbb{E}[g(\rvx_k)]| \leq c\times \eta \enspace. % [sde:38]
-\gamma_0 = (1 - \gamma) / \eta^2,\enspace \sigma_0 = \sigma\eta, \enspace \varepsilon_0 = \varepsilon \eta, \text{ and } \beta_0 = (1-\rho) / \eta^2, % [sde:96]
 \hat{\gamma} = 1 - (1-\gamma) \times \kappa,\enspace \hat{\eta} = \eta \times \sqrt{\kappa}, \text{ and } \hat{\rho} = 1 - (1 - \rho)\times \kappa\enspace. % [sde:116]
-\hat{\beta}_1 = 1 - (1 - \beta_1)\times \kappa,\enspace % [sde:148]
-\hat{\beta}_2 = 1 - (1 - \beta_2)\times \kappa,\enspace % [sde:149]
 \hat{\eta} = \eta \times \sqrt{\kappa},\text{ and } \hat{\rho} = 1 - (1-\rho)\times \kappa. % [sde:150]
 ```
-

@@ -93,9 +93,9 @@ Checked and correct: [adem:53] ($1-\beta=\delta/t\,(1+o(1))$ from [adem:49]); $\
 **Agreements (checked)**
 
 - **Memory class.** At step $t=sT$, $1-\beta=\delta/(\delta+t)\approx(\delta/s)\,B/D$. In exponents this is the **slow** class: both clocks on the horizon $H=B/D$ (`calculus.py:330`, `:418-426`; `sde.py:325-327`, $1-\beta_i=c_iB/D$). It is neither fixed nor hybrid (`calculus.MemoryClass`, `calculus.py:375-379`). Confirmed by an engine run (compiled core): the Adam slow schedule has $1-\beta_1=1-\beta_2=BD^{-1}$, decoupled wd $BD^{-1}$, lr $B^{1/2}D^{-1/2}$.
-- **AdEMAMix.** The correspondence puts the long beta at $1-\delta/T$ [adem:34], the engine's slow-class clock for the AdEMAMix paper's $\beta_3$ (`filter_transforms.py:24-28`); the recorded disagreement with that paper's constant 0.9999 (`tests/references.py:583-588`) has the same direction.
+- **AdEMAMix.** The correspondence puts the long beta at $1-\delta/T$ [adem:34], the engine's slow-class clock for the AdEMAMix paper's $\beta_3$ (`filter_transforms.py:24-28`); the recorded disagreement with that paper's constant 0.9999 (`tests/references.py:635-640`) has the same direction.
 - **Weight decay along duration.** Independent $\lambda=\omega/T$ is a per-step decay $\propto B/D$, as `COMPLETE_D_P_SCHEDULE`'s coupled lr $\times$ wd (`tests/references.py:312-314`) and the engine's `weight_decay_decoupled`, the exponent of $\eta\lambda$ (`:356`). $\omega/t$ at $t=sT$ has the same exponent.
-- **$\beta_1^2<\beta_2$.** The engine refuses a degree-0 step where the Cauchy-Schwarz constant is infinite, Adam at $b_1^2\ge b_2$ (`docs/findings.md:319`); same boundary as [build:318] at constant betas.
+- **$\beta_1^2<\beta_2$.** The engine refuses a degree-0 step where the Cauchy-Schwarz constant is infinite, Adam at $b_1^2\ge b_2$ (`docs/findings.md:327`); same boundary as [build:318] at constant betas.
 
 **Mismatches / open**
 
@@ -103,10 +103,16 @@ Checked and correct: [adem:53] ($1-\beta=\delta/t\,(1+o(1))$ from [adem:49]); $\
 - **Ablations with constant $\beta_2=0.999$ and log-time $\beta_1$** [alg:392], [alg:426-427]: clocks $(H,1)$, the reverse of hybrid's $(1,H)$ (`calculus.py:426`). The engine refuses the declared pair ("clock contradicts memory class"; $b_1^2\ge b_2$ is unbounded).
 - **Damping.** The engine holds the slow EMA's mixing $\alpha$ at O(1) (`filter_transforms.py:24-27`); the paper's is $T^{1-\kappa}$ [adem:34] with $\kappa$ a data-spectrum or tuned number, and $\tilde\alpha\propto B^{0.33}$ [batch:67]. Differing assumption against `ADEMAMIX_CLOCK`'s O(1) $\alpha$ (`filter_transforms.py:24-28`). A growing $\alpha$ is drift-dominated and a drift match would move lr by $T^{\kappa-1}$ (unrefereed); $\kappa$ is data-spectral, out of scope.
 - **Sparse rows under moving betas.** [sg:277] makes a diagonal log-time schedule ($\beta_1^2<\beta_2$ pointwise) unbounded as $p\to0$. That is a data-sparsity statement, not a width or duration exponent; no engine premise is breached by the paper's divergence; `ROW_MEMORY` (`assumptions.py:2753-2760`) is violated at entrance only, and if profiles are admitted it must read the shortest memory.
-- **Duration exponent of Adafactor.** `docs/findings.md:700` (no class expresses $t^{-0.8}$) is stale: `MemoryClocks(ONE, H^{4/5})` is accepted under hybrid with the stated "joint limit on nonstandard clocks" (`sde.py:725-729`); its within-run profile is uncovered. It is not this paper's case: $t^{-1}$ read at $t=T$ is slow $B/D$ plus a profile.
+- **Adafactor's clock** is not this case: `docs/findings.md:708-710` records its last-step exponent as the declarable hybrid pair $(1,H^{4/5})$, within-run profile uncovered; $t^{-1}$ read at $t=T$ is slow $B/D$ plus a profile.
 - **lr.** The fitted $\gamma^*(P)$ [base:142-145] runs size and tokens together along one ladder; not comparable with a width or duration cell, and no record should take $d$ as one. Whether the engine's composed width, depth and duration factors give $d$ is to be checked by derivation.
 
-Resolution (independent derivation, 2026-12-24): exponents agree (slow $(H,H)$ at $t=sT$; decoupled decay $\omega/T$ per step; the as-run $\omega/(T/10+t)$ is a bounded profile with total decay $\omega\ln11$); the within-run profile $\delta/s$ is not covered (differing assumption / scope; the paper argues against constant $\beta$, not against classes); damping $\alpha\sim T^{1-\kappa}$ differs from `ADEMAMIX_CLOCK`; the $(H,1)$ ablation is refused (agrees); no premise is breached by the sparse divergence; Adafactor's clock is declarable, so `docs/findings.md:700` is stale.
+Resolution (independent derivation, 2026-12-24):
+
+- Within-run $\delta/s$: differing assumption (constant $c_i$), not covered.
+- $(H,1)$ ablation: refused, as it should be.
+- Damping: differing assumption ($O(1)$ against $T^{1-\kappa}$).
+- Sparse divergence: no engine premise breached.
+- Fitted lr: not comparable.
 
 ## Literal TeX excerpts
 
@@ -117,7 +123,6 @@ Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is t
 ```tex
 \STATE \quad \textcolor{myteal}{$\beta_1(t) = \beta_2(t) = 1 - \nicefrac{\delta}{(\delta + t)}$} \COMMENT{Logarithmic time} % [intro:49]
 \STATE \quad \textcolor{myorange}{$\lambda(t) = \nicefrac{\omega}{t}$} \COMMENT{Decaying weight-decay} % [intro:50]
-\STATE \quad \textcolor{myroyalblue}{$\alpha(t) = \tilde{\alpha} \cdot (1+t)^{1-\kappa}$} \COMMENT{Damped Nesterov sched.} % [intro:51]
 \STATE $\theta_{t+1} = \theta_t - \gamma(t) \left ( \gamma^* \cdot \frac{g_{t+1} + \textcolor{myroyalblue}{\alpha(t)} \cdot m_{t+1}}{\sqrt{v_{t+1}} + \epsilon} + \textcolor{myorange}{\lambda(t)} \cdot \theta_t \right )$ %\COMMENT{Parameter update} % [intro:57]
 ```
 
@@ -141,12 +146,5 @@ Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is t
 `sections_arxiv/appendix_ademamix_arxiv.tex` and `appendix_batch_arxiv.tex`:
 
 ```tex
-\textbf{Correspondence between \Ademamix and \ADana:} Let a training horizon $T$, constant $\delta$ (typically $\delta=8$) and $\kappa\in (0,1)$. Set \Ademamix hyperparameters as $\beta_1 = 1 - \nicefrac{\delta}{T}$ (logarithmic-time long momentum), $\beta_3 \in (0,1)$ any constant (typically $\beta_3=0.9$ in practice, but $\beta_3=0.0$ for the correspondence), mixing coefficient $\alpha = T^{1-\kappa}$ and warmup schedules $T_{\alpha} = T_{\beta_1} = T$. Then \Ademamix is approximately equivalent to \ADana with \Danaconstant-type schedule $\alpha(t) = T^{-\kappa} \times t$. % [adem:34]
 The empirical relationship shown in \Cref{fig:alpha_scaling_batch} suggests that the optimal $\gamma_3 = \tilde{\alpha} \cdot T^{1-\kappa}$ scales as a power law in batch size, i.e., $\tilde{\alpha} \propto B^{\eta}$ for some exponent $\eta > 0$. Based on our fits, increasing batch size from 32 to 512 (a factor of 16) requires approximately a 2.5$\times$ increase in $\tilde{\alpha}$ to maintain optimal performance and implies an exponent of $\eta \approx 0.33$. % [batch:67]
-```
-
-`sections_arxiv/appendix_sparse_gradients_arxiv.tex`:
-
-```tex
-\begin{theorem} \label{thm:long_adam_divergence} Suppose $\beta_1(t) = 1-\delta/(t+1)$ for some $\delta > 1$ and let $\beta_2(t) \in (0,1)$ be \textbf{any} monotone sequence. Let the gradients $g_{t} \sim \mathcal{O}_p$ be generated by our sparse gradient oracle and define $Z_j$ as in \eqref{eq:Z_updates}. Then the family of random variables $\{Z_j \, : \, j \ge 1, p \in (0,1), \epsilon> 0\}$ is unbounded, i.e., % [sg:277]
 ```

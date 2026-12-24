@@ -123,20 +123,24 @@ Engine values: an independent referee ran the engine with the compiled core. At 
 
 **Agreements (checked)**
 
-1. Fixed $\alpha$, fixed $b$: $\eta\propto b^{1/2}T^{-1/2}$ [arxiv:240] = engine sign / Adam at the matched horizon $\gamma_D=-\frac12$: `B^(1/2) D^(-1/2)` (`docs/research/scg_batch.md:47, 49, 52`, Lion and sign under stated certificates), and `COMPLETE_D_P_SCHEDULE` lr (`tests/references.py:313`, a paper's claim). Adam's $\sqrt B$ while $B<B_{\rm simple}$: `docs/findings.md:14`. The engine does not derive $\gamma_D$: it is asserted by the user, else undetermined (`tensor_engine/sde.py:276-281`); the paper's $-\frac12$ is one minimiser of a worst-case bound, and its tuned-momentum regime gives $-\frac34$ at fixed batch, also in the $[-1,0]$ of `sde.py:280`.
-2. SGD, no momentum: $\eta\propto bT^{-1/2}$ [arxiv:1320] = the engine's fixed-memory SGD `B D^(-1/2)` (`docs/research/scg_batch.md:54`) and, in its batch power only, the $d=1$ cell of `P11_ONE_STEP_LR` (`tests/references.py:630`, unverified).
-3. Theorem 2's intermediate $\eta\propto(\alpha b/T)^{1/2}$ [arxiv:274] has the form of `P16_LR`, $\sqrt{hB/D}$ (`tests/references.py:613-618`, unverified external claim), at $h=\alpha$, and the engine computes $\sqrt{hB/D}$ for declared clocks; substituting $\alpha=bT^{-1/2}$ gives the paper's $bT^{-3/4}$. The $T$ power also matches the EMA-gap rule $(B/D)^{(1+a)/2}$ at $a=\frac12$ (`docs/findings.md:89`).
+1. Fixed $\alpha$, fixed $b$: $\eta\propto b^{1/2}T^{-1/2}$ [arxiv:240] = engine sign / Adam at the matched horizon $\gamma_D=-\frac12$: `B^(1/2) D^(-1/2)` (`docs/research/scg_batch.md:47, 49, 52`, Lion and sign under stated certificates), and `COMPLETE_D_P_SCHEDULE` lr (`tests/references.py:313`, a paper's claim). Adam's $\sqrt B$ while $B<B_{\rm simple}$: `docs/findings.md:22`. The engine does not derive $\gamma_D$: it is asserted by the user, else undetermined (`tensor_engine/sde.py:276-281`); the paper's $-\frac12$ is one minimiser of a worst-case bound, and its tuned-momentum regime gives $-\frac34$ at fixed batch, also in the $[-1,0]$ of `sde.py:280`.
+2. SGD, no momentum: $\eta\propto bT^{-1/2}$ [arxiv:1320] = the engine's fixed-memory SGD `B D^(-1/2)` (`docs/research/scg_batch.md:54`) and, in its batch power only, the $d=1$ cell of `P11_ONE_STEP_LR` (`tests/references.py:719`, unverified).
+3. Theorem 2's intermediate $\eta\propto(\alpha b/T)^{1/2}$ [arxiv:274] has the form of `P16_LR`, $\sqrt{hB/D}$ (`tests/references.py:702-707`, unverified external claim), at $h=\alpha$, and the engine computes $\sqrt{hB/D}$ for declared clocks; substituting $\alpha=bT^{-1/2}$ gives the paper's $bT^{-3/4}$. The $T$ power also matches the EMA-gap rule $(B/D)^{(1+a)/2}$ at $a=\frac12$ (`docs/findings.md:97`).
 
 **Mismatches**
 
-4. Momentum clock. Paper: $\alpha$ fixed (Theorem 1), $bT^{-1/2}=\sqrt{b/K}$ (Theorem 2), $T^{-1/3}$ (Theorem 3). Engine: by default $1-\beta_1$ is $O(1)$ (fixed class) or $B/D$ (slow, Adam's default), other clocks being declared (`tensor_engine/calculus.py:426, 1408`); `CLAUDE.md` recipe item 7. Theorem 2's clock is neither default. Differing assumption (bound minimiser vs declared trajectory family), as for SCG (`tests/references.py:654-657`), whose clock at other batch exponents, $bT^{-2/3}$ by a reader's derivation (`docs/research/scg_batch.md:32`), differs from this one.
+4. Momentum clock. Paper: $\alpha$ fixed (Theorem 1), $bT^{-1/2}=\sqrt{b/K}$ (Theorem 2), $T^{-1/3}$ (Theorem 3). Engine: by default $1-\beta_1$ is $O(1)$ (fixed class) or $B/D$ (slow, Adam's default), other clocks being declared (`tensor_engine/calculus.py:426, 1408`); `CLAUDE.md` recipe item 7. Theorem 2's clock is neither default. Differing assumption (bound minimiser vs declared trajectory family), as for SCG (`tests/references.py:743-746`), whose clock at other batch exponents, $bT^{-2/3}$ by a reader's derivation (`docs/research/scg_batch.md:32`), differs from this one.
 5. Batch power at tuned $\alpha$: $\eta\propto b^{1}$ [arxiv:278] vs the engine's $B^{1/2}$ (item 1). It follows from the clock in item 4. It cannot be declared as `MemoryClocks`: $bT^{-1/2}=B^{1/2}K^{-1/2}$ has a positive $B$ power against the contract $b,s\le0$ (`tensor_engine/calculus.py:413`): the engine refuses it, "clock B D^(-1/2): a gap must not grow along the run's path (batch and steps >= 1)". The tokens-only clock $D^{-1/2}$ at slow memory leaves lr undetermined ("orders D^(-1/2) and B D^-1 cross at batch K^1").
-6. Batch and duration as outputs. The paper prescribes $b^\star\propto T^{1/2}$ or $T^{1/6}$; the engine takes the batch as input (`tests/references.py:703-705`). No conflict with B_simple (`docs/findings.md:14`) is established: the paper has no noise-dominance premise.
-7. Muon. The paper treats Muon, signSGD and normalised SGD identically up to $\rho,L,\sigma$; the engine's default quintic Muon fixed-memory batch rule is undetermined (`docs/findings.md:95`; `docs/todo.md:837`). The paper supplies no response law for Newton-Schulz: its LMO is exact.
+6. Batch and duration as outputs. The paper prescribes $b^\star\propto T^{1/2}$ or $T^{1/6}$; the engine takes the batch as input (`tests/references.py:795-797`). No conflict with B_simple (`docs/findings.md:22`) is established: the paper has no noise-dominance premise.
+7. Muon. The paper treats Muon, signSGD and normalised SGD identically up to $\rho,L,\sigma$; the engine's default quintic Muon fixed-memory batch rule is undetermined (`docs/findings.md:103`; `docs/todo.md:837`). The paper supplies no response law for Newton-Schulz: its LMO is exact.
 8. Out of scope on the paper's side: width, depth, $\epsilon$, $\beta_2$, weight decay (recipe item 6), sphere manifolds.
 9. `docs/papers/token_horizons.md` fits $LR^*\propto D^{-0.32}$ at $\ge760$M ($-0.65$ to $-0.70$ at 50m/125m; Adam, fixed batch, cosine decay) against the paper's $T^{-1/2}$ (fixed $\alpha$, constant $\eta$): an empirical reference, not a target.
 
-Resolution (independent derivation, 2026-12-24): lr agrees wherever both apply (fixed $\alpha$: sign / exact polar $B^{1/2}D^{-1/2}$, fixed SGD $BD^{-1/2}$; Theorem 2's $\eta\sim\sqrt{\alpha b/T}$ is the engine's $\sqrt{hB/D}$ at every declared clock). Items 4-5: differing criterion (bound minimisation over free $\alpha$ vs trajectory matching at a declared clock) plus a scope gap (the cone $B\lesssim K$ cannot be declared; the tuned clock is valid only for $b\lesssim\sqrt T$); the bound does not converge at the slow clock (burn-in looseness); quintic Muon stays undetermined; batch outputs are out of scope.
+Resolution (independent derivation, 2026-12-24):
+
+- Momentum clock and batch power: differing criterion (bound minimiser against declared clock); the tuned clock cannot be declared.
+- Batch as output: out of scope.
+- Quintic Muon: stays undetermined.
 
 ## Literal TeX excerpts
 
@@ -145,13 +149,6 @@ Verbatim lines of the TeX source (runs of spaces collapsed, blank and comment li
 `arxiv.tex`:
 
 ```tex
-m^{k+1} = (1-\alpha)m^k + \alpha\, g_b^k, \qquad % [arxiv:124]
-x^{k+1} = x^k + \eta\, \arg\min_{\|d\|\le 1}\ \langle m^{k+1}, d\rangle. % [arxiv:125]
-\frac{\Delta_0}{\eta K} % [arxiv:142]
-\;+\;\frac{2\rho\sigma}{\alpha \sqrt{b} K} % [arxiv:143]
-\;+\;2\rho\sigma\sqrt{\frac{\alpha}{b}} % [arxiv:144]
-\;+\;\frac{7L\eta}{2} % [arxiv:145]
-\;+\;\frac{2L\eta}{\alpha}, % [arxiv:146]
 \item (Token-budget scaling.) For fixed large $T$, at a fixed batch size $b$, the optimal learning rate scales as \colorbox{orange!10}{$\eta_T^\star(b) \propto b^{1/2} T^{-1/2}$}. Moreover, the joint minimizer $(\eta_T^\star, b_T^\star)$ satisfies % [arxiv:240]
 \colorbox{orange!10}{$\displaystyle b_T^\star \propto T^{1/2}, % [arxiv:242]
 \qquad % [arxiv:243]

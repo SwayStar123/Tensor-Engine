@@ -126,39 +126,28 @@ Checked and correct (recomputed): the three $U$ and both moment identities; $0\l
 Agreements (checked):
 - `tensor_engine/torch_optim.py:479-480` (normalised-step group: update rescaled to the radius) with `:458-459` (step $\eta$, retract) is Eq. `eq:hyperball-update` [met:10-11]; `:447-448` takes the radius from the norm at the first step, as [met:6].
 - No decay on the sphere: `CLAUDE.md` recipe item 6, `tensor_engine/torch_optim.py:297-300`, `tensor_engine/calculus.py:3993-3997`; the paper's update has none [met:11], for the reason in [th:513-514].
-- `docs/findings_log.md:9504-9511` (equilibrium $\|W\|^2$ is $K_a=(1+a\beta)/(1-a\beta)$ times the orthogonal-step value) equals $1+2\alpha C_\alpha$ [th:322, th:359] at $a=\alpha$: same result. Claim `weight_decay_equilibrium` (`tensor_engine/claims/schedules.py:380`): part (a) assumes $\langle W,u\rangle=0$, part (d) (`:402-410`) covers correlated steps, as the paper's $\gamma=-\eta C_\alpha$ [th:291] needs.
+- `docs/findings_log.md` "2026-10-06 — Weight-decay equilibrium with momentum: the per-step reading undercounts the radius by the steps' correlation sum" (equilibrium $\|W\|^2$ is $K_a=(1+a\beta)/(1-a\beta)$ times the orthogonal-step value) equals $1+2\alpha C_\alpha$ [th:322, th:359] at $a=\alpha$: same result. Claim `weight_decay_equilibrium` (`tensor_engine/claims/schedules.py:380`): part (a) assumes $\langle W,u\rangle=0$, part (d) (`:402-410`) covers correlated steps, as the paper's $\gamma=-\eta C_\alpha$ [th:291] needs.
 - $\eta^{ang}_{Adam}$ [th:393] tends to `rotational_equilibrium.md:68`'s $\sqrt{2\eta\lambda(1-\beta_1)/(1+\beta_1)}$ as $\eta\lambda\to0$.
 - MuonH width: `tests/test_sphere.py:11-18` checks that the engine derives a width-independent relative lr for every matrix under `Sphere(MUON)`; the paper measures ≈1.4× drift, one grid step, over 16× width [exp:82] (on its hybrid-norm architecture [exp:57]).
 
 Mismatches:
-- AdamH width: `tests/test_sphere.py:31-35` (and `docs/findings_log.md` 2026-09-30 "Hypersphere optimizers") has hidden matrices under `Sphere(ADAM)` at $\eta\propto n^{-1/2}$, i.e. 4× over $d$ 128-2048; the paper reports ≈1.4× for AdamH [exp:82]. The executed update has matching units (`tensor_engine/torch_optim.py:448,458,480` vs [met:10-11]). Differing assumption: the output change is $\eta\sqrt{1+f^2n}$ with $f$ the coherent share of the unit Adam update. The engine takes $f=\Theta(1)$ (attained alignment, the premise behind $\mu$P Adam's $1/n$), giving $n^{-1/2}$; the paper's isotropic ansatz [th:118-124] has $f\lesssim n^{-1/2}$, giving $n^0$; its 1.4× needs $f\approx0.02$. Consistent with the HDiT relative exponent ≈-0.19 (`docs/findings_log.md:13179-13197`); the same CLT-vs-LLN crossover as `wd_vs_mup.md`. MuonH agrees in both.
+- AdamH width: `tests/test_sphere.py:31-35` (and `docs/findings_log.md` 2026-09-30 "Hypersphere optimizers") has hidden matrices under `Sphere(ADAM)` at $\eta\propto n^{-1/2}$, i.e. 4× over $d$ 128-2048; the paper reports ≈1.4× for AdamH [exp:82]. The executed update has matching units (`tensor_engine/torch_optim.py:448,458,480` vs [met:10-11]). Differing assumption: the output change is $\eta\sqrt{1+f^2n}$ with $f$ the coherent share of the unit Adam update. The engine takes $f=\Theta(1)$ (attained alignment, the premise behind $\mu$P Adam's $1/n$), giving $n^{-1/2}$; the paper's isotropic ansatz [th:118-124] has $f\lesssim n^{-1/2}$, giving $n^0$; a drift of at most 1.4× (one √2 grid step) allows $f\lesssim0.02$. Consistent with the HDiT relative exponent ≈-0.19 (`docs/findings_log.md` "2026-09-30 — HDiT: engine rules cut lr drift ~3x but over-correct; independent level widths"); the same CLT-vs-LLN crossover as `wd_vs_mup.md`. MuonH agrees in both.
 - Shipped presets: none puts AdamH on hidden matrices under a normalised step, but `HYPERP` and `SYNTHESIS` put it on matrices without both fans growing, e.g. the head (`tensor_engine/geometry.py:37-38,43`), where the engine gives width$^0$.
 - Depth: `tests/test_sphere.py:21-28` derives $\eta\propto L^{-1/2}$ for MuonH only at an imposed $L^{-1/2}$ branch scale (HyperP's depth theorem, an upper bound), 11× over $L$ 4-512; the paper reports ≈1.4× [exp:70]. At its own derived $L^{-1}$ branch (`derive_for(deep_transformer(), Sphere(MUON))`) the engine gives depth$^0$. The paper states no residual multiplier and does not define its hybrid-norm architecture [exp:57], so its branch is unknown and the comparison is ill-posed.
 
-Resolution (independent derivation, 2026-12-24): units match; AdamH width is a differing assumption (coherent share of the update); MuonH width agrees; depth is out of scope (residual multiplier and hybrid-norm graph unstated [exp:57]; no multiplier is infeasible); 9a recomputed OK.
+Resolution (independent derivation, 2026-12-24):
+
+- AdamH width: differing assumption (coherent share of the update).
+- Depth: out of scope (residual multiplier unstated).
 
 ## Literal TeX excerpts
 
 Verbatim lines (runs of spaces collapsed; blank and comment lines omitted), each with its anchor.
 
-`abstract.tex`
-
-```tex
-Given a base optimizer such as Adam or Muon, Hyperball sets the Frobenius norms of weight matrices and their corresponding optimizer updates to fixed constants. % [abs:4]
-Hyperball also improves learning rate transfer across widths and depths compared to decoupled weight decay. % [abs:6]
-This method is motivated by prior theory showing that training with weight decay leads to an equilibrium weight norm that only depends on the training hyperparameters. Through this mechanism, the weight decay then decides the angular learning rate, i.e. how fast the direction of the weight matrix changes. % [abs:7]
-```
 
 `S1_introduction.tex`
 
 ```tex
-W_{t+1} = (1-\lr_t\wdc)\,W_t - \lr_t\,u_t. % [int:13]
-\[ % [int:25]
-W_{t+1} % [int:26]
-\;=\; % [int:27]
-R\cdot % [int:28]
-\Normalize{\Big(W_t - \lr_t\, R\cdot \Normalize{u_t}\Big)}. % [int:29]
-\] % [int:30]
 The weight norm and update norm are held constant by construction. % [int:38]
 This keeps the norm of the weights and updates constant, so the optimizer navigates primarily through weight directions. % [int:44]
 ```
@@ -174,41 +163,27 @@ W_{t+1} \;=\; R \cdot % [met:10]
 \end{equation} % [met:12]
 Thus Hyperball takes an unconstrained optimizer step with norm $\lr_t R$, followed by radial renormalization to radius $R$ (\cref{alg:hyperball}, \cref{fig:hyperball-schematic}). % [met:13]
 We apply Hyperball to attention and MLP weight matrices in a prenorm Transformer~\citep{vaswani2017attention,xiong2020layer}. % [met:43]
-Embeddings, normalization gains, and other scalar parameters are updated with a standard optimizer (Adam in our experiments), since for these parameters the norm can carry semantic information. % [met:44]
 ```
 
 `S3_mechanism.tex`
 
 ```tex
-g_t\sim\mathcal N(0,\sigma^2 I_d), % [th:121]
 \sqrt{\dfrac{1-\beta_1}{1+\beta_1}}\,\sqrt{pq} & \text{(idealized AdamW)},\\[0.7em] % [th:171]
 \sqrt{p} & \text{(SVD Muon)},\\[0.25em] % [th:172]
 0.2\sqrt{pq} & \text{(Moonlight scaled SVD Muon)}, % [th:173]
-0\le\kappa_{p,q}(\rho)\le\rho. % [th:268]
-\frac{\beta_1}{1-\alpha\beta_1}. % [th:322]
 \lr U\sqrt{\frac{1+2\alpha C_\alpha}{1-\alpha^2}}. % [th:359]
-\lr U\sqrt{\frac{1+\alpha\beta_1}{(1-\alpha^2)(1-\alpha\beta_1)}}. % [th:366]
-In all cases, when $\lr\wdc$ is small and $\beta_1$ is fixed, $R_\star=\Theta(U\sqrt{\lr/\wdc})$ up to the autocorrelation factor $\sqrt{1+2\alpha C_\alpha}$. % [th:369]
-(\etaang)^2 % [th:382]
-\frac{2(1-\alpha)\bigl(1-(1-\alpha)C_\alpha\bigr)}{1+2\alpha C_\alpha}. % [th:384]
-\sqrt{\frac{2\lr\wdc(1-\beta_1)}{1+(1-\lr\wdc)\beta_1}}. % [th:393]
 Under \cref{ass:infinite-history,ass:noise} and constant hyperparameter training with $\alpha=1-\lr\wdc$, the weight in the decoupled weight decay update \eqref{eq:wd-update} will converge to the equilibrium radius \eqref{eq:Rstar}. % [th:423]
 \item \Cref{lem:gamma-stationary,prop:etaang_stable} show that (1) weight converges to an equilibrium radius $R_\star$ and (2) the angular learning rate converge to a constant $\etaang$ and both constant only depend on optimizer choices and hyperparameters. % [th:508]
-This is the mechanism that Hyperball makes explicit: instead of letting weight decay indirectly determine both the matrix norm and the relative update length, Hyperball fixes the norm and the normalized update length directly. % [th:514]
 ```
 
 `S5_experiments.tex`
 
 ```tex
-For learning rate transfer, we sweep a multiplicative grid (ratio $\sqrt{2}$) at each scale $s$, define $\lr^\star(s) := \arg\min_{\lr_k}\ \mathrm{ValLoss}(s, \lr_k; T)$, and report $\mathrm{Drift} := \max_s \lr^\star(s) \,/\, \min_s \lr^\star(s)$. % [exp:12]
-MuonH instead sustains $20$--$30\%$ speedup, and the gap \emph{grows} with training duration (\cref{fig:speedup-1p2b}). % [exp:19]
 Hyperball variants improve the matched weight decay baselines in this comparison, and KL-SOAP-H, which denotes KL-SOAP~\citep{lin2026klshampoo} combined with Hyperball, reaches average validation loss $3.2780$ in $3125$ steps. % [exp:42]
 On the public modded-nanogpt Track~3 optimization benchmark, which fixes the model and data and measures optimizer progress by step count, the corresponding WD baselines reach average validation loss $3.2790$ in $5625$ steps for the single run AdamW baseline, $3.2790$ in $3325$ steps for MuonW (tuned), and $3.2789$ in $3250$ steps for NorMuonW~\citep{li2025normuon}. % [exp:47]
 AdamH reaches average validation loss $3.2741$ in $4875$ steps. MuonH reaches average validation loss $3.2782$ in $3325$ steps, NorMuonH reaches average validation loss $3.2778$ in $3250$ steps, and KL-SOAP-H~\citep{lin2026klshampoo} reaches average validation loss $3.2780$ in $3125$ steps (\cref{fig:track3-optimization})~\citep{modded-nanogpt-track3}. % [exp:48]
 By construction, Hyperball fixes $\norm{W_t}_\F=R$ and uses unit Frobenius update directions, so $\lr_t$ directly sets the relative update length. % [exp:54]
 The optimal learning rate should therefore be approximately scale invariant. % [exp:55]
-These transfer runs use a hybrid normalization architecture variant~\citep{zhuo2025hybridnorm}, with QK-Norm enabled. % [exp:57]
 For depth scaling at fixed hidden dimension $d=128$ and $L \in \{4, \dots, 512\}$, the maximal drift of the optimal learning rate is $\approx 1.4\times$ for AdamH and MuonH, versus $\approx 3\times$ for AdamW and $\approx 4\times$ for MuonW even at $L=512$ (\cref{fig:depth-scaling}). % [exp:70]
 For width scaling at fixed depth $L=4$ and $d \in \{128, \dots, 2048\}$, the same $\approx 1.4\times$ drift holds for both Hyperball variants (\cref{fig:width-scaling}). % [exp:82]
-Fitting $L(N)=L_\infty + A N^{-\alpha}$ to the best loss curve gives $L_\infty=3.065$ for MuonH versus $3.079$ for MuonW. % [exp:91]
 ```
