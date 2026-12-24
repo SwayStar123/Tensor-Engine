@@ -1529,6 +1529,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **AutoP differential's three engine defects** (findings 2026-12-24; strict xfails in `test_depth.py`,
+  `test_frontend_moe.py`, `test_transformer_width.py`): the whole-op attainment exemption that silences a one-matrix
+  branch's non_lazy row (`solve.py` ~2149, `desiderata.py` `unmet`); the dense coherent member sum for a k-sparse
+  routed cotangent (`grouped.py` `BROADCAST_BACKWARD`, use `SPARSE_ALIGNED_SUM`); the absolute per-step bound on raw
+  scores that makes a logit gain placement-dependent (`solve.py` ~2306). Open theory: which desideratum fixes α for a
+  one-matrix branch. Gaps: `MUON`'s fixed-β batch schedule; batch lr withheld at a fixed budget without γ_D; SDPA's
+  scale never moved.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
 
 - **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop

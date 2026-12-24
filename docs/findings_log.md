@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — AutoP differential: three gauge-dependent or loose engine readings
+
+AutoP (Qiu et al., NeurIPS 2026, @20c9934) run as an outside oracle on paired JAX/torch programs
+(`experiments/autop_differential/`): MLP over width (SGD, Adam, Lion, Muon, AdamW), depth, a transformer block over
+width and heads, batch at a fixed budget, soft MoE over experts, LoRA over width. Most pairs agree exactly or along
+AutoP's exact symmetries. Three engine defects, each confirmed by an independent derivation and pinned by a strict
+xfail:
+- **Depth, one-matrix branch** (`test_depth.py`): `h + W2 relu(norm(h))` gets branch scale L^-1 with a
+  `multiplier(.., "res")` marker and L^-1/2 without it. The unmarked writing's W2 reads the unattained
+  `propagation_split` claim, so `solve.py` (~2149) exempts the whole op from its non_lazy row and `Derivation.unmet()`
+  drops it (`lazy()` still reports L^-1): the answer depends on the gauge, and the lazy tensor is silent. Which
+  desideratum should fix α for a one-matrix branch (engine non-laziness: 1; AutoP's init terms at scale, Depth-μP:
+  1/2) is open; CompleteP's D3 does not apply to a branch linear in its weight.
+- **Top-k MoE over experts** (`test_frontend_moe.py`): dL/dh and dL/dW0 read experts^(1/2) (SGD lr W0 E^-1/2, Adam ε
+  E^1/2); by hand and measured (slopes ~0, E 4..1024) they are Θ(1). `grouped.py` `BROADCAST_BACKWARD`'s coherent branch
+  sums the k-sparse cotangent over all G members (`GROUPED_MEMBER_SUM`); `SPARSE_ALIGNED_SUM` is the tight bound.
+- **QK-norm logit gain** (`test_transformer_width.py`): `multiplier(scores, ..)` after q·k derives 1 and reports no stable
+  parameterization; `multiplier(q, ..)` before it derives n^-1/2 with μP rates (theory and AutoP). Likely the absolute
+  "changes by O(1) per step" bound on the raw scores (`solve.py` ~2306). With the literal 1/√d fixed the engine's
+  conflict is right (per-tensor non-laziness); the README "Attention" 1/d does not reach QK-norm models.
+Also seen: the shipped `LION` and `SGD` memory classes (fixed, slow) differ from AutoP's batch reading (iii);
+`MUON`'s fixed-β batch schedule is refused; batch lr is withheld at a fixed budget without an asserted γ_D.
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the
