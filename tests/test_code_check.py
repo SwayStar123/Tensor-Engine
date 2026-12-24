@@ -404,6 +404,11 @@ CASES = [
      "    def forward(self, op, xs):\n        return np.random.randn(3), stats.norm.rvs(), xs.backward()\n",
      "import numpy as np\nfrom scipy import stats\nfrom .base import Primitive\nclass Act(Primitive):\n"
      "    def forward(self, op, xs):\n        return np.zeros(3), stats.norm.pdf(0), xs.forward()\n"),
+    ("numeric-in-derivation", "tensor_engine/primitives/act.py",      # a field the annotated parameter's class declares
+     "from dataclasses import dataclass\nfrom .base import Primitive\n@dataclass\nclass R:\n    forward: object\n"
+     "class Act(Primitive):\n    def forward(self, op, xs, r: R):\n        return r.backward(xs)\n",
+     "from dataclasses import dataclass\nfrom .base import Primitive\n@dataclass\nclass R:\n    backward: object\n"
+     "class Act(Primitive):\n    def forward(self, op, xs, r: R):\n        return r.backward(xs)\n"),
     ("numeric-in-derivation", "tensor_engine/primitives/act.py",      # saving and restoring the state draws nothing
      "import numpy as np\nfrom .base import Primitive\nclass Act(Primitive):\n    def forward(self, op, xs):\n"
      "        np.random.seed(0)\n        return xs\n",

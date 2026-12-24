@@ -75,6 +75,7 @@ from __future__ import annotations
 
 import importlib
 import math
+import re
 from dataclasses import dataclass, field
 from fractions import Fraction as F
 from functools import cached_property, lru_cache
@@ -490,6 +491,9 @@ def _leaky_relu(slope: float) -> Activation:
                       program=lambda b, x: _leaky_relu_program(b, x, F(slope)))
 
 
+NUMERAL = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")     # a member key's value (`key`)
+
+
 class _Registry(dict):
     """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
 
@@ -499,6 +503,16 @@ class _Registry(dict):
         if parameter is None or not parameter.low < float(value) < parameter.high:
             raise KeyError(name)
         return parameter.member(float(value))
+
+
+def registered(name: str) -> bool:
+    """Whether ``ACTIVATIONS[name]`` resolves: a key, or a family member at a numeral inside its parameter's range."""
+    if dict.__contains__(ACTIVATIONS, name):
+        return True
+    family, _, value = name.partition("@")
+    parameter = ACTIVATIONS[family].parameter if value and dict.__contains__(ACTIVATIONS, family) else None
+    return (parameter is not None and NUMERAL.fullmatch(value) is not None
+            and parameter.low < float(value) < parameter.high)
 
 
 def _parameter(fn: str, options: dict):

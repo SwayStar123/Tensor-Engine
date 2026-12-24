@@ -1,7 +1,6 @@
 """Scalar regions: independent torch formulae, named-rule agreement and chart boundaries."""
 from dataclasses import replace
 from fractions import Fraction
-import math
 
 import pytest
 import torch
@@ -14,21 +13,8 @@ from tensor_engine.defn.term import co
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
 from tensor_engine.torch_ops import Context
+from tests.generality_probes import c, gelu, sigmoid
 from tests.patching import patch_claim
-
-
-def c(q):
-    return t.Const((), q)
-
-
-def _gelu(x):
-    cubic = co("mul", c(.044715), co("pow", x, c(3)))
-    u = co("mul", c(math.sqrt(2 / math.pi)), co("add", x, cubic))
-    return co("mul", co("mul", x, c(.5)), co("add", c(1), co("tanh", u)))
-
-
-def _sigmoid(x):
-    return co("div", co("add", co("tanh", co("div", x, c(2))), c(1)), c(2))
 
 
 def _lift():
@@ -69,11 +55,11 @@ def _execution(g, h, y, reference):
 
 @pytest.mark.parametrize("expr,reference,named", [
     pytest.param(lambda x: co("div", x, co("add", c(1), co("exp", co("neg", x)))), F.silu, "silu", id="silu_exp"),
-    pytest.param(_sigmoid, torch.sigmoid, "sigmoid", id="sigmoid_tanh"),
-    pytest.param(_gelu, lambda x: F.gelu(x, approximate="tanh"), "gelu_tanh", id="gelu_tanh_hand"),
+    pytest.param(sigmoid, torch.sigmoid, "sigmoid", id="sigmoid_tanh"),
+    pytest.param(gelu, lambda x: F.gelu(x, approximate="tanh"), "gelu_tanh", id="gelu_tanh_hand"),
     pytest.param(lambda x: co("mul", x, co("sigmoid", x)), F.silu, "silu", id="swish_hand"),
     pytest.param(lambda x: co("mul", co("sigmoid", x), x), F.silu, "silu", id="silu_gate"),
-    pytest.param(lambda x: co("mul", x, _sigmoid(x)), F.silu, "silu", id="silu_tanh"),
+    pytest.param(lambda x: co("mul", x, sigmoid(x)), F.silu, "silu", id="silu_tanh"),
     pytest.param(lambda x: co("add", x, co("sin", x)), lambda x: x + x.sin(), None, id="sine_skip"),
     pytest.param(lambda x: co("sigmoid", co("sin", x)), lambda x: x.sin().sigmoid(), None, id="phase_gate"),
     pytest.param(lambda x: co("neg", co("tanh", co("neg", x))), torch.tanh, "tanh", id="tanh_odd"),

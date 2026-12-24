@@ -21,6 +21,8 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, derive, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Assumptions
+from tensor_engine.defn import term
+from tensor_engine.defn.term import co
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Cut, executed, liveness
@@ -173,6 +175,15 @@ def dense(g, width="d"):
     """A dense input read out of a linear map: the position features (batch, positions, ``width``)."""
     d = g.dim(width, width=1)
     return g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), d
+
+
+def pointwise_graph():
+    """A scalar region (`Pointwise`): the cube of a linear map's entries, homogeneous of degree 3."""
+    g = Graph()
+    h, d = dense(g)
+    x = term.Input((term.B, term.P, *term.features(h.dims)), 0)
+    g.loss(g.linear(g.define(term.Defn(co("pow", x, term.Const((), 3))), [h], "cube"), g.dim("out"), "W_out"))
+    return g
 
 
 def positions_graph():
@@ -432,6 +443,7 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "completep_transformer": (models.completep_transformer, {"sizes": {"d_model": 16}}),
     "attention_block": (models.attention_block, {"sizes": {"d_model": 16}}),
     "dropout_attention": (models.dropout_attention, {"sizes": {"d_model": 16}}),
+    "pointwise": (pointwise_graph, {}),
     "positions": (positions_graph, {"sizes": {"half": 2, "block": 2}}),
     "features": (features_graph, {"sizes": {"wide": 8, "half": 4}}),
     "batch_concat": (batch_graph, {"seq": 4}),

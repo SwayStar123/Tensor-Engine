@@ -1056,9 +1056,21 @@ def measured(project: Project, fn):
             if hits:
                 found[node] = hits[0]
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in (
-                "backward", "grad") and not project.attribute_targets(src, node.func, cls, this) - {None}:
+                "backward", "grad") and not project.attribute_targets(src, node.func, cls, this) - {None} \
+                and not declared_on_annotation(project, src, node.func):
             found.setdefault(node.func, f".{node.func.attr}()")
     return found.items()
+
+
+def declared_on_annotation(project: Project, src: Source, attr: ast.Attribute) -> bool:
+    """``attr`` is read off a parameter annotated with an engine class that declares it (a field or a def)."""
+    found = project.resolve(src, attr.value) if isinstance(attr.value, ast.Name) else None
+    if not found or found[1].kind != "param" or found[1].node.annotation is None:
+        return False
+    cls = project.definition(found[0], found[1].node.annotation)
+    return isinstance(cls, ast.ClassDef) and any(
+        isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name) and s.target.id == attr.attr
+        or isinstance(s, DEFS) and s.name == attr.attr for s in cls.body)
 
 
 def numeric_in_derivation(project: Project, starts: list):

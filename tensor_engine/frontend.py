@@ -77,6 +77,7 @@ from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WI
 from .buffers import BufferFamily
 from .checks import Fired
 from .defn import term
+from .defn.bounds import certified_entries
 from .defn.surface import numeric_args
 from .errors import DerivationError, FrontendError
 from .read_log import REGISTRIES, Reads, kind_of
@@ -6759,6 +6760,12 @@ class _Builder:
             if axis is not None:
                 raise FrontendError(f"{path}: the running variance's inverse deviation has RMS {rms} that changes "
                                     f"with {axis}; its entries are stated Θ(1) (`LOADED_TABLE_ENTRIES`)")
+            for modules in self.modules:            # the checks a recorded table gets, on each build's loaded values
+                if not certified_entries(modules[path].running_var, False, shift=epses[0]):
+                    raise FrontendError(f"{path}: the running variance's inverse deviation is zero or not finite at "
+                                        "some execution precision")
+                if not torch.isfinite(modules[path].running_mean).all():
+                    raise FrontendError(f"{path}: the running mean has non-finite entries")
             rank = len(x.physical_axes or x.storage_axes)
             mean_name, variance_name = f"{path}.running_mean", f"{path}.running_var"
             shifted = self.g.offset(x.tensor, n.name + "_running_mean", table=mean_name)

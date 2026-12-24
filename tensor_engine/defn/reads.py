@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .. import core
-from ..activations import ACTIVATIONS, resolve
+from ..activations import ACTIVATIONS, registered, resolve
 from ..assumptions import DROPOUT_EVAL_SUPPORT
 from ..errors import DerivationError
 from ..graph import Dim, Op, exact_count
@@ -168,11 +168,7 @@ def _degree_kernel(fn) -> str | None:
         return fn if fn not in table or table[fn] is resolve(original.torch) else None
     if current.parameter is not original.parameter or fn in ACTIVATIONS or fn in table:
         return None
-    try:
-        ACTIVATIONS[fn]  # The registry validates the parameter and constructs the member.
-    except (KeyError, ValueError):
-        return None
-    return family
+    return family if registered(fn) else None
 
 
 def _wire(op, defn, query, tiles, values, axes=()):

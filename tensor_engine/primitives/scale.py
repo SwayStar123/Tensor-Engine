@@ -1,7 +1,7 @@
 """scale: x times a constant ``factor`` (fixed, or None: a free multiplier the engine derives)."""
 from __future__ import annotations
 
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
@@ -122,4 +122,10 @@ def _table(op, like, ctx, whole=False):
     """The fixed table the op multiplies by (a buffer, after its rsqrt shift) or, with ``table_divide``, divides by;
     ``whole``: a runtime-selected table's whole source table, which holds every entry a selection reads."""
     table = _constant(op, like, ctx, whole)
-    return (table + op.attrs["buffer_rsqrt_shift"]).rsqrt() if "buffer_rsqrt_shift" in op.attrs else table
+    if "buffer_rsqrt_shift" in op.attrs:
+        return (table + op.attrs["buffer_rsqrt_shift"]).rsqrt()
+    if op.attrs.get("table_divide") and "buffer" in op.attrs and not bounds.certified_entries(
+            table, True, op.attrs.get("base_factor", 1.)):
+        raise DerivationError(f"scale {op.output.name}: the loaded buffer {op.attrs['buffer']!r} has an entry that is "
+                              "zero or whose reciprocal is not finite and nonzero at every execution precision")
+    return table

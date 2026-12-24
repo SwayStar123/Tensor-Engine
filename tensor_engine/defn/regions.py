@@ -31,18 +31,25 @@ _ARITY = {
 
 # Correspondence descends through a term, fields and argument tuples with generator frames.
 MAX_DEPTH = 64
+BINARY64_LOG2 = (-1074, 1024)       # log2 |q| of binary64's nonzero finite values: from 2^-1074 to below 2^1024
 
 
 def validate_inputs(out):
     """Check scalar ports before any proposal or reader can unpack them."""
-    depth, literal_bits = {}, {}
+    depth, magnitude = {}, {}
     for n in term.walk(out, auxiliary=True):
-        if (q := number(n)) is not None:
-            # The proposal prints exact rationals; scalar readers convert them to binary64.
-            literal_bits[n] = max(q.numerator.bit_length(), q.denominator.bit_length())
+        if (q := number(n)) is not None and q:
+            # The proposal prints exact rationals; scalar readers convert them to binary64: bounds on log2 |q|
+            e = abs(q.numerator).bit_length() - q.denominator.bit_length()
+            magnitude[n] = e - 1, e + 1
         if isinstance(n, term.Co):
             if n.fn in ("mul", "div", "neg", "reciprocal"):
-                literal_bits[n] = sum(literal_bits.get(a, 0) for a in n.args)
+                parts = [magnitude.get(a, (0, 0)) for a in n.args]
+                if n.fn == "div":
+                    parts[1:] = [(-hi, -lo) for lo, hi in parts[1:]]
+                elif n.fn == "reciprocal":
+                    parts = [(-hi, -lo) for lo, hi in parts]
+                magnitude[n] = sum(lo for lo, _ in parts), sum(hi for _, hi in parts)
             key = n.fn.partition("@")[0]
             if key in _REGISTERED and "@" in n.fn:
                 try:
@@ -53,7 +60,9 @@ def validate_inputs(out):
                 require(len(n.args) == _ARITY[key], n, "the scalar constructor's arity")
         depth[n] = max((depth[a] + 1 for a in term.children(n, auxiliary=True)), default=0)
         require(depth[n] <= MAX_DEPTH, n, "shallower definition nesting for recursive extraction")
-        require(literal_bits.get(n, 0) <= 1023, n, "a scalar literal within the execution budget")
+        low, high = magnitude.get(n, (0, 0))
+        require(BINARY64_LOG2[0] <= low and high <= BINARY64_LOG2[1], n,
+                "a scalar literal within the execution budget")
 
 
 def _reflection(n, ports):
@@ -316,8 +325,9 @@ def _executed_constants(out, tangent, atom=None):
     except ImportError:
         require(False, out, "the execution dtype kernels to certify scalar literal precision")
 
+    dtypes = {str(t).removeprefix("torch."): t for t in (torch.float16, torch.bfloat16, torch.float32, torch.float64)}
     for name in DTYPES:
-        ctx = SimpleNamespace(dtype=getattr(torch, name))
+        ctx = SimpleNamespace(dtype=dtypes[name])
         mapped = {}
         for n in nodes:
             value = n

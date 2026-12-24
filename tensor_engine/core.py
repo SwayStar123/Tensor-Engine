@@ -16,6 +16,7 @@ rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import math
 import operator
 import os
 import sys
@@ -913,10 +914,9 @@ def _chart_nodes(expr):
             source = key
             wire.append("x")
         elif isinstance(x, Const) and x.table is None and type(x.value) in (float, int, Fraction):
-            try:
-                wire.extend(("q", _fraction(Fraction(x.value))))
-            except (ValueError, OverflowError):
-                return None
+            if type(x.value) is float and not math.isfinite(x.value):
+                return None         # a nan or infinite literal has no chart
+            wire.extend(("q", _fraction(Fraction(x.value))))
         elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
             wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
         else:

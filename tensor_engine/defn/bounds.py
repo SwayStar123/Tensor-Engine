@@ -1,6 +1,7 @@
 """Exact scaled sums and activation facts. The scalar DAG handles general arithmetic and dtype-specific floors."""
 from __future__ import annotations
 
+import importlib.util
 import math
 from dataclasses import dataclass
 from fractions import Fraction
@@ -17,6 +18,8 @@ from ..graph import total_size
 from . import term
 from .memo import dependent, fact, term_for
 from .scalar import _function, _list, _nonempty, _number
+
+HALF_OVERFLOW = 65520     # 2^15 (2 - 2^-11): float16 rounds this magnitude and above to infinity
 
 
 @dataclass(frozen=True)
@@ -127,25 +130,52 @@ def fixed_gain(op):
 
 
 def fixed_scalar(value) -> Passed:
-    """A literal must survive conversion through the narrowest supported exponent range."""
+    """A literal must survive conversion through the narrowest supported exponent range (float16's: from
+    `HALF_OVERFLOW` on, its half rounds to infinity)."""
     from struct import pack, unpack
-    try:
-        if not known_scalar(value):
-            return False
-        rounded, = unpack("e", pack("e", value))
-    except OverflowError:
+    if not isinstance(value, Real) or not isinstance(value, (int, Fraction)) and not math.isfinite(value):
         return False
+    if abs(Fraction(value)) >= HALF_OVERFLOW or not known_scalar(value):
+        return False
+    rounded, = unpack("e", pack("e", value))
     return known_scalar(rounded)
 
 
 def precisions(value):
-    """The executable representations used for both table and scalar scale checks."""
-    try:
-        import torch
-    except ImportError:
+    """The executable representations used for both table and scalar scale checks: none without torch (its callers
+    then certify nothing)."""
+    if importlib.util.find_spec("torch") is None:
         return
+    import torch
     for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
         yield torch.as_tensor(value, dtype=dtype)
+
+
+def loaded_denominators(op, out) -> Passed:
+    """Every table ``out`` divides by is a module buffer loaded at each scale, its values unrecorded, and its
+    ``base_factor`` is a certified constant. No bound on 1 / t follows from the entries, so the multiplier's scale is
+    the stated premise `MULTIPLIER_SCALE_BOUNDS` (`known_scale` is False); the executed values are checked at load
+    (`certified_entries`)."""
+    divisors = [n.args[1] for n in term.walk(out) if isinstance(n, term.Co) and n.fn == "div"]
+    return ("buffer" in op.attrs and bool(divisors) and all(
+        isinstance(d, term.Buf) and d.recorded is None for d in divisors)
+        and fixed_scalar(op.attrs.get("base_factor", 1.)))
+
+
+def certified_entries(table, divide, base=1., shift=None) -> Passed:
+    """The multiplier read from ``table`` (``shift``: the running variance's (table + shift)^-1/2; ``divide``: its
+    reciprocal) and its product with ``base`` are finite and nonzero at every supported execution precision."""
+    checked = False
+    for entries in precisions(table):
+        checked = True
+        if shift is not None:
+            entries = (entries + shift).rsqrt()
+        gain = entries.reciprocal() if divide else entries
+        for values in (entries, gain, gain * base):
+            low, high = values.abs().aminmax()
+            if not known_scalar(low.item()) or not known_scalar(high.item()):
+                return False
+    return checked
 
 
 @dependent
@@ -163,16 +193,7 @@ def known_scale(op, out=None) -> Passed:
     _, table, divide, _ = spine(out)
     if isinstance(table, Real) and table == 1:
         return True
-    # A finite divisor need not have a finite inverse.
-    checked = False
-    for entries in precisions(table):
-        checked = True
-        gain = entries.reciprocal() if divide else entries
-        for values in (entries, gain, gain * base):
-            low, high = values.abs().aminmax()
-            if not known_scalar(low.item()) or not known_scalar(high.item()):
-                return False
-    return checked
+    return certified_entries(table, divide, base)     # a finite divisor need not have a finite inverse
 
 
 def image(out):

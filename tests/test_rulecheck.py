@@ -50,7 +50,9 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
                   "spatial_pool", "spatial_transform", "position_reduce", "feature_reduce", "unfold", "zero", "step",
                   "score_bias", "feature_softmax", "scan", "stream_map", "pointwise"}
-NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS"}
+# claims of Python-only readings: keymask counts, and the product's joint reading under the monomial premises
+# (`defn.rules.ProductRules.joint_value`; the Lean replay models the independence law alone)
+NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS", "MONOMIAL_EXPONENT"}
 # Claims a modelled kind reads outside its exponent rules, which the model does not evaluate.
 NOT_EXPONENT_READS = {
     "CENTRED_MEAN_SQUARE": "LayerNorm's first-step prediction (`Norm.predict` / `first_step`)",

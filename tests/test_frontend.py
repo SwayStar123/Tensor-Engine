@@ -423,6 +423,24 @@ def test_eval_batch_norm_rejects_eps_that_differs_between_builds():
               {"input_1": "BF"})
 
 
+@pytest.mark.parametrize("statistic, value, match", [
+    ("running_var", 1e-12, "inverse deviation is zero or not finite"),     # zero in float16: an infinite inverse root
+    ("running_var", -1.0, "inverse deviation"),
+    ("running_mean", float("inf"), "running mean has non-finite entries")])
+def test_eval_batch_norm_refuses_loaded_statistics_a_recorded_table_would(statistic, value, match):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.norm = nn.BatchNorm1d(width, eps=0.0).eval()
+            getattr(self.norm, statistic)[0] = value
+
+        def forward(self, x):
+            return self.norm(x)
+
+    with pytest.raises(FrontendError, match=match):
+        trace(Model, lambda model: (torch.randn(2, model.norm.num_features),), (8, 16), {"x": "BF"})
+
+
 def test_batch_norm_native_reduction_matches_through_residual_stack():
     """The executable uses BatchNorm's native reduction, including its gradients through deep cancellation."""
     class ResidualNorms(nn.Module):

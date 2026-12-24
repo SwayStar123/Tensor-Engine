@@ -816,7 +816,9 @@ def instantiate(op, out, declared, *, requested=None):
     if cell.table:
         require(out is actual, out, "the executed multiplier including its table and inverse")
         if any(isinstance(v, term.Co) and v.fn == "div" for v in nodes):
-            require(bounds.known_scale(op, actual), out, "a certified nonzero denominator for the executed table")
+            # an unrecorded buffer divisor rests on `MULTIPLIER_SCALE_BOUNDS`; a recorded table's is certified
+            require(bounds.loaded_denominators(op, actual) or bounds.known_scale(op, actual), out,
+                    "a certified nonzero denominator for the executed table")
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
             out, "one local instruction with the op's actual input ports")
