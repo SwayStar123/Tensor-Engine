@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — A merged gradient's ε reads its noise term where its own P_eff shrinks
+
+A mean over P_eff terms is max(m, s P_eff^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE), s one use's reading, m ≤ s the mean.
+Where a parameter's own uses' P_eff shrinks along an axis (`solve.noise_counts`: a map reading a pool's output, a pool's
+per-slot bias) the noise term's exponent exceeds s's there, so it leads whatever m is: ε is now sized on that max
+(`MERGED_NOISE_LEAD`), not on s. Master's ε on s fell r^-1/2 behind the gradient along compression (absolute: P_eff^1/2
+above it at the base, a constant the tuning absorbs). Pool case, Adam, first step at init, 14 seeds: W_out's damped
+row −1/2 (one-sided) → 0, measured −0.05 (se 0.024); the biases −1 → −1/2, measured −0.37, −0.24; both two-sided and
+passing. The maps whose cotangent the pool merges but whose own P_eff does not shrink keep their noise count open
+between the two (W_in, W_v measure their P_eff: −0.05, −0.12; W_z, W_z2 the groups: +0.35, +0.55): one-sided, as
+before. Open: m in training. The noise term leads only once B P_eff < (s/m)²; where m leads at the base, ε overshoots
+the gradient until that crossover (the SDE's noise dominance, `TrainingScale.noise_dominated`, applied per axis); no
+trained-regime check. Along axes P_eff grows, m read as s (the use-sum premise); m negligible reads the noise alone.
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

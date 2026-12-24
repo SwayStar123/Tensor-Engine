@@ -93,7 +93,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
                           DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXTENTS_AT_LEAST_ONE,
                           EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, SUM_TERM_MOMENTS,
+                          GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, MERGED_NOISE_LEAD, SUM_TERM_MOMENTS,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           PROPAGATION_START,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
@@ -4068,12 +4068,34 @@ def merged_counts(graph: Graph) -> dict[str, list[Mono]]:
     return found
 
 
+def noise_counts(graph: Graph, merged: Mapping[str, list[Mono]] | None = None) -> dict[str, Mono]:
+    """Per parameter whose uses' P_eff (`use_positions`, the count `rules.param_activation`'s noise averages over:
+    their sum's leading one) shrinks along an axis, that count. Read only below a shrinking count of ``merged``
+    (`merged_counts`), the only place a P_eff shrinks."""
+    merged = merged_counts(graph) if merged is None else merged
+    candidates = {name for name, counts in merged.items() if not all(ONE.le(count) for count in counts)}
+    uses: dict[str, list[Mono]] = {}
+    for op in graph.ops:
+        if op.param is not None and op.param.name in candidates:
+            uses.setdefault(op.param.name, []).append(use_positions(op, graph))
+    counts = {name: mono_max(found) for name, found in uses.items()}
+    return {name: count for name, count in counts.items() if is_mono(count) and not ONE.le(count)}
+
+
+def with_noise(gradient: Scale | None, count: Mono) -> Scale | None:
+    """A mean over ``count`` terms of one use's reading ``gradient``: max(m, s count^-1/2) at m = s
+    (`MERGED_NOISE_LEAD`)."""
+    return None if gradient is None else mono_max([gradient, gradient + count * Fraction(-1, 2)])
+
+
 class EpsReading(NamedTuple):
     """One gradient reading eps is sized on (`labelled_eps_readings`): a gradient ``scale``'s state (``step`` None), or
     onset step ``step`` of the undamped recurrence's ``bracket`` ("aligned" or "lower", `onset.Orders.lower`); of the
     whole parameter (``slice`` None) or of its row slice ``slice``; ``earliest``: a block parameter's at its stream
-    block's earliest layer (`earliest_layer`); ``open_mean``: the shrinking count of
-    positions its init gradient's mean is not derived over, along whose axes no step reading is the executed step's;
+    block's earliest layer (`earliest_layer`); ``open_mean``: the fewest groups its gradient's
+    terms are merged into where fewer than its noise count (`noise_counts`, else 1): that count lies open between them,
+    so along their axes no step reading is the executed step's; ``noise``: the count its gradient (one use's reading)
+    is a mean over, read as max(m, s count^-1/2) (`noise_counts`, `with_noise`);
     ``upper``: not certified attained, so its true gradient may sit below it: an upper reading (`onset.Orders.upper`),
     a parameter or slice gradient only an upper bound (`unattained_readings`, `parts.slice_gradients`), or a reading
     attainment is not refined for (an earliest layer's, a placed reads' lower bound)."""
@@ -4084,6 +4106,7 @@ class EpsReading(NamedTuple):
     slice: str | None = None
     earliest: bool = False
     open_mean: Mono | None = None
+    noise: Mono | None = None
     upper: bool = False
 
 
@@ -4108,6 +4131,7 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         return None
     slices = parts.slices_of(d.graph)
     merged = merged_counts(d.graph)
+    noise = noise_counts(d.graph, merged)
     unattained = unattained_readings(d, other)
     found, by_slice, per_entry_names = {}, [], set()
     scales = (d.assumptions.gradient_scale.value, scale.value)
@@ -4146,10 +4170,14 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
                      for bracket, at in (("aligned", run), ("lower", run.lower))
                      for k, step in enumerate(at.layer_grad, 1) for j, g in enumerate(step.get(name, ()))]
         # what the step executes: one use's reading s is the mean's coherent part (`rules.param_activation`); the mean of
-        # K terms is max(m, s K^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE), m not derived (no symmetry argument proves it
-        # zero). Where K shrinks along an axis the executed gradient rests on that open mean, so no step reading is the
-        # step's (`EpsReading.open_mean`): the fewest groups its terms are merged into (`merged_counts`)
-        shrinking = [scale for scale in merged.get(name, ()) if not ONE.le(scale)]
+        # its P_eff terms is max(m, s P_eff^-1/2) (claims.SUM_OF_MEAN_PLUS_NOISE), read where P_eff shrinks
+        # (`MERGED_NOISE_LEAD`). Where the fewest groups its terms are merged into (`merged_counts`) are fewer still, the
+        # noise term's count lies between them, open, so no step reading is the step's (`EpsReading.open_mean`)
+        count = noise.get(name)
+        if count is not None:
+            readings = [reading._replace(gradient=with_noise(reading.gradient, count), noise=count)
+                        for reading in readings]
+        shrinking = [scale for scale in merged.get(name, ()) if not (ONE if count is None else count).le(scale)]
         open_mean = next((s for s in shrinking if all(s.le(t) for t in shrinking)), shrinking[0]) if shrinking else None
         attained = reading_attained(name, unattained)
         found[name] = [reading._replace(open_mean=open_mean, upper=reading.upper or not attained)
@@ -4194,6 +4222,9 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     for op in d.graph.ops:
         if op.param is not None and op.param.name in names:
             own[op.param.name] = own.get(op.param.name, ()) + own_reading(op, at_scale)[1]
+    for name in names:
+        if any(reading.noise is not None for reading in found[name]):
+            own[name] = own.get(name, ()) + (MERGED_NOISE_LEAD,)
     regimes = ReadRegimes(own).merged(regimes)
     for split in sliced_regimes if by_slice else ():
         regimes = split(by_slice).merged(regimes)

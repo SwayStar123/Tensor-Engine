@@ -733,6 +733,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A merged gradient's ε reads its noise term where its own P_eff shrinks](findings_log.md#2026-12-24--a-merged-gradients-ε-reads-its-noise-term-where-its-own-p_eff-shrinks)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
 - [A floored norm keeps shared input scale](findings_log.md#2026-12-18--a-floored-norm-keeps-shared-input-scale)

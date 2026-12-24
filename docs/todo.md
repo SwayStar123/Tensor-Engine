@@ -1274,7 +1274,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **eps classes.** hyper_residual's `W_res`, `S_res`: derive the mixing's gradient (now only bounded above), then size their eps.
   softplus' backward (`act_softplus_backward`) is upper-only, so every parameter below a softplus has an undetermined
   damped row under Adam: prove its lower bound as `act_exp_nonpositive_backward`'s.
-- **eps at a merged gradient's noise.** `solve.merged_counts` leaves every merged mean open (the pool's maps, bias and readout: one-sided). Derive the symmetry argument that proves one zero (a zero-sum local backward over the group, exchangeable slots from position-wise ops with no per-position table) to size eps at the noise.
+- **eps at a merged gradient's noise.** Where a parameter's own P_eff shrinks eps reads max(m, s P_eff^-1/2) (`MERGED_NOISE_LEAD`, findings 2026-12-24). Open: a map whose cotangent is merged over fewer groups than its P_eff (a pool's maps: one-sided) has its noise count between the two; derive the within-group coherence of its terms (W_z's through Cov(h, v), W_v's independent slots). m in training against B P_eff (the SDE's noise dominance per axis); a trained-regime check.
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
   - Muon's unsplit-router refusal resolved by the selected-row bound sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19).

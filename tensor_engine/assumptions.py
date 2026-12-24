@@ -1829,6 +1829,18 @@ USE_SUM_NONCANCELLATION = Stated(
     check="use_sum_noncancellation",
     remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE)
 
+# Stated per parameter by `solve.eps_readings`.
+MERGED_NOISE_LEAD = Stated(
+    "merged gradient noise lead",
+    "A parameter whose uses' P_eff shrinks along an axis (a map reading a pool's or compressor's output, the pool's "
+    "own per-slot bias) averages its gradient over P_eff terms per example: max(m, s P_eff^-1/2) "
+    "(claims.SUM_OF_MEAN_PLUS_NOISE), s one use's reading, m the mean, not derived (m <= s). Its eps is sized on "
+    "that max read with m as s (`use-sum noncancellation beyond the sample`): along the shrinking axes the noise "
+    "term leads whatever m is; along axes P_eff grows the other reading, m negligible (zero where the terms are "
+    "mean zero, as at init through a centred backward), is the noise term alone, below it. Leading order: the noise "
+    "term leads once B P_eff < (s/m)^2; where m leads at the base, eps grows as P_eff^-1/2 above the gradient up to "
+    "that crossover.")
+
 USE_EFFECTIVE_POSITIONS = Stated(
     "use effective positions",
     "A parameter use whose positions are neither the sequence's, a fixed count, nor declared independent "

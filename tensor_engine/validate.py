@@ -2310,7 +2310,7 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
         earliest = bool(sized) and all(reading.earliest for reading in sized)      # rests on that reading alone
         observed: dict[int, dict[str, list]] = {}       # per executed step, per bracket
         for reading in readings:
-            # a step with an open init mean along the axis is no reading the run makes
+            # a step with an open noise count along the axis is no reading the run makes
             if ((reading.open_mean is None or reading.open_mean.get(axis) == 0)
                     and reading.step is not None and reading.step <= executed.steps):
                 observed.setdefault(reading.step, {}).setdefault(reading.bracket, []).append(reading.gradient)
@@ -2323,8 +2323,9 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
         shrinking = next((r.open_mean for r in readings if r.open_mean is not None and r.open_mean.get(axis)), None)
         found[name] = (Bound(LOWER, f"eps is sized on {'; '.join(sizing)}"),
                        min((max(values) for values in step_eps.values()), default=None),
-                       f"its init gradient's mean over positions shrinking as {shrinking} is not derived (the mean of "
-                       "its terms against their noise, claims.SUM_OF_MEAN_PLUS_NOISE)" if shrinking is not None else
+                       f"its gradient's noise count is open between its P_eff and the {shrinking} groups its terms "
+                       "are merged into (the mean of its terms against their noise, claims.SUM_OF_MEAN_PLUS_NOISE)"
+                       if shrinking is not None else
                        f"its sizing reading ({'; '.join(sizing)}) is not one of steps 1..{executed.steps}", earliest)
     return found
 

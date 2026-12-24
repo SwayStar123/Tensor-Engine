@@ -254,26 +254,33 @@ def test_only_a_read_of_its_own_growing_history_sizes_eps_at_its_earliest_layer(
     assert sizes["read_enc"] == mono_min([r.gradient for r in readings["read_enc"]]) != representative
 
 
-def test_a_pools_merged_gradients_leave_their_mean_open_one_sided():
-    """claims.SUM_OF_MEAN_PLUS_NOISE: a mean of K terms is max(m, s K^-1/2), m not derived. Every parameter whose
-    gradient terms the pool merges into its T / r blocks (`solve.merged_counts`: its maps, its bias, the readout after
-    it) has a row one-sided at the coherent reading, naming that open mean, and passing: the maps building the logits
-    and the pools' biases too, their gradient passing the pooling weights' `block_softmax_derivative`, attained under
+def test_a_pools_merged_gradients_read_their_noise_where_their_count_shrinks():
+    """claims.SUM_OF_MEAN_PLUS_NOISE: a mean of P_eff terms is max(m, s P_eff^-1/2). Where a parameter's own uses'
+    P_eff shrinks (`solve.noise_counts`: the readout after the pool, the pools' biases) its eps is sized on that max
+    (`MERGED_NOISE_LEAD`): its damped row is two-sided and conforms at init, where the noise term leads. Every other
+    parameter whose terms the pool merges into its T / r blocks (`solve.merged_counts`: its maps) has its noise count
+    open between the two, so a row one-sided at the coherent reading, naming that open mean, and passing: the maps
+    building the logits too, their gradient passing the pooling weights' `block_softmax_derivative`, attained under
     the stated `spread pooling`."""
+    from tensor_engine.assumptions import MERGED_NOISE_LEAD
     from tensor_engine.primitives.pool import Pool
+    from tensor_engine.solve import noise_counts
     case = Pool().conformance_case()
     checks = case.measure("compression", ADAM)
     merged = ("W_in", "W_v", "W_z", "W_v2", "W_z2", "pooled_bias", "pooled_overlap_bias", "W_out")
     rows = {c.name: c for c in _damped(checks)}
     assert set(rows) == set(merged)
-    # the pools' own biases and the maps building their logits: their gradient passes only the pooling weights
     graph = case.graph()
+    noisy = set(noise_counts(graph))
+    assert noisy == {"pooled_bias", "pooled_overlap_bias", "W_out"}
     logits = {op.param.name for pool in graph.ops if pool.kind == "pool" for op in (pool, pool.inputs[1].producer)}
     assert logits == {"W_z", "W_z2", "pooled_bias", "pooled_overlap_bias"}
     d = derive_for(graph, ADAM)
     assert SPREAD_POOLING in d.stated and not logits & d.unattained_grads[0]
-    assert all(not c.undetermined and c.bound.side == "lower" and "is not derived" in c.incomplete
-               for c in rows.values())
+    assert all(MERGED_NOISE_LEAD in d.param_stated[name] for name in noisy)
+    assert all(c.bound is None and c.undetermined is None for name, c in rows.items() if name in noisy)
+    assert all(not c.undetermined and c.bound.side == "lower" and "is open" in c.incomplete
+               for name, c in rows.items() if name not in noisy)
     level = ERROR_RATE / n_tests(checks)
     assert all(c.failure(case.allowance, level) is None for c in rows.values())
 
@@ -298,14 +305,16 @@ def _pooled(squash: bool = False, twice: bool = False, offset: bool = False):
 
 @pytest.mark.parametrize("graph", [dict(twice=True), dict(offset=True), dict(squash=True)])
 def test_no_merged_mean_is_read_as_zero(graph):
-    """Each parameter's readings keep its coherent reading, the mean over the fewest groups its terms are merged into
-    open: a second pool's maps and bias over B T / (r1 r2), the first's over B T / r1. With a fixed per-position offset
-    on the values (slot j of every block reads 1 + (-1)^j, say, out = 1: the bias's slot gradient is (-1)^j g / r, a
-    mean wherever g has one) no noise reading applies either."""
+    """Each parameter's readings keep its coherent reading as the mean: where its own P_eff shrinks
+    (`solve.noise_counts`) the max with its noise term over that count (the bias's and readout's, over B T / r, or
+    B T / (r1 r2) after a second pool), else with the mean over the fewest groups its terms are merged into left open
+    (a pool's maps). With a fixed per-position offset on the values (slot j of every block reads 1 + (-1)^j, say,
+    out = 1: the bias's slot gradient is (-1)^j g / r, a mean wherever g has one) no noise-only reading applies
+    either."""
     from tensor_engine.counts import position_counts
-    from tensor_engine.solve import _at_other_scale, executed_eps_readings
+    from tensor_engine.solve import _at_other_scale, executed_eps_readings, noise_counts, with_noise
     d = derive_for(_pooled(**graph), ADAM)
-    other, counts = _at_other_scale(d), position_counts(d.graph)
+    other, counts, noise = _at_other_scale(d), position_counts(d.graph), noise_counts(d.graph)
     groups = {"W_z": "pooled", "pooled_bias": "pooled", "W_out": "pooled"}
     if graph.get("twice"):
         groups = {"W_z": "pooled2", "pooled_bias": "pooled2", "W_z2": "pooled2", "pooled2_bias": "pooled2",
@@ -314,8 +323,11 @@ def test_no_merged_mean_is_read_as_zero(graph):
     for name, pool in groups.items():
         coherent = {d.assumptions.gradient_scale.value: d.params[name].grad,
                     other.assumptions.gradient_scale.value: other.params[name].grad}
+        if name in noise:
+            coherent = {scale: with_noise(g, noise[name]) for scale, g in coherent.items()}
         assert {r.scale: r.gradient for r in readings[name] if r.scale} == coherent, name
-        assert {r.open_mean for r in readings[name]} == {counts[pool].scale}, name
+        open_mean = None if noise.get(name) == counts[pool].scale else counts[pool].scale
+        assert {r.open_mean for r in readings[name]} == {open_mean}, name
 
 
 def test_an_eps_on_an_upper_bounded_gradient_names_the_claims_it_rests_on():

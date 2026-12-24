@@ -403,6 +403,8 @@ class Pool(Primitive):
         # over each block: at init its mean over the P_eff = T / r blocks is noise, +1/2 along compression. The logits'
         # maps reach it from below (their block sum is coherent through Cov(h, v) of the input h they share with the
         # values, an incoherent part competing up to n ~ rank(h), 16 feats): the default span (1, 2, 4) sees +0.24
+        # a parameter whose own P_eff shrinks (`solve.noise_counts`: the readout of the pooled output) is noise at init too
+        from ..solve import noise_counts
         graph = conformance_graph()
         offsets = {name: float(-use_positions(op, graph).get("compression") / 2)
                    for op in graph.ops if op.kind == self.kind for name in _through_logits(graph, op)}
@@ -410,13 +412,18 @@ class Pool(Primitive):
                   "the batch x P_eff = T / r blocks is noise, P_eff^-1/2 above the coherent reading "
                   "(`rules.param_activation`); the logits' maps approach it from below (measured +0.3 to +0.4, the "
                   "bias +0.6 to +0.7)")
+        read = ("a map reading the pooled output averages its gradient over its batch x P_eff = T / r blocks: at init "
+                "its mean is below their noise, P_eff^-1/2 above the coherent reading (`merged gradient noise lead`)")
+        noise = {name: (float(-count.get("compression") / 2), read) for name, count in noise_counts(graph).items()
+                 if name not in offsets}
+        found = {**{name: (offset, pooled) for name, offset in offsets.items()}, **noise}
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("ratios", (1, 4, 16)), ("seq", 32), ("batch", 8),
                                        ("seeds", 14)),
                                deviations=lambda: tuple(
-                                   Deviation("param", name, "lower", pooled, axis="compression", offset=offset,
+                                   Deviation("param", name, "lower", why, axis="compression", offset=offset,
                                              derived=True)
-                                   for name, offset in offsets.items()))
+                                   for name, (offset, why) in found.items()))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

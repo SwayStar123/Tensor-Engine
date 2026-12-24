@@ -301,6 +301,7 @@ ASSUMPTION_DISPOSITIONS = {
     "positions confined to a span": "conditional modelling assumption (stated) — the rank and the gradient's rewriting over the producing matrix's columns are exact; reading those columns as the sign step's independent Gaussian positions is the declared P_eff's hypothesis",
     "common part along a position axis": "conditional modelling assumption, an upper bound on the gain (stated) — exact for identical copies; for a bounded copy sum the prefix's per-copy parts can make the sign step less coherent than read",
     "use-sum noncancellation": "checked at init on declared data and loss at the base build (`validate.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
+    "merged gradient noise lead": "conditional modelling assumption — a merged gradient's mean is read as one use's where its own P_eff shrinks; the noise term leads only below the crossover B P_eff = (s/m)^2",
     "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
     "use effective positions": "conditional modelling assumption — a use's effective positions are the graph's declared P_eff where its position count is not derived (a pool's, a traced conv's)",
     "use positions": "conditional modelling assumption — a parameter's uses and the loss may sit at different position counts the lineage does not derive",
