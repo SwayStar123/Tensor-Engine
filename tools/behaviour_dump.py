@@ -400,6 +400,7 @@ def format_frozen_rules() -> None:
 
 
 def _load_frozen():
+    from tensor_engine.executors import capture
     from tensor_engine.parameterization import Rule, Status
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
     out = {}
@@ -408,7 +409,7 @@ def _load_frozen():
                          status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
                  for n, r in entry["rules"].items()}
         d = SimpleNamespace(**{f: load(entry[f]) for f, (_, load) in DERIVATION_RECORD.items()},
-                            derived_with=(INIT_INDEPENDENT_OF, {}))
+                            derived_with=(INIT_INDEPENDENT_OF, {}), executors=capture())   # the tables now
         out[key] = (d, rules)
     return out
 
