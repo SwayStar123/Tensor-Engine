@@ -11,6 +11,9 @@ from tensor_engine.solve import Infeasible
 from tests import references as ref
 from .patching import patch_depth_coherence
 
+# Scion's configuration: sign descent at the end layers, Muon inside.
+SCION = Assignment([(lambda p, g: p.name in ("embed", "unembed"), LION, None), (lambda p, g: True, MUON, None)],
+                   "scion")
 BIASES = ("b_q", "b_k", "b_v", "b_o", "b_up", "b_down")
 
 
@@ -101,8 +104,8 @@ def test_free_branch_scale_derives_the_hidden_width_gd_rules(ff_axis):
 
 def test_hidden_width_critical_init_on_a_ray():
     """Chizat's critical init (`HIDDEN_WIDTH_FFN`'s disagreement) is the joint maximum min(fan_in^-1/2, fan_out^1/2 /
-    fan_in), no product of per-axis rules: on a ray M = D^2 (D <= M, Theorem 3's range) the engine derives it and every
-    other HIDDEN_WIDTH cell; imposed on free axes it is refused, unstable at fixed M."""
+    fan_in), no product of per-axis rules: on the tested ray M = D^2 (in Theorem 3's D <= M)
+    the engine derives it and every other HIDDEN_WIDTH cell; imposed on free axes it is refused, unstable at fixed M."""
     rates = {"width": Fraction(1), "ffn": Fraction(2), "depth": Fraction(1)}
     d = derive_for(prenorm_mlp_stack(ff_axis=True).along(rates), SGD)
     rules = parameterize(d, SGD)
@@ -125,10 +128,11 @@ def test_hidden_width_critical_init_on_a_ray():
 @pytest.mark.parametrize("alpha, name", [
     (Fraction(1), "COMPLETE_SCION_ALPHA_ONE"), (Fraction(1, 2), "COMPLETE_SCION_ALPHA_HALF")])
 def test_muon_depth_lr_and_decay_against_complete_scion(alpha, name):
-    """The Complete Scion record's engine link on deep_transformer, alpha = 1 derived and alpha = 1/2 imposed."""
+    """Scion's configuration on deep_transformer, alpha = 1 derived and alpha = 1/2 imposed."""
     claims = getattr(ref, name)
     imposed = None if alpha == 1 else Mono.of(depth=-alpha)
-    rules = parameterize(derive_for(deep_transformer(branch_scale=imposed), MUON, init_independent_of=("depth",)), MUON)
+    d = derive_for(deep_transformer(branch_scale=imposed), SCION, init_independent_of=("depth",))
+    rules = parameterize(d, SCION)
     for role, params in (("embed", ("embed",)), ("hidden", ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")),
                          ("unembed", ("unembed",))):
         for param in params:
@@ -140,10 +144,8 @@ def test_muon_depth_lr_and_decay_against_complete_scion(alpha, name):
 
 
 def test_sign_ends_and_muon_hidden_match_complete_scion_across_width():
-    """Scion's configuration (sign descent at the end layers, Muon inside) against the paper's LMO factors."""
-    scion = Assignment([(lambda p, g: p.name in ("embed", "unembed"), LION, None), (lambda p, g: True, MUON, None)],
-                       "scion")
-    rules = parameterize(derive_for(deep_transformer(), scion, init_independent_of=("depth",)), scion)
+    """Scion's configuration against the paper's LMO factors."""
+    rules = parameterize(derive_for(deep_transformer(), SCION, init_independent_of=("depth",)), SCION)
     for role, params in (("embed", ("embed",)), ("hidden", ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")),
                          ("unembed", ("unembed",))):
         for param in params:
@@ -154,9 +156,8 @@ def test_sign_ends_and_muon_hidden_match_complete_scion_across_width():
 def test_depth_free_hidden_lrs_at_the_inverse_depth_branch(optimizer):
     """The L-smoothness prescription: no depth correction to the branch weights' lr (the branch scale is derived)."""
     rules = parameterize(derive_for(deep_transformer(), optimizer, init_independent_of=("depth",)), optimizer)
-    assert ref.DEPTH_LSMOOTH_LR[("hidden", "lr")] == "uncorrected"
     for name in ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down"):
-        assert rules[name].lr.get("depth") == 0, name
+        assert rules[name].lr.get("depth") == ref.DEPTH_LSMOOTH_LR[("hidden", "lr")].get("depth"), name
 
 
 def learned_stream_stack(branch_scale):

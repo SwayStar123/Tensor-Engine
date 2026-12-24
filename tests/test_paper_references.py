@@ -241,8 +241,7 @@ def _parse_exponents(source, root):
 
 ROOT = Path(__file__).resolve().parents[1]
 # What a Quote must say per category; "same": a value set equal to its reference's (another optimizer's, other runs').
-_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent", "same": r"\bsame\b",
-                   "uncorrected": r"\bwithout an additional depth-dependent\b"}
+_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent", "same": r"\bsame\b"}
 # A negation within the three words before the category word reverses the claim ("not the same", "never correlated").
 _NEGATED = re.compile(r"(?:\b(?:not|no|never|neither|nor)\b|n't)\W+(?:\w+\W+){0,2}$", re.IGNORECASE)
 

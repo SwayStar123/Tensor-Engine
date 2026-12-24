@@ -7,7 +7,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 non_lazy gap (open, proposed todo), found comparing arXiv 2612.26055 (`docs/papers/attn_mlp_interaction.md`). On
 `deep_transformer` with the MLP reading H = h + c·attn_out (c a separate add, not the stream write), c free derives
-c = Θ(1) from non_lazy at H. With c = L^-1 imposed and depth-independent init, the engine is correct: embedding init 1,
+c = Θ(1), the largest stable scale (non_lazy aside). With c = L^-1 imposed and depth-independent init, the engine is correct: embedding init 1,
 `res_mlp` L^-1, non_lazy unmet at H by L^-1, a conflict issue. When init may depend on depth (the default), non_lazy is
 met by a depth-shrunk upstream init (embedding L^-1, `res_attn` and `res_mlp` L^-3/2; nothing unmet): after one Adam
 step (embedding lr Θ(1)) the stream is Θ(1) and the attention's share of H is L^-1. Cause: `Derivation.lazy` and
@@ -37,8 +37,8 @@ Transcribed and adjudicated (`docs/papers/`, each mismatch derived twice):
 - MoE DMFT's ε column: VERIFIED underived and not its model's gradient scale (down α^-2 against α^0; n_exp^-1 missing
   from its own 1/n_act; `experiments/moe_dmft_eps.py`), SUSPECTED as an error (the paper states no ε convention).
 - Differing assumptions: Hayou–Liu's raw √d ratio (LVP = the engine's rule with a d^-1/2 embedding multiplier); GDN's
-  SGD gate rates and W_α init (gradient sized at init by CLT, the engine's at its aligned trained scale; a probe aligns
-  within steps).
+  SGD gate rates and W_α init (gradient sized at init by CLT, the engine's at its aligned trained scale; aligned
+  within steps (uncommitted probe)).
 - Engine looseness, not soundness: Chizat's critical init on a separate ffn axis (the engine holds the per-axis product
   and states it: σ_u, σ_v = Θ(1), √D below critical). SUSPECTED (no reproducer committed): GDN without SiLU,
   `SGD_PEAK`'s onset-box corner (norm gain at init order × scan sums at trained order) is not jointly reachable through

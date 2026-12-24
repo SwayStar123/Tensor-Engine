@@ -29,7 +29,7 @@ Anchor convention: `[m:N]` = line N of `references/papers/depth_lsmooth/main.tex
 | quantity | rule as stated | anchor |
 |---|---|---|
 | residual branch multiplier | $\alpha=\beta/K$, $\beta=\Theta(1)$ (figure 1: $\alpha=K_{\rm base}/K$, $K_{\rm base}=2$) | [m:152-155], [m:115] |
-| learning rate, any $p\to q$ steepest-descent optimizer (AdamW, Muon, MOGA named) | no depth factor: "a learning-rate scale without an additional depth-dependent curvature correction for updates bounded in the prescribed norm" (the theory "motivate[s]" it) | [m:96-98], [m:312], [m:389] |
+| learning rate, any $p\to q$ steepest-descent optimizer (AdamW, Muon, MOGA named) | no depth factor: "a learning-rate scale without an additional depth-dependent curvature correction for updates bounded in the prescribed norm" (the theory "motivate[s]" it) | [m:96-100], [m:312], [m:389] |
 | update geometry | one unit-norm direction per block (the unit ball of $\|\cdot\|_{\rm block}$ is a product of per-block balls) | [m:137], [m:250-254] |
 
 Covered parameters are those inside the residual branches (in the MLP case all weights and biases of the branch) [m:836-840]. **Not specified:** Adam $\epsilon$, weight decay, momentum, initialization, embedding / input / output layers, normalisation parameters, width, batch size, duration, heads, experts, vocabulary; plain SGD on the raw gradient; MOGA's $q$.
@@ -77,7 +77,7 @@ None linked.
 
 ### 9b. Against our files
 
-- **AGREES at $\alpha=1$**: branch $\beta/K=L^{-1}$, and hidden LRs under Adam, Muon and sign descent have no depth factor [m:96-98] (`tests/test_depth.py::test_depth_free_hidden_lrs_at_the_inverse_depth_branch`).
+- **AGREES at $\alpha=1$**: branch $\beta/K=L^{-1}$, and hidden LRs under AdamW and Muon [m:96-100], and sign descent (SignSGD and Lion as the prescribed $\ell_1\to\ell_\infty$ geometry [m:220]), have no depth factor (`tests/test_depth.py::test_depth_free_hidden_lrs_at_the_inverse_depth_branch`).
 - **The theorems do not select $\alpha=1$**: they are upper bounds and hold at $\beta/K^2$ too (9a item 1). $\alpha=\frac12$ is not covered (worst case $1/K$ [m:424]); the engine gets $\alpha=1$ from non-laziness plus coherent own updates (`docs/findings.md:542-543`).
 - **Not compared.** The paper states no $\epsilon$ or raw-gradient SGD rule; general-$p$ norms have no engine norm kind (`tensor_engine/unit_ball.py:9-10` has entry, line, spectral).
 
@@ -94,4 +94,5 @@ Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is t
 inequality, our bounds motivate a learning-rate scale without an additional % [m:96]
 depth-dependent curvature correction for updates bounded in the prescribed % [m:97]
 norm. This provides a geometric explanation of inverse-depth residual scaling % [m:98]
+Under \cref{as1,as2,as3} and \(\alpha=\beta/K\), \(\beta=\Theta(1)\), there exists \(L=O(1)\), independent of \(K\), such that % [m:302]
 ```

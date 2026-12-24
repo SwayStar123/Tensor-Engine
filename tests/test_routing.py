@@ -244,7 +244,7 @@ def test_moe_adam_rules_against_the_dmft_table():
     # the expert-width factor of the down weight rests on its coherent (operator-norm) action, derived not assumed
     assert d.assumptions.propagation.share("W_down") == ONE
     forced = derive_for(_moe_dmft_block(), ADAM, Assumptions(propagation=Propagation((("W_down", None),))))
-    assert forced.unresolved
+    assert forced.unresolved and forced.unsettled
     for (name, quantity), claimed in ref.MOE_DMFT.items():
         key = ("MOE_DMFT", name, quantity)
         engine = d.factors[name] if name == "routed" else getattr(adam[name], quantity)

@@ -745,8 +745,8 @@ for _name in ("u", "v"):
     KNOWN_DISAGREEMENTS[("HIDDEN_WIDTH_FFN", _name, "init_std")] = (
         "Engine looseness, stated: on a separate ffn axis the engine holds W_a, W_b at the per-axis product (n^-1, "
         "ffn^-1) and reports the joint maximum unchecked (`per-axis product kept`, solve._crossed_fans); sigma_u, "
-        "sigma_v = Theta(1), sqrt(D) below the paper's critical scale, inside its MLU band. On a ray the engine "
-        "derives the critical scale (tests/test_depth.py::test_hidden_width_critical_init_on_a_ray)."
+        "sigma_v = Theta(1), sqrt(D) below the paper's critical scale, inside its MLU band. On the tested ray M = D^2 "
+        "the engine derives the critical scale (tests/test_depth.py::test_hidden_width_critical_init_on_a_ray)."
     )
     DISAGREEMENT_ENGINE_VALUES[("HIDDEN_WIDTH_FFN", _name, "init_std")] = ONE
 
@@ -769,7 +769,7 @@ DISAGREEMENT_ENGINE_VALUES[("COMPLETE_SCION_ALPHA_HALF", "hidden", "decay_step")
 # Its LMO factors in width (vocabulary fixed): sign 1 / d_in, spectral sqrt(d_l / d_{l-1}), sign 1 / d_L [a:142].
 COMPLETE_SCION_WIDTH = {("embed", "lr"): ONE, ("hidden", "lr"): ONE, ("unembed", "lr"): n(-1)}
 # Depth transfer by L-smoothness: no depth correction to AdamW's, Muon's or sign descent's lr (`depth_lsmooth.md`).
-DEPTH_LSMOOTH_LR = {("hidden", "lr"): "uncorrected"}
+DEPTH_LSMOOTH_LR = {("hidden", "lr"): Mono()}
 # Attention-MLP interaction: hidden lr of SGD and signSGD at alpha = 1/2, 1 (`attn_mlp_interaction.md`, §4); signSGD's
 # width factor is apart.
 ATTN_MLP_INTERACTION_LR = {
@@ -1208,8 +1208,8 @@ PAPER_CLAIM_EVIDENCE = {
     "COMPLETE_SCION_ALPHA_ONE": _complete_scion_sources(Fraction(1)),
     "MOE_DMFT": _moe_dmft_sources(),
     "COMPLETE_SCION_WIDTH": _complete_scion_width_sources(),
-    "DEPTH_LSMOOTH_LR": {("hidden", "lr"): Quote(
-        _LSMOOTH, "m:96-98", "without an additional depth-dependent curvature correction")},
+    # lr = |grad|_* / L [m:312] with a depth-free smoothness constant L
+    "DEPTH_LSMOOTH_LR": {("hidden", "lr"): Source(_LSMOOTH, "m:302", term="L=O(1)", bind=(("O(1)", None),))},
     "ATTN_MLP_INTERACTION_LR": _attn_sources(),
     "ATTN_MLP_INTERACTION": {("c", "multiplier"): Source(
         "docs/papers/attn_mlp_interaction.md", "M:709", term=r"c_L=\Theta(1)", bind=((r"\Theta(1)", None),))},

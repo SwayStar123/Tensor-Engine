@@ -114,7 +114,7 @@ No repository link; "see the supplementary materials for empirical implementatio
 
 ### 9b. Our files
 
-- **Init, LR and routing scale AGREE** (`tests/test_routing.py::test_moe_adam_rules_against_the_dmft_table`): expert down init $\alpha^{-1}n^{-1/2}$ and LR $\alpha^{-1}n^{-1}$ (the engine derives the coherent operator-norm propagation for $W_{\rm down}$; forced independent, the derivation does not settle), router init $n^{-1}$ ($\gamma=1$) and LR $n^{-1}$, the $1/n_{\rm act}$ routing scale, no expert-count factor. The branch $L^{-1}$ is imposed on the test graph.
+- **Init, LR and routing scale AGREE** (`tests/test_routing.py::test_moe_adam_rules_against_the_dmft_table`): expert down init $\alpha^{-1}n^{-1/2}$ and LR $\alpha^{-1}n^{-1}$ (the engine derives the coherent operator-norm propagation for $W_{\rm down}$; forced independent, the derivation is unresolved and does not settle), router init $n^{-1}$ ($\gamma=1$) and LR $n^{-1}$, the $1/n_{\rm act}$ routing scale, no expert-count factor. The branch $L^{-1}$ is imposed on the test graph.
 - **Adam $\epsilon$ DISAGREES on all three rows** (the same test):
 
   | row | paper | engine |
