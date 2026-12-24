@@ -116,6 +116,8 @@ Resolution (independent derivation, 2026-12-24):
 
 ## Literal TeX excerpts
 
+Short quotes: in long lines `[...]` cuts text and `[ours: ...]` paraphrases it.
+
 Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is the source line number, not TeX.
 
 `sections_arxiv/intro_arxiv.tex`:
@@ -135,7 +137,7 @@ Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is t
 `sections_arxiv/appendix_baselining_procedure_arxiv.tex`:
 
 ```tex
-\paragraph{Weight-Decay.} All algorithms use independent weight decay \citep{loshchilov2017decoupled}, and we do not apply weight decay to embeddings and layer-norm parameters. We use and compare two different types of weight-decay, either constant $\lambda(t) = \omega / T $ or log-time decaying $\lambda(t) = \omega / (T/10 + t)$ where $\omega$ is a hyperparameter. See Section~\ref{sec:weight_decay} for more details. % [base:50]
+\paragraph{Weight-Decay.} All algorithms use independent weight decay [...] We use and compare two different types of weight-decay, either constant $\lambda(t) = \omega / T $ or log-time decaying $\lambda(t) = \omega / (T/10 + t)$ where $\omega$ is a hyperparameter. % [base:50]
 \text{\AdamW:} \quad & \gamma^* = 1.28 \times 10^1 \cdot (1.67 \times 10^4 + P)^{-0.515}, \label{eq:adamw_enoki_lr}\\ % [base:142]
 \text{\DanaMKfour:} \quad & \gamma^* = 5.60 \times 10^1 \cdot (5.71 \times 10^3 + P)^{-0.708}, \label{eq:danamk4_enoki_lr}\\ % [base:143]
 \text{\Ademamix:} \quad & \gamma^* = 4.51 \cdot (6.71 \times 10^3 + P)^{-0.503}, \label{eq:ademamix_enoki_lr}\\ % [base:144]
@@ -146,5 +148,5 @@ Verbatim lines of the TeX source (runs of spaces collapsed); `% [prefix:N]` is t
 `sections_arxiv/appendix_ademamix_arxiv.tex` and `appendix_batch_arxiv.tex`:
 
 ```tex
-The empirical relationship shown in \Cref{fig:alpha_scaling_batch} suggests that the optimal $\gamma_3 = \tilde{\alpha} \cdot T^{1-\kappa}$ scales as a power law in batch size, i.e., $\tilde{\alpha} \propto B^{\eta}$ for some exponent $\eta > 0$. Based on our fits, increasing batch size from 32 to 512 (a factor of 16) requires approximately a 2.5$\times$ increase in $\tilde{\alpha}$ to maintain optimal performance and implies an exponent of $\eta \approx 0.33$. % [batch:67]
+[ours: the fits suggest $\tilde\alpha\propto B^\eta$ for $\gamma_3=\tilde\alpha\,T^{1-\kappa}$] increasing batch size from 32 to 512 (a factor of 16) requires approximately a 2.5$\times$ increase in $\tilde{\alpha}$ to maintain optimal performance and implies an exponent of $\eta \approx 0.33$. % [batch:67]
 ```

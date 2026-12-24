@@ -224,6 +224,8 @@ def test_proper_wd_width_rule():
     radii = (_hidden_cells(init), ref.PROPER_WD, _hidden_cells(rules))
     init_wd, paper_wd, update_wd = (cells[("hidden", "weight_decay")].get("width") for cells in radii)
     assert init_wd < paper_wd < update_wd
+    assert init_wd == 0                                    # lambda unscaled, "standard scaling" [tex:267]
+    assert update_wd == ref.KOSSON_INDEPENDENT[("hidden", "weight_decay")].get("width")
 
 
 def test_kosson_weight_decay_scalings():
@@ -239,11 +241,15 @@ def test_small_batch_betas_by_memory_class():
     for name, optimizer in (("SMALL_BATCH", ADAM), ("SMALL_BATCH_HYBRID", hybrid)):
         engine = _schedule(optimizer)
         _compare(name, {beta: _batch(engine[beta], "tokens") for beta in ref.SMALL_BATCH}, "SMALL_BATCH")
+    slow = _batch(_schedule(ADAM)["one_minus_beta1"], "tokens")     # the disagreeing default is the slow clock
+    assert slow == ref.EMA_SCALING["one_minus_beta1"]
 
 
 def test_adaptive_sdes_batch_rule():
     engine = _schedule(ADAM)
     _compare("ADAPTIVE_SDES", {quantity: _batch(engine[quantity], "tokens") for quantity in ref.ADAPTIVE_SDES})
+    for beta in ("one_minus_beta1", "one_minus_beta2"):             # Malladi's clock, not the paper's
+        assert _batch(engine[beta], "tokens") == ref.EMA_SCALING[beta]
 
 
 P16_READOUTS = {"sign": Elementwise(damped=False), "polar": Orthogonal(orthogonaliser="exact_polar")}
@@ -275,6 +281,10 @@ def test_spectral_optimizers_width_table():
         for role, name in (("input", "W_in"), ("hidden", "W_h1"), ("output", "W_out"))
         for quantity, (optimizer, column) in columns.items()
     })
+    for role, name in (("input", "W_in"), ("output", "W_out")):     # the disagreeing delta is Qiu's Shampoo column
+        assert rules[shampoo][name].eps == ref.QIU_WIDTH["SHAMPOO_QUARTER"][(role, "eps")]
+    adam = rules[ADAM]["W_h1"]                                      # LAMB's relative lr is Adam's lr over the weight
+    assert rules[LAMB]["W_h1"].lr == adam.lr - adam.init_std
 
 
 def test_batch_optimizer_muon_rules():
@@ -283,6 +293,7 @@ def test_batch_optimizer_muon_rules():
                             ("BATCH_OPTIMIZER_FW", Orthogonal(orthogonaliser="exact_polar"))):
         engine = _schedule(Chain(transform, "muon_batch"))
         _compare(name, {quantity: _batch(engine[quantity], "tokens") for quantity in getattr(ref, name)})
+    assert engine["weight_decay"] == engine["lr"]     # exact polar: eta / lambda held fixed
 
 
 def test_optim_scaling_laws_at_fixed_momentum():
@@ -317,6 +328,8 @@ def test_hyperball_hidden_width_rule():
     engine = {("hidden", "muon_lr"): width(_rules(Sphere(MUON), deep_transformer())),
               ("hidden", "adam_lr"): width(_rules(adam_h, deep_transformer()))}
     _compare("HYPERBALL", engine)
+    plain = _default_rules(ADAM)["W_up"]          # aligned AdamH: Adam's lr relative to the init weight
+    assert engine[("hidden", "adam_lr")] == plain.lr - plain.init_std
     independent = derive(deep_transformer(), Assumptions(update_alignment="independent"), optimizer=adam_h)
     engine[("hidden", "adam_lr")] = width(parameterize(independent, adam_h))
     _compare("HYPERBALL_INDEPENDENT", engine, "HYPERBALL")      # MuonH's cell carried over from the aligned run

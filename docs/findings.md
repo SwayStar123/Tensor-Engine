@@ -6,8 +6,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-12-24)
 
-The engine's fan_in (LLN) update exponent is the fan_in ≫ P_sign branch of the sign step; once P_sign (the critical
-batch, falling with the gradient SNR) exceeds fan_in, the CLT branch's coefficients (hidden Adam lr n^-1/2, wd n^1/2,
+The engine's fan_in (LLN) update exponent is the fan_in ≫ P_sign branch of the sign step; once P_sign = μ⁻² exceeds
+fan_in (in Kosson's toy, as we identify it, this needs B ≫ fan_in and low SNR), the CLT branch's coefficients (hidden Adam lr n^-1/2, wd n^1/2,
 the engine's own independent reading) apply. Kosson et al.'s tested (η/m, mλ) is the engine default (through the
 shared lr·wd invariant); their measured alignment ratio ≈ 1 fits the CLT branch but also aligned updates once decay
 forgets the init. Hyperball's AdamH drift (f ≲ 0.02) fits the independent reading (n^0). A stated premise, not an engine
