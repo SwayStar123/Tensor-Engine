@@ -201,7 +201,7 @@ def bfloat16_saturated_branch() -> Stated:
         "is not read, `_bfloat16_first_step`). The divisor max(||M||_F, eps) is ||M||_F + eps's reading wherever eps "
         "<= ||M||_F, as the eps rule keeps it. Not proved: the band, the capture certificate and the first-step "
         "coefficients are about the exact quintic (its capture is stated uncertified).",
-        special_cases=base.special_cases, gradient_rank=True)
+        special_cases=("rank_window",), gradient_rank=True)
 
 
 ORTHOGONAL_LINEAR_BRANCH = Stated(

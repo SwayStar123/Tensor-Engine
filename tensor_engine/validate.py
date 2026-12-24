@@ -84,8 +84,8 @@ from .objectives import at_shape, batch_scale, seed as objective_seed
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks,
-                    null_changes, onset, orders, zero_init_params)
+from .onset import (Orders, changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored,
+                    null_blocks, null_changes, onset, orders, zero_init_params)
 from .param_geometry import ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_branches, inherited_premises,
                                parameterize)
@@ -2249,7 +2249,7 @@ def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
             for name, s in d.scales.items()}
 
 
-def _first_map_orders(d: Derivation, optimizer, view, damping: bool):
+def _first_map_orders(d: Derivation, optimizer, view, damping: bool) -> Orders:
     """The step-1 orders where some first steps run another map than the steady one (`Transform.first_step_transform`):
     `onset.orders` of ``view`` (`Optimizer.first_steps`) with each update shifted so its lr stays the one ``optimizer``
     derives, mu + E_first(s) - E(s) at the gradient s its steady step is sized by, the first map sized there too."""
