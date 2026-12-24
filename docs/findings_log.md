@@ -3,6 +3,41 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — non_lazy reads a tensor's own change against its init scale, so a shrunk init satisfies it
+
+Found comparing arXiv 2612.26055 (`docs/papers/attn_mlp_interaction.md`); two derivations concur. On `deep_transformer`
+with the MLP reading H = h + c·attn_out (c a separate add, not the stream write), c free derives c = Θ(1) from
+non_lazy at H: the paper's proposal follows from the existing desideratum. With c = L^-1 imposed, the solve meets
+non_lazy by shrinking the embedding init to L^-1 and `res_mlp` to L^-3/2; `lazy()` and `unmet()` are empty. After one
+Adam step (embedding lr Θ(1)) the stream is Θ(1) and the attention's share of H is L^-1: lazy in training. Cause:
+`lazy()` and its LP row compare own change with `forward.min(ONE)` (solve.py ~766, ~2257-2261), not the trained scale.
+Correct output: embed init 1, `res_mlp` L^-1, non_lazy unmet at H by L^-1. Open (todo). Related, documented: an
+imposed α > 1 derives silently (stream writes are outside non_lazy, assumptions.py:2964-2966); only lint's `_fading`
+reports the fading blocks, and the stated "trained depth coherence" text still reads alpha + gamma = 1.
+
+## 2026-12-24 — Ten depth / architecture papers against the engine: four paper errors, no coefficient changed
+
+Transcribed and adjudicated (`docs/papers/`, each mismatch derived twice):
+- Agree: Loop-μP's one tied block (branch N^-1; lr, ε, init, wd N-free: a tied gradient is a coherent sum over visits,
+  so CompleteP's untied L^-1 ε would be wrong); Chizat's 2LP GD lrs and MLU branch L^-1, and α < 1 lazy by L^(α-1);
+  L-smoothness depth transfer (β/K, depth-free lr); Complete Scion (hidden L^(α-1), learned stream matrix L^-1 as I+D);
+  MoE DMFT init and lr, including the expert down init α^-1 n^-1/2 (derived coherent propagation); Hayou–Liu's
+  invariant (η_E/σ_E)/(η_W/σ_W) = √d for vocab ≫ width, 1 at fixed vocab.
+- Paper errors: multipath's ResNet η ∝ K^-3/2 is K^-1 under its own model (its corollary carries the sequential Σmin
+  count via a mean-only bound; probes give K^-1, matching Depth-μP and the engine); MoE DMFT's ε column (no
+  principle; down α^-2 unsupported; n_exp^-1 missing from its own 1/n_act); Hayou–Liu's variance formula for unequal
+  token frequencies; GDN's contraction bound.
+- Differing assumptions: Hayou–Liu's raw √d ratio (LVP = the engine's rule with a d^-1/2 logit multiplier); GDN's SGD
+  gate rates and W_α init (gradient sized at init by CLT, the engine's at its aligned trained scale; a probe aligns
+  within steps); Chizat's critical init on a separate ffn axis (the engine holds the per-axis product, √D below
+  critical, and states it).
+- Engine looseness, not soundness: GDN without SiLU, `SGD_PEAK`'s onset-box corner (norm gain at init order × scan
+  sums at trained order) is not jointly reachable through the scale-invariant norm; rates √d below maximal.
+- Open: the head's update coherence over a growing vocab needs a target-spread law the engine does not state;
+  UNIFORM_GROWTH's text is wrong at Zipf s = 1 (top share falls as 1/log V); Chizat's D > M critical scale.
+- Not expressible: L distinct × N tied layers, traced Python loops, DeepLoop's αx + f inside the norm, the
+  softplus-exp GDN decay gate (no contraction certificate).
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

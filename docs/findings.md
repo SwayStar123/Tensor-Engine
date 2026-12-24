@@ -6,6 +6,11 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-19)
 
+non_lazy compares a tensor's own change with its init scale, so an imposed small factor on an add operand passes it by
+shrinking an upstream init while the operand stays lazy in training (open; [log](findings_log.md#2026-12-24--non_lazy-reads-a-tensors-own-change-against-its-init-scale-so-a-shrunk-init-satisfies-it)).
+Looped depth, MoE expert size, Scion depth and the vocab-invariant embedding ratio agree with the engine; the published
+multipath K^-3/2 and MoE-DMFT ε column are paper errors ([log](findings_log.md#2026-12-24--ten-depth--architecture-papers-against-the-engine-four-paper-errors-no-coefficient-changed)).
+
 Shared-source products, previously refused by `Graph.define` on master, derive under normalised moment and joint small-ball premises, not marginal independence.
 Oddness does not sign a trained matrix's own-update product: tanh(x) tanh(−x) < 0 for x ≠ 0.
 Without a joint input law the readout coherence assumption there is for generic constants only.
@@ -733,6 +738,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [non_lazy reads a tensor's own change against its init scale, so a shrunk init satisfies it](findings_log.md#2026-12-24--non_lazy-reads-a-tensors-own-change-against-its-init-scale-so-a-shrunk-init-satisfies-it)
+- [Ten depth / architecture papers against the engine: four paper errors, no coefficient changed](findings_log.md#2026-12-24--ten-depth--architecture-papers-against-the-engine-four-paper-errors-no-coefficient-changed)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
 - [A floored norm keeps shared input scale](findings_log.md#2026-12-18--a-floored-norm-keeps-shared-input-scale)
