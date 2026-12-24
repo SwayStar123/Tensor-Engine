@@ -19,8 +19,8 @@ xfail:
   1; AutoP's init terms at scale: 1/2, Depth-μP's chosen value); CompleteP's D3 does not apply to a branch linear in
   its weight.
 - **Top-k MoE over experts** (`test_frontend_moe.py`): dL/dh and dL/dW0 read experts^(1/2) (SGD lr W0 E^-1/2, Adam ε
-  E^1/2); by hand and measured (slopes ~0, E 4..1024) they are Θ(1). `grouped.py` `BROADCAST_BACKWARD`'s coherent branch
-  sums the k-sparse cotangent over all G members (`GROUPED_MEMBER_SUM`, a documented loose bound: "G bounds
+  E^1/2); by hand and measured (slopes ~0, E 4..1024) they are Θ(1). `grouped.py` `BROADCAST_BACKWARD`'s coherent
+  branch sums the k-sparse cotangent over all G members (`GROUPED_MEMBER_SUM`, a documented loose bound: "G bounds
   sqrt(k G)") and the slack reaches the rules unflagged; `SPARSE_ALIGNED_SUM` is the tight bound. AutoP refuses top-k:
   found while porting, not an oracle disagreement.
 - **QK-norm logit gain** (`test_transformer_width.py`): `multiplier(scores, ..)` after q·k derives 1 (non_lazy unmet);
