@@ -1164,6 +1164,9 @@ class Primitive:
         from ..defn import regions
         out = _unary(self, op)
         rule = rescaled(op, {})
+        if out is not None and regions.unit_only(out):
+            # Real and cast intercepts can differ even when the real map is linear.
+            return replace(rule, missing_law="an exact dilation law at every execution precision")
         if out is not None:
             _, degree = regions.action(out)
             if degree is not None:

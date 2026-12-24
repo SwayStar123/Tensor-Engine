@@ -184,11 +184,13 @@ def onset(primitive, op, values, pz):
         supported = op.output in paths and not paths.get(source, source.producer is not None) and not _copy_path(source)
     else:
         # Affinity alone does not certify the cancellation of a nonzero uniform image.
-        supported = value is not None and ((primitive.affine(op) and (x.zero or not value.zero))
-                                           or all(primitive.backward_zero(op, [x.zero], pz)[0]))
+        supported = not unit_only(out) and value is not None and (
+            (primitive.affine(op) and (x.zero or not value.zero)) or all(primitive.backward_zero(op, [x.zero], pz)[0]))
     require(supported, out, "a uniform-input onset certificate for the value and derivative")
     paths[op.output] = True
     scalar.chart_paths()[op.output] = True
+    if unit_only(out):
+        scalar.precision_paths()[op.output] = True
     return value
 
 
@@ -229,8 +231,11 @@ def _stated(self, op, assumptions=None):
 @lru_cache(maxsize=512)
 def _support(out, result, tangent, side, name):
     details = ["unit: Gaussian" if side is None else f"unit: atom at {side:+d}"]
+    if unit_only(out):
+        details.append("only unit inputs; in every execution precision the input, output and pullback "
+                       "retain their scale without relying on the shift, including at downstream uses")
     for scale, regime in ((-1, "shrinking"), (1, "growing")):
-        if result.mode not in ("free", "bounded" if scale < 0 else "growing"):
+        if unit_only(out) or result.mode not in ("free", "bounded" if scale < 0 else "growing"):
             continue
         for what, node in (("value", out), ("slope", tangent)):
             witness = core.chart(node, scale)
@@ -288,6 +293,33 @@ def _input_law(out, x):
     from ..primitives.base import POSITIVE, centred_write, conditional_mean, entry_floor
     require(entry_floor(x) != POSITIVE and (centred_write(x) is not None or conditional_mean(x) is None),
             out, "a cancellation law for a positive floor or a derived input mean")
+
+
+def below_budget(node):
+    q = number(node)
+    return q is not None and 0 < abs(q) < Fraction(1, 2**14)
+
+
+def additive_paths(nodes, *, sources=None, certify=False):
+    """Propagate literal precision requirements through signed sums in topological order."""
+    from .bounds import fixed_scalar
+    shifts = set()
+    for n in nodes:
+        if below_budget(n) and (certify or not fixed_scalar(n.value)):
+            shifts.add(n)
+        elif any(a in shifts for a in n.operands):
+            original = sources.get(n, n) if sources is not None else n
+            if isinstance(original, term.Co) and original.fn in ("add", "sub", "neg"):
+                shifts.add(n)
+            elif certify:
+                require(False, n, "an additive path within the common precision budget")
+    return shifts
+
+
+@lru_cache(maxsize=512)
+def unit_only(out):
+    """Consumer restriction, not a replacement for the core's asymptotic witnesses."""
+    return any(map(below_budget, term.walk(out)))
 
 
 def profile(out, x):
@@ -356,7 +388,7 @@ def _executed_constants(out, tangent, atom=None):
     # unless at least one operation can execute without the input.
     def needs_cast(n):
         if (q := number(n)) is not None:
-            return q.numerator.bit_length() > 8
+            return q.numerator.bit_length() > 8 or below_budget(n)
         return isinstance(n, term.Co) and all(isinstance(a, term.Const) for a in n.args)
 
     if atom is None and not any(map(needs_cast, nodes)):
@@ -389,16 +421,21 @@ def _executed_constants(out, tangent, atom=None):
 def _profile(out, result, tangent, positive, negative):
     side = 1 if positive else -1 if negative else None
     _unit((out, tangent), side)
+    limited = unit_only(out)
+    if limited:
+        # Only an affine map can use a disappearing shift. Consume no asymptotic
+        # witnesses; the value and derivative need unit moments at every cast.
+        require(action(out)[0] is not None, out, "an affine action within the common precision budget")
+        additive_paths(term.walk(out), certify=True)
     for n in term.walk(out):
         if (q := number(n)) is not None:
-            require(not q or Fraction(1, 2**14) <= abs(q) <= 256, n,
-                    "a literal within the common precision budget")
+            require(abs(q) <= 256, n, "a literal within the common precision budget")
     for dtype, rounded, slope in _executed_constants(out, tangent):
         if rounded is out and slope is tangent:
             continue
         reply = core.chart_profile(rounded, positive, negative, slope)
         # The unit regime consumes no asymptotic witnesses, only domain and moment certificates.
-        require(reply is not None and (reply[0] == result or result.mode == "unit"),
+        require(reply is not None and (limited or reply[0] == result or result.mode == "unit"),
                 out, f"the same certified scalar profile at {dtype} precision")
         _unit((rounded, reply[1]), side, dtype)
         _unit((rounded, slope), side, dtype)

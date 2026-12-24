@@ -64,6 +64,18 @@ class Table(dict):
         return not dict.__contains__(self, key) and key in self
 
 
+def install_arithmetic(registry):
+    """Check all declared classifications before publishing the arithmetic readings."""
+    from . import positivity
+    rows = {(kind, *row): entry for kind, primitive in registry.items()
+            for row, entry in Symbolic().arithmetic_entries(primitive.rule_set).items()}
+    for key, (status, _) in rows.items():
+        if key in positivity.ATTAINS and positivity.ATTAINS[key] != status:
+            raise RuntimeError(f"conflicting attainment at {key}: {positivity.ATTAINS[key]} vs {status}")
+    positivity.ATTAINS.update({key: status for key, (status, _) in rows.items()})
+    positivity.add_readings({key: premise for key, (_, premise) in rows.items() if premise is not None})
+
+
 def attains_table() -> Table:
     """Read ``positivity.ATTAINS`` into structured status/detail pairs."""
     from . import positivity

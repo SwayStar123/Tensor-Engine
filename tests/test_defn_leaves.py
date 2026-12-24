@@ -21,23 +21,23 @@ def _graph(branches):
     return g, xs, [t.Input((t.B, t.P, *t.features(v.dims)), i) for i, v in enumerate(xs)]
 
 
-def _execute(xs, ops, reference):
+def _execute(xs, ops, reference, dtype=torch.float64, **tolerance):
     rng = torch.Generator().manual_seed(7)
 
     def sample(*shape):
-        return torch.randn(shape, generator=rng, dtype=torch.float64, requires_grad=True)
+        return torch.randn(shape, generator=rng, dtype=dtype, requires_grad=True)
 
     values = {x: sample(2, 3, 8) for x in xs}
     args = list(values.values())
     ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: op.attrs.get("base_factor", 1.),
-                  lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=torch.float64)
+                  lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=dtype)
     for op in ops:
         if op.param:
             args.append(sample(*(d.base_size for d in op.param.shape)))
         values[op.output] = of(op).run(op, [values[x] for x in op.inputs], args[-1] if op.param else None, ctx)
     actual = values[ops[-1].output]
     expected = reference(*args)
-    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(actual, expected, **tolerance)
     seed = sample(*actual.shape)
     for a, b in zip(torch.autograd.grad(actual, args, seed), torch.autograd.grad(expected, args, seed), strict=True):
         torch.testing.assert_close(a, b)
@@ -719,10 +719,41 @@ def test_hand_replay_has_one_register_per_shared_instruction():
     assert rules._replay_program(changed) != (header, registers)
 
 
-@pytest.mark.parametrize("operation", ["add", "mul"])
-def test_fixed_leaves_must_survive_execution_precision(operation):
+@pytest.mark.parametrize("joined", [False, True])
+@pytest.mark.parametrize("native", [True, False])
+def test_tiny_offset_keeps_the_additive_law(joined, native, monkeypatch):
+    g, inputs, ports = _graph(joined)
+    source = co("add", *ports) if joined else ports[0]
+    expr = t.Defn(co("add", source, t.Const((), 1e-8)))
+    if not native:
+        monkeypatch.setattr(core, "_LIB", None)
+        with pytest.raises(DerivationError, match="core unavailable"):
+            g.define(expr, inputs, "shift")
+        assert "shift" not in g.tensors
+        return
+    start = len(g.ops)
+    out = g.define(expr, inputs, "shift")
+    for dtype in (torch.float16, torch.float64):
+        _execute(inputs, g.ops[start:], lambda *xs: sum(xs) + 1e-8, dtype=dtype, atol=0, rtol=0)
+    from tensor_engine.defn import regions
+    assert regions.unit_only(of(out.producer).defn(out.producer).out)
+    if joined:
+        # The graph executes, but two producers need a joint support certificate.
+        with pytest.raises(DerivationError, match="uniform-input onset"):
+            _coefficients(g, out)
+    else:
+        ref, (source,), _ = _graph(False)
+        assert _coefficients(g, out) == _coefficients(ref, ref.offset(source, "shift", value=1e-8))
+        assert any("without relying on the shift" in premise.statement for premise in derive_for(g, ADAM).stated)
+
+
+@pytest.mark.parametrize("operation,invalid", [
+    ("add", (1e9, float("nan"))),
+    ("mul", (1e-8, 1e9, float("nan"))),
+])
+def test_fixed_leaves_must_survive_execution_precision(operation, invalid):
     g, inputs, (x,) = _graph(False)
-    for bad in (1e-8, 1e9, float("nan")):
+    for bad in invalid:
         with pytest.raises(DerivationError):
             g.define(t.Defn(co(operation, x, t.Const((), bad))), inputs, "bad")
     g.define(t.Defn(co(operation, x, t.Const((), .5))), inputs, "good")
@@ -799,3 +830,150 @@ def test_shared_scalar_under_a_constant_has_the_same_distributed_start():
         return _coefficients(g, out)
 
     assert coefficients(False) == coefficients(True)
+
+
+@pytest.mark.parametrize("formula", [
+    lambda x, c: co("add", c, x),
+    lambda x, c: co("sub", x, co("neg", c)),
+    lambda x, c: co("neg", co("sub", co("neg", x), c)),
+])
+def test_tiny_translation_respelling(formula):
+    g, inputs, (x,) = _graph(False)
+    start = len(g.ops)
+    y = g.define(t.Defn(formula(x, t.Const((), 1e-8))), inputs, "shift")
+    _execute(inputs, g.ops[start:], lambda u: u + 1e-8, atol=0, rtol=0)
+    ref, (source,), _ = _graph(False)
+    assert _coefficients(g, y) == _coefficients(ref, ref.offset(source, "shift", value=1e-8))
+
+
+def test_a_shared_shift_cannot_be_a_vanishing_gain():
+    g, inputs, (x,) = _graph(False)
+    c = t.Const((), 1e-8)
+    with pytest.raises(DerivationError, match="precision|nonzero"):
+        g.define(t.Defn(co("add", co("mul", x, c), c)), inputs, "lost")
+    assert "lost" not in g.tensors
+
+
+def test_a_vanishing_shift_after_a_zero_join_cannot_open_an_update_path():
+    from tensor_engine.onset import onset
+    g, inputs, (x, y) = _graph(True)
+    z = torch.ones(8, dtype=torch.float16, requires_grad=True)
+    zero = torch.zeros_like(z)
+    product = ((zero + zero) + 1e-8) * z
+    assert torch.equal(torch.autograd.grad(product.sum(), z)[0], zero)
+    out = g.define(t.Defn(co("add", co("add", x, y), t.Const((), 1e-8))), inputs, "shift")
+    g.loss(g.linear(g.mul(out, g.tensors["lift"], "product"), g.dim("out"), "head"))
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(g, zero={"a", "b"})
+
+
+def test_tiny_shift_cannot_supply_a_shrinking_intercept():
+    g, (h,), (x,) = _graph(False)
+    small = g.scale(h, Mono.of(width=-1), "small")
+    shifted = g.define(t.Defn(co("add", x, t.Const((), 1e-8))), [small], "shift")
+    g.loss(g.linear(shifted, g.dim("out"), "head"))
+    with pytest.raises(DerivationError, match="nonshrinking"):
+        derive_for(g, ADAM)
+
+
+def test_tiny_closed_shift_cannot_override_copied_support():
+    g, (h,), _ = _graph(False)
+    pair = g.dim("pair", base_size=2)
+    logits = g.expand(h, (*h.dims, pair), "copies", new=(len(h.dims),))
+    prob = g.feature_softmax(logits, pair, "prob")
+    x = t.Input((t.B, t.P, *t.features(prob.dims)), 0)
+    c = t.Const((), 1e-8)
+    expr = co("add", co("sub", x, t.Const((), .5)), co("sub", c, c))
+    out = g.define(t.Defn(expr), [prob], "center")
+    g.loss(g.linear(out, g.dim("out"), "head"))
+    # Copied logits give 1/2 identically, so the readout cannot have a live update.
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        derive_for(g, ADAM)
+
+
+def test_closed_shifts_after_a_join_share_the_same_support_obligation():
+    c = t.Const((), 1e-8)
+    twice = co("add", c, c)
+    for formula in (lambda j: co("add", j, t.Const((), 2e-8)), lambda j: co("add", j, twice),
+                    lambda j: co("sub", j, co("neg", twice))):
+        g, inputs, (x, y) = _graph(True)
+        expr = formula(co("add", x, y))
+        start = len(g.ops)
+        out = g.define(t.Defn(expr), inputs, "shift")
+        _execute(inputs, g.ops[start:], lambda a, b: (a + b) + 2e-8, atol=0, rtol=0)
+        g.loss(g.linear(out, g.dim("out"), "head"))
+        with pytest.raises(DerivationError, match="uniform-input onset"):
+            derive_for(g, ADAM)
+
+
+def test_shared_tiny_translation_feeding_distinct_readers():
+    g, inputs, (x,) = _graph(False)
+    shift = co("add", x, t.Const((), 1e-8))
+    # One shifted source feeds both a cubic and a linear path; it cannot be
+    # treated as a harmless terminal translation in a nonlinear composition.
+    out = co("sub", co("pow", shift, t.Const((), 3)), shift)
+    with pytest.raises(DerivationError, match="precision"):
+        g.define(t.Defn(out), inputs, "nonlinear")
+    assert "nonlinear" not in g.tensors
+
+
+def test_split_shift_cancellation_cannot_mark_a_zero_readout_live():
+    from types import SimpleNamespace
+    g, inputs, (x,) = _graph(False)
+    h, = inputs
+    shift = g.define(t.Defn(co("add", x, t.Const((), 1e-8))), inputs, "shift")
+    y = g.add(shift, g.scale(h, Mono(), "negative", base_factor=-1.), "cancel")
+    g.loss(g.linear(y, g.dim("out"), "head"))
+    a = torch.ones(1, 1, 8, dtype=torch.float16)
+    w = torch.ones_like(a, requires_grad=True)
+    shifted = of(shift.producer).run(shift.producer, [a], None, SimpleNamespace(dtype=a.dtype))
+    assert not torch.autograd.grad(((shifted - a) * w).sum(), w)[0].any()
+    with pytest.raises(DerivationError, match="precision.*join"):
+        derive_for(g, ADAM)
+
+
+def test_cast_cancellation_cannot_certify_dilation_before_a_norm():
+    from types import SimpleNamespace
+    g, (h,), (x,) = _graph(False)
+    gain = g.gain(h, "gain", ())
+    c, d = (t.Const((), 2. ** k) for k in (-25, -24))
+    expr = co("add", x, co("sub", co("add", c, c), d))
+    out = g.define(t.Defn(expr), [gain], "shift")
+    g.loss(g.linear(g.norm(out, "norm", gain=False, eps=0.), g.dim("out"), "head"))
+    value = torch.zeros(1, 1, 8, dtype=torch.float16)
+    assert of(out.producer).run(out.producer, [value], None, SimpleNamespace(dtype=value.dtype)).ne(0).all()
+    with pytest.raises(DerivationError, match="exact dilation law"):
+        derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("negative", [False, True])
+def test_halfway_shift_after_a_zero_join(negative):
+    from tensor_engine.onset import onset
+    g, inputs, (x, y) = _graph(True)
+    c = 2. ** -25 + 2. ** -51
+    assert torch.tensor(c, dtype=torch.float32).half().item() == 0
+    shift = t.Const((), c)
+    if negative:
+        shift = co("neg", shift)
+    out = g.define(t.Defn(co("add", co("add", x, y), shift)), inputs, "shift")
+    g.loss(g.linear(out, g.dim("out"), "head"))
+    with pytest.raises(DerivationError, match="uniform-input onset"):
+        onset(g, zero={"a", "b"})
+
+
+@pytest.mark.parametrize("expr,reference", [
+    # The signed area of two unit vectors is sin(c); rounding the phase away collapses the pair.
+    (lambda x, c: co("sub", co("mul", co("sin", co("add", x, c)), co("cos", x)),
+                     co("mul", co("cos", co("add", x, c)), co("sin", x))),
+     lambda x, c: (x + c).sin() * x.cos() - (x + c).cos() * x.sin()),
+    (lambda x, c: co("sub", co("sqrt", co("add", co("sq", x), c)), co("abs", x)),
+     lambda x, c: (x.square() + c).sqrt() - x.abs()),
+    (lambda x, c: co("sub", co("mul", x, co("sigmoid", co("sub", x, c))), co("mul", x, co("sigmoid", x))),
+     lambda x, c: x * torch.sigmoid(x - c) - x * torch.sigmoid(x)),
+])
+def test_lost_shift_cannot_certify_a_nonlinear_difference(expr, reference):
+    g, inputs, (x,) = _graph(False)
+    a = torch.tensor([.5, 1.], dtype=torch.float64)
+    assert reference(a, 1e-8).ne(0).all() and not reference(a.half(), 1e-8).any()
+    with pytest.raises(DerivationError, match="precision|chart|support"):
+        g.define(t.Defn(expr(x, t.Const((), 1e-8))), inputs, "gap")

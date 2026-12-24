@@ -585,6 +585,10 @@ def chart_paths():
     return _paths("chart_paths")
 
 
+def precision_paths():
+    return _paths("precision_paths")
+
+
 def copy_paths():
     return _paths("copy_paths")
 
@@ -667,6 +671,12 @@ def uniform(op, defn, values, pz=None):
                            for t, v in zip(op.inputs, values))
     from .structure import activation
     from .entrywise import program as series_program
+    limited = precision_paths()
+    limited.pop(op.output, None)
+    if any(t in limited and v is not ZERO_VALUE for t, v in zip(op.inputs, values)):
+        # A join can expose the shift alone, e.g. (x + c) + (-x).
+        require(len(op.inputs) == 1, defn.out, "a common-precision support law across a join")
+        limited[op.output] = True
     charts = chart_paths()
     charts.pop(op.output, None)
     unresolved = _paths("unresolved_uniform")

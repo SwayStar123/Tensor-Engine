@@ -167,13 +167,9 @@ def conformance_cases() -> dict:
 def install(graph_class: type) -> None:
     """Install every primitive's builders (`Primitive.builders`: names of static methods taking the graph first) as
     methods of ``graph_class``, so ``graph.linear(...)`` calls `Linear.linear(graph, ...)`."""
-    from ..claims import attainment, positivity
-    for kind, primitive in PRIMITIVES.items():
-        for row, (status, premise) in attainment.Symbolic().arithmetic_entries(primitive.rule_set).items():
-            key = (kind, *row)
-            positivity.ATTAINS.setdefault(key, status)
-            if premise is not None:
-                positivity.add_readings({key: premise})
+    from ..claims.attainment import install_arithmetic
+    install_arithmetic(PRIMITIVES)
+    for primitive in PRIMITIVES.values():
         for name in primitive.builders:
             if name in vars(graph_class):
                 raise RuntimeError(f"Graph.{name} is defined twice (by {primitive.kind} and before it)")

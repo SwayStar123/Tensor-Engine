@@ -1,6 +1,6 @@
-/- Elementwise lower bounds for the Positivity area (`Proofs/Positivity.lean`): lerp of orthogonal parts, offsets,
+/- Elementwise lower bounds for the Positivity area (`Proofs/Positivity.lean`): offsets,
    a GLU gate (conditionally independent factors sharing their input: Jensen), and the fourth moment (kappa) of a
-   Gaussian layer's output. Built on `Proofs/Elementwise.lean`, `Proofs/Common.lean` and `Proofs/Limits/Gaussian.lean`. -/
+   Gaussian layer's output. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
@@ -13,8 +13,12 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FunProp
-import TensorEngine.Proofs.Elementwise
+import TensorEngine.Ops.Elementwise
+import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.GaussMoments
+import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.L2Basics
+import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
 
@@ -23,24 +27,6 @@ namespace TensorEngine.Positivity
 open Ops
 
 set_option linter.unusedSectionVars false
-
-/-- lerp of orthogonal X, Y: (1 - w)² E X² and w² E Y² are each ≤ E[lerp²]; for |w| ≤ 1/2, E X² / 4 ≤ E[lerp²]. -/
-theorem lerp_lower' {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (X Y : Ω → ℝ) (w : ℝ) (hX : MemLp X 2) (hY : MemLp Y 2) (horth : ∫ ω, X ω * Y ω = 0) :
-    (1 - w) ^ 2 * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (lerpMix (X ω) (Y ω) w) ^ 2 ∧
-      w ^ 2 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (lerpMix (X ω) (Y ω) w) ^ 2 ∧
-      (|w| ≤ 1 / 2 → (∫ ω, (X ω) ^ 2) / 4 ≤ ∫ ω, (lerpMix (X ω) (Y ω) w) ^ 2) := by
-  have h : lerp_forward_identity := lerp_forward_identity_holds
-  unfold lerp_forward_identity at h
-  have e := (@h Ω _ _ X Y w).2.2 hX hY horth
-  have ha : 0 ≤ ∫ ω, (X ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
-  have hb : 0 ≤ ∫ ω, (Y ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
-  rw [e]
-  refine ⟨by nlinarith [mul_nonneg (sq_nonneg w) hb], by nlinarith [mul_nonneg (sq_nonneg (1 - w)) ha],
-    fun hw => ?_⟩
-  have hw' := abs_le.mp hw
-  have h4 : 1 / 4 ≤ (1 - w) ^ 2 := by nlinarith
-  nlinarith [mul_le_mul_of_nonneg_right h4 ha, mul_nonneg (sq_nonneg w) hb]
 
 /-- The offset X + c: E[(X + c)²] = E X² + 2 c E X + c², ≥ Var X always, ≥ E X² + c² when c E X ≥ 0. -/
 theorem offset_lower' {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]

@@ -297,10 +297,6 @@ theorem contract_self_lower_scaling_holds : contract_self_lower_scaling := by
 
 /-! ### Elementwise -/
 
-theorem lerp_lower_identity_holds : lerp_lower_identity := by
-  intro Ω _ _ X Y w hX hY horth
-  exact Positivity.lerp_lower' X Y w hX hY horth
-
 theorem offset_lower_identity_holds : offset_lower_identity := by
   intro Ω _ _ X c hX
   exact Positivity.offset_lower' X c hX
