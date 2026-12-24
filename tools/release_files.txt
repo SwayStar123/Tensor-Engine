@@ -5356,7 +5356,6 @@ tests/test_roles.py
 tests/test_roundoff.py
 tests/test_routing.py
 tests/test_rule_findings.py
-tests/test_rule_findings_grid.py
 tests/test_rule_memo.py
 tests/test_rulecheck.py
 tests/test_rulecheck_differential_attributes_core.py

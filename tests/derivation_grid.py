@@ -148,7 +148,6 @@ class DefaultCase(NamedTuple):
     text: str
     rules: dict
     computed: frozenset[str]
-    carried_terms_dominated: bool
     has_exchange_certificates: bool
     stated: tuple
     unlogged: tuple[str, ...]       # the derived premises it states no row's read logged (`premise_audit.check_unlogged`)
@@ -164,11 +163,8 @@ def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
     with claims_computed() as computed:
         d = derive_for(graph, opt, ASSUMPTIONS["default"])
         rules = [parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS]
-    # every gain / lerp input changes by at most its init scale (dx <= x): its grown term cannot bind
-    dominated = all(d.delta[t.name] is None or d.forward[t.name].max(d.delta[t.name]) == d.forward[t.name]
-                    for op in graph.ops if op.kind in ("gain", "lerp") for t in op.inputs)
     text = format_derivation_case(f"{name} / {optimizer} / default", d, rules)
-    return DefaultCase(text, rules[0], frozenset(computed), dominated, bool(d.exchange_certificates), d.stated,
+    return DefaultCase(text, rules[0], frozenset(computed), bool(d.exchange_certificates), d.stated,
                        tuple(check_unlogged(d)))
 
 

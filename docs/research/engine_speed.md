@@ -34,7 +34,7 @@ desiderata split 17 %, `_sweep` 16 %, rule evaluation 15 %. Fast tier −3 %, de
     `claims_blocks` 249);
   - real shell / subprocess runs (`release_slurm`, `release_dryrun`); DeepSeek derivations (`release_stage1` /
     `train`, the replica files: one or two 70-120 s derivations each, already shared);
-  - `rule_findings_grid` (35 derivations, half patched), `behaviour_dump` (the golden), `routing` (flat).
+  - `behaviour_dump` (the golden), `routing` (flat).
 - `coord_check_axes`, `hdit_jupiter`, `damping_regime`: HDiT and replica derivation time (the items above).
 - Harness: `_SharedCopies` detects changes one container level deep; the sharded run (deleted since) was exercised on one
   shard per selection.

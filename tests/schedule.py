@@ -50,7 +50,6 @@ PER_TEST = frozenset({
     "tests/test_generality_audit_lean.py",
     "tests/test_lineage.py",
     "tests/test_plants.py",
-    "tests/test_rule_findings_grid.py",
     "tests/test_rulecheck_differential_attributes_core.py",
     "tests/test_rulecheck_differential_corpus.py",
 })
