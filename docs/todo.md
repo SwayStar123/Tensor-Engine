@@ -82,6 +82,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     if unrepeated.
   - norm's `Along(0.0)` for LayerNorm ignores centring's -1/(N-1) correlation, which a sum over the normalised axis
     now consumes (about 2.4% at base): fix in norm.
+  - A softmax respelled in `Graph.define` (`e * pow(sum e, -1)`, `reciprocal(sum e) * e`, `exp(z - log sum e)`) still
+    refuses: correspondence accepts an exact match or `Core/Canonical`'s equivalence, which has no reciprocal, pow, log
+    or `Stop`. A primitive's respelled term derives (`rows.certified`, core `rowAt`).
   - `step_transport._gated` reads the op's shipped term (`copy.broadcasts`), not the term read: a respelled copy gets
     `gated=None`; derive it from the entry map (an input entry read more than once into a growing axis).
   - The sum's Gaussian gate (`step_transport.summed_rule`) checks field spelling, so linear -> expand -> feature_reduce

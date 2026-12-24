@@ -3269,3 +3269,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   non-batch/position axis carrying a runtime lineage, and only a fixed table's position copies skip `check_copy_roles`
   (its batch copies are deferred to their uses again; a use that is itself a fixed or gathered table, T5's mask merged
   into its position bias, is certified by its readers).
+- **A normalised row read from its value, not its spelling (2026-12-23).** The core's `rowAt` read only `div(e, Σe)`;
+  it now reads the weight through a product reader over the kernel laws (`factors`: mul, div, reciprocal, pow by -1,
+  exp(a - log d)) and accepts one shifted exponential over the sum, so `e * pow(Σe, -1)`, `reciprocal(Σe) * e` and
+  `exp(z - log Σe)` are rows. `RowRun` gained a mul law, reciprocal, pow(-1) and log laws on
+  their domain only, and the divisor guard on a row's denominator in any spelling (a masked log elsewhere keeps runs);
+  `rowReply_sound` also states the reported parts are the summed exponential row and its sum (plus the sink) and the
+  weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
+  any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
+  premises identical to the canonical one; without the core it refuses as the canonical one.
