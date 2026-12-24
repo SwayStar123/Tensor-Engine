@@ -1,10 +1,14 @@
 """Width rules for transformers: attention scaling, QK-norm, GLU, and Complete(d)P."""
+from fractions import Fraction
+
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
+from tensor_engine import ADAM, Assumptions, Mono, derive, derive_for, parameterize, rescaling, trace
 
 from . import references as ref
 from tensor_engine.model_zoo.models import transformer
+from tests.cached import cache
+from tests.frontend_cases_undet import Attention, attention_example
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 
@@ -64,3 +68,43 @@ def test_shared_qk_norm_epsilon_sits_at_its_init_gradient():
         d = derive(transformer(scale_heads=True, qk_norm=True), Assumptions(gradient_scale=scale))
         grads[scale], eps[scale] = d.params["q_norm0"].grad, parameterize(d, ADAM)["q_norm0"].eps
     assert grads == {"training": Mono(), "init": n("-1/2")} and eps["training"] == eps["init"] == grads["init"]
+
+
+def test_attention_scale_when_heads_grow_against_autop():
+    """Heads at a fixed head dimension: the logits' factor stays the base size's."""
+    (factor,) = set(derive(transformer(scale_heads=True)).factors.values())
+    assert {"logit_factor": ref.AUTOP_UNCHANGED if factor == Mono() else factor} == ref.AUTOP_HEADS
+
+
+@cache
+def _traced_attention(fused, unscaled=False, proj=False):
+    """Adam's derivation of `Attention` (two heads, head_dim growing with the width) traced from torch, and its rules."""
+    d = derive_for(trace(lambda width: Attention(width, fused, unscaled, proj), attention_example, None, {"x": "BTF"},
+                         axes={"width": (32, 64)}).graph, ADAM)
+    assert d.issues == []
+    return d, parameterize(d, ADAM)
+
+
+def test_code_fixed_attention_logits_against_autop():
+    """Logits the code divides by sqrt(head_dim) (separate or fused Q, K, V) or leaves unscaled. Separate: the engine's
+    rules moved along its own exact q / k gauge (`rescaling.gauges`, `rescaling.moved_rule`) to AutoP's point, the
+    query at muP (the engine's rule for v, a projection outside the logits). Fused: the projection as derived, and the
+    output projection's offset from a separate-projection control (init and lr alike)."""
+    quantities = ("init_std", "lr")
+    engine = {}
+    for logits, unscaled in (("sqrt", False), ("unscaled", True)):
+        d, rules = _traced_attention(False, unscaled)
+        (direction,) = [v for g in rescaling.gauges(d.graph, ADAM) if not g.stated for v in g.basis
+                        if {"q.weight", "k.weight"} <= set(v) <= {"q.weight", "q.bias", "k.weight", "k.bias"}]
+        unit = (rules["v.weight"].init_std - rules["q.weight"].init_std) * Fraction(1, direction["q.weight"])
+        moved = {name: rescaling.moved_rule(rules[name], unit * k, ADAM, d.params[name])
+                 for name, k in direction.items()}
+        assert {q: moved["q.weight"][q] for q in quantities} == {q: getattr(rules["v.weight"], q) for q in quantities}
+        engine.update({(logits, "W_k", q): moved["k.weight"][q] for q in quantities})
+    fused, control = _traced_attention(True, proj=True)[1], _traced_attention(False, proj=True)[1]
+    over = {getattr(fused["proj.weight"], q) - getattr(control["proj.weight"], q) for q in quantities}
+    assert len(over) == 1
+    engine.update({("fused", "W_qkv", q): getattr(fused["qkv.weight"], q) for q in quantities})
+    engine[("fused", "W_o", "over_mup")] = over.pop()
+    assert not [key for key in ref.KNOWN_DISAGREEMENTS if key[0] == "AUTOP_ATTENTION"]
+    assert engine == ref.AUTOP_ATTENTION

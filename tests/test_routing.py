@@ -476,6 +476,23 @@ def test_per_head_muon_lr_uses_the_member_shape():
     assert per_head["W_q"].init_std == full["W_q"].init_std   # the same function at init
 
 
+def test_soft_routing_over_every_expert_against_autop():
+    """Every expert gated by a softmax over all E, unnormalised (AutoP's soft routing): along the experts Adam keeps
+    the router's and the experts' lr and init and puts their eps at E^-1; SGD's lr grows as E."""
+    parts = {"router": ("W_router",), "experts": ("W_gate", "W_up", "W_down")}
+    engine = {}
+    for optimizer, quantities in ((ADAM, {"adam_lr": "lr", "init_std": "init_std", "adam_eps": "eps"}),
+                                  (SGD, {"sgdm_lr": "lr"})):
+        d, rules = _derive(moe_block("softmax", shared_act=None, normalize=False, every_member=True), optimizer)
+        assert d.issues == []
+        for part, names in parts.items():
+            for quantity, attribute in quantities.items():
+                (value,) = {Mono.of(experts=getattr(rules[name], attribute).get("experts")) for name in names}
+                engine[(part, quantity)] = ref.AUTOP_FIXED if value == Mono() else value
+    assert not [key for key in ref.KNOWN_DISAGREEMENTS if key[0] == "AUTOP_MOE_SOFT"]
+    assert engine == ref.AUTOP_MOE_SOFT
+
+
 def test_expert_exposure_enters_the_gradients_and_adams_eps():
     """Along the experts axis (N grows, k fixed) each expert sees k / N of the positions: its gradient RMS carries
     (k / N)^(1/2), so Adam's eps does, while its lr and init are a dense FFN's (Adam's update is scale-free)."""

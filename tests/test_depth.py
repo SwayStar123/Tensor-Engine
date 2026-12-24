@@ -61,6 +61,24 @@ def test_free_branch_scale_derives_complete_p():
     check(d, Fraction(1), ref.COMPLETEP_ALPHA_ONE, "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE")
 
 
+def test_free_branch_scale_against_autop():
+    """AutoP's CompleteP line: the derived branch multiplier, and the depth part of every hidden matrix's Adam lr and
+    eps; the lr is a recorded disagreement."""
+    d = derive(deep_transformer(), init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+
+    def depth_part(quantity):
+        (value,) = {Mono.of(depth=getattr(rules[name], quantity).get("depth"))
+                    for name in ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")}
+        return value
+    engine = {("branch", "multiplier"): d.factors["res_attn"], ("hidden", "adam_eps"): depth_part("eps"),
+              ("hidden", "adam_lr"): depth_part("lr")}
+    (completep,) = {Mono.of(depth=ref.COMPLETEP_ALPHA_ONE[(name, "lr")].get("depth")) for name in ("W_q", "W_up")}
+    assert engine[("hidden", "adam_lr")] == completep     # the engine sides with CompleteP's table
+    for field, claim in ref.AUTOP_DEPTH.items():
+        assert (engine[field] != claim) == (("AUTOP_DEPTH", *field) in ref.KNOWN_DISAGREEMENTS), field
+
+
 def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
     """alpha = 1/2 is stable and matches Complete(d)P's alpha=1/2 rules, but every block is lazy (CompleteP D3)."""
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))

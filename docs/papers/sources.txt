@@ -85,3 +85,4 @@ products_random_matrices 2003.05437v1
 mx 2310.10537v3
 scg_trust_region 2503.12645v2
 scg_batch 2603.21191v2
+autop git+https://github.com/shikaiqiu/automatic-parameterization@20c99344711db001ef891d3628522c5857f56aa8

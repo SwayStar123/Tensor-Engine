@@ -5,14 +5,14 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, LION, MARS, MUON, NORMUON,
+from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, LION, MARS, MUON, NORMUON, SGD,
                            Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive_for, parameterize)
-from tensor_engine.calculus import (H, Chain, Grafted, Kronecker, MemoryClass, MemoryClocks, transform_rule_data,
-                                    with_settings)
+from tensor_engine.calculus import (H, Chain, Grafted, Identity, Kronecker, MemoryClass, MemoryClocks,
+                                    transform_rule_data, with_settings)
 from tensor_engine.dual import Dual
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.relative import Relative
-from tensor_engine.sde import schedule
+from tensor_engine.sde import NO_ISO_HORIZON_FAMILY
 from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
@@ -234,3 +234,67 @@ def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():
     for optimizer in (ADAM, ADAMUON, ADAM_MINI, ADAM):
         assert repr(_default_rules(optimizer)) == fresh[optimizer.name]
     assert _default_rules(ADAM) is not _default_rules(ADAM)
+
+
+def test_autop_batch_rules_at_fixed_examples():
+    """AutoP's batch exponents at a fixed number of examples, optax's decays passed as rates, against the engine's
+    matched-horizon schedule: Adam (AdamW's lr-coupled decay) and SGD's undamped momentum on their slow clocks, Muon on
+    the slow clock, Lion on declared clocks (b2 slow, its momentum "averaged over the run"); LAMB and LARS refused.
+    The engine's lr of Lion is B wherever 1 - b1 is at most B^1/2, AutoP's "or anything smaller". The default (fixed
+    memory) Lion derives B^1/2 and default Muon is undetermined."""
+    adam, sgd = _schedule(ADAM), _schedule(SGD)
+    _compare("AUTOP_BATCH_ADAM", {quantity: _batch(adam[quantity], "tokens") for quantity in ref.AUTOP_BATCH_ADAM})
+    _compare("AUTOP_BATCH_SGDM", {"lr": _batch(sgd["lr"], "tokens")})
+    muon = ref.at_matched_horizon(transform_rule_data(Orthogonal(memory_class="slow")), SCALE)
+    _compare("AUTOP_BATCH_MUON", {"lr": _batch(muon.lr, "tokens")})
+    lion = []
+    for clock in (Fraction(1, 2), Fraction(3, 4), Fraction(1)):   # lr ~ B needs slow momentum
+        data = transform_rule_data(Elementwise(damped=False, memory_class="slow"),
+                                   memory_clocks=MemoryClocks(H * clock, H))
+        lion.append(_batch(ref.at_matched_horizon(data, SCALE).lr, "tokens"))
+    _compare("AUTOP_BATCH_LION", {"lr": _one(lion)})
+    assert _batch(_schedule(LION)["lr"], "tokens") == Mono.of(batch="1/2")
+    assert isinstance(_schedule(MUON)["lr"], Undetermined)
+    for name, optimizer in (("AUTOP_BATCH_LAMB", LAMB), ("AUTOP_BATCH_LARS", LARS)):
+        lr = _schedule(optimizer)["lr"]
+        assert isinstance(lr, Undetermined) and "underived" in lr.reason
+        _compare(name, {"lr": _batch(lr, "tokens")})
+
+
+def _width(value):
+    return Mono.of(width=value.get("width"))
+
+
+def test_autop_transformer_width_rules():
+    """AutoP's optax transformer: Adam's and RMSprop's eps (eps added to g^2), Lion's decay, Muon's hidden lr and
+    AdamW's decay per role, width parts. Hidden: the value, output and MLP matrices (AutoP puts the logits' trade on
+    the key)."""
+    adam, lion, muon = _default_rules(ADAM), _default_rules(LION), _default_rules(MUON)
+    rmsprop = _rules(Chain(Elementwise(power=2), "rmsprop"), deep_transformer())
+    hidden = ("W_v", "W_o", "W_up", "W_down")
+
+    def one(rules, quantity, names=hidden):
+        return _one(_width(getattr(rules[name], quantity)) for name in names)
+    _compare("AUTOP_TRANSFORMER", {
+        ("hidden", "adam_eps"): one(adam, "eps"), ("hidden", "rmsprop_eps"): one(rmsprop, "eps"),
+        ("hidden", "lion_weight_decay"): one(lion, "weight_decay"), ("hidden", "muon_lr"): one(muon, "lr"),
+        **{(role, "adamw_weight_decay"): one(adam, "weight_decay", names) for role, names in (
+            ("hidden", hidden), ("output", ("unembed",)), ("input", ("embed",)), ("gain", VECTORS))},
+    })
+
+
+def test_autop_rules_over_the_number_of_steps():
+    """Steps T ~ D / B at a fixed batch: plain SGD's lr (fixed memory), Adam's 1 - beta, decoupled decay, and the
+    per-step rate of heavy-ball SGD's coupled L2, lr * lambda / (1 - beta1) (the momentum's gain). AutoP's premise, a
+    mean gradient fixed in T, has no iso-horizon family in the engine."""
+    plain = ref.at_matched_horizon(Identity(memory_class="fixed"), SCALE)
+    adam = ref.at_matched_horizon(ADAM.transform, SCALE)
+    heavy = ref.at_matched_horizon(SGD.transform, SCALE, parameter_scale=Mono())
+    assert plain.lr == Mono.of(batch=1, tokens="-1/2")     # T^-1/2 at a fixed batch, T ~ D / B
+    _compare("AUTOP_STEPS", {
+        "sgd_lr": plain.lr, "one_minus_beta1": adam.one_minus_beta1, "one_minus_beta2": adam.one_minus_beta2,
+        "weight_decay_independent": adam.weight_decay_decoupled,
+        "coupled_l2_step_rate": heavy.weight_decay_gradient_coupled + heavy.lr - heavy.one_minus_beta1,
+    })
+    fixed_mean = replace(SCALE, mean_gradient=Mono())
+    assert ref.at_matched_horizon(Identity(memory_class="fixed"), fixed_mean).lr == Undetermined(NO_ISO_HORIZON_FAMILY)

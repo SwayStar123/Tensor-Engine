@@ -18,6 +18,7 @@ citation, and refuses one with no row here.
 | ademamix | arXiv 2409.03137v2 | CC BY 4.0 | ship | 198 | The AdEMAMix Optimizer: Better, Faster, Older (arXiv:2409.03137) |
 | anthology | arXiv 2409.20325v2 | arXiv non-exclusive | paraphrase | 474 | Old Optimizer, New Norm: An Anthology (arXiv:2409.20325) |
 | attnres | arXiv 2603.15031v1 | CC BY-NC-ND 4.0 | paraphrase | 6 | Attention Residuals (arXiv:2603.15031) |
+| autop | GitHub shikaiqiu/automatic-parameterization @ 20c99344 | MIT | ship | 857 | Qiu, Marek, Chen, Potapczynski and Wilson, Scaling General Architectures and Optimizers with Automatic Parameterization (NeurIPS 2026; github.com/shikaiqiu/automatic-parameterization) |
 | commutative_width_depth | arXiv 2310.01683v1 | CC BY 4.0 | ship | 219 | Commutative Width and Depth Scaling in Deep Neural Networks (arXiv:2310.01683) |
 | complete_d_p | arXiv 2512.22382v1 | arXiv non-exclusive | paraphrase | 615 | Completed Hyperparameter Transfer across Modules, Width, Depth, Batch and Duration (arXiv:2512.22382) |
 | complete_mue | arXiv 2605.23893v2 | arXiv non-exclusive | paraphrase | 534 | Complete-μE: Optimal Hyperparameter Transfer and Scaling for MoE Models (arXiv:2605.23893) |
