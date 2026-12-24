@@ -13,7 +13,7 @@ from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
 from tensor_engine import ADAM, derive_for, lint, solve
 from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
-from tests.cached import cache, copied
+from tests.cached import cache
 from tests.test_community_model_corpus import require_pinned
 from tests.test_lint import assert_directions_hold, dead_whole, rounding_bounds
 
@@ -208,12 +208,6 @@ FOCUS = {"hf_llama_target": {"finite_width"}, "timm_convnext_target": {"finite_w
 PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
 
 
-@copied
-def _traced(name: str):
-    """`traced` once per case (sd3's is read by two tests), a private copy per call."""
-    return traced(name)
-
-
 @cache
 def _llama_case():
     model = traced("hf_llama")
@@ -250,7 +244,7 @@ def test_lint_demo(name):
         model, derivation = _llama_case()
         found = lint(model, derivation=derivation)
     else:
-        found = lint(_traced(name), **CASES[name].lint)
+        found = lint(traced(name), **CASES[name].lint)
     found = [f for f in found if name not in FOCUS or f.kind in FOCUS[name]]
     assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
     if name == "hf_llama_target":
@@ -408,4 +402,4 @@ def test_sd3_gauge_directions_leave_the_real_output_invariant():
     for module in model.modules():
         if isinstance(module, torch.nn.LayerNorm):
             module.eps = 0.0
-    assert_directions_hold(_traced("sd3_cropped_table"), model, tuple(x.double() for x in case.example(model)))
+    assert_directions_hold(traced("sd3_cropped_table"), model, tuple(x.double() for x in case.example(model)))

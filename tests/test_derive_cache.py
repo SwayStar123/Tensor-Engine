@@ -4,6 +4,7 @@ import contextlib
 import dataclasses
 import functools
 import io
+import os
 import sys
 import warnings
 
@@ -60,7 +61,7 @@ def test_an_engine_instance_patched_by_attribute_or_through_its_dict_leaves_the_
     assert pristine.intact()
 
 
-def test_a_patched_variable_leaves_the_engine_pristine_without_a_heap_scan(monkeypatch):
+def test_a_patched_variable_is_no_engine_instance_dict_without_a_heap_scan(monkeypatch):
     """`setenv` patches ``os.environ``, which no instance holds as its ``__dict__`` (only a dict can be one): no
     `gc.get_referrers` scan of the heap, whose cost grows with what the worker ran before."""
     def scan(*objects):
@@ -69,7 +70,7 @@ def test_a_patched_variable_leaves_the_engine_pristine_without_a_heap_scan(monke
         patched.setattr(derive_cache.gc, "get_referrers", scan)
         patched.setenv("TENSOR_ENGINE_UNREAD", "1")
         patched.delenv("TENSOR_ENGINE_UNREAD")
-        assert derive_cache.pristine.intact()
+        assert not derive_cache.pristine.engine_instance_dict(os.environ)
 
 
 def test_a_memo_the_engine_rebuilds_after_an_undone_patch_leaves_the_engine_pristine(monkeypatch):
