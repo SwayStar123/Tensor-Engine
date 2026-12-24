@@ -41,7 +41,7 @@ from tensor_engine import roles
 from tensor_engine.rulelang import RuleSet, semantics
 from tensor_engine.rulelang.semantics import _op_env
 from tensor_engine.rules_data import DecayRadius
-from tensor_engine.sde import BaseHyperparameters
+from tensor_engine.sde import BaseHyperparameters, base_of
 from tensor_engine.step_constants import Stat
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import spaces, subleading
@@ -296,6 +296,8 @@ RULES_DATA = {
             (replace(ATTAINED_STEP_MAGNITUDE, references=("planted",)),),)) + (
         Plant(lambda: replace(ATTAINED_STEP_MAGNITUDE, check="planted").reports(NORMALISATION_FLOOR),
               lambda: ATTAINED_STEP_MAGNITUDE.reports(NORMALISATION_FLOOR)),),
+    "tensor_engine.sde:base_of": Plant(lambda: base_of({"w": 1.0}, "b", "base_lr"),
+                                       lambda: base_of({"w": 1.0}, "w", "base_lr"), raises=ValueError),
     "tensor_engine.sde:BaseHyperparameters.__post_init__": guards(
         BaseHyperparameters, ((0.9, 0.999), 1e-8), (([0.9, 0.999], 1e-8), ((0.9, 0.999), "1e-8"), ((0.9,), 1e-8),
                                                     ((0.9, 1.0), 1e-8), ((0.9, 0.999), -1e-8),

@@ -55,13 +55,14 @@ def _noisy(form: str):
 
 class _Conv(nn.Module):
     """A conv-layout (batch, channels, positions) tensor reshaped as ``form``: its heads split ("heads"), its positions
-    mixed with its channels ("mixed") or a size-1 channel axis dropped."""
+    mixed with two fixed channels ("mixed") or a size-1 channel axis dropped."""
     def __init__(self, width, form):
         super().__init__()
         self.form = form
         self.conv_in = nn.Conv2d(3, width, 3, padding=1)
         self.f = nn.Conv1d(width, width, 1)
         self.g = nn.Conv1d(width, 1, 1)
+        self.h = nn.Conv1d(width, 2, 1)
         self.out = nn.Conv2d(width, 3, 1)
 
     def forward(self, x):
@@ -71,7 +72,7 @@ class _Conv(nn.Module):
         if self.form == "heads":
             t = t.reshape(b, 2, c // 2, height * width).reshape(b, c, height * width)
         elif self.form == "mixed":
-            t = t.reshape(b, c // 2, 2 * height * width).reshape(b, c, height * width)
+            t = t * self.h(t).reshape(b, 2 * height * width).mean(1, keepdim=True).unsqueeze(1)
         else:
             t = t * self.g(t).reshape(b, height * width).unsqueeze(1)
         return self.out(t.reshape(b, c, height, width))

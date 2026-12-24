@@ -883,6 +883,16 @@ def _patch(tokens) -> Patch | None:
     return Patch(gap, threshold, terms)
 
 
+@verified(lambda fn: None)
+def step_leaf(fn) -> tuple[Fraction, Fraction, Fraction] | None:
+    """(slope, low, high) of step leaf ``fn``: phi(x) - slope x in [low, high] (`Core/Step.lean`); None: not one."""
+    answer = ask(f"step.leaf {_name(fn)}")
+    if answer == "_":
+        return None
+    tokens = iter(answer.split())
+    return tuple(_read_fraction(tokens) for _ in range(3))
+
+
 def chart_leaf(fn):
     """Decoded unary vocabulary, for proposing a cut only; a profile checks the actual domain."""
     return ask(f"chart.leaf {fn}") if available() and fn.isidentifier() else "_"

@@ -37,7 +37,7 @@ from dataclasses import dataclass
 
 from . import core
 from .assumptions import BALANCED_ROW_ENERGY, DENSE_RANK_ONE_FACTOR, ExactRank, NOMINAL_SHAPE_RMS, Stated, Structure
-from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
+from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, Identity,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
@@ -606,8 +606,8 @@ class PostSecondMoment(Wrapper):
     smaller, the inner's damped quantity (`SHARED_DAMPING`). A row or column block is D Q or Q D (rank and
     cap kept, `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank
     flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Its eps is a damping of its own, resting on
-    `attained step magnitude`. Vectors run the
-    inner's vector rule; the step correlation is the inner's, V read as slowly varying and even over blocks (Adam's
+    `attained step magnitude`. Vectors run the inner's vector rule (this step, where the inner runs on vectors
+    unchanged); the step correlation is the inner's, V read as slowly varying and even over blocks (Adam's
     approximation)."""
     inner: Transform = Orthogonal()
     block: SecondMoment = SecondMoment.ENTRY
@@ -625,6 +625,11 @@ class PostSecondMoment(Wrapper):
 
     def sign_type(self, eps_vanishing):
         return eps_vanishing or self.inner.sign_type(eps_vanishing)     # Q over its own entry's or row's RMS
+
+    @classmethod
+    def variants(cls):
+        # RMSprop (momentum 0, uncentred): the gradient over its own uncorrected running RMS, alpha fixed
+        return (cls(Identity(memory_class=MemoryClass.FIXED, form=None), SecondMoment.ENTRY, beta=0.99),)
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
@@ -645,7 +650,10 @@ class PostSecondMoment(Wrapper):
 
     @property
     def name(self):
-        return f"{self.inner.name}_{self.block.value}_moment"
+        name = f"{self.inner.name}_{self.block.value}_moment"
+        # RMSprop's alpha is the user's setting, no published default: the name carries it beside the variant's 0.99
+        momentum_free = isinstance(self.inner, Identity) and self.inner.form is None
+        return f"{name}_beta{self.beta}" if momentum_free and self.beta != 0.99 else name
 
     def second_moment_statistics(self, geometry):
         return "its V averages its inner step's squares Q(G)^2"
@@ -767,7 +775,9 @@ class PostSecondMoment(Wrapper):
         return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(nonzero))
 
     def vectors(self):
-        return self.inner.vectors()
+        # an inner that vectors run unchanged (an entrywise step) keeps its normaliser on them; else the inner's rule
+        vectors = self.inner.vectors()
+        return self if vectors == self.inner else vectors
 
     def transposed(self):
         return dataclasses.replace(self, inner=self.inner.transposed(), flipped=not self.flipped)

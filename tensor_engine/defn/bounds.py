@@ -12,6 +12,7 @@ import numpy as np
 from .. import core
 from ..activations import ACTIVATIONS
 from ..checks import Passed
+from ..exponents import Mono
 from ..graph import total_size
 from . import term
 from .memo import dependent, fact, term_for
@@ -25,6 +26,15 @@ class CountRatio:
 
     def __call__(self, ctx):
         return total_size(self.dims).value(ctx.ratios) / ctx.numel(self.dims)
+
+
+@dataclass(frozen=True)
+class NominalCount:
+    """A nominal count, cancelling its reciprocal multiplier on an operation that divides by the executed count."""
+    size: Mono
+
+    def __call__(self, ctx):
+        return self.size.value(ctx.ratios)
 
 
 @dataclass(frozen=True)
