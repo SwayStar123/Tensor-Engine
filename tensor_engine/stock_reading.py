@@ -96,8 +96,9 @@ _REFUSALS = {
         "moment's window): the engine's step-one readings (first-step certificates, onset) read one degree for every "
         "step, and no transform's step one has another degree than its steady step",
     "Adamax": "it divides by u = max(beta2 u, |g| + eps), degree 0 and bounded (|m_t| <= (1 - beta1) / (1 - beta1 / "
-        "beta2) u_t for beta1 < beta2, since u_t >= beta2^k |g_{t-k}|), so its width exponents would be Adam's with "
-        "eps tracking g; no claim proves that bound for a running-max denominator (`step_bound` and "
+        "beta2) u_t for beta1 < beta2, since u_t >= beta2^k |g_{t-k}|), so at fixed betas its width exponents would be "
+        "Adam's with eps tracking g; but u is its window's largest |g|, ~ sqrt(2 ln(1 / (1 - beta2))) times the RMS "
+        "on Gaussian noise, a log factor along a slow memory's clock, no claim proves its run bound (`step_bound` and "
         "`adam_step_bound` read the root of an EMA of squares) and no `SecondMoment` estimator executes it",
     "Adagrad": "it divides by the root of the undecayed sum of g^2, t times the running mean's: its step is t^-1/2 "
         "times a degree-0 step and its eps is added to a quantity ~ sqrt(t) g, so along duration lr carries the "
@@ -117,9 +118,9 @@ _REFUSALS = {
         "fan_out - fan_in) / 2 ('original'), (fan_out - fan_in) / 2 ('spectral_unclamped') or max(fan_in, fan_out) "
         "/ 2 ('match_rms_adamw', `UnitRMS` by shape at 0.2), which the group lr's exponent would subtract from the "
         "derived one",
-    "Adafactor": "its beta2_t = 1 - t^beta2_decay is a step-indexed schedule and its lr is relative to "
-        "max(eps2, RMS(theta)): the calculus's Adafactor (`update_norms.ADAFACTOR`) runs a fixed "
-        "beta2 and an absolute lr",
+    "Adafactor": "its beta2_t = 1 - t^beta2_decay and its step size rho_t = min(lr, t^-1/2) are step-indexed "
+        "schedules, rho_t relative to max(eps2, RMS(theta)): the calculus's Adafactor (`update_norms.ADAFACTOR`, "
+        "`relative.Relative` over it) runs a fixed beta2 and a constant lr",
 }
 
 # older torch lacks some (Muon, Adafactor)

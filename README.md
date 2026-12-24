@@ -321,8 +321,9 @@ sphere, Lion, SGD with decoupled decay, which `torch.optim.SGD` couples before i
 `EngineOptimizer`. The mapping is exact for fixed betas; under a beta schedule `EngineOptimizer` weights past gradients
 by the product of each step's betas, a torch class by the current ones.
 `read_optimizer(torch_optimizer, traced, model)` reads a stock `torch.optim` optimizer as a `Reading`: the descriptor to
-derive with (SGD: heavy ball, Nesterov, no momentum: no beta read, fixed memory; Adam, AdamW (`amsgrad` too: Adam's
-exponents, its run max stated to track V); RMSprop (uncentred, no momentum: the gradient over its own uncorrected RMS,
+derive with (SGD: heavy ball, its `dampening` too (M_1 = G, then mu M + (1 - dampening) G), Nesterov, no momentum: no
+beta read, fixed memory; Adam, AdamW (`amsgrad` too: Adam's exponents, its run max stated to track V); NAdam (Adam's width
+exponents on fixed memory, its momentum schedule read at its stationary limit, stated); RMSprop (uncentred, no momentum: the gradient over its own uncorrected RMS,
 alpha fixed); ASGD with `lambd=0`; `weight_decay` coupled as L2 where torch adds it to the gradient) and `bases`, each
 group's lr, eps, betas and weight decay per engine name, the keywords `param_groups` and `generate` take
 (`**reading.bases`): each parameter's coefficients scale its own group's base, so AdamW without decay on biases and
@@ -331,9 +332,9 @@ weights; one engine name read with two descriptors or bases is refused), and eve
 in one. SGD's momentum is its `base_betas` (beta1; it reads no beta2), so the caller passes none; torch's RMSprop,
 ASGD and momentum-free SGD hold and read none, so there the caller passes `base_betas`.
 Every base value `param_groups` takes is one value or a mapping from engine name to its own, as are `parameterize`'s
-`run` and `base`. Every other class (NAdam, RAdam, Adamax, Adagrad, Adadelta, Rprop, SparseAdam, LBFGS, Muon,
-Adafactor) and setting (RMSprop's `centered` and `momentum`, `dampening`, `maximize`) is refused with the reason. A
-Nesterov step has no first-step certificate (its first step is (1 + mu) lr G).
+`run` and `base`. Every other class (RAdam, Adamax, Adagrad, Adadelta, Rprop, SparseAdam, LBFGS, Muon, Adafactor)
+and setting (RMSprop's `centered` and `momentum`, ASGD's `lambd`, `maximize`) is refused with the reason. A Nesterov or
+NAdam step has no first-step certificate (its first step is not lr G or Adam's).
 `tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
 premises=coefficient_premises(derivation))` renders the same setup plan (initialization,
 multipliers, numeric op constants, parameter groups) as standalone Python importing only torch, with

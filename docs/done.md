@@ -3278,3 +3278,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Stock optimizer coverage, round 3 (2026-12-24).** `read_optimizer` reads SGD's `dampening` (heavy ball M_1 = G,
+  then mu M + (1 - d) G: stationary filter (1 - d) mu^k plus a first-step `zero_state_term`; its first step G, SGD's
+  rules; stock rendering declined) and torch NAdam (`filter_transforms.ScheduledNesterov`: executed exactly; stationary
+  numerator (1 - mu) g + mu m; Adam's width exponents on fixed memory, `NADAM_SCHEDULE` stated; run bound by the
+  dominating Nesterov filter). Adamax's and Adafactor's refusals name the window-max log factor and the rho_t schedule.
+  At torch 2.14.1 defaults: 5 of 15 classes derived (SGD, Adam, AdamW, NAdam, RMSprop), 10 refused with reasons.

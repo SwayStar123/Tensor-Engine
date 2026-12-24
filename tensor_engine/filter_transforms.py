@@ -4,8 +4,8 @@
   tails, its exponents Adam's.
 * `Corrected`: MARS's gradient correction (Yuan et al. 2024) on any inner transform: a two-tap prefilter of the
   gradient sequence, composed with the inner's filter; its exponents are the inner's.
-* `ScheduledNesterov`: NAdam (Dozat 2016, torch.optim.NAdam): Adam whose numerator is a Nesterov EMA under a
-  step-indexed momentum schedule; its stationary filter the Nesterov EMA, its exponents Adam's.
+* `ScheduledNesterov`: NAdam (Dozat 2016, torch.optim.NAdam): Adam whose numerator mixes g and its EMA under a
+  step-indexed momentum schedule; its width exponents Adam's, on fixed memory.
 
 Registered with `calculus` on import (`Transform.__init_subclass__`).
 """
@@ -248,24 +248,27 @@ class Corrected(Wrapper):
         return term if inner is None else term + inner
 
 
+NADAM_DECAY = 0.004      # torch.optim.NAdam's default momentum_decay psi
 NADAM_SCHEDULE = Stated(
     "nadam momentum schedule",
     "Executed: NAdam's [(1 - mu_t) / (1 - P_t) g + mu_{t+1} / (1 - P_{t+1}) m] / (sqrt(v_hat) + eps), mu_t = beta1 (1 "
-    "- 0.96^(psi t) / 2), P_t = mu_1 ... mu_t, m Adam's EMA (torch.optim.NAdam). mu_t rises from beta1 / 2 to beta1 "
-    "over ~1 / (psi ln(1/0.96)) steps, a count fixed in steps, not on a horizon clock (so the memory is fixed); the "
-    "rules read the stationary step, the bias-corrected Nesterov EMA of beta1 (each transient weight within O(1) of "
-    "it at fixed betas: the g weight in [beta1 (1 - beta1) / 2, 1 + beta1], none above the Nesterov filter's).")
+    "- 0.96^(psi t) / 2), P_t = mu_1 ... mu_t, m Adam's uncorrected EMA (torch.optim.NAdam). The rules read the "
+    "stationary step (P -> 0, mu -> beta1, or beta1 / 2 at psi = 0): (1 - mu) g + mu m. Its transients (mu_t's over "
+    "~1 / (psi ln(1/0.96)) steps, m's uncorrected 1 - beta1^t warmup) are fixed in steps only at fixed betas, so the "
+    "memory is fixed. Each executed weight lies between half and 1 / (1 - beta1) times the stationary one at lag k "
+    ">= 1 (mu_{t+1} in [beta1 / 2, beta1], P_{t+1} <= beta1) and the g weight in [1 - beta1, 1 + beta1]: the "
+    "Nesterov filter (1 + beta1, beta1^(k+1)) bounds it above, and a growing bound grows its step too.")
 
 
 @dataclass(frozen=True)
 class ScheduledNesterov(Wrapper):
     """NAdam: the inner Adam step's numerator replaced by (1 - mu_t) / (1 - P_t) g + mu_{t+1} / (1 - P_{t+1}) m under
     the schedule mu_t = beta1 (1 - 0.96^(psi t) / 2), ``decay`` psi (torch's momentum_decay; `NADAM_SCHEDULE`). Every
-    weight is positive and at most the Nesterov filter's (1 + beta1 on g, beta1^(k + 1) at lag k, since mu_t <= beta1
-    and P_{t+1} <= beta1): its step bound. Degree 0 with eps on sqrt(V): the inner's exponents."""
+    weight is positive and at most the Nesterov filter's (1 + beta1 on g, beta1^(k + 1) at lag k): its step bound.
+    Degree 0 with eps on sqrt(V): the inner's width exponents, on fixed memory."""
     inner: Elementwise = Elementwise(memory_class=MemoryClass.FIXED)
-    decay: float = 0.004
-    imposed_memory = (MemoryClass.FIXED,)   # mu_t's transient is fixed in steps
+    decay: float = NADAM_DECAY
+    imposed_memory = (MemoryClass.FIXED,)   # its transients are fixed in steps (`NADAM_SCHEDULE`)
     own_assumptions = (NADAM_SCHEDULE,)
     covariant = _inner("covariant")         # its numerator stays linear in the gradients
 
@@ -279,7 +282,7 @@ class ScheduledNesterov(Wrapper):
 
     @property
     def name(self):
-        return "nadam" if self.decay == 0.004 else f"nadam_decay{self.decay}"     # the name carries a non-default psi
+        return "nadam" if self.decay == NADAM_DECAY else f"nadam_decay{self.decay}"     # a non-default psi named
 
     @property
     def row_blocks(self):
@@ -292,9 +295,6 @@ class ScheduledNesterov(Wrapper):
     def mu(self, t: int, beta1):
         """mu_t, the momentum at step t."""
         return beta1 * (1 - 0.5 * 0.96 ** (t * self.decay))
-
-    def unit_ball(self):
-        return None     # Adam's divisor, a preconditioner, not a norm
 
     def step_map(self, law):
         return self.inner.step_map(law)     # its first step is the inner's times `first_step`'s factor
@@ -316,7 +316,7 @@ class ScheduledNesterov(Wrapper):
         return StepResponse(factor * inner.gain, factor * inner.fro)
 
     def momentum_filter(self, betas):
-        """The stationary (P -> 0) numerator (1 - mu) g + mu m, mu = beta1 (beta1 / 2 at psi = 0): the Nesterov EMA."""
+        """The stationary numerator (1 - mu) g + mu m, mu = beta1 (beta1 / 2 at psi = 0), m the EMA of beta1."""
         mu = betas[0] if self.decay else betas[0] / 2
         return Filter.geometric(1 - mu + mu * (1 - betas[0]), mu * (1 - betas[0]), betas[0])
 

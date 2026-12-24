@@ -1174,7 +1174,7 @@ class Momentum(Choice):
 @dataclass(frozen=True)
 class Identity(Transform):
     """SGD: Q(G) = G, executed through ``form`` momentum (`Momentum`; heavy ball by default, torch.optim.SGD's; None:
-    no momentum buffer, no beta read) at ``dampening`` (heavy ball's, in [0, 1)). Every form is a fixed linear filter of
+    no momentum buffer, no beta read) at ``dampening`` (heavy ball's, below 1). Every form is a fixed linear filter of
     the gradients, so the exponents do not read it. Vectors run SGD too."""
     memory_class: MemoryClass = MemoryClass.SLOW
     form: Momentum | None = Momentum.HEAVY_BALL
@@ -1198,9 +1198,9 @@ class Identity(Transform):
             object.__setattr__(self, "form", None if self.form is None else Momentum(self.form))
         except ValueError:
             raise ValueError(f"transform sgd: unknown momentum form {self.form!r}") from None
-        if self.dampening and (self.form is not Momentum.HEAVY_BALL or not 0 < self.dampening < 1):
+        if self.dampening and (self.form is not Momentum.HEAVY_BALL or self.dampening >= 1):
             raise ValueError(f"transform sgd: dampening {self.dampening} with {self.form} momentum: a heavy-ball input "
-                             "gain 1 - dampening in (0, 1] only (dampening 1 never feeds a later gradient in)")
+                             "gain 1 - dampening > 0 only (at or past 1 no later gradient, or a reversed one, feeds in)")
         object.__setattr__(self, "dampening", float(self.dampening))
         object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
 

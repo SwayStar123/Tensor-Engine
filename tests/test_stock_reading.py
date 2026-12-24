@@ -405,23 +405,29 @@ def test_degree_zero_readings_derive_adams_width_rules(build):
     assert ("nadam momentum schedule" in stated) is isinstance(descriptor.transform, ScheduledNesterov)
 
 
-def test_nadams_step_stays_within_its_nesterov_bound():
-    """Every executed NAdam weight is at most the Nesterov filter's (1 + beta1 on g, beta1^(k+1) at lag k), so by
-    Cauchy-Schwarz |u| <= sqrt(sum_k h_k^2 / (beta2^k (1 - beta2))) over the run, also on the history that grows Adam's
-    step at beta1^2 just below beta2; at beta1^2 above beta2 the pair is refused, as Adam's is."""
-    betas = (0.9, 0.82)
-    check_betas(ScheduledNesterov(), betas, "g")
+@pytest.mark.parametrize("decay", [0.0, 0.004, 1.0])
+@pytest.mark.parametrize("beta1", [0.5, 0.9])
+def test_nadams_weights_lie_between_its_stationary_filters_half_and_the_nesterov_filter(decay, beta1):
+    """Each executed numerator weight (an impulse per entry, so entry j holds lag t - j at step t) is at most the
+    Nesterov filter's (1 + beta1 on g, beta1^(k+1) at lag k: its step bound) and at least half the stationary
+    filter's at lag k >= 1, the g weight at least 1 - beta1 (`NADAM_SCHEDULE`: so a growing bound grows the step)."""
+    betas, steps = (beta1, 0.999), 40
+    transform, adam = ScheduledNesterov(decay=decay), Elementwise(memory_class=MemoryClass.FIXED)
+    nesterov, stationary = Momentum.NESTEROV.filter(beta1), transform.momentum_filter(betas)
+    state, inner = {}, {}
+    for t in range(1, steps + 1):
+        g = torch.zeros(steps, dtype=torch.float64)
+        g[t - 1] = 1.0
+        step = transform.execute(g, state, t, betas, 1.0)
+        _, divisor = adam.moments(g, inner, betas, 1.0)
+        weights = (step * divisor)[:t].flip(0).numpy()     # lag k = t - 1 - j
+        lags = np.arange(t)
+        assert np.all(weights <= nesterov(lags) * (1 + 1e-12))
+        assert weights[0] >= 1 - beta1 - 1e-12
+        assert np.all(weights[1:] >= stationary(lags[1:]) / 2 * (1 - 1e-12))
     with pytest.raises(ValueError, match="unbounded over the run"):
-        check_betas(ScheduledNesterov(), (0.9, 0.8), "g")
-    b1, b2 = betas
-    ratio = b1 ** 2 / b2       # h_k^2 / b2^k = b1^2 ratio^k past h_0 = 1 + b1: a geometric sum
-    bound = np.sqrt(((1 + b1) ** 2 + b1 ** 2 * ratio / (1 - ratio)) / (1 - b2))
-    torch.manual_seed(0)
-    for history in (lambda t: 0.9 ** t, lambda t: torch.randn(()).item()):
-        state = {}
-        steps = [abs(ScheduledNesterov().execute(torch.full((1, 1), history(t), dtype=torch.float64), state, t, betas,
-                                                 0.0).item()) for t in range(1, 400)]
-        assert max(steps) <= bound
+        check_betas(transform, (0.9, 0.8), "g")      # the Nesterov pair's ratio beta1^2 = 0.81 >= beta2
+    check_betas(transform, (0.9, 0.82), "g")
 
 
 def test_amsgrads_run_max_bounds_its_step_where_adams_grows():
