@@ -692,7 +692,8 @@ KNOWN_DISAGREEMENTS.update({
     ("HYPERBALL", "hidden", "adam_lr"): (
         "Differing assumption: the output change is eta sqrt(1 + f^2 n) for a coherent share f of the unit Adam update; "
         "the engine reads f = Theta(1) (attained alignment, muP's Adam premise), the paper's isotropic ansatz "
-        "[th:118-124] f <~ n^-1/2; a 1.4x drift allows f <~ 0.02. See findings 2026-12-24."),
+        "[th:118-124] f <~ n^-1/2; a 1.4x drift allows f <~ 0.02. `Assumptions(update_alignment=\"independent\")` "
+        "states the paper's side and gives n^0. See findings 2026-12-24."),
 })
 
 # Unverified external claims: external derivations (P-numbered) and a reader's derivation (not

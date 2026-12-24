@@ -17,7 +17,8 @@ independent derivation (engine runs with the verified core). Verdicts:
   tested (η/m, mλ) is the engine default through the shared lr·wd invariant; their alignment ratio ≈ 1 also follows
   from aligned updates once decay forgets the init. Hyperball's AdamH lr drifts ≤ 1.4x (one √2 grid step) over 16x
   width [exp:82] against the engine's n^-1/2 (4x), same relative-lr units: output change η√(1 + f²n) for a coherent
-  share f of the update, so f ≲ 0.02 (HDiT's measured −0.19, 2026-09-30, fits). Open: say in `declared P_eff` that
+  share f of the update, so f ≲ 0.02 (HDiT's measured −0.19, 2026-09-30, fits); `update_alignment="independent"`
+  gives AdamH n^0, the paper's side. Open: say in `declared P_eff` that
   P_sign moves over training; report both branches.
 - **AdamW decay vs width (Fan et al. 2510.15262): differing assumption.** λ ∝ √d holds the steady-state RMS
   √(η/(2λ)) at d^-3/4, between the engine's `update` radius (λ ∝ d) and `init` radius (λ ∝ d⁰); the 3/4 is read off

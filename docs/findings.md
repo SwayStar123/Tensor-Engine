@@ -10,7 +10,7 @@ The engine's fan_in (LLN) update exponent is the fan_in ≫ P_sign branch of the
 batch, falling with the gradient SNR) exceeds fan_in, the CLT branch's coefficients (hidden Adam lr n^-1/2, wd n^1/2,
 the engine's own independent reading) apply. Kosson et al.'s tested (η/m, mλ) is the engine default (through the
 shared lr·wd invariant); their measured alignment ratio ≈ 1 fits the CLT branch but also aligned updates once decay
-forgets the init. Only Hyperball's AdamH drift departs from the LLN rule (f ≲ 0.02). A stated premise, not an engine
+forgets the init. Hyperball's AdamH drift (f ≲ 0.02) fits the independent reading (n^0). A stated premise, not an engine
 bug; the engine does not yet report both branches. Ten optimizer / batch papers found no engine bug; three carry
 rule-level paper errors ([log](findings_log.md#2026-12-24--ten-optimizer-decay-and-batch-papers-against-the-engine-no-engine-bug-late-alignment-may-sit-on-the-clt-branch)).
 

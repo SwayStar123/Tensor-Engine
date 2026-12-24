@@ -221,7 +221,9 @@ def test_proper_wd_width_rule():
     rules = _default_rules(ADAM)
     _compare("PROPER_WD", {**_hidden_cells(rules), ("vector", "lr"): _one(rules[name].lr for name in VECTORS)})
     init = parameterize(derive_for(deep_transformer(), ADAM), ADAM, decay_radius="init")
-    assert _hidden_cells(init)[("hidden", "weight_decay")] == Mono()
+    radii = (_hidden_cells(init), ref.PROPER_WD, _hidden_cells(rules))
+    init_wd, paper_wd, update_wd = (cells[("hidden", "weight_decay")].get("width") for cells in radii)
+    assert init_wd < paper_wd < update_wd
 
 
 def test_kosson_weight_decay_scalings():
@@ -307,12 +309,17 @@ def test_ema_scaling_rules():
 
 
 def test_hyperball_hidden_width_rule():
-    """MuonH agrees; the engine's AdamH needs n^-1/2."""
-    engine = {}
-    for quantity, optimizer in (("muon_lr", MUON), ("adam_lr", ADAM)):
-        rules = _rules(Sphere(optimizer), deep_transformer())
-        engine[("hidden", quantity)] = Mono.of(width=_one(rules[name].lr for name in HIDDEN).get("width"))
+    """MuonH agrees; AdamH needs n^-1/2 under aligned updates and agrees under independent ones."""
+    def width(rules):
+        return Mono.of(width=_one(rules[name].lr for name in HIDDEN).get("width"))
+
+    adam_h = Sphere(ADAM)
+    engine = {("hidden", "muon_lr"): width(_rules(Sphere(MUON), deep_transformer())),
+              ("hidden", "adam_lr"): width(_rules(adam_h, deep_transformer()))}
     _compare("HYPERBALL", engine)
+    independent = derive(deep_transformer(), Assumptions(update_alignment="independent"), optimizer=adam_h)
+    engine[("hidden", "adam_lr")] = width(parameterize(independent, adam_h))
+    _compare("HYPERBALL_INDEPENDENT", engine, "HYPERBALL")      # MuonH's cell carried over from the aligned run
 
 
 def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():
