@@ -630,8 +630,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     files their build read; the quad table and seed designs already were), `tools/land.py` (a merge train: one full run,
     a reproduced failure blamed on its branch by a prefix scan; no per-branch full run). Open: `Generated/` stays committed (the verified core compiles
     three of its files; every commit since 12-01 that rewrote one also changed the engine).
-    Suite work (`file_times.json` rows; 95.3 ks over 489 files on 2026-12-16, 92.6 ks now; target ≤ ~50 ks for
-    3,600 s at `-n 14`). "Hand-written" is what the operation calculus deletes with its rules (no speed-ups there):
+    Suite work (`file_times.json` rows; 95.3 ks over 489 files on 2026-12-16, 87.9 ks now, projected 6,287 s; target
+    ≤ ~50 ks for 3,600 s at `-n 14`). "Hand-written" is what the operation calculus deletes with its rules (no speed-ups there):
 
     | Category | ks | Hand-written | Delete | Share | Optimise |
     |---|---|---|---|---|---|
@@ -649,7 +649,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     by weight, a deletion left the 11 GiB `test_formalization_map` stranded until the end, +700 s), experiment
     audits (−1.45 ks rows), tail audits of `experiments/` code (11 files, −1.15 ks rows), the witness-row audit merged
     into one derivation per configuration (rows moved; the cut shows at the next `--record-times`), per-case mutants
-    and `softmax_change_audit` (−4.8 ks rows; a case's allowance must stay below the 1/2 shift, planted), release replica
+    and `softmax_change_audit` (−4.8 ks rows; a case's allowance must stay below the 1/2 shift, planted), the cases'
+    bends shared per run with their softmax integrals tabled and the damped steps in one run (−6.8 ks), release replica
     derives cached (they pickle and leave their argument untouched; the rows shrink at the next `--record-times`). Tail by
     category (60-file stratified sample): 38 % unique rule behaviour, 28 %
     API / tooling / generator currency, 15 % refusals: only ~2 ks is a removable class. Derivations are 42 % of tail
