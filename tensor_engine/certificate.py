@@ -192,8 +192,14 @@ def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
     return fields
 
 
+def split_rows(graph, a: Assumptions) -> frozenset[str]:
+    """The outputs of the ops whose row the solve splits (`op` lines' `split`): one per derivation, not per solve."""
+    return frozenset(op.output.name for op in graph.ops
+                     if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None)
+
+
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
-                zeros: dict[str, bool]) -> list[str]:
+                zeros: dict[str, bool], split: frozenset[str]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
     op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`), then
@@ -213,7 +219,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "factor": factor, "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
-                "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
+                "split": "1" if op.output.name in split else "0",
                 **node_fields(graph, op, zeros[op.output.name], enc),
                 "addends": "1" if algebra.shift else "0",
                 "loss": "1" if op.output.name in losses else "0",
@@ -408,6 +414,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     decided = list(_decisions(derivation, lexes))
     passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
     ops = {id(op): i for i, op in enumerate(graph.ops)}
+    split = split_rows(graph, derivation.assumptions)
     out = []
     for k, lex in enumerate(lexes):
         build = log.builds[id(lex.rows)]
@@ -419,7 +426,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         axis = lex.axis if isinstance(lex.axis, str) else "ray"
         weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
         enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
+        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros, split)
         lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                   f"assume {_assume(derivation.assumptions, enc)}",
                   *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),
