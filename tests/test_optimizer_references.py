@@ -293,16 +293,21 @@ def test_spectral_optimizers_width_table():
     _compare("SPECTRAL_OPTIMIZERS", engine)
     for role in ("input", "output"):    # the damping's engine side is Qiu et al.'s Shampoo-1/4 column
         assert engine[(role, "shampoo_eps")] == ref.QIU_WIDTH["SHAMPOO_QUARTER"][(role, "eps")], role
+    # LAMB's trust ratio makes its lr weight-relative: Adam's hidden lr in units of the weight's init scale
+    adam = rules[ADAM]["W_h1"]
+    assert engine[("hidden", "lamb_lr")] == adam.lr - adam.init_std
 
 
 def test_batch_optimizer_muon_rules():
     """The SDE rule is the engine's slow Muon; the bound's rule is its fixed exact polar, bar the weight decay."""
+    engine = {}
     for name, transform in (("BATCH_OPTIMIZER_SDE", Orthogonal(memory_class="slow")),
                             ("BATCH_OPTIMIZER_FW", Orthogonal(orthogonaliser="exact_polar"))):
         schedule = _schedule(Chain(transform, "muon_batch"))
-        engine = {quantity: _batch(schedule[quantity], "tokens") for quantity in getattr(ref, name)}
-        _compare(name, engine)
-    assert engine["weight_decay"] == engine["lr"]      # exact polar's decay holds eta / lambda: it rides with the lr
+        engine[name] = {quantity: _batch(schedule[quantity], "tokens") for quantity in getattr(ref, name)}
+        _compare(name, engine[name])
+    exact_polar = engine["BATCH_OPTIMIZER_FW"]      # its decay holds eta / lambda: it rides with the lr
+    assert exact_polar["weight_decay"] == exact_polar["lr"]
 
 
 def test_optim_scaling_laws_at_fixed_momentum():
