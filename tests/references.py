@@ -316,6 +316,7 @@ DISAGREEMENT_ENGINE_VALUES = {
        for reference, alpha in (("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", Fraction(1, 2)),
                                 ("COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE", Fraction(1)))
        for name in ("q_norm", "k_norm")},
+    ("COMPLETE_MUE_ROUTER", "gate", "init_std"): n(-1),
 }
 
 # CompleteP states the unembedding in an output-multiplier gauge, the engine's is multiplier-free: a cell agrees once

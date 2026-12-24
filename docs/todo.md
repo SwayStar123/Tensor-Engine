@@ -33,6 +33,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
+- **Red on master 7217055 (Linux CPU, torch 2.14.1).** Seven `test_routing` tests, the `test_calculus` transforms-state
+  one and `test_dual`'s `[pool]` conformance case (W_out engine -0.50, measured -0.08) fail; causes not diagnosed.
 - **R10 Calculus engine (owner, 2026-12-11).** Move per-case code and proofs into calculi proved once (CLAUDE.md
   "Calculus first"); each stage deletes what it replaces, tests included. Research: `origin/pro-answers:results/research/`.
   - Propagation-share determinacy (findings_log 2026-12-17): a non-plain run from nothing built is now checked

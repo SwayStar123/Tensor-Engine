@@ -212,13 +212,14 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     # disagrees on init when experts are fixed (recorded), and agrees on init/LR when they grow with width.
     _, normalised_adam = _derive(topk_moe(False, normalize=True, top=2), ADAM)
     _, normalised_growing_adam = _derive(topk_moe(True, normalize=True, top=2), ADAM)
-    assert normalised_adam["gate"].init_std == minus_one
     for adam, fixed in ((normalised_adam, True), (normalised_growing_adam, False)):
         engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier, "adam_lr": adam["gate"].lr}
         assert engine.keys() == ref.COMPLETE_MUE_ROUTER.keys()
         for quantity, expected in ref.COMPLETE_MUE_ROUTER.items():
-            known = fixed and ("COMPLETE_MUE_ROUTER", "gate", quantity) in ref.KNOWN_DISAGREEMENTS
+            key = ("COMPLETE_MUE_ROUTER", "gate", quantity)
+            known = fixed and key in ref.KNOWN_DISAGREEMENTS
             assert (engine[quantity] != expected) == known, quantity
+            assert engine[quantity] == (ref.DISAGREEMENT_ENGINE_VALUES[key] if known else expected), quantity
 
 
 @pytest.mark.parametrize("growing_experts", [False, True])

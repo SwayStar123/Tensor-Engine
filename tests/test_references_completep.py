@@ -206,13 +206,17 @@ def test_traced_concrete_completep_matches_table_one_with_recorded_disagreements
 
 
 def test_completep_appendix_branch_biases():
-    """The appendix's alpha = 1 bias model against every in-block bias with a gradient (b_k has none)."""
-    traced, _, concrete = concrete_completep_rules(Fraction(1))
+    """The appendix's alpha = 1 bias model: the derived branch multiplier, and every in-block bias with a gradient,
+    the block's LayerNorm biases included (b_k has none)."""
+    graph = models.completep_transformer(None)      # no imposed branch factor: the engine derives it
+    derivation = derive(graph, init_independent_of=("depth",))
+    rules = parameterize(derivation, ADAM)
     claims = ref.COMPLETEP_BRANCH_BIAS
-    (factor,) = {op.inputs[1].producer.attrs["factor"] for op in traced.graph.ops if op.kind == "residual"}
-    assert factor == claims[("branch", "multiplier")]
-    for name in ("b_q", "b_v", "b_o", "b_up", "b_down"):
-        rule = concrete[CONCRETE_NAMES[name]]       # Adam's step is its lr
+    for op in graph.ops:
+        if op.kind == "residual":
+            assert derivation.factors[op.output.name] == claims[("branch", "multiplier")], op.output.name
+    for name in ("b_ln_attn", "b_q", "b_v", "b_o", "b_ln_mlp", "b_up", "b_down"):
+        rule = rules[name]       # Adam's step is its lr
         assert (rule.init_std, rule.lr) == (claims[("bias", "init_std")], claims[("bias", "update")]), name
 
 

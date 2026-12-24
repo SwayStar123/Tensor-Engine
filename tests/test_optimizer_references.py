@@ -181,7 +181,7 @@ def _scg_engine(result):
 def test_slow_sign_lr_along_steps_against_p9():
     """p9 Thm 14: sign after a slow EMA (1 - beta = 1 / K) has lr ~ K^-1 at fixed batch, K = tokens / batch."""
     slow = ref.at_matched_horizon(Elementwise(damped=False, memory_class="slow"), SCALE)
-    assert slow.one_minus_beta1.get("tokens") == slow.steps.get("tokens") * -1 == -1
+    assert slow.one_minus_beta1 == -slow.steps             # the theorem's 1 - beta = 1 / K
     _compare("P9_SIGN_SLOW_EMA", {"lr_along_steps": Mono.of(tokens=slow.lr.get("tokens"))})
 
 
