@@ -40,7 +40,7 @@ independent derivation (engine runs with the verified core). Verdicts:
   `MemoryClocks` (the clock itself is valid only for b ≲ √T): a differing criterion (bound minimisation) plus a scope gap.
 - **2602.05298 (log-time schedules):** 1 − β_t = δ/(δ+t) and λ = ω/T are the slow class and its decay; the profile
   c(s) = δ/s (polynomial averaging) is assumed, not covered, by `SLOW_MEMORY_RESPONSE` (constant c_i). Its growing
-  damping α ∝ T^{1−κ} departs from `ADEMAMIX_CLOCK`'s O(1). Stale: Adafactor's t^-0.8 is declarable as the hybrid pair
+  damping α ∝ T^{1−κ} departs from `ADEMAMIX_CLOCK`'s O(1). Adafactor's t^-0.8 is declarable as the hybrid pair
   (1, H^4/5) ("joint limit on nonstandard clocks"); only its within-run profile is uncovered.
 - **2602.20937 (spectral conditions across optimizers):** every width cell agrees (Adam, Shampoo, Muon) except LAMB's
   hidden lr Θ(1), a paper error with weak decay (‖W‖_F taken for ‖W‖_* [P:556]) and right only under its own
