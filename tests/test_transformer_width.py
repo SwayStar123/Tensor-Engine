@@ -1,7 +1,13 @@
 """Width rules for transformers: attention scaling, QK-norm, GLU, and Complete(d)P."""
-import pytest
+import math
 
-from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
+import pytest
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import ADAM, CROSS_ENTROPY, Assumptions, Mono, derive, derive_for, parameterize, trace
+from tensor_engine.frontend import multiplier
 
 from . import references as ref
 from tensor_engine.model_zoo.models import transformer
@@ -64,3 +70,51 @@ def test_shared_qk_norm_epsilon_sits_at_its_init_gradient():
         d = derive(transformer(scale_heads=True, qk_norm=True), Assumptions(gradient_scale=scale))
         grads[scale], eps[scale] = d.params["q_norm0"].grad, parameterize(d, ADAM)["q_norm0"].eps
     assert grads == {"training": Mono(), "init": n("-1/2")} and eps["training"] == eps["init"] == grads["init"]
+
+
+class _QKNormBlock(nn.Module):
+    """Pre-norm block over width (2 heads), QK-norm and a literal 1/sqrt(d_head); a unit gain marker on q or the logits."""
+
+    def __init__(self, d, mark):
+        super().__init__()
+        self.mark, self.heads, dh = mark, 2, d // 2
+        self.emb = nn.Embedding(16, d)
+        self.norm1, self.norm2, self.norm3 = (nn.RMSNorm(d, eps=1e-6, elementwise_affine=False) for _ in range(3))
+        self.q, self.k, self.v, self.o = (nn.Linear(d, d, bias=False) for _ in range(4))
+        self.up, self.down = nn.Linear(d, 4 * d, bias=False), nn.Linear(4 * d, d, bias=False)
+        self.out = nn.Linear(d, 16, bias=False)
+        self.q_norm, self.k_norm = (nn.RMSNorm(dh, eps=1e-6, elementwise_affine=False) for _ in range(2))
+        self.scale = 1 / math.sqrt(dh)
+        self.register_buffer("blind", ~torch.ones(4, 4, dtype=torch.bool).tril())
+
+    def forward(self, tok):
+        x = self.emb(tok)
+        z = self.norm1(x)
+        b, s, d = z.shape
+        q, k, v = (p.reshape(b, s, self.heads, d // self.heads) for p in (self.q(z), self.k(z), self.v(z)))
+        q, k = self.q_norm(q), self.k_norm(k)
+        if self.mark == "q":
+            q = multiplier(q, "gain")
+        q, k, v = (p.transpose(1, 2) for p in (q, k, v))
+        scores = torch.matmul(q, k.transpose(-1, -2)) * self.scale
+        if self.mark == "logit":
+            scores = multiplier(scores, "gain")
+        a = torch.matmul(F.softmax(scores.masked_fill(self.blind, float("-inf")), dim=-1), v)
+        x = x + self.o(a.transpose(1, 2).reshape(b, s, d))
+        x = x + self.down(F.gelu(self.up(self.norm2(x))))
+        return self.out(self.norm3(x))
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="findings_log 2026-12-24 AutoP differential: logit gain depends on the multiplier's placement")
+def test_free_multiplier_coefficients_do_not_depend_on_where_it_is_written():
+    """A free multiplier's derived coefficients do not depend on where a mathematically identical one is written."""
+    tok = torch.randint(0, 16, (4, 4), generator=torch.Generator().manual_seed(0))
+    got = {}
+    for mark in ("logit", "q"):
+        traced = trace(lambda **at: _QKNormBlock(at["width"], mark), lambda m: (tok,), widths=None,
+                       layouts={"tok": "BT"}, axes={"width": (16, 32)}, objective=CROSS_ENTROPY)
+        d = derive_for(traced.graph, ADAM)
+        rules = parameterize(d, ADAM)
+        got[mark] = (d.factors["gain"], {p: rules[p].lr for p in ("q.weight", "k.weight", "emb.weight")})
+    assert got["logit"] == got["q"]
