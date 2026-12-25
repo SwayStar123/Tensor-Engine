@@ -305,9 +305,9 @@ def test_traced_init_returns_the_stated_assumptions(law, convolutions):
     model = Convolutions(32)
     plan = traced.init_plan(model, rules, {"width": 32}, law)
     got = traced.init_(model, rules, {"width": 32}, init_law=law)
-    assert got == stated(law, traced.graph) + plan_stated(plan)
+    assert got == stated(law, traced.graph) + plan_stated(plan, traced)
     assert (stated(law, traced.graph) != ()) == (law != "gaussian")
-    assert [s.name for s in plan_stated(plan)] == ["module init redrawn"]
+    assert [s.name for s in plan_stated(plan, traced)] == ["module init redrawn"]
 
 
 def test_graph_model_draws_uniform_with_the_gaussian_draws_std():

@@ -58,7 +58,7 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
                     branches=derivation and factor_branches(derivation), derivation=derivation,
                     base_weight_decay=base_weight_decay, premises=premises,
                     init_law=init_law, base_betas=(0.9, 0.99), reference=traced.bases)
-    law = stated(init_law, traced.graph) + plan_stated(code.init)
+    law = stated(init_law, traced.graph) + plan_stated(code.init, traced)
     assert code.stated[:len(law)] == law        # then the rules' (`Traced.init_`, below)
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
     assert imports == ["import torch"]

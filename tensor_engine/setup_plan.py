@@ -14,7 +14,7 @@ from .assumptions import Stated
 from .calculus import Optimizer
 from .errors import DerivationError, FrontendError
 from .exponents import Envelope, Mono, joint, moved
-from .init_law import InitLaw, plan_stated, stated
+from .init_law import InitLaw, off_plan, overwritten, plan_stated, stated
 from .parameterization import (Rule, qualified_stated, require_branch, require_factor_branch, rule_for, unit_rules,
                                unit_stated, unreached_stated)
 from .primitives import of
@@ -81,7 +81,8 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     """The plan of ``model`` (a `Traced`'s module built at ``scale``, checked first) under ``rules``: the init
     (``init``), the multipliers (``multipliers``), the param groups (``groups``) and, always, the numeric constants.
     ``premises``: the derivation's `parameterization.coefficient_premises`, checked against the rules and read for
-    ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them. ``markers``: the marker values
+    ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them. An init is refused where it would
+    overwrite structure the build holds, groups without one where the model is not at the rules' init. ``markers``: the marker values
     `init` and ``groups`` read (`frontend.multiplier`'s table, of `SetAt` values); required without ``multipliers``."""
     _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
     reached = traced.reached
@@ -119,11 +120,14 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     told = ()
     if init:
         plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))
-        told = (stated(init_law, traced.graph) + plan_stated(plan["init"]) + unreached_stated(rules)
+        _require_unset(model, plan["init"])
+        told = (stated(init_law, traced.graph) + plan_stated(plan["init"], traced) + unreached_stated(rules)
                 + qualified_stated(rules) + unit_stated(rules))
     if multipliers is not None:
         plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
     if groups is not None:
+        if not init:        # groups alone are for a model already set up
+            _require_initialised(model, traced.init_plan(model, rules, scale, init_law, confirmed))
         plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
                                for group in traced._groups(model, rules, scale, groups, confirmed))
     if premises is not None:
@@ -133,6 +137,22 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             for name, owner in owners.items() if premises[owner]})
         told += tuple(s for owner in owners.values() for s in premises[owner] if s not in told)
     return SetupPlan(**plan, stated=tuple(dict.fromkeys(told)))
+
+
+def _require_unset(model, init) -> None:
+    """Refuse an init plan that would overwrite what the build's own tensors hold (`init_law.overwritten`)."""
+    params = parameters(model)
+    if found := [f"{name} holds {what}" for name, kind, _ in init if (what := overwritten(params[name], kind))]:
+        raise FrontendError(f"{'; '.join(found)}: the trace read no such init and init_ would overwrite it; set it in "
+                            "the builder the trace reads, and run init_ on a fresh build")
+
+
+def _require_initialised(model, init) -> None:
+    """Refuse groups for a model whose tensors are not what its init plan leaves (`init_law.off_plan`)."""
+    params = parameters(model)
+    if found := [f"{name} {how}" for name, kind, value in init if (how := off_plan(params[name], kind, value))]:
+        raise ValueError(f"{'; '.join(found)}: the groups' coefficients are derived at the rules' init; call init_ on "
+                         "the fresh build first")
 
 
 def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:

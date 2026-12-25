@@ -4,7 +4,7 @@ import itertools
 
 import pytest
 import torch
-from scipy.stats import f
+from scipy.stats import f, t
 from torch import nn
 
 from tensor_engine.parameterization import coefficient_premises
@@ -13,8 +13,7 @@ from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
-from tensor_engine.init_law import ZERO_MEAN_ALPHA, base_law, rms
-from tests import bands
+from tensor_engine.init_law import MEAN_RESOLUTION, ZERO_MEAN_ALPHA, base_law, mean_resolution, rms
 
 KEPT = ("log_bias", "slopes", "shift")
 
@@ -163,11 +162,20 @@ DRAWS = {
 
 
 @pytest.mark.parametrize("law", DRAWS)
-@pytest.mark.parametrize("shape", [(2, 2), (8, 8), (32, 16)])
+@pytest.mark.parametrize("shape", [(2, 4), (8, 8), (32, 16)])
 def test_zero_mean_draws_are_read_as_draws(law, shape):
     torch.manual_seed(0)
     kinds = [base_law(DRAWS[law](shape), DRAWS[law](shape))[0] for _ in range(300)]
     assert set(kinds) == {"normal"}
+
+
+def test_too_few_entries_are_kept_and_the_bound_is_the_tests_resolution():
+    """A draw is read from the first numel whose pooled t test resolves a mean of `MEAN_RESOLUTION` stds."""
+    torch.manual_seed(0)
+    first = next(n for n in range(1, 100) if mean_resolution(2 * n) <= MEAN_RESOLUTION)
+    assert mean_resolution(2 * first) == pytest.approx(t.isf(ZERO_MEAN_ALPHA / 2, 2 * first - 1) / (2 * first) ** 0.5)
+    for numel, kind in ((first - 1, "rescaled"), (first, "normal")):
+        assert {base_law(torch.randn(numel), torch.randn(numel))[0] for _ in range(300)} == {kind}
 
 
 @pytest.mark.parametrize("numel", [64, 1024, 16384])
@@ -182,18 +190,14 @@ def test_a_nonzero_mean_is_detected(numel):
         assert base_law(torch.rand(numel), torch.rand(numel))[0] == "rescaled"
 
 
-def test_a_dependent_zero_mean_draw_is_read_by_its_own_law():
-    """One random vector repeated in every row (d x d) is outside the test's i.i.d. null: |p + r|^2 / |p - r|^2 is
-    F(d, d), not F(d^2, d^2), so it is read as kept (not redrawn) with probability P(F(d, d) > the F(d^2, d^2)
-    threshold), and as an i.i.d. draw (redrawn, its dependence not kept: "module init redrawn") otherwise."""
-    d, trials = 32, 2000
-    expected = f.sf(f.isf(ZERO_MEAN_ALPHA, d * d, d * d), d, d)
+def test_a_vector_repeated_in_every_row_is_kept():
+    """One random vector repeated in every row (d x d) is outside the i.i.d. null: its columns' scales differ as
+    single entries', not as d of them."""
+    d = 32
     torch.manual_seed(0)
-    kinds = [base_law(torch.randn(d).expand(d, d).clone(), torch.randn(d).expand(d, d).clone())[0]
-             for _ in range(trials)]
-    assert set(kinds) == {"rescaled", "normal"}
-    kept = kinds.count("rescaled") / trials
-    assert abs(kept - expected) < bands.proportion(trials, expected), (kept, expected)
+    laws = [base_law(torch.randn(d).expand(d, d).clone(), torch.randn(d).expand(d, d).clone()) for _ in range(300)]
+    assert {law[0] for law in laws} == {"rescaled"}
+    assert all("unequal scales along dim 1" in law.reason or "a mean" in law.reason for law in laws)
 
 
 class Gated(nn.Module):
