@@ -10,18 +10,23 @@ also where the graph refutes it (F200-S24, F200-C06; repros on `fleet/S24`, `fle
 uses keep the pair cosine khat = (E phi)² / E phi² (relu 1/π), and a sign step on such coordinates (mean m, variance
 q (1 - khat), gradient coordinate Gaussian by the CLT over the uses, white cotangent row) reads on a fresh use
 1/P_eff = (π/2) khat E erf(g √(khat / (2 (1 - khat))))² = khat asin khat >= khat², plus
-(1 - khat)^(3/2) (1 + 2 khat) / (√(1 + khat) T) in batch: P_eff <= 1/khat² (relu 9.87, gelu ~28, silu ~69 at unit
-RMS) whatever the count. C06 measured it over 3 seeds, widths 64-2048, uses 16-1600 (relu 9.0-10.2 against counts to
-1600), with a fan-in term khat-free reads share (kappa1² / n_in). On the suite's narrow MLP the count (64) put both
-width builds before the meeting and executed the incoherent lr branch; the cap puts them after it.
+(1 - khat)^(3/2) (1 + 2 khat) / (√(1 + khat) T) in batch: P_eff <= 1/khat² (relu 9.87) whatever the count. C06
+measured it over 3 seeds, widths 64-2048, uses 16-1600 (relu 9.0-10.2 against counts to 1600; gelu and silu capped
+alike at unit RMS), with a fan-in term khat-free reads share (kappa1² / n_in). On the suite's narrow MLP the count (64)
+put both width builds before the meeting and executed the incoherent lr branch; the cap puts them after it.
 
 Now: a count is scoped (`effective_positions.UseScope`): a read with an input that no flip of its data negates
-(`shared_mean`, from `init_provenance`'s data parity: a non-odd map upstream) misses it. A read of an activation of a
-centred Gaussian pre-activation gets `capped(khat)` (bracket [khat², 1] on 1/P_eff, khat from `constants.act_corr` at
-rho 0); any other mean-carrying read keeps its count uncertified and `declare` leaves its crossover undetermined,
-saying why. The cap rests on the stated `white cotangents across uses`: a row cancelling across uses lifts it (S24
-finding 3).
-Open (todo R6): the fan-in term, a mean carried through a linear map or a stream, token collisions under a count.
+(`shared_mean`, from `init_provenance`'s data parity: a non-odd map upstream, of a pretrained or position lookup too)
+misses it, keeps its count uncertified, and `declare` leaves its crossover undetermined, saying why. A read of a
+positively homogeneous activation of a centred Gaussian pre-activation gets `capped(khat)`: the bracket [khat², 1] on
+1/P_eff, khat scale-free from `constants.act_corr` at rho 0. No cap where khat moves with the pre-activation's RMS
+(gelu, silu: an open base constant) or where the law's 1/P_eff can pass 1 (khat above about 0.86). The cap rests on
+the stated `white cotangents across uses`: a row cancelling across uses lifts it (S24 finding 3).
+
+Cost: the release replicas' open lrs (deepseek_v41, kimi_k3: each reads a gated activation on the stream) had their
+branch decided and their meeting placed in the width sweep by the count; both are undetermined now.
+Open: the fan-in term (it moves with width; a zero-mean read behind a linear map still certifies 1/T), a mean carried
+through a linear map, a sum or a stream, a cap over an admissible base range, token collisions under a count.
 
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 

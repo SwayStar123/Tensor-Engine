@@ -826,3 +826,49 @@ def test_a_read_after_a_mean_carrying_activation_is_capped_at_its_pair_cosine():
     assert chosen.at({"width": Fraction(1)}) == lr.at({"width": Fraction(1)}) and "sit after" in why
     assert "pair cosine" in capped(0.5).misses(d.graph, ops["down.weight"], {})
     assert "no activation" in down.misses(d.graph, ops["head.weight"], {})
+
+
+def _past_an_activation(source: str, fn: str = "relu") -> Graph:
+    """ids -> embed -> W_up -> ``fn`` -> W -> head at 128 uses per step; ``source``: the embedding a fresh table, a
+    pretrained one, or a lookup of position indices."""
+    g = Graph()
+    d = g.dim("d", width=1, base_size=32)
+    ids = (g.input("pos", g.dim("seq", base_size=16), encoding="position_index") if source == "position"
+           else g.input("ids", g.dim("vocab", base_size=256)))
+    e = g.linear(ids, d, "embed", base_uses=128)
+    if source == "pretrained":
+        g.freeze("embed", pretrained=True)
+    up = g.linear(e, g.dim("up", width=1, base_size=32), "W_up", base_uses=128)
+    h = g.linear(g.act(up, fn, "act"), g.dim("ff", width=1, base_size=64), "W", base_uses=128)
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=128))
+    return g
+
+
+@pytest.mark.parametrize("source", ["fresh", "pretrained", "position"])
+def test_a_non_odd_map_of_any_lookup_leaves_the_count_uncertified(source):
+    """W reads relu(W_up embed[..]): not odd in the table whatever the table (a pretrained one's flip is no symmetry
+    of its law, but no flip at all negating the input still shows the non-odd map) or the index encoding, so its
+    count is not certified, with the reason, and it gets the cap where the pre-activation is Gaussian (not behind
+    the pretrained table); W_up reads an odd map of the lookup and keeps its count."""
+    from tensor_engine.effective_positions import routed
+    d = derive_for(_past_an_activation(source), ADAM)
+    ops = {op.param.name: op for op in d.graph.ops if op.param is not None}
+    why = routed(128, 1).misses(d.graph, ops["W"], {})
+    assert "act carries a mean across its uses" in why and "(embed)" in why
+    assert routed(128, 1).misses(d.graph, ops["W_up"], {}) is None
+    counted = fw.counted(d)
+    assert counted["W_up"].certified and counted["W_up"].value == 128
+    cap = None if source == "pretrained" else (pytest.approx(math.pi ** -2), 1.0)
+    assert not counted["W"].certified and counted["W"].span == cap
+
+
+@pytest.mark.parametrize("fn", ["gelu", "silu", "sigmoid"])
+def test_no_cap_past_an_activation_whose_pair_cosine_moves_with_its_input_scale(fn):
+    """gelu's, silu's and sigmoid's khat depends on the pre-activation's RMS, an open base constant (a smaller init
+    gives a smaller khat, a looser cap): `counted` gives no cap, the count uncertified, deciding nothing."""
+    from tensor_engine.effective_positions import pair_cosine
+    d = derive_for(_past_an_activation("fresh", fn), ADAM)
+    (op,) = (op for op in d.graph.ops if op.param is not None and op.param.name == "W")
+    assert "moves with the pre-activation" in pair_cosine(d.graph, op, {})[1]
+    law = fw.counted(d)["W"]
+    assert not law.certified and law.span is None

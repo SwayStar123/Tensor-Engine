@@ -13,7 +13,7 @@ import functools
 import math
 import sys
 
-from tensor_engine import ADAM
+from tensor_engine import ADAM, finite_width
 from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.coverage import coverage
 from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, ISOTROPIC_ACTION_COTANGENTS, UNCORRELATED_INPUTS
@@ -28,7 +28,8 @@ from tests.known_misses import listed, replica_group
 # what the sign reads' meetings rest on (`finite_width.counted`), which the replica's attention, token lookups and
 # depth do not establish
 PREMISES = (f"the dense meetings rest on the stated {UNCORRELATED_INPUTS.name} and {INDEPENDENT_COTANGENTS.name}, "
-            f"the depth reads' on {ISOTROPIC_ACTION_COTANGENTS.name}, which the replica does not establish")
+            f"the depth reads' on {ISOTROPIC_ACTION_COTANGENTS.name}, which the replica does not establish; a read "
+            "whose uses' inputs carry a mean (`effective_positions.shared_mean`) has no counted meeting")
 
 
 def listed_cells(model: str) -> set:
@@ -57,6 +58,15 @@ def open_lrs(model: str, widths: tuple[float, ...] = tuple(DEFAULT_RATIOS)) -> t
                 found.append(name)
                 break
     return tuple(found)
+
+
+def placed_lrs(model: str, widths: tuple[float, ...]) -> set:
+    """The open lrs whose step-one meeting the replica's counted P_eff places (`finite_width.past`); another's read
+    carries a mean across its uses, so its count is not certified and its branch stays open."""
+    _, _, rules = derived(model)
+    return {name for name in open_lrs(model, widths)
+            if finite_width.past(declared(model), name, rules[name].lr, {"width": 1, **held(model)}, "width",
+                                 f"{name}.lr") is not None}
 
 
 def branched(result) -> set:
@@ -133,15 +143,16 @@ def _parameter(model: str, name: str, result) -> list[str]:
 
 
 def _open_lrs(model: str, result) -> list[str]:
-    """The lrs whose branches move apart at the run's own second-sweep ratios are the ones it executed on a branch; a
-    first sweep reaching an open lr runs a second sweep."""
+    """The lrs whose branches move apart at the run's own second-sweep ratios and whose meeting is placed
+    (`placed_lrs`) are the ones it executed on a branch; a first sweep reaching one runs a second sweep."""
     problems = []
-    if open_lrs(model, tuple(result.ratios["width"])) and "width" not in result.past:
-        problems.append(f"{model}'s first sweep reaches an open lr but runs no second sweep")
+    if placed_lrs(model, tuple(result.ratios["width"])) and "width" not in result.past:
+        problems.append(f"{model}'s first sweep reaches a placed open lr but runs no second sweep")
     past = result.past.get("width")
     widths = () if past is None else tuple(past.ratios["width"])
-    if set(open_lrs(model, widths)) != branched(result):
-        problems.append(f"open lrs {sorted(open_lrs(model, widths))} are not the branched lrs {sorted(branched(result))}")
+    if placed_lrs(model, widths) != branched(result):
+        problems.append(f"placed open lrs {sorted(placed_lrs(model, widths))} are not the branched lrs "
+                        f"{sorted(branched(result))}")
     return problems
 
 

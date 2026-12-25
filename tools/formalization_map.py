@@ -235,8 +235,8 @@ ASSUMPTION_DISPOSITIONS = {
     "uncorrelated inputs": "conditional modelling assumption, not proved — a read's uses' inputs are uncorrelated with "
                            "equal variance (input Gram the identity), so P_eff counts its uses; repeated ids, a shared "
                            "mean or mixing across positions break it",
-    "shared input mean": "conditional modelling assumption, not proved — a read of an activation's outputs at pair "
-                         "cosine k across its uses has P_eff <= 1/k^2 (`effective_positions.capped`); k is derived "
+    "shared input mean": "conditional modelling assumption, not proved — a read of a homogeneous activation's outputs "
+                         "at pair cosine k across its uses has P_eff <= 1/k^2 (`effective_positions.capped`); k is derived "
                          "from the graph (`pair_cosine`), the sign response on mean-carrying coordinates is not proved",
     "white cotangents across uses": "conditional modelling assumption, not proved — a read's cotangent row is "
                                     "uncorrelated across its uses, which the pair-cosine cap "

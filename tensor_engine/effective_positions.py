@@ -23,8 +23,8 @@ from .assumptions import BALANCED_EXPOSURE, INDEPENDENT_TOKENS, Stated
 from .graph import ONE_HOT, Graph
 from .index_maps import position_map
 from .primitives import differs_at_init, of
-from .provenance import Parity, init_provenance, without_sources, zero_params
-from .primitives.base import EXACT, PARAM, SCALE, Base, declared_base, term_for
+from .provenance import Parity, init_provenance, zero_params
+from .primitives.base import PARAM, SCALE, term_for
 
 STEP = 0.25             # trapezoid step in y = log(scale t); |I_h - I_2h| over-estimates its error
 LEFT = -36.0            # first node: the dropped head is at most e^LEFT a(0) / scale
@@ -218,8 +218,10 @@ def _lookup(op, zero: frozenset) -> tuple:
 def shared_mean(graph, op, init: dict) -> str | None:
     """Why the read ``op``'s uses' inputs share a mean (None: not shown to): an input reading data that no flip of
     that data negates, so it is not an odd map of it (a non-odd map upstream, not centred). The flips: a declared
-    sign-symmetric data input's, and a one-hot input's lookup table's (each use's row of a fresh draw). An input
-    reading no such data, or odd in one, is not decided: the count's premise."""
+    sign-symmetric data input's, and for any other input (ids, position indices) those of the parameters reading it
+    (a lookup's table: each use's row), a pretrained one's too (formal: its law has no symmetry, so odd in it decides
+    nothing, non-odd in every flip does). An input reading no such data, or odd in one, is not decided: the count's
+    premise."""
     prov = init_provenance(graph, init)
     for t in op.inputs:
         if t.producer is None:
@@ -227,23 +229,26 @@ def shared_mean(graph, op, init: dict) -> str | None:
         flips = set()
         for name in prov.reads[t.name]:
             source = graph.tensors[name]
-            if prov.data_parity[name]:
-                flips.add(name)
-            elif source.encoding == ONE_HOT:
-                flips |= {o.param.name for o in graph.ops if o.param is not None and any(x is source for x in o.inputs)}
-        flips -= prov.pretrained | prov.zero
-        odd = Parity.of(without_sources(prov.data_parity[t.name], prov.pretrained)).odd_keys()
-        if flips and not flips & set(odd):
+            flips |= {name} if prov.data_parity[name] else {
+                o.param.name for o in graph.ops if o.param is not None and any(x is source for x in o.inputs)}
+        flips -= prov.zero
+        if flips and not flips & set(Parity.of(prov.data_parity[t.name]).odd_keys()):
             return (f"its input {t.name} carries a mean across its uses: no flip of its data "
                     f"({', '.join(sorted(flips))}) negates it (a non-odd map upstream, not centred)")
     return None
 
 
+def cap_most(cosine: float) -> float:
+    """The largest 1/P_eff `SHARED_MEAN`'s law reads at pair cosine k, over the use counts (at one use):
+    k asin k + (1 - k)^(3/2) (1 + 2k) / sqrt(1 + k)."""
+    return cosine * math.asin(cosine) + (1 - cosine) ** 1.5 * (1 + 2 * cosine) / math.sqrt(1 + cosine)
+
+
 def pair_cosine(graph, op, init: dict) -> tuple[float | None, str | None]:
     """(khat = (E phi)^2 / E phi^2, None): the cosine the read ``op``'s input keeps between two uses, where that input
-    is an activation phi of a pre-activation Gaussian at init (`Primitive.law`) whose uses share no mean
-    (`shared_mean`), at its exact base RMS (`declared_base`; any, where phi is positively homogeneous):
-    `constants.act_corr` at correlation 0. Else (None, why it is not derived)."""
+    is a positively homogeneous activation phi (khat at any input scale) of a pre-activation Gaussian at init
+    (`Primitive.law`) whose uses share no mean (`shared_mean`): `constants.act_corr` at correlation 0. Else (None, why
+    no cap is derived): also where khat is 0 or the cap's law leaves [0, 1] (`cap_most`)."""
     from .defn.structure import activation      # cycle: defn imports the primitives
     if len(op.inputs) != 1:
         return None, f"it reads {len(op.inputs)} inputs"
@@ -252,14 +257,18 @@ def pair_cosine(graph, op, init: dict) -> tuple[float | None, str | None]:
     if defn is None or (phi := activation(defn.out)) is None:
         return None, f"no activation produces its input {t.name}: its pair cosine across uses is not derived"
     (pre,) = t.producer.inputs
+    if phi.scale != "homogeneous":
+        return None, (f"{t.name}'s pair cosine moves with the pre-activation {pre.name}'s RMS, an open base constant: "
+                      "no cap holds at every admissible one")
     if (law := init_provenance(graph, init).law.get(pre.name)) != "gaussian":
         return None, f"the pre-activation {pre.name} is not Gaussian at init (`Primitive.law` gives {law!r})"
     if (why := shared_mean(graph, t.producer, init)) is not None:
         return None, f"the activation {t.name}'s own uses correlate: {why}"
-    base = Base(1.0, EXACT) if phi.scale == "homogeneous" else declared_base(pre, graph)
-    if base is None or base.side != EXACT:
-        return None, f"the pre-activation {pre.name}'s RMS at the base build is not derived exactly"
-    return constants.act_corr(defn.out.fn, base.value, 0.0), None
+    cosine = constants.act_corr(defn.out.fn, 1.0, 0.0)
+    if not 0 < cosine < 1 or cap_most(cosine) > 1:
+        return None, (f"{t.name}'s pair cosine {cosine:.4g} gives no cap: it is 0, or the law's 1/P_eff reaches "
+                      "above 1, outside the bracket")
+    return cosine, None
 
 
 def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePositions:
@@ -282,7 +291,9 @@ UNCORRELATED_INPUTS = Stated(
     "uncorrelated inputs",
     "a read's uses' inputs are uncorrelated across its uses with equal variance (the input Gram S is the identity over "
     "them: no shared mean, no repeated rows); repeated token ids, a shared mean or mixing across positions (attention, "
-    "a shared input-dependent router) break it and raise 1/P_eff")
+    "a shared input-dependent router) break it and raise 1/P_eff. Dropped, to leading order: behind a linear map of "
+    "fan-in n and an activation of kernel slope kappa1 = (E phi')^2 / E phi^2 (1 without one) the uses' inputs "
+    "correlate by their own inputs' overlap, 1/P_eff = 1/T + kappa1^2 / n")
 INDEPENDENT_COTANGENTS = Stated(
     "input-independent cotangents",
     "a read's output cotangents are independent of its inputs at the first step, as the Gaussian sign response reads "
@@ -306,14 +317,15 @@ def routed(positions: int, exposure: float) -> EffectivePositions:
 
 SHARED_MEAN = Stated(
     "shared input mean",
-    "a read's uses' inputs are an activation's outputs of pair cosine k = (E phi)^2 / E phi^2 > 0 (pre-activations "
-    "Gaussian, uncorrelated across the uses, at their base RMS with the open base constants at 1): over the fan-in, "
-    "i.i.d. coordinates of mean m and variance q (1 - k). With the gradient coordinate G = sum_u d_u x_u Gaussian "
-    "(the CLT over the uses, in place of `SIGN_LAW`'s Gaussian inputs) under `WHITE_COTANGENTS`, a fresh use reads "
-    "1/P_eff = (pi/2) k E erf(g sqrt(k / (2 (1 - k))))^2 = k asin k >= k^2. A batch use adds "
-    "(1 - k)^(3/2) (1 + 2k) / (sqrt(1 + k) T) and, to leading order, a fan-in n behind the activation "
-    "kappa1^2 / n (kappa1 = (E phi')^2 / E phi^2), both positive: P_eff <= 1/k^2 at every use count and width. Only "
-    "the cap is derived: P_eff >= 1 is the Gaussian law's bound (a constant input reads 2/pi)")
+    "a read's uses' inputs are a positively homogeneous activation's outputs of pair cosine k = (E phi)^2 / E phi^2 "
+    "> 0 (pre-activations Gaussian, uncorrelated across the uses; k is the same at every input scale): over the "
+    "fan-in, i.i.d. coordinates of mean m and variance q (1 - k). With the gradient coordinate G = sum_u d_u x_u "
+    "Gaussian (the CLT over the uses, in place of `SIGN_LAW`'s Gaussian inputs) under `WHITE_COTANGENTS`, a fresh use "
+    "reads 1/P_eff = (pi/2) k E erf(g sqrt(k / (2 (1 - k))))^2 = k asin k >= k^2 and a batch use adds "
+    "(1 - k)^(3/2) (1 + 2k) / (sqrt(1 + k) T): P_eff <= 1/k^2 at every use count T. The law's 1/P_eff is at most 1 "
+    "at every T only while k asin k + (1 - k)^(3/2) (1 + 2k) / sqrt(1 + k) <= 1 (k below about 0.86): no cap is "
+    "given past it. Dropped, to leading order: the fan-in n behind the activation adds kappa1^2 / n "
+    "(kappa1 = (E phi')^2 / E phi^2), which tightens the cap and moves with width")
 WHITE_COTANGENTS = Stated(
     "white cotangents across uses",
     "a read's output cotangent row is uncorrelated across its uses with equal variance and independent of its "
@@ -323,9 +335,10 @@ WHITE_COTANGENTS = Stated(
 
 def capped(cosine: float) -> EffectivePositions:
     """The cap P_eff <= 1/k^2 of a read whose uses' inputs keep the pair cosine k = ``cosine`` (`SHARED_MEAN`), as
-    the bracket [k^2, 1] on 1/P_eff: fixed along every axis, its midpoint deciding no side."""
-    if not 0 < cosine < 1:
-        raise ValueError(f"capped P_eff: needs a pair cosine in (0, 1), got {cosine}")
+    the bracket [k^2, 1] on 1/P_eff: fixed along every axis, its midpoint deciding no side. Refused where the law's
+    1/P_eff can exceed 1 (`cap_most`): the bracket's upper end would be false."""
+    if not 0 < cosine < 1 or cap_most(cosine) > 1:
+        raise ValueError(f"capped P_eff: needs a pair cosine in (0, 1) whose law keeps 1/P_eff <= 1, got {cosine}")
     bracket = (cosine ** 2, 1.0)
     return EffectivePositions(sum(bracket) / 2, (SHARED_MEAN, WHITE_COTANGENTS, SIGN_LAW),
                               (bracket[1] - bracket[0]) / 2, bracket, certified=False, scope=MeanScope(cosine))
@@ -369,7 +382,7 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     """1/P_eff = mean_i d_i'S^2 d_i / (tr S d_i'S d_i) over the moving rows of declared init kernels: input Gram
     ``gram`` (T x T, x x^T / n) and cotangent rows ``cotangents`` (T x m; a row with d'Sd = 0 has a zero gradient and
     does not move: `EffectivePositions.moving`, as P300 normalises by all m rows). ``coordinates``: ``gram`` is the
-    sample Gram of n Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
+    sample Gram of n independent Gaussian coordinates; given d and the population trace the plug-in's mean is exactly
     (1 - 1/n)/P_eff + 1/n, which is inverted. That is one draw's estimate: its error is not estimated, the ratio's bias
     from dividing by the sample trace is not removed, and a plug-in at or below the 1/n floor is refused (noise there
     does not determine P_eff), so the (uncertified) estimates it returns are selected above the floor: their mean over
@@ -399,7 +412,7 @@ def from_kernels(gram, cotangents, *, coordinates: int | None = None) -> Effecti
     if corrected <= 0:
         raise ValueError(f"plug-in 1/P_eff {plug:.6g} at or below its 1/n floor {1 / n:.6g}: one draw's noise there "
                          "does not determine P_eff")
-    text += (f"; S the sample Gram of n = {n} Gaussian coordinates, its 1/n self term removed: "
+    text += (f"; S the sample Gram of n = {n} independent Gaussian coordinates, its 1/n self term removed: "
              "E[d'S^2d / d'Sd] = (1 - 1/n) d'Sigma^2 d / d'Sigma d + tr Sigma / n; one draw, its error not estimated, "
              "the ratio's bias from the sample trace in the denominator not removed")
     return EffectivePositions(corrected, (Stated("init kernels", text), SIGN_LAW), None, certified=False, moving=moving)

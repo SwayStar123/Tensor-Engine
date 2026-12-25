@@ -403,15 +403,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     conservatively (gated statistic at blocks.0.mlp_norm) although the head count grows.
   - Measured P_eff drifts with width at small token counts and for `wo` (GQA) and `w2`: one population P_eff per read
     cannot carry it.
-  - A use count's remaining premises (findings 2026-12-25). Still certified where structure shows them false: the
-    fan-in term (zero-mean reads behind a linear map of fan-in n_in read 1/T + kappa1² / n_in, C06 P3: it moves with
-    width, so a fixed P_eff cannot carry it), repeated token ids (S24 finding 2: `collisions`' value, not the count),
-    and P_eff <= T off white cotangents (S24 finding 3: `BaseCount(bound=True)`). Not yet capped (undetermined now): a
-    mean carried through a linear map, a sum or a stream (Gaussian coordinates: the kernel ratio, above 1/khat²), a
-    non-homogeneous activation whose pre-activation RMS is only bracketed, an activation centred over its features.
-  - Unrefereed (2026-12-25, verify first): `from_kernels(coordinates=n)` reads n independent coordinate draws; tied
-    coordinates (GQA value sharing) would give 1/P_eff(n) = 1/P_inf + (c - 1)/n, 1 <= c <= the tied count. It has no
-    graph to decide tying from: refuse or take the independent-draw count where a read's coordinates are tied.
   - The damping u derived from the rule's eps (declared now; damped Adam has no default).
   - The Identity / SGD meeting, after P300 items 1-2.
   - The demo registers its drift.
