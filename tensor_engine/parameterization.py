@@ -516,7 +516,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         for name, p in d.graph.params.items():
             step = (refused,) * 5 if p.trainable else (None,) * 5
             rules[name] = Rule(name, _shape(p), refused, refused, *step, refused=(refused.reason,),
-                               assumes=premises[name], qualified_by=premises[name], ray_limits=d.ray_limits,
+                               assumes=d.param_stated.get(name, ()), qualified_by=premises[name],
+                               ray_limits=d.ray_limits,
                                role=roles[name], stock=None,
                                status=Status.STEPPED if p.trainable else Status.FROZEN)
         for name, found in statuses(d, rules, ()).items():
@@ -578,7 +579,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     for name in unruled:
         status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
-                           assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
+                           assumes=tuple(dict.fromkeys(d.unstepped[name] + d.param_stated.get(name, ()))),
                            qualified_by=premises[name],
                            role=source_roles[name], stock=None, status=status, unit=gauge.unit)
     for name, r in d.params.items():
@@ -588,8 +589,9 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
             past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, outputs[name], inherited)
                          if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
+            own = d.unstepped.get(name, ()) + d.param_stated.get(name, ())    # its init rests on them as a step's does
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
-                               assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
+                               assumes=tuple(dict.fromkeys(own)),
                                qualified_by=premises[name], role=roles[name], stock=None,
                                status=status, unit=gauge.unit, past_crossover=past)
             continue
