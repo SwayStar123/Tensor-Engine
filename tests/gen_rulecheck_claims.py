@@ -15,9 +15,9 @@ from tensor_engine.claims import Claim
 
 RULES = Path(__file__).resolve().parent.parent / "formal" / "TensorEngine" / "Rules"
 TARGET = RULES / "Claims"
-# The rule model's modules (`Gen`: the generated rule sets).
+# The rule model's modules (`Gen`, `GenReads`: the generated rule sets, the latter with the counts their reads sum).
 MODEL_MODULES = ("Op", "Parse", "Gains", "Read", "Lang", "Gen", "Forward", "Delta", "Backward", "ParamActivation",
-                 "Model")
+                 "Model", "GenReads", "Generic/Gains", "Generic/Eval")
 
 
 def model_source() -> str:
