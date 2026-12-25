@@ -59,7 +59,7 @@ def test_hidden_norm_weight_decay_against_complete_d_p_rest_row(alpha, reference
 
 def test_free_branch_scale_derives_complete_p():
     """No alpha given: maximality (every block keeps learning) selects alpha = 1."""
-    d = derive(deep_transformer(biases=True), init_independent_of=("depth",))
+    d = derive_for(deep_transformer(biases=True), ADAM, init_independent_of=("depth",))
     assert d.unresolved == [] and d.lazy() == {}
     assert d.factors["res_attn"] == d.factors["res_mlp"] == ref.COMPLETEP_BRANCH_SCALE[Fraction(1)]
     check(d, Fraction(1), ref.COMPLETEP_ALPHA_ONE, "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE")
@@ -67,7 +67,8 @@ def test_free_branch_scale_derives_complete_p():
 
 def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
     """alpha = 1/2 is stable and matches Complete(d)P's alpha=1/2 rules, but every block is lazy (CompleteP D3)."""
-    d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
+    d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), ADAM,
+                   init_independent_of=("depth",))
     assert d.unresolved == []
     check(d, Fraction(1, 2), ref.COMPLETEP_ALPHA_HALF, "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF")
     lazy = d.lazy()
