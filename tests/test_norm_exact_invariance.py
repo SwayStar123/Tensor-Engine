@@ -217,3 +217,16 @@ def test_a_read_seen_up_to_its_scale_through_a_floored_norm_states_it():
         rests = of(collapse).upstream_stated(collapse, SimpleNamespace(graph=graph), ADAM)
         assert "scale" in invariances(graph).kinds["collapse"]
         assert rests == (() if exact else (NORM_EPS_NEGLIGIBLE,))
+
+
+@pytest.mark.parametrize("after", [lambda g, x: g.bias(x, "b"), lambda g, x: g.offset(x, "c", value=1.0)])
+def test_a_bias_and_an_offset_pass_the_features_shift_to_their_input(after):
+    """x + b and x + c have the identity Jacobian in x: the per-position shift a cross-entropy ignores on its logits
+    (`onset.loss_invariance`) is the same shift of the logits before the bias or the fixed constant."""
+    graph = Graph()
+    x = graph.input("x", graph.dim("in"), encoding="dense")
+    head = graph.linear(x, graph.dim("out"), "head")
+    logits = after(graph, head)
+    graph.loss(logits, CROSS_ENTROPY)
+    kinds = invariances(graph).kinds
+    assert kinds[logits.name] == kinds[head.name] == {"features"}
