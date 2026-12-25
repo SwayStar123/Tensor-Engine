@@ -137,6 +137,7 @@ def rests : List (String × String) := [
   ("sde_beta_clock", "beta clock kept"),
   ("sde_filtered_noise", "filtered step RMS"),
   ("sde_fixed_integrated_covariance", "centred fixed-memory response law"),
+  ("sde_fixed_integrated_covariance", "filtered step RMS"),
   ("sde_fixed_mean_response", "centred fixed-memory response law"),
   ("sde_moment_candidate", "independent per-sample noise"),
   ("sde_step_diffusion", "linear step-diffusion response"),

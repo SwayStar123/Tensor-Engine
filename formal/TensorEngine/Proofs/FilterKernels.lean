@@ -260,7 +260,7 @@ theorem sde_frozen_filter_moments_identity_holds : sde_frozen_filter_moments_ide
   intro Ω _ _ n ξ hL2 hm hv hind
   refine ⟨fun a f s => frozen_filter_second_moment ξ hL2 hm hv hind a f s, fun hn b f s hb0 hb1 => ?_⟩
   have hsum := Ops.sum_emaWeights hb0 hb1 hn
-  have hW := (sde_filtered_noise_identity_holds b n hb0 hb1 hn).2
+  have hW := (sde_filtered_noise_identity_holds.{0}.1 b n hb0 hb1 hn).2
   rw [← emaWeights_sq_sum] at hW
   have hP : ∀ k : Fin n, b ^ (n - 1 - (k : ℕ)) =
       (1 - b ^ n) / (1 - b) * Ops.emaWeights b n k := fun k => by
