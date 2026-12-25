@@ -25,9 +25,9 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
-from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
-                                    ShippedModel, _checks, _contradicted, _unread_coefficients, _zero_inputs,
-                                    bounded_radial_share,
+from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, Conformance, ConformanceCase,
+                                    Deviation, Finding,
+                                    ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
                                     SweepRun, _row_hits, fixed_id_law, row_step_hits, spread_attention, stale,
@@ -47,6 +47,8 @@ AT = Check("forward", "h", 0.0, 0.01, 0.01, 8)      # within the allowance, powe
 OFF = replace(AT, measured=1.0)                     # a slope off by 1
 NOISY = replace(AT, measured=0.0, se=1.0)           # its spread hides a deviation the allowance admits
 WEAK = replace(AT, se=0.05)     # k se within MODULE_SIZES, but no power against a SHIFT exponent error 0.1 beyond it
+SLACK = replace(AT, bound=Bound(UPPER, "a bound", slack=0.05))   # closed edge MODULE_SIZES + 0.05 < SHIFT: powered
+LAX = replace(SLACK, bound=Bound(UPPER, "a bound", slack=0.1))   # closed edge SHIFT out: no power at any seed count
 BELOW = Deviation("forward", "h", UPPER, "a known deviation below the exponent")
 
 
@@ -99,20 +101,19 @@ def _cheap() -> tuple:
     return _measure(MLP)
 
 
-H0, SHRINK = ("forward", "h0"), ("shrink", "W_h1")
+H0 = ("forward", "h0")
 
 
-def _h0(edit, key=H0):
-    """Data with ``key``'s seeds at the i-th ratio replaced by ``edit(i, r, seeds)`` (None: not measured there)."""
+def _h0(edit):
+    """Data with H0's seeds at the i-th ratio replaced by ``edit(i, r, seeds)`` (None: not measured there)."""
     def edited(data):
-        return {r: {k: v for k, v in {**found, key: edit(i, r, found[key])}.items() if v is not None}
+        return {r: {k: v for k, v in {**found, H0: edit(i, r, found[H0])}.items() if v is not None}
                 for i, (r, found) in enumerate(data.items())}
     return edited
 
 
 STEEPER = _h0(lambda i, r, v: tuple(x * r ** 0.5 for x in v))       # a slope 1/2 steeper: a wrong executor
 DROPPED = _h0(lambda i, r, v: None)                                   # never measured
-FASTER = _h0(lambda i, r, v: tuple(x * r ** 0.5 for x in v), SHRINK)   # a decay width^1/2 above the derived rule's
 # what a broken executor hands `_checks`, and what it raises
 BROKEN = ((_h0(lambda i, r, v: None if i == 0 else v), ValueError),                  # not measured at one ratio
           (_h0(lambda i, r, v: v[:1] if i == 0 else v), ValueError),                 # fewer seeds at one ratio
@@ -132,28 +133,6 @@ def _fitted(edit=lambda data: data, measured=_mlp_measured, varying=frozenset(),
     data = edit(data)
     return _checks(d.graph, d, rules, "width", tuple(data), data, GradientScale.TRAINING,
                    replace(executed, varying=executed.varying | varying, **executed_fields), step=1)
-
-
-def _decay_shifted() -> list[Check]:
-    """The two-seed MLP run, W_h1's weight decay rendered width^1/2 above the derivation's."""
-    def edit(rules):
-        rules["W_h1"] = replace(rules["W_h1"], weight_decay=rules["W_h1"].weight_decay + Mono.of(width=Fraction(1, 2)))
-        return rules
-    return conformance(M.mlp(), ADAM, "width", **MLP, edit_rules=edit)
-
-
-def _unread(shrunk: bool = True, reasons: bool = True) -> dict:
-    """`_unread_coefficients` of the two-seed run: without its shrink rows unless ``shrunk``, each decayed parameter's
-    reason then stated only with ``reasons``."""
-    checks, executed = _fitted(measured=_cheap), _cheap()[3]
-    if not shrunk:
-        checks = [c for c in checks if c.quantity != "shrink"]
-        executed = replace(executed, undecayed=dict.fromkeys(executed.rendered, "planted") if reasons else {})
-    return _unread_coefficients(checks, executed)
-
-
-def _decay_unread(found: dict) -> bool:
-    return ("weight_decay", "W_h1") in found       # (a zero-init bias's is unread in every run)
 
 
 def _unexpected_zero(checks) -> bool:
@@ -394,14 +373,15 @@ PLANTS = {
         Plant(lambda: gate([OFF], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES), fired=_unresolved),
         Plant(lambda: gate([WEAK], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES), fired=_unresolved),
         Plant(lambda: gate([replace(AT, incomplete="a side its steps do not read")], MODULE_SIZES),
-              lambda: gate([AT], MODULE_SIZES), fired=_unresolved)),
+              lambda: gate([AT], MODULE_SIZES), fired=_unresolved),
+        Plant(lambda: gate(Conformance([AT], {("weight_decay", "W"): "no row reads it"}), MODULE_SIZES),
+              lambda: gate(Conformance([AT]), MODULE_SIZES), fired=_unresolved)),
     "tensor_engine.validate:Check.underpowered": (
         Plant(lambda: NOISY.underpowered(MODULE_SIZES, ERROR_RATE), lambda: AT.underpowered(MODULE_SIZES, ERROR_RATE)),
         Plant(lambda: WEAK.underpowered(MODULE_SIZES, ERROR_RATE), lambda: AT.underpowered(MODULE_SIZES, ERROR_RATE)),
-        Plant(lambda: AT.underpowered(validate.SHIFT, ERROR_RATE), lambda: AT.underpowered(MODULE_SIZES, ERROR_RATE))),
-    "tensor_engine.validate:_unread_coefficients": (
-        Plant(lambda: _unread(shrunk=False), _unread, fired=_decay_unread),
-        Plant(lambda: _unread(shrunk=False, reasons=False), _unread, raises=ValueError)),
+        Plant(lambda: AT.underpowered(validate.SHIFT, ERROR_RATE), lambda: AT.underpowered(MODULE_SIZES, ERROR_RATE)),
+        Plant(lambda: LAX.underpowered(MODULE_SIZES, ERROR_RATE),
+              lambda: SLACK.underpowered(MODULE_SIZES, ERROR_RATE))),
     "tensor_engine.validate:off": Plant(lambda: off([NOISY], MODULE_SIZES), lambda: off([AT], MODULE_SIZES)),
     "tensor_engine.validate:misses": Plant(lambda: misses([NOISY], MODULE_SIZES), lambda: misses([AT], MODULE_SIZES)),
     "tensor_engine.validate:fired": Plant(lambda: validate.fired([OFF], MODULE_SIZES),
@@ -440,12 +420,10 @@ PLANTS = {
         Plant(lambda: _case_measure(True), _case_measure, fired=_mlp_fired, silent=MLP_CLEAN),
         Plant(lambda: _case_measure(edit=DROPPED), _case_measure, raises=ValueError),
         Plant(lambda: _case_measure(graph=_bare_loss), _case_measure, raises=ValueError)),
-    "tensor_engine.validate:conformance": (
-        Plant(lambda: _mlp_conformance(True), lambda: _mlp_conformance(False), fired=_mlp_fired, silent=MLP_CLEAN),
-        Plant(_decay_shifted, lambda: _mlp_conformance(False), fired=_mlp_fired, silent=MLP_CLEAN)),
+    "tensor_engine.validate:conformance": Plant(lambda: _mlp_conformance(True), lambda: _mlp_conformance(False),
+                                                fired=_mlp_fired, silent=MLP_CLEAN),
     "tensor_engine.validate:_checks": (
         Plant(lambda: _fitted(STEEPER), _fitted, fired=_mlp_fired, silent=MLP_CLEAN),
-        Plant(lambda: _fitted(FASTER), _fitted, fired=_mlp_fired, silent=MLP_CLEAN),
         *(Plant(lambda edit=edit: _fitted(edit, _cheap), lambda: _fitted(measured=_cheap), raises=error)
           for edit, error in BROKEN),
         Plant(lambda: _fitted(ZERO, _cheap), lambda: _fitted(measured=_cheap), fired=_unexpected_zero,

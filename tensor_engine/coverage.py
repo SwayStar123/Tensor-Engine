@@ -68,7 +68,7 @@ def _outcome(check, level: float) -> Outcome:
         return Outcome.UNDETERMINED
     if check.failure(SMALL_SIZES, level) is not None:
         return Outcome.FAILED
-    if check.unmeasured is not None:        # units the run could not read: unresolved, as `gate` leaves it
+    if check.unmeasured is not None or check.incomplete is not None:     # unresolved, as `gate` leaves them
         return Outcome.UNDETERMINED
     if not isinstance(check, Finding) and check.power(DEPARTURE, level) < POWER:
         return Outcome.UNDERPOWERED
