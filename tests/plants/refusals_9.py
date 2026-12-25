@@ -135,11 +135,17 @@ def _blocks(optimizer=SGD, frozen: bool = False):
     return seeded.blocks(_chain_derived(optimizer, frozen), optimizer, "W_1", "W_2")
 
 
-def _blocks_without_gradients():
-    """`_blocks` with the training state's gradients emptied: no derivation holds an update for a parameter no
-    gradient reaches (`blocks` refuses its None mu first), so the state is given."""
-    with mock.patch.object(seeded, "state", return_value=({}, {}, {}, {})):
-        return _blocks()
+def _blocks_past(stop: bool):
+    """`blocks` of a linear chain's first pair at the chain's derived scales, on the chain with a detach after the
+    pair if ``stop``: the pair keeps its updates and loses its gradients."""
+    def chain(stop: bool) -> Graph:
+        g = Graph()
+        n = g.dim("hidden", width=1)
+        h = g.linear(g.linear(g.input("x", g.dim("in")), n, "W_1"), n, "W_2")
+        g.loss(g.linear(g.stop_gradient(h) if stop else h, g.dim("out"), "W_3"), CROSS_ENTROPY)
+        return g
+    d = derive_for(chain(False), SGD)
+    return seeded.blocks(solve.evaluate(chain(stop), d.scales, d.assumptions, d.evaluated_factors), SGD, "W_1", "W_2")
 
 
 def _blocks_at(bump: int):
@@ -218,8 +224,8 @@ SEEDED = {
                                          raises=DerivationError),
     "tensor_engine.seeded:blocks": _against(
         _blocks, (lambda: _blocks(ADAM), DerivationError), (lambda: _blocks(SGD, True), DerivationError),
-        (lambda: _blocks(RAW_SPHERE), DerivationError),
-        (_blocks_without_gradients, DerivationError)) + (
+        (lambda: _blocks(RAW_SPHERE), DerivationError)) + (
+        *guards(_blocks_past, (False,), [(True,)], DerivationError),
         *guards(_blocks_at, (0,), [(1,)], DerivationError),
         *guards(_blocks_over_stream, (), [(Mono.of(width=Fraction(1, 2)),)], DerivationError)),
     "tensor_engine.seeded:_dominated": guards(seeded._dominated, (Mono(), Mono()), [(Mono(), WIDE)],
