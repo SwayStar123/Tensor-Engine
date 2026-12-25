@@ -786,6 +786,9 @@ ASSUMPTION_DISPOSITIONS = {
     "depth cone geometry": ("conditional modelling assumption — conditioning, comparable size, transport and momentum "
                             "preservation are not derived; the linked consequence uses the conditioning part only"),
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
+    "orthogonal saturated Newton-Schulz branch in bfloat16": (
+        "conditional modelling assumption, not proved — bfloat16 rounding in the quintic is read as unstructured noise "
+        "off the gradient's span, its measured Frobenius excess as Theta(1) in rank and shape"),
     "nominal shape RMS": ("conditional modelling assumption — rho is read off the full-rank entry where the shape fixes "
                           "no RMS; the transform does not execute, so nothing checks the reading"),
     "orthogonal linear Newton-Schulz branch": ("conditional modelling assumption — a flat spectrum reaches the "
@@ -1163,6 +1166,12 @@ ASSUMPTION_DISPOSITIONS = {
     "declared response convergence": "conditional convergence on the stated response law",
     "own batch domain": "domain of the filter bounds — effective batch at least one as steps grow",
     "joint limit on nonstandard clocks": "conditional modelling assumption — limit for the declared memory clocks",
+    "nadam momentum schedule": ("conditional modelling assumption, not proved — NAdam's step is read at the "
+                                "stationary momentum, its schedule transient as a fixed count of steps"),
+    "radam rectification transient": ("conditional modelling assumption, not proved — every step past the first is "
+                                      "read as Adam's steady step, skipping RAdam's un-rectified steps and warm-up"),
+    "step clock reading": ("conditional modelling assumption, not proved — a step with a built-in t^p is matched at a "
+                           "fixed fraction of the run; no exponent carries the accumulated noise's log K"),
     "adagrad accumulation": ("conditional modelling assumption, not proved — the undecayed sum is read as t times a "
                              "uniform-mean second moment at a fixed fraction of the run; the accumulated noise's "
                              "log K is not carried by any exponent"),
