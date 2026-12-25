@@ -3278,3 +3278,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Certificate trust boundary (2026-12-25).** The core's verdict is prefix-closed (`verdict_prefix`) over the lex
+  order it derives from the op lines (`Cert.objective`; the `order` line is gone, an unjustified pin stays an
+  objective), so a certified value is the only lex maximum (`certified_unique`); `var` lines naming no exponent of the
+  graph are refused (`Cert.varFault`), unset init coherence is undecided, a given exponent reads `given` and is echoed
+  by each step holding it. Python's comparison with the engine's value is deleted. Strict: 71 → 67 of 355 (four sat
+  behind an uncertified earlier step). Duplicate `structures` / `activation_alignments` entries are refused.

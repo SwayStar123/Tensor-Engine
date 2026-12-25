@@ -1,7 +1,8 @@
-/- A coefficient's verdict from a derivation certificate's LP (`Core/Chain.lean` reports it): the LP with each rejected
-   row masked to `0 ≤ 0`, restricted to the coefficient's step and the steps it reads, must check; a step's bound is
-   its duals over the rows or a case-split proof over the desiderata's alternatives (`Cert.proofs`). Soundness:
-   `Proofs/Core/Verdict.lean`. Lean core only. -/
+/- A coefficient's verdict from a derivation certificate's LP (`Core/Chain.lean` reports it): the steps up to it must
+   be the graph's lex order (`Cert.objective`) and each certify at the one `x*` (`verdict`, prefix-closed); a step
+   certifies on its own where the LP with each rejected row masked to `0 ≤ 0`, restricted to it and the steps it reads,
+   checks; a step's bound is its duals over the rows or a case-split proof over the desiderata's
+   alternatives (`Cert.proofs`). Soundness: `Proofs/Core/Verdict.lean`. Lean core only. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Cert
@@ -99,8 +100,8 @@ def blame (errors : List (Option Rejection)) (used : List Nat) (what : String) :
   | some i => ((errors.getD i none).getD (.other "")).prefixed s!"row {i}: "
   | Option.none => ⟨"LP", what⟩
 
-/-- A coefficient needs feasibility, a justification of each pin it reads, a checked masked LP and the recipe. -/
-def verdict (c : Cert) (ds : List (List Row)) (errors : List (Option Rejection)) (recipe : Option Rejection)
+/-- A step needs feasibility, a justification of each pin its closure reads, a checked masked LP and the recipe. -/
+def stepVerdict (c : Cert) (ds : List (List Row)) (errors : List (Option Rejection)) (recipe : Option Rejection)
     (why : Nat → Option Rejection) (k : Nat) : Option Rejection :=
   match violated c.lp with
   | some i => some ⟨"infeasible", s!"x* violates row {i}"⟩
@@ -113,6 +114,32 @@ def verdict (c : Cert) (ds : List (List Row)) (errors : List (Option Rejection))
       else
         some (blame errors (((closure c ds k).flatMap (c.stepRows ds)).mergeSort (· ≤ ·))
           "the LP certificate does not check")
+
+/-- The pins that leave the lex order: those justified (`why`: a pin's refusal). An unjustified pin stays an objective,
+    so no step from its place on certifies. -/
+def heldPins (c : Cert) (why : Nat → Option Rejection) (p : Nat) : Bool :=
+  c.lp.pins.contains p && (why p).isNone
+
+/-- Why the steps up to `k` (of targets `order`) are not the start of the lex order `objective` (`Cert.objective`), if
+    they are not: the refusal (`why`) of the first objective that is no step, a pin left unjustified, if it has one. -/
+def orderFault (objective : Option (List Nat)) (order : List Nat) (why : Nat → Option Rejection) (k : Nat) :
+    Option Rejection :=
+  if objective.map (·.take (k + 1)) == some (order.take (k + 1)) then Option.none
+  else some ((((objective.getD []).find? (!order.contains ·)).bind why).getD
+    ⟨"LP", s!"the steps up to {k} are not the graph's lex order"⟩)
+
+/-- Step `k`'s verdict from each step's own (`own`, by step), prefix-closed: the steps up to it are the start of the
+    lex order and each certifies; else its own rejection, or the first earlier step's. -/
+def prefixVerdict (objective : Option (List Nat)) (order : List Nat) (why : Nat → Option Rejection)
+    (own : List (Option Rejection)) (k : Nat) : Option Rejection :=
+  (orderFault objective order why k).orElse fun _ => (k :: List.range k).findSome? fun j =>
+    (own.getD j Option.none).map fun e => if j == k then e else e.prefixed s!"lex step {j}: "
+
+/-- A coefficient's verdict (`verdict_prefix`: prefix-closed): the steps up to it follow the graph's lex order
+    (`Cert.objective`) and each certifies (`stepVerdict`) at the one `x*`. -/
+def verdict (c : Cert) (ds : List (List Row)) (errors : List (Option Rejection)) (recipe : Option Rejection)
+    (why : Nat → Option Rejection) (k : Nat) : Option Rejection :=
+  prefixVerdict (c.objective (heldPins c why)) c.lp.order why ((List.range (k + 1)).map (stepVerdict c ds errors recipe why)) k
 
 /-! ### Bounds on linear forms over the feasible set -/
 

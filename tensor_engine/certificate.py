@@ -3,12 +3,14 @@ the derivation's graph IR with what justifies every LP row, for the verified cor
 (`formal/TensorEngine/Core/Chain.lean`) to report each solved exponent certified or uncertified with its first rejected
 row, including exponents pinned to inputs or to products of earlier solves.
 
-The bound lines (`op`: each op's fields, inputs, output, stream, factor and own-change budget; `stream`: the repeated
-blocks; `var`: LP variables; axis and ray rates, assumptions, each parameter's transform descriptor (`xf`,
-whose update structure and rank the core decides), lex order, pins, given values and premises) are the
-trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the other mode, of
-other exponents than the solve's, or a certified value other than the engine's. The core rebuilds from them the rows
-the recipe imposes (`op` lines carry `unit`, `mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
+The bound lines (`op`: each op's fields, inputs, output, stream, factor, own-change budget and rank in the lex order's
+op order; `stream`: the repeated blocks; `var`: the LP variables' numbering; axis and ray rates, assumptions, each
+parameter's transform descriptor (`xf`, whose update structure and rank the core decides), pins, given values and
+premises) are the trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the
+other mode or of other exponents than the solve's. The lex order is the core's, from the graph (`Cert.objective`): no
+line states it, and a step certifies only with every earlier lex step at the one x* (`verdict_prefix`,
+`certified_unique`). The core rebuilds from the bound lines the rows the recipe imposes (`op` lines carry `unit`,
+`mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
 built is written as the engine made it (its context snapshot at call time); the core takes the op fields, factor and unknowns from the graph lines, not from the call, and
 refuses a call that leaves out a change or sets what the engine decides. Rows are attributed as the log records them
 (`solve.RowSource`); a row the certificate cannot justify is written with the reason. The certificate states every
@@ -43,7 +45,7 @@ from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
 PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
-BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "order ", "pin ", "given ", "stated ", "decided ")
+BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "pin ", "given ", "stated ", "decided ")
 
 
 @dataclass(frozen=True)
@@ -196,9 +198,11 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
-    op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`), then
-    each repeated block and each LP variable's kind and owner."""
+    op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
+    its rank in `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each
+    LP variable's kind and owner."""
     lines = []
+    rank = {id(op): k for k, op in enumerate(graph.canonical_ops())}
     maps, mapped = stream_maps(graph), graph.fixed_inits
     gradients, live_uses = gradient_reach(graph)
     ignored, cuts = gradient_cuts(graph)
@@ -226,7 +230,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
                 "law": _law(op, zero_params),
-                **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op)))}
+                **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
+                "ord": str(rank[id(op)])}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)
@@ -270,22 +275,25 @@ def rebound(e: Emitted, lines: list[str]) -> Emitted:
 @dataclass(frozen=True)
 class BoundVerdict:
     """The core's verdict on one upper bound: ``certified`` at ``value`` (its form's value at x*) with the claims and
-    premises its proof's rows read and the pins it holds fixed, or ``uncertified: <first rejection>``."""
+    premises its proof's rows read, the pins it holds fixed and the given values among them, or ``uncertified: <first
+    rejection>``."""
     verdict: str
     value: Fraction | None = None
     claims: tuple[str, ...] = ()
     premises: tuple[str, ...] = ()
     pins: tuple = ()
+    given: tuple = ()
 
 
 @dataclass(frozen=True)
 class Report:
     """The core's report of one certificate: the blocker families a what-if accepted (empty: the strict check; else
     not a verdict), rows justified of all, the assumptions and premises it echoes, why each rejected row is (by
-    index), each solved or pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and the
-    family of that rejection (`Cert.Rejection`) with whether a what-if may accept it. Certified steps list their
-    pins, claims, premises and whether every replay stays in the proved fragment (`Expr.substFrag`); certified pins
-    give their justification; ``bounds``: each upper bound's verdict. ``covered``: the tensors shown covered by the
+    index), each solved or pinned exponent's verdict (``certified``, ``given``: pinned to an input, never derived, or
+    ``uncertified: <first rejection>``) and the family of that rejection (`Cert.Rejection`) with whether a what-if may
+    accept it. Certified steps list their pins, the given values among them (``given``), claims, premises and whether
+    every replay stays in the proved fragment (`Expr.substFrag`); pins give their justification; ``bounds``: each upper
+    bound's verdict. ``covered``: the tensors shown covered by the
     non-laziness desideratum. ``indep``:
     the outputs of uses shown forward independent. ``limit``: per pass (``forward``, ``backward``, ``gradient``), the
     outputs whose init forward rows the core reads through the master theorem, whose backward edges' random backward
@@ -307,6 +315,8 @@ class Report:
     limit: dict[str, tuple[tuple[str, ...], int | None, str]] = field(default_factory=dict)
     pins: dict = field(default_factory=dict)       # per certified step, the variables held at their pinned values
     justified: dict = field(default_factory=dict)  # per certified pin: given or product
+    given: dict = field(default_factory=dict)      # per certified step, the given exponents it holds fixed and their values
+    values: dict = field(default_factory=dict)     # per certified or given exponent, the value the core certified or read
     bounds: tuple[BoundVerdict, ...] = ()          # per `ub` line, in order
 
 
@@ -422,8 +432,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
         lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                   f"assume {_assume(derivation.assumptions, enc)}",
-                  *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),
-                  "order " + (",".join(map(str, cert.order)) or "-")]
+                  *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]
         if isinstance(lex.axis, str):
             lines += _given(derivation, axis, enc.index)
         pins = [f"pin {i}" for i in cert.pins]
@@ -648,10 +657,14 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
     targets = {str(i): emitted.variables[i] for i in emitted.solution}
     stated, indep, limit, covered, rejected, blocked = [], None, {}, None, {}, []
-    verdicts, reads, fragment, pins, justified_pins, bounds = {}, {}, {}, {}, {}, []
+    verdicts, certified, reads, fragment, pins, given, justified_pins, bounds = {}, {}, {}, {}, {}, {}, {}, []
     values = bound_values(emitted.text)
     step = 0
     rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
+
+    def inputs(text: str) -> tuple:
+        """The given exponents a verdict echoes (`Solved.givens`) and their values."""
+        return () if text == "-" else tuple((targets[i], Fraction(q)) for i, q in (e.split(":") for e in text.split(",")))
 
     def next_pass(name: str) -> bool:
         return indep is not None and len(limit) < len(PASSES) and name == PASSES[len(limit)]
@@ -691,34 +704,35 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
             case ["ub", j, "uncertified:", why] if j == str(len(bounds)):
                 bounds.append(BoundVerdict("uncertified: " + _decode(why)))
                 continue
-            case ["ub", j, "certified", value, ("fragment" | "syntactic"), claims, premises, fixed] if (
+            case ["ub", j, "certified", value, ("fragment" | "syntactic"), claims, premises, fixed, held] if (
                     j == str(len(bounds)) and len(bounds) < len(values) and rational.fullmatch(value)):
                 if Fraction(value) != values[len(bounds)]:
                     raise core.CoreError(f"cert: bound {j} certified at {value}, not the engine's value of its form")
                 bounds.append(BoundVerdict("certified", Fraction(value), _names(claims), _names(premises),
-                                           tuple(targets[i] for i in _names(fixed))))
+                                           tuple(targets[i] for i in _names(fixed)), inputs(held)))
                 continue
             case [kind, target, "uncertified:", why] if kind in ("pin", str(step)):
                 verdict = "uncertified: " + _decode(why)
             case ["pin" as kind, target, "certified", value, ("given" | "product") as how] if rational.fullmatch(value):
                 justified_pins[targets[target]] = how
-                verdict = "certified"
-            case [kind, target, "certified", value, ("fragment" | "syntactic") as frag, claims, premises, fixed] \
+                verdict = "given" if how == "given" else "certified"
+            case [kind, target, "certified", value, ("fragment" | "syntactic") as frag, claims, premises, fixed, held] \
                     if kind == str(step) and rational.fullmatch(value):
                 variable = targets[target]
                 reads[variable] = _names(claims), _names(premises)
                 fragment[variable] = frag == "fragment"
                 pins[variable] = tuple(targets[i] for i in _names(fixed))
+                given[variable] = inputs(held)
                 verdict = "certified"
             case _:
                 raise core.CoreError("cert: malformed report line")
         variable = targets[target]
         if variable in verdicts:
             raise core.CoreError(f"cert: two verdicts of variable {target}")
-        if verdict == "certified" and Fraction(value) != emitted.solution[int(target)]:
-            expected = emitted.solution[int(target)]
-            raise core.CoreError(f"cert: {variable} certified at {value}, the engine's is {expected}")
         verdicts[variable] = verdict
+        if not verdict.startswith("uncertified"):
+            # the core's value: the bound problem's only lex maximum (`certified_unique`), so none other can certify
+            certified[variable] = Fraction(value)
         if kind != "pin":
             step += 1
     if covered is None or int(justified) + len(rejected) != int(total):
@@ -729,10 +743,10 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
         raise core.CoreError("cert: verdicts not of exactly the upper bounds the solve states")
     if (route := limit["backward"][1]) is not None and (route >= len(bounds) or bounds[route].verdict != "certified"):
         raise core.CoreError(f"cert: the backward route's bound {route} is not certified")
-    uncertified = {v for v, verdict in verdicts.items() if verdict != "certified"}
+    uncertified = {v for v, verdict in verdicts.items() if verdict.startswith("uncertified")}
     blockers = dict(blocked)
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:
         raise core.CoreError("cert: blocker lines not one per uncertified exponent")
     return Report(accept, (int(justified), int(total)), _decode(assume.removeprefix("assume ")), tuple(stated),
-                  verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins,
-                  tuple(bounds))
+                  verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins, given,
+                  certified, tuple(bounds))

@@ -20,9 +20,12 @@ factor, own-change budget and fields; `stream`: block start, output, local param
 `roles.blocks` and `provenance.local_sources`; `var`: kind and owner), which
 `frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
 axis (a ray's rates included), assumptions (enabled desiderata included), each parameter's transform descriptor (`xf`,
-`Transform.descriptor`), lex order, pins, given exponents, stated premises and decided list. Their SHA-256
-(computed in Lean) is echoed; `check` refuses any other, a verdict set other than the solve's solved and pinned
-exponents, and a certified value other than the engine's.
+`Transform.descriptor`), pins, given exponents, stated premises and decided list. Their SHA-256
+(computed in Lean) is echoed; `check` refuses any other and a verdict set other than the solve's solved and pinned
+exponents. The lex order is the core's (`Cert.objective`: op rank, each parameter's init then update scale at first
+use, then a free multiplier; unjustified pins stay objectives), and a `var` line naming no exponent of the graph is
+refused (`Cert.varFault`). The certified value is the core's (`Report.values`); a given exponent reads `given`, echoed
+with its value by each step holding it.
 
 Checked: each row is rebuilt from the graph and a replay of the Lean rule model (`Rules/Model.lean`) or rejected; call
 fields come from the graph's op; a call's parameter scales and input changes are fixed by its op, direction and channel,
@@ -34,7 +37,7 @@ an attained update (`Core/Gradient.lean`), a non-contraction's share (`Env.share
 the op line's `selects` ignored), update structure and rank from the `xf` lines (`Core/Structure.lean`,
 `Core/Rank.lean`, the engine's own source; `st` and `ur` ignored there, but an exact rank's value, which only `ur`
 carries), a whole propagation gain's share at its bound 1 in an upper-bound position (below) and desideratum coverage
-(below); `x*` satisfies every row; the steps follow the bound order.
+(below); `x*` satisfies every row; the steps up to a certified one are the start of the core's lex order and each certifies (`verdict_prefix`), so its value is the only lex maximum (`certified_unique`).
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
 bound; per owning op, the terms (own and emitted) and requires of its recipe calls in every channel the variable's rows

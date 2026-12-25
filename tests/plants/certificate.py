@@ -15,7 +15,7 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
-from tensor_engine.objectives import MSE, Objective
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tests.plants import Plant
 from tools.derivation_certificate import knocked_reports
 
@@ -35,7 +35,7 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
 
 LIMITS = "limit forward - planted\nlimit backward - planted\nlimit gradient - planted\n"
 OK = ("ok rows 1 1 graph g\nassume %2D\nindep -\n" + LIMITS + "covered -\n"
-      "0 0 certified 0 fragment - - -")
+      "0 0 certified 0 fragment - - - -")
 UNEMITTED = frozenset({"unemitted"})
 BLOCKED = ("ok rows 1 1 graph g\nassume %2D\nindep -\n" + LIMITS + "covered -\n"
            "0 0 uncertified: planted\nblocker 0 unemitted open")
@@ -141,7 +141,7 @@ def _uncertified(name, reason: str = ""):
     """A reading: the exponent ``name`` (or the one ``name()`` gives) uncertified, its verdict naming ``reason``."""
     def read(report) -> bool:
         verdict = _verdict(report, name() if callable(name) else name)
-        return verdict != "certified" and reason in verdict
+        return verdict.startswith("uncertified") and reason in verdict
     return read
 
 
@@ -164,7 +164,7 @@ def _strict_clean_lines() -> list[str]:
     return _pin(_lines(), _index(CLEAN), _v("Dshared[b_h1]"))
 
 
-CONTROL = "bad row\nsolve\n0 0 certified 0 fragment - - -\x00tail"
+CONTROL = "bad row\nsolve\n0 0 certified 0 fragment - - - -\x00tail"
 
 
 def _unemitted_lines() -> list[str]:
@@ -457,7 +457,7 @@ def _input_below_its_change(below: bool = True):
 
 
 BOUNDED = "step 0 0:1\nub 0:1 L -\npoint 3 0"        # one upper bound, on a form whose value at x* is 3
-BOUND_OK = OK + "\nub 0 certified 3 syntactic - - -"
+BOUND_OK = OK + "\nub 0 certified 3 syntactic - - - -"
 
 
 def _routed(reply: str) -> str:
@@ -591,18 +591,84 @@ def _calls_in(lines: list[str], pattern: str, replacement) -> list[str]:
     return [re.sub(pattern, replacement, line) if line.startswith("call ") else line for line in lines]
 
 
-def _swap_steps(lines: list[str]) -> list[str]:
-    steps = [i for i, line in enumerate(lines) if line.startswith("step ")]
-    out = list(lines)
-    out[steps[0]], out[steps[1]] = lines[steps[1]], lines[steps[0]]
-    return out
+EARLIER, LATER = "sigma[W_out]", "mu[W_out]"      # consecutive lex steps of mlp
 
 
-def _reordered() -> list[str]:
-    """The first two steps swapped, and the bound order with them."""
-    lines = _swap_steps(_lines())
-    order = ",".join(line.split()[1] for line in _of(lines, "step "))
-    return [f"order {order}" if line.startswith("order ") else line for line in lines]
+def _traded(permuted: bool = False):
+    """A proposer's certificate of mlp with the row `EARLIER + LATER <= (their sum at x*) - 1` no rule emits (accepted
+    in a what-if) and x* one lower in `EARLIER`: the lex maximum keeps `EARLIER` and has `LATER` one lower, so this x*
+    is maximal only with `LATER` first. ``permuted``: its steps in that order, each then bounded by its duals."""
+    emitted, lines = _emitted(), _strict_clean_lines()
+    rows = [(certificate.entries(line.split()[2]), Fraction(line.split()[1])) for line in _of(lines, "row ")]
+    point = [Fraction(q) for q in _of(lines, "point ")[0].split()[1:]]
+    order = [int(line.split()[1]) for line in _of(lines, "step ")]
+    e, t = _index(EARLIER), _index(LATER)
+    trade = ({e: Fraction(1), t: Fraction(1)}, point[e] + point[t] - 1)
+    x = complete_point([*rows, trade], len(point), {**{i: point[i] for i in order}, e: point[e] - 1})
+    lines = _appended(lines, f"row {trade[1]} {sc.form_text(trade[0])}", "why none unemitted planted", e,
+                      "{new}:1" if permuted else _of(lines, f"step {e} ")[0].split()[2])
+    lines = ["point " + " ".join(map(str, x)) if line.startswith("point ") else line for line in lines]
+    if permuted:
+        at = {int(line.split()[1]): i for i, line in enumerate(lines) if line.startswith("step ")}
+        lines[at[e]], lines[at[t]] = lines[at[t]], lines[at[e]]
+    forged = replace(emitted, solution={i: x[i] for i in order})
+    return certificate.check([certificate.rebound(forged, lines)], UNEMITTED | CREDIT)[0]
+
+
+@cache
+def _coherent_emitted() -> certificate.Emitted:
+    """A feature sum of relu outputs, coherent at init (`provenance.coherent_reads`), derived by an engine told to read
+    it CLT (`init_coherent=()`)."""
+    def graph() -> Graph:
+        g = Graph()
+        width = g.dim("width", width=1)
+        hidden = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "relu", name="y")
+        g.loss(g.linear(g.feature_reduce(hidden, width, g.dim("one", base_size=1), "sum", "sum", (2,), True),
+                        g.dim("out"), "W_out"), CROSS_ENTROPY)
+        return g
+    return certificate.emit(lambda: derive_for(graph(), ADAM, Assumptions(init_coherent=())))[1][0]
+
+
+def _coherent_sum(unset: bool):
+    """`_coherent_emitted` checked strictly; ``unset``: its assumptions leaving `init_coherent` unset, as bound lines."""
+    emitted = _coherent_emitted()
+    lines = [line.replace(" ic=- ", " ic=_ ") if unset and line.startswith("assume ") else line
+             for line in emitted.text.split("\n")]
+    return certificate.check([certificate.rebound(emitted, lines)])[0]
+
+
+def _sum_row_undecided(report) -> bool:
+    """The row bounding the sum's forward scale is rejected as reading init coherence the core does not decide."""
+    emitted = _coherent_emitted()
+    forward = [str(v) for v in emitted.variables].index("F[sum]")
+    row = [why.split()[1:3] for why in _of(emitted.text.split("\n"), "why ")].index(["rule", str(forward)])
+    return "reads init coherence" in report.rejected.get(row, "")
+
+
+def _given(name: str, relabel: str = "", given: bool = True):
+    """A proposer's certificate of mlp with exponent ``name`` given its solved value (``given``) and pinned in place of
+    its step; ``relabel``: its `var` line naming it that kind (a fitted update passed off as a given init)."""
+    emitted, lines = _emitted(), _strict_clean_lines()
+    t = _index(name)
+    kind, owner = _of(lines, f"var {t} ")[0].split()[2:]
+    out = []
+    for line in lines:
+        if line.startswith(f"step {t} "):
+            continue
+        out.append(f"var {t} {relabel} {owner}" if relabel and line == f"var {t} {kind} {owner}" else line)
+        if line.startswith("axis "):
+            out += [f"given {t} {_point()[t]}"] * given + [f"pin {t}"]
+    return certificate.check([certificate.rebound(emitted, out)])[0]
+
+
+def _echoed(name: str):
+    """A reading: ``name`` reported given, never certified, and echoed with its value by every step holding it fixed."""
+    def read(report) -> bool:
+        given = {str(v): tuple((str(p), q) for p, q in held) for v, held in report.given.items()}
+        held = [v for v, pins in report.pins.items() if name in map(str, pins)]
+        return (_verdict(report, name) == "given"
+                and all((name, _point()[_index(name)]) in given[str(v)] for v in held))
+    return read
 
 
 def _split(make):
@@ -781,12 +847,30 @@ PLANTS = {
                 core=True) for edit in (_twice, _unparsable, _no_parameter)),
         Plant(lambda: _weighted("x"), lambda: _weighted("1"), raises=core.CoreError,
               silent=_clean_chain, core=True),
-        Plant(lambda: _checked(_swap_steps(_lines())), _clean, raises=core.CoreError, silent=_clean_chain,
-              core=True),
+        # a variable is what the graph says its name is (`Cert.varFault`)
+        Plant(lambda: _given("mu[b_h1]", relabel="alpha"), lambda: [_strict_clean()], raises=core.CoreError,
+              silent=lambda rs: _certified(CLEAN)(rs[0]), core=True),
     ),
     "tensor_engine.certificate:_report": (
         Plant(_control, _strict_clean, fired=lambda r: CONTROL in r.rejected.values() and
               _uncertified(CLEAN, CONTROL)(r), silent=_certified(CLEAN), core=True),
+        # the trust boundary: a later lex step never certifies past an uncertified earlier one (`verdict_prefix`); the
+        # lex order is the core's, from the graph; unset init coherence is a decided read; a variable is what the graph
+        # says its name is; a given exponent is reported given, with every coefficient resting on it
+        Plant(_traded, lambda: _checked(_strict_clean_lines(), UNEMITTED),
+              fired=lambda r: _uncertified(EARLIER)(r) and _uncertified(LATER, "lex step")(r),
+              silent=_certified(LATER), core=True),
+        Plant(lambda: _traded(permuted=True), lambda: _checked(_strict_clean_lines(), UNEMITTED),
+              fired=lambda r: all(_uncertified(name, "not the graph's lex order")(r) for name in (EARLIER, LATER)),
+              silent=_certified(LATER), core=True),
+        Plant(lambda: _coherent_sum(unset=True), _strict_clean, fired=_sum_row_undecided, silent=_certified(CLEAN),
+              core=True),
+        # a pin with no justification stays a lex objective: no step from its place on certifies without it
+        Plant(lambda: _given("sigma[W_h1]", given=False), _strict_clean,
+              fired=lambda r: _certified("mu[b_in]")(r) and _uncertified("mu[W_h1]", "pinned: not given")(r),
+              silent=_certified("mu[W_h1]"), core=True),
+        Plant(lambda: _given("sigma[W_h1]"), _strict_clean, fired=_echoed("sigma[W_h1]"),
+              silent=_certified("sigma[W_h1]"), core=True),
         Plant(lambda: _stand_in(OK + "\nforged line"), lambda: _stand_in(OK), raises=core.CoreError),
         Plant(lambda: _bound_report(True), lambda: _bound_report(False),
               fired=lambda r: r.bounds[0].verdict.startswith("uncertified"),
@@ -795,20 +879,15 @@ PLANTS = {
               lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
         Plant(lambda: _stand_in(OK, text=BOUNDED), lambda: _stand_in(BOUND_OK, text=BOUNDED), raises=core.CoreError),
         # the backward route names a certified bound
-        Plant(lambda: _stand_in(_routed(BOUND_OK.replace("certified 3 syntactic - - -", "uncertified: planted")),
+        Plant(lambda: _stand_in(_routed(BOUND_OK.replace("certified 3 syntactic - - - -", "uncertified: planted")),
                                 text=BOUNDED),
               lambda: _stand_in(_routed(BOUND_OK), text=BOUNDED), raises=core.CoreError,
               silent=lambda r: r.limit["backward"] == (("x",), 0, "")),
-        Plant(lambda: _stand_in(OK + "\npin 1 certified 1 product", solution={0: Fraction(0), 1: Fraction(2)}),
-              lambda: _stand_in(OK + "\npin 1 certified 2 product", solution={0: Fraction(0), 1: Fraction(2)}),
-              raises=core.CoreError, silent=lambda r: r.justified == {"y": "product"}),
         Plant(lambda: _stand_in(OK.replace("covered -\n", "")), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"} and r.covered == ()),
         Plant(lambda: _stand_in(OK.replace("graph g", "graph h")), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
-        # break-it: a certified value is the engine's, a verdict one per solved exponent
-        Plant(lambda: _stand_in(OK.replace("certified 0", "certified 1")), lambda: _stand_in(OK),
-              raises=core.CoreError, silent=lambda r: r.verdicts == {"x": "certified"}),
+        # break-it: a verdict one per solved exponent
         Plant(lambda: _stand_in(OK + "\n1 0 uncertified: planted"), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
         # M5: a report is of the mode asked
@@ -993,8 +1072,6 @@ PLANTS = {
               fired=_uncertified(CLEAN, "x* misses the non-lazy row of W_h1, and the core does not show the "
                                         "desideratum covers W_h1: call 17's claim readings are not shown attained"),
               silent=_certified(CLEAN), core=True),
-        # M4: the steps follow the bound lex order, which the digest binds
-        Plant(lambda: _checked(_reordered()), _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
         # an unknown of another tensor
         Plant(lambda: _calls(r"xs=\$(\d+):1", lambda m: f"xs=${_index('sigma[W_in]')}:1"), _clean,
               fired=_uncertified(CLEAN, "not read at its forward variable"), silent=_certified(CLEAN), core=True),

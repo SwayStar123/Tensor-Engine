@@ -3085,7 +3085,8 @@ class Assumptions:
             if any(not dims or not all(isinstance(d, str) for d in dims) for _, dims in entries):
                 raise ValueError("init_coherent entries name an output tensor and a nonempty tuple of dim names")
             put("init_coherent", entries)
-        for name in ("across_overlaps", "mean_collisions", "hidden_diagonals", "broadcast_means", "init_coherent"):    # one entry per output (as Lean reads)
+        for name in ("across_overlaps", "mean_collisions", "hidden_diagonals", "broadcast_means", "init_coherent",
+                     "structures", "activation_alignments"):    # one entry per output or parameter (as Lean reads)
             names = [getattr(output, "name", output) for output, _ in getattr(self, name) or ()]
             duplicates = sorted(output for output in set(names) if names.count(output) > 1)
             if duplicates:

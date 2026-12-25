@@ -164,6 +164,9 @@ def test_ray_step_pins_follow_the_update_action(optimizer, pinned):
     assert ray.justified == dict.fromkeys(inputs, "product")
     assert set(ray.verdicts.values()) == {"certified"} and set(ray.reads) == {Var("mu", name) for name in initial}
     assert ray.pins == {Var("mu", name): tuple(Var("sigma", p) for p in held) for name, held in pinned.items()}
+    for report in (depth, width):  # a step resting on a given init echoes it with its value; a product is derived
+        assert report.given == {step: tuple((p, initial[p.owner].get("width")) for p in held) for step, held in ray.pins.items()}
+    assert set(ray.given.values()) == {()}
     aligned = optimizer is SGD
     for step, (_, premises) in ray.reads.items():
         assert (assumptions.UPDATE_INPUT_ALIGNMENT.name in premises) == aligned, premises
@@ -192,7 +195,7 @@ def test_a_given_pin_is_justified_only_at_a_point_meeting_the_rows(value, justif
     _, (_, width, _) = _given_inits()
     report, = certificate.check([_edited(width, _given_at(value))], certificate.DECIDED)
     assert (Var("sigma", "embed") in report.justified) == justified, report.verdicts
-    assert (all(v == "certified" for v in report.verdicts.values())) == justified, report.verdicts
+    assert (not any(v.startswith("uncertified") for v in report.verdicts.values())) == justified, report.verdicts
 
 
 @needs_core
@@ -453,7 +456,9 @@ def test_regime_witnesses_distinguish_operands_with_the_same_name(kind):
     accept = certificate.DECIDED | {"decided premise"}
     add = (*names, attained_divisors("a").name)
     report = _members(e, accept, zero=True, add=add)
-    assert report.reads and all(names <= set(ps) for _, ps in report.reads.values())
+    # a delta rule's first step is uncertified without its witness, and no later one certifies past it
+    assert bool(report.reads) == (kind == "sink") and all(names <= set(ps) for _, ps in report.reads.values())
+    assert not any(f"needs {name}," in w for name in names for w in report.verdicts.values())
     for missing in names:
         report = _members(e, accept, zero=True, drop=names, add=set(add) - {missing})
         assert not report.reads and any(f"needs {missing}," in w for w in report.verdicts.values())
@@ -727,12 +732,11 @@ def _with_fields(lines, out, **fields):
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [lambda line: re.sub(r"pname=W_k\b", "pname=W_q", line),
-                                   lambda line: line.replace(" draw=1 ", " draw=0 ") if " out=W_k " in line else line],
-                         ids=["shared draw", "no draw"])
+@pytest.mark.parametrize("fault", [lambda line: line.replace(" draw=1 ", " draw=0 ") if " out=W_k " in line else line],
+                         ids=["no draw"])
 def test_the_core_decides_the_contraction_product_law_from_the_graph(fault):
     """`Product.decide`: attention_block's scores contract two maps of one norm's output by distinct draws, so its read
-    certifies past `CONTRACT_FORWARD_PRODUCT_LAW`; W_k sharing W_q's draw, or not a sign-symmetric draw, puts the
+    certifies past `CONTRACT_FORWARD_PRODUCT_LAW`; W_k not a sign-symmetric draw puts the
     refusal back, though the certificate still lists the premise decided."""
     lines = plants._attention().text.split("\n")
     assert not _product_law_refused(lines)
@@ -1314,7 +1318,7 @@ def test_the_planted_attention_over_claims_are_the_engines_no_more(graph):
 def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     """`Overlap.decide`: attention_block's attend reads its overlap from the graph (P36's shape: rows of a contraction
     of two maps of one norm's output, values a third, distinct fresh draws), so no replay of it is refused as decided
-    across overlap; a softmax whose carry is undeclared, or two maps sharing one parameter, bring the refusal back; a
+    across overlap; a softmax whose carry is undeclared brings the refusal back (two maps renamed to one parameter are refused); a
     lookup zero at init (`Node.zero`, `derive`'s init override) leaves the Gram undecided."""
     lines = plants._attention().text.split("\n")
 
@@ -1327,7 +1331,8 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
 
     assert not refused(lines)
     assert refused(edit(" out=probs ", " ov=R ", " ov=_ "))
-    assert refused(edit(" pname=W_k ", " pname=W_k ", " pname=W_q "))
+    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
+        refused(edit(" pname=W_k ", " pname=W_k ", " pname=W_q "))
     from tests.models_coverage import self_masked_attention
     decided = lambda g, zero: core.overlaps("\n".join(certificate.overlap_lines(g, zero)))  # noqa: E731
     attention, masked = M.attention_block(), self_masked_attention("blocks", False, grown=False)
@@ -1383,8 +1388,8 @@ def test_a_normed_sum_of_lookups_has_the_colliding_lookups_overlap_where_the_che
         return any("summed lookups' init scales" in why for why in report.rejected.values())
 
     assert not refused(lines)
-    # the position table renamed to W_o, whose init scale at x* differs from the token table's
-    assert refused([line.replace(" pname=wpe", " pname=W_o") for line in lines])
+    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
+        refused([line.replace(" pname=wpe", " pname=W_o") for line in lines])
 
 
 def _attend_rejections(graph=None, edit=None, emit=certificate.emit) -> str:
@@ -1403,17 +1408,16 @@ def _attend_rejections(graph=None, edit=None, emit=certificate.emit) -> str:
 @needs_core
 def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core():
     """`Overlap.averageAt`: gpt's attend (values a map of the normed lookups' sum) reads neither init coherence nor the
-    position premise (`Cert.discharged`, all three counts width-free). A values map sharing its draw with the keys'
-    leaves an across-overlap read, and values of a dense input (a lookup-free input has the upper side only,
+    position premise (`Cert.discharged`, all three counts width-free). A values map renamed to the keys'
+    parameter is refused (`Cert.varFault`), and values of a dense input (a lookup-free input has the upper side only,
     `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on (its attained change, planted, is
     replayed). Growing keys or value coordinates leave neither: the position premise is position_reduce's
     (`Stated.kinds`), not attend's; that the decision reads the keys alone is `averageAt_sound`'s."""
     premise = "position-reduction initialization"
     exact = _attend_rejections()
     assert "init coherence" not in exact and premise not in exact and "over blocks" not in exact
-    shared = _attend_rejections(edit=lambda line: line.replace(" pname=W_v ", " pname=W_k ") if " pname=W_v " in line
-                                else line)
-    assert "across overlap" in shared
+    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
+        _attend_rejections(edit=lambda line: line.replace(" pname=W_v ", " pname=W_k "))
     keys = _attend_rejections(_summed_attention(growing=True))
     assert premise not in keys
     coordinates = _attend_rejections(_summed_attention(growing_head_dim=True))
