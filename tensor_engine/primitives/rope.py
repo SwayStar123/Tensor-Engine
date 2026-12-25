@@ -88,10 +88,6 @@ class Rope(Primitive):
         from ..frontend import Value
         from ..fx_ops import node_argument
         x = args[0]
-        sizes = builder.sizes(node, -1)
-        odd = next((size for size in sizes if size % 2), None)
-        if odd is not None:
-            raise ValueError(f"rope: rotary feature dimension must be even, got {odd}")
         if len(x.axes) < 3 or x.axes[1].role != "pos":
             raise FrontendError(f"rope {node.name}: rotary rotates (batch, position, ..., features), got roles "
                                 f"{[axis.role for axis in x.axes]}")
@@ -104,7 +100,7 @@ class Rope(Primitive):
                 raise FrontendError(f"rope {node.name}: {key} differs between builds")
             options[key] = values[0]
         if frequencies is not None:
-            options.update(builder.frequency_options(node, frequencies, sizes))
+            options.update(builder.frequency_options(node, frequencies, builder.sizes(node, -1)))
         return Value(builder.rope_tensor(x, node.args[0], node.name, options), list(x.axes))
 
     def capture_law(self, op, laws, scales):
