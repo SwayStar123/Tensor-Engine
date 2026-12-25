@@ -12,7 +12,7 @@ from functools import partial
 
 from .assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
                           TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Decided, Decision, GradientScale, Stated)
-from .claims import PER_TOKEN_STEP0_BACKWARD
+from .claims import FRESH_GAUSSIAN_INNOVATION, PER_TOKEN_STEP0_BACKWARD
 from .claims.transpose_bounds import band_eps, per_token_u
 from .errors import DerivationError
 from .exponents import ONE, Mono
@@ -125,6 +125,37 @@ def _refusal(p, ops) -> str | None:
     if len({op.attrs.get("batched") for op in ops}) > 1:
         return "read both batched and broadcast"
     return None
+
+
+def innovation(graph, op) -> Budget:
+    """Whether the backward of ``op`` into its input t is a fresh Gaussian innovation
+    (`FRESH_GAUSSIAN_INNOVATION`), and the derivation or why not: its parameter a Gaussian draw (`_refusal`)
+    applied straight to t (one input: identity Jacobian), read by this op alone, untransposed, not depth-tied or
+    stacked, its Q = per-step uses below its fan-in at the base build, Q fixed and the fan-in not shrinking along every
+    axis (Q at the derivation's batch: a batch transfer is the SDE layer's)."""
+    from .param_geometry import step_count
+    from .primitives import of
+    p = op.param
+    if p is None or len(op.inputs) != 1:
+        return Budget(False, f"{op.output.name}: not one input read through a parameter")
+    name = f"{p.name} at {op.output.name}"
+    if (users := sum(o.param is p for o in graph.ops)) != 1:
+        return Budget(False, f"{name}: read by {users} ops")
+    if (why := _refusal(p, [op])) is not None:
+        return Budget(False, f"{name}: {why}")
+    if of(op).param_transposed(op) or p.depth_tied or p.group_dims:
+        return Budget(False, f"{name}: read transposed, depth-tied or stacked")
+    q = step_count(graph, graph.base_uses.get(op.output.name), op.output.name)
+    if (sizes := oriented(op, False)) is None or q is None:
+        return Budget(False, f"{name}: its fan-in or per-step uses at the base build are unknown")
+    _, (n, fan_in) = sizes
+    if moving := _grows(op.attrs.get("uses", ONE)) | _shrinks(fan_in):
+        return Budget(False, f"{name}: its per-step uses grow or its fan-in shrinks along {', '.join(sorted(moving))}")
+    if q >= n:
+        return Budget(False, f"{name}: Q = {q} per-step uses >= its fan-in {n} at the base build")
+    return Budget(True, f"{name}: a fresh Gaussian innovation ({FRESH_GAUSSIAN_INNOVATION.name}), Q = {q} per-step "
+                        f"uses < its fan-in {n} at the base build, Q fixed and the fan-in not shrinking along every "
+                        "axis (Q at the derivation's batch)")
 
 
 def _uncounted(ops, tied: bool) -> str | None:

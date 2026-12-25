@@ -17,6 +17,7 @@ from tensor_engine.exponents import ONE, Affine, Mono
 from tensor_engine.model_zoo.models import gated_residual, hourglass, mlp
 from tensor_engine.onset import zero_at_init
 from tests.plants import Plant, guards
+from tests.test_bound_types import _innovated
 
 WIDTH = Affine(Mono.of(width=1))
 WITNESS = lower([WIDTH], "x read")
@@ -85,5 +86,8 @@ PLANTS = {
         Plant(lambda: _desideratum(alternatives=(WIDTH,)), _desideratum, raises=DerivationError)),
     "tensor_engine.solve:_state_consumer_sums.<locals>.witness": (
         Plant(lambda: _witnessed(hourglass(), "init"), lambda: _witnessed(hourglass(), "training")),
-        Plant(lambda: _witnessed(gated_residual(), "init"), lambda: _witnessed(gated_residual(), "training"))),
+        Plant(lambda: _witnessed(gated_residual(), "init"), lambda: _witnessed(gated_residual(), "training")),
+        # a fresh Gaussian innovation witnesses the sum; with Q at its fan-in nothing does
+        Plant(lambda: _witnessed(_innovated("innovation"), "init"),
+              lambda: _witnessed(_innovated("Q at the fan-in"), "init"))),
 }

@@ -535,12 +535,14 @@ ONE_SIDED = "one-sided gradient coefficients"
 
 def consumer_sum_noncancellation(sums) -> Stated:
     """Gradients summed over several consumers with no witness of attainment (`solve._state_consumer_sums`: neither
-    strict dominance, `noncancel_strict_dominance`, nor fresh weights, `fresh_weight_conditioning_sum`); ``sums``:
-    (tensor, its consumer and use counts)."""
+    strict dominance, `noncancel_strict_dominance`, a fresh Gaussian innovation, `fresh_gaussian_innovation`, nor
+    fresh weights, `fresh_weight_conditioning_sum`); ``sums``: (tensor, its consumer and use counts)."""
     return Stated("consumer-sum noncancellation",
                   "Each tensor's gradient sums its consumers' contributions and is read at the largest of them; no "
                   "witness shows the sum attained (one consumer, one contribution strictly above the others on every "
-                  "axis, or at init every contribution but one through its own fresh sign-symmetric weight), so the "
+                  "axis, or at init one contribution at least every other on every ray through a fresh Gaussian draw "
+                  "read once, Q below its fan-in, or every contribution but one through its own fresh "
+                  "sign-symmetric weight), so the "
                   "reading assumes the contributions do not cancel it; where they do, the gradient and the "
                   "coefficients read from it upstream are upper bounds.", **_sites(sums))
 
@@ -775,6 +777,13 @@ GAUSSIAN_INIT_DRAWS = Stated(
     "certificate checker then reads through the master theorem the init forward rows and output gradients the "
     "program's class allows (`Netsor.limitOps`; an output gradient where its row tie holds, `gradNode_route_sound`).",
     whole=True,
+)
+
+INNOVATION_DRAW_LAW = Stated(
+    "innovation draw law",
+    "A consumer sum witnessed at init by a fresh Gaussian innovation (`solve._state_consumer_sums`, "
+    "claims.FRESH_GAUSSIAN_INNOVATION) does not cancel under its init law: proved for i.i.d. Gaussian entries; for a "
+    "uniform or orthogonal init (`init_law`, restated there) assumed.",
 )
 
 SPLIT_DRAW_LAW = Stated(
