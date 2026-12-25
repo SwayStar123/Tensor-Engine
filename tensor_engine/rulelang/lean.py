@@ -1,6 +1,9 @@
-"""Emit the registry's rule sets as Lean data (`formal/TensorEngine/Rules/Gen.lean`), run by `Rules/Lang.lean`."""
+"""Emit the registry's rule sets as Lean data: `formal/TensorEngine/Rules/Gen.lean`, run by `Rules/Lang.lean`, and with
+their reads (`Under`, `OnTestedInput`) `Rules/GenReads.lean`, run by `Rules/Generic/Eval.lean`, whose erasure is the
+former; the claims' logged reads as `Rules/Generic/ClaimReads.lean`."""
 from __future__ import annotations
 
+import contextlib
 import sys
 import textwrap
 from pathlib import Path
@@ -12,6 +15,20 @@ from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, 
 
 LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
+READS_TARGET = TARGET.with_name("GenReads.lean")
+CLAIM_READS_TARGET = TARGET.parent / "Generic" / "ClaimReads.lean"
+_reads = False      # emitting `GenReads.lean`: the reads kept (`with_reads`)
+
+
+@contextlib.contextmanager
+def with_reads():
+    """Inside, expressions are emitted as `RExpr`: `Under` and `OnTestedInput` kept, with their Python-only fields."""
+    global _reads
+    _reads = True
+    try:
+        yield
+    finally:
+        _reads = False
 
 
 def camel(name: str) -> str:
@@ -140,19 +157,36 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.actingClaim Claims.{n.e.name} {_args(n.e, names)} {routed})"
     if isinstance(n, Do):
         return f"(.seq {expr(n.effect, names)} {expr(n.then, names)})"
-    if isinstance(n, (Under, OnTestedInput)):        # the Lean model states no assumptions
+    if isinstance(n, (Under, OnTestedInput)) and not _reads:        # `eval` states no assumptions
         return expr(n.e, names)
+    if isinstance(n, Under):
+        stated = ", ".join(_string(s.name) for s in n.stated)
+        return (f"(.under [{stated}] {'true' if n.init_only else 'false'} {_optional(n.over, names)} "
+                f"{expr(n.e, names)})")
+    if isinstance(n, OnTestedInput):
+        routed = ".none" if n.routed is None else f"(.some {cond(n.routed, names)})"
+        if n.fan_in is None:
+            return f"(.onTestedGains {_update_gains(n.e, names)} {routed})"
+        return f"(.onTested {expr(n.e, names)} {routed} {expr(n.fan_in, names)} {_optional(n.positions, names)})"
     if isinstance(n, UpdateGains):
-        _rank_argument(n.rank)
-        rank = "(.var .rank)" if isinstance(n.rank, Var) and n.rank.name == "rank" else expr(n.rank, names)
-        return (f"(.updateGains {expr(n.fan_in, names)} {expr(n.fan_out, names)} {str_(n.how)} "
-                f"{expr(n.positions, names)} {rank} {_string(n.part)})")
+        return f"(.updateGains {_update_gains(n, names)})"
     if isinstance(n, SumGains):
         return f"(.sumGains {expr(n.size, names)} {str_(n.how)})"
     if isinstance(n, PropagationGain):
         return (f"(.propagationGain {expr(n.fan_in, names)} {expr(n.fan_out, names)} {expr(n.share, names)} "
                 f"{_string(n.part)})")
     raise TypeError(n)
+
+
+def _update_gains(n: UpdateGains, names: dict) -> str:
+    _rank_argument(n.rank)
+    rank = "(.var .rank)" if isinstance(n.rank, Var) and n.rank.name == "rank" else expr(n.rank, names)
+    return (f"{expr(n.fan_in, names)} {expr(n.fan_out, names)} {str_(n.how)} {expr(n.positions, names)} {rank} "
+            f"{_string(n.part)}")
+
+
+def _optional(n, names: dict) -> str:
+    return ".none" if n is None else f"(.some {expr(n, names)})"
 
 
 def _args(n: Claim, names: dict) -> str:
@@ -231,7 +265,7 @@ def named_parts(rs: RuleSet) -> list[tuple[str, str, Expr]]:
     from ..primitives import PRIMITIVES
     module = next(sys.modules[type(p).__module__] for p in PRIMITIVES.values()
                   if p.rule_set is rs and "rule_set" in vars(type(p)))       # the primitive defining it
-    used = {id(n) for _, roots in rs.roots() for r in roots for n in walk(r, lean=True)}
+    used = {id(n) for _, roots in rs.roots() for r in roots for n in walk(r, lean=not _reads)}
     language = {id(v) for v in vars(sys.modules[__package__]).values()}       # e.g. NOTHING: the language's own
     sources = (module,) if rs.source is None else (module, sys.modules[rs.source])
     return [(camel(rs.name) + "".join(w.capitalize() for w in name.strip("_").lower().split("_")),
@@ -253,7 +287,7 @@ def parts() -> list[tuple[str, str, Expr]]:
 
     def visit(key):
         if key not in ordered:
-            for node in list(walk(found[key][2], lean=True))[1:]:
+            for node in list(walk(found[key][2], lean=not _reads))[1:]:
                 if id(node) in found:
                     visit(id(node))
             ordered[key] = found[key]
@@ -275,21 +309,24 @@ def _imported(module: str, seen: set | None = None) -> set[str]:
 
 def imports() -> list[str]:
     """`Rules/Lang.lean` and the coefficient modules (`Rules/Claims/`) of the claims the rule sets read that it does
-    not already import."""
-    names = {name for rs in rule_sets() for name in rs.claims(lean=True)}
+    not already import; with the reads, `Rules/Gen.lean` (which they erase to) and `Rules/Generic/Expr.lean` too."""
+    nodes = [n for rs in rule_sets() for _, roots in rs.roots() for r in roots for n in walk(r, lean=not _reads)]
+    names = {n.name for n in nodes if isinstance(n, Claim)} | {n.claim for n in nodes if isinstance(n, Scale)}
     claims = {"TensorEngine.Rules.Claims." + "".join(w.capitalize() for w in name.split("_")) for name in names}
-    return ["TensorEngine.Rules.Lang", *sorted(claims - _imported("TensorEngine.Rules.Lang"))]
+    first = ["TensorEngine.Rules.Gen", "TensorEngine.Rules.Generic.Expr"] if _reads else ["TensorEngine.Rules.Lang"]
+    return [*first, *sorted(claims - set().union(*map(_imported, first)))]
 
 
 def render() -> str:
+    expression, rule_set, namespace = ("RExpr", "RRuleSet", "GenReads") if _reads else ("Expr", "RuleSet", "Gen")
     lines = ["/- GENERATED by `python -m tensor_engine.rulelang --write` from the primitives' rule sets",
              "   (`Primitive.rule_set`, `tensor_engine/rulelang`). Do not edit: change the rule and regenerate.",
              "   `tests/test_rulelang.py` checks this file is fresh. -/",
-             *(f"import {m}" for m in imports()), "", "namespace TensorEngine.Rules.Gen", "",
+             *(f"import {m}" for m in imports()), "", f"namespace TensorEngine.Rules.{namespace}", "",
              "open TensorEngine.Rules", ""]
     names: dict = {}
     for lean_name, python_name, e in parts():
-        lines += [f"/-- `{python_name}` -/", f"def {lean_name} : Expr :=", f"  {expr(e, names)}", ""]
+        lines += [f"/-- `{python_name}` -/", f"def {lean_name} : {expression} :=", f"  {expr(e, names)}", ""]
         names[id(e)] = lean_name
     for rs in rule_sets():
         if isinstance(rs.backward, Each):
@@ -297,18 +334,59 @@ def render() -> str:
         else:
             backward = f".inputs [{', '.join(expr(e, names) for e in rs.backward)}]"
         param = "none" if rs.param_activation is None else f"some {expr(rs.param_activation, names)}"
-        lines += [f"/-- `{rs.name}` -/", f"@[simp] def {rs.name} : RuleSet where",
+        lines += [f"/-- `{rs.name}` -/", f"@[simp] def {rs.name} : {rule_set} where",
                   f"  forward := {expr(rs.forward, names)}", f"  delta := {expr(rs.delta, names)}",
                   f"  backward := {backward}", f"  paramActivation := {param}", ""]
+        if _reads:
+            lines += [f"theorem {rs.name}_erase : {rs.name}.erase = Gen.{rs.name} := rfl", ""]
     for direction, kinds in dispatch().items():
         table = textwrap.wrap(", ".join(f"({_string(kind)}, {rs.name})" for kind, rs in kinds.items()), 112,
                               break_long_words=False, break_on_hyphens=False)
         lines += [f"/-- The rule set the primitive of each kind runs for `{direction}` (a kind not listed: a hand-written "
-                  "rule). -/", f"@[simp] def {camel(direction)}Table : List (String × RuleSet) :=",
+                  "rule). -/", f"@[simp] def {camel(direction)}Table : List (String × {rule_set}) :=",
                   "\n".join(("  [" if i == 0 else "   ") + row for i, row in enumerate(table)) + "]", "",
-                  f"@[simp] def {camel(direction)}Rules (kind : String) : Option RuleSet := "
+                  f"@[simp] def {camel(direction)}Rules (kind : String) : Option {rule_set} := "
                   f"{camel(direction)}Table.lookup kind", ""]
-    lines.append("end TensorEngine.Rules.Gen")
+    lines.append(f"end TensorEngine.Rules.{namespace}")
+    return "\n".join(lines) + "\n"
+
+
+def render_reads() -> str:
+    """`Rules/GenReads.lean`: the rule sets with their reads, each proved to erase to `Rules/Gen.lean`'s."""
+    with with_reads():
+        return render()
+
+
+def render_claim_reads() -> str:
+    """`Rules/Generic/ClaimReads.lean`: what a read of each claim logs (`Claim._read_regime`, `_read_rests`), and the
+    names of the regimes the evaluator states itself (`claims.core.read_under`, `rules.tested_use_stated`)."""
+    from .. import assumptions, claims
+    from ..claims import rests
+    rows = []
+    for name, claim in sorted(claims.CLAIMS.items()):
+        derived = [r for r in claim.rests if r.name in rests.DERIVED]
+        per_use = any(isinstance(r, assumptions.Premise) or r.kinds for r in derived)
+        if claim.regime is not None or derived:
+            regime = "none" if claim.regime is None else f"some {_string(claim.regime.name)}"
+            over = "none" if claim.over is None else f"some {_string(claim.over)}"
+            rows.append(f"({_string(name)}, {regime}, {over}, [{', '.join(_string(r.name) for r in derived)}], "
+                        f"{'true' if per_use else 'false'})")
+    stated = {"sumTermMoments": assumptions.SUM_TERM_MOMENTS, "copyTiePairing": assumptions.COPY_TIE_PAIRING,
+              "updateInputAlignment": assumptions.UPDATE_INPUT_ALIGNMENT,
+              "testedUseNoncancellation": assumptions.TESTED_USE_NONCANCELLATION,
+              "declaredPositions": assumptions.declared_positions(None),
+              "routedSignCoherence": assumptions.ROUTED_SIGN_COHERENCE,
+              "splitDrawLaw": assumptions.SPLIT_DRAW_LAW,
+              "unbuiltChangeIndependence": assumptions.UNBUILT_CHANGE_INDEPENDENCE}
+    lines = ["/- GENERATED by `python -m tensor_engine.rulelang --write` from the claims (`Claim.regime`, `over`, `rests`)",
+             "   and `tensor_engine/assumptions.py`. Do not edit. `tests/test_rulelang.py` checks this file is fresh. -/",
+             "", "namespace TensorEngine.Rules", "",
+             "/-- Per claim whose reads log a regime: its name, `regime`, the argument `over` gates it on, the `rests` a",
+             "    read derives (`rests.DERIVED`), and whether one of those is stated per use or op kind (unreadable). -/",
+             "def claimReadsTable : List (String × Option String × Option String × List String × Bool) :=",
+             "  [" + ",\n   ".join(rows) + "]", "",
+             *(f"def Stated.{lean} : String := {_string(s.name)}" for lean, s in stated.items()), "",
+             "end TensorEngine.Rules"]
     return "\n".join(lines) + "\n"
 
 
@@ -327,6 +405,12 @@ def desiderata_lean() -> str:
             "end TensorEngine.Generated\n")
 
 
-def write() -> Path:
-    TARGET.write_text(render(), encoding="utf-8", newline="\n")
-    return TARGET
+def generated() -> dict[Path, str]:
+    """Each generated file's text."""
+    return {TARGET: render(), READS_TARGET: render_reads(), CLAIM_READS_TARGET: render_claim_reads()}
+
+
+def write() -> list[Path]:
+    for path, text in generated().items():
+        path.write_text(text, encoding="utf-8", newline="\n")
+    return list(generated())

@@ -3278,3 +3278,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **A rule evaluator generic over the scale algebra (R10 step 8, stages 1-2; 2026-12-25).** `Rules/Generic/`:
+  `evalG` over `RExpr` (the rule language with `Under` and `OnTestedInput`, generated as `Rules/GenReads.lean`),
+  generic over `ScaleAlg` and `RuleMonad` (claims used / computed / read, held regimes, `shifted`). At `Exp` in
+  `RuleM` it is `eval` of the erased rule (`evalG_exp`, `run*_exp`); each generated rule erases to `Gen.lean`'s
+  (`rfl`). `Core.Affine` (a `Core.Scale` plus LP unknowns) is exact per operation for every assignment
+  (`ExactScaleAlg Affine`). Nothing is routed through it; no evaluation-level soundness (todo R10 step 8).
