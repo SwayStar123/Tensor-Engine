@@ -281,8 +281,10 @@ CALCULUS = {
         ((_geometry(input_sets=((ONE, 8),)),), (SKEWED,)), raises=DerivationError),
     "tensor_engine.calculus:gap_order": Plant(lambda: gap_order(Mono.of(batch=-1, tokens=1)),
                                               lambda: gap_order(Mono.of(batch=1, tokens=-1)), raises=ValueError),
-    "tensor_engine.calculus:group_transform": guards(
-        group_transform, ({"direction": "sgd"},), (({"transform": Identity(), "direction": "adam"},), ({},))),
+    "tensor_engine.calculus:group_transform": (
+        *guards(group_transform, ({"transform": Identity(), "direction": Identity().name},),
+                (({"transform": Identity(), "direction": "adam"},),)),
+        *guards(group_transform, ({"direction": "sgd"},), (({},),))),
     "tensor_engine.lag_enclosure:_lags": guards(lag_enclosure._lags.__wrapped__, (Filter.ema(0.95),),
                                                 [(Filter((0.0, 1.0)),), (Filter.ema(1 - 1e-9),)], DerivationError),
     "tensor_engine.lag_enclosure:_pieces": guards(_pieces, (1 << 12,), [(1,)], DerivationError),
@@ -332,6 +334,7 @@ def _wide_box():
     return next(n for n, (lo, hi) in _certified()[0][3].box.items() if lo < hi)
 
 
+ARCTAN = ("arctan", lit(1), (Fraction(0), Fraction(1)))     # the last kind of the expression readers
 NARROW, WIDE = (Fraction(1, 10 ** 4), Fraction(1, 4)), (Fraction(1, 10 ** 4), Fraction(10))
 FALLING, HALF_UP = Mono.of(depth=-2), Mono.of(depth=Fraction(-3, 2))     # a quantity and its exponent, depth^1/2 apart
 
@@ -340,13 +343,14 @@ COEFFICIENTS = {
         cc._at_depth_floor, (Q(lit(1), FALLING), HALF_UP, 4),
         ((Q(lit(1), HALF_UP), FALLING), (Q(lit(1), FALLING), HALF_UP, 2)), (AssertionError, ValueError)),
     "tensor_engine.claims.coefficient_certificates:_lean_expr": Plant(
-        lambda: cc._lean_expr(("planted",), {}), lambda: cc._lean_expr(lit(1), {}), raises=ValueError),
+        lambda: cc._lean_expr(("planted",), {}), lambda: cc._lean_expr(ARCTAN, {}), raises=ValueError),
     "tensor_engine.claims.coefficient_certificates:_readout_coefficient": (
         Plant(lambda: _readout({"smooth_readout_bracket_silu": None}), lambda: _readout({}), raises=ValueError),
         Plant(lambda: _readout({"smooth_readout_bracket_silu": CLAIMS["smooth_readout_bracket_gelu"]}),
               lambda: _readout({}), raises=ValueError)),
     "tensor_engine.claims.coefficient_certificates:annotate": Plant(
-        lambda: cc.annotate(("pow", theta("a"), 2), {}), lambda: cc.annotate(theta("a"), {}), raises=ValueError),
+        lambda: cc.annotate(("pow", theta("a"), 2), {}), lambda: cc.annotate(("neg", theta("a")), {}),
+        raises=ValueError),
     "tensor_engine.claims.coefficient_certificates:certify_derivation": tuple(
         Plant(lambda r=r: _certify("MlpGeluAdam", r), lambda: _certify("MlpGeluAdam", NARROW), raises=ValueError)
         for r in ((Fraction(1, 10 ** 9), Fraction(1)), WIDE)),
@@ -355,9 +359,10 @@ COEFFICIENTS = {
         ((("pi",), {}), (("inv", theta("a")), {"a": (Fraction(-1), Fraction(1))}),
          (("sqrt", theta("a")), {"a": (Fraction(-2), Fraction(-1))}))),
     "tensor_engine.claims.coefficient_certificates:interval": Plant(
-        lambda: cc.interval(("planted", lit(1)), {}), lambda: cc.interval(("neg", lit(1)), {}), raises=ValueError),
-    "tensor_engine.claims.coefficient_certificates:render_lean": guards(
-        cc.render_lean, (("neg", theta("a")), {"a": "a"}), ((theta("a"), {}), (("planted", lit(1)), {}))),
+        lambda: cc.interval(("planted", lit(1)), {}), lambda: cc.interval(ARCTAN, {}), raises=ValueError),
+    "tensor_engine.claims.coefficient_certificates:render_lean": (
+        *guards(cc.render_lean, (("neg", theta("a")), {"a": "a"}), ((theta("a"), {}),)),
+        *guards(cc.render_lean, (("pi",), {}), ((("planted", lit(1)), {}),))),
     "tensor_engine.claims.coefficient_certificates:render_lean_file": (
         Plant(lambda: _rendered(box_change=_wide_box()), _rendered, raises=ValueError),
         Plant(lambda: _rendered(target_change="planted"), _rendered, raises=ValueError)),
@@ -530,10 +535,13 @@ ATTENTION = {
                           ({"mode": "window", "count": 2, "selector": "planted"}, ValueError),
                           ({"mode": "topk", "count": 1, "selector": _stray()}, ValueError),
                           ({"mode": "window", "count": 2, "block": Graph().dim("planted")}, ValueError),
-                          ({"mode": "blocks"}, ValueError), ({"mode": "window"}, ValueError),
+                          ({"mode": "window"}, ValueError),
                           ({"mode": "window", "count": 2, "keys": mono_max([Mono.of(width=1), Mono.of(seq=1)])},
                            DerivationError))) + (
-        Plant(lambda: _mix_query_count(True, False), lambda: _mix_query_count(True, True), raises=DerivationError),
+        Plant(lambda: _keymasked(mode="blocks"), lambda: _keymasked(mode="blocks", block=Graph().dim("r")),
+              raises=ValueError),
+        Plant(lambda: _mix_query_count(True, False), lambda: _keymasked(mode="window", count=2),
+              raises=DerivationError),
     ),
     "tensor_engine.primitives.keymask:Keymask.trace": (
         Plant(lambda: _traced_keymask(True), lambda: _traced_keymask(False), raises=FrontendError),
@@ -542,13 +550,13 @@ ATTENTION = {
                                                       lambda: members(torch.ones(1, 3, dtype=torch.bool), 3, 11),
                                                       raises=ValueError),
     "tensor_engine.primitives.keymask:Visibility.mask": Plant(lambda: Visibility("planted").mask(4),
-                                                              lambda: Visibility("window", count=2).mask(4),
+                                                              lambda: Visibility.join((Visibility("causal"),)).mask(4),
                                                               raises=ValueError),
     "tensor_engine.primitives.keymask:_within": Plant(lambda: _within(Mono.of(width=1), Mono.of(seq=1), "planted"),
                                                       lambda: _within(Mono.of(seq=1), Mono.of(seq=1), "planted"),
                                                       raises=DerivationError),
     "tensor_engine.primitives.keymask:visible": Plant(lambda: visible("planted", 4, 4, 2, None, None, "cpu"),
-                                                      lambda: visible("window", 4, 4, 2, None, None, "cpu"),
+                                                      lambda: visible("topk", 4, 4, 2, None, torch.zeros(4, 4), "cpu"),
                                                       raises=ValueError),
 }
 
@@ -650,6 +658,17 @@ def _bounded_least(scale):
         return _least("x", scale, BOTH, [], wait=False)
 
 
+def _bounded_waiting():
+    """x = y = max(1, min(x y, width)), each waiting on the other: bounded inside `bounded`."""
+    with bounded() as raised:
+        return _eliminated(dict.fromkeys("xy", WAITING["x"]), raised, 0)
+
+
+def _least_by_cells():
+    """x = max(1, min(x width, width^2)): the decided groups' max 1 is outside its group's set, the cells give n^2."""
+    return _least("x", mono_max([ONE, mono_min([X + WIDTH, WIDTH + WIDTH])]), ONLY_X, [])
+
+
 def _enveloped(corrupt: bool):
     """`_by_cells` on x = max(x, width), its envelope corrupted by width^5 if ``corrupt``."""
     with mock.patch.object(fixpoint, "mono_max", lambda items: mono_max(items) + Mono.of(width=5 * corrupt)):
@@ -664,15 +683,17 @@ def _candidate(proved: bool):
 
 FIXPOINT = {
     "tensor_engine.fixpoint:_eliminated": (
-        Plant(lambda: _eliminated(WAITING, None, 0), lambda: _eliminated({"x": RISING}, None, 0), raises=Unsolved),
+        Plant(lambda: _eliminated(WAITING, None, 0), _bounded_waiting, raises=Unsolved),
         Plant(lambda: _bekic_eliminated(False), lambda: _bekic_eliminated(True), raises=Unsolved)),
-    "tensor_engine.fixpoint:_least": tuple(
-        Plant(fault, lambda: _least("x", RISING, ONLY_X, []), raises=raises)
-        for fault, raises in ((lambda: _least("x", WAITING["x"], BOTH, []), _Parametric),
-                              (lambda: _least("x", CLIMBING, ONLY_X, [], after_bound="y: planted"), Unsolved),
-                              (lambda: _least("x", CLIMBING, ONLY_X, []), Diverges),
-                              (lambda: _least("x", JUMPING, ONLY_X, []), Jumps),
-                              (lambda: _bounded_least(mono_max([ONE, X + Y - WIDTH])), Unsolved))),
+    "tensor_engine.fixpoint:_least": tuple(      # each clean case: decided by its cells, or bounded
+        Plant(fault, clean, raises=raises)
+        for fault, clean, raises in (
+            (lambda: _least("x", WAITING["x"], BOTH, []), lambda: _bounded_least(WAITING["x"]), _Parametric),
+            (lambda: _least("x", CLIMBING, ONLY_X, [], after_bound="y: planted"), _least_by_cells, Unsolved),
+            (lambda: _least("x", CLIMBING, ONLY_X, []), _least_by_cells, Diverges),
+            (lambda: _least("x", JUMPING, ONLY_X, []), lambda: _bounded_least(JUMPING), Jumps),
+            (lambda: _bounded_least(mono_max([ONE, X + Y - WIDTH])), lambda: _bounded_least(WAITING["x"]),
+             Unsolved))),
     "tensor_engine.fixpoint:_by_cells": guards(
         lambda least, cells: _by_cells("x", least, cells, []), (RISING, ONLY_X),
         ((WAITING["x"], BOTH), (CLIMBING, ONLY_X), (JUMPING, ONLY_X)), (_Parametric, Diverges, Jumps)) + (
@@ -894,8 +915,8 @@ LIVENESS = {
           for f, raises in (({"without": "W_h1"}, DerivationError), ({"narrow": True}, live.Unexecuted),
                             ({"demand": lambda real, step, out: ([m[..., :1] for m in real(step, out)[0]], None,
                                                                  False)}, ValueError),
-                            ({"demand": lambda real, step, out: (real(step, out)[0], None, False)}, ValueError),
-                            ({"covers": _uncovered}, RuntimeError))),
+                            ({"demand": lambda real, step, out: (real(step, out)[0], None, False)}, ValueError))),
+        Plant(lambda: _live(covers=_uncovered), _carried, raises=RuntimeError),     # invariant, at a stopped op
         # a forward that reads its stopped operand whole without recording the widened read
         Plant(lambda: _carried(lambda real, *a: (*real(*a)[:2], set(), set())), _carried, raises=RuntimeError)),
 }
