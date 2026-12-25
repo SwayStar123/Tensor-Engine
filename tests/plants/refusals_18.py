@@ -8,7 +8,7 @@ from torch import nn
 from tensor_engine import frontend, trace
 from tensor_engine.errors import FrontendError
 from tests.frontend_cases_layout import AXES as MASK_AXES, MaskedAttention, attention_example
-from tests.frontend_cases_params import AXES as FUSED_AXES, FusedProjection, tokens_example
+from tests.frontend_cases_params import AXES as FUSED_AXES, STATE, FusedProjection, tokens_example
 from tests.frontend_cases_split import conv_example
 from tests.plants import Plant
 from tests.test_frontend_cases_misc import AXES as NOISE_AXES, DATA, Noisy
@@ -17,7 +17,8 @@ WIDTHS = (32, 64)
 
 
 class _Drawn(nn.Module):
-    """A linear map whose forward draws as ``form`` says (``clean``: noise like its input)."""
+    """A linear map whose forward draws as ``form`` says (``clean``: noise like its input; ``fresh``: written over a
+    fresh zero tensor)."""
     def __init__(self, width, form):
         super().__init__()
         self.form = form
@@ -28,6 +29,8 @@ class _Drawn(nn.Module):
         h = self.a(x)
         if self.form == "clean":
             h = h + torch.randn_like(h)
+        elif self.form == "fresh":
+            h = h + torch.zeros_like(h).normal_()
         elif self.form == "not_fresh":
             fresh = torch.zeros_like(h)
             h = h + fresh.normal_() + fresh
@@ -112,20 +115,21 @@ def _masked(form: str):
 
 
 def _fused(offset: int):
-    return trace(lambda width: FusedProjection(width, offset=offset), tokens_example, None, {"u": "BTF"},
+    """A projection to 2 width + STATE + ``offset`` features, its first width read: a power law at -STATE alone."""
+    return trace(lambda width: FusedProjection(width, offset=offset, split=False), tokens_example, None, {"u": "BTF"},
                  axes=FUSED_AXES)
 
 
 PLANTS = {
     "tensor_engine.frontend:_Builder.dim": Plant(
-        lambda: _fused(0), lambda: _draw("clean"), raises=FrontendError),
+        lambda: _fused(0), lambda: _fused(-STATE), raises=FrontendError),
     "tensor_engine.frontend:_Builder.random_draw": tuple(
         Plant(lambda form=form: _noisy(form), lambda: _draw("clean"), raises=FrontendError)
         for form in ("uniform", "bernoulli", "mean", "stacked")),
-    "tensor_engine.frontend:_Builder.drawn_axes": tuple(
-        Plant(lambda form=form: _draw(form), lambda: _draw("clean"), raises=FrontendError)
-        for form in ("not_fresh", "flattened")) + (
-        Plant(lambda: _noisy("literal"), lambda: _draw("clean"), raises=FrontendError),),
+    "tensor_engine.frontend:_Builder.drawn_axes": (
+        Plant(lambda: _draw("not_fresh"), lambda: _draw("fresh"), raises=FrontendError),
+        Plant(lambda: _draw("flattened"), lambda: _draw("clean"), raises=FrontendError),
+        Plant(lambda: _noisy("literal"), lambda: _draw("clean"), raises=FrontendError)),
     "tensor_engine.frontend:_ReplayedDraws.__torch_function__": Plant(
         lambda: _replayed([]), lambda: _replayed([torch.zeros(3)]), raises=FrontendError),
     "tensor_engine.frontend:_Builder.score_mask": Plant(
