@@ -495,7 +495,7 @@ WEIGHT_DECAY_STEADY_STATE = Claim(
                "u != 0 (W = u = 0, the collapse attractor, is norm-steady and excluded; (d) also needs W != 0); the "
                "steady radius (1 - a^2) |W|^2 = (eta |u|)^2 is exact only at a live tangent step (<W,u> = 0: an "
                "exactly scale-invariant weight with a nonzero gradient, (d)); a group its signal holds sits at the "
-               "fixed point (c) instead; (a) reads no steady step. (a) Pathwise, for steps eta u_t = a W_t - W_{t+1} with "
+               "fixed point (c) instead; (a) reads no steady step. (a) Pathwise, for eta >= 0 and steps eta u_t = a W_t - W_{t+1} with "
                "lo <= |u_t| <= U: "
                "max(|W_t|, |W_{t+1}|) >= eta lo / (1 + a) and |W_t| <= eta U / (1 - a) + a^t |W_0| at every t. "
                "(b) With K = (1 - a^2) |W|^2 / (eta |u|)^2, lr wd >= delta gives delta / 2 <= K <= 2 / delta: "
@@ -505,21 +505,21 @@ WEIGHT_DECAY_STEADY_STATE = Claim(
                "wd W = -u, of radius |u| / |wd| (for wd > 0 the band's top, independent of lr). (d) On the step share "
                "s = eta |u| / |W| and radial share c = <W,u> / (|W| |u|): 1 - a^2 = s^2 - 2 a c s exactly "
                "(`decay_radius_branches` (b) at q = s), so c < s / (2 a), lr wd >= a (-c) s, K = 1 at c = 0, and "
-               "-C s <= c <= s / 4 gives s^2 / 4 <= lr wd <= (1 + 2 C) s^2: the init radius is held by "
+               "-C s <= c <= s / 4 gives s^2 / 4 <= lr wd <= (1 + 2 C) s^2: a norm-steady step then has "
                "lr wd = Theta(s^2) when the radial share is of the step share's order (any balance has "
                "c / s = -(K - 1) / (2 a), `decay_coherence_certificate` (b); a one-pole momentum step's "
                "K = (1 + a beta) / (1 - a beta), `decay_tangent_momentum`, gives c / s = -beta / (1 - a beta), so it "
-               "needs C of order 1 / (1 - beta)), and a negative share beyond that order excludes it (a witness in C has "
+               "needs C of order 1 / (1 - beta)), and a negative share beyond that order excludes it (a witness in C "
+               "has "
                "c = 0). (e) s, c and the recursion are unchanged under (W, u) -> (kappa W, kappa u), kappa != 0: "
                "stored against effective weights. Not covered: that training reaches a norm-steady state, whether "
-               "one exists for a product group with no signal (it has thresholds), the two-sided size of |u_t| "
-               "(assumptions.DECAY_STEP_STATIONARITY, assumed), and the radial share under radius=\"init\"."),
+               "one exists for a product group with no signal (it has thresholds), a two-sided pathwise size of |u_t| "
+               "((a) takes it as given; assumptions.DECAY_STEP_STATIONARITY states only E|u_t|^2 -> U^2), and the radial share under radius=\"init\"."),
     terms=(),
     lean_identity=f"""
 (∀ {_SPACE} (a η lo U : ℝ) (W : ℕ → E),
-  ∀ (hp_decay_step_stationarity : 0 < a) (hp_decay_step_stationarity : a < 1)
-    (hp_decay_step_stationarity : ∀ t, η * lo ≤ ‖a • W t - W (t + 1)‖)
-    (hp_decay_step_stationarity : ∀ t, ‖a • W t - W (t + 1)‖ ≤ η * U),
+  ∀ (hp_decay_step_stationarity : 0 < a) (hp_decay_step_stationarity : a < 1) (hd_learning_rate : 0 ≤ η)
+    (hd_step_bounds : ∀ t, η * lo ≤ ‖a • W t - W (t + 1)‖) (hd_step_bounds : ∀ t, ‖a • W t - W (t + 1)‖ ≤ η * U),
   ∀ t, η * lo / (1 + a) ≤ max ‖W t‖ ‖W (t + 1)‖ ∧ ‖W t‖ ≤ η * U / (1 - a) + a ^ t * ‖W 0‖) ∧
 (∀ {_SPACE} (a η : ℝ) (W u : E),
   ∀ (hp_decay_step_stationarity : 0 < a) (hp_decay_step_stationarity : a < 1) (hd_learning_rate : 0 < η)
@@ -528,7 +528,7 @@ WEIGHT_DECAY_STEADY_STATE = Claim(
   δ / 2 ≤ {_K} ∧ {_K} ≤ 2 / δ) ∧
 (∀ {_SPACE} (η wd : ℝ) (W u : E), ∀ (hd_learning_rate : η ≠ 0),
   (W = (1 - η * wd) • W - η • u ↔ wd • W = -u) ∧
-  (∀ (hd_decay_recursion : W = (1 - η * wd) • W - η • u), |wd| * ‖W‖ = ‖u‖)) ∧
+  (∀ (hd_fixed_point : W = (1 - η * wd) • W - η • u), |wd| * ‖W‖ = ‖u‖)) ∧
 (∀ {_SPACE} (a η : ℝ) (W u : E),
   ∀ (hp_decay_step_stationarity : 0 < a) (hp_decay_step_stationarity : a < 1) (hd_learning_rate : 0 < η)
     (hd_live_step : W ≠ 0) (hd_live_step : u ≠ 0) (hd_norm_steady_step : ‖a • W - η • u‖ = ‖W‖),

@@ -8,7 +8,6 @@
    init-weight secant plus the weight difference. The network-free matrix bounds are in `OpNorm.lean`. -/
 import TensorEngine.Proofs.DepthRay.OpNorm
 import TensorEngine.Proofs.PreNormLimit.OneStepScaled
-import TensorEngine.Proofs.Tactic.Order
 
 open Finset
 

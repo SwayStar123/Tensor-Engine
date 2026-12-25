@@ -36,6 +36,7 @@ SYNTAX = re.compile(r"^\s*(?:scoped\s+)?(?:macro|syntax|elab)\b(?:\s*\([^)\n]*\)
 # Attributes that register a declaration with the tactic of the same name.
 TACTIC_ATTRIBUTES = ("gcongr", "positivity", "bound", "fun_prop")
 ATTRIBUTES = re.compile(r"(?:@|\battribute\s*)\[([^\]\n]*)\]")
+ATTRIBUTE_NAMES = re.compile(r"^attribute\s*\[[^\]\n]*\]((?:\s*?[ \t]+[\w.'₀-₉]+)+)", re.M)   # the names an `attribute` command tags
 
 
 def modules() -> dict[str, Path]:
@@ -146,7 +147,7 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
     """Return exact project dependencies; declaration-free modules require none.
 
     Besides recorded declaration uses, named simp/unfold arguments, applicable rfl simp lemmas, and declarations
-    named by ``#print axioms`` are source-level dependencies that Lean's declaration records do not retain, as are
+    named by ``#print axioms`` or tagged by an ``attribute`` command are source-level dependencies that Lean's declaration records do not retain, as are
     the tactics an imported module supplies (`tactics`) when the source writes their word. The homes of printed
     names and of such tactics need only be reachable: a minimal set of the module's imports (and, recursively, theirs)
     covers them. A tactic word is matched textually, so a module that merely writes it keeps its path to every
@@ -188,7 +189,7 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
                 raise ValueError(f"{m}: `#print axioms {name}` resolves to {sorted(homes) or 'no project declaration'}")
             homes_printed |= homes
         printed[m] = (homes_printed | homes_tactic) - {m}
-        for args in SIMP_ARGS.findall(text):
+        for args in SIMP_ARGS.findall(text) + [("", names) for names in ATTRIBUTE_NAMES.findall(texts[m])]:
             for name in IDENT.findall(" ".join(args)):
                 for prefix in prefixes:
                     c = f"{prefix}.{name}" if prefix else name

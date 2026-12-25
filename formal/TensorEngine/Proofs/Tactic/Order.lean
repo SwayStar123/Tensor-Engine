@@ -5,7 +5,6 @@
    (their modules would enter every user's import closure). -/
 import Mathlib.Tactic.Bound
 import TensorEngine.AbsInt.Net
-import TensorEngine.OpsReal
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.ResidualLimit.OneStep
 
