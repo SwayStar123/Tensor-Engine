@@ -27,6 +27,7 @@ import copy
 import dataclasses
 import functools
 import math
+import re
 import sys
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -3496,18 +3497,18 @@ def reads_rank(transform: Transform) -> bool:
     return one is not transform and one.entry(*probe) != full.entry(*probe)
 
 
+_NUMBER = r"(\d+(?:\.\d+)?(?:e[+-]?\d+)?)"     # a non-negative float as `repr` writes it
+
+
 def _valued(name: str) -> Transform | None:
     """The executed variant given the number ``name`` carries after its own (``<variant>_<field><value>``), if that
     transform is called exactly ``name``."""
     for variant in executed_transforms():
         for field in dataclasses.fields(variant):
-            stem = f"{variant.name}_{field.name}"
-            if not name.startswith(stem):
+            found = re.fullmatch(re.escape(f"{variant.name}_{field.name}") + _NUMBER, name)
+            if not found:
                 continue
-            try:
-                value = float(name.removeprefix(stem))
-            except ValueError:
-                continue
+            value = float(found[1])     # boundary: float — a name's number sets a float setting
             transform = dataclasses.replace(variant, **{field.name: value})
             if transform.name == name:
                 return transform
