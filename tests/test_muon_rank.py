@@ -221,10 +221,10 @@ def test_executed_muon_step_matches_the_fixed_rank_reading_across_widths():
     from tensor_engine.validate import _model_and_inputs, at_measurement
 
     graph = Graph()
-    width, out = graph.dim("d", width=1), graph.dim("out", base_size=8)
+    width, out = graph.dim("d", width=1), graph.dim("out", base_size=16)
     hidden = graph.linear(graph.input("x", width, encoding="dense"), width, "W")
     graph.loss(graph.linear(hidden, out, "head"))
-    batch, seq, base = 1, 16, {"d": 32, "out": 8}
+    batch, seq, base = 1, 16, {"d": 32, "out": 16}
     graph = at_measurement(graph, base, {}, batch=batch, seq=seq)
     optimizer = MUON.with_settings(rank="auto")
     d = derive_for(graph, optimizer)
