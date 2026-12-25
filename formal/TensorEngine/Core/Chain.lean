@@ -2,6 +2,7 @@
 import TensorEngine.Core.Cert
 import TensorEngine.Core.NetsorLimit
 import TensorEngine.Core.Pins
+import TensorEngine.Core.RowMoment
 
 namespace TensorEngine.Core.Cert
 
@@ -95,6 +96,12 @@ def momentAnswer (text : String) : Except String String := do
 def productAnswer (text : String) : Except String String := do
   let c ← parse text
   pure ("\n".intercalate ((c.ops.zip c.product).filterMap fun (g, d) => if d then some (Protocol.pctEncode g.out) else none))
+
+/-- The row-moment bounds (`Core/RowMoment.lean`) of the same lines followed by `moment-row` and `moment-ask` lines. -/
+def rowMomentAnswer (text : String) : Except String String := do
+  let (own, graph) := (text.splitOn "\n").partition fun l => l.startsWith "moment-"
+  let c ← parse ("\n".intercalate graph)
+  RowMoment.answer (c.ops.map (·.node c)) c.streams ((c.ops.filter (·.zero)).map (·.out)) own
 
 /-- The pass-through decision (`GOp.passes`) of the same lines: `<output> <input>` for each op it decides. -/
 def passesAnswer (text : String) : Except String String := do

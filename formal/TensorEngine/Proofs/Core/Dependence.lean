@@ -194,6 +194,31 @@ theorem fresh_independent (h : (analyse ns cs).fresh n p = true) : Independent n
     have ha : NoCarry cs p pre := fun k _ c hk => hshared c (List.mem_iff_getElem?.mpr ⟨k, hk⟩)
     exact exec_off hd ha hθ (fun _ _ => rfl) t (hi t ht)
 
+/-- For every execution, varying the local draw before its carry, or a shared draw in all layers, leaves `t`
+    unchanged. -/
+def Invariant (ns : List Node) (cs : List Carry) (t p : String) : Prop :=
+  ∀ {Θ : Type u} {α : Type v} (f : Nat → Nat → Option Θ → List α → α) (θ θ' : String → Nat → Θ)
+    (pre : List Step) (s₀ : String → α),
+    ((∃ c ∈ cs, p ∈ c.own) → ∀ l, Ordered ns cs p l pre →
+      (∀ q m, (q, m) ≠ (p, l) → θ q m = θ' q m) →
+      exec ns cs f θ pre s₀ t = exec ns cs f θ' pre s₀ t) ∧
+    ((∀ c ∈ cs, p ∉ c.own) → (∀ q m, q ≠ p → θ q m = θ' q m) →
+      exec ns cs f θ pre s₀ t = exec ns cs f θ' pre s₀ t)
+
+theorem invariant_of_not_dependent {t : String} (hd : dependents ns cs p = some ts) (ht : t ∉ ts) :
+    Invariant ns cs t p := by
+  intro Θ α f θ θ' pre s₀
+  constructor
+  · rintro _ l ⟨before, after, rfl, hb, ha⟩ hθ
+    have same := exec_before (cs := cs) (f := f) (s₀ := s₀) hθ hb
+    have other : ∀ q m, q ≠ p → θ q m = θ' q m :=
+      fun q m hq => hθ q m (fun he => hq (congrArg Prod.fst he))
+    simp only [exec, List.foldl_append]
+    exact exec_off hd ha other (fun _ _ => congrFun same _) t ht
+  · intro hshared hθ
+    have ha : NoCarry cs p pre := fun k _ c hk => hshared c (List.mem_iff_getElem?.mpr ⟨k, hk⟩)
+    exact exec_off hd ha hθ (fun _ _ => rfl) t ht
+
 /-- Before this layer's carry, the use's inputs are invariant to the value of its local copy. -/
 theorem independent_own (h : independentAt ns (analyse ns cs) j = true) (hn : ns[j]? = some n) (hp : n.param = some p)
     (hown : ∃ c ∈ cs, p ∈ c.own) (horder : Ordered ns cs p l pre)

@@ -4,7 +4,8 @@
    derivation's solves (`Core/Chain.lean`), a `solver` request runs the solver checkers on them (`Core/SolverData.lean`);
    an `overlap` request decides the score-value overlaps of a bound graph's lines (`Core/Overlap.lean`), a `product`
    request its contractions' product laws (`Core/Product.lean`), a `witness` request `end_to_end`'s hypotheses on a
-   certificate (`Core/Witness.lean`).
+   certificate (`Core/Witness.lean`), a `row-moment` request bounds the rows' init moments
+   (`Core/RowMoment.lean`).
    `cert-whatif <family>|...` accepts those blocker families (`decided`: the engine's decisions): never a verdict. -/
 import TensorEngine.Core.NestApi
 import TensorEngine.Core.Queries
@@ -22,6 +23,7 @@ def call (request : String) : String :=
     | "overlap" :: lines => Cert.overlapAnswer ("\n".intercalate lines)
     | "passes" :: lines => Cert.passesAnswer ("\n".intercalate lines)
     | "moments" :: lines => Cert.momentAnswer ("\n".intercalate lines)
+    | "row-moment" :: lines => Cert.rowMomentAnswer ("\n".intercalate lines)
     | "product" :: lines => Cert.productAnswer ("\n".intercalate lines)
     | "witness" :: certificate => Witness.answer ("\n".intercalate certificate)
     | "solver" :: data => SolverData.answer ("\n".intercalate data)

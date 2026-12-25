@@ -1875,6 +1875,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     training (stated, `floor_attained`), per-field dependencies (P402 item 4: `verification.statuses` is an
     all-fields union). Default eps: `ShippedModel` runs float64, so `floor_branch` leaves a traced default-eps
     branch unmeasured there.
+    Row-moment backlog (findings 2026-12-25; `Core/RowMoment.lean` has draw, fresh linear, radial, odd-write sum):
+    the release floors' first blockers are, DeepSeek V4.1 (24 output sides): mix 11, reshape 4, hyper_residual 4,
+    stream 2, concat 2, pool 1; Kimi K3 (17): depth_read 12 (5 with no floor rows), silu 2, route 2, delta_rule 1;
+    all 41 gradient sides have no certificate. Needed, in order: scales in the row state (a stream's additive bound,
+    upper-only writes), the depth induction, entrywise maps, mixtures (hi as a sum), products, softmax, the readers'
+    floor rows. The row-floor hooks (`measurable.Rows`, `init_rows`) go once the row kinds cover their writes
+    (a write through relu or attention has a floor but no second-moment kind yet).
   P42/P43/P49 (114c, 114f): open are the positions axis of `head-averaged scores`, the optimal k_t, the sharp
   T >= 2 score-convergence thresholds (P49 at beta = 2/3: gamma < 3/(4 zeta_T) vs failure from 3/(4T)), spread
   at the engine's derived keys rate past t = 2, and any `spread attention` discharge (data and loss facts).

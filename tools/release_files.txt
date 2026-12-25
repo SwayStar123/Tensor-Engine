@@ -525,6 +525,7 @@ formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
 formal/TensorEngine/Core/ReadsDemand.lean
+formal/TensorEngine/Core/RowMoment.lean
 formal/TensorEngine/Core/Scalar.lean
 formal/TensorEngine/Core/ScalarAffine.lean
 formal/TensorEngine/Core/ScalarApi.lean
@@ -1656,6 +1657,8 @@ formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/ReadsRegroup.lean
 formal/TensorEngine/Proofs/Core/ReadsTransfer.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
+formal/TensorEngine/Proofs/Core/RowMoment.lean
+formal/TensorEngine/Proofs/Core/RowMomentLaws.lean
 formal/TensorEngine/Proofs/Core/Scalar.lean
 formal/TensorEngine/Proofs/Core/ScalarAffine.lean
 formal/TensorEngine/Proofs/Core/ScalarBounds.lean
@@ -4736,6 +4739,7 @@ tensor_engine/relative.py
 tensor_engine/rescaling.py
 tensor_engine/roles.py
 tensor_engine/roundoff.py
+tensor_engine/row_moment.py
 tensor_engine/rule_memo.py
 tensor_engine/rulecheck_fields.py
 tensor_engine/rulelang/__init__.py
@@ -5357,6 +5361,7 @@ tests/test_role_gates.py
 tests/test_roles.py
 tests/test_roundoff.py
 tests/test_routing.py
+tests/test_row_moment.py
 tests/test_rule_findings.py
 tests/test_rule_findings_grid.py
 tests/test_rule_memo.py

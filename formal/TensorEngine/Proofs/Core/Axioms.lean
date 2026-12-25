@@ -25,6 +25,7 @@ import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
+import TensorEngine.Proofs.Core.RowMoment
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
 import TensorEngine.Proofs.Core.ScalarFlat
@@ -81,6 +82,12 @@ namespace TensorEngine.Core
 #print axioms InitMoment.retain_sound
 #print axioms InitMoment.spread_sound
 #print axioms InitMoment.budget_sound
+#print axioms RowMoment.sound
+#print axioms RowMoment.flip_sound
+#print axioms RowMoment.read_sound
+#print axioms RowMoment.norm_contracts
+#print axioms RowMoment.atten_le
+#print axioms Dependence.invariant_of_not_dependent
 #print axioms Alternating.check_sound
 #print axioms Term.Canonical.equivalent_sound
 #print axioms Degree.ray_sound

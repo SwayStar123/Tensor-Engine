@@ -464,14 +464,20 @@ def centered(op, defn, xs, grads, g, p, factor, a, sym):
     return copies.jacobian(op, xs, grads, p, factor, a, sym, variation)
 
 
-def plain_sum(out):
-    """A sum of inputs over the output's own labels, each broadcast only over batch axes, and nothing else (an input
-    broadcast over positions is not carried at the output's positions)."""
+def summed_inputs(out) -> list[int] | None:
+    """The input slots of a sum of inputs over the output's own labels, each broadcast only over batch axes, and
+    nothing else (an input broadcast over positions is not carried at the output's positions); None: no such sum."""
     def source(t):
         while isinstance(t, Move) and isinstance(t.ix, (Bc, Drop)) and t.ix.axis.sort == BATCH:
             t, = t.args
         return t
-    return _is(out, "add") and all(isinstance(source(a), Input) and a.labels == out.labels for a in out.args)
+    if not _is(out, "add") or not all(isinstance(source(a), Input) and a.labels == out.labels for a in out.args):
+        return None
+    return [source(a).index for a in out.args]
+
+
+def plain_sum(out) -> bool:
+    return summed_inputs(out) is not None
 
 
 def _position_move(ix):

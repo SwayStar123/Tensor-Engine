@@ -244,31 +244,54 @@ def base_value(rule, op, y, bases, graph):
 
 
 def _projection_rows(op, p, over, rows):
+    return _projection_level(op, p, over, rows.facts, lambda: rows.of(op.inputs[0], p.fan))
+
+
+def _projection_shape(op, p, over, facts) -> bool:
+    """Whether a projection's rows over ``over`` are its draw's independent slices (`_projection_level` at a certain
+    input)."""
+    return _projection_level(op, p, over, facts, lambda: measurable.EVERY) is not None
+
+
+def _projection_level(op, p, over, facts, input_level):
     if not core.available() or p.window or op.value_mapped:
         return None
     if p.lookup and p.fan != op.inputs[0].dims:
         return None
     if structure.use(op).carried_members and len(over) > len(p.out):
         return None     # entries in different members can have different conditional variances
-    facts, y = rows.facts, op.output
+    y = op.output
     axes = range(len(y.dims) - len(over), len(y.dims))
     sliced = [k for k in axes if op.param.name in facts.sliced_along(y, k, spread=True)]
     fresh = measurable.independent_of_weight(facts, op)
     padded = op.attrs.get("embedding", {}).get("padding_idx") is not None
     # Labelled output coordinates and independent-slice witnesses are separate inputs.
     outputs = range(len(y.dims) - len(p.out), len(y.dims))
-    read = None if p.lookup else rows.of(op.inputs[0], p.fan)
+    read = None if p.lookup else input_level()
     grows = provenance.count_grows(total_size(over))
     from .writes import bits
     flags = bits(provenance.zero_at_init(op.param), fresh, op.value_mapped, p.lookup, padded, grows)
     return measurable.level(ask(f"row {_list(axes)} {_list(sliced)} {_list(outputs)} {flags} {measurable.symbol(read)}"))
 
 
+def passed_row(op, y, over):
+    """The input row an output row over ``over`` is, up to one known nonzero factor: the input itself, its multiple or
+    a regrouping of all its features."""
+    if (i := _identity(y)) is not None:
+        return op.inputs[i], over
+    match y:
+        case t.Co(fn="mul", args=(t.Input(index=i), t.Fac())) if bounds.scaled(op, y).known:
+            return op.inputs[i], over
+        case t.Move(ix=t.Radix(axes=a, outs=b), args=(t.Input(index=i),)) if over == op.output.dims:
+            if all(l.sort == t.FEATURE for l in (*a, *b)):
+                return op.inputs[i], op.inputs[i].dims
+
+
 def init_rows(rule, op, y, over, rows):
     if not core.available() or op.param is not None and provenance.zero_at_init(op.param):
         return None
-    if (i := _identity(y)) is not None:
-        return rows.of(op.inputs[i], over)
+    if (x := passed_row(op, y, over)) is not None:
+        return rows.of(*x)
     if p := laws.matrix(op, y):
         return _projection_rows(op, p, over, rows)
     d = rows.d
@@ -278,12 +301,6 @@ def init_rows(rule, op, y, over, rows):
         # The radial map on second moments is increasing, concave and zero at zero.
         return rows.of(op.inputs[0], over)
     match y:
-        case t.Co(fn="mul", args=(t.Input(index=i), t.Fac())) if bounds.scaled(op, y).known:
-            return rows.of(op.inputs[i], over)
-        case t.Move(ix=t.Radix(axes=a, outs=b), args=(t.Input(index=i),)) if over == op.output.dims:
-            if all(l.sort == t.FEATURE for l in (*a, *b)):
-                x = op.inputs[i]
-                return rows.of(x, x.dims)
         case t.Fold(stream=t.Input(index=i) as state):
             x = op.inputs[i]
             if y.step is state:

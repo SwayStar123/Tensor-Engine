@@ -3,6 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — Init row moments: referee and break-it of the second-moment calculus
+
+A design for discharging `floored divisor attenuation attained at init` from K = E m² / (E m)² of a row (m its mean
+square). Refereed and attacked with executed controls before any rule shipped.
+- Hold (proved by hand, searched without a violation; the first two in Lean, `Proofs/Core/RowMomentLaws.lean`): the
+  read
+  a / (K a + eps) <= E[m / (m + eps)] <= a / (a + eps); star-shaped maps (a normaliser at any eps) never raise K; a
+  fresh Gaussian map gives K_y = K_x (1 + 2/n); a write odd in a draw the carried row does not depend on adds means
+  exactly and (E m²)^½ with factor 3; (|x|² + c)^-2 is superharmonic for n >= 6 (ratio 1.42 at n = 5).
+- Wrong: "K bounded in depth iff L c² = O(1)". Only "if" holds; with a normaliser in the branch K stays at 1 + 2/n
+  for every alpha (alpha = 0, L = 256: K / (1 + 2/n) in 0.9996–1.0008). The iff is the un-normalised linear write's.
+- Unsound as worded: a mixture's `hi = max hi_i` under draw-dependent weights (E max m_i > max E m_i: 9.4 at n = 1
+  with 256 terms; the sum of the hi_i holds); "times a nonzero scalar" keeps K only for a constant (a stream-dependent
+  gate: K 1 -> ~390); a centred statistic does not inherit the row's K (E A 1e-4 against a claimed 0.25); a sub-row of
+  a row that is not a fresh map's does not either.
+- Controls with power (the sum law fails, so the checker must refuse; it does, `tests/test_row_moment.py`): a write
+  through a weight the carried row read (-W n(z) on x = W z: E m = 0 against 2), a reused expert (E m 11.5x at 16
+  writes), depth-tied blocks (the read's lower bound fails; a stream has no row kind), one table looked up twice
+  (4 E m or 0 at equal indices).
+- Shipped: draw, fresh linear, radial and odd-write sum rows outside streams (`Core/RowMoment.lean`). It discharges
+  nothing the row floors (`measurable.Rows`) did not: every release floor sits behind a depth-growing recurrence, a
+  reader or a product it has no row kind for (todo).
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

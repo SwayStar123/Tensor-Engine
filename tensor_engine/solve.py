@@ -613,6 +613,12 @@ class Derivation(DesiderataReport):
         from .measurable import Rows    # cycle: measurable imports provenance, which imports this module
         return Rows(self)
 
+    @cached_property
+    def row_moments(self) -> dict:
+        """`row_moment.floors` of this derivation, built once."""
+        from .row_moment import floors
+        return floors(self)
+
     @property
     def settled(self) -> bool:
         return not self.unsettled

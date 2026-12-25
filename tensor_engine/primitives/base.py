@@ -2581,19 +2581,25 @@ def floor_bound(op: Op) -> bool:
 
 def floor_certificate(op: Op, d: Derivation, side: str) -> str | None:
     """Why ``side`` (`assumptions.FLOOR_SIDES`) of ``op``'s floored divisor is attained at init (None: stated): the
-    output side from its rows' floor (`Primitive.floor_rows`, `measurable.Rows`); the gradient side reads a joint law
-    no row floor gives."""
+    output side from its rows' floor (`Primitive.floor_rows`, `measurable.Rows`), else from their second moment
+    (`row_moment`); the gradient side reads a joint law neither gives."""
     from . import of
     rule = of(op)
     over = rule.floor_rows(op)
-    level = measurable.rows(d).of(op.output, over) if side == "output" and over else None
-    if level is None:
+    if side != "output" or not over:
+        return None
+    level = measurable.rows(d).of(op.output, over)
+    q = None if level is not None else d.row_moments.get(op.output.name)
+    if level is None and q is None:
         return None
     found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs],
                               [declared_base(t, d.graph) for t in op.inputs])
     onset = provenance.count_grows(found[0]) and not above_floor(found)
-    return (f"{level} of its output rows keeps m at least a constant times E m at init (`measurable.Rows`)"
-            + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else ""))
+    why = (f"{level} of its output rows keeps m at least a constant times E m at init (`measurable.Rows`)"
+           if level is not None else
+           f"its statistic s keeps E s^2 <= {math.ceil(q) ** 2} (E s)^2 at init, so E[s / (s + e)] >= "
+           f"min(1, E s / e) / {math.ceil(q) ** 2 + 1} at its floor e (`Core/RowMoment.lean`)")
+    return why + (", E m above eps past the recorded onset (`solve._eps_crossovers`)" if onset else "")
 
 
 def floor_premises(op: Op, d: Derivation, side: str) -> tuple[Stated | Decided, ...]:

@@ -3278,3 +3278,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- Init row moments, stage 1 (`cl-row-moment`): `Core/RowMoment.lean` bounds (E m²)^½ <= q E m per row (draw, fresh
+  linear, radial, odd-write sum; streams refused), `Proofs/Core/RowMoment.lean` `sound`, `flip_sound`, `read_sound`
+  over the Dependence node lines, `RowMomentLaws.lean` the read and the star-shaped contraction. `floor_certificate`
+  reads it where the row floors give nothing. No golden moves; the row-floor hooks stay (findings 2026-12-25).
