@@ -163,6 +163,7 @@ EXITS = {
     "extents": (Exit("reshape", fired=_says("feature axis precedes")),
                 Exit("reshape", fired=_says("without a batch axis"), sites=lambda: sites_of("cat batch, first part")),
                 Exit("position_reduce", (("index_map", _plant(_kept)),), _says("keeps: input"))),
+    "copy_axes": (Exit("zero", fired=lambda found: found is None),),        # a constant output: not probed
     "local_along": (Exit("bias", fired=_says("several axes")),),
     "applies_matrix": (Exit("linear", (("param_roles", _plant(("out",))),), _says("stored roles")),
                        Exit("grouped", fired=_says("one output row per member")),
