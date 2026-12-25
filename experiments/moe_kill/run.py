@@ -17,7 +17,7 @@ import torch.nn.functional as F
 
 from experiments.moe_kill.model import K, SEQ, VOCAB, MoE, TinyMoE
 from experiments.tinystories import splits, windows
-from tensor_engine import ADAM, CROSS_ENTROPY, EngineOptimizer, derive_for, factor_branches, parameterize, trace
+from tensor_engine import ADAM, CROSS_ENTROPY, derive_for, factor_branches, format_table, parameterize, trace
 from tensor_engine.torch_routing import AuxFreeBias, QuantileBalancing
 
 WIDTH, REFERENCE_EXPERTS = 64, 4
@@ -56,27 +56,35 @@ def assert_sparse_matches(model, idx):
     model.float()
 
 
-TRACE_SEQUENCES = 8     # the trace's example batch (its dense member evaluations at the probe builds)
-
-
-def engine_setup(model, experts, balancer, base_lr):
-    """The engine's groups for ``model``. The trace's base build is the target itself, so init and multipliers stay
-    the constructed model's: along experts every init rule but the router's is flat, and the router's envelope
+def engine_groups(experts, tokens, steps, balancer=("quantile", None)):
+    """The engine's AdamW groups per unit base lr at ``experts``, as {parameter: group}, and what the setup changed.
+    The trace's base build is the target at the training step's shape, so init and multipliers stay the constructed
+    model's: along experts every init rule but the router's is flat, and the router's envelope
     min(experts^1/2 n^-1, n^-1/2) is refused between expert counts at one width (PREREGISTRATION.md). lr, eps and
-    betas move from the reference build by the derived rules."""
-    example = lambda m: (torch.randint(0, VOCAB, (TRACE_SEQUENCES, SEQ)),)
-    traced = trace(lambda width, experts: TinyMoE(width, experts, balancer_for(balancer, experts)), example, None,
-                   {"idx": "BT"}, axes={"width": (WIDTH, 2 * WIDTH), "experts": (experts, 2 * experts)},
-                   objective=CROSS_ENTROPY)
+    betas move from the reference build by the derived rules; ``steps`` places the run in the selection tail."""
+    build = lambda width, experts: TinyMoE(width, experts, balancer_for(balancer, experts))
+    example = lambda m: (torch.randint(0, VOCAB, (tokens // SEQ, SEQ)),)
+    traced = trace(build, example, None, {"idx": "BT"},
+                   axes={"width": (WIDTH, 2 * WIDTH), "experts": (experts, 2 * experts)}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     if derivation.issues:
         raise RuntimeError(f"derivation issues: {derivation.issues}")
     rules = parameterize(derivation, ADAM)
     scale = {"width": WIDTH, "experts": experts}
+    torch.manual_seed(0)
+    model = build(WIDTH, experts)
+    constructed = {name: p.detach().clone() for name, p in model.named_parameters()}
     traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation))
     traced.init_(model, rules, scale)
-    return traced.param_groups(model, rules, scale, base_lr=base_lr, base_eps=BASE_EPS, base_betas=BETAS,
-                               optimizer=ADAM, reference={"width": WIDTH, "experts": REFERENCE_EXPERTS})
+    names = [name for name, _ in model.named_parameters()]
+    if names != list(constructed):
+        raise RuntimeError("setup registered multipliers: the runs' constructed model is not the engine's")
+    init = {name: (p.std().item(), constructed[name].std().item()) for name, p in model.named_parameters()}
+    groups = traced.param_groups(model, rules, scale, base_lr=1.0, base_eps=BASE_EPS, base_betas=BETAS, stock=True,
+                                 reference={"width": WIDTH, "experts": REFERENCE_EXPERTS}, base_steps=float(steps))
+    keep = ("lr", "eps", "betas", "weight_decay")
+    return {"groups": {g["name"]: {key: g[key] for key in keep} for g in groups}, "init_std": init,
+            "table": format_table(rules)}
 
 
 def balancer_for(spec, experts):
@@ -143,6 +151,7 @@ def main():
     p.add_argument("--probe-every", type=int, default=0, help="K2: split-half load probe period (0: off)")
     p.add_argument("--probe-tokens", type=int, default=0, help="tokens of each probe half")
     p.add_argument("--data", required=True)
+    p.add_argument("--groups", help="engine arm: `prepare`'s file for this expert count")
     p.add_argument("--tag", default="")
     args = p.parse_args()
     torch.set_num_threads(1)
@@ -156,11 +165,14 @@ def main():
     torch.manual_seed(args.seed)
     model = TinyMoE(WIDTH, args.experts, balancer_for(balancer, args.experts))
     if args.arm == "engine":
-        groups = engine_setup(model, args.experts, balancer, args.lr)
-        for group in groups:
-            group["lr"] *= 2.0 ** (args.expert_octaves if in_expert_group(group["name"]) else args.rest_octaves)
-        record_groups = {g["name"]: (g["lr"], g["eps"]) for g in groups}
-        optimizer = EngineOptimizer(groups)
+        with open(args.groups) as handle:
+            derived = json.load(handle)["groups"]
+        groups = []
+        for name, parameter in model.named_parameters():
+            octaves = args.expert_octaves if in_expert_group(name) else args.rest_octaves
+            groups.append({"params": [parameter], **derived[name], "betas": tuple(derived[name]["betas"]),
+                           "lr": args.lr * derived[name]["lr"] * 2.0 ** octaves})
+        optimizer = torch.optim.AdamW(groups)
     else:
         optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=BETAS, eps=BASE_EPS, weight_decay=0.0)
     assert_sparse_matches(model, val[0][:2, :-1])
@@ -169,8 +181,7 @@ def main():
     model.train()
     batch = args.tokens // SEQ
     horizons = sorted({*args.horizons, args.steps})
-    record = {**vars(args), "val": {}, "probes": [], "loads": [], "diverged": False,
-              "groups": record_groups if args.arm == "engine" else None}
+    record = {**vars(args), "val": {}, "probes": [], "loads": [], "diverged": False}
     load_sq = [np.zeros(args.experts) for _ in model.moes()]
     load_sum = [np.zeros(args.experts) for _ in model.moes()]
     window_start = 0
