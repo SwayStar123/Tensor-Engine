@@ -214,6 +214,7 @@ PLANTS = {
     "tensor_engine.aten_lowering:_reduce": tuple(
         Plant(fault, lambda: _read(lambda x: x.var(-1), _ONE), raises=FrontendError) for fault in (
             lambda: _read(lambda x: x.sum(-1, dtype=torch.float64), _ONE),
+            lambda: _read(lambda x: (x > 0).sum(-1, dtype=torch.bool), _ONE),
             lambda: _read(lambda x: x.mean(0), _ONE))),
     "tensor_engine.aten_lowering:_variance": tuple(
         Plant(fault, lambda: _read(lambda x: x.var(-1), _ONE), raises=FrontendError) for fault in (

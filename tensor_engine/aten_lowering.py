@@ -720,8 +720,8 @@ def _expand(t: term.Term, target: list) -> term.Term:
 
 def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
     """A reduction's term over the labels of its reduced axes (`REDUCTIONS`, `NORMALISERS`)."""
-    if a.get("dtype") not in (None, node.args[0].meta["val"].dtype):
-        raise FrontendError(f"{node.target}: a reduction in another dtype")
+    if a.get("dtype") not in (None, node.args[0].meta["val"].dtype) or a.get("dtype") == torch.bool:
+        raise FrontendError(f"{node.target}: a reduction in another dtype, or in bool (torch's saturates)")
     dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim")
     axes = sorted({d % len(x.labels) for d in dims} if dims else range(len(x.labels)))
     over = tuple(x.labels[d] for d in axes if x.labels[d] is not None)
@@ -781,10 +781,10 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], dim=None, replays:
     return Lowered(env[results[0]].term, env[results[0]].labels, frozenset(stated))
 
 
-def _shaped(x: Lowered, builds: list[fx.Node], reduced: bool = False) -> None:
+def _shaped(x: Lowered, builds: list[fx.Node], pointwise: bool = True) -> None:
     """Refuse ``x`` unless it labels each torch axis of its node, None only where every build's extent is 1. A bare
-    literal is the same along every axis, so it stands for any shape except as a reduction's operand."""
-    if isinstance(x.term, term.Const) and not x.labels and not reduced:
+    literal is the same along every axis, so it stands for any shape where only a pointwise law reads it."""
+    if isinstance(x.term, term.Const) and not x.labels and pointwise:
         return
     for node in builds:
         shape = list(node.meta["val"].shape)
@@ -814,6 +814,10 @@ def _node_term(node, k: int, graphs, replayed, env, dim, parameters, stated: set
     a = {name: env[v] if isinstance(v, fx.Node) else v for name, v in arguments(node).items()}
     tensors = [v for v in a.values() if isinstance(v, Lowered)]
     key = packet(node.target)
+    if key in CONTRACTIONS or node.target in INDEX or key in REDUCTIONS or key in NORMALISERS:
+        for name, v in a.items():
+            if isinstance(v, Lowered):
+                _shaped(v, [arguments(nodes[k])[name] for nodes in graphs], pointwise=False)
     if key in CONTRACTIONS:
         sizes = {name: [tuple(arguments(nodes[k])[name].meta["val"].shape) for nodes in graphs]
                  for name, v in a.items() if isinstance(v, Lowered)}
@@ -832,7 +836,6 @@ def _node_term(node, k: int, graphs, replayed, env, dim, parameters, stated: set
         dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))
         counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]
         x = tensors[0]
-        _shaped(x, [nodes[k].args[0] for nodes in graphs], reduced=True)
         if val.dtype == torch.bool and node.args[0].meta["val"].dtype != torch.bool:
             x = Lowered(_not(_equal({"self": x.term, "other": 0})), x.labels)
         return _reduce(node, a, x, counts)

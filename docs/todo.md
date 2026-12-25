@@ -1556,6 +1556,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **ATen lowering I2 leftovers.** argmax/argmin (a winner index read as `Stop`) and the `max_eq` mask (needs amax);
   isnan/isinf; the score-mask `masked_fill`/`where` arm and `MASK_HINT` (a non-finite fill) stay until step 5; the
   `clamp` arm refuses bounds that `where`-spelt clamps derive. The jump law (§4) would tighten the O(1) step change.
+- **ATen lowering ties not stated.** `clamp.Tensor` with min == max at the input (torch passes all, the law 1/4) and
+  a three-way tie of a folded `amax` (torch splits evenly, the fold 1/4, 1/4, 1/2) state no premise; the tie test
+  accepts torch passing none or all at either kind of clamp. An input write (functionalised to a trailing `copy_`)
+  is refused only for lack of a law, untested.
 - **ATen lowering I5 leftovers.** A region's domain is certified on its own term or on the scalar definitions
   producing its input (`regions.ground`); it stops at a multiplier (`Fac`: a literal scale's value is the
   derivation's, so `asin(0.5 * tanh x)` refuses), at a producer of two tensors (`x + sqrt(x² − 1)` spelled by hand)

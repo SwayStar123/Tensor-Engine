@@ -134,6 +134,13 @@ def test_a_clamp_tie_splits_the_gradient_as_its_premise_states(body):
     torch.testing.assert_close(law[~tie], native[~tie])
 
 
+def test_a_sum_in_bool_is_refused():
+    """torch's saturates at True where the sum law counts."""
+    gm = aten_lowering.lower(lambda v: v * (v > 0).sum(-1, keepdim=True, dtype=torch.bool), [torch.ones(2, 3, 6)])
+    with pytest.raises(FrontendError, match="or in bool"):
+        aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS))], _dim)
+
+
 @pytest.mark.parametrize("argument", ["self", "x"])
 def test_a_law_is_read_for_an_aten_op_only(argument):
     """An op of another namespace named as a law's packet (here the zero-gradient `round`) is refused."""
@@ -147,8 +154,10 @@ def test_a_law_is_read_for_an_aten_op_only(argument):
         aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS))], _dim)
 
 
-@pytest.mark.parametrize("body", [lambda x, c: c * 2, lambda x, c: x + c.sum(), lambda x, c: x + c.sum(-1, keepdim=True),
-                                  lambda x, c: x * c.mean(-1, keepdim=True)])
+@pytest.mark.parametrize("body", [
+    lambda x, c: c * 2, lambda x, c: x + c.sum(), lambda x, c: x + c.sum(-1, keepdim=True),
+    lambda x, c: x * c.mean(-1, keepdim=True), lambda x, c: x + c.view(18).view(3, 6), lambda x, c: x + c.permute(1, 0).T,
+    lambda x, c: x + c.select(0, 0), lambda x, c: x + c.expand(2, 3, 6), lambda x, c: torch.matmul(x, c.T)])
 def test_an_operand_whose_term_lacks_its_torch_axes_is_refused(body):
     """A literal standing for a tensor of extents above 1 has no axes to reduce or broadcast."""
     gm = aten_lowering.lower(body, [torch.randn(2, 3, 6), torch.full((3, 6), 2.0)])
