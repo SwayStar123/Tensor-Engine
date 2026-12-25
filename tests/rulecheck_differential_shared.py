@@ -67,6 +67,7 @@ from tensor_engine.exponents import Affine, Envelope, Var, exact_key, sweeping
 from tensor_engine.claims.core import shifted, unlogged
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
+from tensor_engine.defn import memo as definition_memo
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
 from tensor_engine.model_zoo import models as M
@@ -856,19 +857,29 @@ def _declares_own_parameter_regime_read(op) -> bool:
     return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
 
+def _args_key(fn, op, xs, dxs, g, p, factor, exact, a, channel, copies) -> tuple:
+    """A rule call's arguments, exactly (`op` and `a` by id: the holder of the key keeps them)."""
+    axis, devs = copies
+    devs = None if devs is None else tuple(None if d is None else exact_key(d) for d in devs)
+    return (fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
+            exact_key(factor), exact_key(exact), id(a), channel, axis, devs)
+
+
 def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=None) -> list:
     """Re-run the evaluation `args` with the four rules wrapped; add each call to ``queries`` (query -> expected
     answer), and, with ``moves``, each call with a scale not yet moved along one of its axes in its context (rule, op
     kind, assumptions, channel, copy axis; a piecewise call: in any context of its kind) with its scales moved
     (`_moved`). A call with a piecewise scale among its inputs
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
-    records a repeated call (and a repeated `delta_terms` replay) once. ``only`` (rule, op kind): record only those calls (the evaluation and the
-    replays, whose rule calls are recorded too, run whole)."""
+    records a repeated call (and a repeated `delta_terms` replay) once, and serializes and answers one with repeated
+    arguments (a probe's) once. ``only`` (rule, op kind): record only those calls (the evaluation and the replays, whose
+    rule calls are recorded too, run whole)."""
     real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     owner = {id(op): args[0] for op in args[0].ops}      # the graph of each op (projected graphs included)
     grown: dict = {}
     along_assumed: dict = {}
     done: dict = {}         # `once`'s: key -> (the objects whose ids are in it, the logs of its run)
+    answered: dict = {}     # `call`'s: key -> (the objects whose ids are in it, `_call`'s result, None: piecewise)
     moved: set = set()      # (rule, op kind, assumptions, channel, copy axis, role, axis): the moves recorded
     read: set = set()       # (rule, op kind, role, axis): those moved in any context
 
@@ -901,23 +912,41 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
             along_assumed[key] = a, solve._along_assumptions(a, rates, graph, h)
         return along_assumed[key][1]
 
+    def call(fn, op, xs, dxs, g, p, factor, exact, a, channel, copies) -> tuple:
+        """`_call` of the real rules, once per exact arguments and definition cache (``memoise``): most probes repeat an
+        earlier call, and rules are pure (as `once`). The call that builds a primitive's definition reads its attributes,
+        so a repeat after `defn.memo` dropped its tables (a new scope or a graph edit) is made again."""
+        if not memoise:
+            return _call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, *copies)
+        built = definition_memo.table("rulecheck recording")     # a new object once the cache is dropped
+        key = id(built), _args_key(fn, op, xs, dxs, g, p, factor, exact, a, channel, copies)
+        if key not in answered:
+            keep = built, op, a
+            try:
+                answered[key] = keep, _call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, *copies)
+            except rf.Piecewise:
+                answered[key] = keep, None
+        out = answered[key][1]
+        if out is None:
+            raise rf.Piecewise
+        return out
+
     def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies) -> bool:
         """Add the call's queries; whether it is piecewise (made along rays)."""
         axis, devs = copies
         piecewise = False
         try:
-            calls = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)]
+            calls = [call(fn, op, xs, dxs, g, p, factor, exact, a, channel, copies)]
         except rf.Piecewise:
             piecewise = True
             calls = []
             for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()),
                                      *(t for d in devs or () for t in d or ()))):
                 h, hop, graph = along(op, rates)
-                calls.append(_call(real, fn, hop, [_along(x, rates) for x in xs],
-                                   [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
-                                   _along(factor, rates), _along(exact, rates),
-                                   along_assumptions(a, rates, graph, h), channel, axis,
-                                   _map_devs(devs, lambda t: _along(t, rates))))
+                calls.append(call(fn, hop, [_along(x, rates) for x in xs],
+                                  [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
+                                  _along(factor, rates), _along(exact, rates), along_assumptions(a, rates, graph, h),
+                                  channel, (axis, _map_devs(devs, lambda t: _along(t, rates)))))
         for q, expected in calls:
             if checked:
                 assert expected != ERROR, q
@@ -954,10 +983,8 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
                 # The Lean model cannot represent this malformed missing-scales call.
                 record(fn, op, xs, dxs, g, None, factor, exact, a, channel, False, copies)
 
-        devs = None if copies[1] is None else tuple(None if d is None else exact_key(d) for d in copies[1])
         with unlogged(), shifted(None):     # the probes stay out of the rule's claim reads and tags (`bound_types`)
-            once((fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
-                  exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs), (op, a), compute)
+            once(_args_key(fn, op, xs, dxs, g, p, factor, exact, a, channel, copies), (op, a), compute)
 
     def factor_of(op, ctx):
         return ctx.factor(op) if "factor" in op.attrs else None
