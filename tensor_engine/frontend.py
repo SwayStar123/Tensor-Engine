@@ -1640,8 +1640,8 @@ def _same_init(a: tuple, b: tuple) -> bool:
 
 def _init_laws(base: nn.Module, redraw: nn.Module, builds: list, read: Mapping[int, dict], zeroed: list,
                outside: Mapping[str, frozenset[str]]) -> dict:
-    """Each base-build parameter's init law (`init_law.base_law`), or the `FrontendError` refusing it, raised where the
-    graph reads the parameter: a build that is not reproducible, an init no law is read for, and an init that differs
+    """Each base-build parameter's init law (`_init_law`), or the `FrontendError` refusing it, raised where the graph
+    reads the parameter: a build that is not reproducible, an init no law is read for, and an init that differs
     between the blocks of a stack in any of ``builds`` (the rules give every block one init). ``zeroed``: each build's
     zeroed slices (`init_law.recorded`); a draw is masked only by the same ones in all of them."""
     uneven = set()
@@ -1654,20 +1654,26 @@ def _init_laws(base: nn.Module, redraw: nn.Module, builds: list, read: Mapping[i
     again = dict(redraw.named_parameters(remove_duplicate=False))
     laws = {}
     for name, p in base.named_parameters(remove_duplicate=False):
-        r, member = again.get(name), stack_member(outside, name)
+        member, masks = stack_member(outside, name), {build.get(name) for build in zeroed}
+        stack = member[0] if member is not None and (member[0], name[len(child_path(*member)):]) in uneven else None
         try:
-            if r is None or r.shape != p.shape:
-                found = "no such parameter" if r is None else f"shape {tuple(r.shape)}, not {tuple(p.shape)}"
-                raise FrontendError(f"the base build under another seed has {found}: the build is not reproducible")
-            if member is not None and (member[0], name[len(child_path(*member)):]) in uneven:
-                raise FrontendError(f"its init differs between the blocks of stack {member[0]!r} (set by block "
-                                    "index): give every block one init")
-            masks = {build.get(name) for build in zeroed}
-            laws[name] = base_law(p, r, read[id(base)][name], read[id(redraw)][name],
-                                  masks.pop() if len(masks) == 1 else None)
+            laws[name] = _init_law(p, again.get(name), stack, read[id(base)][name], read[id(redraw)].get(name),
+                                   masks.pop() if len(masks) == 1 else None)
         except FrontendError as error:
             laws[name] = FrontendError(f"{name}: {error}")
     return laws
+
+
+def _init_law(p: torch.Tensor, r: torch.Tensor | None, uneven: str | None, parts, again, zeroed) -> BaseLaw:
+    """`init_law.base_law` of a base-build parameter ``p``; ``r``: its tensor in the redraw (None: it has none),
+    ``uneven``: the stack whose blocks its init differs between, if any."""
+    if r is None or r.shape != p.shape:
+        found = "no such parameter" if r is None else f"shape {tuple(r.shape)}, not {tuple(p.shape)}"
+        raise FrontendError(f"the base build under another seed has {found}: the build is not reproducible")
+    if uneven is not None:
+        raise FrontendError(f"its init differs between the blocks of stack {uneven!r} (set by block index): give "
+                            "every block one init")
+    return base_law(p, r, parts, again, zeroed)
 
 
 @contextlib.contextmanager
