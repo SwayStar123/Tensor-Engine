@@ -791,7 +791,8 @@ PLANTS = {
         Plant(lambda: _stand_in(OK + "\nsolve\n" + OK[3:]), lambda: _stand_in(OK), raises=core.CoreError),
         # the core's parser refusals (no proof covers `Cert.parse`), raised by `core.ask`: no premise justification;
         # the claim -> premise table is the core's, never the certificate's
-        Plant(lambda: _checked([re.sub("^why .*", "why premise what-if", line, count=1) for line in _lines()]),
+        Plant(lambda: _checked(re.sub("^why .*", "why premise what-if", "\n".join(_lines()), count=1,
+                                      flags=re.M).split("\n")),
               _clean, raises=core.CoreError, silent=_clean_chain, core=True),
         Plant(lambda: _checked(_lines() + ["rests add_bound what-if"]), _clean, raises=core.CoreError,
               silent=_clean_chain, core=True),

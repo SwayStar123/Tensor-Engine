@@ -69,8 +69,12 @@ def _hermite(rms, refused: str = ""):
         return "error planted" if refused == "all" or (refused == "first" and len(asked) == 1) else real(text)
     gauss_quad._hermite.cache_clear()
     gauss_quad._request.cache_clear()
-    with mock.patch.object(gauss_quad.core, "request", request):
-        return hermite_coefficients("tanh", rms, 1)
+    try:
+        with mock.patch.object(gauss_quad.core, "request", request):
+            return hermite_coefficients("tanh", rms, 1)
+    finally:
+        gauss_quad._hermite.cache_clear()
+        gauss_quad._request.cache_clear()
 
 
 def _table_without_core():
