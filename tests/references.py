@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 from tensor_engine import Mono, Undetermined
 from tensor_engine.exponents import mono_min
+from tensor_engine.parameterization import Gauge
 from tensor_engine.sde import matched_horizon, schedule
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -295,6 +296,17 @@ DISAGREEMENT_ENGINE_VALUES = {
 # CompleteP states the unembedding in an output-multiplier gauge, the engine's is multiplier-free: a cell agrees once
 # the multiplier is folded in (init and lr scale with it, eps against it).
 GAUGE_SIGN = {"init_std": 1, "lr": 1, "eps": -1}
+
+
+class ClaimGauge(Gauge):
+    """The gauge a paper states its cells in: the listed parameters' forward multipliers, the others multiplier-free."""
+    name = "claim"
+
+    def __init__(self, multipliers):
+        self.multipliers = multipliers
+
+    def multiplier(self, r):
+        return self.multipliers.get(r.param.name, ONE)
 
 
 def in_claim_gauge(rule, claims, name, quantity):
@@ -692,6 +704,87 @@ KNOWN_DISAGREEMENTS.update({
     ("SCG_BATCH_QUINTIC_MUON", "one_minus_beta1"): FIXED_MEMORY_ALPHA,
 })
 
+# Spectral condition under width-depth scaling (`docs/papers/spectral_width_depth.md`, §4): residual blocks of k >= 2
+# layers, keys (optimizer, role, quantity) with `any` the optimizer-independent rows. The output multiplier 1 / n
+# [main:649] is the gauge the output cells are stated in; `muon_kimi` is the lr written in front of the
+# 0.2 sqrt(max(fan)) factor [main:711]; Shampoo's eps is matched to ||G||_2^2 [main:3188].
+SPECTRAL_WD = {
+    ("any", "branch", "multiplier"): Mono.of(depth=-1), ("any", "output", "multiplier"): n(-1),
+    **{(optimizer, role, quantity): value
+       for optimizer, quantity, values in (
+           ("adam", "init_std", (ONE, n("-1/2"), ONE)), ("adam", "lr", (ONE, n(-1), ONE)),
+           ("adam", "eps", (n(-1), Mono.of(depth=-1, width=-1), n(-1))), ("adam", "weight_decay", (ONE, n(1), ONE)),
+           ("sgd", "lr", (n(1), Mono.of(depth=1), n(1))), ("sgd", "weight_decay", (n(-1), Mono.of(depth=-1), n(-1))),
+           ("muon", "lr", (n("1/2"), ONE, n("1/2"))), ("muon", "weight_decay", (n("-1/2"), ONE, n("-1/2"))),
+           ("muon_kimi", "lr", (ONE, n("-1/2"), ONE)), ("shampoo", "eps", (n(-1), Mono.of(depth=-2), n(-1))))
+       for role, value in zip(("input", "hidden", "output"), values)},
+}
+# The same paper's Depth-muP tables (one-layer blocks, branch multiplier L^-1/2, §4): the hidden cells.
+SPECTRAL_WD_DEPTH_MUP = {
+    ("adam", "lr"): Mono.of(depth="-1/2", width=-1), ("adam", "eps"): Mono.of(depth="-1/2", width=-1),
+    ("adam", "weight_decay"): n(1), ("sgd", "lr"): ONE, ("sgd", "weight_decay"): Mono.of(depth="-1/2"),
+    ("muon", "lr"): Mono.of(depth="-1/2"), ("muon", "weight_decay"): ONE, ("shampoo", "eps"): Mono.of(depth=-1),
+}
+# Muon under muP (`docs/papers/muon_mup.md`, [main:159, main:214]): the step is eta * S * Delta with
+# S = sqrt(n_l / n_{l-1}) and a width-free eta [main:168]. Input and output are S at those fans; the paper's
+# experiments run AdamW there.
+MUON_MUP = {("input", "muon_lr"): n("1/2"), ("hidden", "muon_lr"): ONE, ("output", "muon_lr"): n("-1/2")}
+# Width scaling under matrix operator norms (`docs/papers/opnorm_width.md`, the scale-factor table [t:2899-2916]):
+# Adam / SignSGD 1 / d_in, and Muon's factor as printed, sqrt(d_in / d_out). Output is the generic table at those
+# fans; the paper's Transformer runs leave the unembedding lr unscaled [t:3305].
+OPNORM_WIDTH = {
+    ("input", "adam_lr"): ONE, ("hidden", "adam_lr"): n(-1), ("output", "adam_lr"): n(-1),
+    ("input", "muon_lr"): n("-1/2"), ("hidden", "muon_lr"): ONE, ("output", "muon_lr"): n("1/2"),
+}
+# Muon under CompleteP (`docs/papers/muon_completep.md`, [P:142-143]): the two width factors w(m_d) it compares on
+# the hidden lr written in front of 0.2 sqrt(max(m, n)) [P:109].
+MUON_COMPLETEP_SPECTRAL = {("hidden", "kimi_lr"): n("-1/2")}
+MUON_COMPLETEP_MUON_PAPER = {("hidden", "kimi_lr"): n(-1)}
+# Step-by-step MoE transfer (`docs/papers/moe_step.md`, the width table [L:209-211]): init and the lr factor of
+# vector-like (embeddings) and matrix-like weights, cited from mu-Transfer. The matrix-like lr factor is recorded twice,
+# as AdamW's (`adam_lr`) and as written in front of Muon's 0.2 sqrt(max(A, B)) [L:519] (`kimi_lr`): the paper does not
+# say which parameters use which. Its bias cells are not recorded.
+MOE_STEP = {
+    ("input", "init_std"): ONE, ("output", "init_std"): ONE, ("hidden", "init_std"): n("-1/2"),
+    ("input", "adam_lr"): ONE, ("output", "adam_lr"): ONE, ("hidden", "adam_lr"): n(-1), ("hidden", "kimi_lr"): n(-1),
+}
+# Merge calculus (`docs/papers/merge_calculus.md`, [main:366-367]): one SGD lr for a plain chain of L blocks.
+MERGE_CALCULUS = {"plain_chain_sgd_lr": Mono.of(depth="-3/2")}
+# AM-muP (`docs/papers/am_mup.md`, Theorem 3 [tex:359-361]): one SGD lr for K ~ L residual blocks whose branch
+# weights are drawn with variance c / (K fan_in) and carry no multiplier.
+AM_MUP = {"resnet_sgd_lr": Mono.of(depth="-3/2")}
+# MoE sparsity laws (`docs/papers/moe_sparsity.md`, [app:217]): an expert sees A B of the B tokens, A = k / N the
+# activation ratio (k fixed). The fitted global lr and batch laws are not coefficients of a parameterization.
+MOE_SPARSITY = {("expert", "exposure"): Mono.of(experts=-1)}
+
+_SPECTRAL_WD_DECAY = (
+    "A differing decay desideratum, not an engine bug: the engine's default reading holds lr * weight_decay "
+    "depth-free (a fixed decay horizon), the paper keeps the decay term the size of the L^-1/2-suppressed update "
+    "(lr * weight_decay ~ L^-1/2), which is the engine's fixed-point reading (as CompleteP's alpha = 1/2 cells).")
+KNOWN_DISAGREEMENTS.update({
+    **{("SPECTRAL_WD_DEPTH_MUP", optimizer, "weight_decay"): _SPECTRAL_WD_DECAY for optimizer in ("adam", "sgd", "muon")},
+    **{("OPNORM_WIDTH", role, "muon_lr"): (
+        "Paper error (VERIFIED, `docs/papers/opnorm_width.md` 9a): the table prints sqrt(d_in / d_out), the inverse of "
+        "the factor its own norm identity gives, ||D||_(2,mean)->(2,mean) = sqrt(d_in / d_out) ||D||_2 [t:2652], so a "
+        "unit-norm step is sqrt(d_out / d_in) U V^T: the engine's value and the other spectral records'.")
+       for role in ("input", "output")},
+    ("MUON_COMPLETEP_MUON_PAPER", "hidden", "kimi_lr"): (
+        "An empirical short-horizon preference, not a derived rule: with 1 / m_d the orthogonal step's spectral norm "
+        "falls as n^-1/2, below the n^0 that keeps feature updates Theta(1) (the spectral rule, which agrees). The "
+        "paper measures the 1 / m_d optimum drifting less at 1k steps and the gap closing with training length "
+        "[P:326-335, P:440-443]."),
+    ("MOE_STEP", "hidden", "kimi_lr"): (
+        "The same composition as MUON_COMPLETEP_MUON_PAPER: AdamW's muP factor fan_in_base / fan_in on a Muon matrix "
+        "already scaled by sqrt(max(A, B)) gives a step of spectral norm n^-1/2, not n^0. The paper derives neither "
+        "factor (both cited)."),
+    ("AM_MUP", "resnet_sgd_lr"): (
+        "Paper error (VERIFIED for the fully connected analogue, `docs/papers/am_mup.md` 9a.1): the per-layer SGD "
+        "updates add with one sign, so the pre-activation change grows as eta * l and the mean criterion as eta^2 L^2 "
+        "(measured slope 1.9-2.1 over L = 8-256, eta* slope -0.94 to -0.97), giving L^-1, the engine's value in this "
+        "gauge; L^-3/2 is the plain chain's exponent."),
+})
+
+
 # Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.
 NOT_ENGINE_COEFFICIENTS = {
     ("ADEMAMIX_CLOCKS", "warmup"): (
@@ -713,6 +806,15 @@ NOT_ENGINE_COEFFICIENTS = {
         "the engine's clamp on RMS(W) is executed in units of RMS(W_1) (`Relative.floor`) and emits no absolute floor; "
         "an absolute 1e-3 binds once RMS(W) falls below it as the model grows (hidden n^-1/2, head n^-1)")
        for role in ("input", "hidden", "output")},
+    ("SPECTRAL_WD", "any", "output", "multiplier"): (
+        "a gauge choice: the engine's default gauge is multiplier-free, and the comparison renders the engine's rules "
+        "in the gauge this cell fixes"),
+    ("MERGE_CALCULUS", "plain_chain_sgd_lr"): (
+        "the engine has no depth axis on a chain without a residual stream (each layer gets its own maximal update at "
+        "a fixed layer count); the paper's residual coefficient needs measured gains beta_j, so it is no exponent"),
+    ("MOE_STEP", "output", "init_std"): (
+        "a gauge choice: the table has no multiplier row, and mu-Transfer, which it cites, pairs this width-free "
+        "output init with a 1 / d_model output multiplier; the comparison renders the engine at this stored init"),
 }
 
 
@@ -728,6 +830,8 @@ PAPER_CLAIM_RECORDS = {
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
         "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
         "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH",
+        "SPECTRAL_WD", "SPECTRAL_WD_DEPTH_MUP", "MUON_MUP", "OPNORM_WIDTH", "MUON_COMPLETEP_SPECTRAL",
+        "MUON_COMPLETEP_MUON_PAPER", "MOE_STEP", "MERGE_CALCULUS", "AM_MUP", "MOE_SPARSITY",
     )
 }
 PAPER_CLAIM_RECORDS.update({f"QIU_{name}": claims for name, claims in QIU_WIDTH.items()})
@@ -1126,3 +1230,92 @@ PAPER_CLAIM_EVIDENCE = {
         field: Source(_PRECOND, "L:303-307", cell=4, bind=((r"\eta_{Q_1}", None),)) for field in GRAFTING_LR
     },
 }
+
+
+_SWD = "docs/papers/spectral_width_depth.md"
+_SWD_BASE = tuple((rf"\{name}_{{\mathrm{{base}}}}", None) for name in ("eta", "lambda", "varepsilon", "alpha"))
+# The last two are whole cells: a letter straight after a `\command_{...}` is not tokenised apart from it.
+_SWD_BIND = _SWD_BASE + ((r"\sigma^2_{\mathrm{base}}", None), ("d_0", None), ("r_n", "width"), ("r_L", "depth"),
+                         (r"\lambda_{\mathrm{base}}r_n", "width"), (r"\eta_{\mathrm{base}}r_L", "depth"))
+# Each k >= 2 table row: its first cell's line (input, hidden, output on consecutive lines) and the three terms.
+_SWD_ROWS = {
+    ("adam", "init_std"): (2799, (r"\sigma^2_{\mathrm{base}}/d_0", r"\sigma^2_{\mathrm{base}}/r_n",
+                                  r"\sigma^2_{\mathrm{base}}")),
+    ("adam", "lr"): (2805, (r"\eta_{\mathrm{base}}", r"\eta_{\mathrm{base}}/r_n", r"\eta_{\mathrm{base}}")),
+    ("adam", "weight_decay"): (2811, (r"\lambda_{\mathrm{base}}", r"\lambda_{\mathrm{base}}r_n",
+                                      r"\lambda_{\mathrm{base}}")),
+    ("adam", "eps"): (2817, (r"\varepsilon_{\mathrm{base}}/r_n", r"\varepsilon_{\mathrm{base}}/(r_Lr_n)",
+                             r"\varepsilon_{\mathrm{base}}/r_n")),
+    ("sgd", "lr"): (2563, (r"\eta_{\mathrm{base}}{r_n}", r"\eta_{\mathrm{base}}r_L", r"\eta_{\mathrm{base}}{r_n}")),
+    ("sgd", "weight_decay"): (2569, (r"\lambda_{\mathrm{base}}/{r_n}", r"\lambda_{\mathrm{base}}/r_L",
+                                     r"\lambda_{\mathrm{base}}/{r_n}")),
+    ("muon", "lr"): (2406, (r"\eta_{\mathrm{base}}\sqrt{r_n}", r"\eta_{\mathrm{base}}",
+                            r"\eta_{\mathrm{base}}\sqrt{r_n}")),
+    ("muon", "weight_decay"): (2411, (r"\lambda_{\mathrm{base}}/\sqrt{r_n}", r"\lambda_{\mathrm{base}}",
+                                      r"\lambda_{\mathrm{base}}/\sqrt{r_n}")),
+    ("muon_kimi", "lr"): (2319, (r"\eta_{\mathrm{base}}", r"\eta_{\mathrm{base}}/\sqrt{r_n}",
+                                 r"\eta_{\mathrm{base}}")),
+    ("shampoo", "eps"): (2416, (r"\varepsilon_{\mathrm{base}}/r_n", r"\varepsilon_{\mathrm{base}}/r_L^2",
+                                r"\varepsilon_{\mathrm{base}}/r_n")),
+}
+_SWD_DEPTH_MUP = {
+    ("adam", "lr"): (4085, r"\eta_{\mathrm{base}}/(r_n\sqrt{r_L})"),
+    ("adam", "eps"): (4097, r"\varepsilon_{\mathrm{base}}/(r_n\sqrt{r_L})"),
+    ("adam", "weight_decay"): (4091, r"\lambda_{\mathrm{base}}r_n"),
+    ("sgd", "lr"): (3844, r"\eta_{\mathrm{base}}"), ("sgd", "weight_decay"): (3850, r"\lambda_{\mathrm{base}}/\sqrt{r_L}"),
+    ("muon", "lr"): (3669, r"\eta_{\mathrm{base}}/\sqrt{r_L}"), ("muon", "weight_decay"): (3674, r"\lambda_{\mathrm{base}}"),
+    ("shampoo", "eps"): (3679, r"\varepsilon_{\mathrm{base}}/r_L"),
+}
+_OPNORM = "docs/papers/opnorm_width.md"
+_MOE_STEP = "docs/papers/moe_step.md"
+_MOE_STEP_FACTOR = r"\mathrm{fan\_in_{\text{base}}/\mathrm{fan\_in}"   # the cell's TeX less its closing brace
+_MOE_STEP_BIND = ((r"\mathrm{fan\_in_{\text{base}}", None), (r"\mathrm{fan\_in}", "width"))
+_MUON_CP_BIND = ((r"\md", "width"),)
+
+PAPER_CLAIM_EVIDENCE.update({
+    "SPECTRAL_WD": {
+        ("any", "branch", "multiplier"): Source(_SWD, "main:658", term="1/L"),
+        ("any", "output", "multiplier"): Source(_SWD, "main:649", term=r"1/\nin", bind=((r"\nin", "width"),)),
+        **{(optimizer, role, quantity): Source(_SWD, f"main:{first + offset}", 0, variance=quantity == "init_std",
+                                               term=term, bind=_SWD_BIND)
+           for (optimizer, quantity), (first, terms) in _SWD_ROWS.items()
+           for offset, (role, term) in enumerate(zip(("input", "hidden", "output"), terms))},
+    },
+    "SPECTRAL_WD_DEPTH_MUP": {
+        field: Source(_SWD, f"main:{line}", 0, term=term, bind=_SWD_BIND)
+        for field, (line, term) in _SWD_DEPTH_MUP.items()
+    },
+    "MUON_MUP": {
+        (role, "muon_lr"): Source("docs/papers/muon_mup.md", "main:159", term=r"\sqrt{n_\ell / n_{\ell-1}}",
+                                  bind=_fans(role, r"n_\ell", r"n_{\ell-1}"))
+        for role in ("input", "hidden", "output")
+    },
+    "OPNORM_WIDTH": {
+        (role, quantity): Source(_OPNORM, lines, term=term,
+                                 bind=_fans(role, r"d_{\mathrm{out}}", r"d_{\mathrm{in}}"))
+        for role in ("input", "hidden", "output")
+        for quantity, lines, term in (("adam_lr", "t:2901", r"1/{d_{\mathrm{in}}}"),
+                                      ("muon_lr", "t:2916", r"\sqrt{{d_{\mathrm{in}}}/{d_{\mathrm{out}}}}"))
+    },
+    "MUON_COMPLETEP_SPECTRAL": {
+        ("hidden", "kimi_lr"): Source("docs/papers/muon_completep.md", "P:143", term=r"1/\sqrt{\md}", bind=_MUON_CP_BIND),
+    },
+    "MUON_COMPLETEP_MUON_PAPER": {
+        ("hidden", "kimi_lr"): Source("docs/papers/muon_completep.md", "P:142", term=r"1/\md", bind=_MUON_CP_BIND),
+    },
+    "MOE_STEP": {
+        **{(role, "init_std"): Source(_MOE_STEP, "L:209", 1, variance=True) for role in ("input", "output")},
+        **{(role, "adam_lr"): Source(_MOE_STEP, "L:211", 1) for role in ("input", "output")},
+        ("hidden", "init_std"): Source(_MOE_STEP, "L:209", 3, variance=True, term=_MOE_STEP_FACTOR, bind=_MOE_STEP_BIND),
+        **{("hidden", quantity): Source(_MOE_STEP, "L:211", 3, term=_MOE_STEP_FACTOR, bind=_MOE_STEP_BIND)
+           for quantity in ("adam_lr", "kimi_lr")},
+    },
+    "MERGE_CALCULUS": {
+        "plain_chain_sgd_lr": Source("docs/papers/merge_calculus.md", "main:367", term="L^{-3/2}"),
+    },
+    "AM_MUP": {"resnet_sgd_lr": Source("docs/papers/am_mup.md", "tex:361", term="L^{-3/2}")},
+    "MOE_SPARSITY": {
+        ("expert", "exposure"): Source("docs/papers/moe_sparsity.md", "app:217", term="AB",
+                                       bind=(("A", Mono.of(experts=-1)), ("B", None))),
+    },
+})

@@ -55,6 +55,7 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | mup_lr_empirical | 2404.05728v6 | An Empirical Study of μP Learning Rate Transfer |
 | mup_lr_proof | 2511.01734v3 | A Proof of Learning Rate Transfer under μP |
 | hybrid_ssm_transfer | 2610.01172v1 | Learning Rate Transfer for Hybrid Transformer-SSM Architectures |
+| spectral_width_depth | 2603.00541v3 | Spectral Condition for μP under Width-Depth Scaling |
 
 ## Universality: non-Gaussian and Haar-orthogonal initialization
 
@@ -91,6 +92,8 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | commutative_width_depth | 2310.01683v1 | Commutative Width and Depth Scaling in Deep Neural Networks |
 | infinite_depth_dynamics | 2512.21075v3 | Feature Learning Dynamics in Infinite-Depth Neural Networks |
 | products_random_matrices | 2003.05437v1 | Matrix Concentration for Products (product bound used by the normalised-stream init transport) |
+| merge_calculus | 2612.11518v1 | A Unified Merge Calculus for Learning-Rate Scaling on Neural Computation Graphs |
+| am_mup | 2510.04327v2 | Arithmetic-Mean μP for Modern Architectures: A Unified Learning-Rate Scale for CNNs and ResNets |
 
 ## Optimizer geometry and hypersphere training
 
@@ -119,6 +122,9 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | normalized_lr_transfer | 2604.27077v2 | Learning Rate Transfer in Normalized Transformers |
 | hyperp | 2603.28743v2 | Rethinking Language Model Scaling under Transferable Hypersphere Optimization |
 | rotational_equilibrium | 2305.17212v4 | Rotational Equilibrium: How Weight Decay Balances Learning Across Neural Networks |
+| muon_mup | 2601.01306v2 | Towards a Principled Muon under μP: Ensuring Spectral Conditions throughout Training |
+| opnorm_width | 2603.09952v1 | On the Width Scaling of Neural Optimizers Under Matrix Operator Norms I: Row/Column Normalization and Hyperparameter Transfer |
+| muon_completep | 2612.32809v1 | Hyperparameter Transfer for Muon under CompleteP: Width, Depth, and Training Length at Small Scale |
 
 ## Architecture reports and attention
 
@@ -156,6 +162,8 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | mup_moe | 2508.09752v2 | μ-Parametrization for Mixture of Experts |
 | complete_mue | 2605.23893v2 | Complete-μE: Optimal Hyperparameter Transfer and Scaling for MoE Models |
 | moe_mss | 2605.14200v1 | How to Scale Mixture-of-Experts: From muP to the Maximally Scale-Stable Parameterization |
+| moe_sparsity | 2609.08690v1 | Hyperparameter Scaling Laws Across MoE Sparsity |
+| moe_step | 2608.20061v1 | Let's Scale Step by Step: Compute-Efficient Hyperparameter Transfer for Large-Scale Mixture-of-Experts |
 
 ## Frontier architectures
 

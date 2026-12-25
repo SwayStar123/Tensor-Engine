@@ -6,13 +6,16 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, LION, MARS, MUON, NORMUON,
-                           Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive_for, parameterize)
+                           SGD, Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive_for, parameterize)
 from tensor_engine.calculus import (H, Chain, Grafted, Kronecker, MemoryClass, MemoryClocks, transform_rule_data,
                                     with_settings)
+from tensor_engine.decay_reading import DecayRun
 from tensor_engine.dual import Dual
-from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.exponents import mono_max
+from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack, prenorm_tanh_stack
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.relative import Relative
-from tensor_engine.sde import schedule
+from tensor_engine.sde import parameter_exposures, schedule
 from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
@@ -234,3 +237,63 @@ def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():
     for optimizer in (ADAM, ADAMUON, ADAM_MINI, ADAM):
         assert repr(_default_rules(optimizer)) == fresh[optimizer.name]
     assert _default_rules(ADAM) is not _default_rules(ADAM)
+
+
+# Shampoo with the damping matched to the gradient's top eigenvalue (a Theta(1)-rank gradient): the paper's premise
+SHAMPOO_LOW_RANK = Chain(Kronecker("1/4", "1/4", rank="one"), "shampoo_low_rank")
+SPECTRAL_WD_OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON, "muon_kimi": MUON, "shampoo": SHAMPOO_LOW_RANK}
+DEPTH_HALF = Mono.of(depth="-1/2")
+
+
+def test_spectral_condition_under_width_depth_scaling():
+    """The k >= 2 tables, on the two-layer residual stack with its derived branch multiplier, in the paper's gauge."""
+    record = ref.SPECTRAL_WD
+    roles = {"input": ("W_e",), "hidden": ("W_a", "W_b"), "output": ("W_out",)}
+    gauge = ref.ClaimGauge({"W_out": record["any", "output", "multiplier"]})
+    engine, branches = {}, set()
+    for (optimizer, role, quantity) in record:
+        if optimizer == "any":
+            continue
+        d = derive_for(prenorm_mlp_stack(), SPECTRAL_WD_OPTIMIZERS[optimizer])
+        rules = parameterize(d, SPECTRAL_WD_OPTIMIZERS[optimizer], gauge)
+        branches.add(d.factors["res"])
+        value = _one(getattr(rules[name], quantity) for name in roles[role])
+        if optimizer == "muon_kimi":    # written in front of 0.2 sqrt(max(fan)), in the stored weight's fans
+            value -= _one(mono_max((p.fan_out, p.fan_in)) for p in map(d.graph.params.get, roles[role])) / 2
+        engine[optimizer, role, quantity] = value
+    _compare("SPECTRAL_WD", {**engine, ("any", "branch", "multiplier"): _one(branches)})
+
+
+def test_spectral_condition_depth_mup_tables():
+    """The one-layer-block (Depth-muP) hidden cells at the imposed L^-1/2 branch; the decay cells are the fixed-point
+    reading's."""
+    engine, fixed_point = {}, {}
+    for optimizer, quantity in ref.SPECTRAL_WD_DEPTH_MUP:
+        chosen = SPECTRAL_WD_OPTIMIZERS[optimizer]
+        d = derive_for(prenorm_tanh_stack(-DEPTH_HALF.get("depth")), chosen)
+        engine[optimizer, quantity] = getattr(parameterize(d, chosen)["W"], quantity)
+        fixed_point[optimizer, quantity] = getattr(
+            parameterize(d, chosen, run=DecayRun(1e-2, 10, 400, coherent=True))["W"], quantity)
+    _compare("SPECTRAL_WD_DEPTH_MUP", engine)
+    disputed = [field for field in engine if ("SPECTRAL_WD_DEPTH_MUP", *field) in ref.KNOWN_DISAGREEMENTS]
+    assert disputed and all(field[1] == "weight_decay" for field in disputed)
+    for optimizer, quantity in disputed:
+        assert engine[optimizer, "lr"] + engine[optimizer, quantity] == Mono()      # the default: lr * wd depth-free
+        assert fixed_point[optimizer, quantity] == ref.SPECTRAL_WD_DEPTH_MUP[optimizer, quantity]
+
+
+def test_single_sgd_lr_depth_laws():
+    """AM-muP's ResNet law in its gauge (the L^-1/2 branch factor inside the branch weight's init, no multiplier): the
+    engine's hidden SGD lr there is L^-1 (on its pre-norm stack; the paper's has no normalisation)."""
+    d = derive_for(prenorm_tanh_stack(-DEPTH_HALF.get("depth")), SGD)
+    rule = parameterize(d, SGD, ref.ClaimGauge({"W": -DEPTH_HALF}))["W"]    # the weight's multiplier undoes the branch's
+    assert rule.init_std == d.params["W"].sigma + DEPTH_HALF      # variance c / (K fan_in)
+    _compare("AM_MUP", {"resnet_sgd_lr": Mono.of(depth=rule.lr.get("depth"))})
+    assert rule.lr == Mono.of(depth=-1)
+
+
+def test_moe_expert_exposure():
+    d = derive_for(moe_block(), MUON)
+    exposures = parameter_exposures(d.graph, d.trained_uses)
+    _compare("MOE_SPARSITY", {("expert", "exposure"): _one(exposures[name].scale
+                                                           for name in ("W_gate", "W_up", "W_down"))})

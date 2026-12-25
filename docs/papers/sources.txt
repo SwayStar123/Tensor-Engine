@@ -85,3 +85,11 @@ products_random_matrices 2003.05437v1
 mx 2310.10537v3
 scg_trust_region 2503.12645v2
 scg_batch 2603.21191v2
+spectral_width_depth 2603.00541v3
+muon_mup 2601.01306v2
+opnorm_width 2603.09952v1
+muon_completep 2612.32809v1
+merge_calculus 2612.11518v1
+am_mup 2510.04327v2
+moe_sparsity 2609.08690v1
+moe_step 2608.20061v1

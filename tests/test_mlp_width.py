@@ -2,6 +2,7 @@
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Mono, UnitInit, derive, derive_for, parameterize
+from tensor_engine.exponents import mono_max
 from tensor_engine.solve import evaluate
 from tensor_engine.rules import ParamScales
 
@@ -27,15 +28,20 @@ def engine_values():
         values[(param, "adam_eps")] = tables["adam"][param].eps
         values[(param, "sgd_lr")] = tables["sgd"][param].lr
         values[(param, "muon_lr")] = tables["muon"][param].lr
+        # the lr written in front of Moonlight's RMS-matching factor 0.2 sqrt(max(fan_out, fan_in))
+        fans = d.graph.params[param]
+        values[(param, "kimi_lr")] = tables["muon"][param].lr - mono_max((fans.fan_out, fans.fan_in)) / 2
         values[(param, "multiplier")] = tables["unit"][param].multiplier
         values[(param, "unit_adam_lr")] = tables["unit"][param].lr
     return values, tables
 
 
-def compare(name, claims):
-    values, _ = engine_values()
+def compare(name, claims, values=None):
+    values = values or engine_values()[0]
     for (role, quantity), claimed in claims.items():
         key = (name, role, quantity)
+        if key in ref.NOT_ENGINE_COEFFICIENTS:
+            continue
         for param in (p for p, r in ROLE_OF.items() if r == role):
             if key in ref.KNOWN_DISAGREEMENTS:
                 assert values[(param, quantity)] != claimed, f"{key} now agrees for {param}; remove it from KNOWN_DISAGREEMENTS"
@@ -72,6 +78,30 @@ def test_moonlight_muon():
 
 def test_jordan_muon():
     compare("JORDAN_MUON", ref.JORDAN_MUON)
+
+
+def test_muon_under_mup():
+    compare("MUON_MUP", ref.MUON_MUP)
+
+
+def test_operator_norm_width_scaling():
+    compare("OPNORM_WIDTH", ref.OPNORM_WIDTH)
+
+
+@pytest.mark.parametrize("name", ["MUON_COMPLETEP_SPECTRAL", "MUON_COMPLETEP_MUON_PAPER"])
+def test_lr_rules_on_rms_matched_muon(name):
+    compare(name, ref.PAPER_CLAIM_RECORDS[name])
+
+
+def test_moe_step_width_table():
+    """The output cells at the stored init the table states (its multiplier row is omitted): the engine's output
+    multiplier there is the 1 / fan_in of mu-Transfer, and the lr cell is compared in that gauge."""
+    values, _ = engine_values()
+    d = derive(mlp(depth=2, zero_bias=False))
+    multiplier = d.params["W_out"].sigma - ref.MOE_STEP[("output", "init_std")]
+    assert multiplier == -d.graph.params["W_out"].fan_in
+    values[("W_out", "adam_lr")] = parameterize(d, ADAM, ref.ClaimGauge({"W_out": multiplier}))["W_out"].lr
+    compare("MOE_STEP", ref.MOE_STEP, values)
 
 
 def test_spectral_parametrization():

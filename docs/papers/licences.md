@@ -3,7 +3,8 @@
 Internal record: `docs/papers/` is not part of the public tree. The project is Apache-2.0; the verdicts below say what
 could ship from each transcription (ship: CC BY 4.0 with attribution; paraphrase: no licence permitting
 redistribution; owner-decides: CC BY-SA 4.0). Licences are those arXiv's abstract page shows for the pinned version
-(`sources.txt`), read 2026-11-12; quoted words count words in quotations of 40+ characters.
+(`sources.txt`), read 2026-11-12 (`spectral_width_depth` to `moe_step`: 2026-12-25); quoted words count words in
+quotations of 40+ characters.
 
 `tools/release_tree.py` rewrites every reference a shipped file makes to a file below (or to a cited note) into its
 citation, and refuses one with no row here.
@@ -89,6 +90,14 @@ citation, and refuses one with no row here.
 | unit_scaling | arXiv 2303.11257v2 | CC BY-SA 4.0 | owner-decides | 850 | Unit Scaling: Out-of-the-Box Low-Precision Training (arXiv:2303.11257) |
 | weight_sharing | arXiv 1902.04760v3 | arXiv non-exclusive | paraphrase | 329 | Scaling Limits of Wide Neural Networks with Weight Sharing (arXiv:1902.04760) |
 | width_depth_commute | arXiv 2302.00453v2 | CC BY 4.0 | ship | 247 | Width and Depth Limits Commute in Residual Networks (arXiv:2302.00453) |
+| spectral_width_depth | arXiv 2603.00541v3 | arXiv non-exclusive | paraphrase | 31 | Spectral Condition for μP under Width-Depth Scaling (arXiv:2603.00541) |
+| muon_mup | arXiv 2601.01306v2 | arXiv non-exclusive | paraphrase | 53 | Towards a Principled Muon under μP: Ensuring Spectral Conditions throughout Training (arXiv:2601.01306) |
+| opnorm_width | arXiv 2603.09952v1 | CC BY 4.0 | ship | 0 | On the Width Scaling of Neural Optimizers Under Matrix Operator Norms I: Row/Column Normalization and Hyperparameter Transfer (arXiv:2603.09952) |
+| muon_completep | arXiv 2612.32809v1 | CC BY 4.0 | ship | 26 | Hyperparameter Transfer for Muon under CompleteP: Width, Depth, and Training Length at Small Scale (arXiv:2612.32809) |
+| merge_calculus | arXiv 2612.11518v1 | arXiv non-exclusive | paraphrase | 36 | A Unified Merge Calculus for Learning-Rate Scaling on Neural Computation Graphs (arXiv:2612.11518) |
+| am_mup | arXiv 2510.04327v2 | arXiv non-exclusive | paraphrase | 22 | Arithmetic-Mean μP for Modern Architectures: A Unified Learning-Rate Scale for CNNs and ResNets (arXiv:2510.04327) |
+| moe_sparsity | arXiv 2609.08690v1 | arXiv non-exclusive | paraphrase | 4 | Hyperparameter Scaling Laws Across MoE Sparsity (arXiv:2609.08690) |
+| moe_step | arXiv 2608.20061v1 | CC BY-SA 4.0 | owner-decides | 8 | Let's Scale Step by Step: Compute-Efficient Hyperparameter Transfer for Large-Scale Mixture-of-Experts (arXiv:2608.20061) |
 
 Cited notes, excluded from the public tree:
 

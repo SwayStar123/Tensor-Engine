@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — Eight scaling-rule papers against the engine: no engine bug; depth-muP decay is the fixed-point reading again
+
+`docs/papers/` gains spectral_width_depth, muon_mup, opnorm_width, muon_completep, merge_calculus, am_mup, moe_sparsity
+and moe_step (records in `tests/references.py`). Agreeing: every recorded k >= 2 cell of the spectral width-depth tables
+(AdamW, SGD, Muon, Muon-Kimi, low-rank Shampoo eps; branch L^-1 derived), Muon-under-muP's eta sqrt(n_l / n_{l-1}),
+the operator-norm Adam rule, Muon-CompleteP's spectral rule, MoE-step's cited AdamW cells (its output cells in mu-Transfer's multiplier gauge), the MoE expert exposure A B.
+Differing assumption: the Depth-muP (k = 1) weight-decay cells are the fixed-point reading (lr * wd ~ L^-1/2), the
+default holds lr * wd depth-free; the 1 / m_d Muon lr on RMS-matched Muon (Muon-CompleteP's "Muon-paper rule", MoE-step)
+is n^-1/2 below the engine, an empirical short-horizon preference. Paper errors (VERIFIED): the operator-norm paper's
+Muon table factor is inverted against its own norm identity; AM-muP's ResNet law is L^-1, not L^-3/2 (hand derivation
+and measurement; the engine's value). An assumption that fails: the merge calculus' cubic reduction on a residual
+chain inside its closure. Others are listed in each file's 9a.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

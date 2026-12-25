@@ -163,7 +163,7 @@ def _scale(tokens, symbols):
         elif token == r"\left" and tokens[:1] == ["("]:
             tokens.pop(0)
             value = _scale(_parenthesised(tokens), symbols)
-        elif token == "(" and _is_base(tokens):
+        elif token == "(" and (sign == -1 or _is_base(tokens)):  # a parenthesised denominator, or a base
             value = _scale(_parenthesised(tokens), symbols)
         elif token in symbols and isinstance(symbols[token], Mono):
             value = symbols[token]
@@ -370,6 +370,7 @@ def test_parser_reads_extremes_monomial_symbols_and_equations(tmp_path):
     assert parse(r"$A^\top$", bind=width) == Mono.of(width=1)  # a transpose, not a power
     assert parse(r"\cdot \left(\frac{B}{A}\right)^{2/3}", bind=width + (("B", None),)) == Mono.of(width="-2/3")
     assert parse(r"inversely proportional to $\sqrt{A}$", bind=width) == Mono.of(width="-1/2")
+    assert parse(r"$1/(AB)$", bind=width + depth) == Mono.of(width=-1, depth=-1)
     symbols = width + (("B", None), (r"\sigma", None))
     for bare in (r"\sigma(B)", r"(A)"):  # only a balanced \left( ... \right) group is a factor
         with pytest.raises(ValueError, match="undefined symbol"):
