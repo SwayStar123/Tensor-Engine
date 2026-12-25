@@ -23,7 +23,7 @@ CREDITED = ("rule", "executor")
 class Level(Enum):
     """Weakest first: a coefficient takes its weakest link's level."""
     UNDETERMINED = "undetermined"               # the theory leaves it open (`sde.Undetermined`)
-    CONFORMANCE_FAILED = "conformance-failed"   # an executed conformance check fails or is unresolved
+    CONFORMANCE_FAILED = "conformance-failed"   # charged an executed conformance miss (`failed`, `conformed`)
     STATED = "stated"                           # rests on named `Stated` assumptions or unresolved issues
     DERIVED = "derived"                         # from theory, but something it reads has no Lean credit
     PROVED = "proved"                           # every claim it reads is Lean-credited; nothing stated or unresolved

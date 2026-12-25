@@ -3875,7 +3875,7 @@ class Assignment(Optimizer):
     rule applies to vectors); a manifold (any `Constraint`) holds the parameter where it can (`Constraint.holds`: a
     matrix with a nonzero init), and is ignored elsewhere. What it changes is its hooks': a fixed radius replaces
     weight decay, a normalised step sets the lr and noise powers, a tangent step has no eps; a raw step and a
-    `SpectralBall` keep the optimizer's."""
+    `SpectralBall` keep the optimizer's lr, noise powers and eps."""
 
     def __init__(self, rules: list[tuple[Callable[[object, ParamGeometry], bool], Optimizer, Constraint | None]],
                  name: str):

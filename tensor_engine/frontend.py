@@ -1279,8 +1279,8 @@ class Traced:
                      base_steps: float | Run | tuple[float, float] | None = None, moving=joint,
                      confirmed: frozenset[str] = frozenset(),
                      reference_confirmed: frozenset[str] = frozenset(), stock: bool = False) -> list[dict]:
-        """`torch_bridge.param_groups` for the traced module: one group per trainable torch parameter (a tied one
-        once, a frozen one none), with its engine-scaled lr,
+        """`torch_bridge.param_groups` for the traced module: one group per torch parameter with an lr (a tied one
+        once; none for one frozen or ignored by the loss), with its engine-scaled lr,
         betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and weight decay (0
         unless ``base_weight_decay``), for the target asked for: `torch_optim.EngineOptimizer` with an engine
         ``optimizer`` descriptor (e.g. a `Sphere`), a torch.optim class with ``stock``. ``scale`` must be the one the

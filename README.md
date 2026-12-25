@@ -78,7 +78,7 @@ What they imply for plain MLPs and transformers (derived, not looked up):
 - **Verification: `stated` at best.** No coefficient is certified end to end yet. On every test graph each coefficient
   is `stated` or `undetermined`, none `proved` or `derived`, and the strict certificate checker certifies 71 of
   the 355 exponents it was run on (eight test graphs, Adam; `python -m tools.cert_whatif --strict`): it does not yet
-  accept every fact the Python derivation decides (across overlaps, depth tying, desideratum coverage).
+  accept every fact the Python derivation decides (first blockers by family: `tools/derivation_certificate.py`).
   From a clone with the core built (`python
   tools/build_core.py`; without it every coefficient reads uncertified, core unavailable), `python
   tools/derivation_certificate.py <model>` prints each solve's `certified k/n` (`--help` lists the models). `stated`
@@ -402,9 +402,9 @@ coefficients transfer automatically. Batch and duration transfer are less strong
 should be checked for the target workload.
 
 Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered): on `transformers`' `LlamaForCausalLM` and
-`timm`'s `VisionTransformer`, driven only through this API, the engine's optimal base lr stays within 0.75 octaves from
-width 64 to 512 (Llama 0.19; ViT 0.74, noise-limited) while SP's falls 0.5-0.8 octaves per width doubling; along depth
-(2 to 8) it was called transferring under a range rule since withdrawn, and has not been re-judged (`docs/findings.md`).
+`timm`'s `VisionTransformer`, driven only through this API, the engine's optimal base lr ranged over 0.19 octaves
+(Llama) and 0.74 (ViT) from width 64 to 512. It was called transferring along width and depth (2 to 8)
+under a range rule since withdrawn; neither axis has been re-judged (`docs/findings.md`).
 With no clipping and no 1-D decay in any arm, the transferred
 engine's paired test-loss excess over tuned SP at width 512 is +0.016 (1.3% of tuned SP's loss) on Llama, one-sided 95%
 bound +0.034 to +0.038 (2.8-3.1%; worse in 3/3 seeds), and +0.089 (5.5%) on ViT (3/3 seeds, bound not recorded). The
@@ -571,7 +571,8 @@ parameter with several uses) and every axis along which P_eff is not fixed has a
 prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff) or why it is undetermined (an
 uncertified estimate of P_eff, such as one kernel draw or the Poissonized collision count, decides nothing and is shown
 as advisory); `finite_width.declare` reads step one's crossovers at that P_eff. Neither changes a rule or predicts an
-optimum; `finite_width.moving` (`param_groups`' `moving=`) picks which branch of an lr envelope is executed.
+optimum. Passed as `param_groups`' `moving=` (opt-in; the default refuses), `finite_width.moving` executes, for a
+coefficient envelope whose branches move apart, the branch a declared P_eff decides.
 
 ### Quickstart: a decoder language model
 
@@ -710,7 +711,7 @@ update-RMS-matched Muon with a single lr does not transfer across width on its o
 **Reproduced from first principles:**
 - μP (SGD and Adam) and u-μP (but for its embedding lr, a recorded disagreement);
 - Muon, and Qiu et al. 2025's width, depth and blocking tables;
-- CompleteP (α = 1 derived) and Complete(d)P;
+- CompleteP (α = 1 derived; its unembedding gauge, decay and score factor are recorded disagreements) and Complete(d)P;
 - HyperP and nGPT's α ~ 1/L.
 
 **Disagreements with papers** are recorded and explained, never tuned away (`tests/references.py`). One example:
