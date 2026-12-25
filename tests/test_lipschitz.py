@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import derive, lipschitz as L, lipschitz_growth as G
+from tensor_engine import ADAM, derive, derive_for, lipschitz as L, lipschitz_growth as G
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
@@ -958,7 +958,7 @@ def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_paramete
     graph.loss(graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), graph.dim("out", width=1), "W"),
                CROSS_ENTROPY)
     graph.linear(graph.input("y", graph.dim("in2"), encoding="dense"), graph.dim("out2", width=1), "W_unused")
-    d = derive(graph)
+    d = derive_for(graph, ADAM)
     assert d.unreached == {"W_unused"} and not d.dropped
     assert G.weight_scales(L.certify(build(graph, derivation=d), SEQ), d).scales["W_unused__0|W_unused"] == \
         "W_unused: no derived rule"
@@ -998,7 +998,7 @@ def test_structurally_dropped_weights_add_no_assumptions():
     h = graph.bias(graph.input("x", dim, encoding="dense"), "b")
     h.producer.attrs["parameter_detached"] = True
     graph.loss(graph.linear(h, graph.dim("out"), "W"))
-    d = derive(graph)
+    d = derive_for(graph, ADAM)
     assert d.dropped == {"b"} and d.unstepped["b"] == ()
     certificate = L.certify(build(graph, derivation=d), SEQ)
     weights = G.weight_scales(certificate, d)
@@ -1010,7 +1010,7 @@ def test_growth_reads_the_claims(monkeypatch):
     """`claims.RESIDUAL_PRODUCT` gives the product of a stream's blocks' factors and `claims.GROWTH_ALGEBRA` combines
     the exponents: changing either changes the derived growth."""
     graph = models.prenorm_mlp_stack()
-    d = derive(graph)
+    d = derive_for(graph, ADAM)
     certificate = L.certify(build(graph, blocks=2, derivation=d), SEQ)
     scales = G.weight_scales(certificate, d)
     ((_, rows),) = G.exponents(certificate, scales).outputs.items()
@@ -1080,7 +1080,7 @@ def residual_stack(variant: str = "plain"):
 def _depth_exponents(graph, steps: bool = True) -> dict:
     """Each output constant's derived growth along depth, at 2 base blocks; checks the result states what it assumes
     (`lipschitz_growth.ASSUMED` and the normalisers' floors as Theta(1) premises)."""
-    d = derive(graph)
+    d = derive_for(graph, ADAM)
     certificate = L.certify(build(graph, blocks=2, derivation=d), SEQ)
     result = G.exponents(certificate, G.weight_scales(certificate, d, steps=steps))
     assert result.assumed == G.ASSUMED + tuple(f"premise {s} is Theta(1): {text}"
@@ -1111,7 +1111,7 @@ def test_a_loss_inside_the_blocks_leaves_depth_open():
     """A loss read inside a stream's blocks (an auxiliary loss) has no folded state past the first layer: the
     certificate says so (`unfolded`) and every growth along depth is open."""
     graph = residual_stack("aux")
-    d = derive(graph)
+    d = derive_for(graph, ADAM)
     certificate = L.certify(build(graph, blocks=2, derivation=d), SEQ)
     assert certificate.unfolded == "loss act is inside the blocks of stream stream"
     result = G.exponents(certificate, G.weight_scales(certificate, d))
@@ -1198,7 +1198,7 @@ def _stack_ray(rays, branch_scale=None):
     """The prenorm stack's certificate (2 base blocks), its weight growths and the derived growth of each constant along
     each of ``rays`` (by label and ray name)."""
     graph = models.prenorm_mlp_stack(branch_scale=branch_scale)
-    d = derive(graph)
+    d = derive_for(graph, ADAM)
     certificate = L.certify(build(graph, blocks=2, derivation=d), SEQ)
     scales = G.weight_scales(certificate, d, steps=False)
     ((_, rows),) = G.exponents(certificate, scales, rays=rays).outputs.items()
@@ -1252,7 +1252,7 @@ def test_rays_that_are_not_growth_rates_or_move_the_positions_are_refused_or_ope
     """A ray with a negative or all-zero rate or an axis the certificate lacks raises; one that moves an axis fixed by
     the certificate's seq_len is open (with the reason), while the axes that do not stay derived."""
     graph = models.attention_block()
-    d = derive(graph)
+    d = derive_for(graph, ADAM)
     certificate = L.certify(build(graph, HEADS, derivation=d), SEQ)
     scales = G.weight_scales(certificate, d)
     for ray in ({"width": -1}, {"width": 0}, {"height": 1}):
@@ -1268,7 +1268,7 @@ def test_a_zero_rate_stays_derived_and_a_zero_depth_rate_is_the_width_only_ray()
     """A zero rate on an axis the certificate fixes (seq) moves nothing: every constant stays derived and equals the
     width-only ray's. On the pre-norm stack, (width 1, depth 0) is the width-only ray (the block count is fixed)."""
     graph = models.attention_block()
-    d = derive(graph)
+    d = derive_for(graph, ADAM)
     certificate = L.certify(build(graph, HEADS, derivation=d), SEQ)
     scales = G.weight_scales(certificate, d)
     rays = {"width": WIDTH, "zero seq": {"width": 1, "seq": 0}}
