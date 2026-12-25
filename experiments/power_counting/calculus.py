@@ -16,6 +16,7 @@ from lp import Form, eliminate, reduce, var
 DERIVATIVE = {"abs": "odd", "odd": "abs", "pos": "pos"}
 ALL = object()                      # in place of a term's name: every term of the other factor at once
 MANY = 2                            # monomials the finder keeps in a term before naming their maximum
+DEEP = 2                            # rewritings by linearity nested at most this far
 SIGNAL = object()                   # in place of a draw: a loss signal of any direction
 PREMISES = {
     "data": "inputs and targets have bounded entries of order one",
@@ -99,6 +100,7 @@ class V:
     varies: dict | None = None      # fixed-size axis -> grounds: along it the init part is Gaussian, and no
                                     # constant matches it
     made: tuple | None = None       # (A, B, summed): the product it is
+    parts: tuple | None = None      # (A, B): the sum it is
     const: frozenset = frozenset()  # the axes along which the tensor is constant
     half: frozenset = frozenset()   # marks: the init part is nonzero only on the positive side of each sign
                                     # pattern, and inside each zone (a tensor's own unknown support)
@@ -170,6 +172,7 @@ class Env:
         self.dims, self.at, self.proving, self.sys = {a: Q(d) for a, d in dims.items()}, at or {}, proving, None
         self.tape, self.params, self.sites, self.uses, self.balances, self.premises = [], {}, [], [], [], set()
         self.recording, self.wholes, self.unknowns, self.floors, self.draws = False, {}, [], {}, {}
+        self.depth = 0                                              # rewritings by linearity under way
 
     def val(self, name):
         if self.proving and name not in self.at:
@@ -287,6 +290,13 @@ class Env:
                   key=lambda grounds: (len(PREMISES.keys() & grounds), "fresh" not in grounds, grounds))
         return found and (frozenset(source for source, _, _ in found), set(how), any(rows for _, _, rows in clean))
 
+    def _mixed(self, A, B, summed):
+        """The operands whose slices along the one summed fixed-size axis are spread and combined by the other, which
+        shares no other axis with them: no such combination is smaller."""
+        along = summed[0] if len(summed) == 1 and not self.size(summed) else None
+        return [X for X, Y in ((A, B), (B, A)) if along in X.spread
+                and not any(ax in Y.axes for ax in X.axes if ax != along)]
+
     def _lower(self, A, B, summed, image):
         """Lower exponent of (init part of A) x (init part of B) and what it rests on, where a rule gives one."""
         if A.lo is None or B.lo is None:
@@ -298,11 +308,9 @@ class Env:
             keeps = merge(*({ax: g for ax, g in X.spread.items() if ax not in summed} for X in (A, B)))
             kind = "spread" if image[2] else "varies"               # rows left: every combination; none: Gaussian
             return {"lo": both + self.size(summed) / 2, "rests": rests | image[1], kind: keeps}
-        along = summed[0] if len(summed) == 1 and not self.size(summed) else None
-        over = [X for X, Y in ((A, B), (B, A)) if along in X.spread
-                and not any(ax in Y.axes for ax in X.axes if ax != along)]
+        over = self._mixed(A, B, summed)
         if over:                                                    # no combination along one spread axis is smaller
-            return {"lo": both, "rests": rests.union({"spread"}, *(X.spread[along] for X in over))}
+            return {"lo": both, "rests": rests.union({"spread"}, *(X.spread[summed[0]] for X in over))}
         if any(ax in summed for t in A.tag ^ B.tag for ax in t.axes):
             return {}                                               # summands of both signs can cancel
         if not meet or plain(A) or plain(B):
@@ -320,6 +328,45 @@ class Env:
                 "spread": merge(*({ax: g for ax, g in X.spread.items()
                                    if ax not in Y.axes or all(a in X.spread for a in Y.axes)} for X, Y in pairs)),
                 "varies": merge(*(X.varies for X, Y in pairs if not Y.axes))}
+
+    def _sums(self, X, why):
+        """Each way X is a sum of two tensors: written as one, or as a product with one."""
+        if X.parts:
+            yield X.parts
+        for P, Z in (X.made[:2], X.made[1::-1]) if X.made else ():
+            if P.parts:
+                yield [self.mul(T, Z, X.made[2], why) for T in P.parts]
+
+    def _ways(self, X, Y, why, summed):
+        """The product of X and Y summed over ``summed`` (None: their sum), written other ways by linearity in X."""
+        for U, V in self._sums(X, why):
+            if summed is not None:
+                yield self.add(self.mul(U, Y, summed, why), self.mul(V, Y, summed, why), why)   # (U + V) Y = U Y + V Y
+            for P, Q in ((U, V), (V, U)) if summed is None else ():
+                if set(P.axes) <= set(Y.axes) or set(Y.axes) <= set(P.axes):
+                    yield self.add(self.add(Y, P, why), Q, why)     # (P + Q) + Y = (Y + P) + Q
+        for draw, vectors in (X.made[:2], X.made[1::-1]) if X.made and summed else ():
+            inside = [ax for ax in summed if ax not in draw.axes]   # a draw's image summed with Y is the draw's
+            if draw.leaf in self.draws and inside and not any(ax in Y.axes for ax in X.made[2]):   # image of the
+                outside = (*X.made[2], *(ax for ax in summed if ax in draw.axes))        # vectors summed with Y
+                yield self.mul(draw, self.mul(vectors, Y, inside, why), outside, why)
+
+    def _linear(self, A, B, why, summed=None):
+        """Where no rule bounds a product (``summed`` None: a sum) from below as it is written: the largest lower
+        exponent of the same tensor written another way by linearity, with its grounds. The premises its attempts
+        named stay only if one of them gave a bound."""
+        if self.depth == DEEP or A.lo is None or B.lo is None:
+            return {}
+        held = self.recording, set(self.premises), len(self.balances)
+        self.depth, self.recording = self.depth + 1, False
+        found = [Z for X, Y in ((A, B), (B, A)) for Z in self._ways(X, Y, why, summed) if Z.lo is not None]
+        self.depth, self.recording = self.depth - 1, held[0]
+        del self.balances[held[2]:]
+        if not found:
+            self.premises.intersection_update(held[1])
+            return {}
+        top = max(Z.lo.c for Z in found)
+        return {"lo": Form(top), "rests": frozenset({"linear", *min(sorted(Z.rests) for Z in found if Z.lo.c == top)})}
 
     def _record(self, out, inputs, why, back):
         if out.lo is not None and out.lo.c > single(out.up[None]).c:
@@ -359,10 +406,16 @@ class Env:
                 up[o] = self.join(up.get(o), term, why=why)
         image = self._image(A, B, summed) if None in up else None
         low = self._lower(A, B, summed, image) if self.proving and None in up else {}
-        keep = frozenset((draw, used, free, exact and free_of(Y, draw))     # a factor that rescales every entry
-                         for X, Y in ((A, B), (B, A)) if not summed and plain(Y)        # alike, and is free of the
-                         for draw, used, free, exact in X.src                           # draw or knows it through
-                         if free_of(Y, draw) or self._few(draw, used or frozenset(), Y))    # few images of its rows
+        mixed = self._mixed(A, B, summed)
+        # a Gaussian part keeps its size under a factor that rescales every entry alike, or mixes its vectors with
+        # spread slices, and that is free of the draw or knows it through few images of its rows
+        keep = frozenset((draw, used, free, exact and free_of(Y, draw))
+                         for X, Y in ((A, B), (B, A)) for draw, used, free, exact in X.src
+                         if (plain(Y) if not summed else Y in mixed and summed[0] not in self.draws[draw])
+                         and (free_of(Y, draw) or self._few(draw, used or frozenset(), Y)))
+        src = image[0] if image else keep
+        if self.proving and None in up and not (low or src):        # nothing is known of it as written
+            low = self._linear(A, B, why, summed)
         signs = A.tag ^ B.tag
         apart = [Y for X, Y in ((A, B), (B, A)) if any(free_of(Y, draw) for draw, *_ in X.src)]
         images = {(X.leaf, frozenset(ax for ax in summed if ax in X.axes), Y)   # a draw met from one side: an image
@@ -380,7 +433,7 @@ class Env:
                     carried = set(X.axes) | set(summed)             # and its own noise, on the axes the product keeps
                     noise |= {(draws | more, other - carried) for more, other in Y.noise}
         gone = {t for t in A.half | B.half if any(ax in summed for X in t for ax in X.axes)}
-        out = V(axes, up, **low, deps=deps, src=image[0] if image else keep, half=(A.half | B.half) - gone,
+        out = V(axes, up, **low, deps=deps, src=src, half=(A.half | B.half) - gone,
                 noise=frozenset(entry for entry in noise if entry[1]), made=(A, B, tuple(summed)),
                 const=frozenset(ax for ax in axes if all(ax in X.const or ax not in X.axes for X in (A, B))),
                 cap=None if A.cap is None or B.cap is None else A.cap + B.cap + self.size(summed),
@@ -428,6 +481,8 @@ class Env:
             if best:                                                # every largest part's sources: no operand is first
                 lo, tag, rests = min(best, key=lambda rule: sorted(rule[2]))[:3]
                 start |= {"lo": lo, "tag": tag, "rests": rests, "src": frozenset().union(*(rule[3] for rule in best))}
+            else:
+                start |= self._linear(A, B, why)
         if A.hp or B.hp:
             key = ",".join(sorted(filter(None, (A.hp, B.hp))))
             self.balances.append((key, A.up.get(None), B.up.get(None)))
@@ -437,6 +492,7 @@ class Env:
             noise |= {(draws, free) for draws, free in X.noise if q is None or not self.recording
                       and under(q, X.up.get(None), self.size(free) / 2)}
         out = V(big.axes, up, **start, deps=A.deps | B.deps, noise=frozenset(entry for entry in noise if entry[1]),
+                parts=(A, B),
                 cap=None if A.cap is None or B.cap is None else top(A.cap, B.cap),
                 floor=None if A.tag or B.tag else top(A.floor, B.floor))
         if not nested:

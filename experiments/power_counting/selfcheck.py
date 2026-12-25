@@ -171,12 +171,39 @@ assert reread(ones, tokens("t"), ("s", "t")).lo is None             # pooled ove
 assert reread(F.hom(F.data(("s", "v")), 1), tokens()).lo is None    # weights for each entry: a is no combination
 assert "s" not in reread(ones, tokens(), other=tokens()).varies     # other vectors: two may differ by a multiple of a
 
+family = F.mul(F.mul(F.data(("d",)), ones), W, ("d",))             # W^T c, the same for each s: summed with vectors
+assert "linear" in F.mul(family, tokens(), ("s",)).rests            # entry by entry, W's image of c summed with them
+assert F.mul(family, F.data(("s", "v")), ("s",)).lo is None         # (vectors that may cancel)
+pair = F.mul(W, F.one(("d", "s")), ("d",))                         # W's image of a positive family, summed with
+assert "linear" in F.mul(pair, F.one(("s", "t")), ("s",)).rests     # another: W's image of the two summed,
+assert F.mul(pair, F.one(("s", "d")), ("s",)).lo is None            # unless its d would be taken for the d inside
+small = F.mul(F.hom(family, 1), F.one(size=-1))                     # small, and knows W through the image itself
+both = F.add(family, small)
+assert not both.src and "linear" in F.mul(both, tokens(), ("s",)).rests     # (P + Q) Y = P Y + Q Y
+total = F.add(F.data(("v", "t")), F.mul(both, F.data(("s", "t"), distinct=("s",)), ("s",)))
+assert {"linear", "independent"} <= total.rests                     # (Y + P D) + Q D: mixed by D, P is still Gaussian
+G = Env({"a": 1, "d": 1, "s": 0}, {f"init:{p}": Q(-1, 2) for p in "KNM"}, proving=True)
+K, N, M = (G.param(p, tuple(axes), trained=False) for p, axes in (("K", "ad"), ("N", "ads"), ("M", "as")))
+image = G.mul(G.mul(K, G.hom(N, 1), ("d",)), G.hom(M, 1), ("a", "s"), "site")   # K's image of |N| |M|, which meet
+assert "linear" in image.rests and ("delocalised", "site") in G.premises   # entry by entry: a premise, and it stays
+known = G.mul(G.data(("s", "d"), distinct=("s",)), G.hom(G.mul(M, G.data(("a", "s")), ("a", "s")), 1))
+assert not G.mul(M, known, ("s",)).src                              # mixed along the draw's own axis: no source left
+assert G.mul(G.data(("a", "d"), distinct=("a",)), G.data(("a",)), ("a",)).lo is None    # nor along a growing axis
+H = Env({"n": 1, "d": 1, "s": 0}, {"init:W": Q(-1, 2), "d:W": Q(-1, 2), "eps": Q(0)}, proving=True)
+family, H.recording = H.mul(H.mul(H.data(("n",)), H.one(("s",))), H.param("W", ("n", "d")), ("n",)), True
+assert "linear" in H.mul(family, H.data(("s", "d"), distinct=("s",)), ("s",)).rests
+assert len(H.sites) == 1 and not H.uses                             # a rewriting is no site or use of the program,
+H.add(H.add(H.data(("d",)), H.mul(H.data(("d",)), H.one(size=-1))), H.hp("eps"))
+assert [key for key, _, _ in H.balances] == ["eps"]                 # nor are its sums balances;
+thin = H.mul(H.data(("s",)), H.one(size=-1))
+assert H.add(H.add(H.data(("s", "d")), thin), H.data(("d",))).lo is None    # a part that fits no sum is passed over
+
 assert not proved(reports["one unit", "sgd"], "init", "relu")       # the first plant, through the checker
 head = reports["attention", "adam"]                                 # the softmax backward is proved at init, and the
 assert all(head["onset"].values()) and proved(head, "Wq", "softmax")    # readout's small start hides it from the output
 assert not proved(head, "Wq", "output")
-whole = reports["block", "adam"]                                    # open in the block: the embedding and the first
-assert [p for p, ok in whole["onset"].items() if not ok] == ["E", "g1"]     # gain, each read at the query and the keys
+whole = reports["block", "adam"]                                    # every first step in the block is proved: the
+assert all(whole["onset"].values())                                 # embedding's and the first gain's by linearity
 assert "pooled" in proved(whole, "Wq", "exp") and "signal" not in proved(whole, "Wq", "exp")
 model, dims = attention(distinct=()), CASES["attention"][1]         # without distinct keys there is no such proof
 state, _, _ = derive(model, OPTS["adam"], dims)
