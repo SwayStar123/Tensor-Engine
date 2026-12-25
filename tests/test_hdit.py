@@ -4,7 +4,7 @@ from functools import partial
 import pytest
 import torch
 
-from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, solve
+from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, solve, derive_for
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Checked
 from tensor_engine.exponents import mono_max, mono_min
@@ -57,7 +57,7 @@ def declared_stacks(build=build_hdit):
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(build, images, (32, 64), LAYOUTS,
               stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False)
-    d = derive(t.graph, optimizer=ADAM)
+    d = derive_for(t.graph, ADAM)
     return t, d, parameterize(d, ADAM)
 
 
@@ -100,7 +100,7 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     """
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(build_hdit, images, (32, 64), LAYOUTS, check=False)
-    d = derive(t.graph, optimizer=ADAM)
+    d = derive_for(t.graph, ADAM)
     r = parameterize(d, ADAM)
     assert d.unresolved == [] and d.lazy() == {}
     for name in ("down.0.attn.qkv_proj.weight", "merge.proj.weight", "split.proj.weight", "mapping.up_proj.weight"):
@@ -166,7 +166,7 @@ def test_hdit_stacks_found_by_building_two_depths():
                   axes={"width": (32, 64), "depth_outer": (1, 2), "depth_mid": (1, 2)},
                   check=False)
     assert found.stacks == declared.stacks and found.bases == declared.bases
-    r_found = parameterize(derive(found.graph, optimizer=ADAM), ADAM)
+    r_found = parameterize(derive_for(found.graph, ADAM), ADAM)
     assert r_declared.keys() == r_found.keys()
     for k in r_declared:
         assert (r_found[k].init_std, r_found[k].lr, r_found[k].eps) == \
@@ -197,7 +197,7 @@ def test_independent_level_widths_derive_cross_level_rules():
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(build_hdit, images, None, LAYOUTS,
               axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False)
-    d = derive(t.graph, optimizer=ADAM)
+    d = derive_for(t.graph, ADAM)
     r = parameterize(d, ADAM)
     assert d.unresolved == [] and d.lazy() == {} and d.joint_optimality_unchecked == []
     assert sorted(d.coupled) == ["sigma[merge.proj.weight]", "sigma[split.proj.weight]"]
@@ -218,7 +218,7 @@ def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
     t = trace(build_hdit, images, None, LAYOUTS,
               axes={"width_outer": (32, 64), "width_mid": (64, 128), "depth_outer": (1, 2), "depth_mid": (1, 2)},
               check=False)
-    d = derive(t.graph, optimizer=ADAM)
+    d = derive_for(t.graph, ADAM)
     r = parameterize(d, ADAM)
     assert d.unresolved == [] and d.joint_optimality_unchecked == []
     for name in ("mid.0.attn.out_proj.weight", "mid.0.ff.down_proj.weight"):

@@ -13,7 +13,7 @@ from unittest import mock
 import torch
 from torch import nn
 
-from tensor_engine import (ADAM, claims, derive, derive_for, export_rules, lp, max_norm, parameterize, probes,
+from tensor_engine import (ADAM, claims, derive_for, export_rules, lp, max_norm, parameterize, probes,
                            rules_data)
 from tensor_engine import rulelang as lang
 from tensor_engine import uniqueness as uq
@@ -233,7 +233,7 @@ CAPTURE_FAULTS = {
 @functools.cache
 def _hand():
     """A two-layer derivation and its Adam rules, whose provenance ablations re-derive (`tests.test_rules_data`)."""
-    d = derive(_hand_graph())
+    d = derive_for(_hand_graph(), ADAM)
     return d, parameterize(d, ADAM)
 
 

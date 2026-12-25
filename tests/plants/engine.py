@@ -15,7 +15,7 @@ import pytest
 import torch
 from torch.utils.checkpoint import checkpoint
 
-from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, Propagation, derive_for,
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, Propagation, derive, derive_for,
                            effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
@@ -388,6 +388,12 @@ def _adam_transformer():
     return derive_for(transformer(), ADAM)
 
 
+@cache
+def _plain_mlp():
+    """The MLP's `derive` without an optimizer: no eps sizes, row steps or update reads recorded."""
+    return derive(mlp())
+
+
 def _adam_contract() -> tuple[str, ...]:
     """The update of Adam's contract on a transformer's hidden matrix."""
     d = _adam_transformer()
@@ -617,7 +623,15 @@ SOLVE = {
     "tensor_engine.solve:eps_mismatch": (
         Plant(lambda: solve.eps_mismatch(_adam_transformer(), SHAMPOO2),
               lambda: solve.eps_mismatch(_adam_transformer(), SOAP)),
-        Plant(_onset_claimed, lambda: solve.eps_mismatch(_adam_transformer(), SOAP))),
+        Plant(_onset_claimed, lambda: solve.eps_mismatch(_adam_transformer(), SOAP)),
+        Plant(lambda: solve.eps_mismatch(_plain_mlp(), ADAM), lambda: solve.eps_mismatch(_adam_transformer(), SOAP))),
+    "tensor_engine.solve:derive_for": (
+        Plant(lambda: derive_for(mlp(biases=False), ADAM, Assumptions(update_ranks=(("W_h1", Mono()),))),
+              lambda: derive_for(mlp(biases=False), ADAM, Assumptions()), raises=ValueError),
+        Plant(lambda: derive_for(mlp(biases=False).params, ADAM), lambda: derive_for(mlp(biases=False), ADAM),
+              raises=TypeError),
+        Plant(lambda: derive_for(mlp(biases=False), "adam"), lambda: derive_for(mlp(biases=False), ADAM),
+              raises=TypeError)),
     "tensor_engine.solve:start_independent": Plant(
         lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(Mono.of(width=Fraction(-3, 4)))),
         lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(W_HALF))),
@@ -762,12 +776,16 @@ PARTS = {
     "tensor_engine.contract:mismatch": (
         Plant(lambda: _contract_mismatch(True, MUON), lambda: _contract_mismatch(True, Chain(Elementwise(), "adam2"))),
         Plant(lambda: _contract_mismatch(False, ADAM), lambda: _contract_mismatch(True, ADAM))),
-    "tensor_engine.solve:structure_mismatch": Plant(
-        lambda: solve.structure_mismatch(_adam_transformer(), MUON),
-        lambda: solve.structure_mismatch(_adam_transformer(), Chain(Elementwise(), "adam_rebuilt"))),
-    "tensor_engine.parts:row_steps_mismatch": Plant(
-        lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), MUON),
-        lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), ADAM)),
+    "tensor_engine.solve:structure_mismatch": (
+        Plant(lambda: solve.structure_mismatch(_adam_transformer(), MUON),
+              lambda: solve.structure_mismatch(_adam_transformer(), Chain(Elementwise(), "adam_rebuilt"))),
+        Plant(lambda: solve.structure_mismatch(_plain_mlp(), ADAM),
+              lambda: solve.structure_mismatch(_adam_transformer(), Chain(Elementwise(), "adam_rebuilt")))),
+    "tensor_engine.parts:row_steps_mismatch": (
+        Plant(lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), MUON),
+              lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), ADAM)),
+        Plant(lambda: parts.row_steps_mismatch(_plain_mlp(), ADAM),
+              lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), ADAM))),
 }
 
 

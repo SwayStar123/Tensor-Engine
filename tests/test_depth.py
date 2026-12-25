@@ -46,7 +46,8 @@ def check(d, alpha, completep, vector_eps):
     (Fraction(1, 2), "COMPLETE_D_P_REST_WD_ALPHA_HALF"), (Fraction(1), "COMPLETE_D_P_REST_WD_ALPHA_ONE")])
 def test_hidden_norm_weight_decay_against_complete_d_p_rest_row(alpha, reference_name):
     """The engine's decay keeps lr*weight_decay constant, the table's 'Rest' row has no depth factor."""
-    d = derive(deep_transformer(branch_scale=Mono.of(depth=-alpha), biases=True), init_independent_of=("depth",))
+    d = derive_for(deep_transformer(branch_scale=Mono.of(depth=-alpha), biases=True), ADAM,
+                   init_independent_of=("depth",))
     rule = parameterize(d, ADAM)["ln_attn"]
     claimed = getattr(ref, reference_name)[("ln_attn", "weight_decay")]
     assert rule.weight_decay == -rule.lr
@@ -76,7 +77,7 @@ def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
 
 def test_alpha_half_imposed_scale_determines_effective_branch_scale():
     """An imposed branch exponent cannot be cancelled by shrinking the branch's last weight."""
-    d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True))
+    d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), ADAM)
     rules = parameterize(d, ADAM)
     assert rules["W_o"].init_std == Mono.of(width="-1/2")
     assert rules["W_q"].init_std == Mono.of(width="-1/2")
@@ -92,8 +93,8 @@ def test_alpha_below_half_is_unstable():
 
 def test_width_rules_unchanged_by_depth():
     from tensor_engine.model_zoo.models import transformer
-    wide = parameterize(derive(transformer(scale_heads=True, qk_norm=True)), ADAM)
-    deep = parameterize(derive(deep_transformer(), init_independent_of=("depth",)), ADAM)
+    wide = parameterize(derive_for(transformer(scale_heads=True, qk_norm=True), ADAM), ADAM)
+    deep = parameterize(derive_for(deep_transformer(), ADAM, init_independent_of=("depth",)), ADAM)
     for name in ["W_q", "W_up", "unembed", "embed"]:
         ref = wide[name + "0"] if name not in ("unembed", "embed") else wide[name]
         assert deep[name].init_std == ref.init_std
@@ -104,7 +105,8 @@ def test_incoherent_local_changes_limit_depth_correction_to_stream_writers(monke
     """Counterfactual change to the stated depth-coherence policy: if update-driven changes rotated by a block's random
     weights added incoherently over depth, alpha = 1/2 would need the L^-1/2 LR factor only on stream writers."""
     patch_depth_coherence(monkeypatch, local="independent")
-    d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
+    d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), ADAM,
+                   init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     assert d.unresolved == [] and d.lazy() == {}
     for name in ("W_o", "W_down", "b_o", "b_down"):
@@ -124,7 +126,8 @@ def test_prop_coherence_separates_alpha_one_from_alpha_half(monkeypatch):
 
     def rules(alpha, prop):
         patch_depth_coherence(monkeypatch, prop=prop)
-        d = derive(deep_transformer(branch_scale=Mono.of(depth=alpha), biases=True), init_independent_of=("depth",))
+        d = derive_for(deep_transformer(branch_scale=Mono.of(depth=alpha), biases=True), ADAM,
+                       init_independent_of=("depth",))
         assert d.unresolved == []
         return {k: (r.lr, r.eps, r.init_std) for k, r in parameterize(d, ADAM).items()}
     assert rules("-1", "aligned") == rules("-1", "independent")

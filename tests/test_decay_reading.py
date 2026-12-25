@@ -9,7 +9,7 @@ from functools import cache
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, DerivationError, Envelope, Mono, derive, derive_for, export_rules, load_rules,
+from tensor_engine import (ADAM, SGD, DerivationError, Envelope, Mono, derive_for, export_rules, load_rules,
                            parameterize)
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.decay_reading import (DECAY_BOX, DECAY_EDGE, DECAY_FIXED_POINT, DECAY_HORIZON, DecayReading,
@@ -204,7 +204,7 @@ def test_the_horizon_edge_follows_the_box_bound():
 def test_fixed_point_reading_is_completeps_alpha_half_decay():
     """The papers' alpha = 1/2 decay cells the default reading disagrees with (CompleteP's hidden lr*lambda ~ L^-1/2,
     Complete(d)P's 'Rest' gain row) are the fixed-point reading's, which a large-c coherent run chooses."""
-    d = derive(deep_transformer(branch_scale=HALF, biases=True), init_independent_of=("depth",), optimizer=ADAM)
+    d = derive_for(deep_transformer(branch_scale=HALF, biases=True), ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM, run=RUNS[2])
     records = {**{("COMPLETEP_ALPHA_HALF", name): claimed for (name, quantity), claimed
                   in ref.COMPLETEP_ALPHA_HALF.items() if quantity == "weight_decay"},

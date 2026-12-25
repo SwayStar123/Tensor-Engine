@@ -1338,9 +1338,9 @@ def test_moe_block_derives_under_sgd():
 
 
 def test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step():
-    """`derive` reads a stream after a readout at its start's change, which SGD's steps do not support: parameterize
-    refuses rather than render rates that `derive_for(graph, SGD)` would not give."""
-    d = derive(readout_into_stack(final_norm=True))
+    """`derive_for(graph, ADAM)` reads a stream after a readout at its start's change, which SGD's steps do not
+    support: parameterize refuses rather than render rates that `derive_for(graph, SGD)` would not give."""
+    d = derive_for(readout_into_stack(final_norm=True), ADAM)
     assert d.assumptions.grown_starts == ("mid",)
     parameterize(d, ADAM)
     with pytest.raises(ValueError, match="a step growing with the gradient does not support"):

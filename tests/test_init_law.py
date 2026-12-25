@@ -10,7 +10,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, trace, validate
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, trace, validate
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
 from tensor_engine.init_law import InitLaw, plan_stated, stated, vector_like
@@ -67,7 +67,7 @@ class Convolutions(nn.Module):
 @pytest.fixture(scope="module")
 def convolutions():
     traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
-    return traced, parameterize(derive(traced.graph), ADAM)
+    return traced, parameterize(derive_for(traced.graph, ADAM), ADAM)
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
@@ -95,7 +95,7 @@ def test_traced_init_refuses_a_model_built_at_another_scale(convolutions):
 def test_traced_init_draws_a_transposed_embedding_orthogonal():
     """nn.Embedding stores the engine's (d, vocab) matrix as (vocab, d); a tied head reads the same matrix."""
     traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     model = GPT(64, tied=True)
     traced.init_(model, rules, {"width": 64}, init_law="orthogonal")
     plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 64}, "orthogonal")}
@@ -108,7 +108,7 @@ def test_graph_model_draws_a_raw_stored_table_orthogonal():
     """A traced graph's GraphModel stores nn.Embedding's table raw, (vocab, d), and reads it through a transposing
     parameter map: the draw is orthogonal in that layout."""
     traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, d, parameterize(d, ADAM), Shape(base, traced.ratios({"width": 32}), {}),
                        init_law="orthogonal")
@@ -122,7 +122,7 @@ def test_graph_model_draws_group_members_orthogonal_and_keeps_its_gaussian_draw(
     d, experts = g.dim("d", width=1), g.dim("experts", width=1)
     h = g.grouped(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), experts, d, "W_e")
     g.loss(g.linear(g.reshape(h, (g.dim("flat", width=2),), "flat"), g.dim("out"), "head"))
-    d_ = derive(g)
+    d_ = derive_for(g, ADAM)
     rules = parameterize(d_, ADAM)
     shape = Shape({"vocab": 16, "d": 32, "experts": 4, "flat": 128, "out": 8}, {"width": 1.0}, {})
     model = GraphModel(g, d_, rules, shape, init_law="orthogonal")
@@ -312,7 +312,7 @@ def test_traced_init_returns_the_stated_assumptions(law, convolutions):
 
 def test_graph_model_draws_uniform_with_the_gaussian_draws_std():
     graph = mlp(depth=2, zero_bias=False)
-    d = derive(graph)
+    d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM)
     shape = Shape({"in": 32, "hidden": 128, "out": 16}, {"width": 1.0}, {})
     torch.manual_seed(0)

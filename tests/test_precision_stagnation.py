@@ -5,7 +5,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, MultiplierFree, UnitInit, derive, parameterize
+from tensor_engine import ADAM, MUON, SGD, MultiplierFree, UnitInit, derive, parameterize, derive_for
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
@@ -154,7 +154,7 @@ def test_unchanged_fraction_limits():
 def test_ratio_is_adam_lr_over_stored_weight_scale(graph, gauge):
     # Adam's stored step is its lr; a randomly initialised group's stored weight is its init std (sigma dominates);
     # a zero-init group's weight is its accumulated updates, one step's scale on the derivation's axes (`ParamScales`)
-    d = derive(graph)
+    d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM, gauge)
     checked = 0
     for name, (quantity, assumes) in ratio(d, ADAM).items():

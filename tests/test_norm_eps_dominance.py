@@ -303,7 +303,7 @@ def _module_read(norm, net=DENSE):
         def build(width):
             return module(width, lambda n: norm(n, eps=eps))
         traced = trace(build, example, (16, 32), layout, objective=CROSS_ENTROPY)
-        d = derive(traced.graph)
+        d = derive_for(traced.graph, ADAM)
         return norm_eps_dominance(_declared(build, example, traced, d), seeds=SEEDS)
     return read
 
@@ -329,14 +329,14 @@ def test_a_module_op_without_a_recorded_layout_is_unmeasured():
     example, layout = DENSE[1:]
     traced = trace(build, example, (16, 32), layout, objective=CROSS_ENTROPY)
     traced.executed_layouts.clear()
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     found = norm_eps_dominance(_declared(build, example, traced, d), seeds=1)
     assert not found.margins and not found.confirmed
     assert all("no recorded layout" in reason for reason in found.unmeasured.values()) and found.unmeasured
 
 
 def test_a_graph_without_a_base_build_is_unmeasured():
-    found = norm_eps_dominance(ShippedModel(derive(_norm_mlp("rms", 1e-5)), ADAM))
+    found = norm_eps_dominance(ShippedModel(derive_for(_norm_mlp("rms", 1e-5), ADAM), ADAM))
     assert found.unmeasured.keys() == {"norm"} and "no base build" in found.unmeasured["norm"]
     assert not found.confirmed and not found.refuted
 
@@ -401,7 +401,7 @@ def _pre_norm_stack(kind):
         return PreNormStack(width, depth, lambda n: norm(n, eps=1e-5), scale, offset)
     traced = trace(build, example, None, {"x": "BF"}, axes={"width": (32, 64), "depth": (1, 2)},
                    objective=CROSS_ENTROPY)
-    return build, example, traced, derive(traced.graph)
+    return build, example, traced, derive_for(traced.graph, ADAM)
 
 
 @pytest.mark.parametrize("kind", SMALL_STREAMS)
@@ -482,7 +482,7 @@ def test_negative_control_the_module_check_refutes_on_the_users_small_dense_data
         def example(model):
             return (torch.randn(8, 16) * scale,)
         traced = trace(build, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
-        d = derive(traced.graph)
+        d = derive_for(traced.graph, ADAM)
         return norm_eps_dominance(_declared(build, example, traced, d), seeds=SEEDS)
     assert read(1.0).confirmed
     small = read(1e-3)
@@ -506,7 +506,7 @@ def default_eps_case():
     def example(model):
         return (torch.randn(8, 16),)
     traced = trace(_ScaledDefaultEps, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return example, traced, d, _module_attenuation(traced, d, example)
 
 
@@ -643,7 +643,7 @@ def test_a_module_traced_on_a_synthetic_example_is_not_confirmed_by_default():
     def example(model):
         return (torch.randn(8, 16),)            # a tracing example, not the user's data
     traced = trace(build, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     model = build(traced.bases["width"])
     traced.init_(model, parameterize(d, ADAM), dict(traced.bases))
     with torch.no_grad():

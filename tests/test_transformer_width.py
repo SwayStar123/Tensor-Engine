@@ -51,7 +51,7 @@ def test_attention_scale_without_alignment_is_1_over_sqrt_d():
 
 
 def test_complete_d_p_transformer():
-    d = derive(transformer(scale_heads=True, qk_norm=True, glu=True))
+    d = derive_for(transformer(scale_heads=True, qk_norm=True, glu=True), ADAM)
     rules = parameterize(d, ADAM)
     for (param, quantity), claimed in ref.COMPLETE_D_P_TRANSFORMER.items():
         r = rules[param]
@@ -67,7 +67,7 @@ def test_shared_qk_norm_epsilon_sits_at_its_init_gradient():
     sits at the run's smaller reading under either gradient assumption (`solve.size_eps`)."""
     grads, eps = {}, {}
     for scale in ("training", "init"):
-        d = derive(transformer(scale_heads=True, qk_norm=True), Assumptions(gradient_scale=scale))
+        d = derive_for(transformer(scale_heads=True, qk_norm=True), ADAM, Assumptions(gradient_scale=scale))
         grads[scale], eps[scale] = d.params["q_norm0"].grad, parameterize(d, ADAM)["q_norm0"].eps
     assert grads == {"training": Mono(), "init": n("-1/2")} and eps["training"] == eps["init"] == grads["init"]
 

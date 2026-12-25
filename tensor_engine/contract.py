@@ -148,8 +148,8 @@ def stock_mismatch(recorded: Contract | None, stock: str) -> str | None:
     """Why a rule naming torch.optim ``stock`` cannot run as that class's groups under its contract ``recorded`` (none,
     or one recording another class); None where it records ``stock``."""
     if recorded is None:
-        return (f"its rule names torch.optim.{stock} but records no optimizer contract (rendered from derive() without "
-                "an optimizer, or loaded from data without one), so that class is unchecked: render the rules with "
+        return (f"its rule names torch.optim.{stock} but records no optimizer contract (not rendered by parameterize, "
+                "e.g. loaded from data without one), so that class is unchecked: render the rules with "
                 "parameterize(derive_for(graph, optimizer), optimizer)")
     why = describes(recorded.update, "stock", stock)
     return None if why is None else f"its optimizer contract does not name torch.optim.{stock}: it {why}"
@@ -160,8 +160,8 @@ def mismatch(recorded: Contract | None, optimizer: Optimizer, param, geometry: P
     differing item); None where its contract is the recorded one."""
     derive = f"derive again with parameterize(derive_for(graph, {optimizer.name}), {optimizer.name})"
     if recorded is None:
-        return (f"its rule records no optimizer contract (rendered from derive() without an optimizer, or loaded from "
-                f"data without one), so the step it would execute is unchecked: {derive}")
+        return (f"its rule records no optimizer contract (not rendered by parameterize, e.g. loaded from data without "
+                f"one), so the step it would execute is unchecked: {derive}")
     asked = update_contract(optimizer, param, geometry)
     if asked.update == recorded.update:
         return None
