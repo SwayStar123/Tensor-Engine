@@ -1,7 +1,7 @@
 /- Proofs of the generated claim statements of area AttentionLimit (`TensorEngine/Generated/AttentionLimit.lean`, generated
    from `tensor_engine/claims/attention_limit.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/AttentionLimit/`:
    `LinProg` (linear-coefficient NETSOR⊤+ programs: master theorem without rank hypothesis), `Tags` / `Forms` /
-   `RankDep` / `FormsOrder` / `FormsPl` (the attention program, its well-orderedness and pseudo-Lipschitz coefficients),
+   `FormsOrder*` / `FormsPl` (the attention program, its well-orderedness and pseudo-Lipschitz coefficients),
    `Net` / `Grad` (the executed network and its gradient), `Exec1`-`Exec5` (the program is T executed SGD steps),
    `Init` (the sign-flip symmetry), `Limit` (the limits); round 6: `Step2` (the algebra of the limit calculus for the
    second step's scores); round 7 (T14 A): `MCalc` (the limit row map as a calculus on L²(γ), in `Programs/General/X`), `Pos` (instruction positions

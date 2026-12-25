@@ -2058,17 +2058,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
-- **Proof automation (instance tax, regularity).** Measured: Transformer obligations 1-5 (numbering, invariant, row
-  regularity, executed = program, init law) are 49% of its non-definition lines, not the predicted >70%. `Plx`/`PlT`
-  are `fun_prop` predicates (`disch := assumption` discharges `Lip` premises; ≤ 10% elaboration cost). A `by fun_prop`
-  sweep of 128 multi-line `Measurable` / `Continuous` proofs (66 files) kept 1: the rest split cases or unfold. Open:
-  - tag `PB`, `PolyBounded`, `LocPL`, `QPL`, `MsStab` and drop the hand closure proofs they make redundant; merge
-    `plx_sum` (`X/MlpT.lean`) into the tagged `Plx.sum'` (`LinProg.lean`), beside `Plx`;
-  - move the `Stab.ms` positivity extension (`ResidualLimit/OneStep.lean`) beside `Stab.ms` (2.4k-module rebuild);
-  - `Core/Netsor` compile → `AdamNet.FNet` (`Tag = Fin instrs.length`, `N = Numbering.ofKey val`, WF from
-    `compile_wf`) so `net_wf` / `net_reg` come from `FwdReg`; open: the readout seed and the `Kernel` → `FE` map;
-  - ResidualLimit / PreNormLimit `Layout` / `Order` / `RowsCongr` (~940 lines, near-copies) onto a `Fintype` role tag,
-    `Numbering.ofKey` and `RankDep`.
 - **O35 interval ops unchecked against torch.** `Ival.log1p`, `sin`, `softplus`, `abs`, `sign` (core activation and
   nested-moment programs) have no Lean-vs-torch spot check; the order-one mirror skips them (no integrand reads them).
 - **Sorry scan blind to cached modules.** `test_lake_build_everything` reads `sorry` from lake's replayed warnings; a

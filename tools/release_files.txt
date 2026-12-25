@@ -931,6 +931,7 @@ formal/TensorEngine/Proofs/AttentionLimit/Exec5.lean
 formal/TensorEngine/Proofs/AttentionLimit/ExecGen.lean
 formal/TensorEngine/Proofs/AttentionLimit/Forms.lean
 formal/TensorEngine/Proofs/AttentionLimit/FormsOrder.lean
+formal/TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean
 formal/TensorEngine/Proofs/AttentionLimit/FormsPl.lean
 formal/TensorEngine/Proofs/AttentionLimit/Grad.lean
 formal/TensorEngine/Proofs/AttentionLimit/Gram.lean
@@ -944,7 +945,6 @@ formal/TensorEngine/Proofs/AttentionLimit/Net.lean
 formal/TensorEngine/Proofs/AttentionLimit/NetFloat.lean
 formal/TensorEngine/Proofs/AttentionLimit/NetGenEq.lean
 formal/TensorEngine/Proofs/AttentionLimit/Pos.lean
-formal/TensorEngine/Proofs/AttentionLimit/RankDep.lean
 formal/TensorEngine/Proofs/AttentionLimit/Recon.lean
 formal/TensorEngine/Proofs/AttentionLimit/RowEval.lean
 formal/TensorEngine/Proofs/AttentionLimit/Softmax.lean

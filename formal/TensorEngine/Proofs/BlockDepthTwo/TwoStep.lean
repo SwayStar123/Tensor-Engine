@@ -180,12 +180,15 @@ theorem corr_changed_signals_bound {R D E : ℝ} (hR : 0 ≤ R) (hD : 0 ≤ D) (
   have h1 : |corr A B dx d| ≤ R ^ 2 * E * D := by
     refine (abs_corr_le hR hA hB dx d).trans ?_
     gcongr
+    exact nrm_nonneg d
   have h2 : |corr A B x dd| ≤ R ^ 2 * D * E := by
     refine (abs_corr_le hR hA hB x dd).trans ?_
     gcongr
+    exact nrm_nonneg dd
   have h3 : |corr A B dx dd| ≤ R ^ 2 * E * E := by
     refine (abs_corr_le hR hA hB dx dd).trans ?_
     gcongr
+    exact nrm_nonneg dd
   calc |corr A B dx d + corr A B x dd + corr A B dx dd|
       ≤ (|corr A B dx d| + |corr A B x dd|) + |corr A B dx dd| :=
         (abs_add_le _ _).trans (add_le_add (abs_add_le _ _) le_rfl)

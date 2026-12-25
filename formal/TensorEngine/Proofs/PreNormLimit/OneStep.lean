@@ -77,8 +77,7 @@ lemma abs_rr_sub_le (hε : 0 < ε) (x y : Fin n → ℝ) : |rr ε x - rr ε y| �
     rw [hms]
     refine (abs_avg_le _ _).trans ?_
     have h2 : nrm (fun i => x i + y i) ≤ nrm x + nrm y := nrm_add_le x y
-    gcongr
-    exact h2.trans (add_le_add (nrm_le_rr hε x) (nrm_le_rr hε y))
+    exact mul_le_mul_of_nonneg_left (h2.trans (add_le_add (nrm_le_rr hε x) (nrm_le_rr hε y))) (nrm_nonneg _)
   have h3 : (rr ε x - rr ε y) * (rr ε x + rr ε y) = Stab.ms x - Stab.ms y := by
     have : (rr ε x - rr ε y) * (rr ε x + rr ε y) = rr ε x ^ 2 - rr ε y ^ 2 := by ring
     rw [this, rr_sq hε, rr_sq hε]
@@ -110,7 +109,8 @@ theorem nrm_nz_sub_le (hε : 0 < ε) (γ : ℝ) (x y : Fin n → ℝ) :
       rw [abs_sub_comm]
       exact abs_rr_sub_le hε x y
     calc |rr ε y - rr ε x| / (rr ε x * rr ε y) * nrm y ≤ p / (rr ε x * rr ε y) * rr ε y :=
-          by gcongr; exact nrm_le_rr hε y
+          mul_le_mul (div_le_div_of_nonneg_right hr (mul_pos hx hy).le) (nrm_le_rr hε y) (nrm_nonneg _)
+            (by positivity)
       _ = p / rr ε x := by field_simp
       _ ≤ p / Real.sqrt ε := by
           exact div_le_div_of_nonneg_left hp0 hs (rr_ge hε x)
@@ -262,6 +262,7 @@ theorem nrm_netDk_le (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl)
       have hBl' : 0 ≤ (1 + 8 * |c| * Bd * (2 * |γ| / Real.sqrt ε)) ^ k * (Bl * nrm v) := by
         have := hb.hBd
         have := hb.hBl
+        have := nrm_nonneg v
         positivity
       have h6 : nrm (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c (W (L - (k + 1))) x δ) x)
           ≤ 2 * |γ| / Real.sqrt ε * (|c| * Bd * (8 * nrm δ)) :=
@@ -334,11 +335,13 @@ theorem oneStep_stream (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl)
   have hb2 : 1 ≤ 1 + 8 * |c| * Bd * K := by
     have := mul_nonneg (mul_nonneg (abs_nonneg c) hBd) hK
     nlinarith
-  have hD0 : 0 ≤ D := by positivity
+  have hD0 : 0 ≤ D := by
+    have := nrm_nonneg v
+    positivity
   have hκ0 : 0 ≤ κ := by positivity
   have hD : ∀ k, k ≤ L → nrm (netDk act dact dl ε γ c L W u v k) ≤ D := fun k hk =>
     (nrm_netDk_le W u v hε hb hW k hk).trans
-      (mul_le_mul_of_nonneg_right (pow_le_pow_right₀ hb2 hk) (by positivity))
+      (mul_le_mul_of_nonneg_right (pow_le_pow_right₀ hb2 hk) (mul_nonneg hBl (nrm_nonneg v)))
   set a : ℕ → ℝ := fun l => nrm (fun i => netX act ε γ c st.2.1 st.1 l i - netX act ε γ c W u l i) with ha
   have ha0 : a 0 ≤ |ηu| * D := by
     have e : (fun i => netX act ε γ c st.2.1 st.1 0 i - netX act ε γ c W u 0 i)
@@ -383,7 +386,7 @@ theorem oneStep_stream (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl)
         calc (A * |γ|) * (A * |γ|) = A * A * (|γ| * |γ|) := by ring
           _ = A * A * γ ^ 2 := by rw [this]; ring
       rw [← h6]
-      exact hip1.trans (by gcongr)
+      exact hip1.trans (mul_le_mul hz0n hz1n (nrm_nonneg _) (by positivity))
     have hδn : nrm δ ≤ D := hD _ (by omega)
     have hcoef : |-(c * (ηW * c * ip))| = |c| * (|ηW| * |c|) * |ip| := by
       rw [abs_neg, abs_mul, abs_mul, abs_mul]
@@ -399,7 +402,8 @@ theorem oneStep_stream (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl)
       have hc0 : 0 ≤ |c| * (|ηW| * |c|) := by positivity
       calc |c| * (|ηW| * |c|) * |ip| * nrm δ
           ≤ |c| * (|ηW| * |c|) * (A * A * γ ^ 2) * D :=
-            by gcongr
+            mul_le_mul (mul_le_mul_of_nonneg_left hip2 hc0) hδn (nrm_nonneg _)
+              (mul_nonneg hc0 (by positivity))
         _ = κ := rfl
     calc nrm (fun i => (Δ i + c * Ops.linear (1 / Real.sqrt n) (W l) (fun j => z1 j - z0 j) i)
             + (-(c * (ηW * c * ip))) * δ i)

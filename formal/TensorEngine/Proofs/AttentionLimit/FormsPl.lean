@@ -2,7 +2,7 @@
    the forms are built from basis forms by sums and products with moments, the loss derivative (Lipschitz) of an
    output moment, and softmax weights of score moments (2-Lipschitz). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AttentionLimit.FormsOrder
+import TensorEngine.Proofs.AttentionLimit.FormsOrder2
 import TensorEngine.Proofs.AttentionLimit.Softmax
 
 open Finset

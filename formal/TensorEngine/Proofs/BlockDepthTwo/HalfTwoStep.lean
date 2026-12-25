@@ -140,6 +140,8 @@ lemma trained_tangent_coarse_interval {c a χ R M U K : ℝ}
   calc nrm v * (M ^ 2 * Real.exp _ * ((L : ℝ) * (|c| * U ^ 2)) * nrm u)
       ≤ K * (M ^ 2 * Real.exp _ * ((L : ℝ) * (|c| * U ^ 2)) * K) := by
         gcongr
+        have := nrm_nonneg u
+        positivity
     _ = _ := by ring
 
 /-- Both rank-one updates inherit their depth scale from the actual forward and backward signals. -/
