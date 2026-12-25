@@ -1,0 +1,761 @@
+{
+ "case": "hyperp",
+ "scales": [
+  {
+   "scale": {
+    "width": 32
+   },
+   "reference": {
+    "width": 16
+   },
+   "ways": {
+    "engine": {
+     "fc1.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc1.bias": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.weight": {
+      "lr": 0.0021213203435596424,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.bias": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.003,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "loaded_engine": {
+     "fc1.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc1.bias": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.weight": {
+      "lr": 0.0021213203435596424,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.bias": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.003,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "base_mappings": {
+     "fc1.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc1.bias": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.weight": {
+      "lr": 0.0021213203435596424,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.bias": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.003,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "two_hop": {
+     "fc1.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc1.bias": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.weight": {
+      "lr": 0.0021213203435596424,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.bias": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.003,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    }
+   },
+   "refused": {
+    "stock": "UnsupportedMeasurementError: fc2.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer",
+    "stock_descriptor": "UnsupportedMeasurementError: fc2.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer",
+    "loaded_stock": "UnsupportedMeasurementError: fc2.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer",
+    "codegen": "UnsupportedMeasurementError: fc2.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer",
+    "codegen_loaded": "UnsupportedMeasurementError: fc2.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer",
+    "read_optimizer": "NotImplementedError: not applicable: torch.optim has no class for this descriptor"
+   },
+   "expected": {
+    "fc1.weight": {
+     "lr": 0.003,
+     "eps": 5e-09,
+     "weight_decay": 0.01,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "fc1.bias": {
+     "lr": 0.003,
+     "eps": 5e-09,
+     "weight_decay": 0.01,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "fc2.weight": {
+     "lr": 0.0021213203435596424,
+     "eps": 1e-08,
+     "weight_decay": 0.0,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "fc2.bias": {
+     "lr": 0.003,
+     "eps": 5e-09,
+     "weight_decay": 0.01,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "head.weight": {
+     "lr": 0.003,
+     "eps": 1e-08,
+     "weight_decay": 0.0,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    }
+   },
+   "setup": {
+    "traced": {
+     "init": {
+      "fc1.weight": {
+       "kind": "normal",
+       "planned": 0.20163899660110474,
+       "executed_rms": 0.20112141245873855,
+       "numel": 256
+      },
+      "fc1.bias": {
+       "kind": "normal",
+       "planned": 0.20027217268943787,
+       "executed_rms": 0.20312190839820787,
+       "numel": 32
+      },
+      "fc2.weight": {
+       "kind": "normal",
+       "planned": 0.10401498526334763,
+       "executed_rms": 0.10079861900243518,
+       "numel": 1024
+      },
+      "fc2.bias": {
+       "kind": "normal",
+       "planned": 0.15521590411663055,
+       "executed_rms": 0.1515148373356807,
+       "numel": 32
+      },
+      "head.weight": {
+       "kind": "normal",
+       "planned": 0.052900563925504684,
+       "executed_rms": 0.04854636710661267,
+       "numel": 64
+      }
+     },
+     "applied_multipliers": {},
+     "planned_multipliers": {}
+    },
+    "loaded": {
+     "init": {
+      "fc1.weight": {
+       "kind": "normal",
+       "planned": 0.20163899660110474,
+       "executed_rms": 0.20112141245873855,
+       "numel": 256
+      },
+      "fc1.bias": {
+       "kind": "normal",
+       "planned": 0.20027217268943787,
+       "executed_rms": 0.20312190839820787,
+       "numel": 32
+      },
+      "fc2.weight": {
+       "kind": "normal",
+       "planned": 0.10401498526334763,
+       "executed_rms": 0.10079861900243518,
+       "numel": 1024
+      },
+      "fc2.bias": {
+       "kind": "normal",
+       "planned": 0.15521590411663055,
+       "executed_rms": 0.1515148373356807,
+       "numel": 32
+      },
+      "head.weight": {
+       "kind": "normal",
+       "planned": 0.052900563925504684,
+       "executed_rms": 0.04854636710661267,
+       "numel": 64
+      }
+     },
+     "applied_multipliers": {},
+     "planned_multipliers": null
+    }
+   },
+   "setup_expected": {
+    "fc1.weight": {
+     "kind": "normal",
+     "init": 0.20163899660110474,
+     "multiplier": 1.0
+    },
+    "fc1.bias": {
+     "kind": "normal",
+     "init": 0.20027217268943787,
+     "multiplier": 1.0
+    },
+    "fc2.weight": {
+     "kind": "normal",
+     "init": 0.10401498526334763,
+     "multiplier": 1.0
+    },
+    "fc2.bias": {
+     "kind": "normal",
+     "init": 0.15521590411663055,
+     "multiplier": 1.0
+    },
+    "head.weight": {
+     "kind": "normal",
+     "init": 0.052900563925504684,
+     "multiplier": 1.0
+    }
+   }
+  },
+  {
+   "scale": {
+    "width": 128
+   },
+   "reference": {
+    "width": 16
+   },
+   "ways": {
+    "engine": {
+     "fc1.weight": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc1.bias": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.weight": {
+      "lr": 0.0010606601717798212,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.bias": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.003,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "loaded_engine": {
+     "fc1.weight": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc1.bias": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.weight": {
+      "lr": 0.0010606601717798212,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.bias": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.003,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "base_mappings": {
+     "fc1.weight": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc1.bias": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.weight": {
+      "lr": 0.0010606601717798212,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.bias": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.003,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "two_hop": {
+     "fc1.weight": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc1.bias": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.weight": {
+      "lr": 0.0010606601717798212,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "fc2.bias": {
+      "lr": 0.003,
+      "eps": 1.25e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.003,
+      "eps": 1e-08,
+      "weight_decay": 0.0,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    }
+   },
+   "refused": {
+    "stock": "UnsupportedMeasurementError: fc2.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer",
+    "stock_descriptor": "UnsupportedMeasurementError: fc2.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer",
+    "loaded_stock": "UnsupportedMeasurementError: fc2.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer",
+    "codegen": "UnsupportedMeasurementError: fc2.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer",
+    "codegen_loaded": "UnsupportedMeasurementError: fc2.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer",
+    "read_optimizer": "NotImplementedError: not applicable: torch.optim has no class for this descriptor"
+   },
+   "expected": {
+    "fc1.weight": {
+     "lr": 0.003,
+     "eps": 1.25e-09,
+     "weight_decay": 0.01,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "fc1.bias": {
+     "lr": 0.003,
+     "eps": 1.25e-09,
+     "weight_decay": 0.01,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "fc2.weight": {
+     "lr": 0.0010606601717798212,
+     "eps": 1e-08,
+     "weight_decay": 0.0,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "fc2.bias": {
+     "lr": 0.003,
+     "eps": 1.25e-09,
+     "weight_decay": 0.01,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "head.weight": {
+     "lr": 0.003,
+     "eps": 1e-08,
+     "weight_decay": 0.0,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    }
+   },
+   "setup": {
+    "traced": {
+     "init": {
+      "fc1.weight": {
+       "kind": "normal",
+       "planned": 0.20163899660110474,
+       "executed_rms": 0.20377126525760153,
+       "numel": 1024
+      },
+      "fc1.bias": {
+       "kind": "normal",
+       "planned": 0.20027217268943787,
+       "executed_rms": 0.1924658116064464,
+       "numel": 128
+      },
+      "fc2.weight": {
+       "kind": "normal",
+       "planned": 0.05200749263167381,
+       "executed_rms": 0.051830973285932294,
+       "numel": 16384
+      },
+      "fc2.bias": {
+       "kind": "normal",
+       "planned": 0.15521590411663055,
+       "executed_rms": 0.158597548954473,
+       "numel": 128
+      },
+      "head.weight": {
+       "kind": "normal",
+       "planned": 0.013225140981376171,
+       "executed_rms": 0.013026883272972457,
+       "numel": 256
+      }
+     },
+     "applied_multipliers": {},
+     "planned_multipliers": {}
+    },
+    "loaded": {
+     "init": {
+      "fc1.weight": {
+       "kind": "normal",
+       "planned": 0.20163899660110474,
+       "executed_rms": 0.20377126525760153,
+       "numel": 1024
+      },
+      "fc1.bias": {
+       "kind": "normal",
+       "planned": 0.20027217268943787,
+       "executed_rms": 0.1924658116064464,
+       "numel": 128
+      },
+      "fc2.weight": {
+       "kind": "normal",
+       "planned": 0.05200749263167381,
+       "executed_rms": 0.051830973285932294,
+       "numel": 16384
+      },
+      "fc2.bias": {
+       "kind": "normal",
+       "planned": 0.15521590411663055,
+       "executed_rms": 0.158597548954473,
+       "numel": 128
+      },
+      "head.weight": {
+       "kind": "normal",
+       "planned": 0.013225140981376171,
+       "executed_rms": 0.013026883272972457,
+       "numel": 256
+      }
+     },
+     "applied_multipliers": {},
+     "planned_multipliers": null
+    }
+   },
+   "setup_expected": {
+    "fc1.weight": {
+     "kind": "normal",
+     "init": 0.20163899660110474,
+     "multiplier": 1.0
+    },
+    "fc1.bias": {
+     "kind": "normal",
+     "init": 0.20027217268943787,
+     "multiplier": 1.0
+    },
+    "fc2.weight": {
+     "kind": "normal",
+     "init": 0.05200749263167381,
+     "multiplier": 1.0
+    },
+    "fc2.bias": {
+     "kind": "normal",
+     "init": 0.15521590411663055,
+     "multiplier": 1.0
+    },
+    "head.weight": {
+     "kind": "normal",
+     "init": 0.013225140981376171,
+     "multiplier": 1.0
+    }
+   }
+  }
+ ],
+ "rules": {
+  "fc1.weight": {
+   "multiplier": "1",
+   "init_std": "1",
+   "lr": "1",
+   "eps": "n^-1",
+   "weight_decay": "1",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  },
+  "fc1.bias": {
+   "multiplier": "1",
+   "init_std": "1",
+   "lr": "1",
+   "eps": "n^-1",
+   "weight_decay": "1",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  },
+  "fc2.weight": {
+   "multiplier": "1",
+   "init_std": "n^(-1/2)",
+   "lr": "n^(-1/2)",
+   "eps": "1",
+   "weight_decay": "None",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  },
+  "fc2.bias": {
+   "multiplier": "1",
+   "init_std": "1",
+   "lr": "1",
+   "eps": "n^-1",
+   "weight_decay": "1",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  },
+  "head.weight": {
+   "multiplier": "1",
+   "init_std": "n^-1",
+   "lr": "1",
+   "eps": "1",
+   "weight_decay": "None",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  }
+ },
+ "problems": []
+}

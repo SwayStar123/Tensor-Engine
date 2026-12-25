@@ -1,0 +1,1383 @@
+{
+ "case": "moe",
+ "scales": [
+  {
+   "scale": {
+    "width": 32
+   },
+   "reference": {
+    "width": 16
+   },
+   "ways": {
+    "engine": {
+     "up": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.0015,
+      "eps": 7.071067811865475e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.0015,
+      "eps": 1e-08,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "stock": {
+     "up": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.0015,
+      "eps": 7.071067811865475e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.0015,
+      "eps": 1e-08,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "stock_descriptor": {
+     "up": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.0015,
+      "eps": 7.071067811865475e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.0015,
+      "eps": 1e-08,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "loaded_engine": {
+     "up": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.0015,
+      "eps": 7.071067811865475e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.0015,
+      "eps": 1e-08,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "loaded_stock": {
+     "up": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.0015,
+      "eps": 7.071067811865475e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.0015,
+      "eps": 1e-08,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "codegen": {
+     "up": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.0015,
+      "eps": 7.071067811865475e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.0015,
+      "eps": 1e-08,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "codegen_loaded": {
+     "up": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.0015,
+      "eps": 7.071067811865475e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.0015,
+      "eps": 1e-08,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "read_optimizer": {
+     "up": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.0015,
+      "eps": 7.071067811865475e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.0015,
+      "eps": 1e-08,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "base_mappings": {
+     "up": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.0015,
+      "eps": 7.071067811865475e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.0015,
+      "eps": 1e-08,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "two_hop": {
+     "up": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.0015,
+      "eps": 5e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.0015,
+      "eps": 7.071067811865475e-09,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.0015,
+      "eps": 1e-08,
+      "weight_decay": 0.02,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    }
+   },
+   "refused": {},
+   "expected": {
+    "up": {
+     "lr": 0.0015,
+     "eps": 5e-09,
+     "weight_decay": 0.02,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "down": {
+     "lr": 0.0015,
+     "eps": 5e-09,
+     "weight_decay": 0.02,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "embed.weight": {
+     "lr": 0.003,
+     "eps": 5e-09,
+     "weight_decay": 0.01,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "router.weight": {
+     "lr": 0.0015,
+     "eps": 7.071067811865475e-09,
+     "weight_decay": 0.02,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "head.weight": {
+     "lr": 0.0015,
+     "eps": 1e-08,
+     "weight_decay": 0.02,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    }
+   },
+   "setup": {
+    "traced": {
+     "init": {
+      "up": {
+       "kind": "normal",
+       "planned": 0.19611935317516327,
+       "executed_rms": 0.20096025813652776,
+       "numel": 4096
+      },
+      "down": {
+       "kind": "normal",
+       "planned": 0.18006795644760132,
+       "executed_rms": 0.18027881970895324,
+       "numel": 4096
+      },
+      "embed.weight": {
+       "kind": "normal",
+       "planned": 0.9407348036766052,
+       "executed_rms": 0.9477742966671996,
+       "numel": 1024
+      },
+      "router.weight": {
+       "kind": "normal",
+       "planned": 0.052415475249290466,
+       "executed_rms": 0.0443309903183847,
+       "numel": 128
+      },
+      "head.weight": {
+       "kind": "normal",
+       "planned": 0.0505247488617897,
+       "executed_rms": 0.05053940050407278,
+       "numel": 1024
+      }
+     },
+     "applied_multipliers": {},
+     "planned_multipliers": {}
+    },
+    "loaded": {
+     "init": {
+      "up": {
+       "kind": "normal",
+       "planned": 0.19611935317516327,
+       "executed_rms": 0.20096025813652776,
+       "numel": 4096
+      },
+      "down": {
+       "kind": "normal",
+       "planned": 0.18006795644760132,
+       "executed_rms": 0.18027881970895324,
+       "numel": 4096
+      },
+      "embed.weight": {
+       "kind": "normal",
+       "planned": 0.9407348036766052,
+       "executed_rms": 0.9477742966671996,
+       "numel": 1024
+      },
+      "router.weight": {
+       "kind": "normal",
+       "planned": 0.052415475249290466,
+       "executed_rms": 0.0443309903183847,
+       "numel": 128
+      },
+      "head.weight": {
+       "kind": "normal",
+       "planned": 0.0505247488617897,
+       "executed_rms": 0.05053940050407278,
+       "numel": 1024
+      }
+     },
+     "applied_multipliers": {},
+     "planned_multipliers": null
+    },
+    "codegen": {
+     "init": {
+      "up": {
+       "kind": "normal",
+       "planned": 0.19611935317516327,
+       "executed_rms": 0.20096025813652776,
+       "numel": 4096
+      },
+      "down": {
+       "kind": "normal",
+       "planned": 0.18006795644760132,
+       "executed_rms": 0.18027881970895324,
+       "numel": 4096
+      },
+      "embed.weight": {
+       "kind": "normal",
+       "planned": 0.9407348036766052,
+       "executed_rms": 0.9477742966671996,
+       "numel": 1024
+      },
+      "router.weight": {
+       "kind": "normal",
+       "planned": 0.052415475249290466,
+       "executed_rms": 0.0443309903183847,
+       "numel": 128
+      },
+      "head.weight": {
+       "kind": "normal",
+       "planned": 0.0505247488617897,
+       "executed_rms": 0.05053940050407278,
+       "numel": 1024
+      }
+     },
+     "applied_multipliers": {},
+     "planned_multipliers": {}
+    }
+   },
+   "setup_expected": {
+    "up": {
+     "kind": "normal",
+     "init": 0.19611935317516327,
+     "multiplier": 1.0
+    },
+    "down": {
+     "kind": "normal",
+     "init": 0.18006795644760132,
+     "multiplier": 1.0
+    },
+    "embed.weight": {
+     "kind": "normal",
+     "init": 0.9407348036766052,
+     "multiplier": 1.0
+    },
+    "router.weight": {
+     "kind": "normal",
+     "init": 0.052415475249290466,
+     "multiplier": 1.0
+    },
+    "head.weight": {
+     "kind": "normal",
+     "init": 0.0505247488617897,
+     "multiplier": 1.0
+    }
+   }
+  },
+  {
+   "scale": {
+    "width": 64
+   },
+   "reference": {
+    "width": 16
+   },
+   "ways": {
+    "engine": {
+     "up": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 2.5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.00075,
+      "eps": 5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.00075,
+      "eps": 1e-08,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "stock": {
+     "up": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 2.5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.00075,
+      "eps": 5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.00075,
+      "eps": 1e-08,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "stock_descriptor": {
+     "up": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 2.5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.00075,
+      "eps": 5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.00075,
+      "eps": 1e-08,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "loaded_engine": {
+     "up": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 2.5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.00075,
+      "eps": 5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.00075,
+      "eps": 1e-08,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "loaded_stock": {
+     "up": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 2.5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.00075,
+      "eps": 5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.00075,
+      "eps": 1e-08,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "codegen": {
+     "up": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 2.5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.00075,
+      "eps": 5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.00075,
+      "eps": 1e-08,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "codegen_loaded": {
+     "up": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 2.5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.00075,
+      "eps": 5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.00075,
+      "eps": 1e-08,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "read_optimizer": {
+     "up": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 2.5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.00075,
+      "eps": 5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.00075,
+      "eps": 1e-08,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "base_mappings": {
+     "up": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 2.5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.00075,
+      "eps": 5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.00075,
+      "eps": 1e-08,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    },
+    "two_hop": {
+     "up": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "down": {
+      "lr": 0.00075,
+      "eps": 2.5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "embed.weight": {
+      "lr": 0.003,
+      "eps": 2.5e-09,
+      "weight_decay": 0.01,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "router.weight": {
+      "lr": 0.00075,
+      "eps": 5e-09,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     },
+     "head.weight": {
+      "lr": 0.00075,
+      "eps": 1e-08,
+      "weight_decay": 0.04,
+      "betas": [
+       0.9,
+       0.99
+      ]
+     }
+    }
+   },
+   "refused": {},
+   "expected": {
+    "up": {
+     "lr": 0.00075,
+     "eps": 2.5e-09,
+     "weight_decay": 0.04,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "down": {
+     "lr": 0.00075,
+     "eps": 2.5e-09,
+     "weight_decay": 0.04,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "embed.weight": {
+     "lr": 0.003,
+     "eps": 2.5e-09,
+     "weight_decay": 0.01,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "router.weight": {
+     "lr": 0.00075,
+     "eps": 5e-09,
+     "weight_decay": 0.04,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    },
+    "head.weight": {
+     "lr": 0.00075,
+     "eps": 1e-08,
+     "weight_decay": 0.04,
+     "betas": [
+      0.9,
+      0.99
+     ]
+    }
+   },
+   "setup": {
+    "traced": {
+     "init": {
+      "up": {
+       "kind": "normal",
+       "planned": 0.1386773245520774,
+       "executed_rms": 0.1379354327190308,
+       "numel": 16384
+      },
+      "down": {
+       "kind": "normal",
+       "planned": 0.1273272730785028,
+       "executed_rms": 0.12694514073928523,
+       "numel": 16384
+      },
+      "embed.weight": {
+       "kind": "normal",
+       "planned": 0.9407348036766052,
+       "executed_rms": 0.9498368420882168,
+       "numel": 2048
+      },
+      "router.weight": {
+       "kind": "normal",
+       "planned": 0.026207737624645233,
+       "executed_rms": 0.028069211040092284,
+       "numel": 256
+      },
+      "head.weight": {
+       "kind": "normal",
+       "planned": 0.02526237443089485,
+       "executed_rms": 0.025676328322306936,
+       "numel": 2048
+      }
+     },
+     "applied_multipliers": {},
+     "planned_multipliers": {}
+    },
+    "loaded": {
+     "init": {
+      "up": {
+       "kind": "normal",
+       "planned": 0.1386773245520774,
+       "executed_rms": 0.1379354327190308,
+       "numel": 16384
+      },
+      "down": {
+       "kind": "normal",
+       "planned": 0.1273272730785028,
+       "executed_rms": 0.12694514073928523,
+       "numel": 16384
+      },
+      "embed.weight": {
+       "kind": "normal",
+       "planned": 0.9407348036766052,
+       "executed_rms": 0.9498368420882168,
+       "numel": 2048
+      },
+      "router.weight": {
+       "kind": "normal",
+       "planned": 0.026207737624645233,
+       "executed_rms": 0.028069211040092284,
+       "numel": 256
+      },
+      "head.weight": {
+       "kind": "normal",
+       "planned": 0.02526237443089485,
+       "executed_rms": 0.025676328322306936,
+       "numel": 2048
+      }
+     },
+     "applied_multipliers": {},
+     "planned_multipliers": null
+    },
+    "codegen": {
+     "init": {
+      "up": {
+       "kind": "normal",
+       "planned": 0.1386773245520774,
+       "executed_rms": 0.1379354327190308,
+       "numel": 16384
+      },
+      "down": {
+       "kind": "normal",
+       "planned": 0.1273272730785028,
+       "executed_rms": 0.12694514073928523,
+       "numel": 16384
+      },
+      "embed.weight": {
+       "kind": "normal",
+       "planned": 0.9407348036766052,
+       "executed_rms": 0.9498368420882168,
+       "numel": 2048
+      },
+      "router.weight": {
+       "kind": "normal",
+       "planned": 0.026207737624645233,
+       "executed_rms": 0.028069211040092284,
+       "numel": 256
+      },
+      "head.weight": {
+       "kind": "normal",
+       "planned": 0.02526237443089485,
+       "executed_rms": 0.025676328322306936,
+       "numel": 2048
+      }
+     },
+     "applied_multipliers": {},
+     "planned_multipliers": {}
+    }
+   },
+   "setup_expected": {
+    "up": {
+     "kind": "normal",
+     "init": 0.1386773245520774,
+     "multiplier": 1.0
+    },
+    "down": {
+     "kind": "normal",
+     "init": 0.1273272730785028,
+     "multiplier": 1.0
+    },
+    "embed.weight": {
+     "kind": "normal",
+     "init": 0.9407348036766052,
+     "multiplier": 1.0
+    },
+    "router.weight": {
+     "kind": "normal",
+     "init": 0.026207737624645233,
+     "multiplier": 1.0
+    },
+    "head.weight": {
+     "kind": "normal",
+     "init": 0.02526237443089485,
+     "multiplier": 1.0
+    }
+   }
+  }
+ ],
+ "rules": {
+  "embed.weight": {
+   "multiplier": "1",
+   "init_std": "1",
+   "lr": "1",
+   "eps": "n^-1",
+   "weight_decay": "1",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  },
+  "router.weight": {
+   "multiplier": "1",
+   "init_std": "n^-1",
+   "lr": "n^-1",
+   "eps": "n^(-1/2)",
+   "weight_decay": "n",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  },
+  "up": {
+   "multiplier": "1",
+   "init_std": "n^(-1/2)",
+   "lr": "n^-1",
+   "eps": "n^-1",
+   "weight_decay": "n",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  },
+  "down": {
+   "multiplier": "1",
+   "init_std": "n^(-1/2)",
+   "lr": "n^-1",
+   "eps": "n^-1",
+   "weight_decay": "n",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  },
+  "head.weight": {
+   "multiplier": "1",
+   "init_std": "n^-1",
+   "lr": "n^-1",
+   "eps": "1",
+   "weight_decay": "n",
+   "one_minus_beta1": "1",
+   "one_minus_beta2": "1"
+  }
+ },
+ "problems": []
+}
