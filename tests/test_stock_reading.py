@@ -20,7 +20,7 @@ from tensor_engine.sde import EpsilonResponse, StationaryResponse, TrainingScale
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.stock_reading import READERS, REFUSED, read_optimizer
 from tensor_engine.filter_transforms import ScheduledNesterov
-from tensor_engine.step_schedules import Accumulated, Rectified
+from tensor_engine.filter_transforms import Accumulated, Rectified
 from tensor_engine.update_norms import PostSecondMoment, ShapeScaled
 from tests.cached import cache
 from tools.coefficient_certificates import CertificateDerivation, certify
@@ -67,7 +67,7 @@ READINGS = [
     (lambda p: torch.optim.ASGD(p, lambd=0.0, weight_decay=0.01),
      Chain(PLAIN, gradient_coupled_l2=True, coupled_decay=0.01)),
     (lambda p: torch.optim.AdamW(p, amsgrad=True), Chain(Elementwise(amsgrad=True))),
-    (lambda p: torch.optim.NAdam(p), Chain(ScheduledNesterov())),
+    (lambda p: torch.optim.NAdam(p), Chain(ScheduledNesterov(decay=0.004))),
     (lambda p: torch.optim.NAdam(p, weight_decay=0.1, momentum_decay=0.002),
      Chain(ScheduledNesterov(decay=0.002), gradient_coupled_l2=True, coupled_decay=0.1)),
     (lambda p: torch.optim.NAdam(p, weight_decay=0.1, decoupled_weight_decay=True), Chain(ScheduledNesterov())),
