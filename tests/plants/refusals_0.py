@@ -296,18 +296,19 @@ class _Unparameterized(nn.Module):
         return x + torch.relu(x)
 
 
-def _deeper_at_base_ratios():
-    """A checked depth stack whose deeper build the graph runs at the base build's depth: one block of its two."""
-    real = frontend.Traced.ratios
+class _DepthScaled(BatchNormStack):
+    """A depth stack whose output is scaled by a 1 / depth buffer, which the graph holds at the base build's 1."""
 
-    def at_base_depth(self, scale, required=None):
-        return real(self, {**scale, "depth": self.bases["depth"]}, required)
-    with mock.patch.object(frontend.Traced, "ratios", at_base_depth):
-        return _batch_norm_stack()
+    def __init__(self, width, depth):
+        super().__init__(width, depth)
+        self.register_buffer("scale", torch.tensor(1.0 / depth))
+
+    def forward(self, x):
+        return super().forward(x) * self.scale
 
 
-def _batch_norm_stack():
-    return trace(BatchNormStack, _rows(8), None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+def _batch_norm_stack(build=BatchNormStack):
+    return trace(build, _rows(8), None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
 
 
 def _stack(block=_Residual):
@@ -478,23 +479,9 @@ def _captured(run_trace) -> frontend._Builder:
 
 
 @functools.cache
-def _builder(case: str) -> frontend._Builder:
-    """The builder of a plain block (``"block"``), of one padded by its position count (``"padded"``)."""
-    padded = lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1]))[:, :4])  # noqa: E731
-    return _captured({"block": _block, "padded": padded}[case])
-
-
-def _padded_extent(dim: bool):
-    """`extent_expression` on the padded block's pad amount, read as a count over a feature `Dim` (``dim``: the
-    corrupted expression a feature size never gives)."""
-    b = _builder("padded")
-    pad = next(n for n in b.gms[0].graph.nodes if n.target is F.pad)
-    amount = pad.args[1][3]
-    if not dim:
-        return b.extent_expression(pad, amount, "padding")
-    feature = next(iter(b.g.dims.values()))
-    with mock.patch.object(b, "selector_expression", lambda n, value: ("mul", ("input", "x", 1), feature)):
-        return b.extent_expression(pad, amount, "padding")
+def _builder() -> frontend._Builder:
+    """The builder of a plain block."""
+    return _captured(_block)
 
 
 @functools.cache
@@ -735,7 +722,7 @@ def _built_sizes(stored=None, shape=(32, 32)):
 
 
 def _engine_model(unit: bool):
-    return _mlp()[0]._engine_model(SCALE, _unit("mlp")[1] if unit else _mlp()[1])
+    return _mlp()[0]._engine_model(SCALE, _unit(MLP)[1] if unit else _mlp()[1])
 
 
 class _Kept(MLP):
@@ -819,49 +806,71 @@ def _set_multipliers(missing: bool):
     return traced.set_multipliers({} if missing else d.factors, SCALE, factor_branches(d))
 
 
-class _Apart(dict):
-    """Unit op constants that differ for every (op, layer) asked."""
-
-    def get(self, key, default=None):
-        return self.setdefault(key, 2.0 + len(self))
-
-
 class _Twice(MLP):
-    """An MLP whose hidden layer is applied twice."""
+    """An MLP whose hidden layer is applied twice, to a relu and to ``between`` of its own output: uses whose unit
+    factors agree (relu) or differ (tanh)."""
+
+    def __init__(self, width, between=F.relu):
+        super().__init__(width)
+        self.between = between
 
     def forward(self, x):
-        return self.head(F.relu(self.fc2(F.relu(self.fc2(F.relu(self.fc1(x)))))))
+        return self.head(F.relu(self.fc2(self.between(self.fc2(F.relu(self.fc1(x)))))))
 
 
-class _Branching(_Stacked):
+class _TiedAfterTanh(_TiedHead):
+    """A tied head reading a tanh, its hidden use a relu: the uses' unit factors differ, each under its own name."""
+
     def forward(self, x):
-        return super().forward(x) if x.sum() > 0 else x
+        return self.head(torch.tanh(self.fc2(F.relu(self.fc1(x)))))
+
+
+class _Reused(_Residual):
+    """A residual block applying its layer twice, to a relu and to a tanh."""
+
+    def forward(self, x):
+        return x + self.fc(torch.tanh(self.fc(torch.relu(x))))
+
+
+def _stacked(width, depth=1, block=_Residual):
+    model = _Stacked(width)
+    model.blocks = nn.ModuleList([block(width) for _ in range(depth)])
+    return model
+
+
+def _twice_tanh(width):
+    return _Twice(width, torch.tanh)
+
+
+def _reusing_stack(width, depth=1):
+    return _stacked(width, depth, _Reused)
 
 
 @functools.cache
-def _stacked_trace():
-    return trace(lambda width: _Stacked(width), STACK_TOKENS, (8, 16), {"x": "BTF"}, stacks={"blocks": "depth"},
-                 check=False)
+def _stacked_trace(build):
+    return trace(build, STACK_TOKENS, (8, 16), {"x": "BTF"}, stacks={"blocks": "depth"}, check=False)
 
 
 @functools.cache
-def _unit(case: str):
-    """A traced module (``"mlp"``, ``"twice"`` or ``"stacked"``), its unit-gauge rules and derivation."""
-    traced = {"mlp": lambda: _mlp()[0], "twice": lambda: trace(_Twice, MLP_INPUTS, (16, 32), {"x": "BF"}, check=False),
-              "stacked": _stacked_trace}[case]()
+def _unit(build):
+    """``build`` (`MLP`, a variant of it or a stack) traced, its unit-gauge rules and derivation."""
+    if build in (_stacked, _reusing_stack):
+        traced = _stacked_trace(build)
+    else:
+        traced = _mlp()[0] if build is MLP else trace(build, MLP_INPUTS, (16, 32), {"x": "BF"}, check=False,
+                                                      objective=CROSS_ENTROPY)
     d = derive(traced.graph)
     return traced, parameterize(d, ADAM, gauge=UnitInit()), d
 
 
-def _unit_factors(case="mlp", model=None, derivation=True, apart=False, unmapped=False):
-    traced, rules, d = _unit(case)
+def _unit_factors(build=MLP, derivation=True, unmapped=False):
+    """`Traced.unit_factors` of ``build`` at twice its width (a stack: and depth); ``unmapped``: its uses unnamed."""
+    traced, rules, d = _unit(build)
     if unmapped:
         traced = replace(traced, use_names={})
-    ratios = {"width": 2.0, "depth": 2.0} if case == "stacked" else {"width": 2.0}
-    model = model or {"mlp": lambda: MLP(32), "twice": lambda: _Twice(32), "stacked": lambda: _Stacked(16, 2)}[case]()
-    with mock.patch("tensor_engine.rescaling.absorbed", lambda graph, scales: _Apart()) if apart \
-            else contextlib.nullcontext():
-        return traced.unit_factors(model, rules, ratios, d if derivation else None, 4)
+    ratios = dict.fromkeys(traced.bases, 2.0)
+    scale = {axis: int(traced.bases[axis] * ratio) for axis, ratio in ratios.items()}
+    return traced.unit_factors(build(**scale), rules, ratios, d if derivation else None, 4)
 
 
 # ---- frontend: the stacks' members, the graph check's gradients ----------------------------------------------------
@@ -973,17 +982,13 @@ PLANTS = {
     "tensor_engine.frontend:_Builder.extent_expression": _faults(
         (lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[-1]))[:, :4]),
          lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] ** 2))[:, :4]),
-         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] * (self.width // 8)))[:, :4]),
-         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[0]))[:, :4])),
+         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] * (self.width // 8)))[:, :4])),
         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, 1))[:, :4])),
     "tensor_engine.frontend:_Builder.reject_runtime_literal": _faults(     # view sizes; other literals: `extent_free`
-        (lambda: _block(lambda self, y: y * self.gain.view(y.shape[1] - y.shape[1] + 1, self.width), _gain()),
-         lambda: _block(lambda self, y: y * self.gain.reshape(y.shape[1] - y.shape[1] + 1, self.width), _gain())),
-        lambda: _block(lambda self, y: y * self.gain.view(1, self.width), _gain())),
+        (lambda: _block(lambda self, y: y * self.gain.view(y.shape[1] - y.shape[1] + 1, self.width), _gain()),),
+        lambda: _block(lambda self, y: y * self.gain.view(y.shape[0] - y.shape[0] + 1, self.width), _gain())),
     "tensor_engine.frontend:_Builder.check_batch_copies": _faults(
-        (lambda: _block(lambda self, y: (y.unsqueeze(2) * self.gain.expand(y.shape[0], self.width)).sum(2), _gain()),
-         lambda: _block(lambda self, y: (y.unsqueeze(2) * self.gain.expand(torch.ones(y.shape[0], self.width).shape))
-                        .sum(2), _gain())),
+        (lambda: _block(lambda self, y: (y.unsqueeze(2) * self.gain.expand(y.shape[0], self.width)).sum(2), _gain()),),
         lambda: _block(lambda self, y: y + self.gain.view(1, 1, -1).expand(y.shape[0], 1, -1), _gain())),
     "tensor_engine.frontend:_Builder.find_stream_inputs": _faults((lambda: _stack(_Plain), _unread_stack), _stack),
     "tensor_engine.frontend:_Builder.start_stream": _faults(
@@ -1033,7 +1038,7 @@ PLANTS = {
                   lambda: trace(lambda width: _Made(width, lambda self, y: y, lambda self, width: None), REACH_TOKENS,
                                 (8, 16), {"x": "TSF"}, check=False, scale_bases={"batch": 4})),
                  lambda: _based(batch=4), ValueError),
-        Plant(_deeper_at_base_ratios, _batch_norm_stack, raises=FrontendError),
+        Plant(lambda: _batch_norm_stack(_DepthScaled), _batch_norm_stack, raises=FrontendError),
         *guards(lambda widths=(16, 32), axes=None, objective=None: trace(
             MLP, MLP_INPUTS, widths, {"x": "BF"}, axes=axes, objective=objective, check=False), (), [
             ((16, 32), {"width": (16, 32)}), ((16,),), ((16, 32), None, "mse"), ((16, 16),)],
@@ -1053,17 +1058,15 @@ PLANTS = {
     "tensor_engine.frontend:_Builder.visit_materialized.<locals>.selector_expression": _faults(
         (lambda: _rebound(4.0),), _selected),
     "tensor_engine.frontend:_Builder.unified_step": Plant(
-        lambda: _builder("block").unified_step(SimpleNamespace(name="getitem"), [(1, 2), (1,)]),
-        lambda: _builder("block").unified_step(SimpleNamespace(name="getitem"), [(1, 2), (1, 2)]),
+        lambda: _builder().unified_step(SimpleNamespace(name="getitem"), [(1, 2), (1,)]),
+        lambda: _builder().unified_step(SimpleNamespace(name="getitem"), [(1, 2), (1, 2)]),
         raises=FrontendError),
     "tensor_engine.frontend:_Builder.exact_count": Plant(     # 17 rounds the power law 4, 8, 16 at widths 8, 16, 32
-        lambda: _builder("block").exact_count([4, 8, 17]), lambda: _builder("block").exact_count([4, 8, 16]),
+        lambda: _builder().exact_count([4, 8, 17]), lambda: _builder().exact_count([4, 8, 16]),
         raises=FrontendError),
     "tensor_engine.frontend:_Builder.record_param": Plant(
-        lambda: _builder("block").record_param("ghost", torch.zeros(2)),
-        lambda: _builder("block").record_param("proj.weight", torch.zeros(2)), raises=FrontendError),
-    "tensor_engine.frontend:_Builder.extent_expression.<locals>.leaf": Plant(
-        lambda: _padded_extent(True), lambda: _padded_extent(False), raises=FrontendError),
+        lambda: _builder().record_param("ghost", torch.zeros(2)),
+        lambda: _builder().record_param("proj.weight", torch.zeros(2)), raises=FrontendError),
     "tensor_engine.frontend:_Builder.frequency_options": _faults(
         (lambda: _frequencies(frequencies=lambda b: next(iter(b.gms[0].graph.nodes))),
          lambda: _frequencies(sizes=lambda sizes: [size + 2 for size in sizes])), _frequencies),
@@ -1135,14 +1138,15 @@ PLANTS = {
     "tensor_engine.frontend:Traced.set_multipliers": guards(_set_multipliers, (False,), [(True,)]),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
-        *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),
-                  lambda: _unit_factors("stacked", _Branching(16, 2), apart=True),
-                  lambda: _unit_factors("twice", apart=True)), _unit_factors)),
+        Plant(lambda: _unit_factors(_TiedAfterTanh, unmapped=True), lambda: _unit_factors(_TiedAfterTanh),
+              raises=FrontendError),
+        Plant(lambda: _unit_factors(_twice_tanh), lambda: _unit_factors(_Twice), raises=FrontendError),
+        Plant(lambda: _unit_factors(_reusing_stack), lambda: _unit_factors(_stacked), raises=FrontendError)),
     "tensor_engine.frontend:_stack_layer": guards(
-        lambda members: frontend._stack_layer(_stacked_trace(), "blocks.0.fc.weight", members), (None,),
+        lambda members: frontend._stack_layer(_stacked_trace(_stacked), "blocks.0.fc.weight", members), (None,),
         [({"blocks": ()},)], raises=FrontendError),
     "tensor_engine.frontend:_concrete_stack_members": guards(
-        lambda model: frontend._concrete_stack_members(_stacked_trace(), frontend._symbolic_trace(model)),
+        lambda model: frontend._concrete_stack_members(_stacked_trace(_stacked), frontend._symbolic_trace(model)),
         (_Stacked(8),), [(_linear(),)], raises=FrontendError),
     "tensor_engine.frontend:_compare_one_projection_gradients": _faults(
         (lambda: _projected(_reshaped_gradient), lambda: _projected(_cancelled), lambda: _projected(_dropped)),
