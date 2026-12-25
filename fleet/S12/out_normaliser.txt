@@ -1,0 +1,6 @@
+relu scores, N=4 k=2: NaN positions 3 of 32 (law: 32 * 2^-4 = 2)
+raw scores, N=4 k=2: mean w^2 over 1000 positions = 1.69e+04 (rule: Theta(1/k^2))
+raw scores, N=4 k=2: mean w^2 over 100000 positions = 286 (rule: Theta(1/k^2))
+raw scores, N=4 k=2: mean w^2 over 10000000 positions = 9.23e+04 (rule: Theta(1/k^2))
+relu: got W_down lr n^(-4/3), eps max(experts^-16 n^-1, min(experts^(-1/2) n^-1, n^(-7/6))); 'spread routing weights' stated: True | expected: refused (normaliser not bounded away from 0)
+raw: got W_down lr n^(-4/3), eps max(experts^-16 n^-1, min(experts^(-1/2) n^-1, n^(-7/6))); 'spread routing weights' stated: True | expected: refused (normaliser not bounded away from 0)
