@@ -6,7 +6,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize
+from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, core, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import Assignment, Manifold
 from tensor_engine.compounding import exponents
@@ -382,7 +382,7 @@ def _reread(g: Graph) -> None:
 
 
 @pytest.mark.parametrize("make, edit", [(M.deep_transformer, _tie), (moe_block, _reread)])
-def test_cached_reading_agrees_with_a_fresh_one_and_follows_graph_edits(make, edit):
+def test_cached_reading_agrees_with_a_fresh_one_and_follows_graph_edits(make, edit, monkeypatch):
     g = make()
     first = param_geometry(g)
     assert param_geometry(g) == first == _param_geometry(g)
@@ -392,3 +392,7 @@ def test_cached_reading_agrees_with_a_fresh_one_and_follows_graph_edits(make, ed
     edited = param_geometry(g)
     assert edited == _param_geometry(g) != first
     assert g.geometry_memo.hits == 1
+    monkeypatch.setattr(core, "_LIB", None)        # the same graph, already read with the core
+    without = param_geometry(g)
+    assert without == _param_geometry(g) != edited
+    assert all(geometry.gradient_support is None for geometry in without.values())
