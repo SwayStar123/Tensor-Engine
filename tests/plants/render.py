@@ -110,7 +110,7 @@ GROUP_FAULTS = {
 def _marked():
     """A one-layer tied GPT with a multiplier marker on its logits and its lm_head free (derived factors)."""
     traced = trace(lambda width: MarkerGPT(width, n_layer=1, tied=True), GPT_TOKENS, (32, 64), {"idx": "BT"},
-                   free={"lm_head": ("width",)}, check=False, objective=CROSS_ENTROPY)
+                   free={"lm_head": ("width",)}, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
 

@@ -1743,9 +1743,6 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if module is not None:
         raise FrontendError(f"{path or 'model'}: torch parametrizations of {sorted(module.parametrizations)} are not "
                             "traced (the module uses a computed tensor, not its stored parameter)")
-    if free and not check:
-        raise FrontendError("free modules' factors are applied to their outputs, which only the graph check verifies "
-                            "to be their tied linears' alone: trace them with check=True")
     unknown = sorted(set(free or {}) - {path for path, _ in built[None].named_modules()})
     if unknown:
         raise FrontendError(f"free names {unknown}, which are not modules of the base build")
@@ -1832,6 +1829,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if unused := sorted(set(free or {}) - set(builder.result.free_uses.values())):
         raise FrontendError(f"free names {unused}, which no tied linear's use is read as: name the module whose "
                             "forward is the tied linear (its own, or the one calling F.linear)")
+    if free and not check:
+        raise FrontendError("free modules' factors are applied to their outputs, which only the graph check verifies "
+                            "to be their tied linears' alone: trace them with check=True")
     builder.result.build_axes = tuple(base)
     builder.result.use_export = use_export
     builder.result.reads = tuple(builder.reads)

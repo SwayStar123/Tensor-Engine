@@ -773,17 +773,17 @@ def _scaled_rules():
 
 
 class _TiedHead(MLP):
-    """An MLP whose square head reads fc2's weight."""
+    """An MLP whose square head, without a bias, reads fc2's weight."""
 
     def __init__(self, width):
         super().__init__(width, d_out=width)
+        self.head = nn.Linear(width, width, bias=False)
         self.head.weight = self.fc2.weight
 
 
 def _unfactored():
     """The tied head's derived multiplier applied without the derivation's factors."""
-    traced = trace(_TiedHead, MLP_INPUTS, (16, 32), {"x": "BF"}, free={"head": ("width",)}, check=False,
-                   objective=CROSS_ENTROPY)
+    traced = trace(_TiedHead, MLP_INPUTS, (16, 32), {"x": "BF"}, free={"head": ("width",)}, objective=CROSS_ENTROPY)
     return traced.apply_multipliers(_TiedHead(64), parameterize(derive(traced.graph), ADAM), SCALE)
 
 
