@@ -12,6 +12,7 @@ import torch
 
 from tensor_engine import Graph, derive_for, parameterize
 from tensor_engine.calculus import ADAM
+from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import UnitInit
 from tensor_engine.provenance import GRAM_ACROSS_POSITIONS, correlated_operands
@@ -21,8 +22,9 @@ from tests.derivation_grid import BASE
 from tools.behaviour_dump import UNIT_GAUGE_OPTIMIZERS, _optimizers
 
 
-BLOCKS = {"plain": lambda: M.attention_block(), "scaled": lambda: M.attention_block("scaled"),
-          "norm_unit": lambda: M.attention_block("norm", unit=True)}
+# executed at one length, so derived at a fixed one: along seq the key map is refused (`context_count`)
+BLOCKS = {"plain": lambda: M.attention_block(seq=Mono()), "scaled": lambda: M.attention_block("scaled", seq=Mono()),
+          "norm_unit": lambda: M.attention_block("norm", unit=True, seq=Mono())}
 GRID = [pytest.param(case, gauge, id=f"{case[1]}-{gauge}-{case[0]}")
         for case in product(BLOCKS, _optimizers())
         for gauge in (("mup", "unit") if case[1] in UNIT_GAUGE_OPTIMIZERS else ("mup",))]
