@@ -126,14 +126,17 @@ or stated, never filled in empirically. Results resting on an approximation say 
   The lead that finishes a branch may spawn its reviewer as a native subagent from `docs/cloud_leads/review_prompt.md`
   (inputs: branch, base and head sha; it reads the diff, never the author's notes). The verdict holds for that exact
   head sha only; the author cannot post, override or dismiss it, and disputed findings go to the orchestrator, which
-  re-reviews one in five landed verdicts with another model.
+  re-reviews one in five landed verdicts with another model. The reviewer posts it as a commit status on that sha
+  (`python tools/verdict.py post <sha> success|failure --task <id> --branch <branch>`: `te/review`, and
+  `te/statement-review` when `formal/TensorEngine/{Proofs,Core}` change); a train squashes a branch only with a success
+  at its head.
 - **Claude** leads, verifies (suites, goldens, probes, all in the cloud), adjudicates review findings, and runs the
   Windows execution golden here. Claude workers run on Sonnet when their output is checkable (tests, Lean build,
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
   and pool dispatch names its model.
 - **Git:** other sessions share this checkout. Do agent work in `git worktree`s, commit with explicit paths
-  (`git commit -- <paths>`), land only with `python tools/land.py <branches...>` in a sandbox or cloud session (see its
-  docstring); push branches freely (never force-push).
+  (`git commit -- <paths>`), land only with `python tools/train.py start N <branches...>` on a sandbox or cloud box
+  (see its docstring); push branches freely (never force-push).
   `docs/done.md` and `docs/findings_log.md` are append-only and `merge=union` (`.gitattributes`); `todo.md` and
   `findings.md` are edited in place, never union-merged.
 
@@ -178,14 +181,15 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 
 ## Tests and experiment protocol
 
-- One suite, one command, no tiers, which must fit 1 h on one xlarge box at `-n 14` (`tests/schedule.py`'s projection;
-  the current one is in `docs/todo.md`); `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
-  projected `-n 14` run above 1 h. Splitting
+- One suite, one command, no tiers, which must fit 1 h on one xlarge box at `-n 14`; `tests/test_file_times.py` fails a
+  scheduling unit above 1,200 s and a last measured reference run (`file_times.json`'s ``wall``) above 1 h. Splitting
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
   A task branch is verified by the train's full run, never by its own full-suite run (a lead may run the tests it
-  touched while developing): `python tools/land.py <branches...>` lands a batch after one full run of the combined tree,
-  baseline-relative (a node seen failing on master, even once, is never blamed on a branch; flaky ones are reported), and
-  blames a reproduced failure on its branch by a prefix scan. The release still runs the full suite.
+  touched while developing): `python tools/train.py start N <branches...>` (a resumable systemd unit) squashes each
+  branch with its review's success at its head (`tools/verdict.py`), runs the combined tree once, checkpointed
+  (`tests/verdicts.py`), reruns unlisted failures once at `-n 4` (a pass is reported flaky), refuses red, a stale base,
+  a moved master or a tree mismatch, and pushes one commit per branch plus its own of generated files and the run's
+  tables. The release still runs the full suite.
   Master's known failures live in `tests/known_reds.txt` (it only shrinks; an addition needs a reviewed PR); a train
   passes when its failures are a subset. Once a full run has recorded `tests/file_reads.json`, a train is gated on
   `tools/affected.py` over master..train, and the full suite runs nightly on master as the audit that refreshes times,
@@ -245,8 +249,8 @@ paper's rule from memory.
   `python tools/behaviour_dump.py derivation --update [--only SHARD]` (one file per grid graph), `... execution
   --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
   train's verified head); task PRs never edit it.
-- Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--record-times LOG` refreshes
-  `tests/file_times.json`.
+- Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--verdicts PATH --record-times`
+  refreshes `tests/file_times.json` (a train does it).
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.

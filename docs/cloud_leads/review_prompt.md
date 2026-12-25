@@ -11,4 +11,5 @@ New Lean theorems: also apply docs/cloud_tasks.md's "Statement quality bar".
 Discard items whose only concern is breakage or compatibility.
 
 Final message, under 400 words: `MUST-FIX` items (file:line, the failure scenario) or `NO MUST-FIX`, then `SHOULD-FIX`.
-The verdict holds for head `{head}` only.
+The verdict holds for head `{head}` only. Post it, the one write you make: `python tools/verdict.py post {head}
+success|failure --task {task} --branch {branch} --context {context}` (success only with `NO MUST-FIX`).

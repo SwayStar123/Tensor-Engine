@@ -352,8 +352,9 @@ def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none
         path.write_text(json.dumps(table))
         monkeypatch.setattr(schedule, name, path)
     options = {"record_times": True, "record_only": None}
+    writer = SimpleNamespace(line=lambda *args, **kwargs: None)
     config = SimpleNamespace(option=SimpleNamespace(numprocesses=workers), args=["tests"], rootpath=tmp_path,
-                             getoption=options.get, get_terminal_writer=lambda: SimpleNamespace(line=print))
+                             getoption=options.get, get_terminal_writer=lambda: writer)
     recorder = verdicts.Verdicts(config, tmp_path / "verdicts.jsonl")
     nodes = ("tests/test_xfailing.py::test_a", "tests/test_skipping.py::test_a")
     recorder.pytest_collection_finish(SimpleNamespace(items=[SimpleNamespace(nodeid=nodeid) for nodeid in nodes]))

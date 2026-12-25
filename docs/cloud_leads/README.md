@@ -250,9 +250,9 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 - **Git.**
   - Work on a branch `cl-<short-name>` from origin/master, or on the branch the task names.
   - Commit in small pieces and push often.
-  - Never force-push, reset or rebase pushed history. Merge origin/master in only to resolve a conflict `land.py`
+  - Never force-push, reset or rebase pushed history. Merge origin/master in only to resolve a conflict `tools/train.py`
     reports; never rebase.
-  - Never push to master directly. Landing is `python tools/land.py <branches...>` (a merge train, CLAUDE.md), run by
+  - Never push to master directly. Landing is `python tools/train.py start N <branches...>` (a merge train, CLAUDE.md), run by
     the main session's cloud or sandbox lead or the train lead.
 - **Docs, each entry as short as its content allows:**
   - `docs/todo.md`: remove or shrink what you finished; record what's open, with the reason.

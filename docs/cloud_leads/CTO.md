@@ -82,7 +82,7 @@ transfer, reached by keeping the engine general and principled.
    - Anything else blocks the merge.
 2. **Overlapping PRs land through one integration train,** like tasks 9 and 19: one cloud lead merges them in order
    onto one train branch, integrates them semantically and runs the Lean build, then lands the branch with
-   `python tools/land.py <branch>`, whose one full run of the tree is the suite's (no separate full run of the
+   `python tools/train.py start N <branch>`, whose one full run of the tree is the suite's (no separate full run of the
    integration branch). Per-PR merges of overlapping work have broken master before.
    Its last step, on the verified head with a clean tree, is
    `python -m tools.formalization_map --write` (after `lake build TwoStepCert`), committed alone: the map is a

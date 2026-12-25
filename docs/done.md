@@ -1,4 +1,9 @@
 # Done
+- **Resumable train runner (2026-12-25).** `tools/train.py` replaces `tools/land.py`: a systemd unit (state in
+  ~/train/N) that squashes reviewed branches (`tools/verdict.py` statuses), verifies once with checkpointed verdicts
+  (`tests/verdicts.py`: `--resume-from` after a box stop), excepts `tests/known_reds.txt`, reruns other failures once at
+  `-n 4`, and lands with its own commit of generated files and the run's tables (`file_reads.json` new). The hour gate
+  reads the measured wall time, not the replay (2.3x low).
 - **torch 2.16 and LARS / LAMB first steps (2026-12-23).** torch 2.16 has no Python Meta kernel for add / mul, so every
   width-limit expansion raised; the engine now replaces only Python ones. `drawn_action` executed a weight-relative
   wrapper without its weight (`step_constants` raised for LARS and LAMB); it now draws the inner transform.

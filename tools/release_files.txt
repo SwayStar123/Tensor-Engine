@@ -4817,6 +4817,7 @@ tests/diagnosed.py
 tests/disk_cache.py
 tests/fake_leantar.py
 tests/file_memory.json
+tests/file_reads.json
 tests/file_times.json
 tests/finite_width_measure.py
 tests/first_step_graphs.py
@@ -4877,6 +4878,7 @@ tests/golden/propagation_preregistered.json
 tests/inserted_ops.py
 tests/joint_router.py
 tests/known_misses.py
+tests/known_reds.txt
 tests/lean_runner.py
 tests/lipschitz_harness.py
 tests/measurable_cases.py
@@ -5235,7 +5237,6 @@ tests/test_kernel_regularity.py
 tests/test_keymask_diagonal.py
 tests/test_known_misses.py
 tests/test_lag_count.py
-tests/test_land.py
 tests/test_lean_cache.py
 tests/test_lean_differential.py
 tests/test_lean_differential_attention.py
@@ -5443,6 +5444,7 @@ tests/test_tp_selector_uncertainty.py
 tests/test_tp_trained_reader.py
 tests/test_tp_transpose_reuse.py
 tests/test_trace_reference.py
+tests/test_train.py
 tests/test_transformer_width.py
 tests/test_transpose_bounds.py
 tests/test_two_step_cert.py
@@ -5458,6 +5460,7 @@ tests/test_upper_attainment_control.py
 tests/test_use_sum_noncancellation.py
 tests/test_validate_dropout.py
 tests/test_vanish.py
+tests/test_verdicts.py
 tests/test_verification.py
 tests/test_violations.py
 tests/test_weight_decay.py
@@ -5469,6 +5472,7 @@ tests/tp_models.py
 tests/tp_primitive_cases.py
 tests/tp_programs.py
 tests/vardim_stats.py
+tests/verdicts.py
 tests/witnessed_rows.py
 tools/absint_deps.lean
 tools/absint_queue.py
@@ -5488,7 +5492,6 @@ tools/desiderata_scan.py
 tools/formalization_map.py
 tools/golden_diff.py
 tools/hypothesis_ledger.txt
-tools/land.py
 tools/lean_artifact.py
 tools/lean_cache.py
 tools/lean_decl_deps.lean
@@ -5512,4 +5515,6 @@ tools/regen.py
 tools/release_files.txt
 tools/release_tree.py
 tools/rulecheck_payload_hash.py
+tools/train.py
+tools/verdict.py
 tools/verify_power_lines_decay.py

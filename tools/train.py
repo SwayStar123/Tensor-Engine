@@ -3,8 +3,9 @@ tips, checks master's copy of this file out under ~/train/N/runner (``TRAIN_HOME
 enabled systemd unit (`--foreground`: in this shell), which runs `run N` through the phases, the state in
 ~/train/N/state.json, so a restarted box continues where it stopped:
 
-- build: squash each branch onto the base in order (a conflicting branch, or one adding nothing, is skipped), build the
-  core, run `tools/regen.py` and commit what it rewrote as the runner's commit.
+- build: squash each branch onto the base in order (one without its review's success at its head, `tools/verdict.py`,
+  a conflicting one or one adding nothing is skipped), build the core, run `tools/regen.py` and commit what it
+  rewrote as the runner's commit.
 - verify: the whole suite on the train tree, checkpointed (`tests/verdicts.py`: a killed run resumes from its
   verdicts). Failures listed in the tree's `tests/known_reds.txt` are excepted; the others rerun once at `-n 4`, and a
   pass there is reported flaky with both logs; a failure again is red.
@@ -29,6 +30,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import verdict      # tools/verdict.py, beside this file in master's copy
 
 REMOTE = "origin"
 HOME = Path(os.environ.get("TRAIN_HOME", Path.home() / "train"))
@@ -111,6 +114,9 @@ class Train:
         self.logs.mkdir(exist_ok=True)
         train, skipped = [], {}
         for branch, tip in self.state["tips"].items():
+            if unreviewed := verdict.missing(self.repo, self.state["base"], tip):
+                skipped[branch] = f"no {' or '.join(unreviewed)} success at {tip[:10]}"
+                continue
             squash = run(["git", "merge", "--squash", tip], self.tree)
             if squash.returncode:
                 paths = git(self.tree, "diff", "--name-only", "--diff-filter=U").split()

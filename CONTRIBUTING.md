@@ -85,7 +85,7 @@ reason); the source checker accepts it as stated, not derived.
 
 ```bash
 python -m pytest -n 14 --dist loadfile --basetemp=<dir> tests                         # the suite, on its reference box
-python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG tests      # and refresh the tables
+python -m pytest -n 14 --dist loadfile --basetemp=<dir> --verdicts=PATH --record-times --record-reads tests  # tables
 ```
 
 One suite, one command (`tests/conftest.py`'s docstring has the options). `--dist loadfile` hands out scheduling units
@@ -95,8 +95,8 @@ units building a run's shared entry first (`FIRST`: the rulecheck corpus' shards
 (`tree_gib`) plus its units' recorded increases (`tests/file_memory.json`) fit the memory budget. The units reading the
 shards (`READERS`) wait until every shard has started, so no reader builds one. Time rows are seconds in the suite
 command's run on the reference box (an xlarge, 16 vCPU, at `-n 14`): `--record-times` writes them only from that run,
-and memory rows from any Linux run. `tests/test_file_times.py` replays the scheduler on the tables and fails a unit
-above 1,200 s or a run above 1 h. Each worker's intra-op threads default to its share of the cores (`OMP_NUM_THREADS`).
+and memory rows from any Linux run. `tests/test_file_times.py` fails a unit above 1,200 s or a measured reference run
+(the table's `wall`, summed over a resumed run's segments) above 1 h. Each worker's intra-op threads default to its share of the cores (`OMP_NUM_THREADS`).
 A Lean test aborts the run without `lake` on PATH (`TE_REQUIRE_LEAN=0` skips it; the summary prints `lean skips: N`).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. A clean project build

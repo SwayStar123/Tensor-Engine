@@ -1,6 +1,8 @@
 """tools/train.py on a toy repository: it lands one squash commit per branch and its own commit of generated files and
-tables after one checkpointed run, and refuses (each against its clean case) a conflicting branch, a red train, a stale
-base, a moved master and a tree mismatch; a killed run resumes without rerunning finished units."""
+tables after one checkpointed run, and refuses (each against its clean case) an unreviewed or conflicting branch, a red
+train, a stale base, a moved master and a tree mismatch; a killed run resumes without rerunning finished units.
+`tools/verdict.py` posts a review only on the branch's current head and carries it over a clean master merge alone.
+GitHub's commit statuses are a fake `gh` over a JSON file."""
 import importlib.util
 import json
 import os
@@ -12,8 +14,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 # the real runner, plugin and the modules they import; the toy's build and regen are stubs
-COPIED = ["tools/train.py", "tests/verdicts.py", "tests/schedule.py", "tests/child_process.py", "tests/lean_runner.py",
-          "tests/read_stamp.py"]
+COPIED = ["tools/train.py", "tools/verdict.py", "tests/verdicts.py", "tests/schedule.py", "tests/child_process.py",
+          "tests/lean_runner.py", "tests/read_stamp.py"]
 CONFTEST = """
 from tests import verdicts
 
@@ -59,6 +61,20 @@ def test_{name}():
         os._exit(1)
 """
 HEADER = "# known reds\n"
+# `gh api` for commit statuses: GET repos/R/commits/SHA/status, POST repos/R/statuses/SHA -f state= -f context=
+GH = """#!/usr/bin/env python3
+import json, os, pathlib, sys
+store = pathlib.Path(os.environ["TRAIN_HOME"]) / "statuses.json"
+known = json.loads(store.read_text()) if store.exists() else {}
+path = sys.argv[2]
+sha = path.split("/")[-2] if path.endswith("/status") else path.split("/")[-1]
+if "-f" in sys.argv:
+    fields = dict(arg.split("=", 1) for arg in sys.argv[3:] if arg != "-f")
+    known.setdefault(sha, {})[fields["context"]] = fields["state"]
+    store.write_text(json.dumps(known))
+else:
+    print(json.dumps({"statuses": [{"context": c, "state": s} for c, s in known.get(sha, {}).items()]}))
+"""
 
 
 def git(cwd, *args):
@@ -90,14 +106,25 @@ def toy(tmp_path):
     commit(clone, files, "init")
     git(clone, "push", "-q", "origin", "HEAD:master")
     home.mkdir()
+    (home / "bin").mkdir()
+    (home / "bin/gh").write_text(GH)
+    (home / "bin/gh").chmod(0o755)
     return bare, clone, home
 
 
-def branch(clone, name, files):
+def branch(clone, name, files, review="success"):
     git(clone, "checkout", "-q", "-b", name, "master")
     commit(clone, files)
     git(clone, "push", "-q", "origin", name)
+    if review:
+        assert post(clone, name, review).returncode == 0
     git(clone, "checkout", "-q", "master")
+
+
+def post(clone, name, state, sha=None, context="te/review"):
+    home = clone.parent / "home"
+    return train(home, clone / "tools/verdict.py", "post", sha or git(clone, "rev-parse", name), state, "--task", "t1",
+                 "--branch", name, "--context", context)
 
 
 def on_master(clone, files):
@@ -109,7 +136,8 @@ def on_master(clone, files):
 
 
 def train(home, script, *args):
-    env = {**os.environ, "TRAIN_HOME": str(home)}
+    env = {**os.environ, "TRAIN_HOME": str(home), "TE_GITHUB_REPO": "toy/repo",
+           "PATH": os.pathsep.join([str(home / "bin"), os.environ["PATH"]])}
     env.pop("PYTHONPATH", None)
     return subprocess.run([sys.executable, str(script), *args], cwd=script.parent.parent, env=env, text=True,
                           capture_output=True, timeout=600)
@@ -222,6 +250,63 @@ def test_a_train_tree_changed_after_verification_is_refused(toy, fault):
     assert ("work" in log(bare)) != fault
 
 
+@pytest.mark.parametrize("review", ["success", "failure", None])
+def test_a_branch_lands_only_with_a_review_success_at_its_head(toy, review):
+    bare, clone, home = toy
+    branch(clone, "one", {"a.txt": "a"}, review=review)
+    branch(clone, "two", {"b.txt": "b"})
+    done = start(clone, home, "one", "two")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert git(bare, "show", "master:gen.txt").split() == (["a.txt"] if review == "success" else []) + \
+        ["b.txt", "shared.txt"]
+    assert ("skipped one (no te/review success at" in report(home)) == (review != "success")
+
+
+@pytest.mark.parametrize("statement", [False, True])
+def test_a_branch_changing_proofs_also_needs_the_statement_review(toy, statement):
+    bare, clone, home = toy
+    branch(clone, "proof", {"formal/TensorEngine/Proofs/P.lean": "theorem p : True := trivial\n"})
+    if statement:
+        assert post(clone, "proof", "success", context="te/statement-review").returncode == 0
+    done = start(clone, home, "proof")
+    assert done.returncode == (0 if statement else 2), done.stdout + done.stderr
+    assert ("skipped proof (no te/statement-review success at" in report(home)) != statement
+
+
+@pytest.mark.parametrize("evil", [False, True])
+def test_a_review_carries_over_a_clean_master_merge_only(toy, evil):
+    """A merge of master into a reviewed head keeps its verdict when its tree is merge-tree's; one that also edits a
+    file (an evil merge) does not."""
+    bare, clone, home = toy
+    branch(clone, "one", {"a.txt": "a"})
+    on_master(clone, {"z.txt": "z"})
+    git(clone, "checkout", "-q", "one")
+    git(clone, "merge", "-q", "--no-edit", "master")
+    if evil:
+        (clone / "a.txt").write_text("unreviewed")
+        git(clone, "commit", "-q", "-a", "--amend", "--no-edit")
+    git(clone, "push", "-q", "origin", "one")
+    git(clone, "checkout", "-q", "master")
+    done = start(clone, home, "one")
+    assert done.returncode == (2 if evil else 0), done.stdout + done.stderr
+    assert ("skipped one (no te/review success at" in report(home)) == evil
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_a_verdict_is_posted_only_on_the_branchs_current_head(toy, moved):
+    bare, clone, home = toy
+    branch(clone, "one", {"a.txt": "a"}, review=None)
+    reviewed = git(clone, "rev-parse", "one")
+    if moved:
+        git(clone, "checkout", "-q", "one")
+        commit(clone, {"a.txt": "after the review"})
+        git(clone, "push", "-q", "origin", "one")
+    done = post(clone, "one", "success", sha=reviewed)
+    assert done.returncode == (1 if moved else 0), done.stdout + done.stderr
+    statuses = home / "statuses.json"
+    assert (statuses.exists() and reviewed in json.loads(statuses.read_text())) != moved
+
+
 def test_a_killed_run_resumes_without_rerunning_finished_units(toy):
     bare, clone, home = toy
     branch(clone, "one", {f"tests/test_{name}.py": NOTED.replace("{name}", name) for name in ("a", "kill", "z")})
@@ -242,7 +327,8 @@ def test_only_masters_copy_of_the_runner_runs_a_train(toy):
     assert (home / "1/state.json").read_text() == state
 
 
-def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path):
+def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))      # its `import verdict`
     spec = importlib.util.spec_from_file_location("train", ROOT / "tools/train.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
