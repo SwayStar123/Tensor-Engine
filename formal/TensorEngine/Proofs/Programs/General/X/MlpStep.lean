@@ -177,24 +177,23 @@ end First
 section Plx
 
 /-- f is pseudo-Lipschitz, phrased as a LocPL with a constant parameter (to use the LocPL calculus). -/
-def Plx {m : ℕ} (f : (Fin m → ℝ) → ℝ) : Prop := LocPL (Θ := ℝ) (fun _ e => f e) 0
-
+@[fun_prop] def Plx {m : ℕ} (f : (Fin m → ℝ) → ℝ) : Prop := LocPL (Θ := ℝ) (fun _ e => f e) 0
 
 variable {m : ℕ}
 
 lemma Plx.pl {f : (Fin m → ℝ) → ℝ} (h : Plx f) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz f L p := LocPL.pl_at h
 
-lemma plx_const (c : ℝ) : Plx (m := m) fun _ => c := LocPL.const c
+@[fun_prop] lemma plx_const (c : ℝ) : Plx (m := m) fun _ => c := LocPL.const c
 
-lemma plx_coord (j : Fin m) : Plx fun e : Fin m → ℝ => e j := LocPL.of_pl (pseudoLipschitz_coord j)
+@[fun_prop] lemma plx_coord (j : Fin m) : Plx fun e : Fin m → ℝ => e j := LocPL.of_pl (pseudoLipschitz_coord j)
 
-lemma Plx.add {f g : (Fin m → ℝ) → ℝ} (hf : Plx f) (hg : Plx g) : Plx fun e => f e + g e := LocPL.add hf hg
+@[fun_prop] lemma Plx.add {f g : (Fin m → ℝ) → ℝ} (hf : Plx f) (hg : Plx g) : Plx fun e => f e + g e := LocPL.add hf hg
 
-lemma Plx.sub {f g : (Fin m → ℝ) → ℝ} (hf : Plx f) (hg : Plx g) : Plx fun e => f e - g e := LocPL.sub hf hg
+@[fun_prop] lemma Plx.sub {f g : (Fin m → ℝ) → ℝ} (hf : Plx f) (hg : Plx g) : Plx fun e => f e - g e := LocPL.sub hf hg
 
-lemma Plx.mul {f g : (Fin m → ℝ) → ℝ} (hf : Plx f) (hg : Plx g) : Plx fun e => f e * g e := LocPL.mul hf hg
+@[fun_prop] lemma Plx.mul {f g : (Fin m → ℝ) → ℝ} (hf : Plx f) (hg : Plx g) : Plx fun e => f e * g e := LocPL.mul hf hg
 
-lemma Plx.comp {f : (Fin m → ℝ) → ℝ} (hf : Plx f) {g : ℝ → ℝ} (hg : Lip g) : Plx fun e => g (f e) := by
+@[fun_prop] lemma Plx.comp {f : (Fin m → ℝ) → ℝ} (hf : Plx f) {g : ℝ → ℝ} (hg : Lip g) : Plx fun e => g (f e) := by
   obtain ⟨L, hL0, hL⟩ := hg
   have hpl : PseudoLipschitz (fun w : Fin 1 → ℝ => g (w 0)) L 0 := fun w w' => by
     simp only [pow_zero, mul_one]
@@ -203,6 +202,7 @@ lemma Plx.comp {f : (Fin m → ℝ) → ℝ} (hf : Plx f) {g : ℝ → ℝ} (hg 
     exact (hL _ _).trans (mul_le_mul_of_nonneg_left h hL0)
   exact LocPL.comp_pl hpl (F := fun _ _ e => f e) fun _ => hf
 
+@[fun_prop]
 lemma plx_eg_left {a : ℕ} (b : ℕ) : Plx fun v : Fin (a + a) → ℝ => eg (fun c : Fin a => v (Fin.castAdd a c)) b := by
   by_cases hb : b < a
   · simp only [eg, dif_pos hb]
@@ -210,6 +210,7 @@ lemma plx_eg_left {a : ℕ} (b : ℕ) : Plx fun v : Fin (a + a) → ℝ => eg (f
   · simp only [eg, dif_neg hb]
     exact plx_const 0
 
+@[fun_prop]
 lemma plx_eg_right {a : ℕ} (b : ℕ) : Plx fun v : Fin (a + a) → ℝ => eg (fun c : Fin a => v (Fin.natAdd a c)) b := by
   by_cases hb : b < a
   · simp only [eg, dif_pos hb]
@@ -227,56 +228,23 @@ variable (act dact dl : ℝ → ℝ) (ρ s η : ℝ)
 
 variable {act dact dl}
 
-lemma plx_hbar (hd : Lip dact) {a : ℕ} : Plx fun v : Fin (a + a) → ℝ =>
+@[fun_prop] lemma plx_hbar (hd : Lip dact) {a : ℕ} : Plx fun v : Fin (a + a) → ℝ =>
     hbarNew dact ρ s η (eg (fun c : Fin a => v (Fin.natAdd a c)) 0) (eg (fun c : Fin a => v (Fin.natAdd a c)) 1)
       (eg (fun c : Fin a => v (Fin.natAdd a c)) 5) := by
   unfold hbarNew
-  exact (((plx_const ρ).mul (plx_eg_right 0)).add ((plx_const s).mul (plx_eg_right 1))).sub
-    ((((plx_const η).mul (plx_const ρ)).mul (plx_eg_right 5)).mul ((plx_eg_right 0).comp hd))
+  fun_prop (disch := assumption)
 
 lemma jointPL_mlpPhi (ha : Lip act) (hd : Lip dact) (hl : Lip dl) : JointPL (mlpPhi act dact dl ρ s η) := by
   intro a
   apply Plx.pl
-  by_cases h3 : a = 3
-  · subst h3
-    simp only [mlpPhi, if_true]
-    exact (plx_eg_right 0).comp ha
-  by_cases h5 : a = 5
-  · subst h5
-    simp only [mlpPhi, if_neg (show (5 : ℕ) ≠ 3 by decide), if_true]
-    exact (((plx_eg_left 4).comp hl).mul (plx_eg_right 2)).mul ((plx_eg_right 3).comp hd)
-  by_cases h6 : a = 6
-  · subst h6
-    simp only [mlpPhi, if_neg (show (6 : ℕ) ≠ 3 by decide), if_neg (show (6 : ℕ) ≠ 5 by decide), if_true]
-    exact (plx_hbar ρ s η hd).comp ha
-  simp only [mlpPhi, if_neg h3, if_neg h5, if_neg h6]
-  exact plx_const 1
+  simp only [mlpPhi]
+  split_ifs <;> fun_prop (disch := assumption)
 
 lemma jointPL_mlpPsi (ha : Lip act) (hd : Lip dact) (hl : Lip dl) : JointPL (mlpPsi act dact dl ρ s η) := by
   intro a
   apply Plx.pl
-  by_cases h4 : a = 4
-  · subst h4
-    simp only [mlpPsi, if_true]
-    exact (plx_eg_right 2).mul ((plx_eg_right 3).comp ha)
-  by_cases h5 : a = 5
-  · subst h5
-    simp only [mlpPsi, if_neg (show (5 : ℕ) ≠ 4 by decide), if_true]
-    exact ((((plx_eg_left 4).comp hl).mul (plx_eg_right 2)).mul ((plx_eg_right 3).comp hd)).mul
-      ((((plx_eg_left 4).comp hl).mul (plx_eg_right 2)).mul ((plx_eg_right 3).comp hd))
-  by_cases h6 : a = 6
-  · subst h6
-    simp only [mlpPsi, if_neg (show (6 : ℕ) ≠ 4 by decide), if_neg (show (6 : ℕ) ≠ 5 by decide), if_true]
-    exact ((plx_eg_right 0).comp ha).mul ((plx_hbar ρ s η hd).comp ha)
-  by_cases h7 : a = 7
-  · subst h7
-    simp only [mlpPsi, if_neg (show (7 : ℕ) ≠ 4 by decide), if_neg (show (7 : ℕ) ≠ 5 by decide),
-      if_neg (show (7 : ℕ) ≠ 6 by decide), if_true]
-    exact ((plx_eg_right 2).sub (((plx_const η).mul ((plx_eg_left 4).comp hl)).mul ((plx_eg_right 3).comp ha))).mul
-      (((plx_eg_right 6).sub (((((plx_const η).mul (plx_eg_left 6)).mul ((plx_eg_left 4).comp hl)).mul
-        (plx_eg_right 2)).mul ((plx_eg_right 3).comp hd))).comp ha)
-  simp only [mlpPsi, if_neg h4, if_neg h5, if_neg h6, if_neg h7]
-  exact plx_const 0
+  simp only [mlpPsi]
+  split_ifs <;> fun_prop (disch := assumption)
 
 /-! ### Nondegeneracy -/
 

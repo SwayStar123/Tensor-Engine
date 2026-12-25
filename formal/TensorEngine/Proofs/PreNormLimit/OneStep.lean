@@ -15,6 +15,7 @@ import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.PreNormLimit.Step
 import TensorEngine.Proofs.ResidualLimit.OneStep
+import TensorEngine.Proofs.Tactic.Order
 
 open Finset
 
@@ -147,8 +148,6 @@ theorem nrm_vjp_le (hε : 0 < ε) (γ : ℝ) (g x : Fin n → ℝ) :
   have hx := rr_pos hε x
   have hs := Real.sqrt_pos.2 hε
   have hxr := nrm_le_rr hε x
-  have hx0 := nrm_nonneg x
-  have hg0 := nrm_nonneg g
   set r := rr ε x with hr
   set s : ℝ := -(γ * ((∑ j, g j * x j) / n) / r ^ 3) with hsdef
   have e : Ops.rmsnormGainVjp ε (fun _ => γ) g x = fun i => (γ / r) * g i + s * x i :=
@@ -165,10 +164,6 @@ theorem nrm_vjp_le (hε : 0 < ε) (γ : ℝ) (g x : Fin n → ℝ) :
     have h3 := abs_avg_le g x
     have hr3 : 0 < r ^ 3 := pow_pos hx 3
     rw [hs1, div_mul_eq_mul_div, div_le_div_iff₀ hr3 hx]
-    have h4 : |γ| * |(∑ j, g j * x j) / n| ≤ |γ| * (nrm g * nrm x) :=
-      mul_le_mul_of_nonneg_left h3 (abs_nonneg γ)
-    have h5 : nrm x * nrm x ≤ r * r := mul_self_le_mul_self hx0 hxr
-    have h6 : 0 ≤ |γ| := abs_nonneg γ
     calc |γ| * |(∑ j, g j * x j) / n| * nrm x * r
         ≤ |γ| * (nrm g * nrm x) * nrm x * r := by gcongr
       _ = |γ| * nrm g * (nrm x * nrm x) * r := by ring
@@ -178,8 +173,7 @@ theorem nrm_vjp_le (hε : 0 < ε) (γ : ℝ) (g x : Fin n → ℝ) :
     refine hs2.trans ?_
     rw [div_mul_eq_mul_div, div_le_div_iff₀ hx hs]
     have : Real.sqrt ε ≤ r := rr_ge hε x
-    calc |γ| * nrm g * Real.sqrt ε ≤ |γ| * nrm g * r := by gcongr
-      _ = |γ| * nrm g * r := rfl
+    gcongr
   rw [e]
   calc _ ≤ |γ / r| * nrm g + |s| * nrm x := h1
     _ ≤ |γ| / Real.sqrt ε * nrm g + |γ| / Real.sqrt ε * nrm g := add_le_add hA hB
@@ -262,7 +256,6 @@ theorem nrm_netDk_le (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl)
       have hBl' : 0 ≤ (1 + 8 * |c| * Bd * (2 * |γ| / Real.sqrt ε)) ^ k * (Bl * nrm v) := by
         have := hb.hBd
         have := hb.hBl
-        have := nrm_nonneg v
         positivity
       have h6 : nrm (Ops.rmsnormGainVjp ε (fun _ => γ) (branchGrad dact ε γ c (W (L - (k + 1))) x δ) x)
           ≤ 2 * |γ| / Real.sqrt ε * (|c| * Bd * (8 * nrm δ)) :=
@@ -335,9 +328,7 @@ theorem oneStep_stream (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl)
   have hb2 : 1 ≤ 1 + 8 * |c| * Bd * K := by
     have := mul_nonneg (mul_nonneg (abs_nonneg c) hBd) hK
     nlinarith
-  have hD0 : 0 ≤ D := by
-    have := nrm_nonneg v
-    positivity
+  have hD0 : 0 ≤ D := by positivity
   have hκ0 : 0 ≤ κ := by positivity
   have hD : ∀ k, k ≤ L → nrm (netDk act dact dl ε γ c L W u v k) ≤ D := fun k hk =>
     (nrm_netDk_le W u v hε hb hW k hk).trans
@@ -386,7 +377,7 @@ theorem oneStep_stream (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl)
         calc (A * |γ|) * (A * |γ|) = A * A * (|γ| * |γ|) := by ring
           _ = A * A * γ ^ 2 := by rw [this]; ring
       rw [← h6]
-      exact hip1.trans (mul_le_mul hz0n hz1n (nrm_nonneg _) (by positivity))
+      exact hip1.trans (by gcongr)
     have hδn : nrm δ ≤ D := hD _ (by omega)
     have hcoef : |-(c * (ηW * c * ip))| = |c| * (|ηW| * |c|) * |ip| := by
       rw [abs_neg, abs_mul, abs_mul, abs_mul]
@@ -399,11 +390,8 @@ theorem oneStep_stream (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl)
       exact mul_le_mul_of_nonneg_left (h4.trans (mul_le_mul_of_nonneg_left h5 hA)) (by norm_num)
     have hown : |-(c * (ηW * c * ip))| * nrm δ ≤ κ := by
       rw [hcoef]
-      have hc0 : 0 ≤ |c| * (|ηW| * |c|) := by positivity
       calc |c| * (|ηW| * |c|) * |ip| * nrm δ
-          ≤ |c| * (|ηW| * |c|) * (A * A * γ ^ 2) * D :=
-            mul_le_mul (mul_le_mul_of_nonneg_left hip2 hc0) hδn (nrm_nonneg _)
-              (mul_nonneg hc0 (by positivity))
+          ≤ |c| * (|ηW| * |c|) * (A * A * γ ^ 2) * D := by gcongr
         _ = κ := rfl
     calc nrm (fun i => (Δ i + c * Ops.linear (1 / Real.sqrt n) (W l) (fun j => z1 j - z0 j) i)
             + (-(c * (ηW * c * ip))) * δ i)
@@ -444,18 +432,15 @@ theorem oneStep_uniform (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl)
   have hK : 0 ≤ 2 * |γ| / Real.sqrt ε := by positivity
   set K := 2 * |γ| / Real.sqrt ε with hKdef
   have hS0 : 0 ≤ S := (mul_nonneg hc0 (Nat.cast_nonneg L)).trans hS
-  have hΘ0 : 0 ≤ Θ :=
-    (mul_nonneg (mul_nonneg hc0 (mul_nonneg (abs_nonneg ηW) hc0)) (Nat.cast_nonneg L)).trans hΘ
+  have hΘ0 : 0 ≤ Θ := le_trans (by positivity) hΘ
   set D := (1 + 8 * |c| * Bd * K) ^ L * (Bl * nrm v) with hD
   set D' := Real.exp (8 * S * Bd * K) * (Bl * nrm v) with hD'
-  have hv0 := nrm_nonneg v
   have hDD : D ≤ D' := by
     refine mul_le_mul_of_nonneg_right ((pow_le_exp_mul (by positivity) L).trans (Real.exp_le_exp.2 ?_))
-      (mul_nonneg hBl hv0)
+      (by positivity)
     have : (L : ℝ) * (8 * |c| * Bd * K) = 8 * (|c| * L) * Bd * K := by ring
     rw [this]
-    have h1 : 8 * (|c| * L) * Bd * K ≤ 8 * S * Bd * K := by gcongr
-    exact h1
+    gcongr
   have hD0 : 0 ≤ D := by positivity
   have hρ : (1 + 8 * |c| * A * K) ^ L ≤ Real.exp (8 * S * A * K) := by
     refine (pow_le_exp_mul (by positivity) L).trans (Real.exp_le_exp.2 ?_)
@@ -467,10 +452,8 @@ theorem oneStep_uniform (hε : 0 < ε) (hb : Bounds act dact dl A Bd Bl)
     have e : (L : ℝ) * (|c| * (|ηW| * |c|) * (A * A * γ ^ 2) * D)
         = (|c| * (|ηW| * |c|) * L) * (A * A * γ ^ 2) * D := by ring
     rw [e]
-    have h1 : (|c| * (|ηW| * |c|) * L) * (A * A * γ ^ 2) * D ≤ Θ * (A * A * γ ^ 2) * D := by gcongr
-    have h2 : Θ * (A * A * γ ^ 2) * D ≤ Θ * (A * A * γ ^ 2) * D' := by gcongr
     calc |ηu| * D + (|c| * (|ηW| * |c|) * L) * (A * A * γ ^ 2) * D
-        ≤ |ηu| * D' + Θ * (A * A * γ ^ 2) * D' := add_le_add (by gcongr) (h1.trans h2)
+        ≤ |ηu| * D' + Θ * (A * A * γ ^ 2) * D' := by gcongr
       _ = (|ηu| + Θ * (A * A * γ ^ 2)) * D' := by ring
   exact mul_le_mul hρ hκ (by positivity) (Real.exp_pos _).le
 

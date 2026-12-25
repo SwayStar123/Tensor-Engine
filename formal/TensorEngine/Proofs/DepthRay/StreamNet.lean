@@ -40,7 +40,7 @@ theorem netX_min_ms {L n : ℕ} (hn : 0 < n) {act : ℝ → ℝ} {A ε γ c t : 
   · have h1 := Programs.PreNorm.nrm_branch_le0 (γ := γ) (dact := fun _ => 0) (dl := fun _ => 0)
       (Bd := 0) (Bl := 0) hε hb x
     rw [← Programs.ResNet.nrm_sq]
-    calc _ ≤ (A * |γ|) ^ 2 := by gcongr; exact Programs.ResNet.nrm_nonneg _
+    calc _ ≤ (A * |γ|) ^ 2 := by gcongr
       _ = A ^ 2 * γ ^ 2 := by rw [mul_pow, sq_abs]
 
 /-- On the engine's ray c = c₀ L^-α, α ≥ ½: the bound is uniform in L and tends to 0 as n → ∞. -/
