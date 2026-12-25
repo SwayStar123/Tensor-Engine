@@ -205,8 +205,9 @@ EXITS = [   # (check, clean, its faults): a check has a row per clean case
                       _dispatch(lambda self, x, members, weights: x * weights.sum(0).sum()),
                       _summed(lambda y: y.view(-1, 2, y.shape[-1]).sum(1, keepdim=True).squeeze(1)),
                       _summed(lambda y: y.view(-1, 1, 2, y.shape[-1]).sum(2)))),
-    ("weight_op", BATCHED, (_dispatch(lambda self, x, members, weights: _batched(self, x, members, weights / 0)),
-                            _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights + 1)))),
+    ("weight_op", BATCHED, (_dispatch(lambda self, x, members, weights: _batched(self, x, members, weights + 1)),)),
+    ("weight_op", _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights / 2)), (
+        _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights / 0)),)),
     ("offset_sum", _normalised(1e-20), (_normalised(-0.5),)),
     ("selection", _dispatch("batched", variant="biased"),
                   (partial(trace, _ParameterBias, TOKENS, (8, 16), {"tokens": "BT"}),)),

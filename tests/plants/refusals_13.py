@@ -53,6 +53,10 @@ def _says(reason: str):
     return lambda why: why is not None and reason in why
 
 
+def UNSAID(why) -> bool:
+    return why is None
+
+
 def _row_only(tensor: str):
     """`misses` of a P_eff covering a read's own row only, for the norm case's read ``tensor``."""
     d = _scoped()
@@ -111,7 +115,7 @@ def _unread(axis: str, built: tuple = (), fan_in_size: Mono | None = None, **cha
 
 def _unread_as(reason: str, **fault) -> Plant:
     """W1's width crossover with ``fault``, unread for ``reason``; the clean case reads it."""
-    return Plant(lambda: _unread("width", **fault), lambda: _unread("width"), fired=_says(reason))
+    return Plant(lambda: _unread("width", **fault), lambda: _unread("width"), fired=_says(reason), silent=UNSAID)
 
 
 NOT_CHECKS = {
@@ -129,7 +133,7 @@ PLANTS = {
         Plant(lambda: _misses(255), lambda: _misses(256)),
         # W is read by the head, embed by one normaliser
         Plant(lambda: _row_only("W"), lambda: _row_only("embed"),
-              fired=_says("not by one normaliser alone"))),
+              fired=_says("not by one normaliser alone"), silent=UNSAID)),
     "tensor_engine.effective_positions:_bare_reader": tuple(
         Plant(lambda reader=reader: _bare_reader(reader), lambda: _bare_reader("norm"))
         for reader in ("head", "loss", "two", "zero")),
@@ -183,7 +187,7 @@ PLANTS = {
         # the law's build holds heads, which the fan-in moves along, off the base
         Plant(lambda: _unread("width", (("heads", 2.0),), Mono.of(width=1, heads=1)),
               lambda: _unread("width", (("heads", 1.0),), Mono.of(width=1, heads=1)),
-              fired=_says("holds off the base")),
+              fired=_says("holds off the base"), silent=UNSAID),
         _unread_as("holds below", holds="below"),
         _unread_as("bounds step one only", regime="step one"),
         _unread_as("reads alignment at 1", unit=("alignment",)),

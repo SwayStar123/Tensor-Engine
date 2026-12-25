@@ -362,9 +362,9 @@ def _fixed_point(moved: bool):
         return solve._fixed_point(provenance.along_ray(derive_for(prenorm_mlp_stack(), ADAM), {"width": Fraction(1)}))
 
 
-@cache
 def _recorded(name: str):
-    """The first call's arguments of solve's ``name`` in the stack's derivation under Adam."""
+    """The first call's arguments of solve's ``name`` in the stack's derivation under Adam (fresh: a call unsettles its
+    context)."""
     return calls(solve, name, lambda: derive_for(prenorm_mlp_stack(), ADAM))[0][0]
 
 
@@ -379,8 +379,9 @@ def _in_solve(call, patches):
 def _in_proof(name: str, *patches, proof: bool = True):
     """Solve's ``name`` at its recorded arguments, ``patches`` planted, inside a swept ``proof`` (whose map the solve
     does not certify)."""
+    args = _recorded(name)
     with exponents.swept({"planted"}) if proof else contextlib.nullcontext():
-        return _in_solve(lambda: getattr(solve, name)(*_recorded(name)), patches)
+        return _in_solve(lambda: getattr(solve, name)(*args), patches)
 
 
 def _backward(capped_from: int):
@@ -395,7 +396,13 @@ def _backward(capped_from: int):
         return solve._backward(*args)
 
 
-AT_ONCE, ONE_SWEEP = ("SOLVE_AFTER", 0), ("SOLVE_AFTER", 1)
+def _derived_stack(proof: bool):
+    """The stack derived under Adam, its streams solved after one sweep, inside a swept ``proof`` or outside any."""
+    with exponents.swept({"planted"}) if proof else contextlib.nullcontext():
+        return _in_solve(lambda: derive_for(prenorm_mlp_stack(), ADAM), [("SOLVE_AFTER", 1)])
+
+
+AT_ONCE = ("SOLVE_AFTER", 0)
 
 
 @cache
@@ -432,9 +439,7 @@ SOLVER = {
         *guards(_backward, (1,), [(0,)], solve.ScaleTooComplex),
         Plant(lambda: _in_proof("_backward", AT_ONCE), lambda: _in_proof("_backward", AT_ONCE, proof=False),
               raises=NotUniform)),
-    "tensor_engine.solve:_sweep_changes.<locals>.solved": Plant(
-        lambda: _in_proof("_sweep_changes", ONE_SWEEP), lambda: _in_proof("_sweep_changes", ONE_SWEEP, proof=False),
-        raises=NotUniform),
+    "tensor_engine.solve:_sweep_changes.<locals>.solved": guards(_derived_stack, (False,), [(True,)], NotUniform),
     "tensor_engine.solve:derive_uncertified": guards(_uncertified, (), [
         (("evaluate_resolved", _training_refused(solve.evaluate_resolved)),)], DerivationError),
 }
@@ -627,7 +632,7 @@ def _smallest_ratio(plain: bool, x0):
 
 
 VALIDATE = {
-    "tensor_engine.validate:HeldSelection.mask": guards(_passes, (1,), [(1, 2)], RuntimeError),
+    "tensor_engine.validate:HeldSelection.mask": guards(_passes, (1, 1), [(1, 2)], RuntimeError),
     "tensor_engine.validate:HeldSelection.rewind": guards(_passes, (1, 1), [(1, 0)], RuntimeError),
     "tensor_engine.validate:_lead_entries.<locals>.leaf": guards(lambda atom: _leaf()(atom), ("batch",), [
         (("input", "x", 0),)], V._Uncounted),

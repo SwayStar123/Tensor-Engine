@@ -276,8 +276,8 @@ PLANTS = {
         [({0: math.nan, 1: 4.0}, (True, False)), ({0: 1.0, 1: 4.0}, (True, True))], (U, ValueError)),
     "tensor_engine.validate:_cancellations": (
         *guards(_cancelled, (torch.float64, 0.0), [(torch.float64, 1.0)]),
-        *guards(_cancelled, (torch.float32, 1.0, _rerun(True)), [(torch.float32, 1.0), (torch.float32, 1.0, _rerun(False))],
-                U)),
+        *guards(_cancelled, (torch.float32, 1.0, _rerun(True)),
+                [(torch.float32, 1.0), (torch.float32, 1.0, _rerun(False))], U)),
     "tensor_engine.validate:_init_unread": (
         Plant(lambda: _init_unread("ghost"), lambda: _init_unread("W_in")),
         Plant(lambda: _init_unread("W_out"), lambda: _init_unread("W_in")),
