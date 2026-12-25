@@ -67,7 +67,7 @@ SDE_MOMENT_CANDIDATE = Claim(
                "by sqrt(n). Exponent reading: candidate = source - axis / 2. Lean: the arithmetic. For the batch axis "
                "the second moment s^2 / n of the mean is sde_gradient_noise's (independent samples); the "
                "duration-averaged first moment takes the noise of different steps as uncorrelated (martingale "
-               "differences), stated, not proved."),
+               "differences): an unstated premise of that reading, not proved."),
     terms=((("source", F(1)), ("axis", F(-1, 2))),),
     lean_identity="""
 ∀ (s n : ℝ), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n
@@ -211,9 +211,11 @@ SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
                "squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v "
                "shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain "
                "squared times the per-step covariance (Lean: for k taps w on per-step noise with E xi_a xi_b = 0 at "
-               "a != b and s^2 at a = b, as for martingale differences, the output's cross moments summed over the "
-               "lags |tau| <= k are s^2 (sum_j w_j)^2); for a nonlinear readout of Gaussian states Mehler's sandwich "
-               "gives it for nonnegative taps (stated, not proved here). The product r is passed already multiplied; "
+               "a != b and s^2 at a = b, sde.CENTRED_RESPONSE_LAW's premise, the output's cross moments summed over "
+               "the lags |tau| <= k are s^2 (sum_j w_j)^2, of exponent 2 r - v since r^2 = s^2 sum_j w_j^2 and v is "
+               "the exponent of sum_j w_j^2 / (sum_j w_j)^2); for a nonlinear readout of "
+               "Gaussian states Mehler's sandwich gives it for nonnegative taps (stated, not proved here). The product r is "
+               "passed already multiplied; "
                "at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with "
                "f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain), "
                "2 (1 + p_b) b + 2 gamma: v cancels."),
@@ -229,7 +231,7 @@ SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
 """ + PROBABILITY + """
   (k : ℕ) (s : ℝ) (w : ℕ → ℝ) (ξ : ℤ → Ω → ℝ),
   ∀ (hr_integrable : ∀ a b, Integrable (fun ω => ξ a ω * ξ b ω) volume),
-  ∀ (hp_filtered_step_rms : ∀ a b, ∫ ω, ξ a ω * ξ b ω = if a = b then s ^ 2 else 0),
+  ∀ (hp_centred_fixed_memory_response_law : ∀ a b, ∫ ω, ξ a ω * ξ b ω = if a = b then s ^ 2 else 0),
   ∑ τ ∈ Finset.Icc (-(k : ℤ)) k,
       ∫ ω, (∑ i ∈ Finset.range k, w i * ξ (-(i : ℤ)) ω) * (∑ j ∈ Finset.range k, w j * ξ (τ - j) ω) =
     s ^ 2 * (∑ j ∈ Finset.range k, w j) ^ 2
@@ -237,7 +239,7 @@ SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
     lean_scaling="""
 ∀ (N r v : ℝ), 0 < N → (N ^ r) ^ 2 / N ^ v = N ^ ({c0_readout} * r + {c0_averaging} * v)
 """,
-    rests=(CENTRED_RESPONSE_LAW, FILTERED_RMS),
+    rests=(CENTRED_RESPONSE_LAW,),
 )
 
 SDE_STEP_RMS = Claim(

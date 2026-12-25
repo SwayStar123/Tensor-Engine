@@ -33,7 +33,7 @@ def sde_gradient_noise_identity : Prop :=
 def sde_gradient_noise_scaling : Prop :=
   ∀ (N s b : ℝ), 0 < N → Real.sqrt (s ^ 2 / N ^ b) = |s| * N ^ (((-1 : ℝ) / 2) * b)
 
-/-- Averaging n centred, identically scaled, uncorrelated observations divides the root second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. Lean: the arithmetic. For the batch axis the second moment s^2 / n of the mean is sde_gradient_noise's (independent samples); the duration-averaged first moment takes the noise of different steps as uncorrelated (martingale differences), stated, not proved.
+/-- Averaging n centred, identically scaled, uncorrelated observations divides the root second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. Lean: the arithmetic. For the batch axis the second moment s^2 / n of the mean is sde_gradient_noise's (independent samples); the duration-averaged first moment takes the noise of different steps as uncorrelated (martingale differences): an unstated premise of that reading, not proved.
     Used by: sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size)).
     Read by (generated): sde.exposure_unit, core.schedule, core.dominant. -/
 def sde_moment_candidate_identity : Prop :=
@@ -66,7 +66,7 @@ def sde_fixed_mean_response_scaling : Prop :=
     N ^ A * (N ^ g * N ^ r) / N ^ f =
       N ^ ((1 : ℝ) * A + (1 : ℝ) * g + (1 : ℝ) * r + (-1 : ℝ) * f)
 
-/-- Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain squared times the per-step covariance (Lean: for k taps w on per-step noise with E xi_a xi_b = 0 at a != b and s^2 at a = b, as for martingale differences, the output's cross moments summed over the lags |tau| <= k are s^2 (sum_j w_j)^2); for a nonlinear readout of Gaussian states Mehler's sandwich gives it for nonnegative taps (stated, not proved here). The product r is passed already multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain), 2 (1 + p_b) b + 2 gamma: v cancels.
+/-- Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain squared times the per-step covariance (Lean: for k taps w on per-step noise with E xi_a xi_b = 0 at a != b and s^2 at a = b, sde.CENTRED_RESPONSE_LAW's premise, the output's cross moments summed over the lags |tau| <= k are s^2 (sum_j w_j)^2, of exponent 2 r - v since r^2 = s^2 sum_j w_j^2 and v is the exponent of sum_j w_j^2 / (sum_j w_j)^2); for a nonlinear readout of Gaussian states Mehler's sandwich gives it for nonnegative taps (stated, not proved here). The product r is passed already multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain), 2 (1 + p_b) b + 2 gamma: v cancels.
     Used by: core.schedule (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio).
     Read by (generated): core.schedule. -/
 def sde_fixed_integrated_covariance_identity : Prop :=
@@ -77,7 +77,7 @@ def sde_fixed_integrated_covariance_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (k : ℕ) (s : ℝ) (w : ℕ → ℝ) (ξ : ℤ → Ω → ℝ),
     ∀ (hr_integrable : ∀ a b, Integrable (fun ω => ξ a ω * ξ b ω) volume),
-    ∀ (hp_filtered_step_rms : ∀ a b, ∫ ω, ξ a ω * ξ b ω = if a = b then s ^ 2 else 0),
+    ∀ (hp_centred_fixed_memory_response_law : ∀ a b, ∫ ω, ξ a ω * ξ b ω = if a = b then s ^ 2 else 0),
     ∑ τ ∈ Finset.Icc (-(k : ℤ)) k,
         ∫ ω, (∑ i ∈ Finset.range k, w i * ξ (-(i : ℤ)) ω) * (∑ j ∈ Finset.range k, w j * ξ (τ - j) ω) =
       s ^ 2 * (∑ j ∈ Finset.range k, w j) ^ 2

@@ -3200,8 +3200,9 @@ CLIP_AS_MULTIPLIER = Stated(
 CENTRED_RESPONSE_LAW = Stated(
     "centred fixed-memory response law",
     "Conditional exponent algebra, assumed: the readout's homogeneity does not imply it (a centred degree-0 readout "
-    "can respond cubically, E cos(3 arg(Z + r e1)) = E|Z|^3 r^3 / 48 + O(r^5), on paper). If its mean response is "
-    "linear in the force with nonzero susceptibility at its states' scales, its integrated covariance is nonzero at "
+    "can respond cubically, E cos(3 arg(Z + r e1)) = E|Z|^3 r^3 / 48 + O(r^5), on paper). If, with per-step "
+    "innovations uncorrelated across steps and of one second moment, its mean response is linear in the force "
+    "with nonzero susceptibility at its states' scales, its integrated covariance is nonzero at "
     "the scale below and the limit theorem holds, then a readout of grade p_a in its filtered state f = b + gamma + "
     "v/2 (gamma its filter's DC-gain exponent, v its squared-weight ratio's) and p_b in states at b has m = A + gamma "
     "+ (p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, Gamma = 2 q b), and "
@@ -3222,7 +3223,7 @@ BETA_CLOCK_KEPT = Stated(
 FILTERED_RMS = Stated(
     "filtered step RMS",
     "One step's RMS is read (an exponent reading, not an identity: findings 2026-11-10) as lr times the transform "
-    "output at its states' RMS; the bias-corrected first moment's RMS^2 as its mean^2 plus uncorrelated per-step noise "
+    "output at its states' RMS; the bias-corrected first moment's RMS^2 as its mean^2 plus independent per-step noise "
     "times the step-scale filter's squared-weight ratio over the run, mean and noise compared "
     "at the dominance's base A/sigma; an uncorrected filter times its "
     "partial sum (heavy ball: min(steps, 1/(1 - beta))).")

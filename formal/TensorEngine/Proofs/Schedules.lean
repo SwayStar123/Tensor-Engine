@@ -82,7 +82,7 @@ theorem sde_fixed_mean_response_scaling_holds : sde_fixed_mean_response_scaling 
   ring
 
 /-- Integrated covariance of a linear filter of uncorrelated noise: the cross moments of its output summed over
-    every lag are the DC gain squared times the per-step second moment. -/
+    the lags |τ| ≤ k, outside which they vanish, are the DC gain squared times the per-step second moment. -/
 lemma linear_filter_integrated_covariance {Ω : Type*} [MeasureSpace Ω] (k : ℕ) (s : ℝ) (w : ℕ → ℝ) (ξ : ℤ → Ω → ℝ)
     (hint : ∀ a b, Integrable (fun ω => ξ a ω * ξ b ω) volume)
     (hcross : ∀ a b, ∫ ω, ξ a ω * ξ b ω = if a = b then s ^ 2 else 0) :

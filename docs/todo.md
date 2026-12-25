@@ -1528,6 +1528,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - the critical batch from the per-state invariants (p11).
   - `dominant eps` is stated, not checked: a corner check (as two-moment dominance) needs eps / sigma at the base
     and a stated dominance margin (findings 2026-11-23).
+  - Unstated premise: `core.schedule`'s noise reads average different steps as uncorrelated; no `Stated` on a moving
+    clock's read says so (`sde_moment_candidate` along tokens, `sde_fixed_integrated_covariance`'s Gamma).
 - **gpt-6-pro.** Prompts only from the fuzzer's Q1 / Q2 and task 72's remaining AbsInt obligations, one lemma per
   message, dependency-ordered, prior results as givens.
 - **Finite-fill mask at a visible score equal to the dtype's lowest value** (frontend lead): native softmax ties it with
