@@ -38,6 +38,13 @@ deployment; pre-training retains the existing multi-kernel mHC implementation [3
   numerical $\epsilon$ [398-415]. These are part of the published algorithm and must not be silently omitted by a literal
   implementation.
 
+## 4b. MoE load balancing
+
+- Auxiliary-loss-free balancing (`deepseek_v3.md` §3, `noaux_tc.md`) with separate per-expert biases for text and image
+  tokens: a token is routed with its modality's biases, the unbiased scores still weight the selected experts, and
+  after each training step each set is updated from its own expert loads [236].
+- Bias update speed 0.001 for both modalities; a sequence-level balance loss of weight 0.0001 is kept [606].
+
 ## 5. Not stated
 
 The paper gives no general width/depth scaling rule. Its optimizer choices are assignments for this model, not claims that

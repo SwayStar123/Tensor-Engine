@@ -24,6 +24,7 @@ citation, and refuses one with no row here.
 | completep | arXiv 2505.01618v4 | CC BY 4.0 | ship | 494 | Don’t be lazy: CompleteP enables compute-efficient deep transformers (arXiv:2505.01618) |
 | connolly_higham_mary | MIMS EPrint 2020.12 (PDF) | none stated | paraphrase | 10 | Connolly, Higham and Mary, Stochastic Rounding and its Probabilistic Backward Error Analysis, SIAM J. Sci. Comput. 43(1), 2021 |
 | critical_batch | arXiv 2410.21676v4 | arXiv non-exclusive | paraphrase | 436 | How Does Critical Batch Size Scale in Pre-training? (arXiv:2410.21676) |
+| deepseek_v3 | arXiv 2412.19437v2 | arXiv non-exclusive | paraphrase | 0 | DeepSeek-V3 Technical Report (arXiv:2412.19437) |
 | deepseek_v32 | arXiv 2512.02556v1 | arXiv non-exclusive | paraphrase | 0 | DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models (arXiv:2512.02556) |
 | deepseek_v4 | arXiv 2606.19348v1 | arXiv non-exclusive | paraphrase | 6 | DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence (arXiv:2606.19348) |
 | deepseek_v41_flash | arXiv 2609.19969v1 | arXiv non-exclusive | paraphrase | 0 | DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression (arXiv:2609.19969) |
@@ -57,6 +58,7 @@ citation, and refuses one with no row here.
 | mup_moe | arXiv 2508.09752v2 | arXiv non-exclusive | paraphrase | 693 | μ-Parametrization for Mixture of Experts (arXiv:2508.09752) |
 | mx | arXiv 2310.10537v3 + OCP MX v1.0 spec (no licence stated) | arXiv non-exclusive | paraphrase | 7 | Microscaling Data Formats for Deep Learning (arXiv:2310.10537) |
 | ngpt | arXiv 2410.01131v2 | CC BY 4.0 | ship | 481 | nGPT: Normalized Transformer with Representation Learning on the Hypersphere (arXiv:2410.01131) |
+| noaux_tc | arXiv 2408.15664v1 | arXiv non-exclusive | paraphrase | 0 | Auxiliary-Loss-Free Load Balancing Strategy for Mixture-of-Experts (arXiv:2408.15664) |
 | nongaussian_tp | TP III, Golikov & Yang (NeurIPS), math/0508519 and 10 arXiv papers | mixed (non-exclusive, CC BY 4.0, none) | paraphrase | 6 | Golikov and Yang, Non-Gaussian Tensor Programs (NeurIPS 2022), and the universality literature it builds on |
 | normalized_lr_transfer | arXiv 2604.27077v2 | CC BY 4.0 | ship | 770 | Learning Rate Transfer in Normalized Transformers (arXiv:2604.27077) |
 | normuon | arXiv 2510.05491v1 | CC BY 4.0 | ship | 238 | NorMuon: Making Muon more efficient and scalable (arXiv:2510.05491) |

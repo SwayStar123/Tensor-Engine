@@ -29,6 +29,14 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
     the LM loss. This is the auxiliary objective the traced graph declares (`keymask.objective`).
   - Deviation from V3.2: there is no dense warm-up phase; the indexer trains jointly from step 0.
   - Training sets `indexer_loss=True`. The trace runs without it, and the logits are identical either way.
+  - MoE load balancing as DeepSeek-V3 describes it (`docs/papers/deepseek_v3.md` §3-4, `docs/papers/noaux_tc.md`),
+    at V4.1's constants (`docs/papers/deepseek_v41_flash.md` §4b): after each optimizer step every MoE's selection
+    bias moves by 0.001 × sign(mean load − the expert's load) over the step's tokens (all micro-batches and ranks);
+    the sequence-wise balance loss, weight 0.0001, is added to the LM loss. Training sets `balancer=True`; the trace
+    runs without it, and the logits are identical either way.
+  - Deviations: one bias set (text only); the balance loss is averaged over a batch's sequences (the reports give no
+    reduction); the traced graph does not carry the balance loss. Balanced exposure is not established by it at
+    the start of a run (the bias travels 0.001 per step): the engine states it.
 - Both models: vocabulary 50304 (GPT-2 BPE, 50257, padded), sequence 1024, bf16 autocast, fp32 master weights and
   optimizer states.
 
@@ -1563,3 +1571,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
 - 2026-12-01, before any stage ran (owner decision 2026-12-01): the exploratory arm "Cross-architecture constants"
   (Llama's tuned constants used on DeepSeek, arms (a)–(c)) removed with its role scans, phases X / XT and their code,
   the last carrier of a cross-architecture claim; about 45 GPU-h plus its n-dependent DeepSeek P-shape runs saved.
+- 2026-12-25: DeepSeek's MoE balancing added to the trainer (bias update speed 0.001,
+  sequence-wise balance loss weight 0.0001; "Models"). Before it the bias buffer was written nowhere and the loss had
+  no balance term, so runs trained unbalanced. Train records gain `balance_loss`, `exposure_max_over_mean` and
+  `exposure_worst_share`.

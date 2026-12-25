@@ -6,15 +6,17 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-25 — DeepSeek's published balancer balances the replica's experts only after its bias has travelled
 
 The release trainer left the MoE `balance` buffer unwritten and had no balance loss (fleet/V27: 6/6 seed-layers off
-B·a/N). With the source's bias update (speed 0.001) and sequence balance loss (weight 1e-4) in the trainer
-(`deepseek.MoE.rebalance`, `balance_loss`), V27's protocol at widths 64 and 256, 3 seeds: at 200 steps all 12
-seed-layers still fail (the bias has moved at most 0.2; the width-256 decoder's worst expert has 0.20-0.27 of its
-share, 0.03-0.16 unbalanced); at 1000 steps (post hoc) the last-50 median max/mean is 1.06-1.09 in 11 of 12 (one 1.15)
-against the uniform null's q99 of 1.088, and every expert's last-50 mean share is within 5%. Balance came later at the
-larger width (decoder: steps ~320-590 at 64, ~640-880 at 256). Single-step loads stay wider than Binomial (the constant
-sign step dithers). `BALANCED_EXPOSURE` stays stated: under this balancer it is a late-training, window-mean property,
-not one of the first steps. The balance loss is a training-loss term the traced graph does not carry. Kimi's replica
-has no balancer (no anchor in `docs/papers/kimi_k3.md`). Numbers: `fleet/V27-balancer/REPORT.md`.
+B·a/N). With DeepSeek-V3's bias update (speed 0.001) and sequence balance loss (weight 1e-4; `docs/papers/deepseek_v3.md`
+§3-4, `noaux_tc.md`) in the trainer (`deepseek.MoE.rebalance`, `balance_loss`), V27's protocol at widths 64 and 256, 3
+seeds: at 200 steps all 12 seed-layers fail V27's preregistered rule (the bias has moved at most 0.2; the width-256
+decoder's worst expert has 0.21-0.32 of its share, 0.03-0.16 unbalanced). At 1000 steps (post hoc) 10 of 12 still fail
+that rule, which reads the whole-run median and so the transient; over the last 50 steps the median max/mean is
+1.06-1.11, within the uniform null's q99 (1.088) in 7 of 12 (5 of 6 at width 64, 2 of 6 at 256), and every expert's mean
+share is within 9% of B·a/N. Balance came later at the larger width (decoder: steps ~490-690 at 64, ~680-850 at 256).
+Single-step loads stay wider than Binomial (the constant sign step dithers). `BALANCED_EXPOSURE` stays stated: under
+this balancer it is a late-training, window-mean property, not one of the first steps. The balance loss is a
+training-loss term the traced graph does not carry. Kimi's replica has no balancer (no anchor in
+`docs/papers/kimi_k3.md`). Numbers and raw runs: branch `fleet/V27-balancer`, `fleet/V27-balancer/REPORT.md`.
 
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 

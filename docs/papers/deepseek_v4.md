@@ -40,6 +40,10 @@ Attention (CSA) and Heavily Compressed Attention (HCA), and a mixture of Muon an
 V4 changes its MoE affinity activation from sigmoid to $\sqrt{\operatorname{softplus}(x)}$ [290-299]. The report does not
 give an asymptotic scaling rule for this activation.
 
+Load balancing is DeepSeek-V3's auxiliary-loss-free strategy plus a slight sequence-wise balance loss [296]
+(`deepseek_v3.md` §3-4): bias update speed 0.001 and balance loss weight 0.0001, for V4-Flash [971-972] and V4-Pro
+[983-984].
+
 ## 5. Optimizer
 
 - The report's Muon algorithm forms Nesterov momentum, approximately orthogonalizes it with hybrid Newton--Schulz,

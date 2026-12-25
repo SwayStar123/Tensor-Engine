@@ -228,7 +228,7 @@ def test_engine_arm_refuses_a_group_missing_an_adamw_hyperparameter(tmp_path):
 
 def test_deepseek_balancer_updates_the_bias_against_the_load_and_adds_the_sequence_balance_loss():
     """The trainer's MoE balancing as the source states it: the loss term is alpha sum_i f_i P_i per sequence
-    (f_i = N / (k T) selections of i, P_i the mean normalised score), the bias update after a step moves each
+    (f_i = N / (k T) unbiased top-k memberships of i, P_i the mean normalised score), the bias update after a step moves each
     expert's bias by the speed against its load's side of the mean; a model built without the balancer has neither."""
     torch.manual_seed(0)
     moe = deepseek.MoE(16, 4, balancer=True, sparse_moe=True)
@@ -237,7 +237,9 @@ def test_deepseek_balancer_updates_the_bias_against_the_load_and_adds_the_sequen
     moe(x)
     scores = torch.sqrt(torch.nn.functional.softplus(moe.router(x)))
     chosen = torch.zeros(3, 8, 4).scatter(-1, (scores + moe.balance).topk(2, dim=-1).indices, 1.0)
-    per_sequence = [sum(4 / (2 * 8) * chosen[b, :, i].sum() * (scores[b, :, i] / scores[b].sum(-1)).mean()
+    unbiased = torch.zeros(3, 8, 4).scatter(-1, scores.topk(2, dim=-1).indices, 1.0)
+    assert not torch.equal(chosen, unbiased)        # the bias moves the selection, not the loss's indicator
+    per_sequence = [sum(4 / (2 * 8) * unbiased[b, :, i].sum() * (scores[b, :, i] / scores[b].sum(-1)).mean()
                         for i in range(4)) for b in range(3)]
     assert torch.allclose(moe.balance_loss, deepseek.BALANCE_WEIGHT * torch.stack(per_sequence).mean())
     assert moe.balance_loss.requires_grad and train.training_loss(moe, torch.zeros(1, 1, 2),
@@ -267,3 +269,21 @@ def test_a_deepseek_run_balances_its_experts_and_logs_their_exposure(tmp_path, m
     assert rows and all(row["balance_loss"] > 0 for row in rows)
     assert all(0 <= row["exposure_worst_share"] <= 1 <= row["exposure_max_over_mean"] <= cfg.experts / 2
                for row in rows)
+
+
+def test_an_engine_deepseek_run_reads_the_same_premises_with_the_balancer_observing(tmp_path, monkeypatch):
+    """The balancer's bookkeeping runs inside the step-0 forwards the premise read observes, on a graph traced
+    without it: the engine arm starts, and its premise evidence is what the same run reads without the balancer."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "deepseek-engine", arch="deepseek", arm="engine")
+    assert train_main(path) == 0
+    (balanced,) = _records(tmp_path, cfg.name, "premises")
+    assert all(row["exposure_max_over_mean"] >= 1 for row in _records(tmp_path, cfg.name, "train"))
+    construct = arms.construct
+    monkeypatch.setattr(arms, "run_model", lambda cfg: construct(cfg, indexer_loss=True))
+    plain, path = _tiny_config(tmp_path, "deepseek-engine-unbalanced", arch="deepseek", arm="engine")
+    assert train_main(path) == 0
+    (unbalanced,) = _records(tmp_path, plain.name, "premises")
+    assert all(row["exposure_max_over_mean"] is None for row in _records(tmp_path, plain.name, "train"))
+    assert balanced == unbalanced

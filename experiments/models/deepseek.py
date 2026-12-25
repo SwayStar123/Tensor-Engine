@@ -20,10 +20,12 @@ single shared K = V head, compression ratios, window, top-k counts, n = 4 stream
 * MoE in every layer: router -> sqrt(softplus) scores -> top-k (normalised, x route_scale 1.5) over SwiGLU experts
   (`grouped_linear` stacks, `route`) plus one shared expert of the same width; a non-gradient balancing bias buffer
   on the selection;
-* MoE balancing (``balancer=True``, a training-side mechanism outside the traced graph): the auxiliary-loss-free bias
-  update after each step, b_i -= `BIAS_SPEED` for an expert loaded above the step's mean load and += below it
-  (`MoE.rebalance`, called by the trainer), and the sequence-wise balance loss `BALANCE_WEIGHT` sum_i f_i P_i
-  (`MoE.balance_loss`, a term of the training loss). Without ``balancer`` the bias stays zero and nothing balances;
+* MoE balancing (``balancer=True``, a training-side mechanism outside the traced graph; docs/papers/deepseek_v3.md
+  §3-4, noaux_tc.md, with V4's and V4.1's constants): the auxiliary-loss-free bias update after each step, b_i +=
+  `BIAS_SPEED` sign(mean load - load_i) over the step's tokens (`MoE.rebalance`, called by the trainer), and the
+  sequence-wise balance loss `BALANCE_WEIGHT` sum_i f_i P_i (`MoE.balance_loss`, a term of the training loss). The
+  replica's own choices, where the sources say nothing: the loss is averaged over a batch's sequences, and one bias
+  set (text only). Without ``balancer`` the bias stays zero and nothing balances;
 * mHC: the embedding copied into 4 streams; every sublayer reads A X (`mix`), writes C (x) F and mixes the streams by
   a Sinkhorn matrix B (`sinkhorn`, `hyper_residual`); A, B, C from one projection of RMSNorm(vec X) with gates alpha
   (0.01) and static biases; the streams collapsed by a sigmoid-weighted mix before the final norm and the head.
@@ -50,8 +52,8 @@ from tensor_engine.primitives.rope import rotary
 from tensor_engine.torch_ops import hyper_residual, sinkhorn
 
 STREAMS = 4
-BIAS_SPEED = 0.001          # the balancing bias's update speed (V4 §4.2.2, V4.1 §4; V3 eq. 16's gamma)
-BALANCE_WEIGHT = 1e-4       # the sequence-wise balance loss's weight (V4 §4.2.2, V4.1 §4; V3 eq. 17's alpha)
+BIAS_SPEED = 0.001          # the bias update speed (docs/papers/deepseek_v4.md §4, deepseek_v41_flash.md §4b)
+BALANCE_WEIGHT = 1e-4       # the sequence-wise balance loss's weight (the same anchors)
 
 
 @dataclass(frozen=True)
@@ -132,24 +134,26 @@ class MoE(nn.Module):
         self.load = None            # each expert's tokens since the last `rebalance`
         self.balance_loss = None
 
+    def _chosen(self, ranked):
+        """(..., N) 0 / 1: the top-k members of ``ranked``."""
+        return F.one_hot(ranked.detach().topk(self.k, dim=-1).indices, ranked.shape[-1]).sum(-2)
+
     def _observe(self, scores):
-        """A training forward's part of the balancing: the expert loads of the executed selection (top-k of scores +
-        bias) added to `load`, and the sequence-wise balance loss alpha sum_i f_i P_i with f_i = N / (k T) sum_t
-        1[i selected at t] and P_i = (1 / T) sum_t s_it / sum_j s_jt (V3 eq. 17-20), averaged over the sequences
-        (scores (B, T, N))."""
+        """A training forward's part of the balancing (scores (B, T, N)): the expert loads of the executed selection
+        (top-k of scores + bias) added to `load`, and the sequence-wise balance loss alpha sum_i f_i P_i with f_i =
+        N / (k T) sum_t 1[i in the top-k of the unbiased scores at t] (as docs/papers/deepseek_v3.md §4 writes it)
+        and P_i = (1 / T) sum_t s_it / sum_j s_jt, averaged over the sequences (the replica's choice)."""
         experts = scores.shape[-1]
-        selected = (scores + self.balance).detach().topk(self.k, dim=-1).indices
-        chosen = F.one_hot(selected, experts).sum(-2)
-        counts = chosen.sum((0, 1))
+        counts = self._chosen(scores + self.balance).sum((0, 1))
         self.load = counts if self.load is None else self.load + counts
-        frequency = chosen.float().mean(1) * (experts / self.k)
+        frequency = self._chosen(scores).float().mean(1) * (experts / self.k)
         share = (scores.float() / scores.float().sum(-1, keepdim=True)).mean(1)
         self.balance_loss = BALANCE_WEIGHT * (frequency * share).sum(-1).mean()
 
     @torch.no_grad()
     def rebalance(self):
-        """The auxiliary-loss-free bias update, after an optimizer step (V3 eq. 16's rule at V4's speed): an expert
-        loaded above the mean load of the step's tokens loses `BIAS_SPEED`, one below it gains it."""
+        """The auxiliary-loss-free bias update, after an optimizer step (docs/papers/noaux_tc.md §2): b_i +=
+        `BIAS_SPEED` sign(e_i), e_i = the mean load of the step's tokens minus expert i's."""
         load = self.load.to(self.balance.dtype)
         self.balance += BIAS_SPEED * torch.sign(load.mean() - load)
         self.load = None

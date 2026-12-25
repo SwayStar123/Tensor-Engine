@@ -161,6 +161,8 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 
 | slug | arXiv | paper |
 |---|---|---|
+| noaux_tc | 2408.15664v1 | Auxiliary-Loss-Free Load Balancing Strategy for Mixture-of-Experts |
+| deepseek_v3 | 2412.19437v2 | DeepSeek-V3 Technical Report |
 | deepseek_v32 | 2512.02556v1 | DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models |
 | deepseek_v4 | 2606.19348v1 | DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence |
 | deepseek_v41_flash | 2609.19969v1 | DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression |
