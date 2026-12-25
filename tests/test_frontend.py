@@ -5602,7 +5602,7 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
     (lambda x: (x.square() + .5)**.25, r"Co\(pow\).*verified scalar chart calculus"),
     (lambda x: x ** 0.5, r"Co\(pow\).*verified scalar chart calculus"),
     (lambda x: x ** -1, r"Co\(pow\).*verified scalar chart calculus"),
-    (lambda x: x ** x, "pow.Tensor_Tensor: no scalar law"),
+    (lambda x: x ** x, r"pow .*verified scalar chart calculus"),      # exp(x log x): log has no floor
     (lambda x: 2 ** x, r"Co\(exp\).*bounded range law for a computed argument"),
     (lambda x: x ** x.shape[-1], r"varies with a scaling axis \(read from a shape")))
 def test_powers_without_a_scale_rule_are_refused(fn, reason):

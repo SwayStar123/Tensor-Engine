@@ -246,7 +246,7 @@ PLANTS = {
     "tensor_engine.aten_lowering:_node_term": tuple(
         Plant(fault, lambda: _read(torch.expm1, _ONE), raises=FrontendError) for fault in (
             lambda: _read(torch.atan, _ONE), lambda: _read(lambda x: torch.complex(x, x), _ONE), _listed,
-            lambda: _read(torch.pow, _TWO),
+            lambda: _read(lambda x: (-2.0) ** x, _ONE),      # c ** x reads log c
             lambda: _read(lambda x: x + _TABLE, _ONE),
             lambda: _read(lambda x: x.squeeze(1), ((2, 1, 6),), ((2, 3, 6),)))),      # its rank differs by build
     "tensor_engine.aten_lowering:to_term": (

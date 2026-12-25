@@ -39,9 +39,9 @@ def test_chart_encloses_executed_compositions():
                         (co("relu", co("sub", co("sq", x), u)), both),
                         (co("mul", co("erf", u), co("add", q(1), x)), both),
                         (co("add", x, co("erf_slope", u)), both),
-                        # asinh grows like log, and log's patch claims no leading order: germ charts only
+                        # asinh grows like log: no tail degree; log's patch claims no leading order
                         (co("add", x, co("asinh", u)), both[1:]),
-                        (co("mul", x, co("log", co("add", q(3), co("sigmoid", u)))), both[1:])):
+                        (co("add", x, co("log", co("add", q(3), co("sigmoid", u)))), both[:1])):
         for s, t in sides:
             answer = core.chart(expr, s)
             assert answer is not None
