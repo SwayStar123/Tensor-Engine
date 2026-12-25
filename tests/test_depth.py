@@ -13,6 +13,7 @@ from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tensor_engine.solve import Infeasible
 from tests import references as ref
 from .patching import patch_depth_coherence
+from .test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
 
 # Scion's configuration: sign descent at the end layers, Muon inside.
 SCION = Assignment([(lambda p, g: p.name in ("embed", "unembed"), LION, None), (lambda p, g: True, MUON, None)],
@@ -337,3 +338,12 @@ def test_branch_scale_is_the_same_with_and_without_the_residual_marker(desiderat
         return init + derivation.factors["res"] if marked else init    # monomial product
 
     assert branch_scale(True) == branch_scale(False)
+
+
+def test_two_free_multipliers_on_one_chain_share_one_gauge():
+    """Protects the derivation of a tied free head read by a free multiplier: neither output loses its O(1) row, so the
+    two cannot trade without limit (`Graph.factor_interior`)."""
+    traced = trace(lambda width: MarkerGPT(width, n_layer=1, tied=True), GPT_TOKENS, (32, 64), {"idx": "BT"},
+                   free={"lm_head": ("width",)}, check=False, objective=CROSS_ENTROPY)
+    assert {"lm_head", "logits"} <= set(derive_for(traced.graph, ADAM).factors)
+    assert traced.graph.factor_interior() == frozenset()

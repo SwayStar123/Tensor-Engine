@@ -1040,7 +1040,9 @@ class Graph:
         """The tensors whose value depends on where a free multiplier (`free_scales`) is written: those its factor moves
         past, through parameter-free ops exactly positively homogeneous of degree one in them (`Rescaling.homogeneous`,
         no premise on the slot), reading them against no O(1) reference (a regime read), each the tensor's only reader
-        (e.g. q . k before a logit multiplier, g q before the product). A parameter's use stops it (`factor_absorbers`)."""
+        (e.g. q . k before a logit multiplier, g q before the product). A parameter's use stops it (`factor_absorbers`),
+        as does another free multiplier: the two would trade without limit, so the outputs between them keep their O(1)
+        rows as the gauge."""
         return self._factor_walk(frozenset())[0]
 
     def factor_absorbers(self, zero: set[str]) -> dict[str, tuple[str, str]]:
@@ -1074,7 +1076,7 @@ class Graph:
             return () if op.param is not None else exact(op)
 
         def absorbs(op: Op) -> bool:
-            return (op.param is not None and PARAM in exact(op) and uses[op.param.name] == 1
+            return (op.param is not None and not op.is_free_scale and PARAM in exact(op) and uses[op.param.name] == 1
                     and op.param.name not in held and not op.param.pretrained)
 
         def alone(t: Tensor) -> list[tuple[Op, int]] | None:
@@ -1084,14 +1086,16 @@ class Graph:
         interior: set[str] = set()
         absorbers: dict[str, tuple[str, str]] = {}
         for op in self.free_scales:
-            t = op.output
-            while (read := alone(t)) and read[0][1] in passes(read[0][0]):
-                interior.add(t.name)
+            t, moved = op.output, []
+            while (read := alone(t)) and read[0][1] in passes(read[0][0]) and not read[0][0].is_free_scale:
+                moved.append(t.name)
                 t = read[0][0].output
+            if not (read and read[0][0].is_free_scale and read[0][1] in passes(read[0][0])):
+                interior.update(moved)
             stack, found, branched = [op.inputs[i] for i in passes(op)], [], len(passes(op)) > 1
             while stack:
                 t = stack.pop()
-                if t.producer is None or not alone(t):
+                if t.producer is None or t.producer.is_free_scale or not alone(t):
                     continue
                 if slots := passes(t.producer):
                     interior.add(t.name)
