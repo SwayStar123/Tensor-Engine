@@ -70,7 +70,7 @@ READINGS = [
     (lambda p: torch.optim.NAdam(p), Chain(ScheduledNesterov(decay=0.004))),
     (lambda p: torch.optim.NAdam(p, weight_decay=0.1, momentum_decay=0.002),
      Chain(ScheduledNesterov(decay=0.002), gradient_coupled_l2=True, coupled_decay=0.1)),
-    (lambda p: torch.optim.NAdam(p, weight_decay=0.1, decoupled_weight_decay=True), Chain(ScheduledNesterov())),
+    (lambda p: torch.optim.NAdam(p, weight_decay=0.1, decoupled_weight_decay=True), Chain(ScheduledNesterov(decay=0.004))),
     (lambda p: torch.optim.RAdam(p), Chain(Rectified())),
     (lambda p: torch.optim.RAdam(p, weight_decay=0.1), Chain(Rectified(), gradient_coupled_l2=True, coupled_decay=0.1)),
     (lambda p: torch.optim.RAdam(p, weight_decay=0.1, decoupled_weight_decay=True), Chain(Rectified())),
@@ -135,12 +135,14 @@ def test_an_adam_group_without_decoupled_weight_decay_is_refused_by_name():
 
 
 def test_rmsprops_name_carries_alpha_so_it_is_not_rebuilt_at_another():
-    """`transform_named` knows RMSprop at alpha 0.99 only: another alpha's name is refused, not read as 0.99."""
-    default = _read(torch.optim.RMSprop).transform
-    other = _read(lambda p: torch.optim.RMSprop(p, alpha=0.9)).transform
-    assert transform_named(default.name) == default and other.name == f"{default.name}_beta0.9"
-    with pytest.raises(ValueError, match="unknown transform name"):
-        transform_named(other.name)
+    """A read group states alpha, so its name carries it and `transform_named`, which holds the ungiven one only,
+    refuses it rather than rebuilding at the default."""
+    for alpha in (0.99, 0.9):
+        read = _read(lambda p: torch.optim.RMSprop(p, alpha=alpha)).transform
+        assert read.name == f"sgd_no_momentum_entry_moment_beta{alpha}"
+        with pytest.raises(ValueError, match="unknown transform name"):
+            transform_named(read.name)
+    assert transform_named("sgd_no_momentum_entry_moment").own_beta == 0.99
 
 
 def test_a_subclass_is_refused():

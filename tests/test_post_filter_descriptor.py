@@ -9,10 +9,10 @@ import tensor_engine.calculus as calculus
 from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Identity, Kronecker, Manifold,
                                     Orthogonal, Rotated, Sphere, Transform, Wrapper)
 from tensor_engine.dual import Dual
-from tensor_engine.filter_transforms import AdEMAMix, Corrected
+from tensor_engine.filter_transforms import Accumulated, AdEMAMix, Corrected, Rectified, ScheduledNesterov
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.relative import Relative
-from tensor_engine.update_norms import Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
+from tensor_engine.update_norms import Balanced, Clipped, PostSecondMoment, ShapeScaled, SignOrthogonal, UnitRMS
 
 from tensor_engine.model_zoo.models import mlp
 
@@ -54,7 +54,9 @@ def test_every_calculus_transform_and_combinator_derives_post_filter_normalisati
                   Dual(kind="spectral"), Relative(Identity(memory_class="fixed")),
                   Relative(Identity(), normalised=False),
                   PostSecondMoment(Orthogonal(), "rows"), PostSecondMoment(SignOrthogonal(form="heavy_ball")),
-                  AdEMAMix(), Corrected(), Corrected(Orthogonal())]
+                  AdEMAMix(), Corrected(), Corrected(Orthogonal()),
+                  # torch's psi leaves mu_t near beta / 2 over the probe's 120 steps: decay 1 is past the warmup there
+                  ScheduledNesterov(decay=1.0), Rectified(), Accumulated(), ShapeScaled()]
     calculus_classes = {
         cls for _, cls in inspect.getmembers(calculus, inspect.isclass)
         if cls.__module__ == calculus.__name__ and issubclass(cls, Transform) and cls not in (Transform, Wrapper)
