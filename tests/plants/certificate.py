@@ -591,6 +591,61 @@ def _calls_in(lines: list[str], pattern: str, replacement) -> list[str]:
     return [re.sub(pattern, replacement, line) if line.startswith("call ") else line for line in lines]
 
 
+def _dropped_changes():
+    """Mlp's certificate from an engine whose `solve._bound_var` makes no change variable of h1, checked strictly."""
+    made = solve._bound_var
+
+    def lossy(ctx, terms, var, why, kind="term"):
+        return None if var.kind.startswith("D") and var.owner == "h1" else made(ctx, terms, var, why, kind)
+    with mock.patch.object(solve, "_bound_var", lossy):
+        return certificate.check([certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]])[0]
+
+
+@cache
+def _frozen() -> certificate.Emitted:
+    """The certificate of mlp with W_h1 frozen: no update scale of it."""
+    graph = M.mlp()
+    graph.freeze("W_h1")
+    return certificate.emit(lambda: derive_for(graph, ADAM))[1][0]
+
+
+def _relabelled(old: str = "", new: str = ""):
+    """`_frozen` with ``old`` replaced by ``new`` in its op lines (a frozen parameter read as trained, a zero start as
+    drawn), checked strictly as a derivation whose bound lines these are."""
+    lines = [line.replace(old, new) if old and line.startswith("op ") else line for line in _frozen().text.split("\n")]
+    return certificate.check([certificate.rebound(_frozen(), lines)])[0]
+
+
+@cache
+def _joined(how: str) -> certificate.Emitted:
+    """Two lookups' outputs joined into a normed sum: a bare ``"add"``, an interpolation (``"lerp"``), or one output
+    added to itself (``"self"``)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    a = g.linear(g.input("x", g.dim("in")), d, "wa")
+    b = g.linear(g.input("y", g.dim("in2")), d, "wb")
+    s = g.lerp(a, b, "s", "fac") if how == "lerp" else g.add(a, a if how == "self" else b, "s")
+    g.loss(g.linear(g.norm(s, "ln"), g.dim("out"), "head"), CROSS_ENTROPY)
+    return certificate.emit(lambda: derive_for(g, ADAM))[1][0]
+
+
+def _sum(how: str):
+    """`_joined`'s derivation, checked strictly."""
+    return certificate.check([_joined(how)])[0]
+
+
+def _declared(field: str = ""):
+    """The self-sum's certificate with ``field`` sent on the sum's op line (the core decides what an op adds)."""
+    e = _joined("self")
+    lines = [line + field if line.startswith("op ") and " out=s " in line else line for line in e.text.split("\n")]
+    return certificate.check([certificate.rebound(e, lines)])
+
+
+def _unnumbered(name: str = ""):
+    """A reading: every exponent uncertified by the graph's exponent ``name`` being no variable (none named: by any)."""
+    return lambda report: all(f"{name} is no variable" in v for v in report.verdicts.values())
+
+
 EARLIER, LATER = "sigma[W_out]", "mu[W_out]"      # consecutive lex steps of mlp
 
 
@@ -811,7 +866,8 @@ def _weighted(rate: str):
 def _reads_unbound(report) -> bool:
     """A recipe call missing: no call of an op reads its inputs as its rows do (its forward call or a change call)."""
     return any(phrase in v for v in report.verdicts.values()
-               for phrase in ("reads its inputs as", "reads its inputs at their forward scales"))
+               for phrase in ("reads its inputs as", "reads its inputs at their forward scales",
+                              "shows it has no term"))
 
 
 def _rank_source(rank: Mono):
@@ -850,6 +906,9 @@ PLANTS = {
         # a variable is what the graph says its name is (`Cert.varFault`)
         Plant(lambda: _given("mu[b_h1]", relabel="alpha"), lambda: [_strict_clean()], raises=core.CoreError,
               silent=lambda rs: _certified(CLEAN)(rs[0]), core=True),
+        # what an op adds is the core's reading of its program, never a sent field (x + x declared no sum)
+        Plant(lambda: _declared(" addends=0"), _declared, raises=core.CoreError,
+              silent=lambda rs: all(v.startswith("uncertified") for v in rs[0].verdicts.values()), core=True),
     ),
     "tensor_engine.certificate:_report": (
         Plant(_control, _strict_clean, fired=lambda r: CONTROL in r.rejected.values() and
@@ -865,6 +924,17 @@ PLANTS = {
               silent=_certified(LATER), core=True),
         Plant(lambda: _coherent_sum(unset=True), _strict_clean, fired=_sum_row_undecided, silent=_certified(CLEAN),
               core=True),
+        # a variable the graph has and the certificate lacks is refused, never read as no term, frozen or zero
+        Plant(_dropped_changes, _strict_clean, fired=_unnumbered("Dshared[h1], which"), silent=_certified(CLEAN),
+              core=True),
+        Plant(lambda: _relabelled(" tr=0", " tr=1"), _relabelled, fired=_unnumbered("mu[W_h1]"),
+              silent=lambda r: not any("is no variable" in v for v in r.verdicts.values()), core=True),
+        Plant(lambda: _relabelled(" law=zero", " law=const"), _relabelled, fired=_unnumbered("sigma[b_in]"),
+              silent=lambda r: not any("is no variable" in v for v in r.verdicts.values()), core=True),
+        # an interpolation's terms may cancel: no exact scale through it for the norm that reads it
+        Plant(lambda: _sum("lerp"), lambda: _sum("add"),
+              fired=lambda r: all("the non-lazy desideratum covers ln through" in v for v in r.verdicts.values()),
+              silent=lambda r: set(r.verdicts.values()) == {"certified"}, core=True),
         # a pin with no justification stays a lex objective: no step from its place on certifies without it
         Plant(lambda: _given("sigma[W_h1]", given=False), _strict_clean,
               fired=lambda r: _certified("mu[b_in]")(r) and _uncertified("mu[W_h1]", "pinned: not given")(r),
@@ -887,7 +957,12 @@ PLANTS = {
               silent=lambda r: r.verdicts == {"x": "certified"} and r.covered == ()),
         Plant(lambda: _stand_in(OK.replace("graph g", "graph h")), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
-        # break-it: a verdict one per solved exponent
+        # break-it: a certified, given or product value is the engine's, a verdict one per solved exponent
+        Plant(lambda: _stand_in(OK.replace("certified 0", "certified 1")), lambda: _stand_in(OK),
+              raises=core.CoreError, silent=lambda r: r.verdicts == {"x": "certified"} and r.values == {"x": 0}),
+        Plant(lambda: _stand_in(OK + "\npin 1 certified 1 product", solution={0: Fraction(0), 1: Fraction(2)}),
+              lambda: _stand_in(OK + "\npin 1 certified 2 product", solution={0: Fraction(0), 1: Fraction(2)}),
+              raises=core.CoreError, silent=lambda r: r.justified == {"y": "product"}),
         Plant(lambda: _stand_in(OK + "\n1 0 uncertified: planted"), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
         # M5: a report is of the mode asked

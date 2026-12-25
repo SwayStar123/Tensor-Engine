@@ -3,11 +3,11 @@ the derivation's graph IR with what justifies every LP row, for the verified cor
 (`formal/TensorEngine/Core/Chain.lean`) to report each solved exponent certified or uncertified with its first rejected
 row, including exponents pinned to inputs or to products of earlier solves.
 
-The bound lines (`op`: each op's fields, inputs, output, stream, factor, own-change budget and rank in the lex order's
-op order; `stream`: the repeated blocks; `var`: the LP variables' numbering; axis and ray rates, assumptions, each
-parameter's transform descriptor (`xf`, whose update structure and rank the core decides), pins, given values and
+The bound lines (`op`: each op's fields, inputs, output, stream, factor, own-change budget, rank in the lex order's
+op order and whether its parameter is trained; `stream`: the repeated blocks; `var`: the LP variables' numbering; axis and ray rates, assumptions, each
+parameter's transform descriptor (`xf`, whose update structure and rank the core decides), pins, x* (`point`), given values and
 premises) are the trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the
-other mode or of other exponents than the solve's. The lex order is the core's, from the graph (`Cert.objective`): no
+other mode, of other exponents than the solve's or of a value other than the engine's. The lex order is the core's, from the graph (`Cert.objective`): no
 line states it, and a step certifies only with every earlier lex step at the one x* (`verdict_prefix`,
 `certified_unique`). The core rebuilds from the bound lines the rows the recipe imposes (`op` lines carry `unit`,
 `mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
@@ -45,7 +45,7 @@ from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
 PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
-BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "pin ", "given ", "stated ", "decided ")
+BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "pin ", "point ", "given ", "stated ", "decided ")
 
 
 @dataclass(frozen=True)
@@ -208,9 +208,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
     ignored, cuts = gradient_cuts(graph)
     inputs, own = solve.copy_cut_sites(graph, a)
     losses = {t.name for t in graph.loss_inputs}
-    from .defn.slots import facts as slot_facts
     for i, op in enumerate(graph.ops):
-        algebra = slot_facts(primitives.of(op), op)
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         reads = rules.operands(op)[len(op.inputs):]
         head = {"reads": ";".join(token(t.name) for t in reads) or "-",
@@ -219,7 +217,6 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
                 **node_fields(graph, op, zeros[op.output.name], enc),
-                "addends": "1" if algebra.shift else "0",
                 "loss": "1" if op.output.name in losses else "0",
                 **(dict(ign="1" if op.output.name in ignored else "0",
                         cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
@@ -231,7 +228,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "osum": "1" if op.output.name in own else "0",
                 "law": _law(op, zero_params),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
-                "ord": str(rank[id(op)])}
+                "ord": str(rank[id(op)]),
+                "tr": "0" if op.param is not None and not op.param.trainable else "1"}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)
@@ -438,10 +436,11 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         pins = [f"pin {i}" for i in cert.pins]
         premises = list(stated)
         premises += [f"decided {token(name)} {token(why)}" for name, why in decided]
-        bound = digest(lines + pins + premises)
+        point = "point " + " ".join(str(q) for q in cert.point)
+        bound = digest(lines + pins + [point] + premises)
         lines += [f"row {b} {sc.form_text(form)}" for form, b in cert.rows[:cert.base_row_count]]
         lines += pins
-        lines.append("point " + " ".join(str(q) for q in cert.point))
+        lines.append(point)
         tail = [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
         tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
         solution = {i: lex.solution[lex.variables[i]] for i in cert.pins + cert.order}
@@ -731,7 +730,10 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
             raise core.CoreError(f"cert: two verdicts of variable {target}")
         verdicts[variable] = verdict
         if not verdict.startswith("uncertified"):
-            # the core's value: the bound problem's only lex maximum (`certified_unique`), so none other can certify
+            # `certified_unique`: the core's value is the bound problem's only lex maximum; the engine must ship it
+            if Fraction(value) != emitted.solution[int(target)]:
+                expected = emitted.solution[int(target)]
+                raise core.CoreError(f"cert: {variable} certified at {value}, the engine's is {expected}")
             certified[variable] = Fraction(value)
         if kind != "pin":
             step += 1

@@ -481,7 +481,7 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
       exfalso
       apply noError m
       simp only [entries, List.mem_append]
-      exact Or.inl (Or.inl (Or.inr (List.mem_filterMap.mpr ⟨g, hg, by simp [hr]⟩)))
+      exact Or.inl (Or.inl (Or.inr (Or.inl (List.mem_filterMap.mpr ⟨g, hg, by simp [hr]⟩))))
   · have hi : i < c.vars.length := (List.getElem?_eq_some_iff.mp hv).1
     by_contra hk
     rw [not_or, not_or, Bool.not_eq_true, Bool.not_eq_true, Bool.not_eq_true] at hk

@@ -1200,20 +1200,17 @@ def _embeddings(same: bool) -> Graph:
 
 
 @needs_core
-@pytest.mark.parametrize("same, edit, certified", [
-    (False, None, True),
-    (True, None, False),                                        # x + x: its addends flip together
-    (False, (" addends=1 ", " addends=0 "), False),             # not declared a sum: no exact scale through it
+@pytest.mark.parametrize("same, certified", [
+    (False, True),
+    (True, False),                                              # x + x: its addends flip together
 ])
-def test_a_sum_of_uncorrelated_addends_has_an_exact_scale(same, edit, certified):
+def test_a_sum_of_uncorrelated_addends_has_an_exact_scale(same, certified):
     """`Cert.exactOf`: wte + wpe, each flipping alone under its own draw, has its terms' largest as exact scale, so
-    the norm reading it is shown non-lazy; a sum whose addends may cancel or one not declared a sum has none. The
-    norm's non-lazy member, which the engine states (its change's roles are unattained), is left out: the core
-    decides."""
+    the norm reading it is shown non-lazy; a sum whose addends may cancel has none. The norm's non-lazy member, which
+    the engine states (its change's roles are unattained), is left out: the core decides."""
     emitted = certificate.emit(lambda: derive_for(_embeddings(same), ADAM))[1]
     e = emitted[0]
-    lines = [line.replace(*edit) if edit is not None and " out=embed " in line else line
-             for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
+    lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
     verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]

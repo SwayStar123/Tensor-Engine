@@ -352,7 +352,7 @@ def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Ex
   let some outs := outs.mapM id | return Option.none
   let terms := (outs.flatMap (·.1)).eraseDups
   -- a sum's terms may cancel (x - x) unless its addends are uncorrelated
-  if terms.isEmpty || ((g.addends || terms.length > 1) && !c.uncorrelatedSum j g) then return Option.none
+  if terms.isEmpty || ((g.joins || terms.length > 1) && !c.uncorrelatedSum j g) then return Option.none
   pure (some (terms, (ps ++ outs.flatMap (·.2)).eraseDups))
 
 /-- Each op output's exact scale, in graph order. -/
@@ -590,8 +590,8 @@ def rowError (c : Cert) (replays : List Replay) (r : Row) (w : Why) : Option Rej
 variable of a capped kind: its bound `x ≤ 0` and, for each op owning it, the terms in its kind's channels (own and
 emitted) and the requires of the op's calls reading every input as the recipe does (`recipeCall`), in every channel its
 kind's rows are built from (`callChannels`). The graph fixes such a call but for what the engine decides (an attained
-update): the certificate's calls supply that, the strict check refuses it. Also: a mapped parameter's step bound. Not
-rebuilt, so refused: a variable of another kind than these and the free ones (a trained stream read `T`; an exact minimum `M` is read by
+update): the certificate's calls supply that, the strict check refuses it. Also: a mapped parameter's step bound, and a refusal of each variable
+the graph has and the certificate lacks (`absent`). Not rebuilt, so refused: a variable of another kind than these and the free ones (a trained stream read `T`; an exact minimum `M` is read by
 no replay, as `fieldsOf` refuses a call field naming one), an exactly
 unit tensor, an op whose forward reads are split, and in the strict check an op with a copy axis (its deviations are
 decided). -/
@@ -601,7 +601,8 @@ def entries (c : Cert) (rs : List Replay) : List Entry :=
   let desiderata := (desideratumEntries c rs).filter fun e => match e with
     | .error why => !c.accepts why.family
     | .ok _ => true
-  let refused := c.ops.filterMap fun g => (refusedOp c g).map .error
+  let refused := (c.ops.filterMap fun g => (refusedOp c g).map .error) ++
+    ((absent c rs).filter fun why => !c.accepts why.family).map .error
   let ss := scales c rs (exacts c)
   let byVar := (List.range c.vars.length).flatMap fun i => match c.vars[i]? with
     | some (kind, _) =>
