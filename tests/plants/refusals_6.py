@@ -37,7 +37,9 @@ from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack, 
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives import PRIMITIVES, offset as offset_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.frontend import _Builder
+from tensor_engine.frontend import _Builder, trace
+from tensor_engine.init_law import InitLaw
+from tensor_engine.parameterization import UnitInit
 from tensor_engine.primitives.dropout import drop_path
 from tensor_engine.rulelang import MaxOf, Str, UpdateGains, Var, lean
 from tensor_engine.score_clip import ScoreClip
@@ -524,7 +526,30 @@ def _tied_heads():
 
 TOKENS = torch.zeros(2, 3, dtype=torch.long)
 
+class _ConstantGain(nn.Module):
+    """A constant gain of 2 read through exp and, ``direct``, as stored too."""
+
+    def __init__(self, width, direct):
+        super().__init__()
+        self.direct = direct
+        self.inp, self.out = nn.Linear(16, width), nn.Linear(width, 4)
+        self.g = nn.Parameter(torch.full((width,), 2.0))
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x)) * self.g.exp()
+        return self.out(h * self.g if self.direct else h)
+
+
+def _unit_constant(direct: bool):
+    """The unit gauge's engine model of `_ConstantGain`."""
+    traced = trace(lambda width: _ConstantGain(width, direct), lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM)
+    return traced._graph_model({"width": 64}, parameterize(d, ADAM, gauge=UnitInit()), d, InitLaw.GAUSSIAN, None)
+
+
 TORCH_MODEL = {
+    "tensor_engine.torch_model:GraphModel.__init__": guards(_unit_constant, (False,), [(True,)],
+                                                            raises=DerivationError),
     "tensor_engine.torch_model:GraphModel.__init__.<locals>.validate_lineage": guards(
         _lineage, (1,), [(("input", "ghost", 1),)]),
     "tensor_engine.torch_model:GraphModel._runtime_size": guards(

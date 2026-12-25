@@ -2634,11 +2634,11 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
             free_paths = traced.free_paths(check_model)
 
             def compare(factored: bool) -> None:
-                """One check on fresh copies; ``factored``: with each free module's factor (`_apply_check_factors`)."""
+                """One check on fresh copies; ``factored``: with each free module's factor (`_hook_free_factors`)."""
                 model = copy.deepcopy(check_model)
                 engine, parameters = _build_check_graph(traced, model, ratios, gm)
                 if factored:
-                    _apply_check_factors(traced, model, engine, free_paths)
+                    _hook_free_factors(traced, model, engine, free_paths)
                 engine.train()
                 start = copy.deepcopy((model, engine))
                 _manual_seed(CHECK_SEED)
@@ -2662,7 +2662,7 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
                     " must return its tied linear's output alone, a tensor (no bias or later op)") from error
 
 
-def _apply_check_factors(traced: Traced, model: nn.Module, engine, free_paths) -> None:
+def _hook_free_factors(traced: Traced, model: nn.Module, engine, free_paths) -> None:
     """Give each free module a distinct non-unit factor (dyadic: exact) in the graph, on its free uses, and on ``model``
     as the hooks setup registers (``free_paths``, one per module instance): the check then compares what setup executes with what the graph
     derives."""

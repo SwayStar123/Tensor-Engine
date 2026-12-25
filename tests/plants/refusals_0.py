@@ -47,7 +47,7 @@ from tensor_engine.use_kernels import Uses
 from tensor_engine.working_precision import working_dtype
 from tests.setup_cases import CASES, derived_case, rules_case, traced_case
 from tests.plants import Plant, calls, guards
-from tests.plants.frontend import Branch
+from tests.plants.frontend import Branch, free_trace
 from tests.step_constants_cases import ATTENTION_BASE, _attention_graph
 from tests.test_batch_norm_statistics import Stack as BatchNormStack, _rows
 from tests.test_frontend import InputReadingStackNet, LastToken, _tabled
@@ -1034,6 +1034,7 @@ PLANTS = {
                                 (8, 16), {"x": "TSF"}, check=False, scale_bases={"batch": 4})),
                  lambda: _based(batch=4), ValueError),
         Plant(_deeper_at_base_ratios, _batch_norm_stack, raises=FrontendError),
+        *guards(free_trace, (), [("unread",), ("unchecked",)], raises=FrontendError),
         *guards(lambda widths=(16, 32), axes=None, objective=None: trace(
             MLP, MLP_INPUTS, widths, {"x": "BF"}, axes=axes, objective=objective, check=False), (), [
             ((16, 32), {"width": (16, 32)}), ((16,),), ((16, 32), None, "mse"), ((16, 16),)],

@@ -28,6 +28,7 @@ from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGate
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
 from tests.test_lint import _unscaled
 from tests.test_physical_layouts import IMAGES, WS, Windows
+from tests.test_setup_path import TiedHead, TiedStack
 
 
 class _Unconvertible(MLP):
@@ -446,7 +447,31 @@ def _stand_in_leaf():
                 if args[1].__qualname__ == "_Builder.stand_in.<locals>.extent.<locals>.leaf")
 
 
+def free_trace(case: str = "clean"):
+    """A tied head traced with a free module: "unread" names no tied linear, "unchecked" skips the graph check, "bias"
+    gives the head a bias the factor would scale."""
+    return trace(functools.partial(TiedHead, bias=0.5) if case == "bias" else TiedHead,
+                 lambda m: (torch.randint(0, 16, (8, 4)),), (8, 16), {"tokens": "BT"},
+                 free={"norm" if case == "unread" else "lm_head": ("width",)}, check=case != "unchecked")
+
+
+@functools.cache
+def _stacked_free():
+    return trace(TiedStack, lambda m: (torch.randn(8, 16),), (8, 16), {"x": "BF"},
+                 free={"blocks.0.head": ("width", "depth")}, stacks={"blocks": "depth"})
+
+
+def _free_paths(nested: bool):
+    """``nested``: the free module's block read as a stack of its own."""
+    traced = _stacked_free()
+    if nested:
+        traced = replace(traced, stack_outside=traced.stack_outside | {"blocks.0": frozenset()})
+    return traced.free_paths(TiedStack(8, 2))
+
+
 PLANTS = {
+    "tensor_engine.frontend:Traced.free_paths": Plant(lambda: _free_paths(True), lambda: _free_paths(False),
+                                                      raises=FrontendError),
     "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": tuple(
         Plant(fault=lambda e=e: _stand_in_leaf()(e), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
               raises=ValueError) for e in ("batch", None)),       # no input's axis: the stand-in is declined
@@ -458,7 +483,8 @@ PLANTS = {
     "tensor_engine.frontend:_check_graph": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
                                                  for fault in GRAPH_CHECK_FAULTS)
     + (Plant(lambda: _graph_checked(torch.zeros(2, 32, dtype=torch.float64)), _graph_checked,
-             raises=FrontendError),),
+             raises=FrontendError),
+       Plant(lambda: free_trace("bias"), free_trace, raises=FrontendError)),
     "tensor_engine.frontend:_Builder._check_third_build": Plant(
         fault=lambda: _scaled(True), clean=lambda: _scaled(False), raises=FrontendError),
     "tensor_engine.frontend:Traced._check_built_at": (

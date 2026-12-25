@@ -18,7 +18,7 @@ from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import PastCrossover, coefficient_premises, factor_branches
 from tensor_engine.read_log import Reads
 from tensor_engine.rules_data import _load_stock, _load_update
-from tensor_engine.setup_plan import setup_plan
+from tensor_engine.setup_plan import free_factors, setup_plan
 from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_, parameters
 from tensor_engine.setup_runtime import param_groups as param_groups_of
 from tensor_engine.torch_bridge import param_groups
@@ -26,6 +26,7 @@ from tests.plants import Plant, guards
 from tests.plants.render import _alias_generated, _generated, _marked
 from tests.cached import cache
 from tests.setup_cases import CASES, MHC, HeldBlock, derived_case, rules_case, traced_case
+from tests.test_setup_path import TiedHead
 
 
 def _initialised(value: float):
@@ -54,8 +55,8 @@ def _listed(split: bool):
 
 def _applied(case: str):
     """``case``: "twice" (set up once already), "ghost" (a factor naming no module), "foreign" (a parametrization of
-    the user's own registered), "conflict" (one attribute by two paths at two values), "stale" (a constant to write
-    no longer at its traced value), or "clean"."""
+    the user's own registered), "conflict" (one attribute by two paths at two values), "shared" (one module by two
+    paths at two factors), "stale" (a constant to write no longer at its traced value), or "clean"."""
     model = nn.Sequential(nn.Linear(2, 2))
     model.eps = 1.0
     multipliers = {"0.weight": 2.0}
@@ -66,8 +67,19 @@ def _applied(case: str):
     if case == "conflict":
         model.add_module("alias", model[0])
         multipliers["alias.weight"] = 3.0
-    return apply_multipliers(model, multipliers, {"ghost": 2.0} if case == "ghost" else {},
+    factors = {"ghost": 2.0} if case == "ghost" else {}
+    if case == "shared":
+        model.add_module("alias", model[0])
+        factors = {"0": 2.0, "alias": 3.0}
+    return apply_multipliers(model, multipliers, factors,
                              [("", "eps", 2.0 if case == "stale" else 1.0, 0.5)])
+
+
+def _free_factors(second: float):
+    """A twice-read tied head's one hooked factor from its uses': 0.5 and ``second``."""
+    traced = trace(lambda width: TiedHead(width, reads=2), lambda m: (torch.randint(0, 16, (8, 4)),), (8, 16),
+                   {"tokens": "BT"}, free={"lm_head": ("width",)})
+    return free_factors(traced, TiedHead(8, reads=2), dict(zip(traced.free_uses, (0.5, second))))
 
 
 def _marked_init(set_at: int | None, bare: bool = False):
@@ -255,7 +267,9 @@ PLANTS = {
                                                       (1,), [(5,)]),
     "tensor_engine.setup_runtime:apply_multipliers": guards(_applied, ("clean",), [("twice",), ("ghost",),
                                                                                     ("foreign",), ("conflict",),
+                                                                                    ("shared",),
                                                                                     ("stale",)]),
+    "tensor_engine.setup_plan:free_factors": guards(_free_factors, (0.5,), [(0.25,)], raises=FrontendError),
     "tensor_engine.setup_plan:_owners": (
         Plant(lambda: _generated(premises={}), _generated, raises=ValueError),
         Plant(lambda: _generated(premises=coefficient_premises(_marked()[1]) | {"wte.weight": (DECAY_EQUILIBRIUM,)}),
