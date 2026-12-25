@@ -75,6 +75,10 @@ def _last(module, name: str, run):
     return seen[-1]
 
 
+def _none(verdict) -> bool:
+    return verdict is None
+
+
 def _use(graph: Graph, name: str):
     return graph.tensors[name].producer
 
@@ -434,7 +438,7 @@ SOLVE = {
     # a positional operand the op lacks is a mistag, not an absent slot; an entry's direction is one of the four
     "tensor_engine.solve:_entry_rows": (
         Plant(lambda: _entry_rows("x5", "forward"), lambda: _entry_rows("x0", "forward"), raises=ValueError),
-        Plant(lambda: _entry_rows("x0", "sideways"), lambda: _entry_rows("x0", "forward"), raises=ValueError)),
+        Plant(lambda: _entry_rows("x0", "sideways"), lambda: _entry_rows("x0"), raises=ValueError)),
     "tensor_engine.solve:_accumulation_checked": (
         Plant(lambda: solve._accumulation_checked(_writes(True), "stream"),
               lambda: solve._accumulation_checked(_writes(False), "stream")),
@@ -456,11 +460,12 @@ SOLVE = {
             {"grad": 2})),
     "tensor_engine.solve:_gate_reach": (
         Plant(lambda: _reach(lambda: conditioned(True), "enc.W_mod"),
-              lambda: _reach(lambda: conditioned(False), "enc.W_mod"), fired=lambda v: v == "built"),
+              lambda: _reach(lambda: conditioned(False), "enc.W_mod"), fired=lambda v: v == "built", silent=_none),
         Plant(lambda: _reach(lambda: conditioned(True), "enc.W_mod"),
-              lambda: _reach(lambda: conditioned(True, tied=("W_mod",)), "enc.W_mod"), fired=lambda v: v == "built"),
+              lambda: _reach(lambda: conditioned(True, tied=("W_mod",)), "enc.W_mod"), fired=lambda v: v == "built",
+              silent=_none),
         Plant(lambda: _reach(lambda: conditioned(False, zero_exits=True), "enc.W_mod"),
-              lambda: _reach(lambda: conditioned(False), "enc.W_mod"), fired=lambda v: v == "behind")),
+              lambda: _reach(lambda: conditioned(False), "enc.W_mod"), fired=lambda v: v == "behind", silent=_none)),
     "tensor_engine.solve:_check_gradient_free_rays": (
         Plant(lambda: solve._check_gradient_free_rays(_k_one()), lambda: solve._check_gradient_free_rays(moe_block()),
               raises=DerivationError),
@@ -583,10 +588,12 @@ CALCULUS = {
               raises=DerivationError),
         Plant(lambda: _rank_one(_growing_counted(), "W"), lambda: _rank_one(_growing_counted(), "W", first_step=True),
               raises=DerivationError)),
+    # a block's rank left to its fans, a shrinking rank, an unknown name; clean: a growing rank, a known name
     "tensor_engine.calculus:_checked_rank": tuple(
         Plant(lambda rank=rank, block=block: _checked_rank("Kronecker", rank, block),
-              lambda: _checked_rank("Kronecker", Mono.of(width=1)), raises=ValueError)
-        for rank, block in (("auto", 2), (Mono.of(width=-1), None), ("half", None))),
+              lambda clean=clean: _checked_rank("Kronecker", clean), raises=ValueError)
+        for rank, block, clean in (("auto", 2, Mono.of(width=1)), (Mono.of(width=-1), None, Mono.of(width=1)),
+                                   ("half", None, "full"))),
     "tensor_engine.calculus:_check_spectral_cap": (
         Plant(lambda: _check_spectral_cap(replace(_hidden(ADAM), mu=Mono.of(width=Fraction(-1, 2))), None),
               lambda: _check_spectral_cap(_hidden(ADAM), None), raises=DerivationError),
@@ -774,13 +781,14 @@ def _missing_slots():
 PRIMITIVE_CHECKS = {
     "tensor_engine.primitives.base:Primitive.coherence_sign": Plant(
         lambda: _activation_sign("tanh"), lambda: _activation_sign("relu"),
-        fired=lambda v: v == "tanh feeds a trained matrix and can change sign", core=True),
+        fired=lambda v: v == "tanh feeds a trained matrix and can change sign", silent=_none, core=True),
     "tensor_engine.primitives.base:Primitive.bilinear_score": Plant(
         _missing_slots, lambda: of(_linear_op()).bilinear_score(_linear_op()), raises=core.CoreError, core=True),
     "tensor_engine.defn.structure:support": (
         Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=lambda v: v is None,
               silent=lambda v: v == "full"),
-        Plant(_stacked_support, _support, fired=lambda v: v is None, silent=lambda v: v == "full")),
+        Plant(_stacked_support, _support, fired=lambda v: v is None, silent=lambda v: v == "full"),
+        Plant(lambda: _unbuilt(_support), _support, fired=lambda v: v is None, silent=lambda v: v == "full")),
     "tensor_engine.primitives:check_rule_sets": (
         Plant(lambda: _own_forward("act", False), lambda: check_rule_sets(PRIMITIVES), raises=TypeError),
         Plant(lambda: _own_forward("act", True), lambda: check_rule_sets(PRIMITIVES), raises=TypeError)),
@@ -997,15 +1005,17 @@ CERTIFICATES = {
         Plant(lambda: _tall(_use(chain(), "R")), lambda: _tall(_use(chain(), "W"))),
         Plant(lambda: _tall(_use(_square(_narrow), "W")), lambda: _tall(_use(_square(_narrow, grows=False), "W")))),
     "tensor_engine.backward_scale:_refusal": tuple(
-        Plant(lambda edit=edit: _source(edit), _source, fired=lambda v, why=why: isinstance(v, str) and why in v)
+        Plant(lambda edit=edit: _source(edit), _source, fired=lambda v, why=why: isinstance(v, str) and why in v,
+              silent=_none)
         for why, edit in (
             ("not a Gaussian draw", lambda graph, op: graph.freeze("W", pretrained=True)),
             ("a norm ball", lambda graph, op: setattr(op.param, "ball", NormBall(1.0))),
             ("a mapped view", lambda graph, op: op.attrs.update(parameter_map="a map")),
             ("a convolution", lambda graph, op: op.attrs.update(kernel=(3,))))) + (
-        Plant(_bias_source, _source, fired=lambda v: v == "read other than through a product (bias b_h1)"),
+        Plant(_bias_source, _source, fired=lambda v: v == "read other than through a product (bias b_h1)",
+              silent=_none),
         Plant(lambda: _stack_source(True), lambda: _stack_source(False),
-              fired=lambda v: v == "read both batched and broadcast")),
+              fired=lambda v: v == "read both batched and broadcast", silent=_none)),
     # fault: tokens outgrowing u times the fans' exponent, or a shrinking fan; clean: within it
     "tensor_engine.backward_scale:_outgrown": (
         Plant(lambda: _outgrowing(Mono.of(width=3)), lambda: _outgrowing(Mono.of(width=2))),
