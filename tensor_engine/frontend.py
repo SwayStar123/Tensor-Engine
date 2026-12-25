@@ -2299,6 +2299,21 @@ def _compare_check_outputs(module_outputs, engine_outputs) -> None:
         _compare_check_tensor(module_output, engine_output, "output", global_scale)
 
 
+class _Float64(torch.overrides.TorchFunctionMode):
+    """Runs torch in float64 whatever precision a call asks for: a floating dtype it names is read as float64 and a
+    precision cast (``float``, ``half``, ``bfloat16``) as ``double``. A model's hard-coded single-precision steps and
+    the dtypes its trace wrote down (a cast to ``self.dtype``) then compute alike in its float64 copy and its graph's."""
+    CASTS = (torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16)
+
+    def __torch_function__(self, func, types, args=(), kwargs=None):
+        if func in self.CASTS:
+            return args[0].double()
+
+        def promoted(a):
+            return torch.float64 if isinstance(a, torch.dtype) and a.is_floating_point else a
+        return func(*map(promoted, args), **{key: promoted(a) for key, a in (kwargs or {}).items()})
+
+
 def _same_outputs(expected: list, computed: list) -> Passed:
     """Whether a graph's float64 outputs ``computed`` are its model's ``expected``: floating tensors within the graph
     check's band (`_compare_check_outputs`), anything else (an empty one included) exactly."""
@@ -8092,8 +8107,8 @@ class _Builder:
     def graph_is_model(self, k: int, inputs: list) -> bool | None:
         """Whether build k's graph computes its model's outputs on ``inputs`` (`_same_outputs`), both run in float64 as
         the graph check runs them: on copies made once (of the module itself, whose forward's reads there are not the
-        traced graph's), with the same draws and their state restored; None where the model raises (outside its
-        domain)."""
+        traced graph's) under `_Float64`, with the same draws and their state restored; None where the model raises
+        (outside its domain)."""
         if k not in self.float64:
             self.float64[k] = tuple(copy.deepcopy(m).double() for m in (self.raw_modules[k][""], self.gms[k]))
         inputs = [x.double() if isinstance(x, torch.Tensor) and x.is_floating_point() else x for x in inputs]
@@ -8101,7 +8116,7 @@ class _Builder:
 
         def outputs(run):
             restore_generators(states)
-            with _state_restored(run), torch.no_grad():
+            with _state_restored(run), torch.no_grad(), _Float64():
                 return torch.utils._pytree.tree_leaves(run(*inputs))
         model, graph = self.float64[k]
         try:
