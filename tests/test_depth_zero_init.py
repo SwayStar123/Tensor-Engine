@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, certificate, core, derive_for, onset, parameterize,
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, certificate, derive_for, onset, parameterize,
                            primitives, roles, rules, solve)
 from tensor_engine.errors import NegativeChangeRead
 from tensor_engine.exponents import ONE, Var
@@ -85,9 +85,9 @@ def test_enforcement_repairs_a_tensor_lazy_only_at_the_trained_point():
              if getattr(repaired.scales[name], kind) != getattr(order.scales[name], kind)}
     moved |= {Var("alpha", name) for name in repaired.factors if repaired.factors[name] != order.factors[name]}
     assert {Var("mu", "embed"), Var("alpha", "res_1")} <= moved
-    if core.available():
-        for report in certificate.check(emitted):
-            assert not [v for v in moved if report.verdicts.get(v) == "certified"]
+    for report in certificate.check(emitted):
+        assert moved & report.verdicts.keys()
+        assert not [v for v in moved if report.verdicts.get(v) == "certified"]
 
 
 def test_a_product_with_a_grown_stream_is_non_lazy_only_at_the_change_bound():
