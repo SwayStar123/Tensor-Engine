@@ -71,8 +71,8 @@ def _memory(law, runs, optimizer=ADAM, positions=False, check=row_memory):
 def test_row_memory_margins_are_the_least_read_rows_expected_hits():
     """Zipf 1.2 over 64 ids: one margin per run, the fewer of the memory's and the run's hits of the rarest row."""
     p = min(ZIPF.tokens)
-    found = _memory(ZIPF, (SweepRun(512, 0.95, 10 ** 6), SweepRun(64, 0.95, 10 ** 6)))
-    assert found.margins["embed"] == pytest.approx((512 * p / 0.05, 64 * p / 0.05))
+    found = _memory(ZIPF, (SweepRun(512, 0.95, 10 ** 6), SweepRun(128, 0.95, 10 ** 6)))
+    assert found.margins["embed"] == pytest.approx((512 * p / 0.05, 128 * p / 0.05))
     assert found.confirmed
 
 
