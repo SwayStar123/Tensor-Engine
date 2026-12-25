@@ -20,7 +20,7 @@ import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.OpsReal.Sinkhorn
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Gram
-import TensorEngine.Proofs.Tactic.Sums
+import TensorEngine.Proofs.Tactic.ScalingReading
 
 open MeasureTheory ProbabilityTheory
 

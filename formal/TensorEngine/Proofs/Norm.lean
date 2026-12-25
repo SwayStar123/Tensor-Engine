@@ -9,7 +9,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Norm
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseBasic
-import TensorEngine.Proofs.Tactic.Sums
+import TensorEngine.Proofs.Tactic.ScalingReading
 
 open MeasureTheory ProbabilityTheory
 

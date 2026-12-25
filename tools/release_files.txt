@@ -3532,6 +3532,7 @@ formal/TensorEngine/Proofs/TPCor/TP2b/OscillatingGate.lean
 formal/TensorEngine/Proofs/TPCor/TP2b/PairedMoment.lean
 formal/TensorEngine/Proofs/TPCor/TP2b/ProductWidths.lean
 formal/TensorEngine/Proofs/TPCor/TP2b/Stability.lean
+formal/TensorEngine/Proofs/Tactic/ScalingReading.lean
 formal/TensorEngine/Proofs/TrainedAttention.lean
 formal/TensorEngine/Proofs/TrainedAttention/Claims1.lean
 formal/TensorEngine/Proofs/TrainedAttention/Claims2.lean

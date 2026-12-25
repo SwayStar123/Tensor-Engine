@@ -3,7 +3,7 @@
    Residuals). One `<claim>_identity_holds` and `<claim>_scaling_holds` per claim. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.DepthMix
-import TensorEngine.Proofs.Tactic.Sums
+import TensorEngine.Proofs.Tactic.ScalingReading
 
 namespace TensorEngine
 

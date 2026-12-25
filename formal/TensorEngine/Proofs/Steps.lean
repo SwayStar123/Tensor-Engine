@@ -9,7 +9,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Composition3.ReuseRound3
 import TensorEngine.Proofs.LinearAdjoint
-import TensorEngine.Proofs.Tactic.Sums
+import TensorEngine.Proofs.Tactic.ScalingReading
 
 open MeasureTheory ProbabilityTheory
 

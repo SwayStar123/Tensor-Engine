@@ -13,7 +13,7 @@ import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseClaims
 import TensorEngine.Proofs.Gram
-import TensorEngine.Proofs.Tactic.Sums
+import TensorEngine.Proofs.Tactic.ScalingReading
 
 open MeasureTheory ProbabilityTheory
 

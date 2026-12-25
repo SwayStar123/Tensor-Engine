@@ -16,7 +16,7 @@ import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Recurrence.DecayWeights
 import TensorEngine.Proofs.Recurrence.SharedProjectionWitness
-import TensorEngine.Proofs.Tactic.Sums
+import TensorEngine.Proofs.Tactic.ScalingReading
 
 open MeasureTheory ProbabilityTheory
 

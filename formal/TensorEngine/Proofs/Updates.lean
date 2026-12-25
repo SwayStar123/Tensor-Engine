@@ -16,7 +16,7 @@ import TensorEngine.Proofs.AttnCalc2.AdamTwoSided
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.UpdatesBasic
 import TensorEngine.Proofs.Gram
-import TensorEngine.Proofs.Tactic.Sums
+import TensorEngine.Proofs.Tactic.ScalingReading
 
 open MeasureTheory ProbabilityTheory
 

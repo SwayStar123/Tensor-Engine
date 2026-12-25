@@ -20,7 +20,7 @@ import TensorEngine.Proofs.Positivity.Elementwise
 import TensorEngine.Proofs.Positivity.NonCancel
 import TensorEngine.Proofs.Positivity.Norm
 import TensorEngine.Proofs.Positivity.NormalizedResidual
-import TensorEngine.Proofs.Tactic.Sums
+import TensorEngine.Proofs.Tactic.ScalingReading
 
 open MeasureTheory ProbabilityTheory
 

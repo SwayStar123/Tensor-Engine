@@ -5,7 +5,7 @@ import TensorEngine.Proofs.MuonBatch.RankCap
 import TensorEngine.Proofs.Capture
 import TensorEngine.Proofs.PostFilter.CoordShift
 import Mathlib.MeasureTheory.Integral.Pi
-import TensorEngine.Proofs.Tactic.Sums
+import TensorEngine.Proofs.Tactic.ScalingReading
 
 namespace TensorEngine
 

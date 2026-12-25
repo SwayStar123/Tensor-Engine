@@ -16,7 +16,7 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.Tactic.Sums
+import TensorEngine.Proofs.Tactic.ScalingReading
 
 open MeasureTheory ProbabilityTheory
 

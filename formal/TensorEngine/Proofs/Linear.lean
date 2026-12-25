@@ -11,7 +11,7 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.LinearAdjoint
 import TensorEngine.Proofs.LinearRows
 import TensorEngine.Proofs.SumsBasic
-import TensorEngine.Proofs.Tactic.Sums
+import TensorEngine.Proofs.Tactic.ScalingReading
 
 open MeasureTheory ProbabilityTheory
 
