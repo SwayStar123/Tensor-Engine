@@ -340,6 +340,40 @@ theorem floor_sum_mul {I : Type*} [Fintype I] (a b : I → ℝ) {A B : ℝ} (hA 
     mul_le_mul (ha i) (hb i) hB (hA.trans (ha i))
   simpa [mul_assoc] using h
 
+/-! ### Noise: the deterministic steps of the "fresh" count for an image of independent draws -/
+
+/-- A factor moves across the inner product: ⟨M ⊙ X, t⟩ = ⟨X, M ⊙ t⟩. -/
+-- justifies: `Env.mul`, noise kept by a factor free of the draws (the vector M ⊙ t is then free of them too)
+theorem noise_mask {I : Type*} [Fintype I] (M X t : I → ℝ) :
+    ∑ i, (M i * X i) * t i = ∑ i, X i * (M i * t i) :=
+  Finset.sum_congr rfl fun i _ => by ring
+
+/-- The moved factor enlarges the vector by at most its cap: |M ⊙ t|² ≤ c² |t|². -/
+-- justifies: the size in the same rule (the product's upper bound holds the factor's cap)
+theorem noise_mask_norm {I : Type*} [Fintype I] (M t : I → ℝ) {c : ℝ} (hM : ∀ i, |M i| ≤ c) :
+    ∑ i, (M i * t i) ^ 2 ≤ c ^ 2 * ∑ i, t i ^ 2 := by
+  rw [Finset.mul_sum]
+  refine Finset.sum_le_sum fun i _ => ?_
+  obtain ⟨h1, h2⟩ := abs_le.mp (hM i)
+  have h := mul_nonneg (mul_nonneg (sub_nonneg.2 h2) (by linarith : (0 : ℝ) ≤ c + M i)) (sq_nonneg (t i))
+  nlinarith [h]
+
+/-- A contraction moves across: Σ_j (Σ_i X_i Y_ij) t_j = Σ_i X_i (Σ_j Y_ij t_j). -/
+-- justifies: `Env.mul`, noise carried along the other factor's axes (X meets the vector Y t, free of X's draws)
+theorem noise_carry {I J : Type*} [Fintype I] [Fintype J] (X : I → ℝ) (Y : I → J → ℝ) (t : J → ℝ) :
+    ∑ j, (∑ i, X i * Y i j) * t j = ∑ i, X i * ∑ j, Y i j * t j := by
+  simp_rw [Finset.sum_mul, Finset.mul_sum]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+
+/-- Rows that pair with t at most as b |t|: |⟨Y_i, t⟩| ≤ b |t| for every i gives |Y t|² ≤ |I| b² |t|². -/
+-- justifies: the size in the same rule (the other factor's own noise bounds each row's pairing)
+theorem noise_carry_norm {I J : Type*} [Fintype I] [Fintype J] (Y : I → J → ℝ) (t : J → ℝ) {b : ℝ}
+    (hY : ∀ i, (∑ j, Y i j * t j) ^ 2 ≤ b ^ 2 * ∑ j, t j ^ 2) :
+    ∑ i, (∑ j, Y i j * t j) ^ 2 ≤ Fintype.card I * (b ^ 2 * ∑ j, t j ^ 2) := by
+  have h := Finset.sum_le_card_nsmul Finset.univ (fun i => (∑ j, Y i j * t j) ^ 2) _ fun i _ => hY i
+  simpa using h
+
 /-! ### Probabilistic rules of `calculus.py`: what exists and what does not
 
 "fresh" (`_lower`, rule "fresh": E[(W v)_i²] = σ² |v|² for W independent of v) is proved:

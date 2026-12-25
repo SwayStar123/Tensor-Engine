@@ -92,6 +92,7 @@ CASES = {                                                           # every mode
     "one unit": (unit, {"d": 1}),
     "one draw twice": (twice, {"n": 1, "d": 0}),
     "wide then narrow": (mlp("relu"), {"h1": 2, "h2": 1, "d": 0}),
+    "narrow then wide": (mlp("relu"), {"h1": 1, "h2": 2, "d": 0}),
     "attention": (attention(), {"d": 1, "k": 1, "v": 1, "s": 0}),
 }
 

@@ -3,7 +3,7 @@ table, and the checker refuses what is false (every plant below was once accepte
 from fractions import Fraction as Q
 
 from balance import check, derive
-from calculus import NEGATIVE, Env
+from calculus import NEGATIVE, Env, single
 from models import ACTS, CASES, OPTS, attention
 
 
@@ -60,6 +60,25 @@ PLANTS = {
 for claim, X in PLANTS.items():
     assert X.lo is None, claim
 assert E.trans(E.mul(z, E.one(size=1)), "pos", "a large input").floor is None   # no floor for a sigmoid of it
+T = Env({"m": 2, "n": 1, "t": 1}, {f"{kind}:{p}": Q(-1, 2) for kind in ("init", "d") for p in "WGuv"}, proving=True)
+W, G, u, v = T.param("W", ("m", "n")), T.param("G", ("n", "m")), T.param("u", ("m",)), T.param("v", ("n",))
+z, z2 = (T.mul(W, T.data(("n",)), ("n",)) for _ in range(2))
+back = lambda Y: T.mul(W, Y, ("m",))                                # W^T Y: more rows are summed than columns left
+gain = lambda out, Y: single(out.up[None]).c - single(Y.up[None]).c
+masked = T.mul(T.hom(z, 0, "pos"), u)                               # relu'(W x) u: noise from u, which W never met
+assert gain(back(masked), masked) == Q(1, 2)                        # central limit: half of m, and W's own scale
+assert gain(T.sum(T.mul(back(masked), T.data(("n",))), ("n",)), back(masked)) == Q(1, 2)    # and still noise after
+for Y in (z, T.mul(T.hom(z, 0, "pos"), z2)):                        # vectors aligned with W: the operator norm
+    assert gain(back(Y), Y) == 1 and gain(T.sum(T.mul(back(Y), T.data(("n",))), ("n",)), back(Y)) == 1
+folded, image = T.mul(T.hom(u, 0, "odd"), u), T.mul(G, v, ("n",))   # |u|: a factor that knows the draw; and G v
+signs = T.hom(T.mul(G, T.data(("n",)), ("n",)), 0, "odd")           # sign(G d) knows G, one of the two draws of G v
+for Y in (folded, T.mul(signs, image)):
+    assert gain(T.sum(Y, ("m",)), Y) == 2
+assert gain(T.mul(signs, image, ("m",)), image) == 2
+assert back(T.mul(z, u)).lo is not None                             # few images of W: a lower bound
+project = T.mul(T.mul(W, T.mul(W, u, ("m",)), ("n",)), T.one(tag=NEGATIVE, size=-1))
+assert T.add(u, project).lo is not None and back(T.add(u, project)).lo is None  # u less its part in W's range
+assert back(T.mul(T.mul(W, T.data(("n", "t")), ("n",)), u)).lo is None  # as many images as W has columns
 try:
     E.data(("s",), distinct=("s",))
 except ValueError:
