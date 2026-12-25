@@ -133,7 +133,7 @@ class Env:
 
     def __init__(self, dims, at=None, proving=False):
         self.dims, self.at, self.proving, self.sys = {a: Q(d) for a, d in dims.items()}, at or {}, proving, None
-        self.tape, self.params, self.sites, self.first, self.balances, self.premises = [], {}, [], {}, [], set()
+        self.tape, self.params, self.sites, self.uses, self.balances, self.premises = [], {}, [], [], [], set()
         self.recording, self.wholes, self.unknowns = False, {}, []
 
     def val(self, name):
@@ -291,9 +291,8 @@ class Env:
                 tag=None if any(ax in summed for t in signs for ax in t.axes) else signs,
                 base=None if summed else A.base if plain(B) else B.base if plain(A) or A.base is B.base else
                 apart[0].base if len(apart) == 1 else None)
-        for X in (A, B):
-            if X.leaf in self.params and self.recording:
-                self.first.setdefault(X.leaf, out)
+        if self.recording and any(X.leaf in self.params for X in (A, B)):
+            self.uses.append(out)
         rest = lambda g, X, Y: [ax for ax in dict.fromkeys(g.axes + X.axes) if ax not in Y.axes]
         return self._record(out, (A, B), why, lambda g: [(A, self.mul(g, B, rest(g, B, A), why)),
                                                          (B, self.mul(g, A, rest(g, A, B), why))])
@@ -306,7 +305,7 @@ class Env:
         up = {o: self.join(A.up.get(o), B.up.get(o), why=why) for o in {*A.up, *B.up}}
         lo, tag, rests, src = None, None, frozenset(), frozenset()
         if self.proving and A.tag == B.tag:                         # one sign pattern: nothing cancels
-            X = max((X for X in (A, B) if X.lo is not None), key=lambda X: X.lo.c, default=None)
+            X = max((X for X in (A, B) if X.lo is not None), key=lambda X: (X.lo.c, sorted(X.rests)), default=None)
             lo, tag, rests = X and X.lo, A.tag, (X.rests | {"same sign"}) if X else rests
         elif self.proving:
             found = []

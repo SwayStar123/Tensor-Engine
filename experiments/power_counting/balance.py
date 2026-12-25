@@ -1,7 +1,7 @@
 """Exponents by greatest balance (an exact LP, no ordering), then a proof by evaluating the step at the point found."""
 from fractions import Fraction as Q
 
-from calculus import SIGNAL, Env, Sys, V, single
+from calculus import SIGNAL, Env, Sys, V, join, single
 from lp import Form, eliminate, maximize, reduce, var
 
 
@@ -108,7 +108,8 @@ def pinned(f, rows, ors):
 
 
 def settle(rows, ors, polys):
-    """Where the balance leaves these scales free, bring them as near order one as they can all be at once.
+    """Where the balance leaves the scales of the parameters' uses free, bring them as near order one as they can
+    all be at once.
 
     The largest distance is made smallest, then the next: symmetric in the scales. A convention, not a claim;
     where even that leaves a choice, nothing more is settled and ``derive`` reports what is free."""
@@ -125,34 +126,46 @@ def settle(rows, ors, polys):
     return rows, ors
 
 
+def tune(model, opt, dims, state, late):
+    """The optimizer's hyperparameters, each update inverted at d: from the first step's gradient, or from the
+    largest one for the parameters in ``late`` and for those with no gradient at the first step."""
+    E = Env(dims, at=state)
+    grads = E.grad(E.forward(model))
+    E.sys = Sys()
+    part = {name: E.total(g) if name in late or None not in g.up else E.init(g) for name, g in grads.items()}
+    for name, u in opt(E, part).items():
+        E.sys.tie(single(u.up[None]), Form(state[f"d:{name}"]), f"update {name}")
+    return {v: E.sys.red(var(v)) for v in sorted({*E.sys.piv, *(w for f in E.sys.piv.values() for w in f.t)})}
+
+
 def derive(model, opt, dims):
     """Exponents of one training step: (state, loads, free); ``free`` is empty iff the balanced set is one point.
 
-    The result is a proposal: ``check`` is the proof."""
+    The optimizer is sized at the first step wherever no later step then exceeds the update, else at the largest
+    gradient. The result is a proposal: ``check`` is the proof."""
     E = Env(dims)
     E.forward(model)
     rows, wants, ties = problem(E)
     ors, profile = balance(rows, [("change", wants["change"]), ("init", wants["init"])], ties)
-    rows, ors = settle(rows, ors, [X.up[None] for _, X in sorted(E.first.items()) if None in X.up])
+    rows, ors = settle(rows, ors, [join(*X.up.values()) for X in E.uses])
     names = E.unknowns
     free = {v: span(var(v), rows, ors) for v in names if not pinned(var(v), rows, ors)}
     point = best(Form(0), rows, ors)[1]
-    state = {v: point.get(v, Q(0)) for v in names}
-    E = Env(dims, at=state)
-    grads = E.grad(E.forward(model))
-    E.sys = Sys()                                                   # the optimizer: each update inverted at d
-    for name, u in opt(E, {name: E.total(g) for name, g in grads.items()}).items():
-        E.sys.tie(single(u.up[None]), Form(state[f"d:{name}"]), f"update {name}")
-    for v in sorted({*E.sys.piv, *(w for f in E.sys.piv.values() for w in f.t)}):
-        solved = E.sys.red(var(v))
-        state[v] = solved.c
-        if solved.t:
-            free[v] = solved
-    return state, profile, free
+    state, late = {v: point.get(v, Q(0)) for v in names}, set()
+    while True:
+        solved = tune(model, opt, dims, state, late)
+        trial = {**state, **{v: f.c for v, f in solved.items()}}
+        over = {name for name, ok in check(model, opt, dims, trial)["kept"].items() if not ok} - late
+        if not over:
+            return trial, profile, {**free, **{v: f for v, f in solved.items() if f.t}}
+        late |= over
 
 
 def check(model, opt, dims, state):
     """Evaluate the step at ``state``: upper bounds give every step, lower bounds and the pairing give the first.
+
+    ``kept``: no step's update exceeds d. ``onset``: the first step's update reaches d. ``balanced``: a balance
+    inside the optimizer holds at the largest gradient or at the first step's.
 
     A change term is proved when (its upper bound) x (the cotangent's) equals the exactly known <gradient, update>:
     then neither bound can be slack. This is to first order in the update, and exact at a parameter's first use."""
@@ -160,16 +173,23 @@ def check(model, opt, dims, state):
     E = Env(dims, at=state, proving=True)
     loss = E.forward(model)
     grads, val = E.grad(loss), lambda p: single(p).c
+
+    def held(since):
+        """Per key, whether every balance recorded from there on holds (one key may stand in several sums)."""
+        holds = {}
+        for key, p, q in E.balances[since:]:
+            holds[key] = holds.get(key, True) and val(p) == val(q)
+        return holds
+
     whole = opt(E, {name: E.total(g) for name, g in grads.items()})
     out = {"sites": [], "onset": dict.fromkeys(grads, False),
-           "kept": {name: val(u.up[None]) <= state[f"d:{name}"] for name, u in whole.items()},
-           "balanced": {}}
-    for key, p, q in E.balances:                                    # one key may stand in several sums
-        out["balanced"][key] = out["balanced"].get(key, True) and val(p) == val(q)
-    pairing = {}
+           "kept": {name: val(u.up[None]) <= state[f"d:{name}"] for name, u in whole.items()}}
+    largest, pairing, mark = held(0), {}, len(E.balances)
     for name, u in opt(E, {name: E.init(g) for name, g in grads.items() if None in g.up}).items():
         out["onset"][name] = u.lo is not None and u.lo.c == state[f"d:{name}"]
         pairing[name] = E.mul(E.init(grads[name]), u, grads[name].axes, "pairing")   # summands of one sign
+    first = held(mark)                                              # the balances at the first step's gradient
+    out["balanced"] = {key: ok or first.get(key, False) for key, ok in largest.items()}
     out["stable"] = all(val(p) <= 0 for _, X, own in E.sites if own for p in X.up.values())
     for why, X, own in E.sites:
         tops, cot = {o: val(p) for o, p in X.up.items()}, E.cot.get(X)

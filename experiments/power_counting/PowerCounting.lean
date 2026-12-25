@@ -191,6 +191,151 @@ theorem sum_sq_ge_of_inner_ge {K : ℕ} (x y : Fin K → ℝ) {n a b κ c : ℝ}
   rw [e] at hsq
   exact le_of_mul_le_mul_right hsq hpos
 
+/-! ### 5. Attention rules: signal pairing, spread, varies, the Adam onset, caps and floors -/
+
+/-- x sign(x) = |x| (sign 0 = 0, as torch.sign). -/
+theorem mul_sign_self (x : ℝ) : x * Real.sign x = |x| := by
+  rcases lt_trichotomy x 0 with h | h | h
+  · rw [Real.sign_of_neg h, abs_of_neg h]
+    ring
+  · simp [h]
+  · rw [Real.sign_of_pos h, abs_of_pos h]
+    ring
+
+/-- A nonzero vector has a positive sum of squares. -/
+theorem sum_sq_pos {κ : Type*} [Fintype κ] {c : κ → ℝ} (hc : c ≠ 0) : 0 < ∑ k, c k ^ 2 := by
+  obtain ⟨k, hk⟩ := Function.ne_iff.1 hc
+  have : c k ≠ 0 := by simpa using hk
+  exact Finset.sum_pos' (fun k _ => sq_nonneg _) ⟨k, Finset.mem_univ _, by positivity⟩
+
+/-- The sign step u = -lr sign(Jᵀc) of any cotangent c moves the cut by J u with ⟨-c, J u⟩ = lr |Jᵀc|₁. -/
+-- justifies: `balance.check`, the signal loop (<seeded gradient, update> is exact for any seed direction)
+theorem signal_pairing {κ ν : Type*} [Fintype κ] [Fintype ν] (J : κ → ν → ℝ) (c : κ → ℝ) (lr : ℝ) :
+    lr * ∑ e, |∑ k, c k * J k e| = -∑ k, c k * ∑ e, J k e * (-lr * Real.sign (∑ k', c k' * J k' e)) ∧
+      -∑ k, c k * ∑ e, J k e * (-lr * Real.sign (∑ k', c k' * J k' e))
+        ≤ √(∑ k, c k ^ 2) * √(∑ k, (∑ e, J k e * (-lr * Real.sign (∑ k', c k' * J k' e))) ^ 2) := by
+  constructor
+  · simp_rw [Finset.mul_sum]
+    rw [Finset.sum_comm, ← Finset.sum_neg_distrib]
+    refine Finset.sum_congr rfl fun e _ => ?_
+    rw [← mul_sign_self, Finset.sum_mul, Finset.mul_sum, ← Finset.sum_neg_distrib]
+    exact Finset.sum_congr rfl fun k _ => by ring
+  · have h := Real.sum_mul_le_sqrt_mul_sqrt Finset.univ (fun k => -c k)
+      (fun k => ∑ e, J k e * (-lr * Real.sign (∑ k', c k' * J k' e)))
+    simpa [neg_mul, Finset.sum_neg_distrib, neg_sq] using h
+
+/-- Hence for c ≠ 0: |J u|₂ ≥ lr |Jᵀc|₁ / |c|₂. -/
+-- justifies: `balance.check`, the signal loop (the change at a cut is at least the seeded pairing over the seed)
+theorem signal_pairing_lower {κ ν : Type*} [Fintype κ] [Fintype ν] (J : κ → ν → ℝ) {c : κ → ℝ} (hc : c ≠ 0)
+    (lr : ℝ) :
+    lr * (∑ e, |∑ k, c k * J k e|) / √(∑ k, c k ^ 2)
+      ≤ √(∑ k, (∑ e, J k e * (-lr * Real.sign (∑ k', c k' * J k' e))) ^ 2) := by
+  obtain ⟨h1, h2⟩ := signal_pairing J c lr
+  rw [div_le_iff₀ (Real.sqrt_pos.2 (sum_sq_pos hc)), h1, mul_comm _ (√(∑ k, c k ^ 2))]
+  exact h2
+
+/-- Spread gives the kernel bound: |Jᵀc|₁ ≥ m |c|₂ for every c makes every sign step move the cut by ≥ lr m. -/
+-- justifies: "spread" in `Env._lower` used by the signal loop (a seed in any direction still drives a change)
+theorem spread_kernel_bound {κ ν : Type*} [Fintype κ] [Fintype ν] (J : κ → ν → ℝ) {m : ℝ} (hm : 0 ≤ m)
+    (hJ : ∀ c : κ → ℝ, m * √(∑ k, c k ^ 2) ≤ ∑ e, |∑ k, c k * J k e|) {c : κ → ℝ} (hc : c ≠ 0) (lr : ℝ) :
+    lr * m ≤ √(∑ k, (∑ e, J k e * (-lr * Real.sign (∑ k', c k' * J k' e))) ^ 2) := by
+  rcases lt_or_ge lr 0 with hlr | hlr
+  · exact (mul_nonpos_of_nonpos_of_nonneg hlr.le hm).trans (Real.sqrt_nonneg _)
+  have hpos : 0 < √(∑ k, c k ^ 2) := Real.sqrt_pos.2 (sum_sq_pos hc)
+  refine le_trans ?_ (signal_pairing_lower J hc lr)
+  rw [mul_div_assoc]
+  exact mul_le_mul_of_nonneg_left ((le_div_iff₀ hpos).2 (hJ c)) hlr
+
+/-- A contraction over a spread axis: Σ_{r,e} |Σ_s a_{s,r} b_{s,e}| ≥ m Σ_r |a_{·,r}|₂, for ANY coefficients a. -/
+-- justifies: "spread" in `Env._lower` (a contraction over s of a spread X with any Y has lo = lo(X) + lo(Y))
+theorem spread_contraction {S ν R : Type*} [Fintype S] [Fintype ν] [Fintype R] (b : S → ν → ℝ) {m : ℝ}
+    (hb : ∀ c : S → ℝ, m * √(∑ s, c s ^ 2) ≤ ∑ e, |∑ s, c s * b s e|) (a : S → R → ℝ) :
+    m * ∑ r, √(∑ s, a s r ^ 2) ≤ ∑ r, ∑ e, |∑ s, a s r * b s e| := by
+  rw [Finset.mul_sum]
+  exact Finset.sum_le_sum fun r _ => hb fun s => a s r
+
+/-- The same in mean absolute entries: ≥ m / √|S| Σ_{r,s} |a_{s,r}|. -/
+-- justifies: "spread" in `Env._lower` read on mean absolute entries (the fixed |S| is a constant)
+theorem spread_contraction_l1 {S ν R : Type*} [Fintype S] [Fintype ν] [Fintype R] (b : S → ν → ℝ) {m : ℝ}
+    (hm : 0 ≤ m) (hb : ∀ c : S → ℝ, m * √(∑ s, c s ^ 2) ≤ ∑ e, |∑ s, c s * b s e|) (a : S → R → ℝ) :
+    m / √(Fintype.card S) * ∑ r, ∑ s, |a s r| ≤ ∑ r, ∑ e, |∑ s, a s r * b s e| := by
+  refine le_trans ?_ (spread_contraction b hb a)
+  rw [Finset.mul_sum, Finset.mul_sum]
+  refine Finset.sum_le_sum fun r _ => ?_
+  have hcs := Real.sum_mul_le_sqrt_mul_sqrt Finset.univ (fun _ => (1 : ℝ)) (fun s => |a s r|)
+  simp only [one_pow, one_mul, Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_one, sq_abs] at hcs
+  rcases (Real.sqrt_nonneg (Fintype.card S : ℝ)).eq_or_lt with h0 | hpos
+  · rw [← h0, div_zero, zero_mul]
+    positivity
+  calc m / √(Fintype.card S) * ∑ s, |a s r| ≤ m / √(Fintype.card S) * (√(Fintype.card S) * √(∑ s, a s r ^ 2)) :=
+        mul_le_mul_of_nonneg_left hcs (div_nonneg hm hpos.le)
+    _ = m * √(∑ s, a s r ^ 2) := by field_simp
+
+/-- A constant cannot cancel a varying pair: |x₁ - x₂| ≤ |x₁ + b| + |x₂ + b|. -/
+-- justifies: "varies" in `Env.add` (a tensor constant along s added to one that varies along s)
+theorem const_no_cancel (x₁ x₂ b : ℝ) : |x₁ - x₂| ≤ |x₁ + b| + |x₂ + b| := by
+  refine abs_le.2 ⟨?_, ?_⟩
+  · linarith [neg_abs_le (x₁ + b), le_abs_self (x₂ + b)]
+  · linarith [le_abs_self (x₁ + b), neg_abs_le (x₂ + b)]
+
+/-- Entrywise over slices: for s ≠ t, Σ_i |x_s i - x_t i| ≤ Σ_{s'} Σ_i |x_{s'} i + b i| for any b constant in s. -/
+-- justifies: "varies" in `Env.add` (the slices' differences survive any constant)
+theorem const_no_cancel_slices {S ι : Type*} [Fintype S] [Fintype ι] [DecidableEq S] (x : S → ι → ℝ) (b : ι → ℝ)
+    {s t : S} (hst : s ≠ t) : ∑ i, |x s i - x t i| ≤ ∑ s', ∑ i, |x s' i + b i| := by
+  calc ∑ i, |x s i - x t i| ≤ ∑ i, |x s i + b i| + ∑ i, |x t i + b i| := by
+        rw [← Finset.sum_add_distrib]
+        exact Finset.sum_le_sum fun i _ => const_no_cancel _ _ _
+    _ = ∑ s' ∈ {s, t}, ∑ i, |x s' i + b i| := (Finset.sum_pair (f := fun s' => ∑ i, |x s' i + b i|) hst).symm
+    _ ≤ _ := Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _)
+        fun _ _ _ => Finset.sum_nonneg fun _ _ => abs_nonneg _
+
+/-- Adam's first step u = g / (|g| + ε) pairs to at least |g|₁ m / (m + ε), m the mean |g_e| (Cauchy-Schwarz). -/
+-- justifies: reading "signal at its largest scale" as "the gradient is at eps's scale or above" (`balance.check`)
+theorem adam_first_step_damping {ν : Type*} [Fintype ν] (g : ν → ℝ) {ε : ℝ} (hε : 0 < ε) :
+    (∑ e, |g e|) * ((∑ e, |g e|) / Fintype.card ν) / ((∑ e, |g e|) / Fintype.card ν + ε)
+      ≤ ∑ e, g e ^ 2 / (|g e| + ε) := by
+  rcases (Nat.zero_le (Fintype.card ν)).eq_or_lt with h0 | hN
+  · have : IsEmpty ν := Fintype.card_eq_zero_iff.1 h0.symm
+    simp
+  have hN' : (0 : ℝ) < Fintype.card ν := Nat.cast_pos.2 hN
+  have h := Finset.sq_sum_div_le_sum_sq_div Finset.univ (fun e => |g e|)
+    (g := fun e => |g e| + ε) fun e _ => by positivity
+  simp only [sq_abs, Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, nsmul_eq_mul] at h
+  have hS : 0 ≤ ∑ e, |g e| := Finset.sum_nonneg fun e _ => abs_nonneg _
+  have e : (∑ e, |g e|) * ((∑ e, |g e|) / Fintype.card ν) / ((∑ e, |g e|) / Fintype.card ν + ε)
+      = (∑ e, |g e|) ^ 2 / (∑ e, |g e| + Fintype.card ν * ε) := by
+    field_simp
+  rw [e]
+  exact h
+
+/-- At ε ≤ m (the gradient at ε's scale or above) the damping costs at most half: Σ g² / (|g| + ε) ≥ |g|₁ / 2. -/
+-- justifies: reading "signal at its largest scale" as "the gradient is at eps's scale or above" (`balance.check`)
+theorem adam_first_step_half {ν : Type*} [Fintype ν] (g : ν → ℝ) {ε : ℝ} (hε : 0 < ε)
+    (hm : ε ≤ (∑ e, |g e|) / Fintype.card ν) : (∑ e, |g e|) / 2 ≤ ∑ e, g e ^ 2 / (|g e| + ε) := by
+  refine le_trans ?_ (adam_first_step_damping g hε)
+  have hS : 0 ≤ ∑ e, |g e| := Finset.sum_nonneg fun e _ => abs_nonneg _
+  have hpos : 0 < (∑ e, |g e|) / Fintype.card ν + ε := by linarith
+  rw [le_div_iff₀ hpos]
+  nlinarith
+
+/-- Caps through a summed product: |Σ_i a_i b_i| ≤ |I| A B. -/
+-- justifies: the cap of a summed product in `Env.mul` (cap_A + cap_B + size)
+theorem cap_sum_mul {I : Type*} [Fintype I] (a b : I → ℝ) {A B : ℝ} (ha : ∀ i, |a i| ≤ A) (hb : ∀ i, |b i| ≤ B) :
+    |∑ i, a i * b i| ≤ Fintype.card I * A * B := by
+  refine (Finset.abs_sum_le_sum_abs _ _).trans ?_
+  have h := Finset.sum_le_card_nsmul Finset.univ (fun i => |a i * b i|) (A * B) fun i _ => by
+    rw [abs_mul]
+    exact mul_le_mul (ha i) (hb i) (abs_nonneg _) ((abs_nonneg _).trans (ha i))
+  simpa [mul_assoc] using h
+
+/-- Floors through a summed product: a_i ≥ A' ≥ 0 and b_i ≥ B' ≥ 0 give Σ_i a_i b_i ≥ |I| A' B'. -/
+-- justifies: the floor of a summed product in `Env.mul` (floor_A + floor_B + size)
+theorem floor_sum_mul {I : Type*} [Fintype I] (a b : I → ℝ) {A B : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B)
+    (ha : ∀ i, A ≤ a i) (hb : ∀ i, B ≤ b i) : Fintype.card I * A * B ≤ ∑ i, a i * b i := by
+  have h := Finset.card_nsmul_le_sum Finset.univ (fun i => a i * b i) (A * B) fun i _ =>
+    mul_le_mul (ha i) (hb i) hB (hA.trans (ha i))
+  simpa [mul_assoc] using h
+
 /-! ### Probabilistic rules of `calculus.py`: what exists and what does not
 
 "fresh" (`_lower`, rule "fresh": E[(W v)_i²] = σ² |v|² for W independent of v) is proved:
