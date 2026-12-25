@@ -69,4 +69,9 @@ def run(arm, seed):
 
 if __name__ == "__main__":
     torch.set_num_threads(1)
-    print(json.dumps(run(sys.argv[1], int(sys.argv[2]))))
+    if len(sys.argv) > 3:
+        REPLICAS = int(sys.argv[3])
+    result = run(sys.argv[1], int(sys.argv[2]))
+    if len(sys.argv) > 3:
+        result["arm"] += f"_R{REPLICAS}"
+    print(json.dumps(result))
