@@ -32,7 +32,6 @@ from scipy.sparse import csr_matrix
 from tensor_engine import ADAM, MultiplierFree, certificate, derive_for, parameterize
 from tensor_engine.exponents import Mono
 from tensor_engine.parameterization import COEFFICIENTS
-from tensor_engine.rulecheck_fields import token
 from tools.derivation_certificate import ZOO, knocked_reports
 
 WHOLE = "*"     # every stated premise: a read the prototype cannot bound
@@ -49,12 +48,14 @@ class Solve:
 
 def parse(e: certificate.Emitted) -> Solve:
     lines = e.text.split("\n")
-    rows = [(certificate.entries(form), Fraction(b)) for _, b, form in (x.split() for x in lines if x.startswith("row "))]
+    listed = (x.split() for x in lines if x.startswith("row "))
+    rows = [(certificate.entries(form), Fraction(b)) for _, b, form in listed]
     point = [Fraction(q) for q in next(x for x in lines if x.startswith("point ")).split()[1:]]
     at = lambda form: sum((c * point[i] for i, c in form.items()), Fraction(0))     # noqa: E731
     selected = []
     for line in (x for x in lines if x.startswith("disj ")):
-        alts = [(certificate.entries(form), Fraction(b)) for b, form in (a.split("@") for a in line.split()[1].split("|"))]
+        parts = (a.split("@") for a in line.split()[1].split("|"))
+        alts = [(certificate.entries(form), Fraction(b)) for b, form in parts]
         if any(not form and b >= 0 for form, b in alts):
             continue        # an alternative `0 <= b` holds everywhere: the disjunction constrains nothing
         selected.append(next(form for form, b in alts if at(form) <= b))
@@ -228,7 +229,8 @@ def narrowed(name: str, run, optimizer=ADAM, render=None, shift: bool = True) ->
                 size = total if WHOLE in charged else len(outside | (charged & set(v.stated)))
                 sizes[kind].append(size)
                 moved[kind, "smaller" if 0 < size < total else "none stated" if size == 0 else "same"] += 1
-    return {"model": name, "shift computed": shift, "seconds": round(time.perf_counter() - start, 1), "solves": len(emitted),
+    return {"model": name, "shift computed": shift, "seconds": round(time.perf_counter() - start, 1),
+            "solves": len(emitted),
             "stated": len(stated), **stats, "coefficients": sum(today.values()), "today": dict(today),
             **{f"{kind} {what}": moved[kind, what] for kind in RULES for what in ("smaller", "none stated", "same")},
             **{f"{kind} mean premises": round(sum(sizes[kind]) / max(len(sizes[kind]), 1), 1) for kind in RULES},

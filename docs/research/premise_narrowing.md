@@ -113,8 +113,10 @@ def narrowOk (c : Cert) (ds : List (List Row)) (selected : List Row) (moved : Li
     moved.all fun d => (us.lookup d).any (absorbs c.lp.rows selected (c.lp.pins ++ c.lp.order.take (k + 1)) d)
 
 theorem narrowOk_sound (h : narrowOk c ds selected moved us k = true) (hc : check c.lp = true)
-    (hsel : ∀ alts ∈ ds, ∃ r ∈ alts, r ∈ selected ∧ Feasible [r] xs) (δ : ℕ → ℝ) (hδ : ∀ i ∉ moved, δ i = 0)
-    (hz : IsLexMax {x | Feasible (shifted c.lp.rows δ) x ∧ DisjOk ds x ∧ ∀ p ∈ c.lp.pins, x p = xs p} c.lp.order z) :
+    (hsel : ∀ alts ∈ ds, ∃ r ∈ alts, r ∈ selected ∧ Feasible [r] xs) (δ : ℕ → ℝ)
+    (hδ : ∀ i ∉ moved, δ i = 0)
+    (hz : IsLexMax {x | Feasible (shifted c.lp.rows δ) x ∧ DisjOk ds x ∧ ∀ p ∈ c.lp.pins, x p = xs p}
+      c.lp.order z) :
     ∀ i ∈ c.lp.order.take (k + 1), z i = xs i
 ```
 
