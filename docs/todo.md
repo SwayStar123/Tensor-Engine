@@ -1537,9 +1537,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Three-valued zero / change flags** (fleet C05 F1). The core-less fallback reads every zero flag as nonzero (sound for
-  "may move", unsound for `Onset.never`), so `Onset.check` refuses any zero set without the core. Make the flags zero /
-  nonzero / unknown, each reader naming the side it needs, and derive what the structure alone decides.
 - **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
   kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
   read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions
@@ -1739,10 +1736,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Fan-in witness 2: #442's entrywise cones (merged) are not yet a consumer-sum witness: the sweep replaces a
     vanishing source's cone reads by its exits' exact orders, which `_state_consumer_sums` (per-op backward) does not
     see; wiring it needs the exits as parts there (one exit: exact; several: still a max).
-  - Innovation witness (`backward_scale.innovation`): only an identity Jacobian from the summed tensor to the draw's
-    input. A norm's Jacobian (tr(M P M^T) >= (n - Q - 2) / r^2) and a bounded elementwise derivative with Theta(1)
-    mean square (needs n E phi'^2 > Q sup phi'^2 at the base build) are unwired, so pre-norm streams keep
-    `consumer-sum noncancellation`; Lean also leaves the Gaussian conditioning and eigenbasis rotation unformalised.
   - Enforcement covers UPPER claims; the meta-test's term half (strict xfail, `EXPOSED`) lists what is untyped.
 - `codegen.init_` redraws an embedding's padding_idx row (torch keeps it at zero; liveness's `stops` cut freezes it).
 - **Stack-wide weight tying (ALBERT-style).** One tensor read by every block of a stack is refused at trace time
@@ -1854,13 +1847,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Joint-ray exchange midpoint.** An exchange midpoint is a mean of per-axis exponents; where a traded init is solved
   on joint rays (hand-split q / k along width and heads) the derivation is refused ("joint-ray midpoint not derived").
   Derive it as the mean of the orders' envelopes on each ray.
-- **Rays with a shrinking axis.** Every reader refuses a negative rate, and a build below the base on one axis and
-  above on another (`solve.shrinking_axes`). Where every dim still grows, read them by a joint point solve, as
-  `FaceReadings` reads admitted rays, once the rows are shown to hold there.
-- **Joint readings against the ray's own derivation.** `mlp_with_positions`' diagonal reads W_out's held init n^-1
-  (eps follows) where `derive_for(g.along(ray))` gives t^(-3/4), with no refusal: `HeldCheck.unchecked` on every
-  grid graph, so refusing unproved held inits would refuse every joint ray. Needs the held check to prove on the cone,
-  or the ray-restriction comparison as the engine's ray-admission decision (fleet D10-M1; which side is right is open).
 - **Router inits held on a work budget.** With every init whose dims cross the axes floated, the DeepSeek replicas'
   router atlas exhausts `PARAMETRIC_REGION_BUDGET` before the coupled derivation is evaluated (master evaluated it and
   it failed): same held inits and coefficients, but the reason is a budget, not a derived failure.
