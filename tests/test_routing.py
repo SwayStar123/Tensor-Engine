@@ -3206,6 +3206,24 @@ def test_a_router_step_executed_as_its_transform_is_not_refused(preset):
     assert not any(isinstance(i, NotDerived) and "upstream of its scores" in i for i in d.issues)
 
 
+@pytest.mark.parametrize("structure", ["sign", "aligned"])
+def test_a_dense_use_upstream_of_the_scores_keeps_its_rescaled_sign_split(structure):
+    """A parameter upstream of the scores with no member dim and no carried selection (the router and members frozen, N
+    grows), its step rescaled by its own RMS: dW = c u keeps a sign u's coherent / own split (rms(u) = Theta(1)), so
+    it is derived under `summed router update`; an aligned u's RMS reads the gradient's size and stays refused."""
+    from tensor_engine.calculus import Identity
+    from tensor_engine.update_norms import UnitRMS
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    graph.freeze("W_router", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
+    optimizer = _rescaled_sign() if structure == "sign" else Chain(
+        UnitRMS(Identity(memory_class="fixed", form=None), by="actual"), "sgd_rms")
+    d = derive_for(graph.along({"experts": Fraction(1)}, axis="t"), optimizer, INIT)
+    assert "embed" in d.assumptions.fraction_steps and dict(d.assumptions.structures)["embed"] == structure
+    refused = [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
+    assert refused == ([] if structure == "sign" else [("embed",)])
+    assert structure == "aligned" or SUMMED_ROUTER_UPDATE in d.stated
+
+
 @pytest.mark.parametrize("rescaled", [True, False])
 def test_routed_members_stepped_by_the_whole_step_are_refused(rescaled):
     """Members (router frozen, N grows) whose sign step is rescaled by its whole RMS: no reading of their routed change

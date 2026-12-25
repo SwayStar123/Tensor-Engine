@@ -2029,12 +2029,16 @@ SUMMED_ROUTER_UPDATE = Stated(
     "A sign, aligned or flat router update keeps the init exponents `router's own descent` attains. The part along the "
     "output gradient is read as an upper bound and the rest as an uncorrelated sum. An aligned update sums the "
     "position-wise descents, a sign update changes their direction, and a polar update recovers the descent at low "
-    "rank (`polar router rows`).")
+    "rank (`polar router rows`). A sign step rescaled by a size of the whole step (dW = c u, one scalar c) on a dense "
+    "use (no selection carried, no member dim in its parameter) is read as its sign step: every entry of u is "
+    "Theta(1), exactly at step one (rms(sign G) = 1) and after it under the sign structure's own premise.")
 
 UNSPLIT_ROUTER_UPDATE = Stated(
     "unsplit router update",
-    "A router with an independent, fractional or whole-step rescaled sign or aligned update over growing k or N, or a "
-    "flat update producing the member dim without the carried selection. The weights' change lacks a derived bound. "
+    "A router with an independent or fractional update, a whole-step rescaled aligned one, or a whole-step rescaled "
+    "sign one reaching only the selected members' entries (a carried selection, a member dim in its parameter), over "
+    "growing k or N, or a flat update producing the member dim without the carried selection. The weights' change "
+    "lacks a derived bound. "
     "Its coefficients are refused (`NotDerived`) and the obligation recorded failed (`Derivation.decided`).")
 
 FIXED_COUNT_ROUTER_UPDATE = Stated(
@@ -2941,8 +2945,8 @@ class Assumptions:
         (`ExactRank`, a rank="auto" reading).
     fraction_steps: the trained parameters whose executed step reads a size of the whole step (`grades.rescaled` of
         `Optimizer.records_for`: a normalised sphere step, a measured RMS match, a graft), set by `solve.derive_for`:
-        no coherent / own split of their structure is derived where the route reaches only selected members
-        (`route._trained_uses`).
+        no coherent / own split of their structure is derived where the step reaches only selected members' entries
+        or is aligned (`selected_updates._trained_uses`).
     depth_tied: output names of the stream updates whose L writes are read as one vector: those whose block has the
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
