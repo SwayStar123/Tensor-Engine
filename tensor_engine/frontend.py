@@ -76,7 +76,7 @@ from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
                           traced_power_law)
 from .buffers import BufferFamily
-from .checks import Fired
+from .checks import Fired, Passed
 from .defn import term
 from .defn.surface import numeric_args
 from .errors import DerivationError, FrontendError
@@ -2367,6 +2367,38 @@ def _compare_check_outputs(module_outputs, engine_outputs) -> None:
         _compare_check_tensor(module_output, engine_output, "output", global_scale)
 
 
+class _Float64(torch.overrides.TorchFunctionMode):
+    """Runs torch in float64 whatever precision a call asks for: a floating dtype it names is read as float64 and a
+    precision cast (``float``, ``half``, ``bfloat16``) as ``double``. A model's hard-coded single-precision steps and
+    the dtypes its trace wrote down (a cast to ``self.dtype``) then compute alike in its float64 copy and its graph's."""
+    CASTS = (torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16)
+
+    def __torch_function__(self, func, types, args=(), kwargs=None):
+        if func in self.CASTS:
+            return args[0].double()
+
+        def promoted(a):
+            return torch.float64 if isinstance(a, torch.dtype) and a.is_floating_point else a
+        return func(*map(promoted, args), **{key: promoted(a) for key, a in (kwargs or {}).items()})
+
+
+def _same_outputs(expected: list, computed: list) -> Passed:
+    """Whether a graph's float64 outputs ``computed`` are its model's ``expected``: floating tensors within the graph
+    check's band (`_compare_check_outputs`), anything else (an empty one included) exactly."""
+    if len(expected) != len(computed) or any(
+            type(e) is not type(c) or isinstance(e, torch.Tensor) and e.dtype != c.dtype
+            for e, c in zip(expected, computed)):
+        return False
+    floating = [isinstance(e, torch.Tensor) and e.is_floating_point() and e.numel() > 0 for e in expected]
+    try:
+        _compare_check_outputs(*([x for x, banded in zip(outputs, floating) if banded]
+                                 for outputs in (expected, computed)))
+    except FrontendError:
+        return False
+    return all(torch.equal(e, c) if isinstance(e, torch.Tensor) else e == c
+               for e, c, banded in zip(expected, computed, floating) if not banded)
+
+
 CHECK_SEED = 1729       # the graph check's draws
 
 
@@ -3862,14 +3894,14 @@ def _same_graph(traced: list, retraced: list, axes: Mapping) -> bool:
 def _dynamo_extents(placeholder, guards) -> tuple[dict[int, int], tuple[str, ...]]:
     """A Dynamo graph input's axes specialised to a literal size, and the graph's shape guards (`_Builder.
     dynamo_guards`): their conjuncts reading an input's size, strides, storage offsets and view base (the example's
-    storage, not the model's) left out, and the lower bound
-    2 every dynamic extent has (Dynamo specialises 0 and 1, not the model)."""
+    storage, not the model's) left out. Each dynamic extent's ``2 <= size`` is one of them: Dynamo specialises 0 and
+    1, so the graph says nothing of a branch the model takes there."""
     value = placeholder.meta.get("example_value")
     static = {k: size for k, size in enumerate(value.shape) if isinstance(size, int)} \
         if isinstance(value, torch.Tensor) else {}
     shape = tuple(part for guard in guards if guard.create_fn_name() == "SHAPE_ENV" for code in guard.code_list
                   for part in code.split(" and ") if ".size()" in part and "stride()" not in part
-                  and "storage_offset()" not in part and "._base" not in part and not re.fullmatch(r"2 <= L\[[^]]+\]\.size\(\)\[\d+\]", part))
+                  and "storage_offset()" not in part and "._base" not in part)
     return static, shape
 
 
@@ -5324,6 +5356,7 @@ class _Builder:
         self.streams: dict[str, Value] = {}        # stack container -> its stream value
         self._ancestors: dict = {}                 # `ancestors`
         self.certified: dict[str, list] = {}       # fx node -> its `extent_free` replays
+        self.float64: dict[int, tuple] = {}        # build -> `graph_is_model`'s float64 model and graph
         self.handed_on: list[tuple] = []           # `note_feedback`
         self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
@@ -8261,8 +8294,8 @@ class _Builder:
         """Refuse a Dynamo graph (`_dynamo_extents`) that holds at the traced extents only: a batch or position axis
         specialised to a literal, or shape guards (`shape_guards`) leaving an extent where the graph is not the model's
         (control flow on an extent: ``T == 16`` from an unrolled ``range(T)``, ``T <= 64`` or ``9 <= T`` from a
-        branch); `solve_guards` solves them. Every batch axis is the one batch extent (stated where there are
-        several)."""
+        branch, ``2 <= T`` beside every dynamic extent); `solve_guards` solves them. Every batch axis is the one batch
+        extent (stated where there are several)."""
         for k, gm in enumerate(self.gms):
             inputs = [p for p in gm.graph.nodes if p.op == "placeholder" and DYNAMO_EXTENTS in p.meta]
             for p in inputs:
@@ -8292,7 +8325,8 @@ class _Builder:
         refused. At each such extent the model is run: where it raises (a position table of block_size rows), or the
         inputs there outgrow `RUN_GROWTH` (torch's 32-bit indexing bound), the guard bounds the domain the derivation
         covers, stated; elsewhere the graph must compute the model's outputs there, else it is refused. Below the
-        traced extents a graph computing the model is stated (Dynamo's guard bounds the domain). Above them (where
+        traced extents a graph computing the model is stated (Dynamo's guard bounds the domain: every dynamic extent's
+        ``2 <= size`` does, and a branch on an extent of 1 is refused). Above them (where
         scaling goes) Dynamo, re-tracing the model there, must give the same graph, extent arithmetic included
         (`_same_graph`), else it is refused; the re-trace's guards then also cover the traced graph. That is a
         work-list: the traced and re-traced guards' disjunction is falsified above the traced extents and re-traced at
@@ -8408,26 +8442,32 @@ class _Builder:
                 self.g.stated.append(stated)
 
     def graph_is_model(self, k: int, inputs: list) -> bool | None:
-        """Whether build k's graph computes its model's outputs exactly on ``inputs`` (the same draws, the model's
-        state restored); None where the model raises (outside its domain)."""
+        """Whether build k's graph computes its model's outputs on ``inputs`` (`_same_outputs`), both run in float64 as
+        the graph check runs them: on copies made once (of the module itself, whose forward's reads there are not the
+        traced graph's) under `_Float64`, with the same draws and their state restored; None where the model raises
+        (outside its domain)."""
+        if k not in self.float64:
+            self.float64[k] = tuple(copy.deepcopy(m).double() for m in (self.raw_modules[k][""], self.gms[k]))
+        inputs = [x.double() if isinstance(x, torch.Tensor) and x.is_floating_point() else x for x in inputs]
         states = generator_states()
 
         def outputs(run):
             restore_generators(states)
-            with _state_restored(self.models[k]), torch.no_grad():
+            with _state_restored(run), torch.no_grad(), _Float64():
                 return torch.utils._pytree.tree_leaves(run(*inputs))
+        model, graph = self.float64[k]
         try:
-            expected = outputs(self.models[k])
+            expected = outputs(model)
         except Exception:     # noqa: BLE001 - the model does not run there
             restore_generators(states)
             return None
         try:
-            computed = outputs(self.gms[k])
+            computed = outputs(graph)
         except Exception:     # noqa: BLE001 - the graph does not run where the model does
             return False
         finally:
             restore_generators(states)
-        return len(computed) == len(expected) and all(_replayed_equal(c, e, None) for c, e in zip(computed, expected))
+        return _same_outputs(expected, computed)
 
     def replays(self, read, outs, what: str, fixed: bool = False, shaped=()):
         """`extent_free`'s replays: for each build k and step (``extent``: "" for the recorded inputs, "batch" for their
@@ -10244,7 +10284,9 @@ class _Builder:
             if role not in ("batch", "pos") and not fixed:
                 raise FrontendError(f"{n.name}: flattening into features a batch axis or a position axis whose extent "
                                     "is not fixed (read at runtime, or of unknown lineage) is not modelled (only a "
-                                    "fixed block of positions folds)")
+                                    "fixed block of positions folds): it regroups the axes "
+                                    f"{[f'{x.axes[k].role} {ins[k][0]}' for k in group_in]} into axes of sizes "
+                                    f"{[outs[k][0] for k in group_out]}")
             positions = [k for k in group_in if x.axes[k].role == "pos" and ins[k] != one]
             if role == "feat" and positions:
                 folded += group_in      # fixed positions folded into features, as `flatten` folds them

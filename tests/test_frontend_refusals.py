@@ -560,8 +560,32 @@ def test_a_dynamo_guard_false_below_the_traced_extent_bounds_the_stated_domain()
     """``if T > 8: x = x[:, -8:]`` taken at T = 16: its guard ``9 <= T`` is false from T = 8 down, where Dynamo traces
     another graph; the guard bounds the domain from below, so it is stated, not refused."""
     traced = _extents(_cropped(8), torch.randn(4, 16, 3), objective=CROSS_ENTROPY)
-    (domain,) = [s for s in traced.graph.stated if s.name.startswith("extent domain")]
+    (domain,) = [s for s in traced.graph.stated if s.name == "extent domain 9 <= L['x'].size()[1]"]
     assert "Dynamo's graph is not certified at x's axis 1 = 8" in domain.statement
+
+
+def _doubled_when_single(m, x):
+    h = m.proj(x)
+    if x.shape[1] == 1:      # untaken at T = 16: Dynamo guards only its own ``2 <= T``
+        h = h * 2
+    return m.head(h)
+
+
+def test_a_branch_on_an_extent_of_one_is_refused():
+    """Dynamo specialises extents 0 and 1, so ``if T == 1`` leaves only its ``2 <= T``: solved like any guard, it is
+    false at T = 1, where the graph is not the model."""
+    with pytest.raises(FrontendError, match=r"its shape guard \"2 <= L\['x'\]\.size\(\)\[1\]\", false at another "
+                                            r"position extent, where the graph does not compute the model \(x's axis "
+                                            r"1 = 1\)"):
+        _extents(_doubled_when_single, torch.randn(4, 16, 3), objective=CROSS_ENTROPY, use_export=True)
+
+
+def test_every_dynamic_extent_states_its_lower_bound():
+    """A graph computing the model at extent 1 is still Dynamo's graph from 2 up only: each ``2 <= size`` is stated."""
+    traced = _extents(lambda m, x: m.head(m.proj(x)), torch.randn(4, 16, 3), objective=CROSS_ENTROPY, use_export=True)
+    assert {s.name: s.statement.split(",")[0] for s in traced.graph.stated if s.name.startswith("extent domain")} == {
+        f"extent domain 2 <= L['x'].size()[{j}]": f"Dynamo's graph is not certified at x's axis {j} = 1"
+        for j in (0, 1)}
 
 
 def _indexed_while_short(m, x):
@@ -596,8 +620,9 @@ def test_a_guard_false_above_is_covered_only_by_the_re_traces_guards():
     """A re-trace's own guards are solved as the traced ones: ``T > 20 and T % 64 == 0`` traced at T = 16 re-traces at
     T = 21 to the same graph under ``21 <= T, T % 64 != 0``, which leaves T = 64 uncovered and unproved: refused."""
     with pytest.raises(FrontendError, match=r"its re-traces', which the engine cannot solve over the runtime extents "
-                                            r"\(no extent above the traced ones falsifies \(x_1 <= 20\) \| "
-                                            r"\(\(21 <= x_1\) & Ne\(mod\(x_1, 64\), 0\)\)"):
+                                            r"\(no extent above the traced ones falsifies \(\(2 <= batch\) & \(2 <= x_1\) & "
+                                            r"\(x_1 <= 20\)\) \| \(\(2 <= batch\) & \(21 <= x_1\) & "
+                                            r"Ne\(mod\(x_1, 64\), 0\)\)"):
         _extents(_sparse_when_long, torch.randn(4, 16, 3), objective=CROSS_ENTROPY, use_export=True)
 
 
@@ -611,14 +636,15 @@ def test_a_re_trace_differing_only_in_extent_arithmetic_is_another_graph():
 
 def test_a_guard_its_re_traces_cover_is_certified():
     """``if T > 20: h = h`` traced at T = 16: the re-trace's guard ``21 <= T`` covers every extent with ``T <= 20``,
-    which the core proves, so nothing is stated."""
+    which the core proves, so nothing but each extent's ``2 <= size`` is stated."""
     def same(m, x):
         h = m.proj(x)
         if x.shape[1] > 20:
             h = h
         return m.head(h)
     traced = _extents(same, torch.randn(4, 16, 3), objective=CROSS_ENTROPY, use_export=True)
-    assert not [s for s in traced.graph.stated if s.name.startswith("extent domain")]
+    assert all(re.fullmatch(r"extent domain 2 <= L\['x'\]\.size\(\)\[[01]\]", s.name)
+               for s in traced.graph.stated if s.name.startswith("extent domain"))
 
 
 def test_a_float_guard_is_stated_as_read_exactly():
@@ -639,6 +665,16 @@ def test_a_chained_guard_is_falsified_on_both_sides():
     guard = shape_guards.formula("9 <= L['x'].size()[1] <= 64", {("x", 1): T}, lambda source: 0)
     points = [shape_guards.false_points(c, {T: 16}, lambda s: [frozenset([s])]) for c in shape_guards.conjuncts(guard)]
     assert points == [[{T: 8}], [{T: 65}]]
+
+
+@pytest.mark.parametrize("guard, above", [("64 // L['x'].size()[1] >= 3", 22), ("64 // L['x'].size()[1] != 3", 17),
+                                          ("1 // (64 // L['x'].size()[1] + 1) == 0", 65)])
+def test_a_guard_python_raises_on_does_not_hold_there(guard, above):
+    """A division by zero at T = 0 makes the guard false there in any relation (sympy's ``Ne(zoo, 3)`` is true and
+    ``1 / zoo`` is 0), as past its bound above."""
+    T = sympy.Symbol("T", integer=True)
+    guard = shape_guards.formula(guard, {("x", 1): T}, lambda source: 0)
+    assert shape_guards.false_points(guard, {T: 16}, lambda s: [frozenset([s])]) == [{T: 0}, {T: above}]
 
 
 def _mixed_while_short(m, x):
@@ -675,8 +711,7 @@ def test_a_dynamo_guard_the_model_raises_past_is_its_stated_domain():
     the model's domain and is stated."""
     traced = _extents(lambda m, x: m.head(m.proj(x) + m.adj[: x.shape[1], :1]), torch.randn(4, 5, 3),
                       objective=CROSS_ENTROPY, use_export=True)
-    (domain,) = [s for s in traced.graph.stated if s.name.startswith("extent domain")]
-    assert domain.name == "extent domain L['x'].size()[1] <= 6"
+    (domain,) = [s for s in traced.graph.stated if s.name == "extent domain L['x'].size()[1] <= 6"]
     assert domain.statement.startswith("the model raises at x's axis 1 = 7, where Dynamo's shape guard "
                                        "\"L['x'].size()[1] <= 6\" is false")
 
