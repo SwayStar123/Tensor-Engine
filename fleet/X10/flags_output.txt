@@ -1,0 +1,50 @@
+== F6 zero_factor
+   ops: [('linear', 'a.weight'), ('scale', 'sub_scaled'), ('add', 'sub'), ('linear', 'b.weight'), ('mul', 'mul'), ('linear', 'h.weight')]
+a.weight+!  n4 x f8  1           1         1     n^-1  1   1        1
+b.weight+!  n4 x f8  1           1         1     n^-1  1   1        1
+h.weight+!  f2 x n4  1           n^-1      n^-1  1     n   1        1
+! a.weight: not derived, not to be applied: sub: a fixed linear combination whose coefficients cancel: identically zero (refuted premise: correlated operands do not cancel)
+! b.weight: not derived, not to be applied: sub: a fixed linear combination whose coefficients cancel: identically zero (refuted premise: correlated operands do not cancel)
+! h.weight: not derived, not to be applied: sub: a fixed linear combination whose coefficients cancel: identically zero (refuted premise: correlated operands do not cancel)
+== F7a LN(relu(h))
+   ops: [('linear', 'a.weight'), ('act', 'relu'), ('norm', 'ln1.weight'), ('bias', 'ln1.bias'), ('linear', 'h.weight')]
+a.weight+    n4 x f8  1           1         1     n^-1  1   1        1
+ln1.weight+  n4       1           1         1     n^-1  1   1        1
+ln1.bias+    n4       1           0         1     n^-1  1   1        1
+h.weight+    f2 x n4  1           n^-1      n^-1  1     n   1        1
+== F8 tanh(relu(h))
+   ops: [('linear', 'a.weight'), ('act', 'relu'), ('act', 'tanh'), ('linear', 'h.weight')]
+a.weight+  n4 x f8  1           1         1     n^-1  1   1        1
+h.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
+== F9 LN(expand(scalar))
+   ops: [('linear', 'one.weight'), ('expand', 'expand'), ('norm', 'ln1.weight'), ('bias', 'ln1.bias'), ('linear', 'h.weight')]
+one.weight   f1 x f8  1           1         -     -     -   -        -
+ln1.weight+  n4       1           1         1     n^-1  1   1        1
+ln1.bias+    n4       1           0         1     n^-1  1   1        1
+h.weight+    f2 x n4  1           n^-1      n^-1  1     n   1        1
+== F10 tied a(x)-a(x)
+   ops: [('linear', 'a.weight'), ('linear', 'a_1'), ('scale', 'sub_scaled'), ('add', 'sub'), ('linear', 'b.weight'), ('add', 'add'), ('linear', 'h.weight')]
+   STATED correlated operands do not cancel at=('sub', 'add') rung=stated
+   STATED init sum separation at=() rung=stated
+   STATED dense gradient support at=() rung=checkable
+   STATED dense gradient support beyond the sample at=() rung=stated
+   op sub: ['init sum separation']
+   param a.weight: ['dense gradient support', 'dense gradient support beyond the sample', 'init sum separation']
+   param b.weight: ['dense gradient support', 'dense gradient support beyond the sample', 'init sum separation']
+   param h.weight: ['dense gradient support', 'dense gradient support beyond the sample', 'init sum separation']
+a.weight+  n4 x f8  1           1         1     n^-1  1   1        1
+b.weight+  n4 x f8  1           1         1     n^-1  1   1        1
+h.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
+== F11 relu(h)-relu(h)
+   ops: [('linear', 'a.weight'), ('act', 'relu'), ('linear', 'a_1'), ('act', 'relu_1'), ('scale', 'sub_scaled'), ('add', 'sub'), ('linear', 'b.weight'), ('add', 'add'), ('linear', 'h.weight')]
+   STATED correlated operands do not cancel at=('sub', 'add') rung=stated
+   STATED init sum separation at=() rung=stated
+   STATED dense gradient support at=() rung=checkable
+   STATED dense gradient support beyond the sample at=() rung=stated
+   op sub: ['init sum separation']
+   param a.weight: ['dense gradient support', 'dense gradient support beyond the sample', 'init sum separation']
+   param b.weight: ['dense gradient support', 'dense gradient support beyond the sample', 'init sum separation']
+   param h.weight: ['dense gradient support', 'dense gradient support beyond the sample', 'init sum separation']
+a.weight+  n4 x f8  1           1         1     n^-1  1   1        1
+b.weight+  n4 x f8  1           1         1     n^-1  1   1        1
+h.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1

@@ -1,0 +1,63 @@
+== F1-F5 self_sub
+   ops: [('linear', 'a.weight'), ('scale', 'sub_scaled'), ('add', 'sub'), ('linear', 'b.weight'), ('add', 'add'), ('linear', 'h.weight')]
+   STATED correlated operands do not cancel at=('add',) rung=stated
+   STATED init sum separation at=() rung=stated
+   STATED change terms not anticorrelated at=() rung=stated
+   STATED consumer-sum noncancellation at=('a.weight',) rung=stated
+   STATED dense gradient support at=() rung=checkable
+   STATED dense gradient support beyond the sample at=() rung=stated
+   op sub: ['init sum separation']
+   param a.weight: ['change terms not anticorrelated', 'consumer-sum noncancellation', 'dense gradient support', 'dense gradient support beyond the sample', 'init sum separation']
+   param b.weight: ['change terms not anticorrelated', 'dense gradient support', 'dense gradient support beyond the sample', 'init sum separation']
+   param h.weight: ['change terms not anticorrelated', 'dense gradient support', 'dense gradient support beyond the sample', 'init sum separation']
+   DECIDED correlated operands do not cancel: failed (sub: a fixed linear combination whose coefficients cancel: identically zero)
+param       shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------  -------  ----------  --------  ----  ----  --  -------  -------
+a.weight+!  n4 x f8  1           1         1     n^-1  1   1        1
+b.weight+!  n4 x f8  1           1         1     n^-1  1   1        1
+h.weight+!  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-e
+! a.weight: not derived, not to be applied: sub: a fixed linear combination whose coefficients cancel: identically zero (refuted premise: correlated operands do not cancel)
+! b.weight: not derived, not to be applied: sub: a fixed linear combination whose coefficients cancel: identically zero (refuted premise: correlated operands do not cancel)
+! h.weight: not derived, not to be applied: sub: a fixed linear combination whose coefficients cancel: identically zero (refuted premise: correlated operands do not cancel)
+== F6 zero_factor
+   ops: [('linear', 'a.weight'), ('scale', 'sub_scaled'), ('add', 'sub'), ('linear', 'b.weight'), ('mul', 'mul'), ('linear', 'h.weight')]
+   STATED correlated operands do not cancel at=('mul',) rung=stated
+   STATED monomial domain at=() rung=stated
+   STATED monomial moments at=() rung=stated
+   STATED monomial small ball at=() rung=stated
+   STATED monomial scales at=() rung=stated
+   op mul: ['monomial domain', 'monomial moments', 'monomial scales', 'monomial small ball']
+   param a.weight: ['monomial domain', 'monomial moments', 'monomial scales', 'monomial small ball']
+   param b.weight: ['monomial domain', 'monomial moments', 'monomial scales', 'monomial small ball']
+   param h.weight: ['monomial domain', 'monomial moments', 'monomial scales', 'monomial small ball']
+   DECIDED correlated operands do not cancel: failed (sub: a fixed linear combination whose coefficients cancel: identically zero)
+== F7a LN(relu(h))
+   ops: [('linear', 'a.weight'), ('act', 'relu'), ('norm', 'ln1.weight'), ('bias', 'ln1.bias'), ('linear', 'h.weight')]
+   STATED LayerNorm uncorrelated coordinates at=() rung=stated
+   param a.weight: ['LayerNorm uncorrelated coordinates']
+   param ln1.weight: ['LayerNorm uncorrelated coordinates']
+   param ln1.bias: ['LayerNorm uncorrelated coordinates']
+   param h.weight: ['LayerNorm uncorrelated coordinates']
+== F7b LN(cat(h, h))
+   ops: [('linear', 'a.weight'), ('linear', 'a_1'), ('concat', 'cat'), ('norm', 'ln.weight'), ('bias', 'ln.bias'), ('linear', 'h2.weight')]
+   STATED LayerNorm uncorrelated coordinates at=() rung=stated
+   param a.weight: ['LayerNorm uncorrelated coordinates']
+   param ln.weight: ['LayerNorm uncorrelated coordinates']
+   param ln.bias: ['LayerNorm uncorrelated coordinates']
+   param h2.weight: ['LayerNorm uncorrelated coordinates']
+== F8 tanh(relu(h))
+   ops: [('linear', 'a.weight'), ('act', 'relu'), ('act', 'tanh'), ('linear', 'h.weight')]
+   STATED Gaussian activation input at=() rung=stated
+   param a.weight: ['Gaussian activation input']
+   param h.weight: ['Gaussian activation input']
+== F9 LN(expand(scalar))
+   ops: [('linear', 'one.weight'), ('expand', 'expand'), ('norm', 'ln1.weight'), ('bias', 'ln1.bias'), ('linear', 'h.weight')]
+   STATED LayerNorm uncorrelated coordinates at=() rung=stated
+   STATED bounded centred share at=() rung=stated
+   param ln1.weight: ['LayerNorm uncorrelated coordinates', 'bounded centred share']
+   param ln1.bias: ['LayerNorm uncorrelated coordinates', 'bounded centred share']
+   param h.weight: ['LayerNorm uncorrelated coordinates', 'bounded centred share']
+self_sub: |grad a.weight|max = 0.0 corr(h, -h) = -1.0
+LN(relu(h)): sum_(i!=j) E[x_i x_j] = 3525.9 vs sum_i E[x_i^2] = 41.8 (n = 256)
+tanh(relu(h)) input: mean / rms = 0.5573437809944153 P(x = 0) = 0.5005111694335938
