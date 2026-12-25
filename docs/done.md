@@ -3278,3 +3278,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Verdicts per objective (2026-12-25).** The core proves one kind per uniqueness objective (exchange, greatest,
+  free, dependent, max, open; `kindOf_sound`) in place of the unsound criterion-free sign test; `uniqueness.verdicts`
+  reads them. Counts: findings 2026-12-25.
