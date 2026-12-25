@@ -77,7 +77,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
 from .core import UNAVAILABLE, available as core_available, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
-                              premised_base, backward_cuts, loss_key_count, pairwise_contractions,
+                              premised_base, backward_cuts, key_axis, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .defn.contractions import contracts_joined_axis
 from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
@@ -4728,9 +4728,10 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
 
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
-    """Check the visible keys of non-returned loss inputs."""
+    """Check the visible keys of the selector objectives: the loss inputs not returned whose cross-entropy reads keys
+    (`key_axis`: a key axis, or one not ruled out); class logits are main losses (`objectives.seed_attained`)."""
     for t in d.graph.loss_inputs:
-        if t in d.graph.return_inputs:
+        if t in d.graph.return_inputs or key_axis(t) is False:
             continue
         count, keys = loss_key_count(t)
         if isinstance(count, Dim):
