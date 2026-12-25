@@ -75,6 +75,26 @@ def test_an_exactly_zero_other_scale_gradient_states_its_step(monkeypatch):
     assert "W_v" in damped(d) and stated(d) == {"W_v"}
 
 
+def test_an_unplaced_reading_sizes_eps_at_the_smallest_derived_one():
+    """GPT's fused qkv weight with two fixed heads: an unknown read leaves its placed-reads reading underived
+    (`ParamResult.proven_grad` None), while its query / key slices' certified readings sit at n^-5/4, below the
+    whole-matrix n^-3/4. eps is sized at the smallest derived reading, never at the whole-matrix fallback above the
+    certified ones (it was n^-3/4), and the underived reading keeps the onset stated."""
+    import torch
+    from tensor_engine import CROSS_ENTROPY, trace
+    from tensor_engine.model_zoo.torch_models import GPT
+    traced = trace(lambda w: GPT(w, 1, 50, 20, w // 2), lambda m: (torch.randint(0, 50, (3, 10)),), (24, 48),
+                   {"idx": "BT"}, objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    name = "h.0.c_attn.weight"
+    readings = solve.labelled_eps_readings(d, ADAM, [name], solve._at_other_scale(d), solve._other_scale(d))[0][name]
+    assert any(reading.gradient is None for reading in readings)
+    certified = [reading.gradient for reading in readings if reading.gradient is not None and not reading.upper]
+    r = d.params[name]
+    assert r.eps_gradient == solve.mono_min(certified) and r.eps_gradient.strictly_below(r.grad)
+    assert name in stated(d)
+
+
 def test_an_unread_slice_reading_states_every_damped_step(monkeypatch):
     def refused(*args, **kwargs):
         raise DerivationError("planted refusal")

@@ -2298,9 +2298,9 @@ def damped_bounds(d: Derivation, optimizer, rules, names, executed: Executed, ax
 
         def at(gradient) -> float:
             return engine_slope(optimizer.eps(replace(r, eps_gradient=gradient), rules[name].multiplier), axis, ratios)
-        if read is None or read[1][name] is None:
-            found[name] = (Bound(LOWER, "eps is sized on no reading the solver derives"), None,
-                           "the solver derives no eps reading here", False)
+        if read is None or read[1][name] is None or any(reading.gradient is None for reading in read[0][name]):
+            found[name] = (Bound(LOWER, "eps is sized on no reading the solver derives, or a reading has no size"),
+                           None, "the solver derives no eps reading here", False)
             continue
         readings, size = read[0][name], read[1][name]
         if abs(at(size) - slope) > 1e-9:

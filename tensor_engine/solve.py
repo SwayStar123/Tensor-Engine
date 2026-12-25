@@ -4104,7 +4104,8 @@ class EpsReading(NamedTuple):
     positions its init gradient's mean is not derived over, along whose axes no step reading is the executed step's;
     ``upper``: not certified attained, so its true gradient may sit below it: an upper reading (`onset.Orders.upper`),
     a parameter or slice gradient only an upper bound (`unattained_readings`, `parts.slice_gradients`), or a reading
-    attainment is not refined for (an earliest layer's, a placed reads' lower bound)."""
+    attainment is not refined for (an earliest layer's, a placed reads' lower bound); ``gradient`` None: no size
+    derived (a zero or unplaced gradient, unread column blocks)."""
     gradient: Mono | Envelope | None
     scale: str | None = None
     step: int | None = None
@@ -4155,6 +4156,8 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
                      else name in rows)
         if per_entry:
             per_entry_names.add(name)
+            # unread column blocks (`_column_blocks_unread`): a reading with no size derived
+            readings += [EpsReading(None, upper=True)] if _column_blocks_unread(d, other, name) else []
         # a gradient-free slice (None) and a step before its onset have no gradient and take no step (no eps to size);
         # an exactly zero gradient at a gradient scale is not skipped
         if per_entry and name in sliced[0]:
@@ -4196,12 +4199,12 @@ def training_gradient(d: Derivation, other: Derivation | DerivationError, name: 
 def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
                  scale: GradientScale, rows: Collection[str] | None = None
                  ) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes, dict[str, list[EpsReading]]] | None:
-    """Each of ``names``' eps size: the smallest gradient of every reading of its run (`labelled_eps_readings`), so it
-    damps no step; a falling step's, its sizing gradient (`training_gradient`), even where a reading sits below it
-    (`size_eps` states that). None for a zero or unplaced gradient, or unread column blocks. With the backward
-    regimes those readings rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at both scales
-    (the split recurrence reads those two), and the readings themselves. None where a reading is refused or not
-    settled."""
+    """Each of ``names``' eps size: the smallest gradient of every derived reading of its run (`labelled_eps_readings`),
+    so it damps no step it reads; a falling step's, its sizing gradient (`training_gradient`), even where a reading sits
+    below it (None: neither derived). A reading with no size derived (a zero or unplaced gradient, unread column blocks)
+    leaves a gradient below the size possible, never one above it (`size_eps` states it). With the backward regimes
+    those readings rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at both scales (the
+    split recurrence reads those two), and the readings themselves. None where a reading is refused or not settled."""
     read = labelled_eps_readings(d, optimizer, names, other, scale, rows)
     if read is None:
         return None
@@ -4209,13 +4212,10 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     sizes = {}
     for name in names:
         r = d.params[name]
-        readings = [reading.gradient for reading in found[name]]
-        if any(g is None for g in readings) or (name in per_entry and _column_blocks_unread(d, other, name)):
-            sizes[name] = None          # a zero or unplaced gradient, or column blocks unread: no size derived
-        elif optimizer.noise_powers(r.param, r.geometry)[0] < 0:   # eps caps a falling step at its sizing gradient
+        if optimizer.noise_powers(r.param, r.geometry)[0] < 0:   # eps caps a falling step at its sizing gradient
             sizes[name] = r.eps_gradient or training_gradient(d, other, name)   # None: neither derived
         else:       # an envelope where readings cross: `Transform.eps`, the rules, their export and range read one
-            sizes[name] = mono_min(readings)
+            sizes[name] = mono_min([reading.gradient for reading in found[name] if reading.gradient is not None])
     regimes = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, names).merged({})
     at_scale = replace(other.assumptions, gradient_scale=scale)
     own: dict[str, tuple[Stated, ...]] = {}
@@ -4259,7 +4259,8 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
         return names
     sizes, regimes, readings = read
     loose = [name for name in names if sizes[name] is not None and any(
-        reading.upper or not sizes[name].le(reading.gradient) for reading in readings[name])]
+        reading.gradient is None or reading.upper or not sizes[name].le(reading.gradient)
+        for reading in readings[name])]
     d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
     d.param_stated = regimes.merged(d.param_stated)
     for name, size in sizes.items():
