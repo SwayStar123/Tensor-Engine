@@ -651,15 +651,12 @@ def _weighted(a: torch.Tensor, w1: torch.Tensor, w2: torch.Tensor) -> tuple[floa
 @contextlib.contextmanager
 def _bodies():
     """`torch.nn.functional`'s Python functions run their bodies under a recording, not their dispatch to it."""
-    names = ("has_torch_function", "has_torch_function_unary", "has_torch_function_variadic")
-    kept = {name: vars(F)[name] for name in names}
+    kept = (F.has_torch_function, F.has_torch_function_unary, F.has_torch_function_variadic)
     try:
-        for name in names:
-            setattr(F, name, lambda *tensors: False)
+        F.has_torch_function = F.has_torch_function_unary = F.has_torch_function_variadic = lambda *tensors: False
         yield
     finally:
-        for name, check in kept.items():
-            setattr(F, name, check)
+        F.has_torch_function, F.has_torch_function_unary, F.has_torch_function_variadic = kept
 
 
 class Recording(TorchFunctionMode):
