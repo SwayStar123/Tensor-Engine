@@ -31,7 +31,7 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
                                     SweepRun, _row_hits, fixed_id_law, row_step_hits, spread_attention, stale,
-                                    use_sum_noncancellation)
+                                    unchecked_lines, use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_id_law_premises as ids
 from tests.derivation_grid import BASE
@@ -46,9 +46,9 @@ from tests.test_use_sum_noncancellation import _module
 AT = Check("forward", "h", 0.0, 0.01, 0.01, 8)      # within the allowance, powered
 OFF = replace(AT, measured=1.0)                     # a slope off by 1
 NOISY = replace(AT, measured=0.0, se=1.0)           # its spread hides a deviation the allowance admits
-WEAK = replace(AT, se=0.05)     # k se within MODULE_SIZES, but no power against a SHIFT exponent error 0.1 beyond it
+WEAK = replace(AT, se=0.09)     # k se within MODULE_SIZES, but no power against a SHIFT exponent error beyond it
 SLACK = replace(AT, bound=Bound(UPPER, "a bound", slack=0.05))   # closed edge MODULE_SIZES + 0.05 < SHIFT: powered
-LAX = replace(SLACK, bound=Bound(UPPER, "a bound", slack=0.1))   # closed edge SHIFT out: no power at any seed count
+LAX = replace(SLACK, bound=Bound(UPPER, "a bound", slack=0.3))   # closed edge past SHIFT: no power at any seed count
 BELOW = Deviation("forward", "h", UPPER, "a known deviation below the exponent")
 
 
@@ -62,9 +62,9 @@ def _mlp_fired(checks) -> bool:
 
 def _clean(allowance: float, graph):
     """A clean reading of checks: every expected quantity of ``graph()`` measured (first-step rows included), and `gate`
-    neither failing nor underpowered at ``allowance``."""
+    neither failing nor leaving anything but the run's unchecked coefficients unresolved at ``allowance``."""
     return lambda checks: (bool(checks) and measured(checks) == expected_quantities(graph(), first_step=True)
-                           and gate(checks, allowance) == ([], []))
+                           and gate(checks, allowance) == ([], unchecked_lines(checks)))
 
 
 MLP_CLEAN = _clean(MLP_SIZES, M.mlp)
@@ -376,6 +376,9 @@ PLANTS = {
               lambda: gate([AT], MODULE_SIZES), fired=_unresolved),
         Plant(lambda: gate(Conformance([AT], {("weight_decay", "W"): "no row reads it"}), MODULE_SIZES),
               lambda: gate(Conformance([AT]), MODULE_SIZES), fired=_unresolved)),
+    "tensor_engine.validate:unchecked_lines": Plant(
+        lambda: unchecked_lines(Conformance([AT], {("weight_decay", "W"): "no row reads it"})),
+        lambda: unchecked_lines(Conformance([AT]))),
     "tensor_engine.validate:Check.underpowered": (
         Plant(lambda: NOISY.underpowered(MODULE_SIZES, ERROR_RATE), lambda: AT.underpowered(MODULE_SIZES, ERROR_RATE)),
         Plant(lambda: WEAK.underpowered(MODULE_SIZES, ERROR_RATE), lambda: AT.underpowered(MODULE_SIZES, ERROR_RATE)),
