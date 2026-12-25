@@ -986,7 +986,7 @@ def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
     assert structure(exported) == structure(symbolic)
     assert exported.aliases == symbolic.aliases
     assert exported.parameter_layouts == symbolic.parameter_layouts
-    assert parameterize(derive(exported.graph), ADAM) == parameterize(derive(symbolic.graph), ADAM)
+    assert parameterize(derive_for(exported.graph, ADAM), ADAM) == parameterize(derive_for(symbolic.graph, ADAM), ADAM)
 
 
 def test_repeated_blocks_accepts_structurally_indexed_module_names():
@@ -1112,10 +1112,10 @@ def test_graph_check_compares_every_returned_tensor_and_gradient():
     traced = trace(MultipleOutputs, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
     assert len(traced.graph.return_inputs) == 2
     assert len(traced.graph.loss_inputs) == 1
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     single = trace(lambda width: MultipleOutputs(width, "single"), example, (16, 32), {"x": "BF"},
                    objective=CROSS_ENTROPY)
-    single_rules = parameterize(derive(single.graph), ADAM)
+    single_rules = parameterize(derive_for(single.graph, ADAM), ADAM)
     assert rules == single_rules
     assert rules["o.weight"].init_std == n(-1)
     assert rules["fc.weight"].eps == n(-1)
@@ -1871,7 +1871,7 @@ def test_parameter_operations_are_classified_structurally(operation):
         assert traced.graph.fixed_inits == {"weight"}
         scales = derive_for(traced.graph, ADAM).params["weight"]
         assert scales.sigma == Mono() and scales.mu.le(Mono())      # init pinned, step capped
-        rules = parameterize(derive(traced.graph), ADAM)
+        rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
         with pytest.raises(FrontendError, match="value-changing map.*unit multiplier"):
             traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
@@ -2181,9 +2181,8 @@ def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(vie
     assert [(dim.size, dim.base_size) for dim in traced.graph.params["weight"].shape] == \
         [(dim.size, dim.base_size) for dim in direct.graph.params["weight"].shape]
 
-    # the traced derivations agree; under Adam's reads only the direct one states dense gradient support (open,
-    # findings 2026-11-28): the executed rules agree but for those two statements
-    assert parameterize(derive(traced.graph), ADAM)["weight"] == parameterize(derive(direct.graph), ADAM)["weight"]
+    # under Adam's reads only the direct one states dense gradient support (open, findings 2026-11-28): the
+    # executed rules agree but for those two statements
     rules, direct_rules = (parameterize(derive_for(t.graph, ADAM), ADAM) for t in (traced, direct))
     assert replace(rules["weight"], assumes=()) == replace(direct_rules["weight"], assumes=())
     assert {s.name for s in set(direct_rules["weight"].assumes) - set(rules["weight"].assumes)} == {
@@ -3195,7 +3194,7 @@ def test_spatial_pooling_graph_model_matches_values_and_gradients(module, functi
                            for items in (s.at, s.reasons))
             return replace(s, statement=pattern.sub(lambda m: positions[m[0]], s.statement), at=at, reasons=reasons)
         return {name: replace(rule, assumes=tuple(map(statement, rule.assumes)))
-                for name, rule in parameterize(derive(traced.graph), ADAM).items()}
+                for name, rule in parameterize(derive_for(traced.graph, ADAM), ADAM).items()}
     assert blind(module_trace) == blind(functional_trace)
 
 
@@ -3293,7 +3292,7 @@ IMAGES = lambda m: (torch.randn(2, 3, 32, 32),)  # noqa: E731
 def vit_rules(build):
     """The traced ViT variant and its rules, built once per class."""
     t = trace(lambda w: build(w, n_layer=1), IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
-    d = derive(t.graph)
+    d = derive_for(t.graph, ADAM)
     assert d.unresolved == []
     return t, parameterize(d, ADAM)
 
@@ -3579,8 +3578,8 @@ def test_sdpa_enable_gqa_executes_and_matches_explicit_repeat_interleave(query_h
               "axes": {"width": (256, 512), "depth": (1, 2)}}
     fused = trace(lambda width, depth: Model(width, depth, False), example, **kwargs, objective=CROSS_ENTROPY)
     explicit = trace(lambda width, depth: Model(width, depth, True), example, **kwargs, objective=CROSS_ENTROPY)
-    fused_rules = parameterize(derive(fused.graph), ADAM)
-    explicit_rules = parameterize(derive(explicit.graph), ADAM)
+    fused_rules = parameterize(derive_for(fused.graph, ADAM), ADAM)
+    explicit_rules = parameterize(derive_for(explicit.graph, ADAM), ADAM)
     same_rules(fused_rules, explicit_rules)
 
 
@@ -3701,7 +3700,7 @@ def test_depth_stacks_found_by_building_two_depths():
                   axes={"width": (32, 64), "depth": (1, 2)})
     assert found.stacks == {"h": "depth"} and found.bases == {"width": 32, "depth": 1}
     assert found.engine_name("h.7.c_fc.weight") == "h.0.c_fc.weight"
-    rules = [declared_rules, parameterize(derive(found.graph), ADAM)]
+    rules = [declared_rules, parameterize(derive_for(found.graph, ADAM), ADAM)]
     assert rules[0].keys() == rules[1].keys()
     same_rules(rules[1], rules[0])
     with pytest.raises(FrontendError, match="one block per stack"):
@@ -4845,8 +4844,8 @@ def test_an_nn_softmax_module_traces_as_the_softmax_at_its_dim(functional, modul
     """nn.Softmax(dim) is F.softmax at that dim: over keys (attention) or over features, the same ops and rules."""
     traced = [trace(build, example, (32, 64), layout) for build in (functional, module)]
     assert [(op.kind, op.attrs) for op in traced[0].graph.ops] == [(op.kind, op.attrs) for op in traced[1].graph.ops]
-    assert format_table(parameterize(derive(traced[0].graph), ADAM)) == \
-        format_table(parameterize(derive(traced[1].graph), ADAM))
+    assert format_table(parameterize(derive_for(traced[0].graph, ADAM), ADAM)) == \
+        format_table(parameterize(derive_for(traced[1].graph, ADAM), ADAM))
 
 
 def test_an_nn_softmax_module_without_a_dim_is_refused():
@@ -4931,14 +4930,14 @@ def test_sin_is_a_bounded_activation_and_cos_a_shifted_sin():
     """sin traces to its own bounded-input activation; cos(x) = sin(x + pi/2) exactly (an offset, then sin); both
     get the MLP's muP rules. log has no scale rule and is refused (it used to pass through as the identity)."""
     example = lambda m: (torch.randn(4, 32),)  # noqa: E731
-    reference = parameterize(derive(trace(lambda w: Elementwise(w, torch.tanh), example, (32, 64), {"x": "BF"}).graph),
-                             ADAM)
+    traced = trace(lambda w: Elementwise(w, torch.tanh), example, (32, 64), {"x": "BF"})
+    reference = parameterize(derive_for(traced.graph, ADAM), ADAM)
     for fn, kinds in ((torch.sin, ["act"]), (lambda x: x.sin(), ["act"]), (torch.cos, ["offset", "act"]),
                       (lambda x: x.cos(), ["offset", "act"])):
         t = trace(lambda w: Elementwise(w, fn), example, (32, 64), {"x": "BF"})
         ops = [op for op in t.graph.ops if op.kind in ("act", "offset")]
         assert [op.kind for op in ops] == kinds and ops[-1].attrs["fn"] == "sin"
-        d = derive(t.graph)
+        d = derive_for(t.graph, ADAM)
         assert d.unresolved == [] and d.lazy() == {}
         r = parameterize(d, ADAM)
         assert all((r[k].init_std, r[k].lr) == (reference[k].init_std, reference[k].lr) for k in reference), fn
@@ -5803,7 +5802,7 @@ def test_a_learned_table_over_position_pairs_is_a_score_bias_at_the_identity_ind
     (op,) = [op for op in traced.graph.ops if op.kind == "score_bias"]
     assert op.param.name == "bias" and [d.base_size for d in op.param.shape] == [64]
     assert op.attrs["index_table"] == tuple(tuple(range(8 * q, 8 * q + 8)) for q in range(8))
-    assert parameterize(derive(traced.graph), ADAM)["bias"].lr == Mono()
+    assert parameterize(derive_for(traced.graph, ADAM), ADAM)["bias"].lr == Mono()
 
 
 class BucketBias(nn.Module):
@@ -5860,7 +5859,7 @@ def _bucket_example(m):
 
 def _score_bias_rule(graph):
     """rel.weight's Adam rule; its eps sits at the smaller of the table's two gradient readings (`solve.size_eps`)."""
-    d, at_init = derive(graph), derive(graph, Assumptions(gradient_scale="init"))
+    d, at_init = derive_for(graph, ADAM), derive(graph, Assumptions(gradient_scale="init"))
     rule = parameterize(d, ADAM)["rel.weight"]
     assert rule.eps == mono_min((d.params["rel.weight"].grad, at_init.params["rel.weight"].grad))
     return rule
@@ -5947,7 +5946,8 @@ def test_a_score_bias_table_shared_by_two_attention_layers_is_one_parameter():
     assert [op.param.name for op in biases] == ["rel.weight"] * 2
     assert set(shared.graph.params) == set(single.graph.params)
     assert biases[0].attrs["index_table"] == biases[1].attrs["index_table"]
-    shared_rule, single_rule = (parameterize(derive(traced.graph), ADAM)["rel.weight"] for traced in (shared, single))
+    shared_rule, single_rule = (parameterize(derive_for(traced.graph, ADAM), ADAM)["rel.weight"]
+                                for traced in (shared, single))
     assert (shared_rule.multiplier, shared_rule.init_std, shared_rule.lr, shared_rule.eps, shared_rule.weight_decay) \
         == (single_rule.multiplier, single_rule.init_std, single_rule.lr, single_rule.eps, single_rule.weight_decay)
     assert param_geometry(shared.graph)["rel.weight"].uses == param_geometry(single.graph)["rel.weight"].uses

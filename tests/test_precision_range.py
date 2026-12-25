@@ -62,7 +62,7 @@ def test_rounding_boundaries_match_torch_casts(name):
 def test_stored_exponents_follow_the_gauge(graph):
     """Checks against independent sources (calculus's eps rule, the other gauge, the zero-init flag); the per-row
     formulas themselves are pinned by hand in `test_mlp_exponents_by_hand`."""
-    d = derive(GRAPHS[graph])
+    d = derive_for(GRAPHS[graph], ADAM)
     tensors = {gauge.name: by_key(stored_tensors(d, ADAM, gauge)[0])
                for gauge in (MultiplierFree(), UnitInit())}
     for gauge in (MultiplierFree(), UnitInit()):

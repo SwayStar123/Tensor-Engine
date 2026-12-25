@@ -337,7 +337,7 @@ def test_attention_over_one_token_input_falls_with_its_scores_where_seq_grows_wi
 
 
 def test_width_rules_do_not_depend_on_sequence_length():
-    rules = parameterize(derive(attention_block()), ADAM)
+    rules = parameterize(derive_for(attention_block(), ADAM), ADAM)
     for r in rules.values():
         assert r.lr.get("seq") == 0 and r.init_std.get("seq") == 0
 

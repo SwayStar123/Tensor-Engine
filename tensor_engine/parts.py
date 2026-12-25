@@ -189,16 +189,18 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
 
 
 def row_steps_mismatch(d, optimizer) -> str | None:
-    """Why rendering ``d`` under ``optimizer`` would differ from deriving with it (moves, eps, issues or premises)."""
-    if d.row_steps is not None and d.row_steps[0] == optimizer:
+    """Why rendering ``d`` under ``optimizer`` would differ from deriving with it (moves, eps, issues or premises);
+    ``d`` recording no step (`derive` without an optimizer) does: what it would have read is unknown."""
+    if d.row_steps is None:
+        return f"derived with no optimizer's step over its sliced parameters' row slices, not {optimizer.name}'s"
+    if d.row_steps[0] == optimizer:
         return None
     with scoped(zero_set(d)):
         steps = row_block_steps(d, optimizer)
-    held = RowBlockSteps() if d.row_steps is None else d.row_steps[1]
+    by, held = d.row_steps[0].name, d.row_steps[1]
     same = (steps.shifts, steps.eps_gradients, steps.issues) == (held.shifts, held.eps_gradients, held.issues)
     if same and _premises_kept(d, steps, held):
         return None
-    by = "no optimizer" if d.row_steps is None else d.row_steps[0].name
     found = [f"{name} moves its slices {shift}" for name, shift in steps.shifts.items()]
     found += [f"{name}'s eps sized at {g}" for name, g in steps.eps_gradients.items()]
     found += list(steps.issues) + sorted({s.name for name, items in steps.param_stated.items() for s in items

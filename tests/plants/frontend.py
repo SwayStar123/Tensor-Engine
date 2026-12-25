@@ -12,7 +12,7 @@ from unittest import mock
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, frontend, linting, parameterize
+from tensor_engine import ADAM, Mono, derive_for, frontend, linting, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
 from tensor_engine.model_zoo.torch_models import MLP
@@ -109,7 +109,7 @@ GRAPH_CHECK_FAULTS = (_doubled_executor, lambda: _mlp("lock"), lambda: _mlp("int
 @functools.cache
 def _unused_rules():
     traced = trace(MaybeUnused, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"}, check=False)
-    return traced, parameterize(derive(traced.graph), ADAM)
+    return traced, parameterize(derive_for(traced.graph, ADAM), ADAM)
 
 
 def _unused_plan(build):
@@ -120,7 +120,7 @@ def _unused_plan(build):
 @functools.cache
 def _stacked_rules():
     traced = _stacked(1)
-    return traced, parameterize(derive(traced.graph), ADAM)
+    return traced, parameterize(derive_for(traced.graph, ADAM), ADAM)
 
 
 def _stacked_plan(blocks: int):
@@ -132,7 +132,7 @@ def _stacked_plan(blocks: int):
 def _frozen(pretrained: bool):
     traced = trace(FrozenHidden, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=pretrained,
                    check=False)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
 
 
@@ -155,7 +155,7 @@ def _mapped_multipliers():
 def _balled_multipliers():
     """A multiplier on a max_norm table of fixed width (its ball does not bind, so the derivation accepts it)."""
     traced, _ = _table_trace(dim=8, max_norm=0.5)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     rules["embed.weight"] = replace(rules["embed.weight"], multiplier=Mono.of(width=Fraction(1, 2)))
     return traced.parameter_multipliers(Table(64, dim=8, max_norm=0.5), rules, traced.ratios({"width": 64}), d,

@@ -24,7 +24,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from experiments._context import default_dtype
-from tensor_engine import CROSS_ENTROPY, ADAM, Graph, Mono, derive, parameterize
+from tensor_engine import CROSS_ENTROPY, ADAM, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.assumptions import NONCANCELLING_SUM_TERMS
 from tensor_engine.graph import DENSE
 from tensor_engine.solve import Infeasible
@@ -75,7 +75,7 @@ def main():
                 failed = any(x.name == NONCANCELLING_SUM_TERMS.name and x.outcome == "failed" for x in d.decided)
             # the rules and reading: the graph's own, a gainless norm's those of its gain variant (the same init draws)
             ruled = graph("layer_norm_gain", operation) if source == "layer_norm" else g
-            dr = derive(ruled)
+            dr = derive_for(ruled, ADAM)
             rules = parameterize(dr, ADAM)
             predicted = GraphModel(ruled, dr, rules, Shape(BASE, {"width": 1}, {})).forward_scale("red")
             rms = [sum(measured(g, rules, r, s) for s in SEEDS) / len(SEEDS) for r in RATIOS]

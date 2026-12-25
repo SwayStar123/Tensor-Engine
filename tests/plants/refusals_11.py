@@ -17,7 +17,7 @@ from tensor_engine import (ADAM, SGD, Mono, derive_for, exponents, fixpoint, lip
                            nondegeneracy, onset, provenance, rule_memo, solve, step_damping, structural)
 from tensor_engine import _parametric_affine as PA
 from tensor_engine.assumptions import Assumptions, GradientScale
-from tensor_engine.calculus import (Chain, DecayRadius, Elementwise, Identity, Kronecker, Orthogonal, _lifted_crossings,
+from tensor_engine.calculus import (Chain, DecayRadius, Identity, Kronecker, Orthogonal, _lifted_crossings,
                                     _NoLagLift)
 from tensor_engine.claims.core import claim_reads, gradient_of, read_under, regimes_read
 from tensor_engine.constants import _scaled_corr
@@ -509,7 +509,6 @@ REST = {
     "tensor_engine.parameterization:_rendered": guards(
         lambda optimizer, radius=DecayRadius.UPDATE, run=None, training=None, base=None: _rendered(
             _adam_mlp(), optimizer, MultiplierFree(), training, radius, run, base), (ADAM,), [
-            (Chain(Elementwise(), "adam with coupled l2", gradient_coupled_l2=True),),
             (ADAM, DecayRadius.INIT, DecayRun(1e-2, 0.1, 40)),
             (ADAM, DecayRadius.UPDATE, DecayRun(1e-2, 0.1, 40), ranged(Mono.of(tokens="-1/2"))),
             (ADAM, DecayRadius.UPDATE, None, None, BaseHyperparameters((0.9, 0.999), 1e-8))]),

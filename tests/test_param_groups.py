@@ -11,6 +11,7 @@ import torch.nn.functional as F
 
 from tensor_engine import (ADAM, MUON, SGD, Mono, Sphere, TrainingScale, calculus, derive, derive_for, export_rules,
                            load_rules, parameterize, solve)
+from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, SGD_PEAK
 from tensor_engine.calculus import MemoryClocks
 from tensor_engine.contract import UndeclaredContract
 from tensor_engine.errors import DerivationError
@@ -393,8 +394,22 @@ def test_rules_carry_the_contract_derive_for_recorded():
     rules = parameterize(d, SGD)
     assert set(d.contract) == {name for name, rule in rules.items() if rule.lr is not None}
     assert all(rules[name].contract == contract and contract.optimizer == "sgd" for name, contract in d.contract.items())
-    assert derive(mlp()).contract is None
-    assert all(rule.contract is None for rule in parameterize(derive(mlp()), SGD).values())
+
+
+def test_parameterize_refuses_a_derivation_derive_made():
+    """`derive` reads none of an optimizer's premises or checks (`derive_for`: `Optimizer.assumptions_for`, gradient
+    support, the onset's, ...), so its rules would rest on fewer premises than the optimizer's (SGD's MLP: its peak
+    sizing, dense gradient support): `parameterization.refusal` refuses it, and `derive(optimizer=...)`'s (eps and row
+    steps sized, no premise read)."""
+    rules = parameterize(derive_for(mlp(), SGD), SGD)
+    assert all(SGD_PEAK in rules[name].assumes for name in ("W_in", "W_h1", "W_out"))
+    assert all(DENSE_GRADIENT_SUPPORT in rule.assumes for rule in rules.values())
+    for d in (derive(mlp()), derive(mlp(), optimizer=SGD)):
+        assert d.contract is None and SGD_PEAK not in d.stated and DENSE_GRADIENT_SUPPORT not in d.stated
+        with pytest.raises(ValueError, match="records no optimizer contract for its stepped parameters \\(derive\\(\\) "
+                                             "reads no optimizer's premises or checks\\): derive it with "
+                                             "derive_for\\(graph, sgd\\)"):
+            parameterize(d, SGD)
 
 
 def test_parameterize_refuses_a_derivation_for_another_optimizer():
@@ -540,15 +555,6 @@ def test_param_groups_refuse_a_method_overridden_on_the_instance_after_render():
         _groups(t, rules, overridden)
 
 
-def test_param_groups_refuse_rules_without_a_contract():
-    """derive() without an optimizer records no contract: its rules render for display, never execute."""
-    t = _mlp_trace()
-    with pytest.raises(ValueError, match="records no optimizer contract \\(rendered from derive\\(\\) without an "
-                                         "optimizer, or loaded from data without one\\).*derive again with "
-                                         "parameterize\\(derive_for\\(graph, muon\\), muon\\)"):
-        _groups(t, parameterize(derive(t.graph), MUON), MUON)
-
-
 def _loaded(t, optimizer, contract=True):
     d = derive_for(t.graph, optimizer)
     data = json.loads(json.dumps(export_rules(d, parameterize(d, optimizer), optimizer=optimizer,
@@ -564,5 +570,7 @@ def test_loaded_rules_execute_under_their_contract_only():
     assert _groups(t, _loaded(t, SGD), SGD) == _groups(t, parameterize(derive_for(t.graph, SGD), SGD), SGD)
     with pytest.raises(ValueError, match="derived for sgd, whose transform: .* is adam's transform"):
         _groups(t, _loaded(t, SGD), ADAM)
-    with pytest.raises(ValueError, match="records no optimizer contract"):
+    with pytest.raises(ValueError, match="records no optimizer contract \\(not rendered by parameterize, e.g. loaded "
+                                         "from data without one\\).*derive again with "
+                                         "parameterize\\(derive_for\\(graph, sgd\\), sgd\\)"):
         _groups(t, _loaded(t, SGD, contract=False), SGD)

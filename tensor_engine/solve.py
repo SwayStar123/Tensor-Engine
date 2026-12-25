@@ -4347,12 +4347,11 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     (`_steps_hold`)."""
     if d.eps_sized == optimizer:
         return d
-    out = copy.copy(d)
-    out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
-    out.param_stated = d.param_stated.copy()
-    out.unsettled = tuple(u for u in d.unsettled if u not in d.eps_unsettled)
-    out.issues = [i for i in d.issues if not (isinstance(i, str) and i in d.eps_unsettled)]
-    out.eps_unsettled = ()
+    # the containers `size_eps` writes are the copy's own (and its memo, `Derivation.orders_memo`)
+    out = replace(d, params={name: replace(r, eps_gradient=None) for name, r in d.params.items()},
+                  param_stated=d.param_stated.copy(), crossovers=dict(d.crossovers),
+                  unsettled=tuple(u for u in d.unsettled if u not in d.eps_unsettled),
+                  issues=[i for i in d.issues if not (isinstance(i, str) and i in d.eps_unsettled)], eps_unsettled=())
     _size_all_eps(out, optimizer)
     if not out.unsettled:
         _steps_hold(out, optimizer)
@@ -4367,10 +4366,10 @@ OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads
 def structure_mismatch(d: Derivation, optimizer) -> str | None:
     """Why ``optimizer`` reads the trained parameters' updates (`_for`: `OPTIMIZER_READS`) otherwise than the one ``d``
     was derived for (`Derivation.eps_sized`; a frozen one's pretraining copy is its pretraining optimizer's); None
-    where ``d`` records none (`derive` without an optimizer) or the reads agree. Both read fresh, so assumptions
-    overridden on ``d`` (an ablation) are not a mismatch."""
+    where the reads agree. ``d`` recording none (`derive` without an optimizer) is a mismatch: nothing it read is
+    known. Both read fresh, so assumptions overridden on ``d`` (an ablation) are not a mismatch."""
     if d.eps_sized is None:
-        return None
+        return f"the derivation records no optimizer it was derived for, so none of {optimizer.name}'s reads"
     trained = {name for name, p in d.graph.params.items() if p.trainable}
 
     def reads(assumptions: Assumptions, field: str) -> frozenset:
@@ -4386,8 +4385,10 @@ def structure_mismatch(d: Derivation, optimizer) -> str | None:
 
 def eps_mismatch(d: Derivation, optimizer) -> str | None:
     """Why ``d``'s eps, sized for another optimizer (`Derivation.eps_sized`), are not ``optimizer``'s: they differ from
-    its sizing of the same gradients (`eps_sized_for`). None where none is sized: `parameterize` sizes them."""
-    if d.eps_sized is None or d.eps_sized == optimizer:
+    its sizing of the same gradients (`eps_sized_for`), or none is sized (`derive` without an optimizer)."""
+    if d.eps_sized is None:
+        return f"its eps are sized for no optimizer, not {optimizer.name}"
+    if d.eps_sized == optimizer:
         return None
     fresh, names = eps_sized_for(d, optimizer), eps_params(d, optimizer)
     differ = [name for name in sorted(names) if d.params[name].eps_gradient != fresh.params[name].eps_gradient]
@@ -5284,9 +5285,9 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`) and the eps sizes
-    (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
-    them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
-    / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
+    (`size_eps`, then `_steps_hold`); None: neither derived. It reads no optimizer's premises or checks (`derive_for`
+    does), so `parameterize` refuses it (no `Derivation.contract`). An unsettled result (`Derivation.unsettled`) is a
+    diagnostic: its raw ``params`` / ``factors`` are not usable coefficients."""
     from .provenance import memoized     # cycle: provenance imports solve
     if refused := _excluded_derivation(graph, assumptions):
         return refused
@@ -5304,8 +5305,10 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         # the premises its rows rest on, every step read as sized from its gradient: `parameterize` may take another
         # optimizer (over-inclusive)
         _export_premises(d, frozenset(name for name, p in d.graph.params.items() if p.trainable))
-        if optimizer is not None:       # after the export, as `eps_sized_for` sizes a derivation made without it
+        if optimizer is not None:       # after the export, as `eps_sized_for` sizes and checks one made without it
             _size_all_eps(d, optimizer)
+            if not d.unsettled:
+                _steps_hold(d, optimizer)
         _decide_product_scales(d)
         _state_ray_limits(d)
     d.claims_read = frozenset(read)

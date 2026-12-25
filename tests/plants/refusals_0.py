@@ -713,7 +713,7 @@ SCALE = {"width": 64}
 def _mlp():
     """The traced `MLP` and its rules under Adam."""
     traced = trace(MLP, MLP_INPUTS, (16, 32), {"x": "BF"}, check=False)
-    return traced, parameterize(derive(traced.graph), ADAM)
+    return traced, parameterize(derive_for(traced.graph, ADAM), ADAM)
 
 
 def _stack_groups(reference):
@@ -753,7 +753,7 @@ class _Kept(MLP):
 @functools.cache
 def _kept(kept: str):
     traced = trace(lambda width: _Kept(width, kept), MLP_INPUTS, (16, 32), {"x": "BF"}, check=False)
-    return traced, parameterize(derive(traced.graph), ADAM)
+    return traced, parameterize(derive_for(traced.graph, ADAM), ADAM)
 
 
 def _init(kept="bias", zero=False):
@@ -784,7 +784,7 @@ def _unfactored():
     """The tied head's derived multiplier applied without the derivation's factors."""
     traced = trace(_TiedHead, MLP_INPUTS, (16, 32), {"x": "BF"}, free={"head": ("width",)}, check=False,
                    objective=CROSS_ENTROPY)
-    return traced.apply_multipliers(_TiedHead(64), parameterize(derive(traced.graph), ADAM), SCALE)
+    return traced.apply_multipliers(_TiedHead(64), parameterize(derive_for(traced.graph, ADAM), ADAM), SCALE)
 
 
 def _unbranched():
@@ -849,7 +849,7 @@ def _unit(case: str):
     """A traced module (``"mlp"``, ``"twice"`` or ``"stacked"``), its unit-gauge rules and derivation."""
     traced = {"mlp": lambda: _mlp()[0], "twice": lambda: trace(_Twice, MLP_INPUTS, (16, 32), {"x": "BF"}, check=False),
               "stacked": _stacked_trace}[case]()
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return traced, parameterize(d, ADAM, gauge=UnitInit()), d
 
 

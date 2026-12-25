@@ -67,14 +67,14 @@ def test_position_reduce_rejects_noncanonical_axis_roles(shape):
 def test_position_reduce_downstream_linear_executes(keepdim):
     import torch
     from tensor_engine.torch_model import GraphModel, Shape
-    from tensor_engine import ADAM, derive, parameterize
+    from tensor_engine import ADAM, derive_for, parameterize
 
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     mean = graph.position_reduce(x, "mean", keepdim=keepdim)
     output = graph.linear(mean, graph.dim("out"), "downstream")
     graph.loss(output)
-    derivation = derive(graph)
+    derivation = derive_for(graph, ADAM)
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape({"feature": 4, "out": 2}, {}, {}))
     inputs = torch.randn(2, 3, 4, requires_grad=True)
