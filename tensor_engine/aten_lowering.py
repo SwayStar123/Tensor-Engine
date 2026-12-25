@@ -592,7 +592,9 @@ def certify(node: fx.Node, builds: list[fx.Node], x: Lowered, read) -> None:
 
 
 def packet(target) -> str:
-    return target.overloadpacket.__name__.removesuffix("_")
+    """An ATen op's law key; another namespace's op is qualified, so no table lists it."""
+    name = target.overloadpacket.__name__.removesuffix("_")
+    return name if target.namespace == "aten" else f"{target.namespace}::{name}"
 
 
 def arguments(node: fx.Node) -> dict:

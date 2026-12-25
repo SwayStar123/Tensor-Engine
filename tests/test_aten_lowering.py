@@ -133,6 +133,19 @@ def test_a_clamp_tie_splits_the_gradient_as_its_premise_states(body):
     torch.testing.assert_close(law[~tie], native[~tie])
 
 
+@pytest.mark.parametrize("argument", ["self", "x"])
+def test_a_law_is_read_for_an_aten_op_only(argument):
+    """An op of another namespace named as a law's packet (here the zero-gradient `round`) is refused."""
+    name = f"te_lowering_{argument}::round"
+    torch.library.define(name, f"(Tensor {argument}) -> Tensor")
+    torch.library.impl(name, "default")(lambda v: v * 3)
+    torch.library.register_fake(name)(torch.empty_like)
+    op = getattr(torch.ops, name.split("::")[0]).round
+    gm = aten_lowering.lower(lambda v: op(v), [torch.randn(2, 3, 6)])
+    with pytest.raises(FrontendError, match=r"round.default \(Core ATen\) has no scalar law"):
+        aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS))], _dim)
+
+
 def test_signature_reads_a_tensor_constant_by_value():
     tables = torch.tensor([1.0, 2, 3]), torch.tensor([1.0, 2, 4])
     graphs = [aten_lowering.lower(lambda v: v + tables[k], [torch.randn(3)]) for k in range(2)]
