@@ -22,7 +22,10 @@ def _bad_program():
 PLANTS = {
     "tensor_engine.selected:energy": (
         *guards(energy.__wrapped__, ("sigmoid", 1, 3, 2, 0), [("sigmoid", 5, 3, 2, 0)], DerivationError),
-        *guards(energy.__wrapped__, ("sigmoid", 1, 3, 1, 0), [("relu", 1, 3, 1, 0)], DerivationError)),
+        *guards(energy.__wrapped__, ("sigmoid", 1, 3, 1, 0), [("relu", 1, 3, 1, 0)], DerivationError),
+        # in the domain, the bracket wider than `WIDTH` at every depth
+        *guards(energy.__wrapped__, ("bounded_decay", 1, 2, 1, 1000.0), [("bounded_decay", 0.001, 2, 1, 1000.0)],
+                DerivationError)),
     "tensor_engine.radial:chi2_interval": guards(chi2_interval.__wrapped__, (1.0, 8, 0, 0, 1),
                                                 [(1.0, 2, 0, 0, 1), (1.0, 0, 1, 0, 1)], FirstStepRefused),
     "tensor_engine.radial:_midpoint": guards(_midpoint, (1, 1), [(1, 2)], FirstStepRefused),
