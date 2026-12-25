@@ -740,6 +740,7 @@
   "tests/test_forward_check.py": [0.06, 0.0],
   "tests/test_forward_state.py": [0.01, -0.01],
   "tests/test_frontend.py": [2.04, 0.13],
+  "tests/test_frontend_attention_first_step.py": [2.04, 0.13],
   "tests/test_frontend_cases.py": [0.14, 0.11],
   "tests/test_frontend_cases_broadcast.py": [0.01, 0.0],
   "tests/test_frontend_cases_heads.py": [0.01, 0.0],
