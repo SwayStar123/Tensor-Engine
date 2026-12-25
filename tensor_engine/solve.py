@@ -541,6 +541,8 @@ class Derivation(DesiderataReport):
     tensor_layers: dict[str, tuple] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
+    # derive_for's (or derive's) optimizer and assumptions: what a joint ray's own derivation re-runs (`ray_refusal`)
+    requested: tuple = field(default=(), repr=False, compare=False)
     # the graph `derive` was given (``graph``: its copy without the steps it does not take), and the parameters given no
     # optimizer coefficients, each with why (`unstepped_graph`): unreached (not in ``graph``), or loss-invariant (frozen
     # in ``graph``, or dropped when identically zero); parameters the user froze are not listed
@@ -652,10 +654,24 @@ class Derivation(DesiderataReport):
         return frozenset(self.source.params.keys() - self.graph.params.keys() - self.unreached)
 
     def ray_refusal(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
-        """Why the whole derivation has no reading along this direction."""
+        """Why the whole derivation has no reading along this direction: outside its domain, a skipped diagonal, or
+        a joint ray its own derivation disagrees on (`_check_joint_ray`)."""
+        return self._unread_ray(rates) or self._check_joint_ray(rates)
+
+    def _unread_ray(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
         if refusal := self.outside_domain or _domain_refusal(self.ray_limits, rates):
             return refusal
         return None if self.face_readings is None else self.face_readings.skipped_refusal(rates)
+
+    def _check_joint_ray(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
+        """Where several axes grow and a joint rule is left uncertified (`HELD_KINDS`): why the rules read on the ray
+        are no rescaling of the ray's own derivation (`uniqueness.rescaling_problems`), or why that does not derive."""
+        if sum(1 for rate in rates.values() if rate) < 2 or not any(s.name in HELD_KINDS for s in self.stated):
+            return None
+        key = ("joint ray", tuple(sorted(rates.items())))
+        if key not in self.orders_memo:
+            self.orders_memo[key] = _joint_ray_disagreement(self, dict(rates))
+        return self.orders_memo[key]
 
     def _point_along(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | Undetermined:
         if refusal := self.ray_refusal(rates):
@@ -3979,6 +3995,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
     d.claims_read = frozenset(read)
+    d.requested = (optimizer, assumptions)
     return d
 
 
@@ -5358,6 +5375,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         _decide_product_scales(d)
         _state_ray_limits(d)
     d.claims_read = frozenset(read)
+    d.requested = (optimizer, assumptions)
     return d
 
 
@@ -5867,7 +5885,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 with _certified_searches(requests) as searches:
                     faces = derivation.face_readings
                     made = tuple(c for c in (*{id(c): c for c in certificates}.values(), *searches)
-                                 if derivation.ray_refusal(c.weights) is None
+                                 if derivation._unread_ray(c.weights) is None
                                  and (faces is None or not faces.needs_reading(c.weights)))
                     try:
                         _verify_sampled_rules(derivation, made)
@@ -6597,6 +6615,36 @@ def _state_ray_limits(d: Derivation) -> None:
         d.stated = _union(d.stated, stated)
         for name in (*d.source.params, *d.factors):
             d.param_stated[name] = _union(d.param_stated.get(name, ()), stated)
+
+
+def _joint_ray_disagreement(d: Derivation, rates: dict[str, Fraction]) -> Undetermined | None:
+    """`Derivation._check_joint_ray`: ``d``'s request (`Derivation.requested`, ``init`` and ``init_independent_of``)
+    re-derived on `Graph.along`, its point against ``d``'s read there."""
+    from .sde import Undetermined
+    from .uniqueness import rescaling_problems
+    why = f"joint reading undetermined along {ray_label(rates)}: "
+    optimizer, assumptions = d.requested
+    independent, init = d.derived_with
+    support = {axis for axis, rate in rates.items() if rate}
+    if (held := support & set(independent)) and held != support:
+        return Undetermined(why + f"its own derivation cannot keep the inits independent of {', '.join(sorted(held))} "
+                                  "alone")
+    along = d.source.along(rates)
+    request = (_along_assumptions(assumptions, rates, d.source, along), ("t",) if held else (),
+               {name: m if m == "zero" else along_scale(m, rates) for name, m in init.items()})
+    try:
+        ray = derive_for(along, optimizer, *request) if d.contract is not None else derive(along, *request, optimizer)
+    except DerivationError as error:
+        return Undetermined(why + f"its own derivation refuses: {error}")
+    if refusal := (ray.outside_domain and ray.outside_domain.reason) or "; ".join(ray.unsettled):
+        return Undetermined(why + f"its own derivation does not derive: {refusal}")
+    scales, factors = provenance.restricted(d, rates)
+    with rule_memo.scope(), provenance.scoped(provenance.zero_set(ray)):
+        runs = [(_evaluated(ray.graph, s, ray.assumptions, f), s, f)
+                for s, f in ((ray.scales, ray.evaluated_factors), (scales, factors))]
+        problems = rescaling_problems(ray.graph, ray.assumptions, [r.tensor for r in ray.reads], *runs)
+    return Undetermined(why + "its own derivation is no rescaling of the joint rules there (own to joint): "
+                        + "; ".join(problems)) if problems else None
 
 
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],

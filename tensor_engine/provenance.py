@@ -2058,15 +2058,20 @@ class _Along:
 
 def along_ray(d, rates: dict[str, Fraction]) -> _Along:
     from . import solve
-    from .rules import ParamScales
     if refusal := d.ray_refusal(rates):
         raise DerivationError(refusal.reason)
     with scoped(zero_set(d)):
         graph = solve.along_graph(d.graph, rates)
         assumptions = solve._along_assumptions(d.assumptions, rates, d.graph, graph)
+    return _Along(graph, assumptions, *restricted(d, rates))
+
+
+def restricted(d, rates: dict[str, Fraction]) -> tuple[dict, dict]:
+    """``d``'s evaluated scales and free multipliers along the ray ``rates``, unchecked (`along_ray` checks)."""
+    from .rules import ParamScales
     scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
               for name, s in d.scales.items()}
-    return _Along(graph, assumptions, scales, {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()})
+    return scales, {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()}
 
 
 def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:
