@@ -516,6 +516,11 @@ class Series:
         """The orders whose largest entry is at most ``rtol`` times ``reference`` (`flush`)."""
         return [e for e, t in self.terms.items() if float(t.coef.abs().max()) <= rtol * reference]
 
+    def cancelled(self, e, sizes: dict, rtol: float = ROUNDING) -> torch.Tensor:
+        """The nonzero entries of order ``e`` within ``rtol`` of ``sizes`` (`flush`): read as exactly zero."""
+        coef = self.terms[e].coef
+        return (coef != 0) & (coef.abs() <= rtol * sizes[e]) if e in sizes else torch.zeros_like(coef, dtype=torch.bool)
+
     def flush(self, reference: float, sizes: dict | None = None, rtol: float = ROUNDING) -> "Series":
         """Remove the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of
         the series the result was computed from; lower orders can be orders of magnitude larger): no larger than what an
@@ -528,8 +533,7 @@ class Series:
         if not small:
             return self
         unknown = functools.reduce(torch.logical_or, (
-            (self.terms[e].coef != 0) & ~(e in (sizes or {}) and self.terms[e].coef.abs() <= rtol * sizes[e])
-            for e in small))
+            (self.terms[e].coef != 0) & ~self.cancelled(e, sizes or {}, rtol) for e in small))
         floor = floor_of({e: self.terms[e] for e in small}, unknown) if bool(unknown.any()) else None
         self.terms = {e: t for e, t in self.terms.items() if e not in small}
         return self.floored(floor)
@@ -715,6 +719,14 @@ def smooth_parity(xs: list[Series], roles: list) -> Parity:
     return out
 
 
+def kink_order(k: int, q: Fraction, unknown: bool = False) -> Fraction:
+    """The relative order of the unknown part a perturbation of relative order q < 0 leaves in the expansion of a map
+    with k continuous derivatives across its non-smooth points (`smooth`); ``unknown``: the perturbation itself is
+    (at most its own order then)."""
+    order = (k + Fraction(3, 2)) * q
+    return max(order, q) if unknown else order
+
+
 def linear_floor(floor: Floor | None, xs: list[Series], degrees: list, roles: list, shift=0) -> Floor | None:
     """The floor that a cotangent's unknown part ``floor`` gives a smooth map linear in it (its last input; ``degrees`` and
     ``roles`` as in `smooth`, for ``xs`` and it): at the map's order, of its parity bound."""
@@ -835,11 +847,15 @@ def _fast_zero_tangents():
 @_fast_zero_tangents()
 def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = None,
            window: Fraction | None = None, roles: list[str | None] | None = None, all_orders: bool = False,
-           name: str | None = None, active: list[bool] | None = None) -> Series:
+           name: str | None = None, active: list[bool] | None = None, smoothness: list | None = None) -> Series:
     """Expand a smooth map around its width-leading inputs; ``all_orders`` retains the full window (enumerated
     combinations through ENUMERATED_DEGREE, nested directional JVPs beyond); ``name`` labels the op in errors.
     ``active`` states semantic use separately from homogeneity: the result depends only on the Gaussian families of
-    the active inputs (all by default); ``window``: None is `kept_window`."""
+    the active inputs (all by default); ``window``: None is `kept_window`. ``smoothness``: per input, the number k of
+    derivatives of the map continuous across its non-smooth points (None: smooth everywhere). A perturbation of
+    relative order q then crosses a kink on a share r^q of the coordinates (a bounded input density there), where
+    the Taylor terms beyond degree k are wrong by O(1) derivatives: an RMS remainder r^((k + 3/2) q), the unknown
+    part (`kink_order`)."""
     window = kept_window() if window is None else window
     if active is not None and len(active) != len(xs):
         raise ValueError(f"active has {len(active)} entries for {len(xs)} inputs")
@@ -885,8 +901,11 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
             if e < b and e - b >= -window:
                 corrections.extend((e - b, i, c, p, d, t.origin) for c, p, d in t.parts())
         lost = highest(None if x.floor is None else x.floor.order, *(e for e in x.terms if e - b < -window))
+        k = None if smoothness is None else smoothness[i]
         if lost is not None:
-            floors.append(out_e + lost - b)
+            floors.append(out_e + (lost - b if k is None else kink_order(k, lost - b, unknown=True)))
+        if k is not None and any(j == i for _, j, *_ in corrections):
+            floors.append(out_e + kink_order(k, max(d for d, j, *_ in corrections if j == i)))
     max_degree = None
     gap = None
     if all_orders and corrections:

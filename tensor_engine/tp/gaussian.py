@@ -114,6 +114,7 @@ class _Basis:
         self.zero_odd = zero_odd
         self._masks: dict = {}
         self.offered = 0                            # columns applied (`GaussianMatrix`): the rank an unlimited basis could reach
+        self.negative = 0                           # directions given no fresh part on a negative residual (`extend`)
 
     @property
     def size(self) -> int:
@@ -163,9 +164,11 @@ class _Basis:
         """Add the directions of the columns x (n x m; a = L^-1 G(basis, x), ``residual`` their Schur complement) whose
         residual eigenvalue exceeds ``threshold``. Returns (U_k, U_0): the combinations of x's columns added (m x k, k
         may be 0) and those within the threshold of zero, which this ``residual`` does not resolve. An eigenvalue below
-        -threshold is no residual (the zeroed odd moments are not a Gram matrix's): no direction."""
+        -threshold is no residual (the zeroed odd moments are not a Gram matrix's): no direction, counted in
+        ``negative`` (`program.NEGATIVE_RESIDUAL`)."""
         w, v = torch.linalg.eigh((residual + residual.T) / 2)
         keep, unresolved = w > threshold, w.abs() <= threshold
+        self.negative += int((w < -threshold).sum())
         room = self.cols.data.shape[0] - self.size            # a basis of n-dim vectors has at most n directions
         if int(keep.sum()) > room:                            # (the zeroed odd moments can leave spurious residuals)
             keep = keep & (w >= torch.sort(w, descending=True).values[max(room, 1) - 1]) if room > 0 else keep & False
@@ -266,6 +269,11 @@ class GaussianMatrix:
         self.zdot_raw_moment_standard_errors: list[RawMomentSEM] = []
         along_in, along_out = along or (None, None)
         self.fwd, self.bwd = _Family(c_in, c_out, dtype, along_in), _Family(c_out, c_in, dtype, along_out)
+
+    @property
+    def negative(self) -> int:
+        """The conditioning directions given no fresh part on a negative residual (`_Basis.extend`)."""
+        return self.fwd.basis.negative + self.bwd.basis.negative
 
     @property
     def fill(self) -> float:
@@ -477,12 +485,19 @@ class GaussianMatrix:
         basis adds nothing (the saturation its readers report)."""
         a = reg.whiten(reg.cols.value.T @ u / u.shape[0])
         kept, unresolved = reg.extend(u, leaf_par, a, u.T @ u / u.shape[0] - a.T @ a, _residual_tolerance(u, self.tol))
-        if not unresolved.shape[1] or reg.size == reg.cols.data.shape[0]:
-            return kept
-        rest = u @ unresolved
-        coefficients, remainder, _, bound = reg.outside(rest, leaf_par)
-        more, lost = reg.extend(rest, leaf_par, reg.L.T @ coefficients, remainder.T @ remainder / u.shape[0],
-                                float(bound.max()) ** 2)
-        if lost.shape[1] and reg.size < reg.cols.data.shape[0]:
+        return torch.cat([kept, unresolved @ self._outside_regressors(reg, u @ unresolved, leaf_par, 0)], dim=1)
+
+    def _outside_regressors(self, reg: _Basis, x: torch.Tensor, leaf_par, depth: int) -> torch.Tensor:
+        """Add the combinations ``x`` of leaves the Schur complement did not resolve, by the Gram matrix of their
+        remainders (`_Basis.outside`) scaled to unit RMS, so one remainder's size hides no other's; what that does not
+        resolve either, again. Returns the combinations of x added."""
+        if not x.shape[1] or reg.size == reg.cols.data.shape[0]:
+            return x.new_zeros(x.shape[1], 0)
+        coefficients, remainder, size, bound = reg.outside(x, leaf_par)
+        if bool((size <= bound).any()) or depth == REFINEMENTS:
             raise LimitRefusal(f"{self.source}: {UNRESOLVED}")
-        return torch.cat([kept, unresolved @ more], dim=1)
+        unit = remainder / size
+        more, lost = reg.extend(x / size, leaf_par, reg.L.T @ (coefficients / size), unit.T @ unit / x.shape[0],
+                                _residual_tolerance(unit, self.tol))
+        again = self._outside_regressors(reg, (x / size) @ lost, leaf_par, depth + 1)
+        return torch.cat([more, lost @ again], dim=1) / size[:, None]

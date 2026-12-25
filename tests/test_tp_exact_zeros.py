@@ -13,13 +13,13 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import _eps, radial_share
 from tensor_engine.provenance import source
-from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.program import ROUNDING_READ_AS_ZERO, LimitModel
 from tensor_engine.tp.series import Origin, Scalar, Series, Term
 from tensor_engine.tp.series import UNDETERMINED, WINDOW
 from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _leading_crossover
 from tensor_engine.tp.updates import REACH
 
-from .tp_checks import Family, Sizing, limit_vs_finite, norm_on_tape, series_at
+from .tp_checks import Family, Sizing, limit_vs_finite, norm_on_tape, series_at, smooth_block
 
 
 
@@ -285,7 +285,7 @@ def test_a_rational_map_has_exact_geometric_series_coefficients():
 
 
 def _mhc(eps: float):
-    graph = conformance_graph(random_biases=True)
+    graph = smooth_block(conformance_graph(random_biases=True))
     for op in graph.ops:
         if op.kind == "norm":
             op.attrs["eps"] = eps
@@ -334,7 +334,7 @@ def test_the_first_read_gate_gradient_is_the_eps_term():
     network computes (width ratio 32, a band from the seeds' scatter), at the first step; without the term the gradient is
     zero."""
     tokens, targets = _tokens()
-    graph = conformance_graph()
+    graph = smooth_block(conformance_graph())
     for op in graph.ops:
         if op.kind == "norm":
             op.attrs["eps"] = 1e-2
@@ -342,7 +342,7 @@ def test_the_first_read_gate_gradient_is_the_eps_term():
                           gradients=True, ratios=(32,), seeds=Sizing(32, 0.65, 4))
     with Family() as family:
         family.match(cmp, 32, keys=[(0, (f"grad {name}", layer)) for name in ("A", "S_pre") for layer in (0, 1)],
-                     refusals=(UNDETERMINED,))
+                     stated=(ROUNDING_READ_AS_ZERO,), refusals=(UNDETERMINED,))
     # the second step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`): each gate's gradient
     # is undetermined, refused and not compared
     for name in ("A", "S_pre"):

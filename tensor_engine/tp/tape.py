@@ -503,12 +503,6 @@ class _Entry:
     pure: bool = False          # vjp only pulls: no null test (`nulltest.Resolution`), no other effect
 
 
-def _cancelled(total: torch.Tensor, size: torch.Tensor) -> torch.Tensor:
-    """``total`` with its entries within `ROUNDING` of ``size`` (at most the sum of the |terms| it sums: the same map of
-    them with nonnegative weights, or of a sign-flipped twin, `_signs`) exactly zero: an exact cancellation's rounding."""
-    return torch.where(total.abs() <= ROUNDING * size.abs(), torch.zeros_like(total), total)
-
-
 def _signs(c: torch.Tensor) -> torch.Tensor:
     """Fixed random signs of ``c``'s shape: a linear map of a cotangent with its entries' signs flipped is, in size, at
     most the sum of the |terms| the map of the cotangent sums (`_sizes`), and cancels nothing the map's structure does."""
@@ -572,6 +566,7 @@ class Tape:
         self.recording = True
         self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
+        self.cancelled: set[str] = set()    # where a sum was read as exactly zero (`_cancelled`), over the tape's life
         self.refusals: list[str] = []       # what the limit could not determine, once each (`Trace.refusals`)
         self.pending: set[str] = set()      # refusals raised since the last `record` (or backward step)
         self.unread: frozenset = frozenset()    # the running backward pass's unread node ids (`backward`)
@@ -747,9 +742,25 @@ class Tape:
         out = Series(floor=self._sum_floor(g.floor, dims, kept, collapse))
         for e, t in g.terms.items():
             for c, p, d in t.parts():
-                total, second = (c, None) if mapfn is None else (_cancelled(mapfn(c), mapfn(c.abs())), mapfn(c * c))
+                total, second = (c, None) if mapfn is None else (
+                    self._cancelled(name, mapfn(c), mapfn(c.abs())), mapfn(c * c))
                 self._add_sum(out, e, total, p, dims, kept, second, name, d, t.origin, collapse, fluctuations, kind)
         return out.prune()
+
+    def _cancelled(self, name: str, total: torch.Tensor, size: torch.Tensor) -> torch.Tensor:
+        """``total`` with its nonzero entries within `ROUNDING` of ``size`` exactly zero, recorded in `cancelled`:
+        ``size`` is at most the sum of the |terms| ``total`` sums (the same map of them with nonnegative weights, or of
+        a sign-flipped twin, `_signs`). A float criterion, stated wherever it decides (`program.ROUNDING_READ_AS_ZERO`)."""
+        rounding = (total != 0) & (total.abs() <= ROUNDING * size.abs())
+        if bool(rounding.any()):
+            self.cancelled.add(name or "an unnamed sum")
+        return torch.where(rounding, torch.zeros_like(total), total)
+
+    def _flushed(self, name: str, series: Series, reference: float, sizes: dict) -> Series:
+        """`Series.flush` against ``sizes``, an entry it reads as exactly zero recorded in `cancelled`."""
+        if any(bool(series.cancelled(e, sizes).any()) for e in series.small(reference)):
+            self.cancelled.add(name)
+        return series.flush(reference, sizes)
 
     def _sum_floor(self, floor: Floor | None, dims, kept, collapse=None) -> Floor | None:
         """``floor`` through a sum over the particles of ``dims`` (`_add_sum`)."""
@@ -985,7 +996,7 @@ class Tape:
                                     back.append(squared(cg * cg)[0])
                             if bool(((back[0] != 0) & (back[0].abs() <= ROUNDING * peak * float(cg.abs().max()))).any()):
                                 once = once or through(co)      # a sum over rows that cancel: certified by its twin
-                                back[0] = _cancelled(back[0], once(cg * _signs(cg))[0])
+                                back[0] = self._cancelled(inp.name, back[0], once(cg * _signs(cg))[0])
                             origin = derivation_origin((eg, g, tg), (eo, other, to))
                             self._add_gradient(out, node, inp, eg + eo + shift, back[0], pg, po,
                                                back[1] if squares else None, dg | do, origin)
@@ -1219,9 +1230,10 @@ class Tape:
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None, radial: tuple | None = None,
-               active: list[bool] | None = None, all_orders: bool = False) -> Node:
+               active: list[bool] | None = None, all_orders: bool = False, smoothness: list | None = None) -> Node:
         """Expand a smooth map and its VJP; ``radial`` supplies a normaliser's closed-form radial identity and
-        ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on."""
+        ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on; ``smoothness``
+        (`series.smooth`): the VJP has one continuous derivative fewer."""
         self._keeps_axes(inputs, axes, name)
         likes = [x.zeros(self.dtype) for x in inputs]
         roles = [None] * len(inputs)
@@ -1230,7 +1242,8 @@ class Tape:
         if linear is not None:
             roles[linear] = "linear"
         value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, like=likes, roles=roles,
-                              all_orders=all_orders or radial is not None, name=name, active=active)
+                              all_orders=all_orders or radial is not None, name=name, active=active,
+                              smoothness=smoothness)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
         node.set_noise(lambda: noises(inputs))
@@ -1239,6 +1252,7 @@ class Tape:
         if radial is not None and inputs[0].value.lead == 0:
             return self.record(node, list(inputs), lambda out: self._radial(fn, inputs[0], out, *radial), exact=True)
         active = [True] * len(inputs) if active is None else active
+        rougher = None if smoothness is None else [None if k is None else k - 1 for k in smoothness] + [None]
 
         def vjp(g: Series):
             outs = [Series() for _ in inputs]
@@ -1264,7 +1278,7 @@ class Tape:
                 def pulled(cotangents: torch.Tensor) -> Series:
                     return series_smooth(pull, values + [Series.of(cotangents)], derivative_degrees + [1], shift=shift,
                                          roles=derivative_roles, all_orders=True, like=likes + [cotangents],
-                                         name=f"{name} VJP input {i}", active=active + [True])
+                                         name=f"{name} VJP input {i}", active=active + [True], smoothness=rougher)
                 stacked = torch.stack([c for _, c, *_ in parts])
                 batch = pulled(stacked)
                 for k, (eg, _, pg, dg, source_origin) in enumerate(parts):
@@ -1273,7 +1287,8 @@ class Tape:
                         outs[i].add_parts(eg + e, [(c[k], par_mul(p, pg), dg | d) for c, p, d in term.parts()], origin)
                 outs[i].floored(product_floor(Series(g.terms), batch))
                 if outs[i].small(_scale(g)):
-                    outs[i].flush(_scale(g), _sizes(pulled(stacked * _signs(stacked)), [eg for eg, *_ in parts]))
+                    self._flushed(inputs[i].name, outs[i], _scale(g),
+                                  _sizes(pulled(stacked * _signs(stacked)), [eg for eg, *_ in parts]))
             # Keep each cotangent part's retained window here; Node.accept combines and prunes the total gradient.
             return [self._rescale_broadcast(o, node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
@@ -1328,7 +1343,7 @@ class Tape:
                                           total(cf * cf * cg * cg), name, df | dg, origin,
                                           groups=1 if split is None else split[1])
             return series_bilinear(lambda r, m: r * m, rho, moment.prune())
-        return [Pull([], cov.flush(_scale(g), sizes).prune(), [radial], over, split)]
+        return [Pull([], self._flushed(name, cov, _scale(g), sizes).prune(), [radial], over, split)]
 
 
 def _diagnose_radial(radial: Series, rest: Series) -> Series:

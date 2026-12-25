@@ -27,8 +27,9 @@ from .cached import cache
 from .known_misses import listed
 from .tp_primitive_cases import (ALIBI_BASE, MHC_VIRTUAL, _alibi_attention, _buffer_limit_model, _mhc_compare,
                                 _physical_layout_cases, _stored, pairwise_scores)
-from .tp_checks import Family, Sizing, assert_decided, data, limit_vs_finite, series_at
+from .tp_checks import Family, Sizing, assert_decided, data, limit_vs_finite, series_at, smooth_block
 from tensor_engine.model_zoo.models import dropout_mlp
+from tensor_engine.tp.program import NEGATIVE_RESIDUAL, ROUNDING_READ_AS_ZERO
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import UNDETERMINED
 from .tp_models import lerp_offset, shared_kv_attention
@@ -388,11 +389,12 @@ def test_score_bias_limit_training(optimizer):
                           ratios=(16, 32), seeds=Sizing(16, 0.24, 73))
     with Family() as family:
         family.converges(cmp)
+        stated = (NEGATIVE_RESIDUAL,)       # (sgd: W_hidden's conditioning)
         for ratio in cmp.ratios:
-            checked = {(step, key[0]) for step, key in family.match(cmp, ratio)}
+            checked = {(step, key[0]) for step, key in family.match(cmp, ratio, stated=stated)}
             assert {(0, "biased"), (1, "biased"), (2, "biased")} <= checked
             # the gradient falls like 1/r, below the default floor at r = 32: compare it at its own scale
-            assert (0, ("grad biased", 0)) in family.match(cmp, ratio, {"grad biased"}, floor=0)
+            assert (0, ("grad biased", 0)) in family.match(cmp, ratio, {"grad biased"}, floor=0, stated=stated)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, MUON], ids=lambda o: o.name)
@@ -628,7 +630,8 @@ def test_position_reduce_removed_axis_limit_matches_finite_width():
     expected = {(0, "mean"), (0, "W_hidden"), (0, "grad mean"),
                 (0, "grad W_hidden"), (0, "grad W_out"), (1, "W_hidden")}
     with Family() as family:
-        assert expected <= {(step, key[0]) for step, key in family.match(cmp, 32, {name for _, name in expected})}
+        assert expected <= {(step, key[0]) for step, key in family.match(cmp, 32, {name for _, name in expected},
+                                                                         stated=(NEGATIVE_RESIDUAL,))}
 
 
 def test_zero_limit_has_exact_values_and_backward_runs():
@@ -983,7 +986,7 @@ def _hyper_residual_limit():
     noise there into full steps, so both sides run with a damping of 1e-6 (far above rounding, far below the gradients)."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     tokens, targets, _ = data(positions=6)
-    graph = conformance_graph()
+    graph = smooth_block(conformance_graph())
     return graph, limit_vs_finite(graph, ADAM, {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}, tokens, targets, 2,
                                   base_depth={"stream": 2}, eps=1e-6, ratios=(32,), other={"depth": 1.0},
                                   gradients=True, seeds=Sizing(32, 0.20, 14))
@@ -1002,7 +1005,7 @@ def test_hyper_residual_limit():
     graph, cmp = _hyper_residual_limit()
     with Family() as family:
         family.match(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
-                     refusals=(UNDETERMINED,))
+                     stated=(ROUNDING_READ_AS_ZERO,), refusals=(UNDETERMINED,))
     refused = _refusals(cmp)
     # `onset.block_null` is "zero in some block"; `invariant_layers` says which: the mixing gates in block 0 only
     gates = ("S_res", "W_res")
@@ -1022,15 +1025,14 @@ def test_hyper_residual_limit():
                 | {(n, "value") for n in after | per(gates, "__0", "__1") | {
                     "an op on B@0, copies@0", "an op on B@1, res@0", "an op on C@1, W_down@1", "an op on unnamed values"}})
     # the head's pre-gate step-1 gradient (finite width's in every seed): the limit refuses it, with what it feeds and
-    # what reaches it, in at least one draw (`listed`: it decides it on the draw's sampled residue, rate undiagnosed)
+    # what reaches it, in the draws that do not decide it on their sampled residue (`listed`, rate undiagnosed: with
+    # the smooth block, none of these draws)
     head = per(("W_head_pre", "S_head_pre"), "__0")
     missed = ({(n, "gradient") for n in head | per(("W_head_pre", "S_head_pre"), "@0") | {"head_pre@0", "xf@0"}}
               | {(n, ph) for n in head for ph in ("update 2", "value")})
-    assert listed("tp limit hyper residual") and set(refused) == expected | missed
+    assert listed("tp limit hyper residual") and expected <= set(refused) <= expected | missed
     draws = tuple(range(cmp.sizing.seeds))
     assert all(cmp.refused_in[refused[pair]] == draws for pair in expected)
-    some = {cmp.refused_in[refused[pair]] for pair in missed}
-    assert all(some), some
     # every draw, those that compute it (r^-1 or zero to rounding) included, leaves that gradient undetermined: the
     # expected refusals upstream mark it, so no draw reports a value finite width would contradict
     for name in ("W_head_pre", "S_head_pre", "head_pre", "xf"):
@@ -1052,7 +1054,7 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     from .tp_checks import series_at
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
-    graph = conformance_graph(random_biases=True, eps=0.0)
+    graph = smooth_block(conformance_graph(random_biases=True, eps=0.0))
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,
@@ -1114,8 +1116,10 @@ def test_ready_copy_deviation_orders_are_reported():
     smaller = [(name, step) for name in ("xh@n", "W_pre@n", "S_pre@n", "A@n", "W_post@n", "S_post@n", "C@n", "W_res@n",
                                          "S_res@n", "B@n", "res@n", "xf@n", "W_head_pre@n", "S_head_pre@n", "head_pre@n")
                for step in (1, 2)]
-    # the orders read before the refusal (a rounding-size r^0 term hides none of them, `compare.lead_past_rounding`)
+    # the orders read before the refusal: each gate's Gaussian init (A: through W_pre's) differs between the streams at
+    # r^-1/2, its r^0 step is the copies' common one (a rounding-size r^0 residue hides no order, `lead_past_rounding`)
     read = {("W_pre@n", 1), ("S_pre@n", 1), ("A@n", 1), ("W_post@n", 1), ("S_post@n", 1)}
+    assert all(row.coef > 0.1 for row in rows if row.quantity == "deviation" and (row.name, row.step) in read)
     # C@n's step-1 order rests on a rounding-scale cancellation (W_up's unit gain squared times its fan-in, 1 +- 1 ulp):
     # -1/2 or undecided by one ulp of that gain (docs/todo.md, TP pruning at roundoff)
     noise = ("C@n", 1)
@@ -1281,7 +1285,7 @@ def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_head
     with Family() as family:     # the controls: the missing sum
         assert {(r, key) for r, names in ((64, {"grad W_k", "grad W_v"}), (128, {"grad W_v"}))
                 for key in family.match(cmp, r, names, faults=(2.7 * (r / 64) ** 0.5,),
-                                        stated=(FIXED_EPS_PARTICLES,))} == {     # q_norm's eps
+                                        stated=(FIXED_EPS_PARTICLES, NEGATIVE_RESIDUAL))} == {     # q_norm's eps
             (64, (0, ("grad W_k", 0))), (64, (0, ("grad W_v", 1))), (128, (0, ("grad W_v", 0))),
             (128, (0, ("grad W_v", 1)))}
     assert cmp.rows[(0, ("grad W_v", 0))]["lim"][128] > 1e-3     # block 0's value gradient: a converged nonzero limit
@@ -1596,7 +1600,8 @@ def test_attnres_limit():
                           other={"depth": 1.0}, derivation=derive_for(graph, ADAM), seeds=Sizing(32, 0.07, 12))
     with Family() as family:
         family.match(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
-                     at_least=8, stated=(NORMALISER_TAIL, FIXED_EPS_PARTICLES), refusals=(UNDETERMINED,))   # qk norms
+                     at_least=8, stated=(NORMALISER_TAIL, FIXED_EPS_PARTICLES, ROUNDING_READ_AS_ZERO),   # qk norms
+                     refusals=(UNDETERMINED,))
     # the first read's zero-init query reads a one-entry stack: its gradient is exactly zero (finite width: 0 at
     # r = 8, 32, 128) but cancels above its floor (the TP limit cannot prove it: a one-entry softmax's zero derivative
     # is not a parity fact), and Adam steps it by an unknown O(lr)
@@ -1614,7 +1619,8 @@ def test_gradients_match_finite_width(case):
         graph, base = attnres_graph(layers=1), {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
         extra = {"base_depth": {"stack": 2}, "other": {"depth": 1.0}, "derivation": derive_for(graph, ADAM)}
         seeds = Sizing(16, 0.20, 11)
-        stated, refusals = (FIXED_EPS_PARTICLES,), (UNDETERMINED,)     # qk norms; the first read's zero-init query
+        # qk norms, a cancelling sum; the first read's zero-init query
+        stated, refusals = (FIXED_EPS_PARTICLES, ROUNDING_READ_AS_ZERO), (UNDETERMINED,)
     elif case == "moe":
         from tensor_engine.primitives.route import moe_block
         tokens, targets, _ = data(positions=8)
@@ -3362,7 +3368,7 @@ def test_pairwise_scores_through_growing_regroups_and_copies_match_finite_width(
     with Family() as family:
         for ratio in cmp.ratios:
             # the gradients fall below the default floor; under expand probs' step-1 change is undetermined
-            compared = family.match(cmp, ratio, names, at_least=3, floor=0,
+            compared = family.match(cmp, ratio, names, at_least=3, floor=0, stated=(NEGATIVE_RESIDUAL,),
                                     refusals=(UNDETERMINED,) if kind == "expand" else ())
             assert {(0, "grad scores")} <= {(step, key[0]) for step, key in compared}
 

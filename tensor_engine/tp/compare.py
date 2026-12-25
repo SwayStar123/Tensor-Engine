@@ -36,7 +36,7 @@ from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, ini
 from ..solve import DerivationError
 from . import BASE_EPS, MOVED_TOL
 from .nulltest import PARTICLE_UNCALIBRATED, particle_dominated, particle_t, particle_threshold
-from .program import LimitModel, Trace, to_scalar
+from .program import ROUNDING_READ_AS_ZERO, LimitModel, Trace, to_scalar
 from .series import UNDETERMINED, Series
 
 
@@ -107,9 +107,11 @@ def rounding(coefficient: float, reference: float) -> str | None:
     return UNRESOLVED if coefficient <= ZERO_TOL * reference else None
 
 
-def lead_past_rounding(series_by_layer: list[Series], reference: float) -> tuple[Fraction | None, float, str | None]:
+def lead_past_rounding(series_by_layer: list[Series], reference: float, trace: Trace,
+                       where: str) -> tuple[Fraction | None, float, str | None]:
     """`lead_over_layers` with the orders that are `rounding` "zero" beside ``reference`` passed over (an exact
-    cancellation's residue hides no lower order), and how the order found reads (`rounding`)."""
+    cancellation's residue hides no lower order), and how the order found reads (`rounding`). A nonzero order passed
+    over is a float read as zero: stated at ``where`` (`ROUNDING_READ_AS_ZERO`)."""
     orders = {e for s in series_by_layer for e, t in s.terms.items() if s.decided(e, t)}
     for e in sorted(orders, reverse=True):
         sq = [s.terms[e].coef.double().pow(2).mean().item() for s in series_by_layer if e in s.terms]
@@ -117,6 +119,8 @@ def lead_past_rounding(series_by_layer: list[Series], reference: float) -> tuple
         small = rounding(c, reference)
         if small != "zero":
             return e, c, small
+        if c and (where, ROUNDING_READ_AS_ZERO) not in trace.stated:
+            trace.stated.append((where, ROUNDING_READ_AS_ZERO))
     return None, 0.0, None
 
 
@@ -143,7 +147,7 @@ def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | 
         prev, cur = by_tensor(trace.values[t - 1]), by_tensor(trace.values[t])
         for name in cur:
             e, c, small = lead_past_rounding([b - a for a, b in zip(prev[name], cur[name])],
-                                             lead_over_layers(cur[name])[1])
+                                             lead_over_layers(cur[name])[1], trace, f"{name} (change {t})")
             if small is not None:
                 for key in (key for key in trace.values[t] if key[0] == name):
                     trace.refused[("delta", t, key)] = trace.refused.get(("delta", t, key), frozenset()) | {small}
@@ -218,7 +222,8 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
             series = [value - value.map(lambda x: x.mean(coordinate, keepdim=True)) for value in values]
             if not series:
                 raise ValueError(f"copy deviation {name}@{axis}: tensor is absent from TP trace step {step}")
-            actual, coefficient, small = lead_past_rounding(series, lead_over_layers(values)[1])
+            actual, coefficient, small = lead_past_rounding(series, lead_over_layers(values)[1], trace,
+                                                            f"{name}@{axis} (deviation {step})")
             verdict = "agree" if actual == claim else "TP LARGER" if claim is None or (
                 actual is not None and actual > claim) else "TP smaller"
             row = Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict,

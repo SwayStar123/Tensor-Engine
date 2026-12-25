@@ -2996,6 +2996,7 @@
   "tests/test_tp_claim_bridge.py": [0.02, 0.01],
   "tests/test_tp_clamped_norm.py": [0.28, 0.01],
   "tests/test_tp_compare_conventions.py": [0.0, -0.0],
+  "tests/test_tp_exact_orders.py": [0.1, 0.0],
   "tests/test_tp_exact_zeros.py": [1.11, 0.01],
   "tests/test_tp_finite_slopes.py": [0.0, -0.0],
   "tests/test_tp_grouped.py": [2.55, 0.03],

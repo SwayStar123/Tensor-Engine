@@ -45,6 +45,13 @@ def data(batch=2, positions=8, vocab=16, dense=None, seed=0):
     return tokens, targets, inputs
 
 
+def smooth_block(graph, name: str = "act", fn: str = "gelu"):
+    """``graph`` with its block's activation ``name`` a smooth one: through a kinked one every gradient is unknown a
+    quarter order below its lead (`tp.series.kink_order`), above the r^-1/2 the gates' gradients are read at."""
+    graph.tensors[name].producer.attrs["fn"] = fn
+    return graph
+
+
 def assert_decided(rows) -> None:
     """Some row is decided and none refused (a refused run would pass "no real rows" vacuously). ``rows``: `Row`s, or a
     {key: kind} dict. A decided row is agree, real or onset."""

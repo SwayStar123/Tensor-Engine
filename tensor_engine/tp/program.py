@@ -12,9 +12,9 @@ computation on arrays, its parameter's init and its base constants (its primitiv
 `tensor_engine.primitives`), the inputs' encodings (`torch_ops.ENCODINGS`), the repeated blocks
 (`roles.blocks`) and each stream's block count (`torch_model.Shape.blocks`). Which series operation an
 op is (a moment over growing dims, a smooth map expanded in r, a fixed linear map, a sum) is its
-primitive's `limit`; Gaussian conditioning, parities and the update terms are here. Two properties of a
-smooth map, being odd and its degree of positive homogeneity, are probed numerically on the executed
-function.
+primitive's `limit`; Gaussian conditioning, parities and the update terms are here. Three properties of a
+smooth map, being odd, its degree of positive homogeneity and whether its derivative jumps, are read from its
+primitive's declarations (`symmetry`, `Primitive.kinked`), never probed.
 
 Scope and approximations (each one says where a mismatch with finite width could come from):
 * width -> infinity at fixed batch, positions, depth and number of steps (TP's limit);
@@ -70,11 +70,11 @@ from ..primitives.base import sign_symmetric_draw, weight_std
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
-from . import BASE_EPS
+from . import BASE_EPS, MOVED_TOL
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .series import (MAX_PARTS, UNDETERMINED, WINDOW, Families, Origin, Saturated, Scalar, Series, Term, kept, merged,
+from .series import (MAX_PARTS, ROUNDING, UNDETERMINED, WINDOW, Families, Origin, Saturated, Scalar, Series, Term, kept, merged,
                      par_generic, par_merge, par_mul, smooth as series_smooth, sum_origin)
 from .slices import Slices
 from .spaces import split
@@ -102,6 +102,18 @@ INDEPENDENT_COORDINATES = Stated(
     "independent summed coordinates",
     "without fluctuations, an init fluctuation recorded for a zero-limit sum, or carried through a reduction, is an RMS "
     "estimate reading the summed coordinates as independent and centred (sqrt(n)), not derived from their covariance")
+
+ROUNDING_READ_AS_ZERO = Stated(
+    "rounding read as zero",
+    f"a float sum within {ROUNDING:g} of a lower bound of the sum of the |terms| it adds (`Tape._cancelled`), or a "
+    f"recomputed value's change within {MOVED_TOL:g} of the value (`compare.rounding`), is read as an exact "
+    "cancellation's rounding: exactly zero. A true coefficient that small would be read as zero too")
+
+NEGATIVE_RESIDUAL = Stated(
+    "negative conditioning residual",
+    "a direction whose residual, after the moments its parity makes exactly zero in the limit are zeroed, comes out "
+    "negative in the sample (its in-sample odd moments exceed it) is given no fresh Gaussian part: its true residual "
+    "is not determined")
 
 
 def to_scalar(m, ratios: dict) -> Scalar:
@@ -897,7 +909,8 @@ class LimitModel:
                all_orders: bool = False) -> Node:
         """A smooth map of the op's one input, of its declared degree and oddness (`symmetry`); where the degree moves
         the expansion point (an input not of order 0), the value rests on what the declaration states. A map of several
-        inputs' combination declares neither (`undeclared`). ``radial``: a normaliser's."""
+        inputs' combination declares neither (`undeclared`). ``radial``: a normaliser's. A map whose derivative jumps
+        (`Primitive.kinked`) is continuous, no more: its expansion's remainder is the unknown part (`series.smooth`)."""
         if len(op.inputs) != 1:
             undeclared(x, name)
         degree, odd, stated = symmetry(op) if len(op.inputs) == 1 else (None, False, ())
@@ -905,7 +918,7 @@ class LimitModel:
             for premise in stated:
                 self.rests_on(name, premise)
         return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial,
-                                all_orders=all_orders)
+                                all_orders=all_orders, smoothness=[0 if of(op).kinked(op) else None])
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)
@@ -1380,6 +1393,11 @@ class LimitModel:
             for v in values.values():
                 v.clear()
         record(t)       # a run stopped by `Saturated`: its last update's products (a full run: a repeat, no change)
+        for name in sorted(self.tape.cancelled):
+            self.rests_on(name, ROUNDING_READ_AS_ZERO)
+        for m in matrices:
+            if m.gauss is not None and m.gauss.negative:
+                self.rests_on(m.key, NEGATIVE_RESIDUAL)
         self.tape.clear()
         trace.resolution = self.resolution
         unreached = take_unreached()

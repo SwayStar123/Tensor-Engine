@@ -17,7 +17,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.physical_layout import PhysicalLayout
 
 from .cached import cache
-from .tp_checks import data
+from .tp_checks import data, smooth_block
 
 
 
@@ -42,7 +42,7 @@ def _mhc_compare(virtual: int = MHC_VIRTUAL):
     from tensor_engine.tp.compare import compare
 
     tokens, targets, _ = data(positions=4)
-    graph = conformance_graph(eps=0.0)
+    graph = smooth_block(conformance_graph(eps=0.0))
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     rows = compare(
         graph, derivation, parameterize(derivation, ADAM), ADAM,
