@@ -1163,6 +1163,11 @@ class Primitive:
         from ..defn.structure import use
         return use(op).propagation_fans
 
+    def span_map(self, op: Op) -> tuple[tuple, tuple] | None:
+        """(in dims, out dims) where the op is one fixed linear map W of those trailing feature dims, y = W x at every
+        use, so its weight gradient is sum_u delta_u x_u^T (`span`); None: not one, no span bound through it."""
+        return None
+
     def applies_matrix(self, op: Op) -> bool:
         """Whether its parameter is a weight matrix applied to its input (W x): summed against it and indexing what it
         writes (`param_roles` "in" and "out"). Such a parameter is a random source at init unless zero-initialised, its

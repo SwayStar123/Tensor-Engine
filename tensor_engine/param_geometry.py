@@ -323,8 +323,10 @@ class ParamGeometry:
     that rank too; ``input_drifts``: some bounded use's inputs depend on trained parameters (`input_set.drifting`).
     ``routed``: each use's `Share` of the positions selecting a routed member of a stack (None: not routed,
     `member_share`). ``base_*``: those counts at the trace's base build (None: unknown). ``norm``: its `ParamNorm`
-    (None only for a geometry built by hand). ``use_batch``: the batch factor of ``uses`` where `Graph.along` recorded
-    its uses' (`graph.batch_factor`; None: read off ``uses``)."""
+    (None only for a geometry built by hand). ``input_span`` / ``output_span``: the dimension the uses' inputs and
+    output gradients span at most per step (`span.param_spans`; None: not read), capping that rank too. ``use_batch``:
+    the batch factor of ``uses`` where `Graph.along` recorded its uses' (`graph.batch_factor`; None: read off
+    ``uses``)."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"
@@ -342,6 +344,8 @@ class ParamGeometry:
     lookup_side: str | None = None
     class_readout_side: str | None = None
     use_batch: Mono | None = None
+    input_span: tuple[Mono, int | None] | None = None
+    output_span: tuple[Mono, int | None] | None = None
 
     @property
     def class_readout(self) -> bool:
@@ -497,6 +501,8 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     from .input_set import distinct_inputs, drifting, use_bound
     from .primitives import of
     from .roles import containing, layer_varying
+    from .span import param_spans
+    spans = param_spans(graph)
     distinct, moving = distinct_inputs(graph), drifting(graph)
     held = containing(graph)
     # class logits: a loss input's lone feature dim, not a pairwise score (`validate._objective`)
@@ -568,7 +574,8 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                                   _param_norm(p, applications), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
                                   drifts.get(name, False),
-                                  _support(supports.get(name, ())), lookup_side, readout_sides.get(name), batch)
+                                  _support(supports.get(name, ())), lookup_side, readout_sides.get(name), batch,
+                                  *spans.get(name, (None, None)))
     return out
 
 

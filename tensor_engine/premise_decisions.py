@@ -48,20 +48,21 @@ def apply(d, optimizer=None) -> None:
     """Decide each registered premise ``d`` states (`decides`): those on the graph alone without ``optimizer``, those
     on the optimizer's step with it."""
     from .solve import decide, refute_premise, withhold     # cycle: solve applies this module
-    refuted, held = set(), set()
+    refuted, held, refused = set(), set(), set()
     for name, (decider, transform) in DECIDERS.items():
         if transform != (optimizer is not None):
             continue
         for statement in _statements(d, name):
             rulings: Iterable[Ruling] = decider(d, statement, optimizer) if transform else decider(d, statement)
             for ruling in rulings:
-                if (ruling.site, statement.name) in refuted | held:     # ruled under another statement of the name
+                if (ruling.site, statement.name) in refuted | held | refused:     # ruled under a same-name statement
                     continue
                 if ruling.holds:
                     decide(d, statement, Decision.DERIVED, f"{ruling.site}: {ruling.reason}")
                     held.add((ruling.site, statement.name))
                     continue
-                tensor = d.graph.tensors.get(ruling.site)
+                # an optimizer premise's site is a parameter, which may share its output's name
+                tensor = None if transform else d.graph.tensors.get(ruling.site)
                 if tensor is not None and tensor.producer is not None:
                     decided, refusal = refute_premise(tensor.producer, d, statement, (ruling.reason, ruling.ray))
                 else:
@@ -71,16 +72,17 @@ def apply(d, optimizer=None) -> None:
                     refusal = NotDerived(f"{reason} (refuted premise: {statement.name})", (ruling.site,))
                 decide(d, decided, decided.outcome, decided.reason)
                 d.issues.append(refusal)
-                refuted.add((ruling.site, statement.name))
-    if held:
-        _discharge(d, held)
+                # a transform's premise is refused at its parameter alone: `withhold` would drop it from every one
+                (refused if transform else refuted).add((ruling.site, statement.name))
+    if held | refused:
+        discharge(d, held | refused)
     if refuted:
         withhold(d, refuted)
 
 
-def _discharge(d, held: set[tuple[str, str]]) -> None:
-    """Drop each held premise at its sites: from the parameters it is held at, from a statement's ``at``, and the
-    statement itself once it is left at no site and no parameter."""
+def discharge(d, held: set[tuple[str, str]]) -> None:
+    """Drop each premise decided at a site there: from the parameters it is decided at, from a statement's ``at``,
+    and the statement itself once it is left at no site and no parameter."""
     d.param_stated = {p: tuple(s for s in items if (p, s.name) not in held) for p, items in d.param_stated.items()}
     kept = {s.name for items in d.param_stated.values() for s in items}
     names = {name for _, name in held}

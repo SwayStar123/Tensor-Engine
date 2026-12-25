@@ -357,6 +357,10 @@ class Linear(MatrixUse):
     builders = ("linear", "conv")
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
+    def span_map(self, op):
+        # a convolution mixes positions, a lookup may renormalise its rows, a batched stack's members differ
+        return fan_dims(op) if executes_plain_linear(op) and "batched" not in op.attrs else None
+
     @staticmethod
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
                scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
