@@ -515,7 +515,7 @@ PLANTS = {
     "tensor_engine.frontend:_compare_check_outputs": (
         Plant(lambda: frontend._compare_check_outputs([VALUE], [VALUE, VALUE]),
               lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError),
-        # each pair is compared, under the scale the check computes
+        # the outputs reach the tensor comparer
         Plant(lambda: frontend._compare_check_outputs([VALUE], [2 * VALUE]),
               lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError,
               via="tensor_engine.frontend:_compare_check_tensor")),
@@ -525,7 +525,7 @@ PLANTS = {
         for graph in (VALUE + 1e-6, VALUE.reshape(1, 4), VALUE.clone().fill_(float("nan")))),
     "tensor_engine.frontend:_compare_check_gradients": (
         Plant(lambda: _rerouted(_detached_input), _unread_input, raises=FrontendError),    # neither side reaches ``z``
-        # every parameter's projected gradient is compared
+        # a parameter's projected gradient reaches its comparer
         Plant(lambda: _rerouted(_bent_gradient), lambda: _rerouted(lambda model, inputs, outputs: outputs),
               raises=FrontendError, via="tensor_engine.frontend:_compare_one_projection_gradients")),
     "tensor_engine.frontend:_compare_check_gradients.<locals>.module_gradients_of": Plant(
