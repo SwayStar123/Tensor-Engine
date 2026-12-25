@@ -8,7 +8,7 @@ from torch import nn
 from tensor_engine import frontend, trace
 from tensor_engine.errors import FrontendError
 from tests.frontend_cases_layout import AXES as MASK_AXES, MaskedAttention, attention_example
-from tests.frontend_cases_params import AXES as FUSED_AXES, FusedProjection, tokens_example
+from tests.frontend_cases_params import AXES as FUSED_AXES, STATE, FusedProjection, tokens_example
 from tests.frontend_cases_split import conv_example
 from tests.plants import Plant
 from tests.test_frontend_cases_misc import AXES as NOISE_AXES, DATA, Noisy
@@ -112,13 +112,14 @@ def _masked(form: str):
 
 
 def _fused(offset: int):
-    return trace(lambda width: FusedProjection(width, offset=offset), tokens_example, None, {"u": "BTF"},
+    """A projection to 2 width + STATE + ``offset`` features, its first width read: a power law at -STATE alone."""
+    return trace(lambda width: FusedProjection(width, offset=offset, split=False), tokens_example, None, {"u": "BTF"},
                  axes=FUSED_AXES)
 
 
 PLANTS = {
     "tensor_engine.frontend:_Builder.dim": Plant(
-        lambda: _fused(0), lambda: _draw("clean"), raises=FrontendError),
+        lambda: _fused(0), lambda: _fused(-STATE), raises=FrontendError),
     "tensor_engine.frontend:_Builder.random_draw": tuple(
         Plant(lambda form=form: _noisy(form), lambda: _draw("clean"), raises=FrontendError)
         for form in ("uniform", "bernoulli", "mean", "stacked")),

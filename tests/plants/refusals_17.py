@@ -99,8 +99,10 @@ PLANTS = {
                                                [(Mono.of(batch=2), None, "W")], DerivationError),
     "tensor_engine.graph:exact_count.<locals>.leaf": Plant(lambda: _leaf()(GROWING), lambda: _leaf()(FIXED),
                                                            raises=_Unfixed),
+    # x0 <= 1: -x0 is unbounded above; no point of the infeasible rows, no ray of the bounded x0
     "tensor_engine.lp:recession": guards(recession, ([({0: F(1)}, F(1))], 1, {}, {0: F(-1)}),
-                                         [(INFEASIBLE, 1, {}, {0: F(-1)})], Inexact),
+                                         [(INFEASIBLE, 1, {}, {0: F(-1)}), ([({0: F(1)}, F(1))], 1, {}, {0: F(1)})],
+                                         Inexact),
     "tensor_engine.max_norm:Log.of": guards(Log.of, (2,), [(0,)]),
     "tensor_engine.defn.stochastic:_shift": guards(_lineage, (False,), [(True,)], DerivationError),
     "tensor_engine.rules_data:_load_rational_data": guards(_load_rational_data, ({"numerator": 1, "denominator": 2},

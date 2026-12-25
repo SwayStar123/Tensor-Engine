@@ -119,13 +119,16 @@ def _layout_graph() -> Graph:
     return g
 
 
-def _bias(flagged: bool):
+def _bias(buffer: str | None):
+    """`executed_bias` of a route selecting on scores plus a bias, read from the module buffer ``buffer`` (None: the
+    graph names none)."""
     g = Graph()
     members = g.dim("members", base_size=4)
     scores = g.input("scores", members, encoding="dense")
     values = g.input("values", (members, g.dim("n", width=1)), encoding="dense")
-    op = g.route(scores, values, members, g.dim("top", base_size=2), "routed", selection_bias=flagged).producer
-    return executed_bias(op, None)
+    op = g.route(scores, values, members, g.dim("top", base_size=2), "routed", selection_bias=True,
+                 buffer=buffer).producer
+    return executed_bias(op, {"load": torch.zeros(4)}.__getitem__)
 
 
 @functools.cache
@@ -178,8 +181,8 @@ def _tail_refusal(steps=(1, 1), why=None, blind=()):
 
 PLANTS = {
     "tensor_engine.fx_ops:call_key": (
-        Plant(lambda: call_key("output", None), lambda: call_key("call_method", "relu"), fired=lambda key: key is None,
-              silent=lambda key: key == "relu"),),
+        Plant(lambda: call_key("output", None), lambda: call_key("call_function", torch.relu),
+              fired=lambda key: key is None, silent=lambda key: key == "relu"),),
     "tensor_engine.fx_rewrites:_addcmul": tuple(
         Plant(lambda f=f: _mapped(ADDCMUL[f]), lambda: _mapped(ADDCMUL["clean"]), raises=FrontendError)
         for f in ("out", "computed value")),
@@ -200,7 +203,7 @@ PLANTS = {
         Plant(lambda: _latent_rules(_scalar_written), lambda: _latent_rules(_joined), raises=FrontendError)),
     "tensor_engine.calculus:Rotated._unmodelled": (
         Plant(lambda: Rotated(right=False, rank="one")._unmodelled("full"),
-              lambda: Rotated(rank="one", spread=HALF)._unmodelled("one")),
+              lambda: Rotated(right=False, rank="one")._unmodelled("one")),
         Plant(lambda: Rotated(rank="one", spread=HALF)._unmodelled("full"),
               lambda: Rotated(rank="one", spread=HALF)._unmodelled("one"))),
     "tensor_engine.liveness:executed.<locals>.axes": guards(
@@ -214,7 +217,7 @@ PLANTS = {
     "tensor_engine.primitives.residual:Residual.defn.<locals>.execute": guards(_residual_run, ((2, 2, 2, 5),), [
         ((2, 2, 5),), ((2, 2, 5), (2, 2, 2, 5), "permuted scores"), ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores")],
                                                              UnsupportedMeasurementError),
-    "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
+    "tensor_engine.primitives.route:executed_bias": guards(_bias, ("load",), [(None,)]),
     "tensor_engine.primitives.route:Run.__post_init__": guards(Run, (Fraction(5, 4), math.floor), [
         (Fraction(5, 4), round), (Fraction(5, 4), math.trunc)], ValueError),
     "tensor_engine.primitives.route:SelectionTail.refusal": tuple(
