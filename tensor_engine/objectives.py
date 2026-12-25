@@ -18,7 +18,7 @@ REDUCTIONS = ("sum", "mean")
 @dataclass(frozen=True)
 class CotangentNorms:
     """The per-example cotangent's l1 and l2 norms over a boundary's F feature entries, as exponents of F: ||delta||_1
-    ~ F^l1, ||delta||_2 ~ F^l2, entries O(1). Dense (1, 1/2) is every entry Theta(1); cross-entropy's softmax - e_y is
+    ~ F^l1, ||delta||_2 ~ F^l2, the largest entry Theta(1). Dense (1, 1/2) is every entry Theta(1); cross-entropy's softmax - e_y is
     (0, 0) (claims.CE_COTANGENT_NORMS: l1 = 2 (1 - p_y), l2 within a factor 2^1/2 of 1 - p_y)."""
     l1: Fraction
     l2: Fraction
@@ -28,9 +28,9 @@ class CotangentNorms:
             l1, l2 = Fraction(self.l1), Fraction(self.l2)
         except (TypeError, ValueError):
             raise ValueError(f"CotangentNorms: exponents must be fractions, not {self.l1!r}, {self.l2!r}") from None
-        if not (0 <= l2 <= Fraction(1, 2) and max(l2, 2 * l2) <= l1 <= min(1, l2 + Fraction(1, 2))):
-            raise ValueError(f"CotangentNorms({l1}, {l2}): bounded entries need 0 <= l2 <= 1/2 and "
-                             "max(l2, 2 l2) <= l1 <= min(1, l2 + 1/2)")
+        if not (0 <= l2 and 2 * l2 <= l1 <= l2 + Fraction(1, 2)):
+            raise ValueError(f"CotangentNorms({l1}, {l2}): a Theta(1) largest entry needs 0 <= l2 and "
+                             "2 l2 <= l1 <= l2 + 1/2")
         object.__setattr__(self, "l1", l1)
         object.__setattr__(self, "l2", l2)
 
@@ -77,7 +77,7 @@ def norms(objective: Objective) -> CotangentNorms:
     ones, else dense (an undeclared law's entries are read Theta(1) each)."""
     if objective.norms is not None:
         return objective.norms
-    return LAW_NORMS.get(objective.law, CotangentNorms(*DENSE)) if isinstance(objective.law, str) else CotangentNorms(*DENSE)
+    return LAW_NORMS.get(objective.law, CotangentNorms(*DENSE))
 
 
 def cotangent(objective: Objective, t) -> CotangentNorms | None:

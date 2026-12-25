@@ -327,9 +327,10 @@ class Tensor(Editable):
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
     ids: IdMap | None = None            # a lookup input's computed ids, enumerated; None: token ids or not enumerated
     growth: IdGrowth = UNIFORM          # a one-hot input's id law as its dim grows (`Graph.input`'s ``data``)
-    # a loss input read by no op: its objective's cotangent norms over its features (`objectives.cotangent`; None:
-    # dense)
+    # a loss input read by no op, or a tensor whose only reader passes it one's cotangent unchanged: that
+    # objective's cotangent norms over its features (`Graph._carry_cotangents`; None: dense)
     cotangent: CotangentNorms | None = None
+    cotangent_of: str | None = None     # the loss input it is carried from
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
     placement: tuple | None = field(default=None, init=False, repr=False)  # axis links only, never extents
 
@@ -665,8 +666,29 @@ class Graph:
         self.loss_inputs.append(logits)
         self.objectives[logits] = objective
         read_pairs(logits)
-        if not any(logits in op.inputs for op in self.ops):
-            logits.cotangent = cotangent(objective, logits)
+        self._carry_cotangents()
+
+    def _carry_cotangents(self) -> None:
+        """Each unread loss input's cotangent norms (`objectives.cotangent`), carried back through every op that passes
+        its output cotangent unchanged (`defn.diff.passes`) to an input only it reads."""
+        from .defn.diff import passes
+        from .primitives import of
+        from .primitives.base import term_for
+        readers: dict[int, list] = {}
+        for op in self.ops:
+            for x in dict.fromkeys(op.inputs):
+                readers.setdefault(id(x), []).append(op)
+        for t in self.tensors.values():
+            t.cotangent = t.cotangent_of = None
+        for logits, objective in self.objectives.items():
+            t, norms = logits, None if id(logits) in readers else cotangent(objective, logits)
+            while norms is not None:
+                t.cotangent, t.cotangent_of = norms, logits.name
+                op = t.producer
+                definition = None if op is None else term_for(of(op), op)
+                t = next((x for i, x in enumerate(op.inputs) if readers[id(x)] == [op] and x.dims == t.dims
+                          and x not in self.objectives and passes(definition, i)), None) if definition else None
+                norms = None if t is None else norms
 
     # ----- internals ----------------------------------------------------------------
     @staticmethod
@@ -741,8 +763,8 @@ class Graph:
             from .defn.layout import result_placement
             op.output.placement = result_placement(op, definition)
         self.ops.append(op)
-        for x in inputs:
-            x.cotangent = None      # its gradient now has a part no objective bounds
+        if any(x.cotangent is not None for x in inputs):
+            self._carry_cotangents()        # its gradient now has a part no objective bounds
         read_by(op)
         return op.output
 

@@ -6278,6 +6278,10 @@ def _fill_derived(graph: Graph, assumptions: Assumptions) -> Assumptions:
         if not any((projection := alternating.read(primitives.of(op), op)) and not projection.fixed
                    for op in graph.ops):
             raise DerivationError(f"sinkhorn_defect_decay {decay} is declared but the graph has no Sinkhorn with eps > 0")
+    sparse = {t.cotangent_of for t in graph.tensors.values()} - {None}
+    if unread := sorted(set(assumptions.spread_cotangents) - sparse):
+        raise DerivationError(f"spread_cotangents names {unread}, not loss inputs whose cotangent norms are read "
+                              f"(those: {sorted(sparse)})")
     if assumptions.depth_tied is None:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:

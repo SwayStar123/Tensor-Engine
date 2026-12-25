@@ -1,8 +1,8 @@
 """A loss whose per-example cotangent has bounded l1 / l2 norms along its class dim (`objectives.CotangentNorms`,
 cross-entropy's (0, 0)): the backward through the head reads them (`Tensor.cotangent`, `defn.matrix.BACKWARD`), on the
 shipped path (`trace` -> `derive_for` -> `parameterize`). The cells are the preregistered fleet runs': fleet/V05 (the
-hidden gradient behind a CE head is classes^0 at init and after 30 Adam steps, a dense plant's grows) and fleet/X09b
-(the untied readout's graph-only init is n^-1 V^0)."""
+hidden gradient behind a CE head is classes^0, a dense plant's grows) and fleet/X09b (the untied readout's graph-only
+init is n^-1 V^0)."""
 from __future__ import annotations
 
 import warnings
@@ -14,20 +14,21 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, CROSS_ENTROPY, SGD, Assumptions, Mono, Objective, derive_for, parameterize, trace
-from tensor_engine.assumptions import SPREAD_COTANGENT_UPDATES
+from tensor_engine.assumptions import GROWN_ROW_ENVELOPE, SPREAD_COTANGENT_UPDATES
 from tensor_engine.objectives import CotangentNorms
 
 UPSTREAM = ("fc1.weight", "fc2.weight")
 
 
 class MLP(nn.Module):
-    """fleet/V05's model: two tanh layers and a bias-free head over the classes."""
+    """fleet/V05's model: two tanh layers and a head over the classes (``bias``: torch's default head, whose bias passes
+    the cotangent to the linear map unchanged)."""
 
-    def __init__(self, classes, width=32):
+    def __init__(self, classes, width=32, bias=False):
         super().__init__()
         self.fc1 = nn.Linear(8, width, bias=False)
         self.fc2 = nn.Linear(width, width, bias=False)
-        self.head = nn.Linear(width, classes, bias=False)
+        self.head = nn.Linear(width, classes, bias=bias)
 
     def forward(self, x):
         return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
@@ -57,25 +58,28 @@ SPARSE = Objective(_bce, "sum", None, "mean", norms=CotangentNorms(0, 0))
 
 
 @cache
-def _mlp(objective: Objective):
+def _mlp(objective: Objective, bias: bool = False):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         x = torch.randn(32, 8)
-        return trace(MLP, lambda m: (x,), None, {"x": "BF"}, axes={"classes": (4, 8)}, objective=objective).graph
+        return trace(lambda classes: MLP(classes, bias=bias), lambda m: (x,), None, {"x": "BF"},
+                     axes={"classes": (4, 8)}, objective=objective).graph
 
 
 def _classes(m: Mono) -> Fraction:
     return m.get("classes")
 
 
-@pytest.mark.parametrize("objective", [CROSS_ENTROPY, SPARSE], ids=["cross_entropy", "declared_sparse"])
-def test_the_gradient_behind_a_sparse_cotangent_head_is_class_free(objective):
+@pytest.mark.parametrize("objective, bias", [(CROSS_ENTROPY, False), (SPARSE, False), (CROSS_ENTROPY, True)],
+                         ids=["cross_entropy", "declared_sparse", "biased_head"])
+def test_the_gradient_behind_a_sparse_cotangent_head_is_class_free(objective, bias):
     """fleet/V05: the hidden gradient and the upstream weights' gradients are classes^0 (was classes^1), so their
-    Adam eps is classes^0 and their SGD lr carries no inverse class power; the head's own rows keep theirs."""
-    graph = _mlp(objective)
+    Adam eps is classes^0 and their SGD lr carries no inverse class power, resting on the grown rows' envelope."""
+    graph = _mlp(objective, bias)
     adam = derive_for(graph, ADAM)
     for name in (*UPSTREAM, "tanh_1"):
         assert _classes(adam.grad[name]) == 0, (name, adam.grad[name])
+    assert GROWN_ROW_ENVELOPE in adam.stated
     rules = parameterize(adam, ADAM)
     assert all(_classes(rules[name].eps) == 0 for name in UPSTREAM), {n: str(rules[n].eps) for n in UPSTREAM}
     sgd = parameterize(derive_for(graph, SGD), SGD)

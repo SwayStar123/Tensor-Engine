@@ -227,7 +227,7 @@ VARS: dict[str, Callable] = {
     # largest entry over its RMS (`objectives.relative_norms`; absent: dense)
     "cotangent_rms": lambda env: (relative_norms(env.op.output) or (None,) * 3)[0],
     "cotangent_l1": lambda env: (relative_norms(env.op.output) or (None,) * 3)[1],
-    "cotangent_peak": lambda env: (relative_norms(env.op.output, env.op.output.name in env.a.spread_cotangents)
+    "cotangent_peak": lambda env: (relative_norms(env.op.output, env.op.output.cotangent_of in env.a.spread_cotangents)
                                    or (None,) * 3)[2],
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",

@@ -362,6 +362,11 @@ def _ablations(derivation: Derivation):
                     yield f"assumption:propagation:default:{default}", replace(
                         assumptions, propagation=Propagation(value.shares, default))
             continue
+        elif name == "spread_cotangents":
+            for loss in sorted({t.cotangent_of for t in graph.tensors.values()} - {None}):
+                toggled = tuple(n for n in value if n != loss) if loss in value else (*value, loss)
+                yield f"assumption:spread_cotangents:{loss}", replace(assumptions, spread_cotangents=toggled)
+            continue
         elif name == "init_coherent":
             # toggle one part of an op's entry (its summed dims, or its averaged count), keeping the other
             entries = {t.name: dims for t, dims in value}

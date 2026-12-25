@@ -1,9 +1,8 @@
 """A parameter contraction and its transpose, including the split by source of a change."""
 from .. import provenance, rules
-from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, GROWN_ROW_ENVELOPE, PER_BLOCK_ACTION,
-                           SPREAD_COTANGENT_UPDATES,
-                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
-                           UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
+from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, GROWN_ROW_ENVELOPE,
+                           PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
+                           SPREAD_COTANGENT_UPDATES, UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..param_geometry import lookup_growth, lookup_ids
 from ..rulelang import semantics
 from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do,
@@ -129,7 +128,8 @@ RMS, L1 = Else(Var("cotangent_rms"), ONE_), Var("cotangent_l1")
 G_RMS = Sum(G, RMS)
 # the output's entries are the fan-out's (no prefix), so the cotangent's norms are over the sum's own terms
 SPARSE_OVER_FAN_OUT = And(present_(L1), Le(Var("output_size"), FAN_OUT))
-HOLDER = Under((GROWN_ROW_ENVELOPE,), claim("LINEAR_BACKWARD_HOLDER", grown=GROWN, fan_out=FAN_OUT, g=G, l1=L1, factor=K))
+HOLDER = Under((GROWN_ROW_ENVELOPE,),
+               claim("LINEAR_BACKWARD_HOLDER", grown=GROWN, fan_out=FAN_OUT, g=G, l1=L1, factor=K))
 # Hölder below every structure's read: an aligned one (Cauchy-Schwarz over the fan-out, l1 <= sqrt(fan_out) l2), or
 # any where it is at most the CLT sum over the fan-out, which every update gain reaches (`rules.update_gains`)
 HOLDER_BELOW = Or(str_eq(STRUCTURE, "aligned"),

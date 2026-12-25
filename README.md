@@ -159,8 +159,9 @@ traced (a mean or sum over every axis, the batch's included). An outside loss de
 (`"cross_entropy"`, `"mse"`, or a supplied cotangent law) and its reduction over features, positions and batch, e.g.
 `trace(..., objective=MSE)` or `CROSS_ENTROPY` (torch's defaults). A field a coefficient reads and nobody declared is
 refused: under SGD a mean over n features needs an lr n / n0 times a sum's. The backward reads the law's per-example
-cotangent norms over the features (`CotangentNorms`: cross-entropy's l1 and l2 are Theta(1), so nothing upstream of
-the head scales with the class count); a supplied law declares its own (`Objective(norms=...)`), else dense. The change
+cotangent norms over the features (`CotangentNorms`: cross-entropy's l1 and l2 are Theta(1)), carried back through ops that pass it unchanged (a bias,
+an add) to the head's linear map, so nothing upstream of it scales with the class count; a supplied law declares its
+own (`Objective(norms=...)`), else dense. The change
 the readout's init builds is read at its largest entry, so its init is n^-1 V^0; `Assumptions(spread_cotangents=...)`
 reads it in RMS (V^1/2 n^-1) under the stated premise that each step spreads over the classes.
 

@@ -1159,6 +1159,7 @@ EVALUATE = {
         (M.mlp(), {"sinkhorn_defect_decay": Mono.of(bogus=1)}, True),
         (M.mlp(), {"sinkhorn_defect_decay": Mono.of(width=1)}, True),
         (_dense_values(), {"across_overlaps": (("attn", Mono()),)}, True),
+        (M.mlp(), {"spread_cotangents": ("planted",)}, True),
         (M.attention_block(), {}, False)], DerivationError),
     "tensor_engine.solve:_along_assumptions": guards(_along, (False,), [(True,)], DerivationError),
     "tensor_engine.solve:unstepped_graph": guards(_cut, (False,), [(True,)], DerivationError),

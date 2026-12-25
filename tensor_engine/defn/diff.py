@@ -239,6 +239,15 @@ def tangent(defn: Defn, index: int | None, seed: Term | None = None, *, values: 
     return _forward((defn.out,), env, values).get(defn.out)
 
 
+def passes(defn: Defn, index: int) -> bool:
+    """Whether the output cotangent reaches input ``index`` unchanged: its adjoint is the seed, on the output's
+    labels (an add, a bias; not a reduction, a slope or a product)."""
+    a = adjoint(defn).get(index)
+    return (isinstance(a, Differential) and a.labels == defn.out.labels and len(a.args) == 2
+            and isinstance(a.args[0], Slot) and a.args[0].labels == defn.out.labels
+            and isinstance(a.args[1], Const) and a.args[1].value == 1 and a.args[1].scale is None)
+
+
 def reads_value(defn: Defn, index: int | None) -> bool:
     """Whether the output's value reaches input index, or the parameter (None), along operands, recurrence bodies and
     a masked max's eligibility (not only as a shape, `Const.like`, or a fold's stream). Python by choice: it selects

@@ -5,8 +5,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 from __future__ import annotations
 
 from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, BACKWARD_ALIGNMENT, GROWN_ROW_ENVELOPE, OWN_ROW,
-                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
-                           VANISHING_Z_DOT)
+                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE,
+                           UNCORRELATED_COPY_GRADIENTS, VANISHING_Z_DOT)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Linear"
