@@ -1,0 +1,107 @@
+== write c + b_l; buffers identical in every block
+  default
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers coincide | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_2',)
+    forward: {'x': '1', 'inp.weight': '1', 'tanh': '1', 'blocks.stream': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'tanh_1': '1', 'blocks.0.fc.weight': 'L^-1', 'add_2': '1', 'head.weight': 'n^(-1/2)'}
+    executed depth 4: stream rms 0.597 -> 1.408
+    executed depth 16: stream rms 0.597 -> 1.408
+    executed depth 64: stream rms 0.597 -> 1.408
+    executed depth 256: stream rms 0.597 -> 1.408
+  depth_tied=()
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers differ | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_2',)
+    forward: {'x': '1', 'inp.weight': '1', 'tanh': '1', 'blocks.stream': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'tanh_1': '1', 'blocks.0.fc.weight': 'L^-1', 'add_2': '1', 'head.weight': 'n^(-1/2)'}
+    executed depth 4: stream rms 0.597 -> 1.408
+    executed depth 16: stream rms 0.597 -> 1.408
+    executed depth 64: stream rms 0.597 -> 1.408
+    executed depth 256: stream rms 0.597 -> 1.408
+  depth_coherence=INDEPENDENT
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers coincide | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_2',)
+    forward: {'x': '1', 'inp.weight': '1', 'tanh': '1', 'blocks.stream': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'tanh_1': '1', 'blocks.0.fc.weight': 'L^(-1/2)', 'add_2': '1', 'head.weight': 'n^(-1/2)'}
+    executed depth 4: stream rms 0.597 -> 1.408
+    executed depth 16: stream rms 0.597 -> 1.408
+    executed depth 64: stream rms 0.597 -> 1.408
+    executed depth 256: stream rms 0.597 -> 1.408
+  depth_tied=(), depth_coherence=INDEPENDENT
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers differ | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_2',)
+    forward: {'x': '1', 'inp.weight': '1', 'tanh': '1', 'blocks.stream': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'tanh_1': '1', 'blocks.0.fc.weight': 'L^(-1/2)', 'add_2': '1', 'head.weight': 'n^(-1/2)'}
+    executed depth 4: stream rms 0.597 -> 1.408
+    executed depth 16: stream rms 0.597 -> 1.408
+    executed depth 64: stream rms 0.597 -> 1.408
+    executed depth 256: stream rms 0.597 -> 1.408
+== write c/L + b_l; buffers identical in every block
+  trace refused: FrontendError stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+== write b_l; buffers identical in every block
+  trace refused: FrontendError add: an added table that grows with a scaling axis [(16,), (32,), (64,)] is not read from a module buffer, so the graph has no values for it at other scales (it is computed in forward, a plain tensor attribute, or a constant FX folded from a buffer view, which use_export=True keeps)
+== write tanh(x) + b_l; buffers identical in every block
+  default
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers coincide | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_1',)
+    forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'tanh_1': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'head.weight': 'n^(-1/2)'}
+    setup refused: FrontendError blocks.0.fc.weight: the traced forward never reads it (and it is not a frozen zero), so the engine has no rule for it; make the forward read it, or trace it as a frozen zero
+  depth_tied=()
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers coincide | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_1',)
+    forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'tanh_1': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'head.weight': 'n^(-1/2)'}
+    setup refused: FrontendError blocks.0.fc.weight: the traced forward never reads it (and it is not a frozen zero), so the engine has no rule for it; make the forward read it, or trace it as a frozen zero
+  depth_coherence=INDEPENDENT
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers coincide | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_1',)
+    forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'tanh_1': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'head.weight': 'n^(-1/2)'}
+    setup refused: FrontendError blocks.0.fc.weight: the traced forward never reads it (and it is not a frozen zero), so the engine has no rule for it; make the forward read it, or trace it as a frozen zero
+  depth_tied=(), depth_coherence=INDEPENDENT
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers coincide | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_1',)
+    forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'tanh_1': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'head.weight': 'n^(-1/2)'}
+    setup refused: FrontendError blocks.0.fc.weight: the traced forward never reads it (and it is not a frozen zero), so the engine has no rule for it; make the forward read it, or trace it as a frozen zero
+== write c/L + b_l; buffers drawn per block
+  trace refused: FrontendError stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+== write 0 c + b_l; buffers identical in every block
+  default
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers coincide | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_2',)
+    forward: {'x': '1', 'inp.weight': '1', 'tanh': '1', 'blocks.stream': '1', 'mul': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'tanh_1': '1', 'blocks.0.fc.weight': 'L^-1', 'add_2': '1', 'head.weight': 'n^(-1/2)'}
+    executed depth 4: stream rms 0.597 -> 1.114
+    executed depth 16: stream rms 0.597 -> 1.114
+    executed depth 64: stream rms 0.597 -> 1.114
+    executed depth 256: stream rms 0.597 -> 1.114
+  depth_tied=()
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers differ | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_2',)
+    forward: {'x': '1', 'inp.weight': '1', 'tanh': '1', 'blocks.stream': '1', 'mul': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'tanh_1': '1', 'blocks.0.fc.weight': 'L^-1', 'add_2': '1', 'head.weight': 'n^(-1/2)'}
+    executed depth 4: stream rms 0.597 -> 1.114
+    executed depth 16: stream rms 0.597 -> 1.114
+    executed depth 64: stream rms 0.597 -> 1.114
+    executed depth 256: stream rms 0.597 -> 1.114
+  depth_coherence=INDEPENDENT
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers coincide | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_2',)
+    forward: {'x': '1', 'inp.weight': '1', 'tanh': '1', 'blocks.stream': '1', 'mul': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'tanh_1': '1', 'blocks.0.fc.weight': 'L^(-1/2)', 'add_2': '1', 'head.weight': 'n^(-1/2)'}
+    executed depth 4: stream rms 0.597 -> 1.114
+    executed depth 16: stream rms 0.597 -> 1.114
+    executed depth 64: stream rms 0.597 -> 1.114
+    executed depth 256: stream rms 0.597 -> 1.114
+  depth_tied=(), depth_coherence=INDEPENDENT
+    factors: {'branch': L^-1}
+    STATED: per-layer buffers differ | at: ('add_1',)
+    STATED: writes mean zero over depth | at: ('add_2',)
+    forward: {'x': '1', 'inp.weight': '1', 'tanh': '1', 'blocks.stream': '1', 'mul': '1', 'add': '1', 'branch': 'L^-1', 'add_1': '1', 'tanh_1': '1', 'blocks.0.fc.weight': 'L^(-1/2)', 'add_2': '1', 'head.weight': 'n^(-1/2)'}
+    executed depth 4: stream rms 0.597 -> 1.114
+    executed depth 16: stream rms 0.597 -> 1.114
+    executed depth 64: stream rms 0.597 -> 1.114
+    executed depth 256: stream rms 0.597 -> 1.114
+== write zeros + b_l; buffers identical in every block
+  trace refused: FrontendError add_1: an added table that grows with a scaling axis [(32, 16), (32, 32), (32, 64)] is not read from a module buffer, so the graph has no values for it at other scales (it is computed in forward, a plain tensor attribute, or a constant FX folded from a buffer view, which use_export=True keeps)

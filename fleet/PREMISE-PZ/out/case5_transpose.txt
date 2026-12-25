@@ -1,0 +1,61 @@
+== W (W^T y)
+  inp.weight Rule(param='inp.weight', shape='n32 x f8', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w.weight Rule(param='w.weight', shape='n32 x n32', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  head.weight Rule(param='head.weight', shape='f2 x n32', multiplier=1, init_std=n^-1, lr=n^-1, eps=1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: unbuilt change independence | at: ()
+  STATED: trained random backward independence | at: ()
+  STATED: random forward independence | at: ()
+  STATED: vanishing Z-dot | at: ()
+  STATED: random backward independence | at: ()
+  forward: {'x': '1', 'inp.weight': '1', 'w.weight': '1', 'linear_1': '1', 'head.weight': 'n^(-1/2)'}
+== W (V^T y) (control)
+  inp.weight Rule(param='inp.weight', shape='n32 x f8', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  v.weight Rule(param='v.weight', shape='n32 x n32', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w.weight Rule(param='w.weight', shape='n32 x n32', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  head.weight Rule(param='head.weight', shape='f2 x n32', multiplier=1, init_std=n^-1, lr=n^-1, eps=1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: unbuilt change independence | at: ()
+  STATED: trained random backward independence | at: ()
+  STATED: random backward independence | at: ()
+  forward: {'x': '1', 'inp.weight': '1', 'v.weight': '1', 'w.weight': '1', 'head.weight': 'n^(-1/2)'}
+== W (W^T x), W 8 x width
+  w.weight Rule(param='w.weight', shape='n32 x f8', multiplier=1, init_std=n^(-1/2), lr=n^(-1/2), eps=n^-1, weight_decay=n^(1/2), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  inp.weight Rule(param='inp.weight', shape='n32 x f8', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  head.weight Rule(param='head.weight', shape='f2 x n32', multiplier=1, init_std=n^-1, lr=n^-1, eps=1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: unbuilt change independence | at: ()
+  STATED: activation gradient independence | at: ()
+  STATED: trained random backward independence | at: ()
+  STATED: random forward independence | at: ()
+  STATED: vanishing Z-dot | at: ()
+  STATED: random backward independence | at: ()
+  forward: {'x': '1', 'w.weight': 'n^(-1/2)', 'linear_1': '1', 'inp.weight': '1', 'tanh': '1', 'head.weight': 'n^(-1/2)'}
+  executed width 64: rms of the Gram read 0.3654
+  executed width 256: rms of the Gram read 0.3390
+  executed width 1024: rms of the Gram read 0.3292
+  executed width 4096: rms of the Gram read 0.3326
+== W (V^T x), W, V 8 x width (control)
+  v.weight Rule(param='v.weight', shape='n32 x f8', multiplier=1, init_std=1, lr=1, eps=n^(-3/2), weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w.weight Rule(param='w.weight', shape='f8 x n32', multiplier=1, init_std=n^-1, lr=n^-1, eps=n^(-1/2), weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  inp.weight Rule(param='inp.weight', shape='n32 x f8', multiplier=1, init_std=1, lr=1, eps=n^(-3/2), weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  head.weight Rule(param='head.weight', shape='f2 x n32', multiplier=1, init_std=n^-1, lr=n^-1, eps=n^(-1/2), weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: unbuilt change independence | at: ()
+  STATED: activation gradient independence | at: ()
+  STATED: trained random backward independence | at: ()
+  STATED: random backward independence | at: ()
+  forward: {'x': '1', 'v.weight': '1', 'w.weight': 'n^(-1/2)', 'inp.weight': 'n^(-1/2)', 'tanh': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  executed width 64: rms of the Gram read 0.1305
+  executed width 256: rms of the Gram read 0.0681
+  executed width 1024: rms of the Gram read 0.0233
+  executed width 4096: rms of the Gram read 0.0160
+== E[ids] E^T (tied, direct)
+  emb.weight Rule(param='emb.weight', shape='n32 x f32', multiplier=1, init_std=n^(-1/2), lr=n^(-1/2), eps=n^(-1/2), weight_decay=n^(1/2), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: unbuilt change independence | at: ()
+  STATED: trained random backward independence | at: ()
+  STATED: random forward independence | at: ()
+  STATED: vanishing Z-dot | at: ()
+  STATED: random backward independence | at: ()
+  forward: {'emb_ids': '1', 'emb.weight': 'n^(-1/2)', 'linear': '1'}
+== executed: RMS of W (W^T y) vs W (V^T y), W, V ~ N(0, 1/n), y ~ N(0, 1)
+  n 64: same 1.433  fresh 1.037
+  n 256: same 1.439  fresh 0.999
+  n 1024: same 1.379  fresh 0.986
+  n 4096: same 1.402  fresh 0.999

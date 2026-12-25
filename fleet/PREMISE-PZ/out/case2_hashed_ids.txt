@@ -1,0 +1,76 @@
+== ids % 2 (hashed, reaches 2 rows); positions per example 16
+  sgd
+  emb.weight Rule(param='emb.weight', shape='n32 x n256', multiplier=1, init_std=1, lr=n, eps=None, weight_decay=n^-1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: spread ids | at: ()
+  STATED: window ids | at: ()
+  STATED: uniform id growth | at: ()
+  emb.weight gradient entry scale: n^-1
+  adam
+  emb.weight Rule(param='emb.weight', shape='n32 x n256', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: spread ids | at: ()
+  STATED: window ids | at: ()
+  STATED: uniform id growth | at: ()
+  emb.weight gradient entry scale: n^-1
+== ids (direct; control); positions per example 16
+  sgd
+  emb.weight Rule(param='emb.weight', shape='n32 x n256', multiplier=1, init_std=1, lr=n, eps=None, weight_decay=n^-1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: uniform id growth | at: ()
+  emb.weight gradient entry scale: n^-1
+  adam
+  emb.weight Rule(param='emb.weight', shape='n32 x n256', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: uniform id growth | at: ()
+  emb.weight gradient entry scale: n^-1
+== ids % 2 into a fixed 2-row table (control: what the hashed read really is); positions per example 16
+  sgd
+  emb.weight Rule(param='emb.weight', shape='n32 x f2', multiplier=1, init_std=1, lr=n, eps=None, weight_decay=n^-1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: spread ids | at: ()
+  STATED: window ids | at: ()
+  STATED: fixed id law | at: ()
+  emb.weight gradient entry scale: n^-1
+  adam
+  emb.weight Rule(param='emb.weight', shape='n32 x f2', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: spread ids | at: ()
+  STATED: window ids | at: ()
+  STATED: fixed id law | at: ()
+  emb.weight gradient entry scale: n^-1
+== ids % 2 (hashed, reaches 2 rows); positions per example = width
+  sgd
+  emb.weight Rule(param='emb.weight', shape='n32 x n256', multiplier=1, init_std=1, lr=n^2, eps=None, weight_decay=n^-2, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: spread ids | at: ()
+  STATED: window ids | at: ()
+  STATED: uniform id growth | at: ()
+  emb.weight gradient entry scale: n^-2
+  adam
+  emb.weight Rule(param='emb.weight', shape='n32 x n256', multiplier=1, init_std=1, lr=1, eps=n^-2, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: spread ids | at: ()
+  STATED: window ids | at: ()
+  STATED: uniform id growth | at: ()
+  emb.weight gradient entry scale: n^-2
+== ids (direct; control); positions per example = width
+  sgd
+  emb.weight Rule(param='emb.weight', shape='n32 x n256', multiplier=1, init_std=1, lr=n^2, eps=None, weight_decay=n^-2, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: uniform id growth | at: ()
+  emb.weight gradient entry scale: n^-2
+  adam
+  emb.weight Rule(param='emb.weight', shape='n32 x n256', multiplier=1, init_std=1, lr=1, eps=n^-2, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: uniform id growth | at: ()
+  emb.weight gradient entry scale: n^-2
+== ids % 2 into a fixed 2-row table (control: what the hashed read really is); positions per example = width
+  sgd
+  emb.weight Rule(param='emb.weight', shape='n32 x f2', multiplier=1, init_std=1, lr=n, eps=None, weight_decay=n^-1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: spread ids | at: ()
+  STATED: window ids | at: ()
+  STATED: fixed id law | at: ()
+  emb.weight gradient entry scale: n^-1
+  adam
+  emb.weight Rule(param='emb.weight', shape='n32 x f2', multiplier=1, init_std=1, lr=1, eps=n^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: spread ids | at: ()
+  STATED: window ids | at: ()
+  STATED: fixed id law | at: ()
+  emb.weight gradient entry scale: n^-1
+== executed emb gradient, hashed read, positions = width, head.weight ~ N(0, n^-2)
+  width 32: rows touched 2 of 256; grad rms over the reached rows 9.327e-04
+  width 64: rows touched 2 of 512; grad rms over the reached rows 3.876e-04
+  width 128: rows touched 2 of 1024; grad rms over the reached rows 1.351e-04
+  width 256: rows touched 2 of 2048; grad rms over the reached rows 4.325e-05
+  width 512: rows touched 2 of 4096; grad rms over the reached rows 1.698e-05

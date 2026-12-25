@@ -1,0 +1,156 @@
+== model_zoo.readout_into_stack(final_norm=True): sgd
+  W_in Rule(param='W_in', shape='a x in', multiplier=1, init_std=1, lr=min(inner^(1/2) outer^(1/2), outer), eps=None, weight_decay=max(inner^(-1/2) outer^(-1/2), outer^-1), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  W_a Rule(param='W_a', shape='a x a', multiplier=1, init_std=outer^(-1/2), lr=min(1, inner^(1/2) outer^(-1/2)), eps=None, weight_decay=max(1, inner^(-1/2) outer^(1/2)), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  merge Rule(param='merge', shape='b x a', multiplier=1, init_std=min(inner^(1/2) outer^-1, outer^(-1/2)), lr=min(inner outer^-1, inner^(3/2) outer^(-3/2)), eps=None, weight_decay=max(inner^(-3/2) outer^(3/2), inner^-1 outer), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  mid.up Rule(param='mid.up', shape='f x b', multiplier=1, init_std=inner^(-1/2), lr=L, eps=None, weight_decay=L^-1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  mid.down Rule(param='mid.down', shape='b x f', multiplier=1, init_std=None, lr=min(L, L inner outer^-1), eps=None, weight_decay=max(L^-1, L^-1 inner^-1 outer), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  W_out Rule(param='W_out', shape='out x b', multiplier=1, init_std=inner^-1, lr=inner^-1, eps=None, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: boxed rule peaks at a corner | at: ()
+  W_in: grad outer^-1 | grad_peak max(inner^(-1/2) outer^(-1/2), outer^-1)
+  W_a: grad outer^-1 | grad_peak max(inner^(-1/2) outer^(-1/2), outer^-1)
+  merge: grad inner^-1 | grad_peak max(inner^(-3/2) outer^(1/2), inner^-1)
+  mid.up: grad min(L^-1 inner^-1, L^-1 inner^(-1/2) outer^(-1/2)) | grad_peak L^-1 inner^-1
+  mid.down: grad L^-1 inner^-1 | grad_peak max(L^-1 inner^(-3/2) outer^(1/2), L^-1 inner^-1)
+  W_out: grad 1 | grad_peak 1
+  issues:
+     NotMaximal W_in's step, linear in its gradient, is sized at its run's peak gradient max(inner^(-1/2) outer^(-1/2), outer^-1) (`onset.peak_gradients`), above its training-scale one outer^-1: in training it is below its derived update by (outer^-1 / max(inner^(-1/2) outer^(-1/2), outer^-1))^1 on the rays where that ratio is below 1
+     NotMaximal W_a's step, linear in its gradient, is sized at its run's peak gradient max(inner^(-1/2) outer^(-1/2), outer^-1) (`onset.peak_gradients`), above its training-scale one outer^-1: in training it is below its derived update by (outer^-1 / max(inner^(-1/2) outer^(-1/2), outer^-1))^1 on the rays where that ratio is below 1
+     NotMaximal merge's step, linear in its gradient, is sized at its run's peak gradient max(inner^(-3/2) outer^(1/2), inner^-1) (`onset.peak_gradients`), above its training-scale one inner^-1: in training it is below its derived update by (inner^-1 / max(inner^(-3/2) outer^(1/2), inner^-1))^1 on the rays where that ratio is below 1
+     NotMaximal mid.up's step, linear in its gradient, is sized at its run's peak gradient L^-1 inner^-1 (`onset.peak_gradients`), above its training-scale one min(L^-1 inner^-1, L^-1 inner^(-1/2) outer^(-1/2)): in training it is below its derived update by (min(L^-1 inner^-1, L^-1 inner^(-1/2) outer^(-1/2)) / L^-1 inner^-1)^1 on the rays where
+     NotMaximal mid.down's step, linear in its gradient, is sized at its run's peak gradient max(L^-1 inner^(-3/2) outer^(1/2), L^-1 inner^-1) (`onset.peak_gradients`), above its training-scale one L^-1 inner^-1: in training it is below its derived update by (L^-1 inner^-1 / max(L^-1 inner^(-3/2) outer^(1/2), L^-1 inner^-1))^1 on the rays where
+  unsettled: []
+== model_zoo.readout_into_stack(final_norm=True): adam
+  W_in Rule(param='W_in', shape='a x in', multiplier=1, init_std=1, lr=1, eps=outer^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  W_a Rule(param='W_a', shape='a x a', multiplier=1, init_std=outer^(-1/2), lr=outer^-1, eps=outer^-1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  merge Rule(param='merge', shape='b x a', multiplier=1, init_std=min(inner^(1/2) outer^-1, outer^(-1/2)), lr=outer^-1, eps=inner^-1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  mid.up Rule(param='mid.up', shape='f x b', multiplier=1, init_std=inner^(-1/2), lr=inner^-1, eps=L^-1 inner^-1, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  mid.down Rule(param='mid.down', shape='b x f', multiplier=1, init_std=None, lr=inner^-1, eps=L^-1 inner^-1, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  W_out Rule(param='W_out', shape='out x b', multiplier=1, init_std=inner^-1, lr=inner^-1, eps=1, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  W_in: grad outer^-1 | grad_peak None
+  W_a: grad outer^-1 | grad_peak None
+  merge: grad inner^-1 | grad_peak None
+  mid.up: grad L^-1 inner^-1 | grad_peak None
+  mid.down: grad L^-1 inner^-1 | grad_peak None
+  W_out: grad 1 | grad_peak None
+  issues:
+  unsettled: []
+== model_zoo.readout_into_stack(final_norm=True): amsgrad
+  W_in Rule(param='W_in', shape='a x in', multiplier=1, init_std=1, lr=1, eps=outer^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  W_a Rule(param='W_a', shape='a x a', multiplier=1, init_std=outer^(-1/2), lr=outer^-1, eps=outer^-1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  merge Rule(param='merge', shape='b x a', multiplier=1, init_std=min(inner^(1/2) outer^-1, outer^(-1/2)), lr=outer^-1, eps=inner^-1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  mid.up Rule(param='mid.up', shape='f x b', multiplier=1, init_std=inner^(-1/2), lr=inner^-1, eps=L^-1 inner^-1, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  mid.down Rule(param='mid.down', shape='b x f', multiplier=1, init_std=None, lr=inner^-1, eps=L^-1 inner^-1, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  W_out Rule(param='W_out', shape='out x b', multiplier=1, init_std=inner^-1, lr=inner^-1, eps=1, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: run-max second moment tracks V | at: ()
+  W_in: grad outer^-1 | grad_peak None
+  W_a: grad outer^-1 | grad_peak None
+  merge: grad inner^-1 | grad_peak None
+  mid.up: grad L^-1 inner^-1 | grad_peak None
+  mid.down: grad L^-1 inner^-1 | grad_peak None
+  W_out: grad 1 | grad_peak None
+  issues:
+  unsettled: []
+== torch module, traced along outer, inner, depth: sgd
+  w_in.weight Rule(param='w_in.weight', shape='n16 x f8', multiplier=1, init_std=1, lr=min(inner^(1/2) outer^(1/2), outer), eps=None, weight_decay=max(inner^(-1/2) outer^(-1/2), outer^-1), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_a.weight Rule(param='w_a.weight', shape='n16 x n16', multiplier=1, init_std=outer^(-1/2), lr=min(1, inner^(1/2) outer^(-1/2)), eps=None, weight_decay=max(1, inner^(-1/2) outer^(1/2)), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  merge.weight Rule(param='merge.weight', shape='n16_2 x n16', multiplier=1, init_std=min(inner^(1/2) outer^-1, outer^(-1/2)), lr=min(inner outer^-1, inner^(3/2) outer^(-3/2)), eps=None, weight_decay=max(inner^(-3/2) outer^(3/2), inner^-1 outer), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.up.weight Rule(param='blocks.0.up.weight', shape='n16_2 x n16_2', multiplier=1, init_std=inner^(-1/2), lr=L, eps=None, weight_decay=L^-1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.down.weight Rule(param='blocks.0.down.weight', shape='n16_2 x n16_2', multiplier=1, init_std=None, lr=min(L^-1, L^-1 inner outer^-1), eps=None, weight_decay=max(L, L inner^-1 outer), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_out.weight Rule(param='w_out.weight', shape='f4 x n16_2', multiplier=1, init_std=inner^-1, lr=inner^-1, eps=None, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: boxed rule peaks at a corner | at: ()
+  w_in.weight: grad outer^-1 | grad_peak max(inner^(-1/2) outer^(-1/2), outer^-1)
+  w_a.weight: grad outer^-1 | grad_peak max(inner^(-1/2) outer^(-1/2), outer^-1)
+  merge.weight: grad inner^-1 | grad_peak max(inner^(-3/2) outer^(1/2), inner^-1)
+  blocks.0.up.weight: grad min(L^-1 inner^-1, L^-1 inner^(-1/2) outer^(-1/2)) | grad_peak L^-1 inner^-1
+  blocks.0.down.weight: grad inner^-1 | grad_peak max(inner^(-3/2) outer^(1/2), inner^-1)
+  w_out.weight: grad 1 | grad_peak 1
+  issues:
+     NotMaximal w_in.weight's step, linear in its gradient, is sized at its run's peak gradient max(inner^(-1/2) outer^(-1/2), outer^-1) (`onset.peak_gradients`), above its training-scale one outer^-1: in training it is below its derived update by (outer^-1 / max(inner^(-1/2) outer^(-1/2), outer^-1))^1 on the rays where that ratio is below 1
+     NotMaximal w_a.weight's step, linear in its gradient, is sized at its run's peak gradient max(inner^(-1/2) outer^(-1/2), outer^-1) (`onset.peak_gradients`), above its training-scale one outer^-1: in training it is below its derived update by (outer^-1 / max(inner^(-1/2) outer^(-1/2), outer^-1))^1 on the rays where that ratio is below 1
+     NotMaximal merge.weight's step, linear in its gradient, is sized at its run's peak gradient max(inner^(-3/2) outer^(1/2), inner^-1) (`onset.peak_gradients`), above its training-scale one inner^-1: in training it is below its derived update by (inner^-1 / max(inner^(-3/2) outer^(1/2), inner^-1))^1 on the rays where that ratio is below 1
+     NotMaximal blocks.0.up.weight's step, linear in its gradient, is sized at its run's peak gradient L^-1 inner^-1 (`onset.peak_gradients`), above its training-scale one min(L^-1 inner^-1, L^-1 inner^(-1/2) outer^(-1/2)): in training it is below its derived update by (min(L^-1 inner^-1, L^-1 inner^(-1/2) outer^(-1/2)) / L^-1 inner^-1)^1 on th
+     NotMaximal blocks.0.down.weight's step, linear in its gradient, is sized at its run's peak gradient max(inner^(-3/2) outer^(1/2), inner^-1) (`onset.peak_gradients`), above its training-scale one inner^-1: in training it is below its derived update by (inner^-1 / max(inner^(-3/2) outer^(1/2), inner^-1))^1 on the rays where that ratio is bel
+  unsettled: []
+== torch module, traced along outer, inner, depth: adam
+  w_in.weight Rule(param='w_in.weight', shape='n16 x f8', multiplier=1, init_std=1, lr=1, eps=outer^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_a.weight Rule(param='w_a.weight', shape='n16 x n16', multiplier=1, init_std=outer^(-1/2), lr=outer^-1, eps=outer^-1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  merge.weight Rule(param='merge.weight', shape='n16_2 x n16', multiplier=1, init_std=min(inner^(1/2) outer^-1, outer^(-1/2)), lr=outer^-1, eps=inner^-1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.up.weight Rule(param='blocks.0.up.weight', shape='n16_2 x n16_2', multiplier=1, init_std=inner^(-1/2), lr=inner^-1, eps=L^-1 inner^-1, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.down.weight Rule(param='blocks.0.down.weight', shape='n16_2 x n16_2', multiplier=1, init_std=None, lr=L^-1 inner^-1, eps=inner^-1, weight_decay=L inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_out.weight Rule(param='w_out.weight', shape='f4 x n16_2', multiplier=1, init_std=inner^-1, lr=inner^-1, eps=1, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_in.weight: grad outer^-1 | grad_peak None
+  w_a.weight: grad outer^-1 | grad_peak None
+  merge.weight: grad inner^-1 | grad_peak None
+  blocks.0.up.weight: grad L^-1 inner^-1 | grad_peak None
+  blocks.0.down.weight: grad inner^-1 | grad_peak None
+  w_out.weight: grad 1 | grad_peak None
+  issues:
+  unsettled: []
+== torch module, traced along outer, inner, depth: amsgrad
+  w_in.weight Rule(param='w_in.weight', shape='n16 x f8', multiplier=1, init_std=1, lr=1, eps=outer^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_a.weight Rule(param='w_a.weight', shape='n16 x n16', multiplier=1, init_std=outer^(-1/2), lr=outer^-1, eps=outer^-1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  merge.weight Rule(param='merge.weight', shape='n16_2 x n16', multiplier=1, init_std=min(inner^(1/2) outer^-1, outer^(-1/2)), lr=outer^-1, eps=inner^-1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.up.weight Rule(param='blocks.0.up.weight', shape='n16_2 x n16_2', multiplier=1, init_std=inner^(-1/2), lr=inner^-1, eps=L^-1 inner^-1, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.down.weight Rule(param='blocks.0.down.weight', shape='n16_2 x n16_2', multiplier=1, init_std=None, lr=L^-1 inner^-1, eps=inner^-1, weight_decay=L inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_out.weight Rule(param='w_out.weight', shape='f4 x n16_2', multiplier=1, init_std=inner^-1, lr=inner^-1, eps=1, weight_decay=inner, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: run-max second moment tracks V | at: ()
+  w_in.weight: grad outer^-1 | grad_peak None
+  w_a.weight: grad outer^-1 | grad_peak None
+  merge.weight: grad inner^-1 | grad_peak None
+  blocks.0.up.weight: grad L^-1 inner^-1 | grad_peak None
+  blocks.0.down.weight: grad inner^-1 | grad_peak None
+  w_out.weight: grad 1 | grad_peak None
+  issues:
+  unsettled: []
+== torch module, traced along outer, depth (inner fixed at 16): sgd
+  w_in.weight Rule(param='w_in.weight', shape='n16 x f8', multiplier=1, init_std=1, lr=outer^(1/2), eps=None, weight_decay=outer^(-1/2), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_a.weight Rule(param='w_a.weight', shape='n16 x n16', multiplier=1, init_std=outer^(-1/2), lr=outer^(-1/2), eps=None, weight_decay=outer^(1/2), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  merge.weight Rule(param='merge.weight', shape='f16 x n16', multiplier=1, init_std=outer^-1, lr=outer^(-3/2), eps=None, weight_decay=outer^(3/2), one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.up.weight Rule(param='blocks.0.up.weight', shape='f16 x f16', multiplier=1, init_std=1, lr=L, eps=None, weight_decay=L^-1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.down.weight Rule(param='blocks.0.down.weight', shape='f16 x f16', multiplier=1, init_std=None, lr=L^-1 outer^-1, eps=None, weight_decay=L outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_out.weight Rule(param='w_out.weight', shape='f4 x f16', multiplier=1, init_std=1, lr=1, eps=None, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: boxed rule peaks at a corner | at: ()
+  w_in.weight: grad outer^-1 | grad_peak outer^(-1/2)
+  w_a.weight: grad outer^-1 | grad_peak outer^(-1/2)
+  merge.weight: grad 1 | grad_peak outer^(1/2)
+  blocks.0.up.weight: grad L^-1 outer^(-1/2) | grad_peak L^-1
+  blocks.0.down.weight: grad 1 | grad_peak outer^(1/2)
+  w_out.weight: grad 1 | grad_peak 1
+  issues:
+     NotMaximal w_in.weight's step, linear in its gradient, is sized at its run's peak gradient outer^(-1/2) (`onset.peak_gradients`), above its training-scale one outer^-1: in training it is below its derived update by (outer^-1 / outer^(-1/2))^1 on the rays where that ratio is below 1
+     NotMaximal w_a.weight's step, linear in its gradient, is sized at its run's peak gradient outer^(-1/2) (`onset.peak_gradients`), above its training-scale one outer^-1: in training it is below its derived update by (outer^-1 / outer^(-1/2))^1 on the rays where that ratio is below 1
+     NotMaximal merge.weight's step, linear in its gradient, is sized at its run's peak gradient outer^(1/2) (`onset.peak_gradients`), above its training-scale one 1: in training it is below its derived update by (1 / outer^(1/2))^1 on the rays where that ratio is below 1
+     NotMaximal blocks.0.up.weight's step, linear in its gradient, is sized at its run's peak gradient L^-1 (`onset.peak_gradients`), above its training-scale one L^-1 outer^(-1/2): in training it is below its derived update by (L^-1 outer^(-1/2) / L^-1)^1 on the rays where that ratio is below 1
+     NotMaximal blocks.0.down.weight's step, linear in its gradient, is sized at its run's peak gradient outer^(1/2) (`onset.peak_gradients`), above its training-scale one 1: in training it is below its derived update by (1 / outer^(1/2))^1 on the rays where that ratio is below 1
+  unsettled: []
+== torch module, traced along outer, depth (inner fixed at 16): adam
+  w_in.weight Rule(param='w_in.weight', shape='n16 x f8', multiplier=1, init_std=1, lr=1, eps=outer^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_a.weight Rule(param='w_a.weight', shape='n16 x n16', multiplier=1, init_std=outer^(-1/2), lr=outer^-1, eps=outer^-1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  merge.weight Rule(param='merge.weight', shape='f16 x n16', multiplier=1, init_std=outer^-1, lr=outer^-1, eps=1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.up.weight Rule(param='blocks.0.up.weight', shape='f16 x f16', multiplier=1, init_std=1, lr=1, eps=L^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.down.weight Rule(param='blocks.0.down.weight', shape='f16 x f16', multiplier=1, init_std=None, lr=L^-1, eps=1, weight_decay=L, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_out.weight Rule(param='w_out.weight', shape='f4 x f16', multiplier=1, init_std=1, lr=1, eps=1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_in.weight: grad outer^-1 | grad_peak None
+  w_a.weight: grad outer^-1 | grad_peak None
+  merge.weight: grad 1 | grad_peak None
+  blocks.0.up.weight: grad L^-1 | grad_peak None
+  blocks.0.down.weight: grad 1 | grad_peak None
+  w_out.weight: grad 1 | grad_peak None
+  issues:
+  unsettled: []
+== torch module, traced along outer, depth (inner fixed at 16): amsgrad
+  w_in.weight Rule(param='w_in.weight', shape='n16 x f8', multiplier=1, init_std=1, lr=1, eps=outer^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_a.weight Rule(param='w_a.weight', shape='n16 x n16', multiplier=1, init_std=outer^(-1/2), lr=outer^-1, eps=outer^-1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  merge.weight Rule(param='merge.weight', shape='f16 x n16', multiplier=1, init_std=outer^-1, lr=outer^-1, eps=1, weight_decay=outer, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.up.weight Rule(param='blocks.0.up.weight', shape='f16 x f16', multiplier=1, init_std=1, lr=1, eps=L^-1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  blocks.0.down.weight Rule(param='blocks.0.down.weight', shape='f16 x f16', multiplier=1, init_std=None, lr=L^-1, eps=1, weight_decay=L, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  w_out.weight Rule(param='w_out.weight', shape='f4 x f16', multiplier=1, init_std=1, lr=1, eps=1, weight_decay=1, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: run-max second moment tracks V | at: ()
+  w_in.weight: grad outer^-1 | grad_peak None
+  w_a.weight: grad outer^-1 | grad_peak None
+  merge.weight: grad 1 | grad_peak None
+  blocks.0.up.weight: grad L^-1 | grad_peak None
+  blocks.0.down.weight: grad 1 | grad_peak None
+  w_out.weight: grad 1 | grad_peak None
+  issues:
+  unsettled: []

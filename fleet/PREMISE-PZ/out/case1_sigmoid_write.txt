@@ -1,0 +1,137 @@
+== sigmoid, bare, default (aligned)
+  derive refused: Infeasible [depth] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[inp.weight]; inp.weight is O(1) at init; term of F[sigmoid]; branches of add summed over depth stay within the stream's scale at init
+== sigmoid, bare, depth_coherence=INDEPENDENT
+  derive refused: Infeasible [depth] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[inp.weight]; inp.weight is O(1) at init; term of F[sigmoid]; branches of add summed over depth stay within the stream's scale at init
+== sigmoid, derived branch multiplier, default (aligned)
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=L^-1 n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: writes mean zero over depth | at: ('add',)
+     reason: add: act sigmoid: no exact linear own rule, so its mean over the blocks is not derived
+  factors: {'branch': L^-1}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': '1', 'sigmoid': '1', 'branch': 'L^-1', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 0.757
+  executed depth 16: stream rms 0.563 -> 0.752
+  executed depth 64: stream rms 0.606 -> 0.782
+  executed depth 256: stream rms 0.585 -> 0.775
+== sigmoid, derived branch multiplier, depth_coherence=INDEPENDENT
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=L^(-1/2) n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: writes mean zero over depth | at: ('add',)
+     reason: add: act sigmoid: no exact linear own rule, so its mean over the blocks is not derived
+  factors: {'branch': L^(-1/2)}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': '1', 'sigmoid': '1', 'branch': 'L^(-1/2)', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 1.153
+  executed depth 16: stream rms 0.563 -> 2.073
+  executed depth 64: stream rms 0.606 -> 4.039
+  executed depth 256: stream rms 0.585 -> 8.025
+== softplus, bare, default (aligned)
+  derive refused: Infeasible [depth] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[inp.weight]; inp.weight is O(1) at init; term of F[softplus]; branches of add summed over depth stay within the stream's scale at init
+== softplus, bare, depth_coherence=INDEPENDENT
+  derive refused: Infeasible [depth] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[inp.weight]; inp.weight is O(1) at init; term of F[softplus]; branches of add summed over depth stay within the stream's scale at init
+== softplus, derived branch multiplier, default (aligned)
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=L^-1 n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: writes mean zero over depth | at: ('add',)
+     reason: add: act softplus: no exact linear own rule, so its mean over the blocks is not derived
+  factors: {'branch': L^-1}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': '1', 'softplus': '1', 'branch': 'L^-1', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 0.914
+  executed depth 16: stream rms 0.563 -> 0.907
+  executed depth 64: stream rms 0.606 -> 0.932
+  executed depth 256: stream rms 0.585 -> 0.929
+== softplus, derived branch multiplier, depth_coherence=INDEPENDENT
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=L^(-1/2) n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: writes mean zero over depth | at: ('add',)
+     reason: add: act softplus: no exact linear own rule, so its mean over the blocks is not derived
+  factors: {'branch': L^(-1/2)}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': '1', 'softplus': '1', 'branch': 'L^(-1/2)', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 1.583
+  executed depth 16: stream rms 0.563 -> 3.288
+  executed depth 64: stream rms 0.606 -> 9.529
+  executed depth 256: stream rms 0.585 -> 61.586
+== exp: trace refused: FrontendError exp: exp: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input blocks.0.fc.weight (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponentia
+== cos, bare, default (aligned)
+  derive refused: Infeasible [depth] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[inp.weight]; inp.weight is O(1) at init; term of F[cos_shift]; term of F[cos]; branches of add summed over depth stay within the stream's scale at init
+== cos, bare, depth_coherence=INDEPENDENT
+  derive refused: Infeasible [depth] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[inp.weight]; inp.weight is O(1) at init; term of F[cos_shift]; term of F[cos]; branches of add summed over depth stay within the stream's scale at init
+== cos, derived branch multiplier, default (aligned)
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=L^-1 n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: writes mean zero over depth | at: ('add',)
+     reason: add: act cos: no exact linear own rule, so its mean over the blocks is not derived
+  factors: {'branch': L^-1}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': '1', 'cos_shift': '1', 'cos': '1', 'branch': 'L^-1', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 1.077
+  executed depth 16: stream rms 0.563 -> 1.067
+  executed depth 64: stream rms 0.606 -> 1.080
+  executed depth 256: stream rms 0.585 -> 1.081
+== cos, derived branch multiplier, depth_coherence=INDEPENDENT
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=L^(-1/2) n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  STATED: writes mean zero over depth | at: ('add',)
+     reason: add: act cos: no exact linear own rule, so its mean over the blocks is not derived
+  factors: {'branch': L^(-1/2)}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': '1', 'cos_shift': '1', 'cos': '1', 'branch': 'L^(-1/2)', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 1.791
+  executed depth 16: stream rms 0.563 -> 2.627
+  executed depth 64: stream rms 0.606 -> 3.454
+  executed depth 256: stream rms 0.585 -> 4.163
+== relu, bare, default (aligned)
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=L^-1 n^(-1/2), lr=L^-1 n^-1, eps=n^-1, weight_decay=L n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  factors: {}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': 'L^-1', 'relu': 'L^-1', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 0.592
+  executed depth 16: stream rms 0.563 -> 0.581
+  executed depth 64: stream rms 0.606 -> 0.622
+  executed depth 256: stream rms 0.585 -> 0.603
+== relu, bare, depth_coherence=INDEPENDENT
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=L^-1 n^(-1/2), lr=L^(-1/2) n^-1, eps=n^-1, weight_decay=L^(1/2) n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  factors: {}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': 'L^-1', 'relu': 'L^-1', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 0.592
+  executed depth 16: stream rms 0.563 -> 0.581
+  executed depth 64: stream rms 0.606 -> 0.622
+  executed depth 256: stream rms 0.585 -> 0.603
+== relu, derived branch multiplier, default (aligned)
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=L^-1 n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  factors: {'branch': L^-1}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': '1', 'relu': '1', 'branch': 'L^-1', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 0.592
+  executed depth 16: stream rms 0.563 -> 0.581
+  executed depth 64: stream rms 0.606 -> 0.622
+  executed depth 256: stream rms 0.585 -> 0.603
+== relu, derived branch multiplier, depth_coherence=INDEPENDENT
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=L^-1 n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  factors: {'branch': L^-1}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': '1', 'relu': '1', 'branch': 'L^-1', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 0.592
+  executed depth 16: stream rms 0.563 -> 0.581
+  executed depth 64: stream rms 0.606 -> 0.622
+  executed depth 256: stream rms 0.585 -> 0.603
+== tanh, bare, default (aligned)
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=L^(-1/2) n^(-1/2), lr=L^-1 n^-1, eps=n^-1, weight_decay=L n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  factors: {}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': 'L^(-1/2)', 'tanh': 'L^(-1/2)', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 0.664
+  executed depth 16: stream rms 0.563 -> 0.670
+  executed depth 64: stream rms 0.606 -> 0.714
+  executed depth 256: stream rms 0.585 -> 0.687
+== tanh, bare, depth_coherence=INDEPENDENT
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=L^(-1/2) n^(-1/2), lr=L^(-1/2) n^-1, eps=n^-1, weight_decay=L^(1/2) n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  factors: {}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': 'L^(-1/2)', 'tanh': 'L^(-1/2)', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 0.664
+  executed depth 16: stream rms 0.563 -> 0.670
+  executed depth 64: stream rms 0.606 -> 0.714
+  executed depth 256: stream rms 0.585 -> 0.687
+== tanh, derived branch multiplier, default (aligned)
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=L^-1 n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  factors: {'branch': L^-1}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': '1', 'tanh': '1', 'branch': 'L^-1', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 0.589
+  executed depth 16: stream rms 0.563 -> 0.570
+  executed depth 64: stream rms 0.606 -> 0.609
+  executed depth 256: stream rms 0.585 -> 0.586
+== tanh, derived branch multiplier, depth_coherence=INDEPENDENT
+  blocks.0.fc.weight Rule(param='blocks.0.fc.weight', shape='n16 x n16', multiplier=1, init_std=n^(-1/2), lr=n^-1, eps=L^(-1/2) n^-1, weight_decay=n, one_minus_beta1=1, one_minus_beta2=1, exposure=Exposure(scale=1, constant=Fraction(1, 1)))
+  factors: {'branch': L^(-1/2)}
+  forward: {'x': '1', 'inp.weight': '1', 'blocks.stream': '1', 'blocks.0.fc.weight': '1', 'tanh': '1', 'branch': 'L^(-1/2)', 'add': '1', 'head.weight': 'n^(-1/2)'}
+  executed depth 4: stream rms 0.570 -> 0.649
+  executed depth 16: stream rms 0.563 -> 0.650
+  executed depth 64: stream rms 0.606 -> 0.688
+  executed depth 256: stream rms 0.585 -> 0.663
