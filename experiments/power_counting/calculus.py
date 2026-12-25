@@ -3,6 +3,10 @@
 A tensor is its init part plus its change by each parameter. A term's upper exponent bounds its root-mean-square entry
 (a tropical polynomial: the maximum of affine forms). The init part's lower exponent bounds its mean absolute entry;
 where the two meet the scale is proved and the entries are flat (a constant fraction of them has that size).
+
+Lower bounds hold with probability tending to one; for a Gaussian quantity of fixed size, in the sense that it is
+not small with probability tending to one. Only the first kind holds for every direction of a signal at once, so
+a tensor that depends on a signal gets no bound of the second kind.
 """
 from dataclasses import dataclass
 from fractions import Fraction as Q
@@ -11,11 +15,12 @@ from lp import Form, eliminate, reduce, var
 
 DERIVATIVE = {"abs": "odd", "odd": "abs", "pos": "pos"}
 ALL = object()                      # in place of a term's name: every term of the other factor at once
+SIGNAL = object()                   # in place of a draw: a loss signal of any direction
 PREMISES = {
     "data": "inputs and targets have bounded entries of order one",
     "delocalised": "no entry of the named tensors is larger than their root mean square by a power of the size",
     "overlap": "two factors with one sign are large on a common constant fraction of entries",
-    "distinct": "the data's slices along the named fixed-size axes are linearly independent",
+    "distinct": "along the named fixed-size axes the data has several slices, and no combination of them is small",
     "signal": "the loss signal at the named fixed-size cut is at its largest scale, in any direction",
 }
 
@@ -113,6 +118,11 @@ def free_of(Y, draw):
     return not any(leaf == draw for leaf, _ in Y.deps)
 
 
+def led(*tensors):
+    """Whether a tensor depends on a signal: then only bounds that hold for every direction at once apply."""
+    return any(leaf is SIGNAL for X in tensors for leaf, _ in X.deps)
+
+
 def merge(*maps):
     """Union of maps from an axis to grounds."""
     return {ax: frozenset().union(*(m[ax] for m in maps if ax in m)) for one in maps for ax in one}
@@ -207,7 +217,7 @@ class Env:
         if A.lo is None or B.lo is None:
             return {}
         both, rests = A.lo + B.lo, A.rests | B.rests
-        if image:                                                   # a Gaussian image keeps its operands' spread
+        if image and (image[2] or not led(A, B)):                   # a Gaussian image keeps its operands' spread
             keeps = merge(*({ax: g for ax, g in X.spread.items() if ax not in summed} for X in (A, B)))
             return {"lo": both + self.size(summed) / 2, "rests": rests | {image[1]},
                     "spread" if image[2] else "varies": keeps}
@@ -221,7 +231,7 @@ class Env:
             how = set()                                             # no entry meets another: mean sizes multiply
         elif A.base is B.base and flat(A.base):
             how = {"pointwise"}                                     # functions of one flat tensor
-        elif any(free_of(Y, draw) for X, Y in ((A, B), (B, A)) for draw, _, _ in X.src):
+        elif not led(A, B) and any(free_of(Y, draw) for X, Y in ((A, B), (B, A)) for draw, _, _ in X.src):
             how = {"independent"}                                   # a Gaussian part independent of the other factor
         else:
             how = {"overlap"}
@@ -305,9 +315,11 @@ class Env:
                 part = frozenset((*source[:2], ()) for source in X.src if free_of(Y, source[0]))
                 if X.lo is not None and all(f.c < X.lo.c for f in Y.up.get(None) or ()):
                     found.append((X.lo, X.tag, X.rests | {"dominant"}, part))             # the other cannot cancel it
-                elif X.lo is not None and part:
+                elif X.lo is None or led(A, B):
+                    continue
+                elif part:
                     found.append((X.lo, None, X.rests | {"independent"}, part))           # E|a + g| >= E|g|
-                elif X.lo is not None and wavy:
+                elif wavy:
                     found.append((X.lo, None, X.rests.union({"varies"}, *wavy), frozenset()))   # nor can a constant
             lo, tag, rests, src = max(found, key=lambda rule: (rule[0].c, sorted(rule[2])),
                                       default=(None, None, frozenset(), frozenset()))

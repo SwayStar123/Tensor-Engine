@@ -42,6 +42,14 @@ def residual(E):
     return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
 
 
+def bilinear(E):
+    """The inner product of two linear images of one input."""
+    x, y = E.data(("d",)), E.data()
+    left = E.mul(E.param("P", ("k", "d")), x, ("d",), "P x")
+    f = E.own(E.mul(left, E.mul(E.param("Q", ("k", "d")), x, ("d",), "Q x"), ("k",), "dot"), "output")
+    return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
+
+
 def attention(scale=None):
     """One attention head over s keys and a query, read by a linear readout; ``scale`` fixes the logits' exponent."""
     def model(E):
@@ -64,6 +72,7 @@ CASES = {                                                           # every mode
     "lora r fixed": (lora, {"n": 1, "m": 1, "r": 0}),
     "lora r ~ n": (lora, {"n": 1, "m": 1, "r": 1}),
     "residual": (residual, {"n": 1, "k": 1, "d": 0}),
+    "bilinear": (bilinear, {"k": 1, "d": 0}),
     "attention": (attention(), {"d": 1, "k": 1, "v": 1, "s": 0}),
 }
 

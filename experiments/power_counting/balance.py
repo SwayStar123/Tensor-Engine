@@ -1,7 +1,7 @@
 """Exponents by greatest balance (an exact LP, no ordering), then a proof by evaluating the step at the point found."""
 from fractions import Fraction as Q
 
-from calculus import Env, Sys, V, single
+from calculus import SIGNAL, Env, Sys, V, single
 from lp import Form, eliminate, maximize, reduce, var
 
 
@@ -108,11 +108,21 @@ def pinned(f, rows, ors):
 
 
 def settle(rows, ors, polys):
-    """Where the balance leaves these scales free, set them to order one, all at once: a convention, not a claim."""
-    loose = [list(p) for p in polys if not all(pinned(f, rows, ors) for f in p)]
-    loose = [p for p in loose if best(Form(0), rows + p, ors + [p]) is not None]
-    both = rows + [f for p in loose for f in p], ors + loose
-    return both if best(Form(0), *both) is not None else (rows, ors)
+    """Where the balance leaves these scales free, bring them as near order one as they can all be at once.
+
+    The largest distance is made smallest, then the next: symmetric in the scales. A convention, not a claim;
+    where even that leaves a choice, nothing more is settled and ``derive`` reports what is free."""
+    loose = {var(f"scale:{i}"): p for i, p in enumerate(polys) if not all(pinned(f, rows, ors) for f in p)}
+    rows = rows + [f - scale for scale, p in loose.items() for f in p]
+    ors, far, left = ors + [[f - scale for f in p] for scale, p in loose.items()], var("scale:far"), list(loose)
+    while left:
+        least = -best(far * -1, rows + [x for scale in left for x in (scale - far, scale * -1 - far)], ors)[0]
+        rows = rows + [x for scale in left for x in (scale - least, scale * -1 - least)]
+        ends = {scale: [sign * least for sign in (1, -1) if best(scale * -sign, rows, ors)[0] == -least]
+                for scale in left}                                  # the scales that cannot come nearer
+        rows = rows + [x for scale, end in ends.items() for at in end for x in (scale - at, (scale - at) * -1)]
+        left = [scale for scale in left if not ends[scale]] if any(ends.values()) else []
+    return rows, ors
 
 
 def derive(model, opt, dims):
@@ -179,7 +189,8 @@ def check(model, opt, dims, state):
         names = {name for name in names if E.cut(E.params[name], Z, loss)}
         if names and not E.size(Z.axes) and Z in E.cot:
             size = Form(max(val(p) for p in E.cot[Z].up.values()))
-            cot = E.back(Z, V(Z.axes, {None: (size,)}, size, cap=size, rests=frozenset({"signal"})))
+            cot = E.back(Z, V(Z.axes, {None: (size,)}, size, cap=size, rests=frozenset({"signal"}),
+                              deps=frozenset({(SIGNAL, None)})))
             seeded = {name: E.init(cot[E.params[name]]) for name in names if None in cot[E.params[name]].up}
             for name, u in opt(E, seeded).items():
                 pair = E.mul(seeded[name], u, seeded[name].axes, "pairing")
