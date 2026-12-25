@@ -558,7 +558,8 @@ def test_depth_read_key_change_is_relative_to_a_small_source():
 def test_depth_read_routes_its_output_change_and_checks_every_logit_change(channel, kept, moved):
     # the query's init and grown parts act on the sources' changes: the read's output terms they cause (dl / n times the
     # state's init and its change) route to PROP / PROP_GROWN, never the raw logit changes, and every logit change is
-    # required O(1) in the channel it is computed in; the state's own change reads at 1/n
+    # required O(1) in the channel it is computed in, and so are the trained logits (the grown query on the unit keys);
+    # the state's own change reads at 1/n
     graph = Graph()
     feature = graph.dim("feature", width=1)
     x = graph.input("x", feature, encoding="dense")
@@ -579,7 +580,9 @@ def test_depth_read_routes_its_output_change_and_checks_every_logit_change(chann
 
     assert terms == [dx - Mono.of(depth=1), *reads[kept]]
     assert ctx.emitted == [(rules.Channel.PROP if moved == "init" else rules.Channel.PROP_GROWN, t) for t in reads[moved]]
-    assert sorted((expr for expr, _, _ in ctx.requirements), key=str) == sorted(logits["init"] + logits["grown"], key=str)
+    trained = [scales.grown + gain for gain in gains]
+    assert sorted((expr for expr, _, _ in ctx.requirements), key=str) == sorted(
+        logits["init"] + logits["grown"] + trained, key=str)
 
 
 def test_residual_grown_branch_without_a_stream_change_reads_the_coherent_sum():
