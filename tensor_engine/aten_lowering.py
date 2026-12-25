@@ -652,8 +652,9 @@ def decompositions() -> dict:
 
 
 def lower(call, operands) -> fx.GraphModule:
-    """``call(*operands)`` traced to Core ATen; the operands are its placeholders, everything else is baked in."""
-    return make_fx(call, decomposition_table=decompositions())(*operands)
+    """``call(*operands)`` traced to Core ATen, functionalised (an in-place write is its out-of-place op, seen by
+    every alias); the operands are its placeholders, everything else is baked in."""
+    return make_fx(torch.func.functionalize(call), decomposition_table=decompositions())(*operands)
 
 
 def signature(gm: fx.GraphModule) -> tuple:

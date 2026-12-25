@@ -84,6 +84,7 @@ SPOT = {
     "acosh": lambda x, y: (x * x + 1.5).acosh(), "atan": lambda x, y: x.atan(),
     "asin": lambda x, y: (x.tanh() * 0.9).asin(), "acos": lambda x, y: (x.tanh() * 0.9).acos(),
     "_log_softmax": lambda x, y: x.log_softmax(-1),
+    "aliased_write": lambda x, y: _aliased_write(x),
     # arithmetic on bools is torch's logical one: a sum saturates
     "bool_add": lambda x, y: x * ((x > 0) + (y > 0)), "bool_mul": lambda x, y: x * ((x > 0) * (y > 0)),
     "bool_max": lambda x, y: x * torch.maximum(x > 0, y > 0),
@@ -250,6 +251,14 @@ def _centred(a, dims):
 
 
 _ATEN = torch.ops.aten      # an ATen call no frontend arm reads: always lowered
+
+
+def _aliased_write(x):
+    """An in-place write seen through a view taken before it."""
+    base = x * 1
+    view = base.view(x.shape)
+    base.add_(1)
+    return view * 2
 
 
 def _fold(pair, g):
