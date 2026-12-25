@@ -1,0 +1,50 @@
+===== 0 h.h | truth: LLN
+  got: matmul         contract coherent (LLN)     an operand with itself
+===== 1 halves | truth: CLT
+  got: matmul         contract independent (CLT)  odd under fc2.weight, fc2.weight (own values), other entries of fc2.weight, other entries of fc2.weight (own values)
+===== 4 cat[h,h] halves | truth: LLN
+  got: matmul         contract coherent (LLN)     an operand with itself
+===== 6 view(2,w/2) rows | truth: CLT
+  got: matmul         contract independent (CLT)  odd under fc2.weight, fc2.weight (own values), other entries of fc2.weight, other entries of fc2.weight (own values)
+===== 7 view(w/2,2) cols | truth: CLT
+  got: matmul         contract coherent (LLN)     odd only under sources terms differing along n4 share (fc2.weight, other entries of fc2.weight) or the operands do not read entrywise (fc1.weight)
+===== 5 cat view rows | truth: LLN
+  got: matmul         contract coherent (LLN)     operands share fc1.weight, fc2.weight
+===== 11 detach | truth: LLN
+  got: matmul         contract coherent (LLN)     operands share fc1.weight, fc2.weight
+===== 13 chunk swap | truth: CLT
+  REFUSED: FrontendError getitem: tuple output from getitem is not supported
+===== 15 cat[a,a] vs h | truth: LLN (first half)
+  got: matmul         contract coherent (LLN)     operands share fc1.weight, fc2.weight
+===== 16 cat[h,h] first half vs second-half-of-view | truth: CLT-sized? pairs (i: h[2i mod w] vs h[i]) only i=0 shared
+  got: matmul         contract coherent (LLN)     operands share fc1.weight, fc2.weight
+===== a cat[h,h][w/2:3w/2] vs h | expected: CLT
+  got: matmul         contract independent (CLT)  odd under fc2.weight, fc2.weight (own values), other entries of fc2.weight, other entries of fc2.weight (own values)
+===== b cat[h1,h1] vs cat[h2,h1] | expected: LLN
+  got: matmul         contract coherent (LLN)     operands share fc1.weight, fc2.weight
+===== c view(2,w/2)[0] vs h[:w/2] | expected: LLN
+  got: matmul         contract coherent (LLN)     operands share fc1.weight, fc2.weight
+===== d view(2,w/2)[1] vs h[:w/2] | expected: CLT
+  got: matmul         contract coherent (LLN)     operands share fc1.weight, fc2.weight
+===== e view/transpose/reshape/view round trip vs h[:w/2] | expected: LLN
+  REFUSED: FrontendError transpose: permutation reorders feature axes; physical execution is unsupported
+===== f1 pad(h[:w/2],(0,w/2)) vs h | expected: LLN
+  got: matmul         contract coherent (LLN)     operands share fc1.weight, fc2.weight
+===== f2 pad(h[:w/2],(w/2,0)) vs h | expected: CLT
+  got: matmul         contract independent (CLT)  odd under fc2.weight, fc2.weight (own values), other entries of fc2.weight, other entries of fc2.weight (own values)
+===== g1 repeat_interleave halves | expected: CLT
+  got: matmul         contract coherent (LLN)     odd only under sources terms differing along n8 share (fc2.weight, other entries of fc2.weight) or the operands do not read entrywise (fc1.weight)
+===== g2 repeat_interleave view(w,2)[0] vs h | expected: LLN
+  got: matmul         contract coherent (LLN)     operands share fc1.weight, fc2.weight
+===== g3 repeat_interleave view(2,w)[0] vs [1] | expected: CLT
+  got: matmul         contract coherent (LLN)     operands share fc1.weight, fc2.weight
+===== h frozen buffer copy of fc2.weight: F.linear(z,w0) vs h | expected: LLN
+  REFUSED: FrontendError linear: F.linear weight must be a parameter
+===== i tied halves of weight: F.linear(z, W[:w/2]) vs h[:w/2] | expected: LLN
+  REFUSED: FrontendError getitem: parameter view of 'fc2.weight' has scaling-axis-dependent selector
+===== j F.linear(z, W[w/2:]) vs h[:w/2] | expected: CLT
+  REFUSED: FrontendError getitem: parameter view of 'fc2.weight' has scaling-axis-dependent selector
+===== k F.linear(z, W.view(2,w/2,w)[0]) vs h[:w/2] | expected: LLN
+  REFUSED: FrontendError view: parameter view of 'fc2.weight' does not preserve its matrix axes with an executable scaling-aware shape
+===== l F.linear(z, W.clone()) vs h | expected: LLN
+  REFUSED: FrontendError clone: copying operation clone on parameter 'fc2.weight' is not supported
