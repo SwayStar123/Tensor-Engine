@@ -1,0 +1,82 @@
+=== pool:avg2: answered (11.9s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+=== pool:avg2_adaptive: answered (8.7s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+### pool: avg2 vs avg2_adaptive: answered vs answered
+    SAME
+=== pool:avg2_view: FrontendError (2.2s)
+    view: reshape regroups a runtime position axis (traced sizes [8] into [4, 2]) into extents it does not read from the runtime extents (literal sizes, or an expression other than products and floor quotients of tensor sizes, e.g. int(T ** 0.5)); write each from the input's sizes (e.g. an unpatchify's grid as x.shape[-2] // patch)
+### pool: avg2 vs avg2_view: answered vs FrontendError
+    refused: view: reshape regroups a runtime position axis (traced sizes [8] into [4, 2]) into extents it does not read from the runtime extents (literal sizes, or an expression other than products and floor quotients of tensor sizes, e.g. int(T ** 0.5)); write each from the input's sizes (e.g. an unpatchify's 
+=== pool:avg2_interp: FrontendError (2.4s)
+    interpolate: F.interpolate supports only nearest mode with default options
+### pool: avg2 vs avg2_interp: answered vs FrontendError
+    refused: interpolate: F.interpolate supports only nearest mode with default options
+=== pool:max2: answered (6.7s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+=== pool:max2_adaptive: answered (5.8s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+### pool: max2 vs max2_adaptive: answered vs answered
+    SAME
+=== pool:max2_view: FrontendError (1.6s)
+    view: reshape regroups a runtime position axis (traced sizes [8] into [4, 2]) into extents it does not read from the runtime extents (literal sizes, or an expression other than products and floor quotients of tensor sizes, e.g. int(T ** 0.5)); write each from the input's sizes (e.g. an unpatchify's grid as x.shape[-2] // patch)
+### pool: max2 vs max2_view: answered vs FrontendError
+    refused: view: reshape regroups a runtime position axis (traced sizes [8] into [4, 2]) into extents it does not read from the runtime extents (literal sizes, or an expression other than products and floor quotients of tensor sizes, e.g. int(T ** 0.5)); write each from the input's sizes (e.g. an unpatchify's 
+=== pool:stride: FrontendError (1.2s)
+    getitem_4: a strided slice of a position axis outside a token layout is not modelled
+=== pool:stride_pool1: answered (6.7s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+### pool: stride vs stride_pool1: FrontendError vs answered
+    refused: getitem_4: a strided slice of a position axis outside a token layout is not modelled
+=== pool:stride_avg1: answered (5.1s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+### pool: stride vs stride_avg1: FrontendError vs answered
+    refused: getitem_4: a strided slice of a position axis outside a token layout is not modelled

@@ -1,0 +1,54 @@
+=== resnet basic BN train: answered (14.2s)
+param                  shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+---------------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight            n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight              n8            1           1         1     n^-1  1   1        1
+bn.bias                n8            1           0         1     n^-1  1   1        1
+blocks.0.conv1.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+blocks.0.bn1.weight    n8            1           1         1     n^-1  1   1        1
+blocks.0.bn1.bias      n8            1           0         1     n^-1  1   1        1
+blocks.0.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+blocks.0.bn2.weight    n8            1           1         1     n^-1  1   1        1
+blocks.0.bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight              f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias                f3            1           1         1     1     1   1        1
+### residual flipped: answered vs answered
+    SAME
+### residual inplace: answered vs answered
+    SAME
+### residual torch_add: answered vs answered
+    SAME
+### residual stack_sum: answered vs answered
+    SAME
+### residual lerp: answered vs FrontendError
+    refused: lerp: operation lerp does not handle non-token physical layout
+### residual sub_neg: answered vs answered
+    SAME
+### head mean: answered vs answered
+    SAME
+### head flatmean: answered vs FrontendError
+    refused: mean: position_reduce unverified reduction layout for flatten
+### head avgpool_k: answered vs FrontendError
+    refused: avg_pool2d: getitem is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+### head sumdiv: answered vs FrontendError
+    refused: truediv: mul is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+### norm ManualBN: answered vs FrontendError
+    refused: layer_norm: operation layer_norm does not handle non-token physical layout
+### norm FuncBN: answered vs FrontendError
+    refused: batch_norm: operation batch_norm does not handle non-token physical layout
+=== resnet basic BN eval: answered (2.3s)
+param                  shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+---------------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight            n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight              n8            1           1         1     n^-1  1   1        1
+bn.bias                n8            1           0         1     n^-1  1   1        1
+blocks.0.conv1.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+blocks.0.bn1.weight    n8            1           1         1     n^-1  1   1        1
+blocks.0.bn1.bias      n8            1           0         1     n^-1  1   1        1
+blocks.0.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+blocks.0.bn2.weight    n8            1           1         1     n^-1  1   1        1
+blocks.0.bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight              f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias                f3            1           1         1     1     1   1        1
+### train vs eval (not equivalent; informational): answered vs answered
+    SAME

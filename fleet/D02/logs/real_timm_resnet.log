@@ -1,0 +1,4 @@
+=== timm_resnet [train]: FrontendError (21.0s)
+    layer1_0_bn2: learned gain 'layer1.0.bn2.weight' has an entry exactly zero at init (not supported: its rule reads the gain at its init scale)
+=== timm_resnet [eval]: FrontendError (11.0s)
+    layer1_0_bn2: learned gain 'layer1.0.bn2.weight' has an entry exactly zero at init (not supported: its rule reads the gain at its init scale)

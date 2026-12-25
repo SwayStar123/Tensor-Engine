@@ -1,0 +1,9 @@
+=== tv basic: ValueError (0.0s)
+    BasicBlock only supports groups=1 and base_width=64
+=== tv basic zero_init_residual: ValueError (0.0s)
+    BasicBlock only supports groups=1 and base_width=64
+### zero_init_residual (init differs; informational): ValueError vs ValueError
+    refused: BasicBlock only supports groups=1 and base_width=64
+    refused: BasicBlock only supports groups=1 and base_width=64
+=== convnext ls=0: FrontendError (5.1s)
+    mul: learned gain 'block.gamma' has an entry exactly zero at init (not supported: its rule reads the gain at its init scale)

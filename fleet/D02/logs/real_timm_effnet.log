@@ -1,0 +1,4 @@
+=== timm_effnet [train]: FrontendError (5.2s)
+    batch_norm: operation batch_norm does not handle non-token physical layout
+=== timm_effnet [eval]: FrontendError (4.2s)
+    batch_norm: operation batch_norm does not handle non-token physical layout

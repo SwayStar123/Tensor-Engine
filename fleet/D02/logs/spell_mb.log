@@ -1,0 +1,50 @@
+=== mobilenet dw: answered (15.4s)
+param                 shape               multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+--------------------  ------------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight           n8 x f3 x f9        1           1         1     n^-1  1   1        1
+bn.weight             n8                  1           1         1     n^-1  1   1        1
+bn.bias               n8                  1           0         1     n^-1  1   1        1
+block.expand.weight   n16 x n8 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.bn1.weight      n16                 1           1         1     n^-1  1   1        1
+block.bn1.bias        n16                 1           0         1     n^-1  1   1        1
+block.dw.weight       n16 x f1 x f1 x f9  1           1         1     n^-1  1   1        1
+block.bn2.weight      n16                 1           1         1     n^-1  1   1        1
+block.bn2.bias        n16                 1           0         1     n^-1  1   1        1
+block.project.weight  n8 x n16 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.bn3.weight      n8                  1           1         1     n^-1  1   1        1
+block.bn3.bias        n8                  1           0         1     n^-1  1   1        1
+fc.weight             f3 x n8             1           n^-1      n^-1  1     n   1        1
+fc.bias               f3                  1           1         1     1     1   1        1
+### dw functional: answered vs FrontendError
+    refused: conv2d: operation conv2d does not handle non-token physical layout
+### dw unfold: answered vs FrontendError
+    refused: einsum: einsum 'bckp,ck->bcp' is lowered to one matmul: one contracted label, one free label of one operand and free labels of the other (several only without batch labels); merge or add labels with a reshape first
+### dw batchfold: answered vs FrontendError
+    refused: reshape: flattening into features a batch axis or a position axis whose extent is read at runtime is not modelled (only a fixed block of positions folds): it regroups the axes ['batch 4', 'feat 16'] into axes of sizes [64]
+=== mobilenet dw+SE: answered (7.6s)
+param                 shape               multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+--------------------  ------------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight           n8 x f3 x f9        1           1         1     n^-1  1   1        1
+bn.weight             n8                  1           1         1     n^-1  1   1        1
+bn.bias               n8                  1           0         1     n^-1  1   1        1
+block.expand.weight   n16 x n8 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.bn1.weight      n16                 1           1         1     n^-1  1   1        1
+block.bn1.bias        n16                 1           0         1     n^-1  1   1        1
+block.dw.weight       n16 x f1 x f1 x f9  1           1         1     n^-1  1   1        1
+block.bn2.weight      n16                 1           1         1     n^-1  1   1        1
+block.bn2.bias        n16                 1           0         1     n^-1  1   1        1
+block.se.fc1.weight   n4 x n16 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.se.fc1.bias     n4                  1           1         1     n^-1  1   1        1
+block.se.fc2.weight   n16 x n4 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.se.fc2.bias     n16                 1           1         1     n^-1  1   1        1
+block.project.weight  n8 x n16 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.bn3.weight      n8                  1           1         1     n^-1  1   1        1
+block.bn3.bias        n8                  1           0         1     n^-1  1   1        1
+fc.weight             f3 x n8             1           n^-1      n^-1  1     n   1        1
+fc.bias               f3                  1           1         1     1     1   1        1
+### se linear: answered vs answered
+    SAME
+### se conv_mean: answered vs FrontendError
+    refused: mul: mul: the axes of operand sigmoid are unknown (no recorded layout, and its rank is not the op's), so the broadcast between them is not derived
+### se flipped: answered vs answered
+    SAME

@@ -1,0 +1,8 @@
+=== width x res, head=mean: FrontendError (2.6s)
+    mean: growing position reduction has reachable upstream trainable parameters bn.bias, bn.weight, conv.weight, stem.weight; parameter-gradient position counts are not represented
+=== width x res, head=pool: FrontendError (2.5s)
+    adaptive_avg_pool2d: pools over positions whose number differs between builds [(4, 4), (8, 8), (16, 16)]; a pooled count that grows with a scaling axis is not modelled
+=== width x res, head=sum: FrontendError (1.5s)
+    sum_1: growing position reduction has reachable upstream trainable parameters bn.bias, bn.weight, conv.weight, stem.weight; parameter-gradient position counts are not represented
+=== width x res, head=max: FrontendError (2.1s)
+    amax at amax lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated

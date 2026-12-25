@@ -1,0 +1,80 @@
+=== gate:sigmoid: answered (13.7s)
+param            shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+---------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight      n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight        n8            1           1         1     n^-1  1   1        1
+bn.bias          n8            1           0         1     n^-1  1   1        1
+body.fc1.weight  n2 x n8 x f1  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.fc1.bias    n2            1           1         1     n^-1  1   1        1
+body.fc2.weight  n8 x n2 x f1  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.fc2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight        f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias          f3            1           1         1     1     1   1        1
+=== gate:sigmoid_exp: FrontendError (2.2s)
+    exp: exp: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input neg (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are infinite at small sizes, at every size for three), of a tied linear map, of a product of two unbounde
+### gate: sigmoid vs sigmoid_exp: answered vs FrontendError
+    refused: exp: exp: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input neg (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are i
+=== gate:sigmoid_tanh: answered (13.0s)
+param            shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+---------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight      n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight        n8            1           1         1     n^-1  1   1        1
+bn.bias          n8            1           0         1     n^-1  1   1        1
+body.fc1.weight  n2 x n8 x f1  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.fc1.bias    n2            1           1         1     n^-1  1   1        1
+body.fc2.weight  n8 x n2 x f1  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.fc2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight        f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias          f3            1           1         1     1     1   1        1
+### gate: sigmoid vs sigmoid_tanh: answered vs answered
+    SAME
+=== gate:hsig: answered (6.3s)
+param            shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+---------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight      n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight        n8            1           1         1     n^-1  1   1        1
+bn.bias          n8            1           0         1     n^-1  1   1        1
+body.fc1.weight  n2 x n8 x f1  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.fc1.bias    n2            1           1         1     n^-1  1   1        1
+body.fc2.weight  n8 x n2 x f1  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.fc2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight        f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias          f3            1           1         1     1     1   1        1
+=== gate:hsig_relu6: answered (7.5s)
+param            shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+---------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight      n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight        n8            1           1         1     n^-1  1   1        1
+bn.bias          n8            1           0         1     n^-1  1   1        1
+body.fc1.weight  n2 x n8 x f1  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.fc1.bias    n2            1           1         1     n^-1  1   1        1
+body.fc2.weight  n8 x n2 x f1  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.fc2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight        f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias          f3            1           1         1     1     1   1        1
+### gate: hsig vs hsig_relu6: answered vs answered
+    SAME
+=== gate:softmax2: FrontendError (1.8s)
+    stack_1: concatenating along a physical axis tensors with different features
+### gate: sigmoid vs softmax2: answered vs FrontendError
+    refused: stack_1: concatenating along a physical axis tensors with different features
+=== gate:fixed_rd: answered (7.4s)
+param            shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+---------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight      n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight        n8            1           1         1     n^-1  1   1        1
+bn.bias          n8            1           0         1     n^-1  1   1        1
+body.fc1.weight  f4 x n8 x f1  1           n^-1      n^-1  1     n   1        1
+body.fc1.bias    f4            1           1         1     1     1   1        1
+body.fc2.weight  n8 x f4 x f1  1           1         1     n^-1  1   1        1
+body.fc2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight        f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias          f3            1           1         1     1     1   1        1
+### gate: sigmoid vs fixed_rd: answered vs answered
+    DIFF
+      ('body.fc1.weight', 'init_std', 'n^(-1/2) != n^-1')
+      ('body.fc1.weight', 'eps', 'n^-1 != 1')
+      ('body.fc1.bias', 'eps', 'n^-1 != 1')
+      ('body.fc2.weight', 'init_std', 'n^(-1/2) != 1')
+      ('body.fc2.weight', 'lr', 'n^-1 != 1')
+      ('body.fc2.weight', 'weight_decay', 'n != 1')

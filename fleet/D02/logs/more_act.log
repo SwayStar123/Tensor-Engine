@@ -1,0 +1,166 @@
+=== act:silu: answered (15.2s)
+param              shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight          n8            1           1         1     n^-1  1   1        1
+bn.bias            n8            1           0         1     n^-1  1   1        1
+body.conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias     n8            1           1         1     n^-1  1   1        1
+body.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight          f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias            f3            1           1         1     1     1   1        1
+=== act:silu_mul: answered (12.1s)
+param              shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight          n8            1           1         1     n^-1  1   1        1
+bn.bias            n8            1           0         1     n^-1  1   1        1
+body.conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias     n8            1           1         1     n^-1  1   1        1
+body.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight          f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias            f3            1           1         1     1     1   1        1
+### act: silu vs silu_mul: answered vs answered
+    SAME
+=== act:hswish: answered (7.4s)
+param              shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight          n8            1           1         1     n^-1  1   1        1
+bn.bias            n8            1           0         1     n^-1  1   1        1
+body.conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias     n8            1           1         1     n^-1  1   1        1
+body.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight          f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias            f3            1           1         1     1     1   1        1
+=== act:hswish_mul: answered (7.8s)
+param              shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight          n8            1           1         1     n^-1  1   1        1
+bn.bias            n8            1           0         1     n^-1  1   1        1
+body.conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias     n8            1           1         1     n^-1  1   1        1
+body.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight          f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias            f3            1           1         1     1     1   1        1
+### act: hswish vs hswish_mul: answered vs answered
+    SAME
+=== act:hsig: answered (8.1s)
+param              shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight          n8            1           1         1     n^-1  1   1        1
+bn.bias            n8            1           0         1     n^-1  1   1        1
+body.conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias     n8            1           1         1     n^-1  1   1        1
+body.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight          f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias            f3            1           1         1     1     1   1        1
+### act: hswish vs hsig: answered vs answered
+    SAME
+=== act:gelu: answered (5.2s)
+param              shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight          n8            1           1         1     n^-1  1   1        1
+bn.bias            n8            1           0         1     n^-1  1   1        1
+body.conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias     n8            1           1         1     n^-1  1   1        1
+body.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight          f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias            f3            1           1         1     1     1   1        1
+=== act:gelu_erf: FrontendError (1.5s)
+    erf: operation erf does not handle non-token physical layout
+### act: gelu vs gelu_erf: answered vs FrontendError
+    refused: erf: operation erf does not handle non-token physical layout
+=== act:relu: answered (3.4s)
+param              shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight          n8            1           1         1     n^-1  1   1        1
+bn.bias            n8            1           0         1     n^-1  1   1        1
+body.conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias     n8            1           1         1     n^-1  1   1        1
+body.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight          f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias            f3            1           1         1     1     1   1        1
+=== act:relu_clamp: answered (3.1s)
+param              shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight          n8            1           1         1     n^-1  1   1        1
+bn.bias            n8            1           0         1     n^-1  1   1        1
+body.conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias     n8            1           1         1     n^-1  1   1        1
+body.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight          f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias            f3            1           1         1     1     1   1        1
+### act: relu vs relu_clamp: answered vs answered
+    SAME
+=== act:relu_max: FrontendError (0.6s)
+    maximum: operation maximum does not handle non-token physical layout
+### act: relu vs relu_max: answered vs FrontendError
+    refused: maximum: operation maximum does not handle non-token physical layout
+=== act:relu_abs: answered (2.1s)
+param              shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight          n8            1           1         1     n^-1  1   1        1
+bn.bias            n8            1           0         1     n^-1  1   1        1
+body.conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias     n8            1           1         1     n^-1  1   1        1
+body.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight          f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias            f3            1           1         1     1     1   1        1
+### act: relu vs relu_abs: answered vs answered
+    SAME
+=== act:relu_mul: FrontendError (0.6s)
+    gt: operation gt does not handle non-token physical layout
+### act: relu vs relu_mul: answered vs FrontendError
+    refused: gt: operation gt does not handle non-token physical layout
+=== act:relu6: answered (2.1s)
+param              shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight          n8            1           1         1     n^-1  1   1        1
+bn.bias            n8            1           0         1     n^-1  1   1        1
+body.conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias     n8            1           1         1     n^-1  1   1        1
+body.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight          f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias            f3            1           1         1     1     1   1        1
+=== act:relu6_clamp: FrontendError (0.0s)
+    clamp: clamp to [0, 6] has no rule: only clamp_min(x, 0) = relu(x) and clamp_max(x, 0) = -relu(-x) are identities of maps the engine reads; any other bound shifts values by rounding, passes a vanishing input's scale below a cap, or rounds the bound in low precision; other clamps are not supported yet
+### act: relu6 vs relu6_clamp: answered vs FrontendError
+    refused: clamp: clamp to [0, 6] has no rule: only clamp_min(x, 0) = relu(x) and clamp_max(x, 0) = -relu(-x) are identities of maps the engine reads; any other bound shifts values by rounding, passes a vanishing input's scale below a cap, or rounds the bound in low precision; other clamps are not supported ye
+=== act:relu6_ht: FrontendError (0.0s)
+    hardtanh: hardtanh to [0, 6] has no rule: only clamp_min(x, 0) = relu(x) and clamp_max(x, 0) = -relu(-x) are identities of maps the engine reads; any other bound shifts values by rounding, passes a vanishing input's scale below a cap, or rounds the bound in low precision; other clamps are not supported yet
+### act: relu6 vs relu6_ht: answered vs FrontendError
+    refused: hardtanh: hardtanh to [0, 6] has no rule: only clamp_min(x, 0) = relu(x) and clamp_max(x, 0) = -relu(-x) are identities of maps the engine reads; any other bound shifts values by rounding, passes a vanishing input's scale below a cap, or rounds the bound in low precision; other clamps are not suppor
+=== act:mish: FrontendError (0.1s)
+    mish: operation mish does not handle non-token physical layout
+=== act:mish_mul: answered (1.3s)
+param              shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight          n8            1           1         1     n^-1  1   1        1
+bn.bias            n8            1           0         1     n^-1  1   1        1
+body.conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias     n8            1           1         1     n^-1  1   1        1
+body.conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv2.bias    n8            1           1         1     n^-1  1   1        1
+fc.weight          f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias            f3            1           1         1     1     1   1        1
+### act: mish vs mish_mul: FrontendError vs answered
+    refused: mish: operation mish does not handle non-token physical layout

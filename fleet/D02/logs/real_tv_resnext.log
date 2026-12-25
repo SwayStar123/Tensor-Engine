@@ -1,0 +1,324 @@
+=== tv_resnext [train]: answered (27.4s)
+param                          shape                multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------------------  -------------------  ----------  --------  ----  ----  --  -------  -------
+conv1.weight^                  f64 x f3 x f49       1           1         1     1     1   1        1
+bn1.weight^                    f64                  1           1         1     1     1   1        1
+bn1.bias^                      f64                  1           0         1     1     1   1        1
+layer1.0.conv1.weight^         n16 x f64 x f1       1           1         1     n^-1  1   1        1
+layer1.0.bn1.weight^           n16                  1           1         1     n^-1  1   1        1
+layer1.0.bn1.bias^             n16                  1           0         1     n^-1  1   1        1
+layer1.0.conv2.weight^         f2 x n8 x n8 x f9    1           n^(-1/2)  n^-1  n^-1  n   1        1
+layer1.0.bn2.weight^           n16                  1           1         1     n^-1  1   1        1
+layer1.0.bn2.bias^             n16                  1           0         1     n^-1  1   1        1
+layer1.0.conv3.weight^         f256 x n16 x f1      1           n^-1      n^-1  1     n   1        1
+layer1.0.bn3.weight^           f256                 1           1         1     1     1   1        1
+layer1.0.bn3.bias^             f256                 1           0         1     1     1   1        1
+layer1.0.downsample.0.weight^  f256 x f64 x f1      1           1         1     1     1   1        1
+layer1.0.downsample.1.weight^  f256                 1           1         1     1     1   1        1
+layer1.0.downsample.1.bias^    f256                 1           0         1     1     1   1        1
+layer2.0.conv1.weight^         n32 x f256 x f1      1           1         1     n^-1  1   1        1
+layer2.0.bn1.weight^           n32                  1           1         1     n^-1  1   1        1
+layer2.0.bn1.bias^             n32                  1           0         1     n^-1  1   1        1
+layer2.0.conv2.weight^         f2 x n16 x n16 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+layer2.0.bn2.weight^           n32                  1           1         1     n^-1  1   1        1
+layer2.0.bn2.bias^             n32                  1           0         1     n^-1  1   1        1
+layer2.0.conv3.weight^         f512 x n32 x f1      1           n^-1      n^-1  1     n   1        1
+layer2.0.bn3.weight^           f512                 1           1         1     1     1   1        1
+layer2.0.bn3.bias^             f512                 1           0         1     1     1   1        1
+layer2.0.downsample.0.weight^  f512 x f256 x f1     1           1         1     1     1   1        1
+layer2.0.downsample.1.weight^  f512                 1           1         1     1     1   1        1
+layer2.0.downsample.1.bias^    f512                 1           0         1     1     1   1        1
+layer3.0.conv1.weight^         n64 x f512 x f1      1           1         1     n^-1  1   1        1
+layer3.0.bn1.weight^           n64                  1           1         1     n^-1  1   1        1
+layer3.0.bn1.bias^             n64                  1           0         1     n^-1  1   1        1
+layer3.0.conv2.weight^         f2 x n32 x n32 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+layer3.0.bn2.weight^           n64                  1           1         1     n^-1  1   1        1
+layer3.0.bn2.bias^             n64                  1           0         1     n^-1  1   1        1
+layer3.0.conv3.weight^         f1024 x n64 x f1     1           n^-1      n^-1  1     n   1        1
+layer3.0.bn3.weight^           f1024                1           1         1     1     1   1        1
+layer3.0.bn3.bias^             f1024                1           0         1     1     1   1        1
+layer3.0.downsample.0.weight^  f1024 x f512 x f1    1           1         1     1     1   1        1
+layer3.0.downsample.1.weight^  f1024                1           1         1     1     1   1        1
+layer3.0.downsample.1.bias^    f1024                1           0         1     1     1   1        1
+layer4.0.conv1.weight^         n128 x f1024 x f1    1           1         1     n^-1  1   1        1
+layer4.0.bn1.weight^           n128                 1           1         1     n^-1  1   1        1
+layer4.0.bn1.bias^             n128                 1           0         1     n^-1  1   1        1
+layer4.0.conv2.weight^         f2 x n64 x n64 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+layer4.0.bn2.weight^           n128                 1           1         1     n^-1  1   1        1
+layer4.0.bn2.bias^             n128                 1           0         1     n^-1  1   1        1
+layer4.0.conv3.weight^         f2048 x n128 x f1    1           n^-1      n^-1  1     n   1        1
+layer4.0.bn3.weight^           f2048                1           1         1     1     1   1        1
+layer4.0.bn3.bias^             f2048                1           0         1     1     1   1        1
+layer4.0.downsample.0.weight^  f2048 x f1024 x f1   1           1         1     1     1   1        1
+layer4.0.downsample.1.weight^  f2048                1           1         1     1     1   1        1
+layer4.0.downsample.1.bias^    f2048                1           0         1     1     1   1        1
+fc.weight^                     f3 x f2048           1           1         1     1     1   1        1
+fc.bias^                       f3                   1           1         1     1     1   1        1
+^ conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer1.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer2.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer3.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ layer4.0.downsample.1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ fc.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ fc.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ fc.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ fc.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ fc.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer1.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ fc.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer2.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ fc.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer3.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ fc.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of layer4.0.bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+=== tv_resnext [eval]: answered (18.1s)
+param                         shape                multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------------------  -------------------  ----------  --------  ----  ----  --  -------  -------
+conv1.weight                  f64 x f3 x f49       1           1         1     1     1   1        1
+bn1.weight                    f64                  1           1         1     1     1   1        1
+bn1.bias                      f64                  1           0         1     1     1   1        1
+layer1.0.conv1.weight         n16 x f64 x f1       1           1         1     n^-1  1   1        1
+layer1.0.bn1.weight           n16                  1           1         1     n^-1  1   1        1
+layer1.0.bn1.bias             n16                  1           0         1     n^-1  1   1        1
+layer1.0.conv2.weight         f2 x n8 x n8 x f9    1           n^(-1/2)  n^-1  n^-1  n   1        1
+layer1.0.bn2.weight           n16                  1           1         1     n^-1  1   1        1
+layer1.0.bn2.bias             n16                  1           0         1     n^-1  1   1        1
+layer1.0.conv3.weight         f256 x n16 x f1      1           n^-1      n^-1  1     n   1        1
+layer1.0.bn3.weight           f256                 1           1         1     1     1   1        1
+layer1.0.bn3.bias             f256                 1           0         1     1     1   1        1
+layer1.0.downsample.0.weight  f256 x f64 x f1      1           1         1     1     1   1        1
+layer1.0.downsample.1.weight  f256                 1           1         1     1     1   1        1
+layer1.0.downsample.1.bias    f256                 1           0         1     1     1   1        1
+layer2.0.conv1.weight         n32 x f256 x f1      1           1         1     n^-1  1   1        1
+layer2.0.bn1.weight           n32                  1           1         1     n^-1  1   1        1
+layer2.0.bn1.bias             n32                  1           0         1     n^-1  1   1        1
+layer2.0.conv2.weight         f2 x n16 x n16 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+layer2.0.bn2.weight           n32                  1           1         1     n^-1  1   1        1
+layer2.0.bn2.bias             n32                  1           0         1     n^-1  1   1        1
+layer2.0.conv3.weight         f512 x n32 x f1      1           n^-1      n^-1  1     n   1        1
+layer2.0.bn3.weight           f512                 1           1         1     1     1   1        1
+layer2.0.bn3.bias             f512                 1           0         1     1     1   1        1
+layer2.0.downsample.0.weight  f512 x f256 x f1     1           1         1     1     1   1        1
+layer2.0.downsample.1.weight  f512                 1           1         1     1     1   1        1
+layer2.0.downsample.1.bias    f512                 1           0         1     1     1   1        1
+layer3.0.conv1.weight         n64 x f512 x f1      1           1         1     n^-1  1   1        1
+layer3.0.bn1.weight           n64                  1           1         1     n^-1  1   1        1
+layer3.0.bn1.bias             n64                  1           0         1     n^-1  1   1        1
+layer3.0.conv2.weight         f2 x n32 x n32 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+layer3.0.bn2.weight           n64                  1           1         1     n^-1  1   1        1
+layer3.0.bn2.bias             n64                  1           0         1     n^-1  1   1        1
+layer3.0.conv3.weight         f1024 x n64 x f1     1           n^-1      n^-1  1     n   1        1
+layer3.0.bn3.weight           f1024                1           1         1     1     1   1        1
+layer3.0.bn3.bias             f1024                1           0         1     1     1   1        1
+layer3.0.downsample.0.weight  f1024 x f512 x f1    1           1         1     1     1   1        1
+layer3.0.downsample.1.weight  f1024                1           1         1     1     1   1        1
+layer3.0.downsample.1.bias    f1024                1           0         1     1     1   1        1
+layer4.0.conv1.weight         n128 x f1024 x f1    1           1         1     n^-1  1   1        1
+layer4.0.bn1.weight           n128                 1           1         1     n^-1  1   1        1
+layer4.0.bn1.bias             n128                 1           0         1     n^-1  1   1        1
+layer4.0.conv2.weight         f2 x n64 x n64 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+layer4.0.bn2.weight           n128                 1           1         1     n^-1  1   1        1
+layer4.0.bn2.bias             n128                 1           0         1     n^-1  1   1        1
+layer4.0.conv3.weight         f2048 x n128 x f1    1           n^-1      n^-1  1     n   1        1
+layer4.0.bn3.weight           f2048                1           1         1     1     1   1        1
+layer4.0.bn3.bias             f2048                1           0         1     1     1   1        1
+layer4.0.downsample.0.weight  f2048 x f1024 x f1   1           1         1     1     1   1        1
+layer4.0.downsample.1.weight  f2048                1           1         1     1     1   1        1
+layer4.0.downsample.1.bias    f2048                1           0         1     1     1   1        1
+fc.weight                     f3 x f2048           1           1         1     1     1   1        1
+fc.bias                       f3                   1           1         1     1     1   1        1

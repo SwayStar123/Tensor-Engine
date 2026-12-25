@@ -1,0 +1,91 @@
+=== norm:gn_c: FrontendError (6.8s)
+    body_n: group_norm groups or eps differ between builds: (8, 16, 32), (1e-05, 1e-05, 1e-05)
+=== norm:in: FrontendError (15.5s)
+    batch_norm: operation batch_norm does not handle non-token physical layout
+### norm: gn_c vs in: FrontendError vs FrontendError
+    refused: body_n: group_norm groups or eps differ between builds: (8, 16, 32), (1e-05, 1e-05, 1e-05)
+    refused: batch_norm: operation batch_norm does not handle non-token physical layout
+=== norm:bn: answered (9.0s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         -     -     -   -        -
+body.n.weight     n8            1           1         1     n^-1  1   1        1
+body.n.bias       n8            1           0         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+=== norm:bn_nostat: answered (7.0s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         -     -     -   -        -
+body.n.weight     n8            1           1         1     n^-1  1   1        1
+body.n.bias       n8            1           0         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+### norm: bn vs bn_nostat: answered vs answered
+    SAME
+=== norm:bn_mom: answered (7.6s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         -     -     -   -        -
+body.n.weight     n8            1           1         1     n^-1  1   1        1
+body.n.bias       n8            1           0         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+### norm: bn vs bn_mom: answered vs answered
+    SAME
+=== norm:gn_1: answered (6.5s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         1     n^-1  1   1        1
+body.n.weight     n8            1           1         1     n^-1  1   1        1
+body.n.bias       n8            1           0         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+=== norm:gn_4: answered (4.1s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         1     n^-1  1   1        1
+body.n.weight     n8            1           1         1     n^-1  1   1        1
+body.n.bias       n8            1           0         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+### norm: gn_1 vs gn_4: answered vs answered
+    SAME
+=== norm:gn_q: FrontendError (1.1s)
+    body_n: group_norm groups or eps differ between builds: (2, 4, 8), (1e-05, 1e-05, 1e-05)
+### norm: gn_1 vs gn_q: answered vs FrontendError
+    refused: body_n: group_norm groups or eps differ between builds: (2, 4, 8), (1e-05, 1e-05, 1e-05)
+=== norm:ln2d: answered (4.0s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight         n8            1           1         1     n^-1  1   1        1
+bn.bias           n8            1           0         1     n^-1  1   1        1
+body.conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.conv.bias    n8            1           1         1     n^-1  1   1        1
+body.n.weight     n8            1           1         1     n^-1  1   1        1
+body.n.bias       n8            1           0         1     n^-1  1   1        1
+fc.weight         f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias           f3            1           1         1     1     1   1        1
+### norm: gn_1 vs ln2d: answered vs answered
+    SAME

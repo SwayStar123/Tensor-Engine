@@ -1,0 +1,66 @@
+=== tv_cnx [train]: answered (11.1s)
+param                        shape                multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+---------------------------  -------------------  ----------  --------  ----  ----  --  -------  -------
+features.0.0.weight          n8 x f3 x f16        1           1         1     n^-1  1   1        1
+features.0.0.bias            n8                   1           0         1     n^-1  1   1        1
+features.0.1.weight          n8                   1           1         1     n^-1  1   1        1
+features.0.1.bias            n8                   1           0         1     n^-1  1   1        1
+features.1.0.block.0.weight  n8 x f1 x f1 x f49   1           1         1     n^-1  1   1        1
+features.1.0.block.0.bias    n8                   1           0         1     n^-1  1   1        1
+features.1.0.block.2.weight  n8                   1           1         1     n^-1  1   1        1
+features.1.0.block.2.bias    n8                   1           0         1     n^-1  1   1        1
+features.1.0.block.3.weight  n32 x n8             1           n^(-1/2)  n^-1  n^-1  n   1        1
+features.1.0.block.3.bias    n32                  1           0         1     n^-1  1   1        1
+features.1.0.block.5.weight  n8 x n32             1           n^(-1/2)  n^-1  n^-1  n   1        1
+features.1.0.block.5.bias    n8                   1           0         1     n^-1  1   1        1
+features.1.0.layer_scale     n8                   1           1         1     n^-1  1   1        1
+features.2.0.weight          n8                   1           1         1     n^-1  1   1        1
+features.2.0.bias            n8                   1           0         1     n^-1  1   1        1
+features.2.1.weight          n16 x n8 x f4        1           n^(-1/2)  n^-1  n^-1  n   1        1
+features.2.1.bias            n16                  1           0         1     n^-1  1   1        1
+features.3.0.block.0.weight  n16 x f1 x f1 x f49  1           1         1     n^-1  1   1        1
+features.3.0.block.0.bias    n16                  1           0         1     n^-1  1   1        1
+features.3.0.block.2.weight  n16                  1           1         1     n^-1  1   1        1
+features.3.0.block.2.bias    n16                  1           0         1     n^-1  1   1        1
+features.3.0.block.3.weight  n64 x n16            1           n^(-1/2)  n^-1  n^-1  n   1        1
+features.3.0.block.3.bias    n64                  1           0         1     n^-1  1   1        1
+features.3.0.block.5.weight  n16 x n64            1           n^(-1/2)  n^-1  n^-1  n   1        1
+features.3.0.block.5.bias    n16                  1           0         1     n^-1  1   1        1
+features.3.0.layer_scale     n16                  1           1         1     n^-1  1   1        1
+classifier.0.weight          n16                  1           1         1     n^-1  1   1        1
+classifier.0.bias            n16                  1           0         1     n^-1  1   1        1
+classifier.2.weight          f3 x n16             1           n^-1      n^-1  1     n   1        1
+classifier.2.bias            f3                   1           0         1     1     1   1        1
+=== tv_cnx [eval]: answered (11.7s)
+param                        shape                multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+---------------------------  -------------------  ----------  --------  ----  ----  --  -------  -------
+features.0.0.weight          n8 x f3 x f16        1           1         1     n^-1  1   1        1
+features.0.0.bias            n8                   1           0         1     n^-1  1   1        1
+features.0.1.weight          n8                   1           1         1     n^-1  1   1        1
+features.0.1.bias            n8                   1           0         1     n^-1  1   1        1
+features.1.0.block.0.weight  n8 x f1 x f1 x f49   1           1         1     n^-1  1   1        1
+features.1.0.block.0.bias    n8                   1           0         1     n^-1  1   1        1
+features.1.0.block.2.weight  n8                   1           1         1     n^-1  1   1        1
+features.1.0.block.2.bias    n8                   1           0         1     n^-1  1   1        1
+features.1.0.block.3.weight  n32 x n8             1           n^(-1/2)  n^-1  n^-1  n   1        1
+features.1.0.block.3.bias    n32                  1           0         1     n^-1  1   1        1
+features.1.0.block.5.weight  n8 x n32             1           n^(-1/2)  n^-1  n^-1  n   1        1
+features.1.0.block.5.bias    n8                   1           0         1     n^-1  1   1        1
+features.1.0.layer_scale     n8                   1           1         1     n^-1  1   1        1
+features.2.0.weight          n8                   1           1         1     n^-1  1   1        1
+features.2.0.bias            n8                   1           0         1     n^-1  1   1        1
+features.2.1.weight          n16 x n8 x f4        1           n^(-1/2)  n^-1  n^-1  n   1        1
+features.2.1.bias            n16                  1           0         1     n^-1  1   1        1
+features.3.0.block.0.weight  n16 x f1 x f1 x f49  1           1         1     n^-1  1   1        1
+features.3.0.block.0.bias    n16                  1           0         1     n^-1  1   1        1
+features.3.0.block.2.weight  n16                  1           1         1     n^-1  1   1        1
+features.3.0.block.2.bias    n16                  1           0         1     n^-1  1   1        1
+features.3.0.block.3.weight  n64 x n16            1           n^(-1/2)  n^-1  n^-1  n   1        1
+features.3.0.block.3.bias    n64                  1           0         1     n^-1  1   1        1
+features.3.0.block.5.weight  n16 x n64            1           n^(-1/2)  n^-1  n^-1  n   1        1
+features.3.0.block.5.bias    n16                  1           0         1     n^-1  1   1        1
+features.3.0.layer_scale     n16                  1           1         1     n^-1  1   1        1
+classifier.0.weight          n16                  1           1         1     n^-1  1   1        1
+classifier.0.bias            n16                  1           0         1     n^-1  1   1        1
+classifier.2.weight          f3 x n16             1           n^-1      n^-1  1     n   1        1
+classifier.2.bias            f3                   1           0         1     1     1   1        1

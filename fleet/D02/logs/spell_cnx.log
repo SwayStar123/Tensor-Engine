@@ -1,0 +1,53 @@
+=== convnext nhwc ls=1e-6: answered (15.4s)
+param              shape              multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  -----------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f4       1           1         1     n^-1  1   1        1
+stem.bias          n8                 1           1         1     n^-1  1   1        1
+stem_norm.weight   n8                 1           1         1     n^-1  1   1        1
+stem_norm.bias     n8                 1           0         1     n^-1  1   1        1
+block.dw.weight    n8 x f1 x f1 x f9  1           1         1     n^-1  1   1        1
+block.dw.bias      n8                 1           1         1     n^-1  1   1        1
+block.norm.weight  n8                 1           1         1     n^-1  1   1        1
+block.norm.bias    n8                 1           0         1     n^-1  1   1        1
+block.fc1.weight   n32 x n8           1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.fc1.bias     n32                1           1         1     n^-1  1   1        1
+block.fc2.weight   n8 x n32           1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.fc2.bias     n8                 1           1         1     n^-1  1   1        1
+block.gamma        n8                 1           1         1     n^-1  1   1        1
+norm.weight        n8                 1           1         1     n^-1  1   1        1
+norm.bias          n8                 1           0         1     n^-1  1   1        1
+fc.weight          f3 x n8            1           n^-1      n^-1  1     n   1        1
+fc.bias            f3                 1           1         1     1     1   1        1
+### convnext nchw: answered vs answered
+    SAME
+### layer scale shaped: answered vs answered
+    SAME
+### layer scale mul_: answered vs FrontendError
+    refused: mul_: operation mul_ does not handle non-token physical layout
+### layer scale diag: answered vs FrontendError
+    refused: einsum: operation einsum does not handle non-token physical layout
+### layer scale nhwc: answered vs answered
+    SAME
+### layer scale conv: answered vs FrontendError
+    refused: conv2d: operation conv2d does not handle non-token physical layout
+=== convnext no ls: answered (4.6s)
+param              shape              multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------------  -----------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight        n8 x f3 x f4       1           1         1     n^-1  1   1        1
+stem.bias          n8                 1           1         1     n^-1  1   1        1
+stem_norm.weight   n8                 1           1         1     n^-1  1   1        1
+stem_norm.bias     n8                 1           0         1     n^-1  1   1        1
+block.dw.weight    n8 x f1 x f1 x f9  1           1         1     n^-1  1   1        1
+block.dw.bias      n8                 1           1         1     n^-1  1   1        1
+block.norm.weight  n8                 1           1         1     n^-1  1   1        1
+block.norm.bias    n8                 1           0         1     n^-1  1   1        1
+block.fc1.weight   n32 x n8           1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.fc1.bias     n32                1           1         1     n^-1  1   1        1
+block.fc2.weight   n8 x n32           1           n^(-1/2)  n^-1  n^-1  n   1        1
+block.fc2.bias     n8                 1           1         1     n^-1  1   1        1
+norm.weight        n8                 1           1         1     n^-1  1   1        1
+norm.bias          n8                 1           0         1     n^-1  1   1        1
+fc.weight          f3 x n8            1           n^-1      n^-1  1     n   1        1
+fc.bias            f3                 1           1         1     1     1   1        1
+### ls=1e-6 vs ls=1.0 (init value only): answered vs answered
+    SAME

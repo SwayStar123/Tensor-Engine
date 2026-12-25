@@ -1,0 +1,4 @@
+=== timm_cnx_grn [train]: FrontendError (24.5s)
+    norm: operation norm does not handle non-token physical layout
+=== timm_cnx_grn [eval]: FrontendError (14.7s)
+    norm: operation norm does not handle non-token physical layout

@@ -1,0 +1,22 @@
+=== dense:cat: answered (13.2s)
+param          shape          multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-------------  -------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight    n8 x f3 x f9   1           1         1     n^-1  1   1        1
+bn.weight      n8             1           1         1     n^-1  1   1        1
+bn.bias        n8             1           0         1     n^-1  1   1        1
+body.f.weight  n8 x n8 x f9   1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.g.weight  n8 x n16 x f1  1           n^(-1/2)  n^-1  n^-1  n   1        1
+fc.weight      f3 x n8        1           n^-1      n^-1  1     n   1        1
+fc.bias        f3             1           1         1     1     1   1        1
+=== dense:sum: answered (12.7s)
+param           shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+--------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight     n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight       n8            1           1         1     n^-1  1   1        1
+bn.bias         n8            1           0         1     n^-1  1   1        1
+body.f.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.ga.weight  n8 x n8 x f1  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.gb.weight  n8 x n8 x f1  1           n^(-1/2)  n^-1  n^-1  n   1        1
+fc.weight       f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias         f3            1           1         1     1     1   1        1
+### cat vs sum: answered vs answered (tables printed above; weights are split, compare by eye)

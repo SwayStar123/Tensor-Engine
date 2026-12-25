@@ -1,0 +1,4 @@
+=== tv_mbv3 [train]: FrontendError (7.6s)
+    features_1_block_2_fc1: values (8, 8, 16) at width = (8, 16, 32) are not one power law: the pair reads width^0, which the third build does not continue (e.g. a clamped size)
+=== tv_mbv3 [eval]: FrontendError (0.8s)
+    features_1_block_2_fc1: values (8, 8, 16) at width = (8, 16, 32) are not one power law: the pair reads width^0, which the third build does not continue (e.g. a clamped size)

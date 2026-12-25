@@ -1,0 +1,19 @@
+=== group:groups: answered (15.2s)
+param             shape              multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  -----------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight       n8 x f3 x f9       1           1         1     n^-1  1   1        1
+bn.weight         n8                 1           1         1     n^-1  1   1        1
+bn.bias           n8                 1           0         1     n^-1  1   1        1
+body.conv.weight  f2 x n4 x n4 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+body.out.weight   n8 x n8 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+fc.weight         f3 x n8            1           n^-1      n^-1  1     n   1        1
+fc.bias           f3                 1           1         1     1     1   1        1
+=== group:chunk: FrontendError (3.8s)
+    getitem: chunk of the features of a tensor with 2 position axes in a recorded physical layout ['batch', 'feat', 'pos', 'pos'] is not executed: a feature selection is recorded with one position axis
+### groups vs chunk: answered vs FrontendError (tables printed above; weights are split, compare by eye)
+=== group:slice: FrontendError (3.5s)
+    getitem_1: feature selection requires a canonical token layout
+### groups vs slice: answered vs FrontendError (tables printed above; weights are split, compare by eye)
+=== group:split: FrontendError (2.9s)
+    getitem_1: split of the features of a tensor with 2 position axes in a recorded physical layout ['batch', 'feat', 'pos', 'pos'] is not executed: a feature selection is recorded with one position axis
+### groups vs split: answered vs FrontendError (tables printed above; weights are split, compare by eye)

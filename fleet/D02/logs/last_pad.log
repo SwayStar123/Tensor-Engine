@@ -1,0 +1,70 @@
+=== plain: answered (7.7s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+=== zeropad: answered (6.2s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+### plain vs zeropad: answered vs answered
+    SAME
+=== fpad: NameError (0.0s)
+    module is not installed as a submodule
+### plain vs fpad: answered vs NameError
+    refused: module is not installed as a submodule
+=== circular: answered (5.4s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+### plain vs circular: answered vs answered
+    SAME
+=== stride2: answered (4.2s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+=== stride_pool: answered (3.8s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+### stride2 vs stride_pool: answered vs answered
+    SAME

@@ -1,0 +1,94 @@
+=== half: answered (7.9s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+=== half_div: answered (6.1s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+### half vs half_div: answered vs answered
+    SAME
+=== half_mul_r: answered (6.6s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+### half vs half_mul_r: answered vs answered
+    SAME
+=== half_param: answered (4.2s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+### half vs half_param: answered vs answered
+    SAME
+=== rsqrt2: answered (3.4s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+=== rsqrt2_mul: answered (1.8s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+### rsqrt2 vs rsqrt2_mul: answered vs answered
+    SAME
+=== rsqrt2_dist: answered (2.6s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+### rsqrt2 vs rsqrt2_dist: answered vs answered
+    SAME

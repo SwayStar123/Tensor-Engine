@@ -1,0 +1,48 @@
+=== plain: answered (7.8s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+=== sd: answered (6.4s)
+param         shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight     n8            1           1         1     n^-1  1   1        1
+bn.bias       n8            1           0         1     n^-1  1   1        1
+conv.weight   n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv2.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8            1           1         1     n^-1  1   1        1
+bn2.bias      n8            1           0         1     n^-1  1   1        1
+fc.weight     f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias       f3            1           1         1     1     1   1        1
+### plain vs sd: answered vs answered
+    SAME
+=== drop2d: FrontendError (2.0s)
+    dropout2d: operation dropout2d does not handle non-token physical layout
+### plain vs drop2d: answered vs FrontendError
+    refused: dropout2d: operation dropout2d does not handle non-token physical layout
+=== drop: FrontendError (1.8s)
+    do: operation do does not handle non-token physical layout
+### plain vs drop: answered vs FrontendError
+    refused: do: operation do does not handle non-token physical layout
+=== shared: answered (4.1s)
+param        shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight  n8 x f3 x f9  1           1         1     n^-1  1   1        1
+bn.weight    n8            1           1         1     n^-1  1   1        1
+bn.bias      n8            1           0         1     n^-1  1   1        1
+conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight   n8            1           1         1     n^-1  1   1        1
+bn2.bias     n8            1           0         1     n^-1  1   1        1
+fc.weight    f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias      f3            1           1         1     1     1   1        1
+### plain vs shared: answered vs answered
+    DIFF
+      ('conv2.weight', 'missing in b', '')

@@ -1,0 +1,126 @@
+=== timm_cnx_conv [train]: answered (49.2s)
+param                             shape                multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+--------------------------------  -------------------  ----------  --------  ----  ----  --  -------  -------
+stem.0.weight                     n8 x f3 x f4         1           1         1     n^-1  1   1        1
+stem.0.bias                       n8                   1           0         1     n^-1  1   1        1
+stem.1.weight                     n8                   1           1         1     n^-1  1   1        1
+stem.1.bias                       n8                   1           0         1     n^-1  1   1        1
+stages.0.downsample.0.weight      n8                   1           1         1     n^-1  1   1        1
+stages.0.downsample.0.bias        n8                   1           0         1     n^-1  1   1        1
+stages.0.downsample.1.weight      n8 x n8 x f4         1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.0.downsample.1.bias        n8                   1           0         1     n^-1  1   1        1
+stages.0.blocks.0.conv_dw.weight  n8 x f1 x f1 x f49   1           1         1     n^-1  1   1        1
+stages.0.blocks.0.conv_dw.bias    n8                   1           0         1     n^-1  1   1        1
+stages.0.blocks.0.norm.weight     n8                   1           1         1     n^-1  1   1        1
+stages.0.blocks.0.norm.bias       n8                   1           0         1     n^-1  1   1        1
+stages.0.blocks.0.mlp.fc1.weight  n32 x n8 x f1        1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.0.blocks.0.mlp.fc1.bias    n32                  1           0         1     n^-1  1   1        1
+stages.0.blocks.0.mlp.fc2.weight  n8 x n32 x f1        1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.0.blocks.0.mlp.fc2.bias    n8                   1           0         1     n^-1  1   1        1
+stages.0.blocks.0.gamma           n8                   1           1         1     n^-1  1   1        1
+stages.1.downsample.0.weight      n8                   1           1         1     n^-1  1   1        1
+stages.1.downsample.0.bias        n8                   1           0         1     n^-1  1   1        1
+stages.1.downsample.1.weight      n8 x n8 x f4         1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.1.downsample.1.bias        n8                   1           0         1     n^-1  1   1        1
+stages.1.blocks.0.conv_dw.weight  n8 x f1 x f1 x f49   1           1         1     n^-1  1   1        1
+stages.1.blocks.0.conv_dw.bias    n8                   1           0         1     n^-1  1   1        1
+stages.1.blocks.0.norm.weight     n8                   1           1         1     n^-1  1   1        1
+stages.1.blocks.0.norm.bias       n8                   1           0         1     n^-1  1   1        1
+stages.1.blocks.0.mlp.fc1.weight  n32 x n8 x f1        1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.1.blocks.0.mlp.fc1.bias    n32                  1           0         1     n^-1  1   1        1
+stages.1.blocks.0.mlp.fc2.weight  n8 x n32 x f1        1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.1.blocks.0.mlp.fc2.bias    n8                   1           0         1     n^-1  1   1        1
+stages.1.blocks.0.gamma           n8                   1           1         1     n^-1  1   1        1
+stages.2.downsample.0.weight      n8                   1           1         1     n^-1  1   1        1
+stages.2.downsample.0.bias        n8                   1           0         1     n^-1  1   1        1
+stages.2.downsample.1.weight      n16 x n8 x f4        1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.2.downsample.1.bias        n16                  1           0         1     n^-1  1   1        1
+stages.2.blocks.0.conv_dw.weight  n16 x f1 x f1 x f49  1           1         1     n^-1  1   1        1
+stages.2.blocks.0.conv_dw.bias    n16                  1           0         1     n^-1  1   1        1
+stages.2.blocks.0.norm.weight     n16                  1           1         1     n^-1  1   1        1
+stages.2.blocks.0.norm.bias       n16                  1           0         1     n^-1  1   1        1
+stages.2.blocks.0.mlp.fc1.weight  n64 x n16 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.2.blocks.0.mlp.fc1.bias    n64                  1           0         1     n^-1  1   1        1
+stages.2.blocks.0.mlp.fc2.weight  n16 x n64 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.2.blocks.0.mlp.fc2.bias    n16                  1           0         1     n^-1  1   1        1
+stages.2.blocks.0.gamma           n16                  1           1         1     n^-1  1   1        1
+stages.3.downsample.0.weight      n16                  1           1         1     n^-1  1   1        1
+stages.3.downsample.0.bias        n16                  1           0         1     n^-1  1   1        1
+stages.3.downsample.1.weight      n16 x n16 x f4       1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.3.downsample.1.bias        n16                  1           0         1     n^-1  1   1        1
+stages.3.blocks.0.conv_dw.weight  n16 x f1 x f1 x f49  1           1         1     n^-1  1   1        1
+stages.3.blocks.0.conv_dw.bias    n16                  1           0         1     n^-1  1   1        1
+stages.3.blocks.0.norm.weight     n16                  1           1         1     n^-1  1   1        1
+stages.3.blocks.0.norm.bias       n16                  1           0         1     n^-1  1   1        1
+stages.3.blocks.0.mlp.fc1.weight  n64 x n16 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.3.blocks.0.mlp.fc1.bias    n64                  1           0         1     n^-1  1   1        1
+stages.3.blocks.0.mlp.fc2.weight  n16 x n64 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.3.blocks.0.mlp.fc2.bias    n16                  1           0         1     n^-1  1   1        1
+stages.3.blocks.0.gamma           n16                  1           1         1     n^-1  1   1        1
+head.norm.weight                  n16                  1           1         1     n^-1  1   1        1
+head.norm.bias                    n16                  1           0         1     n^-1  1   1        1
+head.fc.weight                    f3 x n16             1           n^-1      n^-1  1     n   1        1
+head.fc.bias                      f3                   1           0         1     1     1   1        1
+=== timm_cnx_conv [eval]: answered (16.9s)
+param                             shape                multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+--------------------------------  -------------------  ----------  --------  ----  ----  --  -------  -------
+stem.0.weight                     n8 x f3 x f4         1           1         1     n^-1  1   1        1
+stem.0.bias                       n8                   1           0         1     n^-1  1   1        1
+stem.1.weight                     n8                   1           1         1     n^-1  1   1        1
+stem.1.bias                       n8                   1           0         1     n^-1  1   1        1
+stages.0.downsample.0.weight      n8                   1           1         1     n^-1  1   1        1
+stages.0.downsample.0.bias        n8                   1           0         1     n^-1  1   1        1
+stages.0.downsample.1.weight      n8 x n8 x f4         1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.0.downsample.1.bias        n8                   1           0         1     n^-1  1   1        1
+stages.0.blocks.0.conv_dw.weight  n8 x f1 x f1 x f49   1           1         1     n^-1  1   1        1
+stages.0.blocks.0.conv_dw.bias    n8                   1           0         1     n^-1  1   1        1
+stages.0.blocks.0.norm.weight     n8                   1           1         1     n^-1  1   1        1
+stages.0.blocks.0.norm.bias       n8                   1           0         1     n^-1  1   1        1
+stages.0.blocks.0.mlp.fc1.weight  n32 x n8 x f1        1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.0.blocks.0.mlp.fc1.bias    n32                  1           0         1     n^-1  1   1        1
+stages.0.blocks.0.mlp.fc2.weight  n8 x n32 x f1        1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.0.blocks.0.mlp.fc2.bias    n8                   1           0         1     n^-1  1   1        1
+stages.0.blocks.0.gamma           n8                   1           1         1     n^-1  1   1        1
+stages.1.downsample.0.weight      n8                   1           1         1     n^-1  1   1        1
+stages.1.downsample.0.bias        n8                   1           0         1     n^-1  1   1        1
+stages.1.downsample.1.weight      n8 x n8 x f4         1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.1.downsample.1.bias        n8                   1           0         1     n^-1  1   1        1
+stages.1.blocks.0.conv_dw.weight  n8 x f1 x f1 x f49   1           1         1     n^-1  1   1        1
+stages.1.blocks.0.conv_dw.bias    n8                   1           0         1     n^-1  1   1        1
+stages.1.blocks.0.norm.weight     n8                   1           1         1     n^-1  1   1        1
+stages.1.blocks.0.norm.bias       n8                   1           0         1     n^-1  1   1        1
+stages.1.blocks.0.mlp.fc1.weight  n32 x n8 x f1        1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.1.blocks.0.mlp.fc1.bias    n32                  1           0         1     n^-1  1   1        1
+stages.1.blocks.0.mlp.fc2.weight  n8 x n32 x f1        1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.1.blocks.0.mlp.fc2.bias    n8                   1           0         1     n^-1  1   1        1
+stages.1.blocks.0.gamma           n8                   1           1         1     n^-1  1   1        1
+stages.2.downsample.0.weight      n8                   1           1         1     n^-1  1   1        1
+stages.2.downsample.0.bias        n8                   1           0         1     n^-1  1   1        1
+stages.2.downsample.1.weight      n16 x n8 x f4        1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.2.downsample.1.bias        n16                  1           0         1     n^-1  1   1        1
+stages.2.blocks.0.conv_dw.weight  n16 x f1 x f1 x f49  1           1         1     n^-1  1   1        1
+stages.2.blocks.0.conv_dw.bias    n16                  1           0         1     n^-1  1   1        1
+stages.2.blocks.0.norm.weight     n16                  1           1         1     n^-1  1   1        1
+stages.2.blocks.0.norm.bias       n16                  1           0         1     n^-1  1   1        1
+stages.2.blocks.0.mlp.fc1.weight  n64 x n16 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.2.blocks.0.mlp.fc1.bias    n64                  1           0         1     n^-1  1   1        1
+stages.2.blocks.0.mlp.fc2.weight  n16 x n64 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.2.blocks.0.mlp.fc2.bias    n16                  1           0         1     n^-1  1   1        1
+stages.2.blocks.0.gamma           n16                  1           1         1     n^-1  1   1        1
+stages.3.downsample.0.weight      n16                  1           1         1     n^-1  1   1        1
+stages.3.downsample.0.bias        n16                  1           0         1     n^-1  1   1        1
+stages.3.downsample.1.weight      n16 x n16 x f4       1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.3.downsample.1.bias        n16                  1           0         1     n^-1  1   1        1
+stages.3.blocks.0.conv_dw.weight  n16 x f1 x f1 x f49  1           1         1     n^-1  1   1        1
+stages.3.blocks.0.conv_dw.bias    n16                  1           0         1     n^-1  1   1        1
+stages.3.blocks.0.norm.weight     n16                  1           1         1     n^-1  1   1        1
+stages.3.blocks.0.norm.bias       n16                  1           0         1     n^-1  1   1        1
+stages.3.blocks.0.mlp.fc1.weight  n64 x n16 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.3.blocks.0.mlp.fc1.bias    n64                  1           0         1     n^-1  1   1        1
+stages.3.blocks.0.mlp.fc2.weight  n16 x n64 x f1       1           n^(-1/2)  n^-1  n^-1  n   1        1
+stages.3.blocks.0.mlp.fc2.bias    n16                  1           0         1     n^-1  1   1        1
+stages.3.blocks.0.gamma           n16                  1           1         1     n^-1  1   1        1
+head.norm.weight                  n16                  1           1         1     n^-1  1   1        1
+head.norm.bias                    n16                  1           0         1     n^-1  1   1        1
+head.fc.weight                    f3 x n16             1           n^-1      n^-1  1     n   1        1
+head.fc.bias                      f3                   1           0         1     1     1   1        1

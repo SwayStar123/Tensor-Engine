@@ -1,0 +1,316 @@
+=== bottleneck [train]: answered (2.6s)
+param          shape          multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-------------  -------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight^   f16 x f3 x f9  1           1         1     1     1   1        1
+bn0.weight^    f16            1           1         1     1     1   1        1
+bn0.bias^      f16            1           0         1     1     1   1        1
+conv1.weight^  n8 x f16 x f1  1           1         1     n^-1  1   1        1
+bn1.weight^    n8             1           1         1     n^-1  1   1        1
+bn1.bias^      n8             1           0         1     n^-1  1   1        1
+conv2.weight^  n8 x n8 x f9   1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight^    n8             1           1         1     n^-1  1   1        1
+bn2.bias^      n8             1           0         1     n^-1  1   1        1
+conv3.weight^  f16 x n8 x f1  1           n^-1      n^-1  1     n   1        1
+bn3.weight^    f16            1           1         1     1     1   1        1
+bn3.bias^      f16            1           0         1     1     1   1        1
+fc.weight^     f3 x f16       1           1         1     1     1   1        1
+fc.bias^       f3             1           1         1     1     1   1        1
+^ stem.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn0.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn0.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ conv1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn1.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn1.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ conv2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn2.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn2.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ conv3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn3.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ bn3.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ fc.weight: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+^ fc.bias: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at width an underived ratio: eps-dominated branch of bn3.weight (its limit attenuation exponent -1/2, a diagnostic)
+=== bottleneck [eval]: answered (1.9s)
+param         shape          multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight   f16 x f3 x f9  1           1         1     1     1   1        1
+bn0.weight    f16            1           1         1     1     1   1        1
+bn0.bias      f16            1           0         1     1     1   1        1
+conv1.weight  n8 x f16 x f1  1           1         1     n^-1  1   1        1
+bn1.weight    n8             1           1         1     n^-1  1   1        1
+bn1.bias      n8             1           0         1     n^-1  1   1        1
+conv2.weight  n8 x n8 x f9   1           n^(-1/2)  n^-1  n^-1  n   1        1
+bn2.weight    n8             1           1         1     n^-1  1   1        1
+bn2.bias      n8             1           0         1     n^-1  1   1        1
+conv3.weight  f16 x n8 x f1  1           n^-1      n^-1  1     n   1        1
+bn3.weight    f16            1           1         1     1     1   1        1
+bn3.bias      f16            1           0         1     1     1   1        1
+fc.weight     f3 x f16       1           1         1     1     1   1        1
+fc.bias       f3             1           1         1     1     1   1        1
+conformance 21.0s
+   forward x                engine +0.00 measured +0.02 se 0.006
+   forward stem.weight      engine +0.00 measured +0.02 se 0.008
+   grad    stem.weight      engine +0.00 measured -0.01 se 0.061
+   forward bn0.bias         engine +0.00 measured +0.00 se 0.000
+   grad    bn0.bias         engine +0.00 measured +0.01 se 0.068
+   forward relu             engine +0.00 measured +0.00 se 0.001
+   grad    relu             engine +0.00 measured -0.01 se 0.071
+   forward conv1.weight     engine +0.00 measured -0.01 se 0.013
+   grad    conv1.weight     engine -0.50 measured -0.49 se 0.079
+   forward bn1.bias         engine +0.00 measured -0.00 se 0.000
+   grad    bn1.bias         engine -0.50 measured -0.51 se 0.070
+   forward relu_1           engine +0.00 measured +0.00 se 0.011
+   grad    relu_1           engine -0.50 measured -0.49 se 0.065
+   forward conv2.weight     engine +0.00 measured +0.01 se 0.015
+   grad    conv2.weight     engine -0.50 measured -0.47 se 0.066
+   forward bn2.bias         engine +0.00 measured +0.00 se 0.000
+   grad    bn2.bias         engine -0.50 measured -0.45 se 0.052
+   forward relu_2           engine +0.00 measured -0.00 se 0.004
+   grad    relu_2           engine -0.50 measured -0.47 se 0.050
+   forward conv3.weight     engine -0.50 measured -0.45 se 0.028
+   grad    conv3.weight     engine +0.50 measured +0.46 se 0.046
+   forward bn3.bias         engine +0.00 measured -0.00 se 0.000
+   grad    bn3.bias         engine +0.00 measured +0.02 se 0.049
+   forward add              engine +0.00 measured -0.00 se 0.005
+   grad    add              engine +0.00 measured +0.02 se 0.049
+   forward relu_3           engine +0.00 measured -0.00 se 0.004
+   grad    relu_3           engine +0.00 measured +0.02 se 0.048
+   forward mean             engine +0.00 measured +0.01 se 0.006
+   grad    mean             engine +0.00 measured +0.02 se 0.048
+   forward fc.bias          engine +0.00 measured -0.06 se 0.210
+   grad    fc.bias          engine +0.00 measured +0.00 se 0.023
+   forward bn0.weight       engine +0.00 measured +0.00 se 0.000
+   grad    bn0.weight       engine +0.00 measured +0.01 se 0.068
+   forward bn1.weight       engine +0.00 measured -0.00 se 0.000
+   grad    bn1.weight       engine -0.50 measured -0.51 se 0.070
+   forward bn2.weight       engine +0.00 measured +0.00 se 0.000
+   grad    bn2.weight       engine -0.50 measured -0.45 se 0.052
+   forward bn3.weight       engine +0.00 measured -0.00 se 0.000
+   grad    bn3.weight       engine +0.00 measured +0.02 se 0.049
+   forward fc.weight        engine +0.00 measured -0.03 se 0.215
+   grad    fc.weight        engine +0.00 measured +0.00 se 0.023
+   param   stem.weight      engine +0.00 measured +0.01 se 0.058
+   param   bn0.weight       engine +0.00 measured +0.07 se 0.135
+   param   bn0.bias         engine +0.00 measured +0.01 se 0.137
+   param   conv1.weight     engine -0.50 measured -0.50 se 0.090
+   param   bn1.weight       engine -0.50 measured -0.43 se 0.081
+   param   bn1.bias         engine -0.50 measured -0.38 se 0.085
+   param   conv2.weight     engine -0.50 measured -0.48 se 0.058
+   param   bn2.weight       engine -0.50 measured -0.39 se 0.111
+   param   bn2.bias         engine -0.50 measured -0.37 se 0.137
+   param   conv3.weight     engine +0.50 measured +0.50 se 0.055
+   param   bn3.weight       engine +0.00 measured -0.04 se 0.153
+   param   bn3.bias         engine +0.00 measured -0.16 se 0.215
+   param   fc.weight        engine +0.00 measured -0.06 se 0.140
+   param   fc.bias          engine +0.00 measured -0.23 se 0.235
+   init    stem.weight      engine +0.00 measured -0.00 se 0.010
+   init    conv1.weight     engine +0.00 measured -0.03 se 0.009
+   init    conv2.weight     engine -0.50 measured -0.50 se 0.009
+   init    conv3.weight     engine -1.00 measured -0.97 se 0.025
+   init    fc.weight        engine +0.00 measured -0.01 se 0.041
+   init    fc.bias          engine +0.00 measured +0.25 se 0.212
+   step    stem.weight      engine +0.00 measured -0.06 se 0.061 (upper bound)
+   own     stem.weight      engine +0.00 measured +0.01 se 0.008
+   decay   stem.weight      engine +0.00 measured -0.05 se 0.061 (upper bound)
+   step    bn0.weight       engine +0.00 measured -0.03 se 0.105 (upper bound)
+   own     bn0.weight       engine +0.00 measured -0.00 se 0.004 (upper bound)
+   decay   bn0.weight       engine +0.00 measured -0.03 se 0.215 (upper bound)
+   step    bn0.bias         engine +0.00 measured -0.08 se 0.136 (upper bound)
+   own     bn0.bias         engine +0.00 measured -0.00 se 0.004
+   step    conv1.weight     engine +0.00 measured +0.37 se 0.084 (upper bound)
+   own     conv1.weight     engine +0.00 measured -0.01 se 0.019
+   decay   conv1.weight     engine +0.00 measured +0.36 se 0.084 (upper bound)
+   step    bn1.weight       engine +0.00 measured +0.20 se 0.093 (upper bound)
+   own     bn1.weight       engine +0.00 measured +0.01 se 0.005 (upper bound)
+   decay   bn1.weight       engine +0.00 measured +0.12 se 0.080 (upper bound)
+   step    bn1.bias         engine +0.00 measured +0.34 se 0.071 (upper bound)
+   own     bn1.bias         engine +0.00 measured +0.01 se 0.005
+   step    conv2.weight     engine +0.00 measured +0.47 se 0.070 (upper bound)
+   own     conv2.weight     engine +0.00 measured -0.19 se 0.073
+   decay   conv2.weight     engine +0.00 measured +0.47 se 0.071 (upper bound)
+   step    bn2.weight       engine +0.00 measured +0.30 se 0.119 (upper bound)
+   own     bn2.weight       engine +0.00 measured +0.02 se 0.009 (upper bound)
+   decay   bn2.weight       engine +0.00 measured +0.35 se 0.079 (upper bound)
+   step    bn2.bias         engine +0.00 measured +0.42 se 0.095 (upper bound)
+   own     bn2.bias         engine +0.00 measured +0.02 se 0.013
+   step    conv3.weight     engine +0.00 measured +0.42 se 0.060 (upper bound)
+   own     conv3.weight     UNDETERMINED measured -0.45: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.28 (se 0.010), within 0.07 of the allowance 0.25: needs ~19 
+   decay   conv3.weight     engine +0.00 measured +0.42 se 0.062 (upper bound)
+   step    bn3.weight       engine +0.00 measured +0.02 se 0.083 (upper bound)
+   own     bn3.weight       engine +0.00 measured +0.00 se 0.005 (upper bound)
+   decay   bn3.weight       engine +0.00 measured +0.01 se 0.193 (upper bound)
+   step    bn3.bias         engine +0.00 measured -0.06 se 0.091 (upper bound)
+   own     bn3.bias         engine +0.00 measured -0.01 se 0.009
+   step    fc.weight        engine +0.00 measured +0.02 se 0.027 (upper bound)
+   own     fc.weight        engine +0.00 measured +0.02 se 0.027
+   decay   fc.weight        engine +0.00 measured -0.03 se 0.215 (upper bound)
+   step    fc.bias          engine +0.00 measured -0.00 se 0.002 (upper bound)
+   own     fc.bias          engine +0.00 measured -0.00 se 0.002
+   decay   fc.bias          engine +0.00 measured +0.25 se 0.212 (upper bound)
+   damped  stem.weight      engine +0.00 measured +0.01 se 0.057 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  bn0.weight       engine +0.00 measured +0.12 se 0.133 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  bn0.bias         engine +0.00 measured +0.01 se 0.134 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  conv1.weight     engine -1.00 measured -0.50 se 0.097 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  bn1.weight       engine -1.00 measured -0.39 se 0.093 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  bn1.bias         engine -1.00 measured -0.37 se 0.086 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  conv2.weight     engine -1.00 measured -0.49 se 0.064 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  bn2.weight       engine -1.00 measured -0.37 se 0.137 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  bn2.bias         engine -1.00 measured -0.34 se 0.152 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  conv3.weight     engine +0.00 measured +0.52 se 0.055 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  bn3.weight       engine +0.00 measured -0.06 se 0.155 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  bn3.bias         engine +0.00 measured -0.17 se 0.206 (lower bound) (incomplete: the solver derives no eps reading here)
+   damped  fc.weight        engine +0.00 measured -0.06 se 0.126
+   damped  fc.bias          engine +0.00 measured -0.24 se 0.232
+   delta   stem.weight      engine +0.00 measured +0.01 se 0.008
+   delta   bn0.bias         engine +0.00 measured -0.01 se 0.011
+   delta   relu             engine +0.00 measured -0.00 se 0.009
+   delta   conv1.weight     engine +0.00 measured -0.08 se 0.009
+   delta   bn1.bias         engine +0.00 measured -0.06 se 0.021
+   delta   relu_1           engine +0.00 measured -0.07 se 0.020
+   delta   conv2.weight     engine +0.00 measured -0.13 se 0.035
+   delta   bn2.bias         engine +0.00 measured -0.12 se 0.012
+   delta   relu_2           engine +0.00 measured -0.13 se 0.014
+   delta   conv3.weight     engine +0.00 measured -0.52 se 0.029
+   delta   bn3.bias         engine +0.00 measured -0.04 se 0.020
+   delta   add              engine +0.00 measured -0.03 se 0.019
+   delta   relu_3           engine +0.00 measured -0.01 se 0.021
+   delta   mean             engine +0.00 measured +0.21 se 0.033 (upper bound)
+   delta   fc.bias          engine +0.00 measured +0.19 se 0.046
+   delta   bn0.weight       engine +0.00 measured -0.01 se 0.011 (upper bound)
+   delta   bn1.weight       engine +0.00 measured -0.06 se 0.021 (upper bound)
+   delta   bn2.weight       engine +0.00 measured -0.13 se 0.012 (upper bound)
+   delta   bn3.weight       engine +0.00 measured -0.04 se 0.020 (upper bound)
+   delta   fc.weight        engine +0.00 measured +0.20 se 0.047
+   update  bn0.bias         engine +0.00 measured -0.00 se 0.004
+   update  bn0.weight       engine +0.00 measured -0.00 se 0.004
+   update  bn1.bias         engine +0.00 measured +0.01 se 0.005
+   update  bn1.weight       engine +0.00 measured +0.01 se 0.005
+   update  bn2.bias         engine +0.00 measured +0.02 se 0.013
+   update  bn2.weight       engine +0.00 measured +0.02 se 0.009
+   update  bn3.bias         engine +0.00 measured -0.01 se 0.009
+   update  bn3.weight       engine +0.00 measured +0.00 se 0.005
+   update  conv1.weight     engine +0.00 measured +0.01 se 0.002
+   update  conv2.weight     engine -1.00 measured -0.99 se 0.002
+   update  conv3.weight     engine -1.00 measured -0.99 se 0.002
+   update  fc.bias          engine +0.00 measured -0.00 se 0.002
+   update  fc.weight        engine +0.00 measured +0.00 se 0.002
+   update  stem.weight      engine +0.00 measured -0.00 se 0.002
+   eps     stem.weight      engine +0.00 measured +0.01 se 0.058
+   eps     bn0.weight       engine +0.00 measured +0.07 se 0.135
+   eps     bn0.bias         engine +0.00 measured +0.01 se 0.137
+   eps     conv1.weight     engine -1.00 measured -0.50 se 0.090 (lower bound)
+   eps     bn1.weight       engine -1.00 measured -0.43 se 0.081 (lower bound)
+   eps     bn1.bias         engine -1.00 measured -0.38 se 0.085 (lower bound)
+   eps     conv2.weight     engine -1.00 measured -0.48 se 0.058 (lower bound)
+   eps     bn2.weight       engine -1.00 measured -0.39 se 0.111 (lower bound)
+   eps     bn2.bias         engine -1.00 measured -0.37 se 0.137 (lower bound)
+   eps     conv3.weight     engine +0.00 measured +0.50 se 0.055 (lower bound)
+   eps     bn3.weight       engine +0.00 measured -0.04 se 0.153
+   eps     bn3.bias         engine +0.00 measured -0.16 se 0.215
+   eps     fc.weight        engine +0.00 measured -0.06 se 0.140
+   eps     fc.bias          engine +0.00 measured -0.23 se 0.235
+   signal  bn2.bias         float64 / float32 gradient RMS 1
+   signal  bn3.bias         float64 / float32 gradient RMS 1
+   signal  bn0.bias         float64 / float32 gradient RMS 1
+   signal  bn0.weight       float64 / float32 gradient RMS 1
+   signal  conv1.weight     float64 / float32 gradient RMS 1
+   signal  bn1.bias         float64 / float32 gradient RMS 1
+   signal  bn2.weight       float64 / float32 gradient RMS 1
+   signal  stem.weight      float64 / float32 gradient RMS 1
+   signal  conv2.weight     float64 / float32 gradient RMS 1
+   signal  fc.bias          float64 / float32 gradient RMS 1
+   signal  bn1.weight       float64 / float32 gradient RMS 1
+   signal  bn3.weight       float64 / float32 gradient RMS 1
+   signal  conv3.weight     float64 / float32 gradient RMS 1
+   signal  fc.weight        float64 / float32 gradient RMS 1
+MISSES (validate.misses, allowance SMALL_SIZES, the run's level):
+   MISS delta   conv3.weight     engine +0.00 measured -0.52 se 0.029
+   MISS grad    stem.weight      engine +0.00 measured -0.01 se 0.061: underpowered, k se 0.40 > allowance 0.25: needs ~13 seeds
+   MISS grad    bn0.bias         engine +0.00 measured +0.01 se 0.068: underpowered, k se 0.45 > allowance 0.25: needs ~14 seeds
+   MISS grad    relu             engine +0.00 measured -0.01 se 0.071: underpowered, k se 0.47 > allowance 0.25: needs ~15 seeds
+   MISS grad    conv1.weight     engine -0.50 measured -0.49 se 0.079: underpowered, k se 0.52 > allowance 0.25: needs ~17 seeds
+   MISS grad    bn1.bias         engine -0.50 measured -0.51 se 0.070: underpowered, k se 0.46 > allowance 0.25: needs ~15 seeds
+   MISS grad    relu_1           engine -0.50 measured -0.49 se 0.065: underpowered, k se 0.43 > allowance 0.25: needs ~14 seeds
+   MISS grad    conv2.weight     engine -0.50 measured -0.47 se 0.066: underpowered, k se 0.44 > allowance 0.25: needs ~14 seeds
+   MISS grad    bn2.bias         engine -0.50 measured -0.45 se 0.052: underpowered, k se 0.34 > allowance 0.25: needs ~11 seeds
+   MISS grad    relu_2           engine -0.50 measured -0.47 se 0.050: underpowered, k se 0.33 > allowance 0.25: needs ~11 seeds
+   MISS grad    conv3.weight     engine +0.50 measured +0.46 se 0.046: underpowered, k se 0.30 > allowance 0.25: needs ~10 seeds
+   MISS grad    bn3.bias         engine +0.00 measured +0.02 se 0.049: underpowered, k se 0.32 > allowance 0.25: needs ~10 seeds
+   MISS grad    add              engine +0.00 measured +0.02 se 0.049: underpowered, k se 0.32 > allowance 0.25: needs ~10 seeds
+   MISS grad    relu_3           engine +0.00 measured +0.02 se 0.048: underpowered, k se 0.32 > allowance 0.25: needs ~10 seeds
+   MISS grad    mean             engine +0.00 measured +0.02 se 0.048: underpowered, k se 0.32 > allowance 0.25: needs ~10 seeds
+   MISS forward fc.bias          engine +0.00 measured -0.06 se 0.210: underpowered, k se 1.38 > allowance 0.25: needs ~81 seeds
+   MISS grad    bn0.weight       engine +0.00 measured +0.01 se 0.068: underpowered, k se 0.45 > allowance 0.25: needs ~14 seeds
+   MISS grad    bn1.weight       engine -0.50 measured -0.51 se 0.070: underpowered, k se 0.46 > allowance 0.25: needs ~15 seeds
+   MISS grad    bn2.weight       engine -0.50 measured -0.45 se 0.052: underpowered, k se 0.34 > allowance 0.25: needs ~11 seeds
+   MISS grad    bn3.weight       engine +0.00 measured +0.02 se 0.049: underpowered, k se 0.32 > allowance 0.25: needs ~10 seeds
+   MISS forward fc.weight        engine +0.00 measured -0.03 se 0.215: underpowered, k se 1.41 > allowance 0.25: needs ~84 seeds
+   MISS param   stem.weight      engine +0.00 measured +0.01 se 0.058: underpowered, k se 0.38 > allowance 0.25: needs ~12 seeds
+   MISS param   bn0.weight       engine +0.00 measured +0.07 se 0.135: underpowered, k se 0.89 > allowance 0.25: needs ~38 seeds
+   MISS param   bn0.bias         engine +0.00 measured +0.01 se 0.137: underpowered, k se 0.90 > allowance 0.25: needs ~38 seeds
+   MISS param   conv1.weight     engine -0.50 measured -0.50 se 0.090: underpowered, k se 0.59 > allowance 0.25: needs ~21 seeds
+   MISS param   bn1.weight       engine -0.50 measured -0.43 se 0.081: underpowered, k se 0.53 > allowance 0.25: needs ~18 seeds
+   MISS param   bn1.bias         engine -0.50 measured -0.38 se 0.085: underpowered, k se 0.56 > allowance 0.25: needs ~19 seeds
+   MISS param   conv2.weight     engine -0.50 measured -0.48 se 0.058: underpowered, k se 0.38 > allowance 0.25: needs ~12 seeds
+   MISS param   bn2.weight       engine -0.50 measured -0.39 se 0.111: underpowered, k se 0.73 > allowance 0.25: needs ~28 seeds
+   MISS param   bn2.bias         engine -0.50 measured -0.37 se 0.137: underpowered, k se 0.90 > allowance 0.25: needs ~39 seeds
+   MISS param   conv3.weight     engine +0.50 measured +0.50 se 0.055: underpowered, k se 0.36 > allowance 0.25: needs ~12 seeds
+   MISS param   bn3.weight       engine +0.00 measured -0.04 se 0.153: underpowered, k se 1.01 > allowance 0.25: needs ~46 seeds
+   MISS param   bn3.bias         engine +0.00 measured -0.16 se 0.215: underpowered, k se 1.41 > allowance 0.25: needs ~84 seeds
+   MISS param   fc.weight        engine +0.00 measured -0.06 se 0.140: underpowered, k se 0.92 > allowance 0.25: needs ~40 seeds
+   MISS param   fc.bias          engine +0.00 measured -0.23 se 0.235: underpowered, k se 1.54 > allowance 0.25: needs ~99 seeds
+   MISS init    fc.weight        engine +0.00 measured -0.01 se 0.041: underpowered, k se 0.27 > allowance 0.25: needs ~9 seeds
+   MISS init    fc.bias          engine +0.00 measured +0.25 se 0.212: underpowered, k se 1.40 > allowance 0.25: needs ~82 seeds
+   MISS step    stem.weight      engine +0.00 measured -0.06 se 0.061 (upper bound): underpowered, k se 0.36 > allowance 0.25: needs ~12 seeds
+   MISS decay   stem.weight      engine +0.00 measured -0.05 se 0.061 (upper bound): underpowered, k se 0.36 > allowance 0.25: needs ~12 seeds
+   MISS step    bn0.weight       engine +0.00 measured -0.03 se 0.105 (upper bound): underpowered, k se 0.61 > allowance 0.25: needs ~23 seeds
+   MISS decay   bn0.weight       engine +0.00 measured -0.03 se 0.215 (upper bound): underpowered, k se 1.26 > allowance 0.25: needs ~76 seeds
+   MISS step    bn0.bias         engine +0.00 measured -0.08 se 0.136 (upper bound): underpowered, k se 0.80 > allowance 0.25: needs ~35 seeds
+   MISS step    conv1.weight     engine +0.00 measured +0.37 se 0.084 (upper bound): underpowered, k se 0.49 > allowance 0.25: needs ~17 seeds
+   MISS decay   conv1.weight     engine +0.00 measured +0.36 se 0.084 (upper bound): underpowered, k se 0.49 > allowance 0.25: needs ~17 seeds
+   MISS step    bn1.weight       engine +0.00 measured +0.20 se 0.093 (upper bound): underpowered, k se 0.55 > allowance 0.25: needs ~20 seeds
+   MISS decay   bn1.weight       engine +0.00 measured +0.12 se 0.080 (upper bound): underpowered, k se 0.47 > allowance 0.25: needs ~16 seeds
+   MISS step    bn1.bias         engine +0.00 measured +0.34 se 0.071 (upper bound): underpowered, k se 0.42 > allowance 0.25: needs ~14 seeds
+   MISS step    conv2.weight     engine +0.00 measured +0.47 se 0.070 (upper bound): underpowered, k se 0.41 > allowance 0.25: needs ~14 seeds
+   MISS own     conv2.weight     engine +0.00 measured -0.19 se 0.073: underpowered, k se 0.48 > allowance 0.25: needs ~16 seeds
+   MISS decay   conv2.weight     engine +0.00 measured +0.47 se 0.071 (upper bound): underpowered, k se 0.42 > allowance 0.25: needs ~14 seeds
+   MISS step    bn2.weight       engine +0.00 measured +0.30 se 0.119 (upper bound): underpowered, k se 0.70 > allowance 0.25: needs ~28 seeds
+   MISS decay   bn2.weight       engine +0.00 measured +0.35 se 0.079 (upper bound): underpowered, k se 0.47 > allowance 0.25: needs ~16 seeds
+   MISS step    bn2.bias         engine +0.00 measured +0.42 se 0.095 (upper bound): underpowered, k se 0.56 > allowance 0.25: needs ~20 seeds
+   MISS step    conv3.weight     engine +0.00 measured +0.42 se 0.060 (upper bound): underpowered, k se 0.35 > allowance 0.25: needs ~12 seeds
+   MISS own     conv3.weight     UNDETERMINED measured -0.45: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.28 (se 0.010), within 0.07 of the allowance 0.25: needs ~19 seeds
+   MISS decay   conv3.weight     engine +0.00 measured +0.42 se 0.062 (upper bound): underpowered, k se 0.36 > allowance 0.25: needs ~12 seeds
+   MISS step    bn3.weight       engine +0.00 measured +0.02 se 0.083 (upper bound): underpowered, k se 0.49 > allowance 0.25: needs ~17 seeds
+   MISS decay   bn3.weight       engine +0.00 measured +0.01 se 0.193 (upper bound): underpowered, k se 1.13 > allowance 0.25: needs ~63 seeds
+   MISS step    bn3.bias         engine +0.00 measured -0.06 se 0.091 (upper bound): underpowered, k se 0.53 > allowance 0.25: needs ~19 seeds
+   MISS decay   fc.weight        engine +0.00 measured -0.03 se 0.215 (upper bound): underpowered, k se 1.26 > allowance 0.25: needs ~76 seeds
+   MISS decay   fc.bias          engine +0.00 measured +0.25 se 0.212 (upper bound): underpowered, k se 1.24 > allowance 0.25: needs ~74 seeds
+   MISS damped  stem.weight      engine +0.00 measured +0.01 se 0.057 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 0.33 > allowance 0.25: needs ~11 seeds
+   MISS damped  bn0.weight       engine +0.00 measured +0.12 se 0.133 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 0.78 > allowance 0.25: needs ~33 seeds
+   MISS damped  bn0.bias         engine +0.00 measured +0.01 se 0.134 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 0.79 > allowance 0.25: needs ~34 seeds
+   MISS damped  conv1.weight     engine -1.00 measured -0.50 se 0.097 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 0.57 > allowance 0.25: needs ~21 seeds
+   MISS damped  bn1.weight       engine -1.00 measured -0.39 se 0.093 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 0.55 > allowance 0.25: needs ~19 seeds
+   MISS damped  bn1.bias         engine -1.00 measured -0.37 se 0.086 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 0.51 > allowance 0.25: needs ~18 seeds
+   MISS damped  conv2.weight     engine -1.00 measured -0.49 se 0.064 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 0.38 > allowance 0.25: needs ~12 seeds
+   MISS damped  bn2.weight       engine -1.00 measured -0.37 se 0.137 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 0.81 > allowance 0.25: needs ~35 seeds
+   MISS damped  bn2.bias         engine -1.00 measured -0.34 se 0.152 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 0.89 > allowance 0.25: needs ~41 seeds
+   MISS damped  conv3.weight     engine +0.00 measured +0.52 se 0.055 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 0.32 > allowance 0.25: needs ~11 seeds
+   MISS damped  bn3.weight       engine +0.00 measured -0.06 se 0.155 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 0.91 > allowance 0.25: needs ~43 seeds
+   MISS damped  bn3.bias         engine +0.00 measured -0.17 se 0.206 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 1.21 > allowance 0.25: needs ~70 seeds
+   MISS damped  fc.weight        engine +0.00 measured -0.06 se 0.126: underpowered, k se 0.83 > allowance 0.25: needs ~34 seeds
+   MISS damped  fc.bias          engine +0.00 measured -0.24 se 0.232: underpowered, k se 1.52 > allowance 0.25: needs ~97 seeds
+   MISS delta   fc.bias          engine +0.00 measured +0.19 se 0.046: underpowered, k se 0.30 > allowance 0.25: needs ~10 seeds
+   MISS delta   fc.weight        engine +0.00 measured +0.20 se 0.047: underpowered, k se 0.31 > allowance 0.25: needs ~10 seeds
+   MISS eps     stem.weight      engine +0.00 measured +0.01 se 0.058: underpowered, k se 0.38 > allowance 0.25: needs ~12 seeds
+   MISS eps     bn0.weight       engine +0.00 measured +0.07 se 0.135: underpowered, k se 0.89 > allowance 0.25: needs ~38 seeds
+   MISS eps     bn0.bias         engine +0.00 measured +0.01 se 0.137: underpowered, k se 0.90 > allowance 0.25: needs ~38 seeds
+   MISS eps     conv1.weight     engine -1.00 measured -0.50 se 0.090 (lower bound): underpowered, k se 0.53 > allowance 0.25: needs ~19 seeds
+   MISS eps     bn1.weight       engine -1.00 measured -0.43 se 0.081 (lower bound): underpowered, k se 0.47 > allowance 0.25: needs ~16 seeds
+   MISS eps     bn1.bias         engine -1.00 measured -0.38 se 0.085 (lower bound): underpowered, k se 0.50 > allowance 0.25: needs ~17 seeds
+   MISS eps     conv2.weight     engine -1.00 measured -0.48 se 0.058 (lower bound): underpowered, k se 0.34 > allowance 0.25: needs ~11 seeds
+   MISS eps     bn2.weight       engine -1.00 measured -0.39 se 0.111 (lower bound): underpowered, k se 0.65 > allowance 0.25: needs ~25 seeds
+   MISS eps     bn2.bias         engine -1.00 measured -0.37 se 0.137 (lower bound): underpowered, k se 0.81 > allowance 0.25: needs ~35 seeds
+   MISS eps     conv3.weight     engine +0.00 measured +0.50 se 0.055 (lower bound): underpowered, k se 0.32 > allowance 0.25: needs ~11 seeds
+   MISS eps     bn3.weight       engine +0.00 measured -0.04 se 0.153: underpowered, k se 1.01 > allowance 0.25: needs ~46 seeds
+   MISS eps     bn3.bias         engine +0.00 measured -0.16 se 0.215: underpowered, k se 1.41 > allowance 0.25: needs ~84 seeds
+   MISS eps     fc.weight        engine +0.00 measured -0.06 se 0.140: underpowered, k se 0.92 > allowance 0.25: needs ~40 seeds
+   MISS eps     fc.bias          engine +0.00 measured -0.23 se 0.235: underpowered, k se 1.54 > allowance 0.25: needs ~99 seeds

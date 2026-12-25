@@ -1,0 +1,189 @@
+cnx answered 7.5s
+conformance 484.9s level=0.00026595744680851064
+width checks 221 misses 184
+   MISS decay   block.gamma      RMS [0.0, 7.169324522088291e-09, 1.4338649044176581e-09] along width: zero at ratios [1.0] only: no log-slope
+   MISS step    block.dw.weight  RMS [0.0, 0.0, 0.0] along width: exactly zero at every ratio where the derivation predicts no structural zero (`onset`)
+   MISS decay   block.dw.weight  RMS [0.0, 0.0, 3.206219396829122e-09] along width: zero at ratios [1.0, 2.0] only: no log-slope
+   MISS step    block.dw.bias    RMS [0.0, 0.0, 0.0] along width: exactly zero at every ratio where the derivation predicts no structural zero (`onset`)
+   MISS decay   block.dw.bias    RMS [0.0, 2.8677298088353162e-09, 0.0] along width: zero at ratios [1.0, 4.0] only: no log-slope
+   MISS step    block.norm.weight RMS [0.0, 0.0, 0.0] along width: exactly zero at every ratio where the derivation predicts no structural zero (`onset`)
+   MISS decay   block.norm.weight RMS [0.0, 2.8677298088353162e-09, 3.206219396829122e-09] along width: zero at ratios [1.0] only: no log-slope
+   MISS step    block.norm.bias  RMS [0.0, 0.0, 0.0] along width: exactly zero at every ratio where the derivation predicts no structural zero (`onset`)
+   MISS step    block.fc1.weight RMS [0.0, 0.0, 0.0] along width: exactly zero at every ratio where the derivation predicts no structural zero (`onset`)
+   MISS decay   block.fc1.weight RMS [0.0, 2.8677298088353162e-09, 3.206219396829122e-09] along width: zero at ratios [1.0] only: no log-slope
+   MISS step    block.fc1.bias   RMS [0.0, 0.0, 0.0] along width: exactly zero at every ratio where the derivation predicts no structural zero (`onset`)
+   MISS decay   block.fc1.bias   RMS [0.0, 0.0, 0.0] along width: exactly zero at every ratio where the derivation predicts no structural zero (`onset`)
+   MISS step    block.fc2.weight RMS [0.0, 0.0, 0.0] along width: exactly zero at every ratio where the derivation predicts no structural zero (`onset`)
+   MISS decay   block.fc2.weight RMS [0.0, 2.8677298088353162e-09, 3.206219396829122e-09] along width: zero at ratios [1.0] only: no log-slope
+   MISS step    block.fc2.bias   RMS [0.0, 0.0, 0.0] along width: exactly zero at every ratio where the derivation predicts no structural zero (`onset`)
+   MISS decay   block.fc2.bias   RMS [0.0, 2.8677298088353162e-09, 0.0] along width: zero at ratios [1.0, 4.0] only: no log-slope
+   MISS forward x                engine +0.00 measured -0.02 se 0.026: underpowered, k se 1.62 > allowance 0.25: needs ~5 seeds
+   MISS forward stem.bias        engine +0.00 measured +0.01 se 0.029: underpowered, k se 1.75 > allowance 0.25: needs ~6 seeds
+   MISS grad    stem.bias        engine -1.00 measured -1.04 se 0.076: underpowered, k se 4.63 > allowance 0.25: needs ~10 seeds
+   MISS forward permute          engine +0.00 measured +0.01 se 0.029: underpowered, k se 1.75 > allowance 0.25: needs ~6 seeds
+   MISS grad    permute          engine -1.00 measured -1.04 se 0.076: underpowered, k se 4.63 > allowance 0.25: needs ~10 seeds
+   MISS grad    stem_norm.bias   engine -1.00 measured -0.95 se 0.084: underpowered, k se 5.14 > allowance 0.25: needs ~11 seeds
+   MISS grad    permute_1        engine -1.00 measured -0.95 se 0.084: underpowered, k se 5.14 > allowance 0.25: needs ~11 seeds
+   MISS forward block.dw.weight  engine +0.00 measured -0.06 se 0.019: underpowered, k se 1.16 > allowance 0.25: needs ~5 seeds
+   MISS grad    block.dw.weight  engine -1.00 measured -0.89 se 0.060: underpowered, k se 3.70 > allowance 0.25: needs ~8 seeds
+   MISS forward block.dw.bias    engine +0.00 measured -0.06 se 0.010: underpowered, k se 0.59 > allowance 0.25: needs ~4 seeds
+   MISS grad    block.dw.bias    engine -1.00 measured -0.89 se 0.060: underpowered, k se 3.70 > allowance 0.25: needs ~8 seeds
+   MISS forward permute_2        engine +0.00 measured -0.06 se 0.010: underpowered, k se 0.59 > allowance 0.25: needs ~4 seeds
+   MISS grad    permute_2        engine -1.00 measured -0.89 se 0.060: underpowered, k se 3.70 > allowance 0.25: needs ~8 seeds
+   MISS grad    block.norm.bias  engine -1.00 measured -0.90 se 0.082: underpowered, k se 5.04 > allowance 0.25: needs ~11 seeds
+   MISS forward block.fc1.bias   engine +0.00 measured +0.03 se 0.011: underpowered, k se 0.67 > allowance 0.25: needs ~4 seeds
+   MISS grad    block.fc1.bias   engine -1.00 measured -0.97 se 0.136: underpowered, k se 8.34 > allowance 0.25: needs ~19 seeds
+   MISS forward gelu             engine +0.00 measured +0.04 se 0.028: underpowered, k se 1.70 > allowance 0.25: needs ~6 seeds
+   MISS grad    gelu             engine -1.00 measured -1.00 se 0.106: underpowered, k se 6.47 > allowance 0.25: needs ~14 seeds
+   MISS forward block.fc2.bias   engine +0.00 measured +0.08 se 0.013: underpowered, k se 0.82 > allowance 0.25: needs ~4 seeds
+   MISS grad    block.fc2.bias   engine -1.00 measured -0.95 se 0.084: underpowered, k se 5.14 > allowance 0.25: needs ~11 seeds
+   MISS forward permute_3        engine +0.00 measured +0.08 se 0.013: underpowered, k se 0.82 > allowance 0.25: needs ~4 seeds
+   MISS grad    permute_3        engine -1.00 measured -0.95 se 0.084: underpowered, k se 5.14 > allowance 0.25: needs ~11 seeds
+   MISS forward mul              engine +0.00 measured +0.08 se 0.013: underpowered, k se 0.82 > allowance 0.25: needs ~4 seeds
+   MISS grad    mul              engine -1.00 measured -0.95 se 0.084: underpowered, k se 5.14 > allowance 0.25: needs ~11 seeds
+   MISS grad    add              engine -1.00 measured -0.95 se 0.084: underpowered, k se 5.14 > allowance 0.25: needs ~11 seeds
+   MISS forward mean             engine +0.00 measured +0.04 se 0.081: underpowered, k se 4.97 > allowance 0.25: needs ~11 seeds
+   MISS grad    mean             engine -1.00 measured -0.95 se 0.084: underpowered, k se 5.14 > allowance 0.25: needs ~11 seeds
+   MISS grad    norm.bias        engine -1.00 measured -0.89 se 0.140: underpowered, k se 8.59 > allowance 0.25: needs ~20 seeds
+   MISS forward fc.bias          engine +0.00 measured -0.32 se 0.181: underpowered, k se 11.12 > allowance 0.25: needs ~28 seeds
+   MISS grad    fc.bias          engine +0.00 measured -0.05 se 0.039: underpowered, k se 2.42 > allowance 0.25: needs ~7 seeds
+   MISS forward stem.weight      engine +0.00 measured +0.01 se 0.023: underpowered, k se 1.40 > allowance 0.25: needs ~5 seeds
+   MISS grad    stem.weight      engine -1.00 measured -1.04 se 0.076: underpowered, k se 4.63 > allowance 0.25: needs ~10 seeds
+   MISS grad    stem_norm.weight engine -1.00 measured -0.95 se 0.084: underpowered, k se 5.14 > allowance 0.25: needs ~11 seeds
+   MISS forward block_dw_merge_groups engine +0.00 measured -0.06 se 0.019: underpowered, k se 1.16 > allowance 0.25: needs ~5 seeds
+   MISS grad    block_dw_merge_groups engine -1.00 measured -0.89 se 0.060: underpowered, k se 3.70 > allowance 0.25: needs ~8 seeds
+   MISS grad    block.norm.weight engine -1.00 measured -0.90 se 0.082: underpowered, k se 5.04 > allowance 0.25: needs ~11 seeds
+   MISS forward block.fc1.weight engine +0.00 measured +0.04 se 0.025: underpowered, k se 1.54 > allowance 0.25: needs ~5 seeds
+   MISS grad    block.fc1.weight engine -1.00 measured -0.97 se 0.136: underpowered, k se 8.34 > allowance 0.25: needs ~19 seeds
+   MISS forward block.fc2.weight engine +0.00 measured +0.07 se 0.026: underpowered, k se 1.58 > allowance 0.25: needs ~5 seeds
+   MISS grad    block.fc2.weight engine -1.00 measured -0.95 se 0.084: underpowered, k se 5.14 > allowance 0.25: needs ~11 seeds
+   MISS grad    norm.weight      engine -1.00 measured -0.89 se 0.140: underpowered, k se 8.59 > allowance 0.25: needs ~20 seeds
+   MISS forward fc.weight        engine -0.50 measured -0.33 se 0.020: underpowered, k se 1.25 > allowance 0.25: needs ~5 seeds
+   MISS grad    fc.weight        engine +0.00 measured -0.05 se 0.039: underpowered, k se 2.42 > allowance 0.25: needs ~7 seeds
+   MISS param   stem.weight      engine -1.00 measured -1.11 se 0.153: underpowered, k se 9.39 > allowance 0.25: needs ~22 seeds
+   MISS param   stem.bias        engine -1.00 measured -1.10 se 0.179: underpowered, k se 10.99 > allowance 0.25: needs ~28 seeds
+   MISS param   stem_norm.weight engine -1.00 measured -0.69 se 0.340: underpowered, k se 20.82 > allowance 0.25: needs ~81 seeds
+   MISS param   stem_norm.bias   engine -1.00 measured -1.03 se 0.201: underpowered, k se 12.32 > allowance 0.25: needs ~33 seeds
+   MISS param   block.gamma      engine -1.00 measured -0.87 se 0.120: underpowered, k se 7.35 > allowance 0.25: needs ~16 seeds
+   MISS param   block.dw.weight  engine -1.00 measured -0.86 se 0.167: underpowered, k se 10.26 > allowance 0.25: needs ~25 seeds
+   MISS param   block.dw.bias    engine -1.00 measured -0.99 se 0.057: underpowered, k se 3.50 > allowance 0.25: needs ~8 seeds
+   MISS param   block.norm.weight engine -1.00 measured -0.97 se 0.411: underpowered, k se 25.17 > allowance 0.25: needs ~115 seeds
+   MISS param   block.norm.bias  engine -1.00 measured -1.06 se 0.044: underpowered, k se 2.67 > allowance 0.25: needs ~7 seeds
+   MISS param   block.fc1.weight engine -1.00 measured -1.08 se 0.245: underpowered, k se 15.03 > allowance 0.25: needs ~46 seeds
+   MISS param   block.fc1.bias   engine -1.00 measured -1.13 se 0.219: underpowered, k se 13.41 > allowance 0.25: needs ~38 seeds
+   MISS param   block.fc2.weight engine -1.00 measured -0.99 se 0.227: underpowered, k se 13.90 > allowance 0.25: needs ~40 seeds
+   MISS param   block.fc2.bias   engine -1.00 measured -1.03 se 0.201: underpowered, k se 12.32 > allowance 0.25: needs ~33 seeds
+   MISS param   norm.weight      engine -1.00 measured -0.83 se 0.262: underpowered, k se 16.06 > allowance 0.25: needs ~51 seeds
+   MISS param   norm.bias        engine -1.00 measured -0.94 se 0.275: underpowered, k se 16.87 > allowance 0.25: needs ~56 seeds
+   MISS param   fc.weight        engine +0.00 measured -0.11 se 0.068: underpowered, k se 4.14 > allowance 0.25: needs ~9 seeds
+   MISS param   fc.bias          engine +0.00 measured -0.12 se 0.117: underpowered, k se 7.15 > allowance 0.25: needs ~16 seeds
+   MISS init    stem.weight      engine +0.00 measured +0.03 se 0.042: underpowered, k se 2.58 > allowance 0.25: needs ~7 seeds
+   MISS init    stem.bias        engine +0.00 measured +0.05 se 0.159: underpowered, k se 9.77 > allowance 0.25: needs ~23 seeds
+   MISS init    block.dw.weight  engine +0.00 measured -0.06 se 0.015: underpowered, k se 0.91 > allowance 0.25: needs ~5 seeds
+   MISS init    block.dw.bias    engine +0.00 measured -0.01 se 0.043: underpowered, k se 2.61 > allowance 0.25: needs ~7 seeds
+   MISS init    block.fc1.weight engine -0.50 measured -0.46 se 0.031: underpowered, k se 1.87 > allowance 0.25: needs ~6 seeds
+   MISS init    block.fc1.bias   engine +0.00 measured -0.02 se 0.023: underpowered, k se 1.41 > allowance 0.25: needs ~5 seeds
+   MISS init    block.fc2.weight engine -0.50 measured -0.50 se 0.012: underpowered, k se 0.73 > allowance 0.25: needs ~4 seeds
+   MISS init    block.fc2.bias   engine +0.00 measured +0.15 se 0.116: underpowered, k se 7.14 > allowance 0.25: needs ~16 seeds
+   MISS init    fc.weight        engine -1.00 measured -0.88 se 0.076: underpowered, k se 4.65 > allowance 0.25: needs ~10 seeds
+   MISS init    fc.bias          engine +0.00 measured -0.57 se 0.213: underpowered, k se 13.06 > allowance 0.25: needs ~36 seeds
+   MISS step    stem.weight      engine +0.00 measured -0.20 se 0.102 (upper bound): underpowered, k se 4.41 > allowance 0.25: needs ~12 seeds
+   MISS own     stem.weight      engine +0.00 measured +0.01 se 0.029: underpowered, k se 1.76 > allowance 0.25: needs ~6 seeds
+   MISS decay   stem.weight      engine +0.00 measured -0.55 se 0.296 (upper bound): underpowered, k se 12.84 > allowance 0.25: needs ~57 seeds
+   MISS step    stem.bias        engine +0.00 measured +0.04 se 0.074 (upper bound): underpowered, k se 3.19 > allowance 0.25: needs ~9 seeds
+   MISS decay   stem.bias        engine +0.00 measured -0.55 se 0.288 (upper bound): underpowered, k se 12.48 > allowance 0.25: needs ~55 seeds
+   MISS step    stem_norm.weight engine +0.00 measured +0.15 se 0.147 (upper bound): underpowered, k se 6.36 > allowance 0.25: needs ~19 seeds
+   MISS decay   stem_norm.weight engine +0.00 measured +0.20 se 0.162 (upper bound): underpowered, k se 7.04 > allowance 0.25: needs ~22 seeds
+   MISS step    stem_norm.bias   engine +0.00 measured +0.08 se 0.101 (upper bound): underpowered, k se 4.37 > allowance 0.25: needs ~12 seeds
+   MISS step    block.gamma      engine +0.00 measured +0.09 se 0.082 (upper bound): underpowered, k se 3.57 > allowance 0.25: needs ~10 seeds
+   MISS own     block.gamma      engine +0.00 measured +0.08 se 0.017: underpowered, k se 1.02 > allowance 0.25: needs ~5 seeds
+   MISS own     block.dw.weight  engine +0.00 measured +0.22 se 0.257: underpowered, k se 15.74 > allowance 0.25: needs ~50 seeds
+   MISS own     block.dw.bias    engine +0.00 measured +0.01 se 0.058: underpowered, k se 3.56 > allowance 0.25: needs ~8 seeds
+   MISS own     block.norm.weight engine +0.00 measured +0.12 se 0.411: underpowered, k se 25.21 > allowance 0.25: needs ~115 seeds
+   MISS own     block.norm.bias  engine +0.00 measured -0.06 se 0.041: underpowered, k se 2.49 > allowance 0.25: needs ~7 seeds
+   MISS own     block.fc1.weight UNDETERMINED measured -0.23: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.41 (se 0.024), within 1.47 of the allowance 0.25: needs ~6 seeds
+   MISS own     block.fc1.bias   engine +0.00 measured -0.13 se 0.217: underpowered, k se 13.28 > allowance 0.25: needs ~37 seeds
+   MISS own     block.fc2.weight UNDETERMINED measured +0.01: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.34 (se 0.024), within 1.47 of the allowance 0.25: needs ~9 seeds
+   MISS own     block.fc2.bias   engine +0.00 measured -0.03 se 0.200: underpowered, k se 12.27 > allowance 0.25: needs ~33 seeds
+   MISS step    norm.weight      engine +0.00 measured +0.06 se 0.190 (upper bound): underpowered, k se 8.22 > allowance 0.25: needs ~27 seeds
+   MISS own     norm.weight      engine +0.00 measured +0.01 se 0.008: underpowered, k se 0.47 > allowance 0.25: needs ~4 seeds
+   MISS decay   norm.weight      engine +0.00 measured -0.33 se 0.020 (upper bound): underpowered, k se 0.88 > allowance 0.25: needs ~5 seeds
+   MISS step    norm.bias        engine +0.00 measured +0.13 se 0.119 (upper bound): underpowered, k se 5.15 > allowance 0.25: needs ~15 seeds
+   MISS own     norm.bias        engine +0.00 measured +0.01 se 0.014: underpowered, k se 0.89 > allowance 0.25: needs ~5 seeds
+   MISS step    fc.weight        engine +0.00 measured -0.04 se 0.006 (upper bound): underpowered, k se 0.27 > allowance 0.25: needs ~4 seeds
+   MISS own     fc.weight        UNDETERMINED measured -0.04: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.04 (se 0.026), within 1.61 of the allowance 0.25: needs ~6 seeds
+   MISS decay   fc.weight        engine +0.00 measured -0.33 se 0.020 (upper bound): underpowered, k se 0.89 > allowance 0.25: needs ~5 seeds
+   MISS decay   fc.bias          engine +0.00 measured -0.57 se 0.213 (upper bound): underpowered, k se 9.23 > allowance 0.25: needs ~33 seeds
+   MISS damped  stem.weight      engine -1.00 measured -1.04 se 0.165 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 7.16 > allowance 0.25: needs ~22 seeds
+   MISS damped  stem.bias        engine -1.00 measured -1.11 se 0.198 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 8.58 > allowance 0.25: needs ~29 seeds
+   MISS damped  stem_norm.weight engine -1.00 measured -0.63 se 0.391: underpowered, k se 23.96 > allowance 0.25: needs ~105 seeds
+   MISS damped  stem_norm.bias   engine -1.00 measured -1.06 se 0.205: underpowered, k se 12.55 > allowance 0.25: needs ~34 seeds
+   MISS damped  block.gamma      engine -1.00 measured -0.86 se 0.124: underpowered, k se 7.62 > allowance 0.25: needs ~17 seeds
+   MISS damped  block.dw.weight  engine -1.00 measured -0.88 se 0.329 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 14.24 > allowance 0.25: needs ~69 seeds
+   MISS damped  block.dw.bias    engine -1.00 measured -0.94 se 0.059 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 2.57 > allowance 0.25: needs ~8 seeds
+   MISS damped  block.norm.weight engine -1.00 measured -0.87 se 0.423: underpowered, k se 25.95 > allowance 0.25: needs ~122 seeds
+   MISS damped  block.norm.bias  engine -1.00 measured -1.04 se 0.054: underpowered, k se 3.31 > allowance 0.25: needs ~8 seeds
+   MISS damped  block.fc1.weight engine -1.00 measured -1.03 se 0.220: underpowered, k se 13.51 > allowance 0.25: needs ~38 seeds
+   MISS damped  block.fc1.bias   engine -1.00 measured -1.10 se 0.211: underpowered, k se 12.94 > allowance 0.25: needs ~36 seeds
+   MISS damped  block.fc2.weight engine -1.00 measured -0.96 se 0.243: underpowered, k se 14.92 > allowance 0.25: needs ~45 seeds
+   MISS damped  block.fc2.bias   engine -1.00 measured -1.06 se 0.205: underpowered, k se 12.55 > allowance 0.25: needs ~34 seeds
+   MISS damped  norm.weight      engine -1.00 measured -0.74 se 0.325: underpowered, k se 19.90 > allowance 0.25: needs ~75 seeds
+   MISS damped  norm.bias        engine -1.00 measured -1.01 se 0.246: underpowered, k se 15.06 > allowance 0.25: needs ~46 seeds
+   MISS damped  fc.weight        engine +0.00 measured -0.10 se 0.103: underpowered, k se 6.32 > allowance 0.25: needs ~14 seeds
+   MISS damped  fc.bias          engine +0.00 measured -0.11 se 0.112: underpowered, k se 6.86 > allowance 0.25: needs ~15 seeds
+   MISS delta   block_dw_split_groups engine +0.00 measured -0.10 se 0.069: underpowered, k se 4.21 > allowance 0.25: needs ~9 seeds
+   MISS delta   stem.bias        engine +0.00 measured +0.01 se 0.030: underpowered, k se 1.86 > allowance 0.25: needs ~6 seeds
+   MISS delta   permute          engine +0.00 measured +0.01 se 0.030: underpowered, k se 1.86 > allowance 0.25: needs ~6 seeds
+   MISS delta   stem_norm.bias   engine +0.00 measured -0.10 se 0.069: underpowered, k se 4.21 > allowance 0.25: needs ~9 seeds
+   MISS delta   permute_1        engine +0.00 measured -0.10 se 0.069: underpowered, k se 4.21 > allowance 0.25: needs ~9 seeds
+   MISS delta   block.dw.weight  engine +0.00 measured -0.18 se 0.065: underpowered, k se 3.96 > allowance 0.25: needs ~9 seeds
+   MISS delta   block.dw.bias    engine +0.00 measured -0.18 se 0.065: underpowered, k se 3.96 > allowance 0.25: needs ~9 seeds
+   MISS delta   permute_2        engine +0.00 measured -0.18 se 0.065: underpowered, k se 3.96 > allowance 0.25: needs ~9 seeds
+   MISS delta   block.norm.bias  engine +0.00 measured -0.15 se 0.087: underpowered, k se 5.31 > allowance 0.25: needs ~11 seeds
+   MISS delta   block.fc1.bias   engine +0.00 measured -0.10 se 0.061: underpowered, k se 3.72 > allowance 0.25: needs ~9 seeds
+   MISS delta   gelu             engine +0.00 measured -0.14 se 0.061 (upper bound): underpowered, k se 2.66 > allowance 0.25: needs ~8 seeds
+   MISS delta   block.fc2.bias   engine +0.00 measured -0.14 se 0.051: underpowered, k se 3.16 > allowance 0.25: needs ~8 seeds
+   MISS delta   permute_3        engine +0.00 measured -0.14 se 0.051: underpowered, k se 3.16 > allowance 0.25: needs ~8 seeds
+   MISS delta   mul              engine +0.00 measured +0.08 se 0.016: underpowered, k se 1.00 > allowance 0.25: needs ~5 seeds
+   MISS delta   add              engine +0.00 measured -0.10 se 0.069: underpowered, k se 4.20 > allowance 0.25: needs ~9 seeds
+   MISS delta   mean             engine +0.00 measured -0.02 se 0.066 (upper bound): underpowered, k se 2.87 > allowance 0.25: needs ~8 seeds
+   MISS delta   norm.bias        engine +0.00 measured -0.10 se 0.108: underpowered, k se 6.61 > allowance 0.25: needs ~14 seeds
+   MISS delta   fc.bias          engine +0.00 measured -0.01 se 0.018: underpowered, k se 1.09 > allowance 0.25: needs ~5 seeds
+   MISS delta   stem.weight      engine +0.00 measured +0.01 se 0.029: underpowered, k se 1.76 > allowance 0.25: needs ~6 seeds
+   MISS delta   stem_norm.weight engine +0.00 measured -0.12 se 0.073 (upper bound): underpowered, k se 3.15 > allowance 0.25: needs ~9 seeds
+   MISS delta   block_dw_merge_groups engine +0.00 measured -0.18 se 0.065: underpowered, k se 3.96 > allowance 0.25: needs ~9 seeds
+   MISS delta   block.norm.weight engine +0.00 measured -0.15 se 0.087: underpowered, k se 5.31 > allowance 0.25: needs ~11 seeds
+   MISS delta   block.fc1.weight engine +0.00 measured -0.10 se 0.061: underpowered, k se 3.72 > allowance 0.25: needs ~9 seeds
+   MISS delta   block.fc2.weight engine +0.00 measured -0.14 se 0.052: underpowered, k se 3.16 > allowance 0.25: needs ~8 seeds
+   MISS delta   norm.weight      engine +0.00 measured -0.11 se 0.113: underpowered, k se 6.94 > allowance 0.25: needs ~15 seeds
+   MISS delta   fc.weight        engine +0.00 measured -0.02 se 0.020: underpowered, k se 1.22 > allowance 0.25: needs ~5 seeds
+   MISS update  block.dw.bias    engine +0.00 measured +0.01 se 0.058: underpowered, k se 3.54 > allowance 0.25: needs ~8 seeds
+   MISS update  block.dw.weight  engine +0.00 measured +0.14 se 0.168: underpowered, k se 10.30 > allowance 0.25: needs ~25 seeds
+   MISS update  block.fc1.bias   engine +0.00 measured -0.13 se 0.218: underpowered, k se 13.37 > allowance 0.25: needs ~38 seeds
+   MISS update  block.fc1.weight engine -1.00 measured -1.08 se 0.243: underpowered, k se 14.91 > allowance 0.25: needs ~45 seeds
+   MISS update  block.fc2.bias   engine +0.00 measured -0.03 se 0.200: underpowered, k se 12.26 > allowance 0.25: needs ~33 seeds
+   MISS update  block.fc2.weight engine -1.00 measured -0.99 se 0.226: underpowered, k se 13.88 > allowance 0.25: needs ~40 seeds
+   MISS update  block.gamma      engine +0.00 measured +0.01 se 0.008: underpowered, k se 0.51 > allowance 0.25: needs ~4 seeds
+   MISS update  block.norm.bias  engine +0.00 measured -0.06 se 0.044: underpowered, k se 2.67 > allowance 0.25: needs ~7 seeds
+   MISS update  block.norm.weight engine +0.00 measured +0.07 se 0.428: underpowered, k se 26.26 > allowance 0.25: needs ~125 seeds
+   MISS update  norm.bias        engine +0.00 measured +0.01 se 0.014: underpowered, k se 0.89 > allowance 0.25: needs ~5 seeds
+   MISS update  norm.weight      engine +0.00 measured +0.01 se 0.005: underpowered, k se 0.32 > allowance 0.25: needs ~4 seeds
+   MISS eps     stem.weight      engine -1.00 measured -1.11 se 0.153: underpowered, k se 9.39 > allowance 0.25: needs ~22 seeds
+   MISS eps     stem.bias        engine -1.00 measured -1.10 se 0.179: underpowered, k se 10.99 > allowance 0.25: needs ~28 seeds
+   MISS eps     stem_norm.weight engine -1.00 measured -0.69 se 0.340: underpowered, k se 20.82 > allowance 0.25: needs ~81 seeds
+   MISS eps     stem_norm.bias   engine -1.00 measured -1.03 se 0.201: underpowered, k se 12.32 > allowance 0.25: needs ~33 seeds
+   MISS eps     block.gamma      engine -1.00 measured -0.87 se 0.120: underpowered, k se 7.35 > allowance 0.25: needs ~16 seeds
+   MISS eps     block.dw.weight  engine -1.00 measured -0.86 se 0.167: underpowered, k se 10.26 > allowance 0.25: needs ~25 seeds
+   MISS eps     block.dw.bias    engine -1.00 measured -0.99 se 0.057: underpowered, k se 3.50 > allowance 0.25: needs ~8 seeds
+   MISS eps     block.norm.weight engine -1.00 measured -0.97 se 0.411: underpowered, k se 25.17 > allowance 0.25: needs ~115 seeds
+   MISS eps     block.norm.bias  engine -1.00 measured -1.06 se 0.044: underpowered, k se 2.67 > allowance 0.25: needs ~7 seeds
+   MISS eps     block.fc1.weight engine -1.00 measured -1.08 se 0.245: underpowered, k se 15.03 > allowance 0.25: needs ~46 seeds
+   MISS eps     block.fc1.bias   engine -1.00 measured -1.13 se 0.219: underpowered, k se 13.41 > allowance 0.25: needs ~38 seeds
+   MISS eps     block.fc2.weight engine -1.00 measured -0.99 se 0.227: underpowered, k se 13.90 > allowance 0.25: needs ~40 seeds
+   MISS eps     block.fc2.bias   engine -1.00 measured -1.03 se 0.201: underpowered, k se 12.32 > allowance 0.25: needs ~33 seeds
+   MISS eps     norm.weight      engine -1.00 measured -0.83 se 0.262: underpowered, k se 16.06 > allowance 0.25: needs ~51 seeds
+   MISS eps     norm.bias        engine -1.00 measured -0.94 se 0.275: underpowered, k se 16.87 > allowance 0.25: needs ~56 seeds
+   MISS eps     fc.weight        engine +0.00 measured -0.11 se 0.068: underpowered, k se 4.14 > allowance 0.25: needs ~9 seeds
+   MISS eps     fc.bias          engine +0.00 measured -0.12 se 0.117: underpowered, k se 7.15 > allowance 0.25: needs ~16 seeds
+  unchecked: {('decay', 'stem_norm.bias'): 'zero at init: the first step has no weight to decay', ('decay', 'block.norm.bias'): 'zero at init: the first step has no weight to decay', ('decay', 'norm.bias'): 'zero at init: the first step has no weight to decay', ('init', 'stem_norm.weight'): "a constant init (`Traced.base_init`): the derived scale is its use's, no drawn s", ('init', 'stem_norm.bias'): 'zero init: no init scale to execute', ('init', 'block.norm.weight'): "a constant init (`Traced.base_init`): the derived scale is its use's, no drawn s", ('init', 'block.norm.bias'): 'zero init: no init scale to execute', ('init', 'block.gamma'): "a constant init (`Traced.base_init`): the derived scale is its use's, no drawn s", ('init', 'norm.weight'): "a constant init (`Traced.base_init`): the derived scale is its use's, no drawn s", ('init', 'norm.bias'): 'zero init: no init scale to execute'}
+unobservable: [Unobservable(axis='width', quantity='grad', name='block_dw_split_groups', op='reshape', reason='the node gradient of permute_1 sums several consumers')]

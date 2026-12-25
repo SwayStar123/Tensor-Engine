@@ -1,0 +1,28 @@
+=== conv bias before BN [train]: answered (8.1s)
+param        shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight  n8 x f3 x f9  1           1         1     n^-1  1   1        1
+stem.bias    n8            1           1         -     -     -   -        -
+bn.weight    n8            1           1         1     n^-1  1   1        1
+bn.bias      n8            1           0         1     n^-1  1   1        1
+conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv.bias    n8            1           1         -     -     -   -        -
+bn2.weight   n8            1           1         1     n^-1  1   1        1
+bn2.bias     n8            1           0         1     n^-1  1   1        1
+fc.weight    f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias      f3            1           1         1     1     1   1        1
+lint: [('gauge', ('bn.bias', 'bn.weight'), 'the loss is invariant to rescaling bn.bias by c, bn.weight by c (resting on: norm eps negligible)'), ('gauge', ('bn2.bias', 'bn2.weight', 'fc.weight'), 'the loss is invariant to rescaling bn2.bias by c, bn2.weight by c, fc.weight by c^-1'), ('gauge', ('conv.weight',), 'the loss is invariant to rescaling conv.weight by c (resting on: norm eps negligible)'), ('gauge', ('stem.weight',), 'the loss is invariant to rescaling stem.weight by c (resting on: norm eps negligible)'), ('redundant', ('conv.bias',), "the loss is invariant to every change of it (all of it): norm 'bn2.weight'@0 is invariant to its cha"), ('redundant', ('stem.bias',), "the loss is invariant to every change of it (all of it): norm 'bn.weight'@0 is invariant to its chan")]
+=== conv bias before BN [eval]: answered (2.1s)
+param        shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight  n8 x f3 x f9  1           1         1     n^-1  1   1        1
+stem.bias    n8            1           1         1     n^-1  1   1        1
+bn.weight    n8            1           1         1     n^-1  1   1        1
+bn.bias      n8            1           0         1     n^-1  1   1        1
+conv.weight  n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+conv.bias    n8            1           1         1     n^-1  1   1        1
+bn2.weight   n8            1           1         1     n^-1  1   1        1
+bn2.bias     n8            1           0         1     n^-1  1   1        1
+fc.weight    f3 x n8       1           n^-1      n^-1  1     n   1        1
+fc.bias      f3            1           1         1     1     1   1        1
+lint: [('gauge', ('bn.bias', 'bn.weight', 'conv.weight'), 'the loss is invariant to rescaling bn.bias by c, bn.weight by c, conv.weight by c^-1'), ('gauge', ('bn2.bias', 'bn2.weight', 'fc.weight'), 'the loss is invariant to rescaling bn2.bias by c, bn2.weight by c, fc.weight by c^-1')]
