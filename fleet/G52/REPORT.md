@@ -99,7 +99,7 @@ before the step (decoupled).
 ## Discrepancies
 
 - **D1. SGD dampening is an init, not a missing form.** The refusal says torch "scales every gradient after the
-  first by 1 - dampening, which no `Momentum` form executes". True, but the step is `Momentum.EMA` scaled, plus a
+  first by 1 - dampening, which no `Momentum` form executes". True, but the step is a scaled heavy ball plus a
   first-step term: `b_t = (1-τ)·HB_t + τ μ^(t-1) g₁`. At τ = μ it is an EMA initialised at `g₁` instead of 0, so
   `Momentum.EMA` is not torch's dampened SGD at any setting. The buffer init is keyed on "buffer is None", per
   parameter, not on the step count.
@@ -114,7 +114,8 @@ before the step (decoupled).
   `_bias_correction` keeps the product of the betas actually used. Equal for constant betas, different once a
   beta is changed mid-run (a beta schedule, or the engine's own beta clocks re-rendered on resume).
 - **D5. RAdam's "about five" is β2-dependent.** Five un-rectified steps for β2 ≥ 0.9, nine at 0.7, and for
-  β2 ≤ 2/3 every step is the degree-1 momentum step, so that RAdam is bias-corrected EMA SGD and readable today.
+  β2 ≤ 2/3 every step is the degree-1 momentum step: a bias-corrected EMA of the gradient, one degree throughout (no
+  `Momentum` form bias-corrects, so it still needs a form).
 - **D6. SparseAdam's refusal omits the global bias correction.** A row first touched late gets `m = (1-β1) g`,
   `v = (1-β2) g²` with corrections near 1: a step of `η (1-β1)/sqrt(1-β2)`, 3.2 η at the defaults, against η for
   a row touched from step 1.
