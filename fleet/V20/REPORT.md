@@ -35,7 +35,7 @@ rules (MSE, mean reduction): lr n / 1 / n⁻¹ and init 1 / n^-½ / n⁻¹ for f
 
 - P1's transferred lrs were all on the targets' grids, so the transfer phase added no runs.
 - The registered power test treats σ as known and normal; the estimate is quantised at 1/4 octave where the parabola
-  cannot be fitted (cliff neighbour diverged: 9–16 of 20 seeds per width were refined).
+  cannot be fitted (cliff neighbour diverged: 6–13 of 20 seeds per width were refined).
 - "Tolerance τ" is read as the end-to-end shift over the design; the per-octave-slope reading is tabulated too.
 - One task, one architecture, 64 steps, CPU; 5 seeds per cell; σ_c rests on 18 d.f. The plant is a common lr
   factor (an exact reparametrisation), so P2 tests the estimator, never the engine.
