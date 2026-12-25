@@ -61,6 +61,7 @@ class NoRepair:
 
 
 SATURATED = Site("", -1)        # the key of the saturated graph's own refusal in `Report.rejected`
+MOVED = Site("", -2)            # the key of the refusal of the saturated graph's moved multipliers alone
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,10 @@ class Report:
         op = self.graph.tensors[site.consumer].producer
         return f"input {site.slot} of {op.kind} {site.consumer}" + (f" ({op.site})" if op.site else "")
 
+    def _tried(self, site: Site) -> str:
+        return {SATURATED: "the saturated graph", MOVED: "the saturated graph's moved multipliers alone"}.get(
+            site) or f"a multiplier at {self._where(site)}"
+
     def lines(self) -> list[str]:
         if self.conflict is None:
             return ["the derivation has no conflict: nothing to repair"]
@@ -100,7 +105,10 @@ class Report:
                    "without the verified core no conflict is certified;")
             found.append(f"no repair found [NoRepair unshown: {why} the saturated graph still conflicts: "
                          f"{self.no_repair.conflict}]")
+        if not self.repairs and self.no_repair is None:
+            found.append("no repair found [NoRepair unshown: the saturated graph derives no verdict]")
         found += [f"release the pin: {pin} alone removes the conflict" for pin in self.released]
+        found += [f"not tried: {self._tried(site)}, refused: {why}" for site, why in self.rejected.items()]
         if self.repairs or self.no_repair is not None:
             found.append(f"premise: {TRANSPARENCY}")
         return found
@@ -140,16 +148,17 @@ def inserted(graph: Graph, sites, factor: Mono | None = None) -> tuple[Graph, di
 
 
 def _conflict(graph: Graph, optimizer, assumptions, init_independent_of, init):
-    """(derivation, None) where ``graph`` derives without conflict, else (its derivation where it is stable, else None;
-    the conflict's text)."""
+    """(derivation, None) where ``graph`` derives stable with every desideratum met (`Derivation.unmet` empty: no
+    conflict, no abandoned enforcement), else (its derivation where it is stable, else None; what is unmet)."""
     from .solve import Infeasible, derive_for
     try:
         d = derive_for(graph, optimizer, assumptions, init_independent_of, init)
     except Infeasible as error:
         return None, str(error)
-    if d.desiderata_conflicts:
-        return d, "; ".join(f"[{ray}] {c}" for ray, c in d.desiderata_conflicts.items())
-    return d, None
+    unmet = d.unmet()
+    if "conflict" in unmet:
+        return d, "; ".join(f"[{ray}] {report.conflict}" for ray, report in unmet["conflict"].items())
+    return d, "; ".join(f"unmet {family}: {bad}" for family, bad in unmet.items()) or None
 
 
 def _rules(d, params) -> tuple:
@@ -165,10 +174,16 @@ def find(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(), init
     stable, conflict = derive(graph)
     if conflict is None:
         return Report(graph, None, (), None, (), {})
+    def clears(**released) -> bool:
+        try:
+            return derive(graph, **released)[1] is None
+        except DerivationError:     # a refused derivation releases nothing
+            return False
+
     released = tuple([f"init_independent_of {axis!r}" for axis in init_independent_of
-                      if derive(graph, tuple(a for a in init_independent_of if a != axis))[1] is None]
+                      if clears(held=tuple(a for a in init_independent_of if a != axis))]
                      + [f"the given init of {name}" for name in sorted(init or {})
-                        if derive(graph, given={k: v for k, v in init.items() if k != name})[1] is None])
+                        if clears(given={k: v for k, v in init.items() if k != name})])
     sites = menu(graph)
     full, no_repair, rejected = _saturated(graph, sites, derive)
     if no_repair is not None and no_repair.certified:
@@ -190,7 +205,11 @@ def find(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(), init
     if not repairs and full is not None:
         moved = [site for site, m in full.items() if m != ONE]
         repaired, inner = inserted(graph, moved)
-        d, left = derive(repaired)
+        try:
+            d, left = derive(repaired)
+        except DerivationError as error:
+            d, left = None, str(error)
+            rejected[MOVED] = left
         if d is not None and left is None:
             repairs = (Repair(tuple((site, d.factors[inner[site]]) for site in moved), d, "FOUND"),)
     return Report(graph, conflict, repairs, None if repairs else no_repair, released, rejected)

@@ -1093,13 +1093,20 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
-- **Least-deficit report and minimal repair, follow-ups (`deficit.py`, `repair.py`).** (a) `Op.site` is the
-  builder's caller; a traced op should carry its fx node's stack frame. (b) Repairs of size >= 2: an irredundant search
+- **Least-deficit report and minimal repair, follow-ups (`deficit.py`, `repair.py`).** (a) `Op.site` is set only for
+  graphs user code builds directly; a traced op should carry its fx node's stack frame (None today). (b) Repairs of size >= 2: an irredundant search
   (IRREDUNDANT grade) needs transparency certificates; today only the saturated graph's moved multipliers (FOUND).
   (c) The core checks a stage's level; `forced` is read from a second accepted proof without the earlier stages, not
   from the certificate. (d) The saturated graph drops a multiplier gauge (an unbounded ray), which leaves NoRepair
-  unshown (QK-norm attention): pin one member of the gauge instead. (e) A stage's members share one slack; per-member
-  levels within a stage are not reported.
+  unshown (QK-norm attention): pin one member of the gauge instead; size-1 sites refused as Unbounded are listed "not
+  tried", with no gauge fallback. (e) A stage's members share one slack (the worst member's level); per-member levels
+  and exact automorphism orbits are not reported. (f) Trade inequalities are read off the accepted proof in Python; the
+  core certifies only the level. (g) The deficit report is computed eagerly in every conflicted solve (QK-norm
+  transformer 3.8 s to 5.7 s): make it lazy. (h) `TRANSPARENCY` is tested only on unconflicted graphs' rules; the
+  stream-edge menu exclusion has no proof, and degree-0 exclusions resting on `Rescaling.stated` are not listed as
+  premises. (i) "equivalent (equal rules)" compares parameter rules and the inserted factor, not other multipliers;
+  the saturated graph's dropped gauge member is chosen by spelling order within a tie class. (j) `_lazy_gap`
+  duplicates `lazy_along`. (k) `repair` is not in `tensor_engine.__all__`.
 - **Stock optimizers still refused (`stock_reading.REFUSED`).** torch Muon needs an orthogonaliser rule for its bfloat16
   `max(||M||_F, eps)` normalisation (its `adjust_lr_fn` factors are lr exponents, given in the refusal); Adamax a
   running-max step-bound claim and estimator; Adagrad, NAdam, RAdam, Adafactor step-indexed schedules (RAdam: a step-one

@@ -44,6 +44,7 @@ def test_qk_norm_shortfalls_are_the_scores_reads_traded_against_upstream_require
     assert all(stage.level == Fraction(1, 2) and not stage.forced and stage.certified and not proved
                for stage, proved in short)
     assert all(stage.level == 0 for stage, _ in report.stages if not stage.short)
+    assert short[0][0].trades == (deficit.Trade(((1, Fraction(1)),), Fraction(1, 2)), deficit.Trade((), Fraction(1, 2)))
     lines = report.lines()
     assert lines[0] == str(qk_norm.desiderata_conflicts["width=1"])
     assert f"premise: {deficit.DEFICIT_PRIORITY}" in lines and not any("falls short by" in line for line in lines)
@@ -84,6 +85,8 @@ def test_unmarked_branch_with_depth_free_init_is_repaired_by_the_marked_multipli
     assert _rules(report.derivation, marked.params) == _rules(marked, marked.params)
     assert repair.Site("res", 1) in {site for r in report.repairs for site in (r.multipliers[0][0], *r.equivalents)}
     assert "release the pin: init_independent_of 'depth' alone removes the conflict" in report.lines()
+    assert any(line.startswith("insert multiplier") and "(tests/test_repair.py:" in line for line in report.lines())
+    assert {op.site for op in M.mlp().ops} == {None}     # a zoo builder's own line would mislead
 
 
 def test_imposed_branch_scale_admits_no_repair():

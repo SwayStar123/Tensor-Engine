@@ -378,7 +378,7 @@ class Op(Editable):
 
     stream_input: int | None = None
     stream_role: str | None = None     # invariant of the term, checked against the trace declaration at binding
-    site: str | None = None     # the file:line that built it: the first frame outside this package (`_site`)
+    site: str | None = None     # the user's file:line that built it (`_site`)
 
     @property
     def has_copies(self) -> bool:
@@ -434,12 +434,19 @@ INPUT_ORIGINS = ("data", "capped_map", "fixed_map")
 _PACKAGE = os.path.dirname(os.path.abspath(__file__))
 
 
+_BUILDERS = (os.path.abspath(__file__), os.path.join(_PACKAGE, "primitives") + os.sep)
+
+
 def _site() -> str | None:
-    """The file:line of the innermost caller outside this package (None: the engine built the op itself)."""
+    """The file:line that called the graph builders (this module, `primitives`), where that caller is user code (None:
+    the engine built the op, e.g. the frontend or a zoo model, whose own line would mislead)."""
     frame = sys._getframe(1)
-    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(_PACKAGE + os.sep):
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(_BUILDERS):
         frame = frame.f_back
-    return None if frame is None else f"{os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}"
+    if frame is None or os.path.abspath(frame.f_code.co_filename).startswith(_PACKAGE + os.sep):
+        return None
+    path = os.path.abspath(frame.f_code.co_filename)
+    return f"{os.path.relpath(path) if path.startswith(os.getcwd() + os.sep) else path}:{frame.f_lineno}"
 
 
 def as_dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:

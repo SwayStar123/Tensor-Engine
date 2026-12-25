@@ -4,11 +4,11 @@ The requirements are the desiderata before `solve._pruned` (pruning is valid onl
 taken in stages, upstream first: one stage per tie class of `Graph.canonical_classes` (depth, then structural key; never
 names or list positions) and family (`assumptions.DESIDERATA` index). A stage's members share one slack s (each
 alternative ``a <= b`` relaxed to ``a - s <= b``): its level is the least s over stability (rows, case splits and
-imposed scales) with every earlier stage held at its own level, so siblings an automorphism swaps share the shortfall
-equally. A level is proved by a bound proof (`uniqueness.Space`) the verified core checks (`Core/Deficit.lean`,
+imposed scales) with every earlier stage held at its own level: it bounds the worst member's shortfall, so tied
+siblings share one level (not a per-member split). A level is proved by a bound proof (`uniqueness.Space`) the verified core checks (`Core/Deficit.lean`,
 `deficit_sound`). A stage is *forced* where the proof needs no earlier stage (its level is then the least over every
 order and weighting of the requirements), else *traded*: each proof leaf gives ``s + sum_j w_j s_j >= c`` over the
-earlier stages it weighs (`DEFICIT_PRIORITY`). Total deficit is not reported: a weighted sum changes with how a model
+earlier stages it weighs (`DEFICIT_PRIORITY`; read off the accepted proof, the core certifies only the level). Total deficit is not reported: a weighted sum changes with how a model
 is spelled, the staged levels do not."""
 from __future__ import annotations
 
@@ -58,10 +58,6 @@ class Stage:
 class Deficits:
     """A conflicted ray's stages, in priority order."""
     stages: tuple[Stage, ...]
-
-    @property
-    def short(self) -> tuple[Stage, ...]:
-        return tuple(s for s in self.stages if s.short or s.unsettled)
 
 
 def stages(graph, requirements) -> list[tuple[Desideratum, ...]]:
@@ -149,11 +145,15 @@ def least_deficit(graph, base: list[Row], names: list[str], pins: dict[int, Frac
             + point[slack + 1:]
         disjunctions += relaxed
         earlier = list(range(n, slack))
+        held = [point[s] for s in earlier]
         try:
             point, proof = _least(names, base, pins, point, disjunctions, slack, earlier)
-        except (CaseSplitLimitError, DerivationError) as error:
+        except CertificateValidationError:
+            raise
+        except DerivationError as error:     # a case-split limit included
             found.append(Stage(members, None, unsettled=str(error)))
             break
+        assert [point[s] for s in earlier] == held, "the search moved an earlier stage's level"
         if proof is None:
             point[slack] = Fraction(0)
             found.append(Stage(members, Fraction(0)))
@@ -165,9 +165,8 @@ def least_deficit(graph, base: list[Row], names: list[str], pins: dict[int, Frac
             certified = _certify(names, base, pins, point, reduced, slack, [], forced)
             found.append(Stage(members, level, True, certified=certified))
         else:
-            fixed = {**pins, **{s: point[s] for s in earlier}}
             certified = _certify(names, base, pins, point, disjunctions, slack, earlier, proof)
-            found.append(Stage(members, level, False, _trades(proof, base, disjunctions, earlier, fixed), certified))
+            found.append(Stage(members, level, False, _trades(proof, base, disjunctions, earlier, pins), certified))
     return Deficits(tuple(found))
 
 
@@ -212,7 +211,7 @@ class Unenforced:
     shortfall: Fraction | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class Report:
     """A conflicted ray as `Derivation.unmet` reports it: the conflict, each short stage with whether the returned
     point's upper-bound readings show the shortfall (``proved``: only then "falls short"), and the unenforced
@@ -232,8 +231,10 @@ class Report:
         names = {k: "; ".join(m.why for m in stage.members) for k, (stage, _) in enumerate(self.stages)}
         for stage, proved in self.stages:
             what = "; ".join(m.why for m in stage.members)
+            what = what if len(stage.members) == 1 else f"the worst of [{what}]"
             if stage.unsettled:
-                found.append(f"{what or 'the requirements'}: no least shortfall found ({stage.unsettled})")
+                found.append(f"{what or 'the requirements'}: no least shortfall found ({stage.unsettled}); later "
+                             "requirements not examined")
                 continue
             if not stage.short:
                 continue
@@ -241,12 +242,13 @@ class Report:
                        f"its witnessed terms fall short {self._by(stage.level)}; the upper-bound reading at the "
                        "returned point does not show it")
             if stage.forced:
-                how = "forced: no order or weighting of the requirements does better"
+                how = ("forced: under the pins and imposed scales no point does better, whatever the order or weighting "
+                       "of the other requirements")
             else:
                 how = "traded, by case of its proof: " + "; ".join(
                     "its shortfall" + "".join(f" + {w} x that of [{names[j]}]" for j, w in trade.rates)
                     + f" >= {trade.bound}" for trade in stage.trades)
-            certified = {True: "certified", None: "uncertified (no verified core)"}[stage.certified]
+            certified = {True: "level certified", None: "level uncertified (no verified core)"}[stage.certified]
             found.append(f"{what}: {reading} [{how}; {certified}]")
         if any(not stage.forced and stage.short for stage, _ in self.stages):
             found.append(f"premise: {DEFICIT_PRIORITY}")
@@ -257,6 +259,8 @@ class Report:
 
     def __str__(self) -> str:
         return "\n".join(self.lines())
+
+    __repr__ = __str__      # `Derivation.unmet` maps are printed as diagnostics (`rules_data`)
 
 
 def report(conflict, weights: dict[str, Fraction], upper: Callable[[Desideratum], Fraction | None],
