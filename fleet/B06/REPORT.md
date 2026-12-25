@@ -8,7 +8,7 @@ Box: cloud session, torch + verified core built (`tools/build_core.py`, exit 0).
 
 | commit | attacked | how |
 |---|---|---|
-| bbf02df ATen lowering | yes | 92 op variants lowered and executed by the term interpreter vs torch (`lowering_diff.py`); 17 lowered/reference pairs through `trace` + `derive_for` (`rules_diff.py`); 6 extent-literal / rare-disagreement probes (ad hoc, results below) |
+| bbf02df ATen lowering | yes | 93 op variants lowered and executed by the term interpreter vs torch (`lowering_diff.py`); 17 lowered/reference pairs through `trace` + `derive_for` (`rules_diff.py`); 6 extent-literal / rare-disagreement probes (ad hoc, results below) |
 | bbf02df torch.optim reading | yes | 13 class/flag configurations, 8 steps each, the read transform's `execute` vs the torch class's own step (`reader_exec.py`); scheduler and resumed-state probes |
 | bbf02df softmax rows as products | no | not reached |
 | 7217055 norm degrees / ray query | no | diff header read only |
@@ -22,7 +22,7 @@ Three and a half of the five commits are untested here: this report says nothing
 
 ### 1. `bool + bool` is read as an arithmetic sum; torch computes OR  (defect, no coefficient change shown)
 
-`tensor_engine/aten_lowering.py:167` (`"add": _scaled("add")`): the law ignores `a["booleans"]`. torch's `add` of two
+`tensor_engine/aten_lowering.py:163` (`"add": _scaled("add")`): the law ignores `a["booleans"]`. torch's `add` of two
 bool tensors is bool (saturating: logical OR); the term is `1[a] + 1[b]`, which is 2 where both hold.
 
 ```
@@ -42,7 +42,7 @@ already); `mul` of bools is already AND. One line per law, keyed on the result d
 
 ### 2. A scheduler-scaled `group["lr"]` is read as the base lr  (wrong base value, no refusal)
 
-`tensor_engine/stock_reading.py:17` (`BASES`, `"base_lr": "lr"`) and `_base` at `:118`. Once an lr scheduler is
+`tensor_engine/stock_reading.py:18` (`BASES`, `"base_lr": "lr"`) and `_base` at `:130`. Once an lr scheduler is
 attached the group's `lr` is the current schedule value and `initial_lr` the base.
 
 ```python
@@ -60,7 +60,7 @@ point on its schedule). Same class, not reproduced as wrong: an optimizer with s
 
 - Reader: SGD heavy ball / Nesterov / +L2, plain SGD + L2, Adam (eps 0.5, beta1 = 0, coupled L2 + amsgrad), AdamW
   decoupled, RMSprop (alpha, eps, L2), ASGD (t0, L2): all 13 match torch's step to 1e-7.
-- Lowering values: 73 of 92 variants match torch to 1e-9, 18 refused, 1 wrong (finding 1). Matching includes
+- Lowering values: 74 of 93 variants match torch to 1e-9, 18 refused, 1 wrong (finding 1). Matching includes
   clamp with min > max, negative fmod/remainder divisors, Scalar-self remainder, ties in round/sign/heaviside/eq,
   float logical ops, bool `&|^~`, `all`/`any` on floats, `var` corrections, `celu`, `threshold`, `hardshrink`,
   `hardtanh` with int/bool bounds.
