@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
-from .default_eps import largest_default_eps
+from .default_eps import default_epses
 from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE, Mono
@@ -641,7 +641,7 @@ def _above_floor(graph: Graph, op: Op) -> bool:
     from .primitives.norm import _eps
     eps = _eps(op)
     if op.attrs.get("default_eps"):
-        eps = max(eps, largest_default_eps(op.attrs["norm_kind"]))
+        eps = max(default_epses(op.attrs["norm_kind"]))
     g = init_gain(graph, op)
     return g is not None and g > 0 and (g if op.attrs.get("clamp") else g * g) > eps
 

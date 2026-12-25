@@ -14,22 +14,22 @@ def _precisions() -> dict:
                     torch.float32: torch.float32, torch.float64: torch.float64}}
 
 
-def _determined(kind: str) -> dict:
+def dtypes(kind: str) -> tuple:
+    """The input dtypes a ``kind`` norm's default epsilon is determined at; refused for a kind torch gives none."""
     if kind not in _precisions():
         raise ValueError(f"a {kind} norm has no default epsilon in torch: give it an explicit one")
-    return _precisions()[kind]
+    return tuple(_precisions()[kind])
 
 
 def default_eps(kind: str, dtype) -> float:
     """The epsilon a ``kind`` norm given none executes on a ``dtype`` input; refused where it is not determined."""
     import torch
-    precisions = _determined(kind)
-    if dtype not in precisions:
+    if dtype not in dtypes(kind):
         raise ValueError(f"the default epsilon a {kind} norm executes on {dtype} inputs is not determined: give the "
                          "norm an explicit epsilon")
-    return torch.finfo(precisions[dtype]).eps
+    return torch.finfo(_precisions()[kind][dtype]).eps
 
 
-def largest_default_eps(kind: str) -> float:
-    """The largest epsilon a ``kind`` norm given none executes, over the dtypes it is determined at."""
-    return max(default_eps(kind, dtype) for dtype in _determined(kind))
+def default_epses(kind: str) -> set[float]:
+    """Every epsilon a ``kind`` norm given none executes, over the dtypes it is determined at."""
+    return {default_eps(kind, dtype) for dtype in dtypes(kind)}

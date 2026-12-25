@@ -20,7 +20,7 @@ import tensor_engine
 from tensor_engine import core, lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
-from tensor_engine.default_eps import default_eps, largest_default_eps
+from tensor_engine.default_eps import default_eps, default_epses
 from tensor_engine.defn import lipschitz as lipschitz_term
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, EngineBug, FirstStepRefused, FrontendError, LimitRefusal,
@@ -365,11 +365,12 @@ NORM = {
     "tensor_engine.defn.laws:Radial.against": guards(_projection_floor, (False,), [(True,)], DerivationError),
     "tensor_engine.defn.lipschitz:_Walk.refusal": Plant(lambda: _normaliser_refusal(2), lambda: _normaliser_refusal(1)),
     "tensor_engine.defn.lipschitz:numerator_rms": guards(_numerator, (True,), [(False,)]),
-    "tensor_engine.default_eps:_determined": guards(largest_default_eps, ("rms",), [("layer",)]),
+    "tensor_engine.default_eps:dtypes": guards(default_epses, ("rms",), [("layer",)]),
     "tensor_engine.default_eps:default_eps": guards(default_eps, ("rms", torch.float16), [("rms", torch.float8_e5m2)]),
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
         ({"kind": "frobenius"},), ({"constant_gain": math.nan},), ({"eps": -1.0},), ({"eps": math.inf},), ({"clamp": True},),
         ({"kind": "l2", "clamp": True, "default_eps": True},), ({"kind": "l2", "default_eps": True},),
+        ({"default_eps": True, "eps": 1e-12},),
         ({"over": Reduction((Count(Mono(), "batch"),), (0,), rank=3)},),
         ({"over": Reduction((Graph().dim("width", width=1),), groups=0)},),
         ({"size": 3, "groups": 2},)]),

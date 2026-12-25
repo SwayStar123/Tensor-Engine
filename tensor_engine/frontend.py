@@ -6752,10 +6752,10 @@ class _Builder:
             gain_dims = self.feat_dims(x.axes)[-count:]
             over = Reduction.of(self.g, gain_dims, path, rank=self.stored_rank(x))
             affine = mod.elementwise_affine
+        epses = [m[path].eps for m in self.modules]
+        if any(value != epses[0] for value in epses[1:]):
+            raise FrontendError(f"{path}: {type(mod).__name__} eps differs between builds: {epses}")
         if batch_norm and not uses_batch_statistics:
-            epses = [m[path].eps for m in self.modules]
-            if any(value != epses[0] for value in epses[1:]):
-                raise FrontendError(f"{path}: {type(mod).__name__} eps differs between builds")
             axis, rms = self.sampling_drift([(m[path].running_var + epses[0]).rsqrt() for m in self.modules])
             if axis is not None:
                 raise FrontendError(f"{path}: the running variance's inverse deviation has RMS {rms} that changes "
@@ -6777,7 +6777,7 @@ class _Builder:
             self.record_param(name, mod.weight)
             self.refuse_zero_gain(n.name, name)
         kind = "layer" if isinstance(mod, nn.LayerNorm) or batch_norm else "rms"     # BatchNorm centres
-        eps = mod.eps
+        eps = epses[0]
         default_eps = eps is None
         if default_eps:
             eps = executed_default_eps(kind, self.records[0][n.name].dtype)

@@ -10,7 +10,8 @@ documented `finfo(input dtype).eps` (9.8e-4 / 7.8e-3); float64 executes its own 
 read `finfo`: a bfloat16 trace recorded 7.8e-3 and stated the floor-bound branch (predicted norm output RMS 0.066,
 executed 0.997). Now one table (`default_eps.default_eps`, per norm kind and dtype) is read by the trace, the executors,
 `validate` and the roles, measured against torch per dtype (`tests/test_default_eps.py`); a dtype or kind outside it is
-refused.
+refused. A norm module's eps was read off the base build alone (a size-dependent one only a lint finding); one that
+differs between builds is now refused.
 
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 

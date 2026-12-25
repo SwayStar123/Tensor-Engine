@@ -430,7 +430,7 @@ class Settings(nn.Module):
 
 
 @pytest.mark.parametrize("change, match", [
-    ("eps", r"norm\.eps: the target reads 0\.01, where the trace predicts 1e-05 "),
+    ("eps", r"norm: LayerNorm eps differs between builds: \[1e-05, 1e-05, 1e-05, 0\.01\]"),
     ("slice", r"getitem: the slice keeps a different part of its axis in different builds")])
 def test_a_module_setting_or_a_slice_off_its_law_at_the_target_is_refused(change, match):
     """The norm's epsilon is a module setting the builder reads per build; the slice keeps half the features at the
@@ -820,12 +820,12 @@ def test_a_functional_option_or_a_position_count_off_its_law_is_refused(change, 
 
 
 def test_the_read_log_holds_each_reading_with_its_probe_values_and_law():
-    """The settings and options the builder read, as the probes hold them: the norm's eps, fixed; the slope, fixed;
-    the input projection's width, its first power."""
+    """The settings and options the builder read off the base build alone, as the probes hold them: the slope, fixed;
+    the input projection's width, its first power. The norm's eps, read in every build, is its rule's to compare."""
     eps = trace(lambda width: Settings(width, "none"), lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"}).reads
     slope = trace(lambda width: Sloped(width, "none"), lambda m: (torch.randn(2, m.positions, 8),), (16, 32),
                   {"x": "BTF"}).reads
-    assert ("norm.eps", (1e-05, 1e-05, 1e-05), Law((1e-05, 1e-05, 1e-05), {}, {})) in eps
+    assert not [r for r in eps if r[0] == "norm.eps"]
     assert ("leaky_relu negative_slope", (0.1, 0.1, 0.1), Law((0.1, 0.1, 0.1), {}, {})) in slope
     assert ("inp", (16, 32, 64), Law((16, 32, 64), {"width": Fraction(1)}, {})) in eps
 

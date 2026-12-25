@@ -1537,11 +1537,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **A default-eps norm outside float32 / float64 execution** (review of `cl-fix-default-eps`). (a) `torch_ops.norm`
-  computes a half-precision input in its own dtype; torch's `rms_norm` upcasts to float32 (fp16 row of 1e-4: executor
-  0.2896, torch 0.2783; a row of 300 overflows to 0). (b) The executors and `other_eps` read `default_eps` at the run's
-  one dtype (`ctx.dtype`), not each norm's input dtype: a float32 model normalising `h.double()` traces 2.2e-16 and a
-  float32 run reads 1.19e-7.
 - **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
   kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
   read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions

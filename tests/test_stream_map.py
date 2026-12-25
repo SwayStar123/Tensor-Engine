@@ -7,6 +7,7 @@ from fractions import Fraction
 from functools import partial
 
 import pytest
+import torch
 
 from tensor_engine import ADAM, Mono, derive_for
 from tensor_engine.bound_types import quantity_types
@@ -63,9 +64,9 @@ REFUSED = {
     "a clamped norm at its floor (g <= eps)": lambda g, h, d: g.norm(
         h, "ln", gain=False, kind="l2", clamp=True, constant_gain=0.5, eps=0.5),
     "a gain drawn per entry": lambda g, h, d: traced(g, "ln", "normal", g.norm, h, "ln"),
-    # above the recorded eps, below the largest default eps torch may execute it with (float32's)
+    # traced in float64: above the recorded eps, below float32's, which a float32 run executes
     "a gain below an executed default eps": lambda g, h, d: g.norm(
-        h, "ln", gain=False, default_eps=True, constant_gain=2e-4),
+        h, "ln", gain=False, default_eps=True, eps=torch.finfo(torch.float64).eps, constant_gain=1e-4),
     "a traced negative gain": lambda g, h, d: traced(g, "ln", ("const", -1.0), g.norm, h, "ln"),
 }
 
@@ -92,6 +93,9 @@ ADMITTED = {
     "the identity after a norm": lambda g, h, d: g.act(g.norm(h, "ln"), "identity", name="same"),
     "a traced constant gain of 1/2": lambda g, h, d: traced(g, "ln", ("const", 0.5), g.norm, h, "ln"),
     "the stream itself": lambda g, h, d: h,
+    # g^2 = 2.5e-3: above every default eps torch executes, below bfloat16's machine eps (7.8e-3)
+    "a gain below half precision's machine eps, at a default eps": lambda g, h, d: g.norm(
+        h, "ln", gain=False, default_eps=True, constant_gain=0.05),
 }
 
 

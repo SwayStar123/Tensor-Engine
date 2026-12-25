@@ -414,13 +414,14 @@ def test_eval_batch_norm_uses_each_repeated_stack_members_buffers():
     _check_graph(traced, model, inputs, gm, recorder.values, {"depth": 2.0})
 
 
-def test_eval_batch_norm_rejects_eps_that_differs_between_builds():
-    def build(width):
-        return nn.Sequential(nn.BatchNorm1d(width, eps=1e-5 if width == 3 else 1e-4)).eval()
-
-    with pytest.raises(FrontendError, match="BatchNorm1d eps differs between builds"):
-        trace(build, lambda model: (torch.randn(2, model[0].num_features),), (3, 5),
-              {"input_1": "BF"})
+@pytest.mark.parametrize("norm", [lambda w: nn.BatchNorm1d(w, eps=1.0 / w).eval(), lambda w: nn.BatchNorm1d(w, eps=1.0 / w),
+                                  lambda w: nn.LayerNorm(w, eps=1.0 / w), lambda w: nn.RMSNorm(w, eps=1.0 / w)],
+                         ids=["BatchNorm1d running", "BatchNorm1d batch", "LayerNorm", "RMSNorm"])
+def test_a_norm_module_eps_that_differs_between_builds_is_refused(norm):
+    """The graph holds one eps: a module's that moves with the size is refused, not traced at the base build's."""
+    with pytest.raises(FrontendError, match="eps differs between builds"):
+        trace(lambda width: nn.Sequential(norm(width)), lambda model: (torch.randn(4, model[0].weight.shape[0]),),
+              (4, 8), {"input_1": "BF"})
 
 
 def test_batch_norm_native_reduction_matches_through_residual_stack():

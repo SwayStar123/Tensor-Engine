@@ -17,7 +17,7 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..tp import MOVED_TOL
-from ..default_eps import default_eps as executed_default_eps, largest_default_eps
+from ..default_eps import default_eps as executed_default_eps, default_epses
 from ..defn.scalar import MachineEpsilon
 from ..defn import accumulate, normalise as radial, pointwise, term
 from ..defn import rules as exponents
@@ -324,27 +324,34 @@ class Norm(Primitive):
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
-             gain_dims: tuple[Dim, ...] | None = None, kind: Kind = "rms", eps: float = 1e-12,
+             gain_dims: tuple[Dim, ...] | None = None, kind: Kind = "rms", eps: float | None = None,
              constant_gain: float = 1.0, default_eps: bool = False, clamp: bool = False,
              param_name: str | None = None, channel_axis: int | None = None) -> Tensor:
         """Normalise over a feature suffix ``over`` or an explicit `Reduction` over executed axes (BatchNorm's batch and
         positions, GroupNorm's channel groups and positions, `F.normalize` over any axis). ``clamp``: an l2 norm clamped
         below at its eps (`F.normalize`) instead of eps added to its square. ``param_name``: the gain's name, reused if
-        declared. ``channel_axis``: the executed axis of a one-channel-dim gain."""
+        declared. ``channel_axis``: the executed axis of a one-channel-dim gain. ``default_eps``: torch's, ``eps`` the one
+        it executes in the traced dtype (torch's default dtype without); otherwise ``eps`` defaults to 1e-12."""
         if kind not in KINDS:
             raise ValueError(f"unknown norm kind {kind!r}")
+        if clamp and default_eps:
+            raise ValueError(f"norm {name}: a clamped norm requires an explicit epsilon")
+        if default_eps:
+            import torch
+            try:
+                executed = default_epses(kind)
+                eps = executed_default_eps(kind, torch.get_default_dtype()) if eps is None else eps
+            except ValueError as error:
+                raise ValueError(f"norm {name}: {error}") from error
+            if eps not in executed:
+                raise ValueError(f"norm {name}: eps {eps} is not a default epsilon torch executes ({sorted(executed)})")
+        elif eps is None:
+            eps = 1e-12
         if not 0 <= eps < math.inf:
             raise ValueError(f"norm {name}: eps {eps} is not finite and >= 0 (eps = 0 is the only exactly scale-free "
                              "divisor)")
         if not math.isfinite(constant_gain):
             raise ValueError(f"{name}: normalisation requires a finite constant gain")
-        if clamp and default_eps:
-            raise ValueError(f"norm {name}: a clamped norm requires an explicit epsilon")
-        if default_eps:
-            try:
-                largest_default_eps(kind)
-            except ValueError as error:
-                raise ValueError(f"norm {name}: {error}") from error
         if clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):

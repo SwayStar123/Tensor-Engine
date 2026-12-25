@@ -9,7 +9,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MSE, Graph, derive_for, trace
-from tensor_engine.default_eps import default_eps, largest_default_eps
+from tensor_engine.default_eps import default_eps, default_epses, dtypes
 from tensor_engine.defn.memo import term_for
 from tensor_engine.defn.normalise import row_statistic
 from tensor_engine.primitives import of
@@ -18,7 +18,6 @@ from tensor_engine.primitives.norm import _eps
 from tensor_engine.roles import _above_floor
 from tensor_engine.validate import executed_eps
 
-DETERMINED = [torch.float16, torch.bfloat16, torch.float32, torch.float64]
 RMS_NORMS = {"F.rms_norm": lambda dtype: lambda x: F.rms_norm(x, x.shape[-1:], eps=None),
              "nn.RMSNorm": lambda dtype: nn.RMSNorm(8, eps=None, dtype=dtype)}
 HALF = [torch.float16, torch.bfloat16]
@@ -35,7 +34,7 @@ def _implied_eps(norm, dtype: torch.dtype, at: float) -> float:
 
 
 @pytest.mark.parametrize("entry", RMS_NORMS)
-@pytest.mark.parametrize("dtype", DETERMINED, ids=str)
+@pytest.mark.parametrize("dtype", dtypes("rms"), ids=str)
 def test_the_default_eps_is_the_one_torch_executes(dtype, entry):
     """Measured where the row's mean square is the claimed epsilon (out = x / sqrt(2 eps)): another epsilon moves the
     output by its ratio to the claimed one. The output's rounding (eps(dtype) / 2 relative) moves the reading by
@@ -93,7 +92,7 @@ def test_a_bfloat16_trace_states_the_float32_traces_eps_branch():
     assert _floor_branches(half) == _floor_branches(single) != []
 
 
-@pytest.mark.parametrize("dtype", DETERMINED, ids=str)
+@pytest.mark.parametrize("dtype", dtypes("rms"), ids=str)
 def test_the_executors_and_validators_read_the_eps_torch_executes_in_the_run_dtype(dtype):
     traced = _trace(_Floored)
     norm, torchs = _norm(traced), default_eps("rms", dtype)
@@ -104,12 +103,19 @@ def test_the_executors_and_validators_read_the_eps_torch_executes_in_the_run_dty
     assert (off_branch is None) == (torchs == norm.attrs["eps"])
 
 
+def _built(**norm):
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W_in")
+    g.loss(g.linear(g.norm(h, "norm", gain=False, default_eps=True, **norm), g.dim("out"), "W_out"), MSE)
+    return g, next(op for op in g.ops if op.output.name == "norm")
+
+
 def test_a_fixed_gain_is_above_the_floor_at_the_largest_default_eps_torch_executes():
     """The floor is g^2 against the largest executed default epsilon (float32's), not half precision's machine one."""
-    def graph(gain):
-        g = Graph()
-        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W_in")
-        g.loss(g.linear(g.norm(h, "norm", gain=False, default_eps=True, constant_gain=gain), g.dim("out"), "W_out"), MSE)
-        return g, next(op for op in g.ops if op.output.name == "norm")
-    floor = math.sqrt(largest_default_eps("rms"))
-    assert _above_floor(*graph(2 * floor)) and not _above_floor(*graph(floor / 2))
+    floor = math.sqrt(max(default_epses("rms")))
+    assert _above_floor(*_built(constant_gain=2 * floor)) and not _above_floor(*_built(constant_gain=floor / 2))
+
+
+def test_a_built_default_eps_norm_records_the_eps_torch_executes_in_the_default_dtype():
+    _, norm = _built()
+    assert norm.attrs["eps"] == default_eps("rms", torch.get_default_dtype())

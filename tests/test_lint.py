@@ -1442,12 +1442,9 @@ def _unscaled(mid):
 
 
 @pytest.mark.parametrize("mid, where, law, params", [
-    (lambda w: nn.LayerNorm(w, eps=1.0 / w), "mid.eps", "width^-1", ("mid.weight",)),
     # a slope off leaky_relu's default 0.01 at the base: at the default the base build selects no option
     (lambda w: Act(0.02 * w / 4), "leaky_relu negative_slope", "width^1", ("fc.weight",)),
-    (lambda w: nn.LeakyReLU(0.02 * w / 4), "mid negative_slope", "width^1", ("fc.weight",)),
-    # an integer scalar equal to the width at every build is no extent: no shape consumes it
-    (lambda w: nn.LayerNorm(w, eps=w), "mid.eps", "width^1", ("mid.weight",))])
+    (lambda w: nn.LeakyReLU(0.02 * w / 4), "mid negative_slope", "width^1", ("fc.weight",))])
 def test_size_dependent_forward_scalar_is_flagged(mid, where, law, params):
     """A scalar the forward changes with the width that a rule reads off the base build alone is recorded with its
     power law, and linted as the derivation of a different function."""
@@ -1462,12 +1459,12 @@ def test_size_dependent_forward_scalar_is_flagged(mid, where, law, params):
 
 def test_a_scalar_of_a_second_axis_is_flagged_by_its_axis():
     """The kind covers every scaling axis: the law names the axis the number follows."""
-    traced = trace(lambda a, b: TwoAxes(a, b, lambda n: nn.LayerNorm(n, eps=1.0 / n)),
+    traced = trace(lambda a, b: TwoAxes(a, b, lambda n: nn.LeakyReLU(0.03 * 4 / n)),
                    lambda model: (torch.randn(2, 8),), None, {"x": "BF"}, axes={"a": (4, 8), "b": (4, 8)})
     (record,) = traced.unscaled
-    assert record.where == "mid.eps" and dict(record.law.exponents) == {"b": Fraction(-1)}
+    assert record.where == "mid negative_slope" and dict(record.law.exponents) == {"b": Fraction(-1)}
     (finding,) = [f for f in lint(traced) if f.kind == "size_scalar"]
-    assert finding.params == ("mid.weight",) and "a power law b^-1" in finding.reason
+    assert finding.params == ("fc2.weight",) and "a power law b^-1" in finding.reason
 
 
 @pytest.mark.parametrize("mid", [lambda w: nn.LayerNorm(w, eps=1e-5), lambda w: Act(0.01), lambda w: Scaled(w),
@@ -1504,13 +1501,13 @@ def test_a_repeat_count_the_lowering_carries_is_not_flagged(keyword):
 
 
 class NamedReshape(nn.Module):
-    """A width-dependent LayerNorm eps whose module is named like the tensor method beside it."""
+    """A width-dependent leaky_relu slope whose module is named like the tensor method beside it."""
 
     def __init__(self, width):
         super().__init__()
         self.width = width
         self.fc = nn.Linear(8, width, bias=False)
-        self.reshape = nn.LayerNorm(width, eps=1.0 / width)
+        self.reshape = nn.LeakyReLU(0.02 * width / 4)
         self.head = nn.Linear(width, 4, bias=False)
 
     def forward(self, x):
@@ -1521,31 +1518,33 @@ def test_a_setting_is_read_by_its_module_call_only():
     """A module setting belongs to its module's call sites: a shape op that the trace names like the module (here
     ``reshape``) does not make it an extent."""
     traced = trace(NamedReshape, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
-    assert any(n.op == "call_method" and n.name == "reshape" for n in traced.forward.probes.gms[0].graph.nodes)
+    nodes = traced.forward.probes.gms[0].graph.nodes
+    assert any(n.op == "call_method" and n.name == "reshape" for n in nodes)
+    (call,) = [n.name for n in nodes if n.op == "call_module" and n.target == "reshape"]
     (record,) = traced.unscaled
-    assert record.where == "reshape.eps"
+    assert record.where == f"{call} negative_slope"
     (finding,) = [f for f in lint(traced) if f.kind == "size_scalar"]
-    assert finding.params == ("reshape.weight",)
+    assert finding.params == ("fc.weight",)
 
 
-class DetachedNorm(nn.Module):
-    """A width-dependent eps on detached features read by a live head."""
+class DetachedSlope(nn.Module):
+    """A width-dependent leaky_relu slope on detached features read by a live head."""
 
     def __init__(self, width):
         super().__init__()
         self.stem = nn.Linear(8, width, bias=False)
-        self.norm = nn.LayerNorm(width, eps=width, elementwise_affine=False)
+        self.act = nn.LeakyReLU(0.02 * width / 4)
         self.head = nn.Linear(width, 4, bias=False)
 
     def forward(self, x):
-        return self.head(self.norm(self.stem(x).detach()))
+        return self.head(self.act(self.stem(x).detach()))
 
 
 def test_a_size_scalar_is_kept_when_its_parameters_are_dead():
-    """The eps changes the features the live head reads, so its finding stays when the parameter it names (the
+    """The slope changes the features the live head reads, so its finding stays when the parameter it names (the
     detached stem) is dead."""
-    traced = trace(DetachedNorm, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    traced = trace(DetachedSlope, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
     found = lint(traced)
     assert ("dead", ("stem.weight",)) in [(f.kind, f.params) for f in found]
     (finding,) = [f for f in found if f.kind == "size_scalar"]
-    assert finding.params == () and "norm.eps = 4, 8" in finding.reason
+    assert finding.params == () and "act negative_slope = 0.02, 0.04" in finding.reason

@@ -1898,8 +1898,9 @@ class _WidthEps(_LatentModule):
 
 def test_a_targets_own_epsilon_is_read_or_its_rows_are_unmeasured():
     """At 8x the latent norm's explicit eps (1) is above its rows (~0.04) where the traced default eps is far below
-    them: its rows are not read against the traced eps but left unmeasured, naming both, and the build stays refused;
-    at 2x, where the eps is the traced one, they are held."""
+    them: the target's eps differs from the builds' (refused by the trace's lowering), so its rows are not read against
+    the traced eps but left unmeasured, naming both, and the build stays refused; at 2x, where the eps is the traced
+    one, they are held."""
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import COEFFICIENTS, at_build, require_branch
     from tensor_engine.validate import UserModule, divisor_rows
@@ -1909,7 +1910,7 @@ def test_a_targets_own_epsilon_is_read_or_its_rows_are_unmeasured():
     rules = parameterize(d, ADAM)
     wide = divisor_rows(UserModule(_WidthEps, example, traced, d, rules, inputs_are_data=True, scale={"width": 256}))
     named = at_build("latent.weight", {"width": 8})
-    assert named not in wide.held and "the target reads 1.0, the base build None" in wide.unmeasured[named]
+    assert named not in wide.held and "RMSNorm eps differs between builds: [None, None, None, 1.0]" in wide.unmeasured[named]
     with pytest.raises(DerivationError):
         require_branch(rules["u.weight"], {"width": 8}, COEFFICIENTS, wide.held)
     near = divisor_rows(UserModule(_WidthEps, example, traced, d, rules, inputs_are_data=True, scale={"width": 64}))
