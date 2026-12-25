@@ -65,9 +65,9 @@ import numpy as np
 from scipy.special import gammaln
 
 from . import constants
-from .activations import ACTIVATIONS
-from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, SUMMED_LOSS_COTANGENTS,
-                          TARGET_MEAN_INDEPENDENCE, UNDRAWN_ACTION, USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, STEP_JUMPS_LINEARIZED,
+                          SUMMED_LOSS_COTANGENTS, TARGET_MEAN_INDEPENDENCE, UNDRAWN_ACTION, USE_TRACE_ROUNDING, DataLaw,
+                          SpectralProbe, Stated)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, checked_entries, fixed_dims, structured
 from .exponents import Mono
@@ -546,7 +546,8 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
         return replace(scaled(g, abs(c)), population=None)
     gradient = None if rule.gradient is None else lambda g: rule.gradient(through(g))
     if c == 0:
-        return StepRule(lambda g: tuple(scaled(g, 0.0) for _ in xs), abs_mean=0.0, kurt=0.0, gradient=gradient)
+        return StepRule(lambda g: tuple(scaled(g, 0.0) for _ in xs), abs_mean=0.0, kurt=0.0, gradient=gradient,
+                        entrywise_backward=True)
     along = rule.along
     if c < 0 and along is not None and along.mean:
         along = replace(along, mean=-along.mean)
@@ -733,62 +734,58 @@ def _derivative_along(hd: Callable, correlation, g: Along | None) -> Along | Non
     return Along(0.0, factor * g.cov)
 
 
-def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
-    """The rule of y = f(x) for the registered scalar function ``fn`` (`activations.ACTIVATIONS`) of one input read as
-    N(0, rms^2) entries: its moments, Mehler correlation maps (`constants.act_corr_map`) and atoms; the adjoint is the
-    gradient times f'(x), independent of it. An input with a derived nonzero mean is refused: the maps read it centred."""
+def pointwise_rule(sc: "StepContext", op, x: Stat, law_of) -> StepRule:
+    """The rule of y = phi(x), a scalar function of one input read as N(0, rms^2) entries whose law at that RMS is
+    ``law_of(rms)`` (`scalar_law.Registered`, `scalar_law.Region`): its moments, correlation maps and atoms; the adjoint
+    is the gradient times phi'(x), independent of it. An input with a derived nonzero mean is refused: the maps read it
+    centred."""
     from .primitives.base import UnsupportedFirstStepError
     if x.along is not None and x.along.mean:
         raise UnsupportedFirstStepError(op.kind, op, f"its input has a derived mean {x.along.mean:.3g} of its RMS, which "
                                         "the Gaussian moments and Mehler maps of a scalar function read as zero")
-    activation = ACTIVATIONS[fn]
     r = x.rms
-    z, hd = sc.uses_of(x), constants.act_corr_map(fn, r, derivative=True)
+    law = law_of(r)
+    z, (slope_rms, slope_abs, slope_kurt) = sc.uses_of(x), law.slope
+    hd = law.corr(derivative=True) if slope_rms else None
 
     def radial(g):
         # (g o f'(x)) . x = g . f(x) for a positively homogeneous f, whose f'^2 and x^2 are independent (f' reads the
         # sign): the share is kept exactly, its lost direction now f(x)'s (oblique) unless f is the identity; another
-        # activation's share is not derived
+        # function's share is not derived
         if not g.projected:
             return {}
-        if activation.scale != "homogeneous":
+        if not law.homogeneous:
             return {"radial": None}
-        return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
+        return {"radial": g.radial, "oblique": g.oblique or not law.preserves_values}
 
-    # P(f'(x) = 0): f's flat pieces' Gaussian mass; on an input with a zero atom (not Gaussian) not derived, and the
-    # atom's zeros are an upstream factor's, whose backward zeroes them again: dropped (None)
-    flat = None if zero_mass(x) and (activation.flat or activation.derivative_vanishes(0.0, "float64")) else (
-        _gaussian_mass(activation.flat, r) if r > 0 else 0.0)
+    # P(f'(x) = 0) off x's atoms; on an input with a zero atom (not Gaussian) not derived, and the atom's zeros are an
+    # upstream factor's, whose backward zeroes them again: dropped (None)
+    flat = None if zero_mass(x) and (law.slope_zero_mass or law.slope_vanishes_at_zero) else law.slope_zero_mass
 
     def backward(g):
         # ms x E f'(z)^2, mean |.| x E |f'(z)|, kurtosis x that of f'(z); the correlation of two uses' gradients is
         # multiplied by that of their f' factors, so a shared (mean) gradient keeps (E f')^2 / E f'^2 = hd(0); its
-        # zeros are g's and f''s, independent
-        return (replace(mapped_signal(sc, g, z, hd, constants.act_derivative_rms(fn, r),
-                                      g.abs * constants.act_derivative_abs(fn, r),
-                                      g.kurt * constants.act_derivative_kurtosis(fn, r)),
+        # zeros are g's and f''s, independent; f' = 0 passes none
+        if hd is None:
+            return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, atom=None, row_atom=None),)
+        return (replace(mapped_signal(sc, g, z, hd, slope_rms, g.abs * slope_abs, g.kurt * slope_kurt),
                         along=_derivative_along(hd, correlation, g.along),
                         atom=None if flat is None else zero_product(zero_mass(g), flat),
                         row_atom=None, **radial(g)),)
-    h, correlation = constants.act_corr_map(fn, r), _input_correlation(x.along)
-    # an odd function of a centred Gaussian has mean zero exactly
-    mean = 0.0 if activation.odd else constants.act_moment(fn, 1, r) / math.sqrt(constants.act_moment(fn, 2, r))
-    # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece adds its Gaussian
-    # mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its per-use factors
-    at_zero = float(activation.numpy(np.zeros(()))) ** 2
-    atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0, zero=a.zero and at_zero == 0.0)
-                      for a in (x.atom, x.row_atom))
-    if activation.zero_pieces and r > 0:
+    h, correlation = law.corr(), _input_correlation(x.along)
+    # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; f's zeros add their mass
+    # under the input law to the entries' (`Stat.atom`); a gated statistic keeps its per-use factors
+    atom, row_atom = x.atom, x.row_atom
+    if atom is not None or row_atom is not None:
+        at_zero = law.at_zero ** 2
+        atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0,
+                                                         zero=a.zero and at_zero == 0.0) for a in (atom, row_atom))
+    if law.zero_mass:
         held = 0.0 if atom is None else atom.mass
-        atom = PointMass(held + (1.0 - held) * _gaussian_mass(activation.zero_pieces, r), zero=atom is None or atom.zero)
-    return StepRule(backward, abs_mean=constants.act_abs(fn, r), kurt=constants.act_kurtosis(fn, r),
-                    uses=mapped_uses(z, h), structured=True, along=_forward_along(x.along, correlation, h, mean),
-                    atom=atom, row_atom=row_atom, entrywise_backward=True)
-
-
-def _gaussian_mass(pieces: Sequence[tuple[float, float]], r: float) -> float:
-    """N(0, r^2)'s mass on the open intervals ``pieces``."""
-    return sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2)))) for lo, hi in pieces)
+        atom = PointMass(held + (1.0 - held) * law.zero_mass, zero=atom is None or atom.zero)
+    return StepRule(backward, abs_mean=law.abs, kurt=law.kurt, uses=mapped_uses(z, h), structured=True,
+                    along=_forward_along(x.along, correlation, h, law.mean), atom=atom, row_atom=row_atom,
+                    entrywise_backward=True)
 
 
 def _correlation(mixed: np.ndarray, parts: int) -> np.ndarray:
@@ -2211,7 +2208,16 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     rules_: list[StepRule] = []
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
+    instances, absorbed = list(instances), _absorbed(model)
     for iid, (op, layer, ins) in enumerate(instances):
+        if (op.output.name in model.correlated or op in absorbed) and (
+                fused := _fused(model, instances, iid, inputs, stats, sc, probe, absorbed)) is not None:
+            src, rule, stat = fused
+            instances[iid] = (op, layer, (src,))        # its gradient goes to the map's source
+            stats.append(stat)
+            rules_.append(rule)
+            forward.setdefault(op.output.name, []).append(stat)
+            continue
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         row = model.own_rows.get(op.output.name)
         if row is not None:
@@ -2448,6 +2454,12 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                                    "exist for an op executed at an output scale other than 1")
         rule = scale_rule(rule, factor, xs)
         y = (abs(factor) * y[0], y[1])
+    return rule, _stat(op, xs, rule, y, y1, sc, probe, layer)
+
+
+def _stat(op, xs: Sequence[Stat], rule: StepRule, y, y1, sc: StepContext, probe, layer) -> Stat:
+    """The output statistics of an op's first-step ``rule`` on its inputs' ``xs``, its init (RMS, correlation) ``y``
+    within a sequence and ``y1`` across two."""
     uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
     classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
     positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
@@ -2461,7 +2473,68 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
                             row=rule.row, covariance=rule.covariance, **atoms))
-    return rule, stat
+    return stat
+
+
+def _contained(model, op):
+    """(ops, source) of ``op`` computed from one tensor by entrywise ops (`scalar_law.chain`) whose other ops feed only
+    it; None otherwise."""
+    from .scalar_law import chain
+    if (found := chain(model.graph, op)) is None:
+        return None
+    ops = found[0]
+    if any(o is not op and any(o.output in c.inputs and c not in ops for c in model.graph.ops) for o in ops):
+        return None
+    return found
+
+
+def _absorbed(model) -> set:
+    """The ops whose output only a fused op's chain reads (`_fused`, a correlated op's `_contained` chain)."""
+    out = set()
+    for name in model.correlated:
+        op = model.graph.tensors[name].producer
+        if (found := _contained(model, op)) is not None:
+            out.update(o for o in found[0] if o is not op)
+    return out
+
+
+def _fused(model, instances: list, iid: int, inputs: dict, stats: list, sc: StepContext, probe, absorbed: set):
+    """(source instance, rule, statistics) of an op computed from one tensor z by entrywise ops (`scalar_law.chain`),
+    a correlated op's whose other ops feed only it (`_contained`) or one of those (``absorbed``): one scalar region phi
+    of z (`scalar_law.chained`), the joint moments of its operands phi's, its rule `pointwise_rule` on z's statistics,
+    its gradient passed to z alone (an absorbed op gets none); None otherwise."""
+    from .scalar_law import Region, chain, chained, region
+    op, layer, _ = instances[iid]
+    if (found := chain(model.graph, op) if op in absorbed else _contained(model, op)) is None:
+        return None
+    ops, source = found
+    t = chained(ops, source, lambda o: model.op_scale.get((o, layer), 1.0))
+    if t is None or region(t) != 0:
+        return None
+    src = _source(instances, iid, source)
+    x = inputs[source] if src is None else stats[src]
+    law = Region(t, x.rms)
+    if law.jumps and op not in absorbed:        # an absorbed op's output reaches nothing else
+        sc.state(STEP_JUMPS_LINEARIZED)
+    rule = replace(pointwise_rule(sc, op, x, lambda r: Region(t, r)), rms=law.rms)
+    h = law.corr()
+    y, y1 = ((law.rms, float(h(rho))) for rho in (x.rho, x.rho if x.rho_across is None else x.rho_across))
+    return src, rule, _stat(op, [x], rule, y, y1, sc, probe, layer)
+
+
+_UNREAD = object()
+
+
+def _source(instances: list, iid: int, source):
+    """The instance computing ``source`` read, through the instances before it, by instance ``iid`` (None: a graph
+    input; `_UNREAD`: not read)."""
+    op, _, ins = instances[iid]
+    for t, i in zip(op.inputs, ins):
+        if t is source:
+            return i
+        if i is not None and (found := _source(instances, i, source)) is not _UNREAD:
+            return found
+    return _UNREAD
 
 
 def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:

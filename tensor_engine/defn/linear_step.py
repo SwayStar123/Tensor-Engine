@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 from dataclasses import fields, replace
 from fractions import Fraction
+from functools import partial
 
 from ..activations import ACTIVATIONS
 from ..exponents import Mono
@@ -164,10 +165,10 @@ def _slope(d: Term, t: Co, k: int, op, ctx) -> float | None:
     if read is None:
         return None
     c, factor = read
-    partial = diff.partial(t, k)
+    local = diff.partial(t, k)
     if factor is not None:
-        return c if _same(factor, partial) else None
-    slope = _constant(partial, op, ctx)
+        return c if _same(factor, local) else None
+    slope = _constant(local, op, ctx)
     return None if not slope else c / slope
 
 
@@ -344,6 +345,7 @@ def _pointwise(t, adjoint, op, xs, sc):
     """The `StepRule` of y = f(L), a registered scalar function (`activations.ACTIVATIONS`, a family member's key
     included) of a linear form of the op's one input over the output's labels, the adjoint the seed times the form's
     constant times f's partial; None for any other term."""
+    from ..scalar_law import Registered
     from ..step_constants import pointwise_rule, signed
     if not (isinstance(t, Co) and t.attr is None and len(t.args) == 1 and len(xs) == 1 and _registered(t.fn)
             and _alike(t.args[0], t) and (form := _form(t.args[0], op, sc.ctx)) is not None):
@@ -352,7 +354,22 @@ def _pointwise(t, adjoint, op, xs, sc):
     d = adjoint.get(i)
     if d is not None and (factor := _slope(d, t, 0, op, sc.ctx)) is None:
         return None
-    return _through(pointwise_rule(sc, op, signed(xs[i], c), t.fn), [None if d is None else factor])
+    rule = pointwise_rule(sc, op, signed(xs[i], c), partial(Registered, t.fn))
+    return _through(rule, [None if d is None else factor])
+
+
+def _region(t, adjoint, op, xs, sc):
+    """The `StepRule` of y = phi(x), a scalar region of the op's one input (`scalar_law.region`), its law the core's
+    (`scalar_law.Region`); the adjoint, `diff`'s derivative of the same term, is the seed times phi', its step leaves'
+    partial 0 as the region's torch derivative reads them. None for any other term."""
+    from ..assumptions import STEP_JUMPS_LINEARIZED
+    from ..scalar_law import Region, region
+    from ..step_constants import pointwise_rule
+    if len(xs) != 1 or region(t) != 0:
+        return None
+    if Region(t, xs[0].rms).jumps:
+        sc.state(STEP_JUMPS_LINEARIZED)
+    return _through(pointwise_rule(sc, op, xs[0], partial(Region, t)), [None if adjoint.get(0) is None else 1.0])
 
 
 def _masked(t, adjoint, op, xs, sc):
@@ -445,7 +462,7 @@ def _read(defn, op, xs, sc):
     if None in adjoint:
         return None         # only `_summed` derives the parameter's gradient
     return (_product(t, adjoint, op, xs, sc) or _pointwise(t, adjoint, op, xs, sc) or _masked(t, adjoint, op, xs, sc)
-            or _transported(t, adjoint, op, xs, sc))
+            or _transported(t, adjoint, op, xs, sc) or _region(t, adjoint, op, xs, sc))
 
 
 def _drawn_elsewhere(t: Term, op, ctx) -> bool:

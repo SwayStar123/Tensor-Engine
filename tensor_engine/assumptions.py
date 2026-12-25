@@ -2173,6 +2173,13 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; "
     "not proved, not exact at a fixed number of uses.")
 
+STEP_JUMPS_LINEARIZED = Stated(
+    "first-step changes through a jump linearized",
+    "A first step through a scalar function with a jump (a step leaf's value not cancelled at its threshold, "
+    "`scalar_law.Region.jumps`) reads its change through torch's derivative, 0 at the jump: the entries a step moves "
+    "across it change by the jump, a part of order lr^(1/2) per unit lr the function-space RMS does not carry; gains "
+    "and step sizes are first order and exact.")
+
 INDEPENDENT_INPUT_COORDINATES = Stated(
     "independent input coordinates",
     "A first step's action on its own input (`action.action_ratio`) reads the input's coordinates as independent, each "

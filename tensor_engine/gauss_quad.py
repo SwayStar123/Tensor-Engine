@@ -9,6 +9,7 @@ function (softplus above its threshold: torch's backward is exactly 1 there)."""
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
 from types import MappingProxyType
@@ -319,6 +320,28 @@ def _activation(fn: str, b: Program, x: int) -> int:
     return program(b, x)
 
 
+@dataclass(frozen=True)
+class Registry:
+    """Registry activation ``fn`` as a scalar function of the Hermite route (`hermite_coefficients`); any other
+    function there gives the same three: ``program(b, leaf, torch)`` -> (x, g(x), held) on x = leaf(), each leaf() a
+    fresh slot of r Z: for ``torch`` d g / d x is torch's derivative, other slots ``held`` fixed where it is not the true
+    one (else g is the true function and held False); ``centre`` and ``unit``."""
+    fn: str
+
+    def __str__(self) -> str:
+        return self.fn
+
+    def program(self, b: Program, leaf, torch: bool) -> tuple[int, int, bool]:
+        x = leaf()
+        return x, _activation(self.fn, b, x), False
+
+    def centre(self, derivative: bool) -> Fraction:
+        return _centre(self.fn, derivative)
+
+    def unit(self, rms: Range) -> Fraction:
+        return _unit(self.fn, rms)
+
+
 def _mid(rms: Range) -> Fraction:
     return (rms[0] + rms[1]) / 2
 
@@ -384,30 +407,31 @@ def _abs_bound(fn: str, rms: Range, tolerance: float, derivative: bool) -> tuple
     return low * unit, high * unit
 
 
-def hermite_coefficients(fn: str, input_rms, degree: int = DEGREE, derivative: bool = False) -> tuple:
+def hermite_coefficients(fn, input_rms, degree: int = DEGREE, derivative: bool = False) -> tuple:
     """Certified enclosures (totals, coefficients), for every r in the range of ``input_rms`` (`rms_range`), of
     M_j = E (r^j g^(j)(rZ))^2, j < `ORDERS` (the Parseval totals `mehler_tail` reads; from the first the core refuses
     (inv of a vanishing sqrt) or whose g^(j) has a jump (`NoWeakDerivative`), None: the rest stands) and of
-    c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists' Hermite polynomials), g = fn (``derivative``: fn',
-    `Program.derivative`), one core request per refinement. The core reads g - a, a = g(0) (`_centre`), added back
+    c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists' Hermite polynomials), g = fn (a registry name or a scalar function
+    as `Registry`; ``derivative``: its torch derivative, `Program.derivative`), one core request per refinement. The core reads g - a, a = g(0) (`_centre`), added back
     exactly, so each c_k is refined to `TOLERANCE` of sqrt(k! E (g - a)^2), not of the offset; c_k = 0 exactly where the
     core certifies (g - a)(rZ) He_k(Z) odd (`parities`). fn(rZ) is read as fn(rZ) / `moment_unit`, scaled back exactly
     (fn' is not scaled)."""
-    return _hermite(fn, rms_range(input_rms), degree, derivative)
+    return _hermite(Registry(fn) if isinstance(fn, str) else fn, rms_range(input_rms), degree, derivative)
 
 
 @lru_cache(maxsize=256)
-def _hermite(fn: str, rms: Range, degree: int, derivative: bool) -> tuple:
-    unit = Fraction(1) if derivative else _unit(fn, rms)
+def _hermite(fn, rms: Range, degree: int, derivative: bool) -> tuple:
+    unit = Fraction(1) if derivative else fn.unit(rms)
     if unit < MIN_RMS:
         raise DerivationError(f"{fn}: no certified Hermite coefficients at input RMS {float(_mid(rms)):g} < 2^-32: the "
                               "core's precision is absolute (2^-64)")
     b = Program()
     z = b.var()
     r = b.param(0)
-    x = b.mul(r, z)
-    g = b.derivative(_activation(fn, b, x), x) if derivative else b.scaled(1 / unit, _activation(fn, b, x))
-    a = _centre(fn, derivative) / unit
+    # torch's derivative holds slots fixed (``held``): its d/dx is not the true one, the totals stop at M_0
+    x, value, held = fn.program(b, lambda: b.mul(r, z), derivative)
+    g = b.derivative(value, x) if derivative else b.scaled(1 / unit, value)
+    a = fn.centre(derivative) / unit
     if a:
         g = b.sub(g, b.rat(a))
     products, previous, current = [g], b.rat(1), z
@@ -418,7 +442,7 @@ def _hermite(fn: str, rms: Range, degree: int, derivative: bool) -> tuple:
     orders = [k for k, parity in enumerate(parities(tuple(b.instructions), tuple(products))) if parity != ODD]
     wanted = [products[k] for k in orders]
     totals, lengths, slope, power = [b.sq(g)], [len(b.instructions)], g, b.rat(1)
-    for _ in range(1, ORDERS):
+    for _ in range(1, 1 if held else ORDERS):
         try:
             slope = b.derivative(slope, x)
         except NoWeakDerivative:     # g^(j) has a jump: the totals stop at M_(j-1)
@@ -453,7 +477,7 @@ def _centre(fn: str, derivative: bool) -> Fraction:
     return Fraction(act.derivative_at_zero if derivative else float(act.numpy(np.float64(0.0))))
 
 
-def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
+def act_corr_bound(fn, input_rms, rho, degree: int = DEGREE,
                    derivative: bool = False) -> tuple[Fraction, Fraction]:
     """A certified enclosure of E g(x) g(y) / E g(x)^2, g = fn (``derivative``: fn'), for x, y ~ N(0, input_rms^2)
     with correlation ``rho``: Mehler's formula E g(x) g(y) = sum_k c_k^2 rho^k / k! over `hermite_coefficients`, its tail
@@ -469,7 +493,7 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
     totals, coefficients = hermite_coefficients(fn, input_rms, degree, derivative)
     if totals[0][0] <= 0:
-        name = fn + "'" * derivative
+        name = f"{fn}" + "'" * derivative
         raise DerivationError(f"{name}: E g(x)^2 is not certified positive at input RMS {input_rms}")
     weights = [square(c) for c in coefficients]
     return correlation([(lo / math.factorial(k), hi / math.factorial(k)) for k, (lo, hi) in enumerate(weights)],

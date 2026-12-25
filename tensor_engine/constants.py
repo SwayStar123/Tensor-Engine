@@ -239,15 +239,15 @@ def _certified_correlation(fn: str, r: float, rho: float, derivative: bool) -> f
                                 *act_corr_bound(fn, r, rho, derivative=derivative))
 
 
-def correlation_midpoint(what: str, low, high) -> float:
+def correlation_midpoint(what: str, low, high, tolerance: float = MOMENT_TOLERANCE) -> float:
     """The midpoint of an enclosure [low, high] of a correlation (high <= 1), its sign resolved: refused where it holds
-    0 unless it is exactly 0, or where its width exceeds `MOMENT_TOLERANCE` times the least |h| and |1 - h| over it."""
+    0 unless it is exactly 0, or where its width exceeds ``tolerance`` times the least |h| and |1 - h| over it."""
     if low <= 0 <= high and (low, high) != (0, 0):
         raise DerivationError(f"{what}: the sign is not resolved: its enclosure [{float(low):.9g}, {float(high):.9g}] "
                               "holds 0")
-    if high - low > MOMENT_TOLERANCE * min(abs(low), abs(high), 1 - high):
+    if high - low > tolerance * min(abs(low), abs(high), 1 - high):
         raise DerivationError(f"{what} is enclosed only in [{float(low):.9g}, {float(high):.9g}] (width "
-                              f"{float(high - low):.3g}), wider than {MOMENT_TOLERANCE:g} of its least |h|, |1 - h|")
+                              f"{float(high - low):.3g}), wider than {tolerance:g} of its least |h|, |1 - h|")
     return float((low + high) / 2)
 
 

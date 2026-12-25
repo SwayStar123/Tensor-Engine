@@ -941,6 +941,18 @@ def _even(law, op) -> Law:
     return law
 
 
+def _region(y, op, read) -> Law | None:
+    """A scalar region of one input (`scalar_law.region`): its RMS and correlation map by the verified core
+    (`scalar_law.Region`), fluctuations not derived (no image); None for any other term."""
+    from ..scalar_law import Region, region
+    if region(y) is None:
+        return None
+    x = _even(read(next(n for n in t.walk(y) if isinstance(n, t.Input))), op)
+    law = Region(y, x.rms)
+    h = law.corr()
+    return Law(law.rms, {k: Gram(float(h(g.rho))) for k, g in x.gram.items()})
+
+
 def evaluate(out, op, xs, ctx, *, supplied=False) -> Law:
     from . import selection, scan, structure
     from .rec import moments
@@ -976,7 +988,7 @@ def evaluate(out, op, xs, ctx, *, supplied=False) -> Law:
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x))
-        if (law := _polynomial(y, op, read, ctx)) is not None:
+        if (law := _polynomial(y, op, read, ctx)) is not None or (law := _region(y, op, read)) is not None:
             return law
         if isinstance(y, t.Red) and y.how in ("sum", "mean") and y.groups == 1:
             law = _clt(y.labels, (y.arg,), y.over, op, read, ctx)

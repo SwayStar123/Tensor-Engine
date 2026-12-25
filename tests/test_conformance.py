@@ -24,7 +24,7 @@ from torch import nn
 
 from tests.beta_domains import domain_betas
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
-from tensor_engine.objectives import CROSS_ENTROPY, Objective
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine import measurable, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
@@ -2464,6 +2464,54 @@ def test_a_fused_projection_chunked_after_its_bias_matches_the_executed_step():
     _slice_concat_compare(sc, [measure_first_step(traced.graph, ADAM, base, traced.ratios({"width": 16}), batch=2,
                                                   seq=4, seed=s, derivation=derivation)
                                for s in hashed_seeds(SLICE_CONCAT_SEEDS, SLICE_CONCAT_SEED_BLOCK)])
+
+# A scalar region (`scalar_law.Region`): a step op alone (`linear_step._region`), and entrywise ops of one hidden layer
+# fused into one function of it (`step_constants._fused`), read a registered activation's first-step law, their moments
+# and maps by the core's quadrature. Adam against execution at the ReLU MLP's budgets (tests/test_first_step_relu_mlp.py):
+# the gain 4 %, the step size 1 %, the function-space RMS 4 % (not read through a jump, `STEP_JUMPS_LINEARIZED`, stated
+# there), plus the seeds' margin (`sampling_sds`).
+REGION_BASE = {"width": 256, "in": 64, "classes": 10}
+REGION_SEEDS, REGION_SEED_BLOCK = 400, 53
+REGION_BUDGET = {"gain": 0.04, "step_fro": 0.01, "rms": 0.04}
+REGIONS = {"indicator": lambda g, h, gate: gate,                                         # a step op alone
+           "gated": lambda g, h, gate: g.add(g.mul(h, gate, "relu"), gate, "act"),     # relu(h) + 1[h > 0]
+           "tanh_gated": lambda g, h, gate: g.mul(g.act(h, "tanh", name="t"), gate, "act")}
+
+
+def _region_graph(kind: str) -> Graph:
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("width", width=1), "W1")
+    g.loss(g.linear(REGIONS[kind](g, h, g.step(h, "positive", "gate")), g.dim("classes"), "W2"), MSE)
+    return g
+
+
+@pytest.mark.parametrize("kind", REGIONS)
+def test_first_steps_through_a_scalar_region_match_the_executed_step(kind):
+    from tensor_engine.assumptions import DataLaw, STEP_JUMPS_LINEARIZED
+    data = DataLaw(gaussian_target_rms=1.0)
+    graph = _region_graph(kind)
+    sc = predict(graph, ADAM, REGION_BASE, {}, 1, 1, data=data)
+    jumps = STEP_JUMPS_LINEARIZED.name in {s.name for s in sc.stated}
+    assert jumps == (kind != "tanh_gated")
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    names = sorted({key[0] for key in sc.params})
+    ms = [measure_first_step(graph, ADAM, REGION_BASE, {}, batch=1, seq=1, seed=s, derivation=derivation, data=data,
+                             groups={"all": names}) for s in hashed_seeds(REGION_SEEDS, REGION_SEED_BLOCK)]
+    readings = {(key, name): (getattr(p, name), np.array([getattr(m, name)[key] for m in ms]), 1)
+                for key, p in sc.params.items() for name in ("gain", "step_fro") if getattr(p, name)}
+    if not jumps:           # the RMS of the per-seed changes: the mean of their squares
+        readings["all", "rms"] = sc.function_space()["rms"], np.array([m.rms["all"] for m in ms]), 2
+    k = sampling_sds(len(ms), len(readings))
+    failures = []
+    for (key, name), (predicted, values, p) in readings.items():
+        mean = (values ** p).mean()
+        ratio, se = predicted / mean ** (1 / p), (values ** p).std() / math.sqrt(len(values)) / mean / p
+        if k * se > REGION_BUDGET[name]:
+            failures.append((key, name, "underpowered", se))
+        elif abs(ratio - 1) > REGION_BUDGET[name] + k * se:
+            failures.append((key, name, "off", ratio, se))
+    assert not failures, failures
+
 
 # A group norm's coefficients against the traced module (`module_conformance`) along width: a 3x3 conv, a group norm
 # and a pooled head. Finite-size allowance (`validate.off`): the pooled map's subleading terms; and the seeds giving
