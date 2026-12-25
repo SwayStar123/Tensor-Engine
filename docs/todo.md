@@ -1093,6 +1093,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Init reader follow-ups (fleet S21 / D12; `init_law.base_law`).** Outside `init_law` / `setup_plan`: the frontend
+  reads one block's init for a whole stack (D12 1-2), names no reason in its growing-fan-in refusal (`Law.reason` has
+  it) and offers `pretrained` to trainable checkpoints (D12 6-7); the generated `init_` has no `overwritten` check;
+  a kept support needs a mask-after-draw plan kind to stop refusing zero rows of a growing matrix; fewer than 7
+  entries (a 3-channel head's bias) are kept, which the first-step moment laws refuse; the base std is still one
+  draw's (D12 8). Branch `cl-fix-init-law-groups`: `param_groups` refuses a model off the rules' init (D12 3); about
+  45 tests render groups before `init_`, and `validate` renders them on a stepped model.
 - **Stock optimizers still refused (`stock_reading.REFUSED`).** torch Muon needs an orthogonaliser rule for its bfloat16
   `max(||M||_F, eps)` normalisation (its `adjust_lr_fn` factors are lr exponents, given in the refusal); Adamax a
   running-max step-bound claim and estimator; Adagrad, NAdam, RAdam, Adafactor step-indexed schedules (RAdam: a step-one

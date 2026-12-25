@@ -27,9 +27,9 @@ from tests.setup_cases import CASES, MHC, SEQ, HeldBlock, derived_case, traced_c
 pytestmark = pytest.mark.usefixtures("isolated_markers")
 BETAS, LR, EPS = (0.9, 0.99), 1e-2, 1e-8
 GAUGES = {"mup": MultiplierFree(), "unit": UnitInit()}
-# (case, gauge) every setup consumer refuses alike: unit scaling's op constants have no rule for the mHC streams'
-# correlated mix operands (`unit_factors` reads the derivation's init moments)
-REFUSED = {(name, "unit"): (DerivationError, "its init moment has no rule for correlated operands")
+# (case, gauge) every setup consumer refuses alike: unit scaling's op constants read the derivation's init moments
+# (`unit_factors`), which have no law for the residual bias, too few entries to read as a draw (`init_law.base_law`)
+REFUSED = {(name, "unit"): (DerivationError, r"res\.bias: no moment law for its parameter's entries \(rescaled init\)")
            for name in ("numeric", "held", "computed")}
 
 
