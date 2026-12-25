@@ -136,3 +136,18 @@ def test_needed_keeps_tactic_imports_the_source_uses(tmp_path, body, kept):
     assert need["P.User"] == ({"P.Tactic"} if kept else set())
     assert need["P.Far"] == ({"P.Mid"} if kept else set())
     assert need["P.Mid"] == ({"P.Tactic"} if kept else set())
+
+
+def test_needed_keeps_the_home_of_a_declaration_an_attribute_command_tags(tmp_path):
+    """An `attribute [...] name` command records no declaration use: its names' homes stay imported."""
+    sources = {"P.Decl": "theorem tagged : True := trivial\n", "P.Other": "theorem other : True := trivial\n",
+               "P.User": "import P.Decl\nimport P.Other\nattribute [simp] other'\nattribute [simp]\n  tagged\n"}
+    paths = {}
+    for module, text in sources.items():
+        paths[module] = tmp_path / f"{module}.lean"
+        paths[module].write_text(text, encoding="utf-8")
+    dump = tmp_path / "uses.txt"
+    dump.write_text("tagged\tP.Decl\t1\t1\t\t\nother\tP.Other\t1\t1\t\t\n", encoding="utf-8")
+    graph = {"P.Decl": [], "P.Other": [], "P.User": ["P.Decl", "P.Other"]}
+    reach = {"P.Decl": {"P.Decl"}, "P.Other": {"P.Other"}, "P.User": {"P.User", "P.Decl", "P.Other"}}
+    assert lean_imports.needed(lean_imports.Uses(dump), paths, graph, reach.__getitem__)["P.User"] == {"P.Decl"}

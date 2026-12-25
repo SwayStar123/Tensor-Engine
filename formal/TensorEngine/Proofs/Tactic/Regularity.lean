@@ -10,11 +10,9 @@
 import Mathlib.Tactic.FunProp
 import TensorEngine.Proofs.AttentionLimit.LinProg
 import TensorEngine.Proofs.DepthRay.DriftHalf
-import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.Measurable.Controlled
 import TensorEngine.Proofs.Programs.Measurable.Moments
 import TensorEngine.Proofs.Programs.Muon.PL
-import TensorEngine.Proofs.Programs.NonSmooth.PB
 
 namespace TensorEngine.Programs.GenX
 
