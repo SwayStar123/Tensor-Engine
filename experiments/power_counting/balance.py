@@ -195,7 +195,8 @@ def check(model, opt, dims, state):
     out = {"sites": [], "onset": dict.fromkeys(grads, False),
            "kept": {name: val(u.up[None]) <= state[f"d:{name}"] for name, u in whole.items()}}
     largest, pairing, mark = held(0), {}, len(E.balances)
-    for name, u in opt(E, {name: E.init(g) for name, g in grads.items() if None in g.up}).items():
+    start = {name: E.init(g) for name, g in grads.items() if None in g.up}
+    for name, u in opt(E, start).items():
         out["onset"][name] = u.lo is not None and u.lo.c == state[f"d:{name}"]
         pairing[name] = E.mul(E.init(grads[name]), u, grads[name].axes, "pairing")   # summands of one sign
     first = held(mark)                                              # the balances at the first step's gradient
@@ -222,8 +223,9 @@ def check(model, opt, dims, state):
             cot = E.back(Z, V(Z.axes, {None: (size,)}, size, cap=size, rests=frozenset({"signal"}),
                               deps=frozenset({(SIGNAL, None, None)})))
             seeded = {name: E.init(cot[E.params[name]]) for name in names if None in cot[E.params[name]].up}
-            for name, u in opt(E, seeded).items():
-                pair = E.mul(seeded[name], u, seeded[name].axes, "pairing")
+            steps = opt(E, start | seeded) if seeded else {}        # an optimizer may read every gradient
+            for name in seeded:
+                pair = E.mul(seeded[name], steps[name], seeded[name].axes, "pairing")
                 for i, (_, term, v, _, proved, X) in enumerate(out["sites"]):
                     if term == name and not proved and pair.lo is not None and E.cut(E.params[name], X, Z) \
                             and v + val(cot[X].up[None]) + E.size(X.axes) == pair.lo.c:

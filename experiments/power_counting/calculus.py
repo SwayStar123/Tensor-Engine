@@ -86,15 +86,19 @@ class V:
     floor: Form | None = None       # exponent of an entrywise lower bound at every step (a positive tensor)
     tag: frozenset | None = None    # tensors whose signs multiply to the init part's sign pattern
     base: "V | None" = None         # the init part is a pointwise function of this tensor, times factors free of it
-    src: frozenset = frozenset()    # sources (draw, side, free): the init part holds a Gaussian part from that use
-                                    # of the draw; along ``free`` it is exactly Gaussian, given all free of the draw
-    deps: frozenset = frozenset()   # (draw, side, vectors): the init part knows the draw through an image over
-                                    # ``side`` that holds so many vectors (an exponent); side None: the raw draw
+    src: frozenset = frozenset()    # sources (draw, side, free, exact): given all free of the draw and the images in
+                                    # ``deps``, the init part holds a Gaussian part from that use of the draw, no
+                                    # smaller than ``lo``; along ``free`` its slices are independent and alike, less
+                                    # the directions of those images' vectors. exact: the init part is that part alone
+    deps: frozenset = frozenset()   # (draw, side, vectors): the init part knows the draw through its image over
+                                    # ``side`` along the slices of that tensor; side None: the raw draw
     rests: frozenset = frozenset()  # the rules and premises ``lo`` rests on
     leaf: str | None = None
     hp: str | None = None
     spread: dict | None = None      # fixed-size axis -> grounds: no combination of the init part's slices is smaller
-    varies: dict | None = None      # fixed-size axis -> grounds: along it the init part is Gaussian with full rank
+    varies: dict | None = None      # fixed-size axis -> grounds: along it the init part is Gaussian, and no
+                                    # constant matches it
+    made: tuple | None = None       # (A, B, summed): the product it is
     const: frozenset = frozenset()  # the axes along which the tensor is constant
     half: frozenset = frozenset()   # marks: the init part is nonzero only on the positive side of each sign
                                     # pattern, and inside each zone (a tensor's own unknown support)
@@ -180,9 +184,10 @@ class Env:
         accumulated change."""
         f, draw, one = self.val(f"init:{name}") if init else None, init is True, init == "one"
         up = ({None: (f,)} if init else {}) | ({name: (self.val(f"d:{name}"),)} if trained else {})
-        p = V(tuple(axes), up, f, leaf=name, src=frozenset({(name, None, tuple(axes))} if draw else ()),
+        p = V(tuple(axes), up, f, leaf=name, src=frozenset({(name, None, tuple(axes), True)} if draw else ()),
               deps=frozenset({(name, None, None)} if draw else ()), rests=frozenset({"init", *["steady"] * one}),
-              tag=frozenset() if one else None, noise=frozenset({(frozenset({name}), frozenset(axes))} if draw else ()))
+              tag=frozenset() if one else None, noise=frozenset({(frozenset({name}), frozenset(axes))} if draw else ()),
+              const=frozenset(axes) if one else frozenset())
         if one:                                                     # entrywise at its init size while it is steady
             p.floor = self._steady(p, name) if trained else f
             p.cap = None if trained and not self.at else p.floor     # the finder sees the change through the gain
@@ -227,14 +232,28 @@ class Env:
         vectors than the draw has directions there: given them, the draw is the part they fix plus an independent
         copy, so what meets it over ``side`` keeps a Gaussian part."""
         rest = self.draws[draw] - side
-        return all(met == rest and vectors < self.size(rest) for leaf, met, vectors in Y.deps if leaf == draw)
+        return all(met == rest and self.size(set(vectors.axes) - self.draws[draw]) < self.size(rest)
+                   for leaf, met, vectors in Y.deps if leaf == draw)
+
+    def _pooled(self, known, Y, side):
+        """What a contraction with Y over ``side`` rests on when the Gaussian part is orthogonal to the ``known``
+        images' vectors there. None unless they are one vector, a pooling of Y's slices along a spread axis with
+        positive weights: all but one combination of the slices is then left, and no constant along the axis matches
+        it (the lost combination is the weights')."""
+        (met, a), *more = known or [(None, None)]
+        made = a.made if a is not None and not more and met == side == set(a.axes) else None
+        along = made[2][0] if made and len(made[2]) == 1 else None
+        for weights, family in (made[:2], made[1::-1]) if along in Y.spread else ():
+            if family is Y and not weights.tag and weights.axes == (along,):
+                return Y.spread[along] | {"pooled"}
+        return None if known else frozenset()
 
     def _count(self, A, B, summed, oa, ob):
         """Exponent the sum over ``summed`` adds to (a term of A) x (a term of B), and whether that holds only on
         average over the growing axes the factors share entry by entry (Cauchy-Schwarz; or slices of unequal level)."""
         best, average = self.size(summed), True
         for X, Y, ox, oy in ((A, B, oa, ob), (B, A, ob, oa)):
-            met = [ax for ax in X.axes if ax in Y.axes and ax not in summed and self.dims[ax]]
+            met = [ax for ax in X.axes if ax in Y.axes and ax not in summed]
             for draws, free in X.noise if ox is None else ():       # the init part is noise from these draws
                 side, rest = [ax for ax in summed if ax in free], free - set(summed)
                 fresh = oy is None and all(free_of(Y, draw) for draw in draws)   # an operand independent of them
@@ -245,20 +264,26 @@ class Env:
         return best, average
 
     def _image(self, A, B, summed):
-        """(sources, ground, rows left) where (init part of A) x (init part of B) is an image of Gaussian draws."""
+        """(sources, grounds, rows left) where (init part of A) x (init part of B) is an image of Gaussian draws."""
         found = []
         for X, Y in ((A, B), (B, A)):
-            for draw, used, free in X.src:
+            for draw, used, free, exact in X.src:
                 side = frozenset(ax for ax in summed if ax in free)
-                rest = tuple(ax for ax in free if ax not in side)
+                rest = tuple(ax for ax in free if ax not in side and ax not in Y.axes)    # rows Y scales: not alike
                 if not side or len(side) < len(summed):
                     continue
-                if free_of(Y, draw):                                # an operand independent of the draw
-                    found.append(((draw, (used or frozenset()) | side, rest), "fresh", self.size(rest) > 0))
-                elif X.leaf and self._few(draw, side, Y):
-                    found.append(((draw, side, ()), "conditioned", True))   # it met the draw from the other side
-        how = "fresh" if any(ground == "fresh" for _, ground, _ in found) else "conditioned"
-        return found and (frozenset(source for source, _, _ in found), how, any(rows for _, _, rows in found))
+                known = [(met, a) for leaf, met, a in X.deps if leaf == draw and met and met & side]
+                pooled = self._pooled(known, Y, side) if free_of(Y, draw) else None
+                if pooled is not None:                              # an operand independent of the draw; sizes that
+                    paired = not plain(Y) and any(ax in Y.axes for ax in X.axes if ax not in free)  # meet entry by
+                    grounds = {"fresh" if exact else "conditioned", *["overlap"] * paired, *pooled}  # entry must
+                    found.append(((draw, (used or frozenset()) | side, rest, exact), grounds,       # overlap
+                                  self.size(rest) > 0))
+                elif X.leaf and self._few(draw, side, Y):           # it met the draw from the other side
+                    found.append(((draw, side, rest, False), {"conditioned"}, self.size(rest) > 0))
+        clean = [image for image in found if "overlap" not in image[1]] or found      # one that needs no premise
+        how = max((grounds for _, grounds, _ in clean), key=lambda grounds: "fresh" in grounds, default=None)
+        return found and (frozenset(source for source, _, _ in found), how, any(rows for _, _, rows in clean))
 
     def _lower(self, A, B, summed, image):
         """Lower exponent of (init part of A) x (init part of B) and what it rests on, where a rule gives one."""
@@ -269,8 +294,8 @@ class Env:
             return {}                                               # the factors may be nonzero on different entries
         if image and (image[2] or not led(A, B)):                   # a Gaussian image keeps its operands' spread
             keeps = merge(*({ax: g for ax, g in X.spread.items() if ax not in summed} for X in (A, B)))
-            kind = "spread" if image[2] else "varies"               # rows left: every combination; none: full rank
-            return {"lo": both + self.size(summed) / 2, "rests": rests | {image[1]}, kind: keeps}
+            kind = "spread" if image[2] else "varies"               # rows left: every combination; none: Gaussian
+            return {"lo": both + self.size(summed) / 2, "rests": rests | image[1], kind: keeps}
         along = summed[0] if len(summed) == 1 and not self.size(summed) else None
         over = [X for X, Y in ((A, B), (B, A)) if along in X.spread
                 and not any(ax in Y.axes for ax in X.axes if ax != along)]
@@ -282,10 +307,12 @@ class Env:
             how = set()                                             # no entry meets another: mean sizes multiply
         elif A.base is B.base and flat(A.base):
             how = {"pointwise"}                                     # functions of one flat tensor
-        elif not led(A, B) and any(free_of(Y, draw) for X, Y in ((A, B), (B, A)) for draw, _, _ in X.src):
+        elif not led(A, B) and any(free_of(Y, draw) and all(ax in free for ax in X.axes if ax in Y.axes)
+                                   and (exact or flat(Y))
+                                   for X, Y in ((A, B), (B, A)) for draw, _, free, exact in X.src):
             how = {"independent"}                                   # a Gaussian part independent of the other factor
-        else:
-            how = {"overlap"}
+        else:                                                       # and alike wherever the two meet; the few
+            how = {"overlap"}                                       # directions it lacks hold little of a flat factor
         pairs = [(X, Y) for X, Y in ((A, B), (B, A)) if not summed and plain(Y)]
         return {"lo": both + self.size(summed), "rests": rests | how | ({"same sign"} if summed else set()),
                 "spread": merge(*({ax: g for ax, g in X.spread.items()
@@ -330,26 +357,29 @@ class Env:
                 up[o] = self.join(up.get(o), term, why=why)
         image = self._image(A, B, summed) if None in up else None
         low = self._lower(A, B, summed, image) if self.proving and None in up else {}
-        keep = frozenset(source if not Y.axes or free_of(Y, source[0]) else (*source[:2], ())
-                         for X, Y in ((A, B), (B, A)) if not summed and plain(Y) for source in X.src)
+        keep = frozenset((draw, used, free, exact and free_of(Y, draw))     # a factor that rescales every entry
+                         for X, Y in ((A, B), (B, A)) if not summed and plain(Y)        # alike, and is free of the
+                         for draw, used, free, exact in X.src                           # draw or knows it through
+                         if free_of(Y, draw) or self._few(draw, used or frozenset(), Y))    # few images of its rows
         signs = A.tag ^ B.tag
-        apart = [Y for X, Y in ((A, B), (B, A)) if any(free_of(Y, draw) for draw, _, _ in X.src)]
-        images = {(X.leaf, frozenset(ax for ax in summed if ax in X.axes),      # a draw met from one side: an image
-                   self.size([ax for ax in axes if ax not in X.axes])) for X, Y in ((A, B), (B, A))
+        apart = [Y for X, Y in ((A, B), (B, A)) if any(free_of(Y, draw) for draw, *_ in X.src)]
+        images = {(X.leaf, frozenset(ax for ax in summed if ax in X.axes), Y)   # a draw met from one side: an image
+                  for X, Y in ((A, B), (B, A))
                   if X.leaf and any(ax in X.axes for ax in summed) and (X.leaf, None, None) not in Y.deps}
         deps = (A.deps | B.deps) - {(leaf, None, None) for leaf, *_ in images} | images
         noise = set()
         for X, Y in ((A, B), (B, A)):
             for draws, free in X.noise:
                 clear, left = all(free_of(Y, draw) for draw in draws), free - set(summed)
-                if not self.size(Y.axes) or (clear and not summed):
-                    noise.add((draws, left))                        # a factor of fixed size, or one free of the draws
+                if not Y.axes or (clear and not summed):
+                    noise.add((draws, left))                        # a scalar, or a factor free of the draws
                 elif clear:                                         # (capped, or delocalised as the count above states)
                     noise.add((draws, left - set(Y.axes)))          # summed with one: the rows it does not share,
-                    noise |= {(draws | more, other - set(X.axes)) for more, other in Y.noise}    # and its own noise
+                    carried = set(X.axes) | set(summed)             # and its own noise, on the axes the product keeps
+                    noise |= {(draws | more, other - carried) for more, other in Y.noise}
         gone = {t for t in A.half | B.half if any(ax in summed for X in t for ax in X.axes)}
         out = V(axes, up, **low, deps=deps, src=image[0] if image else keep, half=(A.half | B.half) - gone,
-                noise=frozenset(entry for entry in noise if entry[1]),
+                noise=frozenset(entry for entry in noise if entry[1]), made=(A, B, tuple(summed)),
                 const=frozenset(ax for ax in axes if all(ax in X.const or ax not in X.axes for X in (A, B))),
                 cap=None if A.cap is None or B.cap is None else A.cap + B.cap + self.size(summed),
                 floor=None if A.floor is None or B.floor is None else A.floor + B.floor + self.size(summed),
@@ -382,8 +412,8 @@ class Env:
             found = []
             for X, Y in ((A, B), (B, A)):
                 wavy = [g for ax, g in merge(X.varies, X.spread).items() if ax not in Y.axes or ax in Y.const]
-                part = frozenset((*source[:2], ()) for source in X.src       # Gaussian parts Y cannot cancel
-                                 if self._few(source[0], source[1] or frozenset(), Y))
+                part = frozenset((draw, side, free, False) for draw, side, free, _ in X.src      # Gaussian parts Y
+                                 if self._few(draw, side or frozenset(), Y))                    # cannot cancel
                 if X.lo is not None and all(f.c < X.lo.c for f in Y.up.get(None) or ()):
                     found.append((X.lo, X.tag, X.rests | {"dominant"}, part))             # the other cannot cancel it
                 elif X.lo is None or led(A, B):
@@ -414,10 +444,12 @@ class Env:
                                                          for X in (A, B)])
 
     def _steady(self, X, why):
-        """X's init exponent as an entrywise floor and cap at every step, under the premise "steady"; checked:
-        X is positive, its init part flat, and no change term is larger."""
+        """X's init exponent as an entrywise floor and cap at every step, under the premise "steady"; checked at
+        init: X is positive, flat, the same along every growing axis (so nowhere masked or near zero), and no change
+        term is larger."""
         p = X.up[None]
-        if self.proving and (X.tag or not flat(X) or any(single(q).c > p[0].c for q in X.up.values())):
+        uneven = any(self.dims[ax] and ax not in X.const for ax in X.axes)
+        if self.proving and (X.tag or uneven or not flat(X) or any(single(q).c > p[0].c for q in X.up.values())):
             raise Undecided(f"{why}: not steady")
         self.premises.add(("steady", why))
         if self.at:
@@ -449,8 +481,8 @@ class Env:
         lo, half = None, frozenset() if k == 0 and kind == "abs" else X.half
         if kind == "pos" and X.tag:
             half |= {X.tag}                                         # zero where the sign pattern is negative
-        halves = not X.tag or any(self.size(free) for _, _, free in X.src)  # signs independent along a growing axis
-        if self.proving and X.lo is not None and (kind != "pos" or halves):
+        halves = not X.tag or any(self.size(free) for _, _, free, _ in X.src)   # positive, or a Gaussian part on
+        if self.proving and X.lo is not None and (kind != "pos" or halves):    # growing rows (part positive if flat)
             if k < 0:                                               # Jensen: the mean of x^k is at least (mean x)^k
                 lo = single(X.up[None]) * k
             elif (k >= 1 and kind != "pos") or flat(X):             # Jensen again, or a constant fraction of entries

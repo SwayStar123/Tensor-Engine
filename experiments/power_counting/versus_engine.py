@@ -12,7 +12,7 @@ hidden width i is n**rates[i], traced by the engine as one width axis (sizes wid
 axis per hidden layer read on the ray. In the table "~" marks an engine envelope evaluated on the ray, "zero" a
 zero init. The transformer block is ``models.block`` (one query position over a few key positions) against the same
 block in torch (every position a query); its row "scale" compares the attention scale the calculus derives with the
-one the torch model is written with."""
+one the torch model is written with (a constant of that model, not an engine output)."""
 import sys
 import time
 import warnings

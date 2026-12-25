@@ -3,7 +3,8 @@ table, and the checker refuses what is false (every plant below was once accepte
 from fractions import Fraction as Q
 
 from balance import check, derive
-from calculus import NEGATIVE, Env, single
+from calculus import NEGATIVE, SIGNAL, Env, Undecided, V, single
+from lp import Form
 from models import ACTS, CASES, OPTS, attention
 
 
@@ -88,6 +89,8 @@ project = T.mul(T.mul(batch, T.mul(batch, u, ("m",)), ("t",)), T.one(tag=NEGATIV
 assert T.add(u, project).lo is not None and back(T.add(u, project)).lo is None  # the same vector, built from W X
 assert back(T.mul(z, u)).lo is not None                             # and an image a vector never met changes nothing
 a = T.data(("m",))
+loud = T.add(z, T.mul(T.hom(a, 1, "pos"), T.one(size=1)))           # W x plus more of unknown size: bounds apart, so it
+assert "overlap" in T.mul(T.add(u, project), loud).rests            # may sit on the few directions that sum lacks
 both = T.add(u, z)                                                  # noise from two draws
 assert count(both, a) == 1 and count(both, u) == 2 and count(both, z2) == 2     # a vector that knows one of them
 small = lambda size: T.add(u, T.mul(a, T.one(size=size)))           # u plus a multiple of a, paired with a: noise
@@ -103,6 +106,39 @@ T.mul(T.mul(T.init(u), c), T.mul(a, c), ("m",), "columns")          # c_t^2 <u, 
 rows = T.mul(T.init(W), T.mul(T.init(u), T.init(v)), ("n",), "rows")    # the average needs "delocalised"; u_m (W v)_m
 assert {why for _, why in T.premises} & {"columns", "rows"} == {"columns"}      # needs none, W being noise along m too;
 assert count(rows, a) == 2                                          # but its rows' levels u_m differ: not noise along m
+ghost = T.mul(u, v, ("n",))                                         # u_m sum_n v_n: no axis n is left to be noise
+assert gain(T.mul(ghost, T.data(("n",)), ("n",)), ghost) == 1       # along, when a later tensor is summed over n
+wide = T.add(W, T.mul(u, T.one(("n",))))                            # W_mn + u_m: along n only one operand is noise
+assert gain(T.mul(wide, T.data(("n",)), ("n",)), wide) == 1
+rowed = T.mul(W, T.mul(T.data(("n",)), a), ("n",))                  # a_m (W x)_m: an image whose rows differ in scale
+assert T.mul(rowed, T.data(("m",)), ("m",)).lo is None              # summed against b: a_m b_m may vanish,
+assert "overlap" in T.mul(rowed, T.data(("m",))).rests              # and entry by entry the two must overlap
+tall = T.mul(G, T.mul(G, T.data(("n",)), ("n",)), ("m",))           # like W^T z, a Gaussian part less a few directions
+assert "overlap" in T.mul(back(z), tall).rests                      # under bounds that are apart: each may sit there;
+known = T.mul(T.init(v), T.trans(T.init(T.mul(v, T.data(("n",)), ("n",))), "pos", "sigmoid"))  # so may |tall| against
+assert "overlap" in T.mul(known, T.hom(tall, 1, "abs")).rests       # v times a scalar that knows v: no longer exact
+K = Env({"m": 1, "n": 1, "r": 1, "t": 0}, {"init:W": Q(-1, 2), "init:w": Q(-1, 2)}, proving=True)   # untrained draws
+W3, w = K.param("W", ("m", "n", "r"), trained=False), K.param("w", ("n",), trained=False)
+rowed = K.mul(W3, K.mul(K.data(("n",)), K.data(("m",))), ("n",))
+assert "overlap" in K.mul(rowed, K.mul(K.data(("r",)), K.data(("m",))), ("r",)).rests   # a_m b_m (an image over n, r)
+u = K.mul(w, K.data(("n",)), ("n",))                                # a scalar Gaussian: |u| is steady, a premise;
+sign = K.mul(u, K.hom(K.hom(u, 1, "abs"), -1, why="1/|u|"))         # u / |u| is its sign, and sign(u) + 1 is zero
+assert ("steady", "1/|u|") in K.premises and K.add(sign, K.one()).lo is None    # half of the time
+g = K.mul(W3, K.mul(K.data(("n",)), K.data(("r",))), ("n", "r"))    # a Gaussian vector: along its growing axis relu(g)
+for kind in ("pos", "abs"):                                         # is zero half of the time and |g| is near zero
+    try:                                                            # somewhere
+        K.hom(K.hom(g, 1, kind), -1)
+    except Undecided:
+        continue
+    raise AssertionError(f"1/{kind}(g) was taken as steady")
+assert K.mul(K.mul(g, K.one(("t",))), K.data(("m", "t")), ("m", "t")).lo is None    # g_m sum_t b_mt: zero where the
+rows = K.data(("t", "n"), distinct=("t",))
+some = K.mul(w, rows, ("n",))                                       # sums over t are. A few Gaussians: one combination
+ratio = K.mul(K.mul(K.data(("t",)), some), K.hom(K.hom(some, 1), -2, why="1/g^2"))  # of them may be small, as with
+assert K.mul(some, ratio, ("t",)).lo is None                        # b_t / g_t, where the sum is that of b;
+signal = V(("t",), {None: (Form(0),)}, Form(0), rests=frozenset({"signal"}), deps=frozenset({(SIGNAL, None, None)}))
+assert K.add(some, signal).lo is None                               # a signal of any direction may be their negative,
+assert K.mul(w, K.mul(signal, rows, ("t",)), ("n",)).lo is None     # or lie across them
 try:
     E.data(("s",), distinct=("s",))
 except ValueError:
@@ -110,13 +146,38 @@ except ValueError:
 else:
     raise AssertionError("scalar slices were stated distinct")
 
+
+F = Env({"v": 1, "d": 1, "s": 0, "t": 0}, {"init:W": Q(-1, 2)}, proving=True)
+W, ones = F.param("W", ("d", "v"), trained=False), F.one(("s",))
+tokens = lambda *more: F.data(("s", *more, "v"), distinct=("s",))
+
+
+def reread(weights, vectors, summed=("s",), other=None, again=False):
+    """<W^T c, the vectors> over v, where c is a function of W a (and of a second W a with ``again``), a being the
+    vectors pooled over ``summed`` with the weights: given W a, W^T c is Gaussian only across a."""
+    z = [F.mul(W, F.mul(weights, vectors, summed), ("v",)) for _ in range(1 + again)]
+    c = F.trans(F.add(*z) if again else z[0], "pos", "c")
+    return F.mul(F.mul(W, c, ("d",)), other or vectors, ("v",))
+
+
+mean = reread(ones, tokens())                                       # positive weights over distinct vectors: all but
+assert "pooled" in mean.rests and "s" in mean.varies                # one combination of them lies across a
+assert reread(F.data(("s",)), tokens()).lo is None                  # weights (1, -1): what is left is constant along s
+assert reread(ones, F.hom(F.data(("s", "v")), 1)).lo is None        # vectors that may all be along a
+assert reread(F.one(), F.data(("v",)), ()).lo is None               # a scalar multiplier: zero behind a normaliser
+assert reread(ones, tokens(), again=True).lo is None                # W read at a second vector: two may span them all,
+assert reread(ones, tokens("t")).lo is None                         # as may a vector for each t;
+assert reread(ones, tokens("t"), ("s", "t")).lo is None             # pooled over t too, every vector may be along a
+assert reread(F.hom(F.data(("s", "v")), 1), tokens()).lo is None    # weights for each entry: a is no combination
+assert "s" not in reread(ones, tokens(), other=tokens()).varies     # other vectors: two may differ by a multiple of a
+
 assert not proved(reports["one unit", "sgd"], "init", "relu")       # the first plant, through the checker
 head = reports["attention", "adam"]                                 # the softmax backward is proved at init, and the
 assert all(head["onset"].values()) and proved(head, "Wq", "softmax")    # readout's small start hides it from the output
 assert not proved(head, "Wq", "output")
-whole = reports["block", "adam"]                                    # open in the block: lower bounds below the sum of
-assert [p for p, ok in whole["onset"].items() if not ok] == ["E", "g1", "Wq", "Wk"]     # the skip and the MLP's paths
-assert "signal" in proved(whole, "Wq", "exp")                       # there the loss signal's size is a premise
+whole = reports["block", "adam"]                                    # open in the block: the embedding and the first
+assert [p for p, ok in whole["onset"].items() if not ok] == ["E", "g1"]     # gain, each read at the query and the keys
+assert "pooled" in proved(whole, "Wq", "exp") and "signal" not in proved(whole, "Wq", "exp")
 model, dims = attention(distinct=()), CASES["attention"][1]         # without distinct keys there is no such proof
 state, _, _ = derive(model, OPTS["adam"], dims)
 assert not check(model, OPTS["adam"], dims, state)["onset"]["Wk"]

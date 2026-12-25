@@ -371,7 +371,7 @@ theorem noise_carry {I J : Type*} [Fintype I] [Fintype J] (X : I → ℝ) (Y : I
 
 /-- A sum pairs with a vector at most as its two parts do together. -/
 -- justifies: `Env.add`, the noise of a sum: both operands are noise (from the union of their draws), or the other
--- operand's norm along the free axes is below the first's bound (its pairing is then bounded by Cauchy-Schwarz)
+-- operand's norm along the free axes is below the first's bound (`noise_small` then bounds its pairing)
 theorem noise_add {I : Type*} [Fintype I] (X Y t : I → ℝ) {a b : ℝ}
     (hX : |∑ i, X i * t i| ≤ a) (hY : |∑ i, Y i * t i| ≤ b) : |∑ i, (X i + Y i) * t i| ≤ a + b := by
   have split : ∑ i, (X i + Y i) * t i = ∑ i, X i * t i + ∑ i, Y i * t i := by
@@ -379,6 +379,55 @@ theorem noise_add {I : Type*} [Fintype I] (X Y t : I → ℝ) {a b : ℝ}
     exact Finset.sum_congr rfl fun i _ => by ring
   rw [split]
   exact (abs_add_le _ _).trans (add_le_add hX hY)
+
+/-- A small operand's pairing: (Σ Y t)² ≤ (Σ Y²) (Σ t²). -/
+theorem noise_small {I : Type*} [Fintype I] (Y t : I → ℝ) :
+    (∑ i, Y i * t i) ^ 2 ≤ (∑ i, Y i ^ 2) * ∑ i, t i ^ 2 :=
+  Finset.sum_mul_sq_le_sq_mul_sq Finset.univ Y t
+
+/-! ### Pooling: the deterministic steps of the rule "pooled" (`Env._pooled`)
+
+A Gaussian W is read at W a, a = Σ_s p_s u_s. Given W a, the cotangent Wᵀ c is Gaussian only across a, so its
+contraction with u_s is Gaussian with the size of u_s across a. Not proved here: the conditioning itself
+(`gaussian_conditioning_one_sided_identity`), and that vectors with no small combination keep one across a. -/
+
+section Pooling
+
+variable {E F : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [NormedAddCommGroup F] [InnerProductSpace ℝ F]
+  {S : Type*} [Fintype S]
+
+/-- The part of x across a: x less its component along a. -/
+noncomputable def across (a x : E) : E := x - (inner ℝ a x / inner ℝ a a) • a
+
+theorem across_orthogonal {a : E} (ha : a ≠ 0) (x : E) : inner ℝ a (across a x) = 0 := by
+  have h : inner ℝ a a ≠ 0 := fun h => ha (inner_self_eq_zero.mp h)
+  rw [across, inner_sub_right, inner_smul_right, div_mul_cancel₀ _ h, sub_self]
+
+/-- ⟨c, W u⟩ is the part W a fixes plus the pairing with W across a: only the second is Gaussian given W a. -/
+theorem pooled_split (W : E →ₗ[ℝ] F) (c : F) (a u : E) :
+    inner ℝ c (W u) = inner ℝ a u / inner ℝ a a * inner ℝ c (W a) + inner ℝ c (W (across a u)) := by
+  rw [across, map_sub, map_smul, inner_sub_right, inner_smul_right]
+  ring
+
+/-- The combination that is lost is the weights': Σ_s p_s (u_s across a) = 0. -/
+theorem pooled_lost (p : S → ℝ) (u : S → E) (ha : ∑ s, p s • u s ≠ 0) :
+    ∑ s, p s • across (∑ s, p s • u s) (u s) = 0 := by
+  have h : inner ℝ (∑ s, p s • u s) (∑ s, p s • u s) ≠ 0 := fun h => ha (inner_self_eq_zero.mp h)
+  have one : ∑ s, p s * (inner ℝ (∑ s, p s • u s) (u s) / inner ℝ (∑ s, p s • u s) (∑ s, p s • u s)) = 1 := by
+    simp only [← mul_div_assoc]
+    rw [← Finset.sum_div, div_eq_one_iff_eq h, inner_sum]
+    exact Finset.sum_congr rfl fun s _ => (inner_smul_right _ _ _).symm
+  simp only [across, smul_sub, Finset.sum_sub_distrib, smul_smul]
+  rw [← Finset.sum_smul, one, one_smul, sub_self]
+
+/-- So what is left is constant along s only where it is zero, the weights being positive. -/
+-- justifies: the mark "varies" on a pooled contraction (weights (1, -1) leave a constant: `selfcheck.py`)
+theorem pooled_varies (p G : S → ℝ) (g : ℝ) (hp : 0 < ∑ s, p s) (lost : ∑ s, p s * G s = 0) (hG : ∀ s, G s = g) :
+    g = 0 := by
+  simp only [hG, ← Finset.sum_mul] at lost
+  exact (mul_eq_zero.mp lost).resolve_left hp.ne'
+
+end Pooling
 
 /-! ### Probabilistic rules of `calculus.py`: what exists and what does not
 
