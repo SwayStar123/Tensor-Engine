@@ -64,7 +64,7 @@ class TableCheck:
 def check(d, table: Mapping[str, Mapping[str, object]], optimizer: Optimizer, *, axis: str | None = None,
           gauge: Gauge = MultiplierFree()) -> TableCheck:
     """`Derivation.check`. A cell the table omits is the rendered one; the propagation shares and grown stream starts
-    are derived at each point evaluated, as `solve.evaluate` derives them."""
+    derive's caller did not give are derived at each point evaluated, as `solve.evaluate` derives them."""
     from .solve import evaluate, returned_scales     # solve imports this module
     axes = sorted({a for r in d.params.values() for s in (r.sigma, r.mu) if s is not None for a in s.axes})
     if axis is None and len(axes) != 1:
@@ -90,7 +90,10 @@ def check(d, table: Mapping[str, Mapping[str, object]], optimizer: Optimizer, *,
         lrs[name] = _set(rule.lr, cells.get("lr"), axis, f"{name} lr")
         wanted[name] = lrs[name] - rule.lr if "lr" in cells else Mono()
         scales[name] = returned_scales(scales[name], sigma, r.mu + wanted[name] + (alphas[name] - derived[name]))
-    assumptions = replace(d.assumptions, propagation=None, grown_starts=None)
+    if d.given is None:
+        raise ValueError("check reads a derivation's given assumptions: check the result of derive")
+    # the shares and stream starts the caller left to the engine are derived again at each point evaluated
+    assumptions = replace(d.assumptions, propagation=d.given.propagation, grown_starts=d.given.grown_starts)
     base = evaluate(d.graph, dict(d.scales), assumptions, dict(d.evaluated_factors))
     unread = set()
     for _ in range(MAX_STEP_READINGS):      # a step read off the gradient: its lr read again at the table's gradient

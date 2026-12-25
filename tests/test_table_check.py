@@ -7,7 +7,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MSE, SGD, derive_for, parameterize, trace
+from tensor_engine import ADAM, MSE, SGD, Assumptions, Mono, Propagation, derive_for, parameterize, trace
 
 X = torch.randn(32, 8)
 
@@ -114,6 +114,14 @@ def test_an_undersized_update_meets_its_rows_and_is_named_below_the_maximum(deri
     Theta(1)) but is below the derivation's maximum by one."""
     result = derived["adam"].check({"fc2.weight": {"lr": -2}}, ADAM)
     assert not result.findings and result.below == ("fc2.weight mu by 1",)
+
+
+def test_the_rows_keep_the_assumptions_the_derivation_was_given():
+    """Shares the caller gave are the rows' at the table too: the derivation's own table meets every row under them
+    (shares derived again at the table would miss the head's update by 1/2)."""
+    given = Assumptions(propagation=Propagation(default=Mono.of(width=Fraction(-1, 2))))
+    traced = trace(MLP, lambda model: (X,), widths=(4, 8), layouts={"x": "BF"}, objective=MSE)
+    assert derive_for(traced.graph, ADAM, given).check({}, ADAM).meets
 
 
 def test_a_table_the_rows_cannot_read_is_refused(derived):

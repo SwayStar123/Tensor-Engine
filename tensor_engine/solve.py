@@ -541,6 +541,7 @@ class Derivation(DesiderataReport):
     tensor_layers: dict[str, tuple] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
+    given: Assumptions | None = None        # the assumptions as derive's caller gave them (None: not derive's result)
     # the graph `derive` was given (``graph``: its copy without the steps it does not take), and the parameters given no
     # optimizer coefficients, each with why (`unstepped_graph`): unreached (not in ``graph``), or loss-invariant (frozen
     # in ``graph``, or dropped when identically zero); parameters the user froze are not listed
@@ -5825,6 +5826,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
+            derivation.given = given
             derivation.given_inits = fixed
             derivation.issues.extend(_unresolved_meetings(derivation))
             if couplings:       # what they write (stated, decided, the held check) no cheap step keeps (`_ShareStep`)
