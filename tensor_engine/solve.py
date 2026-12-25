@@ -77,7 +77,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
 from .core import UNAVAILABLE, available as core_available, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
-                              premised_base, backward_cuts, loss_key_count, pairwise_contractions,
+                              premised_base, backward_cuts, key_axis, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .defn.contractions import contracts_joined_axis
 from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
@@ -3032,14 +3032,16 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
 
 def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized, decided: frozenset = frozenset(),
                       placed: dict[int, list[Stated]] | None = None) -> dict[str, tuple[Stated, ...]]:
-    """Per trainable parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
+    """Per parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
     superset of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses'
-    forward and change rows and its gradient row, and the premises on the change rows its uses feed (where its change
-    is attained; their closure is the other steps', not its own). On the rows: the regimes each row's rule logs, each
-    charged entry's reading (`InitStructure.charged`), only where its op's rule reads it if its rules gate it on a
-    count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
-    whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
-    `BROAD_PREMISE_EXPORT`), except those the derivation decided at that op (``decided``: (id(op), premise) pairs).
+    forward and change rows and its gradient row (a frozen one's init reads positivity readings on gradient rows too,
+    `forward_premises`), and the premises on the change rows its uses feed (where its change is attained; their
+    closure is the other steps', not its own).
+    On the rows: the regimes each row's rule logs, each charged entry's reading (`InitStructure.charged`), only where
+    its op's rule reads it if its rules gate it on a count (`_count_gated`), and each reading an op's certificates
+    leave undischarged (`measurable.stated`) on the rows whose rule logs it (`_op_rows_logging`), on all its rows
+    where none does (its op's declared scope, marked `BROAD_PREMISE_EXPORT`), except those the derivation decided at
+    that op (``decided``: (id(op), premise) pairs).
     ``placed``: filled with the derived premises (`claims.rests.DERIVED`) each op's rows logged, by id(op).
     `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
     own, closure = _row_premises(d, structure, gradient_sized, decided, placed)
@@ -3049,7 +3051,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized, d
         fed = downstream(d.graph, uses)
         rows = [(quantity, t.name) for t in uses for quantity in ("forward", "delta")] + [("param", name)]
         crossed = (own.get(("delta", t.name), ()) for t in fed)
-        if p.trainable and (premises := _union(*(closure.get(row, ()) for row in rows), *crossed)):
+        if premises := _union(*(closure.get(row, ()) for row in rows), *crossed):
             found[name] = tuple(sorted(premises, key=lambda s: s.name))    # canonical: no op order leaks in
     return found
 
@@ -4726,29 +4728,34 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
 
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
-    """Check the visible keys of non-returned loss inputs."""
+    """Check the visible keys of the selector objectives: the loss inputs not returned whose cross-entropy reads keys
+    (`key_axis`: a key axis, or one not ruled out); class logits are main losses (`objectives.seed_attained`). A
+    failed seed refuses the parameters its gradient reaches (`failed_obligation`)."""
     for t in d.graph.loss_inputs:
-        if t in d.graph.return_inputs:
+        if t in d.graph.return_inputs or key_axis(t) is False:
             continue
         count, keys = loss_key_count(t)
         if isinstance(count, Dim):
             count = count.extent
+        sources = tuple(sorted(gradient_sources(d.graph, [t])))
         if count == 1:
-            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
-                   f"{t.name}: a visible key count capped at one gives zero gradient on nonempty rows under the "
-                   "cross-entropy reading")
+            why = ("a visible key count capped at one gives zero gradient on nonempty rows under the cross-entropy "
+                   "reading")
         elif not keys:
-            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED, f"{t.name}: visible key count not derived")
+            why = "visible key count not derived"
         elif any(not k.le(ONE) for k in keys):
-            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
-                   f"{t.name}: under the cross-entropy reading with spread weights and targets, the unit seed fails "
-                   f"when visible key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys "
-                   "and the sampled gradient has RMS 1/sqrt(keys)")
+            why = (f"under the cross-entropy reading with spread weights and targets, the unit seed fails when visible "
+                   f"key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys and the sampled "
+                   "gradient has RMS 1/sqrt(keys)")
         else:
             premise = (AUXILIARY_SELECTOR_OBJECTIVE,)
             d.stated = _union(d.stated, premise)
-            for name in gradient_sources(d.graph, [t]):
+            for name in sources:
                 d.param_stated[name] = _union(d.param_stated.get(name, ()), premise)
+            continue
+        decided, refusal = failed_obligation(AUXILIARY_SELECTOR_OBJECTIVE, f"{t.name}: {why}", sources)
+        decide(d, decided, decided.outcome, decided.reason)
+        d.issues.append(refusal)
 
 
 def _tied_updates(d: Derivation) -> None:
@@ -4773,7 +4780,9 @@ def _tied_updates(d: Derivation) -> None:
 
 
 def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, str | None]):
-    """Withhold product coefficients reading a premise with a counterexample on its recorded ray."""
+    """Withhold product coefficients reading a premise with a counterexample on its recorded ray: every parameter
+    whose rule reads it, a trained one's through its gradient row, any one's init through its uses' forward and change
+    rows."""
     name = op.output.name
     own = {(row, name): (premise,) for row in ("forward", "delta")}
     cuts, param_cut = backward_cuts(op)
@@ -4785,10 +4794,19 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
                       and primitives.of(o).forward_zero(o, [False] * len(o.inputs), False))
     closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable,
                        inert=inert, structural_vjp=True)
-    params = tuple(sorted(p for p in trainable if ("param", p) in closure))
+    rows = {p: [("param", p)] if p in trainable else [] for p in d.params}
+    for o in d.graph.ops:
+        if o.param is not None:
+            rows[o.param.name] += [("forward", o.output.name), ("delta", o.output.name)]
+    params = tuple(sorted(p for p, read in rows.items() if any(row in closure for row in read)))
     why, ray = failure
     where = f" on ray {ray}" if ray else ""
-    reason = f"{name}: {why}{where}"
+    return failed_obligation(premise, f"{name}: {why}{where}", params, ray)
+
+
+def failed_obligation(premise: Stated, reason: str, params: tuple[str, ...], ray: str | None = None):
+    """``premise`` decided failed, and the refusal of the coefficients of ``params``, which read it: a failure a rule
+    rests on is never a silent removal."""
     return (Decided(premise.name, Decision.FAILED, reason, ray),
             NotDerived(f"{reason} (refuted premise: {premise.name})", params))
 

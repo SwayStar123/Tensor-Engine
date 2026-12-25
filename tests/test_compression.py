@@ -24,6 +24,7 @@ import torch.nn.functional as Fn
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules, validate
+from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import KEPT, MASKED, NARROWED, ZERO, KeyRestriction
 from tensor_engine.defn.selection import RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE
@@ -1390,7 +1391,7 @@ def test_the_loss_seed_detects_a_singleton_dim(masked):
     scores = g.contract(x, x, over=features, name="scores", **count)
     loss = g.keymask(scores, "window", "window", count=one) if masked else scores
     g.loss(loss)
-    d = SimpleNamespace(graph=g, stated=(), decided=())
+    d = SimpleNamespace(graph=g, stated=(), decided=(), issues=[])
     _auxiliary_loss_premises(d)
     assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
     failure, = d.decided
@@ -1398,18 +1399,46 @@ def test_the_loss_seed_detects_a_singleton_dim(masked):
     assert f"{loss.name}: a visible key count capped at one" in failure.reason
 
 
-@pytest.mark.parametrize("pairwise", [True, False], ids=["inferred_count", "unknown_layout"])
-def test_the_selector_loss_reports_an_underived_visible_count(pairwise):
+def test_a_failed_selector_seed_refuses_the_parameters_its_gradient_reaches():
+    """A failed auxiliary seed (`AUXILIARY_SELECTOR_OBJECTIVE`) is no premise to drop: the selector weights its gradient
+    reaches are refused, the values behind the detached reads are not."""
+    g, _ = _selector_boundary_graph(seq=Mono.of(seq=1))
+    d = derive_for(g, ADAM)
+    failure, = (item for item in d.decided if item.name == AUXILIARY_SELECTOR_OBJECTIVE.name)
+    assert failure.outcome is Decision.FAILED
+    assert "the unit seed fails when visible key count seq grows" in failure.reason
+    rules = parameterize(d, ADAM)
+    for name in ("W_iq", "W_ik"):
+        assert rules[name].refused == (f"{failure.reason} (refuted premise: {AUXILIARY_SELECTOR_OBJECTIVE.name})",)
+    assert not rules["W_q"].refused and not rules["W_v"].refused
+
+
+def test_class_logits_are_a_main_loss_not_a_selector_objective():
+    """A hand-built model's logits (no key axis; only the frontend fills `return_inputs`) are not checked as a
+    selector objective, so they are not failed for an underived key count."""
+    d = derive_for(M.mlp(2), ADAM)
+    assert not d.graph.return_inputs
+    assert not any(item.name == AUXILIARY_SELECTOR_OBJECTIVE.name for item in d.decided)
+    assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
+
+
+@pytest.mark.parametrize("layout", ["infer", None], ids=["inferred_count", "no_key_axis"])
+def test_the_selector_loss_reports_an_underived_visible_count(layout):
+    """A loss whose key axis is not ruled out (`key_axis`) fails closed on an underived visible count; one with the
+    default layout (batch, positions, *dims) has no keys and is a main loss."""
     from tensor_engine.solve import _auxiliary_loss_premises
 
     g = Graph()
     scores = g.input("selector", (), encoding="dense")
-    if pairwise:
-        scores.layout = ("batch", g.counts.seq, "infer")
+    if layout:
+        scores.layout = ("batch", g.counts.seq, layout)
     g.loss(scores)
-    d = SimpleNamespace(graph=g, stated=(), decided=())
+    d = SimpleNamespace(graph=g, stated=(), decided=(), issues=[])
     _auxiliary_loss_premises(d)
     assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
+    if layout is None:
+        assert d.decided == () and d.issues == []
+        return
     failure, = d.decided
     assert failure.name == AUXILIARY_SELECTOR_OBJECTIVE.name
     assert failure.outcome is Decision.FAILED and "selector: visible key count not derived" in failure.reason
