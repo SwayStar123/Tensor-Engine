@@ -793,10 +793,7 @@ class PostSecondMoment(Wrapper):
         """The EMA's decay: its own, or the inner filter's geometric ratio (0 for a finite filter)."""
         if self.beta is not None:
             return self.beta
-        filt = self.inner.momentum_filter(betas)
-        if len(filt.tails) > 1:
-            raise DerivationError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "
-                                  f"inner's filter, which has {len(filt.tails)}")
+        filt = self.inner.momentum_filter(betas)        # at most one tail (`__post_init__`)
         return filt.tails[0][1] if filt.tails else 0.0      # its ratio (|r| = r for an EMA's), symbolic betas too
 
     def unit_ball(self):

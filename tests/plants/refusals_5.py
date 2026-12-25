@@ -17,10 +17,10 @@ from tensor_engine import (ADAM, claims, derive, derive_for, export_rules, lp, m
                            rules_data)
 from tensor_engine import rulelang as lang
 from tensor_engine import uniqueness as uq
-from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, NORMALISATION_FLOOR, Assumptions, Stated
+from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, MOVING_BETA_STEP_BOUND, NORMALISATION_FLOOR,
+                                       Assumptions, Stated)
 from tensor_engine.calculus import (MOMENTUM, Elementwise, Identity, Orthogonal, SecondMoment, deduplicated,
                                     executed_transforms)
-from tensor_engine.capture import BETAS
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (CertificateValidationError, DerivationError, FirstStepRefused, LimitRefusal,
                                   ScaleTooComplex, UnsupportedMeasurementError)
@@ -102,6 +102,9 @@ class _Stacked:
         self.state = {weight: {"members": ()}}
 
 
+EPS = {"eps": 1e-8}      # a stock optimizer's group: its metric is inferred
+
+
 def _metric(group, optimizer=torch.optim.Adam):
     weight, opt = _stepped(optimizer)
     return probes._metric_diagonal(weight, group, opt)
@@ -142,9 +145,11 @@ PROBES = {
               raises=UnsupportedMeasurementError),
         Plant(lambda: _adam(optimizer=None), _adam, raises=ValueError),
         Plant(lambda: _adam({"betas": (0.9, 0.999)}), _adam, raises=ValueError)),
-    "tensor_engine.probes:_metric_diagonal": guards(_metric, ({"metric": "identity"},), (
-        ({"metric": "muon"},), ({"metric": "fisher"},), ({"transform": Orthogonal()},), ({}, torch.optim.RMSprop)),
-        (UnsupportedMeasurementError, ValueError, UnsupportedMeasurementError, UnsupportedMeasurementError)),
+    "tensor_engine.probes:_metric_diagonal": (
+        *guards(_metric, (EPS,), (({"metric": "muon"},), ({"metric": "fisher"},), (EPS, torch.optim.RMSprop)),
+                (UnsupportedMeasurementError, ValueError, UnsupportedMeasurementError)),
+        *guards(_metric, ({"transform": Identity()},), (({"transform": Orthogonal()},),),
+                UnsupportedMeasurementError)),
     "tensor_engine.probes:_participation_ratio": guards(probes._participation_ratio, (_ones(3),),
                                                         {(torch.zeros(3),): UnsupportedMeasurementError}),
     "tensor_engine.probes:_decay": guards(probes._decay, (torch.tensor([3.0, 2.0, 1.0]),),
@@ -210,6 +215,11 @@ def _chained_floor():
     pairs = ((attained.name, floor.name), (floor.name, child.name))
     with mock.patch.dict(claims.CLAIMS, {claim.name: replace(claim, entails=pairs)}):
         return deduplicated((attained, floor, child))
+
+
+def _referencing(claim: str) -> Stated:
+    """A parent proved by ``claim`` (`adam_clock_bound` discharges `MOVING_BETA_STEP_BOUND` alone)."""
+    return replace(ATTAINED_STEP_MAGNITUDE, references=(claim,))
 
 
 def _floor_record(claim="attained_damping_floor", parent=ATTAINED_STEP_MAGNITUDE):
@@ -291,11 +301,13 @@ RULES_DATA = {
             (replace(ATTAINED_STEP_MAGNITUDE, entails=((NORMALISATION_FLOOR, "planted"),)),))) + (
         Plant(lambda: ATTAINED_STEP_MAGNITUDE.entailment(NORMALISATION_FLOOR),
               lambda: NORMALISATION_FLOOR.entailment(ATTAINED_STEP_MAGNITUDE)),),
-    "tensor_engine.assumptions:Stated.reports": guards(
-        lambda parent: parent.reports(NORMALISATION_FLOOR), (ATTAINED_STEP_MAGNITUDE,), (
-            (replace(ATTAINED_STEP_MAGNITUDE, references=("planted",)),),)) + (
+    "tensor_engine.assumptions:Stated.reports": (
+        *guards(lambda claim: _referencing(claim).reports(MOVING_BETA_STEP_BOUND), ("adam_clock_bound",),
+                (("planted",),)),
+        Plant(lambda: _referencing("adam_clock_bound").reports(NORMALISATION_FLOOR),     # a claim discharging another
+              lambda: _referencing("adam_clock_bound").reports(MOVING_BETA_STEP_BOUND)),
         Plant(lambda: replace(ATTAINED_STEP_MAGNITUDE, check="planted").reports(NORMALISATION_FLOOR),
-              lambda: ATTAINED_STEP_MAGNITUDE.reports(NORMALISATION_FLOOR)),),
+              lambda: ATTAINED_STEP_MAGNITUDE.reports(NORMALISATION_FLOOR))),
     "tensor_engine.sde:base_of": Plant(lambda: base_of({"w": 1.0}, "b", "base_lr"),
                                        lambda: base_of({"w": 1.0}, "w", "base_lr"), raises=ValueError),
     "tensor_engine.sde:BaseHyperparameters.__post_init__": guards(
@@ -356,9 +368,6 @@ UPDATE_NORMS = {
         (("block", SecondMoment.FACTORED),): ValueError,
         (("inner", TRANSFORMS["ademamix_adam"]), ("beta", None)): DerivationError,
         (("inner", Orthogonal(rank=Mono.of(width="1/2"))),): DerivationError}),
-    "tensor_engine.update_norms:PostSecondMoment._beta": Plant(
-        lambda: _corrupted(PostSecondMoment(), inner=TRANSFORMS["ademamix_adam"], beta=None)._beta(BETAS),
-        lambda: PostSecondMoment(inner=Elementwise(), beta=None)._beta(BETAS), raises=DerivationError),
     "tensor_engine.update_norms:PostSecondMoment.below_damping_degree": Plant(
         lambda: _corrupted(PostSecondMoment(inner=Orthogonal(orthogonaliser="exact_polar")),
                            inner=_Spread()).below_damping_degree(),
