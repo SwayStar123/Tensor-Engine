@@ -1,0 +1,39 @@
+CLEAN mlp adam: SILENT rows=['damped', 'delta', 'forward', 'grad', 'own', 'param', 'update'] n=48
+FIRED      W_h1   multiplier       +0.5 [4s] grad    W_in             engine -1.00 measured -0.47 se 0.019
+FIRED      W_h1   multiplier       -0.5 [5s] grad    W_in             engine -1.00 measured -1.48 se 0.019
+FIRED      W_h1   multiplier       +1.0 [4s] grad    W_in             engine -1.00 measured +0.10 se 0.021
+FIRED      W_h1   multiplier       -1.0 [4s] grad    W_in             engine -1.00 measured -1.98 se 0.020
+FIRED      W_h1   init_std         +0.5 [5s] grad    W_in             engine -1.00 measured -0.47 se 0.019
+FIRED      W_h1   init_std         -0.5 [5s] grad    W_in             engine -1.00 measured -1.48 se 0.019
+FIRED      W_h1   init_std         +1.0 [5s] grad    W_in             engine -1.00 measured +0.10 se 0.021
+FIRED      W_h1   init_std         -1.0 [5s] grad    W_in             engine -1.00 measured -1.98 se 0.020
+FIRED      W_h1   lr               +0.5 [5s] own     W_h1             engine +0.00 measured +0.55 se 0.023
+FIRED      W_h1   lr               -0.5 [4s] own     W_h1             engine +0.00 measured -0.45 se 0.023
+FIRED      W_h1   lr               +1.0 [5s] own     W_h1             engine +0.00 measured +1.05 se 0.023
+FIRED      W_h1   lr               -1.0 [4s] own     W_h1             engine +0.00 measured -0.95 se 0.023
+FIRED      W_h1   eps              +0.5 [5s] damped  W_h1             engine -0.50 measured -0.95 se 0.022
+FIRED      W_h1   eps              -0.5 [5s] damped  W_h1             engine -1.50 measured -0.95 se 0.022
+FIRED      W_h1   eps              +1.0 [5s] damped  W_h1             engine +0.00 measured -0.95 se 0.022
+FIRED      W_h1   eps              -1.0 [4s] damped  W_h1             engine -2.00 measured -0.95 se 0.022
+SILENT     W_h1   weight_decay     +0.5 [5s] 
+SILENT     W_h1   weight_decay     -0.5 [5s] 
+SILENT     W_h1   weight_decay     +1.0 [4s] 
+SILENT     W_h1   weight_decay     -1.0 [5s] 
+SILENT     W_h1   one_minus_beta1  +0.5 [5s] 
+SILENT     W_h1   one_minus_beta1  -0.5 [5s] 
+RAISED     W_h1   one_minus_beta1  +1.0 [2s] DerivationError: W_h1: rendered beta1=-2.1999999999999993 is outside [0, 1)
+RAISED     W_h1   one_minus_beta1  -1.0 [2s] DerivationError: param group 'W_h1': betas (0.996875, 0.99): adam's step is unbounded over the run (claim step_bound (e), proved on its executed step by `Core.Time.ste
+SILENT     W_h1   one_minus_beta2  +0.5 [4s] 
+SILENT     W_h1   one_minus_beta2  -0.5 [5s] 
+RAISED     W_h1   one_minus_beta2  +1.0 [2s] DerivationError: param group 'W_h1': betas (0.9, 0.6799999999999997): adam's step is unbounded over the run (claim step_bound (e), proved on its executed step by `Core
+SILENT     W_h1   one_minus_beta2  -1.0 [7s] 
+FIRED      W_in   multiplier       +0.5 [6s] forward W_in             engine +0.00 measured +0.51 se 0.009
+FIRED      W_in   multiplier       -0.5 [5s] forward W_in             engine +0.00 measured -0.49 se 0.009
+FIRED      W_in   multiplier       +1.0 [6s] forward W_in             engine +0.00 measured +1.01 se 0.009
+FIRED      W_in   multiplier       -1.0 [7s] forward W_in             engine +0.00 measured -0.99 se 0.009
+FIRED      W_in   init_std         +0.5 [6s] forward W_in             engine +0.00 measured +0.51 se 0.009
+FIRED      W_in   init_std         -0.5 [5s] forward W_in             engine +0.00 measured -0.49 se 0.009
+FIRED      W_in   init_std         +1.0 [5s] forward W_in             engine +0.00 measured +1.01 se 0.009
+FIRED      W_in   init_std         -1.0 [5s] forward W_in             engine +0.00 measured -0.99 se 0.009
+FIRED      W_in   lr               +0.5 [4s] own     W_in             engine +0.00 measured +0.52 se 0.007
+FIRED      W_in   lr               -0.5 [5s] own     W_in             engine +0.00 measured -0.48 se 0.007

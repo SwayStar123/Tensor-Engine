@@ -1,0 +1,54 @@
+block lr shift None: 0 failing, 0 unresolved, 14/131 rows one-sided
+   ROW  own     W_gate           engine +0.00 measured +0.00 se 0.006 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  own     W_down           engine +0.00 measured +0.03 se 0.009 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   res_attn         engine +0.00 measured -0.19 se 0.011 (upper bound) [`grown-map attainment`] (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 
+   ROW  delta   W_gate           engine +0.00 measured -0.04 se 0.016 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   W_down           engine +0.00 measured -0.10 se 0.015 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   res_mlp          engine +0.00 measured -0.35 se 0.010 (upper bound) [`grown-map attainment`] (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 
+   ROW  update  W_down           engine +0.00 measured +0.00 se 0.000 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  update  W_gate           engine +0.00 measured +0.00 se 0.000 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+block lr shift -1: 32 failing, 0 unresolved, 14/131 rows one-sided
+   FAIL own     ln_attn          engine +0.00 measured -1.04 se 0.003 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     W_q              engine +0.00 measured -1.08 se 0.012 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     W_k              engine +0.00 measured -1.09 se 0.012 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     W_v              engine +0.00 measured -0.98 se 0.010 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     W_o              engine +0.00 measured -0.94 se 0.020 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     ln_mlp           engine +0.00 measured -1.02 se 0.003 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  own     W_gate           engine +0.00 measured -1.00 se 0.006 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  own     W_down           engine +0.00 measured -0.97 se 0.009 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   res_attn         engine +0.00 measured -1.13 se 0.012 (upper bound) [`grown-map attainment`] (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 
+   ROW  delta   W_gate           engine +0.00 measured -0.99 se 0.016 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   W_down           engine +0.00 measured -1.06 se 0.016 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   res_mlp          engine +0.00 measured -1.29 se 0.010 (upper bound) [`grown-map attainment`] (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 
+   ROW  update  W_down           engine +0.00 measured -1.00 se 0.000 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  update  W_gate           engine +0.00 measured -1.00 se 0.000 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+block lr shift -2: 32 failing, 0 unresolved, 14/131 rows one-sided
+   FAIL own     ln_attn          engine +0.00 measured -2.04 se 0.003 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     W_q              engine +0.00 measured -2.08 se 0.012 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     W_k              engine +0.00 measured -2.09 se 0.012 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     W_v              engine +0.00 measured -1.98 se 0.010 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     W_o              engine +0.00 measured -1.94 se 0.020 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     ln_mlp           engine +0.00 measured -2.02 se 0.003 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  own     W_gate           engine +0.00 measured -2.00 se 0.006 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  own     W_down           engine +0.00 measured -1.97 se 0.009 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   res_attn         engine +0.00 measured -1.80 se 0.011 (upper bound) [`grown-map attainment`] (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 
+   ROW  delta   W_gate           engine +0.00 measured -1.66 se 0.016 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   W_down           engine +0.00 measured -1.77 se 0.016 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   res_mlp          engine +0.00 measured -1.97 se 0.010 (upper bound) [`grown-map attainment`] (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 
+   ROW  update  W_down           engine +0.00 measured -2.00 se 0.000 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  update  W_gate           engine +0.00 measured -2.00 se 0.000 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+block lr shift 1: 45 failing, 0 unresolved, 14/131 rows one-sided
+   FAIL own     ln_attn          engine +0.00 measured +0.96 se 0.003 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     W_q              engine +0.00 measured +0.91 se 0.012 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     W_k              engine +0.00 measured +0.91 se 0.012 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     W_v              engine +0.00 measured +1.01 se 0.009 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   FAIL own     q_norm           engine +0.00 measured +0.99 se 0.002 (upper bound) (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale
+   FAIL own     k_norm           engine +0.00 measured +0.99 se 0.002 (upper bound) (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale
+   ROW  own     W_gate           engine +0.00 measured +1.00 se 0.006 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  own     W_down           engine +0.00 measured +1.02 se 0.009 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   res_attn         engine +0.00 measured +0.76 se 0.011 (upper bound) [`grown-map attainment`] (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 
+   ROW  delta   W_gate           engine +0.00 measured +0.87 se 0.015 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   W_down           engine +0.00 measured +0.81 se 0.014 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  delta   res_mlp          engine +0.00 measured +0.60 se 0.009 (upper bound) [`grown-map attainment`] (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 
+   ROW  update  W_down           engine +0.00 measured +1.00 se 0.000 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
+   ROW  update  W_gate           engine +0.00 measured +1.00 se 0.000 (pooled: tails uncalibrated: 1.6x the level at 1e-3, 1.7x at 1.25e-4 under a shared seed scale)
