@@ -1,0 +1,13 @@
+exploratory: width 2048, B*T 4096, bigram, step 1; mean over 3 seeds; columns V = (16, 64, 256, 1024)
+engine  target  6.758e-02 6.888e-02 8.410e-02 1.092e-01  slope +0.12  last-interval slope +0.19
+engine  emb     5.624e-03 1.027e-02 2.200e-02 4.344e-02  slope +0.50  last-interval slope +0.49
+engine  hidden  6.053e-02 5.712e-02 6.041e-02 6.369e-02  slope +0.02  last-interval slope +0.04
+engine  out     1.440e-03 1.494e-03 1.718e-03 2.185e-03  slope +0.10  last-interval slope +0.17
+engine  rms     1.790e-02 9.606e-03 7.374e-03 8.239e-03  slope -0.19  last-interval slope +0.08
+engine  emb share of the total: 0.08 0.15 0.26 0.40
+blind   target  6.758e-02 3.445e-02 2.103e-02 1.367e-02  slope -0.38  last-interval slope -0.31
+blind   emb     5.624e-03 5.136e-03 5.499e-03 5.430e-03  slope -0.00  last-interval slope -0.01
+blind   hidden  6.053e-02 2.856e-02 1.510e-02 7.967e-03  slope -0.48  last-interval slope -0.46
+blind   out     1.440e-03 7.523e-04 4.304e-04 2.795e-04  slope -0.40  last-interval slope -0.31
+blind   rms     1.790e-02 4.800e-03 1.843e-03 1.030e-03  slope -0.69  last-interval slope -0.42
+blind   emb share of the total: 0.08 0.15 0.26 0.40

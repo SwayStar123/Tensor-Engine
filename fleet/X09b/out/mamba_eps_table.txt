@@ -1,0 +1,105 @@
+Mamba LM, engine rules, EngineOptimizer (forward check bypassed), widths [64, 128, 256, 512]: RMS entry change
+MUON mamba.A_log |grad| step 1     9.288e-09 3.453e-09 6.658e-10 2.031e-10  slope -1.89  (seeds -1.91 -2.17 -1.59)
+  eps (fixed 1e-8): 1.00e-08 1.00e-08 1.00e-08 1.00e-08
+  fixed 1e-8 step 1                2.257e-03 1.258e-03 4.854e-04 1.736e-04  slope -1.25  (seeds -1.30 -1.40 -1.06)
+  fixed 1e-8 step 10               2.275e-02 1.350e-02 7.297e-03 3.962e-03  slope -0.85  (seeds -0.96 -0.98 -0.62)
+  fixed 1e-8 step 50               2.726e-01 2.437e-01 2.143e-01 1.785e-01  slope -0.20  (seeds -0.19 -0.23 -0.18)
+  eps (engine law): 1.00e-08 5.00e-09 2.50e-09 1.25e-09
+  engine law step 1                2.257e-03 1.793e-03 1.230e-03 8.471e-04  slope -0.48  (seeds -0.53 -0.58 -0.33)
+  engine law step 10               2.275e-02 1.832e-02 1.484e-02 1.250e-02  slope -0.29  (seeds -0.38 -0.41 -0.09)
+  engine law step 50               2.726e-01 2.660e-01 2.598e-01 2.484e-01  slope -0.04  (seeds -0.04 -0.07 -0.02)
+  eps (base 1e-30): 1.00e-30 5.00e-31 2.50e-31 1.25e-31
+  base 1e-30 step 1                1.000e-02 1.000e-02 1.000e-02 1.000e-02  slope -0.00  (seeds -0.00 -0.00 -0.00)
+  base 1e-30 step 10               8.297e-02 7.512e-02 7.232e-02 7.453e-02  slope -0.05  (seeds -0.07 -0.08 -0.00)
+  base 1e-30 step 50               4.117e-01 3.984e-01 4.014e-01 4.052e-01  slope -0.01  (seeds -0.01 -0.00 -0.01)
+MUON mamba.dt_proj.bias |grad| step 1 5.980e-08 1.469e-08 3.530e-09 1.293e-09  slope -1.87  (seeds -1.45 -2.27 -1.80)
+  eps (fixed 1e-8): 1.00e-08 1.00e-08 1.00e-08 1.00e-08
+  fixed 1e-8 step 1                5.836e-03 3.578e-03 1.773e-03 8.512e-04  slope -0.93  (seeds -0.77 -1.09 -0.98)
+  fixed 1e-8 step 10               4.918e-02 3.466e-02 2.092e-02 1.661e-02  slope -0.54  (seeds -0.70 -0.52 -0.46)
+  fixed 1e-8 step 50               4.239e-01 4.061e-01 3.844e-01 3.646e-01  slope -0.07  (seeds -0.08 -0.08 -0.06)
+  eps (engine law): 1.00e-08 5.00e-09 2.50e-09 1.25e-09
+  engine law step 1                5.836e-03 4.634e-03 3.540e-03 2.924e-03  slope -0.34  (seeds -0.22 -0.44 -0.36)
+  engine law step 10               4.918e-02 4.276e-02 3.330e-02 3.457e-02  slope -0.19  (seeds -0.32 -0.18 -0.10)
+  engine law step 50               4.239e-01 4.164e-01 4.108e-01 4.094e-01  slope -0.02  (seeds -0.02 -0.02 -0.01)
+  eps (base 1e-30): 1.00e-30 5.00e-31 2.50e-31 1.25e-31
+  base 1e-30 step 1                1.000e-02 1.000e-02 1.000e-02 1.000e-02  slope +0.00  (seeds +0.00 -0.00 +0.00)
+  base 1e-30 step 10               7.562e-02 7.469e-02 6.397e-02 6.624e-02  slope -0.08  (seeds -0.20 -0.03 -0.04)
+  base 1e-30 step 50               4.493e-01 4.377e-01 4.376e-01 4.373e-01  slope -0.01  (seeds -0.02 -0.01 -0.01)
+MUON mamba.conv1d.bias |grad| step 1 2.820e-04 1.393e-04 7.478e-05 3.559e-05  slope -0.99  (seeds -0.97 -0.94 -1.04)
+  eps (fixed 1e-8): 1.00e-08 1.00e-08 1.00e-08 1.00e-08
+  fixed 1e-8 step 1                9.996e-03 9.994e-03 9.990e-03 9.978e-03  slope -0.00  (seeds -0.00 -0.00 -0.00)
+  fixed 1e-8 step 10               9.243e-02 9.271e-02 9.216e-02 9.252e-02  slope -0.00  (seeds -0.00 +0.00 -0.00)
+  fixed 1e-8 step 50               4.262e-01 4.282e-01 4.122e-01 4.046e-01  slope -0.03  (seeds -0.04 -0.02 -0.02)
+  eps (engine law): 1.00e-08 5.00e-09 2.50e-09 1.25e-09
+  engine law step 1                9.996e-03 9.997e-03 9.997e-03 9.996e-03  slope -0.00  (seeds +0.00 -0.00 -0.00)
+  engine law step 10               9.243e-02 9.271e-02 9.218e-02 9.258e-02  slope -0.00  (seeds -0.00 +0.00 -0.00)
+  engine law step 50               4.262e-01 4.281e-01 4.122e-01 4.045e-01  slope -0.03  (seeds -0.04 -0.02 -0.02)
+  eps (base 1e-30): 1.00e-30 5.00e-31 2.50e-31 1.25e-31
+  base 1e-30 step 1                1.000e-02 1.000e-02 1.000e-02 1.000e-02  slope -0.00  (seeds -0.00 -0.00 -0.00)
+  base 1e-30 step 10               9.243e-02 9.272e-02 9.219e-02 9.259e-02  slope -0.00  (seeds -0.00 +0.00 -0.00)
+  base 1e-30 step 50               4.261e-01 4.280e-01 4.122e-01 4.044e-01  slope -0.03  (seeds -0.04 -0.02 -0.02)
+MUON mamba.D |grad| step 1         1.076e-04 6.011e-05 3.187e-05 1.477e-05  slope -0.95  (seeds -0.89 -0.98 -0.98)
+  eps (fixed 1e-8): 1.00e-08 1.00e-08 1.00e-08 1.00e-08
+  fixed 1e-8 step 1                9.995e-03 9.986e-03 9.971e-03 9.950e-03  slope -0.00  (seeds -0.00 -0.00 -0.00)
+  fixed 1e-8 step 10               8.427e-02 8.374e-02 8.412e-02 8.413e-02  slope -0.00  (seeds -0.01 +0.00 +0.01)
+  fixed 1e-8 step 50               4.897e-01 4.764e-01 4.658e-01 4.628e-01  slope -0.03  (seeds -0.03 -0.04 -0.02)
+  eps (engine law): 1.00e-08 5.00e-09 2.50e-09 1.25e-09
+  engine law step 1                9.995e-03 9.993e-03 9.992e-03 9.992e-03  slope -0.00  (seeds -0.00 +0.00 -0.00)
+  engine law step 10               8.427e-02 8.376e-02 8.417e-02 8.423e-02  slope +0.00  (seeds -0.01 +0.00 +0.01)
+  engine law step 50               4.897e-01 4.764e-01 4.657e-01 4.628e-01  slope -0.03  (seeds -0.03 -0.04 -0.02)
+  eps (base 1e-30): 1.00e-30 5.00e-31 2.50e-31 1.25e-31
+  base 1e-30 step 1                1.000e-02 1.000e-02 1.000e-02 1.000e-02  slope +0.00  (seeds +0.00 +0.00 +0.00)
+  base 1e-30 step 10               8.429e-02 8.378e-02 8.419e-02 8.425e-02  slope +0.00  (seeds -0.01 +0.00 +0.01)
+  base 1e-30 step 50               4.897e-01 4.763e-01 4.657e-01 4.628e-01  slope -0.03  (seeds -0.03 -0.04 -0.02)
+ADAM mamba.A_log |grad| step 1     9.288e-09 3.453e-09 6.658e-10 2.031e-10  slope -1.89  (seeds -1.91 -2.17 -1.59)
+  eps (fixed 1e-8): 1.00e-08 1.00e-08 1.00e-08 1.00e-08
+  fixed 1e-8 step 1                2.257e-03 1.258e-03 4.854e-04 1.736e-04  slope -1.25  (seeds -1.30 -1.40 -1.06)
+  fixed 1e-8 step 10               3.136e-02 2.557e-02 2.554e-02 2.372e-02  slope -0.12  (seeds -0.03 -0.20 -0.12)
+  fixed 1e-8 step 50               9.869e-02 8.673e-02 7.959e-02 7.259e-02  slope -0.15  (seeds -0.12 -0.19 -0.13)
+  eps (engine law): 1.00e-08 5.00e-09 2.50e-09 1.25e-09
+  engine law step 1                2.257e-03 1.793e-03 1.230e-03 8.471e-04  slope -0.48  (seeds -0.53 -0.58 -0.33)
+  engine law step 10               3.136e-02 2.744e-02 2.923e-02 2.971e-02  slope -0.01  (seeds +0.09 -0.10 -0.02)
+  engine law step 50               9.869e-02 9.151e-02 8.833e-02 8.628e-02  slope -0.06  (seeds -0.03 -0.11 -0.05)
+  eps (base 1e-30): 1.00e-30 5.00e-31 2.50e-31 1.25e-31
+  base 1e-30 step 1                1.000e-02 1.000e-02 1.000e-02 1.000e-02  slope -0.00  (seeds -0.00 -0.00 -0.00)
+  base 1e-30 step 10               4.206e-02 3.818e-02 4.032e-02 4.104e-02  slope -0.00  (seeds +0.08 -0.07 -0.02)
+  base 1e-30 step 50               1.111e-01 1.074e-01 1.034e-01 1.076e-01  slope -0.02  (seeds +0.04 -0.08 -0.03)
+ADAM mamba.dt_proj.bias |grad| step 1 5.980e-08 1.469e-08 3.530e-09 1.293e-09  slope -1.87  (seeds -1.45 -2.27 -1.80)
+  eps (fixed 1e-8): 1.00e-08 1.00e-08 1.00e-08 1.00e-08
+  fixed 1e-8 step 1                5.836e-03 3.578e-03 1.773e-03 8.512e-04  slope -0.93  (seeds -0.77 -1.09 -0.98)
+  fixed 1e-8 step 10               4.538e-02 3.877e-02 4.516e-02 4.579e-02  slope +0.03  (seeds +0.12 -0.02 -0.01)
+  fixed 1e-8 step 50               9.763e-02 9.371e-02 9.582e-02 9.757e-02  slope +0.00  (seeds +0.04 -0.01 -0.01)
+  eps (engine law): 1.00e-08 5.00e-09 2.50e-09 1.25e-09
+  engine law step 1                5.836e-03 4.634e-03 3.540e-03 2.924e-03  slope -0.34  (seeds -0.22 -0.44 -0.36)
+  engine law step 10               4.538e-02 3.882e-02 4.661e-02 4.822e-02  slope +0.05  (seeds +0.16 +0.01 +0.00)
+  engine law step 50               9.763e-02 9.355e-02 9.706e-02 9.955e-02  slope +0.01  (seeds +0.05 +0.00 -0.01)
+  eps (base 1e-30): 1.00e-30 5.00e-31 2.50e-31 1.25e-31
+  base 1e-30 step 1                1.000e-02 1.000e-02 1.000e-02 1.000e-02  slope +0.00  (seeds +0.00 -0.00 +0.00)
+  base 1e-30 step 10               4.683e-02 3.952e-02 4.890e-02 4.986e-02  slope +0.06  (seeds +0.18 +0.02 -0.01)
+  base 1e-30 step 50               9.798e-02 9.347e-02 9.881e-02 1.007e-01  slope +0.02  (seeds +0.06 +0.01 -0.01)
+ADAM mamba.conv1d.bias |grad| step 1 2.820e-04 1.393e-04 7.478e-05 3.559e-05  slope -0.99  (seeds -0.97 -0.94 -1.04)
+  eps (fixed 1e-8): 1.00e-08 1.00e-08 1.00e-08 1.00e-08
+  fixed 1e-8 step 1                9.996e-03 9.994e-03 9.990e-03 9.978e-03  slope -0.00  (seeds -0.00 -0.00 -0.00)
+  fixed 1e-8 step 10               5.528e-02 5.857e-02 5.827e-02 5.797e-02  slope +0.02  (seeds +0.01 +0.01 +0.04)
+  fixed 1e-8 step 50               7.370e-02 8.064e-02 8.003e-02 7.806e-02  slope +0.02  (seeds +0.00 +0.01 +0.06)
+  eps (engine law): 1.00e-08 5.00e-09 2.50e-09 1.25e-09
+  engine law step 1                9.996e-03 9.997e-03 9.997e-03 9.996e-03  slope -0.00  (seeds +0.00 -0.00 -0.00)
+  engine law step 10               5.528e-02 5.856e-02 5.811e-02 5.774e-02  slope +0.02  (seeds +0.01 +0.01 +0.04)
+  engine law step 50               7.370e-02 8.058e-02 7.963e-02 7.764e-02  slope +0.02  (seeds -0.00 +0.00 +0.07)
+  eps (base 1e-30): 1.00e-30 5.00e-31 2.50e-31 1.25e-31
+  base 1e-30 step 1                1.000e-02 1.000e-02 1.000e-02 1.000e-02  slope -0.00  (seeds -0.00 -0.00 -0.00)
+  base 1e-30 step 10               5.516e-02 5.847e-02 5.791e-02 5.762e-02  slope +0.02  (seeds +0.01 +0.00 +0.04)
+  base 1e-30 step 50               7.347e-02 8.042e-02 7.887e-02 7.746e-02  slope +0.02  (seeds -0.01 +0.00 +0.07)
+ADAM mamba.D |grad| step 1         1.076e-04 6.011e-05 3.187e-05 1.477e-05  slope -0.95  (seeds -0.89 -0.98 -0.98)
+  eps (fixed 1e-8): 1.00e-08 1.00e-08 1.00e-08 1.00e-08
+  fixed 1e-8 step 1                9.995e-03 9.986e-03 9.971e-03 9.950e-03  slope -0.00  (seeds -0.00 -0.00 -0.00)
+  fixed 1e-8 step 10               7.053e-02 7.085e-02 7.111e-02 7.134e-02  slope +0.01  (seeds -0.00 +0.00 +0.02)
+  fixed 1e-8 step 50               1.275e-01 1.313e-01 1.328e-01 1.333e-01  slope +0.02  (seeds +0.01 +0.03 +0.02)
+  eps (engine law): 1.00e-08 5.00e-09 2.50e-09 1.25e-09
+  engine law step 1                9.995e-03 9.993e-03 9.992e-03 9.992e-03  slope -0.00  (seeds -0.00 +0.00 -0.00)
+  engine law step 10               7.053e-02 7.085e-02 7.109e-02 7.131e-02  slope +0.01  (seeds -0.00 +0.00 +0.02)
+  engine law step 50               1.275e-01 1.313e-01 1.327e-01 1.332e-01  slope +0.02  (seeds +0.01 +0.03 +0.02)
+  eps (base 1e-30): 1.00e-30 5.00e-31 2.50e-31 1.25e-31
+  base 1e-30 step 1                1.000e-02 1.000e-02 1.000e-02 1.000e-02  slope +0.00  (seeds +0.00 +0.00 +0.00)
+  base 1e-30 step 10               7.054e-02 7.085e-02 7.104e-02 7.129e-02  slope +0.00  (seeds -0.00 +0.00 +0.02)
+  base 1e-30 step 50               1.277e-01 1.312e-01 1.325e-01 1.331e-01  slope +0.02  (seeds +0.01 +0.03 +0.02)

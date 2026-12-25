@@ -1,0 +1,136 @@
+
+## S1: B*T sweep at V = 16; columns [16, 64, 256, 1024, 4096, 16384]; slope over all columns (and over columns with B*T >= V); mean over 3 seeds, n = 512
+bigram  engine  total k=1       +8.975e-02 +7.419e-02 +6.780e-02 +6.654e-02 +6.593e-02 +6.578e-02  slope -0.04 (-0.04)  max seed sd/mean 0.07
+bigram  engine  total k=4 /4    +7.225e-02 +6.627e-02 +6.606e-02 +6.648e-02 +6.657e-02 +6.662e-02  slope -0.01 (-0.01)  max seed sd/mean 0.07
+bigram  engine  total k=16 /16  +6.281e-02 +6.825e-02 +7.122e-02 +7.271e-02 +7.318e-02 +7.326e-02  slope +0.02 (+0.02)  max seed sd/mean 0.05
+bigram  engine  emb k=1         +5.545e-03 +5.532e-03 +5.516e-03 +5.534e-03 +5.533e-03 +5.534e-03  slope -0.00 (-0.00)  max seed sd/mean 0.01
+bigram  engine  hidden k=1      +8.118e-02 +6.647e-02 +6.062e-02 +5.948e-02 +5.904e-02 +5.896e-02  slope -0.04 (-0.04)  max seed sd/mean 0.08
+bigram  engine  out k=1         +3.036e-03 +2.196e-03 +1.676e-03 +1.529e-03 +1.360e-03 +1.303e-03  slope -0.12 (-0.12)  max seed sd/mean 0.09
+bigram  engine  rms k=1         +2.553e-02 +2.112e-02 +1.905e-02 +1.824e-02 +1.800e-02 +1.789e-02  slope -0.05 (-0.05)  max seed sd/mean 0.07
+bigram  engine  full k=16 /16   +1.673e-01 +1.977e-01 +2.120e-01 +2.176e-01 +2.193e-01 +2.198e-01  slope +0.04 (+0.04)  max seed sd/mean 0.03
+bigram  blind   total k=1       +8.975e-02 +7.419e-02 +6.780e-02 +6.654e-02 +6.593e-02 +6.578e-02  slope -0.04 (-0.04)  max seed sd/mean 0.07
+bigram  blind   total k=4 /4    +7.225e-02 +6.627e-02 +6.606e-02 +6.648e-02 +6.657e-02 +6.662e-02  slope -0.01 (-0.01)  max seed sd/mean 0.07
+bigram  blind   total k=16 /16  +6.281e-02 +6.825e-02 +7.122e-02 +7.271e-02 +7.318e-02 +7.326e-02  slope +0.02 (+0.02)  max seed sd/mean 0.05
+bigram  blind   emb k=1         +5.545e-03 +5.532e-03 +5.516e-03 +5.534e-03 +5.533e-03 +5.534e-03  slope -0.00 (-0.00)  max seed sd/mean 0.01
+bigram  blind   hidden k=1      +8.118e-02 +6.647e-02 +6.062e-02 +5.948e-02 +5.904e-02 +5.896e-02  slope -0.04 (-0.04)  max seed sd/mean 0.08
+bigram  blind   out k=1         +3.036e-03 +2.196e-03 +1.676e-03 +1.529e-03 +1.360e-03 +1.303e-03  slope -0.12 (-0.12)  max seed sd/mean 0.09
+bigram  blind   rms k=1         +2.553e-02 +2.112e-02 +1.905e-02 +1.824e-02 +1.800e-02 +1.789e-02  slope -0.05 (-0.05)  max seed sd/mean 0.07
+bigram  blind   full k=16 /16   +1.673e-01 +1.977e-01 +2.120e-01 +2.176e-01 +2.193e-01 +2.198e-01  slope +0.04 (+0.04)  max seed sd/mean 0.03
+random  engine  total k=1       +6.691e-02 +3.522e-02 +1.713e-02 +8.887e-03 +4.321e-03 +1.126e-03  slope -0.56 (-0.56)  max seed sd/mean 0.32
+random  engine  total k=4 /4    +6.824e-02 +3.590e-02 +1.735e-02 +8.866e-03 +4.196e-03 +1.184e-03  slope -0.56 (-0.56)  max seed sd/mean 0.23
+random  engine  total k=16 /16  +6.829e-02 +3.710e-02 +1.689e-02 +6.387e-03 +1.537e-03 +2.246e-04  slope -0.81 (-0.81)  max seed sd/mean 0.50
+random  engine  emb k=1         +4.305e-03 +2.662e-03 +1.342e-03 +6.708e-04 +3.206e-04 +1.128e-04  slope -0.52 (-0.52)  max seed sd/mean 0.15
+random  engine  hidden k=1      +6.002e-02 +3.134e-02 +1.522e-02 +7.860e-03 +3.838e-03 +1.051e-03  slope -0.56 (-0.56)  max seed sd/mean 0.26
+random  engine  out k=1         +2.597e-03 +1.230e-03 +5.664e-04 +3.609e-04 +1.686e-04 -3.555e-05  slope -0.57 (-0.57)  max seed sd/mean 2.07 (sign changes)
+random  engine  rms k=1         +2.500e-02 +2.161e-02 +2.012e-02 +2.005e-02 +1.985e-02 +2.034e-02  slope -0.03 (-0.03)  max seed sd/mean 0.06
+random  engine  full k=16 /16   +1.854e-01 +1.127e-01 +5.376e-02 +1.910e-02 +4.722e-03 +8.301e-04  slope -0.77 (-0.77)  max seed sd/mean 0.18
+random  blind   total k=1       +6.691e-02 +3.522e-02 +1.713e-02 +8.887e-03 +4.321e-03 +1.126e-03  slope -0.56 (-0.56)  max seed sd/mean 0.32
+random  blind   total k=4 /4    +6.824e-02 +3.590e-02 +1.735e-02 +8.866e-03 +4.196e-03 +1.184e-03  slope -0.56 (-0.56)  max seed sd/mean 0.23
+random  blind   total k=16 /16  +6.829e-02 +3.710e-02 +1.689e-02 +6.387e-03 +1.537e-03 +2.246e-04  slope -0.81 (-0.81)  max seed sd/mean 0.50
+random  blind   emb k=1         +4.305e-03 +2.662e-03 +1.342e-03 +6.708e-04 +3.206e-04 +1.128e-04  slope -0.52 (-0.52)  max seed sd/mean 0.15
+random  blind   hidden k=1      +6.002e-02 +3.134e-02 +1.522e-02 +7.860e-03 +3.838e-03 +1.051e-03  slope -0.56 (-0.56)  max seed sd/mean 0.26
+random  blind   out k=1         +2.597e-03 +1.230e-03 +5.664e-04 +3.609e-04 +1.686e-04 -3.555e-05  slope -0.57 (-0.57)  max seed sd/mean 2.07 (sign changes)
+random  blind   rms k=1         +2.500e-02 +2.161e-02 +2.012e-02 +2.005e-02 +1.985e-02 +2.034e-02  slope -0.03 (-0.03)  max seed sd/mean 0.06
+random  blind   full k=16 /16   +1.854e-01 +1.127e-01 +5.376e-02 +1.910e-02 +4.722e-03 +8.301e-04  slope -0.77 (-0.77)  max seed sd/mean 0.18
+
+## S1: B*T sweep at V = 64; columns [16, 64, 256, 1024, 4096, 16384]; slope over all columns (and over columns with B*T >= V); mean over 3 seeds, n = 512
+bigram  engine  total k=1       +1.373e-01 +9.322e-02 +7.537e-02 +7.058e-02 +6.900e-02 +6.866e-02  slope -0.09 (-0.05)  max seed sd/mean 0.04
+bigram  engine  total k=4 /4    +8.834e-02 +7.186e-02 +6.730e-02 +6.805e-02 +6.874e-02 +6.883e-02  slope -0.03 (-0.00)  max seed sd/mean 0.06
+bigram  engine  total k=16 /16  +5.946e-02 +6.124e-02 +6.942e-02 +7.537e-02 +7.754e-02 +7.817e-02  slope +0.04 (+0.04)  max seed sd/mean 0.08
+bigram  engine  emb k=1         +1.036e-02 +1.028e-02 +1.026e-02 +1.028e-02 +1.030e-02 +1.030e-02  slope -0.00 (+0.00)  max seed sd/mean 0.01
+bigram  engine  hidden k=1      +1.215e-01 +7.983e-02 +6.306e-02 +5.853e-02 +5.724e-02 +5.691e-02  slope -0.10 (-0.06)  max seed sd/mean 0.04
+bigram  engine  out k=1         +5.400e-03 +3.120e-03 +2.062e-03 +1.782e-03 +1.479e-03 +1.459e-03  slope -0.18 (-0.13)  max seed sd/mean 0.06
+bigram  engine  rms k=1         +2.022e-02 +1.508e-02 +1.223e-02 +1.089e-02 +1.045e-02 +1.020e-02  slope -0.10 (-0.07)  max seed sd/mean 0.06
+bigram  engine  full k=16 /16   +1.409e-01 +1.721e-01 +2.069e-01 +2.252e-01 +2.309e-01 +2.326e-01  slope +0.07 (+0.05)  max seed sd/mean 0.04
+bigram  blind   total k=1       +6.867e-02 +4.663e-02 +3.770e-02 +3.532e-02 +3.454e-02 +3.433e-02  slope -0.09 (-0.05)  max seed sd/mean 0.04
+bigram  blind   total k=4 /4    +4.421e-02 +3.594e-02 +3.361e-02 +3.396e-02 +3.427e-02 +3.430e-02  slope -0.03 (-0.01)  max seed sd/mean 0.06
+bigram  blind   total k=16 /16  +2.974e-02 +3.032e-02 +3.388e-02 +3.641e-02 +3.728e-02 +3.751e-02  slope +0.04 (+0.04)  max seed sd/mean 0.08
+bigram  blind   emb k=1         +5.183e-03 +5.141e-03 +5.130e-03 +5.139e-03 +5.149e-03 +5.150e-03  slope -0.00 (+0.00)  max seed sd/mean 0.01
+bigram  blind   hidden k=1      +6.080e-02 +3.993e-02 +3.154e-02 +2.929e-02 +2.864e-02 +2.846e-02  slope -0.10 (-0.06)  max seed sd/mean 0.04
+bigram  blind   out k=1         +2.697e-03 +1.559e-03 +1.040e-03 +8.931e-04 +7.600e-04 +7.247e-04  slope -0.18 (-0.13)  max seed sd/mean 0.06
+bigram  blind   rms k=1         +1.011e-02 +7.541e-03 +6.113e-03 +5.447e-03 +5.221e-03 +5.083e-03  slope -0.10 (-0.07)  max seed sd/mean 0.06
+bigram  blind   full k=16 /16   +1.131e-01 +1.447e-01 +1.763e-01 +1.918e-01 +1.964e-01 +1.977e-01  slope +0.08 (+0.05)  max seed sd/mean 0.03
+random  engine  total k=1       +1.280e-01 +6.949e-02 +3.642e-02 +1.812e-02 +9.004e-03 +3.548e-03  slope -0.51 (-0.53)  max seed sd/mean 0.08
+random  engine  total k=4 /4    +1.304e-01 +7.027e-02 +3.663e-02 +1.820e-02 +9.048e-03 +3.613e-03  slope -0.51 (-0.53)  max seed sd/mean 0.06
+random  engine  total k=16 /16  +1.471e-01 +8.016e-02 +4.136e-02 +2.014e-02 +9.678e-03 +3.892e-03  slope -0.52 (-0.54)  max seed sd/mean 0.04
+random  engine  emb k=1         +9.797e-03 +7.970e-03 +4.983e-03 +2.508e-03 +1.248e-03 +5.797e-04  slope -0.42 (-0.48)  max seed sd/mean 0.04
+random  engine  hidden k=1      +1.132e-01 +5.888e-02 +3.014e-02 +1.493e-02 +7.414e-03 +2.962e-03  slope -0.52 (-0.53)  max seed sd/mean 0.07
+random  engine  out k=1         +5.066e-03 +2.653e-03 +1.309e-03 +6.971e-04 +3.540e-04 +1.374e-05  slope -0.75 (-0.85)  max seed sd/mean 6.59
+random  engine  rms k=1         +1.967e-02 +1.494e-02 +1.325e-02 +1.305e-02 +1.270e-02 +1.391e-02  slope -0.05 (-0.01)  max seed sd/mean 0.05
+random  engine  full k=16 /16   +2.813e-01 +2.021e-01 +1.182e-01 +5.893e-02 +2.822e-02 +1.188e-02  slope -0.46 (-0.51)  max seed sd/mean 0.02
+random  blind   total k=1       +6.402e-02 +3.478e-02 +1.825e-02 +9.116e-03 +4.623e-03 +1.959e-03  slope -0.50 (-0.51)  max seed sd/mean 0.06
+random  blind   total k=4 /4    +6.466e-02 +3.489e-02 +1.825e-02 +9.109e-03 +4.627e-03 +1.970e-03  slope -0.50 (-0.51)  max seed sd/mean 0.06
+random  blind   total k=16 /16  +6.698e-02 +3.710e-02 +1.936e-02 +9.473e-03 +4.717e-03 +2.018e-03  slope -0.50 (-0.52)  max seed sd/mean 0.04
+random  blind   emb k=1         +4.899e-03 +3.987e-03 +2.494e-03 +1.260e-03 +6.344e-04 +3.076e-04  slope -0.41 (-0.47)  max seed sd/mean 0.04
+random  blind   hidden k=1      +5.661e-02 +2.946e-02 +1.510e-02 +7.508e-03 +3.797e-03 +1.619e-03  slope -0.51 (-0.52)  max seed sd/mean 0.06
+random  blind   out k=1         +2.532e-03 +1.335e-03 +6.696e-04 +3.535e-04 +1.946e-04 +3.451e-05  slope -0.57 (-0.62)  max seed sd/mean 0.78
+random  blind   rms k=1         +9.835e-03 +7.459e-03 +6.626e-03 +6.513e-03 +6.293e-03 +6.774e-03  slope -0.05 (-0.02)  max seed sd/mean 0.05
+random  blind   full k=16 /16   +2.110e-01 +1.661e-01 +1.009e-01 +5.103e-02 +2.508e-02 +1.129e-02  slope -0.43 (-0.49)  max seed sd/mean 0.02
+
+## S2: V sweep at B*T = 1024; columns [16, 32, 64, 128, 256]; slope over all columns (and over columns with B*T >= V); mean over 3 seeds, n = 512
+bigram  engine  total k=1       +6.654e-02 +6.930e-02 +7.058e-02 +7.573e-02 +9.028e-02  slope +0.10 (+0.10)  max seed sd/mean 0.01
+bigram  engine  total k=4 /4    +6.648e-02 +6.856e-02 +6.805e-02 +7.070e-02 +8.064e-02  slope +0.06 (+0.06)  max seed sd/mean 0.01
+bigram  engine  total k=16 /16  +7.271e-02 +7.965e-02 +7.537e-02 +7.565e-02 +8.162e-02  slope +0.03 (+0.03)  max seed sd/mean 0.01
+bigram  engine  emb k=1         +5.534e-03 +7.811e-03 +1.028e-02 +1.494e-02 +2.200e-02  slope +0.49 (+0.49)  max seed sd/mean 0.01
+bigram  engine  hidden k=1      +5.948e-02 +5.976e-02 +5.853e-02 +5.890e-02 +6.620e-02  slope +0.03 (+0.03)  max seed sd/mean 0.01
+bigram  engine  out k=1         +1.529e-03 +1.739e-03 +1.782e-03 +1.926e-03 +2.137e-03  slope +0.11 (+0.11)  max seed sd/mean 0.10
+bigram  engine  rms k=1         +1.824e-02 +1.400e-02 +1.089e-02 +1.000e-02 +1.074e-02  slope -0.20 (-0.20)  max seed sd/mean 0.03
+bigram  engine  full k=16 /16   +2.176e-01 +2.279e-01 +2.252e-01 +2.222e-01 +2.214e-01  slope +0.00 (+0.00)  max seed sd/mean 0.00
+bigram  blind   total k=1       +6.654e-02 +4.900e-02 +3.532e-02 +2.680e-02 +2.260e-02  slope -0.40 (-0.40)  max seed sd/mean 0.01
+bigram  blind   total k=4 /4    +6.648e-02 +4.842e-02 +3.396e-02 +2.494e-02 +2.013e-02  slope -0.44 (-0.44)  max seed sd/mean 0.01
+bigram  blind   total k=16 /16  +7.271e-02 +5.527e-02 +3.641e-02 +2.578e-02 +1.973e-02  slope -0.49 (-0.49)  max seed sd/mean 0.01
+bigram  blind   emb k=1         +5.534e-03 +5.525e-03 +5.139e-03 +5.283e-03 +5.502e-03  slope -0.01 (-0.01)  max seed sd/mean 0.01
+bigram  blind   hidden k=1      +5.948e-02 +4.227e-02 +2.929e-02 +2.083e-02 +1.656e-02  slope -0.47 (-0.47)  max seed sd/mean 0.01
+bigram  blind   out k=1         +1.529e-03 +1.216e-03 +8.931e-04 +6.859e-04 +5.440e-04  slope -0.38 (-0.38)  max seed sd/mean 0.11
+bigram  blind   rms k=1         +1.824e-02 +9.899e-03 +5.447e-03 +3.527e-03 +2.677e-03  slope -0.70 (-0.70)  max seed sd/mean 0.03
+bigram  blind   full k=16 /16   +2.176e-01 +2.077e-01 +1.918e-01 +1.780e-01 +1.655e-01  slope -0.10 (-0.10)  max seed sd/mean 0.00
+random  engine  total k=1       +8.887e-03 +1.267e-02 +1.812e-02 +2.672e-02 +4.243e-02  slope +0.56 (+0.56)  max seed sd/mean 0.04
+random  engine  total k=4 /4    +8.866e-03 +1.280e-02 +1.820e-02 +2.684e-02 +4.261e-02  slope +0.56 (+0.56)  max seed sd/mean 0.04
+random  engine  total k=16 /16  +6.387e-03 +1.407e-02 +2.014e-02 +2.997e-02 +4.680e-02  slope +0.68 (+0.68)  max seed sd/mean 0.02
+random  engine  emb k=1         +6.708e-04 +1.345e-03 +2.508e-03 +5.158e-03 +1.050e-02  slope +0.99 (+0.99)  max seed sd/mean 0.07
+random  engine  hidden k=1      +7.860e-03 +1.084e-02 +1.493e-02 +2.061e-02 +3.072e-02  slope +0.49 (+0.49)  max seed sd/mean 0.04
+random  engine  out k=1         +3.609e-04 +4.868e-04 +6.971e-04 +9.885e-04 +1.255e-03  slope +0.46 (+0.46)  max seed sd/mean 0.15
+random  engine  rms k=1         +2.005e-02 +1.620e-02 +1.305e-02 +1.220e-02 +1.222e-02  slope -0.18 (-0.18)  max seed sd/mean 0.03
+random  engine  full k=16 /16   +1.910e-02 +4.046e-02 +5.893e-02 +8.393e-02 +1.209e-01  slope +0.64 (+0.64)  max seed sd/mean 0.05
+random  blind   total k=1       +8.887e-03 +9.022e-03 +9.116e-03 +9.496e-03 +1.067e-02  slope +0.06 (+0.06)  max seed sd/mean 0.04
+random  blind   total k=4 /4    +8.866e-03 +9.086e-03 +9.109e-03 +9.468e-03 +1.063e-02  slope +0.06 (+0.06)  max seed sd/mean 0.04
+random  blind   total k=16 /16  +6.387e-03 +9.819e-03 +9.473e-03 +9.825e-03 +1.080e-02  slope +0.15 (+0.15)  max seed sd/mean 0.02
+random  blind   emb k=1         +6.708e-04 +9.554e-04 +1.260e-03 +1.828e-03 +2.630e-03  slope +0.49 (+0.49)  max seed sd/mean 0.07
+random  blind   hidden k=1      +7.860e-03 +7.724e-03 +7.508e-03 +7.314e-03 +7.703e-03  slope -0.01 (-0.01)  max seed sd/mean 0.04
+random  blind   out k=1         +3.609e-04 +3.456e-04 +3.535e-04 +3.600e-04 +3.381e-04  slope -0.01 (-0.01)  max seed sd/mean 0.15
+random  blind   rms k=1         +2.005e-02 +1.141e-02 +6.513e-03 +4.311e-03 +3.058e-03  slope -0.68 (-0.68)  max seed sd/mean 0.03
+random  blind   full k=16 /16   +1.910e-02 +3.789e-02 +5.103e-02 +6.762e-02 +9.010e-02  slope +0.53 (+0.53)  max seed sd/mean 0.05
+
+## width slopes of T (k = 1, total) over n = 64..512, cells below the engine's crossover (V < 64)
+V=16   B*T=1024   bigram  engine  +6.924e-02 +7.002e-02 +6.852e-02 +6.654e-02  slope -0.02
+V=16   B*T=1024   bigram  blind   +6.924e-02 +7.002e-02 +6.852e-02 +6.654e-02  slope -0.02
+V=16   B*T=1024   random  engine  +8.810e-03 +8.304e-03 +8.657e-03 +8.887e-03  slope +0.01
+V=16   B*T=1024   random  blind   +8.810e-03 +8.304e-03 +8.657e-03 +8.887e-03  slope +0.01
+V=32   B*T=1024   bigram  engine  +6.922e-02 +7.005e-02 +6.851e-02 +6.930e-02  slope -0.00
+V=32   B*T=1024   bigram  blind   +4.914e-02 +4.967e-02 +4.846e-02 +4.900e-02  slope -0.00
+V=32   B*T=1024   random  engine  +1.190e-02 +1.040e-02 +1.215e-02 +1.267e-02  slope +0.05
+V=32   B*T=1024   random  blind   +8.998e-03 +7.735e-03 +8.720e-03 +9.022e-03  slope +0.02
+V=16   B*T=16     bigram  engine  +8.818e-02 +9.298e-02 +9.271e-02 +8.975e-02  slope +0.01
+V=16   B*T=16     bigram  blind   +8.818e-02 +9.298e-02 +9.271e-02 +8.975e-02  slope +0.01
+V=16   B*T=16     random  engine  +6.627e-02 +6.958e-02 +6.688e-02 +6.691e-02  slope -0.00
+V=16   B*T=16     random  blind   +6.627e-02 +6.958e-02 +6.688e-02 +6.691e-02  slope -0.00
+V=16   B*T=16384  bigram  engine  +6.804e-02 +6.979e-02 +6.774e-02 +6.578e-02  slope -0.02
+V=16   B*T=16384  bigram  blind   +6.804e-02 +6.979e-02 +6.774e-02 +6.578e-02  slope -0.02
+V=16   B*T=16384  random  engine  +1.858e-03 +3.569e-04 +1.924e-03 +1.126e-03  slope +0.03
+V=16   B*T=16384  random  blind   +1.858e-03 +3.569e-04 +1.924e-03 +1.126e-03  slope +0.03
+
+## cell law C: T_channel / (sigma x predictor) at k = 1, n = 512 (constant across cells if C holds; sigma carries the init, the predictor g_target / ||g||_F the data)
+emb     bigram  min +1.179e+00 median +1.199e+00 max +1.289e+00 max/min 1.09 over 34 cells
+emb     random  min +1.136e+00 median +1.190e+00 max +1.292e+00 max/min 1.14 over 34 cells
+hidden  bigram  min +4.992e+01 median +5.256e+01 max +5.488e+01 max/min 1.10 over 34 cells
+hidden  random  min +4.115e+01 median +5.545e+01 max +6.077e+01 max/min 1.48 over 34 cells
+out     bigram  min +2.635e+00 median +6.670e+00 max +5.366e+01 max/min 20.37 over 34 cells
+out     random  min -1.781e+00 median +2.431e+00 max +2.912e+00 max/min -1.63 over 34 cells
+
+## S3 stability (n = 512, B*T = 1024, bigram fresh batches, 64 steps); final = mean loss of the last 8 steps / ln V at lr multiplier 1; max stable multiplier per seed
+engine  V=16   final/lnV at x1: 0.004  max stable: [64.0, 64.0, 32.0]  final/lnV by multiplier: 0.13 0.02 0.00 0.00 0.00 0.00 0.00 0.00 0.00
+engine  V=64   final/lnV at x1: 0.003  max stable: [64.0, 64.0, 64.0]  final/lnV by multiplier: 0.26 0.03 0.00 0.00 0.00 0.00 0.00 0.00 0.00
+engine  V=256  final/lnV at x1: 0.003  max stable: [32.0, 64.0, 64.0]  final/lnV by multiplier: 0.44 0.05 0.00 0.00 0.00 0.00 0.00 0.00 0.00
+blind   V=16   final/lnV at x1: 0.004  max stable: [64.0, 64.0, 32.0]  final/lnV by multiplier: 0.13 0.02 0.00 0.00 0.00 0.00 0.00 0.00 0.00
+blind   V=64   final/lnV at x1: 0.004  max stable: [32.0, 64.0, 64.0]  final/lnV by multiplier: 0.34 0.04 0.00 0.00 0.00 0.00 0.00 0.00 0.00
+blind   V=256  final/lnV at x1: 0.006  max stable: [64.0, 64.0, 64.0]  final/lnV by multiplier: 0.56 0.15 0.01 0.00 0.00 0.00 0.00 0.00 0.00
