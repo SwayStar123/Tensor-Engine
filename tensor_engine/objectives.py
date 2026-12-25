@@ -77,7 +77,8 @@ def norms(objective: Objective) -> CotangentNorms:
     ones, else dense (an undeclared law's entries are read Theta(1) each)."""
     if objective.norms is not None:
         return objective.norms
-    return LAW_NORMS.get(objective.law, CotangentNorms(*DENSE))
+    return LAW_NORMS.get(objective.law, CotangentNorms(*DENSE)) if isinstance(objective.law, str) else \
+        CotangentNorms(*DENSE)
 
 
 def cotangent(objective: Objective, t) -> CotangentNorms | None:

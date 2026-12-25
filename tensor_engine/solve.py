@@ -6116,6 +6116,7 @@ def _bypass(g: Graph, op: Op) -> None:
     g.unit_tensors = [t for t in g.unit_tensors if t is not y]
     g.ops.remove(op)
     del g.tensors[y.name]
+    g._carry_cotangents()
 
 
 def _check_frozen(graph: Graph, zero) -> None:

@@ -86,6 +86,29 @@ def test_the_gradient_behind_a_sparse_cotangent_head_is_class_free(objective, bi
     assert all(_classes(sgd[name].lr) == 0 for name in UPSTREAM), {n: str(sgd[n].lr) for n in UPSTREAM}
 
 
+class Heads(nn.Module):
+    """Two heads summed into the logits, one biased: the add and the bias pass the cotangent to both linear maps."""
+
+    def __init__(self, classes, width=32):
+        super().__init__()
+        self.fc1 = nn.Linear(8, width, bias=False)
+        self.a, self.b = nn.Linear(width, classes), nn.Linear(width, classes, bias=False)
+
+    def forward(self, x):
+        h = torch.tanh(self.fc1(x))
+        return self.a(h) + self.b(h)
+
+
+def test_summed_heads_read_the_sparse_cotangent():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        x = torch.randn(32, 8)
+        graph = trace(Heads, lambda m: (x,), None, {"x": "BF"}, axes={"classes": (4, 8)},
+                      objective=CROSS_ENTROPY).graph
+    grad = derive_for(graph, ADAM).grad
+    assert _classes(grad["fc1.weight"]) == _classes(grad["tanh"]) == 0, {n: str(grad[n]) for n in ("fc1.weight", "tanh")}
+
+
 def test_a_dense_cotangent_keeps_the_class_growth():
     """fleet/V05's plant (every class's entry Theta(1)): the trained read grows with the classes, as it measured."""
     adam = derive_for(_mlp(DENSE), ADAM)

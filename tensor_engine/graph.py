@@ -681,14 +681,16 @@ class Graph:
         for t in self.tensors.values():
             t.cotangent = t.cotangent_of = None
         for logits, objective in self.objectives.items():
-            t, norms = logits, None if id(logits) in readers else cotangent(objective, logits)
-            while norms is not None:
+            norms = None if id(logits) in readers else cotangent(objective, logits)
+            todo = [logits] if norms is not None else []
+            while todo:
+                t = todo.pop()
                 t.cotangent, t.cotangent_of = norms, logits.name
                 op = t.producer
                 definition = None if op is None else term_for(of(op), op)
-                t = next((x for i, x in enumerate(op.inputs) if readers[id(x)] == [op] and x.dims == t.dims
-                          and x not in self.objectives and passes(definition, i)), None) if definition else None
-                norms = None if t is None else norms
+                if definition is not None:
+                    todo += [x for i, x in enumerate(op.inputs) if readers[id(x)] == [op] and x.dims == t.dims
+                             and x not in self.objectives and x.cotangent is None and passes(definition, i)]
 
     # ----- internals ----------------------------------------------------------------
     @staticmethod
@@ -895,6 +897,7 @@ class Graph:
         g.objectives = {final.get(t.name, t): objective for t, objective in g.objectives.items()}
         g.loss_inputs = [final.get(t.name, t) for t in g.loss_inputs]
         g.return_inputs = [final.get(t.name, t) for t in g.return_inputs]
+        g._carry_cotangents()       # the rewired reads and boundaries
         return g
 
     def reaching(self) -> "Graph":
