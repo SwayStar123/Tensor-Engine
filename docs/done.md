@@ -3281,5 +3281,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Derived rounding bound (2026-12-25).** `tensor_engine/rounding_bound.py` bounds each compared scalar's rounding
   from the recorded program (deterministic and probabilistic forms, exact-zero / last-op / sketch screens before a
   per-entry reverse pass). The graph check's two budgets, `roundoff.py`, its tests and the emulated float32 / float64
-  runs are gone; `lean_runner.check` takes the reference program's bound (no `TOL`, no overrides); `code_check`'s
-  bare-tolerance reads a literal round-off band on a tensor comparison (`HAND_ROUNDOFF`, 627 sites to shrink).
+  runs are gone; `lean_runner.check` takes the reference program's bound (no `TOL`, no overrides). Elementwise
+  backward terms come from torch's own derivative decomposition (no hand partials); each of the 23 reference
+  programs is tested against its kernel. Kill test: `python -m experiments.rounding_bound_kill_test`.

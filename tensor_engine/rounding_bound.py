@@ -21,8 +21,8 @@ absolute error (`_gradual`).
 Premises (stated, not checked): `LIBRARY_ULPS` (each elementwise library kernel's documented error); a composite kernel
 is no less accurate than its reference program (`REFERENCES`), nor an entrywise kernel's backward than torch's own
 decomposition of its derivative (`Elementwise.backward`). Second-order terms and discrete decisions (a tie broken
-differently) are outside the bound; where it is vacuous (as large as the values compared) `decide` accepts nothing.
-A function outside `TABLE` (a decomposition, a sort) refuses every scalar it reaches (`Refusal`).
+differently) are outside the bound; where it is vacuous (as large as every value compared on the recording) `decide`
+accepts nothing. A function outside `TABLE` (a decomposition, a sort) refuses every scalar it reaches (`Refusal`).
 """
 from __future__ import annotations
 
@@ -694,6 +694,7 @@ class Recording(TorchFunctionMode):
         self.slots: list[_Slot] = []
         self.slot_of: dict[int, tuple[int, int]] = {}       # a result object's slot, at the version it was made
         self.leaves: dict[int, torch.Tensor] = {}
+        self.compared = 0.0     # the largest finite value `decide` has compared on this recording
         self.gradients: list[Gradient] = []
         self.gradient_of: dict[int, tuple[Gradient, int]] = {}      # a `Gradient` output -> its target
         self.handles: list = []
@@ -1334,15 +1335,19 @@ def decide(comparisons: list[tuple[torch.Tensor, list]], scalars: int | None = N
     (below the bound); normal sketches of the probabilistic sum, shared by every comparison, whose chi-square lower
     limit is below the bound but for `FALSE_REFUSAL` (while a doubled round costs fewer passes than the entries
     left); then each remaining entry by its own reverse pass. A bound that is vacuous (not below the largest value
-    compared in the call, or not finite) accepts nothing: at such a point rounding explains any difference, so the
-    comparison has no power. ``scalars``: how many are decided together (default:
+    compared so far on the sides' recordings, `Recording.compared`, or not finite) accepts nothing: there rounding
+    explains any difference, so the comparison has no power. ``scalars``: how many are decided together (default:
     these)."""
     flats = [difference.detach().reshape(-1).double().abs() for difference, _ in comparisons]
     scalars = scalars or max(sum(flat.numel() for flat in flats), 1)
     width = scale(scalars)
-    # a bound as large as the largest value compared tells none of them from zero: vacuous, never an acceptance
-    largest = max((float(side.value.detach().abs().max()) for _, sides in comparisons for side in sides
-                   if side.value.numel()), default=0.0)
+    # a bound as large as every value its recordings have had compared tells none from zero: vacuous
+    for _, sides in comparisons:
+        for side in sides:
+            finite = side.value.detach()[torch.isfinite(side.value)]
+            if finite.numel():
+                side.recording.compared = max(side.recording.compared, float(finite.abs().max()))
+    largest = max((side.recording.compared for _, sides in comparisons for side in sides), default=0.0)
     found = [Decision(flat == 0, "exact", 0.0, 0) for flat in flats]
     left = []       # per comparison, the entries not yet decided
     for flat, (_, sides), decision in zip(flats, comparisons, found):
