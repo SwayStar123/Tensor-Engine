@@ -42,4 +42,4 @@ The definitions of P_eff (Gram participation ratio), signal share and "read" are
 - Wall time ~75 min, over the ~45 min target: the transformer n = 1024 runs took ~700 s each; no seed was dropped.
 - eta = 0.03 was blind; the MLP slow task (He2 targets) did not start learning in 2,000 steps, so it tests nothing
   beyond init. The transformer slow task reached loss ratio 0.46-0.48.
-- `out/*.json` (per-run rows) is not committed; `python run.py` regenerates it deterministically (~25 min, 4 cores).
+- `out/*.json` holds the per-run rows and `run.log` the run times; `python run.py` regenerates them (~25 min, 4 cores).
