@@ -1,7 +1,8 @@
 """Path-law spike: the Gram atom G(N, c) = (1 - c) N + c N^2 against the shipped finite-width law and the depth law.
 
 Sign step: `finite_width.SignAction` at u = 0 is G(n, 2 / (pi P_eff)), meeting at pi P_eff / 2 - 1; per read of a
-derivation, `finite_width.report`'s delivered step is the atom's. Depth: the depth axis's LP with the blocks' change
+derivation, `finite_width.report`'s delivered step is the atom's; whether its claim's reading moves any LP row
+(`probed_rows`). Depth: the depth axis's LP with the blocks' change
 sum's exponent as a right-hand-side parameter tau (0: coherent, 1: independent), walked over [0, 1]: its pieces, its
 stage values against the engine's derivations at beta = 0, 1/4, 1/2, 3/4, 1, and each rule's dual read at the actual
 log-values (log L, log G) against the cut depth law's L^e_ind (1 + (L - 1) rho)^(e_coh - e_ind) (2a00b92^).
@@ -15,7 +16,7 @@ import json
 import math
 from fractions import Fraction
 
-from tensor_engine import ADAM, derive_for, solve
+from tensor_engine import ADAM, crossover, derive_for, solve
 from tensor_engine import finite_width as fw
 from tensor_engine.assumptions import Assumptions, Beta
 from tensor_engine.effective_positions import declared
@@ -195,6 +196,28 @@ def depth(name: str, make, optimizer) -> dict:
     return out
 
 
+def probed_rows(make, optimizer, axis: str = "width") -> dict:
+    """How many of ``axis``'s LP rows move when `derive` runs with every sign-coherence reading lowered by its whole
+    gap (`solve._PROBE`, `crossover.probe` on the real axis): the claim's own-term end, were it in the LP."""
+    d, plain, _ = axis_lp(make(), optimizer, Assumptions(), axis)
+    carried: dict = {}
+    for found in d.crossovers.values():
+        for c in found:
+            if c.axis == axis and c.claim == fw.SignAction.claim:
+                carried.setdefault((c.tensor, c.quantity), set()).add((c.claim, c.leading, c.dropped))
+    probe = crossover.probe
+    crossover.probe = lambda kept, tensor, quantity, share, counts: probe(kept, tensor, quantity, share, counts, axis)
+    token = solve._PROBE.set((carried, Fraction(1)))
+    try:
+        _, lowered, _ = axis_lp(make(), optimizer, Assumptions(), axis)
+    finally:
+        solve._PROBE.reset(token)
+        crossover.probe = probe
+    ends = tightest(plain[0], axis), tightest(lowered[0], axis)
+    return {"readings_probed": len(carried), "forms": len(ends[0]), "same_forms": set(ends[0]) == set(ends[1]),
+            "rows_moved": sum(ends[0][key][1] != ends[1][key][1] for key in set(ends[0]) & set(ends[1]))}
+
+
 def head(base_uses: int = 200):
     """`tests/test_finite_width.py`'s two-read model: features (base 32) -> W1 -> d (base 64) -> head -> vocab."""
     from tensor_engine import Graph
@@ -223,7 +246,7 @@ def main():
     parser.add_argument("--out")
     parser.add_argument("--replicas", nargs="*", default=[])
     args = parser.parse_args()
-    results = {"sign_formula": sign_formula(), "sign_reads": {}, "depth": []}
+    results = {"sign_formula": sign_formula(), "sign_reads": {}, "sign_rows_probed": {}, "depth": []}
     print(json.dumps(results["sign_formula"]), flush=True)
     makers = {"head": head, **{name: (lambda name=name: replica(name)) for name in args.replicas}}
     for name, make in makers.items():
@@ -233,6 +256,10 @@ def main():
         except Exception as error:
             results["sign_reads"][name] = f"{type(error).__name__}: {error}"
         print(name, json.dumps(results["sign_reads"][name]), flush=True)
+    results["sign_rows_probed"] = {name: probed_rows(make, ADAM) for name, make in
+                                   {"head": head, "mlp2_relu": GRAPHS["mlp2_relu"],
+                                    "transformer": GRAPHS["transformer"]}.items()}
+    print(json.dumps(results["sign_rows_probed"]), flush=True)
     deep = {name: make for name, make in GRAPHS.items()
             if name.startswith(("deep", "attnres", "post_norm", "readout", "pretrained_deep", "pretrained_ngpt"))}
     for name, make in {**deep, **{name: makers[name] for name in args.replicas}}.items():

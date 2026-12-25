@@ -73,8 +73,9 @@ One `_solve_region` (relaxation, at log2-sizes 16 per axis), seconds, with `veri
   Not covered: `deep_normalized_logit` (unbounded relaxation), `deep_alpha_half` and `deep_normalized_alpha_half`
   (no solve along depth alone), `pretrained_ngpt` (the engine refuses an interior beta: no positivity classification).
 - The sign step has no such family: with the claim's readings lowered by the whole gap during `derive`
-  (`solve._PROBE`), no LP row moved on 3 models. The probe hook sits in `_Ctx.rule`, the evaluation sweep; `build`
-  does not pass through it. `crossover` and `finite_width` read evaluated rows at fixed coefficients, not the LP.
+  (`solve._PROBE`), no LP row moved on 3 models. The probe hook sits in `_EvalContext.rule`
+  (`_propagate`, the evaluation sweep); `build` does not pass through it. `crossover` and `finite_width` read
+  evaluated rows at fixed coefficients, not the LP.
 
 ## Verdict: no-go as designed
 
