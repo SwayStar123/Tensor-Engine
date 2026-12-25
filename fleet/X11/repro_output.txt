@@ -1,0 +1,19 @@
+F3b_sub_self: 'signed sum separation': STATED at=() reasons=()
+  issue: sub: a fixed linear combination whose coefficients cancel: identically zero (refuted premise: correlated operands do not cancel)
+F1_gelu_of_relu: 'symmetric activation input': STATED at=() reasons=()
+F2_relu_of_nonpositive: 'relu change unmasked': STATED at=() reasons=()  [body: relu(-(h*h)), the only relu]
+F3_odd_cancel: 'signed sum separation': STATED at=() reasons=()
+F4_sum_of_centred: 'summed terms not anticorrelated': STATED at=() reasons=()
+  issue: degenerate: act tanh reads its input fc1.weight below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^-1 vanishes there
+  issue: degenerate: act tanh_1 reads its input fc1.weight below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^-1 vanishes there
+F7_constant_weight_on_relu: 'undrawn init read as a draw': STATED at=() reasons=()
+  issue: assumed: fc2.weight's input carries fc2.weight's own row at the input's scale 1 (claims.LINEAR_INIT_COHERENT), but its own component's scale is not derived (no op path carries it): the coherent init reading overestimates
+F5_offset_of_positive: 'orthogonal addends': STATED at=() reasons=()
+F6_slice_of_padding: 'representative selection': STATED at=() reasons=()
+  issue: parameter fc1.weight reaches the loss only at positions or feature parts it reads none of
+N3_norm_of_zero_rows: REFUSED FrontendError: graph check output differs (max abs difference nan)
+N4_softmax_of_growing_scores: REFUSED FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n4 is not validated: a sum of n terms computing its logits (linear fc2.weight's forward) grows along width, on which its size changes
+N1_sigmoid_minus_half: 'offset mean not cancelled': not stated
+  decided failed: offset mean not cancelled: fails from the graph at sub: the entries resting on it read unattained
+N2_norm_of_vanishing: 'norm eps negligible': not stated
+  issue: degenerate: norm layer_norm reads its input truediv below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^-2 vanishes there
