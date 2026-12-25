@@ -11,14 +11,20 @@ allowlists found by grep (`tests/primitive_hooks.json`, `tools/code_check_allow.
 - **Generality refusals: 17 / 17 re-run, all refuse with exactly the listed first line.** Each is a refusal before
   any coefficient is produced, so none can hide a wrong coefficient. (Conformance was skipped in my script: only the
   refusal path was exercised.)
-- **Known-miss consumers: 20 test items started (`-n 4`), 18 finished in the 25 min I allowed: 13 passed, 5 xfailed,
-  0 failed, 0 XPASS.** The run was cut by my timeout before pytest printed its summary, so there is no summary line
-  and I cannot say which two items did not finish (candidates: `test_first_step_shared_scores` at 800 seeds,
-  `test_tp_primitives::test_expand_over_growing_heads_limit`). Items: `test_known_misses.py` (4),
-  `test_primitive_case_misses_are_listed`, gradient peak (2), sink attend (4), beta-half read, lineage (3), shared key
-  bias, lookup growth (3), TP expand-over.
+- **Known-miss consumers: 20 test items, all ran: 15 passed, 5 xfailed, 0 failed, 0 XPASS.** First run (`-n 4`): 18
+  finished (13 passed, 5 xfailed) before my 25 min timeout cut the summary line; the two left
+  (`test_first_step_shared_scores`, `test_tp_primitives::test_expand_over_growing_heads_limit`) re-run alone:
+  `2 passed, 6 warnings in 218.78s`. Items: `test_known_misses.py` (4), `test_primitive_case_misses_are_listed`,
+  gradient peak (2), sink attend (4), beta-half read, lineage (3), shared key bias, lookup growth (3), TP expand-over.
+- **Two "not recorded" primitive deviations measured (Adam run only, the case's own seeds):**
+  - `hyper_residual`, depth: grad A -1.725 ± 0.033, W_pre and S_pre -1.748 ± 0.034, engine -2: above by 0.25-0.28,
+    at the 0.25 allowance. Their own / delta rows sit +0.15 above an engine bound declared `upper` (inside the
+    allowance, so gated as passing).
+  - `feature_reduce`, width: param W_sum -0.666 ± 0.061 for -0.5 (below, inside the 0.3 allowance); W_mean
+    -1.437 ± 0.047 for -1.5 (above, not "measured below"). Neither is beyond the allowance on Adam; whether another
+    optimizer's run still shows them (`stale`) was not run, so I do not call them removable.
 - Not executed: second moment, dropout, dual, recurrence, transformer width head, the first-step mHC pins, the
-  TP hyper-residual entry, and every `primitive deviations` measurement (only the list-equals-cases check ran).
+  TP hyper-residual entry, and the other `primitive deviations` measurements (the list-equals-cases check and the two above ran).
 - Every todo item, findings title and code symbol the entries cite was grepped: all exist on master.
 
 ## Entries that can be removed
@@ -36,7 +42,7 @@ None found. Nothing XPASSed in what ran, and the generality lines all still refu
 3. `hyper_residual` depth grad A / W_pre / S_pre: cause "first order in copy deviation, which the bound keeps" and the
    cited finding ("mixing-only gradients are upper bounds") describe an upper bound, but the case declares the open
    side `lower` (measured **above** the engine's exponent, `hyper_residual.py:364`). The reason does not explain a
-   measurement above an upper bound. Not diagnosed further.
+   measurement above an upper bound (measured: +0.25 to +0.28 on Adam, see above). Not diagnosed further.
 4. Dangling: `docs/todo.md` O20 cites `tests/known_misses.py` 'unit gauge refusals'; no such group exists.
 
 ## Ways an entry could hide a wrong coefficient (not shown to, in any case)
@@ -46,8 +52,9 @@ None found. Nothing XPASSed in what ran, and the generality lines all still refu
   recorded"). The exposed ones that matter most are open on `lower` (measured above the engine): the 13
   `feature_softmax` experts rows and the 3 `hyper_residual` depth gradients, the latter a release primitive (mHC).
 - **Unpinned strict xfails.** `expected_miss` xfails on any miss of any size or sign. Gradient peak W_r, sink attend,
-  beta-half read (2), lineage (2), dropout attention seq and the three shared-key-bias rows are tolerated at whatever
-  they measure today; only the first-step mHC pins (1e-3) and the capped / offset groups would see a regression.
+  beta-half read (2), lineage (2) and dropout attention seq are tolerated at whatever they measure today; the
+  first-step mHC pins (1e-3), the shared-key-bias band (1.1-1.35) and the capped / offset groups would see a
+  regression.
 - **Release replica entries are not measured by the suite.** The 8 `deepseek_v41 replica width coverage` entries are
   read only by `experiments/release/replica_gate.py` (an experiment); the suite test checks parameter names only.
   They can go stale either way unnoticed, and Llama / Kimi K3 having no entries is not checked by any test (todo R9
