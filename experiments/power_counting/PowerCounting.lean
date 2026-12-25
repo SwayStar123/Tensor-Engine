@@ -427,6 +427,14 @@ theorem pooled_varies (p G : S → ℝ) (g : ℝ) (hp : 0 < ∑ s, p s) (lost : 
   simp only [hG, ← Finset.sum_mul] at lost
   exact (mul_eq_zero.mp lost).resolve_left hp.ne'
 
+/-- Nor with a fixed part added: where f + G is one constant along s, G is the one point f and the weights name
+(which a Gaussian that is not a point misses: that last step is not proved here). -/
+theorem pooled_point (p f G : S → ℝ) (t : ℝ) (hp : 0 < ∑ s, p s) (lost : ∑ s, p s * G s = 0)
+    (same : ∀ s, f s + G s = t) (s : S) : G s = (∑ s, p s * f s) / (∑ s, p s) - f s := by
+  have hG : ∀ s, G s = t - f s := fun s => by linarith [same s]
+  simp only [hG, mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul] at lost
+  rw [hG s, eq_div_of_mul_eq hp.ne' (by linear_combination lost : t * ∑ s, p s = ∑ s, p s * f s)]
+
 end Pooling
 
 /-! ### Probabilistic rules of `calculus.py`: what exists and what does not

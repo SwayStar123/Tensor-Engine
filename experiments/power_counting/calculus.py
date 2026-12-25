@@ -281,9 +281,11 @@ class Env:
                                   self.size(rest) > 0))
                 elif X.leaf and self._few(draw, side, Y):           # it met the draw from the other side
                     found.append(((draw, side, rest, False), {"conditioned"}, self.size(rest) > 0))
-        clean = [image for image in found if "overlap" not in image[1]] or found      # one that needs no premise
-        how = max((grounds for _, grounds, _ in clean), key=lambda grounds: "fresh" in grounds, default=None)
-        return found and (frozenset(source for source, _, _ in found), how, any(rows for _, _, rows in clean))
+        clean = [image for image in found if "overlap" not in image[1]] or found      # one that needs no premise,
+        clean = [image for image in clean if image[2]] or clean                       # with rows left if any has
+        how = min((sorted(grounds) for _, grounds, _ in clean), default=(),           # the same one in any order
+                  key=lambda grounds: (len(PREMISES.keys() & grounds), "fresh" not in grounds, grounds))
+        return found and (frozenset(source for source, _, _ in found), set(how), any(rows for _, _, rows in clean))
 
     def _lower(self, A, B, summed, image):
         """Lower exponent of (init part of A) x (init part of B) and what it rests on, where a rule gives one."""
