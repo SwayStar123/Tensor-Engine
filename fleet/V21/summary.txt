@@ -1,0 +1,57 @@
+graph | calls (skipped) | class: n / hard-moved / soft-only-moved
+AttentionScaledAdam | 3 (0) | criterion-free: 20 / 0 / 8 | upstream-first: 0 / 0 / 0 | order-dependent: 22 / 0 / 22
+    runs: {'order:unbounded': 14, 'sum:boxed': 2, 'downstream-weighted:boxed': 2, 'order:ok': 7, 'sum:ok': 1, 'downstream-weighted:ok': 1}
+  KILL DeepTiedAdam [depth] mu[ln_attn] = 0 (max -0.0, traded_against=True): ['reverse', 'perm2', 'perm4']
+  KILL DeepTiedAdam [depth] mu[q_norm] = 0 (max -0.0, traded_against=False): ['reverse', 'perm2', 'perm4']
+  KILL DeepTiedAdam [depth] mu[k_norm] = 0 (max -0.0, traded_against=False): ['reverse', 'perm2', 'perm4']
+  KILL DeepTiedAdam [depth] mu[W_o] = 0 (max -0.0, traded_against=True): ['reverse', 'perm2', 'perm4']
+  KILL DeepTiedAdam [depth] mu[ln_mlp] = 0 (max -0.0, traded_against=True): ['reverse']
+  KILL DeepTiedAdam [depth] mu[W_down] = 0 (max -0.0, traded_against=False): ['reverse']
+  KILL DeepTiedAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[ln_attn] = 0 (max -0.0, traded_against=True): ['reverse', 'perm1', 'perm4']
+  KILL DeepTiedAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[q_norm] = 0 (max -0.0, traded_against=False): ['reverse', 'perm1', 'perm4']
+  KILL DeepTiedAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[k_norm] = 0 (max -0.0, traded_against=False): ['reverse', 'perm1', 'perm4']
+  KILL DeepTiedAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[W_o] = -1 (max -1.0, traded_against=True): ['reverse', 'perm1', 'perm4']
+  KILL DeepTiedAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[ln_mlp] = 0 (max -0.0, traded_against=True): ['reverse', 'perm5']
+  KILL DeepTiedAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[W_down] = -1 (max -1.0, traded_against=False): ['reverse', 'perm5']
+DeepTiedAdam | 3 (0) | criterion-free: 28 / 12 / 7 | upstream-first: 0 / 0 / 0 | order-dependent: 28 / 12 / 13
+    runs: {'order:ok': 14, 'desiderata:ok': 6, 'sum:ok': 2, 'downstream-weighted:ok': 2, 'order:unbounded': 7, 'sum:boxed': 1, 'downstream-weighted:boxed': 1}
+  KILL DeepTransformerAdam [depth] mu[ln_attn] = 0 (max -0.0, traded_against=True): ['reverse', 'perm2', 'perm4']
+  KILL DeepTransformerAdam [depth] mu[q_norm] = 0 (max -0.0, traded_against=False): ['reverse', 'perm2', 'perm4']
+  KILL DeepTransformerAdam [depth] mu[k_norm] = 0 (max -0.0, traded_against=False): ['reverse', 'perm2', 'perm4']
+  KILL DeepTransformerAdam [depth] mu[W_o] = 0 (max -0.0, traded_against=True): ['reverse', 'perm2', 'perm4']
+  KILL DeepTransformerAdam [depth] mu[ln_mlp] = 0 (max -0.0, traded_against=True): ['reverse']
+  KILL DeepTransformerAdam [depth] mu[W_down] = 0 (max -0.0, traded_against=True): ['reverse']
+  KILL DeepTransformerAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[ln_attn] = 0 (max -0.0, traded_against=True): ['reverse']
+  KILL DeepTransformerAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[q_norm] = 0 (max -0.0, traded_against=False): ['reverse']
+  KILL DeepTransformerAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[k_norm] = 0 (max -0.0, traded_against=False): ['reverse']
+  KILL DeepTransformerAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[W_o] = -1 (max -1.0, traded_against=True): ['reverse']
+  KILL DeepTransformerAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[ln_mlp] = 0 (max -0.0, traded_against=True): ['reverse', 'perm4']
+  KILL DeepTransformerAdam [{'depth': Fraction(1, 1), 'width': Fraction(1, 1)}] mu[W_down] = -1 (max -1.0, traded_against=True): ['reverse', 'perm4']
+DeepTransformerAdam | 3 (0) | criterion-free: 28 / 12 / 8 | upstream-first: 0 / 0 / 0 | order-dependent: 31 / 12 / 15
+    runs: {'order:ok': 14, 'desiderata:ok': 6, 'sum:ok': 2, 'downstream-weighted:ok': 2, 'order:unbounded': 7, 'sum:boxed': 1, 'downstream-weighted:boxed': 1}
+GptAdam | 1 (0) | criterion-free: 28 / 0 / 8 | upstream-first: 0 / 0 / 0 | order-dependent: 29 / 0 / 16
+    runs: {'order:unbounded': 7, 'sum:boxed': 1, 'downstream-weighted:boxed': 1}
+MlpAdam | 1 (0) | criterion-free: 5 / 0 / 4 | upstream-first: 0 / 0 / 0 | order-dependent: 4 / 0 / 4
+    runs: {'order:unbounded': 3, 'order:ok': 4, 'sum:ok': 1, 'downstream-weighted:boxed': 1}
+MlpMuon | 1 (0) | criterion-free: 5 / 0 / 4 | upstream-first: 0 / 0 / 0 | order-dependent: 4 / 0 / 4
+    runs: {'order:unbounded': 3, 'order:ok': 4, 'sum:ok': 1, 'downstream-weighted:boxed': 1}
+  KILL MlpPositionsAdam [positions] sigma[W_in] = 0 (max -0.0, traded_against=False): ['sum:face:ok']
+  KILL MlpPositionsAdam [positions] mu[W_in] = 0 (max -0.0, traded_against=True): ['sum:face:ok']
+  KILL MlpPositionsAdam [width] sigma[W_in] = 0 (max -0.0, traded_against=False): ['sum:face:ok']
+  KILL MlpPositionsAdam [width] mu[W_in] = 0 (max -0.0, traded_against=True): ['sum:face:ok']
+  KILL MlpPositionsAdam [positions] sigma[W_in] = 0 (max -0.0, traded_against=False): ['sum:face:ok']
+  KILL MlpPositionsAdam [positions] mu[W_in] = 0 (max -0.0, traded_against=True): ['sum:face:ok']
+  KILL MlpPositionsAdam [width] sigma[W_in] = 0 (max -0.0, traded_against=False): ['sum:face:ok']
+  KILL MlpPositionsAdam [width] mu[W_in] = 0 (max -0.0, traded_against=True): ['sum:face:ok']
+MlpPositionsAdam | 6 (0) | criterion-free: 10 / 8 / 0 | upstream-first: 0 / 0 / 0 | order-dependent: 20 / 16 / 0
+    runs: {'order:unbounded': 19, 'order:ok': 23, 'sum:ok': 6, 'downstream-weighted:boxed': 4, 'downstream-weighted:ok': 2}
+MlpSgd | 1 (0) | criterion-free: 5 / 0 / 4 | upstream-first: 0 / 0 / 0 | order-dependent: 4 / 0 / 4
+    runs: {'order:unbounded': 3, 'order:ok': 4, 'sum:ok': 1, 'downstream-weighted:boxed': 1}
+  KILL PrenormTanhHalfSgd [width] mu[U] = 0 (max -0.0, traded_against=True): ['perm2']
+  KILL PrenormTanhHalfSgd [width] mu[W] = -1 (max -1.0, traded_against=False): ['perm2']
+PrenormTanhHalfSgd | 3 (0) | criterion-free: 11 / 2 / 2 | upstream-first: 0 / 0 / 0 | order-dependent: 4 / 1 / 1
+    runs: {'order:ok': 19, 'desiderata:ok': 6, 'sum:ok': 3, 'downstream-weighted:ok': 2, 'order:unbounded': 2, 'downstream-weighted:boxed': 1}
+TransformerAdam | 1 (0) | criterion-free: 12 / 0 / 10 | upstream-first: 0 / 0 / 0 | order-dependent: 28 / 0 / 27
+    runs: {'order:unbounded': 7, 'sum:boxed': 1, 'downstream-weighted:boxed': 1}
+TOTAL | criterion-free: 152 / 34 / 55 (still 63, traded-against 82) | upstream-first: 0 / 0 / 0 (still 0, traded-against 0) | order-dependent: 174 / 41 / 106 (still 27, traded-against 0)
+criterion-free and not traded against by a later stage's dual: 70 / 15 / 12
