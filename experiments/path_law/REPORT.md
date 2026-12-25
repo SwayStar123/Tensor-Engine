@@ -8,19 +8,22 @@ Scripts: `stage0.py` (family export, cost, cells, path mix), `generic_point.py` 
 
 `solve._cone_family` over every axis of the model, with the engine's own rows, case splits and pins.
 
-| models | exported | None |
+| models | exported (floated and held) | None |
 |---|---|---|
-| zoo, 26 grid graphs (adam) | 26 floated, 26 held | 0 |
-| replicas | RESULTS_REPLICAS | 0 |
+| zoo, 26 grid graphs (adam) | 26 and 26 | 0 |
+| replica goldens, 9 (V4.1: adam, muon, dual, head-wise; K3: adam, muon, dual, hyperp, moonlight) | 9 and 9 | 0 |
 
-- A reserved axis no row reads (`@reserved` appended to the axes) goes through `_cone_family` unchanged (zoo: 26 of 26).
+The engine's own `_cone_family` calls (coupled components only) also all export: 18 on the replicas, 20 on the zoo.
+
+- A reserved axis no row reads (`@reserved` appended to the axes) goes through `_cone_family` unchanged (zoo 26 of
+  26, replicas 8 of 8 tried).
 - It is the LP of the last build only. One `derive` makes 18 to 56 lexicographic solves along depth alone (zoo), over
   rebuilt rows, staged solves and case splits; the family holds none of that fixed point.
 - Not the full LP on 20 of 26 zoo graphs: every init is pinned to its per-axis product unless a fan crosses (the
   MoE graphs, hourglass, readout stacks; both replicas float every init, 0 pins).
-- The case splits matter: the relaxation's optimum misses 2 splits on V4.1 floated (6 on `deep_normalized_alpha_half`,
-  2 on `pretrained_deep`), and the depth relaxation is unbounded on `deep_normalized_logit`. Those need
-  `_explore_branched_relaxation`, not one `_solve_region`.
+- The case splits matter: the relaxation's optimum misses 2 splits on all four V4.1 goldens floated (6 on
+  `deep_normalized_alpha_half`, 2 on `pretrained_deep`), and the depth relaxation is unbounded on
+  `deep_normalized_logit`. Those need `_explore_branched_relaxation`, not one `_solve_region`.
 - Regions and `verify_atlas` cover the nonnegative orthant. A constant below 1 has a negative log: outside it.
 
 ## 2. Chain
@@ -39,20 +42,23 @@ So rows are justified at one ray per certificate. What changes for a path law:
 
 ## 3. Cost
 
-One `_solve_region` (relaxation, at log2-sizes 16 per axis), seconds, with `verify_region` beside it:
+One `_solve_region` (relaxation, every log2-size 4), seconds, with `verify_region` beside it; the replicas ran four
+at a time on 4 cores:
 
 | model | variables | rows | free | k as built | k = 10 | k = 20 | verify |
 |---|---|---|---|---|---|---|---|
 | zoo (26) | 32 to 576 | 62 to 1,372 | 1 to 44 | 0.002 to 0.37 | 0.003 to 0.19 | 0.005 to 0.46 | 0.014 to 0.36 |
-| Kimi K3 adam | 935 | 2,440 | 115 | 0.47 to 0.99 | 0.40 to 0.74 | 0.67 to 0.80 | 0.62 to 1.24 |
-| DeepSeek-V4.1 adam | 2,029 | 5,940 | 150 | 1.34 to 1.97 | 1.37 to 2.09 | 2.27 to 2.60 | 1.78 to 2.06 |
+| Kimi K3 (5) | 935 to 955 | 2,434 to 2,440 | 60 to 115 | 0.42 to 1.35 | 0.40 to 1.39 | 0.50 to 1.59 | 0.64 to 1.82 |
+| V4.1 (4) | 2,003 to 2,029 | 5,850 to 5,940 | 83 to 150 | 1.34 to 3.19 | 1.25 to 3.49 | 1.22 to 4.05 | 1.29 to 3.47 |
 
 - The parameter count costs little (20 parameters: at most 1.6x). The point's digits cost a lot (exact vertex
   reconstruction, `lp.rational_point`): at log-sizes rounded to 1e-6, `attnres` 0.34 -> 15.4 s and
   `deep_modern_tied_pos` 0.027 -> 0.63 s; on K3 one solve at a point of denominator 4096 took 345 s against 0.7 s.
 - Cells crossed (no '@' axis exists yet, so these are the homogeneous cones): width 256 -> 2048 and depth 4 -> 32
-  each cross 1 cell on every zoo graph and on V4.1 (floated and held), except `moe_fixed_top` floated (2 on width).
-  K3 adam: floated 2 on width (the base point sits on a wall), 1 on depth; held 1 and 1.
+  each cross 1 cell on every zoo graph and on V4.1 adam (floated and held), except `moe_fixed_top` floated (2 on
+  width). K3 adam: floated 2 on width (the base point sits on a wall), 1 on depth; held 1 and 1. V4.1 muon floated
+  leaves its base cell on width; the next cell's solve was stopped unfinished after 6 minutes. The other six
+  goldens' paths were not walked.
 - Crossovers whose located meeting lies on an 8x path from the base build, each a breakpoint a '@' axis would add:
   V4.1 34 of 40 `sign_update_coherence` reads along width (and 8 of 8 routed along experts); K3 37 of 42 (8 of 8).
 - Path mix on V4.1 (adam): width 153 rows reached, all 153 mixed (640 reaches, all tied, 108 on a cycle, 52
