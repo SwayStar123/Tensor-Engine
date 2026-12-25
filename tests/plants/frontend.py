@@ -12,7 +12,7 @@ from unittest import mock
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, frontend, linting, parameterize
+from tensor_engine import ADAM, Mono, derive, frontend, linting, parameterize, symbolic_extents
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
 from tensor_engine.model_zoo.torch_models import MLP
@@ -447,6 +447,24 @@ def _stand_in_leaf():
 
 
 SEQUENCE = torch.randn(4, 16, 3)
+
+
+class _Body(nn.Module):
+    def __init__(self, body):
+        super().__init__()
+        self.body = body
+        self.register_buffer("table", torch.randn(16, 3))
+
+    def forward(self, x):
+        return self.body(self, x)
+
+
+def _literal_reads(body, runs: bool) -> None:
+    """`_Builder.literal_reads` on a symbolic run of ``body`` traced at T = 16, the model running past it or not."""
+    gm = torch.fx.symbolic_trace(_Body(body))
+    run = symbolic_extents.run(gm, {"x": SEQUENCE}, {"x": {0: "batch", 1: "pos"}}, str)
+    _Builder.literal_reads(SimpleNamespace(symbolic_runs={0: run}, gms=[gm], records=[{"x": SEQUENCE}],
+                                           graph_is_model=lambda k, inputs: True if runs else None))
 SHORT = SEQUENCE[:, :8].contiguous()
 
 
@@ -527,6 +545,19 @@ PLANTS = {
         Plant(fault=lambda body=body: _dynamo(body, SEQUENCE), raises=FrontendError,
               clean=lambda: _dynamo(_same_when_long, SEQUENCE))
         for body in (_harmonic, _rerouted_when_long, _opaque_when_long)),
+    # a scale 1 + T // 100, equal at every replay point of T = 16
+    "tensor_engine.frontend:_Builder.symbolic_constant": Plant(
+        fault=lambda: _extents(lambda m, x: m.head(m.proj(x) * (x.shape[1] // 100 + 1)), SEQUENCE,
+                               objective=CROSS_ENTROPY),
+        clean=lambda: _extents(lambda m, x: m.head(m.proj(x) * ((2 * x.shape[1] + 2) // (x.shape[1] + 1))), SEQUENCE,
+                               objective=CROSS_ENTROPY), raises=FrontendError),
+    # a tensor of 1 + T // 100, read as the literal 1, where the model runs at T = 100; a table of 16 rows, where it
+    # raises at T = 17; a literal read of a root, outside the guard language
+    "tensor_engine.frontend:_Builder.literal_reads": tuple(
+        Plant(fault=lambda body=body: _literal_reads(body, True),
+              clean=lambda: _literal_reads(lambda m, x: x + m.table, False), raises=FrontendError)
+        for body in (lambda m, x: x * x.new_tensor(x.shape[1] // 100 + 1.0),
+                     lambda m, x: x * x.new_tensor(x.shape[1] ** 0.5))),
     "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": tuple(
         Plant(fault=lambda e=e: _stand_in_leaf()(e), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
               raises=ValueError) for e in ("batch", None)),       # no input's axis: the stand-in is declined

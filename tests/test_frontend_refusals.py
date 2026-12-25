@@ -510,6 +510,36 @@ def test_layer_norm_eps_read_from_a_shape_is_certified(eps, reason):
         _extents(body, torch.randn(4, 6, 3), objective=CROSS_ENTROPY)
 
 
+def _sparse_eps(m, x):
+    h = m.proj(x)
+    return m.head(F.layer_norm(h, h.shape[-1:], eps=1e-5 * (1 + x.shape[1] // 100)))
+
+
+@pytest.mark.parametrize("body, reason", [
+    (lambda m, x: m.head(m.proj(x) * (x.shape[1] // 100 + 1)), r"is 1 as traced, 2 at x's axis 1 = 100"),
+    (lambda m, x: m.head(m.proj(x) * ((x.shape[0] + 100) // 100)), r"is 1 as traced, 2 at x's axis 0 = 100"),
+    (lambda m, x: m.head(m.proj(x) * (1 + (x.shape[1] % 8) * (x.shape[1] % 17))),
+     r"is 1 as traced, 106 at x's axis 1 = 15"),
+    (_sparse_eps, r"layer_norm: mul is 1e-05 as traced, 2e-05 at x's axis 1 = 100"),
+], ids=["position_quotient", "batch_quotient", "two_periods", "norm_eps"])
+def test_a_scalar_equal_at_the_replay_points_only_is_refused(body, reason):
+    """A baked scalar equal at B - 1, 2B + 1, T // 2 and T + 1 (B = 4, T = 16) and different further out: its exact
+    expression over the extents is falsified."""
+    with pytest.raises(FrontendError, match=reason):
+        _extents(body, torch.randn(4, 16, 3), objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("scale", [
+    lambda b, t: t // t,
+    lambda b, t: (2 * t + 2) // (t + 1),
+    lambda b, t: (b * t) // t - b + 1,
+], ids=["quotient_of_itself", "doubled_quotient", "cancelled_batch"])
+def test_a_scalar_constant_in_the_extents_is_proved(scale):
+    """Extent arithmetic that is one number at every extent: simplified, or proved by the core."""
+    _extents(lambda m, x: m.head(m.proj(x) * scale(x.shape[0], x.shape[1])), torch.randn(4, 16, 3),
+             objective=CROSS_ENTROPY)
+
+
 def _harmonic(m, x):
     n = sum(1.0 / (t + 1) for t in range(x.shape[1]))     # unrolled by Dynamo under a guard on T
     return m.head(m.proj(x) / n)

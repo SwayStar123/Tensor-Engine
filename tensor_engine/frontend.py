@@ -70,7 +70,7 @@ from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
-from . import aten_lowering, certified, shape_guards
+from . import aten_lowering, certified, shape_guards, symbolic_extents
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
@@ -5007,6 +5007,7 @@ class _Builder:
         self.streams: dict[str, Value] = {}        # stack container -> its stream value
         self._ancestors: dict = {}                 # `ancestors`
         self.certified: dict[str, list] = {}       # fx node -> its `extent_free` replays
+        self.symbolic_runs: dict[int, symbolic_extents.Run] = {}       # build -> `symbolic_run`
         self.handed_on: list[tuple] = []           # `note_feedback`
         self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
@@ -5726,6 +5727,7 @@ class _Builder:
                 self.traced.tensor_nodes[name] = n1.name
                 self.record_layout(value)
                 self.observe(name)
+        self.literal_reads()
         self.current_stack = None
         streams = {stack_stream(prefix) for prefix in self.stacks}      # measured at the stack (`validate`)
         observed = (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys()
@@ -7892,7 +7894,8 @@ class _Builder:
         position axes cut to n // 2 (2 for n = 1) and grown to n + 1, where it holds the record on the index range both cover (a number:
         equals it). Returns the tensor values; refuses naming the input or extent otherwise, or when a replay fails
         (state or an in-place write the record does not show fails the first replay). A finite check: a value equal at
-        those extents and not at others (``min(B, c)``, c < n) passes (`docs/todo.md`)."""
+        those extents and not at others (``min(B, c)``, c < n) passes (`docs/todo.md`), but for a scalar, which is also
+        proved one number at every extent (`symbolic_constant`)."""
         if m.name in self.certified:
             return self.certified[m.name]
         input_free = self.input_free(m)
@@ -7907,8 +7910,57 @@ class _Builder:
                     f"{what}: {m.name} is computed from the runtime {extent} extent: its traced value would be "
                     "baked in as Θ(1)")
             replays.append(value)
+        if not input_free and not isinstance(self.records[0][m.name], torch.Tensor):
+            self.symbolic_constant(m, what)
         self.certified[m.name] = [value for value in replays if isinstance(value, torch.Tensor)]
         return self.certified[m.name]
+
+    def symbolic_constant(self, m, what: str) -> None:
+        """Refuse scalar fx node ``m`` unless its exact expression over the batch and position extents is one number
+        at every extent in each build (`symbolic_extents.Run.refutation`)."""
+        for k in range(len(self.gms)):
+            reason = self.symbolic_run(k).refutation(self.groups[m.name][k].name)
+            if reason is not None:
+                raise FrontendError(f"{what}: {m.name} {reason}: its traced value would be baked in as Θ(1)")
+
+    def symbolic_run(self, k: int) -> symbolic_extents.Run:
+        """Build k's graph run once on symbolic batch and position extents (`symbolic_extents.run`), made at the first
+        scalar certified: only for a graph reading a size."""
+        if k not in self.symbolic_runs:
+            inputs = [p.name for p in self.gms[k].graph.nodes if p.op == "placeholder"]
+            bases = dict(zip(inputs, (p.name for p in self.gms[0].graph.nodes if p.op == "placeholder")))
+            dynamic = {name: {j: role for j, c in enumerate(self.layouts.get(bases[name], ""))
+                              if (role := LAYOUT_ROLES.get(c)) in ("batch", "pos")} for name in inputs}
+            states = generator_states()
+            try:
+                with _state_restored(self.raw_modules[k][""]):
+                    self.symbolic_runs[k] = symbolic_extents.run(self.gms[k], self.records[k], dynamic, bases.get)
+            finally:
+                restore_generators(states)
+        return self.symbolic_runs[k]
+
+    def literal_reads(self) -> None:
+        """Refuse a literal read in a symbolic run (`symbolic_run`): a guard ``expression == its traced value`` false
+        at extents above the traced ones where the model runs (`graph_is_model`), so an op took a value computed from
+        an extent as a literal, which the engine bakes in. Where the model raises, the guard is the model's own domain
+        (a table of T rows)."""
+        for k, run in self.symbolic_runs.items():
+            inputs = [p for p in self.gms[k].graph.nodes if p.op == "placeholder"]
+            bases = dict(zip(inputs, (p.name for p in self.gms[0].graph.nodes if p.op == "placeholder")))
+            try:
+                literals = run.literal_reads()
+            except (symbolic_extents.Unread, shape_guards.Unsolved) as error:
+                raise FrontendError("the graph's run on symbolic extents holds a guard the engine cannot solve over "
+                                    f"the runtime extents ({error})") from None
+            for guard, points in literals:
+                for point in points:
+                    sizes = {run.axes[s]: size for s, size in point.items()}
+                    resized = [_resized(x, {j: sizes[bases[p], j] for j in range(x.dim()) if (bases[p], j) in sizes})
+                               if isinstance(x := self.records[k][p.name], torch.Tensor) else x for p in inputs]
+                    if self.graph_is_model(k, resized) is not None:
+                        raise FrontendError(f"the graph holds only where {guard}, false at {run.where(point)}, where "
+                                            "the model runs: a value computed from a runtime extent is read as a "
+                                            "literal, which would be baked in")
 
     def value_free(self, nodes, what: str) -> None:
         """Refuse fx ``nodes``, whose traced values would be baked in, if they are computed from a model input's values
