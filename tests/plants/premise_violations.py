@@ -35,6 +35,8 @@ def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, resid
         y = g.residual(x, branch, "y", normalized="step")
     else:
         if fault:
+            if wrapper == "constant":
+                x = g.zero(x, "zeroed")
             x = g.offset(g.scale(x, shrink, "small"), "translated", value=1.0)
             x = g.scale(x, shrink if wrapper == "scale" else ONE, "reflected", base_factor=-2.0)
             if wrapper == "bias":
@@ -49,14 +51,37 @@ def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, resid
 
 
 def _plant(written, reading, why, clean, **fault):
-    """``reading`` of `model` (``fault``) finds ``why``; of its ``clean`` twin, nothing."""
+    """``reading`` of `model` (``fault``) finds what ends in ``why``; of its ``clean`` twin, nothing."""
     def run(**kwargs):
         d = derive_for(model(written=written, **kwargs), ADAM)
         op = d.graph.tensors["y"].producer
         out = of(op).defn(op).out
         return reading(fold.projected_write(op, out), d) if written else reading(op, d, normalise.parts(out))
-    return Plant(lambda: run(**fault), lambda: run(**clean), fired=lambda found: found is not None and why in found[0],
+    return Plant(lambda: run(**fault), lambda: run(**clean), fired=lambda found: found is not None and found[0].endswith(why),
                  silent=lambda found: found is None)
+
+
+def tiled(mixed: bool):
+    """A layer norm over ``r`` of ``h`` features copied along ``r`` (``mixed``: beside as many fresh ones)."""
+    g = Graph()
+    i, h, r, k = (g.dim(name, **size) for name, size in (("in", {"base_size": 8}), ("h", {"width": 1, "base_size": 64}),
+                                                         ("r", {"width": 1, "base_size": 64}), ("k", {"base_size": 8})))
+    data = g.input("x", i, encoding="dense")
+    x, over = g.expand(g.linear(data, h, "W_in"), (h, r), "copied", new=(1,)), r
+    if mixed:
+        over = g.dim("joined", width=1, base_size=128)
+        x = g.concat([x, g.linear(data, (h, r), "W_varying")], (h, over), "mixed")
+    x.layout = ("batch", g.counts.seq, h, over)
+    y = g.norm(x, "y", kind="layer", over=(over,), eps=1e-6)
+    g.loss(g.linear(g.reshape(y, (g.dim("flat", width=2, base_size=64 * over.base_size),), "flat"), k, "W_out"),
+           CROSS_ENTROPY)
+    return g
+
+
+def _centred(graph):
+    d = derive_for(graph, ADAM)
+    op = d.graph.tensors["y"].producer
+    return normalise.centred_share_failure(op, d, normalise.parts(of(op).defn(op).out))
 
 
 def _ray(shrink):
@@ -100,9 +125,12 @@ PLANTS = {
     "tensor_engine.exponents:nonnegative_ray": Plant(
         lambda: _equality_ray(ONE), lambda: _equality_ray(Mono.of(width=1, heads=1)),
         fired=bool, silent=lambda ray: ray is None),
-    "tensor_engine.defn.normalise:centred_share_failure": tuple(
-        _plant(False, normalise.centred_share_failure, "leaves only a smaller RMS", clean)
-        for clean in ({"fault": False}, {"shrink": ONE})),
+    "tensor_engine.defn.normalise:centred_share_failure": (
+        _plant(False, normalise.centred_share_failure, "leaves only a smaller RMS", {"shrink": ONE}),
+        _plant(False, normalise.centred_share_failure, "removes its nonzero constant at init", {"shrink": ONE},
+               wrapper="constant"),
+        Plant(lambda: _centred(tiled(False)), lambda: _centred(tiled(True)), silent=lambda found: found is None,
+              fired=lambda found: found is not None and "every entry in each statistic is an exact copy" in found[0])),
     "tensor_engine.defn.fold:write_correlation_failure": (
         # a rectified (not fresh) remainder of the copy's size may correlate with the stream either way: unproved
         _plant(True, fold.write_correlation_failure, "the centred remainder does not dominate it", OPEN),

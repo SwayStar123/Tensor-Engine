@@ -3,6 +3,8 @@
 injective selection (`measurable.selects_once`) and of reading a stream's start as executed (`Graph.executed`)."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from tensor_engine import Mono, measurable
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -39,15 +41,23 @@ def _stream(both: bool):
     return g._executed()
 
 
-def _over_two(sliced_both: bool):
-    """`measurable.uncorrelated_over` two summed axes: a projection's output over both, else a vector broadcast along
-    one of them (only the projection's axis is sliced by a certified flip)."""
+def _over(sliced_both: bool, axes=(0, 1), grown: bool = False):
+    """`measurable.uncorrelated_over` ``axes``: a projection's output over both (plus a zero-init bias where
+    ``grown``), else a vector broadcast along the second (only the projection's axis is sliced by a certified flip)."""
     g = Graph()
     d_in, a, b = g.dim("in"), g.dim("a", width=1), g.dim("b", width=1)
     h = g.linear(g.input("x", d_in, encoding="dense"), (a,), "V")
     t = g.linear(h, (a, b), "W") if sliced_both else g.expand(h, (a, b), "t", new=(1,))
+    t = g.bias(t, "b") if grown else t
     g.loss(g.linear(t, g.dim("out"), "head"))
-    return measurable.uncorrelated_over(measurable.analyse(g), t, (0, 1))
+    return measurable.uncorrelated_over(measurable.analyse(g), t, axes)
+
+
+def _unsettled(certificate):
+    """``certificate`` at W2 h, h's atoms unknown (as a stream unsettled within the sweep budget leaves them)."""
+    def unknown(facts, op):
+        return certificate(replace(facts, atoms={**facts.atoms, op.inputs[0].name: None}), op)
+    return _read(unknown, False, lambda g, h: g.linear(h, g.dim("out"), "W2"))
 
 
 def _summed(shape: str):
@@ -71,10 +81,17 @@ def _summed(shape: str):
 PLANTS = {
     "tensor_engine.measurable:uncorrelated_inputs": (Plant(lambda: _summed("stream"), lambda: _summed("fresh")),
         Plant(lambda: _summed("scalar"), lambda: _summed("fresh"))),
-    "tensor_engine.measurable:uncorrelated_over": Plant(lambda: _over_two(False), lambda: _over_two(True)),
-    "tensor_engine.measurable:independent_where_read": Plant(
-        lambda: _read(measurable.independent_where_read, True, lambda g, h: g.linear(h, g.dim("out"), "W2")),
-        lambda: _read(measurable.independent_where_read, False, lambda g, h: g.linear(h, g.dim("out"), "W2"))),
+    "tensor_engine.measurable:uncorrelated_over": (
+        Plant(lambda: _over(False), lambda: _over(True)),
+        Plant(lambda: _over(False, (1,)), lambda: _over(True, (1,))),
+        Plant(lambda: _over(True, grown=True), lambda: _over(True))),
+    "tensor_engine.measurable:independent_where_read": tuple(
+        Plant(fault, lambda: _read(measurable.independent_where_read, False, lambda g, h: g.linear(h, g.dim("out"),
+                                                                                                   "W2")))
+        for fault in (
+            lambda: _read(measurable.independent_where_read, True, lambda g, h: g.linear(h, g.dim("out"), "W2")),
+            lambda: _read(measurable.independent_where_read, False, lambda g, h: g.add(h, h, "doubled")),
+            lambda: _unsettled(measurable.independent_where_read))),
     "tensor_engine.measurable:symmetric_input": Plant(
         lambda: _read(measurable.symmetric_input, True, lambda g, h: g.act(h, "relu", name="a")),
         lambda: _read(measurable.symmetric_input, False, lambda g, h: g.act(h, "relu", name="a"))),

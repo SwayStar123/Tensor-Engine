@@ -79,7 +79,7 @@ PLANTS = {
         DerivationError),
     "tensor_engine.bound_types:Lowered.__post_init__": guards(
         Lowered, ((ONE,), "x read", WITNESS.token), ((((ONE,), "x read", None),)), DerivationError),
-    "tensor_engine.bound_types:lower": guards(lower, ([ONE], "x read", True), (([UPPER_ONLY], "x read", True),),
+    "tensor_engine.bound_types:lower": guards(lower, ([UPPER_ONLY], "x read", False), (([UPPER_ONLY], "x read", True),),
                                               DerivationError),
     "tensor_engine.claims.attainment:Unattained.upper": guards(
         _upper, ("selected_rms", "forward"), (("selected_rms", "nowhere"),), DerivationError),
@@ -93,6 +93,6 @@ PLANTS = {
         # at init, two contributions through no fresh weight, neither above the other: no witness
         _witness("dominance", (hourglass, "init"), (prenorm_mlp_stack, "init")),
         _witness("fresh", (two_heads, "init"), (prenorm_mlp_stack, "init")),
-        # a fresh weight's sign symmetry is its init's: no witness at the training scale
-        _witness("fresh", (two_heads, "init"), (two_heads, "training"))),
+        # past init only dominance witnesses, and the training-scale sum has none
+        _witness("dominance", (hourglass, "init"), (hourglass, "training"))),
 }
