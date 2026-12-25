@@ -1933,7 +1933,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "nonpositive_share": "core.witness",  # Propagation refuses any ray with a positive built share
     "norm_epsilon": "primitives.norm.Norm.norm",
     "optimizer_betas": "calculus.check_betas",
-    "orthogonal_draws": "primitives.base.sign_symmetric_draw",     # i.i.d. zero-mean or Haar: no cross moments
+    "orthogonal_draws": "provenance.drawn",     # False: read anyway, stated "undrawn init read as a draw"
     "positive_clip_threshold": "score_clip.ScoreClip.__init__",
     "positive_drop_keep": ("primitives.dropout.Dropout.dropout", "defn.mask.probability"),
     "positive_input_floor": "primitives.act.range_premises",
