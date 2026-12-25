@@ -916,9 +916,8 @@ class Recording(TorchFunctionMode):
             with self.pause(), _sensitive() if sensitive else contextlib.nullcontext():
                 yield
         except RuntimeError as error:
-            if "derivative for" not in str(error):
-                raise
-            raise Refusal(f"a kernel's backward is not differentiable ({error})") from error
+            missing = "derivative for" in str(error)     # torch's words for a backward with no derivative
+            raise Refusal(f"a kernel's backward is not differentiable ({error})") if missing else error
         finally:
             self.active = None
 

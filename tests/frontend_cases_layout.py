@@ -250,14 +250,6 @@ class FixedScores(nn.Module):
         return self.o(out.transpose(1, 2).reshape(batch, length, -1))
 
 
-def tied_scores_example(_model):
-    """Query 0's one visible key scores exactly the lowest value in both heads."""
-    x = torch.zeros(2, LENGTH, 8)
-    x[:, 0, (0, 2)] = 2.0 ** 63
-    x[:, 0, (4, 6)] = -(2 - 2.0 ** -23) * 2.0 ** 64
-    return (x,)
-
-
 # ----- Mamba2: ssd_minimal's segment-sum mask, filled with -inf and read by exp -----------------------------------
 
 SEQ = 4

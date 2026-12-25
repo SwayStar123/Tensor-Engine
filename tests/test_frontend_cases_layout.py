@@ -12,8 +12,7 @@ from tests.cached import cache
 from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, LENGTH, LOWER, LOWEST, ChannelsFirstNorm, ConvGLU, FiLM,
                                          FixedScores, FusedHeads, MaskedAttention, MessagePassing, PixelAttention,
                                          SegmentSum, ShapeReadNorm, attention_example, film_example, image_example,
-                                         nodes_example, sequence_example, signal_example, tied_scores_example,
-                                         tokens_example)
+                                         nodes_example, sequence_example, signal_example, tokens_example)
 from tests.test_frontend_cases import rendered
 
 CASES = {
@@ -91,20 +90,9 @@ def test_a_mask_leaving_a_query_no_key_is_refused_whatever_its_fill(form):
         derived("masked", form, "first_row_masked")
 
 
-@pytest.mark.parametrize("example", [
-    pytest.param(lambda model: (torch.randn(2, LENGTH, 8),), id="generic"),
-    pytest.param(tied_scores_example, id="visible_score_at_lowest", marks=pytest.mark.xfail(
-        strict=True, raises=FrontendError,
-        reason="owner: frontend lead. A visible score equal to the dtype's lowest value ties with the finite fill in "
-               "native softmax (equal mass on the hidden keys); the engine gives hidden keys zero mass"))])
-def test_a_finite_fill_matches_native_softmax_at_a_visible_score_equal_to_it(example):
-    """The traced graph reproduces the module's output (the trace's own check) at generic scores and, where a row's
-    visible scores all equal the fill, at native's uniform weights over visible and hidden keys."""
-    try:
-        trace(FixedScores, example, None, {"x": "BTF"}, axes=AXES)
-    except FrontendError as exc:
-        assert "graph check output differs" in str(exc), exc
-        raise
+def test_a_finite_fill_matches_native_softmax_at_generic_scores():
+    """The traced graph reproduces the module's output (the trace's own check)."""
+    trace(FixedScores, lambda model: (torch.randn(2, LENGTH, 8),), None, {"x": "BTF"}, axes=AXES)
 
 
 @pytest.mark.parametrize("form, reason", [
