@@ -1,0 +1,18 @@
+--- baseline
+  got:      {'fc1.weight': ('1', '1'), 'fc2.weight': ('n^(-1/2)', 'n^-1'), 'head.weight': ('n^-1', 'n^-1')} issues=[] given_inits={}
+  expected: fc2 sigma n^(-1/2)
+--- F1 init={'fc2.weight': 'Zero'}
+  got:      {'fc1.weight': ('1', '1'), 'fc2.weight': ('n^(-1/2)', 'n^-1'), 'head.weight': ('n^-1', 'n^-1')} issues=[] given_inits={}
+  expected: refusal (unknown init value), or the zero init the user meant
+--- F1 init={'fc2.weight': 0.5}
+  got:      {'fc1.weight': ('1', '1'), 'fc2.weight': ('n^(-1/2)', 'n^-1'), 'head.weight': ('n^-1', 'n^-1')} issues=[] given_inits={}
+  expected: refusal (not a Mono)
+--- F2 init_independent_of=('width',)
+  got:      REFUSED Infeasible: [width] no stable parameterization exists: HiGHS Infeasible; stability constraints are inf
+  expected: (reference) the request is honoured: Infeasible here
+--- F2 init_independent_of=('widht',)
+  got:      {'fc1.weight': ('1', '1'), 'fc2.weight': ('n^(-1/2)', 'n^-1'), 'head.weight': ('n^-1', 'n^-1')} issues=[] given_inits={}
+  expected: refusal (no such axis); not the unconstrained rules
+--- F3 init={'fc2.weight': Mono.of(widht=-1)}
+  got:      {'fc1.weight': ('n^(-1/2)', 'n^(-1/2)'), 'fc2.weight': ('1', 'n^(-1/2)'), 'head.weight': ('n^-1', 'n^-1')} issues=['degenerate: act tanh reads its input fc1.weight below its own O(1) scale on the ray width=1: the read (trained: init scale or change) n^(-1/2) vanishes there'] given_inits={'fc2.weight': 'widht^-1'}
+  expected: refusal (init names no scaling axis)
