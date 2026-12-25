@@ -1,0 +1,72 @@
+== default
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('normal', 0.30884), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.19753), ('fc2.weight', 'normal', 0.07721), ('head.weight', 'normal', 0.01743)]
+  init_ stated: ['module init redrawn']
+  applied (mean,std): {'fc1.weight': (0.0104, 0.1974), 'fc2.weight': (-0.0021, 0.0778), 'head.weight': (-0.0032, 0.0176)}
+== const 0.01 hidden
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('const', 0.01), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^-1', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.19753), ('fc2.weight', 'const', 0.00062), ('head.weight', 'normal', 0.01743)]
+  init_ stated: ['module init redrawn']
+  applied (mean,std): {'fc1.weight': (0.0145, 0.1962), 'fc2.weight': (0.0006, 0.0), 'head.weight': (-0.0009, 0.0169)}
+== mean 0.5 std 1 hidden
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('normal', 0.83411), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.19753), ('fc2.weight', 'normal', 0.20853), ('head.weight', 'normal', 0.01743)]
+  init_ stated: ['module init redrawn']
+  applied (mean,std): {'fc1.weight': (0.0023, 0.1995), 'fc2.weight': (0.0039, 0.207), 'head.weight': (-0.0011, 0.0178)}
+== uniform(0,1) hidden
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('normal', 0.27684), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.19753), ('fc2.weight', 'normal', 0.06921), ('head.weight', 'normal', 0.01743)]
+  init_ stated: ['module init redrawn']
+  applied (mean,std): {'fc1.weight': (0.0102, 0.1882), 'fc2.weight': (0.0004, 0.0693), 'head.weight': (0.0008, 0.0176)}
+== trunc_normal
+  base_init: {'fc1.weight': ('normal', 0.02052), 'fc2.weight': ('normal', 0.01935), 'head.weight': ('normal', 0.02778)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.02052), ('fc2.weight', 'normal', 0.00484), ('head.weight', 'normal', 0.00174)]
+  init_ stated: ['module init redrawn']
+  applied (mean,std): {'fc1.weight': (-0.0021, 0.0214), 'fc2.weight': (0.0001, 0.0047), 'head.weight': (0.0, 0.0019)}
+== orthogonal
+  base_init: {'fc1.weight': ('normal', 0.35769), 'fc2.weight': ('normal', 0.51095), 'head.weight': ('normal', 0.51288)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.35769), ('fc2.weight', 'normal', 0.12774), ('head.weight', 'normal', 0.03205)]
+  init_ stated: ['module init redrawn']
+  applied (mean,std): {'fc1.weight': (-0.0138, 0.3545), 'fc2.weight': (0.0027, 0.1283), 'head.weight': (-0.0031, 0.0312)}
+== eye hidden
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('rescaled', 0.5), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^-1', 'head.weight': 'n^-1'}
+  REFUSED FrontendError: fc2.weight: a use sums over a growing fan-in, and the engine's init exponent for it is derived for zero-mean i.i.d. entries, but its base init is not read as one: initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)
+== zero head
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('normal', 0.30884), 'head.weight': ('const', 0.0)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'None'}
+  plan     : [('fc1.weight', 'normal', 0.19753), ('fc2.weight', 'normal', 0.07721), ('head.weight', 'zero', 0.0)]
+  init_ stated: ['module init redrawn']
+  applied (mean,std): {'fc1.weight': (0.0015, 0.1874), 'fc2.weight': (0.0, 0.0775), 'head.weight': (0.0, 0.0)}
+== manual_seed in build
+  base_init: {'fc1.weight': ('rescaled', 0.02012), 'fc2.weight': ('rescaled', 0.01765), 'head.weight': ('rescaled', 0.01794)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^-1', 'head.weight': 'n^-1'}
+  REFUSED FrontendError: fc2.weight: a use sums over a growing fan-in, and the engine's init exponent for it is derived for zero-mean i.i.d. entries, but its base init is not read as one: initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)
+== own generator
+  base_init: {'fc1.weight': ('rescaled', 0.01964), 'fc2.weight': ('rescaled', 0.01418), 'head.weight': ('rescaled', 0.01427)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^-1', 'head.weight': 'n^-1'}
+  REFUSED FrontendError: fc2.weight: a use sums over a growing fan-in, and the engine's init exponent for it is derived for zero-mean i.i.d. entries, but its base init is not read as one: initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)
+== sparse
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('normal', 0.00459), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.19753), ('fc2.weight', 'normal', 0.00115), ('head.weight', 'normal', 0.01743)]
+  init_ stated: ['module init redrawn']
+  applied (mean,std): {'fc1.weight': (-0.0095, 0.1953), 'fc2.weight': (-0.0, 0.0011), 'head.weight': (-0.0015, 0.0179)}
+== width-dependent std 1/w
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('normal', 0.20853), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.19753), ('fc2.weight', 'normal', 0.05213), ('head.weight', 'normal', 0.01743)]
+  init_ stated: ['module init redrawn']
+  applied (mean,std): {'fc1.weight': (0.0041, 0.2047), 'fc2.weight': (-0.0005, 0.0526), 'head.weight': (0.0012, 0.0185)}
+== kaiming fan_out
+  base_init: {'fc1.weight': ('normal', 0.72557), 'fc2.weight': ('normal', 0.30884), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.72557), ('fc2.weight', 'normal', 0.07721), ('head.weight', 'normal', 0.01743)]
+  init_ stated: ['module init redrawn']
+  applied (mean,std): {'fc1.weight': (-0.0397, 0.7175), 'fc2.weight': (0.0015, 0.0765), 'head.weight': (0.0003, 0.0167)}

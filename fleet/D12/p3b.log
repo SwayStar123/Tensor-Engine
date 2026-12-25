@@ -1,0 +1,4 @@
+== post_construction_no_init_
+  param_groups accepted a model whose init is {'fc1.weight': 4.94532, 'fc2.weight': 5.03577, 'head.weight': 5.0773} ; rule plan: [('fc1.weight', 0.1975), ('fc2.weight', 0.0772), ('head.weight', 0.0174)]
+== zero_head_after_trace
+  param_groups accepted a zeroed head; traced rule for fc2 lr: n^-1 head init rule: n^-1

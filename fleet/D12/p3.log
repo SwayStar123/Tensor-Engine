@@ -1,0 +1,34 @@
+== post_construction_no_init_
+  REFUSED verified core unavailable: product comparisons and nontrivial exposure shifts require the compiled core
+== zero_head_after_trace
+  REFUSED verified core unavailable: product comparisons and nontrivial exposure shifts require the compiled core
+== checkpoint_in_build
+  base_init: {'fc1.weight': ('rescaled', 0.23098), 'fc2.weight': ('rescaled', 0.33376), 'head.weight': ('rescaled', 0.24843)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^-1', 'head.weight': 'n^-1'}
+  REFUSED FrontendError: fc2.weight: a use sums over a growing fan-in, and the engine's init exponent for it is derived for zero-mean i.i.d. entries, but its base init is not read as one: initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)
+  -- declared pretrained=True
+  base_init: {'fc1.weight': ('rescaled', 0.23098), 'fc2.weight': ('rescaled', 0.33376), 'head.weight': ('rescaled', 0.24843)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^-1', 'head.weight': 'n^-1'}
+  REFUSED FrontendError: fc2.weight: a use sums over a growing fan-in, and the engine's init exponent for it is derived for zero-mean i.i.d. entries, but its base init is not read as one: initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)
+== partial_zero_rows
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('normal', 0.20812), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.19753), ('fc2.weight', 'normal', 0.05203), ('head.weight', 'normal', 0.01743)]
+  init_ stated: ['module init redrawn']
+  zero rows after init_: 0 of 64
+== const_bias
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc1.bias': ('const', 0.5), 'fc2.weight': ('normal', 0.30895), 'fc2.bias': ('const', -2.0), 'head.weight': ('normal', 0.26734)}
+  rule init: {'fc1.weight': '1', 'fc1.bias': '1', 'fc2.weight': 'n^(-1/2)', 'fc2.bias': '1', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.19753), ('fc1.bias', 'const', 0.5), ('fc2.weight', 'normal', 0.07724), ('fc2.bias', 'const', -2.0), ('head.weight', 'normal', 0.01671)]
+  init_ stated: ['module init redrawn']
+  biases: 0.5 -2.0
+== seed_dependent_classification
+  widths (4, 8)
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('normal', 0.27684), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  plan     : [('fc1.weight', 'normal', 0.19753), ('fc2.weight', 'normal', 0.06921), ('head.weight', 'normal', 0.01743)]
+  init_ stated: ['module init redrawn']
+  widths (16, 32)
+  base_init: {'fc1.weight': ('normal', 0.20599), 'fc2.weight': ('rescaled', 0.5769), 'head.weight': ('normal', 0.1468)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^-1', 'head.weight': 'n^-1'}
+  REFUSED FrontendError: fc2.weight: a use sums over a growing fan-in, and the engine's init exponent for it is derived for zero-mean i.i.d. entries, but its base init is not read as one: initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)

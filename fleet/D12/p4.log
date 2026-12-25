@@ -1,0 +1,18 @@
+== padding_idx
+  base_init: {'embed.weight': ('normal', 1.0027955770492554), 'fc.weight': ('normal', 0.1487278789281845), 'head.weight': ('normal', 0.1483042985200882)}
+  padding row norm before: 0.0
+  padding row norm after init_: 7.991093158721924 ['module init redrawn']
+== checkpoint fc2, frozen=True, pretrained=None
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('rescaled', 0.33055), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': 'n^(-1/2)', 'fc2.weight': 'n^(-1/2)', 'head.weight': 'n^-1'}
+  REFUSED FrontendError: fc2.weight: a use sums over a growing fan-in, and the engine's init exponent for it is derived for zero-mean i.i.d. entries, but its base init is not read as one: initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)
+== checkpoint fc2, frozen=True, pretrained=True
+  REFUSED DerivationError: init_coherent reads ['fc2.weight along n4'] CLT, sums nothing decides: no premise licenses it (leave init_coherent None to read them coherent)
+== checkpoint fc2, frozen=False, pretrained=None
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('rescaled', 0.33055), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^-1', 'head.weight': 'n^-1'}
+  REFUSED FrontendError: fc2.weight: a use sums over a growing fan-in, and the engine's init exponent for it is derived for zero-mean i.i.d. entries, but its base init is not read as one: initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)
+== checkpoint fc2, frozen=False, pretrained=True
+  base_init: {'fc1.weight': ('normal', 0.19753), 'fc2.weight': ('rescaled', 0.33055), 'head.weight': ('normal', 0.27882)}
+  rule init: {'fc1.weight': '1', 'fc2.weight': 'n^-1', 'head.weight': 'n^-1'}
+  REFUSED FrontendError: fc2.weight: a use sums over a growing fan-in, and the engine's init exponent for it is derived for zero-mean i.i.d. entries, but its base init is not read as one: initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)
