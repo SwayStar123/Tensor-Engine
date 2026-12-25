@@ -174,7 +174,11 @@ def apply_multipliers(model, parameter_multipliers, factors, writes=()):
                                          (name, module, attribute, value, live.index(attribute)))
         if known[3] != value:
             raise ValueError(f"{known[0]} and {name} are one attribute with multipliers {known[3]} and {value}")
-    hooked = [(modules[name], value) for name, value in factors.items()]
+    hooked = {}             # one per module instance: a module reachable by two paths is hooked once
+    for name, value in factors.items():
+        known = hooked.setdefault(id(modules[name]), (name, modules[name], value))
+        if known[2] != value:
+            raise ValueError(f"{known[0]} and {name} are one module with factors {known[2]} and {value}")
     if held := [(path, name) for path, name, traced, _ in writes if getattr(modules[path], name) != traced]:
         raise ValueError(f"numeric constants {held} no longer hold their traced values: set up a freshly built model")
     for _, module, attribute, value, position in registrations.values():
@@ -182,4 +186,4 @@ def apply_multipliers(model, parameter_multipliers, factors, writes=()):
     for path, name, _, value in writes:
         setattr(modules[path], name, value)
     setattr(model, APPLIED, Applied(writes))
-    return [module.register_forward_hook(FactorHook(value)) for module, value in hooked]
+    return [module.register_forward_hook(FactorHook(value)) for _, module, value in hooked.values()]

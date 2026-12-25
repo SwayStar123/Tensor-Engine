@@ -1537,9 +1537,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Unit gauge, what is left of the traced init** (review of the free-factor fix, 2026-12-25). A kept ("rescaled")
-  init is scaled to RMS 1, losing its size (a gain of mean -0.5 executes at -1), while facts read the traced
-  values; `rules_data.base_gains` exports a constant's size without its sign. Decide: carry both, or refuse.
 - **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
   kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
   read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions

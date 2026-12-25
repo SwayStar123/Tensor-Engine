@@ -192,9 +192,11 @@ class GraphModel(torch.nn.Module):
                     *(p.init_use for p in graph.params.values() if p.init_use is not None)]
             self.base_multiplier = {op: of(op).base_gain(op, self.ctx) for op in uses}
             if split := sorted({op.param.name for op in uses if op.param.name in graph.fixed_inits
+                                and op.param.init_law == "const" and op.param.init_constant
                                 and not op.value_mapped and self.base_multiplier[op] != 1}):
-                raise DerivationError(f"{split}: read through a value-changing map, which keeps the stored constant, "
-                                      "and directly, where unit scaling stores its sign: one tensor cannot be both")
+                raise DerivationError(f"constants {split}: read through a value-changing map, which keeps the stored "
+                                      "value, and directly, where unit scaling stores its sign: one tensor cannot be "
+                                      "both")
         # parameter name -> the use it is created (and initialised) at
         self.first_use = {name: p.init_use for name, p in graph.params.items() if p.init_use is not None}
         self.params = _Params()

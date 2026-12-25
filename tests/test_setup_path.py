@@ -11,13 +11,15 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, frontend, parameterize, trace
+from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, frontend, parameterize, setup_runtime, trace
 from tensor_engine.calculus import LION, SGD, STOCK_UPDATES
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
+from tensor_engine.init_law import InitLaw
 from tensor_engine.parameterization import (MultiplierFree, PastCrossover, UnitInit, coefficient_premises,
                                             factor_branches)
 from tests.setup_cases import CASES, rules_case, derived_case, traced_case
+from tests.test_frontend import NONPOSITIVE_EXPS, Decayed
 
 BETAS = (0.9, 0.99)
 
@@ -734,6 +736,25 @@ def test_a_free_module_returning_more_than_its_tied_linear_is_refused(bias):
               free={"lm_head": ("width",)}, check=False)
 
 
+@pytest.mark.parametrize("free", ["inner", "inner.norm"], ids=["the tied linear's parent", "no linear"])
+def test_a_free_name_no_tied_use_is_read_as_is_refused(free):
+    """A free name that is a module but not a tied linear's traced with no factor and no error."""
+    with pytest.raises(FrontendError, match=rf"free names \['{free}'\], which no tied linear's use is read as"):
+        _head_trace(Wrapped, free)
+
+
+def test_a_free_module_reached_by_two_paths_is_hooked_once():
+    """One hook per path applied a shared module's factor once per path (squared); the graph check hooks it once."""
+    model = nn.Module()
+    model.a = model.b = nn.Linear(4, 4)
+    x = torch.randn(2, 4)
+    plain = model.a(x)
+    with pytest.raises(ValueError, match="a and b are one module with factors 0.5 and 0.25"):
+        setup_runtime.apply_multipliers(model, {}, {"a": 0.5, "b": 0.25})
+    (handle,) = setup_runtime.apply_multipliers(model, {}, {"a": 0.5, "b": 0.5})
+    assert torch.equal(model.b(x), plain * 0.5) and handle.id in model.a._forward_hooks
+
+
 def test_a_graph_mismatch_that_is_not_a_free_module_s_keeps_its_own_message(monkeypatch):
     monkeypatch.setattr(frontend, "_compare_check_outputs", lambda *_: (_ for _ in ()).throw(FrontendError("planted")))
     with pytest.raises(FrontendError, match="^planted$"):
@@ -778,3 +799,18 @@ def test_a_unit_gauge_keeps_a_traced_constant_s_sign_and_size():
         assert engine.params["log_scale__0"].item() == 2.0
     torch.testing.assert_close(effective["unit"], effective["mup"])
     assert torch.equal(effective["mup"], torch.full_like(effective["mup"], -0.5))
+
+
+def test_a_unit_gauge_keeps_a_drawn_parameter_read_through_a_map_at_unit_scale():
+    """The constants' rule does not reach a drawn parameter read through a value-changing map (A_log = log U(1, 16)):
+    setup plans it at the unit scale the engine's model draws it at, with the use's base multiplier."""
+    fn = NONPOSITIVE_EXPS["GDN decay"]
+    traced = trace(lambda width: Decayed(width, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    assert traced.graph.fixed_inits == {"a_log"} and traced.base_init["a_log"][0] == "rescaled"
+    d = derive_for(traced.graph, ADAM)
+    rules, scale = parameterize(d, ADAM, gauge=UnitInit()), {"width": 128}
+    (planned,) = [entry for entry in traced.init_plan(Decayed(128, fn), rules, scale) if entry[0] == "a_log"]
+    engine = traced._graph_model(scale, rules, d, InitLaw.GAUSSIAN, None)
+    (op,) = [op for op in engine.graph.ops if op.param is not None and op.param.name == "a_log"]
+    assert planned == ("a_log", "rescaled", 1.0) and engine.base_multiplier[op] == 1.0
+    assert engine.params["a_log__0"].square().mean().sqrt().item() == pytest.approx(planned[2])

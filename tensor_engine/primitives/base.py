@@ -2060,10 +2060,8 @@ class Primitive:
         from ..defn.structure import use
         if op.param is None:
             return 1.0
-        if op.value_mapped:
-            return 1.0
         if op.param.init_law == "const" and op.param.init_constant:
-            return abs(op.param.init_constant)
+            return 1.0 if op.value_mapped else abs(op.param.init_constant)
         p = use(op)
         return 1.0 if p.lookup else normalised(1.0, p.labels("in"), ctx)
 

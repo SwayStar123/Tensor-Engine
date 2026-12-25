@@ -1427,8 +1427,8 @@ class Traced:
                 continue
             require_branch(rule, ratios, ("init_std",), confirmed)
             scaled = moved(rule.init_std, ratios, f"{engine}.init_std",
-                           value if not unit or engine in self.graph.fixed_inits else
-                           math.copysign(1.0, value) if kind == "const" else 1.0)
+                           1.0 if unit and kind != "const" else
+                           math.copysign(1.0, value) if unit and engine not in self.graph.fixed_inits else value)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
@@ -1829,6 +1829,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                     traced_names, traced_carried, carried, objective, frozenset(found) if check else frozenset(),
                     numeric_depths)
     builder = probes.built(models, gms, records, exact_records)
+    if unused := sorted(set(free or {}) - set(builder.result.free_uses.values())):
+        raise FrontendError(f"free names {unused}, which no tied linear's use is read as: name the module whose "
+                            "forward is the tied linear (its own, or the one calling F.linear)")
     builder.result.build_axes = tuple(base)
     builder.result.use_export = use_export
     builder.result.reads = tuple(builder.reads)
@@ -2628,12 +2631,14 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
     with torch.random.fork_rng(devices=devices):
         with torch.enable_grad():
             members = _concrete_stack_members(traced, gm) if traced.stacks else None
+            free_paths = traced.free_paths(check_model)
+
             def compare(factored: bool) -> None:
                 """One check on fresh copies; ``factored``: with each free module's factor (`_apply_check_factors`)."""
                 model = copy.deepcopy(check_model)
                 engine, parameters = _build_check_graph(traced, model, ratios, gm)
                 if factored:
-                    _apply_check_factors(traced, model, engine)
+                    _apply_check_factors(traced, model, engine, free_paths)
                 engine.train()
                 start = copy.deepcopy((model, engine))
                 _manual_seed(CHECK_SEED)
@@ -2657,13 +2662,13 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
                     " must return its tied linear's output alone, a tensor (no bias or later op)") from error
 
 
-def _apply_check_factors(traced: Traced, model: nn.Module, engine) -> None:
+def _apply_check_factors(traced: Traced, model: nn.Module, engine, free_paths) -> None:
     """Give each free module a distinct non-unit factor (dyadic: exact) in the graph, on its free uses, and on ``model``
-    as the hooks setup registers (`Traced.free_paths`): the check then compares what setup executes with what the graph
+    as the hooks setup registers (``free_paths``, one per module instance): the check then compares what setup executes with what the graph
     derives."""
     modules = dict(model.named_modules(remove_duplicate=False))
     values = {module: 0.5 + 0.5 ** (i + 2) for i, module in enumerate(dict.fromkeys(traced.free_uses.values()))}
-    for tensor, paths in traced.free_paths(model).items():
+    for tensor, paths in free_paths.items():
         engine.factors[tensor] = values[traced.free_uses[tensor]]
         for path in paths:
             if not any(isinstance(hook, setup_runtime.FactorHook) for hook in modules[path]._forward_hooks.values()):
