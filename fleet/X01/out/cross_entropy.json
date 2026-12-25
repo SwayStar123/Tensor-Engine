@@ -1,0 +1,212 @@
+{
+ "F_cross_entropy": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops",
+   "where": [
+    "    raise FrontendError(f\"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass \"",
+    "                        f\"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops\")",
+    "tensor_engine.errors.FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops",
+   "where": [
+    "    raise FrontendError(f\"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass \"",
+    "                        f\"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops\")",
+    "tensor_engine.errors.FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops"
+   ]
+  },
+  "seconds(16, 32)": 0.0
+ },
+ "module": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "NameError: module is not installed as a submodule",
+   "where": [
+    "  File \"/usr/local/lib/python3.13/site-packages/torch/fx/_symbolic_trace.py\", line 562, in path_of_module",
+    "    raise NameError(\"module is not installed as a submodule\")",
+    "NameError: module is not installed as a submodule"
+   ]
+  },
+  "seconds(8, 16)": 0.0,
+  "(16, 32)": {
+   "refused": "NameError: module is not installed as a submodule",
+   "where": [
+    "  File \"/usr/local/lib/python3.13/site-packages/torch/fx/_symbolic_trace.py\", line 562, in path_of_module",
+    "    raise NameError(\"module is not installed as a submodule\")",
+    "NameError: module is not installed as a submodule"
+   ]
+  },
+  "seconds(16, 32)": 0.0
+ },
+ "nll_log_softmax": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "gather_log_softmax": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "logsumexp_minus_gather": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: logsumexp at logsumexp lowered to Core ATen: the non-finite literal inf: a term states finite rationals only",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: logsumexp at logsumexp lowered to Core ATen: the non-finite literal inf: a term states finite rationals only"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: logsumexp at logsumexp lowered to Core ATen: the non-finite literal inf: a term states finite rationals only",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: logsumexp at logsumexp lowered to Core ATen: the non-finite literal inf: a term states finite rationals only"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "one_hot_sum": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "soft_targets": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops",
+   "where": [
+    "    raise FrontendError(f\"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass \"",
+    "                        f\"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops\")",
+    "tensor_engine.errors.FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops"
+   ]
+  },
+  "seconds(8, 16)": 0.0,
+  "(16, 32)": {
+   "refused": "FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops",
+   "where": [
+    "    raise FrontendError(f\"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass \"",
+    "                        f\"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops\")",
+    "tensor_engine.errors.FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops"
+   ]
+  },
+  "seconds(16, 32)": 0.0
+ },
+ "sum_over_batch": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops",
+   "where": [
+    "    raise FrontendError(f\"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass \"",
+    "                        f\"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops\")",
+    "tensor_engine.errors.FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops"
+   ]
+  },
+  "seconds(8, 16)": 0.0,
+  "(16, 32)": {
+   "refused": "FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops",
+   "where": [
+    "    raise FrontendError(f\"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass \"",
+    "                        f\"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops\")",
+    "tensor_engine.errors.FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "log_of_softmax": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: log at log lowered to Core ATen: Co(log)[b, f4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: log at log lowered to Core ATen: Co(log)[b, f4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: log at log lowered to Core ATen: Co(log)[b, f4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: log at log lowered to Core ATen: Co(log)[b, f4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "none_mean": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops",
+   "where": [
+    "    raise FrontendError(f\"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass \"",
+    "                        f\"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops\")",
+    "tensor_engine.errors.FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops"
+   ]
+  },
+  "seconds(8, 16)": 0.0,
+  "(16, 32)": {
+   "refused": "FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops",
+   "where": [
+    "    raise FrontendError(f\"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass \"",
+    "                        f\"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops\")",
+    "tensor_engine.errors.FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops"
+   ]
+  },
+  "seconds(16, 32)": 0.0
+ }
+}

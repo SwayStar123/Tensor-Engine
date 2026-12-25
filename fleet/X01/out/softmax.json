@@ -1,0 +1,191 @@
+{
+ "F_softmax": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 8905, in feature_softmax",
+    "    raise FrontendError(f\"{n.name} (over axis {dim % len(x.axes)}): {error}\") from None",
+    "tensor_engine.errors.FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes"
+   ]
+  },
+  "seconds(8, 16)": 0.0,
+  "(16, 32)": {
+   "refused": "FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 8905, in feature_softmax",
+    "    raise FrontendError(f\"{n.name} (over axis {dim % len(x.axes)}): {error}\") from None",
+    "tensor_engine.errors.FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes"
+   ]
+  },
+  "seconds(16, 32)": 0.0
+ },
+ "method": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 8905, in feature_softmax",
+    "    raise FrontendError(f\"{n.name} (over axis {dim % len(x.axes)}): {error}\") from None",
+    "tensor_engine.errors.FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes"
+   ]
+  },
+  "seconds(8, 16)": 0.0,
+  "(16, 32)": {
+   "refused": "FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 8905, in feature_softmax",
+    "    raise FrontendError(f\"{n.name} (over axis {dim % len(x.axes)}): {error}\") from None",
+    "tensor_engine.errors.FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes"
+   ]
+  },
+  "seconds(16, 32)": 0.0
+ },
+ "torch_softmax": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 8905, in feature_softmax",
+    "    raise FrontendError(f\"{n.name} (over axis {dim % len(x.axes)}): {error}\") from None",
+    "tensor_engine.errors.FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes"
+   ]
+  },
+  "seconds(8, 16)": 0.0,
+  "(16, 32)": {
+   "refused": "FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 8905, in feature_softmax",
+    "    raise FrontendError(f\"{n.name} (over axis {dim % len(x.axes)}): {error}\") from None",
+    "tensor_engine.errors.FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes"
+   ]
+  },
+  "seconds(16, 32)": 0.0
+ },
+ "exp_over_sum": {
+  "numeric_rel_diff": 1.5802653763330454e-07,
+  "(8, 16)": {
+   "refused": "FrontendError: exp_1: exp_1: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input linear_2 (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are infinite at small sizes, at every size for three), of a tied linear map, of a product of two",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 5715, in visit",
+    "    raise FrontendError(f\"{n1.name}: {exc}\") from exc",
+    "tensor_engine.errors.FrontendError: exp_1: exp_1: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input linear_2 (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are infinite at small sizes, at every size for three), of a tied linear map, of a product of two unbounded factors, of a loaded buffer or a fixed projection by one, or of a growing sum of entries not independent along it: bounded data, a random parameter broadcast over the summed dims, or a sum or product of operands that share a random source), nor entries kept nonpositive at every step (`primitives.base.entry_ceiling`), so no rule reads it; bound the input first (e.g. through a tanh or a sigmoid) or keep it nonpositive (e.g. exp(-softplus(x)))"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: exp_1: exp_1: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input linear_2 (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are infinite at small sizes, at every size for three), of a tied linear map, of a product of two",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 5715, in visit",
+    "    raise FrontendError(f\"{n1.name}: {exc}\") from exc",
+    "tensor_engine.errors.FrontendError: exp_1: exp_1: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input linear_2 (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are infinite at small sizes, at every size for three), of a tied linear map, of a product of two unbounded factors, of a loaded buffer or a fixed projection by one, or of a growing sum of entries not independent along it: bounded data, a random parameter broadcast over the summed dims, or a sum or product of operands that share a random source), nor entries kept nonpositive at every step (`primitives.base.entry_ceiling`), so no rule reads it; bound the input first (e.g. through a tanh or a sigmoid) or keep it nonpositive (e.g. exp(-softplus(x)))"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "minus_logsumexp": {
+  "numeric_rel_diff": 1.5802653763330454e-07,
+  "(8, 16)": {
+   "refused": "FrontendError: logsumexp at logsumexp lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: logsumexp at logsumexp lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: logsumexp at logsumexp lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: logsumexp at logsumexp lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "log_softmax_exp": {
+  "numeric_rel_diff": 1.5802653763330454e-07,
+  "(8, 16)": {
+   "refused": "FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "shift_max": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: amax at amax lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: amax at amax lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: amax at amax lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7713, in lowered",
+    "    raise FrontendError(f\"{where} lowered to Core ATen: {error}{hint}\") from None",
+    "tensor_engine.errors.FrontendError: amax at amax lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "shift_mean": {
+  "numeric_rel_diff": 1.1851990677769209e-07,
+  "(8, 16)": {
+   "refused": "FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (feature_reduce mean's reduction) grows along width, on which its size changes",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 8905, in feature_softmax",
+    "    raise FrontendError(f\"{n.name} (over axis {dim % len(x.axes)}): {error}\") from None",
+    "tensor_engine.errors.FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (feature_reduce mean's reduction) grows along width, on which its size changes"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (feature_reduce mean's reduction) grows along width, on which its size changes",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 8905, in feature_softmax",
+    "    raise FrontendError(f\"{n.name} (over axis {dim % len(x.axes)}): {error}\") from None",
+    "tensor_engine.errors.FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (feature_reduce mean's reduction) grows along width, on which its size changes"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "module": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "NameError: module is not installed as a submodule",
+   "where": [
+    "  File \"/usr/local/lib/python3.13/site-packages/torch/fx/_symbolic_trace.py\", line 562, in path_of_module",
+    "    raise NameError(\"module is not installed as a submodule\")",
+    "NameError: module is not installed as a submodule"
+   ]
+  },
+  "seconds(8, 16)": 0.0,
+  "(16, 32)": {
+   "refused": "NameError: module is not installed as a submodule",
+   "where": [
+    "  File \"/usr/local/lib/python3.13/site-packages/torch/fx/_symbolic_trace.py\", line 562, in path_of_module",
+    "    raise NameError(\"module is not installed as a submodule\")",
+    "NameError: module is not installed as a submodule"
+   ]
+  },
+  "seconds(16, 32)": 0.0
+ }
+}

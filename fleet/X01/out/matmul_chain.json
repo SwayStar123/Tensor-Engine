@@ -1,0 +1,1019 @@
+{
+ "left_assoc": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "adam": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "1",
+     "eps": "n^-1",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "attained step magnitude",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "conditionally Gaussian update coherence",
+     "declared P_eff",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "eps-damped onset",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sum term moments",
+     "summed backward noncancellation",
+     "tested-use noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry"
+    ],
+    "__numeric__": {}
+   },
+   "sgd": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "n",
+     "eps": "None",
+     "weight_decay": "n^-1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "None",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sgd sized by its largest gradient",
+     "sum term moments",
+     "summed backward noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry",
+     "update-input alignment"
+    ],
+    "__numeric__": {}
+   }
+  },
+  "seconds(8, 16)": 0.9,
+  "(16, 32)": {
+   "adam": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "1",
+     "eps": "n^-1",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "attained step magnitude",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "conditionally Gaussian update coherence",
+     "declared P_eff",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "eps-damped onset",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sum term moments",
+     "summed backward noncancellation",
+     "tested-use noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry"
+    ],
+    "__numeric__": {}
+   },
+   "sgd": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "n",
+     "eps": "None",
+     "weight_decay": "n^-1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "None",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sgd sized by its largest gradient",
+     "sum term moments",
+     "summed backward noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry",
+     "update-input alignment"
+    ],
+    "__numeric__": {}
+   }
+  },
+  "seconds(16, 32)": 0.9
+ },
+ "right_assoc": {
+  "numeric_rel_diff": 3.155581111968786e-07,
+  "(8, 16)": {
+   "refused": "FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 5966, in visit_materialized",
+    "    raise FrontendError(f\"{n1.name}: arithmetic between parameters {params} is not modelled\")",
+    "tensor_engine.errors.FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled"
+   ]
+  },
+  "seconds(8, 16)": 0.0,
+  "(16, 32)": {
+   "refused": "FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 5966, in visit_materialized",
+    "    raise FrontendError(f\"{n1.name}: arithmetic between parameters {params} is not modelled\")",
+    "tensor_engine.errors.FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled"
+   ]
+  },
+  "seconds(16, 32)": 0.0
+ },
+ "F_linear_twice": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "adam": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "1",
+     "eps": "n^-1",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "attained step magnitude",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "conditionally Gaussian update coherence",
+     "declared P_eff",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "eps-damped onset",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sum term moments",
+     "summed backward noncancellation",
+     "tested-use noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry"
+    ],
+    "__numeric__": {}
+   },
+   "sgd": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "n",
+     "eps": "None",
+     "weight_decay": "n^-1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "None",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sgd sized by its largest gradient",
+     "sum term moments",
+     "summed backward noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry",
+     "update-input alignment"
+    ],
+    "__numeric__": {}
+   }
+  },
+  "seconds(8, 16)": 0.9,
+  "(16, 32)": {
+   "adam": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "1",
+     "eps": "n^-1",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "attained step magnitude",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "conditionally Gaussian update coherence",
+     "declared P_eff",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "eps-damped onset",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sum term moments",
+     "summed backward noncancellation",
+     "tested-use noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry"
+    ],
+    "__numeric__": {}
+   },
+   "sgd": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "n",
+     "eps": "None",
+     "weight_decay": "n^-1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "None",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sgd sized by its largest gradient",
+     "sum term moments",
+     "summed backward noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry",
+     "update-input alignment"
+    ],
+    "__numeric__": {}
+   }
+  },
+  "seconds(16, 32)": 0.9
+ },
+ "product_weight": {
+  "numeric_rel_diff": 3.155581111968786e-07,
+  "(8, 16)": {
+   "refused": "FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 5966, in visit_materialized",
+    "    raise FrontendError(f\"{n1.name}: arithmetic between parameters {params} is not modelled\")",
+    "tensor_engine.errors.FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled"
+   ]
+  },
+  "seconds(8, 16)": 0.0,
+  "(16, 32)": {
+   "refused": "FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 5966, in visit_materialized",
+    "    raise FrontendError(f\"{n1.name}: arithmetic between parameters {params} is not modelled\")",
+    "tensor_engine.errors.FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled"
+   ]
+  },
+  "seconds(16, 32)": 0.0
+ },
+ "multi_dot": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: linalg_multi_dot at linalg_multi_dot lowers to different Core ATen graphs in different builds",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7700, in lowered",
+    "    raise FrontendError(f\"{where} lowers to different Core ATen graphs in different builds\")",
+    "tensor_engine.errors.FrontendError: linalg_multi_dot at linalg_multi_dot lowers to different Core ATen graphs in different builds"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: linalg_multi_dot at linalg_multi_dot lowers to different Core ATen graphs in different builds",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7700, in lowered",
+    "    raise FrontendError(f\"{where} lowers to different Core ATen graphs in different builds\")",
+    "tensor_engine.errors.FrontendError: linalg_multi_dot at linalg_multi_dot lowers to different Core ATen graphs in different builds"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "einsum3": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "adam": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "1",
+     "eps": "n^-1",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "attained step magnitude",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "conditionally Gaussian update coherence",
+     "declared P_eff",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "eps-damped onset",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sum term moments",
+     "summed backward noncancellation",
+     "tested-use noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry"
+    ],
+    "__numeric__": {}
+   },
+   "sgd": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "n",
+     "eps": "None",
+     "weight_decay": "n^-1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "None",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sgd sized by its largest gradient",
+     "sum term moments",
+     "summed backward noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry",
+     "update-input alignment"
+    ],
+    "__numeric__": {}
+   }
+  },
+  "seconds(8, 16)": 1.0,
+  "(16, 32)": {
+   "adam": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "1",
+     "eps": "n^-1",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "n^-1",
+     "eps": "n^-1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "1",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "attained step magnitude",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "conditionally Gaussian update coherence",
+     "declared P_eff",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "eps-damped onset",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sum term moments",
+     "summed backward noncancellation",
+     "tested-use noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry"
+    ],
+    "__numeric__": {}
+   },
+   "sgd": {
+    "w_in": {
+     "multiplier": "1",
+     "init_std": "1",
+     "lr": "n",
+     "eps": "None",
+     "weight_decay": "n^-1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_mid2": {
+     "multiplier": "1",
+     "init_std": "n^(-1/2)",
+     "lr": "1",
+     "eps": "None",
+     "weight_decay": "1",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "w_out": {
+     "multiplier": "1",
+     "init_std": "n^-1",
+     "lr": "n^-1",
+     "eps": "None",
+     "weight_decay": "n",
+     "one_minus_beta1": "1",
+     "one_minus_beta2": "1",
+     "refused": "False"
+    },
+    "__factors__": {},
+    "__stated__": [
+     "Gaussian activation input",
+     "Gaussian init draws",
+     "activation change in range",
+     "activation gradient independence",
+     "attained accumulated update",
+     "attained grown action on a new vector",
+     "backward alignment",
+     "canonical built part",
+     "change terms not anticorrelated",
+     "conditional projection moments",
+     "dense gradient support",
+     "dense gradient support beyond the sample",
+     "non-lazy tensor at w_mid",
+     "non-lazy tensor at w_mid2",
+     "non-lazy tensor at w_out",
+     "nondegenerate read at w_in (input 0, input) at tanh",
+     "product scale coefficient",
+     "propagation split's draw law",
+     "random backward independence",
+     "readout coherence, generic constants",
+     "sgd sized by its largest gradient",
+     "sum term moments",
+     "summed backward noncancellation",
+     "traced power laws along width",
+     "trained random backward independence",
+     "unbuilt change independence",
+     "unit loss gradient per entry",
+     "update-input alignment"
+    ],
+    "__numeric__": {}
+   }
+  },
+  "seconds(16, 32)": 1.0
+ },
+ "mm_chain": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: mm at mm lowered to Core ATen reads getattr_1, a 'param' value: a lowered call reads computed floats and fixed literals",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7747, in lowered_operand",
+    "    raise FrontendError(f\"{_unsupported(n.target, n)} lowered to Core ATen reads {m.name}, {reason}\")",
+    "tensor_engine.errors.FrontendError: mm at mm lowered to Core ATen reads getattr_1, a 'param' value: a lowered call reads computed floats and fixed literals"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: mm at mm lowered to Core ATen reads getattr_1, a 'param' value: a lowered call reads computed floats and fixed literals",
+   "where": [
+    "  File \"/home/user/Tensor-Engine/tensor_engine/frontend.py\", line 7747, in lowered_operand",
+    "    raise FrontendError(f\"{_unsupported(n.target, n)} lowered to Core ATen reads {m.name}, {reason}\")",
+    "tensor_engine.errors.FrontendError: mm at mm lowered to Core ATen reads getattr_1, a 'param' value: a lowered call reads computed floats and fixed literals"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ }
+}

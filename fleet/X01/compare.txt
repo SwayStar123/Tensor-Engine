@@ -1,0 +1,365 @@
+== attention_scores
+ (8, 16): answered 8, refused 2: DIFFER (4 tables)
+   table 0: ['matmul_div_sqrt', 'matmul_mul_rsqrt', 'einsum', 'scale_both', 'mT']
+   table 1: ['scale_q']
+      adam wk: {'weight_decay': ('n^(5/4)', 'n^(3/2)'), 'lr': ('n^(-5/4)', 'n^(-3/2)'), 'init_std': ('n^(-3/4)', 'n^-1'), 'eps': ('n^(-5/4)', 'n^-1')}
+      adam wq: {'weight_decay': ('n^(5/4)', 'n'), 'lr': ('n^(-5/4)', 'n^-1'), 'init_std': ('n^(-3/4)', 'n^(-1/2)'), 'eps': ('n^(-5/4)', 'n^(-3/2)')}
+      sgd wk: {'weight_decay': ('n^(1/2)', 'n'), 'lr': ('n^(-1/2)', 'n^-1'), 'init_std': ('n^(-3/4)', 'n^-1')}
+      sgd wq: {'weight_decay': ('n^(1/2)', '1'), 'lr': ('n^(-1/2)', '1'), 'init_std': ('n^(-3/4)', 'n^(-1/2)')}
+   table 2: ['scale_k']
+      adam wk: {'weight_decay': ('n^(5/4)', 'n'), 'lr': ('n^(-5/4)', 'n^-1'), 'init_std': ('n^(-3/4)', 'n^(-1/2)'), 'eps': ('n^(-5/4)', 'n^(-3/2)')}
+      adam wq: {'weight_decay': ('n^(5/4)', 'n^(3/2)'), 'lr': ('n^(-5/4)', 'n^(-3/2)'), 'init_std': ('n^(-3/4)', 'n^-1'), 'eps': ('n^(-5/4)', 'n^-1')}
+      sgd wk: {'weight_decay': ('n^(1/2)', '1'), 'lr': ('n^(-1/2)', '1'), 'init_std': ('n^(-3/4)', 'n^(-1/2)')}
+      sgd wq: {'weight_decay': ('n^(1/2)', 'n'), 'lr': ('n^(-1/2)', 'n^-1'), 'init_std': ('n^(-3/4)', 'n^-1')}
+   table 3: ['broadcast_sum']
+      adam wk: {'eps': ('n^(-5/4)', 'n^(-3/4)')}
+      adam wq: {'eps': ('n^(-5/4)', 'n^(-3/4)')}
+   refused bmm: FrontendError: _VariableFunctionsClass.bmm at bmm lowered to Core ATen: aten.bmm.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused baddbmm: FrontendError: _VariableFunctionsClass.baddbmm at baddbmm lowers to different Core ATen graphs in different builds
+ (16, 32): answered 8, refused 2: DIFFER (4 tables)
+   table 0: ['matmul_div_sqrt', 'matmul_mul_rsqrt', 'einsum', 'scale_both', 'mT']
+   table 1: ['scale_q']
+      adam wk: {'weight_decay': ('n^(5/4)', 'n^(3/2)'), 'lr': ('n^(-5/4)', 'n^(-3/2)'), 'init_std': ('n^(-3/4)', 'n^-1'), 'eps': ('n^(-5/4)', 'n^-1')}
+      adam wq: {'weight_decay': ('n^(5/4)', 'n'), 'lr': ('n^(-5/4)', 'n^-1'), 'init_std': ('n^(-3/4)', 'n^(-1/2)'), 'eps': ('n^(-5/4)', 'n^(-3/2)')}
+      sgd wk: {'weight_decay': ('n^(1/2)', 'n'), 'lr': ('n^(-1/2)', 'n^-1'), 'init_std': ('n^(-3/4)', 'n^-1')}
+      sgd wq: {'weight_decay': ('n^(1/2)', '1'), 'lr': ('n^(-1/2)', '1'), 'init_std': ('n^(-3/4)', 'n^(-1/2)')}
+   table 2: ['scale_k']
+      adam wk: {'weight_decay': ('n^(5/4)', 'n'), 'lr': ('n^(-5/4)', 'n^-1'), 'init_std': ('n^(-3/4)', 'n^(-1/2)'), 'eps': ('n^(-5/4)', 'n^(-3/2)')}
+      adam wq: {'weight_decay': ('n^(5/4)', 'n^(3/2)'), 'lr': ('n^(-5/4)', 'n^(-3/2)'), 'init_std': ('n^(-3/4)', 'n^-1'), 'eps': ('n^(-5/4)', 'n^-1')}
+      sgd wk: {'weight_decay': ('n^(1/2)', '1'), 'lr': ('n^(-1/2)', '1'), 'init_std': ('n^(-3/4)', 'n^(-1/2)')}
+      sgd wq: {'weight_decay': ('n^(1/2)', 'n'), 'lr': ('n^(-1/2)', 'n^-1'), 'init_std': ('n^(-3/4)', 'n^-1')}
+   table 3: ['broadcast_sum']
+      adam wk: {'eps': ('n^(-5/4)', 'n^(-3/4)')}
+      adam wq: {'eps': ('n^(-5/4)', 'n^(-3/4)')}
+   refused bmm: FrontendError: _VariableFunctionsClass.bmm at bmm lowered to Core ATen: aten.bmm.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused baddbmm: FrontendError: _VariableFunctionsClass.baddbmm at baddbmm lowers to different Core ATen graphs in different builds
+   stated sets differ: {'matmul_div_sqrt': ['activation alignment', 'aligned head change', 'at least two visible keys', 'contraction forward moments', 'eps below the trained gradient', 'gradient independence', 'non-lazy tensor at matmul_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'rank-stable limit'], 'matmul_mul_rsqrt': ['activation alignment', 'aligned head change', 'at least two visible keys', 'contraction forward moments', 'eps below the trained gradient', 'gradient independence', 'non-lazy tensor at matmul_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'rank-stable limit'], 'einsum': ['activation alignment', 'aligned head change', 'at least two visible keys', 'contraction forward moments', 'eps below the trained gradient', 'gradient independence', 'non-lazy tensor at matmul', 'nondegenerate read at einsum (input 0, input) at softmax', 'rank-stable limit'], 'scale_q': ['activation alignment', 'aligned head change', 'at least two visible keys', 'contraction forward moments', 'eps below the trained gradient', 'gradient independence', 'non-lazy tensor at matmul_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'rank-stable limit'], 'scale_k': ['activation alignment', 'aligned head change', 'at least two visible keys', 'contraction forward moments', 'eps below the trained gradient', 'gradient independence', 'non-lazy tensor at matmul_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'rank-stable limit'], 'scale_both': ['activation alignment', 'aligned head change', 'at least two visible keys', 'contraction forward moments', 'eps below the trained gradient', 'gradient independence', 'non-lazy tensor at matmul_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'rank-stable limit'], 'broadcast_sum': ['correlated operands do not cancel', 'feature-reduction trained-change coherence', 'independent data coordinates', 'monomial domain', 'monomial moments', 'monomial scales', 'monomial small ball', 'non-lazy tensor at matmul', 'non-lazy tensor at softmax_softmax_canonical', 'non-lazy tensor at sum_1', 'nondegenerate read at softmax_softmax_canonical (input 0, input) at softmax'], 'mT': ['activation alignment', 'aligned head change', 'at least two visible keys', 'contraction forward moments', 'eps below the trained gradient', 'gradient independence', 'non-lazy tensor at matmul_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'rank-stable limit']}
+== attention_scores2
+ (8, 16): answered 7, refused 3: DIFFER (2 tables)
+   table 0: ['div_sqrt', 'mul_inverse', 'const_first', 'torch_div', 'read_einsum']
+   table 1: ['shift_mean', 'read_broadcast_sum']
+      adam wk: {'eps': ('n^(-5/4)', 'n^(-3/4)')}
+      adam wq: {'eps': ('n^(-5/4)', 'n^(-3/4)')}
+   refused transposed_scores: FrontendError: transpose_1: position permutation requires a recorded physical layout
+   refused softmax_dim1_T: FrontendError: softmax: softmax requires an executable query/key position layout
+   refused read_transposed: FrontendError: transpose_2: position permutation requires a recorded physical layout
+ (16, 32): answered 7, refused 3: DIFFER (2 tables)
+   table 0: ['div_sqrt', 'mul_inverse', 'const_first', 'torch_div', 'read_einsum']
+   table 1: ['shift_mean', 'read_broadcast_sum']
+      adam wk: {'eps': ('n^(-5/4)', 'n^(-3/4)')}
+      adam wq: {'eps': ('n^(-5/4)', 'n^(-3/4)')}
+   refused transposed_scores: FrontendError: transpose_1: position permutation requires a recorded physical layout
+   refused softmax_dim1_T: FrontendError: softmax: softmax requires an executable query/key position layout
+   refused read_transposed: FrontendError: transpose_2: position permutation requires a recorded physical layout
+   stated sets differ: {'div_sqrt': ['aligned head change', 'at least two visible keys', 'attained score scale', 'coefficient-gradient independence', 'eps below the trained gradient', 'non-lazy tensor at matmul_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'rank-stable limit', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'value independence', 'values-gradient independence'], 'mul_inverse': ['aligned head change', 'at least two visible keys', 'attained score scale', 'coefficient-gradient independence', 'eps below the trained gradient', 'non-lazy tensor at matmul_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'rank-stable limit', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'value independence', 'values-gradient independence'], 'const_first': ['aligned head change', 'at least two visible keys', 'attained score scale', 'coefficient-gradient independence', 'eps below the trained gradient', 'non-lazy tensor at matmul_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'rank-stable limit', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'value independence', 'values-gradient independence'], 'torch_div': ['aligned head change', 'at least two visible keys', 'attained score scale', 'coefficient-gradient independence', 'eps below the trained gradient', 'non-lazy tensor at matmul_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'rank-stable limit', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'value independence', 'values-gradient independence'], 'shift_mean': ['attained score scale', 'coefficient-gradient independence', 'correlated operands do not cancel', 'init sum separation', 'non-lazy tensor at matmul_2', 'non-lazy tensor at mean', 'non-lazy tensor at sub_scaled', 'nondegenerate read at softmax_softmax_canonical (input 0, input) at softmax', 'position-reduction initialization independence and trained-change coherence', 'signed sum separation', 'use effective positions', 'use positions', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'value independence', 'values-gradient independence'], 'read_einsum': ['aligned head change', 'at least two visible keys', 'attained score scale', 'coefficient-gradient independence', 'eps below the trained gradient', 'non-lazy tensor at einsum', 'nondegenerate read at matmul (input 0, input) at softmax', 'rank-stable limit', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'value independence', 'values-gradient independence'], 'read_broadcast_sum': ['attained training-scale gradient sum', 'centered changes built through the transpose', 'common part of copy sum at mul_operand0_expand', 'copy deviation', 'correlated operands do not cancel', 'monomial domain', 'monomial moments', 'monomial scales', 'monomial small ball', 'non-lazy tensor at mul_operand0_expand', 'non-lazy tensor at mul_operand0_expand_copies_source', 'non-lazy tensor at mul_operand0_layout', 'non-lazy tensor at sum_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'position-reduction initialization independence and trained-change coherence', 'uncorrelated copy gradients']}
+== cross_entropy
+ (8, 16): answered 0, refused 10: EQUAL
+   refused F_cross_entropy: FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops
+   refused module: NameError: module is not installed as a submodule
+   refused nll_log_softmax: FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused gather_log_softmax: FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused logsumexp_minus_gather: FrontendError: logsumexp at logsumexp lowered to Core ATen: the non-finite literal inf: a term states finite rationals only
+   refused one_hot_sum: FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused soft_targets: FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops
+   refused sum_over_batch: FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops
+   refused log_of_softmax: FrontendError: log at log lowered to Core ATen: Co(log)[b, f4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+   refused none_mean: FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops
+ (16, 32): answered 0, refused 10: EQUAL
+   refused F_cross_entropy: FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops
+   refused module: NameError: module is not installed as a submodule
+   refused nll_log_softmax: FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused gather_log_softmax: FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused logsumexp_minus_gather: FrontendError: logsumexp at logsumexp lowered to Core ATen: the non-finite literal inf: a term states finite rationals only
+   refused one_hot_sum: FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused soft_targets: FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops
+   refused sum_over_batch: FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops
+   refused log_of_softmax: FrontendError: log at log lowered to Core ATen: Co(log)[b, f4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+   refused none_mean: FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops
+== cross_entropy_declared
+ (8, 16): answered 1, refused 0: EQUAL
+   table 0: ['declared']
+ (16, 32): answered 1, refused 0: EQUAL
+   table 0: ['declared']
+== einsum_vs_matmul
+ (8, 16): answered 5, refused 3: EQUAL
+   table 0: ['F_linear', 'matmul', 'einsum', 'einsum_ellipsis', 'flatten_mm']
+   refused bmm_expand: FrontendError: _VariableFunctionsClass.bmm at bmm lowered to Core ATen reads expand, a 'param' value: a lowered call reads computed floats and fixed literals
+   refused tensordot: FrontendError: tensordot at tensordot lowers to different Core ATen graphs in different builds
+   refused matvec: FrontendError: matmul: matmul with a parameter used directly is not traced; a feature map should be an nn.Linear or F.linear
+ (16, 32): answered 5, refused 3: EQUAL
+   table 0: ['F_linear', 'matmul', 'einsum', 'einsum_ellipsis', 'flatten_mm']
+   refused bmm_expand: FrontendError: _VariableFunctionsClass.bmm at bmm lowered to Core ATen reads expand, a 'param' value: a lowered call reads computed floats and fixed literals
+   refused tensordot: FrontendError: tensordot at tensordot lowers to different Core ATen graphs in different builds
+   refused matvec: FrontendError: matmul: matmul with a parameter used directly is not traced; a feature map should be an nn.Linear or F.linear
+== embedding
+ (8, 16): answered 2, refused 7: EQUAL
+   table 0: ['F_embedding', 'index']
+   refused index_select: FrontendError: index_select: a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters the network only through a linear map
+   refused one_hot_matmul: FrontendError: one_hot at one_hot does not lower to Core ATen (RuntimeError: It appears that you're trying to get value out of a tracing tensor with aten._local_scalar_dense.default - erroring out! It's likely that this is caused 
+   refused one_hot_linear: FrontendError: one_hot at one_hot does not lower to Core ATen (RuntimeError: It appears that you're trying to get value out of a tracing tensor with aten._local_scalar_dense.default - erroring out! It's likely that this is caused 
+   refused one_hot_einsum: FrontendError: one_hot at one_hot does not lower to Core ATen (RuntimeError: It appears that you're trying to get value out of a tracing tensor with aten._local_scalar_dense.default - erroring out! It's likely that this is caused 
+   refused take: FrontendError: _VariableFunctionsClass.take_along_dim at take_along_dim lowers to different Core ATen graphs in different builds
+   refused gather: FrontendError: expand: expand grows axis 1 of ids by a fixed count, not to the batch or a position extent
+   refused index_colon: FrontendError: getitem: the index table is computed from the input's values or runtime position extents (a data-dependent gather or map is not modelled); only a fixed table is
+ (16, 32): answered 2, refused 7: EQUAL
+   table 0: ['F_embedding', 'index']
+   refused index_select: FrontendError: index_select: a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters the network only through a linear map
+   refused one_hot_matmul: FrontendError: one_hot at one_hot does not lower to Core ATen (RuntimeError: It appears that you're trying to get value out of a tracing tensor with aten._local_scalar_dense.default - erroring out! It's likely that this is caused 
+   refused one_hot_linear: FrontendError: one_hot at one_hot does not lower to Core ATen (RuntimeError: It appears that you're trying to get value out of a tracing tensor with aten._local_scalar_dense.default - erroring out! It's likely that this is caused 
+   refused one_hot_einsum: FrontendError: one_hot at one_hot does not lower to Core ATen (RuntimeError: It appears that you're trying to get value out of a tracing tensor with aten._local_scalar_dense.default - erroring out! It's likely that this is caused 
+   refused take: FrontendError: _VariableFunctionsClass.take_along_dim at take_along_dim lowers to different Core ATen graphs in different builds
+   refused gather: FrontendError: expand: expand grows axis 1 of ids by a fixed count, not to the batch or a position extent
+   refused index_colon: FrontendError: getitem: the index table is computed from the input's values or runtime position extents (a data-dependent gather or map is not modelled); only a fixed table is
+== embedding2
+ (8, 16): answered 3, refused 5: EQUAL
+   table 0: ['F_embedding', 'index', 'embedding_kwargs']
+   refused flat_index_view: FrontendError: flatten: flattening into features a batch axis or a position axis whose extent grows or is read at runtime is not modelled (only a fixed block of positions folds)
+   refused flat_embedding_view: FrontendError: embedding: a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout an embedding reads
+   refused index_long: FrontendError: long at long lowered to Core ATen reads idx, a 'ids' value: a lowered call reads computed floats and fixed literals
+   refused embedding_bag_free: FrontendError: squeeze at squeeze lowered to Core ATen: aten.squeeze.dims (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused index_ellipsis: FrontendError: getitem: the index table is computed from the input's values or runtime position extents (a data-dependent gather or map is not modelled); only a fixed table is
+ (16, 32): answered 3, refused 5: EQUAL
+   table 0: ['F_embedding', 'index', 'embedding_kwargs']
+   refused flat_index_view: FrontendError: flatten: flattening into features a batch axis or a position axis whose extent grows or is read at runtime is not modelled (only a fixed block of positions folds)
+   refused flat_embedding_view: FrontendError: embedding: a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout an embedding reads
+   refused index_long: FrontendError: long at long lowered to Core ATen reads idx, a 'ids' value: a lowered call reads computed floats and fixed literals
+   refused embedding_bag_free: FrontendError: squeeze at squeeze lowered to Core ATen: aten.squeeze.dims (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused index_ellipsis: FrontendError: getitem: the index table is computed from the input's values or runtime position extents (a data-dependent gather or map is not modelled); only a fixed table is
+== gelu
+ (8, 16): answered 2, refused 5: EQUAL
+   table 0: ['F_gelu', 'gelu_none']
+   refused module: NameError: module is not installed as a submodule
+   refused erf: FrontendError: _VariableFunctionsClass.erf at erf lowered to Core ATen: aten.erf.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused ndtr: FrontendError: special_ndtr at special_ndtr lowered to Core ATen: aten.erf.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused half_plus_half_erf: FrontendError: special_erf at special_erf lowered to Core ATen: aten.erf.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused erfc: FrontendError: _VariableFunctionsClass.erfc at erfc lowered to Core ATen: aten.erfc.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+ (16, 32): answered 2, refused 5: EQUAL
+   table 0: ['F_gelu', 'gelu_none']
+   refused module: NameError: module is not installed as a submodule
+   refused erf: FrontendError: _VariableFunctionsClass.erf at erf lowered to Core ATen: aten.erf.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused ndtr: FrontendError: special_ndtr at special_ndtr lowered to Core ATen: aten.erf.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused half_plus_half_erf: FrontendError: special_erf at special_erf lowered to Core ATen: aten.erf.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused erfc: FrontendError: _VariableFunctionsClass.erfc at erfc lowered to Core ATen: aten.erfc.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+== layernorm
+ (8, 16): answered 4, refused 3: EQUAL
+   table 0: ['F_layer_norm', 'center_rms', 'center_normalize', 'group_norm_1']
+   refused manual_var: FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input var: floor it, e.g. var + eps (a nonnegative value plus
+   refused manual_std: FrontendError: std at std lowered to Core ATen: Co(sqrt)[b]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+   refused center_manual_rms: FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input mean_2: floor it, e.g. var + eps (a nonnegative value p
+ (16, 32): answered 4, refused 3: EQUAL
+   table 0: ['F_layer_norm', 'center_rms', 'center_normalize', 'group_norm_1']
+   refused manual_var: FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input var: floor it, e.g. var + eps (a nonnegative value plus
+   refused manual_std: FrontendError: std at std lowered to Core ATen: Co(sqrt)[b]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+   refused center_manual_rms: FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input mean_2: floor it, e.g. var + eps (a nonnegative value p
+   stated sets differ: {'F_layer_norm': ['LayerNorm uncorrelated coordinates', 'bounded centred share', 'non-lazy tensor at layer_norm'], 'center_rms': ['attained change not cancelled', 'attained training-scale gradient sum', 'attainment step undetermined', 'bitwise copies', 'bounded radial share', 'bounded radial share beyond the sample', 'common part of copy sum at sub_operand1_expand', 'consumer-sum noncancellation', 'correlated operands do not cancel', 'feature-reduction trained-change coherence', 'independent data coordinates', 'init sum separation', 'non-lazy tensor at mean', 'non-lazy tensor at rms_norm', 'non-lazy tensor at sub_operand1_expand', 'non-lazy tensor at sub_operand1_expand_canonical', 'non-lazy tensor at sub_operand1_expand_restore', 'non-lazy tensor at sub_scaled', 'signed sum separation', 'uncorrelated copy gradients'], 'center_normalize': ['attained change not cancelled', 'attained training-scale gradient sum', 'attainment step undetermined', 'bitwise copies', 'bounded radial share', 'bounded radial share beyond the sample', 'common part of copy sum at sub_operand1_expand', 'consumer-sum noncancellation', 'correlated operands do not cancel', 'feature-reduction trained-change coherence', 'independent data coordinates', 'init sum separation', 'non-lazy tensor at mean', 'non-lazy tensor at mul', 'non-lazy tensor at normalize', 'non-lazy tensor at sub_operand1_expand', 'non-lazy tensor at sub_operand1_expand_canonical', 'non-lazy tensor at sub_operand1_expand_restore', 'non-lazy tensor at sub_scaled', 'rank-stable limit', 'signed sum separation', 'uncorrelated copy gradients'], 'group_norm_1': ['LayerNorm uncorrelated coordinates', 'bounded centred share', 'non-lazy tensor at group_norm']}
+== layernorm_eps
+ (8, 16): answered 7, refused 1: EQUAL
+   table 0: ['F_layer_norm', 'manual_var', 'manual_sq', 'center_rms', 'group_norm_1', 'mul_rsqrt', 'var_correction0']
+   refused e2_minus_mean2: FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input add: floor it, e.g. var + eps (a nonnegative value plus
+ (16, 32): answered 7, refused 1: EQUAL
+   table 0: ['F_layer_norm', 'manual_var', 'manual_sq', 'center_rms', 'group_norm_1', 'mul_rsqrt', 'var_correction0']
+   refused e2_minus_mean2: FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input add: floor it, e.g. var + eps (a nonnegative value plus
+   stated sets differ: {'F_layer_norm': ['LayerNorm uncorrelated coordinates', 'bounded centred share', 'floored divisor eps-free branch at layer_norm', 'non-lazy tensor at layer_norm'], 'manual_var': ['LayerNorm uncorrelated coordinates', 'bounded centred share', 'floored divisor eps-free branch at layer_norm', 'non-lazy tensor at layer_norm'], 'manual_sq': ['LayerNorm uncorrelated coordinates', 'bounded centred share', 'floored divisor eps-free branch at layer_norm', 'non-lazy tensor at layer_norm'], 'center_rms': ['attained change not cancelled', 'attained training-scale gradient sum', 'attainment step undetermined', 'bitwise copies', 'bounded radial share', 'bounded radial share beyond the sample', 'common part of copy sum at sub_operand1_expand', 'consumer-sum noncancellation', 'correlated operands do not cancel', 'feature-reduction trained-change coherence', 'floored divisor eps-free branch at rms_norm', 'independent data coordinates', 'init sum separation', 'non-lazy tensor at mean', 'non-lazy tensor at rms_norm', 'non-lazy tensor at sub_operand1_expand', 'non-lazy tensor at sub_operand1_expand_canonical', 'non-lazy tensor at sub_operand1_expand_restore', 'non-lazy tensor at sub_scaled', 'signed sum separation', 'uncorrelated copy gradients'], 'group_norm_1': ['LayerNorm uncorrelated coordinates', 'bounded centred share', 'floored divisor eps-free branch at group_norm', 'non-lazy tensor at group_norm'], 'mul_rsqrt': ['LayerNorm uncorrelated coordinates', 'bounded centred share', 'floored divisor eps-free branch at layer_norm', 'non-lazy tensor at layer_norm'], 'var_correction0': ['LayerNorm uncorrelated coordinates', 'bounded centred share', 'floored divisor eps-free branch at layer_norm', 'non-lazy tensor at layer_norm']}
+== linear
+ (8, 16): answered 5, refused 5: EQUAL
+   table 0: ['F_linear', 'matmul_T', 'torch_matmul_t', 'einsum', 'addmm_free']
+   refused mm: FrontendError: mm at mm lowered to Core ATen reads transpose, a 'param' value: a lowered call reads computed floats and fixed literals
+   refused matvec_unsqueeze: FrontendError: matmul: matmul with a parameter used directly is not traced; a feature map should be an nn.Linear or F.linear
+   refused tensordot: FrontendError: tensordot at tensordot lowers to different Core ATen graphs in different builds
+   refused broadcast_sum: FrontendError: mul: broadcast expansion along pos axis 1 is not modelled
+   refused T_double: FrontendError: matmul: matmul with a parameter used directly is not traced; a feature map should be an nn.Linear or F.linear
+ (16, 32): answered 5, refused 5: EQUAL
+   table 0: ['F_linear', 'matmul_T', 'torch_matmul_t', 'einsum', 'addmm_free']
+   refused mm: FrontendError: mm at mm lowered to Core ATen reads transpose, a 'param' value: a lowered call reads computed floats and fixed literals
+   refused matvec_unsqueeze: FrontendError: matmul: matmul with a parameter used directly is not traced; a feature map should be an nn.Linear or F.linear
+   refused tensordot: FrontendError: tensordot at tensordot lowers to different Core ATen graphs in different builds
+   refused broadcast_sum: FrontendError: mul: broadcast expansion along pos axis 1 is not modelled
+   refused T_double: FrontendError: matmul: matmul with a parameter used directly is not traced; a feature map should be an nn.Linear or F.linear
+== matmul_chain
+ (8, 16): answered 3, refused 4: EQUAL
+   table 0: ['left_assoc', 'F_linear_twice', 'einsum3']
+   refused right_assoc: FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled
+   refused product_weight: FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled
+   refused multi_dot: FrontendError: linalg_multi_dot at linalg_multi_dot lowers to different Core ATen graphs in different builds
+   refused mm_chain: FrontendError: mm at mm lowered to Core ATen reads getattr_1, a 'param' value: a lowered call reads computed floats and fixed literals
+ (16, 32): answered 3, refused 4: EQUAL
+   table 0: ['left_assoc', 'F_linear_twice', 'einsum3']
+   refused right_assoc: FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled
+   refused product_weight: FrontendError: matmul: arithmetic between parameters ['w_mid', 'w_mid2'] is not modelled
+   refused multi_dot: FrontendError: linalg_multi_dot at linalg_multi_dot lowers to different Core ATen graphs in different builds
+   refused mm_chain: FrontendError: mm at mm lowered to Core ATen reads getattr_1, a 'param' value: a lowered call reads computed floats and fixed literals
+== mean_pool
+ (8, 16): answered 4, refused 6: EQUAL
+   table 0: ['mean', 'torch_mean', 'transpose_mean', 'pool_then_linear']
+   refused sum_div: FrontendError: truediv: getitem is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+   refused scaled_sum: FrontendError: mul: truediv is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+   refused adaptive_avg_pool1d: FrontendError: _VariableFunctionsClass.adaptive_avg_pool1d at adaptive_avg_pool1d lowers to different Core ATen graphs in different builds
+   refused avg_pool1d: FrontendError: _VariableFunctionsClass.avg_pool1d at avg_pool1d: getitem is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+   refused keepdim_squeeze: FrontendError: squeeze: operation squeeze does not handle non-token physical layout
+   refused einsum: FrontendError: einsum: einsum 'btf->bf' sums label 't' of one operand alone (a reduction, not a contraction); write the sum
+ (16, 32): answered 4, refused 6: EQUAL
+   table 0: ['mean', 'torch_mean', 'transpose_mean', 'pool_then_linear']
+   refused sum_div: FrontendError: truediv: getitem is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+   refused scaled_sum: FrontendError: mul: truediv is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+   refused adaptive_avg_pool1d: FrontendError: _VariableFunctionsClass.adaptive_avg_pool1d at adaptive_avg_pool1d lowers to different Core ATen graphs in different builds
+   refused avg_pool1d: FrontendError: _VariableFunctionsClass.avg_pool1d at avg_pool1d: getitem is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+   refused keepdim_squeeze: FrontendError: squeeze: operation squeeze does not handle non-token physical layout
+   refused einsum: FrontendError: einsum: einsum 'btf->bf' sums label 't' of one operand alone (a reduction, not a contraction); write the sum
+   stated sets differ: {'mean': [], 'torch_mean': [], 'transpose_mean': ['attained change not cancelled'], 'pool_then_linear': []}
+== mean_pool2
+ (8, 16): answered 8, refused 1: EQUAL
+   table 0: ['mean', 'mean_tuple', 'mean_neg2', 'sum_div_const', 'sum_mul_const', 'div_then_sum', 'sum_before_linear', 'mean_of_two_halves']
+   refused nanmean: FrontendError: nanmean at nanmean lowered to Core ATen: aten.isnan.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+ (16, 32): answered 8, refused 1: EQUAL
+   table 0: ['mean', 'mean_tuple', 'mean_neg2', 'sum_div_const', 'sum_mul_const', 'div_then_sum', 'sum_before_linear', 'mean_of_two_halves']
+   refused nanmean: FrontendError: nanmean at nanmean lowered to Core ATen: aten.isnan.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   stated sets differ: {'mean': ['non-lazy tensor at mean'], 'mean_tuple': ['non-lazy tensor at mean'], 'mean_neg2': ['non-lazy tensor at mean'], 'sum_div_const': ['non-lazy tensor at sum_1'], 'sum_mul_const': ['non-lazy tensor at sum_1'], 'div_then_sum': ['non-lazy tensor at sum_1'], 'sum_before_linear': ['non-lazy tensor at sum_1'], 'mean_of_two_halves': ['attained change not cancelled', 'consumer-sum noncancellation', 'correlated operands do not cancel', 'init sum separation', 'non-lazy tensor at add', 'non-lazy tensor at linear_2', 'non-lazy tensor at mean', 'non-lazy tensor at mean_1', 'non-lazy tensor at mul', 'representative selection', 'signed sum separation']}
+== mse_traced
+ (8, 16): answered 0, refused 10: EQUAL
+   refused F_mse_loss: FrontendError: unsupported op mse_loss at mse_loss: return the prediction and pass trace(..., objective=MSE), or write the loss from tensor ops
+   refused pow_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused square_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused starstar_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused mul_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused mean_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused sum_div: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused sum_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused swapped: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused norm_sq: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+ (16, 32): answered 0, refused 10: EQUAL
+   refused F_mse_loss: FrontendError: unsupported op mse_loss at mse_loss: return the prediction and pass trace(..., objective=MSE), or write the loss from tensor ops
+   refused pow_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused square_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused starstar_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused mul_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused mean_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused sum_div: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused sum_mean: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused swapped: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+   refused norm_sq: FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions);
+== multihead_sdpa
+ (8, 16): answered 7, refused 0: EQUAL
+   table 0: ['F_sdpa', 'manual', 'einsum', 'permute', 'unflatten', 'chunk_heads', 'sdpa_scale_kw']
+ (16, 32): answered 7, refused 0: EQUAL
+   table 0: ['F_sdpa', 'manual', 'einsum', 'permute', 'unflatten', 'chunk_heads', 'sdpa_scale_kw']
+   stated sets differ: {'F_sdpa': ['non-lazy tensor at reshape', 'non-lazy tensor at scaled_dot_product_attention', 'non-lazy tensor at scaled_dot_product_attention_probs', 'nondegenerate read at scaled_dot_product_attention_scores (input 0, input) at scaled_dot_product_attention_probs'], 'manual': ['non-lazy tensor at matmul_1', 'non-lazy tensor at reshape', 'non-lazy tensor at softmax', 'nondegenerate read at matmul (input 0, input) at softmax'], 'einsum': ['non-lazy tensor at einsum_1', 'non-lazy tensor at reshape', 'non-lazy tensor at softmax', 'nondegenerate read at einsum (input 0, input) at softmax'], 'permute': ['non-lazy tensor at matmul_1', 'non-lazy tensor at reshape', 'non-lazy tensor at softmax', 'nondegenerate read at matmul (input 0, input) at softmax'], 'unflatten': ['non-lazy tensor at flatten', 'non-lazy tensor at scaled_dot_product_attention', 'non-lazy tensor at scaled_dot_product_attention_probs', 'nondegenerate read at scaled_dot_product_attention_scores (input 0, input) at scaled_dot_product_attention_probs'], 'chunk_heads': ['non-lazy tensor at cat', 'non-lazy tensor at matmul_1', 'non-lazy tensor at matmul_3', 'non-lazy tensor at softmax', 'non-lazy tensor at softmax_1', 'nondegenerate read at matmul (input 0, input) at softmax', 'nondegenerate read at matmul_2 (input 0, input) at softmax_1', 'representative selection'], 'sdpa_scale_kw': ['non-lazy tensor at reshape', 'non-lazy tensor at scaled_dot_product_attention', 'non-lazy tensor at scaled_dot_product_attention_probs', 'nondegenerate read at scaled_dot_product_attention_scores (input 0, input) at scaled_dot_product_attention_probs']}
+== relu
+ (8, 16): answered 9, refused 1: EQUAL
+   table 0: ['F_relu', 'torch_relu', 'method', 'clamp_min', 'clamp_min_method', 'half_plus_abs', 'mask_mul', 'leaky_zero', 'where']
+   refused maximum_zero: FrontendError: _VariableFunctionsClass.maximum at maximum lowered to Core ATen: Co(abs)[b, n8]: need a support and cotangent transfer across a registry boundary
+ (16, 32): answered 9, refused 1: EQUAL
+   table 0: ['F_relu', 'torch_relu', 'method', 'clamp_min', 'clamp_min_method', 'half_plus_abs', 'mask_mul', 'leaky_zero', 'where']
+   refused maximum_zero: FrontendError: _VariableFunctionsClass.maximum at maximum lowered to Core ATen: Co(abs)[b, n16]: need a support and cotangent transfer across a registry boundary
+   stated sets differ: {'F_relu': ['init kinks at bounded density', 'rank-stable limit', 'relu change unmasked', 'symmetric activation input'], 'torch_relu': ['init kinks at bounded density', 'rank-stable limit', 'relu change unmasked', 'symmetric activation input'], 'method': ['init kinks at bounded density', 'rank-stable limit', 'relu change unmasked', 'symmetric activation input'], 'clamp_min': ['init kinks at bounded density', 'rank-stable limit', 'relu change unmasked', 'symmetric activation input'], 'clamp_min_method': ['init kinks at bounded density', 'rank-stable limit', 'relu change unmasked', 'symmetric activation input'], 'half_plus_abs': ['consumer-sum noncancellation', 'correlated operands do not cancel', 'init kinks at bounded density', 'init sum separation', 'non-lazy tensor at abs_1', 'non-lazy tensor at linear_2', 'rank-stable limit', 'signed sum separation'], 'mask_mul': ['correlated operands do not cancel', 'monomial domain', 'monomial moments', 'monomial scales', 'monomial small ball', 'non-lazy tensor at linear_2', 'product change moments', 'step leaf attainment'], 'leaky_zero': ['init kinks at bounded density', 'rank-stable limit', 'relu change unmasked', 'symmetric activation input'], 'where': ['correlated operands do not cancel', 'monomial domain', 'monomial moments', 'monomial scales', 'monomial small ball', 'non-lazy tensor at linear_2', 'product change moments', 'step leaf attainment']}
+== reshape_permute
+ (8, 16): answered 7, refused 3: EQUAL
+   table 0: ['identity', 'transpose_twice', 'permute_twice', 'reshape_back', 'split_heads_back', 'movedim', 'contiguous_view']
+   refused flatten_unflatten: FrontendError: flatten: flattening into features a batch axis or a position axis whose extent grows or is read at runtime is not modelled (only a fixed block of positions folds)
+   refused unsqueeze_squeeze: FrontendError: squeeze at squeeze lowered to Core ATen: aten.squeeze.dims (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused feature_first_linear: FrontendError: matmul: matmul with a parameter used directly is not traced; a feature map should be an nn.Linear or F.linear
+ (16, 32): answered 7, refused 3: EQUAL
+   table 0: ['identity', 'transpose_twice', 'permute_twice', 'reshape_back', 'split_heads_back', 'movedim', 'contiguous_view']
+   refused flatten_unflatten: FrontendError: flatten: flattening into features a batch axis or a position axis whose extent grows or is read at runtime is not modelled (only a fixed block of positions folds)
+   refused unsqueeze_squeeze: FrontendError: squeeze at squeeze lowered to Core ATen: aten.squeeze.dims (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused feature_first_linear: FrontendError: matmul: matmul with a parameter used directly is not traced; a feature map should be an nn.Linear or F.linear
+== residual
+ (8, 16): answered 8, refused 2: EQUAL
+   table 0: ['plus', 'plus_swapped', 'torch_add', 'method_add', 'minus_neg', 'stack_sum', 'add_alpha', 'sub_alpha']
+   refused two_lerp: FrontendError: lerp: lerp weight must be a parameter
+   refused addcmul: FrontendError: mul: fixed table shape differs between builds [(16, 8), (16, 16), (16, 32)]; a multiplied table that grows with a scaling axis has no entry-scale rule (rotary tables are rope only in x * cos + rotate_half(x) * sin)
+ (16, 32): answered 8, refused 2: EQUAL
+   table 0: ['plus', 'plus_swapped', 'torch_add', 'method_add', 'minus_neg', 'stack_sum', 'add_alpha', 'sub_alpha']
+   refused two_lerp: FrontendError: lerp: lerp weight must be a parameter
+   refused addcmul: FrontendError: mul: fixed table shape differs between builds [(16, 16), (16, 32), (16, 64)]; a multiplied table that grows with a scaling axis has no entry-scale rule (rotary tables are rope only in x * cos + rotate_half(x) * sin)
+== residual2
+ (8, 16): answered 9, refused 0: EQUAL
+   table 0: ['plus', 'stack_mean_twice', 'double_halve', 'times_one', 'cat_sum', 'sum_list', 'half_half_double', 'stack_dim_last', 'plus_zero']
+ (16, 32): answered 9, refused 0: EQUAL
+   table 0: ['plus', 'stack_mean_twice', 'double_halve', 'times_one', 'cat_sum', 'sum_list', 'half_half_double', 'stack_dim_last', 'plus_zero']
+   stated sets differ: {'plus': ['correlated operands do not cancel', 'signed sum separation'], 'stack_mean_twice': ['non-lazy tensor at mean', 'position-reduction initialization independence and trained-change coherence', 'representative selection', 'summed terms not anticorrelated'], 'double_halve': ['correlated operands do not cancel', 'signed sum separation'], 'times_one': ['correlated operands do not cancel', 'signed sum separation'], 'cat_sum': ['non-lazy tensor at sum_1', 'position-reduction initialization independence and trained-change coherence', 'representative selection', 'summed terms not anticorrelated'], 'sum_list': ['correlated operands do not cancel', 'signed sum separation'], 'half_half_double': ['correlated operands do not cancel', 'signed sum separation'], 'stack_dim_last': ['correlated operands do not cancel', 'signed sum separation'], 'plus_zero': ['correlated operands do not cancel', 'signed sum separation']}
+== rmsnorm
+ (8, 16): answered 2, refused 6: EQUAL
+   table 0: ['F_rms_norm', 'F_normalize']
+   refused div_sqrt_mean_sq: FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input mean: floor it, e.g. var + eps (a nonnegative value plu
+   refused mul_rsqrt: FrontendError: _VariableFunctionsClass.rsqrt at rsqrt lowered to Core ATen: Co(rsqrt)[b, f1]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+   refused norm_over_sqrt_n: FrontendError: norm: norm_1: feature reduction axes (1,) select physical dimensions (1,), not declared feature dimensions (Dim(name='n8', size=n, base_size=8),) of norm_0
+   refused vector_norm: FrontendError: linalg_vector_norm: linalg_vector_norm_1: feature reduction axes (1,) select physical dimensions (1,), not declared feature dimensions (Dim(name='n8', size=n, base_size=8),) of linalg_vector_norm_0
+   refused sq_sum_over_n: FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input sum_1: floor it, e.g. var + eps (a nonnegative value pl
+   refused pow_neg_half: FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, f1]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+ (16, 32): answered 2, refused 6: EQUAL
+   table 0: ['F_rms_norm', 'F_normalize']
+   refused div_sqrt_mean_sq: FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input mean: floor it, e.g. var + eps (a nonnegative value plu
+   refused mul_rsqrt: FrontendError: _VariableFunctionsClass.rsqrt at rsqrt lowered to Core ATen: Co(rsqrt)[b, f1]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+   refused norm_over_sqrt_n: FrontendError: norm: norm_1: feature reduction axes (1,) select physical dimensions (1,), not declared feature dimensions (Dim(name='n16', size=n, base_size=16),) of norm_0
+   refused vector_norm: FrontendError: linalg_vector_norm: linalg_vector_norm_1: feature reduction axes (1,) select physical dimensions (1,), not declared feature dimensions (Dim(name='n16', size=n, base_size=16),) of linalg_vector_norm_0
+   refused sq_sum_over_n: FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input sum_1: floor it, e.g. var + eps (a nonnegative value pl
+   refused pow_neg_half: FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, f1]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+   stated sets differ: {'F_rms_norm': ['non-lazy tensor at rms_norm'], 'F_normalize': ['non-lazy tensor at mul', 'non-lazy tensor at normalize', 'rank-stable limit']}
+== rmsnorm_eps
+ (8, 16): answered 6, refused 2: EQUAL
+   table 0: ['F_rms_norm', 'div_sqrt', 'mul_rsqrt', 'torch_sqrt', 'eps_first', 'mean_dim1']
+   refused pow_half: FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, f1]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+   refused sum_over_n: FrontendError: truediv_1: division of two tensors is not supported
+ (16, 32): answered 6, refused 2: EQUAL
+   table 0: ['F_rms_norm', 'div_sqrt', 'mul_rsqrt', 'torch_sqrt', 'eps_first', 'mean_dim1']
+   refused pow_half: FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, f1]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+   refused sum_over_n: FrontendError: truediv_1: division of two tensors is not supported
+== sdpa
+ (8, 16): answered 6, refused 3: EQUAL
+   table 0: ['F_sdpa', 'F_sdpa_scale', 'manual', 'manual_einsum', 'sdpa_zero_mask', 'sdpa_no_dropout']
+   refused manual_bmm: FrontendError: _VariableFunctionsClass.bmm at bmm lowered to Core ATen: aten.bmm.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused one_head_view: FrontendError: squeeze: operation squeeze does not handle non-token physical layout
+   refused exp_normalised: FrontendError: exp: exp: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input matmul (e.g. exp of an exp, of a random linear map or 
+ (16, 32): answered 6, refused 3: EQUAL
+   table 0: ['F_sdpa', 'F_sdpa_scale', 'manual', 'manual_einsum', 'sdpa_zero_mask', 'sdpa_no_dropout']
+   refused manual_bmm: FrontendError: _VariableFunctionsClass.bmm at bmm lowered to Core ATen: aten.bmm.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused one_head_view: FrontendError: squeeze: operation squeeze does not handle non-token physical layout
+   refused exp_normalised: FrontendError: exp: exp: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input matmul (e.g. exp of an exp, of a random linear map or 
+   stated sets differ: {'F_sdpa': ['non-lazy tensor at scaled_dot_product_attention', 'non-lazy tensor at scaled_dot_product_attention_probs', 'nondegenerate read at scaled_dot_product_attention_scores (input 0, input) at scaled_dot_product_attention_probs'], 'F_sdpa_scale': ['non-lazy tensor at scaled_dot_product_attention', 'non-lazy tensor at scaled_dot_product_attention_probs', 'nondegenerate read at scaled_dot_product_attention_scores (input 0, input) at scaled_dot_product_attention_probs'], 'manual': ['non-lazy tensor at matmul_1', 'non-lazy tensor at softmax', 'nondegenerate read at matmul (input 0, input) at softmax'], 'manual_einsum': ['non-lazy tensor at einsum_1', 'non-lazy tensor at softmax', 'nondegenerate read at einsum (input 0, input) at softmax'], 'sdpa_zero_mask': ['non-lazy tensor at scaled_dot_product_attention', 'non-lazy tensor at scaled_dot_product_attention_probs', 'nondegenerate read at scaled_dot_product_attention_scores (input 0, input) at scaled_dot_product_attention_probs'], 'sdpa_no_dropout': ['non-lazy tensor at scaled_dot_product_attention', 'non-lazy tensor at scaled_dot_product_attention_probs', 'nondegenerate read at scaled_dot_product_attention_scores (input 0, input) at scaled_dot_product_attention_probs']}
+== softmax
+ (8, 16): answered 0, refused 9: EQUAL
+   refused F_softmax: FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes
+   refused method: FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes
+   refused torch_softmax: FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes
+   refused exp_over_sum: FrontendError: exp_1: exp_1: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input linear_2 (e.g. exp of an exp, of a random linear m
+   refused minus_logsumexp: FrontendError: logsumexp at logsumexp lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated
+   refused log_softmax_exp: FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused shift_max: FrontendError: amax at amax lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated
+   refused shift_mean: FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n8 is not validated: a sum of n terms computing its logits (feature_reduce mean's reduction) grows along width, on which its size changes
+   refused module: NameError: module is not installed as a submodule
+ (16, 32): answered 0, refused 9: EQUAL
+   refused F_softmax: FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes
+   refused method: FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes
+   refused torch_softmax: FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (linear w_mid's forward) grows along width, on which its size changes
+   refused exp_over_sum: FrontendError: exp_1: exp_1: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input linear_2 (e.g. exp of an exp, of a random linear m
+   refused minus_logsumexp: FrontendError: logsumexp at logsumexp lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated
+   refused log_softmax_exp: FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+   refused shift_max: FrontendError: amax at amax lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated
+   refused shift_mean: FrontendError: softmax (over axis 1): feature_softmax softmax: a softmax over n16 is not validated: a sum of n terms computing its logits (feature_reduce mean's reduction) grows along width, on which its size changes
+   refused module: NameError: module is not installed as a submodule
+== softmax_fixed_classes
+ (8, 16): answered 8, refused 1: EQUAL
+   table 0: ['F_softmax', 'method', 'dim1', 'shift_mean', 'shift_const', 'shift_first', 'temperature_one', 'double_half']
+   refused exp_over_sum: FrontendError: truediv: division of two tensors is not supported
+ (16, 32): answered 8, refused 1: EQUAL
+   table 0: ['F_softmax', 'method', 'dim1', 'shift_mean', 'shift_const', 'shift_first', 'temperature_one', 'double_half']
+   refused exp_over_sum: FrontendError: truediv: division of two tensors is not supported
+   stated sets differ: {'F_softmax': ['independent data coordinates', 'nondegenerate read at w_in (input 0, input) at tanh', 'nondegenerate read at w_mid (input 0, input) at tanh_1', 'nondegenerate read at w_out (input 0, input) at softmax'], 'method': ['independent data coordinates', 'nondegenerate read at w_in (input 0, input) at tanh', 'nondegenerate read at w_mid (input 0, input) at tanh_1', 'nondegenerate read at w_out (input 0, input) at softmax'], 'dim1': ['independent data coordinates', 'nondegenerate read at w_in (input 0, input) at tanh', 'nondegenerate read at w_mid (input 0, input) at tanh_1', 'nondegenerate read at w_out (input 0, input) at softmax'], 'shift_mean': ['attained training-scale gradient sum', 'bitwise copies', 'consumer-sum noncancellation', 'correlated operands do not cancel', 'feature-reduction trained-change coherence', 'independent data coordinates', 'init sum separation', 'non-lazy tensor at mean', 'non-lazy tensor at sub_operand1_expand', 'non-lazy tensor at sub_operand1_expand_canonical', 'non-lazy tensor at sub_operand1_expand_restore', 'non-lazy tensor at sub_scaled', 'nondegenerate read at sub (input 0, input) at softmax', 'signed sum separation'], 'shift_const': ['correlated operands do not cancel', 'nondegenerate read at add (input 0, input) at softmax', 'nondegenerate read at w_in (input 0, input) at tanh', 'nondegenerate read at w_mid (input 0, input) at tanh_1'], 'shift_first': ['attained training-scale gradient sum', 'correlated operands do not cancel', 'init sum separation', 'nondegenerate read at sub (input 0, input) at softmax', 'representative selection', 'signed sum separation'], 'temperature_one': ['independent data coordinates', 'nondegenerate read at w_in (input 0, input) at tanh', 'nondegenerate read at w_mid (input 0, input) at tanh_1', 'nondegenerate read at w_out (input 0, input) at softmax'], 'double_half': ['consumer-sum noncancellation', 'correlated operands do not cancel', 'independent data coordinates', 'init sum separation', 'nondegenerate read at mul (input 0, input) at softmax', 'nondegenerate read at w_in (input 0, input) at tanh', 'nondegenerate read at w_mid (input 0, input) at tanh_1', 'signed sum separation']}
+== split_cat
+ (8, 16): answered 4, refused 6: EQUAL
+   table 0: ['identity', 'slice_cat', 'narrow_cat', 'unflatten_flatten']
+   refused split_cat: TypeError: 'Node' object is not iterable
+   refused chunk_cat: TypeError: 'Node' object is not iterable
+   refused tensor_split_hstack: FrontendError: _VariableFunctionsClass.hstack at hstack: tensor_split is computed from a model input's values: its traced value would be baked in as a constant
+   refused unbind_stack: FrontendError: getitem: splitting along positions is not supported
+   refused split_weight_sum: FrontendError: getitem_1: parameter view of 'w_mid' has scaling-axis-dependent selector
+   refused quarter_split_cat: TypeError: 'Node' object is not iterable
+ (16, 32): answered 4, refused 6: EQUAL
+   table 0: ['identity', 'slice_cat', 'narrow_cat', 'unflatten_flatten']
+   refused split_cat: TypeError: 'Node' object is not iterable
+   refused chunk_cat: TypeError: 'Node' object is not iterable
+   refused tensor_split_hstack: FrontendError: _VariableFunctionsClass.hstack at hstack: tensor_split is computed from a model input's values: its traced value would be baked in as a constant
+   refused unbind_stack: FrontendError: getitem: splitting along positions is not supported
+   refused split_weight_sum: FrontendError: getitem_1: parameter view of 'w_mid' has scaling-axis-dependent selector
+   refused quarter_split_cat: TypeError: 'Node' object is not iterable
+   stated sets differ: {'identity': [], 'slice_cat': ['consumer-sum noncancellation', 'input-proportional consumer update', 'representative selection', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample'], 'narrow_cat': ['consumer-sum noncancellation', 'input-proportional consumer update', 'representative selection', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample'], 'unflatten_flatten': ['use-sum noncancellation', 'use-sum noncancellation beyond the sample']}

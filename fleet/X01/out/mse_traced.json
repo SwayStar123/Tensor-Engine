@@ -1,0 +1,212 @@
+{
+ "F_mse_loss": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: unsupported op mse_loss at mse_loss: return the prediction and pass trace(..., objective=MSE), or write the loss from tensor ops",
+   "where": [
+    "    raise FrontendError(f\"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass \"",
+    "                        f\"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops\")",
+    "tensor_engine.errors.FrontendError: unsupported op mse_loss at mse_loss: return the prediction and pass trace(..., objective=MSE), or write the loss from tensor ops"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: unsupported op mse_loss at mse_loss: return the prediction and pass trace(..., objective=MSE), or write the loss from tensor ops",
+   "where": [
+    "    raise FrontendError(f\"unsupported op {_unsupported(n1.target, n1)}: return the prediction and pass \"",
+    "                        f\"trace(..., objective={LOSS_FUNCTIONS[n1.target]}), or write the loss from tensor ops\")",
+    "tensor_engine.errors.FrontendError: unsupported op mse_loss at mse_loss: return the prediction and pass trace(..., objective=MSE), or write the loss from tensor ops"
+   ]
+  },
+  "seconds(16, 32)": 0.0
+ },
+ "pow_mean": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "square_mean": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "starstar_mean": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "mul_mean": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "mean_mean": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "sum_div": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "sum_mean": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "swapped": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ },
+ "norm_sq": {
+  "numeric_rel_diff": 0.0,
+  "(8, 16)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(8, 16)": 0.1,
+  "(16, 32)": {
+   "refused": "FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)",
+   "where": [
+    "    ...<4 lines>...",
+    "                        \"layout (its init-moment law reads i.i.d. score rows)\")",
+    "tensor_engine.errors.FrontendError: sub: a fixed table that varies along a batch axis gives each traced row its own entries (e.g. a shifted-window attention mask over windows split back out of the batch, which the layout no longer reads as positions); added to scores before a softmax it is also a fixed additive score table, which the softmax has no rule for on any layout (its init-moment law reads i.i.d. score rows)"
+   ]
+  },
+  "seconds(16, 32)": 0.1
+ }
+}
