@@ -46,9 +46,11 @@ inductive RExpr
   | propagationGain (fanIn fanOut share : RExpr) (part : String)
   -- `rulelang.Under`: `e`, resting on the regimes `stated` about a sum over `over` (`initOnly`: at init only)
   | under (stated : List String) (initOnly : Bool) (over : ROpt) (e : RExpr)
-  -- `rulelang.OnTestedInput`: `e` acting on its tested input, `routed` where its positions are a routed member's;
-  -- without `fanIn`, `e` is an `updateGains`, whose arguments it reads
-  | onTested (e : RExpr) (routed : RCondOpt) (fanIn positions : ROpt)
+  -- `rulelang.OnTestedInput` given `fanIn`: `e` acting on its tested input over `fanIn` (`positions`: default 1),
+  -- `routed` where its positions are a routed member's
+  | onTested (e : RExpr) (routed : RCondOpt) (fanIn : RExpr) (positions : ROpt)
+  -- `rulelang.OnTestedInput` of an `UpdateGains`, whose arguments it reads
+  | onTestedGains (fanIn fanOut : RExpr) (how : Str) (positions rank : RExpr) (part : String) (routed : RCondOpt)
 
 inductive ROpt
   | none
@@ -124,6 +126,8 @@ def RExpr.erase : RExpr → Expr
   | .propagationGain fi fo share part => .propagationGain fi.erase fo.erase share.erase part
   | .under _ _ _ e => e.erase
   | .onTested e _ _ _ => e.erase
+  | .onTestedGains fi fo how positions rank part _ =>
+    .updateGains fi.erase fo.erase how positions.erase rank.erase part
 
 def RArgs.erase : RArgs → Args
   | .nil => .nil
@@ -150,10 +154,8 @@ def RCond.erase : RCond → Cond
   | .or a b => .or a.erase b.erase
 end
 
-/-- `Expr.readsRank`. -/
-def RExpr.readsRank : RExpr → Bool
-  | .var .rank => true
-  | _ => false
+/-- `Expr.readsRank` of what `eval` runs. -/
+def RExpr.readsRank (e : RExpr) : Bool := e.erase.readsRank
 
 /-- `Backward` over `RExpr`. -/
 inductive RBackward

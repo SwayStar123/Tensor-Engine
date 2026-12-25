@@ -165,19 +165,24 @@ def expr(n, names: dict | None = None) -> str:
                 f"{expr(n.e, names)})")
     if isinstance(n, OnTestedInput):
         routed = ".none" if n.routed is None else f"(.some {cond(n.routed, names)})"
-        return (f"(.onTested {expr(n.e, names)} {routed} {_optional(n.fan_in, names)} "
-                f"{_optional(n.positions, names)})")
+        if n.fan_in is None:
+            return f"(.onTestedGains {_update_gains(n.e, names)} {routed})"
+        return f"(.onTested {expr(n.e, names)} {routed} {expr(n.fan_in, names)} {_optional(n.positions, names)})"
     if isinstance(n, UpdateGains):
-        _rank_argument(n.rank)
-        rank = "(.var .rank)" if isinstance(n.rank, Var) and n.rank.name == "rank" else expr(n.rank, names)
-        return (f"(.updateGains {expr(n.fan_in, names)} {expr(n.fan_out, names)} {str_(n.how)} "
-                f"{expr(n.positions, names)} {rank} {_string(n.part)})")
+        return f"(.updateGains {_update_gains(n, names)})"
     if isinstance(n, SumGains):
         return f"(.sumGains {expr(n.size, names)} {str_(n.how)})"
     if isinstance(n, PropagationGain):
         return (f"(.propagationGain {expr(n.fan_in, names)} {expr(n.fan_out, names)} {expr(n.share, names)} "
                 f"{_string(n.part)})")
     raise TypeError(n)
+
+
+def _update_gains(n: UpdateGains, names: dict) -> str:
+    _rank_argument(n.rank)
+    rank = "(.var .rank)" if isinstance(n.rank, Var) and n.rank.name == "rank" else expr(n.rank, names)
+    return (f"{expr(n.fan_in, names)} {expr(n.fan_out, names)} {str_(n.how)} {expr(n.positions, names)} {rank} "
+            f"{_string(n.part)}")
 
 
 def _optional(n, names: dict) -> str:

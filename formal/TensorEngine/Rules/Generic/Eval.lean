@@ -283,7 +283,7 @@ def evalG (env : EnvG S) : RExpr → m (List S)
     if !(initOnly && env.ctx.assumptions.gradientScale == "training") then
       readUnder do return (stated, ← evalOptG env over)
     evalG env e
-  | .onTested (.updateGains fi fo how positions rank part) routed .none _ => do
+  | .onTestedGains fi fo how positions rank part routed => do
     let fi ← oneTerm (← evalG env fi)
     let fo ← oneTerm (← evalG env fo)
     let how ← reader ((base env).str how)
@@ -293,8 +293,7 @@ def evalG (env : EnvG S) : RExpr → m (List S)
     readUnder do
       return (testedUseStated how positions fi (← holdsOptG env routed) (tiedUse env), Option.none)
     updateGainsPart fi fo how positions rank part
-  | .onTested _ _ .none _ => throw "OnTestedInput over a reading that is no UpdateGains, and no fan_in"
-  | .onTested e routed (.some fanIn) positions => do
+  | .onTested e routed fanIn positions => do
     readUnder do
       let fanIn ← oneTerm (← evalG env fanIn)
       let positions ← match ← evalOptG env positions with
