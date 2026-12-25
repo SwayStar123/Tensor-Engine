@@ -240,7 +240,7 @@ def test_respelt_value_gauges_are_measured_before_lowering(variant, monkeypatch)
     actual = primitive.run(op, [data], gain, ctx)
     torch.testing.assert_close(interpret(definition, op, [data], gain, ctx), actual)
     with monkeypatch.context() as patch:
-        patch.setattr(primitive, "defn", lambda _: definition)
+        patch.setitem(vars(primitive), "defn", lambda _: definition)
         action = primitive.rescaling(op)
         assert not action.stated and not action.ties
         for slot, moved, weight in ((0, 3 * data, gain), (PARAM, data, 3 * gain)):
@@ -248,7 +248,7 @@ def test_respelt_value_gauges_are_measured_before_lowering(variant, monkeypatch)
             torch.testing.assert_close(value, 3 ** float(action.degrees[slot]) * actual)
         # The same action cannot be hardcoded: another copy of the gain changes its character.
         doubled = t.Defn(co("mul", definition.out, w))
-        patch.setattr(primitive, "defn", lambda _: doubled)
+        patch.setitem(vars(primitive), "defn", lambda _: doubled)
         degree = primitive.rescaling(op).degrees[PARAM]
         assert degree != action.degrees[PARAM]
         torch.testing.assert_close(interpret(doubled, op, [data], 3 * gain, ctx),
@@ -262,7 +262,7 @@ def test_unknown_character_cannot_borrow_the_quadratic_floor(monkeypatch):
     assert rule.rescaling(op).stated == {x.index: (NORM_EPS_NEGLIGIBLE,)}
     for expr in (co("exp", x), co("add", x, c(1.))):
         with monkeypatch.context() as patch:
-            patch.setattr(rule, "defn", lambda _: t.Defn(expr))
+            patch.setitem(vars(rule), "defn", lambda _: t.Defn(expr))
             action = rule.rescaling(op)
             assert not action.degrees and not action.stated and {x.index: 1} in action.ties
             from tensor_engine.primitives.base import SCALE
@@ -276,7 +276,7 @@ def test_equivalent_input_occurrences_are_one_scale_slot(monkeypatch):
     s = red("mean", x.labels[2:], co("sq", other))
     definition = t.Defn(co("div", x, co("sqrt", s)))
     rule = of(op)
-    monkeypatch.setattr(rule, "defn", lambda _: definition)
+    monkeypatch.setitem(vars(rule), "defn", lambda _: definition)
     action = rule.rescaling(op)
     assert not action.ties and not action.stated
     assert action.degrees[x.index] == core.degrees(op, definition).inputs[x.index]
@@ -309,7 +309,7 @@ def test_a_retained_origin_and_floor_cannot_supply_a_quadratic_transfer(monkeypa
     sq = co("sq", x)
     inv = co("rsqrt", co("add", red("mean", x.labels[2:], sq), c(1.e-6)))
     definition = t.Defn(co("mul", sq, inv), origins=(x.index,))
-    monkeypatch.setattr(rule, "defn", lambda _: definition)
+    monkeypatch.setitem(vars(rule), "defn", lambda _: definition)
     if not native:
         monkeypatch.setattr(core, "_LIB", None)
     action = rule.rescaling(op)
@@ -362,7 +362,7 @@ def test_respelt_position_rays(monkeypatch, eps):
     s = co("add", red("mean", x.labels[2:], co("sq", x)), c(eps))
     for out in (co("mul", co("rsqrt", s), x), co("div", x, co("sqrt", s))):
         definition = replace(original, out=out)
-        monkeypatch.setattr(rule, "defn", lambda _: definition)
+        monkeypatch.setitem(vars(rule), "defn", lambda _: definition)
         assert floor_bound(op) == (eps > 1)
         assert (SCALE in rule.invariance(op, frozenset(), [set()])[x.index]) == (eps < 1)
         action = rule.rescaling(op)
