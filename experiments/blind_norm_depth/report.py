@@ -96,6 +96,25 @@ def rows(r: dict):
                            closed_ratio=None if closed is None else closed / mean)
 
 
+def summary(results: list, kinds: list, which: str) -> None:
+    """One row per (opt, param, quantity): the ratio to MC at every shape; `!` marks one off in all three blocks."""
+    shapes = [(r["n"], r["depth"]) for r in results]
+    print(f"\n{which}/MC | " + " | ".join(f"n{n} L{d}" for n, d in shapes))
+    print("|".join(["---"] * (len(shapes) + 1)))
+    cells: dict = {}
+    for r in results:
+        for row in rows(r):
+            ratio = row[f"{which}_ratio"]
+            if row["kind"] not in kinds or ratio is None:
+                continue
+            value = row[which]
+            off = all(verdict(value / b, row["se"] / abs(row["mc"])) != "ok" for b in row["blocks"])
+            cells.setdefault((row["opt"], row["name"], row["kind"]), {})[r["n"], r["depth"]] = (
+                f"{ratio:.3f}" + ("!" if off else ""))
+    for key, by_shape in cells.items():
+        print(" ".join(key) + " | " + " | ".join(by_shape.get(shape, "-") for shape in shapes))
+
+
 def fmt(x, digits=4):
     return "-" if x is None else f"{x:.{digits}g}"
 
@@ -105,6 +124,7 @@ def main() -> None:
     parser.add_argument("--only", default="")
     parser.add_argument("--batch", type=int, default=4)
     parser.add_argument("--kinds", default="gain,fro,fro_rms,aligned,rms")
+    parser.add_argument("--summary", action="store_true")
     args = parser.parse_args()
     kinds = args.kinds.split(",")
     for label, results in load(args.only, args.batch).items():
@@ -120,6 +140,10 @@ def main() -> None:
             refused = [r["engine"][opt]["refused"] for r in results if "refused" in r["engine"][opt]]
             if refused:
                 print(f"engine first step REFUSED: {refused[0][:400]}")
+        if args.summary:
+            summary(results, kinds, "engine")
+            summary(results, kinds, "closed")
+            continue
         print("\n| opt | param | quantity | n | L | closed | MC +- SE | engine | closed/MC | engine/MC | verdict |")
         print("|---|---|---|---|---|---|---|---|---|---|---|")
         for r in results:

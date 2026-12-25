@@ -45,7 +45,8 @@ def pair_mean(f, q: float, rho: float) -> float:
         return 0.25 + math.asin(rho) / (2 * math.pi)                # a step function's: the orthant probability
     x = math.sqrt(q) * _NODES[:, None]
     y = math.sqrt(q) * (rho * _NODES[:, None] + math.sqrt(max(1 - rho * rho, 0.0)) * _NODES[None, :])
-    return float((_WEIGHTS[:, None] * _WEIGHTS[None, :] * f(x) * f(y)).sum())
+    value = float((_WEIGHTS[:, None] * _WEIGHTS[None, :] * f(x) * f(y)).sum())
+    return 0.0 if rho == 0 and abs(value) < 1e-12 else value            # an odd function's: exactly zero
 
 
 class Kernels:
