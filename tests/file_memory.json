@@ -519,6 +519,7 @@
   "tests/test_conformance_coverage_replica.py::test_width_targets_apply_once_their_premises_hold[8-deepseek_v41]": [0.78, -0.03],
   "tests/test_conformance_coverage_replica.py::test_width_targets_apply_once_their_premises_hold[8-kimi_k3]": [0.59, 0.01],
   "tests/test_conformance_se.py": [0.2, -0.0],
+  "tests/test_const_gain_base.py": [0.01, 0.0],
   "tests/test_constants.py": [0.16, 0.0],
   "tests/test_constraints.py": [0.02, -0.0],
   "tests/test_consumers.py": [0.33, 0.0],

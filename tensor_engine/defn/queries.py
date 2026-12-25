@@ -10,7 +10,7 @@ from ..assumptions import ACT_ZEROS_IN_RANGE, FLOOR_ROWS_CHECK
 from ..constants import exact_second_moment
 from ..exponents import ONE
 from ..primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, Premise, bounding, floor_ratio, fresh_use,
-                               sign_symmetric_draw, unit_start, unknown_value)
+                               sign_symmetric_draw, start_gain, unit_start, unknown_value)
 from ..vanish import NONE, UNDECIDED, act_zero_set
 from . import term as t
 from .laws import matrix, radial
@@ -155,15 +155,18 @@ def base_value(y, op, bases, floored):
             return None
         return bases[i].scaled(math.sqrt(c))._replace(centred=frozenset(), mean_over=frozenset())
     r = radial(y)
-    if r is None or r.centred or op.param is not None and not unit_start(op):
+    if r is None or r.centred:
         return None
+    start = 1.0
+    if op.param is not None:    # a known gain's size; a drawn one read at its unit RMS
+        start = start_gain(op) if unknown_value(op) is None else 1.0 if unit_start(op) else None
     entries = r.entries
-    if entries is None:
+    if entries is None or start is None:
         return None
     gains = [g.value for g in r.gains if isinstance(g, t.Const)]
     if any(map(callable, gains)):
         return None     # a gain set at execution has no static value
-    gain = abs(math.prod(gains)) / math.sqrt(entries)
+    gain = start * abs(math.prod(gains)) / math.sqrt(entries)
     if not floored(op):
         return Base(gain, EXACT)
     x = bases[r.source.index]

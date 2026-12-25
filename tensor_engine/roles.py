@@ -616,14 +616,14 @@ def init_gain(graph: Graph, op: Op) -> float | None:
     parameter map; None: entries differing after the map, a drawn, kept or pretrained init (`unknown_value`), or a
     constant law without its value."""
     from .errors import DerivationError
-    from .primitives.base import mapped_parameter
+    from .primitives.base import constant_start, mapped_parameter
     gain = op.attrs.get("constant_gain", 1.0)
     p = op.param
     if p is None:
         return gain
     if unknown_value(op) is not None:
         return None
-    value = 0.0 if p.zero_init else p.init_constant if p.init_law == "const" else 1.0
+    value = constant_start(p)
     if value is None:
         return None
     if "parameter_map" in op.attrs:

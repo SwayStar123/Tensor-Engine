@@ -10,7 +10,7 @@ from .. import core, measurable, provenance
 from ..assumptions import POOL_OUTPUT_CHECK
 from ..graph import Dim, total_size
 from ..primitives.base import (AT_LEAST, EXACT, PREMISED, Base, Premise, conditional_mean, derived_factor,
-                               unit_start, unknown_value, zero_write)
+                               start_gain, unit_start, unknown_value, zero_write)
 from . import bounds, fold, laws, queries, retention, structure, term as t
 from .contractions import summed
 from .memo import fact, term_for
@@ -229,11 +229,12 @@ def base_value(rule, op, y, bases, graph):
             return bases[i] if bounds.scaled(op, y).known else None
         case t.Co(fn="mul", args=(t.Input(index=i), t.Param() as w)):
             x = bases[i]
-            if x is None or not unit_start(op):
+            if x is None:
                 return None
             if unknown_value(op) is None:
-                return x
-            if fresh(op):
+                gain = start_gain(op)
+                return None if gain is None else x.scaled(gain)
+            if unit_start(op) and fresh(op):
                 return x._replace(mean_over=x.mean_over - {l.dim for l in w.labels})
         case t.Co(fn="mul", args=(t.Ein(args=(t.Input() as w, t.Input() as v)) as product, t.Fac())):
             return _mixture(op, product, w, v, bases)

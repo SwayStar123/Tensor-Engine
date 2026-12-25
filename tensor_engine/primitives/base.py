@@ -2984,7 +2984,21 @@ def unit_start(op: Op) -> bool:
     multiplies: not zero, pretrained, a kept module's ("rescaled") or read through a parameter map."""
     p = op.param
     return (not p.zero_init and p.pretrained is None and p.init_law != "rescaled"
-            and "parameter_map" not in op.attrs)
+            and "parameter_map" not in op.attrs and (p.init_law != "const" or p.init_constant == 1))
+
+
+def constant_start(p) -> float | None:
+    """The value every entry of a parameter known at init (`unknown_value` None) holds: 0, a traced constant's
+    (`Param.init_constant`; None without it), an untraced constant law's 1."""
+    return 0.0 if p.zero_init else p.init_constant if p.init_law == "const" else 1.0
+
+
+def start_gain(op: Op) -> float | None:
+    """The size a constant-param op's parameter multiplies by at init; None: unknown, zero, or read through a
+    parameter map."""
+    if unknown_value(op) is not None or "parameter_map" in op.attrs:
+        return None
+    return abs(constant_start(op.param) or 0.0) or None
 
 
 def base_std(op: Op, ctx) -> float:
