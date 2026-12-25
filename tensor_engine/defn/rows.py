@@ -104,7 +104,7 @@ def certified(op, defn):
     core certifies equal to it (`rowReply_sound`), so every term reading sees one spelling. Encoding the row reads the
     op's parameter law, which reads its term: that nested read gets the term as written, so a fact it memoises must not
     depend on the weight's spelling (`memo.term_for` then overwrites the stored term)."""
-    if id(op) in _certifying or not core.available() or not candidate(defn.out):
+    if defn is None or id(op) in _certifying or not core.available() or not candidate(defn.out):
         return defn
     _certifying.add(id(op))
     try:

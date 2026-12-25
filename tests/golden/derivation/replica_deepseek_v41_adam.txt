@@ -1217,6 +1217,14 @@
   crossover enc.0.attn.body.c_norm.weight forward: floored divisor's exponent -1 along width holds below ~1e2x the base width, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
   crossover enc.0.attn.body.kv_norm.weight forward: floored divisor's exponent -1 along width holds below ~1e7x the base width, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
   crossover kv_global_norm.weight forward: floored divisor's exponent -1 along width holds below ~1e2x the base width, 0 past it (set by no count; constant unit, not derived; the moment's base value read at 1)
+  band enc.0.moe.body.router.weight: from 1.571x to 64x the base experts its sign gain grows as experts^1/2 (P_eff ~ P k / N): its lr's local exponent tends to -1/2 below the limit's
+  band enc.0.moe.body.w_gate: from 1.571x to 64x the base experts its sign gain grows as experts^1/2 (P_eff ~ P k / N): its lr's local exponent tends to -1/2 below the limit's
+  band enc.0.moe.body.w_up: from 1.571x to 64x the base experts its sign gain grows as experts^1/2 (P_eff ~ P k / N): its lr's local exponent tends to -1/2 below the limit's
+  band enc.0.moe.body.w_down: from 3.142x to 64x the base experts its sign gain grows as experts^1/2 (P_eff ~ P k / N): its lr's local exponent tends to -1/2 below the limit's
+  band dec.0.moe.body.router.weight: from 1.571x to 64x the base experts its sign gain grows as experts^1/2 (P_eff ~ P k / N): its lr's local exponent tends to -1/2 below the limit's
+  band dec.0.moe.body.w_gate: from 1.571x to 64x the base experts its sign gain grows as experts^1/2 (P_eff ~ P k / N): its lr's local exponent tends to -1/2 below the limit's
+  band dec.0.moe.body.w_up: from 1.571x to 64x the base experts its sign gain grows as experts^1/2 (P_eff ~ P k / N): its lr's local exponent tends to -1/2 below the limit's
+  band dec.0.moe.body.w_down: from 3.142x to 64x the base experts its sign gain grows as experts^1/2 (P_eff ~ P k / N): its lr's local exponent tends to -1/2 below the limit's
   factors={}
   coupled=['certified for fixed-support component (granularity, width), desiderata checked on its axes and diagonals (inits held): min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)', 'certified for fixed-support component (granularity, width), desiderata checked on its axes and diagonals (inits held): min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)']
   joint_optimality_unchecked=['every sigma over (experts, granularity, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units); per-axis product kept, joint optimality is not checked']
