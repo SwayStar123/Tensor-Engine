@@ -7,8 +7,9 @@ from dataclasses import replace
 
 import numpy as np
 
-from .. import provenance, rulelang
-from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS, Stated)
+from .. import provenance, rules, rulelang
+from ..assumptions import (COHERENT_SCORE_CORRELATION, CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW,
+                           PRODUCT_CHANGE_MOMENTS, Stated)
 from ..claims import KEY_POSITION_NULL
 from ..defn import contractions, term
 from ..exponents import ONE, Mono
@@ -110,9 +111,9 @@ class Contract(Primitive):
         # entry of a row. Operands coherent at init along some contracted dims (a SHARED weight matrix, e.g. shared
         # query / key projections, or copies along a dim; `provenance.init_coherence` derives this: the product of the
         # operands is even under every random source's sign flip but those read as copies along it): that coherent
-        # sum over those dims, summed as a CLT sum over the rest.
+        # sum over those dims, summed as a CLT sum over the rest (claims.CONTRACT_COHERENT_SCORE).
         forward=If(Flag("same_inputs"), claim("CONTRACT_SELF_DIAGONAL", **SCORE),
-                   If(INIT_COHERENT, Sum(claim("CONTRACT_SELF_DIAGONAL", **{**SCORE, "size": COHERENT_SIZE}),
+                   If(INIT_COHERENT, Sum(claim("CONTRACT_COHERENT_SCORE", **{**SCORE, "size": COHERENT_SIZE}),
                                          SumGains(Sub(OVER, COHERENT_SIZE), "independent")),
                       claim("CONTRACT_INIT_FORWARD", **SCORE))),
         delta=Sum(present("MUL_DELTA", a=X, da=DX, b=Input(1), db=Change(1)), activation_gain(OVER), K),
@@ -127,9 +128,12 @@ class Contract(Primitive):
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)      # its invariance reads the key shift's null
 
     def own_stated(self, op, assumptions=None):
+        # distinct operands read coherent at init: CONTRACT_COHERENT_SCORE's correlation bounds
+        score = (COHERENT_SCORE_CORRELATION,) * (op.inputs[0] is not op.inputs[1] and assumptions is not None
+                                                 and rules.init_coherent(op, assumptions))
         if _coherent(op, assumptions):
-            return super().own_stated(op, assumptions)
-        return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
+            return super().own_stated(op, assumptions) + score
+        return super().own_stated(op, assumptions) + score + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor

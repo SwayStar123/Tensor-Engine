@@ -2453,6 +2453,22 @@ ACT_CHANGE_IN_RANGE = Stated(
     "saturated or largest entries; it fails where training drives the input into saturation (|x| growing with N) or "
     "the change sits on a vanishing share of the entries.")
 
+COHERENT_SCORE_CORRELATION = Stated(
+    "coherent score correlation",
+    "Two score operands coherent at init along some contracted dims (a shared projection, copies along a dim: "
+    "`provenance.init_coherence`) have, per coherent coordinate, a correlation E[a_qc b_kc] = rho >= c sa sb and a "
+    "product moment E[(a_qc b_kc)^2] <= C sa^2 sb^2 (c, C independent of N), and their slices over the remaining "
+    "contracted dims are pairwise uncorrelated (claims.CONTRACT_COHERENT_SCORE). Provenance derives only that E[a b] can "
+    "be nonzero, not its size; one shared projection of one input (b = a) has rho = s^2.")
+
+NORM_GAIN_ONE_SCALE = Stated(
+    "norm gain entries share one scale",
+    "A learned norm gain's entries stay within constants of its entry scale N^sigma both ways: cl N^(2 sigma) <= g_i^2 "
+    "<= ch N^(2 sigma) for every i (cl, ch independent of N). Then claims.RMS_NORM_OUTPUT_NONUNIFORM reads the output's "
+    "mean square, a mean of g_i^2 weighted by x_i^2 times ms / (ms + eps), as N^(2 sigma). True at init (a constant "
+    "gain); not derived in training: an entry outgrowing the rest lifts the output above N^(2 sigma), and large entries "
+    "on small-|x_i| coordinates leave it below the gain's own RMS.")
+
 RELU_CHANGE_UNMASKED = Stated(
     "relu change unmasked",
     "At each relu input x with change d, relu does not mask a vanishing share of the change: either (x, d) has, entry "
@@ -2500,12 +2516,14 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
 
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",
-    "An activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
-    "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
+    "An activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of relu "
+    "(act_relu_lower: E relu(z)^2 = E z^2 / 2), silu, gelu, gelu_tanh, hardswish and hardsigmoid pair phi(z) with "
+    "phi(-z), so a skewed or shifted input (a bias, a mean) can "
     "put the output below the bound (relu's, silu's and gelu's backward bounds pair phi'(z) with phi'(-z) alike: the "
     "gradient); relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the paired ones where each "
     "input entry's sign flips alone under a law-preserving slice flip, the slices growing along every axis the input "
-    "grows along, so a width average reads the symmetric law (`measurable.symmetric_input`).")
+    "grows along, so a width average reads the symmetric law (`measurable.symmetric_input`); refuted where the input is "
+    "one-signed by structure (an entry floor or ceiling at 0).")
 
 OFFSET_MEAN_KEPT = Stated(
     "offset mean not cancelled",

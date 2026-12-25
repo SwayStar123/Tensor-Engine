@@ -6,12 +6,11 @@ from tensor_engine.sde import TrainingScale, schedule
 
 
 def test_schedules_charge_the_forms_the_core_reads():
-    import re
-    from tensor_engine import claim_readers, claims
+    from tensor_engine import claim_readers
     from tensor_engine.claims.core import claims_computed
+    from tensor_engine.claims.schedules import program_forms
 
-    program = claims.FORMAL / "TensorEngine" / "Core" / "TimeProgram.lean"
-    called = {"sde_" + name for name in re.findall(r"Forms\.(\w+)", program.read_text(encoding="utf-8"))}
+    called = {c.name for c in program_forms()}
     with claims_computed() as used:
         schedule(Elementwise(), TrainingScale.noise_dominated(duration_exponent=0))
     assert used == called == {n for n, sites in claim_readers.readers().items() if "core.schedule" in sites}

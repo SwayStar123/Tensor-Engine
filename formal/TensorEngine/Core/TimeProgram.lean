@@ -111,13 +111,13 @@ def valid (m : Memory) (c : Clocks) : Bool :=
 
 def ofOrder (o : Order) : Exp :=
   Exp.smul (o.batch - o.steps) [("batch", 1)] + Exp.smul o.steps [("tokens", 1)]
-def H := Exp.neg (Forms.steps [("tokens", 1)] [("batch", 1)])
+def H := Exp.neg (Forms.steps (tokens := [("tokens", 1)]) (batch := [("batch", 1)]))
 def Input.fixed (i : Input) := fixedClocks i.clocks
 def Input.gaps (i : Input) := [i.clocks.first, i.clocks.second]
 def Input.custom (i : Input) := i.gaps.any fun x => x != .zero && x != .horizon
 def Input.declared (i : Input) := i.meanResponse.isSome || i.covariance.isSome
 def Input.seen (i : Input) (o : Order) := shiftMono i.exposure (ofOrder o)
-def Input.stepNoise (i : Input) := Forms.moment_candidate i.noise i.batch
+def Input.stepNoise (i : Input) := Forms.moment_candidate (source := i.noise) (axis := i.batch)
 
 def dominant (d : Demand) (noise : Exp) : Result := do
   if d.mean == noise then return noise
@@ -155,7 +155,8 @@ def offset (i : Input) : Premise := Id.run do
   return .offset (sign ≤ 0) lhs
 
 def regime (i : Input) (b : Exp) : Regime :=
-  if i.declared then .declared else if i.mean != Forms.moment_candidate i.noise i.tokens then .off
+  if i.declared then .declared
+  else if i.mean != Forms.moment_candidate (source := i.noise) (axis := i.tokens) then .off
   else if b == i.stepNoise then .weak else .drift
 
 def whenP (b : Bool) (p : Premise) : List Premise := if b then [p] else []
@@ -283,8 +284,9 @@ def gate (i : Input) (g : Grade) (v : Option Exp) (nonneg : Option Bool) (proved
     else (.declared, ps ++ [if nonneg.isSome then .negative else .unknown])
 
 def rows (m : Exp) (cov : Option Exp) (delta : Exp) : Result :=
-  if cov.all (Forms.fixed_matching m · == H) then
-    .ok (Forms.horizon_response H m delta []) else .error .rows
+  if cov.all (fun c => Forms.fixed_matching (mean_response := m) (integrated_covariance := c) == H) then
+    .ok (Forms.horizon_response (horizon := H) (response := m) (displacement := delta) (duration_shift := []))
+  else .error .rows
 
 def least (xs : List Exp) : Result :=
   match xs.find? (fun x => xs.all (x.le ·)) with
@@ -297,14 +299,17 @@ def trained (i : Input) : Result :=
   else if i.delta.le [] then .ok []
   else if Exp.le [] i.delta then .ok i.delta else .error .trained
 
-def decay (delta trained lr : Exp) := Forms.decay_displacement H delta trained - lr
+def decay (delta trained lr : Exp) :=
+  Forms.decay_displacement (horizon := H) (displacement := delta) (trained := trained) - lr
 
-def read (f b : Exp) (g : Grade) := Forms.transform_response (Exp.smul g.1 f) (Exp.smul g.2 b)
+def read (f b : Exp) (g : Grade) :=
+  Forms.transform_response (first_contribution := Exp.smul g.1 f) (second_contribution := Exp.smul g.2 b)
 
 /-- Size of the step-scale first moment. Its noise is averaged by the executed weights, not a proxy EMA. -/
 def firstSize (i : Input) (r : Filter.Report) (k : Exp) : Result := do
   let v ← (ratio r).mapError .scale
-  let f ← (dominant i.toDemand (Forms.filtered_noise i.stepNoise (i.seen v))).mapError (.moment .rms)
+  let f ← (dominant i.toDemand (Forms.filtered_noise (noise := i.stepNoise) (averaging := i.seen v))).mapError
+    (.moment .rms)
   return f + k
 
 def refuse (i : Input) (r : Reason) (source : Source) (rests : List Premise) : Output :=
@@ -363,7 +368,8 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
   let shift := Exp.smul (i.duration.getD matched - matched) i.tokens
   let lr : Result := if i.missingResponse then .error .unit
     else if weak && i.duration.isNone then .error (.unasserted effective)
-    else .ok (Forms.horizon_response H r.meanResponse i.delta shift)
+    else .ok (Forms.horizon_response (horizon := H) (response := r.meanResponse) (displacement := i.delta)
+      (duration_shift := shift))
   let joint := [Limit.fixed, .fast, .declared].contains (r.limitOf i)
   let firstDamped := i.damping.any (·.1 != 0)
   let damped := if firstDamped then r.size else .ok []
@@ -372,17 +378,20 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
     else if i.missingResponse || (i.unit.isNone && i.epsReadsUnit) then .error .unit
     else if firstDamped && i.separateDamping then .error .separateDamping else scales.bind least
   let size := trained i
-  let perStep := size.map (Forms.decay_displacement H i.delta)
+  let perStep := size.map fun t =>
+    Forms.decay_displacement (horizon := H) (displacement := i.delta) (trained := t)
   let wd := if i.missingResponse then .error Reason.unit else size.bind fun t => lr.map (decay i.delta t)
   let l2 := if i.missingResponse then Except.error Reason.unit else if joint then .error .coupled else
     lr.bind fun _ => size.map fun t => i.mean - i.parameter.getD [] - t - shift
   let update := lr.bind fun l => do
     if i.unit.isNone && readsGradient r.g then throw .unit
     let first := if r.g.1 == 0 then .ok [] else r.size.map (Exp.smul r.g.1)
-    first.map fun f => Forms.step_rms l f (Exp.smul r.g.2 r.b)
+    first.map fun f =>
+      Forms.step_rms (lr := l) (first_contribution := f) (second_contribution := Exp.smul r.g.2 r.b)
   let diffusion := lr.bind fun l =>
-    if joint then .ok (Forms.step_diffusion l (Exp.smul (1/2) (r.cov.getD [])) [])
-    else if r.g.1 == 1 then .ok (Forms.step_diffusion l (Exp.smul r.g.2 r.b + i.stepNoise) r.gain)
+    if joint then .ok (Forms.step_diffusion (lr := l) (response := Exp.smul (1/2) (r.cov.getD [])) (gain := []))
+    else if r.g.1 == 1 then
+      .ok (Forms.step_diffusion (lr := l) (response := Exp.smul r.g.2 r.b + i.stepNoise) (gain := r.gain))
     else .error Reason.nonlinear
   let epsRms := firstDamped && i.dominant != some true && eps.isOk
   let ps := ps ++ whenP (i.parameter.isSome && !joint && lr.isOk) .balance ++
@@ -451,7 +460,8 @@ def needed (i : Input) (step useSum signs : Bool) (src : Source) (ps : List Prem
   return (if useSum then some r else none, bound)
 
 def prepare (i : Input) : Except Failure Reading := do
-  let a := if i.fixed then .ok i.mean else dominant i.toDemand (Forms.moment_candidate i.noise i.tokens)
+  let a := if i.fixed then .ok i.mean
+    else dominant i.toDemand (Forms.moment_candidate (source := i.noise) (axis := i.tokens))
   let b := dominant i.toDemand i.stepNoise
   let root := b.toOption.getD []
   let mode := regime i root
@@ -488,13 +498,15 @@ def prepare (i : Input) : Except Failure Reading := do
     if let some r := mom then
       if measured.toOption.join.any (· != .horizon) then
         if ← r.carried.mapError .filter then throw .carrier
-  let f := (v.elim (if i.fixed then root else a.toOption.getD []) (Forms.filtered_noise root)) + k
+  let f := (v.elim (if i.fixed then root else a.toOption.getD [])
+    (fun x => Forms.filtered_noise (noise := root) (averaging := x))) + k
   let u := read f root g
   let joint := v.isSome || i.fixed
   let m := if i.declared then i.meanResponse.getD []
-    else if joint then Forms.fixed_mean_response i.mean k f u else u
+    else if joint then Forms.fixed_mean_response (mean_gradient := i.mean) (gain := k) (filtered := f) (readout := u)
+    else u
   let cov := if i.declared then i.covariance else
-    if joint then some (Forms.fixed_integrated_covariance u (v.getD [])) else none
+    if joint then some (Forms.fixed_integrated_covariance (readout := u) (averaging := v.getD [])) else none
   let fault := (failure measured <|> failure carrier).map .readout
   return { g, b := root, gain := k, v, nonneg := mom.bind (·.nonneg), size, fault, meanResponse := m, cov,
            rests := ps }

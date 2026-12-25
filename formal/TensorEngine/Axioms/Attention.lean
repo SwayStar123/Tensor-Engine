@@ -14,6 +14,8 @@ namespace TensorEngine
 #print axioms contract_init_forward_scaling_holds
 #print axioms contract_self_diagonal_identity_holds
 #print axioms contract_self_diagonal_scaling_holds
+#print axioms contract_coherent_score_identity_holds
+#print axioms contract_coherent_score_scaling_holds
 #print axioms contract_backward_keys_identity_holds
 #print axioms contract_backward_keys_scaling_holds
 #print axioms contract_backward_queries_identity_holds

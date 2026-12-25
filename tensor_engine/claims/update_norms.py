@@ -20,7 +20,13 @@ Lean: statements generated into `formal/TensorEngine/Generated/UpdateNorms.lean`
 from __future__ import annotations
 
 from .core import F, Bounds, Claim, claim_exports
-from ..assumptions import BALANCED_ROW_ENERGY, CLIP_AS_MULTIPLIER, DENSE_RANK_ONE_FACTOR
+from .updates import NEWTON_SCHULZ_BAND
+
+# what `orthogonal_full_rank_rms` assumes and the executed step does not meet (`orthogonal_band_rms`)
+EXACT_POLAR = ("an exact polar factor (unit singular values): the executed Newton-Schulz step's lie in "
+               "newton_schulz_band's band")
+from ..assumptions import (BALANCED_ROW_ENERGY, CLIP_AS_MULTIPLIER, DENSE_RANK_ONE_FACTOR,
+                           ORTHOGONAL_SATURATED_BRANCH_PREMISE)
 
 AREA = "UpdateNorms"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.LinearAlgebra.Matrix.Rank")
@@ -71,6 +77,7 @@ ORTHOGONAL_FULL_RANK_RMS = Claim(
     name="orthogonal_full_rank_rms",
     used_by=("calculus.Orthogonal.full_rank_rms (what the published update-RMS matching divides by: Moonlight's "
              "0.2 sqrt(max(n, m)), DeepSeek-V4: gamma sqrt(max(n, m)), `UnitRMS(by='shape')`)"),
+    conditional_on=(EXACT_POLAR,),
     statement=("A matrix Q = U V^T with U (m x r) and V (n x r) having orthonormal columns (Muon's orthogonalised "
                "update of a rank-r gradient, unit singular values) has ||Q||_F^2 = r exactly (constant "
                "frobenius_per_rank = 1), so its mean square entry is r / (m n); at full rank r = min(m, n) it is "
@@ -80,8 +87,9 @@ ORTHOGONAL_FULL_RANK_RMS = Claim(
                "r < min(m, n) (a rank-one gradient: gamma / sqrt(min(m, n))). The published step is a fixed "
                "per-shape rescaling of Muon, so it keeps Muon's rank-independent learning rate; normalising by the "
                "actual RMS would make the step's effect depend on the gradient's rank. About the mathematical "
-               "matrix; the executed Newton-Schulz realises unit singular values only approximately "
-               "(`spectral_entry_scale`)."),
+               "matrix: the rule reads only the constant, the published divisor; the executed Newton-Schulz step's "
+               "singular values lie in `newton_schulz_band`'s band, not at 1, so its RMS is within that band of the "
+               "divisor's (`orthogonal_band_rms`)."),
     terms=(),
     constants=(("frobenius_per_rank", F(1)),),
     bounds=Bounds.EXACT,
@@ -94,6 +102,30 @@ ORTHOGONAL_FULL_RANK_RMS = Claim(
     {k_frobenius_per_rank} / ((max m n : ℕ) : ℝ)) ∧
   (∀ γ : ℝ, (γ * Real.sqrt ((max m n : ℕ) : ℝ)) ^ 2 * ((∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n))
       = γ ^ 2 * r / ((min m n : ℕ) : ℝ))
+""",
+)
+
+ORTHOGONAL_BAND_RMS = Claim(
+    name="orthogonal_band_rms",
+    bounds=Bounds.EXACT,
+    used_by=("none read it: the executed Newton-Schulz step's RMS against the published divisor "
+             "(`calculus.Orthogonal.full_rank_rms` reads `orthogonal_full_rank_rms`'s exact polar constant)"),
+    statement=("A matrix Q = U diag(s) V^T with U (m x r), V (n x r) having orthonormal columns has ||Q||_F^2 = "
+               "sum_k s_k^2 exactly; with every singular value in `newton_schulz_band`'s band [lo, hi] (the executed "
+               "quintic after its steps, on its saturated branch: `assumptions.ORTHOGONAL_SATURATED_BRANCH_PREMISE`), "
+               "lo^2 r <= ||Q||_F^2 <= hi^2 r, so at full rank r = min(m, n) its mean square entry is within "
+               "[lo^2, hi^2] / max(m, n): the published rescaling gamma sqrt(max(m, n)) gives the executed step an RMS "
+               "within [lo, hi] gamma, not gamma (the exact polar factor's, `orthogonal_full_rank_rms`)."),
+    terms=(),
+    constants=tuple((k, NEWTON_SCHULZ_BAND.value(k)) for k in ("lo", "hi")),
+    rests=(ORTHOGONAL_SATURATED_BRANCH_PREMISE,),
+    lean_identity="""
+∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ),
+  ∀ (hd_partial_isometry : Matrix.transpose U * U = 1), ∀ (hd_partial_isometry : Matrix.transpose V * V = 1),
+  ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j ^ 2 = ∑ k, s k ^ 2 ∧
+  ∀ (hp_orthogonal_saturated_newton_schulz_branch : ∀ k, {k_lo} ≤ s k ∧ s k ≤ {k_hi}),
+    {k_lo} ^ 2 * r ≤ ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j ^ 2 ∧
+      ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j ^ 2 ≤ {k_hi} ^ 2 * r
 """,
 )
 
@@ -233,8 +265,8 @@ QK_CLIP = Claim(
     rests=(CLIP_AS_MULTIPLIER,),
 )
 
-CLAIMS = (UNIT_RMS_RESCALE, ORTHOGONAL_FULL_RANK_RMS, BALANCED_UNIT_ROWS, BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN,
-          QK_CLIP)
+CLAIMS = (UNIT_RMS_RESCALE, ORTHOGONAL_FULL_RANK_RMS, ORTHOGONAL_BAND_RMS, BALANCED_UNIT_ROWS, BALANCED_DIAGONAL,
+          BALANCED_RANK_ONE_SIGN, QK_CLIP)
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()

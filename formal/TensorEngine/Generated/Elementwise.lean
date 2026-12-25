@@ -26,12 +26,14 @@ def act_gelu_exact_identity : Prop :=
     (∀ x : ℝ, -(1 / 4) ≤ Ops.geluVjp 1 x ∧ Ops.geluVjp 1 x ≤ 5 / 4) ∧
     (∀ x : ℝ, Ops.geluVjp 1 (-x) = 1 - Ops.geluVjp 1 x)
 
-/-- ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). It is positively homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
-    Used by: rules.forward (act, relu: output scale = input scale).
+/-- ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). Deterministic: positively homogeneous, relu(c z) = c relu(z) for c >= 0, and |relu z| <= |z|, so ms(relu x) <= ms(x) for every input: the rule's [x] is an upper bound. There is no lower bound from the input's scale alone (a nonpositive input gives 0); the [x] term is attained on a symmetric input (`act_relu_lower`: E relu(z)^2 = E z^2 / 2), read under the symmetric activation input premise.
+    Used by: rules.forward (act, relu: output scale at most the input scale).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): defn.queries.instruction, defn.rules._activation, primitives.act.range_claims. -/
 def act_relu_forward_identity : Prop :=
-  ∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.relu (c * z) = c * Ops.relu z
+  (∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.relu (c * z) = c * Ops.relu z) ∧
+    (∀ z : ℝ, |Ops.relu z| ≤ |z|) ∧
+    ∀ (n : ℕ) (x : Fin n → ℝ), Ops.meanSquare n (fun i => Ops.relu (x i)) ≤ Ops.meanSquare n x
 
 /-- Exponent reading of `act_relu_forward_identity` (coefficients generated from the engine). -/
 def act_relu_forward_scaling : Prop :=

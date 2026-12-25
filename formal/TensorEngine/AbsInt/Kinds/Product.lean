@@ -1,5 +1,6 @@
 /- Local soundness at init of `mul` (claims.MUL_FORWARD, exponent a + b) and `contract` on the rule's coherent
-   branch (claims.CONTRACT_SELF_DIAGONAL, a + b + over + factor) under `Pre/Product.lean`, any joint law. Per draw
+   branch (claims.CONTRACT_SELF_DIAGONAL or CONTRACT_COHERENT_SCORE: a + b + over + factor)
+   under `Pre/Product.lean`, any joint law. Per draw
    ms(out) ≤ K √ms4(a) √ms4(b) (`K = 1`; contract `K = kf² d²`), so `E ms ≤ K √(M_a M_b)` from the
    inputs' effective entry fourth moments. Without them the transfer is UNKNOWN (`needsM4e`): `a = b = X` with `X` a
    scaled Student-t(3) entry (`E X² = 1`, `E X⁴ = ∞`) holds `(0; hi 1)` while `X²` has no mean square. -/
@@ -36,7 +37,8 @@ theorem sumGains_sub_self (o : Exp) : sumGains (o.sub o) "independent" = pure [E
   exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
 
 /-- The rule's output exponent for `contract` on its coherent branch (same inputs, or init-coherent along every
-    contracted dim: claims.CONTRACT_SELF_DIAGONAL): the inputs' sum, the contracted size and the factor. -/
+    contracted dim: claims.CONTRACT_SELF_DIAGONAL or CONTRACT_COHERENT_SCORE): the inputs' sum, the contracted
+    size and the factor. -/
 theorem contract_rule_val (hk : op.kind = "contract") (hng : pretrainedShape p = false) {o k : Exp}
     (hb : op.sameInputs = true ∨ initCoherent op ctx.assumptions = true ∧ coherentSizeOf op ctx.assumptions = o)
     (ho : op.over = some o) (hf : ctx.factor = some k) (h : (forwardNode op inputs p ctx).rule [x, y] = some e) :
@@ -45,7 +47,7 @@ theorem contract_rule_val (hk : op.kind = "contract") (hng : pretrainedShape p =
   rw [forward_of_noGrown hng] at hrun
   cases hs : op.sameInputs
   · obtain ⟨hi, hc⟩ := hb.resolve_left (by simp [hs])
-    simp_all [forwardPrim, nth, need, oneTerm, Claim.exponent, Claim.termValue, Claims.CONTRACT_SELF_DIAGONAL,
+    simp_all [forwardPrim, nth, need, oneTerm, Claim.exponent, Claim.termValue, Claims.CONTRACT_COHERENT_SCORE,
       sumGains_sub_self]
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
     simp only [maxList, List.foldl_nil, Option.some.injEq] at hm
@@ -287,7 +289,8 @@ theorem mul_kindSound : KindSound "mul" (Pre.mulFourth (Ω := Ω)) := by
   rw [mul_rule_val hk hng hrule, add_zero]
 
 /-- **`contract` on its coherent branch is sound at init** (`Pre.contractCoherent C`): the executed scores of two
-    inputs, any joint law, hold the exponent a + b + over + factor (claims.CONTRACT_SELF_DIAGONAL) from above with
+    inputs, any joint law, hold the exponent a + b + over + factor (claims.CONTRACT_SELF_DIAGONAL or
+    CONTRACT_COHERENT_SCORE) from above with
     hi = `kHi Cd² √(M_a M_b)`; no law fact, the union of the sources. No lower constant: `contract_self_lower` bounds
     one diagonal score, not the mean square over all. -/
 theorem contract_kindSound (C : ContractConsts) : KindSound "contract" (Pre.contractCoherent C (Ω := Ω)) := by

@@ -11,6 +11,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Generated.Attention
 import TensorEngine.Proofs.AttentionBasic
 import TensorEngine.Proofs.AttnCalc.Softmax
@@ -86,20 +87,80 @@ theorem contract_self_diagonal_identity_holds : contract_self_diagonal_identity 
   intro Ω _ _ T d factor s x q hint hvar
   have hint' : ∀ c, Integrable (fun ω => x q c ω * x q c ω) := fun c => by simpa [sq] using hint c
   have hvar' : ∀ c, ∫ ω, x q c ω * x q c ω = s ^ 2 := fun c => by simpa [sq] using hvar c
-  refine ⟨contract_coherent_mean factor (s ^ 2) x x q q hint' hvar', ?_,
+  exact ⟨contract_coherent_mean factor (s ^ 2) x x q q hint' hvar',
     fun κ hint4 h4 hcross => AttnCalc2.self_contract_second_moment T d factor s κ x q hint4 h4 hcross,
     fun hf ω k => AttnCalc2.self_contract_cauchy_schwarz factor hf (fun q' c => x q' c ω) q k⟩
-  intro Tq Tk a b q' k ρ hab hcorr
-  have hmean := contract_coherent_mean factor ρ a b q' k hab hcorr
-  refine ⟨hmean, fun hL2 => ?_⟩
-  -- (E S)² ≤ E S²: the variance is nonnegative
-  have hv := ProbabilityTheory.variance_eq_sub hL2
-  have h0 := ProbabilityTheory.variance_nonneg
-    (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) volume
-  rw [hv] at h0
-  simp only [Pi.pow_apply] at h0
-  rw [← hmean]
-  linarith
+
+theorem contract_coherent_score_scaling_holds : contract_coherent_score_scaling := by
+  intro N t α β κ cl ch ρ M hN ⟨hcl, hρ, hM⟩
+  have he : N ^ (1 * α + 1 * β + 1 * t + 1 * κ) = N ^ κ * (N ^ t * (N ^ α * N ^ β)) := by
+    simp only [one_mul, Real.rpow_add hN]
+    ring
+  have hk := Real.rpow_pos_of_pos hN κ
+  have ht := Real.rpow_pos_of_pos hN t
+  have hab := mul_pos (Real.rpow_pos_of_pos hN α) (Real.rpow_pos_of_pos hN β)
+  rw [he]
+  constructor
+  · rw [← mul_pow]
+    refine pow_le_pow_left₀ (by positivity) ?_ 2
+    calc cl * (N ^ κ * (N ^ t * (N ^ α * N ^ β))) = N ^ κ * (N ^ t * (cl * (N ^ α * N ^ β))) := by ring
+      _ ≤ N ^ κ * (N ^ t * ρ) := by gcongr
+  · calc (N ^ κ) ^ 2 * ((N ^ t) ^ 2 * M) ≤ (N ^ κ) ^ 2 * ((N ^ t) ^ 2 * (ch * (N ^ α * N ^ β) ^ 2)) := by gcongr
+      _ = ch * (N ^ κ * (N ^ t * (N ^ α * N ^ β))) ^ 2 := by ring
+
+theorem contract_coherent_score_identity_holds : contract_coherent_score_identity := by
+  intro Ω _ _ d factor ρ M a b hab hcorr
+  have hmean := contract_coherent_mean factor ρ a b 0 0 hab hcorr
+  refine ⟨hmean, fun hL2 => ?_, fun hint2 hM => ?_, fun R S hSS horth => ?_⟩
+  · -- (E S)² ≤ E S²: the variance is nonnegative
+    have hv := ProbabilityTheory.variance_eq_sub hL2
+    have h0 := ProbabilityTheory.variance_nonneg
+      (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) 0 0) volume
+    rw [hv] at h0
+    simp only [Pi.pow_apply] at h0
+    rw [← hmean]
+    linarith
+  · -- S² ≤ factor² d Σ_c (a_c b_c)² pointwise (Cauchy-Schwarz over the coordinates), then integrate
+    have hpt : ∀ ω, (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) 0 0) ^ 2
+        ≤ factor ^ 2 * ((d : ℝ) * ∑ c, (a 0 c ω * b 0 c ω) ^ 2) := fun ω => by
+      rw [contract_apply, mul_pow, mul_comm]
+      gcongr
+      simpa using sq_sum_le_card_mul_sum_sq (s := Finset.univ) (f := fun c => a 0 c ω * b 0 c ω)
+    have hsum : Integrable (fun ω => ∑ c, (a 0 c ω * b 0 c ω) ^ 2) := integrable_finsetSum _ fun c _ => hint2 c
+    have hdom : Integrable (fun ω => factor ^ 2 * ((d : ℝ) * ∑ c, (a 0 c ω * b 0 c ω) ^ 2)) :=
+      (hsum.const_mul _).const_mul _
+    have hS : AEStronglyMeasurable
+        (fun ω => (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) 0 0) ^ 2) volume := by
+      have hsum : AEStronglyMeasurable (fun ω => ∑ c, a 0 c ω * b 0 c ω) volume := by
+        have := Finset.aestronglyMeasurable_sum Finset.univ fun c _ => (hab c).aestronglyMeasurable
+        convert this using 1
+        funext ω
+        simp [Finset.sum_apply]
+      simp only [contract_apply]
+      exact (hsum.mul_const _).pow 2
+    have hSi : Integrable
+        (fun ω => (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) 0 0) ^ 2) :=
+      hdom.mono' hS (Filter.Eventually.of_forall fun ω => by
+        rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+        exact hpt ω)
+    refine (integral_mono hSi hdom hpt).trans ?_
+    rw [integral_const_mul, integral_const_mul, integral_finsetSum _ fun c _ => hint2 c]
+    have hb : ∑ c : Fin d, ∫ ω, (a 0 c ω * b 0 c ω) ^ 2 ≤ ∑ _c : Fin d, M := Finset.sum_le_sum fun c _ => hM c
+    simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at hb
+    have hd : (0 : ℝ) ≤ d := Nat.cast_nonneg d
+    have hf : 0 ≤ factor ^ 2 := sq_nonneg _
+    calc factor ^ 2 * ((d : ℝ) * ∑ c, ∫ ω, (a 0 c ω * b 0 c ω) ^ 2)
+        ≤ factor ^ 2 * ((d : ℝ) * (d * M)) := by gcongr
+      _ = factor ^ 2 * ((d : ℝ) ^ 2 * M) := by ring
+  · -- uncorrelated slices add in mean square
+    have e : ∀ ω, (∑ r, S r ω) ^ 2 = ∑ r, ∑ r', S r ω * S r' ω := fun ω => by
+      rw [sq, Finset.sum_mul_sum]
+    simp_rw [e]
+    rw [integral_finsetSum _ fun r _ => integrable_finsetSum _ fun r' _ => hSS r r']
+    refine Finset.sum_congr rfl fun r _ => ?_
+    rw [integral_finsetSum _ fun r' _ => hSS r r', Finset.sum_eq_single r
+      (fun r' _ hr' => horth r r' (Ne.symm hr')) (fun h => absurd (Finset.mem_univ r) h)]
+    simp only [sq]
 
 theorem contract_backward_keys_scaling_holds : contract_backward_keys_scaling := by
   intro N t γ κ μ σ hN

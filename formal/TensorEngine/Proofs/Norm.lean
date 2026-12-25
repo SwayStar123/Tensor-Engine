@@ -29,11 +29,6 @@ theorem rms_norm_output_identity_holds : rms_norm_output_identity := by
 
 /-! ### Non-uniform gain -/
 
-theorem rms_norm_output_nonuniform_scaling_holds : rms_norm_output_nonuniform_scaling := by
-  intro N γ hN
-  simp only [rpow_sq_eq hN]
-  congr 1; ring
-
 theorem rms_norm_output_nonuniform_identity_holds : rms_norm_output_nonuniform_identity := by
   intro n eps lo hi g x heps hms
   have hn : (n : ℝ) ≠ 0 := by
@@ -79,6 +74,13 @@ theorem rms_norm_output_nonuniform_identity_holds : rms_norm_output_nonuniform_i
         ≤ ∑ i, hi * (x i ^ 2 / ∑ j, x j ^ 2) := Finset.sum_le_sum fun i _ =>
           mul_le_mul_of_nonneg_right (hhi i) (div_nonneg (sq_nonneg _) hS.le)
       _ = hi := by rw [← Finset.mul_sum, hw1, mul_one]
+
+
+theorem rms_norm_output_nonuniform_scaling_holds : rms_norm_output_nonuniform_scaling := by
+  intro N γ cl ch eps n g x _ heps hms hg
+  have h := rms_norm_output_nonuniform_identity_holds n eps (cl * (N ^ γ) ^ 2) (ch * (N ^ γ) ^ 2) g x heps hms
+  simp only [one_mul]
+  exact ⟨h.2.2.1 fun i => (hg i).1, h.2.2.2 fun i => (hg i).2⟩
 
 /-! ### RMSNorm backward -/
 

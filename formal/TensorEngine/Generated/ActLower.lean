@@ -49,6 +49,21 @@ def act_silu_lower_scaling : Prop :=
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.silu z) ^ 2 ∂μ ∧
       ∫ z, (Ops.silu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
+/-- ReLU as executed (`Ops.relu`: max(x, 0)). relu(z)^2 + relu(-z)^2 = z^2 pointwise, so on any symmetric law (z =d -z) with finite m = E z^2, the Gaussian N(0, v) among them: E relu(z)^2 = m / 2 exactly. Exponent reading: a symmetric input of any exponent x (E z^2 = N^(2x)) gives an output of mean square N^(2x) / 2, so the rule's [x] is attained with constant 1/2. Without symmetry there is no lower bound (a nonpositive input gives 0).
+    Used by: ATTAINS (act forward, relu: the [x] term of `act_relu_forward` is attained, at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input); coefficient certificates (relu of a Gaussian: ms / 2). -/
+def act_relu_lower_identity : Prop :=
+  ∀ (μ : Measure ℝ) (hp_symmetric_activation_input : μ.map (fun z => -z) = μ)
+      (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ),
+    ((1 : ℝ) / 2) * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.relu z) ^ 2 ∂μ ∧
+      ∫ z, (Ops.relu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * ∫ z, z ^ 2 ∂μ
+
+/-- Exponent reading of `act_relu_lower_identity` (coefficients generated from the engine). -/
+def act_relu_lower_scaling : Prop :=
+  ∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ) (hp_symmetric_activation_input : μ.map (fun z => -z) = μ)
+      (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ) (hd_mean_square_scale : ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2),
+    ((1 : ℝ) / 2) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.relu z) ^ 2 ∂μ ∧
+      ∫ z, (Ops.relu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
+
 /-- Per entry, in expectation. The backward maps as executed (`Ops.<act>Vjp`) are dy * phi'(x), so for an incoming gradient G independent of the pre-activation X, E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] exactly, and E[phi'(X)^2] is bounded below. Gaussian z ~ N(0, v): E[relu'(z)^2] = 1/2, E[abs'(z)^2] = 1, E[tanh'(z)^2] >= 1/sqrt(1 + 4v), E[sigmoid'(z)^2] >= 1/(16 sqrt(1 + v)), E[silu'(z)^2] >= 1/8, E[sin'(z)^2] = (1 + e^(-2v))/2; pairing z with -z, c <= phi'(z)^2 + phi'(-z)^2 on (0, r) gives E[phi'(z)^2] >= (c/2)(1 - v/r^2) (`ActLower.gauss_sq_lower_interval`), and >= c/2 when it holds on all of (0, inf): relu6 (c = 1, r = 6), hardsigmoid (c = 1/18, r = 3), hardswish and gelu_tanh (c = 1/4). The kinked maps need v > 0 (at v = 0 torch's phi'(0) may be 0). Any law in L^2: E[tanh'(X)^2] >= exp(-2 E[X^2]), E[sigmoid'(X)^2] >= exp(-E[X^2]/2)/16. Exponent reading, E[G^2] = N^(2 gamma), v = N^(2 xi): E[vjp^2] >= c N^(2 gamma) at every xi with c = 1/2 (relu), 1 (abs), 1/8 (silu, hardswish, gelu_tanh), 1/2 (sin); at xi <= 0 with c = 1/3 (tanh), 1/32 (sigmoid), 35/72 (relu6), 2/81 (hardsigmoid), which saturate for xi > 0 (the derivation keeps their input O(1)).
     Used by: ATTAINS (act backward, relu / tanh / sigmoid / silu / abs / relu6 / hardsigmoid / hardswish / gelu_tanh / sin: the [g] term of `act_backward` is attained, under the 'activation gradient independence' reading); coefficient certificates (the gradient readings through tanh / sigmoid / silu: `act_gaussian_brackets`, moments ...D). -/
 def act_backward_lower_identity : Prop :=

@@ -30,7 +30,7 @@ from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDAT
                            UPDATE_INPUT_ALIGNMENT,
                            VALUES_GRADIENT_INDEPENDENCE)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
-                        ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
+                        ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_RELU_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, MUL_FORWARD
 from .sums import EQUICORRELATED_SUM
@@ -863,6 +863,10 @@ _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the wei
                "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
 _LIPSCHITZ = "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range"
 
+_NORM_SATURATED = ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
+                  "to the input (a rotation by Theta(1))")
+_NORM_TANGENTIAL = ("upper_only: the relative change gain + dx - x is attained only by the tangential part of dx; a "
+                   "radial change dx = c x is removed by the norm (the backward's radial assumption)")
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
     ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
@@ -872,7 +876,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'lower: act_silu_lower',
     ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'lower: act_tanh_lower',     # x <= 0 (BOUNDED_INPUT)
     ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'): 'lower: act_hardsigmoid_forward',
-    ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'exact',
+    ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'lower: act_relu_lower',
     ('act', 'forward', 'act_abs_forward', 0, 'abs: x0'): 'exact',
     ('act', 'forward', 'act_leaky_relu_forward', 0, 'leaky_relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
@@ -993,9 +997,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('contract', 'forward', 'contract_init_forward', 0, 'factor+x0+x1'): 'exact',
     # Self-contraction has rho = s^2; source overlap (including spread lineage) does not prove a comparable rho.
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): 'lower: contract_self_diagonal',
-    # coherent along some dims of distinct operands (`coherent_split`): the diagonal's rho is not theirs
-    ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+gain+x0+x1'):
-        'upper_only: source overlap (including spread lineage) does not prove a self-contraction\'s rho',
+    # distinct operands coherent along some or all dims (`coherent_split`): their rho is stated, not derived
+    ('contract', 'forward', 'contract_coherent_score', 0, 'factor+gain+x0+x1'):
+        'upper_only: source overlap (including spread lineage) does not prove the operands\' rho (stated: coherent '
+        'score correlation)',
     ('contract', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0+x1'):
         'upper_only: the coherent partial sums it adds can cancel unless their common contribution is nonzero',
     ('contract', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0+x1'):
@@ -1233,12 +1238,15 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
        for direction, role in (('forward', 'x0'), ('forward', 'sigma+x0'), ('param_activation', 'x0'))},
     ('norm', 'forward', 'passthrough', 0, 'grown'):
         "upper_only: a pretrained norm gain's accumulated update: " + GROWN_STEPS,
-    **{('norm', 'forward', 'rms_norm_output', 0, role): 'lower: rms_norm_output_lower'
-       for role in ('1', 'sigma', 'x0', 'sigma+x0')},
+    # a learned gain reads the nonuniform claim (its sigma), a gainless norm the uniform one
+    **{('norm', 'forward', claim, 0, role): 'lower: rms_norm_output_lower'
+       for claim, roles in (('rms_norm_output', ('1', 'x0')), ('rms_norm_output_nonuniform', ('sigma', 'sigma+x0')))
+       for role in roles},
     **{('norm', 'delta', claim, 0, role):
        ('upper_only: the change gain + dx at the floor (a divisor sqrt(eps)) is attained where the moment is below '
         'eps; above it only by the tangential part of dx')
-       for claim in ('l2_norm_output', 'rms_norm_output') for role in ('dx0', 'dx0+sigma')},
+       for claim, role in (('l2_norm_output', 'dx0'), ('l2_norm_output', 'dx0+sigma'), ('rms_norm_output', 'dx0'),
+                           ('rms_norm_output_nonuniform', 'dx0+sigma'))},
     ('norm', 'delta', 'l2_norm_output', 0, '1'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
@@ -1256,18 +1264,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # the floor-bound update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2 entry's D^-1/2
     ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
         'upper_only: over-estimates by size / 2 (the vector length times the nominal mu, not the unit-L2 entries)',
-    ('norm', 'delta', 'rms_norm_output', 0, '1'):
-        ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
-         'to the input (a rotation by Theta(1))'),
-    ('norm', 'delta', 'rms_norm_output', 0, 'dx0+sigma-x0'):
-        ('upper_only: the relative change gain + dx - x is attained only by the tangential part of dx; a '
-         "radial change dx = c x is removed by the norm (the backward's radial assumption)"),
-    ('norm', 'delta', 'rms_norm_output', 0, 'dx0-x0'):
-        ('upper_only: the relative change gain + dx - x is attained only by the tangential part of dx; a '
-         "radial change dx = c x is removed by the norm (the backward's radial assumption)"),
-    ('norm', 'delta', 'rms_norm_output', 0, 'sigma'):
-        ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
-         'to the input (a rotation by Theta(1))'),
+    **{('norm', 'delta', claim, 0, role): why for claim, role, why in (
+        ('rms_norm_output', '1', _NORM_SATURATED), ('rms_norm_output_nonuniform', 'sigma', _NORM_SATURATED),
+        ('rms_norm_output', 'dx0-x0', _NORM_TANGENTIAL),
+        ('rms_norm_output_nonuniform', 'dx0+sigma-x0', _NORM_TANGENTIAL))},
     # the init lower bounds need a pairwise uncorrelated cotangent, which the graph does not establish: attained only
     # under the stated share, read by the exact-in-exponent claim itself
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): f'conditional: {kind}_norm_backward given {shares}'
@@ -1483,10 +1483,12 @@ def type_upper_only(entries: dict, claims: dict) -> dict:
     return typed
 
 
-# the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input;
+# the lower bounds that pair phi(z) with phi(-z) (relu: exactly half; relu6: relu's half, on a Gaussian), so rest on a
+# symmetric input;
 # act_backward_lower pairs them for relu (P(z > 0) = 1/2) and silu only, its tanh / sigmoid clause holds for any law
-_PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
-                                    ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD, ACT_GELU_BACKWARD_LOWER)}
+_PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU_LOWER,
+                                    ACT_RELU6_LOWER, ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD,
+                                    ACT_GELU_BACKWARD_LOWER)}
 _PAIRED_FUNCTIONS = {ACT_BACKWARD_LOWER.name: ("relu", "silu")}
 
 

@@ -19,7 +19,8 @@ import pytest
 from tensor_engine import Mono, rules
 from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTENTION_SCORE_SCALE_MOMENT,
                                   CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD,
-                                  CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT)
+                                  CONTRACT_COHERENT_SCORE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE,
+                                  SOFTMAX_UNIFORM_INIT)
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph, total_size
 from tests import bands
@@ -135,7 +136,7 @@ def test_a_contract_of_one_source_keeps_its_unproved_moments_stated(n):
     reading_ctx.factor = lambda op: Mono()
     with claims_used() as used:
         reading = rules.forward(score.producer, [Mono(), N / 2], None, reading_ctx)
-    assert CONTRACT_INIT_FORWARD in used and CONTRACT_SELF_DIAGONAL not in used
+    assert CONTRACT_INIT_FORWARD in used and CONTRACT_SELF_DIAGONAL not in used and CONTRACT_COHERENT_SCORE not in used
     assert reading == [N]                       # the true RMS exponent is 3/2, so this reading needs its premises
 
     # This positive quadrature matches Gaussian moments through degree six, with rational weights and integer nodes.
@@ -440,17 +441,17 @@ def test_shared_projection_scores_are_derived_coherent():
 
 
 # needs rule integration
-def test_coherent_contract_uses_the_diagonal_claim(monkeypatch):
+def test_coherent_contract_uses_the_coherent_score_claim(monkeypatch):
     op = _op(_shared_block(), "contract")
     a, b = op.inputs
     assert a is not b
     size = total_size(op.attrs["over"])
     ctx = _Ctx(rules.Assumptions(init_coherent=((op.output, tuple(d.name for d in op.attrs["over"])),)))
-    (claimed,) = CONTRACT_SELF_DIAGONAL.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
+    (claimed,) = CONTRACT_COHERENT_SCORE.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
     assert rules.forward(op, [X_A, X_B], None, ctx) == [claimed] == [X_A + X_B + N + FACTOR]
     assert rules.forward(op, [X_A, X_B], None, _Ctx(rules.Assumptions(init_coherent=()))) ==         CONTRACT_INIT_FORWARD.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
-    patch_claim(monkeypatch, rules, "CONTRACT_SELF_DIAGONAL", _with_terms(
-        CONTRACT_SELF_DIAGONAL, ((("a", F(1)), ("b", F(1)), ("size", F(2)), ("factor", F(1))),)))
+    patch_claim(monkeypatch, rules, "CONTRACT_COHERENT_SCORE", _with_terms(
+        CONTRACT_COHERENT_SCORE, ((("a", F(1)), ("b", F(1)), ("size", F(2)), ("factor", F(1))),)))
     assert rules.forward(op, [X_A, X_B], None, ctx) == [X_A + X_B + N * 2 + FACTOR]
 
 

@@ -62,8 +62,13 @@ theorem sde_moment_candidate_scaling_holds : sde_moment_candidate_scaling := by
   ring
 
 theorem sde_transform_response_identity_holds : sde_transform_response_identity := by
-  intro x y
-  rw [Real.exp_add]
+  intro T pa pb F B N f b hT hN
+  rw [hT _ _ _ _ (Real.rpow_pos_of_pos hN f) (Real.rpow_pos_of_pos hN b), ← Real.rpow_mul hN.le,
+    ← Real.rpow_mul hN.le]
+  congr 1
+  rw [← Real.rpow_add hN]
+  congr 1
+  ring
 
 theorem sde_transform_response_scaling_holds : sde_transform_response_scaling := by
   intro N x y hN
@@ -91,7 +96,6 @@ theorem sde_fixed_integrated_covariance_scaling_holds : sde_fixed_integrated_cov
   ring
 
 theorem sde_fixed_matching_identity_holds : sde_fixed_matching_identity := by
-  unfold sde_fixed_matching_identity
   intro m Gamma h
   constructor <;> intro h <;> linarith
 
@@ -132,8 +136,12 @@ theorem sde_decay_displacement_scaling_holds : sde_decay_displacement_scaling :=
   ring
 
 theorem sde_step_rms_identity_holds : sde_step_rms_identity := by
-  intro l x y
-  rw [Real.exp_add, Real.exp_add]
+  intro l T pa pb F B N f b hT hN
+  rw [hT _ _ _ _ (Real.rpow_pos_of_pos hN f) (Real.rpow_pos_of_pos hN b), ← Real.rpow_mul hN.le,
+    ← Real.rpow_mul hN.le, ← mul_assoc, ← mul_assoc]
+  congr 1
+  rw [← Real.rpow_add hN, ← Real.rpow_add hN]
+  congr 1
   ring
 
 theorem sde_step_rms_scaling_holds : sde_step_rms_scaling := by

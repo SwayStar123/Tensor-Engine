@@ -168,7 +168,7 @@ theorem norm_rule_val {op : OpInfo} (hk : op.kind = "norm") (hf : op.floorBound 
   rcases hγ with ⟨rfl, rfl⟩ | ⟨mu, gr, rfl⟩ <;> cases l2 <;>
     simp [forwardPrim_gen hrs, RuleSet.runForward, Gen.normOutput, Gen.normGain, Gen.normL2Shift,
       Gen.normL2Length, Env.flag, hf, hl, ho, nth, need, Claim.exponent, Claim.termValue, Claims.RMS_NORM_OUTPUT,
-      Claims.L2_NORM_OUTPUT, StateT.run] at hrun <;> norm_num at hrun <;>
+      Claims.RMS_NORM_OUTPUT_NONUNIFORM, Claims.L2_NORM_OUTPUT, StateT.run] at hrun <;> norm_num at hrun <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun) <;>
     simp only [maxList, List.foldl_nil, Option.some.injEq] at hm <;> subst hm <;> simp <;> ring
 

@@ -18,7 +18,7 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
 * linear, random init (not a coherent output, `Assumptions.init_coherent`: no reading there): ms(Wx) = s^2 N^(2 sigma) fan_in ms(x) (`linear_init_forward`), with the executed init std s =
   std[p] x base gain (1/sqrt(base fan-in) for dense inputs, 1 for one-hot ones; `torch_ops.weight_std`); coordinates
   Gaussian (exact for a fixed input, in the width limit otherwise: assumption `gp_limit`), E|y| = sqrt(2 ms / pi);
-* zero-init bias: the identity at init; relu of a Gaussian: ms / 2, E|y| = sqrt(ms / pi) (`act_relu_forward`);
+* zero-init bias: the identity at init; relu of a Gaussian: ms / 2 (`act_relu_lower`), E|y| = sqrt(ms / pi);
   tanh / silu / sigmoid / gelu of an exact Theta(1) Gaussian of variance v: ms = E phi(sqrt(v) Z)^2, a Gaussian-moment
   atom with rational brackets (`act_gaussian_brackets`; Lean `ActLower.bracketOk`), E|y| >= ms for tanh / sigmoid
   (|phi| <= 1: `act_bounded_forward`, `act_sigmoid_forward`); silu / gelu of any centred Gaussian
@@ -990,10 +990,10 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         fn, x = op.attrs["fn"], xs[0]
         if fn == "identity":
             return x
-        if fn == "relu" and x.law == "gaussian":
+        if fn == "relu" and x.law == "gaussian":     # a centred Gaussian is symmetric: act_relu_lower's equality holds
             half = C(Fraction(1, 2))
             return _reading(half * x.ms, None if x.ms_hi is None else half * x.ms_hi, "half_gaussian",
-                            x.cites + ("act_relu_forward",), x.assumptions, exact=x.exact, nz=half)
+                            x.cites + ("act_relu_lower",), x.assumptions, exact=x.exact, nz=half)
         kind = act_lower.MOMENTS.get(fn, (None, None))[0]
         # silu / gelu: E|phi(z)| = E|z| / 2 = sqrt(v / (2 pi)) (act_abs_mean), monotone in v, so a lower bound on the
         # variance gives one

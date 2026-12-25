@@ -44,6 +44,7 @@ import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.ConcatForward
 import TensorEngine.Rules.Claims.ContractBackwardKeys
 import TensorEngine.Rules.Claims.ContractBackwardQueries
+import TensorEngine.Rules.Claims.ContractCoherentScore
 import TensorEngine.Rules.Claims.ContractInitForward
 import TensorEngine.Rules.Claims.ContractSelfDiagonal
 import TensorEngine.Rules.Claims.ConvexMeanPlusNoise
@@ -93,6 +94,7 @@ import TensorEngine.Rules.Claims.ResidualDepthBound
 import TensorEngine.Rules.Claims.ResidualForward
 import TensorEngine.Rules.Claims.RmsNormBackward
 import TensorEngine.Rules.Claims.RmsNormOutput
+import TensorEngine.Rules.Claims.RmsNormOutputNonuniform
 import TensorEngine.Rules.Claims.RopeRotation
 import TensorEngine.Rules.Claims.RouteBackwardValues
 import TensorEngine.Rules.Claims.RouteFlip
@@ -422,7 +424,7 @@ def normL2Length : Expr :=
 
 /-- `defn.normalise.OUTPUT` -/
 def normOutput : Expr :=
-  (.sum (.term (.claim Claims.RMS_NORM_OUTPUT (.cons "gain" normGain .nil) false) 0 (some 1)) normL2Shift)
+  (.sum (.ite (.flag .hasParam) (.term (.claim Claims.RMS_NORM_OUTPUT_NONUNIFORM (.cons "gain" normGain .nil) false) 0 (some 1)) (.term (.claim Claims.RMS_NORM_OUTPUT (.cons "gain" normGain .nil) false) 0 (some 1))) normL2Shift)
 
 /-- `defn.normalise.ROOT` -/
 def normRoot : Expr :=
@@ -581,7 +583,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `contract` -/
 @[simp] def contract : RuleSet where
-  forward := (.ite (.flag .sameInputs) (.claim Claims.CONTRACT_SELF_DIAGONAL (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false) (.ite (.flag .initCoherent) (.sum (.claim Claims.CONTRACT_SELF_DIAGONAL (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .coherentSize) (.cons "factor" (.var .factor) .nil)))) false) (.sumGains (.sub (.var .overSize) (.var .coherentSize)) (.lit "independent"))) (.claim Claims.CONTRACT_INIT_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false)))
+  forward := (.ite (.flag .sameInputs) (.claim Claims.CONTRACT_SELF_DIAGONAL (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false) (.ite (.flag .initCoherent) (.sum (.claim Claims.CONTRACT_COHERENT_SCORE (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .coherentSize) (.cons "factor" (.var .factor) .nil)))) false) (.sumGains (.sub (.var .overSize) (.var .coherentSize)) (.lit "independent"))) (.claim Claims.CONTRACT_INIT_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false)))
   delta := (.sum (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "da" (.change 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true) (.maxOf (.sumGains (.var .overSize) (.var .activationAlignment)))) (.var .factor))
   backward := .inputs [(.claim Claims.CONTRACT_BACKWARD_KEYS (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" softmaxVisible (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence))))) .nil))))) false), (.claim Claims.CONTRACT_BACKWARD_QUERIES (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" (.need (.attr .queries) "attrs[queries]") (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.need (.attr .queries) "attrs[queries]") (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.need (.attr .queries) "attrs[queries]") (.var .valueIndependence))))) .nil))))) false)]
   paramActivation := none

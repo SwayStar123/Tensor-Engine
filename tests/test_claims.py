@@ -21,7 +21,8 @@ from tensor_engine import Mono, claim_readers, claims, rules
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
-                                  RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
+                                  RMS_NORM_OUTPUT_NONUNIFORM, ROPE_ROTATION,
+                                  SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
 from tests.lean_runner import ALLOWED_AXIOMS, LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
@@ -401,7 +402,8 @@ def test_new_claims_drive_their_rules(monkeypatch):
     keys = attend.attrs["keys"]
     assert keys == Mono.of(seq=1)
     assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 2]
-    patch_claim(monkeypatch, rules, "RMS_NORM_OUTPUT", _with_terms(RMS_NORM_OUTPUT, ((("gain", F(2)),),)))
+    patch_claim(monkeypatch, rules, "RMS_NORM_OUTPUT_NONUNIFORM",       # a learned gain reads the nonuniform claim
+                _with_terms(RMS_NORM_OUTPUT_NONUNIFORM, ((("gain", F(2)),),)))
     patch_claim(monkeypatch, rules, "ROPE_ROTATION", _with_terms(ROPE_ROTATION, ((("x", F(3)),),)))
     patch_claim(monkeypatch, rules, "ATTEND_MEAN_PLUS_NOISE", _with_terms(
         ATTEND_MEAN_PLUS_NOISE, ((("size", F(1)), ("weight", F(1)), ("mean", F(1))),
@@ -463,7 +465,9 @@ def _regime_runs():
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.route import moe_block
     normalized = functools.partial(deep_transformer, stream="normalized")
+    from tests.tp_models import attention_graph
     softplus, relu = (functools.partial(_act_mlp, fn) for fn in ("softplus", "relu"))
+    shared_qk = functools.partial(attention_graph, shared_qk=True, scale_heads=False)
     return {"deep adam": (deep_transformer, ADAM), "deep sgd": (deep_transformer, SGD),
             "normalized adam": (normalized, ADAM), "normalized sgd": (normalized, SGD),
             "hdit adam": (hdit_graph, ADAM), "hdit sgd": (hdit_graph, SGD),
@@ -475,7 +479,8 @@ def _regime_runs():
             "softplus adam": (softplus, ADAM),            # act: claims.ACT_SOFTPLUS_LIPSCHITZ
             "softplus sgd": (softplus, SGD), "relu adam": (relu, ADAM),     # act: claims.ACT_RELU_CHANGE
             "relu sgd": (relu, SGD), "moe adam": (moe_block, ADAM), "moe sgd": (moe_block, SGD),
-            "completep adam": (completep_transformer, ADAM)}      # centred norms: claims.LAYER_NORM_BACKWARD
+            "completep adam": (completep_transformer, ADAM),      # centred norms: claims.LAYER_NORM_BACKWARD
+            "shared_qk adam": (shared_qk, ADAM), "shared_qk sgd": (shared_qk, SGD)}     # claims.CONTRACT_COHERENT_SCORE
 
 
 @functools.cache
@@ -500,9 +505,9 @@ def _read_run(name, gradient_scale):
 
 BACKWARD_RUNS = ("deep adam", "normalized adam", "hdit adam", "experts adam", "deep sgd", "experts sgd", "routed adam",
                  "routed_linear adam", "hyper_residual adam", "attention adam", "softplus adam", "relu adam",
-                 "completep adam")
+                 "completep adam", "shared_qk adam")
 FORWARD_RUNS = tuple(f"{graph} {optimizer}"
-                     for graph in ("deep", "normalized", "hdit", "softplus", "relu", "moe", "attention")
+                     for graph in ("deep", "normalized", "hdit", "softplus", "relu", "moe", "attention", "shared_qk")
                      for optimizer in ("adam", "sgd"))
 
 
@@ -555,11 +560,32 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
                 # no ATTAINS row names a variant (an EXACT claim's rule lists none): every op of the kind reads it
                 ops = [entry for entry in ops if not rows or any(
                     key[0] == entry[1].kind and key[4].startswith(role_prefix(entry[1])) for key in rows)]
+                if rule in ("forward", "delta"):    # a branch not taken reads nothing (a gainless norm's gain claim)
+                    ops = [entry for entry in ops if _may_read(rule, claim, entry[1], entry[2])]
                 assert ops, f"no op of {sorted(kinds)} reads {claim.name} in its {rule} rows ({label})"
                 for _, op, derivation, _ in ops:
                     stated = (*of(op).stated(op, derivation.assumptions), *derivation.op_stated.get(op.output.name, ()))
                     assert claim.regime in stated, \
                         f"{op.output.name} ({label}) reads {claim.name} but states no `{claim.regime.name}`"
+
+
+def _may_read(rule, claim, op, derivation) -> bool:
+    """False only where ``op``'s forward or delta rule, evaluated at the derivation's parameter scales, reads no
+    ``claim``."""
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.exponents import ONE
+    p = derivation.scales[op.param.name] if op.param is not None else None
+    ctx = _Ctx()
+    ctx.assumptions = derivation.assumptions
+    try:
+        with claims_used() as used:
+            if rule == "forward":
+                rules.forward(op, [ONE] * len(op.inputs), p, ctx)
+            else:
+                rules.delta(op, [ONE] * len(op.inputs), [ONE] * len(op.inputs), p, ctx)
+    except Exception:       # not evaluable outside the derivation: kept, so the regime is still required
+        return True
+    return claim.name in {c.name for c in used}
 
 
 def _inputs_reading(claim, op, derivation, scale) -> list[int]:

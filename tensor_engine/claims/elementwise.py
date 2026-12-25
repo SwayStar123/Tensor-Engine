@@ -31,15 +31,19 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ACT_RELU_FORWARD = Claim(
     name="act_relu_forward",
-    bounds=Bounds.EXACT,
-    used_by="rules.forward (act, relu: output scale = input scale)",
-    statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). It is positively "
-               "homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by "
-               "exactly the same factor whatever the input's distribution: exponent x (deterministic). Its "
-               "Gaussian second moment is decided by the verified core (`Core/Moment.lean`)."),
+    bounds=Bounds.UPPER,
+    terms_kind="bound",
+    used_by="rules.forward (act, relu: output scale at most the input scale)",
+    statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). Deterministic: positively "
+               "homogeneous, relu(c z) = c relu(z) for c >= 0, and |relu z| <= |z|, so ms(relu x) <= ms(x) for every "
+               "input: the rule's [x] is an upper bound. There is no lower bound from the input's scale alone (a "
+               "nonpositive input gives 0); the [x] term is attained on a symmetric input (`act_relu_lower`: "
+               "E relu(z)^2 = E z^2 / 2), read under the symmetric activation input premise."),
     terms=((("x", F(1)),),),
     lean_identity="""
-∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.relu (c * z) = c * Ops.relu z
+(∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.relu (c * z) = c * Ops.relu z) ∧
+  (∀ z : ℝ, |Ops.relu z| ≤ |z|) ∧
+  ∀ (n : ℕ) (x : Fin n → ℝ), Ops.meanSquare n (fun i => Ops.relu (x i)) ≤ Ops.meanSquare n x
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2

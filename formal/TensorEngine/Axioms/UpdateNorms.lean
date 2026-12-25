@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms unit_rms_rescale_identity_holds
 #print axioms unit_rms_rescale_scaling_holds
 #print axioms orthogonal_full_rank_rms_identity_holds
+#print axioms orthogonal_band_rms_identity_holds
 #print axioms balanced_unit_rows_identity_holds
 #print axioms balanced_unit_rows_scaling_holds
 #print axioms balanced_diagonal_identity_holds

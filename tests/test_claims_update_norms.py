@@ -35,7 +35,8 @@ DT = torch.float64
 
 def test_area_and_claim_names():
     assert area.AREA == "UpdateNorms"
-    assert [c.name for c in area.CLAIMS] == ["unit_rms_rescale", "orthogonal_full_rank_rms", "balanced_unit_rows",
+    assert [c.name for c in area.CLAIMS] == ["unit_rms_rescale", "orthogonal_full_rank_rms", "orthogonal_band_rms",
+                                             "balanced_unit_rows",
                                              "balanced_diagonal", "balanced_rank_one_sign", "qk_clip"]
 
 

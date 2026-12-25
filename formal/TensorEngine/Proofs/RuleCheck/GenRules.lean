@@ -35,7 +35,8 @@ def l2Shift (op : OpInfo) : RuleM Exp := do
     | _ => throw "l2 shift: not one term"
   return Exp.one
 
-/-- `primitives.norm.OUTPUT`: its gain's scale (claims.RMS_NORM_OUTPUT), then the unit-L2 conversion. -/
+/-- `primitives.norm.OUTPUT`: its gain's scale (claims.RMS_NORM_OUTPUT; a learned gain's, RMS_NORM_OUTPUT_NONUNIFORM:
+    the same terms), then the unit-L2 conversion. -/
 def normOutput (op : OpInfo) (p : Option ParamScales) : RuleM Exp := do
   let gain ← match p with
     | some p => need p.sigma "the norm gain's sigma"
@@ -297,12 +298,13 @@ theorem linearUpdateGains_split {op : OpInfo} {how : String} {rank : Option Rank
 @[simp] theorem eval_normOutput (env : Env) : eval env Gen.normOutput = (do return [← normOutput env.op env.p]) := by
   cases hp : env.p with
   | none =>
-    simp [Gen.normOutput, eval, eval_normGain, eval_normL2Shift, hp, evalArgs, claimTerms, combinations,
-      normOutput, RMS_NORM_OUTPUT, Claim.exponent, Claim.termValue, nth, need]
+    simp [Gen.normOutput, eval, eval_normGain, eval_normL2Shift, hp, holds, Env.flag, evalArgs, claimTerms,
+      combinations, normOutput, RMS_NORM_OUTPUT, Claim.exponent, Claim.termValue, nth, need]
   | some p =>
     cases hs : p.sigma <;>
-      simp [Gen.normOutput, eval, eval_normGain, eval_normL2Shift, hp, hs, need, evalArgs, claimTerms, combinations,
-        normOutput, RMS_NORM_OUTPUT, Claim.exponent, Claim.termValue, nth]
+      simp [Gen.normOutput, eval, eval_normGain, eval_normL2Shift, hp, hs, holds, Env.flag, need, evalArgs,
+        claimTerms, combinations, normOutput, RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, Claim.exponent,
+        Claim.termValue, nth]
 
 @[simp] theorem eval_residualBranchFactor (env : Env) (k : Exp) (hf : env.ctx.factor = some k) :
     eval env Gen.residualBranchFactor = (do return [← residualFactor env.op env.p k]) := by

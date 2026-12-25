@@ -10,6 +10,8 @@ namespace TensorEngine
 #print axioms act_tanh_lower_scaling_holds
 #print axioms act_silu_lower_identity_holds
 #print axioms act_silu_lower_scaling_holds
+#print axioms act_relu_lower_identity_holds
+#print axioms act_relu_lower_scaling_holds
 #print axioms act_backward_lower_identity_holds
 #print axioms act_backward_lower_scaling_holds
 #print axioms act_gelu_lower_identity_holds

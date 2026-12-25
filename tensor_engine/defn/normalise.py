@@ -14,7 +14,7 @@ from ..graph import Count, Dim, Graph, Reduction, exact_count
 
 from .memo import dependent, fact, term_for
 from ..assumptions import (BATCH_COUPLED_STATISTICS, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
-                           LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS, NORM_EPS_NEGLIGIBLE)
+                           LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS, NORM_EPS_NEGLIGIBLE, NORM_GAIN_ONE_SCALE)
 from ..exponents import ONE
 from ..primitives.base import PARAM, Primitive, floor_bound, rescaled
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
@@ -75,8 +75,10 @@ GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
 L2_SHIFT = If(L2, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size")), 0, 1), ONE_)
 # the length of a unit-L2 norm's output vector: size / 2 (unit-RMS: 1)
 L2_LENGTH = Sub(ONE_, L2_SHIFT)
-# its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion
-OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
+# its gain's, for any input (a learned gain: claims.RMS_NORM_OUTPUT_NONUNIFORM, its entries sharing one scale; else
+# claims.RMS_NORM_OUTPUT), then the unit-L2 conversion
+OUTPUT = Sum(If(HAS_GAIN, Term(claim("RMS_NORM_OUTPUT_NONUNIFORM", gain=GAIN), 0, 1),
+                Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1)), L2_SHIFT)
 # the root of the moment m the floor is added to (`Norm.eps_moment`): the input's RMS, an l2 norm's vector length
 ROOT = Sum(Input(0), L2_LENGTH)
 
@@ -90,6 +92,8 @@ def through_floor(nominal):
 def _stated(self, op, assumptions=None):
     centred = op.attrs["norm_kind"] in CENTRED.values     # its backward also annihilates the constant exactly
     stated = Primitive.own_stated(self, op, assumptions) + (NONZERO_NORM_ROWS,)
+    if op.param is not None:        # a learned gain reads RMS_NORM_OUTPUT_NONUNIFORM, under its regime
+        stated += (NORM_GAIN_ONE_SCALE,)
     # Graph.along remaps growth, not which examples share their statistic.
     if BATCH_COUPLED_STATISTICS not in stated and any(
             isinstance(e, Count) and e.expr == "batch" for e in op.attrs["over"].extents):

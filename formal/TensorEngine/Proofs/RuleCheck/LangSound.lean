@@ -68,7 +68,7 @@ theorem genFwdHyp_linear_init (op : OpInfo) (ctx : Ctx) (σ k : Exp) (μ g : Opt
   | cons hx _ => exact linear_init_forward_reads op _ σ k _ μ g ctx hf hcoh qx qy s2 kk n hx hs2 hkk hn h0 hid
 
 /-- A contraction of distinct operands read coherent at init along some contracted dims (`coherentSizeOf`, of count
-    `c = N^coh`) is read by its generated rule from claims.CONTRACT_SELF_DIAGONAL over those dims and
+    `c = N^coh`) is read by its generated rule from claims.CONTRACT_COHERENT_SCORE over those dims and
     claims.EQUICORRELATED_SUM (independent) over the rest (`m = N^(over - coh)`): `hid`, E[S²] ≤ K kk c² m qx qy, the
     bound of a sum whose terms differing along a CLT dim are uncorrelated. -/
 theorem contract_coherent_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (o x y k : Exp) (rest : List Exp)
@@ -106,13 +106,13 @@ theorem contract_coherent_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (o
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hnv
     rcases hnv with rfl | rfl | rfl | rfl <;>
     · refine Or.inr ⟨_, rfl, fun t ht p hp hpn => ?_⟩
-      simp only [CONTRACT_SELF_DIAGONAL, List.mem_singleton] at ht
+      simp only [CONTRACT_COHERENT_SCORE, List.mem_singleton] at ht
       subst ht
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
       rcases hp with rfl | rfl | rfl | rfl <;> simp [Q] at hpn ⊢
       all_goals first | exact hx | exact hy | exact upper_count hc | exact hkk
   · intro N hN
-    simp [claimSum, termProd, CONTRACT_SELF_DIAGONAL, Q]
+    simp [claimSum, termProd, CONTRACT_COHERENT_SCORE, Q]
     linarith [mul_comm (kk N * c N ^ 2) (qx N * qy N)]
   · intro s ts s' hrun _
     simp [eval, Env.var, Env.str, need, oneTerm, ho] at hrun

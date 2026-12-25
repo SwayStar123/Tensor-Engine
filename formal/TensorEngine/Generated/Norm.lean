@@ -5,8 +5,8 @@ import TensorEngine.OpsReal
 
 namespace TensorEngine
 
-/-- RMSNorm as executed (`Ops.rmsnormGain`: x_i / sqrt(ms + eps) * g, ms = mean_j x_j^2, eps >= 0 inside the square root; torch_ops uses eps = 1e-12) with a uniform gain g (as at init, where the gain is all ones; a non-uniform gain is `rms_norm_output_nonuniform`), for every input x: mean_i out_i^2 = g^2 ms / (ms + eps), and hence <= g^2. Deterministic. So the output's scale is the gain's, independent of x's, up to the factor ms / (ms + eps) = 1 - O(eps / ms); every output, and so every change of the output, is bounded by |g| in RMS (the saturation of a norm's change). Exponent: gain, an upper bound at every eps; where ms is at most eps at the base build the rule reads gain + x (ms / (ms + eps) <= ms / eps, x the input RMS's exponent).
-    Used by: rules.forward / rules.delta (norm: output scale, and the saturation bound of its change).
+/-- RMSNorm as executed (`Ops.rmsnormGain`: x_i / sqrt(ms + eps) * g, ms = mean_j x_j^2, eps >= 0 inside the square root; torch_ops uses eps = 1e-12) with a uniform gain g (a norm without a learned gain, or with a constant one; a learned gain is read by `rms_norm_output_nonuniform`), for every input x: mean_i out_i^2 = g^2 ms / (ms + eps), and hence <= g^2. Deterministic. So the output's scale is the gain's, independent of x's, up to the factor ms / (ms + eps) = 1 - O(eps / ms); every output, and so every change of the output, is bounded by |g| in RMS (the saturation of a norm's change). Exponent: gain, an upper bound at every eps; where ms is at most eps at the base build the rule reads gain + x (ms / (ms + eps) <= ms / eps, x the input RMS's exponent).
+    Used by: rules.forward / rules.delta (norm without a learned gain: output scale, and the saturation bound of its change).
     Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta. -/
 def rms_norm_output_identity : Prop :=
   ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps),
@@ -19,10 +19,12 @@ def rms_norm_output_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) with an arbitrary, non-uniform gain g and any input x with ms = mean_j x_j^2 > 0: mean_i out_i^2 = (sum_i g_i^2 w_i) ms / (ms + eps) with the convex weights w_i = x_i^2 / sum_j x_j^2 (they sum to 1). Hence lo ms/(ms+eps) <= mean_i out_i^2 <= hi ms/(ms+eps) whenever lo <= g_i^2 <= hi for all i. Deterministic. Reading for the rule, which uses the gain's entry scale (its exponent) as the output's scale: exact when the gain entries share one scale (all g_i^2 within constants of N^(2 gain): the output's mean square is then within the same constants of N^(2 gain)), an upper bound by the largest entry otherwise, and a mean over the entries weighted by x_i^2 (not the plain RMS of g) when the gain is non-uniform and x is not flat: a gain with a few large entries on small-|x_i| coordinates has output RMS far below its own RMS. The uniform case is `rms_norm_output`. The exponent is an upper bound at every eps, as there.
-    Used by: none read it: the norm rule reads the gain's entry scale through RMS_NORM_OUTPUT (norm with a learned gain); this claim states the exact non-uniform-gain mean square. -/
+/-- RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) with an arbitrary, non-uniform gain g and any input x with ms = mean_j x_j^2 > 0: mean_i out_i^2 = (sum_i g_i^2 w_i) ms / (ms + eps) with the convex weights w_i = x_i^2 / sum_j x_j^2 (they sum to 1). Hence lo ms/(ms+eps) <= mean_i out_i^2 <= hi ms/(ms+eps) whenever lo <= g_i^2 <= hi for all i. Deterministic. Exponent reading: where the gain's entries share one scale, cl N^(2 gain) <= g_i^2 <= ch N^(2 gain) (`assumptions.NORM_GAIN_ONE_SCALE`, stated at every read), the output's mean square is within [cl, ch] N^(2 gain) times ms / (ms + eps): exponent gain, an upper bound at every eps (gain + x on the floor branch, as for `rms_norm_output`). Without the premise the output reads a mean of g_i^2 weighted by x_i^2, not the gain's own RMS. Rows with ms = 0 are `assumptions.NONZERO_NORM_ROWS`'s.
+    Used by: rules.forward / rules.delta (norm with a learned gain: output scale, and the saturation bound of its change).
+    Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta. -/
 def rms_norm_output_nonuniform_identity : Prop :=
-  ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n x →
+  ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps)
+      (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x),
     Ops.meanSquare n (Ops.rmsnormGain eps g x)
         = (∑ i, g i ^ 2 * (x i ^ 2 / ∑ j, x j ^ 2))
           * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)) ∧
@@ -34,10 +36,16 @@ def rms_norm_output_nonuniform_identity : Prop :=
         Ops.meanSquare n (Ops.rmsnormGain eps g x)
           ≤ hi * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)))
 
-/-- Exponent reading of `rms_norm_output_nonuniform_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `rms_norm_output_nonuniform_identity` (coefficients generated from the engine).
+    Conditional: A learned norm gain's entries stay within constants of its entry scale N^sigma both ways: cl N^(2 sigma) <= g_i^2 <= ch N^(2 sigma) for every i (cl, ch independent of N). Then claims.RMS_NORM_OUTPUT_NONUNIFORM reads the output's mean square, a mean of g_i^2 weighted by x_i^2 times ms / (ms + eps), as N^(2 sigma). True at init (a constant gain); not derived in training: an entry outgrowing the rest lifts the output above N^(2 sigma), and large entries on small-|x_i| coordinates leave it below the gain's own RMS. -/
 def rms_norm_output_nonuniform_scaling : Prop :=
-  ∀ (N γ : ℝ), 0 < N →
-    (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
+  ∀ (N γ cl ch eps : ℝ) (n : ℕ) (g x : Fin n → ℝ), 0 < N → ∀ (hf_norm_epsilon : 0 ≤ eps)
+      (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x)
+      (hp_norm_gain_entries_share_one_scale : ∀ i, cl * (N ^ γ) ^ 2 ≤ g i ^ 2 ∧ g i ^ 2 ≤ ch * (N ^ γ) ^ 2),
+    cl * (N ^ ((1 : ℝ) * γ)) ^ 2 * (Ops.meanSquare n x / (Ops.meanSquare n x + eps))
+        ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x) ∧
+      Ops.meanSquare n (Ops.rmsnormGain eps g x)
+        ≤ ch * (N ^ ((1 : ℝ) * γ)) ^ 2 * (Ops.meanSquare n x / (Ops.meanSquare n x + eps))
 
 /-- The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) / (n r^3), r = sqrt(ms + eps), ms = mean_j x_j^2, u the gradient at the normalised output: gain * dy with a gain, dy without; this is the vector-Jacobian product torch autograd of `torch_ops.norm` w.r.t. x computes, checked by tests/test_lean_differential_norm.py; that it is the adjoint of the derivative of the forward op is `rms_norm_backward_adjoint`). For every u and x with n > 0, eps >= 0 and ms + eps > 0, with T = sum_j u_j x_j: mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - ms/(ms+eps)) / (n^2 (ms+eps)^2). Hence mean(dx^2) <= mean(u^2) / (ms + eps), with equality iff T = 0 (the gradient orthogonal to the input). The rule reads this bound as the gradient's scale: exponent g + gain - x (g the output gradient's, gain the gain's entry scale, x the input RMS), g + gain where ms is at most eps at the base build (1 / (ms + eps) <= 1 / eps). With the radial share cos^2(u, x) = T^2 / (n^2 ms mean(u^2)) and r = ms/(ms+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading assumes the radial share stays below a constant c < 1; then it is exact in exponent, two-sided within the factor 1 - c. For u independent of x's direction cos^2 ~ 1/n; at init u need not be (a consumer's backward built from its own forward output, e.g. a loss on W y): there the share can be Theta(1) (`radial_share_bound`). A consumer reading the output's magnitude at a higher order than its direction (a loss on the norm output) gives 1 - cos^2 ~ 1/n: the bound over-estimates in exponent (stable, not transfer-preserving). In qk-norm transformers trained with the engine's Adam lrs (widths 64-256 in the test, to 512 measured in findings) every norm has cos^2 <= 0.3, flat in width, except a pre-norm stream's final norm before the readout, whose share rises with width (tangential slope about -1/4 at 64-256: width-constant or a small exponent, open). A purely radial gradient (u = lambda x) gives mean(u^2)/(ms+eps) (eps/(ms+eps))^2, but that would mean no gradient reaches the norm's input.
     Used by: rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS).

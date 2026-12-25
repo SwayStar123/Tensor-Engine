@@ -195,6 +195,11 @@ STATED_FACTORIES = {"assumptions.per_op": 0}
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "norm gain entries share one scale": "conditional modelling assumption, not proved — a learned norm gain's "
+                                         "entries stay within constants of its entry scale; exact at a constant init gain",
+    "coherent score correlation": "conditional modelling assumption, not proved — init-coherent score operands' "
+                                  "per-coordinate correlation and product moment are of their scales' order; "
+                                  "provenance derives only that the correlation can be nonzero",
     "init sum separation": "conditional lower bound — negative correlation can approach minus one at init",
     "signed sum separation": "conditional lower bound — negative correlation can approach minus one",
     "independent drawn action": "conditional init law — a shared draw can correlate with its operand",
@@ -1873,6 +1878,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "tangent_space": "the constraint differential vanishes on a tangent vector",
     "test_function": "the conditional-mean characterization tests against bounded measurable functions",
     "top_k": "the post-step selection is a top-k set of the updated scores",
+    "transform_grade": "p_a, p_b name the transform's declared homogeneity degrees in its two moments (`grades.Expression`)",
     "transposed_use": "k denotes a transpose instruction in the sandwich statement",
     "truncation_event": "the pointwise bound or agreement is asserted on the specified truncation event",
     "unit_direction": "the projection is onto the line specified by a unit vector",

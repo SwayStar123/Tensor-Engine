@@ -63,6 +63,23 @@ theorem act_silu_lower_identity_holds : act_silu_lower_identity :=
 theorem act_silu_lower_scaling_holds : act_silu_lower_scaling := fun _ _ _ =>
   ActLower.sym_scaling act_silu_lower_identity_holds.{0}.1
 
+/-! ### act_relu_lower -/
+
+theorem act_relu_lower_identity_holds : act_relu_lower_identity := fun μ hμ hz => by
+  have hpair : ∀ z : ℝ, Ops.relu z ^ 2 + Ops.relu (-z) ^ 2 = z ^ 2 := fun z => by
+    simp only [relu_real]
+    rcases le_total z 0 with h | h
+    · rw [max_eq_right h, max_eq_left (neg_nonneg.mpr h)]
+      ring
+    · rw [max_eq_left h, max_eq_right (neg_nonpos.mpr h)]
+      ring
+  have h := ActLower.sym_pair hμ (show Measurable fun z : ℝ => Ops.relu z by simp only [relu_real]; fun_prop)
+    hz hz (fun z => (hpair z).ge) (fun z => (hpair z).le)
+  constructor <;> linarith [h.1, h.2]
+
+theorem act_relu_lower_scaling_holds : act_relu_lower_scaling := fun _ _ _ =>
+  ActLower.sym_scaling act_relu_lower_identity_holds
+
 /-! ### act_backward_lower -/
 
 theorem act_backward_lower_identity_holds : act_backward_lower_identity := by

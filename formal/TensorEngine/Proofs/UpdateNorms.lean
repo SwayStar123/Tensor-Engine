@@ -119,6 +119,31 @@ theorem orthogonal_full_rank_rms_identity_holds : orthogonal_full_rank_rms_ident
   · rw [hF, mul_pow, Real.sq_sqrt hmaxp.le, ← hmax]
     field_simp
 
+/-! ### orthogonal_band_rms -/
+
+theorem orthogonal_band_rms_identity_holds : orthogonal_band_rms_identity := by
+  intro m n r U V s hU hV
+  set Q := U * diagonal s * Vᵀ with hQ
+  have h1 : ∑ i, ∑ j, Q i j ^ 2 = trace (Q * Qᵀ) := by
+    simp [Matrix.trace, Matrix.mul_apply, sq]
+  have h2 : Q * Qᵀ = U * (diagonal s * diagonal s) * Uᵀ := by
+    rw [hQ, Matrix.transpose_mul, Matrix.transpose_mul, Matrix.transpose_transpose, Matrix.diagonal_transpose]
+    simp only [Matrix.mul_assoc]
+    rw [← Matrix.mul_assoc Vᵀ V, hV, Matrix.one_mul]
+  have hF : ∑ i, ∑ j, Q i j ^ 2 = ∑ k, s k ^ 2 := by
+    rw [h1, h2, Matrix.trace_mul_comm, ← Matrix.mul_assoc, hU, Matrix.one_mul, Matrix.diagonal_mul_diagonal,
+      Matrix.trace_diagonal]
+    simp only [sq]
+  refine ⟨hF, fun hb => ?_⟩
+  rw [hF]
+  have hlo : ∀ k, (17 / 25 : ℝ) ^ 2 ≤ s k ^ 2 := fun k => pow_le_pow_left₀ (by norm_num) (hb k).1 2
+  have hhi : ∀ k, s k ^ 2 ≤ (121 / 100 : ℝ) ^ 2 := fun k =>
+    pow_le_pow_left₀ (by linarith [(hb k).1]) (hb k).2 2
+  have l := Finset.sum_le_sum fun k (_ : k ∈ Finset.univ) => hlo k
+  have u := Finset.sum_le_sum fun k (_ : k ∈ Finset.univ) => hhi k
+  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at l u
+  constructor <;> linarith
+
 /-! ### balanced_unit_rows -/
 
 lemma un_row_unit {n : ℕ} (u : Fin n → ℝ) :

@@ -106,9 +106,10 @@ def result : Result → String
 def answer (i : Input) : String :=
   let o := schedule i
   let opt := fun x : Option Result => (x.map result).getD "_"
-  " ".intercalate ([showMono (Forms.steps i.tokens i.batch), showMono (i.seen i.clocks.first),
-    showMono (i.seen i.clocks.second), tag o.source, result o.lr, result o.gain, opt o.eps, result o.decay,
-    result o.decoupled, opt o.coupled, result o.update, result o.diffusion] ++ o.rests.map premise)
+  " ".intercalate ([showMono (Forms.steps (tokens := i.tokens) (batch := i.batch)),
+    showMono (i.seen i.clocks.first), showMono (i.seen i.clocks.second), tag o.source, result o.lr, result o.gain,
+    opt o.eps, result o.decay, result o.decoupled, opt o.coupled, result o.update, result o.diffusion]
+    ++ o.rests.map premise)
 
 def run : Parser String := do
   let reply ← match ← token with
@@ -116,7 +117,7 @@ def run : Parser String := do
     | "time.clip" => do return toString (clipBinds (← optional flag) (← optional mono))
     | "time.dominant" => do
       let d ← demand
-      let noise := Forms.moment_candidate (← mono) (← mono)
+      let noise := Forms.moment_candidate (source := ← mono) (axis := ← mono)
       return toString (d.mean == noise) ++ " " ++ result (dominant d noise)
     | _ => throw "unknown schedule op"
   if !(← get).isEmpty then throw "trailing input"

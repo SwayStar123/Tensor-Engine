@@ -843,9 +843,10 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]],
             out.setdefault(getattr(claims, attr).name, []).extend(found_labels)
         return {claim: tuple(dict.fromkeys(found_labels)) for claim, found_labels in out.items()}
     reads = by_name(read)
-    # The schedule executes the linear forms generated from the claims, not Python Claim.exponent calls.
-    from .claims.schedules import PROGRAM_FORMS, SDE_MOMENT_CANDIDATE
-    for claim in PROGRAM_FORMS:
+    # The schedule executes the linear forms generated from the claims, not Python Claim.exponent calls: the ones the
+    # core's program calls.
+    from .claims.schedules import SDE_MOMENT_CANDIDATE, program_forms
+    for claim in program_forms():
         reads[claim.name] = (*reads.get(claim.name, ()), "core.schedule")
     reads[SDE_MOMENT_CANDIDATE.name] += ("core.dominant",)
 

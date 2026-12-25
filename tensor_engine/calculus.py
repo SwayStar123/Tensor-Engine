@@ -916,8 +916,8 @@ class Transform:
         return self
 
     def full_rank_rms(self, rows: int, cols: int) -> float | None:
-        """The RMS of the executed direction's entries for a full-rank gradient of this (rows, cols) shape, None where
-        the shape does not fix it (Muon's, fixed: 1/sqrt(max(rows, cols))); what `UnitRMS(by="shape")` divides by. None
+        """The direction's full-rank entry RMS formula for this (rows, cols) shape, None where the shape does not fix
+        it (Muon's: the exact polar factor's 1/sqrt(max(rows, cols))); what `UnitRMS(by="shape")` divides by. None
         at every shape or at none (`UnitRMS` probes one; tests/test_muon_rank.py checks every transform)."""
         return None
 
@@ -2598,9 +2598,11 @@ class Orthogonal(Transform):
     def full_rank_rms(self, rows, cols):
         if self.branch == "linear":     # executed polar below min(rows, cols) ~ a^(2K): no shape-fixed RMS
             return None
+        # the published shape divisor (UnitRMS(by='shape')): exact for an exact polar factor; the executed step's size
+        # is read from its first step, not from here, so the divisor needs no premise
         width = full_rank_rms_width(rows, cols)
-        per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))  # boundary: float — executed step's RMS
-        return math.sqrt(per_rank / width)  # boundary: float — executed step's RMS
+        per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))  # boundary: float — a shape divisor
+        return math.sqrt(per_rank / width)  # boundary: float — a shape divisor
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:

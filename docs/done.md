@@ -3278,3 +3278,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Claims audit 2 (2026-12-25).** Five over-credited claims made honest. `act_relu_forward` is UPPER (|relu z| <= |z|);
+  its [x] term is attained by the new `act_relu_lower` (E relu(z)^2 = E z^2 / 2 on a symmetric law, under the
+  symmetric activation input premise, refuted at a one-signed input; it also replaces the certificates' relu cite). A learned norm gain reads
+  `rms_norm_output_nonuniform` under the stated "norm gain entries share one scale" (two-sided scaling proved); the
+  uniform claim keeps gainless norms. `contract_self_diagonal` is the self case only; init-coherent operands read
+  `contract_coherent_score` (mean, lower, Cauchy-Schwarz upper, orthogonal slices add; the scaling reads the stated
+  "coherent score correlation" bounds). `orthogonal_full_rank_rms` is conditional on an exact polar factor; `orthogonal_band_rms` states the
+  band version (singular values in `newton_schulz_band`'s band; not yet composed with the quintic). The three coefficient-free SDE identities now carry their coefficients (homogeneity of the
+  transform; the matching form), the core calls every form with named arguments, and `core.schedule`'s readers are
+  the forms the program calls (`schedules.program_forms`).

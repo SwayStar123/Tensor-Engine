@@ -178,11 +178,13 @@ def test_the_norm_claims_exponents_are_unconditional_upper_bounds():
     """The eps-free exponents hold as upper bounds at every eps: no claim's reading is conditional on a regime (the
     rules read them through the floor, `norm.through_floor`), and a regime still renders where one is given."""
     from dataclasses import replace
-    from tensor_engine.assumptions import Stated
+    from tensor_engine.assumptions import NORM_GAIN_ONE_SCALE, Stated
     from tensor_engine.claims import (GAIN_PARAM_GRADIENT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_BACKWARD,
                                       NORMALIZED_RESIDUAL_FORWARD)
-    for claim in (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD, LAYER_NORM_BACKWARD,
+    for claim in (RMS_NORM_OUTPUT, RMS_NORM_BACKWARD, LAYER_NORM_BACKWARD,
                   L2_NORM_OUTPUT, L2_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD):
         assert claim.regime is None and "Conditional:" not in claim.lean()
         assert "Conditional: changed condition" in replace(claim, regime=Stated("test", "changed condition")).lean()
+    # a learned gain's RMS exponent bounds its entries only under one shared scale, stated at every read
+    assert RMS_NORM_OUTPUT_NONUNIFORM.regime is NORM_GAIN_ONE_SCALE
     assert GAIN_PARAM_GRADIENT.regime is None     # uses the supplied scales, no normaliser of its own

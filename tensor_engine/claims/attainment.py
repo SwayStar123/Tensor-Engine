@@ -15,7 +15,8 @@ from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes
 from ..errors import DerivationError
 from ..graph import Graph, Op
 from ..defn.term import Start
-from ..primitives.base import backward_cuts, default_start, floor_bound, sign_symmetric_draw
+from ..primitives.base import (NONNEGATIVE, NONPOSITIVE, POSITIVE, backward_cuts, default_start, entry_ceiling,
+                               entry_floor, floor_bound, sign_symmetric_draw)
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
 from .positivity import OFFSET_FORWARD_READINGS, READINGS, STRUCTURAL, SYMMETRIC_READS, render_role
@@ -128,7 +129,11 @@ Factor = tuple[Key, ...]       # alternative keys of one needed factor (one clai
 
 
 def _symmetric(facts, op) -> bool | None:
-    return True if measurable.symmetric_input(facts, op) else None
+    """True where derived; False where the input is one-signed by structure (symmetric only if identically zero)."""
+    if measurable.symmetric_input(facts, op):
+        return True
+    x = op.inputs[0]
+    return False if entry_ceiling(x) == NONPOSITIVE or entry_floor(x) in (POSITIVE, NONNEGATIVE) else None
 
 
 # READINGS premises a use decides from the graph: key -> (premise, decision (facts, op): True: it holds there, not

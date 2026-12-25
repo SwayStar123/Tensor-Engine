@@ -24,8 +24,8 @@ import math
 from fractions import Fraction
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ
-from ..assumptions import ACT_GRADIENT_INDEPENDENCE, ATTAINED_GATE_GRADIENT, GAUSSIAN_ACT_INPUT
+from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, ACT_RELU_FORWARD
+from ..assumptions import ACT_GRADIENT_INDEPENDENCE, ATTAINED_GATE_GRADIENT, GAUSSIAN_ACT_INPUT, SYMMETRIC_ACT_INPUT
 
 AREA = "ActLower"
 # Lean modules the generated statements import: the executed activations over ℝ, the GP kernel recursion
@@ -120,6 +120,33 @@ ACT_SILU_LOWER = Claim(
     ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) / (1 + Real.exp R) ^ 2 ≤ ∫ ω, (Ops.silu (X ω)) ^ 2
 """),
     lean_scaling=_pair_scaling("Ops.silu z"),
+)
+
+ACT_RELU_LOWER = Claim(
+    name="act_relu_lower",
+    bounds=Bounds.LOWER,
+    used_by=("ATTAINS (act forward, relu: the [x] term of `act_relu_forward` is attained, " + _SYMMETRIC_USE
+             + "); coefficient certificates (relu of a Gaussian: ms / 2)"),
+    statement=("ReLU as executed (`Ops.relu`: max(x, 0)). relu(z)^2 + relu(-z)^2 = z^2 pointwise, so on any symmetric "
+               "law (z =d -z) with finite m = E z^2, the Gaussian N(0, v) among them: E relu(z)^2 = m / 2 exactly. "
+               "Exponent reading: a symmetric input of any exponent x (E z^2 = N^(2x)) gives an output of mean square "
+               "N^(2x) / 2, so the rule's [x] is attained with constant 1/2. Without symmetry there is no lower bound "
+               "(a nonpositive input gives 0)."),
+    terms=ACT_RELU_FORWARD.terms,
+    constants=(("lower_coef", F(1, 2)), ("upper_coef", F(1, 2))),
+    lean_identity="""
+∀ (μ : Measure ℝ) (hp_symmetric_activation_input : μ.map (fun z => -z) = μ)
+    (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ),
+  {k_lower_coef} * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.relu z) ^ 2 ∂μ ∧
+    ∫ z, (Ops.relu z) ^ 2 ∂μ ≤ {k_upper_coef} * ∫ z, z ^ 2 ∂μ
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ) (hp_symmetric_activation_input : μ.map (fun z => -z) = μ)
+    (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ) (hd_mean_square_scale : ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2),
+  {k_lower_coef} * (N ^ ({c0_x} * ξ)) ^ 2 ≤ ∫ z, (Ops.relu z) ^ 2 ∂μ ∧
+    ∫ z, (Ops.relu z) ^ 2 ∂μ ≤ {k_upper_coef} * (N ^ ξ) ^ 2
+""",
+    rests=(SYMMETRIC_ACT_INPUT,),
 )
 
 # ----- backward: E[phi'(X)^2] is bounded below ---------------------------------------------------------------------
@@ -541,7 +568,7 @@ ACT_KERNEL_POS = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER, ACT_GELU_LOWER,
+CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU_LOWER, ACT_BACKWARD_LOWER, ACT_GELU_LOWER,
                              ACT_GELU_BACKWARD_LOWER, ACT_LEAKY_RELU_BACKWARD_LOWER, ACT_LEAKY_RELU_CHANGE_LOWER,
                              ACT_BOUNDED_DECAY_BACKWARD_LOWER,
                              ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,

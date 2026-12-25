@@ -8,6 +8,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; 
 `formal/TensorEngine/Proofs/Schedules.lean`."""
 from __future__ import annotations
 
+import functools
+import re
+
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 from ..assumptions import (AT_LEAST_ONE_STEP, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, DECAY_EQUILIBRIUM, FILTERED_RMS,
                           PER_SAMPLE_NOISE, STEP_DIFFUSION_RESPONSE)
@@ -81,12 +84,17 @@ SDE_TRANSFORM_RESPONSE = Claim(
     name="sde_transform_response",
     used_by=("sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b, with a the executed first "
              "moment's scale: times its filter's gain, heavy ball's partial sum)"),
-    statement=("A transform's declared homogeneity is evaluated by adding its already-multiplied first- and "
-               "second-moment contributions. Exponent reading: response = first_contribution + "
-               "second_contribution. Passing the products as inputs keeps this claim linear in exponents."),
+    statement=("A transform T(F, B) of declared homogeneity, T(c x, d y) = c^p_a d^p_b T(x, y) for c, d > 0, read at "
+               "filtered states of scales N^f, N^b: T(N^f F, N^b B) = N^(p_a f + p_b b) T(F, B). Exponent reading: "
+               "response = first_contribution + second_contribution, the contributions p_a f and p_b b passed "
+               "already multiplied (which keeps the claim linear in exponents)."),
     terms=((("first_contribution", F(1)), ("second_contribution", F(1))),),
+    bounds=Bounds.EXACT,
     lean_identity="""
-∀ (x y : ℝ), Real.exp (x + y) = Real.exp x * Real.exp y
+∀ (T : ℝ → ℝ → ℝ) (pa pb F B N f b : ℝ),
+  ∀ (hd_transform_grade : ∀ c d x y : ℝ, 0 < c → 0 < d → T (c * x) (d * y) = c ^ pa * d ^ pb * T x y)
+    (hd_scale_base : 0 < N),
+  T (N ^ f * F) (N ^ b * B) = N ^ ({c0_first_contribution} * (pa * f) + {c0_second_contribution} * (pb * b)) * T F B
 """,
     lean_scaling="""
 ∀ (N x y : ℝ), 0 < N → N ^ x * N ^ y = N ^ ({c0_first_contribution} * x + {c0_second_contribution} * y)
@@ -121,12 +129,13 @@ SDE_FIXED_MATCHING = Claim(
     name="sde_fixed_matching",
     used_by=("sde.schedule (the fixed-memory matching condition 2 m - Gamma = h, and on slow and hybrid memory the "
              "iso-horizon family's: the mean gradient and its per-step covariance)"),
-    statement=("Algebra of the stated fixed-memory matching condition compares twice the "
-               "stationary mean-response exponent minus the integrated-covariance exponent equals the "
-               "horizon exponent h. Exponent reading computes its left side."),
+    statement=("Algebra of the stated fixed-memory matching condition: twice the stationary mean-response exponent "
+               "minus the integrated-covariance exponent equals the horizon exponent h. Exponent reading: its left "
+               "side, the form the core compares with h (`Core/TimeProgram.lean`, `rows`)."),
     terms=((("mean_response", F(2)), ("integrated_covariance", F(-1))),),
+    bounds=Bounds.EXACT,
     lean_identity="""
-∀ (m Gamma h : ℝ), 2 * m - Gamma = h ↔ 2 * m = h + Gamma
+∀ (m Gamma h : ℝ), 2 * m - Gamma = h ↔ {c0_mean_response} * m + {c0_integrated_covariance} * Gamma = h
 """,
     lean_scaling="""
 ∀ (N m g : ℝ), 0 < N → (N ^ m) ^ 2 / N ^ g = N ^ ({c0_mean_response} * m + {c0_integrated_covariance} * g)
@@ -236,11 +245,17 @@ SDE_STEP_RMS = Claim(
                "filtered states' RMS scales: the first moment's (its filter sum times the larger of the mean and "
                "the noise at its squared-weight ratio, the sum divided out for bias correction) and the root second "
                "moment b. "
-               "Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed "
-               "already multiplied (composition only; the content is in sde_filtered_noise)."),
+               "With T(c x, d y) = c^p_a d^p_b T(x, y): N^l T(N^f F, N^b B) = N^(l + p_a f + p_b b) T(F, B). "
+               "Exponent reading: step = lr + first_contribution + second_contribution, the contributions p_a f and "
+               "p_b b passed already multiplied (the filtered states' scales are sde_filtered_noise's)."),
     terms=((("lr", F(1)), ("first_contribution", F(1)), ("second_contribution", F(1))),),
+    bounds=Bounds.EXACT,
     lean_identity="""
-∀ (l x y : ℝ), Real.exp l * (Real.exp x * Real.exp y) = Real.exp (l + x + y)
+∀ (l : ℝ) (T : ℝ → ℝ → ℝ) (pa pb F B N f b : ℝ),
+  ∀ (hd_transform_grade : ∀ c d x y : ℝ, 0 < c → 0 < d → T (c * x) (d * y) = c ^ pa * d ^ pb * T x y)
+    (hd_scale_base : 0 < N),
+  N ^ l * T (N ^ f * F) (N ^ b * B)
+    = N ^ ({c0_lr} * l + {c0_first_contribution} * (pa * f) + {c0_second_contribution} * (pb * b)) * T F B
 """,
     lean_scaling="""
 ∀ (N l x y : ℝ), 0 < N →
@@ -497,6 +512,20 @@ __all__ = claim_exports(globals())
 
 
 PROGRAM_FORMS = tuple(c for c in CLAIMS if c.terms and c.name.startswith("sde_") and c is not SDE_GRADIENT_NOISE)
+# the core modules evaluating the forms, each call naming its claim terms (`(lr := l)`), so Lean ties every argument
+# to the term of that name
+PROGRAM_MODULES = ("TimeProgram.lean", "TimeProgramApi.lean")
+
+
+@functools.cache
+def program_forms() -> tuple[Claim, ...]:
+    """The forms the core's schedule program calls (`Forms.<name>` in `PROGRAM_MODULES`): what `core.schedule` reads,
+    so a form the program drops is no longer read."""
+    from . import FORMAL
+    core = FORMAL / "TensorEngine" / "Core"
+    called = {name for module in PROGRAM_MODULES
+              for name in re.findall(r"\bForms\.(\w+)", (core / module).read_text(encoding="utf-8"))}
+    return tuple(c for c in PROGRAM_FORMS if c.name.removeprefix("sde_") in called)
 
 
 def extra_generated_files():

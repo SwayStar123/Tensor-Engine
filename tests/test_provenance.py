@@ -2074,11 +2074,11 @@ def test_contract_does_not_attain_from_an_unmapped_reshape(self_contract):
     assert all(not p.own for p in read.lineage[moved.name]["W"])
     assert next(c for c in read.contractions if c.op == "scores").coherent
     init = attainment.InitStructure(g, *zero_at_init(g), Assumptions())
-    key = ("contract", "forward", "contract_self_diagonal", 0, "factor+x0+x1")
+    key = (("contract", "forward", "contract_self_diagonal", 0, "factor+x0+x1") if self_contract
+           else ("contract", "forward", "contract_coherent_score", 0, "factor+gain+x0+x1"))
     how, reason = attainment.gated(key, attainment.attains_table()[key], lambda: init.met(scores.producer))
     assert how == ("lower" if self_contract else "upper_only")
-    assert reason == ("contract_self_diagonal" if self_contract else
-                      "contract_self_diagonal needs self-contraction, not derived from the graph for this op")
+    assert reason == "contract_self_diagonal" if self_contract else "does not prove the operands' rho" in reason
     found = attainment.Symbolic().run(scores.producer, "forward", None, Assumptions(init_coherent=((scores, ("n", "n")),)),
                                       None, (True, True))
     values = {"x0": ONE, "x1": ONE, "factor": ONE}

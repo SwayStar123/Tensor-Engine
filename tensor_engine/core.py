@@ -746,7 +746,7 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
              dominant_eps, stationary, entries, gaussian, window, sums):
     """The schedule instruction stream's reply, including the premises in order (Core/TimeProgramApi.lean)."""
     from .claims.core import log_computed
-    from .claims.schedules import PROGRAM_FORMS
+    from .claims.schedules import program_forms
 
     def pair(values):
         return " ".join(_number(v) for v in values)
@@ -779,7 +779,7 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
         flags(zero_init, bool(data.centring_claims), data.entrywise), _fraction(exposure.constant),
         "_" if None in skew else pair(skew), _optional(sums, pair),
     ])
-    log_computed(c.name for c in PROGRAM_FORMS)
+    log_computed(c.name for c in program_forms())
     return _time_reply(text)
 
 

@@ -10,7 +10,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proof
 `formal/TensorEngine/Proofs/Norm.lean`."""
 from __future__ import annotations
 
-from ..assumptions import NONZERO_NORM_ROWS
+from ..assumptions import NONZERO_NORM_ROWS, NORM_GAIN_ONE_SCALE
 from .core import Bounds, F, Claim, claim_exports
 
 AREA = "Norm"
@@ -21,10 +21,11 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.NormResidual", "TensorEngine.
 RMS_NORM_OUTPUT = Claim(
     name="rms_norm_output",
     bounds=Bounds.EXACT,
-    used_by="rules.forward / rules.delta (norm: output scale, and the saturation bound of its change)",
+    used_by=("rules.forward / rules.delta (norm without a learned gain: output scale, and the saturation bound of its "
+             "change)"),
     statement=("RMSNorm as executed (`Ops.rmsnormGain`: x_i / sqrt(ms + eps) * g, ms = mean_j x_j^2, eps >= 0 "
-               "inside the square root; torch_ops uses eps = 1e-12) with a uniform gain g (as at init, where "
-               "the gain is all ones; a non-uniform gain is `rms_norm_output_nonuniform`), for every input x: "
+               "inside the square root; torch_ops uses eps = 1e-12) with a uniform gain g (a norm without a learned gain, or "
+               "with a constant one; a learned gain is read by `rms_norm_output_nonuniform`), for every input x: "
                "mean_i out_i^2 = g^2 ms / (ms + eps), and hence <= g^2. Deterministic. So the output's scale is "
                "the gain's, independent of x's, up to the factor ms / (ms + eps) = 1 - O(eps / ms); every output, "
                "and so every change of the output, is bounded by |g| in RMS (the saturation of a norm's change). "
@@ -45,22 +46,24 @@ RMS_NORM_OUTPUT = Claim(
 
 RMS_NORM_OUTPUT_NONUNIFORM = Claim(
     name="rms_norm_output_nonuniform",
-    used_by=("none read it: the norm rule reads the gain's entry scale through RMS_NORM_OUTPUT (norm with a learned "
-             "gain); this claim states the exact non-uniform-gain mean square"),
+    bounds=Bounds.EXACT,
+    used_by="rules.forward / rules.delta (norm with a learned gain: output scale, and the saturation bound of its change)",
     statement=("RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) with an arbitrary, "
                "non-uniform gain g and any input x with ms = mean_j x_j^2 > 0: mean_i out_i^2 = "
                "(sum_i g_i^2 w_i) ms / (ms + eps) with the convex weights w_i = x_i^2 / sum_j x_j^2 (they sum "
                "to 1). Hence lo ms/(ms+eps) <= mean_i out_i^2 <= hi ms/(ms+eps) whenever lo <= g_i^2 <= hi for "
-               "all i. Deterministic. Reading for the rule, which uses the gain's entry scale (its exponent) as "
-               "the output's scale: exact when the gain entries share one scale (all g_i^2 within constants "
-               "of N^(2 gain): the output's mean square is then within the same constants of N^(2 gain)), an "
-               "upper bound by the largest entry otherwise, and a mean over the entries weighted by x_i^2 "
-               "(not the plain RMS of g) when the gain is non-uniform and x is not flat: a gain with a few "
-               "large entries on small-|x_i| coordinates has output RMS far below its own RMS. The uniform "
-               "case is `rms_norm_output`. The exponent is an upper bound at every eps, as there."),
+               "all i. Deterministic. Exponent reading: where the gain's entries share one scale, cl N^(2 gain) <= "
+               "g_i^2 <= ch N^(2 gain) (`assumptions.NORM_GAIN_ONE_SCALE`, stated at every read), the output's mean "
+               "square is within [cl, ch] N^(2 gain) times ms / (ms + eps): exponent gain, an upper bound at every eps "
+               "(gain + x on the floor branch, as for `rms_norm_output`). Without the premise the output reads a "
+               "mean of g_i^2 weighted by x_i^2, not the gain's own RMS. Rows with ms = 0 are "
+               "`assumptions.NONZERO_NORM_ROWS`'s."),
     terms=((("gain", F(1)),),),
+    regime=NORM_GAIN_ONE_SCALE,
+    rests=(NORM_GAIN_ONE_SCALE, NONZERO_NORM_ROWS),
     lean_identity="""
-∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n x →
+∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps)
+    (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x),
   Ops.meanSquare n (Ops.rmsnormGain eps g x)
       = (∑ i, g i ^ 2 * (x i ^ 2 / ∑ j, x j ^ 2))
         * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)) ∧
@@ -73,8 +76,13 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
         ≤ hi * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)))
 """,
     lean_scaling="""
-∀ (N γ : ℝ), 0 < N →
-  (N ^ γ) ^ 2 = (N ^ ({c0_gain} * γ)) ^ 2
+∀ (N γ cl ch eps : ℝ) (n : ℕ) (g x : Fin n → ℝ), 0 < N → ∀ (hf_norm_epsilon : 0 ≤ eps)
+    (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x)
+    (hp_norm_gain_entries_share_one_scale : ∀ i, cl * (N ^ γ) ^ 2 ≤ g i ^ 2 ∧ g i ^ 2 ≤ ch * (N ^ γ) ^ 2),
+  cl * (N ^ ({c0_gain} * γ)) ^ 2 * (Ops.meanSquare n x / (Ops.meanSquare n x + eps))
+      ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x) ∧
+    Ops.meanSquare n (Ops.rmsnormGain eps g x)
+      ≤ ch * (N ^ ({c0_gain} * γ)) ^ 2 * (Ops.meanSquare n x / (Ops.meanSquare n x + eps))
 """,
 )
 

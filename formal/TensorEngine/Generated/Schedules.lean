@@ -43,11 +43,14 @@ def sde_moment_candidate_identity : Prop :=
 def sde_moment_candidate_scaling : Prop :=
   ∀ (N s n : ℝ), 0 < N → N ^ s / Real.sqrt (N ^ n) = N ^ ((1 : ℝ) * s + ((-1 : ℝ) / 2) * n)
 
-/-- A transform's declared homogeneity is evaluated by adding its already-multiplied first- and second-moment contributions. Exponent reading: response = first_contribution + second_contribution. Passing the products as inputs keeps this claim linear in exponents.
+/-- A transform T(F, B) of declared homogeneity, T(c x, d y) = c^p_a d^p_b T(x, y) for c, d > 0, read at filtered states of scales N^f, N^b: T(N^f F, N^b B) = N^(p_a f + p_b b) T(F, B). Exponent reading: response = first_contribution + second_contribution, the contributions p_a f and p_b b passed already multiplied (which keeps the claim linear in exponents).
     Used by: sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b, with a the executed first moment's scale: times its filter's gain, heavy ball's partial sum).
     Read by (generated): core.schedule. -/
 def sde_transform_response_identity : Prop :=
-  ∀ (x y : ℝ), Real.exp (x + y) = Real.exp x * Real.exp y
+  ∀ (T : ℝ → ℝ → ℝ) (pa pb F B N f b : ℝ),
+    ∀ (hd_transform_grade : ∀ c d x y : ℝ, 0 < c → 0 < d → T (c * x) (d * y) = c ^ pa * d ^ pb * T x y)
+      (hd_scale_base : 0 < N),
+    T (N ^ f * F) (N ^ b * B) = N ^ ((1 : ℝ) * (pa * f) + (1 : ℝ) * (pb * b)) * T F B
 
 /-- Exponent reading of `sde_transform_response_identity` (coefficients generated from the engine). -/
 def sde_transform_response_scaling : Prop :=
@@ -79,11 +82,11 @@ def sde_fixed_integrated_covariance_identity : Prop :=
 def sde_fixed_integrated_covariance_scaling : Prop :=
   ∀ (N r v : ℝ), 0 < N → (N ^ r) ^ 2 / N ^ v = N ^ ((2 : ℝ) * r + (-1 : ℝ) * v)
 
-/-- Algebra of the stated fixed-memory matching condition compares twice the stationary mean-response exponent minus the integrated-covariance exponent equals the horizon exponent h. Exponent reading computes its left side.
+/-- Algebra of the stated fixed-memory matching condition: twice the stationary mean-response exponent minus the integrated-covariance exponent equals the horizon exponent h. Exponent reading: its left side, the form the core compares with h (`Core/TimeProgram.lean`, `rows`).
     Used by: sde.schedule (the fixed-memory matching condition 2 m - Gamma = h, and on slow and hybrid memory the iso-horizon family's: the mean gradient and its per-step covariance).
     Read by (generated): core.schedule. -/
 def sde_fixed_matching_identity : Prop :=
-  ∀ (m Gamma h : ℝ), 2 * m - Gamma = h ↔ 2 * m = h + Gamma
+  ∀ (m Gamma h : ℝ), 2 * m - Gamma = h ↔ (2 : ℝ) * m + (-1 : ℝ) * Gamma = h
 
 /-- Exponent reading of `sde_fixed_matching_identity` (coefficients generated from the engine). -/
 def sde_fixed_matching_scaling : Prop :=
@@ -134,11 +137,15 @@ def sde_filtered_noise_identity : Prop :=
 def sde_filtered_noise_scaling : Prop :=
   ∀ (N n v : ℝ), 0 < N → Real.sqrt (N ^ v * (N ^ n) ^ 2) = N ^ ((1 : ℝ) * n + ((1 : ℝ) / 2) * v)
 
-/-- One step is the learning rate times the transform output, which its homogeneity evaluates at the filtered states' RMS scales: the first moment's (its filter sum times the larger of the mean and the noise at its squared-weight ratio, the sum divided out for bias correction) and the root second moment b. Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed already multiplied (composition only; the content is in sde_filtered_noise).
+/-- One step is the learning rate times the transform output, which its homogeneity evaluates at the filtered states' RMS scales: the first moment's (its filter sum times the larger of the mean and the noise at its squared-weight ratio, the sum divided out for bias correction) and the root second moment b. With T(c x, d y) = c^p_a d^p_b T(x, y): N^l T(N^f F, N^b B) = N^(l + p_a f + p_b b) T(F, B). Exponent reading: step = lr + first_contribution + second_contribution, the contributions p_a f and p_b b passed already multiplied (the filtered states' scales are sde_filtered_noise's).
     Used by: sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS).
     Read by (generated): core.schedule. -/
 def sde_step_rms_identity : Prop :=
-  ∀ (l x y : ℝ), Real.exp l * (Real.exp x * Real.exp y) = Real.exp (l + x + y)
+  ∀ (l : ℝ) (T : ℝ → ℝ → ℝ) (pa pb F B N f b : ℝ),
+    ∀ (hd_transform_grade : ∀ c d x y : ℝ, 0 < c → 0 < d → T (c * x) (d * y) = c ^ pa * d ^ pb * T x y)
+      (hd_scale_base : 0 < N),
+    N ^ l * T (N ^ f * F) (N ^ b * B)
+      = N ^ ((1 : ℝ) * l + (1 : ℝ) * (pa * f) + (1 : ℝ) * (pb * b)) * T F B
 
 /-- Exponent reading of `sde_step_rms_identity` (coefficients generated from the engine). -/
 def sde_step_rms_scaling : Prop :=

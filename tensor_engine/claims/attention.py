@@ -7,7 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 (`EXTRA_THEOREMS`)."""
 from __future__ import annotations
 
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW,
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_SCORE_CORRELATION, CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW,
                            CONTRACT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION_BEYOND_SAMPLE, VALUE_INDEPENDENCE,
                            VALUES_GRADIENT_INDEPENDENCE)
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
@@ -160,8 +160,7 @@ CONTRACT_INIT_FORWARD = Claim(
 CONTRACT_SELF_DIAGONAL = Claim(
     name="contract_self_diagonal",
     bounds=Bounds.EXACT,
-    used_by=("rules.forward (contract of a tensor with itself, or of two operands coherent at init: e.g. shared "
-             "query / key projections, `provenance.init_coherence`)"),
+    used_by="rules.forward (contract of a tensor with itself)",
     statement=("The diagonal score of a self-contraction as executed (`Ops.contract factor x x`, S_qq = "
                "(sum_c x_qc^2) * factor) is a coherent sum: for any coordinates with E[x_qc^2] = s^2 (no "
                "independence needed), E[S_qq] = factor d s^2. So its typical size is at least factor d s^2 "
@@ -171,16 +170,7 @@ CONTRACT_SELF_DIAGONAL = Claim(
                "is only factor sqrt(d) s^2 (`contract_init_forward`), so the rule's exponent for a "
                "self-contraction is the max entry of a row (what bounds the softmax), not its RMS over the T "
                "keys, which is max(d - T/2, d/2) + a + b + factor. "
-               "Second part, two operands coherent at init (the rule's init-coherent contractions, e.g. q = W x and "
-               "k = W x with a shared projection, or q, k with separate deterministic gains after a shared "
-               "projection): for any rows a_q, b_k with E[a_qc b_kc] = rho for every coordinate c (each product "
-               "integrable; no independence needed), E[S_qk] = factor d rho exactly, and if S_qk is in L^2, "
-               "E[S_qk^2] >= (factor d rho)^2 (variance >= 0): a lower bound, the coherent sum; the exact second "
-               "moment needs the correlations between coordinates, which are not assumed. A shared projection with "
-               "the same input gives b_k = a_k, i.e. the first part. The exponent reading a + b + size + factor "
-               "takes rho = Theta(sa sb) (a correlation coefficient bounded below: an assumption; provenance shows "
-               "only that E[a b] can be nonzero). "
-               "Round 3: (i) second moment of the diagonal, under the extra hypotheses E[x_qc^4] = kappa s^4, "
+               "(i) Second moment of the diagonal, under the extra hypotheses E[x_qc^4] = kappa s^4, "
                "E[x_qc^2 x_qc'^2] = s^4 for c != c' and the products integrable (e.g. independent coordinates of "
                "kurtosis kappa; Gaussian kappa = 3): E[S_qq^2] = factor^2 (d^2 s^4 + d (kappa - 1) s^4), so "
                "Var S_qq / (E S_qq)^2 = (kappa - 1)/d, so for any k > 0, with probability >= 1 - 1/k^2 (Chebyshev; not a "
@@ -197,12 +187,6 @@ CONTRACT_SELF_DIAGONAL = Claim(
   ∀ (hr_integrable : ∀ c, Integrable (fun ω => x q c ω ^ 2) volume),
   (∀ c, ∫ ω, x q c ω ^ 2 = s ^ 2) →
   ∫ ω, Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q = factor * ((d : ℝ) * s ^ 2) ∧
-  (∀ (Tq Tk : ℕ) (a : Fin Tq → Fin d → Ω → ℝ) (b : Fin Tk → Fin d → Ω → ℝ) (q' : Fin Tq) (k : Fin Tk) (ρ : ℝ),
-    ∀ (hr_integrable : ∀ c, Integrable (fun ω => a q' c ω * b k c ω) volume),
-    (∀ c, ∫ ω, a q' c ω * b k c ω = ρ) →
-    ∫ ω, Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k = factor * ((d : ℝ) * ρ) ∧
-    (∀ (hr_memlp_two : MemLp (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) 2 volume),
-      (factor * ((d : ℝ) * ρ)) ^ 2 ≤ ∫ ω, (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) ^ 2)) ∧
   (∀ κ : ℝ, ∀ (hr_integrable : ∀ c c', Integrable (fun ω => x q c ω ^ 2 * x q c' ω ^ 2) volume),
     (∀ c, ∫ ω, x q c ω ^ 4 = κ * s ^ 4) →
     (∀ c c', c ≠ c' → ∫ ω, x q c ω ^ 2 * x q c' ω ^ 2 = s ^ 4) →
@@ -218,6 +202,49 @@ CONTRACT_SELF_DIAGONAL = Claim(
 ∀ (N t α β κ : ℝ), 0 < N →
   N ^ κ * (N ^ t * (N ^ α * N ^ β))
     = N ^ ({c0_a} * α + {c0_b} * β + {c0_size} * t + {c0_factor} * κ)
+""",
+)
+
+CONTRACT_COHERENT_SCORE = Claim(
+    name="contract_coherent_score",
+    bounds=Bounds.EXACT,
+    used_by=("rules.forward (contract of two operands coherent at init along some contracted dims: e.g. shared query / "
+             "key projections, `provenance.init_coherence`; a coherent sum over those dims, slices added as a CLT sum "
+             "over the rest)"),
+    statement=("A score contraction as executed (`Ops.contract factor a b`, S_qk = (sum_c a_qc b_kc) * factor) of two "
+               "operands coherent at init. For one query row a and one key row b (any entry's rows) with E[a_qc b_kc] = rho for every coordinate c (each "
+               "product integrable; no independence needed): E[S_qk] = factor d rho exactly; if S_qk is in L^2, "
+               "E[S_qk^2] >= (factor d rho)^2 (variance >= 0); and if E[(a_qc b_kc)^2] <= M for every c, E[S_qk^2] <= "
+               "factor^2 d^2 M (Cauchy-Schwarz over the d coordinates, no correlation between coordinates assumed). "
+               "Slices of the contraction pairwise uncorrelated (E[S_r S_r'] = 0, r != r') add in mean square: "
+               "E[(sum_r S_r)^2] = sum_r E[S_r^2]. Exponent reading (the scaling theorem, at factor = N^factor, "
+               "d = N^size): with rho >= c sa sb and M <= C sa^2 sb^2 "
+               "(`assumptions.COHERENT_SCORE_CORRELATION`, stated at every read: provenance shows only that E[a b] can "
+               "be nonzero, not its size), each slice of the coherent dims is Theta(factor d sa sb), exponent "
+               "a + b + size + factor at size = the coherent dims' size; uncorrelated slices over the rest add as a CLT "
+               "sum (half their count's exponent)."),
+    terms=((("a", F(1)), ("b", F(1)), ("size", F(1)), ("factor", F(1))),),
+    regime=COHERENT_SCORE_CORRELATION,
+    rests=(COHERENT_SCORE_CORRELATION,),
+    lean_identity=PROBABILITY + """
+  (d : ℕ) (factor ρ M : ℝ) (a b : Fin 1 → Fin d → Ω → ℝ),
+  ∀ (hr_integrable : ∀ c, Integrable (fun ω => a 0 c ω * b 0 c ω) volume)
+    (hp_coherent_score_correlation : ∀ c, ∫ ω, a 0 c ω * b 0 c ω = ρ),
+  ∫ ω, Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) 0 0 = factor * ((d : ℝ) * ρ) ∧
+  (∀ (hr_memlp_two : MemLp (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) 0 0) 2 volume),
+    (factor * ((d : ℝ) * ρ)) ^ 2 ≤ ∫ ω, (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) 0 0) ^ 2) ∧
+  (∀ (hr_integrable : ∀ c, Integrable (fun ω => (a 0 c ω * b 0 c ω) ^ 2) volume)
+    (hp_coherent_score_correlation : ∀ c, ∫ ω, (a 0 c ω * b 0 c ω) ^ 2 ≤ M),
+    ∫ ω, (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) 0 0) ^ 2 ≤ factor ^ 2 * ((d : ℝ) ^ 2 * M)) ∧
+  ∀ (R : ℕ) (S : Fin R → Ω → ℝ) (hr_integrable : ∀ r r', Integrable (fun ω => S r ω * S r' ω) volume)
+    (hp_coherent_score_correlation : ∀ r r', r ≠ r' → ∫ ω, S r ω * S r' ω = 0),
+    ∫ ω, (∑ r, S r ω) ^ 2 = ∑ r, ∫ ω, (S r ω) ^ 2
+""",
+    lean_scaling="""
+∀ (N t α β κ cl ch ρ M : ℝ) (hd_scale_base : 0 < N)
+  (hp_coherent_score_correlation : 0 ≤ cl ∧ cl * (N ^ α * N ^ β) ≤ ρ ∧ M ≤ ch * (N ^ α * N ^ β) ^ 2),
+  cl ^ 2 * (N ^ ({c0_a} * α + {c0_b} * β + {c0_size} * t + {c0_factor} * κ)) ^ 2 ≤ (N ^ κ * (N ^ t * ρ)) ^ 2 ∧
+    (N ^ κ) ^ 2 * ((N ^ t) ^ 2 * M) ≤ ch * (N ^ ({c0_a} * α + {c0_b} * β + {c0_size} * t + {c0_factor} * κ)) ^ 2
 """,
 )
 
@@ -550,7 +577,7 @@ ATTEND_BACKWARD_PROBS = Claim(
     rests=(COEFFICIENT_GRADIENT_INDEPENDENCE,),
 )
 
-CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
+CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL, CONTRACT_COHERENT_SCORE,
           CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, SOFTMAX_UNIFORM_INIT, SOFTMAX_DERIVATIVE,
           ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS)
 
