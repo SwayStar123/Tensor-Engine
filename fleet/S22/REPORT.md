@@ -14,7 +14,7 @@ fails with `ValueError: invalid literal for int() with base 0: '_'`. Two causes:
 - `core.py:109-111` writes `text\treply\n` raw, while requests (`overlap\n…`, `passes\n…`, `moments\n…`, `product\n…`)
   and replies (`proved`, `overlap`) contain newlines: 94 of 196 logged lines do not have exactly one tab.
 - `core.py:1029-1030` lists the ops replayed verbatim by prefix; every other op falls to `_parse_request` as a scale op.
-  The log held ~60 ops, about 45 unlisted (`moment`, `box.corner`, `step.leaf`, `degrees`, `ray`, `scalar.*`, `copies`, …).
+  The log held 60 ops, over 30 unlisted (`moment`, `box.corner`, `step.leaf`, `degrees`, `ray`, `scalar.*`, `copies`, …).
 ```python
 os.environ["TE_CORE_LOG"] = log; core.box_corner(True, Mono.of(width=1), None); core.replay(Path(log))  # ValueError
 ```
@@ -67,8 +67,8 @@ availability (F4).
 ## (2) Zoo, with and without the core
 20 models × ADAM/SGD (+ MUON on 4) = 44 cases; all 44 derive with the core, with no warning and no `UNAVAILABLE`.
 Without the core:
-- 26 refuse; 24 name "verified core", 2 do not (F3).
-- 18 derive; all warn once and state `UNAVAILABLE`. Init, forward scales and factors are identical in all 18.
+- 28 refuse; 26 name "verified core", 2 do not (F3).
+- 16 derive; all warn once and state `UNAVAILABLE`. Init, forward scales and factors are identical in all 16.
   - ADAM: structure reads `aligned` instead of `sign`; rules identical except `mlp_positions`, where lr is `n^-1`
     against `min(positions^(1/2) n^-1, n^(-1/2))` (smaller, so conservative).
   - MUON: flat hidden matrices get lr `n^(-1/2)` against `1` (the documented aligned reading, smaller).
