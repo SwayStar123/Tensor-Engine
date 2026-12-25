@@ -857,21 +857,19 @@ def _own_rows():
     return step_constants(_tied_heads()[0], ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
-def _pooled_two_losses():
-    """A pool's coupled gradient (`Stat.coupled`) reached by two readouts' losses."""
+def _pooled(optimizer=ADAM, readouts=("classes",)):
+    """``optimizer``'s step of a pool's coupled gradient (`Stat.coupled`) reached by the losses of ``readouts``, each
+    small enough for `coupled_population`."""
     from tests.first_step_graphs import BASE, BATCH, SEQ
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in")
     pooled = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), g.dim("block"), "pooled", out=(d,))
-    for classes in ("classes", "classes_b"):
-        g.loss(g.linear(pooled, g.dim(classes), f"W_{classes}"), CROSS_ENTROPY)
-    return predict(g, ADAM, {**BASE, "classes_b": BASE["classes"]}, {}, BATCH, SEQ)
-
-
-def _coupled_under_muon():
-    from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
-    return predict(pool_graph(zero_logits=True, shared=True), MUON, BASE, {}, BATCH, SEQ)
+    for classes in readouts:
+        logits = g.linear(pooled, g.dim(classes), f"W_{classes}")
+        logits.producer.attrs["base_factor"] = 0.01
+        g.loss(logits, CROSS_ENTROPY)
+    return predict(g, optimizer, {**BASE, "classes_b": BASE["classes"]}, {}, BATCH, SEQ)
 
 
 class _Projection(nn.Module):
@@ -904,7 +902,8 @@ def _scaled_probs(factor):
         return attention_step()
 
 
-TANGENT_MUON = Sphere(Chain(Orthogonal(branch="linear")), step="tangent")
+def _sphere_muon(step):
+    return _step(*_readout(), optimizer=Sphere(Chain(Orthogonal(branch="linear")), step=step))
 
 
 def _vocabulary_step(tokens=None):
@@ -956,14 +955,16 @@ def _lookup_call():
     return calls[0]
 
 
-def _lookup(probs=None, encoding=None, positions=None, ids=False):
+def _lookup(probs=None, encoding=None, positions=None, ids=None):
+    """That call again under the token law ``probs``, the input's ``encoding``, a signal over ``positions``, or with
+    computed ids (the identity map) read at ``ids`` times their positions."""
     sc, tensor, uses, delta = _lookup_call()
     sc = replace(sc, token_probs=probs)
     tensor = tensor if encoding is None else replace(tensor, encoding=encoding)
-    if ids:     # computed ids (the identity map) read at twice their positions
+    if ids:
         n = sc.ctx.numel(tensor.dims)
         tensor, uses = replace(tensor, ids=IdMap(tensor.dims[0], Mono(), 0, n, 1, False, torch.int64, ((n, n),),
-                                                 ((None, lambda t: t),))), 2 * uses
+                                                 ((None, lambda t: t),))), ids * uses
     delta = delta if positions is None else replace(delta, uses=None, positions=positions)
     return sc.lookup_columns(tensor, uses, delta)
 
@@ -1013,9 +1014,12 @@ STEP = {
         Plant(lambda: _step(*_valued()), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(_contract_head(), {"in": 8, "head": 16}), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(*_readout(1)), _clean_step, raises=FirstStepRefused)),
-    "tensor_engine.step_constants:_compose": tuple(Plant(fault, _clean_step, raises=FirstStepRefused) for fault in (
-        _own_rows, _correlated_product, lambda: _step(*_series()),
-        lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon, _sliced_second, _pooled_two_losses)),
+    "tensor_engine.step_constants:_compose": tuple(
+        Plant(fault, clean, raises=FirstStepRefused) for fault, clean in (
+            (_own_rows, _clean_step), (_correlated_product, _clean_step), (lambda: _step(*_series()), _clean_step),
+            (lambda: _sphere_muon("tangent"), lambda: _sphere_muon("normalized")),
+            (lambda: _pooled(MUON), _pooled), (_sliced_second, _two_losses),
+            (lambda: _pooled(readouts=("classes", "classes_b")), _pooled))),
     "tensor_engine.step_constants:StepConstants.loss": guards(lambda names: _two_losses_once().loss(names), ({"head_a"},),
                                                               [(None,)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep._one_loss": guards(
@@ -1026,10 +1030,9 @@ STEP = {
               raises=UnsupportedFirstStepError)),
     "tensor_engine.step_constants:_input_positions": Plant(lambda: _projected("BHWF"), lambda: _projected("BTF"),
                                                            raises=FirstStepRefused),
-    "tensor_engine.step_constants:_input_stat": Plant(lambda: _vocabulary_step((0.5, 0.5)), _vocabulary_step,
-                                                      raises=ValueError),
+    "tensor_engine.step_constants:_input_stat": guards(_vocabulary_step, ((0.25,) * 4,), [((0.5, 0.5),)]),
     "tensor_engine.step_constants:GradientLaw.__post_init__": guards(
-        lambda delta, mean=0.0: _law(delta=delta, mean=mean), (Stat(0.1),),
+        lambda delta, mean=0.0: _law(delta=delta, mean=mean), (Stat(0.1, profile=np.ones(16)),),
         [(Stat(0.1, profile=np.ones(3)),), (Stat(0.1, profile=np.ones(16)), 1.0)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.cross_factor": guards(_cross, ("W_z",), [("W_out",)], FirstStepRefused),
     "tensor_engine.step_constants:StepContext.coherence": guards(
@@ -1037,9 +1040,11 @@ STEP = {
         [(Stat(1.0, positions=2), Stat(1.0, loss_kernel=KERNEL)), (Stat(1.0), Stat(1.0))],
         (ValueError, UnsupportedFirstStepError)),
     "tensor_engine.step_constants:StepContext.uses_of": guards(
-        lambda x: _sc().uses_of(x), (Stat(1.0),), [(Stat(1.0, uses=Uses(np.eye(2), 0.0)),)]),
-    "tensor_engine.step_constants:StepContext.lookup_columns": guards(_lookup, (), [
-        ((0.5, 0.5),), (None, POSITION_INDEX, 3), (None, None, None, True)]),
+        lambda positions: _sc().uses_of(Stat(1.0, uses=Uses(np.eye(positions), 0.0))), (4,), [(2,)]),
+    "tensor_engine.step_constants:StepContext.lookup_columns": (
+        *guards(_lookup, ((0.25,) * 4,), [((0.5, 0.5),)]),
+        *guards(_lookup, (None, POSITION_INDEX, 4), [(None, POSITION_INDEX, 3)]),
+        *guards(_lookup, (None, None, None, 1), [(None, None, None, 2)])),
     "tensor_engine.step_constants:_correlation": guards(sc_module._correlation, (np.eye(2), 1),
                                                         [(np.array([[1.5]]), 1)], FirstStepRefused),
     "tensor_engine.step_constants:mix_uses": guards(
