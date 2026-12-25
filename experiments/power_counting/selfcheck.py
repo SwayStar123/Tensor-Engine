@@ -5,12 +5,18 @@ from fractions import Fraction as Q
 from balance import check, derive
 from calculus import NEGATIVE, SIGNAL, Env, Undecided, V, single
 from lp import Form
-from models import ACTS, CASES, OPTS, attention
+from models import ACTS, CASES, OPTS, PROGRAMS, attention
 
 
 def proved(report, term, at):
     """The grounds of the first proof of that term at that site, if there is one."""
     return next((grounds for why, name, _, _, grounds in report["sites"] if (why, name) == (at, term) and grounds), ())
+
+
+def decayed(name):
+    """The report of a model under AdamW."""
+    model, dims = CASES[name]
+    return check(model, PROGRAMS["adamw"], dims, derive(model, PROGRAMS["adamw"], dims)[0])
 
 
 for opt in OPTS:                                                    # spellings
@@ -46,6 +52,8 @@ E = Env({"n": 1, "m": 1, "d": 1, "s": 0, "t": 0}, {f"{kind}:{p}": Q(-1, 2) for k
         proving=True)
 W, x = E.param("W", ("n", "d")), E.data(("d",))
 u = E.mul(E.param("w", ("d",)), x, ("d",))                          # a scalar Gaussian
+every = E.mul(u, E.one(("n",)))                                     # the same one in every entry: clipped at its
+assert E.add(every, E.mul(E.trans(every, "odd", "clip"), E.one(tag=NEGATIVE))).lo is None    # size, none may be left
 z = E.mul(W, x, ("d",))
 grid = E.data(("s", "t", "d"), distinct=("s", "t"))                 # a token plus a position: not jointly distinct
 masked = E.mul(E.hom(z, 1, "pos"), E.param("M", ("n", "m")), ("m",))    # relu(z) g with g a fresh Gaussian vector
@@ -78,7 +86,13 @@ folded, image = T.mul(T.hom(u, 0, "odd"), u), T.mul(G, v, ("n",))   # |u|: a fac
 signs = T.hom(T.mul(G, T.data(("n",)), ("n",)), 0, "odd")           # sign(G d) knows G, one of the two draws of G v
 for Y in (folded, T.mul(signs, image)):
     assert gain(T.sum(Y, ("m",)), Y) == 2
-assert gain(T.mul(signs, image, ("m",)), image) == 2
+assert gain(T.mul(signs, image, ("m",)), image) == Q(3, 2)          # written <v, G sign(G d)>, v is noise: half of n
+turns = T.hom(T.mul(G, T.data(("n", "t")), ("n",)), 0, "odd")       # the same per column of a batch: that bound holds
+T.mul(turns, T.mul(G, T.mul(v, T.data(("t",))), ("n",)), ("m",), "rewritten")   # on average over the batch, and the
+assert ("delocalised", "rewritten") in T.premises                   # premise it names stays
+clip = lambda X, size: T.mul(T.trans(T.mul(X, T.one(size=-size)), "odd", "clip"), T.one(tag=NEGATIVE, size=size))
+assert "tail" in T.add(u, clip(u, Q(-1, 2))).rests                  # u less u clipped at its size: its tail is left;
+assert T.add(u, clip(u, 0)).lo is None                              # clipped above its size, nothing need be
 few = back(T.mul(z, u))
 assert few.lo is not None                                           # few images of W: a lower bound
 assert T.add(few, T.mul(few, T.one(tag=NEGATIVE))).lo is None       # less itself: an image over the same side
@@ -189,7 +203,7 @@ assert "linear" in image.rests and ("delocalised", "site") in G.premises   # ent
 known = G.mul(G.data(("s", "d"), distinct=("s",)), G.hom(G.mul(M, G.data(("a", "s")), ("a", "s")), 1))
 assert not G.mul(M, known, ("s",)).src                              # mixed along the draw's own axis: no source left
 assert G.mul(G.data(("a", "d"), distinct=("a",)), G.data(("a",)), ("a",)).lo is None    # nor along a growing axis
-H = Env({"n": 1, "d": 1, "s": 0}, {"init:W": Q(-1, 2), "d:W": Q(-1, 2), "eps": Q(0)}, proving=True)
+H = Env({"n": 1, "d": 1, "s": 0}, {"init:W": Q(-1, 2), "d:W": Q(-1, 2), "d:Z": Q(-1, 2), "eps": Q(0)}, proving=True)
 family, H.recording = H.mul(H.mul(H.data(("n",)), H.one(("s",))), H.param("W", ("n", "d")), ("n",)), True
 assert "linear" in H.mul(family, H.data(("s", "d"), distinct=("s",)), ("s",)).rests
 assert len(H.sites) == 1 and not H.uses                             # a rewriting is no site or use of the program,
@@ -197,6 +211,8 @@ H.add(H.add(H.data(("d",)), H.mul(H.data(("d",)), H.one(size=-1))), H.hp("eps"))
 assert [key for key, _, _ in H.balances] == ["eps"]                 # nor are its sums balances;
 thin = H.mul(H.data(("s",)), H.one(size=-1))
 assert H.add(H.add(H.data(("s", "d")), thin), H.data(("d",))).lo is None    # a part that fits no sum is passed over
+zero = H.param("Z", ("d",), init=False)
+assert H.add(zero, H.mul(zero, H.data(("d",)))).lo is None          # and a sum with no init part has none to rewrite
 
 assert not proved(reports["one unit", "sgd"], "init", "relu")       # the first plant, through the checker
 head = reports["attention", "adam"]                                 # the softmax backward is proved at init, and the
@@ -205,6 +221,10 @@ assert not proved(head, "Wq", "output")
 whole = reports["block", "adam"]                                    # every first step in the block is proved: the
 assert all(whole["onset"].values())                                 # embedding's and the first gain's by linearity
 assert "pooled" in proved(whole, "Wq", "exp") and "signal" not in proved(whole, "Wq", "exp")
+plain = decayed("relu")                                             # decoupled decay: at the first step a parameter
+assert all(plain["onset"].values())                                 # is its init part, whose tail the bounded step
+assert all(site[-1] for site in plain["sites"])                     # cannot cancel; <gradient, decay> is small, written
+assert decayed("lora r fixed")["onset"] == {"A": False, "B": True}  # <cotangent, W x>; B, zero at init, does not decay
 model, dims = attention(distinct=()), CASES["attention"][1]         # without distinct keys there is no such proof
 state, _, _ = derive(model, OPTS["adam"], dims)
 assert not check(model, OPTS["adam"], dims, state)["onset"]["Wk"]

@@ -195,7 +195,7 @@ def check(model, opt, dims, state):
     out = {"sites": [], "onset": dict.fromkeys(grads, False),
            "kept": {name: val(u.up[None]) <= state[f"d:{name}"] for name, u in whole.items()}}
     largest, pairing, mark = held(0), {}, len(E.balances)
-    start = {name: E.init(g) for name, g in grads.items() if None in g.up}
+    start, E.first = {name: E.init(g) for name, g in grads.items() if None in g.up}, True     # the first step
     for name, u in opt(E, start).items():
         out["onset"][name] = u.lo is not None and u.lo.c == state[f"d:{name}"]
         pairing[name] = E.mul(E.init(grads[name]), u, grads[name].axes, "pairing")   # summands of one sign

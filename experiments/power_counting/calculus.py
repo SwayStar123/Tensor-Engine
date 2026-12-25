@@ -172,7 +172,8 @@ class Env:
         self.dims, self.at, self.proving, self.sys = {a: Q(d) for a, d in dims.items()}, at or {}, proving, None
         self.tape, self.params, self.sites, self.uses, self.balances, self.premises = [], {}, [], [], [], set()
         self.recording, self.wholes, self.unknowns, self.floors, self.draws = False, {}, [], {}, {}
-        self.depth = 0                                              # rewritings by linearity under way
+        self.depth, self.first = 0, False                           # rewritings by linearity under way; whether
+                                                                    # an optimizer reads the first step
 
     def val(self, name):
         if self.proving and name not in self.at:
@@ -345,28 +346,32 @@ class Env:
             for P, Q in ((U, V), (V, U)) if summed is None else ():
                 if set(P.axes) <= set(Y.axes) or set(Y.axes) <= set(P.axes):
                     yield self.add(self.add(Y, P, why), Q, why)     # (P + Q) + Y = (Y + P) + Q
-        for draw, vectors in (X.made[:2], X.made[1::-1]) if X.made and summed else ():
-            inside = [ax for ax in summed if ax not in draw.axes]   # a draw's image summed with Y is the draw's
-            if draw.leaf in self.draws and inside and not any(ax in Y.axes for ax in X.made[2]):   # image of the
-                outside = (*X.made[2], *(ax for ax in summed if ax in draw.axes))        # vectors summed with Y
-                yield self.mul(draw, self.mul(vectors, Y, inside, why), outside, why)
+        for P, Q in (X.made[:2], X.made[1::-1]) if X.made and summed else ():
+            inside = [ax for ax in summed if ax not in P.axes]      # (P Q) Y = P (Q Y), where Y meets Q alone along
+            if inside and not any(ax in Y.axes for ax in X.made[2]):    # some axis and names none summed in P Q
+                outside = (*X.made[2], *(ax for ax in summed if ax in P.axes))
+                yield self.mul(P, self.mul(Q, Y, inside, why), outside, why)
 
-    def _linear(self, A, B, why, summed=None):
-        """Where no rule bounds a product (``summed`` None: a sum) from below as it is written: the largest lower
-        exponent of the same tensor written another way by linearity, with its grounds. The premises its attempts
-        named stay only if one of them gave a bound."""
+    def _linear(self, A, B, why, p, summed=None):
+        """Where no rule bounds a product (``summed`` None: a sum) from below as it is written, the same tensor
+        written other ways by linearity: (the largest lower exponent among them with its grounds, the smallest
+        upper bound among them and ``p``). The premises the attempts named stay only if one of them is used."""
         if self.depth == DEEP or A.lo is None or B.lo is None:
-            return {}
+            return {}, p
         held = self.recording, set(self.premises), len(self.balances)
         self.depth, self.recording = self.depth + 1, False
-        found = [Z for X, Y in ((A, B), (B, A)) for Z in self._ways(X, Y, why, summed) if Z.lo is not None]
+        ways = [Z for X, Y in ((A, B), (B, A)) for Z in self._ways(X, Y, why, summed) if None in Z.up]
         self.depth, self.recording = self.depth - 1, held[0]
         del self.balances[held[2]:]
+        found = [Z for Z in ways if Z.lo is not None]
+        least = min((p, *(Z.up[None] for Z in ways)), key=lambda q: single(q).c)   # p itself unless one is smaller
         if not found:
-            self.premises.intersection_update(held[1])
-            return {}
+            if least is p:
+                self.premises.intersection_update(held[1])
+            return {}, least
         top = max(Z.lo.c for Z in found)
-        return {"lo": Form(top), "rests": frozenset({"linear", *min(sorted(Z.rests) for Z in found if Z.lo.c == top)})}
+        rests = min(sorted(Z.rests) for Z in found if Z.lo.c == top)
+        return {"lo": Form(top), "rests": frozenset({"linear", *rests})}, least
 
     def _record(self, out, inputs, why, back):
         if out.lo is not None and out.lo.c > single(out.up[None]).c:
@@ -382,7 +387,7 @@ class Env:
     def whole(self, X):
         """Every term of X at once: one unknown, tied to the largest term, where the exponents leave that open."""
         p = join(*X.up.values())
-        if len(p) > 1 and self.recording and not X.leaf:
+        if p and len(p) > 1 and self.recording and not X.leaf:
             p = (self.wholes.setdefault(X, var(f"whole:{len(self.wholes)}")),)
         return p
 
@@ -415,7 +420,7 @@ class Env:
                          and (free_of(Y, draw) or self._few(draw, used or frozenset(), Y)))
         src = image[0] if image else keep
         if self.proving and None in up and not (low or src):        # nothing is known of it as written
-            low = self._linear(A, B, why, summed)
+            low, up[None] = self._linear(A, B, why, up[None], summed)
         signs = A.tag ^ B.tag
         apart = [Y for X, Y in ((A, B), (B, A)) if any(free_of(Y, draw) for draw, *_ in X.src)]
         images = {(X.leaf, frozenset(ax for ax in summed if ax in X.axes), Y)   # a draw met from one side: an image
@@ -475,14 +480,18 @@ class Env:
                     continue
                 elif part:
                     found.append((X.lo, None, X.rests | {"independent"}, part))           # E|a + g| >= E|g|
+                elif Y.cap is not None and Y.cap.c <= X.lo.c and any(self.size(free) for _, _, free, _ in X.src):
+                    found.append((X.lo, None, X.rests | {"tail"}, frozenset()))   # a Gaussian part on growing rows:
+                                                                    # its excess over any bound of its size is as large
                 elif wavy:
                     found.append((X.lo, None, X.rests.union({"varies"}, *wavy), frozenset()))   # nor can a constant
             best = [rule for rule in found if rule[0].c == max(other[0].c for other in found)]
             if best:                                                # every largest part's sources: no operand is first
                 lo, tag, rests = min(best, key=lambda rule: sorted(rule[2]))[:3]
                 start |= {"lo": lo, "tag": tag, "rests": rests, "src": frozenset().union(*(rule[3] for rule in best))}
-            else:
-                start |= self._linear(A, B, why)
+            elif None in up:
+                low, up[None] = self._linear(A, B, why, up[None])
+                start |= low
         if A.hp or B.hp:
             key = ",".join(sorted(filter(None, (A.hp, B.hp))))
             self.balances.append((key, A.up.get(None), B.up.get(None)))
@@ -621,13 +630,16 @@ class Env:
         return {name: self.cot[p] for name, p in self.params.items()}
 
     def total(self, X):
-        """The whole tensor (init part and every change) as one term: what an optimizer is handed at any step."""
+        """The whole tensor (init part and every change) as one term: what an optimizer is handed at any step. At
+        the first step that is the init part."""
+        if self.first:
+            return self.init(X) if None in X.up else V(X.axes, {})
         return V(X.axes, {None: self.join(*X.up.values())}, cap=X.cap, floor=X.floor, deps=X.deps)
 
     def init(self, X):
         """The tensor's init part alone: the first step's value."""
         return V(X.axes, {None: X.up[None]}, X.lo, X.cap, X.floor, X.tag, X.base, X.src, X.deps, X.rests, half=X.half,
-                 noise=X.noise)
+                 noise=X.noise, made=X.made, parts=X.parts)
 
     def cut(self, p, Y, loss):
         """Whether every forward path from p to the loss passes through Y."""
