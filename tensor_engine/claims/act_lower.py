@@ -301,7 +301,8 @@ ACT_LIPSCHITZ_DECLARED = Claim(
              "their `Activation.slope_claim`)"),
     statement=("The activations as executed (`Ops.silu`, `Ops.geluTanh`, `Ops.boundedDecay`) are Lipschitz with "
                "constants 1.0998399, 1.129 and 0.30197 (true sups 1.0998393, 1.1289931, 0.3019624). "
-               "Proof: sup |phi'| <= c, on [-16, 16] by a bisection the kernel runs on the interval jets of `Core/Program.lean` (`ActLower.slopeOk`), beyond it by exponential tails. "
+               "Proof: sup |phi'| <= c, on [-16, 16] by a bisection the kernel runs on the interval jets of "
+               "`Core/Program.lean` (`ActLower.slopeOk`), beyond it by exponential tails. "
                "Deterministic. gelu's declared constant, the float of the exact sup Phi(sqrt 2) + sqrt 2 "
                "phi(sqrt 2), is not covered: its proved constant stays `act_lipschitz`'s 5/4. No exponent reading."),
     terms=(),

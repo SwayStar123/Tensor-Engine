@@ -22,7 +22,7 @@ from tensor_engine.claims import ACT_LIPSCHITZ_DECLARED, lipschitz as lipschitz_
 from tensor_engine.model_zoo import models
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.parameterization import Status
-from tensor_engine.primitives.act import range_claims
+from tensor_engine.primitives.act import lipschitz_constant, range_claims
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.validate import draw_inputs
@@ -107,8 +107,8 @@ def test_conversions_hold_and_are_attained(source, target):
 
 @pytest.mark.parametrize("name", list(ACTIVATIONS))
 def test_activation_constants_hold_on_a_grid(name):
-    """sup |phi'| (by divided differences on a fine grid) is at most the declared constant and within 1e-4 of it, unless
-    its `Activation.slope_claim` proves it (`act_lipschitz_declared_identity_holds`); the magnitude bound holds.
+    """sup |phi'| (by divided differences on a fine grid) is within 1e-4 of the constant and at most it (the upper side is
+    `act_lipschitz_declared_identity_holds` where `Activation.slope_claim` names it); the magnitude bound holds.
     An activation bounded only on a range: both on several ranges |x| <= m, within 1e-3, and on x <= 0 where it declares
     them there (`Activation.nonpositive`)."""
     act, phi = ACTIVATIONS[name], numpy_functions()[name]
@@ -134,8 +134,10 @@ def test_activation_constants_hold_on_a_grid(name):
             assert max(slopes[inside[1:] & inside[:-1]].max(), np.abs(y[inside]).max()) <= c * TOL
             assert max(slopes[inside[1:] & inside[:-1]].max(), np.abs(y[inside]).max()) >= c * (1 - 1e-3)
         return
+    constant = lipschitz_constant(name)
+    assert slopes.max() >= constant - 1e-4
     if act.slope_claim is None:
-        assert act.lipschitz - 1e-4 <= slopes.max() <= act.lipschitz * TOL
+        assert slopes.max() <= constant * TOL
     a, b, cap = act.magnitude
     assert np.all(np.abs(y) <= a + b * np.abs(x) + 1e-12)
     if cap is not None:
