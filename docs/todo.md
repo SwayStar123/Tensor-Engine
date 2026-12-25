@@ -1537,6 +1537,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Structural discharges of the `beyond the sample` remainders** (fleet T37; radial share landed as
+  `measurable.radial_free`). Left: (1) `onset.scale_blind`'s path composition and the Euler step are Python over the
+  core's per-op degree (`core.degrees`): move the walk into the core with a graph-level soundness proof (4b's missing
+  producer-transport law covers its inferred-layout case). (2) A discharged norm's remainder still reaches the
+  parameters upstream through `provenance.param_premises`' cone (raw `Primitive.stated`): over-stated, not unsound.
+  (3) Spread attention under a structurally bounded score range R (`p_k` in `[e^-R, e^R] / K`, `K_eff >= K e^-2R`)
+  is not implemented: 0 of the 28 softmaxes in the grid and the replicas qualify (a parameter sits between every
+  normalisation and the scores; hdit's is a learnable scale), and the core has no value range that composes through
+  a contraction (`Scalar.Range.bounds` drops at `mul` and `ein`). (4) No executed control for a reader whose
+  statistic couples positions (refused by `Norm.invariance`'s `couples_slots`).
 - **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
   kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
   read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions

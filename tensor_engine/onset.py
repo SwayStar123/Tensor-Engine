@@ -37,7 +37,7 @@ from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, IN
 from .checks import Passed
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, exact_key, is_envelope, is_mono, mono_max, normal, ray_label, witness
-from .graph import DENSE, Graph, Op
+from .graph import DENSE, Graph, Op, Tensor
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
@@ -373,6 +373,49 @@ def loss_scale_invariant(graph: Graph) -> frozenset[str]:
     input, or `ANY`)."""
     return rule_memo.once(("loss scale invariant", graph), graph, lambda: frozenset(
         t for t, kinds in invariances(graph, dominated=eps_dominated(graph)).kinds.items() if kinds & {SCALE, ANY}))
+
+
+def scale_blind(graph: Graph, tensor: Tensor, zero: Iterable[str] = ()) -> tuple[Stated, ...] | None:
+    """What the loss's invariance to a positive rescaling of ``tensor`` per position rests on (none: exact), None where
+    not shown. Every reader either reads it at a degree the core decides zero (`core.degrees`) on fibres within a
+    position, or passes the rescaling to its own output (`Primitive.operand_invariances`: a free slot of nonzero degree
+    of a position-wise op), which every reader of that treats alike. The loss, a return and the next block (a block's
+    output) read the scale; so does a reader whose eps sets its output (`eps_dominated`)."""
+    readers: dict[str, list[tuple[Op, int]]] = {}
+    for op in graph.ops:
+        for i, t in enumerate(op.inputs):
+            readers.setdefault(t.name, []).append((op, i))
+    read = ({t.name for t in (*graph.loss_inputs, *graph.return_inputs)}
+            | {block.output.name for block in roles.blocks(graph).values()})
+    dominated = eps_dominated(graph, zero)
+    rests: dict[Stated, None] = {}
+    pending, seen = [tensor.name], set()
+    while pending:
+        name = pending.pop()
+        if name in read:
+            return None
+        for op, i in () if name in seen else readers.get(name, ()):
+            if op.output.name in dominated:
+                return None
+            none = [frozenset()] * len(op.inputs)
+            if SCALE in of(op).operand_invariances(op, frozenset(), none)[i]:
+                action = of(op).rescaling(op)
+                if action.degrees.get(i) != 0 or not _degree_zero(op, i):
+                    return None
+                rests.update(dict.fromkeys(action.stated.get(i, ())))
+            elif SCALE in of(op).operand_invariances(op, frozenset({SCALE}), none)[i]:
+                pending.append(op.output.name)
+            else:
+                return None
+        seen.add(name)
+    return tuple(rests)
+
+
+def _degree_zero(op: Op, i: int) -> bool:
+    """The core decides ``op``'s value of degree zero in input ``i``, exactly or on its floors' signal branch."""
+    found = core.degrees(op, structural.term_for(of(op), op))
+    slot = None if found is None else found.inputs[i]
+    return slot == 0 or isinstance(slot, core.FloorDegree) and slot.signal.degree == 0
 
 
 def loss_upstream(graph: Graph) -> frozenset[str]:

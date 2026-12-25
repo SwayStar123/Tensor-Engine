@@ -8,8 +8,8 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import core, rules
-from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
-                           LAYER_NORM_UNCORRELATED, NORMALISER_TAIL,
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE, CLAMP_BRANCH_PARTICLES,
+                           DELTA_RULE_ROWS, FIXED_EPS_PARTICLES, LAYER_NORM_UNCORRELATED, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
@@ -421,6 +421,10 @@ class Norm(Primitive):
 
     def rescaling(self, op):
         return radial.rescaling(self, op)
+
+    def certificates(self, op):
+        from .. import measurable
+        return super().certificates(op) | {BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE: measurable.radial_free}
 
     def carried(self, op):
         return op.inputs

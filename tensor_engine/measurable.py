@@ -36,13 +36,14 @@ the rules read at init alone (`Primitive.certificates`); nothing here sets a coe
 from __future__ import annotations
 
 import itertools
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
+from typing import Annotated
 
 from . import core, provenance
 from .defn.slots import facts as slot_facts
-from .checks import Passed
+from .checks import Passed, Record
 from .claims import ROPE_PAIR_ZERO_CROSS_MOMENT, SLICE_FLIP_ZERO_CROSS_MOMENT
 from .errors import UnlinkedAxes
 from .graph import Graph, Op, Tensor
@@ -315,14 +316,25 @@ def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
     found = discharged(op, facts)
     trained = assumptions is not None and op.param is not None and op.param.trainable
     own = provenance.own_reading(op, assumptions)[1] if trained else ()
-    return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + own) if s not in found
-                 and not (s is NONZERO_NORM_ROWS and facts.moments.get(op.output.name) == s.name))
+    return undischarged(of(op).stated(op, assumptions) + own, found, lambda s: not (
+        s is NONZERO_NORM_ROWS and facts.moments.get(op.output.name) == s.name))
 
 
-def discharged(op: Op, facts: Facts) -> set:
-    """The readings ``op``'s certificates discharge at this use."""
+def undischarged(items: tuple, found: dict, keep: Callable = lambda s: True) -> tuple:
+    """``items`` with each reading ``found`` (`discharged`) holds replaced by what its certificate rests on."""
+    return tuple(dict.fromkeys(r for s in items if keep(s) for r in found.get(s, (s,))))
+
+
+def discharged(op: Op, facts: Facts) -> dict:
+    """The readings ``op``'s certificates discharge at this use, each with what its certificate rests on (the tuple a
+    query returns; a bare truth: nothing)."""
     from .primitives import of
-    return {s for s, holds in of(op).certificates(op).items() if holds(facts, op)}
+    found = {}
+    for s, holds in of(op).certificates(op).items():
+        held = holds(facts, op)
+        if isinstance(held, tuple) or held:
+            found[s] = held if isinstance(held, tuple) else ()
+    return found
 
 
 def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
@@ -331,8 +343,21 @@ def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
     from .primitives import of
     stated = of(op).stated(op, assumptions)
     use = op.output.name if op.param is None else f"{op.output.name} (weight {op.param.name})"
-    return tuple(Decided(s.name, Decision.DERIVED, f"{use}: `measurable.{holds.__name__}`")
-                 for s, holds in of(op).certificates(op).items() if s in stated and holds(facts, op))
+    certificates = of(op).certificates(op)
+    return tuple(Decided(s.name, Decision.DERIVED, f"{use}: `measurable.{certificates[s].__name__}`"
+                         + (f" under {', '.join(r.name for r in rests)}" if rests else ""))
+                 for s, rests in discharged(op, facts).items() if s in stated)
+
+
+def radial_free(facts: Facts, op: Op) -> Annotated[tuple | None, Record]:
+    """A norm's statistics are whole positions and the loss ignores a positive rescaling of its output on each
+    (`onset.scale_blind`): the output gradient is orthogonal to the output there (Euler), a radial share of zero at
+    every size and step. The tuple is what that rests on (none: exact); None: not shown."""
+    from . import onset
+    over = op.attrs["over"]
+    if over.groups != 1 or not set(op.output.dims) <= set(over.extents):
+        return None
+    return onset.scale_blind(facts.graph, op.output, facts.zero)
 
 
 def independent_of_weight(facts: Facts, op: Op, *, activation: Tensor | None = None) -> bool:

@@ -1,6 +1,7 @@
 """Plants of the grown-input refusals (`measurable.Facts.grown`), of uncorrelated entries over several axes
 (`measurable.uncorrelated_over`), of uncorrelated summands (`measurable.uncorrelated_inputs`), of a reshape's
-injective selection (`measurable.selects_once`) and of reading a stream's start as executed (`Graph.executed`)."""
+injective selection (`measurable.selects_once`), of a norm's radial discharge (`measurable.radial_free`) and of
+reading a stream's start as executed (`Graph.executed`)."""
 from __future__ import annotations
 
 from tensor_engine import Mono, measurable
@@ -68,7 +69,15 @@ def _summed(shape: str):
     return measurable.uncorrelated_inputs(measurable.analyse(g), out.producer, (0, 1))
 
 
+def _radial(case: str):
+    from tests.test_radial_discharge import _graph
+    g = _graph(case)
+    return measurable.radial_free(measurable.analyse(g), next(op for op in g.ops if op.output.name == "norm"))
+
+
 PLANTS = {
+    "tensor_engine.measurable:radial_free": Plant(lambda: _radial("residual"), lambda: _radial("exact"),
+                                                  fired=lambda found: found is None, silent=lambda found: found == ()),
     "tensor_engine.measurable:uncorrelated_inputs": (Plant(lambda: _summed("stream"), lambda: _summed("fresh")),
         Plant(lambda: _summed("scalar"), lambda: _summed("fresh"))),
     "tensor_engine.measurable:uncorrelated_over": Plant(lambda: _over_two(False), lambda: _over_two(True)),

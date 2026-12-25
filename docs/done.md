@@ -3278,3 +3278,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **A norm's radial remainder discharged by structure (2026-12-25).** Where a norm's statistics are whole positions
+  and every reader of its output is a slot the core decides degree 0 (`core.degrees`) or a free position-wise slot of
+  nonzero degree leading to one, the loss ignores the output's scale per statistic and `<dL/dy, y> = 0` (Euler):
+  `measurable.radial_free` (`onset.scale_blind`) drops `bounded radial share beyond the sample` at that use, exactly
+  for an eps-free reader and under the reader's `norm eps negligible` otherwise (a certificate may now return what it
+  rests on). Refused, each with an executed control whose radial cosine is 0.2 to 0.55
+  (`tests/test_radial_discharge.py`): a bias or a residual before the reader, a statistic over part of a position,
+  a floor-bound reader. Grid and reduced replicas: 0 exact, 3 of 189 sites under the eps premise (V4.1 and head-wise
+  V4.1 `enc_norm`, V4 `hca.body.q_norm`).
