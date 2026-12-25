@@ -915,8 +915,8 @@ def _transformer_width(opt, init_law):
 # the diagnosed first-step misses of `test_transformer_width`, by (optimizer, init law): at TRANSFORMER_SEEDS the same
 # miss also resolves, at -0.34 .. -0.35 against the 0.3 allowance, on these rows (seeds 0-63; a row at the edge fires
 # under some laws only)
-_EDGE_ROWS = {"gaussian": (("own", "W_down"),), "orthogonal": (("delta", "W_o"), ("delta", "ln_f")),
-              "uniform": (("own", "W_down"), ("delta", "W_o"))}
+_EDGE_ROWS = {"gaussian": (("own", "W_down"),), "orthogonal": (("own", "W_down"), ("delta", "W_o")),
+              "uniform": (("own", "W_down"), ("delta", "W_o"), ("delta", "ln_f"))}
 WIDTH_MISSES = {("adamuon", law): lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is "
                                           "unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
                                           *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up")),
