@@ -307,11 +307,10 @@ def _instructions(code) -> dict[int, tuple[str, dis.Positions]]:
 
 
 class Watch:
-    """The outermost calls of one code object, each one's `Outcome`, and every exception's first raise of the case:
-    (exception, code, offset)."""
+    """The outermost calls of one code object, each one's `Outcome`."""
 
     def __init__(self, code):
-        self.code, self.depth, self.outcomes, self.origins = code, 0, [], {}
+        self.code, self.depth, self.outcomes = code, 0, []
         self.raised, self.entered, self.lines = [], [], []
 
     def start(self, code, offset):
@@ -334,7 +333,6 @@ class Watch:
         self.lines.append((self.depth, line))
 
     def raised_at(self, code, offset, exception):
-        self.origins.setdefault(id(exception), (exception, code, offset))
         if code is self.code and self.depth:
             opname, at = _instructions(code).get(offset, ("", None))
             if opname == "RAISE_VARARGS":
@@ -435,10 +433,13 @@ def _header(branch: ast.AST, parents: dict, lines: list[int]) -> set[int]:
     return {branch.lineno}
 
 
-def _callee_problem(plant: Plant, origin: tuple, named) -> str | None:
-    """Why a refusal first raised at ``origin`` (exception, code, offset), not by the check's own raise instruction,
-    does not count: only the own raise of the def ``plant.via`` names does (``named``: the defs of a key)."""
-    error, code, offset = origin
+def _callee_problem(plant: Plant, error: BaseException, named) -> str | None:
+    """Why ``error``, not raised by the check's own raise instruction, does not count: only the own raise of the def
+    ``plant.via`` names does (``named``: the defs of a key). Its first raise is its traceback's last entry."""
+    tb = error.__traceback__
+    while tb.tb_next is not None:
+        tb = tb.tb_next
+    code, offset = tb.tb_frame.f_code, tb.tb_lasti
     where = f"{code.co_qualname} ({Path(code.co_filename).name})"
     if plant.via is None:
         return (f"fault's {error!r} was raised in {where}, not by the check's own raise: name it with via=<key> or "
@@ -543,7 +544,7 @@ def problems(found: Found, code, plant: Plant, named) -> tuple[list[str], int | 
                          outcome.lines)
             else:
                 callee = True
-                if problem := _callee_problem(plant, watch.origins[id(error)], named):
+                if problem := _callee_problem(plant, error, named):
                     wrong.append(problem)
                 if (entry := next((line for raised, line in outcome.entered if raised is error), None)) is not None:
                     fault = (entry, outcome.lines)
