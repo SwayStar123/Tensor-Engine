@@ -3,7 +3,7 @@ from __future__ import annotations
 
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, FIXED_MIXING, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
                            STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
                            Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
@@ -24,14 +24,6 @@ from ..index_maps import position_wise
 from .base import (first_order, ALL, Dependence, OwnGains, Primitive, Sums,
                    backward_sum, gradient_formed, passes, rescaled, stream_depth_sums)
 from .base import forward_accumulation
-
-FIXED_MIXING = Stated(
-    "mixing independent of the writes",
-    "the stream's depth upper bound for writes not read as one vector takes the mixings as fixed and the blocks' "
-    "writes orthogonal across blocks (writes read as one vector take claims.HYPER_DEPTH_SUM_COHERENT); the mixing "
-    "depends on the stream through its coefficient projection, which correlates it with earlier writes at any gate "
-    "scale (mHC's alpha ~ 0.01 included): this assumes it away")
-
 
 STREAM_CONSENSUS = Stated(
     "stream consensus",

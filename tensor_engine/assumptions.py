@@ -3485,6 +3485,13 @@ CONTRACTION_PREMISE = Stated(
     "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: derived only for a unit-L2 key and "
     "a write strength a rule bounds in [0, 2] (or none), each read along held values (`defn.scan.erasure_contracts`)")
 
+FIXED_MIXING = Stated(
+    "mixing independent of the writes",
+    "the stream's depth upper bound for writes not read as one vector takes the mixings as fixed and the blocks' "
+    "writes orthogonal across blocks (writes read as one vector take claims.HYPER_DEPTH_SUM_COHERENT); the mixing "
+    "depends on the stream through its coefficient projection, which correlates it with earlier writes at any gate "
+    "scale (mHC's alpha ~ 0.01 included): this assumes it away")
+
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",
     "the branch's gradient sum_k c_k g_k over the streams is read with the output gradient independent of the write c "

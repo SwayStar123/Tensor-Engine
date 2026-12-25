@@ -26,7 +26,8 @@ from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES, conformance
 from tensor_engine.primitives.depth_read import attnres_graph, source_keys
 from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES
 from tensor_engine.assumptions import ALIGNED_MEMBERS, SPREAD_POOLING
-from tensor_engine.primitives.hyper_residual import FIXED_MIXING, conformance_graph as hyper_graph
+from tensor_engine.assumptions import FIXED_MIXING
+from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_graph
 from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.assumptions import UNCORRELATED_WRITES

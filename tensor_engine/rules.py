@@ -31,7 +31,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from .assumptions import (COPY_TIE_PAIRING, FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR,
-                          ROUTED_SIGN_COHERENCE, SIGN_UPDATE_OPERATOR, SPLIT_DRAW_LAW, TESTED_USE_NONCANCELLATION,
+                          ROUTED_SIGN_COHERENCE, ROW_SPACE_SHARE, SIGN_UPDATE_OPERATOR, SPLIT_DRAW_LAW, TESTED_USE_NONCANCELLATION,
                           UNBUILT_CHANGE_INDEPENDENCE, UPDATE_INPUT_ALIGNMENT, VALUE_CHANGE_COHERENCE, Assumptions,
                           Beta, Choice, Coherence, ExactRank, GradientScale, Propagation, Stated, Structure, coherence,
                           declared_positions)
@@ -433,7 +433,8 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
                       tied: bool = False) -> tuple[Stated, ...]:
     """What `update_gains`' reading of an update of structure ``how`` (over ``positions``) on its tested input rests
     on: an aligned update's coherence with that input, also at a width-free ``fan_in`` (its pairing's nonzero limit, which the certificate
-    cannot decide: it carries no sample configuration); a sign-like update's non-cancellation and its declared P_eff,
+    cannot decide: it carries no sample configuration); a flat update's row space holding that input
+    (claims.FLAT_UPDATE_ACTION's equality case); a sign-like update's non-cancellation and its declared P_eff,
     and its coherence over a routed member's M (``routed``), where ``fan_in`` (`claims.core.growing`) grows.
     Forward and backward alike. The declared P_eff is a declaration, stated even
     at P_eff = 1. ``tied``: the update is a tied parameter's, read whole as its own copy deviation
@@ -441,6 +442,8 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
     `solve._tied_updates` decides, never stated."""
     if how == Structure.ALIGNED:
         return (COPY_TIE_PAIRING if tied else UPDATE_INPUT_ALIGNMENT,)
+    if how == Structure.FLAT:
+        return (ROW_SPACE_SHARE,)
     if how != Structure.SIGN or not claims.core.growing(fan_in):
         return ()
     coherent = routed and claims.core.growing(positions)
