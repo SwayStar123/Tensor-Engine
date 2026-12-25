@@ -12,7 +12,7 @@ L^-1 met H's init scale, though the stream trains to its Θ(1) change at once. N
 - **What the row compares.** A tensor is non-lazy when its own change (its block's parameter updates) is a
   non-vanishing part of it at every step. At step 0 it is its init (the existing row). In training an operand is as
   large as its change, and so is what that change builds of the tensor; the own change is compared with that, both
-  re-read with the operand at its change in place of its init scale (`solve._trained_reads`, per channel of each
+  re-read with the operand at its change in place of its init scale (`solve._trained_read`, per channel of each
   operand without an own change: a stream's view or a parameter-free function of one; an operand with one carries the
   comparison in its own row).
 - **Why re-read both sides.** Comparing the init-point own change with the trained scale is wrong where the own change
@@ -24,14 +24,21 @@ L^-1 met H's init scale, though the stream trains to its Θ(1) change at once. N
   read it (the sum) the row asks the own change to reach the bound, which is sufficient whatever is attained. A
   reference of attained terms only (the start's carried change) would leave the same hole one step on: the solver
   lowers the witnessed part (the embedding's lr) and keeps the blocks' summed writes, an upper bound with no witness.
-- **Read as a bound (approximation).** A pass in which the own terms read the operand's change to a higher degree than
-  the inherited ones rests on that bound being attained, unstated (todo). In the LP an operand the op divides by (a
-  norm's) and an op whose change reads an unattained claim get no trained-point row (the LP has no lower bound of a
-  change read negatively, no witnessed own terms off the init point); `Derivation.lazy` evaluates both.
-- **Open: the gauge.** With a pre-norm stream and depth-dependent init, c = L^-1 at stream scale L^-1 (embedding init
-  and lr L^-1, residual factors L^-2) is the rescaling h -> L^-1 h of c = 1 at scale 1, and is not lazy. The solve does
-  not reach it: the stream's change is maximised first and pinned (`_objective_segments`), under which the row conflicts
-  with stability, as reported. Whether a stream's absolute scale should be a gauge of the solve is undecided.
+- **Below the bound.** The verdict at the bound is sound where the own change that passes reads the operand's change
+  to no higher degree than what it builds. The engine shows that only one way: the part of the own change that is a
+  lower bound below the bound (its attained init-point part; the whole of it where every part is attained) reaches
+  what the bound builds. A tensor passing only at the bound is stated (`trained_change_at_bound`,
+  `Derivation.bound_non_lazy`: a product with a stream grown past its init), and the LP writes no row there (an own
+  term reading a change that is only a bound is no lower bound), nor for an operand the op divides by or an op whose
+  change reads an unattained claim; `Derivation.lazy` evaluates all three.
+- **One predicate.** `Derivation.lazy_reads` is what `lazy`, the per-ray check (`desiderata.lazy_along`: enforcement,
+  the certificate's failure scopes) and the trained clause all read. Enforcement repairs a point lazy only at the
+  trained point: embedding init and c both L^-1 give embedding lr L^-1 and residual factors L^-2, the rescaling
+  h -> L^-1 h of c = 1 at stream scale 1. The certificate checker rebuilds init rows only, so it credits no
+  coefficient a trained-point row moved.
+- **Open: the gauge.** With init free that rescaled point exists too, and the solve does not reach it: the enforced
+  solve runs under the order's pinned stream change (`Sprop`), conflicts with stability and falls back to the order's
+  point, H reported lazy. Whether a stream's absolute scale should be a gauge of the solve is undecided.
 
 ## 2026-12-24 — AutoP differential defects fixed; a one-matrix branch's α is the non-lazy desideratum's
 

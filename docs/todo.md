@@ -1563,12 +1563,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Graph inputs as normed lineage sources.** codex-N's projection lineage (`defn.stochastic._project`) adds a
   dense graph input's norm to every nonzero projection reading it; master routed graph inputs to INDEPENDENT_DATA.
   Only the zero-projection case was fixed (2026-12-19); decide whether two nonzero maps of one input may meet.
-- **Trained-point non-lazy rows, open parts** (findings_log 2026-12-25). (1) The LP writes none for an operand the op
-  divides by or an op whose change reads an unattained claim (`Derivation.lazy` evaluates both): give the LP the
-  attained own terms at the trained point. (2) A pass whose own terms read the operand's change to a higher degree
-  than the inherited ones rests on the change's bound being attained: state it. (3) The certificate checker
-  (`Core/Lazy.lean`) rebuilds the init rows only: teach it the trained-point rows (no grid graph probed has one). (4) Decide whether a
-  pre-norm stream's absolute scale is a gauge of the solve (c = L^-1 at stream scale L^-1 is c = 1 rescaled).
 - **Non-lazy premises past a width-growing horizon are stated without it.** readout_stack's lr / init / eps / decay
   rest on non-lazy tensors whose change `Orders.first` never reaches at a fixed step (findings_log 2026-12-16); state
   the horizon (steps growing with the width) as a premise of the coefficients that read them, or refute the premise in

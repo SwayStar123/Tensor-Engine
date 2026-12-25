@@ -520,6 +520,17 @@ def _sites(pairs) -> dict:
             "reasons": tuple(sorted(f"{name}: {why}" for name, why in pairs))}
 
 
+def trained_change_at_bound(uses) -> Stated:
+    """Tensors found non-lazy at the trained point only at an operand's change bound
+    (`Derivation.bound_non_lazy`); ``uses``: (tensor, how it is read)."""
+    return Stated("trained change read at its bound",
+                  "Each tensor's own change is compared with what an operand's change builds of it, both read at that "
+                  "change's upper bound; the part of the own change that is a lower bound below that bound (it does "
+                  "not read the operand's change, or every part of it is attained) does not reach it, assuming the "
+                  "own change keeps pace where the operand's change is below its bound; an own change reading it to "
+                  "a higher degree than what it builds does not, and the tensor is then lazy there.", **_sites(uses))
+
+
 def attained_change_uncancelled(uses) -> Stated:
     """Readings of an attained change (a read, or a tensor found non-lazy) whose unattained part is not shown smaller
     on every axis (`solve.unattained_below`, `Derivation.unattained_delta`); ``uses``: (tensor, how it is read)."""

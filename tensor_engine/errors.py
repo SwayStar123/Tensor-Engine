@@ -15,6 +15,10 @@ class EngineBug(AssertionError):
     """The engine's own computation disagreed with itself (an invariant failed): not a refusal, report it."""
 
 
+class NegativeChangeRead(DerivationError):
+    """A rule read a change with a negative coefficient: the LP has no lower bound for it."""
+
+
 class CertificateValidationError(DerivationError):
     """A solver result failed its exact certificate check and must never be used as a fallback."""
 

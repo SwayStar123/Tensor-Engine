@@ -419,18 +419,9 @@ def _held(entries, point) -> bool:
 
 def lazy_along(d, weights: dict[str, Fraction], exempt=()):
     """Names violating non-laziness along this solve's ray, before any family-wide aggregation."""
-    from .roles import stream_maps
-    from .solve import _own_budget
-    maps = stream_maps(d.graph)
     for t in d._learning():
-        if t.name in exempt:
-            continue
-        total, own = d.delta[t.name], d.own[t.name]
-        if total is None:
-            continue
-        natural = min(d.forward[t.name].at(weights), Fraction(0))
-        if total.at(weights) < natural or (own is not None
-                                          and (own + _own_budget(t.producer, maps)).at(weights) < natural):
+        if t.name not in exempt and any(change.at(weights) < min(scale.at(weights), Fraction(0))
+                                        for scale, change, _ in d.lazy_reads(t.name)):
             yield t.name
 
 

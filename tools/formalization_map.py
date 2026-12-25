@@ -961,6 +961,9 @@ ASSUMPTION_DISPOSITIONS = {
                                     "random-matrix readings of an i.i.d. zero-mean draw, which it does not satisfy"),
     "attained divisors at " + PREFIX_MARK: ("conditional modelling assumption — a divisor's upper bound is read as "
                                              "attained (`solve._unattained_divisors`)"),
+    "trained change read at its bound": ("conditional modelling assumption — a tensor's own change, compared at an "
+                                         "operand's change bound with what that change builds of it, keeps pace "
+                                         "below the bound (`Derivation.bound_non_lazy`)"),
     "attained change not cancelled": ("conditional modelling assumption — a read met through the attained part of a "
                                       "change reads it as a lower bound of the whole, whose unattained part is not "
                                       "shown strictly below it, assuming it does not cancel it "

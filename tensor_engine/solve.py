@@ -103,10 +103,11 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensor, nondegenerate_read, propagation_start,
-                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence,
+                          trained_change_at_bound, with_held)
 from .checks import Fired, Passed
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
-                     DerivationError, EngineBug, ScaleTooComplex)
+                     DerivationError, EngineBug, NegativeChangeRead, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         normal, search_steps_remaining, sweeping, unswept, vanishes_where_grows, witness)
@@ -449,9 +450,10 @@ class Derivation(DesiderataReport):
     # where those alone are unattained, else the whole change (`solve._propagate`)
     unattained_delta: dict[str, Mono | None] = field(default_factory=dict)
     attained_own: dict[str, Mono | None] = field(default_factory=dict)     # `attained_delta`'s own channels' part
-    # per tensor, for each change of an operand that does not learn: (what that change builds of the tensor, the
-    # tensor's own change with the operand read at that change) (`_trained_reads`)
-    trained_reads: dict[str, tuple[tuple[Mono, Mono], ...]] = field(default_factory=dict)
+    # per tensor, for each change of an operand that does not learn (`_trained_read`): what that change builds of the
+    # tensor, the tensor's own change with the operand read at that change (both at the change's bound), and the part
+    # of that own change which is a lower bound wherever the operand's change lies below its bound (None: none)
+    trained_reads: dict[str, tuple[tuple[Mono, Mono, Mono | None], ...]] = field(default_factory=dict)
     # the parameters and tensors whose gradient is only an upper bound (`_attained_by_order`)
     unattained_grads: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())
     # the (op output name, input index) edges whose backward is cut by an unattained claim, a coherent copy sum or a
@@ -760,28 +762,39 @@ class Derivation(DesiderataReport):
         return {t: s for t, s in self.forward.items() if s != ONE and s.le(ONE)}
 
     def lazy(self) -> dict[str, Mono | None]:
-        """Computed tensors that do not learn: their change per step is small relative to their natural scale, in total
-        (against the init scale, capped at 1) or in the part caused by parameter updates (the layer is then
-        asymptotically linear in its parameters, CompleteP's "lazy" regime). That part is read at init against the init
-        scale, and at the trained point against what each change of an operand that does not learn builds of the
-        tensor (`trained_reads`: there the tensor is as large as that). Entries: the offending change."""
+        """Computed tensors that do not learn: a change of `lazy_reads` is small relative to its scale capped at 1 (in
+        the part caused by parameter updates the layer is then asymptotically linear in its parameters, CompleteP's
+        "lazy" regime). Entries: the offending change."""
         result = {}
         for t in self._learning():
-            natural = self.forward[t.name].min(ONE)
-            total, own = self.delta[t.name], self.own[t.name]
-            if total is None:
-                continue   # a function of the inputs only: no parameter can change it
-            budget = self._own_budget(t.name)
-            if not natural.le(total):
-                result[t.name] = total
-            elif own is not None and not natural.le(own + budget):
-                result[t.name] = own
-            elif own is not None:
-                below = [reached for built, reached in self.trained_reads.get(t.name, ())
-                         if not built.min(ONE).le(reached + budget)]
-                if below:
-                    result[t.name] = below[0]
+            entry = next((e for scale, change, e in self.lazy_reads(t.name) if not scale.min(ONE).le(change)), None)
+            if entry is not None:
+                result[t.name] = entry
         return result
+
+    def lazy_reads(self, name: str) -> Iterator[tuple[Mono, Mono, Mono]]:
+        """What non-laziness compares for a tensor, as (scale, the change to reach it, the change reported): its total
+        change and the part caused by parameter updates against its init scale, then that part at the trained point
+        against what each change of an operand that does not learn builds of the tensor (`trained_reads`: there the
+        tensor is as large as that). None for a function of the inputs only: no parameter can change it."""
+        total, own = self.delta[name], self.own[name]
+        if total is None:
+            return
+        yield self.forward[name], total, total
+        if own is not None:
+            budget = self._own_budget(name)
+            yield self.forward[name], own + budget, own
+            for built, reached, _ in self.trained_reads.get(name, ()):
+                yield built, reached + budget, reached
+
+    def bound_non_lazy(self) -> list[str]:
+        """The covered tensors `lazy` finds non-lazy at the trained point only with their own change read at an
+        operand's change bound: the part of it that is a lower bound below that bound does not reach what the bound
+        builds (`trained_change_at_bound`)."""
+        lazy = self.lazy()
+        return [name for name, reads in self.trained_reads.items() if name not in lazy and name not in self.exempt
+                and any(floor is None or not built.min(ONE).le(floor + self._own_budget(name))
+                        for built, _, floor in reads)]
 
     def _learning(self) -> list[Tensor]:
         """The tensors the non-lazy desideratum reads: every computed one outside the streams (`_in_stream`)."""
@@ -824,24 +837,19 @@ def _inherited_changes(operands, change: dict) -> list[tuple[Tensor, Channel]]:
             for c in (Channel.PROP, Channel.PROP_GROWN) if change[t][c] is not None]
 
 
-def _trained_reads(op: Op, xs: list, change: dict, live, frozen, run: Callable,
-                   skipped: Iterable[Tensor] = ()) -> list[tuple[list, list]]:
-    """Non-laziness at the trained point. In training an operand is as large as its change, and so is what that change
-    builds of ``op``'s output: its own change is compared with that, both read with the operand at that change in
-    place of its init scale. Per `_inherited_changes` entry: (the terms it alone builds, the own terms there). Both read the
-    change at its bound, so where they read it alike the comparison holds whatever part of the bound training attains;
-    an operand that learns carries the comparison in its own row. ``run``: `_delta_terms` on a context that keeps no
-    row; ``skipped``: the operands not read there."""
+def _trained_read(op: Op, t: Tensor, c: Channel, xs: list, change: dict, live, frozen,
+                  run: Callable) -> tuple[list, list]:
+    """Non-laziness at the trained point, for one `_inherited_changes` entry. In training the operand is as large as
+    its change, and so is what that change builds of ``op``'s output: the own change is compared with that, both read
+    with the operand at that change in place of its init scale. Returns (the terms that change alone builds, the own
+    terms there), both at the change's bound: an own term reading it to no higher degree than the built term keeps the
+    comparison below the bound, a higher one does not. An operand that learns carries the comparison in its own row.
+    ``run``: `_delta_terms` on a context that keeps no row."""
     operands = rules.operands(op)
-    found = []
-    for t, c in _inherited_changes(operands, change):
-        if t in skipped:
-            continue
-        there = [change[t][c] if x is t else scale for x, scale in zip(operands, xs)]
-        alone = {x: {**NO_CHANGE, c: change[x][c]} if x is t else dict(NO_CHANGE) for x in operands}
-        built, own = run(op, there, alone, frozen, frozen), run(op, there, change, live, frozen)
-        found.append(([term for terms in built.values() for term in terms], own[Channel.SHARED] + own[Channel.LOCAL]))
-    return found
+    there = [change[t][c] if x is t else scale for x, scale in zip(operands, xs)]
+    alone = {x: {**NO_CHANGE, c: change[x][c]} if x is t else dict(NO_CHANGE) for x in operands}
+    built, own = run(op, there, alone, frozen, frozen), run(op, there, change, live, frozen)
+    return [term for terms in built.values() for term in terms], own[Channel.SHARED] + own[Channel.LOCAL]
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -1037,7 +1045,8 @@ class _LPContext(_Channels):
         negative = [v for v, c in expr.coeffs if c < 0 and _bound(v)]
         wrong = [v for v in negative if v.kind not in ("F", "T")]
         if wrong:
-            raise DerivationError(f"a rule reads the change {wrong[0]} negatively; the LP has no lower bound for it")
+            raise NegativeChangeRead(f"a rule reads the change {wrong[0]} negatively; the LP has no lower bound "
+                                     "for it")
         exact = {v: self.divisors[v.owner].terms[0] for v in negative if v.kind == "F" and v.owner in self.divisors}
         held = [v for v in negative if v.kind == "F" and v not in exact] if hold else []
         known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact and v not in held}
@@ -1759,6 +1768,18 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 
+def _state_bound_reads(graph: Graph, d: Derivation) -> None:
+    """State `trained_change_at_bound` for the `Derivation.bound_non_lazy` tensors, on the parameters nearest each."""
+    from .findings import nearest_params
+    tensors = d.bound_non_lazy()
+    if not tensors:
+        return
+    statement = trained_change_at_bound([(name, "non-lazy at the trained point") for name in tensors])
+    d.stated += (statement,)
+    for name in sorted({p for t in tensors for p in nearest_params(graph, t)}):
+        d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
+
+
 def _unresolved_meetings(d: Derivation) -> list[NotDerived]:
     """Where copies of one change meet (`Derivation.met`) they can cancel, so that row reads no lower bound of it: the
     trained parameters upstream of it rest on the withheld bound, binding or not (where the copies do not cancel the
@@ -2300,22 +2321,27 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - budget - o for o in own.terms), why,
                                               witness=own, form=Below(Affine(ONE) + f - budget)))
             # (an op reading an unattained claim has no witnessed own terms at another point: left open there)
-            if own and own_terms and attained:
-                scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs if exact[t] is not None})
-                # (the LP has no lower bound of a change read negatively: an operand the op divides by is left open)
-                divided = [op.inputs[read.input_index] for read in primitives.of(op).regime_reads(op)
-                           if read.divisor and read.input_index is not None]
-                reads = _trained_reads(op, operand_xs, change, live.get(name), frozen.get(name),
-                                       lambda *args: _delta_terms(*args, scratch), divided)
-                if not scratch.known_reads:      # (a bound resting on the previous solve's scales is none)
-                    _keep_minimums(ctx, scratch)
-                    why_there = f"{out.name}'s own change is not below its trained scale"
-                    for built, there in reads:
-                        reached = lower(typed(own_terms + there, False, weak_updates), why_there)
-                        for f in built:
-                            desiderata.append(Desideratum(
-                                "non_lazy", tuple(Affine(ONE) + f - budget - o for o in reached.terms), why_there,
-                                witness=reached, form=Below(Affine(ONE) + f - budget)))
+            for operand, channel in (_inherited_changes(rules.operands(op), change)
+                                  if own and own_terms and attained else ()):
+                scratch = _scratch(ctx, {x.name: exact[x] for x in op.inputs if exact[x] is not None})
+                try:
+                    built, there = _trained_read(op, operand, channel, operand_xs, change, live.get(name),
+                                                 frozen.get(name), lambda *args: _delta_terms(*args, scratch))
+                except NegativeChangeRead:      # the op divides by the operand: no lower bound of its change, left open
+                    continue
+                # an own term reading the operand's change where that is only a bound is no lower bound below it; one
+                # resting on the previous solve's scales is none either: no row (`Derivation.bound_non_lazy` states it)
+                bound = ({v for x in change[operand].values() if x is not None for v, _ in x.coeffs}
+                         if operand in partial else set())
+                if scratch.known_reads or any(ctx.read_vars(term) & bound for term in there):
+                    continue
+                _keep_minimums(ctx, scratch)
+                why_there = f"{out.name}'s own change is not below its trained scale"
+                reached = lower(typed(own_terms + there, False, weak_updates), why_there)
+                for f in built:
+                    desiderata.append(Desideratum(
+                        "non_lazy", tuple(Affine(ONE) + f - budget - o for o in reached.terms), why_there,
+                        witness=reached, form=Below(Affine(ONE) + f - budget)))
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -5876,6 +5902,8 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.issues.extend(_unresolved_meetings(derivation))
             if couplings:       # what they write (stated, decided, the held check) no cheap step keeps (`_ShareStep`)
                 _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
+                if "non_lazy" in assumptions.desiderata:
+                    _state_bound_reads(graph, derivation)
                 _decide_desiderata(graph, derivation)
                 derivation.decided += _decided_by_ops(graph, assumptions)
                 derivation.stated += exact_copies(graph)
@@ -10706,14 +10734,6 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         else:
             change[out] = {c: mono_max(terms[c]) for c in CHANNELS}
             attained = rest = change[out]
-            ctx.trained_reads[out.name] = ()
-            if moved := terms[Channel.SHARED] + terms[Channel.LOCAL]:
-                reader = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)      # its requirements are dropped
-                reader.deviations = ctx.deviations
-                ctx.trained_reads[out.name] = tuple(
-                    (mono_max(built), mono_max(moved + there)) for built, there in _trained_reads(
-                        op, operand_xs, change, scales.get(name), frozen.get(name),
-                        lambda *args: rule_memo.delta_terms(_delta_terms, *args, reader)) if built)
             if not whole:       # the rule re-run on the attained contributions (`_attained_change`)
                 carried = _carries_attained(op, ctx.unattained)
                 kept = partial | blurred
@@ -10739,6 +10759,22 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                     # whole change)
                     gone = {c: typed.rest[c] + [t for t in typed.lo[c] if t not in found[c]] for c in CHANNELS}
                     rest = {c: mono_max(gone[c]) for c in CHANNELS if gone[c]}
+        if not _in_stream(op):
+            ctx.trained_reads[out.name] = ()
+            if moved := terms[Channel.SHARED] + terms[Channel.LOCAL]:
+                reader = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)      # its requirements are dropped
+                reader.deviations = ctx.deviations
+                held = [attained[c] for c in (Channel.SHARED, Channel.LOCAL) if attained[c] is not None]
+                reads = []
+                for operand, channel in _inherited_changes(rules.operands(op), change):
+                    built, there = _trained_read(op, operand, channel, operand_xs, change, scales.get(name),
+                                                 frozen.get(name),
+                                                 lambda *args: rule_memo.delta_terms(_delta_terms, *args, reader))
+                    reached = mono_max(moved + there)
+                    # below the bound: the whole own change where every part of it is attained, else its attained part
+                    floor = reached if whole else mono_max(held) if held else None
+                    reads += [(mono_max(built), reached, floor)] if built else []
+                ctx.trained_reads[out.name] = tuple(reads)
         if not whole:
             partial[out] = attained
             bounds = [v for v in rest.values() if v is not None]

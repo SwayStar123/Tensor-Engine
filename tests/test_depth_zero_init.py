@@ -4,8 +4,10 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, derive_for, onset, parameterize, primitives, roles,
-                           rules, solve)
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, certificate, core, derive_for, onset, parameterize,
+                           primitives, roles, rules, solve)
+from tensor_engine.errors import NegativeChangeRead
+from tensor_engine.exponents import ONE, Var
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.graph import DENSE
 from tensor_engine.assumptions import (
@@ -69,16 +71,51 @@ def test_non_lazy_is_not_met_by_shrinking_the_init():
     assert set(fixed_init.lazy()) == set(fixed[2]) == {"H"} and fixed[2]["H"] == fixed_init.own["H"]
 
 
-@pytest.mark.parametrize("join, lazy", [("add", True), ("mul", False)])
-def test_non_lazy_reads_the_own_change_at_the_trained_point(join, lazy):
-    """Under an embedding init of L^-1 the stream trains to its Theta(1) change. A sum with it then stays at the
-    other summand's own change (lazy once c = L^-1 puts that below the stream's change); a product's own change grows
-    with the stream as the product does (not lazy, though its init-point own change is below the stream's part)."""
-    shrunk = {"embed": Mono.of(depth=-1)}
-    d = derive_for(_interaction_block(Mono.of(depth=-1 if lazy else 0), join), ADAM, init=shrunk)
+def test_enforcement_repairs_a_tensor_lazy_only_at_the_trained_point():
+    """Embedding init and c both L^-1: the order's point passes H's init clause (its own change reaches its init
+    scale) and fails the trained one (the stream trains to a larger change). Enforcement lowers the stream's change to
+    H's own change, moving the embedding's update and the residual factors; the certificate credits none of those."""
+    graph, shrunk = _interaction_block(Mono.of(depth=-1)), {"embed": Mono.of(depth=-1)}
+    order = derive_for(graph, ADAM, Assumptions(desiderata=("nondegenerate",)), init=shrunk)
+    assert set(order.lazy()) == {"H"} and order.forward["H"].min(ONE).le(order.own["H"])
+    repaired, emitted = certificate.emit(lambda: derive_for(graph, ADAM, init=shrunk))
+    assert not repaired.lazy() and not repaired.unmet().get("non_lazy")
+    assert repaired.trained("stream") == repaired.own["H"] != order.trained("stream")
+    moved = {Var(kind, name) for name in graph.params for kind in ("mu", "sigma")
+             if getattr(repaired.scales[name], kind) != getattr(order.scales[name], kind)}
+    moved |= {Var("alpha", name) for name in repaired.factors if repaired.factors[name] != order.factors[name]}
+    assert {Var("mu", "embed"), Var("alpha", "res_1")} <= moved
+    if core.available():
+        for report in certificate.check(emitted):
+            assert not [v for v in moved if report.verdicts.get(v) == "certified"]
+
+
+def test_a_product_with_a_grown_stream_is_non_lazy_only_at_the_change_bound():
+    """Under an embedding init of L^-1 the stream trains past its init scale. A product's own change grows with the
+    stream as the product does: not lazy, though its attained own change is below what the stream's change builds,
+    and so stated (`trained_change_at_bound`)."""
+    d = derive_for(_interaction_block(ONE, "mul"), ADAM, init={"embed": Mono.of(depth=-1)})
     assert not d.trained("stream").le(d.forward["stream"])
-    assert any(not built.le(d.own["H"]) for built, _ in d.trained_reads["H"])
-    assert set(d.lazy()) == ({"H"} if lazy else set())
+    assert any(not built.le(d.own["H"]) for built, _, _ in d.trained_reads["H"])
+    assert not d.lazy() and d.bound_non_lazy() == ["H"]
+    assert [s.at for s in d.stated if s.name == "trained change read at its bound"] == [("H",)]
+
+
+def test_an_operand_the_op_divides_by_gets_no_trained_row(monkeypatch):
+    """A learned norm divides by the stream's view: the LP has no lower bound of that change, so it writes no
+    trained-point row for it (no error), and `Derivation.lazy` still reads the comparison."""
+    divided, read = [], solve._trained_read
+
+    def spy(op, *args):
+        try:
+            return read(op, *args)
+        except NegativeChangeRead:
+            divided.append(op.output.name)
+            raise
+
+    monkeypatch.setattr(solve, "_trained_read", spy)
+    d = derive_for(_interaction_block(None), ADAM)
+    assert "ln_1" in divided and d.trained_reads["ln_1"] and "ln_1" not in d.lazy()
 
 
 def _stream_updates(monkeypatch, graph=None, **kwargs):
