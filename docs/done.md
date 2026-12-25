@@ -3213,11 +3213,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   drops independence: `forward_mul_joint_sound` takes ms(XY) ≤ K ms(X) ms(Y), which `fwdHyp_mulJoint_of_claim` derives
   from claims.MONOMIAL_UPPER at k = (1, 1) for any coupling (K = (H_X H_Y)²); `forward_mul_sound` keeps the declared
   arm's exact identity. `forward_add_sound`, `forward_add_lower` and the `add` / `mul` AbsInt kinds read both arms.
-- **Step coefficients certified (2026-12-25).** The certificate states each stepped parameter's gradient, lr, eps and
+- **Step coefficients certified (2026-12-25).** The certificate states each parameter's gradient, lr, eps and
   weight-decay exponents; the core re-derives them (`Core/StepCoef.lean`: backward rules replayed at `x*` as max-plus rows,
   `MaxPlus.solve_least`; lr / eps / wd off the generated step claims, `Rules/Step.lean`) and reports each certified or
-  uncertified with its first rejection. Zoo, Adam, strict: lr 34, wd 34, grad 7, eps 7 of 177 each (none before);
-  exponents unchanged at 71 of 355. `weight_decay_equilibrium` rests on decay step stationarity too.
+  uncertified with its first rejection. Zoo, Adam, strict, on the prefix-closed verdict: lr 32, wd 32, grad 7, eps 7
+  of 177 each (none before); exponents 67 of 355. `weight_decay_equilibrium` rests on decay step stationarity too.
 - ATen lowering I1 (2026-12-22): a traced call no frontend arm reads is lowered to Core ATen on each build's recorded
   operands (`aten_lowering`) and read as one term: registry activations by their ATen key, `SCALAR` definitions over
   existing leaves (each value/VJP spot-checked), Scalar literals; reductions (`REDUCTIONS`: amin = −amax(−x), var over
