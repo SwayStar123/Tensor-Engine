@@ -78,7 +78,7 @@ def test_the_quintic_is_the_executed_one_and_its_five_step_value_is_enclosed():
 def test_rules_compute_from_their_claims(monkeypatch):
     """Changing a claim's constant changes what the engine computes from it: the sign step's constant doubles the sign
     step's gain, a different quintic coefficient changes Muon's step."""
-    column = sc.Column(4, 1.0, 1.0)
+    column = sc.Column(4, 5.0, 1.0, uses=5.0)
     law = sc.GradientLaw(3, (column,), 1.0, sc.Stat(1.0), 5.0, True, sc.Stat(1.0))
     from tensor_engine.calculus import Elementwise
     base = Elementwise().first_step(law, BETAS).gain
