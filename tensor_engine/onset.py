@@ -149,17 +149,16 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
     residuals = _stream_ops(graph)
     flags: dict[str, bool] = {t.name: start(t.name) for t in graph.tensors.values() if t.producer is None}
     previous: dict[str, bool] = {}
-    with sweeping(graph):
-        for _ in range(len(graph.ops) + 2):
-            for op in graph.ops:
-                value = rule(op, flags)
-                if op.stream_role == "start" and previous:
-                    stream_ops = residuals.get(op.output.name, ())
-                    value = combine(value, previous, op, stream_ops)
-                flags[op.output.name] = value
-            if flags == previous:
-                return flags
-            previous = dict(flags)
+    for _ in range(len(graph.ops) + 2):
+        for op in graph.ops:
+            value = rule(op, flags)
+            if op.stream_role == "start" and previous:
+                stream_ops = residuals.get(op.output.name, ())
+                value = combine(value, previous, op, stream_ops)
+            flags[op.output.name] = value
+        if flags == previous:
+            return flags
+        previous = dict(flags)
     raise RuntimeError("onset: stream fixed point not reached")
 
 
@@ -174,24 +173,26 @@ def gradient_tracked(graph: Graph) -> dict[str, bool]:
                          lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 
 
-def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
-    """Tensor zero flags with these parameter zero flags."""
-    return _zero_flags(_values(graph, pzero))
+def _zeros(graph: Graph, pzero: dict[str, bool], init: bool = False) -> dict[str, bool]:
+    """Tensor zero flags with these parameter zero flags (``init``: `_values`)."""
+    return _zero_flags(_values(graph, pzero, init))
 
 
 def _zero_flags(values: dict) -> dict[str, bool]:
     return {t: v is not None and v.zero for t, v in values.items()}
 
 
-def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
-    """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero)."""
+def _values(graph: Graph, pzero: dict[str, bool], init: bool = False) -> dict:
+    """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
+    ``init``: no parameter has stepped, so a draw is independent of what does not read it (`scalar.sweeping`)."""
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
         xs = [values[t.name] for t in op.inputs]
         return of(op).forward_value(op, xs, pz)
-    return forward_sweep(graph, rule, lambda name: None,
-                         lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
-                             previous[r.output.name] == ZERO_VALUE for r in ops) else None)
+    with sweeping(graph if init else None):
+        return forward_sweep(graph, rule, lambda name: None,
+                             lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
+                                 previous[r.output.name] == ZERO_VALUE for r in ops) else None)
 
 
 def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str]]:
@@ -287,7 +288,7 @@ def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     """The outputs of the ops whose input is zero at init (`zero_params`), so that a normaliser's eps sets them
     (`Primitive.eps_dominated`)."""
     params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-    z = _zeros(graph, params)
+    z = _zeros(graph, params, init=True)
     return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
 
 
@@ -723,7 +724,7 @@ def zero_params(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str], dict[str, bool]]:
     """The parameters zero at init (`zero_params`) and, by tensor name, whether each tensor is identically zero."""
     params = zero_params(graph, zero)
-    return params, _zeros(graph, {p: p in params for p in graph.params})
+    return params, _zeros(graph, {p: p in params for p in graph.params}, init=True)
 
 
 @structural.scope()
@@ -740,7 +741,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     j = 0
     while True:
         pzero = {p: nonzero[p] is None or nonzero[p] > j for p in graph.params}
-        values = _values(graph, pzero)
+        values = _values(graph, pzero, init=j == 0)
         z = _zero_flags(values)
         states.append((pzero, z))
         new = False
@@ -798,7 +799,7 @@ def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozens
     """The tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
     step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it."""
     pz0 = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-    changes = _step_changes(graph, pz0, _zeros(graph, pz0), _zeros(graph, pz0 | {param: False}), {param})
+    changes = _step_changes(graph, pz0, _zeros(graph, pz0, init=True), _zeros(graph, pz0 | {param: False}), {param})
     return frozenset(t for t, changed in changes.items() if changed)
 
 

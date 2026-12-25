@@ -1,8 +1,9 @@
 /- Soundness of the uniform-onset law (`Core/ScalarOnset`, the core's `scalar.onset`): each transfer rule maps entries
    its operands' values describe to an entry its result describes, an entry read in the reals with `none` the mask's
    -∞; a reduction's rules hold for every group of entries its premises allow. The witness premise of the mixed rules
-   is discharged for the groups the core grants it to (`witnessed_sum_sound`, `witnessed_max_sound`): one group, the
-   whole left axis of `i <= j` on bare coordinates. Not proved: `transfer`, `evaluate` and `verdict` end to end over a
+   is discharged in the index model of the groups the core grants it to (`witnessed_sum_sound`,
+   `witnessed_max_sound`: entries i < n at a right coordinate j, true where i <= j); `witnessed_spec` and
+   `predicate_witness` say the core grants it only there. Not proved: `transfer`, `evaluate` and `verdict` end to end over a
    tensor semantics (the class split through entrywise ops, the axes test, `where`, `patch`). -/
 import TensorEngine.Core.ScalarOnset
 import Mathlib.Analysis.SpecialFunctions.Exp

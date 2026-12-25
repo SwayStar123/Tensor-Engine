@@ -1028,10 +1028,11 @@ def test_a_fresh_draw_does_not_discharge_upstream_chart_support():
 
 
 @pytest.mark.parametrize("shared", [None, "lift"])
-def test_an_added_fresh_draw_discharges_chart_support_and_a_draw_its_source_reads_does_not(shared):
-    """The core's fresh additive draw (`Core/ScalarSupport.lean`, `Addend.clears`): the debt of ``product`` leaves
-    the sum with a draw contracted with the raw input, and stays where that draw is the one ``product`` reads."""
-    from tensor_engine.onset import onset
+def test_an_added_fresh_draw_discharges_chart_support_at_init_and_a_draw_its_source_reads_does_not(shared):
+    """The core's fresh additive draw (`Core/ScalarSupport.lean`, `Addend.clears`): at init the debt of ``product``
+    leaves the sum with a draw contracted with the raw input, and stays where that draw is the one ``product`` reads;
+    once parameters have stepped they depend on the draw, and the debt stands."""
+    from tensor_engine.onset import onset, zero_at_init
     g, h, x = _lift()
     a = g.define(t.Defn(co("sub", x, co("mul", x, c(2)))), [h], "opposite")
     p = g.mul(h, a, "product")
@@ -1039,9 +1040,11 @@ def test_an_added_fresh_draw_discharges_chart_support_and_a_draw_its_source_read
     g.loss(g.linear(g.act(z, "relu", "after_sum"), g.dim("out"), "last"))
     if shared:
         with pytest.raises(DerivationError, match="flat registry boundary at after_sum"):
-            onset(g)
+            zero_at_init(g)
     else:
-        assert onset(g).update == {"lift": 1, "fresh": 1, "last": 1}
+        assert not any(zero_at_init(g)[1].values())
+    with pytest.raises(DerivationError, match="flat registry boundary at after_sum"):
+        onset(g)
 
 
 def test_later_sweeps_cannot_assume_a_fresh_sign_flip():

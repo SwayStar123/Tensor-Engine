@@ -2069,9 +2069,13 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **`scalar.onset` end to end.** `transfer`, `evaluate` and `verdict` have no theorem over a tensor semantics (the
   class split through entrywise ops, the axes test, `where`, `patch`); only the per-rule lemmas and the witnessed
   group (`witnessed_sum_sound`) are proved.
-- **Fresh additive draw, open premises.** `Scalar.Support.fresh_addend_*` trusts that `Dependence.Independent` is
-  probabilistic independence, that a stepped draw keeps a density, and that an obligation-free factor is not
-  identically zero (a relu of a finite-width draw is, with probability 2^-n). Derive or state them.
+- **Fresh additive draw, open premises.** `Scalar.Support`'s clearing law trusts that `Dependence.Independent` is
+  probabilistic independence, Gaussian entries (`InitLaw.UNIFORM` has no full support, `ORTHOGONAL` no independent
+  entries: state or refuse), and a factor not identically zero (a relu of a finite-width draw is, with probability
+  2^-n; the producer's input known zero is caught only by the port's known flag: send it). Its three theorems are
+  not composed. It holds at init only: a debt that outlives init is still refused.
+- **Untested review fixes.** No engine-level test fails if `_same_value`'s `Draw` identity is reverted, or exercises
+  `_onset`'s bare `masked` reply and its hidden-key refusal.
 - **O35 interval ops unchecked against torch.** `Ival.log1p`, `sin`, `softplus`, `abs`, `sign` (core activation and
   nested-moment programs) have no Lean-vs-torch spot check; the order-one mirror skips them (no integrand reads them).
 - **Sorry scan blind to cached modules.** `test_lake_build_everything` reads `sorry` from lake's replayed warnings; a

@@ -766,7 +766,8 @@ _swept = ContextVar("swept_graph", default=None)
 
 @contextmanager
 def sweeping(graph):
-    """The graph a forward sweep reads: its frames may ask the core's fresh-draw law."""
+    """The graph an init sweep reads (None: a later sweep, whose stepped parameters depend on every draw): its frames
+    may ask the core's fresh-draw law."""
     token = _swept.set(graph)
     try:
         yield
@@ -775,8 +776,8 @@ def sweeping(graph):
 
 
 def _dependence(graph):
-    """The swept graph's dependence wire (`Core/Dependence.lean`'s nodes and carries) and its tensor and parameter
-    tokens."""
+    """The swept graph's dependence wire (`Core/Dependence.lean`'s nodes and carries; a draw: the engine's normal law
+    read through no value map) and its tensor and parameter tokens."""
     from ..graph import Graph
     from ..primitives.base import parameter_law
     from ..provenance import local_sources
@@ -785,7 +786,8 @@ def _dependence(graph):
     params = {name: f"p{i}" for i, name in enumerate(graph.params)}
 
     def node(op):
-        param = "_ 0" if op.param is None else f"{params[op.param.name]} {int(parameter_law(op) == 'normal')}"
+        drawn = op.param is not None and parameter_law(op) == "normal" and not op.value_mapped
+        param = "_ 0" if op.param is None else f"{params[op.param.name]} {int(drawn)}"
         stream = "_" if op.stream_role is None else tensors[Graph.stream_of(op.output)]
         return f"{tensors[op.output]} {param} {stream} {_list(tensors[t] for t in op.inputs)}"
     carries = [f"{tensors[graph.tensors[name]]} {tensors[block.output]} "
