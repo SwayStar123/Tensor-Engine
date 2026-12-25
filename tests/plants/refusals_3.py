@@ -1373,11 +1373,12 @@ FIXED_POINTS = {
         (Unsolved, Unsolved, Unsolved, solve.CertificateValidationError, NotUniform, Unsolved)),
     "tensor_engine.solve:_solve_rows.<locals>.attempt": (
         *guards(_solve_rows, ("mlp",), [
-            ("mlp", [("_solve_axis", raiser(solve.CertificateValidationError("planted")))]),
-            ("imposed", (), {"init": {"A": Mono.of(depth=1)}})], (solve.CertificateValidationError, DerivationError)),
+            ("mlp", [("_solve_axis", raiser(solve.CertificateValidationError("planted")))])],
+            solve.CertificateValidationError),
         # clean: the enforced solve fails and the order's point is kept
         *guards(_solve_rows, ("dropout_mlp", [("desiderata.MAX_CASES", 0)], {"init": _DROPOUT_INITS}), [
-            ("mlp", [("_solve_axis", raiser(solve.Infeasible("planted")))])], solve.Infeasible)),
+            ("imposed", (), {"init": {"A": Mono.of(depth=1)}}),
+            ("mlp", [("_solve_axis", raiser(solve.Infeasible("planted")))])], (DerivationError, solve.Infeasible))),
     "tensor_engine.solve:_solve_rows.<locals>.settle": guards(_solve_rows, ("mlp",), [
         ("mlp", [("MAX_FIXED_POINT_ITERATIONS", 1), ("_violates", lambda *a: ("planted",))])], DerivationError),
     "tensor_engine.solve:_solve_rows.<locals>.probe": guards(_solve_rows, (
