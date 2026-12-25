@@ -1,5 +1,6 @@
 """A traced parameter's base init law (`init_law.base_law`), read from the build's init calls: zero-mean draws are redrawn
 from the init law, tables and nonzero means are kept and rescaled to the rule's RMS (`Traced.init_`, codegen)."""
+import contextlib
 import itertools
 import math
 
@@ -11,7 +12,7 @@ from torch import nn
 
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, parameterize, setup_runtime
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
@@ -225,7 +226,7 @@ def test_a_draw_with_entries_the_build_zeroes_is_a_masked_draw_at_the_draws_std(
 
     laws = _laws(build)
     assert laws["padded"] == ("normal", 1.0, "24 of 32 entries normal(mean 0, std 1), 8 of 32 entries filled with 0",
-                              (0, (0,)), False)
+                              (0, (0,)), "float32")
     assert laws["rows"][::3] == ("normal", (0, (1, 2))) and laws["rows"].value == 0.5
 
 
@@ -438,7 +439,7 @@ def net(widths=(4, 8), **kw):
 def test_the_base_constant_is_the_init_calls_std_not_a_samples():
     traced, _, _, _ = net()
     assert traced.base_init["fc1.weight"] == ("normal", pytest.approx(1 / 24 ** 0.5, rel=1e-15),
-                                              "32 of 32 entries uniform(mean 0, std 0.204124)", None, False)
+                                              "32 of 32 entries uniform(mean 0, std 0.204124)", None, "float32")
     assert traced.base_init["head.weight"][:2] == ("normal", pytest.approx(1 / 12 ** 0.5, rel=1e-15))
 
 
@@ -615,14 +616,44 @@ def test_a_fill_refuses_a_parameter_set_to_something_else_after_the_trace(edit, 
     assert all(torch.equal(value, before[key]) for key, value in model.state_dict().items())
 
 
-def test_a_constant_the_builder_scales_is_filled_wherever_the_model_still_holds_one_constant():
-    """8 / width: 2 at the base, 1 at the probe; the target's own value is not the trace's, and is no edit."""
+def test_a_constant_the_builder_scales_otherwise_than_the_rule_is_refused_not_overwritten():
+    """8 / width: 2 at the base; the target build holds 0.125, neither the traced constant nor the rule's fill."""
     traced, _, rules, _ = net(init=lambda m: nn.init.constant_(m.gate, 8.0 / m.fc1.weight.shape[0]))
-    assert traced.base_init["gate"][:2] == ("const", 2.0) and traced.base_init["gate"].sized
+    assert traced.base_init["gate"][:2] == ("const", 2.0)
     model = Net(64, init=lambda m: nn.init.constant_(m.gate, 8.0 / 64))
-    traced.init_(model, rules, {"width": 64})
-    assert model.gate.unique().numel() == 1
+    before = {key: value.clone() for key, value in model.state_dict().items()}
+    with pytest.raises(ValueError, match="gate: the trace read a constant init that this model does not hold"):
+        traced.init_(model, rules, {"width": 64})
+    assert all(torch.equal(value, before[key]) for key, value in model.state_dict().items())
+
+
+def test_a_constant_that_is_zero_at_the_base_build_alone_is_refused():
+    with pytest.raises(FrontendError, match="gate: its init is the constant 0 in the base build and not in every"):
+        net(init=lambda m: nn.init.constant_(m.gate, m.fc1.weight.shape[0] - 4))
+
+
+@pytest.mark.parametrize("held, dtype, traced, refused", [
+    (0.01, torch.float64, "float32", False),        # a finer build of a float32 trace's constant
+    (1.0 + 1e-9, torch.float64, "float64", True), (1.0, torch.float64, "float64", False),
+    (1e-30, torch.float32, "float32", True)], ids=["finer build", "off by 1e-9", "same", "not zero"])
+def test_a_held_constant_is_compared_at_the_coarser_of_the_traced_and_the_models_dtype(held, dtype, traced, refused):
+    constant = {0.01: float(torch.tensor(0.01)), 1e-30: 0.0}.get(held, 1.0)
+    model = nn.Linear(2, 2, bias=False).to(dtype)
     with torch.no_grad():
-        model.gate[0] = 3.0
+        model.weight.fill_(held)
+    with pytest.raises(ValueError, match="does not hold") if refused else contextlib.nullcontext():
+        setup_runtime.init_(model, [("weight", "const", 5.0)], {"weight": (constant, traced)}, {})
+    assert bool((model.weight == 5.0).all()) != refused
+
+
+def test_a_float64_trace_refuses_a_float64_model_whose_constant_is_off_by_1e_9():
+    build = lambda width: Net(width).double()
+    traced = trace(build, lambda m: (X.double(),), (4, 8), {"x": "BF"})
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    assert traced.base_init["gate"].dtype == "float64"
+    traced.init_(build(64), rules, {"width": 64})
+    model = build(64)
+    with torch.no_grad():
+        model.gate.fill_(1.0 + 1e-9)
     with pytest.raises(ValueError, match="gate: the trace read a constant init that this model does not hold"):
         traced.init_(model, rules, {"width": 64})

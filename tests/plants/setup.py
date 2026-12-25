@@ -250,7 +250,7 @@ def _refilled(value: float):
     model = nn.Linear(2, 2, bias=False)
     with torch.no_grad():
         model.weight.fill_(value)
-    return init_(model, [("weight", "const", 1.0)], {"weight": 0.0}, {})
+    return init_(model, [("weight", "const", 1.0)], {"weight": (0.0, "float32")}, {})
 
 
 def _base_law(fault: str):
@@ -263,7 +263,9 @@ def _base_law(fault: str):
 def _init_law_of(fault: str):
     p = torch.tensor([1.0, 2.0])
     r = {"absent": None, "reshaped": torch.ones(3)}.get(fault, p.clone())
-    return _init_law(p, r, "blocks" if fault == "uneven blocks" else None, None, None, None)
+    if fault == "zero at the base alone":
+        return _init_law(torch.zeros(2), torch.zeros(2), None, None, None, None, [torch.zeros(2), p])
+    return _init_law(p, r, "blocks" if fault == "uneven blocks" else None, None, None, None, [p])
 
 
 NOT_CHECKS = {"tensor_engine.calculus:stock_class": "the torch.optim class executing a step, or None: decides nothing",
@@ -273,7 +275,8 @@ PLANTS = {
     "tensor_engine.setup_runtime:init_": guards(_initialised, (1.0,), [(0.0,)]) + guards(_refilled, (0.0,), [(3.0,)]),
     "tensor_engine.init_law:base_law": guards(_base_law, ("",), [("seed-dependent call",),
                                                                  ("unrecorded random values",)], FrontendError),
-    "tensor_engine.frontend:_init_law": guards(_init_law_of, ("",), [("absent",), ("reshaped",), ("uneven blocks",)],
+    "tensor_engine.frontend:_init_law": guards(_init_law_of, ("",), [("absent",), ("reshaped",), ("uneven blocks",),
+                                                                     ("zero at the base alone",)],
                                                FrontendError),
     "tensor_engine.setup_runtime:parameters": guards(_listed, (False,), [(True,)]),
     "tensor_engine.setup_runtime:_named": guards(lambda name: param_groups_of(nn.Linear(2, 2), [{"name": name}]),
