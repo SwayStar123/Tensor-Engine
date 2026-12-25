@@ -1,0 +1,582 @@
+tests/adam_programs.py	138	check_concentration	assert np.all(slope < -0.25), (stds, slope)
+tests/adam_programs.py	140	check_concentration	assert np.all(slope_c > -0.25), (stds_c, slope_c)
+tests/test_action.py	239	test_lookup_action_weighs_the_selected_column_by_its_count	assert expected > 1.25
+tests/test_attained_step.py	135	_check_damped	assert (_step(transform, scale) - expected).norm() > 1e-2 * expected.norm()
+tests/test_attained_step.py	353	_check_row_space	assert outside < 1e-10, outside
+tests/test_attained_step.py	355	_check_row_space	assert outside > 1e-2, outside
+tests/test_attained_step.py	490	test_a_manifolds_retraction_leaves_the_row_space	assert float(term.norm() / change.norm()) > 1e-2
+tests/test_attained_step.py	491	test_a_manifolds_retraction_leaves_the_row_space	assert _outside(change, projector) > 1e-2
+tests/test_attained_step.py	493	test_a_manifolds_retraction_leaves_the_row_space	assert (_outside(free - start, projector) > 1e-2) == normalised_out
+tests/test_attained_step.py	502	test_a_manifolds_retraction_leaves_the_row_space	assert _outside(after - start, projector) < 1e-10
+tests/test_backward_scale.py	510	test_the_scale_is_kept_where_certified_and_lost_where_the_budget_is_exceeded	assert max(fixed) / min(fixed) < 1.2 and min(fixed) > 10 ** band(USES, 1.0)[0]
+tests/test_backward_scale.py	513	test_the_scale_is_kept_where_certified_and_lost_where_the_budget_is_exceeded	assert grown[-1] < 0.01 and grown[0] / grown[-1] > 8
+tests/test_backward_scale.py	612	test_each_token_of_a_certified_use_lies_in_the_per_token_band_on_graphmodel	assert batch * seq > n and eps < 0.3
+tests/test_bands.py	235	test_growth_holds_its_level_and_fires	assert bands.grows(small, deviation(shift, 1.0)).mean() >= 0.9
+tests/test_batch_norm_statistics.py	325	test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients	assert residue < 1e-12, (name, residue)
+tests/test_batch_norm_statistics.py	327	test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients	assert None not in (rule.lr, rule.eps, rule.weight_decay) and residue > 1e-3, (name, rule, residue)
+tests/test_batch_norm_statistics.py	412	test_a_batch_statistic_before_a_linear_readout_keeps_the_stem_live	assert grads["sum"] < 1e-12 * grads["module"] and grads["module"] > 1e-3, grads
+tests/test_batch_norm_statistics.py	412	test_a_batch_statistic_before_a_linear_readout_keeps_the_stem_live	assert grads["sum"] < 1e-12 * grads["module"] and grads["module"] > 1e-3, grads
+tests/test_batch_repeated.py	164	test_muon_unequal_multiplicities_equal_the_weighted_distinct_batch	assert moved > 1e-3
+tests/test_bounds_rank.py	284	_diagonal_action	assert raw.norm() > 1e-12   # the sphere normalisation's denominator floor is inactive
+tests/test_calculus.py	336	test_soap_second_moment_stays_with_the_eigenvalue_rank_when_the_basis_turns	assert (u2 - transported).norm() > 1e-2 * transported.norm()
+tests/test_capture.py	136	test_momentum_ledger	assert worst > 0.1                  # the bound is exercised, not vacuous
+tests/test_capture.py	133	test_momentum_ledger	assert leak <= ledger * (1 + 1e-9) + 1e-12
+tests/test_capture.py	239	test_shared_loss_couples_distinct_gated_projections	assert trained > 0.1
+tests/test_capture.py	293	test_data_dependent_weighting_does_not_preserve_a_diffuse_law	assert routed.mean() > 0.5
+tests/test_capture.py	294	test_data_dependent_weighting_does_not_preserve_a_diffuse_law	assert pooled.mean() > 0.2
+tests/test_capture.py	475	test_key_null_derived_and_executed	assert share["W_q"] > 1e-3 and share["W_v"] > 1e-3
+tests/test_capture.py	475	test_key_null_derived_and_executed	assert share["W_q"] > 1e-3 and share["W_v"] > 1e-3
+tests/test_capture.py	476	test_key_null_derived_and_executed	assert (share["W_k"] < 1e-10) is not rope
+tests/test_capture.py	979	test_marginal_sign_symmetry_does_not_preserve_diffuse_capture	assert width * operator_share.item() < 3.0
+tests/test_centred_norm_backward.py	85	test_centred_norm_annihilates_a_constant_or_output_parallel_cotangent	assert passes_through("layer", head, width).max() < 1e-8
+tests/test_centred_norm_backward.py	214	test_the_conditional_reading_needs_three_centred_entries	assert (h.grad.norm(dim=-1) / (u.norm(dim=-1) / centred_ms(h.detach()).sqrt())).max() < 1e-3
+tests/test_claims_act_lower.py	337	test_moment_only_bounds_on_non_gaussian_laws	assert m ** 2 <= (m + M) * np.mean(np.tanh(xs) ** 2) + 1e-15
+tests/test_claims_act_lower.py	338	test_moment_only_bounds_on_non_gaussian_laws	assert math.exp(-2 * m) <= np.mean((1 - np.tanh(xs) ** 2) ** 2) + 1e-15
+tests/test_claims_act_lower.py	339	test_moment_only_bounds_on_non_gaussian_laws	assert math.exp(-m / 2) / 16 <= np.mean((_sig(xs) * (1 - _sig(xs))) ** 2) + 1e-15
+tests/test_claims_act_lower.py	342	test_moment_only_bounds_on_non_gaussian_laws	assert (m - M / R ** 2) / (1 + math.exp(R)) ** 2 <= np.mean(silu ** 2) + 1e-15
+tests/test_claims_act_lower.py	344	test_moment_only_bounds_on_non_gaussian_laws	assert (m - M / R ** 2) * _phi_cdf(-R) ** 2 <= np.mean(gelu ** 2) + 1e-15
+tests/test_claims_act_lower.py	383	test_finding_silu_forward_scale_needs_no_bounded_input	assert _grid_forward("tanh", 1e4) < 1.0                                  # tanh: Theta(1), not v
+tests/test_claims_act_lower.py	393	test_gelu_lower_bounds_are_sharp_where_claimed	assert -0.25 <= d.min() and d.max() <= 1.25
+tests/test_claims_act_lower.py	393	test_gelu_lower_bounds_are_sharp_where_claimed	assert -0.25 <= d.min() and d.max() <= 1.25
+tests/test_claims_adam_batch.py	271	test_unequal_multiplicities_train_like_the_weighted_distinct_batch	assert moved > 1e-3
+tests/test_claims_adam_batch.py	380	test_adam_batch_limit	assert np.all(errs[-1] < 0.06), (errs, f_lim)
+tests/test_claims_adam_batch.py	403	test_cancelling_batch_has_a_limit	assert np.all(errs[-1] < 0.01), errs
+tests/test_claims_adam_batch.py	406	test_cancelling_batch_has_a_limit	assert np.all(control > 5 * errs[-1].max()) and np.all(control > 0.05), (control, errs)
+tests/test_claims_adam_batch.py	419	test_diag_pivots_are_nonzero	assert L[k, k] > 1e-3, (k, L[k, k])
+tests/test_claims_adam_batch.py	433	test_gram_pivots_are_nonzero	assert L[k, k] > 1e-3, (k, L[k, k])
+tests/test_claims_adam_batch.py	457	test_dependent_pivots_are_nonzero	assert null < 1e-8, null
+tests/test_claims_adam_batch.py	465	test_dependent_pivots_are_nonzero	assert np.all(np.minimum(p1, p2) > 1e4 * floor), (p1, floor)
+tests/test_claims_adam_batch.py	503	test_cancelling_class_kills_the_transposed_pivot	assert np.all(cancel < 0.01 * consistent), (cancel, consistent)
+tests/test_claims_adam_batch.py	543	test_cancelling_class_in_place	assert np.all(consistent > 0.1) and np.all(cancel < 0.01 * consistent), (cancel, consistent)
+tests/test_claims_adam_batch.py	543	test_cancelling_class_in_place	assert np.all(consistent > 0.1) and np.all(cancel < 0.01 * consistent), (cancel, consistent)
+tests/test_claims_adam_positions.py	130	test_cauchy_schwarz_and_peff_at_least_one	assert peff(A, g, q) >= 1 - 1e-9
+tests/test_claims_attention.py	513	test_softmax_derivative_any_scores_on_executed_softmax	assert worst > 50.0                                       # sharp rows: far above the v - keys reading
+tests/test_claims_attention_ball.py	68	test_value_backward_energy_is_pointwise_lower_bounded	assert torch.all(value_energy >= u.square().sum(-1) / k - 1e-12)
+tests/test_claims_attention_ball.py	121	test_averaged_input_energy_bounds_hold_on_the_executed_probabilities	assert torch.all(energy >= m / keys - c - 1e-9) and torch.all(energy <= big_m + 1e-9)
+tests/test_claims_attention_ball.py	121	test_averaged_input_energy_bounds_hold_on_the_executed_probabilities	assert torch.all(energy >= m / keys - c - 1e-9) and torch.all(energy <= big_m + 1e-9)
+tests/test_claims_attention_ball.py	126	test_averaged_input_energy_bounds_hold_on_the_executed_probabilities	assert torch.all(change <= per_key.max(0).values + 1e-9)
+tests/test_claims_attention_heads.py	503	test_program_is_sgd	assert float(dH.max()) > 1e-3
+tests/test_claims_attention_heads.py	575	test_limit_numeric	assert errors[-1] < 0.7 * errors[0], errors                                   # shrinking (floor: the Monte Carlo error)
+tests/test_claims_attention_heads.py	576	test_limit_numeric	assert errors[-1] < 0.06, errors
+tests/test_claims_attention_heads.py	607	test_init_scores_vanish	assert rms[0] / rms[1] > 1.8, rms                                             # ~ sqrt(512/64) = 2.8
+tests/test_claims_attention_heads.py	621	test_scores_delayed	assert max(get("dp", 0)) < 0.06 and max(get("dp", 1)) > 0.04, (get("dp", 0), get("dp", 1))
+tests/test_claims_attention_heads.py	621	test_scores_delayed	assert max(get("dp", 0)) < 0.06 and max(get("dp", 1)) > 0.04, (get("dp", 0), get("dp", 1))
+tests/test_claims_attention_heads.py	622	test_scores_delayed	assert max(get("sc", 1)) < 0.03 and max(get("sc", 2)) > 0.01, (get("sc", 1), get("sc", 2))
+tests/test_claims_attention_heads.py	622	test_scores_delayed	assert max(get("sc", 1)) < 0.03 and max(get("sc", 2)) > 0.01, (get("sc", 1), get("sc", 2))
+tests/test_claims_attention_heads.py	624	test_scores_delayed	assert float(np.mean(ap.ev(ap.gH(0, 0), z, np) ** 2)) > 0.5
+tests/test_claims_attention_heads.py	644	test_first_step_shrinks	assert rms[64][0] / rms[512][0] > 1.8, rms                                   # dP_0 -> 0
+tests/test_claims_attention_heads.py	645	test_first_step_shrinks	assert rms[64][1] / rms[512][1] > 1.8, rms                                   # scores after one step -> 0
+tests/test_claims_attention_heads.py	646	test_first_step_shrinks	assert rms[512][2] > 0.2, rms                                                # dP_1 does not vanish
+tests/test_claims_attention_heads.py	698	test_step2_closed_form_oracle	assert mismatch(lambda H, eta, y, G: step2_mirror(H, eta, y, G, kw=3), 2, 0.37, (0.8, -0.55, 0.3)) > 1e-3
+tests/test_claims_attention_heads.py	691	test_step2_closed_form_oracle	assert mismatch(step2_mirror, H, eta, y) < 1e-12, (H, eta, y)
+tests/test_claims_attention_heads.py	720	test_step2_tokens_oracle	assert max(err) < 1e-10, (H, y, x)
+tests/test_claims_attention_heads.py	759	test_step2_executed	assert err[2048] < 0.1 and err[2048] < err[256], err
+tests/test_claims_attention_limit.py	433	test_limit_numeric	assert errors[-1] < 0.7 * errors[0], errors                              # shrinking (floor: the Monte Carlo error)
+tests/test_claims_attention_limit.py	434	test_limit_numeric	assert errors[-1] < 0.05, errors
+tests/test_claims_attention_limit.py	459	test_limit_numeric_after_training	assert errs[-1] < 0.08, errs
+tests/test_claims_attention_limit.py	490	test_init_scores_vanish	assert rms[0] / rms[1] > 1.8, rms                                         # ~ sqrt(512/64) = 2.8
+tests/test_claims_attention_limit.py	507	test_feature_learning_in_attention	assert max(dp0) < 0.05 and max(dp1) > 0.05, (dp0, dp1)
+tests/test_claims_attention_limit.py	507	test_feature_learning_in_attention	assert max(dp0) < 0.05 and max(dp1) > 0.05, (dp0, dp1)
+tests/test_claims_attention_limit.py	508	test_feature_learning_in_attention	assert max(s1) < 0.02 and max(s2) > 0.01, (s1, s2)
+tests/test_claims_attention_limit.py	508	test_feature_learning_in_attention	assert max(s1) < 0.02 and max(s2) > 0.01, (s1, s2)
+tests/test_claims_attention_limit.py	566	test_lean_network_matches_torch_ops	assert err < 1e-10, (t, err)
+tests/test_claims_attention_limit.py	662	test_unit_gauge_step2	assert max(errs) < 0.03, (errs, scale)
+tests/test_claims_attention_limit.py	663	test_unit_gauge_step2	assert max(scale) > 0.05
+tests/test_claims_attention_limit.py	732	test_adam_first_step_regimes	assert sign_small > 0.2 and sign_large > 0.2 and 0.7 < sign_large / sign_small < 1.4, (sign_small, sign_large)
+tests/test_claims_attention_limit.py	732	test_adam_first_step_regimes	assert sign_small > 0.2 and sign_large > 0.2 and 0.7 < sign_large / sign_small < 1.4, (sign_small, sign_large)
+tests/test_claims_attention_limit.py	734	test_adam_first_step_regimes	assert eps_large < 0.01 and eps_large < 0.75 * eps_small, (eps_small, eps_large)       # vanishing, decaying with n
+tests/test_claims_attention_limit.py	734	test_adam_first_step_regimes	assert eps_large < 0.01 and eps_large < 0.75 * eps_small, (eps_small, eps_large)       # vanishing, decaying with n
+tests/test_claims_attention_limit.py	735	test_adam_first_step_regimes	assert eps_large < 0.05 * sign_large                                                  # far below the sign regime
+tests/test_claims_attention_limit.py	855	test_step2_tokens_oracle	assert max(err) < 1e-10, (y, x)
+tests/test_claims_batch_limit.py	512	test_batch_limit_numeric	assert np.all(errs[-1] < 0.15), (errs, target)
+tests/test_claims_batch_limit.py	513	test_batch_limit_numeric	assert errs[-1].mean() < 0.7 * errs[0].mean(), (errs, target)
+tests/test_claims_batch_limit.py	592	test_relu_freshness_numeric	assert np.all(mass[:, 1:] < 0.2 * mass[:, :-1]), mass
+tests/test_claims_batch_limit.py	604	test_relu_batch_limit_numeric	assert min(L[k, k] for k in _w_uses(cfg)) > 0.05, {k: L[k, k] for k in _w_uses(cfg)}
+tests/test_claims_batch_limit.py	606	test_relu_batch_limit_numeric	assert np.all(errs[-1] < 0.25), (errs, target)
+tests/test_claims_batch_limit.py	607	test_relu_batch_limit_numeric	assert errs[-1].mean() < 0.7 * errs[0].mean(), (errs, target)
+tests/test_claims_batch_limit.py	610	test_relu_batch_limit_numeric	assert Lr[rep.f_idx(1), rep.f_idx(1)] < 1e-5 and Lr[rep.f_idx(0), rep.f_idx(0)] > 0.1
+tests/test_claims_batch_limit.py	610	test_relu_batch_limit_numeric	assert Lr[rep.f_idx(1), rep.f_idx(1)] < 1e-5 and Lr[rep.f_idx(0), rep.f_idx(0)] > 0.1
+tests/test_claims_batch_limit.py	612	test_relu_batch_limit_numeric	assert np.all(errs_r[-1] < 0.25), (errs_r, target_r)
+tests/test_claims_batch_limit.py	613	test_relu_batch_limit_numeric	assert errs_r[-1].mean() < 0.7 * errs_r[0].mean(), (errs_r, target_r)
+tests/test_claims_batch_limit.py	615	test_relu_batch_limit_numeric	assert np.all(mass[:, 1:] < 0.2 * mass[:, :-1]), mass       # measured ratio ≈ 0.1
+tests/test_claims_calculus.py	382	test_tangent_duality_holds_for_the_executed_projection_and_balls	assert ball.norm(b) <= 1 + 1e-12 and (g * b).sum().item() <= dual * (1 + 1e-12)
+tests/test_claims_calculus.py	391	test_executed_dual_singular_values_are_the_claims	assert singular.min() > 0.68 and singular.max() < 1.21
+tests/test_claims_calculus.py	391	test_executed_dual_singular_values_are_the_claims	assert singular.min() > 0.68 and singular.max() < 1.21
+tests/test_claims_calculus.py	412	test_the_damped_line_step_is_the_claimed_approximate_maximiser	assert ball.norm(step) <= 1 + 1e-12
+tests/test_claims_calculus.py	610	test_executed_soap_without_momentum_across_refreshes_is_the_conjuncts_model_and_bounded	assert worst > 0.5
+tests/test_claims_calculus.py	642	test_executed_shampoo_without_second_moment_memory_is_unbounded_with_momentum	assert peaks[(0.9, 0.0)] > 1e3 and peaks[(0.9, 0.99)] < 1 and peaks[(0.0, 0.0)] <= 1 + 1e-9
+tests/test_claims_calculus.py	642	test_executed_shampoo_without_second_moment_memory_is_unbounded_with_momentum	assert peaks[(0.9, 0.0)] > 1e3 and peaks[(0.9, 0.99)] < 1 and peaks[(0.0, 0.0)] <= 1 + 1e-9
+tests/test_claims_calculus.py	689	test_executed_shampoo_with_a_stale_in_span_root_is_unbounded_too	assert peak > 1e2
+tests/test_claims_calculus.py	698	test_executed_shampoo_with_a_stale_root_is_unbounded_at_default_betas	assert peak > 1e3
+tests/test_claims_calculus.py	836	test_executed_newton_schulz_orbit_and_band	assert _quintic(1e-7 ** 0.5, 5) < 0.2                     # r = 1e7: far below 1 (exponent -rank/2 at fixed k)
+tests/test_claims_calculus.py	833	test_executed_newton_schulz_orbit_and_band	assert out <= 3.4445 ** 5 * rank ** -0.5 + 1e-12
+tests/test_claims_calculus.py	819	test_executed_newton_schulz_orbit_and_band	assert torch.all(out >= lo - 1e-12) and torch.all(out <= hi + 1e-12)
+tests/test_claims_calculus.py	819	test_executed_newton_schulz_orbit_and_band	assert torch.all(out >= lo - 1e-12) and torch.all(out <= hi + 1e-12)
+tests/test_claims_calculus.py	823	test_executed_newton_schulz_orbit_and_band	assert torch.all(out[band] >= band_lo - 1e-12) and torch.all(out[band] <= band_hi + 1e-12)
+tests/test_claims_calculus.py	823	test_executed_newton_schulz_orbit_and_band	assert torch.all(out[band] >= band_lo - 1e-12) and torch.all(out[band] <= band_hi + 1e-12)
+tests/test_claims_calculus.py	850	test_one_large_singular_value_does_not_make_the_update_polar_like	assert torch.all(mapped[1:] < 0.02)
+tests/test_claims_calculus.py	871	test_marchenko_pastur_knee_and_nesterov_effective_sample_range	assert below_status.mapped_fraction > 0.99
+tests/test_claims_calculus.py	872	test_marchenko_pastur_knee_and_nesterov_effective_sample_range	assert below_status.effective_rank_fraction > 0.85
+tests/test_claims_calculus.py	873	test_marchenko_pastur_knee_and_nesterov_effective_sample_range	assert above_status.mapped_fraction < 0.01
+tests/test_claims_calculus.py	874	test_marchenko_pastur_knee_and_nesterov_effective_sample_range	assert below_status.effective_rank_fraction > above_status.effective_rank_fraction + 0.15
+tests/test_claims_calculus.py	895	test_marchenko_pastur_knee_and_nesterov_effective_sample_range	assert token_limited.mapped_fraction <= 0.55
+tests/test_claims_calculus.py	896	test_marchenko_pastur_knee_and_nesterov_effective_sample_range	assert token_effective < 0.55
+tests/test_claims_calculus.py	897	test_marchenko_pastur_knee_and_nesterov_effective_sample_range	assert well_sampled.mapped_fraction > 0.9
+tests/test_claims_calculus.py	898	test_marchenko_pastur_knee_and_nesterov_effective_sample_range	assert sampled_effective > 0.8
+tests/test_claims_calculus.py	999	test_executed_adam_two_sided_regimes	assert torch.all(u >= gmin / (gmax + eps) - 1e-12) and torch.all(u <= gmax / (gmin + eps) + 1e-12)
+tests/test_claims_calculus.py	999	test_executed_adam_two_sided_regimes	assert torch.all(u >= gmin / (gmax + eps) - 1e-12) and torch.all(u <= gmax / (gmin + eps) + 1e-12)
+tests/test_claims_clt.py	145	test_exact_gaussian_quadrature_exposes_finite_particle_non_gaussianity	assert moments[3] > 3.0  # A centered Gaussian of variance one has fourth moment three.
+tests/test_claims_coefficients.py	215	test_cdf_atom_enclosure	assert float(out[1] - out[0]) < 3e-9
+tests/test_claims_coefficients.py	248	test_atoms_in_expressions_use_the_box_and_the_checked_enclosure	assert 0 < a[0] < math.atan(math.sqrt(0.25 / 10)) + 1e-9 and a[1] >= math.atan(math.sqrt(4 / 0.1)) - 1e-9
+tests/test_claims_coefficients.py	454	test_adam_readout_bound_formula	assert measured >= bound * 0.98 and measured > 0, (k_eta, eps, v, measured, bound)
+tests/test_claims_coefficients.py	480	test_adam_smooth_readout_bound_formula	assert measured >= bound * 0.98 and measured > 0, (fn, k_eta, eps, v, measured, bound)
+tests/test_claims_coefficients.py	553	test_adam_readout_coefficient_lower_bounds_the_executed_mlp	assert not exact and measured >= predicted * 0.95 and predicted > 0
+tests/test_claims_coefficients.py	565	test_taylor_readout_coefficient_lower_bounds_the_executed_mlp	assert not exact and predicted > 0 and measured >= predicted * 0.92
+tests/test_claims_coefficients.py	617	test_sgd_taylor_readout_bound_formula	assert bound <= measured * (1 + 0.01) + 2e-4
+tests/test_claims_compression.py	95	test_block_softmax_weights_bounds	assert (p >= math.exp(-2 * M) / n - 1e-15).all() and (p <= math.exp(2 * M) / n + 1e-15).all()
+tests/test_claims_compression.py	95	test_block_softmax_weights_bounds	assert (p >= math.exp(-2 * M) / n - 1e-15).all() and (p <= math.exp(2 * M) / n + 1e-15).all()
+tests/test_claims_compression.py	114	test_block_softmax_derivative_by_finite_differences	assert float((dz ** 2).sum()) <= float(p.max()) ** 2 * float((v ** 2).sum()) + 1e-15
+tests/test_claims_depthmix.py	55	test_spread_and_perturbation_bounds	assert torch.all(alpha >= math.exp(-2 * M) / n - 1e-15) and torch.all(alpha <= math.exp(2 * M) / n + 1e-15)
+tests/test_claims_depthmix.py	55	test_spread_and_perturbation_bounds	assert torch.all(alpha >= math.exp(-2 * M) / n - 1e-15) and torch.all(alpha <= math.exp(2 * M) / n + 1e-15)
+tests/test_claims_dropout.py	235	test_noise_moments_monte_carlo	assert (x[:, 0] * x[:, 1]).mean().item() > 1.0 + 0.5
+tests/test_claims_dropout.py	255	test_noise_sum_aligned_is_clt_not_lln	assert means[256] < 0.03 * coherent[256]
+tests/test_claims_dropout.py	277	test_noise_sum_shared_mask_fails	assert s2 > 10 * r2(q) * n * 10.0
+tests/test_claims_dropout.py	290	test_fresh_pair_and_same_mask_monte_carlo	assert coh.mean().item() > 5.0                                     # a genuinely coherent sum
+tests/test_claims_elementwise.py	582	test_hardsigmoid_output_stays_nonzero_as_input_shrinks	assert min(rms) > 0.49
+tests/test_claims_elementwise.py	760	test_relu_change_floor_holds_on_symmetric_pairs_and_fails_on_the_inactive_half	assert ratio(torch.cat((x0, -x0)), torch.cat((d0, -d0))) >= floor - 1e-12   # an exactly symmetric sample
+tests/test_claims_elementwise.py	788	test_saturating_change_floor_holds_in_range_and_collapses_when_saturated	assert ratios == sorted(ratios, reverse=True) and ratios[-1] < 1e-6
+tests/test_claims_elementwise.py	904	test_residual_stack_of_mlp_blocks	assert moments[-1].item() > 1.3 * moments[0].item()              # unequal: grow with depth
+tests/test_claims_elementwise.py	921	test_gelu_claims_numerically	assert d.min().item() >= -0.25 and d.max().item() <= 1.25
+tests/test_claims_elementwise.py	921	test_gelu_claims_numerically	assert d.min().item() >= -0.25 and d.max().item() <= 1.25
+tests/test_claims_elementwise.py	929	test_gelu_claims_numerically	assert lip.max().item() <= 1.25
+tests/test_claims_erf_bridge.py	142	test_float_emulation_is_the_same_algorithm	assert worst <= 1.5e-15
+tests/test_claims_erf_bridge.py	155	test_float_emulation_ulp_error	assert worst <= 6.0
+tests/test_claims_erf_bridge.py	175	test_lean_float_gelu_is_the_transcribed_algorithm	assert err_f <= 2e-15 and err_b <= 2e-15
+tests/test_claims_erf_bridge.py	175	test_lean_float_gelu_is_the_transcribed_algorithm	assert err_f <= 2e-15 and err_b <= 2e-15
+tests/test_claims_hyper_feedback.py	116	test_block_change_is_transport_plus_write_plus_feedback	assert quadrature_error < 2e-11
+tests/test_claims_hyper_feedback.py	141	test_stack_with_different_pass_parameters_has_parameter_source	assert sources[0].norm() > 1e-3
+tests/test_claims_hyper_feedback.py	262	test_truncation_bounds	assert errors[1.0, 0] > 1e-6                                    # omitting feedback is not vacuous
+tests/test_claims_hyper_feedback.py	256	test_truncation_bounds	assert error <= exact * (1 + 1e-12) + 1e-14
+tests/test_claims_hyper_feedback.py	257	test_truncation_bounds	assert exact <= uniform * (1 + 1e-12) + 1e-14
+tests/test_claims_muon_batch.py	344	test_muon_batch_limit_numeric	assert taus.min() > 0.01                                               # τ*_w > 0
+tests/test_claims_muon_batch.py	366	test_muon_batch_limit_numeric	assert np.all(errors[-1] < 0.15), errors
+tests/test_claims_muon_batch.py	339	test_muon_batch_limit_numeric	assert L[lay["f"](p), lay["f"](p)] > 0.02, (p, L[lay["f"](p), lay["f"](p)])
+tests/test_claims_muon_batch.py	341	test_muon_batch_limit_numeric	assert L[lay["b"](p), lay["b"](p)] > 0.02, (p, L[lay["b"](p), lay["b"](p)])
+tests/test_claims_muon_batch.py	353	test_muon_batch_limit_numeric	assert np.all((0.68 <= s_out[above]) & (s_out[above] <= 1.21)), (w, s_in, s_out)
+tests/test_claims_muon_batch.py	353	test_muon_batch_limit_numeric	assert np.all((0.68 <= s_out[above]) & (s_out[above] <= 1.21)), (w, s_in, s_out)
+tests/test_claims_muon_batch.py	377	test_singular_gram_gives_zero_pivot	assert L[lay["f"](0), lay["f"](0)] > 0.05                                # the first use is fine
+tests/test_claims_muon_batch.py	378	test_singular_gram_gives_zero_pivot	assert L[lay["f"](1), lay["f"](1)] < 1e-6                                # the second is the same input
+tests/test_claims_muon_batch.py	398	test_dependent_inputs_give_nonzero_pivots	assert null < 1e-6, null
+tests/test_claims_muon_batch.py	403	test_dependent_inputs_give_nonzero_pivots	assert np.all(np.minimum(p1, p2) > 1e4 * null), (p1, null)
+tests/test_claims_muon_batch.py	459	test_tau_condition_is_needed_at_eps0_zero	assert rms[1024, 0.0] > 0.9 * rms[128, 0.0], rms                    # does not concentrate
+tests/test_claims_muon_batch.py	460	test_tau_condition_is_needed_at_eps0_zero	assert rms[1024, 1000.0] < 0.6 * rms[128, 1000.0] and rms[1024, 1000.0] < 0.2 * rms[1024, 0.0], rms
+tests/test_claims_muon_batch.py	460	test_tau_condition_is_needed_at_eps0_zero	assert rms[1024, 1000.0] < 0.6 * rms[128, 1000.0] and rms[1024, 1000.0] < 0.2 * rms[1024, 0.0], rms
+tests/test_claims_muon_batch.py	461	test_tau_condition_is_needed_at_eps0_zero	assert update[1024, 1000.0] < 0.6 * update[128, 1000.0], update      # not only f_0's own n^-1/2
+tests/test_claims_norm_limit.py	365	test_limit_numeric	assert np.all(errs[-1] < 0.12), errs
+tests/test_claims_norm_limit.py	366	test_limit_numeric	assert np.mean(errs[-1]) < 0.75 * np.mean(errs[0]), errs
+tests/test_claims_norm_limit.py	344	test_limit_numeric	assert formula <= up / (mu + EPS) + 1e-12
+tests/test_claims_pairing.py	222	test_executed_soap_pairing	assert _inner(G, u) >= G.norm().item() - G.numel() * eps - 1e-9
+tests/test_claims_position_pairing.py	45	test_large_sum_event_forces_adam_gain	assert gain_sq >= 0.25
+tests/test_claims_positivity.py	965	test_softmax_sum_sq_is_at_least_one_over_k	assert torch.all((p ** 2).sum(-1) >= 1 / K - 1e-12)
+tests/test_claims_positivity.py	1513	test_a_shared_shortconv_gain_draw_cannot_certify_a_normalized_residual	assert previous < 0.01
+tests/test_claims_positivity.py	1504	test_a_shared_shortconv_gain_draw_cannot_certify_a_normalized_residual	assert cross < -0.99
+tests/test_claims_prenorm_depth.py	71	test_increment_is_theta_L_to_the_one_minus_two_alpha	assert max(inc_half) - min(inc_half) <= 0.15 * max(inc_half)          # alpha = 1/2: O(1), no growth with L
+tests/test_claims_prenorm_depth.py	72	test_increment_is_theta_L_to_the_one_minus_two_alpha	assert q(4096, 0.75) - s0 ** 2 < 0.2 * (q(16, 0.75) - s0 ** 2)         # alpha > 1/2: the increment fades
+tests/test_claims_prenorm_depth.py	103	test_executed_stream_follows_the_depth_exponent	assert max(errs) < 0.12, errs
+tests/test_claims_prenorm_depth.py	220	test_incoherence_bound_holds_and_kappa_is_order_one	assert kap < 2.5, (alpha, L, kap)                                  # nowhere near the coherent kappa = L
+tests/test_claims_prenorm_depth.py	216	test_incoherence_bound_holds_and_kappa_is_order_one	assert lhs <= bound_L and kap <= L + 1e-9
+tests/test_claims_prenorm_limit.py	440	test_init_stream_follows_the_limit_recursion	assert errs[2] < errs[0] and errs[2] < 0.12
+tests/test_claims_prenorm_limit.py	457	test_init_depth_sandwich_and_linear_growth	assert all(qs[l] <= qs[l + 1] + 1e-12 for l in range(L))
+tests/test_claims_prenorm_limit.py	506	test_limit_moments_at_init_are_the_recursion_and_outputs_converge	assert errs[2] < errs[0] and errs[2] < 0.12
+tests/test_claims_prenorm_limit.py	538	test_one_step_bound	assert change > 0.02                           # the step does move the stream (the check is not vacuous)
+tests/test_claims_prenorm_limit.py	547	test_one_step_bound	assert max(bounds) / min(bounds) < 1 + 1e-9
+tests/test_claims_prenorm_limit.py	573	test_scaled_one_step_bound_at_the_engine_eps	assert rho > 0.5 * nu
+tests/test_claims_prenorm_limit.py	579	test_scaled_one_step_bound_at_the_engine_eps	assert change > 0.02
+tests/test_claims_prenorm_limit.py	588	test_scaled_one_step_bound_at_the_engine_eps	assert change <= Kc and Kc / change < 1e4
+tests/test_claims_prenorm_limit.py	605	test_norm_bounds_branch_and_jacobian	assert rms(nz(x) - nz(y)) <= K * rms(x - y) + 1e-12
+tests/test_claims_prenorm_limit.py	609	test_norm_bounds_branch_and_jacobian	assert rms(vjp) <= K * rms(gvec) + 1e-12
+tests/test_claims_programs_as.py	128	test_the_program_is_degenerate_at_the_operating_point	assert L_free[5, 5] == 0.0 and L[3, 3] > 0.3                            # zero limit pivot from the recursion; a later one is not
+tests/test_claims_programs_as.py	130	test_the_program_is_degenerate_at_the_operating_point	assert logistic_L55 > 0.1, logistic_L55                                  # the same code reads a positive pivot
+tests/test_claims_rates.py	124	test_evaluator_agrees_with_the_hand_recursion	assert float(hi) - float(lo) <= 1e-12 * float(hi), (q, n, lo, hi)
+tests/test_claims_rates_pair.py	139	test_pair_kernel_is_kernel2_and_lambda_bound	assert det / (a + b) <= np.linalg.eigvalsh(s).min() + 1e-12
+tests/test_claims_rates_pair.py	190	test_three_input_kernel_rates_numeric	assert np.all(slope < -0.4) and np.all(slope > -1.8), (act, name, slope)
+tests/test_claims_rates_pair.py	190	test_three_input_kernel_rates_numeric	assert np.all(slope < -0.4) and np.all(slope > -1.8), (act, name, slope)
+tests/test_claims_rates_pair.py	216	test_relu_pair_numeric	assert np.all(slope < -0.6) and np.all(slope > -1.6), slope
+tests/test_claims_rates_pair.py	216	test_relu_pair_numeric	assert np.all(slope < -0.6) and np.all(slope > -1.6), slope
+tests/test_claims_recurrence.py	311	test_readout_moment_monte_carlo_ignores_the_values_correlation	assert ((a @ v).pow(2) <= T * (a * v).pow(2).sum(1) + 1e-9).all()        # Cauchy-Schwarz, every draw
+tests/test_claims_recurrence.py	334	test_shared_projection_moment_and_gram_bounds	assert w.pow(2).sum() <= moment + 1e-12 and moment <= w.sum() ** 2 + 1e-12
+tests/test_claims_recurrence.py	334	test_shared_projection_moment_and_gram_bounds	assert w.pow(2).sum() <= moment + 1e-12 and moment <= w.sum() ** 2 + 1e-12
+tests/test_claims_recurrence.py	335	test_shared_projection_moment_and_gram_bounds	assert w.sum() ** 2 <= rank * moment + 1e-12
+tests/test_claims_recurrence.py	395	test_state_bound_on_random_recurrences	assert math.sqrt(sum(x * x for x in S)) <= bound + 1e-9
+tests/test_claims_recurrence.py	397	test_state_bound_on_random_recurrences	assert bound <= b / (1 - a) + 1e-9
+tests/test_claims_residual_limit.py	334	test_init_stream_follows_the_limit_recursion	assert errs[2] < errs[0] and errs[2] < 0.12
+tests/test_claims_residual_limit.py	386	test_executed_outputs_approach_the_program_limit	assert errs[2] < errs[0] and errs[2] < 0.12
+tests/test_claims_residual_limit.py	416	test_one_step_bound	assert change > 0.02                           # the step does move the stream (the check is not vacuous)
+tests/test_claims_residual_limit.py	426	test_one_step_bound	assert max(bounds) / min(bounds) < 1 + 1e-9    # the same constant for every depth
+tests/test_claims_route_flips.py	102	test_held_part_bound	assert norm(smooth) <= delta + D / 4 * float(u[A].max() - u[A].min()) + 1e-12
+tests/test_claims_route_flips.py	116	test_flip_part_is_at_most_diameter_times_entering_gate_mass	assert norm(flip) <= D * mass + 1e-12
+tests/test_claims_route_flips.py	117	test_flip_part_is_at_most_diameter_times_entering_gate_mass	assert norm(flip) <= (0.0 if A == B else D) + 1e-12
+tests/test_claims_route_flips.py	210	test_flip_part_within_gram_span_bracket_and_batch_rms	assert len(U) >= 3 and torch.linalg.eigvalsh(Q.T @ F2[t, U, :1] @ F2[t, U, :1].T @ Q)[0] < 1e-12  # one feature
+tests/test_claims_routing.py	276	test_sparse_identities	assert u.sum().item() ** 2 <= len(T) * u.pow(2).sum().item() + 1e-12
+tests/test_claims_rule_bundles.py	127	test_attend_coherent_bound_every_draw	assert (p >= 0).all() and (p <= 1 + 1e-15).all()
+tests/test_claims_rule_bundles.py	295	test_attend_linear_values_gram_and_exact_second_moment	assert lhs <= (common * kv ** 2 * n + kv ** 2 * n * p[:, q].pow(2).sum(-1).mean().item()) * 1.04
+tests/test_claims_rule_bundles.py	291	test_attend_linear_values_gram_and_exact_second_moment	assert common > 0.3                                              # a Theta(1) common part: the reading fails
+tests/test_claims_rule_bundles.py	293	test_attend_linear_values_gram_and_exact_second_moment	assert common > 0.8
+tests/test_claims_rule_bundles.py	476	test_prop_channel_reading_needs_orthogonality	assert _coherence(own_t) > 0.5                                   # own updates add coherently
+tests/test_claims_rule_bundles.py	491	test_prop_channel_reading_needs_orthogonality	assert _coherence(prop_s) <= 1 + 1e-12 and _coherence(own_s) <= 1 + 1e-12
+tests/test_claims_rule_bundles.py	491	test_prop_channel_reading_needs_orthogonality	assert _coherence(prop_s) <= 1 + 1e-12 and _coherence(own_s) <= 1 + 1e-12
+tests/test_claims_rule_bundles.py	495	test_prop_channel_reading_needs_orthogonality	assert _coherence(parts) <= 1 + 1e-12
+tests/test_claims_rulecheck.py	28	test_rmsnorm_change_le	assert torch.all(lhs <= rhs * (1 + 1e-9) + 1e-12), (n, eps, (lhs - rhs).max())
+tests/test_claims_rulecheck.py	83	test_integer_size_law	assert max(ratios) - min(ratios) > 0.5
+tests/test_claims_rulecheck.py	138	test_pretrained_head_witness	assert (y.pow(2).mean().item() - y_random.pow(2).mean().item()) > 0.9    # the grown part carries the Θ(1)
+tests/test_claims_step_constants.py	562	test_executed_quintic_repeated_spectrum_reads_the_claim	assert error() < 1e-10
+tests/test_claims_step_constants.py	570	test_executed_quintic_repeated_spectrum_reads_the_claim	assert error() > 1e-3
+tests/test_claims_steps.py	119	test_transpose_reuse_scaling_in_fan_in	assert ((z.mean(0) / m - dy).norm() / dy.norm()) < 2 * math.sqrt(p / m) + 0.05
+tests/test_claims_steps.py	450	test_transpose_reuse_spectral_monte_carlo	assert (top <= 1.5 * (math.sqrt(m) + math.sqrt(p)) ** 2).all()
+tests/test_claims_streammix.py	102	test_weighted_sum_coherent_bound_and_equality	assert lhs <= n * s ** 2 * sum((a * b) ** 2 for a, b in zip(w, x)) + 1e-12
+tests/test_claims_streammix.py	185	test_sinkhorn_executed_floor_and_defects	assert (M > 0).all() and (cols <= 1 + 1e-12).all()
+tests/test_claims_streammix.py	186	test_sinkhorn_executed_floor_and_defects	assert (1 - cols >= eps / (n * (1 + n * eps) + eps) - 1e-12).all()
+tests/test_claims_streammix.py	196	test_sinkhorn_executed_floor_and_defects	assert (M >= floor - 1e-12).all()
+tests/test_claims_streammix.py	210	test_column_substochastic_transport	assert (R >= 0).all() and (R.sum(-2) <= (a * b)[:, None] + 1e-12).all()
+tests/test_claims_streammix.py	252	test_hyper_stream_deviation_over_depth_forcing_and_leak	assert floors[0.0] < 1e-14                      # roundoff only
+tests/test_claims_streammix.py	248	test_hyper_stream_deviation_over_depth_forcing_and_leak	assert all(dev <= bound + 1e-12 for dev in deviations)
+tests/test_claims_streammix.py	260	test_hyper_depth_bound_arithmetic	assert 1024 * (1.3 * 1024 ** -0.25) ** 2 > 30 * 1.3 ** 2
+tests/test_claims_streammix.py	259	test_hyper_depth_bound_arithmetic	assert L * (1.3 * L ** -alpha) ** 2 * 0.7 ** 2 <= 1.3 ** 2 * 0.7 ** 2 + 1e-12
+tests/test_claims_trained_attention.py	324	test_trained_block_has_the_engine_exponents	assert loglog_slope(widths, [rows[n][name] for n in widths]) < -0.5, name
+tests/test_claims_trained_attention.py	357	test_deterministic_lemmas	assert ((sm(a + d) - sm(a)) ** 2).sum() <= 4 * math.exp(4 * M) * p ** 2 * (d ** 2).sum() + 1e-15
+tests/test_claims_trained_attention.py	360	test_deterministic_lemmas	assert (sm(a) @ v) ** 2 <= sm(a) @ (v ** 2) + 1e-15
+tests/test_claims_trained_attention.py	362	test_deterministic_lemmas	assert (w @ v) ** 2 <= (w ** 2).sum() * (v ** 2).sum() + 1e-12
+tests/test_claims_trained_attention.py	369	test_deterministic_lemmas	assert lhs <= rhs + 1e-12
+tests/test_claims_trained_attention.py	385	test_deterministic_lemmas	assert change <= 2 * gam ** 2 * min(4 * (dh ** 2).mean() / xl, 4) + 2 * aa ** 2 + 1e-12
+tests/test_claims_trained_attention.py	375	test_deterministic_lemmas	assert ((k_ * Wm @ xx) ** 2).mean() <= k_ ** 2 * a_ ** 2 * n_ ** 2 * (xx ** 2).mean() + 1e-12
+tests/test_claims_trained_attention.py	428	test_heads_concentration	assert v <= 2.0 + 1e-9, (n, k, v)                 # H = 2 heads: at most H times the average share
+tests/test_claims_trained_attention.py	446	test_repeated_tokens_break_value_independence	assert np.mean(ratios[False]) > 0.5
+tests/test_claims_trained_attention.py	507	test_lower_event_bound_has_proved_mass_at_realistic_widths	assert _prob_bound(2 ** 12, 2, 2) < 0.1 and _prob_bound(2 ** 12, 2, 2) < 1e-3 * old(2 ** 12)
+tests/test_claims_trained_attention.py	507	test_lower_event_bound_has_proved_mass_at_realistic_widths	assert _prob_bound(2 ** 12, 2, 2) < 0.1 and _prob_bound(2 ** 12, 2, 2) < 1e-3 * old(2 ** 12)
+tests/test_claims_trained_attention.py	510	test_lower_event_bound_has_proved_mass_at_realistic_widths	assert all(x >= y for x, y in zip(vals, vals[1:])) and vals[-1] < 1e-5
+tests/test_claims_trained_attention.py	500	test_lower_event_bound_has_proved_mass_at_realistic_widths	assert all(_prob_bound(float(N), T, H) <= 0.5 for N in Ns), (T, H)
+tests/test_claims_trained_deep.py	124	test_propagated_change_cross_terms	assert tied > 0.5 * (L - 1), (alpha, tied)
+tests/test_claims_trained_deep_sym.py	125	test_adaptive_history_kappa_does_not_grow_with_depth	assert kap["aligned", 32] < 1.8 * kap["aligned", 4], kap                    # no growth with the depth
+tests/test_claims_trained_deep_sym.py	122	test_adaptive_history_kappa_does_not_grow_with_depth	assert kap["oblivious", L] < 1.7
+tests/test_claims_trained_deep_sym.py	123	test_adaptive_history_kappa_does_not_grow_with_depth	assert kap["aligned", L] < 2.6, kap
+tests/test_claims_trained_deep_sym.py	124	test_adaptive_history_kappa_does_not_grow_with_depth	assert kap["aligned", L] < 2.5 * kap["oblivious", L] + 0.5
+tests/test_claims_trained_deep_sym.py	133	test_stream_change_bounded_in_depth_with_oblivious_history	assert max(vals) < 4 * max(min(vals), 0.05), vals
+tests/test_claims_trained_deep_sym.py	147	test_stream_init_part_bounded_in_depth_at_alpha_one	assert loglog_slope(depths, untied) < 0.4, untied
+tests/test_claims_trained_deep_sym.py	148	test_stream_init_part_bounded_in_depth_at_alpha_one	assert loglog_slope(depths, tied) > 0.7, tied
+tests/test_claims_trained_rules.py	229	test_trained_network_readout_attains_the_spectral_gain	assert _loglog_slope(widths, ratio_readout) > 0.5, ratio_readout
+tests/test_claims_trained_rules.py	233	test_trained_network_readout_attains_the_spectral_gain	assert _loglog_slope(widths, ratio_square) < 0.5, ratio_square
+tests/test_claims_trained_rules.py	261	test_forward_at_a_grown_base_point_is_not_the_init_forward	assert _loglog_slope(widths, grown) > -0.5, grown                       # width^0 or above
+tests/test_claims_trained_rules.py	297	test_muon_trained_network_readout_attains_the_spectral_gain	assert _loglog_slope(widths, curves(0)["ratio"]) > 0.5, curves(0)["ratio"]
+tests/test_claims_trained_rules.py	422	_witness_muon_curves	assert float(torch.linalg.matrix_norm(S, 2)) <= 1.21 * eta * 1.0001       # operator norm <= 1.21 eta
+tests/test_claims_trained_rules.py	425	_witness_muon_curves	assert _ms(S) <= bound * 1.0001                                            # the Upper hypothesis
+tests/test_claims_trained_rules.py	449	test_witness_muon_history_scales	assert min(ratio[0]) > 0.3 and min(ratio[2]) > 0.3, ratio                  # W_in, W_out: saturated (band 0.68 .. 1.21)
+tests/test_claims_trained_rules.py	449	test_witness_muon_history_scales	assert min(ratio[0]) > 0.3 and min(ratio[2]) > 0.3, ratio                  # W_in, W_out: saturated (band 0.68 .. 1.21)
+tests/test_claims_trained_stack.py	180	test_muon_step_operator_norm_at_most_1_21_lr	assert ratio <= 1.21 + 1e-9, (alpha, n, L, group, ratio)
+tests/test_claims_trained_stack.py	270	test_gain_stack_stream_change_is_order_one	assert min(vals) > 0.5 and max(vals) < 3 * min(vals), vals
+tests/test_claims_trained_substack.py	118	test_rmsnorm_lipschitz_is_sharp	assert float(ratio.max()) <= 1 + 1e-12, scale
+tests/test_claims_trained_substack.py	135	test_causal_softmax_half_oscillation_is_sharp	assert bool((l1 <= osc / 2 + 1e-12).all()), scale
+tests/test_claims_trained_substack.py	231	test_attention_prop_bound_is_attained_up_to_two	assert 0.49 < float(ratio.min()) and float(ratio.max()) <= 0.5, ratio
+tests/test_claims_trained_substack.py	231	test_attention_prop_bound_is_attained_up_to_two	assert 0.49 < float(ratio.min()) and float(ratio.max()) <= 0.5, ratio
+tests/test_claims_trained_substack.py	245	test_attention_prop_needs_the_prefix_norm	assert float(_ms(s)[-1]) == 0 and float(moved[-1]) > 1e-4, float(moved[-1])
+tests/test_claims_trained_substack.py	282	test_qk_norm_feature_constants_are_sharp	assert float((_ms(f(x, g)) / (Gam ** 2 / eps * _ms(x))).max()) <= 1 + 1e-12
+tests/test_claims_trained_substack.py	283	test_qk_norm_feature_constants_are_sharp	assert float((_ms(f(x, g) - f(y, g)) / (Gam ** 2 / eps * _ms(x - y))).max()) <= 1 + 1e-12
+tests/test_claims_trained_substack.py	284	test_qk_norm_feature_constants_are_sharp	assert float((_ms(f(x, g + dg) - f(x, g)) / (delta ** 2 / eps * _ms(x))).max()) <= 1 + 1e-12
+tests/test_claims_trained_substack.py	290	test_qk_norm_feature_constants_are_sharp	assert 0.999 < float(r.min()) and float(r.max()) <= 1 + 1e-12
+tests/test_claims_trained_substack.py	290	test_qk_norm_feature_constants_are_sharp	assert 0.999 < float(r.min()) and float(r.max()) <= 1 + 1e-12
+tests/test_claims_trained_substack.py	344	test_mlp_output_and_prop_bounds_are_attained	assert 0.999 < float((_ms(_mlp(big, p, eps, torch.relu)) / F).min())
+tests/test_claims_trained_substack.py	347	test_mlp_output_and_prop_bounds_are_attained	assert 0.999 < float(r.min()) and float(r.max()) <= 1 + 1e-12
+tests/test_claims_trained_substack.py	347	test_mlp_output_and_prop_bounds_are_attained	assert 0.999 < float(r.min()) and float(r.max()) <= 1 + 1e-12
+tests/test_claims_trained_substack.py	360	test_mlp_own_change_reads_the_gain_step	assert 0.24 < float(r.min()) and float(r.max()) <= 1, r
+tests/test_claims_training_noatom.py	92	test_executed_step_is_piecewise_linear	assert worst < 1e-9
+tests/test_claims_training_noatom.py	154	test_no_mass_at_kink_every_step	assert dens[2] < 2.0, (t, b, dens)
+tests/test_claims_training_noatom.py	156	test_no_mass_at_kink_every_step	assert exact < 1e-5, (t, b, exact)
+tests/test_claims_training_noatom.py	171	test_nondegeneracy_holds_with_margin	assert worst < 1.0
+tests/test_claims_training_noatom.py	174	test_nondegeneracy_holds_with_margin	assert ETA ** 2 * M ** 2 * float((XIS ** 2).sum()) / (B * D_IN) < 1.0
+tests/test_claims_training_noatom.py	207	test_chi_converges_with_width	assert errs[2] < 0.06
+tests/test_claims_training_noatom.py	347	test_frozen_map_lipschitz_bounds	assert worst[0] > 1e-4 * a                                         # the bound is not vacuous: the dependence exists
+tests/test_claims_training_noatom.py	367	test_adam_noatom_regime	assert _lip_seq(R, ETA_A, BETAS[0], BETAS[1], EPS_A, steps)[-1][0] < 1.0
+tests/test_claims_training_noatom.py	368	test_adam_noatom_regime	assert _lip_seq(R, 0.5, BETAS[0], BETAS[1], 0.3, steps)[-1][0] > 1.0
+tests/test_claims_training_noatom.py	394	test_adam_noatom_regime	assert errs[2] < errs[0] and errs[2] < 0.03, errs
+tests/test_claims_training_noatom.py	385	test_adam_noatom_regime	assert dens[2] < 2.0, (t, b, dens)
+tests/test_claims_update_actions.py	171	test_adam_sharp_bound_and_the_duration_finding	assert max(adam_cs(0.9, 0.999, t) for t in range(1, 400)) < 0.3 * adam_bound(0.9, 0.999)
+tests/test_claims_update_actions.py	182	test_bounded_matrix_action	assert lhs <= float((W ** 2).sum()) * float((u ** 2).sum()) * (1 + 1e-12) + 1e-300
+tests/test_claims_update_actions.py	208	test_worst_case_is_attained_by_an_aligned_input	assert ms_out >= 0.5 * bound                                 # 2/pi for a Gaussian input
+tests/test_claims_update_actions.py	240	test_muon_operator_norm_every_input	assert worst > 1.0                                         # the bound is not vacuous: the quintic overshoots 1
+tests/test_claims_update_actions.py	239	test_muon_operator_norm_every_input	assert _op_norm(O) <= 1.21
+tests/test_claims_update_actions.py	247	test_muon_flat_spectrum_is_attained_in_the_band	assert float(s.max()) <= 1.21 and float(s.max()) >= 0.68
+tests/test_claims_update_actions.py	247	test_muon_flat_spectrum_is_attained_in_the_band	assert float(s.max()) <= 1.21 and float(s.max()) >= 0.68
+tests/test_claims_update_actions.py	304	test_adam_lion_steps_satisfy_the_bound	assert best["step"] > 0.0
+tests/test_claims_update_actions.py	310	test_adam_lion_steps_satisfy_the_bound	assert ratio >= 0.99                                         # rank one: sigma_max = Frobenius; the bound with cB = 1 is attained
+tests/test_claims_update_actions.py	324	test_muon_steps_satisfy_the_bound_and_attain_it	assert _op_norm(dW) >= 0.5 * lr
+tests/test_claims_update_actions.py	325	test_muon_steps_satisfy_the_bound_and_attain_it	assert best["step"] >= 0.3
+tests/test_claims_update_actions.py	374	test_sign_row_action_against_the_gaussian_sign_model	assert empirical <= bound * 1.02                            # (sampling error of the empirical coherence)
+tests/test_claims_update_actions.py	390	test_sign_gaussian_model_is_a_case_of_the_coherence_lemma	assert empirical <= (1 + n / P) * n * 1.02                    # sign_gaussian_row_action (b = 1)
+tests/test_coefficient_certificates.py	930	test_mlp_coefficients_match_the_executed_first_step	assert ratio >= 0.95, (target, ratio)
+tests/test_coefficient_certificates.py	944	test_transformer_coefficients_lower_bound_the_executed_model	assert measured[target] / pred >= 0.95, (target, measured[target], pred)
+tests/test_compounding_bias.py	131	test_small_states_freeze_in_any_format	assert bool((out[x < limit] == x[x < limit]).all()) and bool((out[x > limit * 1.01] < x[x > limit * 1.01]).all())
+tests/test_compounding_bias.py	131	test_small_states_freeze_in_any_format	assert bool((out[x < limit] == x[x < limit]).all()) and bool((out[x > limit * 1.01] < x[x > limit * 1.01]).all())
+tests/test_compounding_bias.py	175	test_ratchet_path_matches_torch_on_noise	assert predicted > 1.4
+tests/test_compounding_bias.py	315	test_noisy_grad_accumulation_follows_the_mean_field	assert predicted < 0.85
+tests/test_compounding_bias.py	478	test_a_fixed_block_mean_rounds_to_the_zero_gain_tie	assert (mean == float(store.min_subnormal)).double().mean().item() > 0.99
+tests/test_compounding_bias.py	479	test_a_fixed_block_mean_rounds_to_the_zero_gain_tie	assert (_first_v(transform, g, 0.0, gain) == 0).double().mean().item() > 0.99
+tests/test_compression.py	126	test_pool_is_a_convex_combination_and_uniform_at_zero_logits	assert (out <= blocks.max(dim=2).values + 1e-12).all() and (out >= blocks.min(dim=2).values - 1e-12).all()
+tests/test_compression.py	126	test_pool_is_a_convex_combination_and_uniform_at_zero_logits	assert (out <= blocks.max(dim=2).values + 1e-12).all() and (out >= blocks.min(dim=2).values - 1e-12).all()
+tests/test_compression.py	1698	test_a_random_pooling_bias_widens_the_logits_of_the_prediction	assert predicted > 0.5 * 1.01
+tests/test_conformance.py	745	test_the_kink_band_sits_far_above_each_activations_smooth_null	assert null_residual(resolve(a.torch), a.breakpoints) < 1e-3 * BAND
+tests/test_conformance.py	1669	test_the_gate_holds_its_error_rate_and_sees_half_a_unit	assert _fires(runs, validate.SMALL_SIZES, shift=(-0.5, 0.5)) > 0.97, seeds
+tests/test_conformance.py	2594	test_certified_points_train_identically_at_two_depths	assert _exchange_gap(mid, _exchange_losses(others[0], broken, ADAM, shape)) > 1e-6
+tests/test_conformance_coverage.py	304	test_the_signal_reads_a_real_gradient_rounding_changes_as_real	assert 0.2 < found < 1 and found > 1e3 * SIGNAL_FLOOR, found
+tests/test_constants.py	252	test_error_estimate_is_tiny_for_smooth_integrands	assert estimate < 1e-13 * max(1.0, value)
+tests/test_constants.py	271	test_attention_output_scale_and_correlation	assert rms < 0.5 and 0 < rho < 1                        # independent values: shrinks, and correlates
+tests/test_copies.py	246	test_sinkhorn_exact_and_finite_residuals_match_theory	assert exact_logits.grad.norm() > 1e-3
+tests/test_copies.py	249	test_sinkhorn_exact_and_finite_residuals_match_theory	assert exact_logits.grad.norm() < 1e-14
+tests/test_copies.py	256	test_sinkhorn_exact_and_finite_residuals_match_theory	assert residual > 1e-15
+tests/test_copies.py	266	test_positive_epsilon_sinkhorn_has_no_fixed_sum_derivative	assert logits.grad.norm() > 1e-8
+tests/test_copies.py	288	test_sinkhorn_copy_rule_matches_the_executed_projection	assert {k for k in range(3) if spread[k] < 1e-15} == predicted
+tests/test_copies.py	289	test_sinkhorn_copy_rule_matches_the_executed_projection	assert min((spread[k] for k in range(3) if k not in predicted), default=1) > 1e-5
+tests/test_copies.py	410	test_sinkhorn_distinct_axes_vjp_uses_source_centered_cotangent	assert source_centered_grad.norm().item() > 1e-3
+tests/test_copy_sum.py	316	test_copy_gradients_through_a_stop_gradient_or_a_positive_mix_executed	assert growth[0] - (expected - 0.5) > 0.3       # the CLT reading, half an order below, under-states it
+tests/test_copy_sum.py	599	test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train	assert trained.lead == coherent == clt + Fraction(1, 2) and trained.rms.get(coherent, 0.0) > 0.01
+tests/test_copy_ties.py	154	test_one_executed_step_keeps_tied_copies_exact	assert audit.copy_spread(drawn, audit.stepped_copies(drawn), "W_tied", "n") > 1e-6
+tests/test_defn_leaves.py	683	test_multiplier_precision_does_not_erase_a_known_base	assert floor_bound(norm) == (factor ** 2 <= 1e-12)
+tests/test_delta_rule_memory_laws.py	68	within	assert tol <= 0.03 * exact, "the sample is too small to test the formula"
+tests/test_delta_rule_memory_laws.py	145	test_e_rank_one_fair_signs_are_one_over_h	assert (1 - theta) ** (2 * T) < 1e-3
+tests/test_depth_read_moment.py	47	test_two_equal_sources_see_their_closed_form	assert low <= (1 + 1 / features) / 2 <= high and high - low < 1e-9
+tests/test_depth_read_moment.py	76	test_unequal_sources_match_their_high_precision_values	assert low <= share <= high and high - low <= 1e-8
+tests/test_depth_tied.py	304	test_a_write_left_out_of_depth_tied_keeps_its_part_identical_whatever_the_buffers_hold	assert _stream_slope(g, derivation) < float(derivation.forward["res_c"].get("depth")) + 0.1
+tests/test_depth_tied.py	315	test_per_layer_buffers_differ_fails_where_they_coincide_and_stays_stated	assert _stream_slope(g, derivation, coincide=False) < forward + 0.1
+tests/test_depth_tied.py	316	test_per_layer_buffers_differ_fails_where_they_coincide_and_stays_stated	assert _stream_slope(g, derivation, coincide=True) > forward + 0.4
+tests/test_depth_tied.py	434	test_a_mean_zero_write_through_a_per_layer_buffer_states_its_independence	assert _scaled_sum_slope(g, d, False) < engine + 0.1
+tests/test_depth_tied.py	435	test_a_mean_zero_write_through_a_per_layer_buffer_states_its_independence	assert _scaled_sum_slope(g, d, True) > engine + 0.4
+tests/test_depth_tied.py	504	test_a_buffer_in_the_write_weights_makes_the_coherent_part_a_bound_and_is_reported	assert _centred(_weighed_sum_slopes(g, d, False, seeds), attained, tests=2) and attained < bound - 0.4
+tests/test_depth_zero_init.py	509	test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not	assert slope({depth: random[seed, depth] for depth in depths}) < 0.5
+tests/test_depth_zero_init.py	499	test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not	assert relative < 1e-10
+tests/test_depth_zero_init.py	503	test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not	assert coherence + 1e-12 >= ratio_bound
+tests/test_dual.py	145	test_each_kind_takes_a_unit_step_in_its_norm	assert singular.min() > 0.68 and singular.max() < 1.21
+tests/test_dual.py	145	test_each_kind_takes_a_unit_step_in_its_norm	assert singular.min() > 0.68 and singular.max() < 1.21
+tests/test_dual.py	188	test_the_unit_ball_and_the_executed_step_match_the_closed_form	assert 0.68 < singular.min() and singular.max() < 1.21
+tests/test_dual.py	188	test_the_unit_ball_and_the_executed_step_match_the_closed_form	assert 0.68 < singular.min() and singular.max() < 1.21
+tests/test_dual.py	189	test_the_unit_ball_and_the_executed_step_match_the_closed_form	assert ball.norm(step).item() < 1.21
+tests/test_dual.py	190	test_the_unit_ball_and_the_executed_step_match_the_closed_form	assert (g * step).sum().item() > 0.68 * (g * lmo).sum().item()
+tests/test_dual_max_norm.py	229	_check_guarantees	assert _value(local, d.numpy()) <= 1 + 1e-12
+tests/test_dual_max_norm.py	273	test_the_tied_step_against_slsqp	assert max(norm_value(use, 0, d) for use in norm.uses for d in (default, solve)) <= 1 + 1e-12
+tests/test_dual_max_norm.py	308	test_the_step_runs_in_half_precision	assert (max(norm_value(use, 0, own) for use in norm.uses) > 1.5) == (rows == 1)       # the rescale acts
+tests/test_dual_max_norm.py	309	test_the_step_runs_in_half_precision	assert step.dtype == dtype and max(norm_value(use, 0, step.float()) for use in norm.uses) <= 1.02
+tests/test_dual_max_norm.py	351	test_a_gradient_zero_on_one_slice_gives_a_finite_feasible_step_zero_there	assert norm_value(thirds, 0, step) <= 1 + 1e-12
+tests/test_dual_max_norm.py	358	test_a_gradient_zero_on_one_slice_gives_a_finite_feasible_step_zero_there	assert norm_value(norm, 0, step) <= 1 + 1e-12
+tests/test_dual_max_norm.py	381	test_a_tied_gradient_zero_on_columns_gives_a_step_zero_on_them	assert max(norm_value(use, 0, own) for use in norm.uses) > 1 + 1e-6
+tests/test_dual_max_norm.py	382	test_a_tied_gradient_zero_on_columns_gives_a_step_zero_on_them	assert max(norm_value(use, 0, step) for use in norm.uses) <= 1 + 1e-12
+tests/test_dual_max_norm.py	421	test_a_stacked_tied_parameter_steps_each_member_in_the_max_of_its_uses_norms	assert max(scales) > 1.1 and min(scales) == 1.0       # one member rescaled, the others not: no joint s
+tests/test_dual_max_norm.py	422	test_a_stacked_tied_parameter_steps_each_member_in_the_max_of_its_uses_norms	assert norm_value(norm, 1, step) <= 1 + 1e-12
+tests/test_dual_max_norm.py	437	test_overlapping_slices_against_slsqp	assert _value(local, step.numpy()) <= 1 + 1e-12
+tests/test_dual_max_norm.py	529	test_the_shipped_path_steps_a_tied_matrix_against_autograd	assert max(norm_value(use, 0, step) for use in param_geometry(graph)["embed"].norm.uses) <= 1 + 1e-12
+tests/test_effective_positions.py	91	test_collisions_bracket_contains_exact	assert r.error < 1e-7 * r.inverse
+tests/test_effective_positions.py	136	test_collisions_demo_shape_bracket	assert (upper - lower) / upper < 1e-4
+tests/test_effective_positions.py	293	test_independent_successors_are_collisions	assert closure.error < 0.05 * closure.inverse
+tests/test_effective_positions.py	318	test_successors_separate_the_referee_pair	assert np.mean(REFEREE_PAIR["rotated"]) - unigram["rotated"].value > 0.6
+tests/test_effective_positions.py	352	test_successor_closure_raw_draws	assert r.error < 0.005 * r.inverse
+tests/test_embedding_max_norm.py	766	test_both_precision_replays_start_before_the_forward_and_clip_again	assert float(run.model.embed.weight[1].norm()) <= 0.5      # the native forward clipped it
+tests/test_embedding_max_norm.py	788	test_both_precision_replays_start_before_the_forward_and_clip_again	assert all(norm > 0.5 for _, norm in seen), (lost, seen)
+tests/test_entailment.py	205	test_input_capture_does_not_imply_attainment	assert float(small.norm()) < 0.1 * float(full.norm())
+tests/test_entailment.py	225	test_input_capture_does_not_imply_the_frobenius_reading	assert float(full.norm()) ** 2 > 0.5 * RANK and float(small.norm()) ** 2 < 0.01 * RANK
+tests/test_entailment.py	225	test_input_capture_does_not_imply_the_frobenius_reading	assert float(full.norm()) ** 2 > 0.5 * RANK and float(small.norm()) ** 2 < 0.01 * RANK
+tests/test_entailment.py	263	test_balanced_exposure_does_not_imply_selection_every_step	assert expected < 0.25
+tests/test_executor.py	263	_assert_within_sampling	assert 4 * se < 0.05 * predicted[0], (name, k, se)
+tests/test_executor.py	518	test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_carry	assert constants[1] < 0.95 * constants[0], constants
+tests/test_file_times.py	155	test_a_units_peak_leaves_out_an_earlier_units_children	assert float(run.stdout) < 0.1, run.stdout
+tests/test_file_times.py	248	test_a_units_peak_leaves_out_the_file_pages_its_tree_reads	assert float(run.stdout) < 0.25, run.stdout
+tests/test_file_times.py	313	test_the_replay_makes_the_decisions_of_a_real_run	assert recorded["test_e.py"][0] >= HELD - 0.1 and recorded["test_e.py"][1] >= HELD - 0.1
+tests/test_file_times.py	313	test_the_replay_makes_the_decisions_of_a_real_run	assert recorded["test_e.py"][0] >= HELD - 0.1 and recorded["test_e.py"][1] >= HELD - 0.1
+tests/test_file_times.py	314	test_the_replay_makes_the_decisions_of_a_real_run	assert all(increase < 0.5 and retained < 0.5 for unit, (increase, retained) in recorded.items()
+tests/test_file_times.py	314	test_the_replay_makes_the_decisions_of_a_real_run	assert all(increase < 0.5 and retained < 0.5 for unit, (increase, retained) in recorded.items()
+tests/test_filter_transforms.py	107	test_ademamix_first_step_is_adams_times_the_slow_emas_first_term	assert factor > 1 + 1e-6
+tests/test_filter_transforms.py	226	test_entries_are_order_one_at_every_width_and_gradient_scale	assert max(rms) / min(rms) < 1.1
+tests/test_finite_width.py	301	test_report_gives_each_read_its_side_and_drift_and_none_far_after	assert far.side == fw.AFTER and far.lr_drift[1] < 1e-5
+tests/test_finite_width.py	545	test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premise_holds	assert lower <= p.inverse <= upper and p.error < 1e-8 * p.inverse and p.value < 8 * 16
+tests/test_float_decisions_numeric.py	338	test_an_unreachable_stall_level_is_refused	assert most < 0.99
+tests/test_fused_slices.py	1265	test_soap_sizes_a_fused_matrixs_eps_on_its_whole_gradient	assert cov[0, 0] ** 0.5 < 0.05      # the band (the blind repro's) is five standard errors
+tests/test_gauss_quad.py	87	test_log1p_and_expm1_expectations	assert _mp(hi - lo) < ref * 1e-4
+tests/test_gauss_quad.py	239	test_hermite_coefficients_of_an_activation_nonzero_at_zero_are_read_unscaled	assert energy[0] <= Fraction(1, 4) + Fraction(1, 2 ** 84) <= energy[1] and energy[1] - energy[0] < 1e-6
+tests/test_gauss_quad.py	247	test_a_small_rms_sigmoid_correlation_is_certified_tight	assert 0 < lo <= hi <= 1 and hi - lo < 1e-9, (float(lo), float(hi))
+tests/test_generality_audit_calculus.py	180	test_a_graft_whose_direction_keeps_v_states_the_moving_beta_bound	assert peak((0.9, 0.999)) < 1.01                 # b1^2 = 0.81 < b2
+tests/test_generality_audit_primitives_b.py	136	test_batch_statistics_are_not_per_position_scale_invariant	assert _executed_w_w_gradient(batch_statistics=False) < 1e-6
+tests/test_generality_audit_primitives_b.py	137	test_batch_statistics_are_not_per_position_scale_invariant	assert _executed_w_w_gradient(batch_statistics=True) > 1e-2
+tests/test_grades.py	97	test_the_executed_step_scales_with_its_derived_grade	assert all(_deviation(transform, grade, gradients) > 1e-4 for grade in grades)
+tests/test_grades.py	98	test_the_executed_step_scales_with_its_derived_grade	assert _deviation(transform, 0, gradients, eps=0.0) < 1e-10
+tests/test_grades.py	91	test_the_executed_step_scales_with_its_derived_grade	assert _deviation(transform, 0, gradients) < 1e-10
+tests/test_grades.py	95	test_the_executed_step_scales_with_its_derived_grade	assert _deviation(transform, grades.pop(), gradients) < 1e-10
+tests/test_grades.py	106	test_a_clip_keeps_its_inner_grade_where_it_does_not_bind	assert _deviation(clipped, 0, [1e-3 * g for g in _square()]) < 1e-10
+tests/test_grades.py	107	test_a_clip_keeps_its_inner_grade_where_it_does_not_bind	assert _deviation(clipped, 0, _square()) > 1e-2
+tests/test_grades.py	132	test_a_degenerate_soap_basis_moves_the_step_only_where_a_gradient_reaches_it	assert _rotated_null_space(_row_space()) < 1e-10
+tests/test_grades.py	133	test_a_degenerate_soap_basis_moves_the_step_only_where_a_gradient_reaches_it	assert _rotated_null_space(_independent()) > 1e-3
+tests/test_grades.py	180	test_newton_schulz_is_recorded_literally	assert powers.max() - powers.min() > 0.1
+tests/test_grades.py	362	test_soap_is_not_covariant_when_executed	assert float((scaled - base).norm() / base.norm()) > 1e-2
+tests/test_gradient_checks.py	187	test_a_magnitude_only_consumer_is_refuted_and_a_direction_read_confirms	assert clean.confirmed and min(clean.margins["norm"]) > 1e6
+tests/test_gradient_checks.py	250	test_a_module_confirms_both	assert radial.confirmed and min(radial.margins["norm.weight"]) > 1e3
+tests/test_gradient_peak.py	179	test_executed_sgd_steps_never_over_step_and_the_first_is_short_by_its_onset	assert slopes[name][:, k].mean() < upper + 0.15, (name, k + 1, slopes[name][:, k], upper)
+tests/test_held_init_certificates.py	179	test_the_gap_executes	assert max(law.cdf(band[1] / s) - law.cdf(band[0] / s) for s in shift) < 1e-12     # the held init's pass chance
+tests/test_lag_count.py	118	test_the_executed_lift_is_the_derived_lag_count	assert _lift(transform, steps[-1], uses) > 1.3     # the lift past the horizon is not small
+tests/test_lean_differential_elementwise.py	260	test_gate_activations_backward	assert sp[1].item() == 1.0 and sp[0].item() < 1.0
+tests/test_library_api.py	137	test_readme_quickstart_training_learns	assert loss() < 0.8 * first, (first, loss())
+tests/test_lineage.py	1900	test_a_contract_of_maps_plus_a_bias_broadcast_along_c_is_coherent_along_c	assert _growth(g, derivation, "summed", "t", {"c": 16, "b": 16, "h": 2}, draws=32) / 8 ** float(exponent) < 1.15
+tests/test_lineage.py	2049	test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt	assert growth / 16 ** float(exponent) < 1.15
+tests/test_lineage.py	2143	test_two_maps_along_c_over_a_slower_growing_side_are_bounded	assert growth / 8 ** float(exponent) < 1.15, (growth, exponent)
+tests/test_lint_demo.py	333	test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense	assert (leak.max() < 1e-5) if exposed else (leak.min() > 1e-3)
+tests/test_lint_demo.py	333	test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense	assert (leak.max() < 1e-5) if exposed else (leak.min() > 1e-3)
+tests/test_lint_demo.py	390	test_sd3_last_block_text_queries_get_no_gradient_on_the_real_model	assert largest[attention.format(0, "add_q_proj", "weight")] > 1e-6
+tests/test_lint_demo.py	388	test_sd3_last_block_text_queries_get_no_gradient_on_the_real_model	assert all(largest[attention.format(layer, "add_k_proj", part)] > 1e-6
+tests/test_lipschitz.py	137	test_activation_constants_hold_on_a_grid	assert slopes.max() >= act.lipschitz - 1e-4
+tests/test_lipschitz.py	1401	test_composed_certificate_holds	assert change <= lip * TOL + 1e-12, (symbol, change, lip)
+tests/test_measurable.py	309	test_alike_slices_keep_their_energy_spread_as_width_grows	assert all(large[key] / small[key] >= 0.5 for key in small), {k: large[k] / small[k] for k in small}
+tests/test_measurable_controls.py	48	test_zdot_control_a_weight_read_back_on_its_own_transpose	assert 1 - tied[1] <= (1 - tied[0]) / 4 and 1 - untied >= 0.5, (tied, untied)
+tests/test_measurable_controls.py	86	test_activation_gradient_control_a_pre_activation_shifted_off_relus_range	assert ratios[-1.0] < 1e-3 and ratios[0.0] > 0.25, (n, ratios)
+tests/test_measurable_controls.py	86	test_activation_gradient_control_a_pre_activation_shifted_off_relus_range	assert ratios[-1.0] < 1e-3 and ratios[0.0] > 0.25, (n, ratios)
+tests/test_min_width.py	155	test_width_is_the_least_the_claim_certifies	assert n <= min(least.values()) * (1 + 1e-6) + 1, (name, n, least)
+tests/test_min_width.py	206	test_threshold_is_valid_around_the_reported_window	assert cert.width > math.ceil(4 / (delta * (1 - factor ** -2) ** 2)) * 1.1
+tests/test_min_width.py	225	test_moment_enclosure_does_not_assume_monotonicity	assert max(f(rs)) > max(f(0.9), f(1.7)) * 1.001
+tests/test_min_width.py	227	test_moment_enclosure_does_not_assume_monotonicity	assert near[0] <= f(1.0) <= near[1] and float(near[1] - near[0]) < 0.3 * f(1.0)
+tests/test_min_width.py	242	test_moment_enclosure_contains_the_quadrature_over_the_range	assert float(high - low) <= 1e-7 * float(high)
+tests/test_min_width.py	253	test_chain_limit_is_the_claims_kernel_recursion_and_the_prediction_only_the_centre	assert low <= chain.predicted() <= high and high - low < 1e-6 * high
+tests/test_min_width.py	257	test_chain_limit_is_the_claims_kernel_recursion_and_the_prediction_only_the_centre	assert off.limit() == chain.limit() and off.predicted() > 1.4 * chain.predicted()
+tests/test_module_conformance.py	1909	test_a_scalar_added_to_every_class_is_not_read_as_a_silent_zero	assert (grad.norm().item() < 1e-12) is zero, grad.norm()
+tests/test_muon_rank.py	465	test_momentum_history_rank_and_its_lifted_count	assert int((sv > 1e-10).sum()) == t * bp
+tests/test_muon_susceptibility.py	18	test_quintic_range_encloses_and_nearly_attains_the_shipped_polynomials_values	assert lo - 1e-12 <= values.min() and values.max() <= hi + 1e-12      # float evaluation rounds
+tests/test_muon_susceptibility.py	18	test_quintic_range_encloses_and_nearly_attains_the_shipped_polynomials_values	assert lo - 1e-12 <= values.min() and values.max() <= hi + 1e-12      # float evaluation rounds
+tests/test_muon_susceptibility.py	19	test_quintic_range_encloses_and_nearly_attains_the_shipped_polynomials_values	assert hi - lo < values.max() - values.min() + 1e-6
+tests/test_nondegeneracy.py	486	test_a_key_bias_is_invariant_through_the_softmax	assert norms["b_k0"] < 1e-12 and norms["b_k1"] < 1e-12
+tests/test_nondegeneracy.py	486	test_a_key_bias_is_invariant_through_the_softmax	assert norms["b_k0"] < 1e-12 and norms["b_k1"] < 1e-12
+tests/test_nondegeneracy.py	487	test_a_key_bias_is_invariant_through_the_softmax	assert min(norms[n] for n in ("b_q0", "b_v0", "b_q1", "b_v1")) > 1e-6
+tests/test_nondegeneracy.py	538	test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients	assert (grads["s"] < 1e-12 * grads["embed"]) is invariant
+tests/test_nondegeneracy.py	575	test_a_scalar_gain_before_an_eps_dominated_norm_is_trained	assert model.params["s__0"].grad.norm() > 1e-6 * model.params["embed__0"].grad.norm()
+tests/test_nondegeneracy.py	633	test_loss_read_is_not_invariant_despite_a_normalising_consumer	assert model.params["W_gate__0"].grad.norm().item() > 1e-6
+tests/test_nondegeneracy.py	720	test_a_later_block_can_be_copy_null_when_the_first_is_not	assert grad[live] > 1e-6
+tests/test_nondegeneracy.py	721	test_a_later_block_can_be_copy_null_when_the_first_is_not	assert (grad[null] < 1e-9 * grad[live]) if consensus else (grad[null] > 1e-6)
+tests/test_nondegeneracy.py	721	test_a_later_block_can_be_copy_null_when_the_first_is_not	assert (grad[null] < 1e-9 * grad[live]) if consensus else (grad[null] > 1e-6)
+tests/test_norm_eps_dominance.py	472	test_the_shipped_check_does_not_confirm_on_an_undeclared_dense_input_law	assert _executed_attenuation(shipped, 1.0) > 0.99 and _executed_attenuation(shipped, 1e-3) < 0.5
+tests/test_norm_eps_dominance.py	472	test_the_shipped_check_does_not_confirm_on_an_undeclared_dense_input_law	assert _executed_attenuation(shipped, 1.0) > 0.99 and _executed_attenuation(shipped, 1e-3) < 0.5
+tests/test_norm_eps_dominance.py	527	test_the_shipped_check_reads_a_default_eps_at_the_dtype_the_module_runs	assert attenuation < 0.5
+tests/test_norm_eps_dominance.py	535	test_negative_control_the_module_check_refutes_a_default_eps_the_module_attenuates_at	assert attenuation < 0.5
+tests/test_norm_eps_dominance.py	609	test_law_free_does_not_confirm_a_norm_reading_a_stream_an_earlier_block_mixed	assert _ids_attenuation(shipped, {"tokens": iid}) > 0.5
+tests/test_norm_eps_dominance.py	610	test_law_free_does_not_confirm_a_norm_reading_a_stream_an_earlier_block_mixed	assert _ids_attenuation(shipped, {"tokens": _near_constant(4, 8, 64)}) < 0.5
+tests/test_norm_eps_dominance.py	617	test_negative_control_a_position_mix_upstream_of_the_norm_leaves_it_unmeasured	assert _ids_attenuation(shipped, {"tokens": _near_constant(4, 8, 64)}) < 0.5
+tests/test_norm_eps_dominance.py	627	test_law_free_does_not_confirm_a_norm_reading_two_id_inputs_jointly	assert _ids_attenuation(shipped, {"a": a, "b": b}) > 0.5
+tests/test_norm_eps_dominance.py	628	test_law_free_does_not_confirm_a_norm_reading_two_id_inputs_jointly	assert _ids_attenuation(shipped, {"a": a, "b": a}) < 0.5
+tests/test_norm_eps_dominance.py	634	test_negative_control_a_tied_difference_through_a_position_mix_is_unmeasured	assert _ids_attenuation(shipped, {"a": _near_constant(4, 8, 64)}) < 0.5
+tests/test_norm_eps_dominance.py	653	test_a_module_traced_on_a_synthetic_example_is_not_confirmed_by_default	assert ratio.min().item() < 0.5
+tests/test_norm_eps_dominance.py	676	test_law_free_does_not_confirm_a_norm_reading_ids_with_their_positions	assert _ids_attenuation(shipped, {"a": iid}) > 0.5
+tests/test_norm_eps_dominance.py	677	test_law_free_does_not_confirm_a_norm_reading_ids_with_their_positions	assert _ids_attenuation(shipped, {"a": torch.arange(8).expand(4, 8).contiguous()}) < 0.5
+tests/test_norm_eps_dominance.py	1162	test_a_floored_norm_over_a_fixed_entry_count_has_no_base_value	assert _rms(torch.cat([t.detach().flatten() for t in rec["a"]])) < 0.95 * at_mean
+tests/test_norm_eps_dominance.py	1248	test_a_floored_norms_base_value_bounds_a_row_moment_that_does_not_concentrate	assert sum(squares) / len(squares) < 0.8 * base.value ** 2
+tests/test_norm_exact_invariance.py	171	test_the_executed_radial_derivative_of_a_floored_norm_is_rho_times_its_output	assert z.dtype == torch.float64 and 0.98 < rho.min() and rho.max() < 0.995
+tests/test_norm_exact_invariance.py	171	test_the_executed_radial_derivative_of_a_floored_norm_is_rho_times_its_output	assert z.dtype == torch.float64 and 0.98 < rho.min() and rho.max() < 0.995
+tests/test_norm_init_certificate.py	179	test_a_write_equal_to_minus_the_stream_zeroes_every_row_so_only_a_fresh_draw_is_certified	assert at_init["sum"].min() > at_init["embed"].min() / 4 and cancelled["sum"].max() < 1e-24
+tests/test_optimizer_state.py	274	test_an_uncorrected_second_moment_shows_in_its_first_step	assert (first - settled).norm() > 1e-3 * settled.norm()
+tests/test_orthogonaliser.py	76	test_every_orthogonaliser_is_declared_and_adamuon_s_direction_is_not	assert ((first - second) * (a - b)).sum().item() < -0.5
+tests/test_orthogonaliser.py	97	test_the_quintic_witness_is_negative_through_orthogonalise	assert ((oa - ob) * (a - b)).sum().item() < -1e-4
+tests/test_pool_shared_gram.py	101	test_the_certified_moments_at_vanishing_logits_hold_their_wishart_limits	assert high - low <= 1e-8 * low, name
+tests/test_post_filter_descriptor.py	43	_probe_normalises	assert independent or ratio < 0.2 or ratio > 2, (transform, ratio)
+tests/test_precision_range.py	305	test_sparse_lookup_range_consumers_refuse_whole_tensor_rates	assert fractions(FP16, conditional_base, row.power).subnormal < 0.05
+tests/test_precision_range.py	575	test_a_temporal_second_moment_has_no_square_law_window	assert gaussian_bound < 0.0042
+tests/test_precision_range.py	820	test_fp32_null_has_no_events	assert max(vars(fractions(FP32, rms)).values()) < 1e-30
+tests/test_precision_rounding.py	232	test_executed_lifetime_weights	assert corrected > 1.5
+tests/test_precision_stagnation.py	264	test_an_unreachable_stall_level_is_refused_not_a_zero_crossing	assert math.erf(float(E4M3.overflow) / (400 * math.sqrt(2))) < 0.99
+tests/test_precision_stagnation.py	339	test_schedule_tail_closed_forms	assert float(linear.lo - warmup.hi) > 1e-4
+tests/test_precision_stagnation.py	375	test_constant_schedule_does_not_read_an_exact_rne_tie_as_moving	assert math.erf(float(FP16.flush) / (rms * math.sqrt(2))) > 0.5
+tests/test_programs_training.py	178	test_mup_one_step_converges_to_tp4_limit	assert feat_lim > 0.05                                      # Θ(1) feature learning
+tests/test_programs_training.py	535	test_adam_step_converges_to_its_limit	assert feat_lim > 0.05
+tests/test_programs_training.py	548	test_adam_step_converges_to_its_limit	assert err[-1] < 4.0 / math.sqrt(WIDTHS[-1]) + 2e-3, (err, f_lim, feat_lim)
+tests/test_programs_training.py	875	test_relu_limit_preactivation_has_no_atom	assert max(ratios) < 3.0, ratios                     # density near 0 bounded (N(0,1) has 0.4)
+tests/test_programs_training.py	876	test_relu_limit_preactivation_has_no_atom	assert ratios[-1] < 2 * ratios[0] + 0.1, ratios      # no growth as δ → 0: no atom
+tests/test_programs_training.py	877	test_relu_limit_preactivation_has_no_atom	assert ratios[-1] > 0.0                               # non-degenerate (mass near 0 exists)
+tests/test_readout_coherence.py	170	test_the_witness_coefficient_changes_sign_with_the_hidden_step_constant	assert coefficient(witness, 5.0, 1.0) > 0.3 and coefficient(witness, 5.0, 10.0) < -1.0
+tests/test_readout_coherence.py	170	test_the_witness_coefficient_changes_sign_with_the_hidden_step_constant	assert coefficient(witness, 5.0, 1.0) > 0.3 and coefficient(witness, 5.0, 10.0) < -1.0
+tests/test_readout_coherence.py	175	test_the_witness_coefficient_changes_sign_with_the_hidden_step_constant	assert coefficient(fn, first, hidden, adam) > 0.05, (fn, adam, first, hidden)
+tests/test_readout_coherence.py	184	test_the_witness_keeps_its_sign_at_depth_one	assert value > 0.1, (adam, first, value)
+tests/test_readout_coherence.py	201	test_the_coefficient_keeps_its_sign_at_the_derived_exponents_numerically	assert value > 1e-3, (fn, biases, adam, depth, seed, init_in, first, hidden, value)
+tests/test_recurrence.py	156	test_state_is_contracted_and_bounded	assert (A @ x).norm() <= amax * x.norm() + 1e-12 and (A.T @ x).norm() <= amax * x.norm() + 1e-12
+tests/test_recurrence.py	156	test_state_is_contracted_and_bounded	assert (A @ x).norm() <= amax * x.norm() + 1e-12 and (A.T @ x).norm() <= amax * x.norm() + 1e-12
+tests/test_recurrence.py	159	test_state_is_contracted_and_bounded	assert (S.norm(dim=0) <= write / (1 - amax) + 1e-9).all()
+tests/test_recurrence.py	360	test_bounded_decay_gap_survives_the_delta_rule_float32_cast	assert output[0, 1, 0, 0] <= 1.0 + cap
+tests/test_recurrence.py	376	test_certified_decay_gap_rejects_growing_memory	assert torch.all(gate <= 0.5)
+tests/test_recurrence.py	434	test_shipped_decay_cap_preserves_its_lower_bound	assert math.exp(DECAY_LOG_FLOOR) <= 1.0 - DECAY_FLOAT32_GAP
+tests/test_recurrence.py	1720	test_bounded_decay_range_slope_and_numpy_twin	assert (y >= math.exp(DECAY_LOG_FLOOR) - 1e-12).all() and (y <= 1).all()
+tests/test_recurrence.py	1992	test_a_write_strength_past_two_breaks_the_contraction_through_the_shipped_ops	assert bool(read[-1] > 1e6) is grows and bool(read.max() <= c + 1e-9) is not grows
+tests/test_recurrence.py	1992	test_a_write_strength_past_two_breaks_the_contraction_through_the_shipped_ops	assert bool(read[-1] > 1e6) is grows and bool(read.max() <= c + 1e-9) is not grows
+tests/test_roundoff.py	123	test_a_recurrences_roundoff_past_the_base_budget_is_explained	assert bool((relative > 1e-8).all()) and bool(accepted.all())
+tests/test_roundoff.py	133	test_a_planted_mismatch_inside_the_window_passes_and_outside_it_is_refused	assert bool((relative > 1e-8).all()) and verdicts.tolist() == [accepted] * 4
+tests/test_routing.py	256	test_a_normalised_single_selection_gives_the_router_no_gradient	assert (_executed_score_gradient(experts, top, normalize) < 1e-12) is dead
+tests/test_routing.py	822	test_locally_constant_selection_weights_give_the_router_a_zero_gradient	assert largest < 1e-12 if ignored else largest > 1e-3
+tests/test_routing.py	822	test_locally_constant_selection_weights_give_the_router_a_zero_gradient	assert largest < 1e-12 if ignored else largest > 1e-3
+tests/test_routing.py	1519	test_router_dependent_weights_follow_the_routed_count_exponent	assert measured[False]["positions"][0] < 0.5 and measured[False]["experts"][0] < -0.5     # not the graph's P
+tests/test_routing.py	1519	test_router_dependent_weights_follow_the_routed_count_exponent	assert measured[False]["positions"][0] < 0.5 and measured[False]["experts"][0] < -0.5     # not the graph's P
+tests/test_routing.py	3309	test_router_score_activations	assert dy.min() > 0 and dy.max() <= (1.0 if fn == "softplus" else 0.5) + 1e-12
+tests/test_scan.py	117	test_prefix_sum_map_is_well_conditioned	assert singular.min() >= 0.5 and singular.max() <= extent
+tests/test_sde_refutations.py	246	test_the_executed_lion_step_at_a_mixed_clock_follows_the_slow_state_not_a_parameter_only_diffusion	assert steps * lr ** 2 < 1e-2 * limit              # the per-step noise's own variance (|u| <= 1) is negligible
+tests/test_seeded.py	92	test_momentum_growth_is_theta_of_its_regimes	assert 0.5 < min(ratios) and max(ratios) < 1.7         # 0.55 and 1.62 (the golden ratio, at x = 1)
+tests/test_seeded.py	92	test_momentum_growth_is_theta_of_its_regimes	assert 0.5 < min(ratios) and max(ratios) < 1.7         # 0.55 and 1.62 (the golden ratio, at x = 1)
+tests/test_sequence.py	146	test_executed_fixed_vocabulary_retains_its_table_mean_with_small_scores	assert (output - mean).norm() <= bound + 1e-12
+tests/test_sequence.py	420	test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_path	assert -0.375 < kept < -0.05 and kept - null > 0.1, (kept, null)
+tests/test_sequence.py	421	test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_path	assert fits["d attn / attn"] > -0.3
+tests/test_sequence.py	656	test_a_normalised_residual_of_a_lookup_and_an_expanded_scalar_keeps_the_coherent_upper_bound	assert purity >= share.square() - 1e-12  # P >= 1/4, rather than the isotropic 1/d
+tests/test_soap_spread.py	39	test_local_exponent_over_a_finite_range_exceeds_the_asymptote	assert slope(0.8) > float(gs.spread_exponent(0.8)) + 0.1
+tests/test_soap_spread.py	71	test_few_samples_flatten_the_energy	assert few > 1.2 * pop
+tests/test_softmax_moments.py	118	test_peak_grid_and_complement_power_preserve_the_sink_identities	assert e - d <= 1e-4 * d
+tests/test_softmax_moments.py	185	test_the_enclosure_holds_the_two_key_quadrature	assert high - low < 1e-4
+tests/test_spread_attention.py	249	test_derivative_reading_needs_every_weight_bounded	assert 1 / p.square().sum().item() / keys > 0.5 and (v - v.mean()).norm().item() >= 0.5 * v.norm().item()
+tests/test_spread_attention.py	249	test_derivative_reading_needs_every_weight_bounded	assert 1 / p.square().sum().item() / keys > 0.5 and (v - v.mean()).norm().item() >= 0.5 * v.norm().item()
+tests/test_stated_hypotheses.py	131	test_band_criterion_is_labelled_unformalised_and_unverified	assert energy <= 1e-28
+tests/test_step_bound.py	85	test_each_growing_refusal_is_attained_on_the_executed_step	assert step >= 0.99 * attained and step > 1.9 * early, transform.name
+tests/test_step_bound.py	85	test_each_growing_refusal_is_attained_on_the_executed_step	assert step >= 0.99 * attained and step > 1.9 * early, transform.name
+tests/test_stream_reaches_compose.py	90	test_an_additive_pair_reads_zero	assert _additive_null(steps) < 1e3 * torch.finfo(torch.float64).eps
+tests/test_stream_reaches_compose.py	100	test_the_additive_control_fires_when_frozen_parameters_move	assert _additive_null(coord.STEPS) > 0.5
+tests/test_streammix.py	278	test_sinkhorn_follows_deepseeks_kernel_order	assert (p >= 1 / (4 * kappa ** 2) - 1e-6).all() and (p <= kappa ** 2 / 4 + 1e-6).all()
+tests/test_streammix.py	278	test_sinkhorn_follows_deepseeks_kernel_order	assert (p >= 1 / (4 * kappa ** 2) - 1e-6).all() and (p <= kappa ** 2 / 4 + 1e-6).all()
+tests/test_streammix.py	298	test_positive_eps_executed_sinkhorn_has_no_column_logit_gauge	assert torch.linalg.vector_norm(shifted - base).item() > 1e-6
+tests/test_streammix.py	316	test_copied_stream_mixing_gradient_is_column_constant_not_a_row_softmax_gauge	assert logit_grad.square().sum().item() > 1e-16
+tests/test_streammix.py	342	test_permutation_symmetric_logits_keep_a_contracting_copy_defect_only_with_positive_eps	assert all(later < 0.1 * earlier for earlier, later in zip(defect, defect[1:]))
+tests/test_streammix.py	519	test_finite_sinkhorn_obeys_schur_bound	assert torch.all(torch.linalg.matrix_norm(m, ord=2) <= bound + 1e-6)
+tests/test_streammix.py	526	test_finite_sinkhorn_obeys_schur_bound	assert torch.all(ratio <= bound + 1e-6)
+tests/test_streammix.py	548	test_finite_sinkhorn_depth_products_have_uniform_operator_bound	assert (matrix.sum(0) <= 1 + 1e-12).all()
+tests/test_streammix.py	552	test_finite_sinkhorn_depth_products_have_uniform_operator_bound	assert torch.linalg.matrix_norm(product, ord=1) <= 1 + 1e-10
+tests/test_streammix.py	553	test_finite_sinkhorn_depth_products_have_uniform_operator_bound	assert torch.linalg.matrix_norm(product, ord=float("inf")) <= k + 1e-10
+tests/test_streammix.py	554	test_finite_sinkhorn_depth_products_have_uniform_operator_bound	assert torch.linalg.matrix_norm(product, ord=2) <= k ** 0.5 + 1e-10
+tests/test_tangent.py	188	test_a_nearly_normal_gradient_steps_along_its_tangent_part	assert state["tangent_gap"] <= 1e-3 and 1e-10 < state["tangent_share"] < 1e-7      # the noise's 1e-8
+tests/test_tangent.py	225	test_a_gradient_in_the_normal_space_takes_a_zero_step_with_its_share_recorded	assert state["tangent_share"] <= 0.1 * state["tangent_rounding"] or state["tangent_share"] == 0.0
+tests/test_tangent.py	236	test_a_float32_gradient_keeps_its_own_rounding_as_its_tangent_part	assert 1e-9 < state["tangent_share"] < 1e-6 and 1e3 * state["tangent_rounding"] < state["tangent_share"]
+tests/test_tangent.py	261	test_an_unmet_gap_raises_and_records_the_gap_reached	assert state["tangent_iterations"] == 2 and state["tangent_gap"] > 1e-12
+tests/test_tangent.py	289	test_a_stiefel_point_whose_rounding_bound_reaches_one_raises_not_steps_zero	assert normal(w, "stiefel", "matrix", "in").rounding < 0.1
+tests/test_tangent.py	299	test_a_float32_point_raises_at_its_work_dtype_s_rounding_bound	assert normal(w, "stiefel", "matrix", "in").rounding < 1e-8
+tests/test_tangent.py	342	test_executed_steps_are_unit_tangent_steps_and_stay_on_the_manifold	assert state["tangent_gap"] <= 1e-3 and 1 <= state["tangent_iterations"] <= 5000
+tests/test_tangent.py	473	test_a_tied_matrix_takes_a_tangent_step_in_every_use_s_ball	assert (s > 1 + 1e-6) == rescaled
+tests/test_tangent.py	477	test_a_tied_matrix_takes_a_tangent_step_in_every_use_s_ball	assert max(norm_value(use, 0, a) for use in uses) <= 1 + 1e-10
+tests/test_tangent.py	517	test_a_tied_tangent_step_is_within_max_one_c_of_the_optimum_over_every_ball	assert max(norm_value(use, 0, a) for use in norm.uses) <= 1 + 1e-10
+tests/test_tangent.py	605	test_a_tied_matrix_derives_and_executes_a_tangent_step	assert max(norm_value(use, 0, a) for use in geometry.norm.uses) <= 1 + 1e-10
+tests/test_tangent.py	700	test_derived_tangent_muon_executes_on_stiefel_and_descends_at_first_order	assert errors[0] < 1e-3 and errors[1] < errors[0] / 5          # first order: the error shrinks with the step
+tests/test_tangent.py	713	test_the_certificate_s_dual_value_bounds_every_feasible_value_for_a_rank_deficient_x	assert (x * ball.lmo(x)).sum() < ball.dual(x) - 1e-15
+tests/test_tangent.py	728	test_steepest_takes_the_certificate_s_dual_value_from_the_dual_norm	assert state["tangent_gap"] >= 0.5 - 1e-6
+tests/test_tp_exact_zeros.py	466	test_norm_eps_is_always_retained_and_distant_crossovers_are_reported	assert bool(unreached) == reported and all(r > 1e6 for r in unreached)
+tests/test_tp_limit.py	290	_assert_series_converges	assert slope < -0.9 * float(WINDOW + gap), (errors, slope)
+tests/test_tp_limit.py	533	test_muon_core_is_newton_schulz_on_the_span	assert (full - core).norm() / full.norm() < 5e-3
+tests/test_tp_limit.py	1066	test_tp_limit_trains_a_norm_over_executed_axes	assert error(0, 32) < 1e-12
+tests/test_tp_parity.py	377	test_null_calibration_of_the_resolution	assert (statistic(shifted) >= z).double().mean().item() > 0.99
+tests/test_tp_parity.py	395	test_epochs_hold_the_false_alarm_rate_for_any_number_of_tests	assert sum(0.05 / 2 ** (k + 1) for k in range(60)) <= 0.05
+tests/test_tp_particle_noise.py	28	test_dropout_noise_orders_agree_with_the_engine	assert noise["W_out"].engine == Fraction(-1, 2) and noise["W_out"].tp == 0 and noise["W_out"].coef < 0.1
+tests/test_tp_primitives.py	221	test_group_softmax_joint_series_values_and_vjp	assert errors[0] < 2e-5 and errors[1] < errors[0] / 4
+tests/test_tp_primitives.py	1073	test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term	assert first < 1e-3 * second
+tests/test_tp_primitives.py	1286	test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads	assert cmp.rows[(0, ("grad W_v", 0))]["lim"][128] > 1e-3     # block 0's value gradient: a converged nonzero limit
+tests/test_tp_primitives.py	1384	test_scan_prod_gradient_truncation_error_shrinks_at_the_window_rate	assert max(e[2:].max() for e in errors) < 1e-12
+tests/test_tp_primitives.py	2586	test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient	assert rows[2][1] < 1.2 * rows[0][1]                      # the median does not
+tests/test_tp_primitives.py	3560	test_alibi_position_pair_statistics_converge_within_the_quadrature_bound	assert (error <= bound + 1e-12).all()
+tests/test_tp_review_regressions.py	954	test_a_floor_bounds_what_was_pruned	assert math.log(errors[1] / errors[0]) / math.log(1e2) <= float(value.floor.order) + 0.05
+tests/test_tp_trained_reader.py	219	test_adam_with_eps_at_the_gradient_order_carries_the_nonlinear_response_as_executed	assert _cubic_permutation_p(limit, executed) > 0.001
+tests/test_transpose_bounds.py	162	test_an_ordered_transposed_use_lies_in_the_sandwich_and_its_z_dot_term_can_exceed_the_clt_term	assert not own or 2.0 < lo                       # replaced: Z-dot <= CLT, ratio at most 2
+tests/test_transpose_bounds.py	195	test_every_token_of_a_batch_as_large_as_the_width_lies_in_the_per_token_band	assert hi < 2 and 0.5 < lo                   # a sqrt(2) op-scale error leaves the band
+tests/test_two_step_cert.py	127	test_jets_are_the_taylor_coefficients	assert lo - 1e-30 <= r <= hi + 1e-30 and hi - lo < 2e-12, (prog, k, order, lo, hi, r)
+tests/test_unit_traced.py	133	test_a_traced_module_under_the_unit_gauge_is_graph_model_s_unit_scaling	assert gap <= 1e-12 and after <= 1e-12, (gap, after)
+tests/test_unit_traced.py	133	test_a_traced_module_under_the_unit_gauge_is_graph_model_s_unit_scaling	assert gap <= 1e-12 and after <= 1e-12, (gap, after)
+tests/test_unit_traced.py	143	test_the_traced_unit_path_without_unit_execution_is_not_unit_scaling	assert gap > 1e-3 and UNIT_BASE_RATIOS not in stated
+tests/test_update_norms.py	431	test_post_moment_rank_one_gradients_give_rank_one_steps	assert second(row) < 1e-9 and torch.equal(row.sign(), outer)
+tests/test_update_norms.py	434	test_post_moment_rank_one_gradients_give_rank_one_steps	assert second(free) > 1e-2
+tests/test_update_norms.py	475	test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_entry_scale	assert max(entries) <= (1 - t.beta) ** -0.5 and max(entries) / min(entries) < 1.25, (rank, block, entries)
+tests/test_update_norms.py	602	test_an_exactly_flat_polar_factor_keeps_a_coherent_sign_pattern	assert (flat.sign() == sign).double().mean().item() >= 0.999
+tests/test_update_norms.py	603	test_an_exactly_flat_polar_factor_keeps_a_coherent_sign_pattern	assert _op(flat.sign()) / size > 0.6
