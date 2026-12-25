@@ -616,6 +616,7 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
     assert norm.kind == "columns" and [use.slice for use in norm.uses] == THIRDS
     rules = parameterize(derive_for(traced.graph, STILL), STILL)
     model = _Attention(16).double()
+    traced.init_(model, rules, {"width": 16})
     (group,) = [g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=STILL,
                                                base_betas=(0.9, 0.99), reference=traced.bases)
                 if g["name"] == "attn.in_proj_bias"]

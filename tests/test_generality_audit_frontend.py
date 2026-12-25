@@ -316,6 +316,7 @@ def test_a_stack_beside_other_children_of_its_container(build, stack, siblings, 
         assert replace(rule, param=renamed(name), assumes=()) == replace(listed, assumes=()), name
         assert [s.name for s in rule.assumes] == [s.name for s in listed.assumes], name
     scale = {"width": 32, "depth": 4}
+    t.init_(model, rules, scale)
     groups = [[(group["lr"], group["eps"], group["params"][0].shape) for group in t.param_groups(
         model, rules, scale, base_lr=1e-2, base_eps=1e-8, base_betas=(0.9, 0.99), reference=t.bases, stock=True)]
         for t, model, rules in ((traced, build(32, 4), derived[0]), (reference, _Listed(32, 4), derived[1]))]
@@ -365,6 +366,7 @@ def test_parameters_and_buffers_on_a_stack_container_are_outside_its_blocks(buil
     assert all(traced.engine_name(name) == name for name in outside)
     model = build(32, 4)
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    traced.init_(model, rules, {"width": 32, "depth": 4})
     groups = traced.param_groups(model, rules, {"width": 32, "depth": 4}, base_lr=1e-2, base_eps=1e-8,
                                  base_betas=(0.9, 0.99), reference=traced.bases, stock=True)
     assert {id(p) for group in groups for p in group["params"]} == {id(p) for p in model.parameters()}

@@ -93,6 +93,7 @@ def test_frozen_parameters_get_no_group():
     model = frozen_gpt(64, 2)
     frozen = {name for name, p in model.named_parameters() if not p.requires_grad}
     assert frozen == {"h.0.c_attn.weight", "h.0.c_fc.weight", "h.1.c_attn.weight", "h.1.c_fc.weight"}
+    t.init_(model, rules, {"width": 64, "depth": 2})
     groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
                             base_betas=(0.9, 0.99), reference=t.bases)
     assert {g["name"] for g in groups} == {n for n, _ in model.named_parameters()} - frozen
@@ -107,6 +108,7 @@ def test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere():
     t, rules = traced_gpt(ROW_SPHERE)
     assert "wte.weight" in t.transposed and "h.0.c_fc.weight" not in t.transposed
     model = GPT(64, n_layer=2)
+    t.init_(model, rules, {"width": 64, "depth": 2})
     groups = {g["name"]: g for g in t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8,
                                                    optimizer=ROW_SPHERE, base_betas=(0.9, 0.99), reference=t.bases)}
     wte = groups["wte.weight"]
@@ -252,6 +254,7 @@ def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
     t, rules = traced_gpt(ADAM)
     model = GPT(64, n_layer=2)
     ratios = t.ratios({"width": 64, "depth": 2})
+    t.init_(model, rules, {"width": 64, "depth": 2})
     groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=ADAM, base_weight_decay=0.1,
                             base_betas=(0.9, 0.99), reference=t.bases)
     for g in groups:
@@ -284,6 +287,7 @@ def test_base_eps_is_required_where_the_rule_scales_eps():
     t, rules = traced_gpt(ADAM)
     model = GPT(64, n_layer=2)
     with pytest.raises(ValueError, match="rule scales eps.*pass base_eps"):
+        t.init_(model, rules, {"width": 64, "depth": 2})
         t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, base_betas=(0.9, 0.99), reference=t.bases,
                        stock=True)
     t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
@@ -300,6 +304,7 @@ def test_absolute_batch_and_duration_targets_apply_sde_factors():
     model = MLP(64)
     scale = {"width": 64, "batch": 32, "tokens": 8_000}
     ratios = {"width": 2, "batch": 4, "tokens": 8}
+    t.init_(model, rules, scale)
     groups = t.param_groups(model, rules, scale, base_lr=0.2, base_eps=1e-6, base_weight_decay=0.3,
                             base_betas=(0.9, 0.99), reference=t.bases, stock=True)
     for group in groups:
@@ -315,6 +320,7 @@ def test_target_scale_rejects_missing_and_unknown_axes():
     rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=MATCHED_SCALE)
     model = MLP(64)
     with pytest.raises(ValueError, match="missing scaling axis 'tokens'"):
+        t.init_(model, rules, {"width": 64, "batch": 32})
         t.param_groups(model, rules, {"width": 64, "batch": 32}, base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99),
                        reference=t.bases, stock=True)
     with pytest.raises(ValueError, match="unknown scaling axis 'epochs'"):

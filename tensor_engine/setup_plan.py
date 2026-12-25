@@ -126,10 +126,10 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     if multipliers is not None:
         plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
     if groups is not None:
-        if not init:        # groups alone are for a model already set up
-            _require_initialised(model, traced.init_plan(model, rules, scale, init_law, confirmed))
         plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
                                for group in traced._groups(model, rules, scale, groups, confirmed))
+        if not init:        # groups alone are for a model already set up
+            _require_initialised(model, traced.init_plan(model, rules, scale, init_law, confirmed))
     if premises is not None:
         owners = _owners(traced, model, rules, plan, premises)
         plan["qualified_by"] = MappingProxyType({

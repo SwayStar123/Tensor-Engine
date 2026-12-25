@@ -129,6 +129,7 @@ def test_param_groups_check_only_the_coefficients_they_read():
     model = _hourglass(**C, frozen=("merge", "W_b", "split"))
     unread = {**parameterize(frozen_d, ADAM), "W_b.weight": replace(rules["W_b.weight"], eps=Mono.of(batch=1))}
     frozen.set_multipliers(frozen_d.factors, C, factor_branches(frozen_d))
+    frozen.init_(model, unread, C)
     groups = frozen.param_groups(model, unread, C, 1.0, 1.0, reference=B, base_betas=BETAS, stock=True)
     assert {group["name"] for group in groups} == {"W_in.weight", "W_a.weight", "W_out.weight"}
 

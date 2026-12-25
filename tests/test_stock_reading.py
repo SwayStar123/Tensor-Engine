@@ -167,6 +167,7 @@ def test_sgd_momentum_is_each_groups_beta1_and_renders_as_read(momenta):
     reading = read_optimizer(optimizer, traced, model)
     rules = parameterize(derive_for(traced.graph, reading.optimizer), reading.optimizer)
     render = dict(reference={"width": 4}, optimizer=reading.optimizer, stock=True, **reading.bases)
+    traced.init_(model, rules, {"width": 4})
     groups = traced.param_groups(model, rules, {"width": 4}, **render)
     assert {g["name"]: g["momentum"] for g in groups} == \
         {n: momenta[n.endswith("bias")] for n in traced.graph.params}
@@ -295,6 +296,7 @@ def test_momentum_free_sgd_reads_no_beta1():
     traced, model = TRACED(), MLP(4)
     descriptor = read_optimizer(torch.optim.SGD(model.parameters(), lr=0.1), traced, model).optimizer
     rules = parameterize(derive_for(traced.graph, descriptor), descriptor)
+    traced.init_(model, rules, {"width": 4})
     groups = traced.param_groups(model, rules, {"width": 4}, 0.1, reference={"width": 4}, base_betas=(0.9, 0.99),
                                  optimizer=descriptor, stock=True)
     assert {(g["stock"], g["momentum"]) for g in groups} == {("SGD", 0.0)}
@@ -426,6 +428,7 @@ def test_adamw_without_decay_on_biases_and_norms_renders_each_groups_base():
     code = generate(traced, target, rules, scale, **reading.bases, reference=traced.bases,
                     premises=coefficient_premises(derivation))
     traced.apply_multipliers(target, rules, scale)
+    traced.init_(target, rules, scale)
     groups = traced.param_groups(target, rules, scale, **reading.bases, reference=traced.bases, stock=True)
     ratios = traced.ratios(scale)
     own = {n: g for g in _nanogpt_adamw(target).param_groups for n, p in target.named_parameters()

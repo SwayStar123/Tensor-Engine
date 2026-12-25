@@ -353,8 +353,10 @@ def test_generated_groups_render_the_given_base_betas():
                        reference=traced.bases)
     other = generate(traced, MLP(128), rules, scale, 3e-3, 1e-8,
                      premises=coefficient_premises(d), base_betas=(0.8, 0.7), reference=traced.bases)
+    model = MLP(128)
+    traced.init_(model, rules, scale)
     assert [g["betas"] for g in other.groups] == [
-        g["betas"] for g in traced.param_groups(MLP(128), rules, scale, 3e-3, 1e-8, base_betas=(0.8, 0.7),
+        g["betas"] for g in traced.param_groups(model, rules, scale, 3e-3, 1e-8, base_betas=(0.8, 0.7),
                                                 reference=traced.bases, stock=True)]
     assert [g["betas"] for g in other.groups] != [g["betas"] for g in default.groups]
 
@@ -362,8 +364,10 @@ def test_generated_groups_render_the_given_base_betas():
 def test_stock_groups_refuse_betas_outside_the_rules_update_domain():
     """A stock group checks its rendered betas against the claims its class's transform reads."""
     traced, _, rules = _mlp_setup()
+    model = MLP(128)
+    traced.init_(model, rules, {"width": 128})
     with pytest.raises(DerivationError, match="claim step_bound"):
-        traced.param_groups(MLP(128), rules, {"width": 128}, 3e-3, 1e-8, base_betas=(0.9, 0.5),
+        traced.param_groups(model, rules, {"width": 128}, 3e-3, 1e-8, base_betas=(0.9, 0.5),
                             reference=traced.bases, stock=True)
 
 
@@ -421,6 +425,10 @@ def test_init_and_groups_refuse_before_apply_multipliers_and_apply_runs_only_onc
                 operations[order[0]]()
             continue
         for operation in order:
+            if not generated and order.index("groups") < order.index("init") and operation == "groups":
+                with pytest.raises(ValueError, match="call init_"):     # the traced groups read the model's init
+                    operations[operation]()
+                continue
             operations[operation]()
         with pytest.raises(ValueError, match="apply multipliers only once"):
             operations["apply"]()
@@ -611,12 +619,12 @@ def test_constant_map_assumption_and_initialization_survive_randomized_model():
     traced, derivation, rules = mapped_setup()
     assert "regular map of a constant parameter" in [s.name for s in derivation.stated]
     model = MappedGain(64)
-    with torch.no_grad():
-        model.g.normal_()
     assert ("g", "const", 1.0) in traced.init_plan(model, rules, {"width": 64})
     code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                     base_betas=(0.9, 0.99), reference=traced.bases)
     assert ("g", "const", 1.0) in code.init
+    with torch.no_grad():
+        model.g.normal_()
     code.load()["init_"](model)
     assert torch.equal(model.g, torch.ones_like(model.g))
 
