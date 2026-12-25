@@ -770,8 +770,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
     coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
-    Open: `linear_init_coherent`'s last ledger hypothesis (E z_j = 0) is stated by no premise (`OWN_ROW`); E W = 0 and
-    E W_ij^2 W_ij' = 0 from the draw law would replace it.
     Open (2026-12-07): `linear_init_forward` is stated by tied and pretrained graphs (`random forward independence`,
     `vanishing Z-dot`) and by noise reads (`unbuilt change independence`), so per-claim credit needs per-read credit
     or those reads on another claim; the same per-claim rests (`claimRests`) make every graph with a drawn matrix state
