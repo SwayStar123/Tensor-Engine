@@ -2045,7 +2045,7 @@ def test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt():
     g.loss(g.linear(g.contract(a, b, over=(n,), name="summed"), vocab, "head"))
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward["a"]).get("width")
-    assert exponent == Fraction(3, 4)       # n / sqrt(k); the CLT reading is 1/2
+    assert exponent == Fraction(1, 2)       # summed n^0 over a n^-1/2: read coherent; the CLT reading is 0
     growth = _growth(g, derivation, "summed", "a", {"k": 4, "n": 16, "h": 2}, ratios=(4, 64))
     assert growth / 16 ** float(exponent) < 1.15
 

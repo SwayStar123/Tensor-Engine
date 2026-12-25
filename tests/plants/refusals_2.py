@@ -536,7 +536,7 @@ BUILDER = {
     "multiply": (_b(lambda m, q, k: q * k), (
         P_ + "test_a_zero_table_computed_from_a_runtime_extent_is_refused",
         P_ + "test_a_zero_table_that_broadcasts_the_tensor_is_refused",
-        F_ + "test_fixed_table_products_execute_or_reject_reciprocal[2.0-False-reverse_div]",
+        F_ + "test_fixed_table_products_execute_or_reject_reciprocal[2.0-reverse_div]",
         _a("multiply", TABLE_PRODUCT, _overridden(fixed_table_values=lambda real, n, node: [torch.ones(5, 1),
                                                                                            torch.ones(1, 1)])),
         _a("multiply", TABLE_PRODUCT, _wide_table), _b(lambda m, q, k: q / torch.zeros(5, 1)),
@@ -576,7 +576,7 @@ BUILDER = {
         _b(lambda m, q, k: q * q.sum(-1, keepdim=True).repeat_interleave(torch.full((), q.shape[0]), dim=-1)
            .sum(-1, keepdim=True)),
         _b(lambda m, q, k: q + m.q.bias.expand(q.shape[1], -1)))),
-    "lerp": (F_ + "test_mean_equal_shape_broadcast_layout_values_and_both_gradients[False-False-lerp]",
+    "lerp": (F_ + "test_mean_equal_shape_broadcast_layout_values_and_both_gradients[False-lerp]",
              (_b(lambda m, q, k: torch.lerp(q, k, 0.5)),)),
     "canonical_operand": (_b(lambda m, q, k: q @ k.transpose(-1, -2)),
                           ("test_frontend_reach::test_einsum_lowerings_keep_the_users_node_names",)),
@@ -610,15 +610,15 @@ BUILDER = {
     "kept_fraction": (_b(lambda m, q, k: q[..., : m.width // 2]), (_b(lambda m, q, k: q[..., :4]),)),
     "permute": (_b(HEADS_FIRST), (
         _a("permute", HEADS_FIRST, _as_positions(2)),
-        F_ + "test_physical_permutation_rejects_unrepresented_order[False]")),
+        F_ + "test_physical_permutation_rejects_unrepresented_order")),
     "fold_positions": (FOLDED, (_b(lambda m, q, k: q.flatten(1)),)),
     "reduction": (_b(MEAN), (
         _b(lambda m, q, k: q.sum(-1, keepdim=True, dtype=torch.float64 if m.width > 8 else torch.float32)),
-        F_ + "test_mean_explicit_dtype_rejects[False-False]", F_ + "test_mean_cross_build_keepdim_rejects[False]",
+        F_ + "test_mean_explicit_dtype_rejects[False]", F_ + "test_mean_cross_build_keepdim_rejects",
         _a("reduction", MEAN, _overridden(literal=_literal("dim", (2, -1)))),
         _b(lambda m, q, k: q.view(2, 5, 2, m.width // 2).mean((1, 3))),
         F_ + "test_getitem_none_combined_selection_values_shapes_gradients[True-False-selector1]")),
-    "fixed_count": (F_ + "test_spatial_positions_flatten_executes_and_canonicalizes[False]", (
+    "fixed_count": (F_ + "test_spatial_positions_flatten_executes_and_canonicalizes", (
         F_ + "test_adaptive_pooling_rejects_growing_output_with_fixed_input[AdaptiveAvgPool2d-adaptive_avg_pool2d-"
              "False]",)),
     "spatial_unfold": (FOLDED, (
@@ -631,11 +631,11 @@ BUILDER = {
         _b(lambda m, q, k: q.unfold(1, 0, 1).flatten(2)))),
     "pooling": (F_ + "test_spatial_pool_fixed_count_scale_and_parity_rules", (
         F_ + "test_spatial_pooling_rejects_invalid_layout_and_growing_axes[False]",
-        F_ + "test_functional_pool_configuration_varies_rejects[False-False]")),
+        F_ + "test_functional_pool_configuration_varies_rejects[False]")),
     "concat": (_b(lambda m, q, k: torch.cat([q, k], 1)), (
         partial(_ids, lambda m, ids: m.embed(torch.cat([ids, ids], 1))),
         _a("concat", CAT, _overridden(literal=_literal("dim", 7))),
-        F_ + "test_concat_dimension_must_match_exactly_across_builds[False]",
+        F_ + "test_concat_dimension_must_match_exactly_across_builds",
         _b(lambda m, q, k: torch.cat([q, torch.zeros(2, 1, m.width)], 1)),
         _a("concat", CAT, lambda a: [*a[:2], [a[2][0], _node(a, "transpose")]]),
         _a("concat", CAT, lambda a: [*a[:2], [a[2][0], _node(a, "getitem")]]),
@@ -643,7 +643,7 @@ BUILDER = {
         _b(lambda m, q, k: torch.cat([q, torch.ones(2, 5, 3)], -1)),
         _a("concat", FEATURE_CAT, _overridden(position_copies=lambda real, n, node, v, roles, suffix: replace(
             v, axes=[Axis("pos"), *v.axes[1:]]) if suffix == "_part1" else real(n, node, v, roles, suffix))))),
-    "repeat": (F_ + "test_mean_unsqueeze_repeat_shapes_values_input_gradients[feature_chain-False]",
+    "repeat": (F_ + "test_mean_unsqueeze_repeat_shapes_values_input_gradients[feature_chain]",
                (R_ + "test_tensor_repeats_are_refused", _b(lambda m, q, k: q * q[0, 0].view(2, m.width // 2).repeat_interleave(2).sum()))),
     "copies": (_b(COPIES), (
         _b(lambda m, q, k: q.expand(3, 2, 5, m.width).sum(0)), _b(lambda m, q, k: q.repeat(1, 1, 2)))),
@@ -655,8 +655,8 @@ BUILDER = {
         _b(lambda m, q, k: q.mean(1)[:, None].expand(2, 3, m.width)),
         _b(lambda m, q, k: q[:, :, None].expand(-1, -1, q.shape[0], -1).sum(2)))),       # a second batch axis
     "index": (_b(lambda m, q, k: q[:, :, : m.width // 2]), (
-        _b(lambda m, q, k: q[:, :, : q.shape[1]]), F_ + "test_position_selector_variation_reject[int-False]",
-        F_ + "test_growing_position_selection_is_rejected[False-0]",
+        _b(lambda m, q, k: q[:, :, : q.shape[1]]), F_ + "test_position_selector_variation_reject[int]",
+        F_ + "test_growing_position_selection_is_rejected[0]",
         _b(lambda m, q, k: q[:, None][:, :, 1:3, : m.width // 2]),
         _b(lambda m, q, k: q.transpose(0, 1)[None][:, 1:3, 0:1, : m.width // 2]), _b(lambda m, q, k: q[..., ::2]),
         _b(lambda m, q, k: q[:, :, 0, None]), _b(lambda m, q, k: q[:, None][:, :, 2]),
@@ -665,7 +665,7 @@ BUILDER = {
         F_ + "test_handlers_materialize_metadata_layout_or_reject[feature_slice]")),
     "feature_index": (F_ + "test_unbind_last_feature_axis_executes_exactly[-1]", (
         F_ + "test_unbind_varying_selection_is_rejected[last]",
-        F_ + "test_unbind_of_a_growing_axis_is_refused[False--1]",
+        F_ + "test_unbind_of_a_growing_axis_is_refused[-1]",
         _b(lambda m, q, k: q.unbind(1)[0]))),
     "position_crop": (_b(CROP), (
         _b(lambda m, q, k: q[:, None][:, :, 1:4:2]), _b(lambda m, q, k: q[:, None][:, :, 1:9]),
