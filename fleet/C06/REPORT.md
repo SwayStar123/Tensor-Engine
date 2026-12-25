@@ -25,9 +25,9 @@ Fresh-use P_eff of the sign step, n = 2048 (count T on the left; 1/khat^2: relu 
 In-batch P_eff at T = 1600, n = 2048: relu 9.4, gelu 26.9, silu 63.2 against a count of 1600.
 
 - **P1 (cap, sign step): FAIL on the bands.** n >= 1024: every MLP cell inside 10% and one block cell out (silu,
-  n = 1024, T = 400, +20%). n = 256: the 3-seed means scatter (seed sd up to 19%) and the block sits 30-80% above
-  k asin k. Post hoc, 30 seeds: 1/P_fresh = k asin k + kappa1^2 / n_in within 2 standard errors in 21 of 24 cells
-  (worst 2.6), and P_fresh <= 1/khat^2 in all 24 (relu 9.1-9.8, gelu 24-28, silu 44-66). The added term is the
+  n = 1024, T = 400, +20%). n = 256: the 3-seed means scatter (seed sd up to 19%) and the block sits 29-81% above
+  k asin k. Post hoc, 30 seeds: 1/P_fresh = k asin k + kappa1^2 / n_in within 2 standard errors in all 24 cells
+  (worst 1.9), and P_fresh <= 1/khat^2 in all 24 (relu 9.1-9.8, gelu 24-28, silu 44-66). The added term is the
   input-correlation floor the preregistration gave only to the controls; it lowers P_eff, so the cap tightens.
 - **P2 (counted over-counts): PASS.** 1/P_batch = k asin k + B/T within the band in every cell; P_batch / T < 0.5
   from T = 96 and 0.006 for relu at T = 1600.
