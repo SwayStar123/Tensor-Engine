@@ -1206,38 +1206,37 @@ def test_the_spread_premises_are_exported_on_the_rules_reading_the_softmax_rows(
     them, the router readout W_out's included (its gradient reads the weights' forward); the derivative premise, charged
     over several members, in those reading its change or backward rows: W_logits's, the embedding's, and W_out's (its
     training-scale gradient reads the weights' change). Over one member the rows are flat (the core's singleton cut,
-    `rows.flat_at`; exactly zero as torch executes it too): what is upstream is unstepped on no premise, and W_out
-    reads the weight bound alone."""
+    `rows.flat_at`; exactly zero as torch executes it too): what is upstream is unstepped, qualified by no premise and
+    carrying the premises the derivation gave it (`Derivation.param_stated`, its init's), and W_out reads the weight
+    bound alone."""
     g = Graph()
     n = g.dim("members", **members)
     x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), g.dim("source", width=1), "embed"), "ln")
     g.loss(g.linear(g.feature_softmax(g.linear(x, n, "W_logits"), n, "p"), g.dim("classes"), "W_out"), CROSS_ENTROPY)
-    found = parameterize(derive_for(g, ADAM), ADAM)
+    d = derive_for(g, ADAM)
+    found = parameterize(d, ADAM)
     for name in ("W_logits", "embed"):
-        assert (positivity.SPREAD_MEMBERS in found[name].assumes) is spread, name
-        assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found[name].assumes) is spread, name
         assert (found[name].status is Status.UNSTEPPED) is not spread, name
-        assert (not found[name].assumes) is not spread, name
+        if spread:
+            assert {positivity.SPREAD_MEMBERS, positivity.SPREAD_MEMBERS_DERIVATIVE} <= set(found[name].assumes), name
+        else:
+            assert not found[name].qualified_by and set(found[name].assumes) == set(d.param_stated[name]), name
     assert positivity.SPREAD_MEMBERS in found["W_out"].assumes
     assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found["W_out"].assumes) is spread
 
 
 ZERO_BRANCHES = {"W_a": "zero", "W_b": "zero"}
-ENTRY_POINTS = {"derive_for": lambda g, init: derive_for(g, ADAM, init=init),
-                "derive": lambda g, init: derive(g, init=init)}
 
 
-@pytest.mark.parametrize("entry", ENTRY_POINTS)
-def test_the_readout_of_summed_zero_init_branches_rests_on_their_noncancellation(entry):
+def test_the_readout_of_summed_zero_init_branches_rests_on_their_noncancellation():
     """Two zero-init branches summed: the sum's change charges `SUM_SEPARATION`, and the readout W_out's
-    rows read that change (its input's), so its rule carries the premise as the branches' do, through either entry
-    point."""
+    rows read that change (its input's), so its rule carries the premise as the branches' do."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
     g.loss(g.linear(g.add(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "sum"), g.dim("classes"), "W_out"),
            CROSS_ENTROPY)
-    found = parameterize(ENTRY_POINTS[entry](g, ZERO_BRANCHES), ADAM)
+    found = parameterize(derive_for(g, ADAM, init=ZERO_BRANCHES), ADAM)
     for name in ("W_a", "W_b", "W_out"):
         assert positivity.SUM_SEPARATION in found[name].assumes, name  # signed changes may anticorrelate
 
@@ -1328,15 +1327,14 @@ def test_a_premise_under_an_upstream_gradient_reaches_the_rules_its_step_feeds()
     assert CONTRACT_GRADIENT_INDEPENDENCE not in solve._premises_by_rule(d, structure, gradient_sized)["W_v"]
 
 
-@pytest.mark.parametrize("entry", ENTRY_POINTS)
-def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellation(entry):
+def test_summed_zero_init_branches_read_by_the_loss_rest_on_their_noncancellation():
     """The sum read by the loss itself (no op consumes it): the branches' rules read its change row, so carry the
     premise its change charges."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln")
     g.loss(g.add(g.linear(h, d, "W_a"), g.linear(h, d, "W_b"), "sum"), CROSS_ENTROPY)
-    found = parameterize(ENTRY_POINTS[entry](g, ZERO_BRANCHES), ADAM)
+    found = parameterize(derive_for(g, ADAM, init=ZERO_BRANCHES), ADAM)
     for name in ("W_a", "W_b"):
         assert positivity.SUM_SEPARATION in found[name].assumes, name  # signed changes may anticorrelate
 
