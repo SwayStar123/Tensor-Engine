@@ -1735,6 +1735,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "flip_support": "the flip part is zero by definition where the selection stays fixed",
     "floored_domain": "the scalar solver's domain is the nonnegative half-line",
     "forced_response": "u is the response to forcing d under the given block maps",
+    "fourth_moment": "m4 names the entries' fourth moment",
     "generator_range": "the flip sum ranges over a finite set of indices covering all generators of the program",
     "gradient_coordinates": "the displayed coordinates represent the supplied loss differential",
     "gram_eigendecomposition": "V and d give an orthonormal eigendecomposition of the (oriented) Gram matrix",
@@ -1750,6 +1751,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "hidden_index": "the entry being masked lies outside the visible set",
     "history_step": "the witness is indexed by completed updates starting at step one",
     "holder_pair": "p and q are the conjugate exponents of the two norms in Hölder's inequality",
+    "init_std": "s names the init entry RMS the weight's rule sets",
     "instruction_index": "k indexes a program instruction and t an earlier one",
     "interpolation": "the quadratic minorants are indexed by an interpolation parameter in [0, 1]",
     "inverse_order": "the negative moment has order −p with p a positive integer",
@@ -1910,7 +1912,6 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "coefficient_certificate": "claims.coefficient_certificates.verify",
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
     "decay_log_floor": "activations._bounded_decay_core",
-    "drawn_weight": "provenance.drawn",      # a redrawn entry: centred, at its rule's std
     "exchangeable_norm_input": "measurable._sliced",
     "exp_exponent_sign": "claims.lipschitz._growth",
     "fixed_weight_sum": "rulelang.vocabulary.fixes_sums",
@@ -1920,10 +1921,8 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "group_threshold": "fixpoint._least",
     "growing_stack": "lipschitz_growth.blocks_product",
     "homogeneous_activation": "min_width._analyse",
-    "iid_draws": "provenance.drawn",
-    "init_kurtosis": "init_law.stated",      # Gaussian and uniform proved (`ENTRY_KURTOSIS`), others stated
+    "init_entry_law": "init_law.entry_kurtosis",     # None: no law with a proved kurtosis
     "leaky_slope": "activations.member",
-    "lookup_law": "param_geometry.LookupLaw",
     "margin_exponent": "assumptions.Assumptions.__post_init__",
     "mix_weight": "filter_transforms.AdEMAMix.__post_init__",
     "monotone_ranking": "selected_updates.row_keeping_use",
@@ -1934,6 +1933,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "nonpositive_share": "core.witness",  # Propagation refuses any ray with a positive built share
     "norm_epsilon": "primitives.norm.Norm.norm",
     "optimizer_betas": "calculus.check_betas",
+    "orthogonal_draws": "primitives.base.sign_symmetric_draw",     # i.i.d. zero-mean or Haar: no cross moments
     "positive_clip_threshold": "score_clip.ScoreClip.__init__",
     "positive_drop_keep": ("primitives.dropout.Dropout.dropout", "defn.mask.probability"),
     "positive_input_floor": "primitives.act.range_premises",
@@ -1953,6 +1953,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "step_refusal": "core.step_bound",     # growing or unsupported: nonnegative weights and divergence or a support gap
     "tangent_nondegenerate": "tangent.normal",
     "token_tail_parameter": "backward_scale._per_token",
+    "uncorrelated_squares": "init_law.entry_kurtosis",     # None: the law's entries are dependent
     "unit_sinkhorn_columns": "primitives.sinkhorn.Sinkhorn.fixed_sums",
     "use_norm_bound": "max_norm.plan",
 }

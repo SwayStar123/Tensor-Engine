@@ -17,6 +17,7 @@ import functools
 from typing import Callable
 
 from .assumptions import Choice, Stated
+from .claims import LINEAR_INIT_COHERENT
 from .errors import DerivationError
 
 ZERO_MEAN_ALPHA = 1e-9      # `base_law`'s per-parameter false-detection rate under i.i.d. zero-mean Gaussian entries
@@ -29,7 +30,11 @@ class InitLaw(Choice):
     ORTHOGONAL = "orthogonal"
 
 
-ENTRY_KURTOSIS = {InitLaw.GAUSSIAN: 3.0, InitLaw.UNIFORM: 1.8}     # E w^4 / (E w^2)^2 of an i.i.d. entry
+def entry_kurtosis(law: InitLaw | str) -> float | None:
+    """E w^4 / (E w^2)^2 of an i.i.d. entry of ``law``, proved (`claims.LINEAR_INIT_COHERENT`'s facts); None: no fact,
+    as for `ORTHOGONAL`, whose entries are dependent."""
+    fact = f"{InitLaw(law).value}_kurtosis"
+    return float(dict(LINEAR_INIT_COHERENT.constants)[fact]) if fact in LINEAR_INIT_COHERENT.facts else None
 
 
 def matrices(param, numel: Callable, transposed: bool = False) -> tuple[int, int]:

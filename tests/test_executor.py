@@ -527,12 +527,12 @@ def _own_row_approx(graph, model, vocab: int) -> float:
     Measured: the own logit 7% (depth 1) and 11% (depth 4) below its prediction, the others at theirs (200 held-out
     inits)."""
     from tensor_engine.claims import LINEAR_INIT_COHERENT
-    from tensor_engine.init_law import ENTRY_KURTOSIS
+    from tensor_engine.init_law import entry_kurtosis
     head = graph.tensors["unembed"].producer
     rms = model.predicted_rms(16)
     n, s = model.ctx.numel(head.inputs[0].dims), rms["embed"][0]
     rest = n * (rms[graph.tensors["ln_f"].producer.inputs[0].name][-1] ** 2 - s ** 2)
-    full = LINEAR_INIT_COHERENT.evaluate(k=1.0, c=1.0, n=n, s=s, m4=ENTRY_KURTOSIS[model.init_law] * s ** 4, z=rest)
+    full = LINEAR_INIT_COHERENT.evaluate(k=1.0, c=1.0, n=n, s=s, m4=entry_kurtosis(model.init_law) * s ** 4, z=rest)
     mean = LINEAR_INIT_COHERENT.evaluate(k=1.0, c=1.0, n=n, s=s, m4=s ** 4, z=0.0)
     clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0] * model.op_scale[(head, 0)]
     own = vocab * rms["unembed"][0] ** 2 - (vocab - 1) * clt ** 2

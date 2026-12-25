@@ -1,7 +1,7 @@
 """Linear maps: forward at init, zero init (grown part), backward (W^T g).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; proofs in
-`formal/TensorEngine/Proofs/Linear.lean`, the certificate-fact forms (`Claim.facts`) in `Proofs/LinearFacts.lean`."""
+`formal/TensorEngine/Proofs/Linear.lean`, the init laws' (`Claim.facts`) in `Proofs/LinearFacts.lean`."""
 from __future__ import annotations
 
 from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, BACKWARD_ALIGNMENT, OWN_ROW, RANDOM_BACKWARD_INDEPENDENCE,
@@ -11,26 +11,23 @@ from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
 AREA = "Linear"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
-                                 "Mathlib.Probability.Distributions.Gaussian.Real",
-                                 "Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic", "TensorEngine.Ops")
+                                 "Mathlib.Probability.ConditionalProbability",
+                                 "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 LEAN_PROOF = "LinearFacts"
 
-# The certificate-fact forms: every hypothesis is a fact a derivation's certificate carries (`hf_iid_draws`,
-# `hf_drawn_weight`: the weight is an init draw, `provenance.drawn`; `hf_graph_input`: the operand is a graph input,
-# independent of every draw by construction) or a stated premise (`hp_`), so which reads are unconditional is read off
-# the Lean statement's binders.
-_DRAWN_ROW = """
-  ∀ (hr_memlp_two : ∀ j, MemLp (W i j) 2 volume),
-  ∀ (hr_memlp_two : ∀ j, MemLp (x j) 2 volume),
-  ∀ (hf_iid_draws : iIndepFun (W i) volume),
-  ∀ (hf_drawn_weight : ∀ j, ∫ ω, W i j ω = 0 ∧ ∫ ω, (W i j ω) ^ 2 = s ^ 2),"""
-_FORWARD_READ = """
-  ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
-    = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2)
+
+def _entry_law(law: str, constant: str) -> str:
+    """The moments of a weight row's entries drawn from ``law`` (a Lean measure): centred, second moment s^2, kurtosis
+    ``constant``, so the fourth moment is within `linear_init_coherent_second_moment`'s bound C n s^4."""
+    return PROBABILITY + f"""
+  (m n : ℕ) (s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (i : Fin m),
+  ∀ (hr_measurable : ∀ j, AEMeasurable (W i j) volume),
+  ∀ (hf_init_entry_law : ∀ j, Measure.map (W i j) volume = {law}),
+  ∀ j, ∫ ω, W i j ω = 0 ∧ ∫ ω, (W i j ω) ^ 2 = s ^ 2 ∧ ∫ ω, (W i j ω) ^ 4 = {{k_{constant}}} * s ^ 4 ∧
+    ∫ ω, (W i j ω) ^ 4 ≤ {{k_{constant}}} * (n : ℝ) * s ^ 4
 """
-_FORWARD_BINDERS = """
-  (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m),"""
+
 
 LINEAR_INIT_FORWARD = Claim(
     name="linear_init_forward",
@@ -55,8 +52,8 @@ LINEAR_INIT_FORWARD = Claim(
   (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m),
   ∀ (hr_memlp_two : ∀ j, MemLp (W i j) 2 volume),
   ∀ (hr_memlp_two : ∀ j, MemLp (x j) 2 volume),
-  (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
-  (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
+  ∀ (hf_orthogonal_draws : ∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0),
+  ∀ (hd_init_std : ∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2),
   ∀ (hp_random_forward_independence : IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) volume),
   ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
     = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2)
@@ -66,20 +63,6 @@ LINEAR_INIT_FORWARD = Claim(
   (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ ξ) ^ 2))
     = (N ^ ({c0_sigma} * σ + {c0_fan_in} * f + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
 """,
-    facts={
-        # a graph input (fixed, i.e. conditional on the data) read by a drawn weight: independence is proved, no
-        # stated premise is left
-        "graph_input": PROBABILITY + """
-  (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → ℝ) (i : Fin m),
-  ∀ (hr_memlp_two : ∀ j, MemLp (W i j) 2 volume),
-  ∀ (hf_iid_draws : iIndepFun (W i) volume),
-  ∀ (hf_drawn_weight : ∀ j, ∫ ω, W i j ω = 0 ∧ ∫ ω, (W i j ω) ^ 2 = s ^ 2),
-  ∫ ω, (Ops.linear k (fun i' j => W i' j ω) x i) ^ 2 = k ^ 2 * (s ^ 2 * ∑ j, x j ^ 2)
-""",
-        # any other operand: the one hypothesis that is no certificate fact is the stated premise
-        "iid_draws": PROBABILITY + _FORWARD_BINDERS + _DRAWN_ROW + """
-  ∀ (hp_random_forward_independence : IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) volume),""" + _FORWARD_READ,
-    },
     rests=(RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE, VANISHING_Z_DOT),
 )
 
@@ -123,10 +106,10 @@ LINEAR_INIT_COHERENT = Claim(
   (m n : ℕ) (k c s m4 : ℝ) (W : Fin m → Fin n → Ω → ℝ) (z : Fin n → Ω → ℝ) (i : Fin m),
   ∀ (hr_memlp_four : ∀ j, MemLp (W i j) 4 volume),
   ∀ (hr_memlp_two : ∀ j, MemLp (z j) 2 volume),
-  (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
-  (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
-  (∀ j j', j ≠ j' → ∫ ω, (W i j ω) ^ 2 * (W i j' ω) ^ 2 = s ^ 4) →
-  (∀ j, ∫ ω, (W i j ω) ^ 4 = m4) →
+  ∀ (hf_orthogonal_draws : ∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0),
+  ∀ (hd_init_std : ∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2),
+  ∀ (hf_uncorrelated_squares : ∀ j j', j ≠ j' → ∫ ω, (W i j ω) ^ 2 * (W i j' ω) ^ 2 = s ^ 4),
+  ∀ (hd_fourth_moment : ∀ j, ∫ ω, (W i j ω) ^ 4 = m4),
   (∀ j, ∫ ω, z j ω = 0) →
   ∀ (hp_own_row_readout : IndepFun (fun ω j => W i j ω) (fun ω j => z j ω) volume),
   ∫ ω, Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i = k * (c * ((n : ℝ) * s ^ 2)) ∧
@@ -138,33 +121,11 @@ LINEAR_INIT_COHERENT = Claim(
   N ^ κ * (N ^ (ξ - σ) * (N ^ f * (N ^ σ) ^ 2))
     = N ^ ({c0_sigma} * σ + {c0_fan_in} * f + {c0_x} * ξ + {c0_factor} * κ)
 """,
-    facts={
-        # the second-moment reading of the own part (the identity at z = 0, on the executed op): within [1, 1 + C] of
-        # the squared mean the scaling reads, so its RMS exponent is the mean's. Orthogonality, the squares' product
-        # moments and (E w^2)^2 <= E w^4 are proved from the draws; the kurtosis bound is the one hypothesis
-        "second_moment": PROBABILITY + """
-  (m n : ℕ) (k c s m4 C : ℝ) (W : Fin m → Fin n → Ω → ℝ) (i : Fin m),
-  ∀ (hr_memlp_four : ∀ j, MemLp (W i j) 4 volume),
-  ∀ (hf_iid_draws : iIndepFun (W i) volume),
-  ∀ (hf_drawn_weight : ∀ j, ∫ ω, W i j ω = 0 ∧ ∫ ω, (W i j ω) ^ 2 = s ^ 2 ∧ ∫ ω, (W i j ω) ^ 4 = m4),
-  ∀ (hf_init_kurtosis : m4 ≤ C * (n : ℝ) * s ^ 4),
-  (k * (c * ((n : ℝ) * s ^ 2))) ^ 2
-    ≤ ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω) i) ^ 2 ∧
-  ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω) i) ^ 2
-    ≤ (1 + C) * (k * (c * ((n : ℝ) * s ^ 2))) ^ 2
-""",
-        # the kurtosis hypothesis discharged for the Gaussian init law N(0, max v 0): kurtosis 3, so C = 3 at any fan-in n + 1
-        "gaussian_kurtosis": """
-∀ (v : ℝ) (n : ℕ),
-  ∫ x, x ^ 4 ∂(gaussianReal 0 v.toNNReal) = 3 * (∫ x, x ^ 2 ∂(gaussianReal 0 v.toNNReal)) ^ 2 ∧
-  ∫ x, x ^ 4 ∂(gaussianReal 0 v.toNNReal) ≤ 3 * ((n + 1 : ℕ) : ℝ) * (∫ x, x ^ 2 ∂(gaussianReal 0 v.toNNReal)) ^ 2
-""",
-        # and for the uniform init law U(-a, a) (density 1 / (2 a) on the interval): kurtosis 9/5
-        "uniform_kurtosis": """
-∀ (a : ℝ) (n : ℕ),
-  (∫ x in (-a)..a, x ^ 4) / (2 * a) = 9 / 5 * ((∫ x in (-a)..a, x ^ 2) / (2 * a)) ^ 2 ∧
-  (∫ x in (-a)..a, x ^ 4) / (2 * a) ≤ 9 / 5 * ((n + 1 : ℕ) : ℝ) * ((∫ x in (-a)..a, x ^ 2) / (2 * a)) ^ 2
-""",
+    constants=(("gaussian_kurtosis", F(3)), ("uniform_kurtosis", F(9, 5))),
+    facts={     # an init law's kurtosis E w^4 / (E w^2)^2 (`init_law.entry_kurtosis`): the evaluator's m4 over s^4
+        "gaussian_kurtosis": _entry_law("gaussianReal 0 (s ^ 2).toNNReal", "gaussian_kurtosis"),
+        "uniform_kurtosis": _entry_law("ProbabilityTheory.cond volume (Set.Icc (-(√3 * s)) (√3 * s))",
+                                       "uniform_kurtosis"),
     },
     rests=(OWN_ROW,),
 )
@@ -259,22 +220,6 @@ LINEAR_LOOKUP_ROWS = Claim(
   (ρ ≤ C * N ^ ({c0_share} * s) ∨ ρ ≤ C * N ^ ({c1_uses} * u)) →
   ρ ≤ C * N ^ max ({c0_share} * s) ({c1_uses} * u)
 """,
-    facts={
-        # identity and exponent reading composed on a one-hot graph input: the only hypothesis that is not a
-        # definition is the encoding's share law or the one-use floor (`param_geometry.LookupLaw`, which also carries
-        # what the law rests on where the table grows)
-        "graph_input": """
-∀ (m V U : ℕ) (k B N s u C : ℝ) (ids : Fin U → Fin V) (g : Fin U → Fin m → ℝ) (c : Fin V → ℕ),
-  ∀ (hd_scale_base : 1 ≤ N),
-  ∀ (hd_lookup_multiplicity : ∀ t, c t = (Finset.univ.filter (fun u => ids u = t)).card),
-  ∀ (hd_norm_envelope : 0 ≤ B ∧ ∀ u, (∑ i, g u i ^ 2) / (m : ℝ) ≤ B),
-  ∀ (hf_lookup_law : ∀ t, (c t : ℝ) / (U : ℝ) ≤ C * N ^ ({c0_share} * s) ∨
-    (c t : ℝ) / (U : ℝ) ≤ C * N ^ ({c1_uses} * u)),
-  ∀ t, (∑ i, Ops.linearWeightVjp k (fun u i' => g u i' / (U : ℝ))
-      (fun u => (Pi.single (ids u) (1 : ℝ) : Fin V → ℝ)) i t ^ 2) / (m : ℝ) ≤
-    (C * N ^ max ({c0_share} * s) ({c1_uses} * u)) ^ 2 * (k ^ 2 * B)
-""",
-    },
 )
 
 LINEAR_BACKWARD_ADJOINT = Claim(
@@ -318,9 +263,9 @@ LINEAR_BACKWARD_RANDOM = Claim(
   (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → Ω → ℝ) (j : Fin n),
   ∀ (hr_memlp_two : ∀ i, MemLp (W i j) 2 volume),
   ∀ (hr_memlp_two : ∀ i, MemLp (g i) 2 volume),
-  (∀ i i', i ≠ i' → ∫ ω, W i j ω * W i' j ω = 0) →
-  (∀ i, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
-  IndepFun (fun ω i => W i j ω) (fun ω i => g i ω) →
+  ∀ (hf_orthogonal_draws : ∀ i i', i ≠ i' → ∫ ω, W i j ω * W i' j ω = 0),
+  ∀ (hd_init_std : ∀ i, ∫ ω, (W i j ω) ^ 2 = s ^ 2),
+  ∀ (hp_random_backward_independence : IndepFun (fun ω i => W i j ω) (fun ω i => g i ω) volume),
   ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2
     = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
 """,
@@ -329,19 +274,6 @@ LINEAR_BACKWARD_RANDOM = Claim(
   (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))
     = (N ^ ({c0_sigma} * σ + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)) ^ 2
 """,
-    facts={
-        # a drawn weight's column: the one hypothesis that is no certificate fact is the stated premise (the regime)
-        "iid_draws": PROBABILITY + """
-  (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → Ω → ℝ) (j : Fin n),
-  ∀ (hr_memlp_two : ∀ i, MemLp (W i j) 2 volume),
-  ∀ (hr_memlp_two : ∀ i, MemLp (g i) 2 volume),
-  ∀ (hf_iid_draws : iIndepFun (fun i => W i j) volume),
-  ∀ (hf_drawn_weight : ∀ i, ∫ ω, W i j ω = 0 ∧ ∫ ω, (W i j ω) ^ 2 = s ^ 2),
-  ∀ (hp_random_backward_independence : IndepFun (fun ω i => W i j ω) (fun ω i => g i ω) volume),
-  ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2
-    = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
-""",
-    },
     regime=RANDOM_BACKWARD_INDEPENDENCE,     # about g's dependence on W0, not a growing sum: no `over`, any fan-out,
     rests=(RANDOM_BACKWARD_INDEPENDENCE,),
 )
@@ -495,8 +427,12 @@ CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LIN
           LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED, GROUPED_MEMBER_SUM)
 
 # further Lean theorems whose axioms the tests check: the round-1 statements (fixed input, independent mean-zero
-# weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input)
-EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent")
+# weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input);
+# `linear_init_coherent_second_moment*`: read by no rule; the RMS of the own part is its mean (the scale
+# LINEAR_INIT_COHERENT's exponent reads) within a constant at a kurtosis bounded by C n, so under both i.i.d. init laws
+EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent",
+                                   "linear_init_coherent_second_moment", "linear_init_coherent_second_moment_gaussian",
+                                   "linear_init_coherent_second_moment_uniform")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

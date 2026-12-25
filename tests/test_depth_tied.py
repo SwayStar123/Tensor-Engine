@@ -808,7 +808,7 @@ def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law, init_law):
     """Through `GraphModel`: a gain, a norm's gain and a normalised residual's step start at one value, or, under a
     traced "normal" law, are drawn from the selected init law at that value's RMS (kurtosis 3 Gaussian, 9/5 uniform;
     an orthogonal draw is a random direction), as `differs_at_init` reads them."""
-    from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw
+    from tensor_engine.init_law import InitLaw, entry_kurtosis
     g, params = _drawn_parameters(law, init_law)
     _, constant = _drawn_parameters(None, init_law)
     tests = 3 * len(params)                             # mean, rms and kurtosis of each parameter
@@ -822,7 +822,7 @@ def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law, init_law):
         if InitLaw(init_law) == InitLaw.ORTHOGONAL:     # one random direction: its norm is exactly the scale's
             assert abs(p.norm() / (constant[name][0] * len(p) ** 0.5) - 1) < 1e-4, name
         else:
-            entry = ENTRY_KURTOSIS[InitLaw(init_law)]
+            entry = entry_kurtosis(init_law)
             # the mean square of iid entries about the known mean 0: its exact law (chi^2_n / n for a Gaussian)
             n = len(p)
             low, high = (bands.uniform_mean_square(n, tests) if InitLaw(init_law) == InitLaw.UNIFORM

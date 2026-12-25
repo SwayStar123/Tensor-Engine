@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from .claims import LINEAR_INIT_COHERENT
 from .graph import Graph, Op
-from .init_law import ENTRY_KURTOSIS, InitLaw
+from .init_law import InitLaw, entry_kurtosis
 from .param_geometry import is_lookup_input
 from .primitives import of
 from .primitives.base import Moments, Passes, init_value, unknown_value, weight_std
@@ -79,7 +79,7 @@ class OwnRow:
         per_entry = u[0] ** 2 / ctx.numel(s.inputs[0].dims) if is_lookup_input(s.inputs[0]) else u[0] ** 2   # ms(u)
         own = row ** 2 * per_entry                                # E[c_i^2] over the outputs
         ms = LINEAR_INIT_COHERENT.evaluate(k=ctx.factor(t), c=math.sqrt(own), n=n, s=sigma,
-                                           m4=ENTRY_KURTOSIS[law] * sigma ** 4, z=n * (x[0] ** 2 - own * sigma ** 2))
+                                           m4=entry_kurtosis(law) * sigma ** 4, z=n * (x[0] ** 2 - own * sigma ** 2))
         return math.sqrt(ms), (clt ** 2 * rho + (ms - clt ** 2) * u[1]) / ms
 
 

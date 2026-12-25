@@ -32,7 +32,7 @@ import torch.nn.functional as F
 from .assumptions import Assumptions
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
-from .init_law import ENTRY_KURTOSIS, InitLaw
+from .init_law import InitLaw, entry_kurtosis
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
 from . import roles
@@ -302,8 +302,8 @@ class GraphModel(torch.nn.Module):
         init law's fourth moment, of independent entries only."""
         rows = own_rows(self.graph, init_provenance(self.graph, self.derivation_init))
         law = f"its rows are drawn by the {self.init_law.value} law, whose entries are not independent"
-        return {name: row if row.missing or self.init_law in ENTRY_KURTOSIS else replace(row, missing=law)
-                for name, row in rows.items()}
+        independent = entry_kurtosis(self.init_law) is not None
+        return {name: row if row.missing or independent else replace(row, missing=law) for name, row in rows.items()}
 
     @cached_property
     def unpredicted(self) -> dict[str, str]:
