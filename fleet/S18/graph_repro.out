@@ -1,0 +1,18 @@
+self_gate adam: FirstStepRefused: prod: mul reads W1 and s as independent at init, but both read 'W1', 'x' at the same coordinates: its first-step constant has no rule for correlated operands
+self_gate sgd: FirstStepRefused: prod: mul reads W1 and s as independent at init, but both read 'W1', 'x' at the same coordinates: its first-step constant has no rule for correlated operands
+self_sum adam: FirstStepRefused: sum: add reads W1 and r as independent at init, but both read 'W1', 'x' at the same coordinates: its first-step constant has no rule for correlated operands
+self_sum sgd: FirstStepRefused: sum: add reads W1 and r as independent at init, but both read 'W1', 'x' at the same coordinates: its first-step constant has no rule for correlated operands
+relu_input adam W_out: predicted 43.146 measured 41.44 +- 0.88 ratio 1.041 (seed blocks 1.031, 1.030, 1.063)
+relu_input adam W2: predicted 105.98 measured 98.969 +- 2 ratio 1.071 (seed blocks 1.041, 1.048, 1.128)
+relu_input adam W1: predicted 28.49 measured 25.888 +- 0.65 ratio 1.100 (seed blocks 1.079, 1.084, 1.141)
+  stated: ['gaussian backward law', 'backward CLT constant', 'target mean independence', 'independent input coordinates']
+relu_input sgd W_out: predicted 7.953 measured 8.0303 +- 0.31 ratio 0.990 (seed blocks 0.964, 0.945, 1.072)
+relu_input sgd W2: predicted 8.6062 measured 8.508 +- 0.33 ratio 1.012 (seed blocks 0.952, 0.954, 1.153)
+relu_input sgd W1: predicted 2.1458 measured 2.0781 +- 0.1 ratio 1.033 (seed blocks 1.005, 0.979, 1.125)
+  stated: ['gaussian backward law', 'backward CLT constant', 'target mean independence', 'independent input coordinates']
+embed_relu adam W_out: predicted 38.085 measured 36.446 +- 0.94 ratio 1.045 (seed blocks 1.074, 0.981, 1.087)
+embed_relu adam embed: predicted 2.6741 measured 2.1928 +- 0.073 ratio 1.219 (seed blocks 1.275, 1.134, 1.260)
+  stated: ['gaussian backward law', 'backward CLT constant', 'target mean independence', 'first-step coherence ratios', 'independent input coordinates']
+embed_relu sgd W_out: predicted 7.8906 measured 9.3832 +- 0.61 ratio 0.841 (seed blocks 0.891, 0.705, 0.974)
+embed_relu sgd embed: predicted 0.12014 measured 0.13876 +- 0.0089 ratio 0.866 (seed blocks 0.912, 0.757, 0.955)
+  stated: ['gaussian backward law', 'backward CLT constant', 'target mean independence', 'independent input coordinates']

@@ -1,0 +1,29 @@
+A. expected_l1 (step_constants.py:1213): K uses whose inputs are correlated, signals independent
+  K=4 rho_x=0.5 (effective_uses 4.00): engine 1.5000  MC 1.4566, 1.4588, 1.4592  engine/MC 1.030, 1.028, 1.028
+  K=4 rho_x=1.0 (effective_uses 4.00): engine 1.5000  MC 1.2718, 1.2728, 1.2737  engine/MC 1.179, 1.178, 1.178
+  K=16 rho_x=0.5 (effective_uses 16.00): engine 3.1421  MC 3.0200, 3.0221, 3.0246  engine/MC 1.040, 1.040, 1.039
+B. expected_l1 (1213) / gamma_root (886): relu input at K uses (energy has an atom at 0; Gamma-matched)
+  K=2: engine 0.6078  MC 0.5674, 0.5688, 0.5687  engine/MC 1.071, 1.068, 1.069
+  K=3: engine 0.8059  MC 0.7727, 0.7731, 0.7734  engine/MC 1.043, 1.042, 1.042
+  K=4: engine 0.9725  MC 0.9465, 0.9467, 0.9474  engine/MC 1.027, 1.027, 1.026
+  K=8: engine 1.4775  MC 1.4667, 1.4663, 1.4672  engine/MC 1.007, 1.008, 1.007
+C. sum_root (951-962): lookup column selected by c uses, signal g * relu'(z) (kurtosis 6): clipped Edgeworth
+  c=2: engine 0.7480  MC 0.6811, 0.6813, 0.6807  engine/MC 1.098, 1.098, 1.099
+  c=3: engine 0.9365  MC 0.8944, 0.8947, 0.8954  engine/MC 1.047, 1.047, 1.046
+  c=4: engine 1.0931  MC 1.0677, 1.0671, 1.0682  engine/MC 1.024, 1.024, 1.023
+C'. sum_root: the cross-entropy two-point signal p - onehot (a lookup straight into the logits), V=100
+  c=2 (kurtosis 98.0): engine 0.0561  MC 0.0396, 0.0396, 0.0386  engine/MC 1.418, 1.417, 1.454
+  c=3 (kurtosis 98.0): engine 0.0688  MC 0.0586, 0.0587, 0.0582  engine/MC 1.173, 1.171, 1.182
+  c=4 (kurtosis 98.0): engine 0.0794  MC 0.0771, 0.0776, 0.0766  engine/MC 1.029, 1.023, 1.036
+D. block_rank_one_step columns (1690): ||delta||_2 of one use's cross-entropy signal, entries read independent
+  V=8: engine 0.8643  MC 0.9354, 0.9354, 0.9354  engine/MC 0.924, 0.924, 0.924
+  V=100: engine 0.8848  MC 0.9950, 0.9950, 0.9950  engine/MC 0.889, 0.889, 0.889
+E. ParamStep.gain on a sphere (1875): E<G,T(G)> / sqrt(E||T(G)||^2) read as E[<G,T(G)> / ||T(G)||] (SGD, T = G)
+  rows=4 cols=4 K=1: engine 4.0000  MC 3.5239, 3.5232, 3.5379  engine/MC 1.135, 1.135, 1.131
+  rows=16 cols=16 K=1: engine 16.0000  MC 15.4557, 15.4976, 15.4918  engine/MC 1.035, 1.032, 1.033
+  rows=64 cols=64 K=1: engine 64.0000  MC 63.4046, 63.4058, 63.5746  engine/MC 1.009, 1.009, 1.007
+  rows=16 cols=16 K=4: engine 32.0000  MC 31.6702, 31.6810, 31.7627  engine/MC 1.010, 1.010, 1.007
+F. Elementwise.first_step whole vector (calculus.py:1740): sqrt(numel E||g||^2) for E[sqrt(numel) ||g||]
+  numel=1: engine 1.0000  MC 0.7976, 0.7972, 0.7986  engine/MC 1.254, 1.254, 1.252
+  numel=2: engine 2.0000  MC 1.7718, 1.7716, 1.7722  engine/MC 1.129, 1.129, 1.129
+  numel=8: engine 8.0000  MC 7.7526, 7.7535, 7.7555  engine/MC 1.032, 1.032, 1.032
