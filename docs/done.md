@@ -3282,9 +3282,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   with one scalar c keeps the sign split, and rms(u) = Theta(1) on a use with no carried selection and no member dim
   (`selected_updates._trained_uses`), stated as `summed router update` at every reading that keeps one. HyperP's 80
   refused lines on Kimi K3 are discharged with unchanged exponents. Still refused: routed members, uses carrying a
-  selection, parameters with the member dim, aligned whole-step steps, a flat router without the selection on its rows.
+  selection, parameters with the member dim, one-hot lookups, aligned whole-step steps, a flat router without the
+  selection on its rows.
 - **A mixing's logits read the doubly centred cotangent (2026-12-25, F200-T27).** A producer that centres its targets
-  at a uniform output (`Primitive.centres_targets`: an alternating projection) passes the hyper-residual's and a
+  at a uniform output (`alternating.centres_targets`: a fixed-size projection) passes the hyper-residual's and a
   square mix's source-centred gradient at the output gradient's centred part, and the target-constant part at the
   mixing's relative deviation from uniform (`copies.doubly_centred`, `doubly centred mixing cotangent`). Exact
   Sinkhorn: Adam's logit eps n^-1 -> n^-3/2 at the gates' init spread, lr and SGD rows unchanged; drawn gate biases

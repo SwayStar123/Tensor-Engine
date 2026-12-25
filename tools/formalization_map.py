@@ -863,8 +863,8 @@ ASSUMPTION_DISPOSITIONS = {
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),
     "unsplit router update": ("open, decided failed (`Derivation.decided`) — an independent, fractional or whole-step "
-                              "rescaled aligned router update, or a whole-step rescaled sign one reaching only the "
-                              "selected members' entries, over a growing k or N lacks a derived bound on the "
+                              "rescaled aligned router update, or a whole-step rescaled sign one leaving entries untouched, "
+                              "over a growing k or N lacks a derived bound on the "
                               "weights' change"),
     "rescaled routed update": ("open, decided failed, never stated (`Derivation.decided`) — a routed member's sign or "
                                "aligned step rescaled by a size of the whole step over a selection that is not fixed "

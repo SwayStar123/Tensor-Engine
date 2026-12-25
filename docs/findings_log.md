@@ -21,8 +21,8 @@ numpy-only).
 F200-T17. The 80 refused HyperP lines on Kimi K3 were AdamH mixer matrices upstream of the MoE scores, not the router.
 dW = c u with one scalar c keeps every reading linear in dW split as u's; only rms(u) enters, Theta(1) where every
 entry of the sign direction is live (exactly 1 at step one). The touched-share argument (rms(u)^2 = 1 - (1 - k/N)^(TP))
-applies only where the step reaches selected members' entries, which stay refused, as do aligned whole-step steps
-(rms(u) reads ||G||_F). Golden: 80 refusals discharged, no exponent moved. Stated, not derived: rms(u) bounded below
+applies wherever the step leaves entries untouched (selected members' entries, a one-hot lookup's unseen rows), which
+stay refused, as do aligned whole-step steps (rms(u) reads ||G||_F). Golden: 80 refusals discharged, no exponent moved. Stated, not derived: rms(u) bounded below
 past step one.
 
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master

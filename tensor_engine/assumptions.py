@@ -2030,14 +2030,13 @@ SUMMED_ROUTER_UPDATE = Stated(
     "output gradient is read as an upper bound and the rest as an uncorrelated sum. An aligned update sums the "
     "position-wise descents, a sign update changes their direction, and a polar update recovers the descent at low "
     "rank (`polar router rows`). A sign step rescaled by a size of the whole step (dW = c u, one scalar c) on a dense "
-    "use (no selection carried, no member dim in its parameter) is read as its sign step: rms(u) = Theta(1) is "
-    "assumed, exact at step one where no entry's gradient is exactly zero (a lookup's unseen rows are not detected) "
-    "and the sign structure's own premise after.")
+    "use (no selection carried, no member dim in its parameter, no one-hot lookup) is read as its sign step: rms(u) = "
+    "Theta(1), exact at step one (rms(sign G) = 1) and the sign structure's own premise after.")
 
 UNSPLIT_ROUTER_UPDATE = Stated(
     "unsplit router update",
     "A router with an independent or fractional update, a whole-step rescaled aligned one, or a whole-step rescaled "
-    "sign one reaching only the selected members' entries (a carried selection, a member dim in its parameter), over "
+    "sign one leaving entries untouched (a carried selection, a member dim in its parameter, a lookup), over "
     "growing k or N, or a flat update producing the member dim without the carried selection. The weights' change "
     "lacks a derived bound. "
     "Its coefficients are refused (`NotDerived`) and the obligation recorded failed (`Derivation.decided`).")

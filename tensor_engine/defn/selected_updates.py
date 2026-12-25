@@ -10,7 +10,7 @@ from ..assumptions import (FIXED_COUNT_ROUTER_UPDATE, SPREAD_ROUTING, SUMMED_ROU
 from ..exponents import ONE
 from ..graph import Graph, Op, Tensor
 from ..primitives.base import ALL, LOCAL, PARAM, POSITIVE, entry_floor
-from . import evidence, term
+from . import evidence, structure, term
 from .memo import dependent, term_for
 
 
@@ -100,15 +100,17 @@ def _trained_uses(op: Op, assumptions, routed: bool) -> Iterator[tuple[Op, Struc
     by the update structure their executed step keeps. A step rescaled by a size of the whole step
     (`Assumptions.fraction_steps`) is dW = c u with one scalar c: every reading linear in dW keeps u's split and only
     rms(u) enters. A sign u on a dense use keeps its structure (`SUMMED_ROUTER_UPDATE` states rms(u) = Theta(1)).
-    Where the step reaches only selected members' entries (a routed member, a carried selection, the route's member
-    dim in the parameter) rms(u) reads the touched share, and an aligned u's reads the gradient's size: `RESCALED`."""
+    Where the step leaves entries untouched (a routed member, a carried selection, the route's member dim in the
+    parameter, a one-hot lookup's unseen rows) rms(u) reads the touched share, and an aligned u's reads the gradient's
+    size: `RESCALED`."""
     from ..solve import upstream_ops
     read = binding(op)
     rescaled = set(assumptions.fraction_steps)
     for use in upstream_ops([read.values if routed else read.scores]):
         if use.param is not None and use.param.trainable and (not routed or "support_over" in use.attrs):
             how = rules.param_structure(use, assumptions)
-            sparse = routed or "support_over" in use.attrs or read.axis in use.param.shape
+            sparse = (routed or "support_over" in use.attrs or read.axis in use.param.shape
+                      or structure.use(use).lookup)
             lost = use.param.name in rescaled and how in SPLIT_STRUCTURES and (sparse or how != Structure.SIGN)
             yield use, f"{how.value}{RESCALED}" if lost else how
 

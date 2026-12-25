@@ -979,16 +979,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     +0.47 .. +0.58 and +0.24 .. +0.43. Open:
     (a) the first-step check compares a gate use's step-one change with trained-scale exponents; compare it term by
     term with step-one exponents (m_0 dalpha at -1/2; its fault lr x width^-1/2) and register the cumulative
-    multi-step check (fault lr x width^1/2); (b) PR #501's base_res rows: the doubly centred cotangent is a rule
-    (`copies.doubly_centred`, findings 2026-12-25) and sizes an exact (eps = 0) Sinkhorn's logit eps at n^-3/2, but
-    the replica's Sinkhorn has eps = 1e-6 and its logits keep eps n^-1/2: `alternating._source_constant` bounds the
-    column defect's leak by eps x the whole cotangent at a width-flat constant. Open: read that leak at the mixing's
-    relative deviation from uniform (at uniform it is (eps / (1 + eps))^sweeps per column step) and locate its
-    crossover against the doubly centred part (measured -1.35 .. -1.64); formalise `doubly centred mixing cotangent`
-    (stated, a theorem on paper); which of the three half-powers returns in training, and when (SGD keeps the
-    trained-bound lr, `attainment step undetermined`). The collapse read's fn.weight eps is n^-1 already (measured
-    -0.97 .. -1.04). Three MoE rows' float32 rounding share (26 .. 48% at alpha0 = 0.01, the executed cotangent's) is
-    a precision floor;
+    multi-step check (fault lr x width^1/2); (b) PR #501's base_res and enc_collapse rows: derive the mixing logits'
+    gradient from the doubly centred cotangent <dg_k, D_j> and the collapse read's from <g_y, D_k> (measured base_res
+    -1.35 .. -1.64, fn.weight -0.97 .. -1.04, against the engine's width-flat L^-1), the copy spreads at the gates'
+    init spread (n^-1/2); three MoE rows' float32 rounding share (26 .. 48% at alpha0 = 0.01, the executed
+    cotangent's) is a precision floor;
     (c) the decoder router's n^-0.43 is its own step before its sign meeting plus W0 dx (n^-1/2, no lr in it): no
     refutation, but the own step misses the declared P_eff by 2.6-8.9 SE (findings 2026-12-02). Next: land the reading
     that floors such a row at its dropped term where its own row is decided and two-sided (branch
@@ -1004,10 +999,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     lost): 394 rows rested on its pseudo-queries' meetings, now placed at most 6.27x (O31; the reads' own rows stay
     undetermined), 6 on the dense meetings (6.25x): both inside the 8x .. 32x sweep, whose run is owed (findings
     2026-12-01).
-    (e) whole-step sign steps upstream of a route's scores are read as their sign step on a dense use (`summed
-    router update`, findings 2026-12-25). Open: rms(u) bounded below past step one is the sign structure's premise,
-    not derived; a parameter with untouched entries for a reason other than a route (a lookup table's unseen rows) is
-    not detected; an aligned whole-step step needs the ||G||_F line and stays refused;
   - **O31 A depth read's P_eff: its premise unchecked, no lower end (2026-12-01).** Derived: 1 <= P_eff <= uses x
     (sources - 1) on the rows behind its one normaliser, in the conditional Gaussian sign model, at the build its
     counts were read at (findings 2026-12-01). Open: (a) `ISOTROPIC_ACTION_COTANGENTS` (the cotangent's direction in

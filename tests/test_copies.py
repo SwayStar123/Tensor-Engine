@@ -15,7 +15,7 @@ from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
-from tensor_engine.primitives.base import Primitive
+from tensor_engine.defn import alternating
 from tensor_engine.primitives.expand import expand_copies
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -711,7 +711,7 @@ def test_an_init_deviation_through_a_shared_zero_init_map_is_exactly_zero_at_ini
 def _mixing_rules(optimizer, monkeypatch=None, **graph):
     """The conformance graph's mixing-logit rules; ``monkeypatch``: with no producer centring its targets (the plant)."""
     if monkeypatch is not None:
-        monkeypatch.setattr(Primitive, "centres_targets", lambda self, op: False)
+        monkeypatch.setattr(alternating, "centres_targets", lambda primitive, op: False)
     d = derive_for(conformance_graph(**graph), optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
     return d, {name: SimpleNamespace(lr=rules[name].lr, eps=rules[name].eps) for name in ("W_res", "S_res")}
@@ -754,7 +754,7 @@ def test_a_square_mix_of_a_centring_mixing_reads_both_spreads(monkeypatch):
     is the plant's."""
     def rules(plant):
         if plant:
-            monkeypatch.setattr(Primitive, "centres_targets", lambda self, op: False)
+            monkeypatch.setattr(alternating, "centres_targets", lambda primitive, op: False)
         d = derive_for(multi_stream(eps=0.0), ADAM)
         return d, parameterize(d, ADAM)
     d, centred = rules(False)

@@ -3206,23 +3206,55 @@ def test_a_router_step_executed_as_its_transform_is_not_refused(preset):
     assert not any(isinstance(i, NotDerived) and "upstream of its scores" in i for i in d.issues)
 
 
-@pytest.mark.parametrize("structure", ["sign", "aligned"])
-def test_a_dense_use_upstream_of_the_scores_keeps_its_rescaled_sign_split(structure):
-    """A parameter upstream of the scores with no member dim and no carried selection (the router and members frozen, N
-    grows), its step rescaled by its own RMS: dW = c u keeps a sign u's coherent / own split (rms(u) = Theta(1)), so
-    it is derived under `summed router update`; an aligned u's RMS reads the gradient's size and stays refused."""
+def _two_routes(*trained: str) -> Graph:
+    """Two MoE blocks, each over its own growing expert dim, behind a dense map of the embedding; only ``trained``
+    train."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    top = g.dim("top", base_size=2)
+    h = g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d, "mixer")
+    for i in range(2):
+        experts = g.dim(f"experts{i}", base_size=4, experts=1)
+        x = g.norm(h, f"ln{i}")
+        scores = g.feature_softmax(g.linear(x, experts, f"router{i}"), experts, f"scores{i}")
+        values = g.grouped(g.act(g.grouped(x, experts, ff, f"up{i}"), "silu", f"hidden{i}"), experts, d, f"down{i}")
+        h = g.add(h, g.route(scores, values, experts, top, f"routed{i}"), f"res{i}")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    g.freeze(*(name for name in g.params if name not in trained))
+    return g.along({"experts": Fraction(1)}, axis="t")
+
+
+def _score_refusals(d) -> dict[str, set[str]]:
+    """Route -> the parameters upstream of its scores it refuses."""
+    return {str(i).split("route ")[1].split(":")[0]: set(i.params) for i in d.issues
+            if isinstance(i, NotDerived) and "upstream of its scores" in i}
+
+
+@pytest.mark.parametrize("trained, structure", [("mixer", "sign"), ("mixer", "aligned"), ("embed", "sign")])
+def test_only_a_dense_sign_step_upstream_of_the_scores_keeps_its_rescaled_split(trained, structure):
+    """A step rescaled by its own RMS, dW = c u, upstream of both routes' scores (N grows): a sign u on a dense map
+    keeps its coherent / own split (rms(u) = Theta(1)) under `summed router update`, at the init and the training
+    reading; an aligned u's RMS reads the gradient's size and a one-hot lookup's the share of rows seen: refused."""
     from tensor_engine.calculus import Identity
     from tensor_engine.update_norms import UnitRMS
-    graph = moe_block("sqrt_softplus", shared_act="softplus")
-    graph.freeze("W_router", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
     optimizer = _rescaled_sign() if structure == "sign" else Chain(
         UnitRMS(Identity(memory_class="fixed", form=None), by="actual"), "sgd_rms")
-    for assumptions in ((INIT,), ()):        # the training-scale reading splits nothing and still states the premise
-        d = derive_for(graph.along({"experts": Fraction(1)}, axis="t"), optimizer, *assumptions)
-        assert "embed" in d.assumptions.fraction_steps and dict(d.assumptions.structures)["embed"] == structure
-        refused = [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
-        assert refused == ([] if structure == "sign" else [("embed",)])
-        assert (SUMMED_ROUTER_UPDATE in d.stated) == (structure == "sign" or bool(assumptions))
+    kept = (trained, structure) == ("mixer", "sign")
+    for assumptions in ((INIT,), ()):
+        d = derive_for(_two_routes(trained), optimizer, *assumptions)
+        assert trained in d.assumptions.fraction_steps and dict(d.assumptions.structures)[trained] == structure
+        assert _score_refusals(d) == ({} if kept else {"routed0": {trained}, "routed1": {trained}})
+        assert (SUMMED_ROUTER_UPDATE in d.stated) == kept
+
+
+def test_an_earlier_routes_members_upstream_of_a_later_routes_scores_stay_refused():
+    """The first route's members carry its selection and none of the second route's member dim: their whole-step sign
+    step reaches only the selected members' entries, so the second route refuses them upstream of its scores."""
+    d = derive_for(_two_routes("up0", "down0"), _rescaled_sign(), INIT)
+    members = [op for op in d.graph.ops if op.param is not None and op.param.name in ("up0", "down0")]
+    assert all(op.attrs["support_over"].name == "experts0" for op in members)
+    assert not any(dim.name == "experts1" for op in members for dim in op.param.shape)
+    assert _score_refusals(d) == {"routed1": {"up0", "down0"}}
 
 
 @pytest.mark.parametrize("rescaled", [True, False])

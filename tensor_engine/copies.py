@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 
 from . import core, provenance, rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
+from .defn import alternating
 from .exponents import ONE, Mono, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
@@ -659,9 +660,9 @@ def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymm
 
 def centres_targets(op: Op, index: int) -> bool:
     """Whether coefficient input ``index``'s producer centres its targets at a uniform output
-    (`Primitive.centres_targets`)."""
+    (`alternating.centres_targets`)."""
     producer = op.inputs[index].producer
-    return producer is not None and of(producer).centres_targets(producer)
+    return producer is not None and alternating.centres_targets(of(producer), producer)
 
 
 def doubly_centred(op: Op, index: int, xs: list, g, centred, spread) -> list:

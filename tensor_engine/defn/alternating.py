@@ -135,6 +135,14 @@ def checked(op, out, copies=frozenset()):
     return Projection(row, rows.dim, binding.key, eps, binding.iters, fixed == "1", uniform == "1")
 
 
+def centres_targets(primitive, op) -> bool:
+    """Whether, at a uniform output, the backward annihilates a cotangent constant along the output's last axis (the
+    targets of a stream mixing): a fixed-size projection's row sums' Jacobian vanishes there at every eps and sweep
+    count (`DOUBLY_CENTRED_MIXING`; off uniform its bound is not uniform in the size)."""
+    projection = read(primitive, op)
+    return projection is not None and not projection.rows.size.powers
+
+
 def scores(primitive, op):
     if projection := read(primitive, op):
         return projection.rows.size, (0,)
