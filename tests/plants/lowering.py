@@ -74,7 +74,8 @@ PLANTS = {
             # no count correction: only a unit multiplier leaves the mean as it is
             (lambda: _unscale("mean", None), lambda: _unscale("mean", None, ONE)),
             (lambda: _unscale(groups=2), _unscale),                   # a grouped sum's count is no mean's
-            (lambda: _unscale(scale=Mono.of(width=1)), _unscale))),   # a correction growing, not nominal / executed
+            # a correction growing, not nominal / executed: past the cases, against the last one matching
+            (lambda: _unscale(scale=Mono.of(width=1)), lambda: _unscale("mean", NominalCount(_W.size))))),
     "tensor_engine.aten_lowering:_expand": Plant(
         lambda: aten_lowering._expand(term.Input(_X[::2], 0), list(_X)),        # a position axis
         lambda: aten_lowering._expand(term.Input(_X[:2], 0), list(_X)), raises=FrontendError),
