@@ -1698,3 +1698,28 @@ def test_desiderata_that_bind_only_together_are_stated_on_each():
     points = {(): {**mixed, x: F(1), x2: F(1)}, (degenerate, split): {**mixed, x: F(1)}, (lazy, split): mixed}
     assert solve._bound_by(mixed, (lazy, degenerate, split), lambda kept: points[kept]) == {
         "non_lazy": frozenset({x, x2}), "nondegenerate": frozenset({x2})}
+
+
+def test_a_rerun_s_exact_minimums_are_never_named_as_the_build_s():
+    """A re-run (`solve._scratch`) whose minimums are dropped and the build after it each add one at the same op: two
+    variables (once both were named "<op>:shared", the dropped one's terms then reading the other's rows)."""
+    op = mlp().ops[1]
+    ctx = solve._LPContext(Assumptions(), {})
+    a, b, c = (Affine.var(Var("F", name)) for name in "abc")
+    dropped = solve._scratch(ctx, {}).minimum(op, a, b)
+    assert dropped != ctx.minimum(op, a, c)
+
+
+def test_a_minimum_of_an_upper_only_tagged_piece_is_not_kept_nor_a_term_reading_it():
+    """`bound_types.typed_run` tags an upper-only claim term by a fresh axis: a minimum of it is bookkeeping, no LP
+    quantity. Its rows and case split stay out of the build, and an attained term reading it is dropped (`_kept`)."""
+    op = mlp().ops[1]
+    ctx = solve._LPContext(Assumptions(), {})
+    scratch = solve._scratch(ctx, {})
+    a, b = (Affine.var(Var("F", name)) for name in "ab")
+    plain = scratch.minimum(op, a, b)
+    tagged = scratch.minimum(op, a + Mono.of(**{"?upper0": -1}), b)
+    solve._keep_minimums(ctx, scratch)
+    assert solve._kept({"shared": [plain, tagged]}, ctx) == {"shared": [plain]}
+    assert not any("?upper0" in expr.const.axes for expr, _ in ctx.rows)
+    assert all(not solve._reads(x, {v for v, _ in tagged.coeffs}) for d in ctx.disjunctions for x in d.alternatives)
