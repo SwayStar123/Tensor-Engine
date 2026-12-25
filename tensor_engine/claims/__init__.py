@@ -244,7 +244,6 @@ from .attention_scale import *  # noqa: F401,F403
 from .sign_laws import *  # noqa: F401,F403
 from .routed_count import *  # noqa: F401,F403
 from .vocabulary import (CE_COTANGENT_NORMS as CE_COTANGENT_NORMS,
-                         CE_HEAD_BACKWARD_BOUND as CE_HEAD_BACKWARD_BOUND,
                          ZIPF_RENYI_EXPONENT as ZIPF_RENYI_EXPONENT,
                          ROW_GRADIENT_MOMENTS as ROW_GRADIENT_MOMENTS,
                          SPARSE_ROW_ADAM_MOMENTS as SPARSE_ROW_ADAM_MOMENTS,

@@ -15,7 +15,7 @@ _EXPORTS = {
     "assumptions": ("Assumptions", "BroadcastMean", "Coherence", "DataLaw", "GradientScale", "Propagation", "Structure",
                     "format_stated"),
     "graph": ("Graph",),
-    "objectives": ("CROSS_ENTROPY", "MSE", "Objective"),
+    "objectives": ("CROSS_ENTROPY", "MSE", "CotangentNorms", "Objective"),
     "init_law": ("InitLaw",),
     "buffers": ("AlibiSlopes", "RotaryFrequencies"),
     "calculus": ("ADAM", "ADAM_MINI", "LION", "MUON", "SGD", "SHAMPOO", "SHAMPOO2", "SOAP", "Assignment", "Chain",

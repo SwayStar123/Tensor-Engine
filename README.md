@@ -158,7 +158,11 @@ The first returned tensor is the loss boundary (`Graph.loss`). A module returnin
 traced (a mean or sum over every axis, the batch's included). An outside loss declares its `Objective`: its law
 (`"cross_entropy"`, `"mse"`, or a supplied cotangent law) and its reduction over features, positions and batch, e.g.
 `trace(..., objective=MSE)` or `CROSS_ENTROPY` (torch's defaults). A field a coefficient reads and nobody declared is
-refused: under SGD a mean over n features needs an lr n / n0 times a sum's.
+refused: under SGD a mean over n features needs an lr n / n0 times a sum's. The backward reads the law's per-example
+cotangent norms over the features (`CotangentNorms`: cross-entropy's l1 and l2 are Theta(1), so nothing upstream of
+the head scales with the class count); a supplied law declares its own (`Objective(norms=...)`), else dense. The change
+the readout's init builds is read at its largest entry, so its init is n^-1 V^0; `Assumptions(spread_cotangents=...)`
+reads it in RMS (V^1/2 n^-1) under the stated premise that each step spreads over the classes.
 
 **Setup check.** `init_`, `apply_multipliers` and `param_groups` refuse, before changing anything, a target whose
 forward is not the traced graph at its scale (`Traced.check_forward`), naming the reading and both values. The builder

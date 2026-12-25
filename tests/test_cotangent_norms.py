@@ -13,7 +13,8 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, CROSS_ENTROPY, SGD, Mono, Objective, derive_for, parameterize, trace
+from tensor_engine import ADAM, CROSS_ENTROPY, SGD, Assumptions, Mono, Objective, derive_for, parameterize, trace
+from tensor_engine.assumptions import SPREAD_COTANGENT_UPDATES
 from tensor_engine.objectives import CotangentNorms
 
 UPSTREAM = ("fc1.weight", "fc2.weight")
@@ -87,12 +88,27 @@ def test_a_dense_cotangent_keeps_the_class_growth():
     assert all(_classes(adam.grad[name]) == 1 for name in UPSTREAM), {n: str(adam.grad[n]) for n in UPSTREAM}
 
 
-def test_the_untied_readout_init_is_graph_only():
-    """fleet/X09b: the readout's init is n^-1 vocab^0 from the graph alone (the shipped vocab^1/2 rests on shared
-    update directions, a premise the graph does not give)."""
+@cache
+def _lm():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        traced = trace(LM, lambda m: (torch.randint(0, m.lm.out_features, (8, 8)),), None, {"tokens": "BT"},
-                       axes={"width": (16, 32), "vocab": (16, 32)}, objective=CROSS_ENTROPY)
-        rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
-    assert rules["lm.weight"].init_std == Mono.of(width=-1), rules["lm.weight"].init_std
+        return trace(LM, lambda m: (torch.randint(0, m.lm.out_features, (8, 8)),), None, {"tokens": "BT"},
+                     axes={"width": (16, 32), "vocab": (16, 32)}, objective=CROSS_ENTROPY).graph
+
+
+def test_the_untied_readout_init_is_graph_only():
+    """fleet/X09b: the readout's init is n^-1 vocab^0 from the graph alone: the change its init part builds has the
+    cotangent's shape, read at its largest entry (`defn.matrix.delta`)."""
+    derivation = derive_for(_lm(), ADAM)
+    assert parameterize(derivation, ADAM)["lm.weight"].init_std == Mono.of(width=-1)
+    assert SPREAD_COTANGENT_UPDATES not in derivation.stated
+
+
+def test_spread_update_directions_give_the_readout_vocab_half():
+    """Under `SPREAD_COTANGENT_UPDATES` (declared, then stated) the built change reads in RMS: vocab^1/2 n^-1 where
+    vocab < width, the operator bound n^-1/2 beyond."""
+    graph = _lm()
+    derivation = derive_for(graph, ADAM, assumptions=Assumptions(spread_cotangents=(graph.loss_inputs[0].name,)))
+    init = parameterize(derivation, ADAM)["lm.weight"].init_std
+    assert str(init) == "min(vocab^(1/2) n^-1, n^(-1/2))", init
+    assert SPREAD_COTANGENT_UPDATES in derivation.stated

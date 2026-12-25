@@ -9,8 +9,6 @@ namespace TensorEngine
 
 theorem ce_cotangent_norms_identity_holds : ce_cotangent_norms_identity := Vocabulary.ce_cotangent_norms
 
-theorem ce_head_backward_bound_identity_holds : ce_head_backward_bound_identity := Vocabulary.ce_head_backward_bound
-
 theorem zipf_renyi_exponent_identity_holds : zipf_renyi_exponent_identity := Vocabulary.zipf_renyi_exponent
 
 theorem row_gradient_moments_identity_holds : row_gradient_moments_identity := Vocabulary.row_gradient_moments

@@ -1139,12 +1139,12 @@ UNIT_LOSS_GRADIENT = Stated(
     "derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: "
     "an example on paper). Cross-entropy's softmax - e_y over a scaled class dim is one in max norm, at most 2 in "
     "l1 and at most (2 / classes)^1/2 in RMS, exactly (1 - 1/classes)^1/2 in l2 at uniform logits "
-    "(claims.CE_COTANGENT_NORMS), so the backward through the rows the target selects is free of the class count "
-    "(claims.CE_HEAD_BACKWARD_BOUND) and Theta(1) logits keep the loss at most ln classes + sigma^2 / 2 "
-    "(claims.SOFTMAX_INIT_LOSS). The per-entry reading over-states that backward along a growing class dim, by "
-    "classes^1/2 at init (the CLT read) and classes^1 trained (the aligned read): every parameter upstream of the "
-    "head reads `Derivation.grad` that much too large, its Adam eps with it, and an SGD-family lr that much too "
-    "small; a fixed class count is unaffected.")
+    "(claims.CE_COTANGENT_NORMS): its norms (l1, l2) = (0, 0) over the classes (`objectives.LAW_NORMS`; a supplied "
+    "law declares its own, `Objective.norms`), which the backward reads beside the per-entry seed: the RMS in a CLT "
+    "sum, the l1 norm in a grown part's Hölder bound (claims.LINEAR_BACKWARD_HOLDER). Theta(1) logits keep the loss "
+    "at most ln classes + sigma^2 / 2 (claims.SOFTMAX_INIT_LOSS). The norms are read where the loss input is the "
+    "output of the linear map that sums over it; an op between them (a bias, a softcap) reads the seed dense, an "
+    "upper bound.")
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",

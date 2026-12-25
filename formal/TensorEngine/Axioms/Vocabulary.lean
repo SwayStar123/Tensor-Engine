@@ -7,7 +7,6 @@ import TensorEngine.Proofs.Vocabulary
 namespace TensorEngine
 
 #print axioms ce_cotangent_norms_identity_holds
-#print axioms ce_head_backward_bound_identity_holds
 #print axioms zipf_renyi_exponent_identity_holds
 #print axioms row_gradient_moments_identity_holds
 #print axioms sparse_row_adam_moments_identity_holds

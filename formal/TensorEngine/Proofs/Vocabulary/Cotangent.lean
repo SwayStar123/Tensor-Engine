@@ -46,12 +46,4 @@ theorem ce_cotangent_norms : ce_cotangent_norms_identity := by
     field_simp
     ring
 
-theorem ce_head_backward_bound : ce_head_backward_bound_identity := by
-  intro V n κ M W p y ⟨hp, hsum⟩ hW j
-  have hl1 := (cotangent_split p y hp hsum).2.2.1
-  rw [Ops.linearT_apply, abs_mul, ← hl1, sum_mul]
-  refine mul_le_mul_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans (sum_le_sum fun k _ => ?_)) (abs_nonneg κ)
-  rw [abs_mul]
-  exact mul_le_mul_of_nonneg_left (hW k j) (abs_nonneg _)
-
 end TensorEngine.Vocabulary

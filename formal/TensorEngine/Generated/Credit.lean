@@ -83,7 +83,6 @@ def credits : List Credit := [
   ⟨"capture_descent", .lower, [], [("TensorEngine.capture_descent_identity_holds", "TensorEngine.capture_descent_identity")]⟩,
   ⟨"capture_frame", .lower, [], [("TensorEngine.capture_frame_identity_holds", "TensorEngine.capture_frame_identity")]⟩,
   ⟨"ce_cotangent_norms", .exact, [], [("TensorEngine.ce_cotangent_norms_identity_holds", "TensorEngine.ce_cotangent_norms_identity")]⟩,
-  ⟨"ce_head_backward_bound", .upper, [], [("TensorEngine.ce_head_backward_bound_identity_holds", "TensorEngine.ce_head_backward_bound_identity")]⟩,
   ⟨"chart_transfer", .exact, [], [("TensorEngine.chart_transfer_identity_holds", "TensorEngine.chart_transfer_identity"), ("TensorEngine.chart_transfer_scaling_holds", "TensorEngine.chart_transfer_scaling"), ("TensorEngine.chart_transfer_unit_holds", "TensorEngine.chart_transfer_unit")]⟩,
   ⟨"coefficient_gradient", .upper, [], [("TensorEngine.coefficient_gradient_identity_holds", "TensorEngine.coefficient_gradient_identity"), ("TensorEngine.coefficient_gradient_scaling_holds", "TensorEngine.coefficient_gradient_scaling")]⟩,
   ⟨"column_substochastic_transport", .upper, [], [("TensorEngine.column_substochastic_transport_identity_holds", "TensorEngine.column_substochastic_transport_identity"), ("TensorEngine.column_substochastic_transport_scaling_holds", "TensorEngine.column_substochastic_transport_scaling")]⟩,

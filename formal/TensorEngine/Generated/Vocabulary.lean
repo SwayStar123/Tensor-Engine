@@ -9,7 +9,7 @@ open MeasureTheory
 namespace TensorEngine
 
 /-- A softmax row (exp z_k / sum_j exp z_j over V >= 1 classes) is nonnegative and sums to one. For any such row p and class y, the cotangent delta = p - e_y has ||delta||_1 = 2 (1 - p_y) exactly and (1 - p_y)^2 <= ||delta||_2^2 <= 2 (1 - p_y)^2; at the uniform row ||delta||_2^2 = 1 - 1/V. Law-free and deterministic. The two-sided Theta(1) of ||delta||_2 needs 1 - p_y bounded below, true at an init with bounded logits, false once training fits the target.
-    Used by: assumptions.UNIT_LOSS_GRADIENT (cross-entropy's clause: the seed per entry is one in max norm, its l1 over the classes at most 2 and its RMS at most (2 / classes)^1/2, exact at uniform logits). -/
+    Used by: objectives.LAW_NORMS (cross-entropy's cotangent norms (l1, l2) = (0, 0): Theta(1) in max norm, l1 and l2 over the classes at an init with bounded logits). -/
 def ce_cotangent_norms_identity : Prop :=
   (∀ (V : ℕ) (z : Fin V → ℝ), ∀ (hr_at_least_one_term : 0 < V),
     (∀ k, 0 ≤ Real.exp (z k) / ∑ j, Real.exp (z j)) ∧ ∑ k, Real.exp (z k) / ∑ j, Real.exp (z j) = 1) ∧
@@ -18,13 +18,6 @@ def ce_cotangent_norms_identity : Prop :=
     ((1 - p y) ^ 2 ≤ ∑ k, (p k - (if k = y then 1 else 0)) ^ 2) ∧
     (∑ k, (p k - (if k = y then 1 else 0)) ^ 2 ≤ 2 * (1 - p y) ^ 2) ∧
     (∀ (hd_uniform_row : ∀ k, p k = 1 / (V : ℝ)), ∑ k, (p k - (if k = y then 1 else 0)) ^ 2 = 1 - 1 / (V : ℝ)))
-
-/-- The executed transposed linear (`Ops.linearT`) of the cross-entropy cotangent delta = p - e_y, p any softmax row over the V rows of W, with entries |W_kj| <= M: each backward entry obeys |sum_k delta_k W_kj kappa| <= 2 (1 - p_y) M |kappa|, free of V. An upper bound: attained in order at an init with independent rows (the -W_y term), with no law-free lower bound (sum_k delta_k = 0 kills a part common to all rows).
-    Used by: assumptions.UNIT_LOSS_GRADIENT (the backward of a matrix whose rows the target's one-hot selects: class-count free through the cotangent's l1 norm, not its RMS times the class count). -/
-def ce_head_backward_bound_identity : Prop :=
-  ∀ (V n : ℕ) (κ M : ℝ) (W : Fin V → Fin n → ℝ) (p : Fin V → ℝ) (y : Fin V), ∀ (hd_softmax_row : (∀ k, 0 ≤ p k) ∧ ∑ k, p k = 1),
-    ∀ (hd_entry_envelope : ∀ k j, |W k j| ≤ M), ∀ j,
-    |Ops.linearT κ W (fun k => (p k - (if k = y then 1 else 0))) j| ≤ 2 * (1 - p y) * M * |κ|
 
 /-- Two-sided at every finite V >= 1. Generalised harmonic sums H(a) = sum_(k=1..V) k^-a: V^(1-a) <= H(a) <= V^(1-a) / (1 - a) for 0 <= a < 1; ln(V + 1) <= H(1) <= 1 + ln V; 1 <= H(a) <= a / (a - 1) for a > 1. Any probability row pi with largest entry pi_max and theta > 0: max(V^-theta, pi_max^(1+theta)) <= sum_k pi_k^(1+theta) <= pi_max^theta. The Zipf law pi_k = k^-s / H(s) has sum_k pi_k^(1+theta) = H(s (1+theta)) / H(s)^(1+theta), so the bounds give Theta(V^-tau(theta)), tau(theta) = (1+theta)(1-s)_+ - (1 - s(1+theta))_+ (min(theta, (1+theta)(1-s)_+) for theta >= 0), with a factor ln V at s (1+theta) = 1 and (ln V)^-(1+theta) at s = 1; the top row's share 1 / H(s) is Theta(V^-(1-s)_+) off s = 1. Proved: the harmonic bounds at every a >= 0, the law-free sandwich, and the Zipf brackets for 0 <= s < 1, theta > 0 off s (1+theta) = 1; s >= 1, theta <= 0 (the rarest and typical rows) and the critical points are the same harmonic bounds through the stated quotient, arithmetic not carried in Lean.
     Used by: id_growth.IdGrowth.tau (the Rényi exponent every row reader reads: `param_geometry.LookupLaw`'s share and collision, `assumptions.declared_growth`). -/

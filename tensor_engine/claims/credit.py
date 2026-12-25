@@ -101,6 +101,7 @@ BRIDGES = {
     'l2_norm_output': 'rule',
     'layer_norm_backward': 'conditional',
     'linear_backward_aligned': 'conditional',
+    'linear_backward_holder': 'conditional',
     'linear_backward_random': 'conditional',
     'linear_init_coherent': 'conditional',
     'linear_init_forward': 'conditional',

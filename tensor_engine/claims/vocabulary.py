@@ -18,8 +18,8 @@ _ROW = "∀ (hd_softmax_row : (∀ k, 0 ≤ p k) ∧ ∑ k, p k = 1)"
 CE_COTANGENT_NORMS = Claim(
     name="ce_cotangent_norms",
     bounds=Bounds.EXACT,
-    used_by=("assumptions.UNIT_LOSS_GRADIENT (cross-entropy's clause: the seed per entry is one in max norm, its l1 "
-             "over the classes at most 2 and its RMS at most (2 / classes)^1/2, exact at uniform logits)"),
+    used_by=("objectives.LAW_NORMS (cross-entropy's cotangent norms (l1, l2) = (0, 0): Theta(1) in max norm, l1 and l2 "
+             "over the classes at an init with bounded logits)"),
     statement=("A softmax row (exp z_k / sum_j exp z_j over V >= 1 classes) is nonnegative and sums to one. For any "
                "such row p and class y, the cotangent delta = p - e_y has ||delta||_1 = 2 (1 - p_y) exactly and "
                "(1 - p_y)^2 <= ||delta||_2^2 <= 2 (1 - p_y)^2; at the uniform row ||delta||_2^2 = 1 - 1/V. Law-free "
@@ -34,24 +34,6 @@ CE_COTANGENT_NORMS = Claim(
   ((1 - p y) ^ 2 ≤ ∑ k, {_DELTA} ^ 2) ∧
   (∑ k, {_DELTA} ^ 2 ≤ 2 * (1 - p y) ^ 2) ∧
   (∀ (hd_uniform_row : ∀ k, p k = 1 / (V : ℝ)), ∑ k, {_DELTA} ^ 2 = 1 - 1 / (V : ℝ)))
-""",
-)
-
-CE_HEAD_BACKWARD_BOUND = Claim(
-    name="ce_head_backward_bound",
-    bounds=Bounds.UPPER,
-    used_by=("assumptions.UNIT_LOSS_GRADIENT (the backward of a matrix whose rows the target's one-hot selects: "
-             "class-count free through the cotangent's l1 norm, not its RMS times the class count)"),
-    statement=("The executed transposed linear (`Ops.linearT`) of the cross-entropy cotangent delta = p - e_y, p any "
-               "softmax row over the V rows of W, with entries |W_kj| <= M: each backward entry obeys "
-               "|sum_k delta_k W_kj kappa| <= 2 (1 - p_y) M |kappa|, free of V. An upper bound: attained in order at "
-               "an init with independent rows (the -W_y term), with no law-free lower bound (sum_k delta_k = 0 kills "
-               "a part common to all rows)."),
-    terms=(),
-    lean_identity="""
-∀ (V n : ℕ) (κ M : ℝ) (W : Fin V → Fin n → ℝ) (p : Fin V → ℝ) (y : Fin V), """ + _ROW + f""",
-  ∀ (hd_entry_envelope : ∀ k j, |W k j| ≤ M), ∀ j,
-  |Ops.linearT κ W (fun k => {_DELTA}) j| ≤ 2 * (1 - p y) * M * |κ|
 """,
 )
 
@@ -173,7 +155,7 @@ SOFTMAX_INIT_LOSS = Claim(
 """,
 )
 
-CLAIMS = (CE_COTANGENT_NORMS, CE_HEAD_BACKWARD_BOUND, ZIPF_RENYI_EXPONENT, ROW_GRADIENT_MOMENTS,
+CLAIMS = (CE_COTANGENT_NORMS, ZIPF_RENYI_EXPONENT, ROW_GRADIENT_MOMENTS,
           SPARSE_ROW_ADAM_MOMENTS, SOFTMAX_INIT_LOSS)
 
 __all__ = claim_exports(globals())
